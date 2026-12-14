@@ -72,7 +72,9 @@ export interface Foreign {
 }
 
 /** What a relation parameter reads: the update program's parameter, or a let of it. */
-export type Rows = { readonly kind: "param"; readonly name: string } | { readonly kind: "let"; readonly name: string }
+export type Rows =
+	| { readonly kind: "param"; readonly name: string }
+	| { readonly kind: "let"; readonly name: string }
 
 /** Whatever holds refusals. */
 export interface Refused {
@@ -467,4 +469,6 @@ export const foreignOrigins = (
 
 /** An atom's source over a relation parameter's rows: the parameter, or the let bound to it. */
 export const sourceOfRows = (rows: Rows): D.Source =>
-	rows.kind === "param" ? { kind: "relationParam", name: rows.name } : { kind: "let", name: rows.name }
+	rows.kind === "param"
+		? { kind: "relationParam", name: rows.name }
+		: { kind: "let", name: rows.name }

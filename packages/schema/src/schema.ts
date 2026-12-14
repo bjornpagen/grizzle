@@ -1387,112 +1387,246 @@ export const denseSequence = <H extends Heading>(
 	)
 }
 
-/** A sequence's or hierarchy's owner: its relation and the natural attribute holding its members' count. */
-export interface Slots {
+/** A sequence's or a counted family's owner: its relation and the accumulated count of its members. */
+export interface Slots<HO extends Heading> {
+	readonly owner: Relation<string, HO, Mode>
 	readonly refusals: ReadonlyArray<Refusal>
 	readonly slots: (l: Lower) => D.Slots
 }
 
-/** `g.slots(Node, (n) => n.children)`. */
-export const slots = <H extends Heading>(
-	owner: Relation<string, H, Mode>,
-	count: (row: Row<H>) => Field<readonly ["prim", "natural"], keyof H & string>
-): Slots => {
+/** The closed monoids a fold combines by: count adds one per member, sum its value, max keeps the greater. */
+export const Monoid: { readonly [M in D.Monoid]: M } = { count: "count", sum: "sum", max: "max" }
+
+/** An attribute accumulated by monoid `M`: what an attribute `g.accumulated(type, M)` is. */
+export interface Accumulated<M extends D.Monoid> {
+	readonly writeKind: "accumulated"
+	readonly monoid: M
+}
+
+/** The attributes of H accumulated by monoid M. */
+export type AccumulatedKeys<H extends Heading, M extends D.Monoid> = {
+	[K in keyof H]: H[K] extends Accumulated<M> ? K : never
+}[keyof H] &
+	string
+
+/** `g.slots(Bag, (b) => b.n)`: the owner and its count, an attribute `g.accumulated(g.natural, g.Monoid.count)`. */
+export const slots = <HO extends Heading>(
+	owner: Relation<string, HO, Mode>,
+	count: (row: Row<HO>) => Field<readonly ["prim", "natural"], AccumulatedKeys<HO, "count">>
+): Slots<HO> => {
 	const span = here()
 	const f = count(owner.row)
 	return {
+		owner,
 		refusals: attributesNamed(owner.row, [f], span, `the slots of ${owner.name}`).refusals,
 		slots: (l) => ({ owner: l.ref(owner), count: f.attribute })
 	}
 }
 
+/**
+ * A family: a sequence or a counted family, typed by its member's heading HM and its owner's HO, which a fold reads:
+ * the member's group (its side's terms but a sequence's position), paired with the owner's key.
+ */
+export interface Family<HM extends Heading, HO extends Heading> extends Constraint {
+	readonly members: Relation<string, HM, Mode>
+	readonly owner: Relation<string, HO, Mode>
+	readonly group: Lowering<(l: Lower) => D.NonEmpty<D.Term>>
+}
+
+const familyOf = <HM extends Heading, HO extends Heading>(
+	constraint: Constraint,
+	member: Side<HM, ReadonlyArray<Ty>>,
+	of: Slots<HO>,
+	group: (terms: D.NonEmpty<D.Term>) => D.NonEmpty<D.Term>
+): Family<HM, HO> => ({
+	...constraint,
+	members: member.relation,
+	owner: of.owner,
+	group: thenLower(member.lower, (_, m) => (l: Lower) => group(m(l).terms))
+})
+
+/** A side's terms but its last, a sequence's position: at least its group's one term, which the checker requires. */
+const groupOfPositioned = (terms: D.NonEmpty<D.Term>): D.NonEmpty<D.Term> => {
+	const [first, ...rest] = terms.slice(0, -1)
+	return first === undefined ? terms : [first, ...rest]
+}
+
 /** A sequence: each owner's members at positions 0 ... n-1, n its count. */
-export const sequence = <H extends Heading>(
+export const sequence = <H extends Heading, HO extends Heading>(
 	name: string,
 	disclosure: Disclosure,
 	member: Side<H, ReadonlyArray<Ty>>,
-	of: Slots,
+	of: Slots<HO>,
 	writing: (row: Row<H>) => SequenceWriting
-): Constraint => {
+): Family<H, HO> => {
 	const span = here()
 	const w = writing(member.relation.row)
-	return constraintValue(
-		name,
-		disclosure,
-		span,
-		[
-			...member.refusals,
-			...of.refusals,
-			...writingRefusals(w, member.relation.row, span, `sequence ${name}'s order`)
-		],
-		thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
-			kind: "sequence",
-			member: m(l),
-			slots: of.slots(l),
-			writing: w.writing
-		}))
+	return familyOf(
+		constraintValue(
+			name,
+			disclosure,
+			span,
+			[
+				...member.refusals,
+				...of.refusals,
+				...writingRefusals(w, member.relation.row, span, `sequence ${name}'s order`)
+			],
+			thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
+				kind: "sequence",
+				member: m(l),
+				slots: of.slots(l),
+				writing: w.writing
+			}))
+		),
+		member,
+		of,
+		groupOfPositioned
 	)
 }
 
 /**
  * A counted family: each owner's members, unordered, its count their number, kept by the programs that insert and
  * delete them. `member`'s terms are the group, paired in order with the owner's key; `of` names the owner and its
- * count, a `g.accumulated(g.natural, 0n)` attribute.
+ * count.
  */
-export const counted = <H extends Heading>(
+export const counted = <H extends Heading, HO extends Heading>(
 	name: string,
 	disclosure: Disclosure,
 	member: Side<H, ReadonlyArray<Ty>>,
-	of: Slots
-): Constraint =>
-	constraintValue(
-		name,
-		disclosure,
-		here(),
-		[...member.refusals, ...of.refusals],
-		thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
-			kind: "counted",
-			member: m(l),
-			slots: of.slots(l)
-		}))
+	of: Slots<HO>
+): Family<H, HO> =>
+	familyOf(
+		constraintValue(
+			name,
+			disclosure,
+			here(),
+			[...member.refusals, ...of.refusals],
+			thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
+				kind: "counted",
+				member: m(l),
+				slots: of.slots(l)
+			}))
+		),
+		member,
+		of,
+		(terms) => terms
 	)
 
-/** The closed monoids a fold combines by: count adds one per member, sum its value, max keeps the greater. */
-export const Monoid: { readonly [M in D.Monoid]: M } = { count: "count", sum: "sum", max: "max" }
+/** The integer types a fold's plane may be. */
+export type Plane = readonly ["prim", "int2" | "int4" | "int8" | "natural"]
+
+/** A member's running pair: the fold before and after it, or none. */
+export type Running<HM extends Heading, M extends D.Monoid, T extends Ty> =
+	| { readonly running: "none"; readonly pair: readonly [] }
+	| {
+			readonly running: "pair"
+			readonly pair: readonly [Field<T, AccumulatedKeys<HM, M>>, Field<T, AccumulatedKeys<HM, M>>]
+	  }
+
+/** No running pair. */
+export const notRunning: { readonly running: "none"; readonly pair: readonly [] } = {
+	running: "none",
+	pair: []
+}
+
+/** `g.running(m.before, m.after)`: each member's fold before and after it. */
+export const running = <T extends Ty, K extends string>(
+	before: Field<T, K>,
+	after: Field<T, K>
+): { readonly running: "pair"; readonly pair: readonly [Field<T, K>, Field<T, K>] } => ({
+	running: "pair",
+	pair: [before, after]
+})
+
+/** A count's step: each member counted, with its running pair or none (`g.countStep(g.notRunning)`). */
+export interface CountStep<P> {
+	readonly step: "count"
+	readonly running: P
+}
+
+/** A sum's or a max's step: each member's value, an integer attribute, with its running pair or none. */
+export interface ValueStep<V, P> {
+	readonly step: "value"
+	readonly value: V
+	readonly running: P
+}
+
+export const countStep = <P>(running: P): CountStep<P> => ({ step: "count", running })
+
+export const valueStep = <V, P>(value: V, running: P): ValueStep<V, P> => ({
+	step: "value",
+	value,
+	running
+})
+
+/** What a fold's step states of each member: a count, its running pair alone; a sum or a max, its value too. */
+export type StepOf<M extends D.Monoid, HM extends Heading, T extends Ty> = M extends "count"
+	? CountStep<Running<HM, M, readonly ["prim", "natural"]>>
+	: ValueStep<Field<T, keyof HM & string>, Running<HM, M, T>>
+
+/** The fold's plane: a count's natural, else its value's type. */
+type PlaneOf<M extends D.Monoid, T extends Ty> = M extends "count"
+	? readonly ["prim", "natural"]
+	: T
 
 /**
- * A fold: the members of the sequence `family` combined by `monoid` in slot order, each owner's result in its end.
- * `step` is over the family's member: its group's attributes, then the value (none for count), then none or one
- * (before, after) pair of `g.accumulated` attributes; `end` is over the family's owner: its key's attributes, then one
- * `g.accumulated` attribute. The program appending a member writes them all, one keyed update of each owner per call.
+ * `g.fold("lineTotal", g.hidden, lines, g.Monoid.sum, (l) => g.valueStep(l.w, g.running(l.before, l.after)),
+ * (b) => b.total)`: the members of `family` combined by `monoid` in slot order, each owner's result in its end, an
+ * attribute accumulated by the same monoid; the running pair, where stated, too. Its sides lead with the family's group
+ * and its owner's key, read off the family.
  */
-export const fold = <HS extends Heading, HE extends Heading>(
+export const fold = <
+	HM extends Heading,
+	HO extends Heading,
+	const M extends D.Monoid,
+	T extends Plane
+>(
 	name: string,
 	disclosure: Disclosure,
-	family: Constraint,
-	monoid: D.Monoid,
-	step: Side<HS, ReadonlyArray<Ty>>,
-	end: Side<HE, ReadonlyArray<Ty>>
+	family: Family<HM, HO>,
+	monoid: M,
+	step: (member: Row<HM>) => StepOf<M, HM, T>,
+	end: (owner: Row<HO>) => Field<PlaneOf<M, T>, AccumulatedKeys<HO, M>>
 ): Constraint => {
-	const s = sideLower(step)
-	const e = sideLower(end)
+	const span = here()
+	const s = step(family.members.row)
+	const e = end(family.owner.row)
+	const stepFields: ReadonlyArray<Field<Ty, string>> = [
+		...(s.step === "value" ? [s.value] : []),
+		...s.running.pair
+	]
+	const attribute = (f: Field<Ty, string>): D.Term => ({
+		kind: "attribute",
+		attribute: f.attribute
+	})
+	const key = family.owner.key.map((a): D.Term => ({ kind: "attribute", attribute: a }))
+	const [k0, ...ks] = key
 	return constraintValue(
 		name,
 		disclosure,
-		here(),
-		[...step.refusals, ...end.refusals],
-		s.kind === "lowers" && e.kind === "lowers"
-			? ((ss: (l: Lower) => (l: Lower) => D.Side, ee: (l: Lower) => (l: Lower) => D.Side) => ({
-					kind: "lowers" as const,
-					lower: (l: Lower) => (): D.ConstraintRule => ({
-						kind: "fold",
-						family: family.name,
-						monoid,
-						step: ss(l)(l),
-						end: ee(l)(l)
-					})
-				}))(s.lower, e.lower)
-			: { kind: "refused" }
+		span,
+		[
+			...attributesNamed(family.members.row, stepFields, span, `fold ${name}'s step`).refusals,
+			...attributesNamed(family.owner.row, [e], span, `fold ${name}'s end`).refusals
+		],
+		thenLower(family.group, (_, group) => (l: Lower): D.ConstraintRule => {
+			const [g0, ...gs] = group(l)
+			return {
+				kind: "fold",
+				family: family.name,
+				monoid,
+				step: {
+					relation: l.ref(family.members),
+					terms: [g0, ...gs, ...stepFields.map(attribute)],
+					where: []
+				},
+				end: {
+					relation: l.ref(family.owner),
+					terms: k0 === undefined ? [attribute(e)] : [k0, ...ks, attribute(e)],
+					where: []
+				}
+			}
+		})
 	)
 }
 
@@ -1504,7 +1638,7 @@ export const hierarchy = <H extends Heading>(
 	name: string,
 	disclosure: Disclosure,
 	member: Side<H, ReadonlyArray<Ty>>,
-	of: Slots,
+	of: Slots<Heading>,
 	root: KeyOf<H>,
 	writing: (row: Row<H>) => SequenceWriting
 ): Constraint => {

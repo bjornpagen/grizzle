@@ -10,7 +10,7 @@ import { Sha256, type Sha256Fault, type Sha256Read } from "@bjornpagen/grizzle-t
 import { regex as arkRegex } from "arkregex"
 import { recordAs, resultAs, readingAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
-import type { Constant, NoExtra, ReadOf } from "#schema/schema.ts"
+import type { Accumulated, Constant, NoExtra, Plane, ReadOf } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type BaseField,
@@ -183,18 +183,22 @@ export {
 	relation,
 	relationFn,
 	relationUnder,
+	running,
 	schema,
 	select,
 	sequence,
 	slots,
 	counted,
+	countStep,
 	fold,
 	Monoid,
+	notRunning,
 	sql,
 	stable,
 	sum,
 	tupleConstraint,
 	unorderedEnumeration,
+	valueStep,
 	volatile,
 	writeOnce
 } from "#schema/schema.ts"
@@ -207,6 +211,13 @@ export type {
 	Enumeration,
 	Layer,
 	LockGroup,
+	Family,
+	AccumulatedKeys,
+	Plane,
+	Running,
+	StepOf,
+	CountStep,
+	ValueStep,
 	Mode,
 	Refinement,
 	Relation,
@@ -536,21 +547,35 @@ export const position: BaseField<Prim<"natural">, "position"> = written(
 	[]
 )
 
+/** Each integer type's least value: a max fold's identity. */
+const leastOf: { readonly [K in Plane[1]]: bigint } = {
+	int2: -32768n,
+	int4: -2147483648n,
+	int8: -9223372036854775808n,
+	natural: 0n
+}
+
 /**
- * An accumulator of the one sequence or fold that names it (a sequence's count, a fold's end, before or after), written
- * by the program appending the family's members, never by its caller, from `start`: its monoid's identity on its type
- * (0 for count and sum, the type's least value for max), the value it holds over no member.
+ * `g.accumulated(g.int4, g.Monoid.sum)`: an accumulator of the one sequence, counted family or fold that names it, by
+ * `monoid` (a family's count is a count's), written by the program writing the family's members, never by its caller,
+ * from its monoid's identity on its type (0 for count and sum, the type's least value for max), which it states: no
+ * author writes a start that could miss it. A fold reads only accumulators of its own monoid (schema.ts Accumulated).
  */
-export const accumulated = <T extends Prim<"int2" | "int4" | "int8" | "natural">>(
+export const accumulated = <T extends Plane, const M extends D.Monoid>(
 	type: FieldType<T>,
-	start: bigint
-): BaseField<T, "accumulated"> =>
-	written(
+	monoid: M
+): BaseField<T, "accumulated"> & Accumulated<M> => ({
+	...written(
 		type,
 		"accumulated",
-		() => ({ kind: "accumulated", start: { kind: "integer", integer: start.toString() } }),
+		() => ({
+			kind: "accumulated",
+			start: { kind: "integer", integer: (monoid === "max" ? leastOf[type.ty[1]] : 0n).toString() }
+		}),
 		[]
-	)
+	),
+	monoid
+})
 
 /**
  * A computed attribute (a generated column): its type and its expression over the tuple's stored attributes, the row

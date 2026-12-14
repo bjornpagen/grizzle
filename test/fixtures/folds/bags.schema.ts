@@ -9,9 +9,9 @@ const Bag = g.relation(
 	"Bag",
 	{
 		bag: g.int8,
-		n: g.accumulated(g.natural, 0n),
-		total: g.accumulated(g.int4, 0n),
-		heaviest: g.accumulated(g.int4, -2147483648n)
+		n: g.accumulated(g.natural, g.Monoid.count),
+		total: g.accumulated(g.int4, g.Monoid.sum),
+		heaviest: g.accumulated(g.int4, g.Monoid.max)
 	},
 	(b) => [b.bag]
 )
@@ -36,16 +36,16 @@ const lineTotal = g.fold(
 	g.hidden,
 	lines,
 	g.Monoid.sum,
-	g.on(Line, (l) => [l.bag, l.w]),
-	g.on(Bag, (b) => [b.bag, b.total])
+	(l) => g.valueStep(l.w, g.notRunning),
+	(b) => b.total
 )
 const heaviestLine = g.fold(
 	"heaviestLine",
 	g.hidden,
 	lines,
 	g.Monoid.max,
-	g.on(Line, (l) => [l.bag, l.w]),
-	g.on(Bag, (b) => [b.bag, b.heaviest])
+	(l) => g.valueStep(l.w, g.notRunning),
+	(b) => b.heaviest
 )
 
 export const Bags = g.schema("Bags", [Bag, Line], [lines, lineTotal, heaviestLine])
