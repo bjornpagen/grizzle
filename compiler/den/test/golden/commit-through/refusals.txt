@@ -1,5 +1,5 @@
-GZ0090 $.schemas[0].flows[0] this engine does not implement a computed attribute calling the installed helper frame yet
-GZ0090 $.schemas[0].flows[0] this engine does not implement a computed attribute calling the installed helper frame yet
-GZ0090 $.schemas[0].flows[0] this engine does not implement a computed attribute calling the installed helper frame yet
-GZ0090 $.schemas[0].flows[0] this engine does not implement a computed attribute calling the installed helper frame yet
-GZ0090 $.schemas[0].flows[0] this engine does not implement a computed attribute calling the installed helper frame yet
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].relations[6].definition.attributes[4].writing.expr) this engine does not implement a computed attribute calling the installed helper frame yet
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].relations[8].definition.attributes[4].writing.expr) this engine does not implement a computed attribute calling the installed helper frame yet
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].relations[8].definition.attributes[4].writing.expr) this engine does not implement a computed attribute calling the installed helper frame yet
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].relations[12].definition.attributes[0].writing.expr) this engine does not implement a computed attribute calling the installed helper frame yet
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].relations[12].definition.attributes[0].writing.expr) this engine does not implement a computed attribute calling the installed helper frame yet

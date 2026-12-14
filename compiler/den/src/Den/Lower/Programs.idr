@@ -577,6 +577,11 @@ record Expanded where
 ||| The author's node an expanded description's node came from: the flow a node lowering inserted stands for, for the
 ||| node itself or any node inside it; every other node is its own. Lowering appends after the author's nodes of each
 ||| set, so no author's node moves.
+||| Every node den inserted, by its path, with the author's node it stands for (what a harness holds as a golden).
+export
+originEntries : Origin -> List (JsonPath, JsonPath)
+originEntries (MkOrigin inserted) = inserted
+
 export
 originOf : Origin -> JsonPath -> JsonPath
 originOf (MkOrigin inserted) p = case findFirst (\(x, _) => isPrefixOf x p) inserted of
