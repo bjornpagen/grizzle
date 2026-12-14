@@ -11,6 +11,7 @@ modules = DdlTest, DraftBeside
         , MigrateDemandTest
         , MigrateGateTest
         , MigrateProbes
+        , PsqlGateTest
         , InclusionTest
         , InstallationTest
         , PublishedTest

@@ -416,12 +416,15 @@ data SqlToolFault : Type where
 
 ||| Why a principal's release of a relation is refused: it names a base relation (a base relation is read through a
 ||| policy, never released); or a relation the principal's Read policy already reads (one read, one grant); or it is guarded and the principal writes a relation the released body reads, so its
-||| writes could probe rows the release hides (the architecture's WriteProbeGuard: declare it interactive instead).
+||| writes could probe rows the release hides (the architecture's WriteProbeGuard: declare it interactive instead); or it
+||| is gated (by the claims each gate reads, none for a constant gate) and a psql login reads the principal's reads: a
+||| psql caller's claims are no verified token's but its own choice, so no psql entry reads a gated relation.
 public export
 data ReleaseFault : Type where
   ReleaseOfBase : ReleaseFault
   ReleaseBesidePolicy : ReleaseFault
   GuardedReleaseWrites : (written : QualName) -> ReleaseFault
+  GatedUnderPsql : (claims : List QualName) -> ReleaseFault
 
 ||| Why a literal is invalid: an integer outside the safe range [-(2^53 - 1), 2^53 - 1], or a text that is not the
 ||| description's decimal spelling.

@@ -1210,6 +1210,13 @@ refusalDoc (ReleaseRefused p r ReleaseBesidePolicy) =
 refusalDoc (ReleaseRefused p r (GuardedReleaseWrites w)) =
   declDoc p <+> " releases " <+> qual r <+> " guarded, yet writes " <+> qual w
     <+> ", which its body reads, so its writes could probe the rows the release hides; release it interactive, or write nothing it reads"
+refusalDoc (ReleaseRefused p r (GatedUnderPsql cs)) =
+  declDoc p <+> " releases " <+> qual r <+> gatedBy cs
+    <+> ", and a psql login reads its reads; a psql caller states its own claims, so no psql entry reads a gated relation: read it through a program, or take the principal off the psql login"
+  where
+    gatedBy : List QualName -> Doc
+    gatedBy [] = " under a gate"
+    gatedBy (c :: cs') = " under a gate reading the claims " <+> foldl (\d, q => d <+> ", " <+> qual q) (qual c) cs'
 refusalDoc (FlowRefused flow r) = "the flow " <+> quoted flow.text <+> ": " <+> flowDoc r
 refusalDoc (DropNotAuthorized (MkTarget (RelTarget r))) =
   "the next snapshot loses " <+> qual r <+> "; name it with --drop to drop it"

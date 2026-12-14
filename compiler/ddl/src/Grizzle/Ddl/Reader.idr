@@ -52,6 +52,7 @@ import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
 import Grizzle.Access.Views
 import Grizzle.Logical.Claim
+import Grizzle.Logical.Expr
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Schema.Names
@@ -125,6 +126,53 @@ readerEntries rels views = mapOutcome concat (gatherAll principal (principalPoli
           ClaimBound bs => ByClaims (claimArgs bs) bs)])
     principal : (DeclPath, List (QualName, (RelationPolicy (rosterOf (envOf sch))))) -> Outcome (List (ReaderEntry sch))
     principal (p, pols) = mapOutcome concat (gatherAll (entry p) pols)
+
+-- The claims declarations gates read, each once, in first-read order, after those already gathered.
+addClaim : QualName -> List QualName -> List QualName
+addClaim q qs = if elem q qs then qs else qs ++ [q]
+
+mutual
+  keyClaims : ExprKey r -> List QualName -> List QualName
+  keyClaims (KClaim q _ _) acc = addClaim q acc
+  keyClaims (KStamp _ _ xs) acc = keysClaims xs acc
+  keyClaims (KApply _ xs) acc = keysClaims xs acc
+  keyClaims (KCall _ _ ns) acc = namedClaims ns acc
+  keyClaims (KAnd a b xs) acc = keysClaims xs (keyClaims b (keyClaims a acc))
+  keyClaims (KOr a b xs) acc = keysClaims xs (keyClaims b (keyClaims a acc))
+  keyClaims (KNot a) acc = keyClaims a acc
+  keyClaims (KCond a b c) acc = keyClaims c (keyClaims b (keyClaims a acc))
+  keyClaims (KIn a _ _) acc = keyClaims a acc
+  keyClaims (KSumTag _ a) acc = keyClaims a acc
+  keyClaims (KSumField a _ _ _) acc = keyClaims a acc
+  keyClaims (KSumMake _ _ ns) acc = namedClaims ns acc
+  keyClaims (KCases a arms) acc = armClaims arms (keyClaims a acc)
+  keyClaims (KCol _ _) acc = acc
+  keyClaims (KParam _ _) acc = acc
+  keyClaims (KLit _ _) acc = acc
+  keyClaims KTransactionTime acc = acc
+
+  keysClaims : List (ExprKey r) -> List QualName -> List QualName
+  keysClaims [] acc = acc
+  keysClaims (x :: xs) acc = keysClaims xs (keyClaims x acc)
+
+  namedClaims : List (NamedKey r) -> List QualName -> List QualName
+  namedClaims [] acc = acc
+  namedClaims (MkNamedKey _ _ x :: xs) acc = namedClaims xs (keyClaims x acc)
+
+  armClaims : List (ArmKey r) -> List QualName -> List QualName
+  armClaims [] acc = acc
+  armClaims (MkArmKey _ x :: xs) acc = armClaims xs (keyClaims x acc)
+
+||| A psql entry's proof that the relation it reads stands under no gate, which is what Plan's PsqlEntry holds
+||| (`MkPsqlEntry e <$> ungatedEntry at p q e.gates`): a gated relation's entry is refused, GZ0714 GatedUnderPsql at
+||| `at` (the psql login's declaration), naming the principal, the relation and the claims its gates read. A psql
+||| caller's claims are its own choice, never a verified token's, so no gate, claim-reading or constant, stands in a
+||| psql entry (the ruling of 14 Dec; Plan's PsqlEntry admits no gate either).
+export
+ungatedEntry : JsonPath -> (principal : DeclPath) -> (relation : QualName) -> (gates : List (Expr {r} [] TyBool)) -> Outcome (gates = [])
+ungatedEntry _ _ _ [] = Done Refl
+ungatedEntry at p q gs@(_ :: _) =
+  Refused (MkNonEmpty (MkRefusal (InDescription at) (ReleaseRefused p q (GatedUnderPsql (keysClaims (map exprKey gs) [])))) [])
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Objects

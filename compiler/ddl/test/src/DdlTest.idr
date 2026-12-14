@@ -44,6 +44,7 @@ import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Locks
 import Grizzle.Migrate.Kinds
 import TestDesc
+import PsqlGateTest
 
 %default total
 -- An object's statements as text.
@@ -284,7 +285,7 @@ authChecks =
 
 runChecks : (0 pg : Pg19Assumed) -> IO ()
 runChecks pg = do
-  let all = checks ++ (inclusionChecks pg) ++ loginChecks ++ keyOrderChecks ++ partsChecks ++ gateChecks ++ authChecks
+  let all = checks ++ (inclusionChecks pg) ++ loginChecks ++ keyOrderChecks ++ partsChecks ++ gateChecks ++ authChecks ++ psqlGateChecks
   case filter (\c => not (snd c)) all of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do
