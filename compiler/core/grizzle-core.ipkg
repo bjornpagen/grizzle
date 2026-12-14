@@ -22,6 +22,12 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Types
         , Grizzle.TypeSpelling
         , Grizzle.Desc.Ast
+        , Grizzle.Desc.Wire.Knot
+        , Grizzle.Desc.Wire.Order
+        , Grizzle.Desc.Wire.Spec
+        , Grizzle.Desc.Wire.Read
+        , Grizzle.Desc.Wire.Write
+        , Grizzle.Desc.Spec
         , Grizzle.Desc.Encode
         , Grizzle.Desc.Decode
         , Grizzle.Desc.History

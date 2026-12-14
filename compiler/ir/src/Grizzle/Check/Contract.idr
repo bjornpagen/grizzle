@@ -14,7 +14,8 @@ import Grizzle.TypeSpelling
 import Grizzle.Json
 import Grizzle.Name
 import Grizzle.Desc.Ast
-import Grizzle.Desc.Encode
+import Grizzle.Desc.Spec
+import Grizzle.Desc.Wire.Write
 import Grizzle.Logical.Claim
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Claims
@@ -28,7 +29,7 @@ str = JString
 qual : QualName -> Json
 qual q = JObject [("schema", str q.schema.schemaText), ("name", str q.name)]
 
--- A set is Desc.Encode's: its elements in the order of their canonical text, each once.
+-- A set is the wire's (setJson): its elements in the order of their canonical text, each once.
 
 originJson : ClaimOrigin -> Json
 originJson (FromToken AtPayload) = JObject [("kind", str "token"), ("at", str "payload")]
@@ -46,10 +47,10 @@ claimJson c = JObject
 rowsJson : CheckedRows s p r -> Json
 rowsJson rows = case rowsView rows of
   AllOf => JObject [("kind", str "all")]
-  Restricted _ e hs => JObject [("kind", str "where"), ("predicate", expr e), ("claims", set (map (str . claimMember . heldSpec) hs))]
+  Restricted _ e hs => JObject [("kind", str "where"), ("predicate", encodeExpr e), ("claims", setJson (map (str . claimMember . heldSpec) hs))]
 
 columnsJson : List (Column s r) -> Json
-columnsJson cs = set (map (str . columnName) cs)
+columnsJson cs = setJson (map (str . columnName) cs)
 
 ruleJson : PolicyRule s p r op -> List (String, Json)
 ruleJson (ReadRule cs u) = [("op", str "read"), ("columns", columnsJson (neToList cs)), ("rows", rowsJson u)]
@@ -65,8 +66,8 @@ principalContract cp p = JObject
   [ ("principal", qual (declName p))
   , ("claims", case principalSlice p of
        Anonymous => JObject [("kind", str "anonymous")]
-       Authenticated hs => JObject [("kind", str "authenticated"), ("held", set (map (claimJson . heldSpec) (neToList hs)))])
-  , ("policies", set (concatMap policyOf (policies cp))) ]
+       Authenticated hs => JObject [("kind", str "authenticated"), ("held", setJson (map (claimJson . heldSpec) (neToList hs)))])
+  , ("policies", setJson (concatMap policyOf (policies cp))) ]
   where
     policyOf : SomePolicy s -> List Json
     policyOf (MkSomePolicy q r _ pol) = case decEqDecl q p of

@@ -1436,13 +1436,6 @@ isExportKind DeclFlow = True
 isExportKind DeclPsqlLogin = False
 isExportKind DeclWatch = False
 
-||| The kinds the emit map names, in desc.ts's order.
-public export
-exportKinds : List DeclKind
-exportKinds =
-  [ DeclSchema, DeclRefinement, DeclEnumeration, DeclSum, DeclRelation, DeclLockGroup, DeclFunction, DeclClaims
-  , DeclQuery, DeclUpdateProgram, DeclPrincipal, DeclLoginRole, DeclEndpoint, DeclFlow, DeclPsqlLogin, DeclWatch ]
-
 ||| A kind's wire text.
 public export
 declKindText : DeclKind -> String

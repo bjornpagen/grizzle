@@ -209,12 +209,12 @@ main = do
         , ("an anonymous principal's every claim leaf is refused GZ0713 at its node",
             refusedExactly (replaceFirst "\"claims\":[\"Org\",\"Session\"]" "\"claims\":[]" text)
                            (map (\p => (p, "GZ0713")) (claimNode :: insertNodes)))
-        , ("a claims field named twice is no description: the reader refuses its set as not canonical",
+        , ("a claims field named twice is no description: the reader refuses the repeat, its set not canonical",
             let twice = replaceFirst sessionFields "[{\"name\":\"sub\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}},{\"name\":\"sub\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}]" text in
-            if decodes twice == "not decoded at $.description.schemas[0].claims[2]" then Right () else Left (decodes twice))
-        , ("a principal naming claims twice is no description: the reader refuses its set as not canonical",
+            if decodes twice == "not decoded at $.description.schemas[0].claims[2].attributes[1]" then Right () else Left (decodes twice))
+        , ("a principal naming claims twice is no description: the reader refuses the repeat, its set not canonical",
             let twice = replaceFirst "\"claims\":[\"Org\",\"Session\"]" "\"claims\":[\"Org\",\"Session\",\"Session\"]" text in
-            if decodes twice == "not decoded at $.description.schemas[0].principals[0]" then Right () else Left (decodes twice))
+            if decodes twice == "not decoded at $.description.schemas[0].principals[0].claims[2]" then Right () else Left (decodes twice))
         , ("a claim's type changing changes its principal's contract, its policies the same",
             case (contractOf "member" text, contractOf "member" (replaceFirst "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}"
                                                                           "{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}" text)) of

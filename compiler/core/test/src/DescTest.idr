@@ -373,8 +373,8 @@ refusals file text t =
         Canonical j => printJson (swapExports j)
         NotCanonical _ _ => text
       d = decodeText swapped
-      t11 = if swapped == text then t10 else check (file ++ ": a set out of order or holding a duplicate is refused at its first element " ++ describe d)
-                  (andB (refusedWith NonCanonical d) (refusedAt [AtKey "emit", AtKey "exports", AtIndex 0] d)) t10
+      t11 = if swapped == text then t10 else check (file ++ ": a set out of order or holding a duplicate is refused at its first element not after the one before it " ++ describe d)
+                  (andB (refusedWith NonCanonical d) (refusedAt [AtKey "emit", AtKey "exports", AtIndex 1] d)) t10
   in t11
 
 -- Only objects take a number. Across nested arrays a scalar still belongs to the nearest enclosing object.
