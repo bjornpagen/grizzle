@@ -1143,24 +1143,40 @@ export const widthBucket = <
 		[count, "int4"]
 	])
 
-type Extremum = <B extends Ordered, V1 extends string = never, V2 extends string = never>(
-	left: Term<B, V1>,
-	right: Arg<NoInfer<B>, V2>
-) => Expr<B, V1 | V2>
+type Extremum = <
+	B extends Ordered,
+	V1 extends string = never,
+	V2 extends string = never,
+	V3 extends string = never
+>(
+	first: Term<B, V1>,
+	second: Arg<NoInfer<B>, V2>,
+	...rest: ReadonlyArray<Arg<NoInfer<B>, V3>>
+) => Expr<B, V1 | V2 | V3>
 
+/**
+ * The engine's least or greatest is of two values (FnLeast, FnGreatest); of more, the left fold of it, so the extremum of
+ * `a, b, c` is the extremum of the extremum of `a, b` and `c`.
+ */
 const extremum =
 	(fn: "least" | "greatest"): Extremum =>
-	(left, right) => {
-		const base = baseOf(left.ty)
-		return apply(fn, base, base, [
-			[left, "poly"],
-			[right, "poly"]
-		])
+	<B extends Ordered, V1 extends string, V2 extends string, V3 extends string>(
+		first: Term<B, V1>,
+		second: Arg<NoInfer<B>, V2>,
+		...rest: ReadonlyArray<Arg<NoInfer<B>, V3>>
+	): Expr<B, V1 | V2 | V3> => {
+		const base = baseOf(first.ty)
+		const pair = (a: Expr<Ty, string> | Host, b: Expr<Ty, string> | Host): Expr<B, V1 | V2 | V3> =>
+			apply(fn, base, base, [
+				[a, "poly"],
+				[b, "poly"]
+			])
+		return rest.reduce<Expr<B, V1 | V2 | V3>>((acc, next) => pair(acc, next), pair(first, second))
 	}
 
-/** The lesser of two values of an ordered type, at their base. */
+/** The least of two or more values of an ordered type, at their base. */
 export const least: Extremum = extremum("least")
-/** The greater of two values of an ordered type, at their base. */
+/** The greatest of two or more values of an ordered type, at their base. */
 export const greatest: Extremum = extremum("greatest")
 
 type TextArg<V extends string> = Arg<Text, V>

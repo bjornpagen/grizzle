@@ -213,3 +213,18 @@ export const routesRefused = {
 	// @ts-expect-error a method is a value
 	methodText: g.route("GET", orderLine, (p) => [p.order, p.line])
 }
+
+export const extrema = {
+	greatestOfThree: g.greatest(va, 1n, g.cast(g.int4, vb)) satisfies g.Expr<
+		g.Prim<"int4">,
+		"a.x" | "b.y"
+	>,
+	leastOfFour: g.least(i4, 2n, 3n, i4) satisfies g.Expr<g.Prim<"int4">, never>
+}
+
+export const extremaRefused = {
+	// @ts-expect-error an extremum of one value
+	ofOne: g.greatest(i4),
+	// @ts-expect-error a later value of another type
+	laterType: g.least(i4, 1n, i8)
+}
