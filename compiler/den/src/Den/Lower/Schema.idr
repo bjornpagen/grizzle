@@ -190,7 +190,7 @@ relations ns =
   , inRoot (ns.relation RRequeue) attemptKey
       (MkNonEmpty root [task, attempt, caller aDue timestamp,
         MkBaseAttribute aNext sha256 (WritingComputed (ExprCompute FnFramedSha256 [ExprRow aAttempt]))])
-  , MkRelation (ns.relation RAdmission) rootKey (DefinitionBase WriteInsertOnly
+  , MkRelation (ns.relation RAdmission) rootKey (DefinitionBase (WriteInsertOnly ClockOwnRows)
       (MkNonEmpty root [caller aOutcome (enum EAdmission), stamped aAt]))
   , inRoot (ns.relation RScope) (MkNonEmpty aRoot [aScope]) (MkNonEmpty root
       [ caller aScope sha256, caller aKind (enum EScopeKind), caller aParent sha256

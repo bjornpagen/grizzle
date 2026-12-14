@@ -87,7 +87,7 @@ requestRelation ns n r h =
                 (WritingComputed (ExprCompute FnFramedSha256 (ExprRow aKind :: map (\f => ExprRow f.name) h.identity)))
       kind = MkBaseAttribute aKind (kindType ns r) WritingCaller
       field = \f => MkBaseAttribute f.name f.type WritingCaller in
-  MkRelation n (MkNonEmpty aRoot []) (DefinitionBase WriteInsertOnly (MkNonEmpty scope (kind :: map field fs)))
+  MkRelation n (MkNonEmpty aRoot []) (DefinitionBase (WriteInsertOnly ClockOwnRows) (MkNonEmpty scope (kind :: map field fs)))
 
 ||| den's request program, `<stem>Request<Root>`: the rows of its relation parameter `requests` (the identity's heading),
 ||| each with its kind stated by den; a root kind of no identity field takes no parameter and requests its one root.
