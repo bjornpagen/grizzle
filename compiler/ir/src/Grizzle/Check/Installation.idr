@@ -18,6 +18,7 @@ import Grizzle.Check.Codebook
 import Grizzle.Desc.History
 import Grizzle.Roster
 import Grizzle.Schema.Env
+import Grizzle.Schema.Names
 import Grizzle.Check.Catalogue
 import Grizzle.Name
 import Grizzle.Logical.Rel
@@ -92,11 +93,12 @@ data Publications : CheckedInstallation -> Type where
 export
 installationPublishes : (i : CheckedInstallation) -> Outcome (Publications i)
 installationPublishes i =
-  let s = installationSchema i in
-  case concatMap (offered s) (declarations (envOf s) KPublication) of
+  case concatMap (offered (installationSchema i)) (declarations (envOf (installationSchema i)) KPublication) of
     [] => Done PublishesNothing
     (x :: xs) => Done (Publishes (MkNonEmpty x xs))
   where
     offered : (s : CheckedSchema) -> Decl (envOf s) KPublication -> List PublishedRelation
     offered s p = case publicationRef s p of
-      (_ ** ref) => map (\(r, u) => Publish r u (publicationDefinition s p) ref) (neToList (publicationRecipients s p))
+      (hd ** MkRelRef q _ keys _) =>
+        let ref = MkPublishedRef q (publishedColumns (spellerOf (rosterNames (envOf s))) hd) keys in
+        map (\(r, u) => Publish r u (publicationDefinition s p) ref) (neToList (publicationRecipients s p))

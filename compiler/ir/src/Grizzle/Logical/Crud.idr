@@ -14,6 +14,7 @@ import Grizzle.Check.Program
 import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
+import Grizzle.Schema.Names
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
@@ -32,9 +33,9 @@ import Grizzle.Logical.Build
 
 ||| A generated program and the principals it serves (those whose policy grants it).
 public export
-record CrudLogical where
+record CrudLogical (0 r : Roster) where
   constructor MkCrudLogical
-  crudProgram : LogicalProgram
+  crudProgram : (LogicalProgram r)
   crudPrincipals : List DeclPath
 
 data Grant = ReadAll | InsertAll
@@ -96,27 +97,27 @@ primaryPositions : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List
 primaryPositions s r = map columnPos (neToList (primaryKey s r))
 
 -- The whole relation as one region (its rows as a set).
-wholeRelation : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Rel [] [] (heading (envOf s) r)
+wholeRelation : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Rel {r = rosterOf (envOf s)} [] [] (heading (envOf s) r)
 wholeRelation s r =
   mkJoin (heading (envOf s) r) (AtomsSnoc AtomsNil (AtomRel (relRef s r))) [] (identityProj {ctx = []} (heading (envOf s) r)) SetHead
 
-listProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome LogicalProgram
+listProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (LogicalProgram (rosterOf (envOf s)))
 listProgram s r = andThen (keyOrder (primaryPositions s r)) (\cols =>
   let byKey = ByColumns cols in
   mapOutcome (\x => ReadLogical (MkReadIR (programAt DeclQuery (declName (envOf s) r) "list") (declAt (envOf s) r) Many []
       (OutNode (heading (envOf s) r) []) (MkNestedPlan x byKey NoChildren) (Paged PageKeyset) [] (declaredScans [declName (envOf s) r])))
     (orderedRoot byKey (wholeRelation s r)))
   where
-    col : Nat -> Outcome (ColOrder (heading (envOf s) r))
+    col : Nat -> Outcome (ColOrder {r = rosterOf (envOf s)} (heading (envOf s) r))
     col p = case lookupColAt (heading (envOf s) r) p of
       ColFound _ c => Done (MkColOrder c Asc)
       ColMissing => ice (PastItsEnd MColumn (SubjectRelation (declName (envOf s) r)))
-    keyOrder : List Nat -> Outcome (NonEmpty (ColOrder (heading (envOf s) r)))
+    keyOrder : List Nat -> Outcome (NonEmpty (ColOrder {r = rosterOf (envOf s)} (heading (envOf s) r)))
     keyOrder [] = ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation (declName (envOf s) r)))
     keyOrder (p :: ps) = andThen (col p) (\c => mapOutcome (MkNonEmpty c) (gatherAll col ps))
 
 -- `attribute = parameter` for each primary key attribute (the parameter named as the attribute).
-keyEqualities : (hd : Heading) -> List Nat -> Outcome (List (Expr [hd] TyBool), List ParamSpec)
+keyEqualities : (hd : (Heading r)) -> List Nat -> Outcome (List (Expr {r} [hd] TyBool), List (ParamSpec r))
 keyEqualities _ [] = Done ([], [])
 keyEqualities hd (k :: ks) = andThen (keyEqualities hd ks) (\(es, ps) => case (lookupColAt hd k, indexList k (attributes hd)) of
   (ColFound t c, Found f) =>
@@ -124,18 +125,18 @@ keyEqualities hd (k :: ks) = andThen (keyEqualities hd ks) (\(es, ps) => case (l
     case applyFn (FnCompare CmpEq t) [MkAnyExpr t (ECol (MkRowIx Z Refl) c), MkAnyExpr t (EParam n t)] of
       Found eq => case asTyped TyBool eq of
         IsTyped b => Done (b :: es, ScalarParam n t :: ps)
-        NotTyped found => ice (Mistyping (NotBool (spellTy found)))
-      Missing => ice (Missed (LookupEquality (spellTy t)))
+        NotTyped found => ice (Mistyping (NotBool (icedTy found)))
+      Missing => ice (Missed (LookupEquality (icedTy t)))
   _ => ice (PastItsEnd MColumn WholeInstallation))
 
-getProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome LogicalProgram
+getProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (LogicalProgram (rosterOf (envOf s)))
 getProgram s r =
   andThen (keyEqualities (heading (envOf s) r) (primaryPositions s r)) (\(sel, ps) =>
       let r0 = mkJoin (heading (envOf s) r) (AtomsSnoc AtomsNil (AtomRel (relRef s r))) sel (identityProj {ctx = []} (heading (envOf s) r)) SetHead in
       mapOutcome (\x => ReadLogical (MkReadIR (programAt DeclQuery (declName (envOf s) r) "get") (declAt (envOf s) r) One ps
         (OutNode (heading (envOf s) r) []) (MkNestedPlan x ByResultKey NoChildren) Unpaged [] noScans)) (orderedRoot ByResultKey r0))
 
-insertProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome LogicalProgram
+insertProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (LogicalProgram (rosterOf (envOf s)))
 insertProgram s r =
   let rel = qualText (declName (envOf s) r)
       op = changeOpOf s r ChangeInsert in
@@ -145,10 +146,10 @@ insertProgram s r =
       let input = mkJoin hin (AtomsSnoc AtomsNil (AtomRows (RowsOfParam "rows") hin)) [] (identityProj {ctx = []} hin) BagHead in
       mapOutcome (\asg => WriteLogical (MkWriteIR (programAt DeclUpdateProgram (declName (envOf s) r) "insert") (declAt (envOf s) r) CallMode
           [RowsParam "rows" hin] [MkStratum (MkChange op (heading (envOf s) r) (relRef s r) hin input [] asg) []] [] [] noScans))
-        (assignmentAt (declAt (envOf s) r) (declName (envOf s) r) InsertingChange [] modes hin (attributes (heading (envOf s) r)))))
+        (assignmentAt (spellerOf (rosterNames (envOf s))) (declAt (envOf s) r) (declName (envOf s) r) InsertingChange [] modes hin (attributes (heading (envOf s) r)))))
   where
     -- Whether the caller writes the attribute (every attribute of the input rows, nothing the database fills).
-    callerWritten : TotalMap String WriteFill -> Attribute -> Bool
+    callerWritten : TotalMap String WriteFill -> Attribute (rosterOf (envOf s)) -> Bool
     callerWritten modes f = case lookupMap (attrNameText (attributeName f)) modes of
       Found md => callerGives md
       Missing => False
@@ -161,7 +162,7 @@ authorNames s =
   ++ map (\d => ((declName (envOf s) d).name, declAt (envOf s) d)) (declarations (envOf s) KUpdate)
 
 -- A generated program's name an author declared too: refused at the author's node, never overwritten or renamed.
-collisions : CheckedSchema -> List (DeclPath, CrudLogical) -> List Refusal
+collisions : CheckedSchema -> List (DeclPath, CrudLogical r) -> List Refusal
 collisions desc generated =
   let names = map (\(MkDeclPath _ q, _) => qualText q) generated in
   map (\(n, at) => MkRefusal (InDescription at) (ReservedName (GeneratedProgram n)))
@@ -169,7 +170,7 @@ collisions desc generated =
 
 ||| The programs every policy grants, with the principals each serves.
 export
-synthesizeCrud : (s : CheckedSchema) -> CheckedPolicies s -> Outcome (List (DeclPath, CrudLogical))
+synthesizeCrud : (s : CheckedSchema) -> CheckedPolicies s -> Outcome (List (DeclPath, CrudLogical (rosterOf (envOf s))))
 synthesizeCrud s pol =
     andThen (gatherAll (grantOf s) (policies pol)) (\gs =>
       andThen (gatherAll reads (grouped s ReadAll gs)) (\rs =>
@@ -179,12 +180,12 @@ synthesizeCrud s pol =
             [] => Done generated
             (x :: xs) => Refused (MkNonEmpty x xs))))
   where
-    reads : (Decl (envOf s) KRelation, List DeclPath) -> Outcome (List CrudLogical)
+    reads : (Decl (envOf s) KRelation, List DeclPath) -> Outcome (List (CrudLogical (rosterOf (envOf s))))
     reads (d, who) = mapOutcome (\(l, g) => [MkCrudLogical l who, MkCrudLogical g who]) (both (listProgram s d) (getProgram s d))
-    inserts : (Decl (envOf s) KRelation, List DeclPath) -> Outcome CrudLogical
+    inserts : (Decl (envOf s) KRelation, List DeclPath) -> Outcome (CrudLogical (rosterOf (envOf s)))
     inserts (d, who) = mapOutcome (\p => MkCrudLogical p who) (insertProgram s d)
 
 ||| The generated programs added to the set (they then take the one pipeline).
 export
-withCrud : LogicalSet -> List (DeclPath, CrudLogical) -> LogicalSet
-withCrud s ps = addPrograms (map (\(_, MkCrudLogical p who) => MkServed p who) ps) s
+withCrud : (ls : LogicalSet) -> List (DeclPath, CrudLogical (SetRoster ls)) -> LogicalSet
+withCrud ls ps = addPrograms ls (map (\(_, MkCrudLogical p who) => MkServed p who) ps)

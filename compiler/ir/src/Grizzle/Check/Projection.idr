@@ -9,7 +9,7 @@ import Grizzle.Base.Collections
 import Grizzle.Encoding.Sha256
 import Grizzle.Types
 import Grizzle.Name
-import Grizzle.Logical.Rel
+import Grizzle.TypeSpelling
 import Grizzle.Desc.Interface
 
 %default total
@@ -17,7 +17,7 @@ import Grizzle.Desc.Interface
 public export
 data Difference
   = MissingColumn String
-  | ChangedType String ScalarTy ScalarTy
+  | ChangedType String TypeSpelling TypeSpelling
   | ChangedKeys
   | ChangedDefinition
   | WrongRecipient
@@ -25,7 +25,7 @@ data Difference
 -- Resolve each key by name in its own heading. Inserting a column before a key changes ordinals, never the key.
 export
 keyNames : PublishedRelation -> Lookup (List (List String))
-keyNames (Publish _ _ _ (MkRelRef _ h ks _)) =
+keyNames (Publish _ _ _ (MkPublishedRef _ h ks)) =
   collect names (neToList ks)
   where
     collect : (a -> Lookup b) -> List a -> Lookup (List b)
@@ -38,13 +38,13 @@ keyNames (Publish _ _ _ (MkRelRef _ h ks _)) =
     names k =
       let ns = neToList k in
       if mapSize (mapFromList (map (\n => (n, ())) ns)) == length ns
-         then collect (\i => mapLookup (attrNameText . attributeName) (indexList i h.attributes)) ns
+         then collect (\i => mapLookup (attrNameText . columnName) (indexList i h)) ns
          else Missing
 
 -- A projection preserves attribute order and exact scalar types, including named refinements and their schema.
-data Columns : List Attribute -> List Attribute -> Type where
+data Columns : List PublishedColumn -> List PublishedColumn -> Type where
   Done : Columns [] ys
-  Keep : (0 same : x = y) -> (0 rest : Columns xs ys) -> Columns (x :: xs) (y :: ys)
+  Keep : (0 same : (x == y) = True) -> (0 rest : Columns xs ys) -> Columns (x :: xs) (y :: ys)
   Skip : (0 rest : Columns xs ys) -> Columns xs (y :: ys)
 
 public export
@@ -52,17 +52,17 @@ data Match : Type -> (0 claim : Type) -> Type where
   Fits : (0 prf : claim) -> Match err claim
   Differs : err -> Match err claim
 
-columns : (xs, ys : List Attribute) -> Match Difference (Columns xs ys)
+columns : (xs, ys : List PublishedColumn) -> Match Difference (Columns xs ys)
 columns [] _ = Fits Done
-columns (x :: _) [] = Differs (MissingColumn (attrNameText x.attributeName))
-columns (MkAttribute n t :: xs) (MkAttribute m u :: ys) = case decEq n m of
-  No _ => case columns (MkAttribute n t :: xs) ys of
+columns (x :: _) [] = Differs (MissingColumn (attrNameText x.columnName))
+columns (x :: xs) (y :: ys) = case checkBool (x.columnName == y.columnName) of
+  IsFalse _ => case columns (x :: xs) ys of
     Fits ok => Fits (Skip ok)
     Differs e => Differs e
-  Yes pn => case decEq t u of
-    No _ => Differs (ChangedType (userNameText n) t u)
-    Yes pt => case columns xs ys of
-      Fits ok => Fits (Keep (rewrite pn in rewrite pt in Refl) ok)
+  IsTrue _ => case checkBool (x == y) of
+    IsFalse _ => Differs (ChangedType (attrNameText x.columnName) x.columnType y.columnType)
+    IsTrue same => case columns xs ys of
+      Fits ok => Fits (Keep same ok)
       Differs e => Differs e
 
 -- The reader may choose any offered key. Order within that key is significant.
@@ -77,10 +77,10 @@ keys _ _ = Differs ChangedKeys
 
 export
 relationOf : PublishedRelation -> QualName
-relationOf (Publish _ _ _ (MkRelRef q _ _ _)) = q
+relationOf (Publish _ _ _ ref) = ref.refName
 
-headingOf : PublishedRelation -> Heading
-headingOf (Publish _ _ _ (MkRelRef _ h _ _)) = h
+headingOf : PublishedRelation -> List PublishedColumn
+headingOf (Publish _ _ _ ref) = ref.refColumns
 
 definitionOf : PublishedRelation -> Digest
 definitionOf (Publish _ _ d _) = d
@@ -94,7 +94,7 @@ data Projection : PublishedRelation -> PublishedRelation -> Type where
   Projects : (0 recipient : publishedTo req = publishedTo pub) ->
              (0 name : relationOf req = relationOf pub) ->
              (0 policy : (definitionOf req == definitionOf pub) = True) ->
-             (0 attrs : Columns (headingOf req).attributes (headingOf pub).attributes) ->
+             (0 attrs : Columns (headingOf req) (headingOf pub)) ->
              (0 unique : Keys (keyNames req) (keyNames pub)) -> Projection req pub
 
 export
@@ -105,7 +105,7 @@ project req pub = case decEq (publishedTo req) (publishedTo pub) of
     No _ => Differs ChangedDefinition
     Yes n => case checkBool (definitionOf req == definitionOf pub) of
       IsFalse _ => Differs ChangedDefinition
-      IsTrue d => case columns (headingOf req).attributes (headingOf pub).attributes of
+      IsTrue d => case columns (headingOf req) (headingOf pub) of
         Differs e => Differs e
         Fits attrs => case keys (keyNames req) (keyNames pub) of
           Differs e => Differs e

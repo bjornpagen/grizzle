@@ -194,13 +194,13 @@ data TypeFacts = TextFacts CheckedText | ByteaFacts CheckedBytea | SomeHandles (
 
 ||| A resolved type: its scalar type, its byte bound and its own text facts.
 public export
-record Typed where
+record Typed (0 r : Roster) where
   constructor MkTyped
-  ty : ScalarTy
+  ty : (ScalarTy r)
   bytes : ByteBound
   facts : TypeFacts
 
-plainTyped : ScalarTy -> Typed
+plainTyped : (ScalarTy r) -> (Typed r)
 plainTyped t = MkTyped t NoByteBound NoFacts
 
 --------------------------------------------------------------------------------
@@ -266,15 +266,15 @@ intervalOf _ = NotInterval
 ||| checked value `[value : base]` with the proof that it reads that value alone (a domain CHECK reads VALUE only), and
 ||| its interval shape (a range of the refinement is admitted only over an interval).
 public export
-data RefinementCheck : ScalarTy -> Type where
+data RefinementCheck : (ScalarTy r) -> Type where
   ValuesUnchecked : RefinementCheck base
   ValuesChecked : TupleCheck (valueHeading base) -> IntervalShape -> RefinementCheck base
 
 -- A refinement as its pass decides it: its base, whether its `=` is value identity, its base's own text facts, and what
 -- it admits of its base's values. Split once decided: the signature into the env, the facts and check into the schema.
-record RefinementEntry where
+record RefinementEntry (0 r : Roster) where
   constructor MkRefinementEntry
-  base : ScalarTy
+  base : ScalarTy r
   identity : Bool
   bytes : ByteBound
   facts : TypeFacts
@@ -290,7 +290,7 @@ data RawOrder : Nat -> Type where
   RUnordered : RawOrder n
   ROrderedBy : Fin n -> RawOrder n
 
-data RawRole : EnvBase -> Nat -> Heading -> ScalarTy -> Type where
+data RawRole : (h : EnvBase) -> Nat -> Heading h.roster -> ScalarTy h.roster -> Type where
   RByCaller : RawRole h n st t
   RAtTransactionTime : RawRole h n st TyTimestamp
   RStampInt8 : RawRole h n st TyInt8
@@ -306,17 +306,17 @@ data RawRole : EnvBase -> Nat -> Heading -> ScalarTy -> Type where
   RReadFromPublisher : RawRole h n st t
   ||| A stamp over a refinement whose base is int8, the column's type that refinement.
   RStampRefined : (d : Fin h.roster.counts.nRefinements) -> (0 base : (index d h.refinements).baseTy = TyInt8)
-               -> RawRole h n st (TyRefinement (index d h.names.refinements).namedName)
+               -> RawRole h n st (TyRefinement (MkSlot d))
 
 -- One column's facts beyond its heading attribute (its name and type).
-record ColEntry (h : EnvBase) (n : Nat) (st : Heading) (t : ScalarTy) where
+record ColEntry (h : EnvBase) (n : Nat) (st : (Heading h.roster)) (t : (ScalarTy h.roster)) where
   constructor MkColEntry
   bytes : ByteBound
   facts : TypeFacts
   role : RawRole h n st t
 
 -- Every column's entry, in heading order, each indexed by its heading attribute's type.
-data Cols : EnvBase -> Nat -> Heading -> List Attribute -> Type where
+data Cols : (h : EnvBase) -> Nat -> Heading h.roster -> List (Attribute h.roster) -> Type where
   ColsNil : Cols h n st []
   ColsCons : ColEntry h n st (attributeTy a) -> Cols h n st as -> Cols h n st (a :: as)
 
@@ -325,7 +325,7 @@ colAt (ColsCons e _) FZ = e
 colAt (ColsCons _ es) (FS j) = colAt es j
 
 -- A relation's arity: its heading's attributes.
-Arity : Heading -> Nat
+Arity : Heading r -> Nat
 Arity h = length (attributes h)
 
 -- A key of a relation of arity n: its columns (slots) in the key's order and the index that enforces it.
@@ -377,12 +377,12 @@ record OverlapKeyed c d where
 
 record RelEntry (hd : EnvBase) where
   constructor MkRelEntry
-  heading : Heading
+  heading : Heading hd.roster
   ||| Every attribute named by its author: a stored, derived or imported relation's columns are its author's names, so
   ||| a column's name is a UserName by this proof (columnName), never a binding row's place.
   0 authored : AllAuthored (attributes heading)
   ||| The columns that are not computed (PostgreSQL computes a generated column from stored columns only, 42P17).
-  stored : Heading
+  stored : Heading hd.roster
   cols : Cols hd (Arity heading) stored (attributes heading)
   inhabited : NonEmpty (Fin (Arity heading))
   ||| Its columns in the order its description writes them, the order its table's columns are created in.
@@ -435,7 +435,7 @@ data RawInclusion : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (Re
           -> RawInclusion h rels us
 
 -- A column of a relation entry at a plane's type, its type proved.
-record PlaneSlot (e : RelEntry h) (t : ScalarTy) where
+record PlaneSlot (e : RelEntry h) (t : (ScalarTy h.roster)) where
   constructor MkPlaneSlot
   slot : Fin (Arity e.heading)
   0 typed : attributeTy (atSlot (attributes e.heading) slot) = t
@@ -446,12 +446,12 @@ data RawOrdering : RelEntry h -> Type where
   RCounted : RawOrdering e
 
 -- A fold's step over its member's entry: one per member (count), or a value at the plane's type.
-data RawStep : RelEntry h -> MonoidDesc -> ScalarTy -> Type where
+data RawStep : RelEntry h -> MonoidDesc -> (ScalarTy h.roster) -> Type where
   RStepOne : RawStep e MonoidCount t
   RStepValue : (0 reads : ReadsValue m) -> PlaneSlot e t -> RawStep e m t
 
 -- A fold's running values on its member's entry: none, or (before, after) at the plane's type.
-data RawPair : RelEntry h -> ScalarTy -> Type where
+data RawPair : RelEntry h -> (ScalarTy h.roster) -> Type where
   RPairNone : RawPair e t
   RPairOf : (before : PlaneSlot e t) -> (after : PlaneSlot e t) -> RawPair e t
 
@@ -477,7 +477,7 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
   ||| A fold over its family (a sequence constraint) by its monoid over its plane's type: its step and pair over the
   ||| member, its end over the owner, every accumulator at the plane's type.
   RFold : (family : Fin h.roster.counts.nConstraints) -> (member : Fin h.roster.counts.nRelations) -> (owner : Fin h.roster.counts.nRelations)
-       -> (monoid : MonoidDesc) -> (plane : ScalarTy) -> Carries monoid plane
+       -> (monoid : MonoidDesc) -> (plane : ScalarTy h.roster) -> Carries monoid plane
        -> RawStep (index member rels) monoid plane -> RawPair (index member rels) plane -> PlaneSlot (index owner rels) plane
        -> RawConstraint h rels us
 
@@ -494,9 +494,9 @@ data GroupRetention : Type where
   GroupErasable : (identity : QualName) -> (at : Nat) -> (by : Name) -> GroupRetention
 
 public export
-record LockGroupEntry where
+record LockGroupEntry (0 r : Roster) where
   constructor MkLockGroupEntry
-  key : NonEmpty (String, ScalarTy)
+  key : NonEmpty (String, ScalarTy r)
   firstInsert : FirstInsert
   locking : Locking
   retention : GroupRetention
@@ -561,11 +561,10 @@ record PublicationEntry (h : EnvBase) (rels : Vect h.roster.counts.nRelations (R
 ||| A sum decided: its tags enumeration (its name and order: each arm's tag is one of its values, each value tags exactly
 ||| one arm) and its arms in that enumeration's order, each its tag and its fields' resolved types.
 public export
-record SumFact where
+record SumFact (0 r : Roster) where
   constructor MkSumFact
-  tags : QualName
-  order : OrderState
-  arms : NonEmpty (Name, List (Name, Typed))
+  tags : Slot r KEnum
+  arms : NonEmpty (Name, List (Name, Typed r))
 
 ||| The checked schema: one catalogue of every declaration over its slots. Its constructor is private; only
 ||| checkSchema mints one.
@@ -579,11 +578,11 @@ record CheckedSchema where
   refinementChecks : PerVect (\g => RefinementCheck g.baseTy) envBase.refinements
   ||| Each sum's tags enumeration and its arms in that enumeration's order, with their fields' resolved types (a text's bound
   ||| and patterns, a bytea's facts), which the cell's arm composites are typed by; the env holds their scalar types.
-  sumFacts : Vect envBase.roster.counts.nSums SumFact
+  sumFacts : Vect envBase.roster.counts.nSums (SumFact envBase.roster)
   relations : Vect envBase.roster.counts.nRelations (RelEntry envBase)
   uniques : PerRel envBase relations
   constraints : Vect envBase.roster.counts.nConstraints (ConstraintEntry envBase relations uniques)
-  lockGroups : Vect envBase.roster.counts.nLockGroups LockGroupEntry
+  lockGroups : Vect envBase.roster.counts.nLockGroups (LockGroupEntry envBase.roster)
   principals : Vect envBase.roster.counts.nPrincipals (PrincipalEntry envBase.roster.counts)
   logins : Vect envBase.roster.counts.nLogins (LoginEntry envBase.roster.counts)
   psqlLogins : Vect envBase.roster.counts.nPsqlLogins (PsqlEntry envBase.roster.counts)
@@ -591,7 +590,7 @@ record CheckedSchema where
   publications : Vect envBase.roster.counts.nPublications (PublicationEntry envBase relations)
   exported : List (RawExport envBase.roster.counts)
   ||| The term typer's view of the declared types, functions and claims, built once by the check.
-  resolver : TypeResolver
+  resolver : (TypeResolver envBase.roster)
   ||| The entry's assumption that the installation runs PostgreSQL 19.0, whence every axiom the catalogue relies on.
   0 assumed : Pg19Assumed
 
@@ -600,14 +599,9 @@ export
 0 schemaAxiom : (s : CheckedSchema) -> (a : PgAxiomId) -> Holds a
 schemaAxiom s a = axiomHolds s.assumed a
 
-||| The catalogue's types, functions and claims as Logical.Typing reads them: the resolver the check typed every term
-||| with, so a later pass (Logical.Build) types against exactly the checker's view, never a second walk.
-export
-typeResolver : CheckedSchema -> TypeResolver
-typeResolver s = s.resolver
 
 -- A relation's signature, read off its entry: its heading, stored sub-heading and equality keys (primary first).
-relSigOf : RelEntry h -> RelSig
+relSigOf : RelEntry h -> RelSig h.roster
 relSigOf e = MkRelSig e.heading e.stored (MkNonEmpty e.primary (map (\kd => (fst kd).columns) e.declared))
 
 ||| The checked schema's env: its base and every relation's signature. Declarations of the catalogue are declarations of
@@ -615,6 +609,12 @@ relSigOf e = MkRelSig e.heading e.stored (MkNonEmpty e.primary (map (\kd => (fst
 export
 envOf : CheckedSchema -> SchemaEnv
 envOf s = MkSchemaEnv s.envBase (map relSigOf s.relations)
+
+||| The catalogue's types, functions and claims as Logical.Typing reads them: the resolver the check typed every term
+||| with, so a later pass (Logical.Build) types against exactly the checker's view, never a second walk.
+export
+typeResolver : (s : CheckedSchema) -> TypeResolver (rosterOf (envOf s))
+typeResolver s = CheckedSchema.resolver s
 
 -- A declaration of the catalogue by its kind's slot.
 slotDecl : {0 s : CheckedSchema} -> Fin (countOf s.envBase.roster.counts k) -> Decl (envOf s) k
@@ -677,7 +677,7 @@ export
 Eq (Column s r) where
   a == b = case decEq a b of { Yes _ => True; No _ => False }
 
-attributeAt : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> Attribute
+attributeAt : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> (Attribute (rosterOf (envOf s)))
 attributeAt s (MkColumn r j) = atSlot (attributes (relEntry s r).heading) j
 
 -- The attribute at a slot of an authored list is authored.
@@ -695,7 +695,7 @@ columnName : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s
 columnName s c = authoredName (attributeAt s c) (columnAuthored s c)
 
 export
-columnType : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> ScalarTy
+columnType : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> (ScalarTy (rosterOf (envOf s)))
 columnType s c = attributeTy (attributeAt s c)
 
 ||| A column's position in its relation's heading: the one position space (Logical's ColIx, every probe and print).
@@ -717,7 +717,7 @@ columnFacts : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column 
 columnFacts s c = (entryAt s c).facts
 
 export
-refinementBaseTy : (s : CheckedSchema) -> Decl (envOf s) KRefinement -> ScalarTy
+refinementBaseTy : (s : CheckedSchema) -> Decl (envOf s) KRefinement -> (ScalarTy (rosterOf (envOf s)))
 refinementBaseTy s d = (index (slotIn d) s.envBase.refinements).baseTy
 
 ||| What a refinement admits of its base's values: its typed predicate, or every value.
@@ -728,15 +728,15 @@ refinementCheck s d = perAt s.refinementChecks (slotIn d)
 ||| The domain a stamp holds, decided from its column's type: microseconds since the Unix epoch on the database's clock,
 ||| int8, or a refinement whose base is int8 (QTI's microsecond time refinement), named by the refinement the proof holds.
 public export
-data StampDomain : (s : CheckedSchema) -> ScalarTy -> Type where
+data StampDomain : (s : CheckedSchema) -> (ScalarTy (rosterOf (envOf s))) -> Type where
   MicrosInt8 : StampDomain s TyInt8
   MicrosRefined : (d : Decl (envOf s) KRefinement) -> (0 base : refinementBaseTy s d = TyInt8)
-               -> StampDomain s (TyRefinement (declName (envOf s) d))
+               -> StampDomain s (TyRefinement d.declSlot)
 
 ||| How a column gets its value, indexed by the column's type: a transaction time is a timestamp by construction.
 ||| A computed column's term, typed at exactly the column's type over the stored heading (N-COMPUTED's RowTerm).
 public export
-ComputedTerm : (s : CheckedSchema) -> Decl (envOf s) KRelation -> ScalarTy -> Type
+ComputedTerm : (s : CheckedSchema) -> Decl (envOf s) KRelation -> (ScalarTy (rosterOf (envOf s))) -> Type
 ComputedTerm s r t = RowTerm (storedHeading (envOf s) r) t
 
 ||| A position's order: none may share a group, or by a column.
@@ -753,7 +753,7 @@ record PositionSpec (s : CheckedSchema) (r : Decl (envOf s) KRelation) where
   order : PositionOrder s r
 
 public export
-data ColumnRole : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> ScalarTy -> Type where
+data ColumnRole : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> (ScalarTy (rosterOf (envOf s))) -> Type where
   ByCaller : ColumnRole s r t
   AtTransactionTime : ColumnRole s r TyTimestamp
   ||| A stamp (N-TEMPORAL's Check.Schema.Stamp decides its clock and source): microseconds since the Unix epoch on
@@ -770,18 +770,18 @@ data ColumnRole : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Scala
   ReadFromPublisher : ColumnRole s r t
 
 stampRefined : (s : CheckedSchema) -> (d : Fin s.envBase.roster.counts.nRefinements) -> (0 base : (index d s.envBase.refinements).baseTy = TyInt8)
-            -> StampDomain s (TyRefinement (index d s.envBase.names.refinements).namedName)
+            -> StampDomain s (TyRefinement (MkSlot d))
 stampRefined s d base = MicrosRefined (slotDecl {k = KRefinement} d) base
 
 -- A term over the relation's entry's stored heading, over the env's.
-computedAt : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> RowTerm (relEntry s r).stored t -> ComputedTerm s r t
+computedAt : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> {0 t : ScalarTy (rosterOf (envOf s))} -> RowTerm (relEntry s r).stored t -> ComputedTerm s r t
 computedAt s r rt = rewrite storedIs s r in rt
 
 -- A predicate over the relation's entry's heading, over the env's.
 tupleAt : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> TupleCheck (relEntry s r).heading -> TupleCheck (heading (envOf s) r)
 tupleAt s r t = rewrite headingIs s r in t
 
-roleOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> RawRole s.envBase (Arity (relEntry s r).heading) (relEntry s r).stored t -> ColumnRole s r t
+roleOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> {0 t : ScalarTy (rosterOf (envOf s))} -> RawRole s.envBase (Arity (relEntry s r).heading) (relEntry s r).stored t -> ColumnRole s r t
 roleOf _ _ RByCaller = ByCaller
 roleOf _ _ RAtTransactionTime = AtTransactionTime
 roleOf _ _ RStampInt8 = ClockStamp MicrosInt8
@@ -1005,12 +1005,12 @@ lockGroup s r = case definition s r of
   DerivedBody _ => Missing
   ImportedFrom _ => Missing
 
-lockGroupEntry : (s : CheckedSchema) -> Decl (envOf s) KLockGroup -> LockGroupEntry
+lockGroupEntry : (s : CheckedSchema) -> Decl (envOf s) KLockGroup -> LockGroupEntry (rosterOf (envOf s))
 lockGroupEntry s g = index (slotIn g) s.lockGroups
 
 ||| A lock group's key types, in its order.
 export
-groupKey : (s : CheckedSchema) -> Decl (envOf s) KLockGroup -> NonEmpty ScalarTy
+groupKey : (s : CheckedSchema) -> Decl (envOf s) KLockGroup -> NonEmpty (ScalarTy (rosterOf (envOf s)))
 groupKey s g = neMap (\(_, t) => t) (lockGroupEntry s g).key
 
 export
@@ -1215,7 +1215,7 @@ record CheckedFold (s : CheckedSchema) where
   member : Decl (envOf s) KRelation
   owner : Decl (envOf s) KRelation
   monoid : MonoidDesc
-  plane : ScalarTy
+  plane : (ScalarTy r)
   admits : Carries monoid plane
   step : FoldStep s member monoid
   pair : FoldPair s member
@@ -1354,18 +1354,18 @@ refinementFacts s d = index (slotIn d) s.refinementFacts
 ||| A sum's arms in its tags enumeration's order, each its tag and its fields with their resolved types (a text's bound
 ||| and patterns, a bytea's facts), which the cell's arm composites are typed by.
 export
-sumArmFields : (s : CheckedSchema) -> Decl (envOf s) KSum -> NonEmpty (Name, List (Name, Typed))
+sumArmFields : (s : CheckedSchema) -> Decl (envOf s) KSum -> NonEmpty (Name, List (Name, (Typed (rosterOf (envOf s)))))
 sumArmFields s d = (index (slotIn d) s.sumFacts).arms
 
 ||| A sum's tags enumeration: each arm's tag is one of its values, and the cell's tag is that value's code.
 export
-sumTags : (s : CheckedSchema) -> Decl (envOf s) KSum -> QualName
-sumTags s d = (index (slotIn d) s.sumFacts).tags
+sumTags : (s : CheckedSchema) -> Decl (envOf s) KSum -> Decl (envOf s) KEnum
+sumTags s d = MkDecl (index (slotIn d) s.sumFacts).tags
 
 ||| The type of a sum's tag (`sumTag`): its tags enumeration.
 export
-sumTagTy : (s : CheckedSchema) -> Decl (envOf s) KSum -> ScalarTy
-sumTagTy s d = let f = index (slotIn d) s.sumFacts in TyEnum f.tags f.order
+sumTagTy : (s : CheckedSchema) -> Decl (envOf s) KSum -> (ScalarTy (rosterOf (envOf s)))
+sumTagTy s d = TyEnum (index (slotIn d) s.sumFacts).tags
 
 --------------------------------------------------------------------------------
 -- Principals and logins
@@ -1455,7 +1455,7 @@ publicationKeys s p =
 
 ||| The very key positions hashed by the checker, in this publication's heading.
 export
-publicationRef : (s : CheckedSchema) -> Decl (envOf s) KPublication -> (hd : Heading ** RelRef hd)
+publicationRef : (s : CheckedSchema) -> Decl (envOf s) KPublication -> (hd : (Heading (rosterOf (envOf s))) ** RelRef hd)
 publicationRef s p =
   let e = index (slotIn p) s.publications
       hd = MkHeading (map (atSlot (index e.relation s.relations).heading.attributes) (neToList e.projected)) e.ordered in
@@ -1746,17 +1746,33 @@ nameRefusals ax d layers =
 --------------------------------------------------------------------------------
 
 -- The declarations a type resolves against.
-record TypeNames where
+record TypeNames (0 r : Roster) where
   constructor MkTypeNames
   declared : Declarations
   refinements : List RefinementDesc
   enumerations : List (Layered EnumerationDesc)
+  ||| The roster's speller (each slot's name, each enumeration's order).
+  spell : RosterSpell r
+  ||| A declaration's slot by its kind and its number in the check's index, bounded by the roster.
+  slotAt : (k : SlotKind) -> Nat -> Outcome (Slot r k)
+  ||| A range over a refinement, where the roster records it as ranging over the base.
+  refinedRange : Slot r KRefinement -> RangeBase -> Lookup (RangeTy r)
+  ||| A refinement's range as the roster records it.
+  refinementRange : Slot r KRefinement -> RefinementRange
+
   ||| The entry's assumption that the installation runs PostgreSQL 19.0, whence every axiom a type relies on.
   0 assumed : Pg19Assumed
 
+-- The type names of a roster and its names.
+typeNamesFor : (ro : Roster) -> KindTables ro.counts Named -> Declarations -> List RefinementDesc -> List (Layered EnumerationDesc)
+            -> (0 _ : Pg19Assumed) -> TypeNames ro
+typeNamesFor ro names ds refs enums pg =
+  MkTypeNames ds refs enums (spellerOf (MkRosterNames ro names)) (\k, i => mapOutcome MkSlot (finOf (countOf ro.counts k) i))
+    (rangeRefined ro) (refinementRangeOf ro) pg
 
 
-kindTy : ScalarKind -> ScalarTy
+
+kindTy : ScalarKind -> (ScalarTy r)
 kindTy ScalarBool = TyBool
 kindTy ScalarInt2 = TyInt2
 kindTy ScalarInt4 = TyInt4
@@ -1795,7 +1811,7 @@ checkedPatterns ax p pats = outcomes (map one (indexed pats))
         PatternTooCostly n past => Refused (MkNonEmpty (refuseAt at (PatternTooCostly pat.source (PastCompileBudget n past))) [])
 
 -- A declared type by its reference, refused at `p` when no declaration of the kind has the name.
-known : TypeNames -> JsonPath -> DeclKind -> Name -> Outcome Declared
+known : TypeNames r -> JsonPath -> DeclKind -> Name -> Outcome Declared
 known sc p k n = case lookupKind k n.text sc.declared of
   Found d => Done d
   Missing => Refused (MkNonEmpty (refuseAt p (UnknownDeclaration k n.text NoNearest)) [])
@@ -1811,7 +1827,7 @@ fixedAt _ p pr sc =
 
 -- A vector type, refused at its node where pgvector's bound fails.
 export
-vectorAt : (0 _ : Holds AxTypeLimits) -> JsonPath -> Integer -> Outcome ScalarTy
+vectorAt : (0 _ : Holds AxTypeLimits) -> JsonPath -> Integer -> Outcome (ScalarTy r)
 vectorAt _ p d =
   let refused = Refused (MkNonEmpty (refuseAt p (VectorDimensionsOutOfRange d)) []) in
   if andB (1 <= d) (d <= cast pgVectorMaxDimensions)
@@ -1828,7 +1844,7 @@ descRangeBase (TypeScalar ScalarTimestamp) = IsRangeBase RangeTimestamp
 descRangeBase (TypeNumeric PrecisionAny) = IsRangeBase RangeNumeric
 descRangeBase _ = NotRangeBase
 
-typeOf : TypeNames -> JsonPath -> TypeDesc -> Outcome Typed
+typeOf : TypeNames r -> JsonPath -> TypeDesc -> Outcome (Typed r)
 typeOf _ _ (TypeScalar k) = Done (plainTyped (kindTy k))
 typeOf _ _ (TypeNumeric PrecisionAny) = Done (plainTyped (TyNumeric NumericAny))
 typeOf _ _ (TypeNumeric PrecisionIntegral) = Done (plainTyped (TyNumeric NumericIntegral))
@@ -1841,15 +1857,15 @@ typeOf sc p (TypeRange e) =
     mapOutcome (plainTyped . TyRange) (rangeOverOf x.ty)))
   where
     -- A range's endpoint: a type PostgreSQL ranges, or a refinement over one (its base carried); else refused at it.
-    rangeOverOf : ScalarTy -> Outcome RangeOver
-    rangeOverOf t@(TyRefinement q) = case refinementNamed q.name sc.refinements of
-      Found r => case descRangeBase r.base of
-        IsRangeBase rb => Done (OverRefined q rb)
-        NotRangeBase => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellTy t))) [])
-      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
+    rangeOverOf : ScalarTy r -> Outcome (RangeTy r)
+    rangeOverOf t@(TyRefinement q) = case sc.refinementRange q of
+      RangesOver rb => case sc.refinedRange q rb of
+        Found o => Done o
+        Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement (sc.spell.slotName q))))
+      NotRangeable => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellIn sc.spell t))) [])
     rangeOverOf t = case rangeBaseOfTy t of
-      IsRangeBase rb => Done (OverBase rb)
-      NotRangeBase => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellTy t))) [])
+      IsRangeBase rb => Done (RangeBuiltin rb)
+      NotRangeBase => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellIn sc.spell t))) [])
 
     -- A range over a refinement is admitted only where its predicate is an interval of its value.
     rangeOver : TypeDesc -> Outcome ()
@@ -1865,22 +1881,17 @@ typeOf tn p (TypeVector d) = mapOutcome plainTyped (vectorAt (axiomHolds tn.assu
 typeOf _ _ t@(TypeBytea _ c) = let b = boundOfDesc t in Done (MkTyped TyBytea b (ByteaFacts (MkCheckedBytea b c)))
 typeOf _ _ (TypeSearch c) = Done (plainTyped (TySearch c))
 typeOf sc p (TypeRefinement n) =
-  mapOutcome (\d => MkTyped (TyRefinement (MkQualName d.dLayer n.text))
-                            (case refinementNamed n.text sc.refinements of { Found r => boundOfDesc r.base; Missing => NoByteBound })
-                            NoFacts)
-             (known sc p DeclRefinement n)
-typeOf sc p (TypeSum n) = mapOutcome (\d => plainTyped (TySum (MkQualName d.dLayer n.text))) (known sc p DeclSum n)
+  andThen (known sc p DeclRefinement n) (\d => mapOutcome (\q => MkTyped (TyRefinement q)
+                            (case refinementNamed n.text sc.refinements of { Found rd => boundOfDesc rd.base; Missing => NoByteBound })
+                            NoFacts) (sc.slotAt KRefinement d.dSlot))
+typeOf sc p (TypeSum n) = andThen (known sc p DeclSum n) (\d => mapOutcome (plainTyped . TySum) (sc.slotAt KSum d.dSlot))
 typeOf sc p (TypeEnum n only) =
-  mapOutcome (\d => MkTyped (TyEnum (MkQualName d.dLayer n.text) (orderOf d)) NoByteBound (handles only)) (known sc p DeclEnumeration n)
+  andThen (known sc p DeclEnumeration n) (\d => mapOutcome (\q => MkTyped (TyEnum q) NoByteBound (handles only)) (sc.slotAt KEnum d.dSlot))
   where
     handles : EnumSubsetDesc -> TypeFacts
     handles SubsetEvery = NoFacts
     handles (SubsetSome vs) = SomeHandles (neMap (.text) vs)
-    orderOf : Declared -> OrderState
-    orderOf d = case indexList d.dSlot sc.enumerations of
-      Found e => case e.lDesc.values of { ValuesOrdered _ => Ordered; ValuesUnordered _ => Unordered }
-      Missing => Unordered
-typeOf sc p (TypeSet n) = mapOutcome (\d => plainTyped (TySet (MkQualName d.dLayer n.text))) (known sc p DeclEnumeration n)
+typeOf sc p (TypeSet n) = andThen (known sc p DeclEnumeration n) (\d => mapOutcome (plainTyped . TySet) (sc.slotAt KEnum d.dSlot))
 
 --------------------------------------------------------------------------------
 -- Equality as identity, types compared (a refinement type by its base)
@@ -1999,26 +2010,26 @@ typeWithin rs f t =
       _ => False
 
 -- Attributes each named by its author, the proof erased.
-record AuthoredAttrs where
+record AuthoredAttrs (0 r : Roster) where
   constructor MkAuthoredAttrs
-  attrs : List Attribute
+  attrs : List (Attribute r)
   0 authored : AllAuthored attrs
 
 -- A heading each of whose attributes its author named, the proof erased.
-record AuthoredHeading where
+record AuthoredHeading (0 r : Roster) where
   constructor MkAuthoredHeading
-  heading : Heading
+  heading : (Heading r)
   0 authored : AllAuthored (attributes heading)
 
 -- Attributes of names the checker refuses unless each is an author's name (Missing where one is not).
-attributesNamed : List (String, ScalarTy) -> Lookup AuthoredAttrs
+attributesNamed : List (String, ScalarTy r) -> Lookup (AuthoredAttrs r)
 attributesNamed [] = Found (MkAuthoredAttrs [] EachNone)
 attributesNamed ((n, t) :: rest) = case (userName n, attributesNamed rest) of
   (IsUserName u, Found (MkAuthoredAttrs as p)) => Found (MkAuthoredAttrs (MkAttribute (Authored u) t :: as) (EachThen IsAuthoredAttr p))
   _ => Missing
 
 -- Attributes with their scalar types, in order; Missing where one's type does not resolve (refused at its node).
-typedAttrsWith : (TypeDesc -> Outcome ScalarTy) -> List AttributeDesc -> Lookup (List (String, ScalarTy))
+typedAttrsWith : (TypeDesc -> Outcome (ScalarTy r)) -> List AttributeDesc -> Lookup (List (String, (ScalarTy r)))
 typedAttrsWith _ [] = Found []
 typedAttrsWith sc (a :: as) = case (sc a.type, typedAttrsWith sc as) of
   (Done t, Found ts) => Found ((a.name.text, t) :: ts)
@@ -2026,22 +2037,22 @@ typedAttrsWith sc (a :: as) = case (sc a.type, typedAttrsWith sc as) of
 
 -- A sum's arms in their order, each tag with its typed fields: the one decision both the typer's resolver and the
 -- catalogue's sum table read.
-sumArmsWith : (TypeDesc -> Outcome ScalarTy) -> SumTypeDesc -> Lookup (NonEmpty (String, List (String, ScalarTy)))
+sumArmsWith : (TypeDesc -> Outcome (ScalarTy r)) -> SumTypeDesc -> Lookup (NonEmpty (String, List (String, (ScalarTy r))))
 sumArmsWith sc d = case d.arms of
   MkNonEmpty a0 as0 => case (arm a0, arms as0) of
     (Found a, Found as) => Found (MkNonEmpty a as)
     _ => Missing
   where
-    arm : SumArmDesc -> Lookup (String, List (String, ScalarTy))
+    arm : SumArmDesc -> Lookup (String, List (String, (ScalarTy r)))
     arm x = mapLookup (\fs => (x.tag.text, fs)) (typedAttrsWith sc x.attributes)
-    arms : List SumArmDesc -> Lookup (List (String, List (String, ScalarTy)))
+    arms : List SumArmDesc -> Lookup (List (String, List (String, (ScalarTy r))))
     arms [] = Found []
     arms (x :: xs) = case (arm x, arms xs) of
       (Found a, Found as) => Found (a :: as)
       _ => Missing
 
 -- A sum's tags: the enumeration a sum names, its layer and its values in order.
-tagsEnumOf : TypeNames -> Name -> Lookup (QualName, NonEmpty Name, OrderState)
+tagsEnumOf : TypeNames r -> Name -> Lookup (QualName, NonEmpty Name, OrderState)
 tagsEnumOf sc n = case lookupKind DeclEnumeration n.text sc.declared of
   Found d => case indexList d.dSlot sc.enumerations of
     Found e => Found (case e.lDesc.values of
@@ -2055,14 +2066,14 @@ tagsEnumOf sc n = case lookupKind DeclEnumeration n.text sc.declared of
 -- of it no arm is tagged by (SumTagWithoutArm); at the arm: a tag that is no value of it (SumArmNotATag), a tag given
 -- twice (SumArmRepeated), a field named `tag`, the name the value's arm is read by on the wire (SumFieldNamedTag),
 -- and an arm's own check, which the cell's domain does not state yet.
-sumEntryOf : TypeNames -> Layered SumTypeDesc -> Outcome SumFact
+sumEntryOf : TypeNames r -> Layered SumTypeDesc -> Outcome (SumFact r)
 sumEntryOf sc x =
-  andThen (known sc (x.lPath ++ [AtKey "tags"]) DeclEnumeration x.lDesc.tags) (\_ => case tagsEnumOf sc x.lDesc.tags of
-    Found (tq, labels, order) => decided tq labels order
-    Missing => ice (Missed (LookupDecl (MkDeclPath DeclEnumeration (MkQualName x.lLayer x.lDesc.tags.text)))))
+  andThen (known sc (x.lPath ++ [AtKey "tags"]) DeclEnumeration x.lDesc.tags) (\td => andThen (sc.slotAt KEnum td.dSlot) (\ts => case tagsEnumOf sc x.lDesc.tags of
+    Found (tq, labels, _) => decided ts tq labels
+    Missing => ice (Missed (LookupDecl (MkDeclPath DeclEnumeration (MkQualName x.lLayer x.lDesc.tags.text))))))
   where
-    decided : QualName -> NonEmpty Name -> OrderState -> Outcome SumFact
-    decided tq labels order =
+    decided : Slot r KEnum -> QualName -> NonEmpty Name -> Outcome (SumFact r)
+    decided ts tq labels =
       let q = MkQualName x.lLayer x.lDesc.name.text
           arms = indexed (neToList x.lDesc.arms)
           armAt = \j => x.lPath ++ [AtKey "arms", AtIndex j]
@@ -2090,12 +2101,12 @@ sumEntryOf sc x =
             Missing => ice (Missed (LookupMember MArm (SubjectDecl (MkDeclPath DeclSum q))))
           MkNonEmpty l0 ls = labels
       in closeWith (refusing (strange ++ armless ++ repeated ++ named ++ checked))
-           (andThen (ofLabel l0) (\h => mapOutcome (\t => MkSumFact tq order (MkNonEmpty h t)) (outcomes (map ofLabel ls))))
+           (andThen (ofLabel l0) (\h => mapOutcome (\t => MkSumFact ts (MkNonEmpty h t)) (outcomes (map ofLabel ls))))
 
 -- A claims declaration decided: each field's type at its node, its names the checked UserNames the name rules admitted
 -- (refused there, so here a name that is none is an internal error), and its origin. Its fields are a set the reader
 -- holds canonical (strictly ascending), so no field is named twice.
-claimsEntryOf : TypeNames -> Layered ClaimsDesc -> Outcome ClaimsEntry
+claimsEntryOf : TypeNames r -> Layered ClaimsDesc -> Outcome (ClaimsEntry r)
 claimsEntryOf tn (MkLayered layer p d) =
   case (outcomes (map field (neIndexed d.attributes)), asUser d.name.text) of
     (Done (f :: fs), Found u) => Done (MkClaimsEntry u (MkNonEmpty f fs) (originOf d.source))
@@ -2104,16 +2115,16 @@ claimsEntryOf tn (MkLayered layer p d) =
     (Refused rs, _) => Refused rs
     (Internal e, _) => Internal e
   where
-    field : (Nat, AttributeDesc) -> Outcome ClaimFieldEntry
+    field : (Nat, AttributeDesc) -> Outcome (ClaimFieldEntry r)
     field (k, a) =
       let at = p ++ [AtKey "attributes", AtIndex k, AtKey "type"] in
       andThen (typeOf tn at a.type) (\t => case asUser a.name.text of
         Missing => ice (Unadmitted (AdmittedName (SubjectNode at)))
         -- a claim of a refinement type compares by its base's operator; any other by its own
         Found u => case t.ty of
-          TyRefinement q => case refinementNamed q.name tn.refinements of
-            Found r => mapOutcome (\b => MkClaimFieldEntry u t.ty b.ty) (typeOf tn at r.base)
-            Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
+          TyRefinement q => case refinementNamed (tn.spell.slotName q).name tn.refinements of
+            Found rd => mapOutcome (\b => MkClaimFieldEntry u t.ty b.ty) (typeOf tn at rd.base)
+            Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement (tn.spell.slotName q))))
           other => Done (MkClaimFieldEntry u other other))
     originOf : ClaimsSourceDesc -> ClaimOrigin
     originOf (SourceToken AtPayload) = FromToken AtPayload
@@ -2121,9 +2132,9 @@ claimsEntryOf tn (MkLayered layer p d) =
     originOf SourceAttested = FromAttested
 
 -- The typer's resolver at check time, over the descriptions' types: every name it resolves is one the header declared.
-checkResolver : TypeNames -> List (Layered LockGroupDesc) -> List (Layered SumTypeDesc) -> List (Layered FnDesc) -> List (Layered RelationDesc)
-             -> TypeResolver
-checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function constant (declaredNameIn tn.declared)
+checkResolver : TypeNames r -> List (Layered LockGroupDesc) -> List (Layered SumTypeDesc) -> List (Layered FnDesc) -> List (Layered RelationDesc)
+             -> (TypeResolver r)
+checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function constant (declaredNameIn tn.declared) tn.spell
   where
     -- a refinement an erasable group names its identity reads at no base (Typing's Widening)
     widening : Name -> SchemaName -> Widening
@@ -2138,30 +2149,37 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
           Found d => d.dLayer == layer
           Missing => False
 
-    scalar : TypeDesc -> Outcome ScalarTy
+    slotL : (k : SlotKind) -> Nat -> Lookup (Slot r k)
+    slotL k i = case tn.slotAt k i of
+      Done sl => Found sl
+      _ => Missing
+
+    scalar : TypeDesc -> Outcome (ScalarTy r)
     scalar t = mapOutcome (.ty) (typeOf tn [] t)
 
-    typedAttrs : List AttributeDesc -> Lookup (List (String, ScalarTy))
+    typedAttrs : List AttributeDesc -> Lookup (List (String, (ScalarTy r)))
     typedAttrs = typedAttrsWith scalar
 
-    entry : String -> Lookup TypeEntry
+    entry : String -> Lookup (TypeEntry r)
     entry n = case lookupKind DeclRefinement n tn.declared of
       Found d => case refinementNamed n tn.refinements of
         Found r => case scalar r.base of
-          Done b => Found (RefinementType d.dLayer (baseIdentity r.base) b (widening r.name d.dLayer))
+          Done b => mapLookup (\sl => RefinementType sl (baseIdentity r.base) b (widening r.name d.dLayer)) (slotL KRefinement d.dSlot)
           _ => Missing
         Missing => Missing
       Missing => case lookupKind DeclEnumeration n tn.declared of
         Found d => case indexList d.dSlot tn.enumerations of
-          Found e => Found (EnumType d.dLayer (case e.lDesc.values of { ValuesOrdered _ => Ordered; ValuesUnordered _ => Unordered }))
+          Found _ => mapLookup EnumType (slotL KEnum d.dSlot)
           Missing => Missing
         Missing => case findFirst (\x => x.lDesc.name.text == n) sums of
-          Found x => case tagsEnumOf tn x.lDesc.tags of
-            Found (tq, _, o) => mapLookup (SumType x.lLayer (TyEnum tq o) . neToList) (sumArmsWith scalar x.lDesc)
-            Missing => Missing
+          Found x => case (lookupKind DeclSum n tn.declared, lookupKind DeclEnumeration x.lDesc.tags.text tn.declared) of
+            (Found sd, Found td) => case (slotL KSum sd.dSlot, slotL KEnum td.dSlot) of
+              (Found ss, Found ts) => mapLookup (SumType ss (TyEnum ts) . neToList) (sumArmsWith scalar x.lDesc)
+              _ => Missing
+            _ => Missing
           Missing => Missing
 
-    function : String -> Lookup FunctionSig
+    function : String -> Lookup (FunctionSig r)
     function n = case findFirst (\x => x.lDesc.name.text == n) fns of
       Missing => Missing
       Found x => case typedAttrs x.lDesc.args of
@@ -2180,7 +2198,7 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
 
     -- a constant: a derived relation of a values body, its heading typed, its key the heading's slots, its tuples
     -- literal rows of the heading
-    constant : Name -> ConstantOf
+    constant : Name -> (ConstantOf r)
     constant n = case findFirst (\x => x.lDesc.name.text == n.text) rels of
       Missing => Undeclared
       Found x => let q = MkQualName x.lLayer n.text in case x.lDesc.definition of
@@ -2195,12 +2213,12 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
           Missing => NotConstant q
         _ => NotConstant q
       where
-        rowsOf : (fs : List Attribute) -> List (List ValueDesc) -> Lookup (List (LitRow fs))
+        rowsOf : (fs : List (Attribute r)) -> List (List ValueDesc) -> Lookup (List (LitRow fs))
         rowsOf _ [] = Found []
         rowsOf fs (t :: ts) = case (litRowOf fs t, rowsOf fs ts) of
           (Done r, Found rs) => Found (r :: rs)
           _ => Missing
-        slotsOf : (h : Heading) -> NonEmpty Name -> Lookup (NonEmpty (Fin (length (attributes h))))
+        slotsOf : (h : (Heading r)) -> NonEmpty Name -> Lookup (NonEmpty (Fin (length (attributes h))))
         slotsOf h (MkNonEmpty k ks) = case (slotNamed (attributes h) k, rest ks) of
           (Found j, Found js) => Found (MkNonEmpty j js)
           _ => Missing
@@ -2212,7 +2230,7 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
               _ => Missing
 
 -- A relation's keys as heading positions, primary first: its primary key, then each key its layer declares on it.
-keysAt : Heading -> NonEmpty Name -> List ConstraintDesc -> String -> Lookup (NonEmpty (NonEmpty Nat))
+keysAt : (Heading r) -> NonEmpty Name -> List ConstraintDesc -> String -> Lookup (NonEmpty (NonEmpty Nat))
 keysAt hd primary cs rel =
   case (posOf (neMap (.text) primary), declared) of
     (Found p, ds) => Found (MkNonEmpty p ds)
@@ -2253,9 +2271,9 @@ keysAt hd primary cs rel =
 -- primary key and its definition.
 record RelDraft (h : EnvBase) where
   constructor MkRelDraft
-  heading : Heading
+  heading : Heading h.roster
   0 authored : AllAuthored (attributes heading)
-  stored : Heading
+  stored : Heading h.roster
   cols : Cols h (Arity heading) stored (attributes heading)
   inhabited : NonEmpty (Fin (Arity heading))
   written : NonEmpty (Fin (Arity heading))
@@ -2265,9 +2283,9 @@ record RelDraft (h : EnvBase) where
 -- What the relation check reads: the header, the type names and the lock groups.
 record Ctx (h : EnvBase) where
   constructor MkCtx
-  typeNames : TypeNames
+  typeNames : TypeNames h.roster
   lockGroups : List (Layered LockGroupDesc)
-  resolver : TypeResolver
+  resolver : TypeResolver h.roster
   constraints : List (Layered ConstraintDesc)
   ||| The keys each relation a derived body reads holds, by its name (Check.Schema.DerivedKey).
   sourceKeys : SourceKeys
@@ -2312,7 +2330,7 @@ record ErasableGroup where
 
 -- Every erasable group of the installation whose identity names a declared refinement typing one key column (a group
 -- breaking that is refused at the group, lockGroupOf).
-erasableGroups : TypeNames -> List (Layered LockGroupDesc) -> List ErasableGroup
+erasableGroups : TypeNames r -> List (Layered LockGroupDesc) -> List ErasableGroup
 erasableGroups sc = concatMap one
   where
     typeHolds : Name -> TypeDesc -> Bool
@@ -2330,7 +2348,7 @@ erasableGroups sc = concatMap one
 
 
 -- Whether a declared type is an erasable group's identity refinement.
-heldBy : TypeNames -> TypeDesc -> ErasableGroup -> Bool
+heldBy : TypeNames r -> TypeDesc -> ErasableGroup -> Bool
 heldBy sc (TypeRefinement n) e = case lookupKind DeclRefinement n.text sc.declared of
   Found d => MkQualName d.dLayer n.text == e.identity
   Missing => False
@@ -2338,7 +2356,7 @@ heldBy _ _ _ = False
 
 -- The erasable groups' rules across groups: no two name one identity, and no group's key holds another erasable
 -- group's identity (an erase of one would leave or remove the other's rows outside its own program).
-groupErasureRefusals : TypeNames -> List (Layered LockGroupDesc) -> List Refusal
+groupErasureRefusals : TypeNames r -> List (Layered LockGroupDesc) -> List Refusal
 groupErasureRefusals sc ls =
   let es = erasableGroups sc ls in
   concatMap (\(i, e) => concatMap (\f => if f.identity == e.identity
@@ -2352,7 +2370,7 @@ groupErasureRefusals sc ls =
 -- An inclusion into a relation of an erasable group comes from a relation of the group and equates the group's key:
 -- each of the child's leading group-key columns paired with the parent's at its position, so an erase of a key removes
 -- every child of its parents with them (a child of another key, or outside the group, would dangle).
-inclusionErasureRefusals : TypeNames -> List ErasableGroup -> List (Layered RelationDesc) -> List (Layered ConstraintDesc)
+inclusionErasureRefusals : TypeNames r -> List ErasableGroup -> List (Layered RelationDesc) -> List (Layered ConstraintDesc)
                         -> List Refusal
 inclusionErasureRefusals sc groups rels cons = concatMap one cons
   where
@@ -2385,7 +2403,7 @@ inclusionErasureRefusals sc groups rels cons = concatMap one cons
 -- A base relation holding an erasable group's identity belongs to the group: written under it (mutable, or clocked
 -- under it), its key led by the group's key (lockGroupRefusals checks the lead), and the identity held by the lead's
 -- identity column alone. A relation holding two groups' identities is refused.
-erasureRefusals : TypeNames -> List ErasableGroup -> QualName -> JsonPath -> WriteModeDesc -> List BaseAttributeDesc
+erasureRefusals : TypeNames r -> List ErasableGroup -> QualName -> JsonPath -> WriteModeDesc -> List BaseAttributeDesc
                -> NonEmpty Name -> List Refusal
 erasureRefusals sc groups rel p mode attrs key =
   case nubBy (\a, b => a.group == b.group) (map snd held) of
@@ -2480,23 +2498,9 @@ decEqQual (MkQualName s a) (MkQualName t b) = case (decEqSchema s t, decEq a b) 
   (_, No no) => No (\Refl => no Refl)
 
 -- Whether a type is int8, with the proof.
-isInt8 : (t : ScalarTy) -> Lookup (t = TyInt8)
+isInt8 : (t : (ScalarTy r)) -> Lookup (t = TyInt8)
 isInt8 TyInt8 = Found Refl
 isInt8 _ = Missing
-
--- The refinement slot of a qualified name.
-refinementSlot : (h : EnvBase) -> (q : QualName) -> Lookup (d : Fin h.roster.counts.nRefinements ** (index d h.names.refinements).namedName = q)
-refinementSlot h q = go (toList (allSlotsV h.roster.counts.nRefinements))
-  where
-    allSlotsV : (m : Nat) -> Vect m (Fin m)
-    allSlotsV Z = []
-    allSlotsV (S m) = FZ :: map FS (allSlotsV m)
-
-    go : List (Fin h.roster.counts.nRefinements) -> Lookup (d : Fin h.roster.counts.nRefinements ** (index d h.names.refinements).namedName = q)
-    go [] = Missing
-    go (d :: ds) = case decEqQual (index d h.names.refinements).namedName q of
-      Yes prf => Found (d ** prf)
-      No _ => go ds
 
 -- The constraints that own a relation's position attribute (each with its `writing` node and the order it states): a
 -- dense sequence over the attribute, or a sequence or hierarchy whose member side ends with it, written as a position.
@@ -2525,18 +2529,16 @@ positionOwners rel attribute = concatMap owner
 -- A column's role from its writing, at its heading type: a computed term typed once (N-COMPUTED's checkComputed), a
 -- position decided over every key and its one owning constraint's order (checkPosition); the first pass refused every
 -- other mismatch, so a miss here is the checker's own bug.
-roleAt : (h : EnvBase) -> TypeResolver -> (rel : QualName) -> (hd : Heading) -> (st : Heading) -> NonEmpty (NonEmpty Nat)
-      -> (name : Name) -> (t : ScalarTy) -> (at : JsonPath) -> (owners : List (JsonPath, PositionOrderDesc))
+roleAt : (h : EnvBase) -> (TypeResolver h.roster) -> (rel : QualName) -> (hd : (Heading h.roster)) -> (st : (Heading h.roster)) -> NonEmpty (NonEmpty Nat)
+      -> (name : Name) -> (t : ScalarTy h.roster) -> (at : JsonPath) -> (owners : List (JsonPath, PositionOrderDesc))
       -> (accumulating : Nat) -> WritingDesc -> Outcome (RawRole h (Arity hd) st t)
 roleAt _ _ _ _ _ _ _ _ _ _ _ WritingCaller = Done RByCaller
 roleAt _ _ _ _ _ _ _ TyTimestamp _ _ _ WritingTransactionTime = Done RAtTransactionTime
 roleAt _ _ rel _ _ _ _ _ _ _ _ WritingTransactionTime = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
 roleAt _ _ _ _ _ _ _ TyInt8 _ _ _ WritingStamp = Done RStampInt8
-roleAt h _ rel _ _ _ _ (TyRefinement q) _ _ _ WritingStamp = case refinementSlot h q of
-  Found (d ** prf) => case isInt8 (index d h.refinements).baseTy of
-    Found base => Done (rewrite sym prf in RStampRefined d base)
-    Missing => ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
-  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
+roleAt h _ rel _ _ _ _ (TyRefinement (MkSlot d)) _ _ _ WritingStamp = case isInt8 (index d h.refinements).baseTy of
+  Found base => Done (RStampRefined d base)
+  Missing => ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
 roleAt _ _ rel _ _ _ _ _ _ _ _ WritingStamp = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
 roleAt _ res rel hd st _ name t at _ _ (WritingComputed e) = mapOutcome RComputed (checkComputed res rel hd st name.text t (at ++ [AtKey "writing", AtKey "expr"]) e)
 roleAt _ _ rel _ _ _ name _ at _ accumulating (WritingAccumulated _) = case accumulating of
@@ -2558,30 +2560,30 @@ roleAt h _ rel hd st keys name t at owners _ WritingPosition =
     orderOf : PositionOrderAt -> Outcome (RawOrder (Arity hd))
     orderOf UnorderedAt = Done RUnordered
     orderOf (OrderedAt k) = mapOutcome ROrderedBy (finOf (Arity hd) k)
-    natural : (t : ScalarTy) -> PositionAt -> Outcome (RawRole h (Arity hd) st t)
+    natural : (t : (ScalarTy h.roster)) -> PositionAt -> Outcome (RawRole h (Arity hd) st t)
     natural TyNatural pa = andThen (slots pa.group) (\g => mapOutcome (RPosition g) (orderOf pa.order))
     natural _ _ = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
 
 -- Every heading attribute's column entry, its role decided by its writing.
-colsOf : (h : EnvBase) -> (n : Nat) -> (st : Heading) -> (as : List Attribute)
-      -> ((a : Attribute) -> Outcome (Typed, RawRole h n st (attributeTy a))) -> Outcome (Cols h n st as)
+colsOf : (h : EnvBase) -> (n : Nat) -> (st : (Heading h.roster)) -> (as : List (Attribute h.roster))
+      -> ((a : (Attribute h.roster)) -> Outcome ((Typed h.roster), RawRole h n st (attributeTy a))) -> Outcome (Cols h n st as)
 colsOf _ _ _ [] _ = Done ColsNil
 colsOf h n st (a :: as) f =
   mapOutcome (\((ty, role), rest) => ColsCons (MkColEntry ty.bytes ty.facts role) rest) (Grizzle.Refusal.both (f a) (colsOf h n st as f))
 
 -- A name's slot in a heading.
-slotOf : (hd : Heading) -> String -> Outcome (Fin (Arity hd))
+slotOf : (hd : (Heading r)) -> String -> Outcome (Fin (Arity hd))
 slotOf hd n = case slotWhere (\a => attrNameText (attributeName a) == n) (attributes hd) of
   Found j => Done j
   Missing => ice (Missed (LookupMember MAttribute WholeInstallation))
 
-slotsOfNames : (hd : Heading) -> NonEmpty String -> Outcome (NonEmpty (Fin (Arity hd)))
+slotsOfNames : (hd : (Heading r)) -> NonEmpty String -> Outcome (NonEmpty (Fin (Arity hd)))
 slotsOfNames hd (MkNonEmpty x xs) = andThen (slotOf hd x) (\j => mapOutcome (MkNonEmpty j) (outcomes (map (slotOf hd) xs)))
 
 
 -- A relation's heading from its attributes' names and types (every name an author's name: attributeRefusals refused
 -- the others before), each named by its author.
-headingFrom : QualName -> List (Name, ScalarTy) -> Outcome AuthoredHeading
+headingFrom : QualName -> List (Name, (ScalarTy r)) -> Outcome (AuthoredHeading r)
 headingFrom q as = case attributesNamed (map (\(n, t) => (n.text, t)) as) of
   Missing => ice (Unadmitted (AdmittedName (SubjectRelation q)))
   Found (MkAuthoredAttrs named p) => case mkHeading named of
@@ -2689,13 +2691,13 @@ checkRelation h cx (MkLayered layer p r) =
                                andThen (slotsOfNames hdg (neMap (.text) key)) (\primary =>
                                mapOutcome (MkRelDraft hdg hauth st cs inh written primary) (definitionOf hdg primary mode))))))))
   where
-    inhabitedOf : (hd : Heading) -> Outcome (NonEmpty (Fin (Arity hd)))
+    inhabitedOf : (hd : Heading h.roster) -> Outcome (NonEmpty (Fin (Arity hd)))
     inhabitedOf hd = case slotsOf (attributes hd) of
       (x :: xs) => Done (MkNonEmpty x xs)
       [] => ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation (MkQualName layer r.name.text)))
 
     -- A lock group's slot and the key columns that lead with its key (lockGroupRefusals decided they do).
-    groupLead : (hd : Heading) -> NonEmpty (Fin (Arity hd)) -> Name -> Outcome (Fin h.roster.counts.nLockGroups, NonEmpty (Fin (Arity hd)))
+    groupLead : (hd : (Heading h.roster)) -> NonEmpty (Fin (Arity hd)) -> Name -> Outcome (Fin h.roster.counts.nLockGroups, NonEmpty (Fin (Arity hd)))
     groupLead hd primary g = case lookupKind DeclLockGroup g.text cx.typeNames.declared of
       Missing => ice (Missed (LookupKind DeclLockGroup))
       Found d => case findFirst (\l => l.lDesc.name.text == g.text) cx.lockGroups of
@@ -2705,7 +2707,7 @@ checkRelation h cx (MkLayered layer p r) =
             (x :: xs) => Done (slot, MkNonEmpty x xs)
             [] => ice (WasEmpty (EmptyOf MGroupKey) (SubjectRelation (MkQualName layer r.name.text))))
 
-    definitionOf : (hd : Heading) -> NonEmpty (Fin (Arity hd)) -> WriteModeDesc -> Outcome (RawDefinition h.roster.counts (Arity hd))
+    definitionOf : (hd : (Heading h.roster)) -> NonEmpty (Fin (Arity hd)) -> WriteModeDesc -> Outcome (RawDefinition h.roster.counts (Arity hd))
     definitionOf _ _ (WriteInsertOnly ClockOwnRows) = Done (RInsertOnly ROwnRows)
     definitionOf hd primary (WriteInsertOnly (ClockUnderGroup g)) =
       mapOutcome (\(slot, lead) => RInsertOnly (RUnderGroup slot lead)) (groupLead hd primary g)
@@ -2797,24 +2799,24 @@ zipNe (MkNonEmpty a as) (MkNonEmpty b bs) = MkNonEmpty (a, b) (zip as bs)
 -- columns in its order), or a native inclusion dependency (its child and parent, its pairs by name, and whether a
 -- UNIQUE on exactly its target can be built: at most pgIndexMaxKeys columns whose btree entry fits). Every other
 -- admitted construct is refused until its typed payload lands.
-data Decided : Type where
-  DKey : (relation : String) -> (columns : NonEmpty String) -> Decided
+data Decided : (0 r : Roster) -> Type where
+  DKey : (relation : String) -> (columns : NonEmpty String) -> (Decided r)
   ||| A declared key whose last term is an overlap: its equality columns and its range column.
-  DOverlapKey : (relation : String) -> (equal : NonEmpty String) -> (period : String) -> Decided
-  DNative : (child : String) -> (parent : String) -> (pairs : NonEmpty (String, String)) -> (unique : Bool) -> Decided
+  DOverlapKey : (relation : String) -> (equal : NonEmpty String) -> (period : String) -> (Decided r)
+  DNative : (child : String) -> (parent : String) -> (pairs : NonEmpty (String, String)) -> (unique : Bool) -> (Decided r)
   ||| A set-wise inclusion, as Check.Schema.SetWise admitted it.
-  DSetWise : (child : String) -> (parent : String) -> SetWiseInclusion -> Decided
+  DSetWise : (child : String) -> (parent : String) -> SetWiseInclusion -> (Decided r)
   ||| A tuple constraint over a base relation, its predicate row-local, typed over the relation's heading once its
   ||| slots exist.
-  DTuple : (relation : String) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> Decided
+  DTuple : (relation : String) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> (Decided r)
   ||| A dense sequence owning its relation's position attribute.
-  DDenseSequence : (relation : QualName) -> (attribute : Name) -> Decided
+  DDenseSequence : (relation : QualName) -> (attribute : Name) -> (Decided r)
   ||| A tuple constraint over a derived relation its body proves.
-  DProvedTuple : (relation : QualName) -> Decided
+  DProvedTuple : (relation : QualName) -> (Decided r)
   ||| A sequence (an ordered family): its member's group onto its owner's key, a native inclusion, and its drawn slots.
-  DSequence : SequenceAt -> Decided
+  DSequence : SequenceAt -> (Decided r)
   ||| A fold over a sequence of its layer.
-  DFold : FoldAt -> Decided
+  DFold : (FoldAt r) -> (Decided r)
 
 -- A list of at least two as its first ones and its last, or a list of one.
 data LastSplit a = SplitAt (NonEmpty a) a | NoSplit
@@ -2835,7 +2837,7 @@ ownKey r = case r.definition of
   DefinitionBase _ _ _ => Missing
 
 -- A declared key's check: its side, then Keys.
-checkKeyConstraint : (0 kl : KeyLimits) -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> QualName -> JsonPath -> SideDesc -> Outcome Decided
+checkKeyConstraint : (0 kl : KeyLimits) -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> QualName -> JsonPath -> SideDesc -> Outcome (Decided r)
 checkKeyConstraint kl declared layers refs c p s =
   let rp = p ++ [AtKey "rule"] in
   case sideCheck declared layers c (rp ++ [AtKey "side"]) s of
@@ -2888,7 +2890,7 @@ sidesAlignRefusals refs rp f t =
       else refuseAt rp (InclusionDependencyTypes f.relation t.relation fa) :: go rest
 
 -- The admitted declared keys, by relation, as names in each key's order.
-keyedOf : List Decided -> String -> List (Keyed String ())
+keyedOf : List (Decided r) -> String -> List (Keyed String ())
 keyedOf ds rel = concatMap (\d => case d of
   DKey r cols => if r == rel then [MkKeyed () cols] else []
   _ => []) ds
@@ -2897,8 +2899,8 @@ keyedOf ds rel = concatMap (\d => case d of
 -- is a key (Keys.targetKeyOf), or holds one where the UNIQUE on exactly its columns can be built (at most
 -- pgIndexMaxKeys columns, 54011 past them, whose btree entry fits), else checked at commit by probing an index leading
 -- with its target attributes; no key and no such index, refused GZ0401.
-nativeInclusion : (0 kl : KeyLimits) -> List RefinementDesc -> List Decided -> JsonPath -> ResolvedSide -> ResolvedSide -> (aligned : List Refusal)
-               -> Outcome Decided
+nativeInclusion : (0 kl : KeyLimits) -> List RefinementDesc -> List (Decided r) -> JsonPath -> ResolvedSide -> ResolvedSide -> (aligned : List Refusal)
+               -> Outcome (Decided r)
 nativeInclusion kl refs keyed rp f t aligned =
   let tts = map (.type) (neToList t.columns)
       fits = probeIndexFits kl refs tts
@@ -2917,12 +2919,12 @@ nativeInclusion kl refs keyed rp f t aligned =
        (x :: xs) => Refused (MkNonEmpty x xs)
 
 -- Every constraint but a declared key, given every admitted declared key.
-checkConstraint : (0 kl : KeyLimits) -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> List Decided
+checkConstraint : (0 kl : KeyLimits) -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> List (Decided r)
                -> (sequences : SchemaName -> List (String, Lookup SequenceAt)) -> SchemaName -> JsonPath -> ConstraintDesc
-               -> Outcome Decided
+               -> Outcome (Decided r)
 checkConstraint kl declared layers refs keyed sequences l p k =
   let rp = p ++ [AtKey "rule"]
-      refuse : List Refusal -> Outcome Decided
+      refuse : List Refusal -> Outcome (Decided r)
       refuse rs = case rs of { (x :: xs) => Refused (MkNonEmpty x xs); [] => ice (WasEmpty NoRefusal (SubjectNode p)) }
   in case k.rule of
     RuleKey s => checkKeyConstraint kl declared layers refs (MkQualName l k.name.text) p s
@@ -3006,7 +3008,7 @@ importSideRefusals layers p rule = concatMap one (ruleRelations rule)
 
 -- Every constraint, in declaration order: one over an imported relation refused at its sides, its declared keys first
 -- decided (Keys), then every other constraint given the admitted ones.
-checkConstraints : (0 kl : KeyLimits) -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> List (Layered ConstraintDesc) -> List (Outcome Decided)
+checkConstraints : (0 kl : KeyLimits) -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> List (Layered ConstraintDesc) -> List (Outcome (Decided r))
 checkConstraints kl declared layers refs cs =
   let firstPass = map (\c => case importSideRefusals layers c.lPath c.lDesc.rule of
                          (x :: xs) => Left (Refused (MkNonEmpty x xs))
@@ -3102,7 +3104,7 @@ nativeRaw rels us n =
 record DecidedAt (h : EnvBase) where
   constructor MkDecidedAt
   slot : Fin h.roster.counts.nConstraints
-  decided : Decided
+  decided : Decided h.roster
   disclosure : Disclosure
 
 -- A relation's declared keys over its slots, in declaration order, each with its enforcing index.
@@ -3156,7 +3158,7 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
            mapOutcome (\ps => MkNativeAt x.slot ci pi ps unique) (pairsAt ci pi pairs)))]
 
 -- Each constraint's entry over the relations, its uniques and its own slot.
-constraintEntries : (h : EnvBase) -> TypeResolver -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> (us : PerRel h rels)
+constraintEntries : (h : EnvBase) -> (TypeResolver h.roster) -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> (us : PerRel h rels)
                  -> Declarations -> List (DecidedAt h) -> List (NativeAt h rels) -> Outcome (List (ConstraintEntry h rels us))
 constraintEntries h res rels us ds decided natives = outcomes (map one decided)
   where
@@ -3164,17 +3166,17 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
     relQ ri = (index ri h.names.relations).namedName
 
     -- an attribute's slot at the plane's type, its type proved (the fold's check decided both)
-    planeSlot : (e : RelEntry h) -> (t : ScalarTy) -> String -> Outcome (PlaneSlot e t)
+    planeSlot : (e : RelEntry h) -> (t : (ScalarTy h.roster)) -> String -> Outcome (PlaneSlot e t)
     planeSlot e t a = andThen (slotOf e.heading a) (\j => case decEq (attributeTy (atSlot (attributes e.heading) j)) t of
       Yes prf => Done (MkPlaneSlot j prf)
       No _ => ice (Mistyping (TwoHeadings WholeInstallation)))
     orderingAt : (e : RelEntry h) -> OrderingAt -> Outcome (RawOrdering e)
     orderingAt e (PositionAt a) = mapOutcome RPositioned (planeSlot e TyNatural a)
     orderingAt _ CountedAt = Done RCounted
-    stepAt : (e : RelEntry h) -> (t : ScalarTy) -> StepAt m -> Outcome (RawStep e m t)
+    stepAt : (e : RelEntry h) -> (t : (ScalarTy h.roster)) -> StepAt m -> Outcome (RawStep e m t)
     stepAt _ _ StepOne = Done RStepOne
     stepAt e t (StepValue rd a) = mapOutcome (RStepValue rd) (planeSlot e t a.text)
-    pairAt : (e : RelEntry h) -> (t : ScalarTy) -> PairAt -> Outcome (RawPair e t)
+    pairAt : (e : RelEntry h) -> (t : (ScalarTy h.roster)) -> PairAt -> Outcome (RawPair e t)
     pairAt _ _ PairNone = Done RPairNone
     pairAt e t (PairOf b a) = andThen (planeSlot e t b.text) (\pb => mapOutcome (RPairOf pb) (planeSlot e t a.text))
 
@@ -3236,11 +3238,11 @@ refinementRangeOf r = case descRangeBase r.base of
   NotRangeBase => NotRangeable
 
 -- A sum's arms as the env holds them: each tag with its fields' types.
-sumArmsOf : NonEmpty (Name, List (Name, Typed)) -> NonEmpty SumArm
+sumArmsOf : NonEmpty (Name, List (Name, Typed r)) -> NonEmpty (SumArm r)
 sumArmsOf = neMap (\(t, fs) => MkSumArm t.text (map (\(n, x) => (n.text, x.ty)) fs))
 
 -- Each refinement's signature, with its check over the signature's base.
-splitRefinements : Vect n RefinementEntry -> (sigs : Vect n RefinementSig ** PerVect (\g => RefinementCheck g.baseTy) sigs)
+splitRefinements : Vect n (RefinementEntry r) -> (sigs : Vect n (RefinementSig r) ** PerVect (\g => RefinementCheck g.baseTy) sigs)
 splitRefinements [] = ([] ** PNil)
 splitRefinements (MkRefinementEntry b i y _ c :: rs) =
   let (sigs ** cs) = splitRefinements rs in (MkRefinementSig b (if i then EqualityIsIdentity else EqualityNotIdentity) y :: sigs ** PCons c cs)
@@ -3253,11 +3255,11 @@ perOf _ _ _ = ice (LengthsDiffer PairTableSlots WholeInstallation)
 
 -- A function's signature decided at its node: each argument's and its result's types refused at their nodes, a
 -- relation result's attributes each an author's name, none twice.
-functionSigOf : TypeNames -> Layered FnDesc -> Outcome FunctionSig
+functionSigOf : TypeNames r -> Layered FnDesc -> Outcome (FunctionSig r)
 functionSigOf tn x =
   let p = x.lPath
       q = MkQualName x.lLayer x.lDesc.name.text
-      typedAt : JsonPath -> (Nat, AttributeDesc) -> Outcome (String, ScalarTy)
+      typedAt : JsonPath -> (Nat, AttributeDesc) -> Outcome (String, (ScalarTy r))
       typedAt = \at, (j, a) => mapOutcome (\t => (a.name.text, t.ty)) (typeOf tn (p ++ at ++ [AtIndex j, AtKey "type"]) a.type)
   in andThen (outcomes (map (typedAt [AtKey "args"]) (indexed x.lDesc.args))) (\as => case x.lDesc.returns of
        ReturnsScalar t => mapOutcome (\r => MkFunctionSig as (ReturnsScalarTy r.ty)) (typeOf tn (p ++ [AtKey "returns", AtKey "type"]) t)
@@ -3273,7 +3275,7 @@ functionSigOf tn x =
 
 -- A lock group, its key typed and its retention checked: an erasable group's identity names a refinement typing exactly
 -- one column of its key, its eraser a declared principal, and its first insert is not its only one.
-lockGroupOf : TypeNames -> Layered LockGroupDesc -> Outcome LockGroupEntry
+lockGroupOf : TypeNames r -> Layered LockGroupDesc -> Outcome (LockGroupEntry r)
 lockGroupOf sc (MkLayered layer p g) =
   andThen (typedKey (neIndexedNe g.key)) $ \tys =>
   mapOutcome (\rt => MkLockGroupEntry tys g.firstInsert g.locking rt) (retentionOf (map snd (neToList tys)) g.retention)
@@ -3284,27 +3286,28 @@ lockGroupOf sc (MkLayered layer p g) =
     refuseErasure : ErasureFault -> Outcome a
     refuseErasure f = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "retention"]) (ErasureRefused f)) [])
 
-    retentionOf : List ScalarTy -> RetentionDesc -> Outcome GroupRetention
+    retentionOf : List (ScalarTy r) -> RetentionDesc -> Outcome GroupRetention
     retentionOf _ RetentionKept = Done GroupKept
     retentionOf tys (RetentionErasable identity by) =
       andThen (known sc (p ++ [AtKey "retention", AtKey "identity"]) DeclRefinement identity) $ \d =>
       andThen (known sc (p ++ [AtKey "retention", AtKey "by"]) DeclPrincipal by) $ \_ =>
+      andThen (sc.slotAt KRefinement d.dSlot) $ \qs =>
       let q = MkQualName d.dLayer identity.text
-          typed = filter (== TyRefinement q) tys in
+          typed = filter (== TyRefinement qs) tys in
       case (g.firstInsert, typed) of
         (FirstInsertWriteOnce, _) => refuseErasure (ErasableWriteOnce groupName)
-        (_, [_]) => Done (GroupErasable q (length (takeWhile (/= TyRefinement q) tys)) by)
+        (_, [_]) => Done (GroupErasable q (length (takeWhile (/= TyRefinement qs) tys)) by)
         _ => refuseErasure (IdentityNotOneKeyColumn groupName q)
 
-    typedAt : (Nat, AttributeDesc) -> Outcome (String, ScalarTy)
+    typedAt : (Nat, AttributeDesc) -> Outcome (String, (ScalarTy r))
     typedAt (k, a) = mapOutcome (\t => (a.name.text, t.ty)) (typeOf sc (p ++ [AtKey "key", AtIndex k, AtKey "type"]) a.type)
 
-    typedKey : NonEmpty (Nat, AttributeDesc) -> Outcome (NonEmpty (String, ScalarTy))
+    typedKey : NonEmpty (Nat, AttributeDesc) -> Outcome (NonEmpty (String, (ScalarTy r)))
     typedKey (MkNonEmpty x rest) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (Grizzle.Refusal.both (typedAt x) (outcomes (map typedAt rest)))
 
 -- A refinement resolved: its base typed, and its predicate, if it states one, typed once over its checked value (each
 -- term reading anything else refused GZ0212 at its node, naming what it reads).
-refinementOf : TypeNames -> TypeResolver -> Layered RefinementDesc -> Outcome RefinementEntry
+refinementOf : TypeNames r -> (TypeResolver r) -> Layered RefinementDesc -> Outcome (RefinementEntry r)
 refinementOf sc res (MkLayered layer p r) = andThen (typeOf sc (p ++ [AtKey "base"]) r.base) (\t =>
   let entry = MkRefinementEntry t.ty (baseIdentity r.base) t.bytes t.facts in
   case r.check of
@@ -3425,7 +3428,7 @@ importRefusals root rels principals =
 -- A publication over the relations' slots, once publicationRefusals admitted its description: its projection, the
 -- keys of its relation it projects whole (none refused, PublicationHoldsNoKey, at its attributes), its recipients and
 -- its digest.
-publicationOf : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> TypeNames -> List (Layered SumTypeDesc) -> List (Nat, SchemaDesc)
+publicationOf : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> TypeNames h.roster -> List (Layered SumTypeDesc) -> List (Nat, SchemaDesc)
              -> RootName -> Layered PublicationDesc -> Outcome (PublicationEntry h rels)
 publicationOf h rels sc sums layers root (MkLayered l p pub) =
   let q = MkQualName l pub.name.text
@@ -3458,10 +3461,10 @@ publicationOf h rels sc sums layers root (MkLayered l p pub) =
     slotsOf Z = []
     slotsOf (S m) = FZ :: map FS (slotsOf m)
 
-    named : List Name -> Attribute -> Bool
+    named : List Name -> (Attribute r) -> Bool
     named ns a = any (\n => n.text == attrNameText a.attributeName) ns
 
-    slotsIn : (hd : Heading) -> List Name -> List (Fin (Arity hd))
+    slotsIn : (hd : (Heading r)) -> List Name -> List (Fin (Arity hd))
     slotsIn hd ns = filter (\j => named ns (atSlot (attributes hd) j)) (slotsOf (Arity hd))
 
     -- Keep a key only if the projection holds every column, in the key's order.
@@ -3519,10 +3522,11 @@ record BaseDecided where
   base : EnvBase
   facts : Vect base.roster.counts.nRefinements TypeFacts
   checks : PerVect (\g => RefinementCheck g.baseTy) base.refinements
+  sumFacts : Vect base.roster.counts.nSums (SumFact base.roster)
 
 -- The rest of the catalogue over its relations, once they are built.
-assemble : (0 pg : Pg19Assumed) -> (h : EnvBase) -> Vect h.roster.counts.nRefinements TypeFacts -> PerVect (\g => RefinementCheck g.baseTy) h.refinements -> Vect h.roster.counts.nSums SumFact -> TypeResolver -> Declarations -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
-        -> (groups : List LockGroupEntry)
+assemble : (0 pg : Pg19Assumed) -> (h : EnvBase) -> Vect h.roster.counts.nRefinements TypeFacts -> PerVect (\g => RefinementCheck g.baseTy) h.refinements -> Vect h.roster.counts.nSums (SumFact h.roster) -> (TypeResolver h.roster) -> Declarations -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
+        -> (groups : List (LockGroupEntry h.roster))
         -> (principals : List (PrincipalEntry h.roster.counts))
         -> (logins : List (LoginEntry h.roster.counts)) -> (psqls : List (PsqlEntry h.roster.counts))
         -> (watched : List (WatchEntry h.roster.counts)) -> (pubs : List (PublicationEntry h rels)) -> (exported : List (RawExport h.roster.counts))
@@ -3604,37 +3608,40 @@ checkSchema pg input =
         DeclSnapshot => namedOf lSnapshots (.name)
       counts = countsOf nm
       refs = map (.lDesc) lRefs
-      sc = MkTypeNames ds refs lEnums pg
-      refinementEntries = map (refinementOf sc (checkResolver sc lGroups lSums lFns lRels)) lRefs
-      sums = map (sumEntryOf sc) lSums
-      claims = map (claimsEntryOf sc) lClaims
-      groups = map (lockGroupOf sc) lGroups
-      constraints = checkConstraints (keyLimits pg) (declaredNameIn ds) layers refs lCons
-      fnSigs = map (functionSigOf sc) lFns
       enumParts = map (\x => enumMetaOf x.lDesc) lEnums
       armCounts = map (\x => length x.lDesc.arms.neTail) lSums
       rootName = asUser (rootLayer d).name.text
       first = reverse idx.refusals ++ nameRefusals (axiomHolds pg AxNameDataLen) d layers
               ++ (case rootName of { Found _ => []; Missing => userNameAt [AtKey "root"] (rootLayer d).name.text })
-      baseChecked = refusing first <+> concatMap gathered refinementEntries <+> concatMap gathered sums
-                    <+> concatMap gathered claims <+> concatMap gathered fnSigs
-  in closeWith baseChecked $ case rootName of
-    Missing => ice (Unadmitted (AdmittedName WholeInstallation))
+  in case rootName of
+    Missing => closeWith (refusing first) (ice (Unadmitted (AdmittedName WholeInstallation)))
     Found root =>
-     andThen (outcomes refinementEntries) (\rl =>
-     andThen (vectOfLength counts.nRefinements rl) (\rv =>
-     andThen (outcomes sums) (\ss =>
-     andThen (outcomes claims) (\cls =>
-     andThen (outcomes fnSigs) (\fs =>
      andThen (vectOfLength counts.nEnumerations (map fst enumParts)) (\metas =>
      andThen (vectOfLength counts.nSums armCounts) (\arms =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementRangeOf x.lDesc) lRefs)) (\ranges =>
+     let sc0 = typeNamesFor (MkRoster counts metas arms ranges) (namesOf nm) ds refs lEnums pg
+         refinementEntries = map (refinementOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lRefs
+         sums = map (sumEntryOf sc0) lSums
+         claims = map (claimsEntryOf sc0) lClaims
+         fnSigs = map (functionSigOf sc0) lFns
+         baseChecked = refusing first <+> concatMap gathered refinementEntries <+> concatMap gathered sums
+                       <+> concatMap gathered claims <+> concatMap gathered fnSigs
+     in closeWith baseChecked $
+     andThen (outcomes refinementEntries) (\rl =>
+     andThen (vectOfLength counts.nRefinements rl) (\rv =>
+     andThen (outcomes sums) (\ss =>
+     andThen (vectOfLength counts.nSums ss) (\sf =>
+     andThen (outcomes claims) (\cls =>
+     andThen (outcomes fnSigs) (\fs =>
      andThen (perOf (\m => m.labelsLess) metas (map (\p => neMap (.text) (snd p)) enumParts)) (\labels =>
      andThen (perOf (\k => k) arms (map (sumArmsOf . (.arms)) ss)) (\sumv =>
      andThen (vectOfLength counts.nFunctions fs) (\fv =>
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv
-         MkBaseDecided h facts checks' = MkBaseDecided (MkEnvBase root (MkRoster counts metas arms ranges) (namesOf nm) labels sigs fv cv sumv) (map (.facts) rv) checks
+         MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase root (MkRoster counts metas arms ranges) (namesOf nm) labels sigs fv cv sumv) (map (.facts) rv) checks sf
+         sc = typeNamesFor h.roster h.names ds refs lEnums pg
+         groups = map (lockGroupOf sc) lGroups
+         constraints = checkConstraints (keyLimits pg) (declaredNameIn ds) layers refs lCons
          cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons)) ds
          principals = map (principalOf h.roster.counts ds) lPrincipals
          logins = map (loginOf h.roster.counts ds) lLogins
@@ -3672,8 +3679,7 @@ checkSchema pg input =
               andThen (outcomes watched) (\ws =>
               andThen (outcomes (map (publicationOf h rels sc lSums layers root) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
-              andThen (vectOfLength h.roster.counts.nSums ss) (\sf =>
-              andThen (assemble pg h facts checks' sf cx.resolver ds rels decidedAt gs ps ls qs ws pubs ex) (\s =>
+              andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs ex) (\s =>
                 mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lEndpoints lFns policies))))))))))))))))))))))))))
   where
     mapV : Verdict a -> Verdict ()
@@ -3704,22 +3710,22 @@ tupleConstraints s r = concatMap one (declarations (envOf s) KConstraint)
 ||| against the catalogue by the admission's name table: its scalar type, or its refusals at the node (an unknown
 ||| declaration, a refused pattern).
 export
-typeIn : (s : CheckedSchema) -> NameTable (envOf s) -> JsonPath -> TypeDesc -> Outcome ScalarTy
+typeIn : (s : CheckedSchema) -> NameTable (envOf s) -> JsonPath -> TypeDesc -> Outcome (ScalarTy (rosterOf (envOf s)))
 typeIn s nt p t = case t of
-  TypeRefinement n => named KRefinement n (\d => TyRefinement (declName (envOf s) d))
-  TypeEnum n _ => named KEnum n (\d => TyEnum (declName (envOf s) d) (enumOrder (envOf s) d))
-  TypeSet n => named KEnum n (\d => TySet (declName (envOf s) d))
-  TypeSum n => named KSum n (\d => TySum (declName (envOf s) d))
+  TypeRefinement n => named KRefinement n (\d => TyRefinement d.declSlot)
+  TypeEnum n _ => named KEnum n (\d => TyEnum d.declSlot)
+  TypeSet n => named KEnum n (\d => TySet d.declSlot)
+  TypeSum n => named KSum n (\d => TySum d.declSlot)
   TypeRange e => andThen (typeIn s nt (p ++ [AtKey "endpoint"]) e) (\x => case x of
     -- a range over a refinement only where its base is ranged and its predicate is an interval of its value
-    TyRefinement q => case lookupName nt KRefinement q.name of
-      Found d => case (rangeBaseOfTy (refinementBaseTy s d), refinementCheck s d) of
-        (NotRangeBase, _) => unranged x
-        (_, ValuesChecked _ NotInterval) => Refused (MkNonEmpty (refuseAt p (RangeOverNonInterval q)) [])
-        (IsRangeBase rb, _) => Done (TyRange (OverRefined q rb))
-      Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (UnknownDeclaration DeclRefinement q.name NoNearest)) [])
+    TyRefinement q => let d = MkDecl {e = envOf s} q in case (rangeBaseOfTy (refinementBaseTy s d), refinementCheck s d) of
+      (NotRangeBase, _) => unranged x
+      (_, ValuesChecked _ NotInterval) => Refused (MkNonEmpty (refuseAt p (RangeOverNonInterval (declName (envOf s) d))) [])
+      (IsRangeBase rb, _) => case rangeRefined s.envBase.roster q rb of
+        Found o => Done (TyRange o)
+        Missing => unranged x
     _ => case rangeBaseOfTy x of
-      IsRangeBase rb => Done (TyRange (OverBase rb))
+      IsRangeBase rb => Done (TyRange (RangeBuiltin rb))
       NotRangeBase => unranged x)
   TypeText pats _ => mapOutcome (\_ => TyText) (checkedPatterns (axiomHolds s.assumed AxAreCompileLimits) p pats)
   TypeScalar k => Done (kindTy k)
@@ -3730,9 +3736,9 @@ typeIn s nt p t = case t of
   TypeBytea _ _ => Done TyBytea
   TypeSearch c => Done (TySearch c)
   where
-    unranged : ScalarTy -> Outcome ScalarTy
-    unranged x = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellTy x))) [])
-    named : (k : SlotKind) -> Name -> (Decl (envOf s) k -> ScalarTy) -> Outcome ScalarTy
+    unranged : ScalarTy (rosterOf (envOf s)) -> Outcome (ScalarTy (rosterOf (envOf s)))
+    unranged x = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellTy (envOf s) x))) [])
+    named : (k : SlotKind) -> Name -> (Decl (envOf s) k -> (ScalarTy (rosterOf (envOf s)))) -> Outcome (ScalarTy (rosterOf (envOf s)))
     named k n f = mapOutcome f (resolve nt k p n.text)
 
 ||| A program node's type's refusals and internal errors (typeIn's), gathered.
@@ -3742,7 +3748,7 @@ paramTypeChecked s nt p t = gathered (typeIn s nt p t)
 
 ||| A program node's type, where it resolves.
 export
-paramScalarTy : (s : CheckedSchema) -> NameTable (envOf s) -> TypeDesc -> Lookup ScalarTy
+paramScalarTy : (s : CheckedSchema) -> NameTable (envOf s) -> TypeDesc -> Lookup (ScalarTy (rosterOf (envOf s)))
 paramScalarTy s nt t = case typeIn s nt [] t of
   Done ty => Found ty
   _ => Missing

@@ -19,6 +19,7 @@ import Grizzle.Desc.Wire.Write
 import Grizzle.Logical.Claim
 import Grizzle.Roster
 import Grizzle.Schema.Env
+import Grizzle.Schema.Names
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Claims
 import Grizzle.Check.Access
@@ -40,11 +41,11 @@ originJson FromAttested = JObject [("kind", str "attested")]
 
 ||| A held claim as a contract states it: its declaration, member, origin, edge path, type and the type's base.
 export
-claimJson : ClaimSpec -> Json
-claimJson c = JObject
+claimJson : RosterSpell r -> ClaimSpec r -> Json
+claimJson sp c = JObject
   [ ("declaration", qual (claimDeclaration c)), ("member", str (claimMember c)), ("origin", originJson (claimOrigin c))
-  , ("path", JArray (map str (forget (claimJsonPath c)))), ("type", str (spellingText (spellTy (claimType c))))
-  , ("base", str (spellingText (spellTy (claimBase c)))) ]
+  , ("path", JArray (map str (forget (claimJsonPath c)))), ("type", str (spellingText (spellIn sp (claimType c))))
+  , ("base", str (spellingText (spellIn sp (claimBase c)))) ]
 
 rowsJson : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> {0 r : Decl (envOf s) KRelation} -> CheckedRows s p r -> Json
 rowsJson s rows = case rowsView rows of
@@ -68,7 +69,7 @@ principalContract cp p = JObject
   [ ("principal", qual (declName (envOf s) p))
   , ("claims", case principalSlice s p of
        Anonymous => JObject [("kind", str "anonymous")]
-       Authenticated hs => JObject [("kind", str "authenticated"), ("held", setJson (map (claimJson . heldSpec s) (neToList hs)))])
+       Authenticated hs => JObject [("kind", str "authenticated"), ("held", setJson (map (claimJson (spellerOf (rosterNames (envOf s))) . heldSpec s) (neToList hs)))])
   , ("policies", setJson (concatMap policyOf (policies cp))) ]
   where
     policyOf : SomePolicy s -> List Json

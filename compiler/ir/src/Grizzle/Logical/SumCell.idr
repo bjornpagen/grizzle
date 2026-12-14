@@ -11,7 +11,7 @@ module Grizzle.Logical.SumCell
 -- every field present; every other arm's array is empty; a fieldless arm is its tag alone. The domain's CHECK holds
 -- exactly that (Ddl.Objects' sum objects), so no NULL is stored or read and no sentinel stands for an absent arm.
 -- The arrays are storage alone: no grizzle type, Desc node, wire or codec member names one; every level above the
--- cell reads the sum's arms (Logical.Sql's SumSpelling, the codecs' Sum wire).
+-- cell reads the sum's arms (Logical.Sql's (SumSpelling r), the codecs' Sum wire).
 --
 -- One layout, read by both the terms' spelling (here) and the DDL (Ddl.Objects), so the two cannot disagree on where
 -- an arm or a field stands.
@@ -31,6 +31,8 @@ import Grizzle.Scalar.Sql
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
+import Grizzle.Schema.Names
+import Grizzle.Roster
 import Grizzle.Logical.Sql
 
 %default total
@@ -52,7 +54,7 @@ record ArmSlot where
   constructor MkArmSlot
   slot : SqlIdent
   composite : QualIdent
-  fields : NonEmpty (Name, Typed)
+  fields : NonEmpty (Name, TypeSpelling)
 
 ||| An arm's tag: its handle, a value of the sum's tags enumeration, and that value's code, which the cell's tag holds.
 public export
@@ -79,8 +81,9 @@ armHandle = (.handle) . armTag
 ||| A sum's cell: its domain (the type every column, cast and parameter of the sum is typed by), its composite, its
 ||| tags enumeration's domain (the tag's type) and its arms in that enumeration's order.
 public export
-record SumCell where
+record SumCell (0 r : Roster) where
   constructor MkSumCell
+  sumSlot : Slot r KSum
   sum : QualName
   domain : QualIdent
   composite : QualIdent
@@ -89,7 +92,7 @@ record SumCell where
 
 ||| The slots of a cell's arms with fields, in order.
 export
-slots : SumCell -> List ArmSlot
+slots : SumCell r -> List ArmSlot
 slots c = concatMap one (neToList c.arms)
   where
     one : ArmCell -> List ArmSlot
@@ -102,40 +105,42 @@ composite : RootName -> List Bytes -> QualIdent
 composite root lines =
   spellIn (InternalsSchema root) (Content CompositeType (contentOf CompositeType (foldr concatBytes (bytesFromUtf8 "") lines)))
 
-fieldLines : List (Name, Typed) -> List Bytes
-fieldLines fs = map (\(f, t) => bytesFromUtf8 (f.text ++ "\t" ++ spellingText (spellTy t.ty) ++ "\n")) fs
+fieldLines : List (Name, TypeSpelling) -> List Bytes
+fieldLines fs = map (\(f, t) => bytesFromUtf8 (f.text ++ "\t" ++ spellingText t ++ "\n")) fs
 
 ||| The cell of a sum declared with `tags` and `arms` (in the enumeration's order), its names under `ns`: each arm's tag
 ||| holds its value's live code, from the codebook carried to this description (Check.Codebook), which holds a code for
 ||| every declared value, so a value without one is an internal error.
 export
-sumCellOf : SqlNames -> QualName -> QualName -> NonEmpty (Name, List (Name, Typed)) -> Outcome SumCell
-sumCellOf ns q tags (MkNonEmpty a0 as) =
+sumCellOf : SqlNames -> Slot r KSum -> QualName -> QualName -> NonEmpty (Name, List (Name, TypeSpelling)) -> Outcome (SumCell r)
+sumCellOf ns sl q tags (MkNonEmpty a0 as) =
   let head = bytesFromUtf8 (schemaText q.schema ++ "\n" ++ q.name ++ "\n")
       body = bytesFromUtf8 "sum\n" :: head :: bytesFromUtf8 ("tags\t" ++ schemaText tags.schema ++ "\t" ++ tags.name ++ "\n")
              :: concatMap (\(h, fs) => bytesFromUtf8 ("arm\t" ++ h.text ++ "\n") :: fieldLines fs) (a0 :: as) in
   andThen (arm head 1 a0) (\(c0, k) =>
-    mapOutcome (\cs => MkSumCell q (namedType ns q) (composite ns.root body) (namedType ns tags) (MkNonEmpty c0 cs))
+    mapOutcome (\cs => MkSumCell sl q (namedType ns q) (composite ns.root body) (namedType ns tags) (MkNonEmpty c0 cs))
       (layout head k as))
   where
     tagOf : Name -> Outcome ArmTag
     tagOf h = case ns.enumCode tags h.text of
       Found n => Done (MkArmTag h n)
       Missing => Internal (MkIce InLogicalSql (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration tags)))))
-    arm : Bytes -> Nat -> (Name, List (Name, Typed)) -> Outcome (ArmCell, Nat)
+    arm : Bytes -> Nat -> (Name, List (Name, TypeSpelling)) -> Outcome (ArmCell, Nat)
     arm _ k (h, []) = mapOutcome (\t => (Fieldless t, k)) (tagOf h)
     arm head k (h, f :: fs) =
       let body = bytesFromUtf8 "sum-arm\n" :: head :: bytesFromUtf8 (h.text ++ "\n") :: fieldLines (f :: fs) in
       mapOutcome (\t => (Slotted t (MkArmSlot (cellColumn k) (composite ns.root body) (MkNonEmpty f fs)), S k)) (tagOf h)
-    layout : Bytes -> Nat -> List (Name, List (Name, Typed)) -> Outcome (List ArmCell)
+    layout : Bytes -> Nat -> List (Name, List (Name, TypeSpelling)) -> Outcome (List ArmCell)
     layout _ _ [] = Done []
     layout head k (x :: rest) = andThen (arm head k x) (\(c, k') => mapOutcome (c ::) (layout head k' rest))
 
 ||| Every sum cell of a catalogue, in declaration order.
 export
-sumCells : SqlNames -> CheckedSchema -> Outcome (List SumCell)
-sumCells ns cat =
-  gatherAll (\d => sumCellOf ns (declName (envOf cat) d) (sumTags cat d) (sumArmFields cat d)) (declarations (envOf cat) KSum)
+sumCells : SqlNames -> (s : CheckedSchema) -> Outcome (List (SumCell (rosterOf (envOf s))))
+sumCells ns s =
+  gatherAll (\d => sumCellOf ns d.declSlot (declName (envOf s) d) (declName (envOf s) (sumTags s d))
+                     (neMap (\(h, fs) => (h, map (\(f, t) => (f, spellTy (envOf s) t.ty)) fs)) (sumArmFields s d)))
+    (declarations (envOf s) KSum)
 
 -- Spelling the terms ------------------------------------------------------------------------------------------------
 
@@ -143,26 +148,26 @@ ice : Fault -> Outcome a
 ice f = Internal (MkIce InLogicalSql f)
 
 -- The cell of the sum a term is typed by, and the arm it names (the typer admits only declared sums and arms).
-cellArm : List SumCell -> ScalarTy -> (Name -> Bool) -> Outcome (SumCell, ArmCell)
-cellArm cs (TySum q) named = case findFirst (\c => c.sum == q) cs of
+cellArm : List (SumCell r) -> ScalarTy r -> (Name -> Bool) -> Outcome (SumCell r, ArmCell)
+cellArm cs (TySum q) named = case findFirst (\c => c.sumSlot == q) cs of
   Found c => case findFirst (named . armHandle) (neToList c.arms) of
     Found a => Done (c, a)
-    Missing => ice (Missed (LookupMember MArm (SubjectDecl (MkDeclPath DeclSum q))))
-  Missing => ice (Missed (LookupDecl (MkDeclPath DeclSum q)))
-cellArm _ t _ = ice (Mistyping (TermType (spellTy t) (spellTy t)))
+    Missing => ice (Missed (LookupMember MArm (SubjectDecl (MkDeclPath DeclSum c.sum))))
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclSum (slotSpeller.slotName q))))
+cellArm _ t _ = ice (Mistyping (TermType (icedTy t) (icedTy t)))
 
 -- A field's position in its arm.
-fieldIndex : NonEmpty (Name, Typed) -> (Name -> Bool) -> Lookup Nat
+fieldIndex : NonEmpty (Name, TypeSpelling) -> (Name -> Bool) -> Lookup Nat
 fieldIndex fs named = go 0 (neToList fs)
   where
-    go : Nat -> List (Name, Typed) -> Lookup Nat
+    go : Nat -> List (Name, TypeSpelling) -> Lookup Nat
     go _ [] = Missing
     go i ((g, _) :: rest) = if named g then Found i else go (S i) rest
 
 ||| An arm's tag as a value of the cell's tag: its code, cast to the tags enumeration's domain (`<code>::<tags>`), as
 ||| every literal of an enumeration is printed (Logical.Sql's sqlLit).
 export
-tagSql : {0 a : Nat} -> SumCell -> ArmTag -> SqlExpr a NotNull
+tagSql : {0 a : Nat} -> SumCell r -> ArmTag -> SqlExpr a NotNull
 tagSql c t = ECast (ELit (LitInt (natToInteger t.code))) (TyNamed c.tagDomain)
 
 ||| The tag of a cell: `(cell).c_0`.
@@ -173,14 +178,14 @@ cellTag x = EFieldAccess x tagColumn
 ||| A field of an arm with fields, by its slot: `(((cell).c_k)[1]).c_i`. Only an arm that holds fields has a slot, so
 ||| a field read from a fieldless arm (the absent arm v1's cell held as NULLs) is no term this can spell.
 export
-fieldSql : {0 a : Nat} -> SumCell -> ArmSlot -> SqlExpr a NotNull -> (Name -> Bool) -> Outcome (SqlExpr a NotNull)
+fieldSql : {0 a : Nat} -> SumCell r -> ArmSlot -> SqlExpr a NotNull -> (Name -> Bool) -> Outcome (SqlExpr a NotNull)
 fieldSql c s x named = case fieldIndex s.fields named of
   Found i => Done (EFieldAccess (ESumArm x s.slot) (cellColumn i))
   Missing => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum))))
 
 -- A made arm: `ROW(<code>::<tags>, <its array of its one element, every other arm's '{}'>)::<sum>`, each field's term
 -- by `argOf`.
-makeSql : {0 a : Nat} -> SumCell -> ArmCell -> (Name -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
+makeSql : {0 a : Nat} -> SumCell r -> ArmCell -> (Name -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
 makeSql c own argOf =
   mapOutcome (\vs => ECast (ERow (tagSql c (armTag own) ::: vs)) (TyNamed c.domain)) (gatherAll slotValue (slots c))
   where
@@ -197,9 +202,9 @@ makeSql c own argOf =
 ||| The installation's sum spelling, from its catalogue's sums: a term over a sum the catalogue does not declare is an
 ||| internal error (the typer admits only declared sums, arms and fields).
 export
-sumSpelling : SqlNames -> CheckedSchema -> SumSpelling
-sumSpelling ns cat =
-  let cells = sumCells ns cat in
+sumSpelling : SqlNames -> (s : CheckedSchema) -> SumSpelling (rosterOf (envOf s))
+sumSpelling ns s =
+  let cells = sumCells ns s in
   MkSumSpelling cellTag
     (\t, h => andThen cells (\cs => andThen (cellArm cs t (\n => n.text == h)) (\(c, arm) => Done (tagSql c (armTag arm)))))
     (\t, x, h, f => andThen cells (\cs => andThen (cellArm cs t (\n => n.text == h)) (\(c, arm) => case arm of

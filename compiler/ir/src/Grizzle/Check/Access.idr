@@ -316,19 +316,19 @@ data EndpointKind = HttpEndpoint | McpReadsOnly | McpReadsAndWrites
 
 ||| A program's parameters, as its admission built them (its read's or its write's IR), which a route's path binds.
 export
-boundParams : BoundProgram s progs -> List ParamSpec
+boundParams : BoundProgram s progs -> List (ParamSpec (rosterOf (envOf s)))
 boundParams (BoundQuery q) = (queryRead q).readParams
 boundParams (BoundWrite w) = (writeOf w).params
 
 ||| A scalar parameter: what a path segment can bind (a rows parameter is a body's).
 public export
-data ScalarParamIs : ParamSpec -> Type where
+data ScalarParamIs : (ParamSpec r) -> Type where
   IsScalarParam : ScalarParamIs (ScalarParam n t)
 
 ||| One segment of a route's path over its program's parameters `ps`: a literal, or a scalar parameter the path binds,
 ||| by its position, so a segment naming no parameter of the program, or a rows parameter, is not expressible.
 public export
-data PathSegment : List ParamSpec -> Type where
+data PathSegment : List (ParamSpec r) -> Type where
   PathText  : Name -> PathSegment ps
   PathBinds : (i : Fin (length ps)) -> (0 scalar : ScalarParamIs (index' ps i)) -> PathSegment ps
 
@@ -360,7 +360,7 @@ bindsAll (w :: ws) ns = elem w ns && bindsAll ws ns
 ||| How a route binds its program's parameters by its path: a GET binds every one, each exactly once; a POST each it
 ||| names at most once, the rest by its body. Each a decided fact the path holds (erased).
 public export
-data CheckedPath : List ParamSpec -> Type where
+data CheckedPath : List (ParamSpec r) -> Type where
   GetPath  : (segments : NonEmpty (PathSegment ps))
           -> (0 once : bindsOnce (boundBy (neToList segments)) = True)
           -> (0 every : bindsAll (finsBelow (length ps)) (boundBy (neToList segments)) = True) -> CheckedPath ps
@@ -414,7 +414,7 @@ record CheckedSqlTool (s : CheckedSchema) (pol : CheckedPolicies s) (progs : Adm
 
 ||| A route's program's parameters, which its path binds.
 public export
-routeParams : CheckedRoute s pol progs -> List ParamSpec
+routeParams : CheckedRoute s pol progs -> List (ParamSpec (rosterOf (envOf s)))
 routeParams r = boundParams r.binding.program
 
 ||| A route's checked path, over its program's parameters.
@@ -592,26 +592,26 @@ principalBindings s pol progs p =
       Missing => Internal (MkIce InCheckAccess (Disagreed AdmissionAccess (SubjectDecl (declPath (envOf s) d))))
 
 -- A parameter's name, as the checker's name of its node (admission named it from one).
-paramNameOf : ParamSpec -> NameCheck
+paramNameOf : (ParamSpec r) -> NameCheck
 paramNameOf (ScalarParam n _) = mkName n
 paramNameOf (RowsParam n _) = mkName n
 
 -- Whether a parameter is the one a segment names.
-paramNamed : Name -> ParamSpec -> Bool
+paramNamed : Name -> (ParamSpec r) -> Bool
 paramNamed n (ScalarParam m _) = m == n.text
 paramNamed n (RowsParam m _) = m == n.text
 
 -- A parameter by its name, by position.
-paramAt : (ps : List ParamSpec) -> Name -> Lookup (Fin (length ps))
+paramAt : (ps : List (ParamSpec r)) -> Name -> Lookup (Fin (length ps))
 paramAt [] _ = Missing
 paramAt (p :: ps) n = if paramNamed n p then Found FZ else mapLookup FS (paramAt ps n)
 
 -- Whether a parameter is scalar, with its proof.
-data ScalarView : ParamSpec -> Type where
+data ScalarView : (ParamSpec r) -> Type where
   IsScalar : ScalarParamIs p -> ScalarView p
   IsRows : ScalarView p
 
-scalarView : (p : ParamSpec) -> ScalarView p
+scalarView : (p : (ParamSpec r)) -> ScalarView p
 scalarView (ScalarParam _ _) = IsScalar IsScalarParam
 scalarView (RowsParam _ _) = IsRows
 
@@ -699,7 +699,7 @@ checkEndpoint s adm bs e =
           (_, Found d) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
     -- A route's path over its program's parameters: each segment a literal or one of its scalar parameters, a GET
     -- binding every parameter exactly once, a POST each it names at most once.
-    pathOf : DeclPath -> DeclPath -> JsonPath -> Method -> (ps : List ParamSpec) -> NonEmpty PathSegmentDesc
+    pathOf : DeclPath -> DeclPath -> JsonPath -> Method -> (ps : List (ParamSpec r)) -> NonEmpty PathSegmentDesc
           -> Outcome (CheckedPath ps)
     pathOf epath prog pat m ps segs =
       andThen (gatherNE segment (numbered segs)) $ \checked =>

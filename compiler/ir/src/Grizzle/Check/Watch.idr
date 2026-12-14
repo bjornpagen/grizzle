@@ -44,7 +44,7 @@ import Grizzle.Logical.Build
 data Foreign = AtClock | Calls String | ImportedRows
 
 mutual
-  exprForeign : Expr ctx tp -> List Foreign
+  exprForeign : Expr {r} ctx tp -> List Foreign
   exprForeign (ECol _ _) = []
   exprForeign (EParam _ _) = []
   exprForeign (EClaim _) = []
@@ -63,45 +63,45 @@ mutual
   exprForeign (ESumMake _ _ as) = namedForeign as
   exprForeign (ECases x a as) = exprForeign x ++ armForeign a ++ armsForeign as
 
-  argsForeign : Args ctx ts -> List Foreign
+  argsForeign : Args {r} ctx ts -> List Foreign
   argsForeign ArgNil = []
   argsForeign (ArgCons x xs) = exprForeign x ++ argsForeign xs
 
-  namedForeign : NamedArgs ctx -> List Foreign
+  namedForeign : NamedArgs {r} ctx -> List Foreign
   namedForeign NamedNil = []
   namedForeign (NamedCons _ _ x xs) = exprForeign x ++ namedForeign xs
 
-  listForeign : List (Expr ctx tp) -> List Foreign
+  listForeign : List (Expr {r} ctx tp) -> List Foreign
   listForeign [] = []
   listForeign (x :: xs) = exprForeign x ++ listForeign xs
 
-  armForeign : CaseArm ctx tp -> List Foreign
+  armForeign : CaseArm {r} ctx tp -> List Foreign
   armForeign (MkCaseArm _ x) = exprForeign x
 
-  armsForeign : List (CaseArm ctx tp) -> List Foreign
+  armsForeign : List (CaseArm {r} ctx tp) -> List Foreign
   armsForeign [] = []
   armsForeign (a :: as) = armForeign a ++ armsForeign as
 
-projForeign : Proj ctx fs -> List Foreign
+projForeign : Proj {r} ctx fs -> List Foreign
 projForeign ProjNil = []
 projForeign (ProjCons x xs) = exprForeign x ++ projForeign xs
 
-groupingForeign : Grouping ctx fs -> List Foreign
+groupingForeign : Grouping {r} ctx fs -> List Foreign
 groupingForeign GroupNil = []
 groupingForeign (GroupKey x rest) = exprForeign x ++ groupingForeign rest
 groupingForeign (GroupAgg _ x _ rest) = exprForeign x ++ groupingForeign rest
 
-orderForeign : OrderBy ctx -> List Foreign
+orderForeign : OrderBy {r} ctx -> List Foreign
 orderForeign (MkOrderBy k ks) = concatMap key (k :: ks)
   where
-    key : OrderKey ctx -> List Foreign
+    key : OrderKey {r} ctx -> List Foreign
     key (MkOrderKey x _) = exprForeign x
 
-limitForeign : Limit cenv -> List Foreign
+limitForeign : Limit {r} cenv -> List Foreign
 limitForeign Unlimited = []
 limitForeign (LimitTo x) = exprForeign x
 
-atomsForeign : Atoms renv cenv out -> List Foreign
+atomsForeign : Atoms {r} renv cenv out -> List Foreign
 atomsForeign AtomsNil = []
 atomsForeign (AtomsSnoc rest (AtomCall f _ as)) = Calls f :: namedForeign as ++ atomsForeign rest
 atomsForeign (AtomsSnoc rest _) = atomsForeign rest
@@ -115,13 +115,13 @@ atomsForeign (AtomsBuiltin rest b hd) = builtinForeign b ++ atomsForeign rest
     builtinForeign (BTokens t) = exprForeign t
     builtinForeign (BSeries l h) = exprForeign l ++ exprForeign h
 
-doutForeign : DOut k cenv l r h -> List Foreign
+doutForeign : DOut {r} k cenv l rh h -> List Foreign
 doutForeign SemiOut = []
 doutForeign AntiOut = []
 doutForeign (InnerOut _ p) = projForeign p
 
 mutual
-  relForeign : Rel renv cenv h -> List Foreign
+  relForeign : Rel {r} renv cenv h -> List Foreign
   relForeign (Join _ atoms sel p _ _) = atomsForeign atoms ++ listForeign sel ++ projForeign p
   relForeign (GroupBy _ input g _) = relForeign input ++ groupingForeign g
   relForeign (OrderLimit input spec _) = relForeign input ++ orderForeign (specOrder spec) ++ limitForeign (specLimit spec)
@@ -130,7 +130,7 @@ mutual
   relForeign (Let bound body _) = relForeign bound ++ relForeign body
   relForeign (DJoin _ left right out _) = relForeign left ++ relForeign right ++ doutForeign out
 
-  armsRelForeign : List (Rel renv cenv h) -> List Foreign
+  armsRelForeign : List (Rel {r} renv cenv h) -> List Foreign
   armsRelForeign [] = []
   armsRelForeign (x :: xs) = relForeign x ++ armsRelForeign xs
 
@@ -142,9 +142,12 @@ mutual
 ||| or a claim of the watcher. A subscription routes a change row to itself where the row's column holds the
 ||| value the subscription binds.
 public export
-data Binding = ToParam String | ToConst ScalarTy Literal | ToClaim String String
+data Binding : (0 r : Roster) -> Type where
+  ToParam : String -> Binding r
+  ToConst : ScalarTy r -> Literal -> Binding r
+  ToClaim : String -> String -> Binding r
 
-eqBinding : Binding -> Binding -> Bool
+eqBinding : Binding r -> Binding r -> Bool
 eqBinding (ToParam a) (ToParam b) = a == b
 eqBinding (ToConst t a) (ToConst u b) = t == u && a == b
 eqBinding (ToClaim a f) (ToClaim b g) = a == b && f == g
@@ -157,7 +160,7 @@ eqBinding (ToClaim _ _) _ = False
 public export
 data ScanRoute : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
   Whole : ScanRoute s r
-  Bound : NonEmpty (Column s r, Binding) -> ScanRoute s r
+  Bound : NonEmpty (Column s r, Binding (rosterOf (envOf s))) -> ScanRoute s r
 
 ||| One scan of a base relation by the watch's plan, with its route. A derived relation's scan stands for whole scans of
 ||| the base relations under it (its columns are no base relation's).
@@ -168,7 +171,7 @@ record Scan (s : CheckedSchema) where
   route : ScanRoute s relation
 
 -- The binding a term of a region states, where it is no column of the region.
-bindingOf : ViewTerm -> List Binding
+bindingOf : (ViewTerm r) -> List (Binding r)
 bindingOf (ViewParam n _) = [ToParam n]
 bindingOf (ViewConst _ t v) = [ToConst t v]
 bindingOf (ViewClaim c) = [ToClaim (userNameText (claimClaims c)) (userNameText (claimField c))]
@@ -178,17 +181,17 @@ bindingOf (ViewApp _ _ _ _) = []
 bindingOf (ViewOpaque _) = []
 
 -- The bindings of atom `i`'s columns among a region's equalities, by column position.
-atomBindings : Nat -> List (ViewTerm, ViewTerm) -> List (Nat, Binding)
+atomBindings : Nat -> List ((ViewTerm r), (ViewTerm r)) -> List (Nat, (Binding r))
 atomBindings i = concatMap one
   where
-    side : ViewTerm -> ViewTerm -> List (Nat, Binding)
+    side : (ViewTerm r) -> (ViewTerm r) -> List (Nat, (Binding r))
     side (ViewSlot a c) other = if a == i then map (\b => (c, b)) (bindingOf other) else []
     side _ _ = []
-    one : (ViewTerm, ViewTerm) -> List (Nat, Binding)
+    one : ((ViewTerm r), (ViewTerm r)) -> List (Nat, (Binding r))
     one (x, y) = side x y ++ side y x
 
 -- Each relation atom of a region with its bindings.
-regionScans : Atoms renv cenv out -> List (Expr out TyBool) -> Proj out fs -> List (QualName, List (Nat, Binding))
+regionScans : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> List (QualName, List (Nat, (Binding r)))
 regionScans atoms sel p =
   let rv = regionView atoms sel p in
   concatMap (\(i, va) => case va.identity of
@@ -204,7 +207,7 @@ regionScans atoms sel p =
         go k (S m) = k :: go (S k) m
 
 mutual
-  relScans : Rel renv cenv h -> List (QualName, List (Nat, Binding))
+  relScans : Rel {r} renv cenv h -> List (QualName, List (Nat, (Binding r)))
   relScans (Join _ atoms sel p _ _) = regionScans atoms sel p
   relScans (GroupBy _ input _ _) = relScans input
   relScans (OrderLimit input _ _) = relScans input
@@ -213,18 +216,19 @@ mutual
   relScans (Let bound body _) = relScans bound ++ relScans body
   relScans (DJoin _ left right _ _) = relScans left ++ relScans right
 
-  armsScans : List (Rel renv cenv h) -> List (QualName, List (Nat, Binding))
+  armsScans : List (Rel {r} renv cenv h) -> List (QualName, List (Nat, (Binding r)))
   armsScans [] = []
   armsScans (x :: xs) = relScans x ++ armsScans xs
 
 -- One node of the plan: its scans and what it reads that no write changes.
-data NodeReads = MkNodeReads (List (QualName, List (Nat, Binding))) (List Foreign)
+data NodeReads : (0 r : Roster) -> Type where
+  MkNodeReads : List (QualName, List (Nat, Binding r)) -> List Foreign -> NodeReads r
 
 -- Every node of the read's plan, through the builder's one traversal of a read's relations.
-planReads : ReadIR -> Outcome (List NodeReads)
-planReads r = mapOutcome snd (traverseProgramRels visit (ReadLogical r))
+planReads : ReadIR r -> Outcome (List (NodeReads r))
+planReads rd = mapOutcome snd (traverseProgramRels visit (ReadLogical rd))
   where
-    visit : Visit NodeReads
+    visit : Visit r (NodeReads r)
     visit rel = Done (rel, [MkNodeReads (relScans rel) (relForeign rel)])
 
 --------------------------------------------------------------------------------
@@ -268,18 +272,18 @@ columnAt : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Nat -> Looku
 columnAt s r n = findFirst (\c => columnPos c == n) (neToList (columns s r))
 
 -- The scan of a base relation: its bound columns (each once, first binding kept), or whole.
-routeOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (Nat, Binding) -> Outcome (ScanRoute s r)
+routeOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (Nat, (Binding (rosterOf (envOf s)))) -> Outcome (ScanRoute s r)
 routeOf s r bs = mapOutcome route (resolve (firsts [] bs))
   where
-    firsts : List Nat -> List (Nat, Binding) -> List (Nat, Binding)
+    firsts : List Nat -> List (Nat, (Binding (rosterOf (envOf s)))) -> List (Nat, (Binding (rosterOf (envOf s))))
     firsts _ [] = []
     firsts seen ((c, b) :: rest) = if elem c seen then firsts seen rest else (c, b) :: firsts (c :: seen) rest
-    resolve : List (Nat, Binding) -> Outcome (List (Column s r, Binding))
+    resolve : List (Nat, (Binding (rosterOf (envOf s)))) -> Outcome (List (Column s r, (Binding (rosterOf (envOf s)))))
     resolve [] = Done []
     resolve ((c, b) :: rest) = case columnAt s r c of
       Found col => mapOutcome ((col, b) ::) (resolve rest)
       Missing => Internal (MkIce InCheckWatch (PastItsEnd MColumn (SubjectRelation (declName (envOf s) r))))
-    route : List (Column s r, Binding) -> ScanRoute s r
+    route : List (Column s r, (Binding (rosterOf (envOf s)))) -> ScanRoute s r
     route [] = Whole
     route (x :: xs) = Bound (MkNonEmpty x xs)
 
@@ -320,12 +324,12 @@ export
 record WatchProgram (s : CheckedSchema) where
   constructor MkWatchProgram
   theDecl : Decl (envOf s) KWatch
-  theRead : ReadIR
+  theRead : ReadIR (rosterOf (envOf s))
   theFootprint : Footprint s
 
 export watchDecl : WatchProgram s -> Decl (envOf s) KWatch
 watchDecl = theDecl
-export watchRead : WatchProgram s -> ReadIR
+export watchRead : WatchProgram s -> (ReadIR (rosterOf (envOf s)))
 watchRead = theRead
 export watchFootprint : WatchProgram s -> Footprint s
 watchFootprint = theFootprint
@@ -351,7 +355,7 @@ refusalsOf s vol w (Calls f) = case vol f of
 
 ||| A watch of `read` (the checked read its declaration names), decided: its footprint, or refused at the watch.
 export
-checkWatch : (s : CheckedSchema) -> FunctionVolatility -> Decl (envOf s) KWatch -> ReadIR -> Outcome (WatchProgram s)
+checkWatch : (s : CheckedSchema) -> FunctionVolatility -> Decl (envOf s) KWatch -> (ReadIR (rosterOf (envOf s))) -> Outcome (WatchProgram s)
 checkWatch s vol w read = andThen (planReads read) (\nodes =>
   let fuel = S (length (declarations (envOf s) KRelation)) in
   andThen (all (scansOf fuel) (concatMap (\(MkNodeReads ss _) => ss) nodes)) (\parts =>
@@ -366,7 +370,7 @@ checkWatch s vol w read = andThen (planReads read) (\nodes =>
 
     -- A scan of the plan: a base relation's with its route; a derived relation's as whole scans of its bases, with
     -- what its body reads that no write changes.
-    scansOf : Nat -> (QualName, List (Nat, Binding)) -> Outcome (List (Scan s), List Foreign)
+    scansOf : Nat -> (QualName, List (Nat, (Binding (rosterOf (envOf s))))) -> Outcome (List (Scan s), List Foreign)
     scansOf fuel (q, bs) = case relationNamed s q of
       Missing => Internal (MkIce InCheckWatch (Missed (LookupDecl (MkDeclPath DeclRelation q))))
       Found r => case definition s r of

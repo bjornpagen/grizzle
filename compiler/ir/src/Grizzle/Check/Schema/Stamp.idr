@@ -219,13 +219,13 @@ stampSource st = theSource st
 export
 record ClockHead (s : CheckedSchema) (clock : Clock s) where
   constructor MkClockHead
-  theKeyTypes : NonEmpty ScalarTy
-  theDomainTy : ScalarTy
+  theKeyTypes : NonEmpty (ScalarTy (rosterOf (envOf s)))
+  theDomainTy : ScalarTy (rosterOf (envOf s))
   theHeadDomain : StampDomain s theDomainTy
 
-export headKeyTypes : ClockHead s clk -> NonEmpty ScalarTy
+export headKeyTypes : ClockHead s clk -> NonEmpty (ScalarTy (rosterOf (envOf s)))
 headKeyTypes = theKeyTypes
-export headDomainTy : ClockHead s clk -> ScalarTy
+export headDomainTy : ClockHead s clk -> ScalarTy (rosterOf (envOf s))
 headDomainTy = theDomainTy
 export headDomain : (h : ClockHead s clk) -> StampDomain s (headDomainTy h)
 headDomain h = theHeadDomain h
@@ -412,14 +412,14 @@ mutual
 --------------------------------------------------------------------------------
 
 -- The key types of a list of columns, in order.
-sameTypes : (a, b : List ScalarTy) -> Lookup (a = b)
+sameTypes : (a, b : List (ScalarTy r)) -> Lookup (a = b)
 sameTypes [] [] = Found Refl
 sameTypes (x :: xs) (y :: ys) = case (decEq x y, sameTypes xs ys) of
   (Yes Refl, Found Refl) => Found Refl
   _ => Missing
 sameTypes _ _ = Missing
 
-keyTypesOf : {s : CheckedSchema} -> {0 r : Decl (envOf s) KRelation} -> NonEmpty (Column s r) -> NonEmpty ScalarTy
+keyTypesOf : {s : CheckedSchema} -> {0 r : Decl (envOf s) KRelation} -> NonEmpty (Column s r) -> NonEmpty (ScalarTy (rosterOf (envOf s)))
 keyTypesOf (MkNonEmpty c cs) = MkNonEmpty (columnType s c) (map (\x => columnType s x) cs)
 
 -- The heads, each clock once, as a list with its distinctness.

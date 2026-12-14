@@ -98,6 +98,8 @@ mutual
   renameSource r (SourceCall f args) = mapOutcome (SourceCall f) (renameArguments r args)
   renameSource r (SourceBuiltin b) = mapOutcome SourceBuiltin (renameBuiltin r b)
   renameSource _ (SourceRelation n) = Done (SourceRelation n)
+  renameSource _ (SourceLet n) = Done (SourceLet n)
+  renameSource _ (SourceAdded n) = Done (SourceAdded n)
   renameSource _ SourceSelf = Done SourceSelf
 
   ||| A set-returning builtin read under a renaming: each of its terms renamed.
@@ -180,6 +182,8 @@ mutual
   sourceLeaves f (SourceBuiltin b) = builtinLeaves f b
   sourceLeaves _ (SourceRelation _) = []
   sourceLeaves _ (SourceRelationParam _) = []
+  sourceLeaves _ (SourceLet _) = []
+  sourceLeaves _ (SourceAdded _) = []
   sourceLeaves _ SourceSelf = []
 
   builtinLeaves : (ExprDesc -> List String) -> BuiltinDesc -> List String

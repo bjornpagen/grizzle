@@ -12,6 +12,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
+import Grizzle.Schema.Names
 import Grizzle.Check.Resolve
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.SetWise
@@ -83,34 +84,34 @@ indexed = go Z
 
 ||| The rows of a relation of heading `h` a policy admits: every row, or those its predicate over `h` holds of.
 public export
-data PolicyRows : Heading -> Type where
-  AllRows : PolicyRows h
-  RowsWhere : RowPred h -> PolicyRows h
+data PolicyRows : (Heading r) -> Type where
+  AllRows : PolicyRows {r} h
+  RowsWhere : RowPred {r} h -> PolicyRows h
 
 public export
-data PolicyArm : Heading -> Type where
-  ReadArm : (cols : List String) -> PolicyRows h -> PolicyArm h
-  InsertArm : PolicyRows h -> PolicyArm h
-  UpdateArm : (cols : List String) -> (usingRows : PolicyRows h) -> (checkRows : PolicyRows h) -> PolicyArm h
-  DeleteArm : PolicyRows h -> PolicyArm h
+data PolicyArm : (Heading r) -> Type where
+  ReadArm : (cols : List String) -> PolicyRows {r} h -> PolicyArm h
+  InsertArm : PolicyRows {r} h -> PolicyArm h
+  UpdateArm : (cols : List String) -> (usingRows : PolicyRows {r} h) -> (checkRows : PolicyRows h) -> PolicyArm h
+  DeleteArm : PolicyRows {r} h -> PolicyArm h
 
 ||| One policy: a principal's authorization view of one relation (its heading's) for one operation.
 public export
-record BuiltPolicy where
+record BuiltPolicy (0 r : Roster) where
   constructor MkBuiltPolicy
   principal : DeclPath
   policyRelation : QualName
-  policyHeading : Heading
-  arm : PolicyArm policyHeading
+  policyHeading : (Heading r)
+  arm : PolicyArm {r} policyHeading
   policyAt : JsonPath
 
 ||| One checked policy as the builder lowers it: its principal, relation and operation from its indices, its rows'
 ||| predicates typed over the relation's heading at their own nodes, its columns by name from their slots.
-buildPolicy : (s : CheckedSchema) -> NameTable (envOf s) -> SomePolicy s -> Outcome BuiltPolicy
+buildPolicy : (s : CheckedSchema) -> NameTable (envOf s) -> SomePolicy s -> Outcome (BuiltPolicy (rosterOf (envOf s)))
 buildPolicy s nt p =
   let h = heading (envOf s) p.relation
       at = declAt (envOf s) p.principal
-      rows : CheckedRows s p.principal p.relation -> Outcome (PolicyRows h)
+      rows : CheckedRows s p.principal p.relation -> Outcome (PolicyRows {r = rosterOf (envOf s)} h)
       rows cr = case rowsView cr of
         AllOf => Done AllRows
         -- typed reading exactly the claims its admission resolved, each p's own
@@ -118,7 +119,7 @@ buildPolicy s nt p =
           (buildRowPred (withClaims (heldTermClaims s hs) (declEnv s nt RowRule (declName (envOf s) p.principal).schema w)) h pr)
       names : NonEmpty (Column s p.relation) -> List String
       names cs = map (userNameText . columnName s) (neToList cs)
-      armOf : PolicyRule s p.principal p.relation o -> Outcome (PolicyArm h)
+      armOf : PolicyRule s p.principal p.relation o -> Outcome (PolicyArm {r = rosterOf (envOf s)} h)
       armOf (ReadRule cs u) = mapOutcome (ReadArm (names cs)) (rows u)
       armOf (InsertRule c) = mapOutcome InsertArm (rows c)
       armOf (UpdateRule cs u c) = andThen (rows u) (\u' => mapOutcome (UpdateArm (names (neMap callerColumn cs)) u') (rows c))
@@ -127,11 +128,11 @@ buildPolicy s nt p =
 
 ||| A relation's definition: written rows (its write mode), or a query over other relations.
 public export
-data Definition : Heading -> Type where
+data Definition : (Heading r) -> Type where
   ||| Written rows, in their write mode, with their position column (the catalogue's Position role). The columns
   ||| PostgreSQL computes from each written row are the catalogue's Computed roles, read there by their consumers.
-  Extensional : WriteMode -> Positioning h -> Definition h
-  Intensional : Rel [] [] h -> Definition h
+  Extensional : WriteMode -> Positioning {r} h -> Definition h
+  Intensional : Rel {r} [] [] h -> Definition h
 
 ||| One relation of the installation, base or derived: its declaration in the checked schema (its name, heading, keys
 ||| and node are the declaration's, read from it, never a copy), its definition and its tuple constraints, each a
@@ -140,29 +141,29 @@ public export
 record RelationIR (0 s : CheckedSchema) where
   constructor MkRelationIR
   relDecl : Decl (envOf s) KRelation
-  relDefinition : Definition (heading (envOf s) relDecl)
-  relChecks : List (TupleCheck (heading (envOf s) relDecl))
+  relDefinition : Definition {r = rosterOf (envOf s)} (heading (envOf s) relDecl)
+  relChecks : List (TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) relDecl))
 
 public export
 relationName : {s : CheckedSchema} -> RelationIR s -> QualName
-relationName r = declName (envOf s) r.relDecl
+relationName rel = declName (envOf s) rel.relDecl
 
 public export
-relationHeading : {s : CheckedSchema} -> RelationIR s -> Heading
-relationHeading r = heading (envOf s) r.relDecl
+relationHeading : {s : CheckedSchema} -> RelationIR s -> (Heading (rosterOf (envOf s)))
+relationHeading rel = heading (envOf s) rel.relDecl
 
 ||| Each of its keys as its columns' heading positions, the primary key first.
 public export
 relationKeys : {s : CheckedSchema} -> RelationIR s -> NonEmpty (NonEmpty Nat)
-relationKeys r = keyPositions s r.relDecl
+relationKeys rel = keyPositions s rel.relDecl
 
 public export
 relationAt : {s : CheckedSchema} -> RelationIR s -> JsonPath
-relationAt r = declAt (envOf s) r.relDecl
+relationAt rel = declAt (envOf s) rel.relDecl
 
 ||| A base relation's position: none, or the column whose role is Position (the catalogue admits at most one: its
 ||| primary key's last column).
-positioningOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (Positioning (heading (envOf s) r))
+positioningOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (Positioning {r = rosterOf (envOf s)} (heading (envOf s) r))
 positioningOf s r = case concatMap one (neToList (columns s r)) of
     [] => Done Unpositioned
     [(c, MkPositionSpec g o)] =>
@@ -205,22 +206,22 @@ buildRelation s nt r = case definition s r of
 ||| selection typed once as a TupleCheck over one row of `h` (a row-local Boolean term, its proof carried, as a tuple
 ||| constraint's).
 public export
-data SideRowsIR : Heading -> Type where
-  EveryRowIR : SideRowsIR h
-  SelectedIR : TupleCheck h -> SideRowsIR h
+data SideRowsIR : (Heading r) -> Type where
+  EveryRowIR : SideRowsIR {r} h
+  SelectedIR : TupleCheck {r} h -> SideRowsIR h
 
 ||| A set-wise inclusion's two sides as the IR holds them: each relation's heading and the rows of it the side names.
 public export
-record InclusionSidesIR where
+record InclusionSidesIR (0 r : Roster) where
   constructor MkInclusionSidesIR
-  childHeading : Heading
-  childRows : SideRowsIR childHeading
-  parentHeading : Heading
-  parentRows : SideRowsIR parentHeading
+  childHeading : (Heading r)
+  childRows : SideRowsIR {r} childHeading
+  parentHeading : (Heading r)
+  parentRows : SideRowsIR {r} parentHeading
 
 -- One side's rows: its admitted selection's conjuncts typed by Logical.Typing over one row of `h` at the selection's
 -- own node, each refusal at its leaf, the conjunction's RowLocal proof decided once.
-buildSideRows : CheckedSchema -> DeclPath -> (rel : QualName) -> (h : Heading) -> SideFilter -> Outcome (SideRowsIR h)
+buildSideRows : (cat : CheckedSchema) -> DeclPath -> (rel : QualName) -> (h : Heading (rosterOf (envOf cat))) -> SideFilter -> Outcome (SideRowsIR h)
 buildSideRows _ _ _ _ EveryRowOf = Done EveryRowIR
 buildSideRows cat c rel h (Filtered sel _) =
   mapOutcome SelectedIR
@@ -230,10 +231,10 @@ buildSideRows cat c rel h (Filtered sel _) =
     faults = MkTermFaults (\a => UnknownAttribute rel a NoNearest) (TupleNotRowLocal c.declName)
 
 -- Every set-wise inclusion's typed sides, by its constraint's path: both sides typed, every refusal of either kept.
-buildInclusionSides : (s : CheckedSchema) -> List (SetWiseOf s) -> Outcome (TotalMap DeclPath InclusionSidesIR)
+buildInclusionSides : (s : CheckedSchema) -> List (SetWiseOf s) -> Outcome (TotalMap DeclPath (InclusionSidesIR (rosterOf (envOf s))))
 buildInclusionSides s incs = mapOutcome mapFromList (gatherAll one incs)
   where
-    one : SetWiseOf s -> Outcome (DeclPath, InclusionSidesIR)
+    one : SetWiseOf s -> Outcome (DeclPath, InclusionSidesIR (rosterOf (envOf s)))
     one (MkSetWiseOf c p i) =
       let ch = heading (envOf s) c
           ph = heading (envOf s) p in
@@ -247,9 +248,9 @@ buildInclusionSides s incs = mapOutcome mapFromList (gatherAll one incs)
 ||| A program with the principals it serves, carried beside it so no pass looks them up: a declared program's are
 ||| those whose reads or updates name it, a generated program's those of the policies granting it.
 public export
-record ServedProgram where
+record ServedProgram (0 r : Roster) where
   constructor MkServed
-  servedProgram : LogicalProgram
+  servedProgram : (LogicalProgram r)
   servedBy : List DeclPath
 
 ||| Every relation, program and policy of an installation, in logical IR, with the checked bindings (principals,
@@ -263,56 +264,61 @@ record LogicalSet where
   setAdmitted : AdmittedPrograms setSchema
   setBindings : CheckedBindings setSchema setPolicyCheck setAdmitted
   setRelations : List (RelationIR setSchema)
-  setPrograms : List ServedProgram
-  setPolicies : List BuiltPolicy
+  setPrograms : List (ServedProgram (rosterOf (envOf setSchema)))
+  setPolicies : List (BuiltPolicy (rosterOf (envOf setSchema)))
   ||| Each set-wise inclusion's two sides, typed once, by its constraint's path (Check.Schema's setWiseInclusions).
-  setInclusionSides : TotalMap DeclPath InclusionSidesIR
-
-||| A set-wise inclusion's typed sides, by its constraint's path. Missing for a path of a set-wise inclusion is the
-||| pipeline's own bug: every one Check.Schema admitted is built here.
-export
-inclusionSides : LogicalSet -> DeclPath -> Lookup InclusionSidesIR
-inclusionSides s p = lookupMap p (setInclusionSides s)
-
-export
-relationsIR : (ls : LogicalSet) -> List (RelationIR (setSchema ls))
-relationsIR = setRelations
-
-||| The derived relations (each with its defining query).
-export
-derivedRelations : (ls : LogicalSet) -> List (RelationIR (setSchema ls))
-derivedRelations s = filter intensional (setRelations s)
-  where
-    intensional : RelationIR c -> Bool
-    intensional r = case relDefinition r of
-      Intensional _ => True
-      Extensional _ _ => False
-
-export
-logicalPrograms : LogicalSet -> List LogicalProgram
-logicalPrograms s = map servedProgram (setPrograms s)
-
-||| Every program with the principals it serves.
-export
-servedPrograms : LogicalSet -> List ServedProgram
-servedPrograms = setPrograms
-
-export
-writePrograms : LogicalSet -> List WriteIR
-writePrograms s = concatMap w (logicalPrograms s)
-  where
-    w : LogicalProgram -> List WriteIR
-    w (WriteLogical x) = [x]
-    w _ = []
-
-export
-builtPolicies : LogicalSet -> List BuiltPolicy
-builtPolicies = setPolicies
+  setInclusionSides : TotalMap DeclPath (InclusionSidesIR (rosterOf (envOf setSchema)))
 
 ||| The checked schema a logical set was built from.
 export
 schemaOf : LogicalSet -> CheckedSchema
 schemaOf = setSchema
+
+||| The roster every type of a logical set is indexed by: its checked schema's.
+public export
+0 SetRoster : LogicalSet -> Roster
+SetRoster ls = rosterOf (envOf (schemaOf ls))
+
+||| A set-wise inclusion's typed sides, by its constraint's path. Missing for a path of a set-wise inclusion is the
+||| pipeline's own bug: every one Check.Schema admitted is built here.
+export
+inclusionSides : (ls : LogicalSet) -> DeclPath -> Lookup (InclusionSidesIR (SetRoster ls))
+inclusionSides s p = lookupMap p (setInclusionSides s)
+
+export
+relationsIR : (ls : LogicalSet) -> List (RelationIR (schemaOf ls))
+relationsIR = setRelations
+
+||| The derived relations (each with its defining query).
+export
+derivedRelations : (ls : LogicalSet) -> List (RelationIR (schemaOf ls))
+derivedRelations s = filter intensional (setRelations s)
+  where
+    intensional : RelationIR c -> Bool
+    intensional rel = case relDefinition rel of
+      Intensional _ => True
+      Extensional _ _ => False
+
+export
+logicalPrograms : (ls : LogicalSet) -> List (LogicalProgram (SetRoster ls))
+logicalPrograms s = map servedProgram (setPrograms s)
+
+||| Every program with the principals it serves.
+export
+servedPrograms : (ls : LogicalSet) -> List (ServedProgram (SetRoster ls))
+servedPrograms = setPrograms
+
+export
+writePrograms : (ls : LogicalSet) -> List (WriteIR (SetRoster ls))
+writePrograms ls = concatMap w (logicalPrograms ls)
+  where
+    w : LogicalProgram (SetRoster ls) -> List (WriteIR (SetRoster ls))
+    w (WriteLogical x) = [x]
+    w _ = []
+
+export
+builtPolicies : (ls : LogicalSet) -> List (BuiltPolicy (SetRoster ls))
+builtPolicies = setPolicies
 
 ||| The admitted programs a logical set was built from (each query's and update program's node as admitted).
 export
@@ -320,23 +326,24 @@ admittedOf : (ls : LogicalSet) -> AdmittedPrograms (schemaOf ls)
 admittedOf = setAdmitted
 
 export
-bindingsOf : (ls : LogicalSet) -> CheckedBindings (setSchema ls) (setPolicyCheck ls) (setAdmitted ls)
+bindingsOf : (ls : LogicalSet) -> CheckedBindings (schemaOf ls) (setPolicyCheck ls) (admittedOf ls)
 bindingsOf = setBindings
 
 ||| Every program passed through a pass (the optimizer), each one run and every refusal gathered; the principals each
 ||| serves, relations, policies and bindings kept.
 export
-traversePrograms : (LogicalProgram -> Outcome LogicalProgram) -> LogicalSet -> Outcome LogicalSet
-traversePrograms f s = mapOutcome (\ps => { setPrograms := ps } s) (gatherAll one (setPrograms s))
+traversePrograms : (ls : LogicalSet) -> (LogicalProgram (SetRoster ls) -> Outcome (LogicalProgram (SetRoster ls))) -> Outcome LogicalSet
+traversePrograms (MkLogicalSet sc pc ad bs rels ps pols sides) f =
+  mapOutcome (\ps' => MkLogicalSet sc pc ad bs rels ps' pols sides) (gatherAll one ps)
   where
-    one : ServedProgram -> Outcome ServedProgram
-    one sp = mapOutcome (\p => { servedProgram := p } sp) (f sp.servedProgram)
+    one : ServedProgram (rosterOf (envOf sc)) -> Outcome (ServedProgram (rosterOf (envOf sc)))
+    one (MkServed p who) = mapOutcome (\p' => MkServed p' who) (f p)
 
 ||| Programs added with the principals each serves (Logical.Crud's generated programs enter here, then take the one
 ||| pipeline).
 export
-addPrograms : List ServedProgram -> LogicalSet -> LogicalSet
-addPrograms ps s = { setPrograms := setPrograms s ++ ps } s
+addPrograms : (ls : LogicalSet) -> List (ServedProgram (SetRoster ls)) -> LogicalSet
+addPrograms (MkLogicalSet sc pc ad bs rels ps pols sides) more = MkLogicalSet sc pc ad bs rels (ps ++ more) pols sides
 
 -- Each declared program's principals, by the program's path: those whose reads or updates name it. A principal's
 -- read of a relation names no program (Logical.Crud's programs carry their granting policies' principals).
@@ -365,11 +372,11 @@ buildLogical s adm pol progs cb =
       mapOutcome (\sides => MkLogicalSet s pol progs cb rels (programs serving) ps sides)
         (buildInclusionSides s (setWiseOf s))))
   where
-    served : TotalMap DeclPath (List DeclPath) -> DeclPath -> LogicalProgram -> ServedProgram
+    served : TotalMap DeclPath (List DeclPath) -> DeclPath -> LogicalProgram (rosterOf (envOf s)) -> ServedProgram (rosterOf (envOf s))
     served serving p prog = MkServed prog (lookupMapOr [] p serving)
     -- every query and update program, but a query no principal serves that another query reads as an atom: its rules
     -- are built into its readers (Check.Program.queriesRead), a definition and no program of its own
-    programs : TotalMap DeclPath (List DeclPath) -> List ServedProgram
+    programs : TotalMap DeclPath (List DeclPath) -> List (ServedProgram (rosterOf (envOf s)))
     programs serving =
       let inlined = queriesRead progs in
       concatMap (\q => let p = declPath (envOf s) (queryDecl q) in case lookupMapOr [] p serving of
@@ -402,19 +409,18 @@ missingName _ = spell (Variable 4294967295)
 ||| in their declared order), statement aliases `g_<n>` (a name class no author's name can be: author names hold no
 ||| `_`), and the sum spelling. A statement's half (its rows, parameters, claims, stamp) is its lowering's.
 export
-baseRender : CheckedSchema -> SqlNames -> Outcome CatalogRender
+baseRender : (cat : CheckedSchema) -> SqlNames -> Outcome (CatalogRender (rosterOf (envOf cat)))
 baseRender cat names =
-  let e = envOf cat
-      rels = declarations e KRelation
-      relNames = map (\r => (declName e r).name) rels
-      fns = declarations e KFunction
+  let rels = declarations (envOf cat) KRelation
+      relNames = map (\r => (declName (envOf cat) r).name) rels
+      fns = declarations (envOf cat) KFunction
       -- each declared function by its name: its layer and its arguments' declared order
-      fnDecls = mapFromList (map (\f => ((declName e f).name, (schemaText (declName e f).schema, map fst (fnSig e f).args))) fns)
-      layers = nub (map (\r => schemaText (declName e r).schema) rels ++ map (\f => schemaText (declName e f).schema) fns) in
+      fnDecls = mapFromList (map (\f => ((declName (envOf cat) f).name, (schemaText (declName (envOf cat) f).schema, map fst (fnSig (envOf cat) f).args))) fns)
+      layers = nub (map (\r => schemaText (declName (envOf cat) r).schema) rels ++ map (\f => schemaText (declName (envOf cat) f).schema) fns) in
   andThen (nameMap UserRelation relNames) (\tables =>
     andThen (nameMap UserSchema layers) (\schemas =>
-      andThen (nameMap UserFunction (map (\f => (declName e f).name) fns)) (\fnIdents =>
-        Done (MkCatalogRender names (table schemas tables) (\a => spell (attrColumn a))
+      andThen (nameMap UserFunction (map (\f => (declName (envOf cat) f).name) fns)) (\fnIdents =>
+        Done (MkCatalogRender names (spellerOf (rosterNames (envOf cat))) (table schemas tables) (\a => spell (attrColumn a))
           (call fnDecls schemas fnIdents) (sumSpelling names cat) (\n => spell (Alias (cast n)))))))
   where
     ident : TotalMap String SqlIdent -> String -> SqlIdent
@@ -423,7 +429,7 @@ baseRender cat names =
     table schemas tables (MkQualName (MkSchemaName l) n) = MkQualIdent (ident schemas l) (ident tables n)
     argNamed : List (String, SqlExpr ar NotNull) -> String -> List (SqlExpr ar NotNull)
     argNamed named a = map Builtin.snd (filter (\p => Builtin.fst p == a) named)
-    call : TotalMap String (String, List String) -> TotalMap String SqlIdent -> TotalMap String SqlIdent -> String -> ScalarTy
+    call : TotalMap String (String, List String) -> TotalMap String SqlIdent -> TotalMap String SqlIdent -> String -> ScalarTy (rosterOf (envOf cat))
         -> List (String, SqlExpr ar NotNull) -> SqlExpr ar NotNull
     call fnDecls schemas fnIdents f _ named =
       let (layer, order) = lookupMapOr ("", []) f fnDecls
@@ -442,33 +448,33 @@ tk s = show (length s) ++ ":" ++ s
 nk : Nat -> String
 nk n = show n ++ ";"
 
-headingKey : Heading -> String
-headingKey h = fastConcat (nk (length (attributes h))
-  :: concatMap (\a => [tk (attrNameText (attributeName a)), tk (spellingText (spellTy (attributeTy a)))]) (attributes h))
+headingKey : RosterSpell r -> (Heading r) -> String
+headingKey sp h = fastConcat (nk (length (attributes h))
+  :: concatMap (\a => [tk (attrNameText (attributeName a)), tk (spellingText (spellIn sp (attributeTy a)))]) (attributes h))
 
-atomKey : Atom renv cenv h -> List String
-atomKey (AtomRel (MkRelRef q hd _ _)) = ["R", tk (qualNameKey q), tk (headingKey hd)]
-atomKey (AtomDerived (MkDerivedRef q hd _)) = ["D", tk (qualNameKey q), tk (headingKey hd)]
-atomKey (AtomLet hd ix) = ["L", nk (letPos ix), tk (headingKey hd)]
-atomKey (AtomRows (RowsOfParam p) hd) = ["W", tk p, tk (headingKey hd)]
-atomKey (AtomRows RowsOfParent hd) = ["P", tk (headingKey hd)]
-atomKey (AtomValues hd rows) = "V" :: tk (headingKey hd) :: nk (length rows) :: map (tk . rowSpelling . litRowLiterals) rows
-atomKey (AtomCall fn hd args) = ["C", tk fn, tk (headingKey hd), tk (namedSpelling args)]
+atomKey : RosterSpell r -> Atom {r} renv cenv h -> List String
+atomKey sp (AtomRel (MkRelRef q hd _ _)) = ["R", tk (qualNameKey q), tk (headingKey sp hd)]
+atomKey sp (AtomDerived (MkDerivedRef q hd _)) = ["D", tk (qualNameKey q), tk (headingKey sp hd)]
+atomKey sp (AtomLet hd ix) = ["L", nk (letPos ix), tk (headingKey sp hd)]
+atomKey sp (AtomRows (RowsOfParam p) hd) = ["W", tk p, tk (headingKey sp hd)]
+atomKey sp (AtomRows RowsOfParent hd) = ["P", tk (headingKey sp hd)]
+atomKey sp (AtomValues hd rows) = "V" :: tk (headingKey sp hd) :: nk (length rows) :: map (tk . rowSpelling . litRowLiterals) rows
+atomKey sp (AtomCall fn hd args) = ["C", tk fn, tk (headingKey sp hd), tk (namedSpelling sp args)]
 
-atomsKey : Atoms renv cenv out -> List String
-atomsKey AtomsNil = ["."]
-atomsKey (AtomsSnoc rest a) = "," :: atomKey a ++ atomsKey rest
-atomsKey (AtomsBuiltin rest b hd) = "," :: builtinKey b ++ atomsKey rest
+atomsKey : RosterSpell r -> Atoms {r} renv cenv out -> List String
+atomsKey sp AtomsNil = ["."]
+atomsKey sp (AtomsSnoc rest a) = "," :: atomKey sp a ++ atomsKey sp rest
+atomsKey sp (AtomsBuiltin rest b hd) = "," :: builtinKey b ++ atomsKey sp rest
   where
-    builtinKey : Builtin ctx h -> List String
-    builtinKey (BRest t s) = ["Br", tk (exprSpelling t), tk (exprSpelling s)]
-    builtinKey (BSplit t s) = ["Bs", tk (exprSpelling t), tk s.text]
-    builtinKey (BSplitLast t s) = ["Bl", tk (exprSpelling t), tk s.text]
-    builtinKey (BTokens t) = ["Bt", tk (exprSpelling t)]
-    builtinKey (BSeries l h) = ["Bn", tk (exprSpelling l), tk (exprSpelling h)]
+    builtinKey : Builtin {r} ctx h -> List String
+    builtinKey (BRest t s) = ["Br", tk (exprSpelling sp t), tk (exprSpelling sp s)]
+    builtinKey (BSplit t s) = ["Bs", tk (exprSpelling sp t), tk s.text]
+    builtinKey (BSplitLast t s) = ["Bl", tk (exprSpelling sp t), tk s.text]
+    builtinKey (BTokens t) = ["Bt", tk (exprSpelling sp t)]
+    builtinKey (BSeries l h) = ["Bn", tk (exprSpelling sp l), tk (exprSpelling sp h)]
 
-anyKey : AnyExpr ctx -> String
-anyKey (MkAnyExpr t e) = tk (spellingText (spellTy t)) ++ tk (exprSpelling e)
+anyKey : RosterSpell r -> AnyExpr {r} ctx -> String
+anyKey sp (MkAnyExpr t e) = tk (spellingText (spellIn sp t)) ++ tk (exprSpelling sp e)
 
 aggTag : AggFn -> String
 aggTag AggCount = "c"
@@ -477,61 +483,61 @@ aggTag AggMean = "m"
 aggTag AggMin = "<"
 aggTag AggMax = ">"
 
-groupingKey : Grouping ctx fs -> List String
-groupingKey GroupNil = ["."]
-groupingKey (GroupKey e rest) = "k" :: tk (exprSpelling e) :: groupingKey rest
-groupingKey (GroupAgg fn {a = t} e _ rest) = "a" :: aggTag fn :: anyKey (MkAnyExpr t e) :: groupingKey rest
+groupingKey : RosterSpell r -> Grouping {r} ctx fs -> List String
+groupingKey sp GroupNil = ["."]
+groupingKey sp (GroupKey e rest) = "k" :: tk (exprSpelling sp e) :: groupingKey sp rest
+groupingKey sp (GroupAgg fn {a = t} e _ rest) = "a" :: aggTag fn :: anyKey sp (MkAnyExpr t e) :: groupingKey sp rest
 
 dirTag : Logical.Rel.Direction -> String
 dirTag Asc = "+"
 dirTag Desc = "-"
 
-orderKey : OrderBy ctx -> List String
-orderKey (MkOrderBy k ks) = nk (S (length ks)) :: concatMap (\(MkOrderKey {tp} a d) => [anyKey (MkAnyExpr tp a), dirTag d]) (k :: ks)
+orderKey : RosterSpell r -> OrderBy {r} ctx -> List String
+orderKey sp (MkOrderBy k ks) = nk (S (length ks)) :: concatMap (\(MkOrderKey {tp} a d) => [anyKey sp (MkAnyExpr tp a), dirTag d]) (k :: ks)
 
-limitKey : Limit cenv -> List String
-limitKey Unlimited = ["u"]
-limitKey (LimitTo e) = ["t", tk (exprSpelling e)]
+limitKey : RosterSpell r -> Limit {r} cenv -> List String
+limitKey sp Unlimited = ["u"]
+limitKey sp (LimitTo e) = ["t", tk (exprSpelling sp e)]
 
 mutual
-  relKey : Rel renv cenv h -> List String
-  relKey (Join hd atoms sel p sb _) =
-    "J" :: tk (headingKey hd) :: atomsKey atoms ++ nk (length sel) :: map (tk . exprSpelling) sel
-    ++ [tk (projSpelling p), case sb of { SetHead => "s"; BagHead => "b" }]
-  relKey (GroupBy hd input g _) = "G" :: tk (headingKey hd) :: relKey input ++ groupingKey g
-  relKey (OrderLimit input spec _) =
-    "O" :: (case spec of { ExactOrder _ _ => "e"; NearestFirst _ _ => "n" }) :: relKey input
-    ++ orderKey (specOrder spec) ++ limitKey (specLimit spec)
-  relKey (FacetUnion a b rest _) = "U" :: nk (length rest) :: relKey a ++ relKey b ++ relsKey rest
-  relKey (Fix base arm _) = "F" :: relKey base ++ relKey arm
-  relKey (Let bound body _) = "T" :: relKey bound ++ relKey body
-  relKey (DJoin _ left right out _) = "D" :: doutKey out ++ relKey left ++ relKey right
+  relKey : RosterSpell r -> Rel {r} renv cenv h -> List String
+  relKey sp (Join hd atoms sel p sb _) =
+    "J" :: tk (headingKey sp hd) :: atomsKey sp atoms ++ nk (length sel) :: map (tk . exprSpelling sp) sel
+    ++ [tk (projSpelling sp p), case sb of { SetHead => "s"; BagHead => "b" }]
+  relKey sp (GroupBy hd input g _) = "G" :: tk (headingKey sp hd) :: relKey sp input ++ groupingKey sp g
+  relKey sp (OrderLimit input spec _) =
+    "O" :: (case spec of { ExactOrder _ _ => "e"; NearestFirst _ _ => "n" }) :: relKey sp input
+    ++ orderKey sp (specOrder spec) ++ limitKey sp (specLimit spec)
+  relKey sp (FacetUnion a b rest _) = "U" :: nk (length rest) :: relKey sp a ++ relKey sp b ++ relsKey sp rest
+  relKey sp (Fix base arm _) = "F" :: relKey sp base ++ relKey sp arm
+  relKey sp (Let bound body _) = "T" :: relKey sp bound ++ relKey sp body
+  relKey sp (DJoin _ left right out _) = "D" :: doutKey sp out ++ relKey sp left ++ relKey sp right
 
-  relsKey : List (Rel renv cenv h) -> List String
-  relsKey [] = []
-  relsKey (r :: rs) = relKey r ++ relsKey rs
+  relsKey : RosterSpell r -> List (Rel {r} renv cenv h) -> List String
+  relsKey sp [] = []
+  relsKey sp (x :: rs) = relKey sp x ++ relsKey sp rs
 
-  doutKey : DOut k cenv l r h -> List String
-  doutKey SemiOut = ["s"]
-  doutKey AntiOut = ["a"]
-  doutKey (InnerOut hd p) = ["i", tk (headingKey hd), tk (projSpelling p)]
+  doutKey : RosterSpell r -> DOut {r} k cenv l rh h -> List String
+  doutKey sp SemiOut = ["s"]
+  doutKey sp AntiOut = ["a"]
+  doutKey sp (InnerOut hd p) = ["i", tk (headingKey sp hd), tk (projSpelling sp p)]
 
-resultOrderKey : ResultOrder h -> List String
+resultOrderKey : ResultOrder {r} h -> List String
 resultOrderKey ByResultKey = ["k"]
 resultOrderKey (ByColumns cs) =
   "c" :: nk (length (neToList cs)) :: concatMap (\(MkColOrder c d) => [nk (colPos c), dirTag d]) (neToList cs)
 
 mutual
-  planKey : NestedPlan renv cenv t -> List String
-  planKey (MkNestedPlan root o kids) = "P" :: relKey root ++ resultOrderKey o ++ kidsKey kids
+  planKey : RosterSpell r -> NestedPlan {r} renv cenv t -> List String
+  planKey sp (MkNestedPlan root o kids) = "P" :: relKey sp root ++ resultOrderKey o ++ kidsKey sp kids
 
-  kidsKey : Children renv ctx cs -> List String
-  kidsKey NoChildren = ["."]
-  kidsKey (Child n c p ks) = "," :: tk n :: (case c of { One => "1"; Many => "*" }) :: planKey p ++ kidsKey ks
+  kidsKey : RosterSpell r -> Children {r} renv ctx cs -> List String
+  kidsKey sp NoChildren = ["."]
+  kidsKey sp (Child n c p ks) = "," :: tk n :: (case c of { One => "1"; Many => "*" }) :: planKey sp p ++ kidsKey sp ks
 
-paramKey : ParamSpec -> List String
-paramKey (ScalarParam n t) = ["s", tk n, tk (spellingText (spellTy t))]
-paramKey (RowsParam n h) = ["r", tk n, tk (headingKey h)]
+paramKey : RosterSpell r -> (ParamSpec r) -> List String
+paramKey sp (ScalarParam n t) = ["s", tk n, tk (spellingText (spellIn sp t))]
+paramKey sp (RowsParam n h) = ["r", tk n, tk (headingKey sp h)]
 
 pageKey : PageSpec -> List String
 pageKey Unpaged = ["u"]
@@ -542,14 +548,14 @@ stampFillKey : StampFill -> List String
 stampFillKey (MkStampFill (GroupClockName g) k) = ["g", tk g.schema.schemaText, tk g.name] ++ map tk (neToList k)
 stampFillKey (MkStampFill (ChildClockName r c) k) = ["c", tk r.schema.schemaText, tk r.name, tk c] ++ map tk (neToList k)
 
-assignmentKey : Assignment ctx fs -> List String
-assignmentKey AssignNil = ["."]
-assignmentKey (AssignFrom e rest) = "f" :: tk (exprSpelling e) :: assignmentKey rest
-assignmentKey (AssignFilled rest) = "d" :: assignmentKey rest
-assignmentKey (AssignStamped fill rest) = "s" :: (stampFillKey fill ++ assignmentKey rest)
-assignmentKey (AssignChecked e rest) = "c" :: tk (exprSpelling e) :: assignmentKey rest
-assignmentKey (AssignNow _ rest) = "n" :: assignmentKey rest
-assignmentKey (AssignKept rest) = "k" :: assignmentKey rest
+assignmentKey : RosterSpell r -> Assignment {r} ctx fs -> List String
+assignmentKey sp AssignNil = ["."]
+assignmentKey sp (AssignFrom e rest) = "f" :: tk (exprSpelling sp e) :: assignmentKey sp rest
+assignmentKey sp (AssignFilled rest) = "d" :: assignmentKey sp rest
+assignmentKey sp (AssignStamped fill rest) = "s" :: (stampFillKey fill ++ assignmentKey sp rest)
+assignmentKey sp (AssignChecked e rest) = "c" :: tk (exprSpelling sp e) :: assignmentKey sp rest
+assignmentKey sp (AssignNow _ rest) = "n" :: assignmentKey sp rest
+assignmentKey sp (AssignKept rest) = "k" :: assignmentKey sp rest
 
 opKey : Logical.Write.ChangeOp -> String
 opKey (InsertOp RefuseConflict) = "i"
@@ -559,35 +565,35 @@ opKey UpdateOp = "u"
 opKey DeleteOp = "d"
 opKey DeleteUnderOp = "du"
 
-changeKey : Change -> List String
-changeKey (MkChange op th tref ih input gs asg) =
-  opKey op :: tk (qualNameKey (relRefName tref)) :: tk (headingKey th) :: tk (headingKey ih) :: relKey input
-  ++ nk (length gs) :: concatMap (\(MkRowPred ph b) => tk (headingKey ih) :: tk (headingKey ph) :: relKey b) gs
-  ++ assignmentKey asg
+changeKey : RosterSpell r -> (Change r) -> List String
+changeKey sp (MkChange op th tref ih input gs asg) =
+  opKey op :: tk (qualNameKey (relRefName tref)) :: tk (headingKey sp th) :: tk (headingKey sp ih) :: relKey sp input
+  ++ nk (length gs) :: concatMap (\(MkRowPred ph b) => tk (headingKey sp ih) :: tk (headingKey sp ph) :: relKey sp b) gs
+  ++ assignmentKey sp asg
 
 pathKey : DeclPath -> String
 pathKey (MkDeclPath k q) = nk (cast (declKindIndex k)) ++ tk (qualNameKey q)
 
-readKey : String -> ReadIR -> List String
-readKey tag (MkReadIR p _ card ps _ plan pg gs _) =
-  tag :: pathKey p :: (case card of { One => "1"; Many => "*" }) :: nk (length ps) :: concatMap paramKey ps
-  ++ planKey plan ++ pageKey pg
+readKey : RosterSpell r -> String -> (ReadIR r) -> List String
+readKey sp tag (MkReadIR p _ card ps _ plan pg gs _) =
+  tag :: pathKey p :: (case card of { One => "1"; Many => "*" }) :: nk (length ps) :: concatMap (paramKey sp) ps
+  ++ planKey sp plan ++ pageKey pg
   -- an ungated read's key is its key before gates existed, so its digest stands
-  ++ (case gs of { [] => []; (_ :: _) => "g" :: nk (length gs) :: map (tk . exprSpelling) gs })
+  ++ (case gs of { [] => []; (_ :: _) => "g" :: nk (length gs) :: map (tk . exprSpelling sp) gs })
 
 ||| A program's canonical key: its path and its whole IR, a prefix code (equal keys, equal programs).
 export
-programKey : LogicalProgram -> String
-programKey (ReadLogical r) = fastConcat (readKey "r" r)
-programKey (WriteLogical (MkWriteIR p _ md ps strata rbs gs _)) = fastConcat
-  ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap paramKey ps
-   ++ nk (length strata) :: concatMap (\st => nk (length (stratumChanges st)) :: concatMap changeKey (stratumChanges st)) strata
-   ++ nk (length rbs) :: concatMap (\(MkReadBack n _ plan) => tk (userNameText n) :: planKey plan) rbs
+programKey : RosterSpell r -> (LogicalProgram r) -> String
+programKey sp (ReadLogical r) = fastConcat (readKey sp "r" r)
+programKey sp (WriteLogical (MkWriteIR p _ md ps strata rbs gs _)) = fastConcat
+  ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap (paramKey sp) ps
+   ++ nk (length strata) :: concatMap (\st => nk (length (stratumChanges st)) :: concatMap (changeKey sp) (stratumChanges st)) strata
+   ++ nk (length rbs) :: concatMap (\(MkReadBack n _ plan) => tk (userNameText n) :: planKey sp plan) rbs
    -- an ungated program's key is its key before gates existed, so its digest (and every contract id over it) stands
-   ++ (case gs of { [] => []; (_ :: _) => "g" :: nk (length gs) :: map (tk . exprSpelling) gs }))
+   ++ (case gs of { [] => []; (_ :: _) => "g" :: nk (length gs) :: map (tk . exprSpelling sp) gs }))
 
 ||| A program's digest: the domain-separated SHA-256 of its canonical key. The access proofs and the lowered
 ||| program are indexed by it (taken after optimization, so it names the IR that runs).
 export
-programDigest : LogicalProgram -> Digest
-programDigest p = sha256Domain (digestDomain "grizzle.program.v1" Refl) (bytesFromUtf8 (programKey p))
+programDigest : RosterSpell r -> (LogicalProgram r) -> Digest
+programDigest sp p = sha256Domain (digestDomain "grizzle.program.v1" Refl) (bytesFromUtf8 (programKey sp p))

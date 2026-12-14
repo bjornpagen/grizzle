@@ -26,49 +26,49 @@ import Grizzle.Logical.Sql
 
 ||| A column of a heading: its name, and its index at its type.
 public export
-data HeadingCol : Heading -> Type where
-  MkHeadingCol : (name : UserName) -> (tp : ScalarTy) -> ColIx h tp -> HeadingCol h
+data HeadingCol : (Heading r) -> Type where
+  MkHeadingCol : (name : UserName) -> (tp : (ScalarTy r)) -> ColIx {r} h tp -> HeadingCol h
 
-colName : HeadingCol h -> UserName
+colName : HeadingCol {r} h -> UserName
 colName (MkHeadingCol n _ _) = n
 
 ||| How a migration numbers a group's stored tuples: none may share a group, or ascending by a column.
 public export
-data ColumnOrder : Heading -> Type where
-  Unordered : ColumnOrder h
-  OrderedBy : HeadingCol h -> ColumnOrder h
+data ColumnOrder : (Heading r) -> Type where
+  Unordered : ColumnOrder {r} h
+  OrderedBy : HeadingCol {r} h -> ColumnOrder h
 
 ||| A relation's position: its column (a natural), its group's columns in key order, the order a migration numbers
 ||| stored tuples by, and its `writing` node. Built only by `positionColumn`.
 export
-record PositionColumn (h : Heading) where
+record PositionColumn {0 r : Roster} (h : (Heading r)) where
   constructor MkPositionColumn
   positionName : UserName
-  positionCol : ColIx h TyNatural
-  groupCols : NonEmpty (HeadingCol h)
-  columnOrder : ColumnOrder h
+  positionCol : ColIx {r} h TyNatural
+  groupCols : NonEmpty (HeadingCol {r} h)
+  columnOrder : ColumnOrder {r} h
   positionAt : JsonPath
 
 ||| A base relation's position: none, or its one position column.
 public export
-data Positioning : Heading -> Type where
-  Unpositioned : Positioning h
-  Positioned : PositionColumn h -> Positioning h
+data Positioning : (Heading r) -> Type where
+  Unpositioned : Positioning {r} h
+  Positioned : PositionColumn {r} h -> Positioning h
 
 export
-positionOf : PositionColumn h -> ColIx h TyNatural
+positionOf : PositionColumn {r} h -> ColIx h TyNatural
 positionOf = (.positionCol)
 
 export
-groupOf : PositionColumn h -> NonEmpty (HeadingCol h)
+groupOf : PositionColumn {r} h -> NonEmpty (HeadingCol h)
 groupOf = (.groupCols)
 
 export
-orderOf : PositionColumn h -> ColumnOrder h
+orderOf : PositionColumn {r} h -> ColumnOrder h
 orderOf = (.columnOrder)
 
 -- A column of the heading by name, or the checker's own bug.
-colNamed : (h : Heading) -> UserName -> Outcome (HeadingCol h)
+colNamed : (h : (Heading r)) -> UserName -> Outcome (HeadingCol {r} h)
 colNamed h n = case lookupColNamed h (Authored n) of
   ColFound tp c => Done (MkHeadingCol n tp c)
   ColMissing => Internal (MkIce InLogicalPosition (Missed (LookupMember MAttribute WholeInstallation)))
@@ -76,7 +76,7 @@ colNamed h n = case lookupColNamed h (Authored n) of
 ||| A position attribute the checker admitted, its columns found in the relation's heading: the position at natural,
 ||| its group and its order. A name the heading lacks, or a position of another type, is the checker's own bug.
 export
-positionColumn : (h : Heading) -> (attribute : UserName) -> (group : NonEmpty UserName) -> (orderedBy : List UserName)
+positionColumn : (h : (Heading r)) -> (attribute : UserName) -> (group : NonEmpty UserName) -> (orderedBy : List UserName)
               -> (at : JsonPath) -> Outcome (PositionColumn h)
 positionColumn h attribute (MkNonEmpty g gs) orderedBy at =
   andThen (colNamed h attribute) (\(MkHeadingCol _ tp c) => case decEq tp TyNatural of
@@ -85,7 +85,7 @@ positionColumn h attribute (MkNonEmpty g gs) orderedBy at =
         mapOutcome (\o => MkPositionColumn attribute c (MkNonEmpty g' gs') o at) (order orderedBy))
     No _ => Internal (MkIce InLogicalPosition (Unadmitted (AdmittedRole MColumn WholeInstallation))))
   where
-    order : List UserName -> Outcome (ColumnOrder h)
+    order : List UserName -> Outcome (ColumnOrder {r} h)
     order [] = Done Unordered
     order (b :: _) = mapOutcome OrderedBy (colNamed h b)
 

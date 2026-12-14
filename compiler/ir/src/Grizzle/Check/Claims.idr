@@ -26,7 +26,7 @@ import Grizzle.Check.Catalogue
 export
 record ClaimField (s : CheckedSchema) (c : Decl (envOf s) KClaims) where
   constructor MkClaimField
-  entry : ClaimFieldEntry
+  entry : ClaimFieldEntry (rosterOf (envOf s))
 
 export
 claimFieldName : ClaimField s c -> UserName
@@ -59,7 +59,7 @@ heldField h = h.field.entry.name
 
 ||| The ClaimSpec of a held claim: the one mint of a ClaimSpec.
 export
-heldSpec : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> HeldClaim s p -> ClaimSpec
+heldSpec : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> HeldClaim s p -> (ClaimSpec (rosterOf (envOf s)))
 heldSpec s h =
   let e = claimsSig (envOf s) h.claims
       f = h.field.entry in
@@ -218,7 +218,7 @@ heldBy s nt p at e =
 ||| spec; any other names no field the policy holds (admission resolved every leaf into hs, by the name table, so none
 ||| reaches the typer), refused as an undeclared claim rather than read as anything. No name is resolved here.
 export
-heldTermClaims : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> List (HeldClaim s p) -> TermClaims
+heldTermClaims : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> List (HeldClaim s p) -> (TermClaims (rosterOf (envOf s)))
 heldTermClaims s hs = HeldClaims (\c, f => case findFirst (\h => (declName (envOf s) h.claims).name == c && userNameText h.field.entry.name == f) hs of
   Found h => ClaimHeld (heldSpec s h)
   Missing => ClaimRefused (ClaimNotDeclared c f))
@@ -230,7 +230,7 @@ heldTermClaims s hs = HeldClaims (\c, f => case findFirst (\h => (declName (envO
 ||| accessor, callable by the holders' roles alone.
 export
 programClaim : (s : CheckedSchema) -> NameTable (envOf s) -> (claims : String) -> (field : String)
-            -> Either RefusalKind (Decl (envOf s) KClaims, ClaimSpec)
+            -> Either RefusalKind (Decl (envOf s) KClaims, (ClaimSpec (rosterOf (envOf s))))
 programClaim s nt c f = case lookupName nt KClaims c of
   Missing => Left (UnknownDeclaration DeclClaims c NoNearest)
   Found d => case fieldNamed s d f of
@@ -243,7 +243,7 @@ programClaim s nt c f = case lookupName nt KClaims c of
 ||| The claims a program's terms read: every field of every declared claims (programClaim's), held or not by a caller
 ||| as each binding decides.
 export
-programTermClaims : (s : CheckedSchema) -> NameTable (envOf s) -> TermClaims
+programTermClaims : (s : CheckedSchema) -> NameTable (envOf s) -> (TermClaims (rosterOf (envOf s)))
 programTermClaims s nt = HeldClaims (\c, f => case programClaim s nt c f of
   Left k => ClaimRefused k
   Right (_, spec) => ClaimHeld spec)
