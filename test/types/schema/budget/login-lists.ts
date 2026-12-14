@@ -60,14 +60,15 @@ ${Arr.join(Arr.map(indices(logins), loginOf), "")}export const LOGINS = [${Arr.j
 			", "
 		)}] as const satisfies ReadonlyArray<AnyLogin>
 declare const connection: GrizzleConfig["connection"]
+declare const key: InstallationKey
 export const config = defineConfig({
-	installations: () => Promise.resolve({ schemas: [Top], logins: LOGINS }),
+	installations: { app: () => Promise.resolve({ schema: Top, logins: LOGINS }) },
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	planAdvice: "pinned",
 	connection
 })
-export const names = Arr.map(LOGINS, (login: AnyLogin) => roleNameOf(login, { kind: "stems" }))
+export const names = Arr.map(LOGINS, (login: AnyLogin) => roleNameOf(login, key, { kind: "stems" }))
 `
 	)
 

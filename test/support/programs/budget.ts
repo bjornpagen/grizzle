@@ -77,7 +77,7 @@ export {
 	wholeEntriesOf,
 	wholeWritesOf
 } from "#compiler/public/schema.ts"
-export type { AnyLogin, Fact, KeysOf } from "#compiler/public/schema.ts"
+export type { AnyLogin, Fact, InstallationKey, KeysOf } from "#compiler/public/schema.ts"
 export { str } from "#compiler/public/text.ts"
 export type { WritesOf } from "#compiler/types/changeset/changeset.ts"
 export { answered, clocked, workload } from "#compiler/public/workload.ts"

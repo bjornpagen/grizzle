@@ -27,6 +27,7 @@ import { Logic } from "#compiler/public/compute.ts"
 import { int4, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, records, relation, schema } from "#compiler/public/schema.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 
 const Item = relation("Item", { id: int4, n: int4 }, ["id"])
 const Positive = check("Positive", Item, (r) => Logic.gt(r.n, 0))
@@ -64,7 +65,8 @@ const answerOf = (run: () => unknown): Answer => {
 
 /** Each door's call on a value a JavaScript caller passes. */
 const opened: { readonly [D in Door]: (value: unknown) => Answer } = {
-	schemaNameOf: (value) => answerOf((): unknown => Reflect.apply(schemaNameOf, undefined, [value])),
+	schemaNameOf: (value) =>
+		answerOf((): unknown => Reflect.apply(schemaNameOf, undefined, [value, testKey])),
 	constraintNameOf: (value) =>
 		answerOf((): unknown => Reflect.apply(constraintNamesOf(Doors), undefined, [value])),
 	rowText: (value) => {

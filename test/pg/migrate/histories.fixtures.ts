@@ -78,7 +78,7 @@ const claimPool = ["g", "h", "k"] as const
 
 const contextPool = ["Session", "Caller", "Claims"] as const
 
-/** The names of logins and roles, one PostgreSQL namespace (`<schema>__<name>`). */
+/** The names of logins and roles, one PostgreSQL namespace (`<key>__<name>`). */
 const worldPool = [
 	"desk",
 	"kiosk",

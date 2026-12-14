@@ -219,7 +219,7 @@ export const probedDeploy = (checkout: string, argv: ReadonlyArray<string>) =>
 						`import * as g from ${jsonText(`${checkout}/packages/grizzle/src/index.ts`)}`,
 						`import { Effect } from ${jsonText(`${checkout}/packages/grizzle/node_modules/effect/dist/index.js`)}`,
 						"export default g.defineConfig({",
-						`\tinstallations: () => import("./${installationsFile}"),`,
+						`\tinstallations: { app: () => import("./${installationsFile}") },`,
 						'\tmigrations: "migrations",',
 						"\trolePrefixBytes: 0,",
 						'\tplanAdvice: "pinned",',

@@ -74,7 +74,7 @@ const cellLines = (cell: DecoderCell): ReadonlyArray<string> => {
 				`export type l_${cell.binding} = Expect<Equals<[LiveOf<typeof ${cell.binding}>] extends [never] ? "none" : "decoderLogin", "${kind}">>`,
 				...(kind === "decoderLogin"
 					? [
-							`export const r_${cell.binding} = (login: ServedLogin<typeof ${cell.binding}, "transaction">): string => roleNameOf(login.decoder, { kind: "stems" })`
+							`export const r_${cell.binding} = (login: ServedLogin<typeof ${cell.binding}, "transaction">, key: InstallationKey): string => roleNameOf(login.decoder, key, { kind: "stems" })`
 						]
 					: [])
 			]
