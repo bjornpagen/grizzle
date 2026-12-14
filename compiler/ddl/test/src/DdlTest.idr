@@ -24,6 +24,7 @@ import PublishedTest
 import PublicationNameTest
 import ViewIdentityTest
 import VerifiedTest
+import CoordinatedTest
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
 import Grizzle.Types
@@ -152,4 +153,5 @@ main = do
       checkPublished
       checkPublicationNames
       checkVerified
+      checkCoordinated
       checkViewIdentity

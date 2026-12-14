@@ -36,3 +36,4 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Migrate.Verified
         , Grizzle.Migrate.Retention
         , Grizzle.Migrate.Draft
+        , Grizzle.Migrate.Coordinated
