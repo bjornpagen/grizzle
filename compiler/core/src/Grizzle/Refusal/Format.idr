@@ -643,7 +643,7 @@ unimplementedDoc DenseSequenceOverDerivedOrImported = "a dense sequence over a d
 unimplementedDoc DenialConstraintDeclared = "denial constraint"
 unimplementedDoc ConstraintOtherThanKeyOrInclusion = "a constraint other than a key or an inclusion dependency"
 unimplementedDoc SetWiseOverlapTerm = "an overlap term of a set-wise inclusion"
-unimplementedDoc SetWisePredecessorTerm = "a predecessor term of a set-wise inclusion"
+unimplementedDoc PredecessorOverDerivedSide = "a predecessor term of a set-wise inclusion over a derived relation"
 unimplementedDoc SetWiseSelectionReadsNothing = "a set-wise inclusion's side selection reading none of its attributes"
 unimplementedDoc PredecessorBesideOverlap = "a predecessor term beside an overlap term"
 unimplementedDoc TemporalSideWithoutOverlap = "a temporal side with no overlap term"
@@ -1033,7 +1033,7 @@ refusalDoc (TransactionTimeNotTimestamp r a) =
 refusalDoc (StampNotMicros r a) =
   "the attribute " <+> quoted a <+> " of " <+> qual r <+> " is written as a stamp, which holds microseconds since the Unix epoch on the database's clock: declare it int8 or a refinement over int8"
 refusalDoc (PredecessorNotNatural r a) =
-  "a predecessor term reads the attribute " <+> quoted a <+> " of " <+> qual r <+> ", which is not natural; a predecessor is a natural attribute's value less one"
+  "a predecessor term reads the attribute " <+> quoted a <+> " of " <+> qual r <+> ", whose type is not natural; a predecessor is a natural attribute's value less one (a refinement over natural is refused: its predecessor need not be of its type)"
 refusalDoc (StampOutsideKey r a) =
   "the stamp " <+> quoted a <+> " of " <+> qual r <+> " is carried by no inclusion, so it is a clock, and a clock stands in its relation's primary key after the columns it orders"
 refusalDoc (StampChildless r a) =

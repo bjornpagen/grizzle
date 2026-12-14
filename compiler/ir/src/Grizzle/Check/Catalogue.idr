@@ -3020,7 +3020,7 @@ sideCheck declared layers c p s = case relationIn layers s.relation.text of
              Accepted cols => SideOk (MkResolvedSide rel r cols rows' AttributesOnly)
              Declined rs => SideRefused rs
            Missing => if readsPredecessor s.terms
-             then case checkPredecessorTerms rel r (concatMap (\(_, sd) => sd.refinements) layers) (p ++ [AtKey "terms"]) s.terms of
+             then case checkPredecessorTerms rel r (p ++ [AtKey "terms"]) s.terms of
                Accepted t => SideOk (MkResolvedSide rel r (neMap columnOf t.columns) rows' (WithPredecessor t))
                Declined rs => SideRefused rs
              else case checkTemporalTerms rel r (p ++ [AtKey "terms"]) s.terms of

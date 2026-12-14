@@ -139,7 +139,7 @@ insertReads s cs v r heading =
     selectionReads (Filtered _ rs) = map fst (neToList rs)
     parentReads : CheckedInclusion cs -> List (QualName, List String)
     parentReads (NativeInclusion i) = [(declName (envOf cs) (nativeParent i), map (\pr => userNameText (columnName cs pr.parentColumn)) (neToList (nativePairs i)))]
-    parentReads (SetWise sw) = [(sw.parent, nub (map snd (neToList sw.columns) ++ selectionReads sw.parentRows))]
+    parentReads (SetWise sw) = [(sw.parent, nub (map (.parentAttribute) (neToList sw.columns) ++ selectionReads sw.parentRows))]
 
 ||| A row image in a view's rows: every binding held by the pins every row of the image holds, else refused as outside
 ||| the view, naming each binding the image does not state.

@@ -715,7 +715,9 @@ data Unimplemented : Type where
   DenialConstraintDeclared : Unimplemented
   ConstraintOtherThanKeyOrInclusion : Unimplemented
   SetWiseOverlapTerm : Unimplemented
-  SetWisePredecessorTerm : Unimplemented
+  ||| A predecessor term of a set-wise inclusion one of whose sides is a derived relation (its probes are the sides'
+  ||| definitions' deltas, which read no predecessor yet).
+  PredecessorOverDerivedSide : Unimplemented
   SetWiseSelectionReadsNothing : Unimplemented
   PredecessorBesideOverlap : Unimplemented
   TemporalSideWithoutOverlap : Unimplemented

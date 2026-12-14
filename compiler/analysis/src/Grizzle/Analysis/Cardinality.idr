@@ -52,7 +52,10 @@ hopsOf s = concatMap out (declarations (envOf s) KRelation)
           [MkHop (declName (envOf s) (nativeChild i)) (declName (envOf s) (nativeParent i))
                  (map (\pr => (pos pr.childColumn, pos pr.parentColumn)) (neToList (nativePairs i)))]
         one (SetWise w) = case w.childRows of
-          EveryRowOf => [MkHop w.child w.parent (neToList w.pairs)]
+          EveryRowOf => case w.pairs of
+            EqualPairs ps => [MkHop w.child w.parent (neToList ps)]
+            -- a predecessor read pairs no column with its equal: no hop
+            ShiftedPairs => []
           Filtered _ _ => []
 
 -- A conjunct's operand the chain reads through: an attribute or a parameter (no constant, claim or computed term).

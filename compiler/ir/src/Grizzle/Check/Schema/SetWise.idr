@@ -35,12 +35,13 @@
 ||| write and refuses (or one of them is chosen as a deadlock's victim and retried). An insert-only parent's rows never
 ||| leave, so its probes lock nothing.
 |||
-||| A predecessor set-wise check (Check.Schema.Predecessor, a child attribute read as the value one less: a
-||| prefix-closed family, a count reaching its last member, a chain of slots) is between insert-only relations by
-||| construction, so its obligation is `ProbeArrivals` at the parent's positions (`arrivalsInto`), each arriving row
-||| whose predecessor reads are above zero sought at its reads' values. The probe runs at commit, after every statement
+||| A predecessor set-wise check (Check.Schema.Predecessor, an attribute of either side read as its value one less: a
+||| gapless family, each member's predecessor present; a count reaching its last member; a chain of slots) pairs each
+||| column by its reading (`PairedAttributes`): its obligation is its parent's like any other's (`ProbeArrivals` into an
+||| insert-only parent, `arrivalsInto`), each arriving child row whose predecessor reads are above zero sought at the
+||| values its reads give, one keyed seek of the parent's index per row. The probe runs at commit, after every statement
 ||| of the transaction, so it reads the transaction's own rows: a family written whole in one transaction holds whatever
-||| order its rows were inserted in.
+||| order its rows were inserted in. A predecessor over a derived side is refused (PredecessorOverDerivedSide).
 |||
 ||| An overlap term (Temporal) on either side is refused here: a temporal set-wise check is its own obligation.
 |||
@@ -65,6 +66,7 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Resolved
+import Grizzle.Check.Schema.Predecessor
 import Grizzle.Check.Schema.KeySize
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.TupleConstraint
@@ -146,9 +148,29 @@ data SideFilter : Type where
   EveryRowOf : SideFilter
   Filtered : (selection : Selection) -> (reads : NonEmpty (String, Bits32)) -> SideFilter
 
-||| An admitted set-wise inclusion dependency: its constraint, its sides, each child attribute's heading position
-||| paired with the parent attribute's it lands on (in the constraint's declared order, repeats kept), the same pairs by
-||| attribute name, which rows of each side it names (every one, or a selection's, with the attributes it reads), what
+||| A set-wise inclusion's pairs of heading positions as an equality of the sides reads them: every pair reads both
+||| sides' values, so each child column equals its parent column (`EqualPairs`, the positions in the declared order, repeats
+||| kept); or some pair reads a predecessor, so no column of the child equals the parent's (`ShiftedPairs`): no reader
+||| (a join elimination, a cardinality hop) may take it for an equality inclusion. Its pairs with their readings are
+||| `columns`.
+public export
+data InclusionPairs : Type where
+  EqualPairs : NonEmpty (Bits32, Bits32) -> InclusionPairs
+  ShiftedPairs : InclusionPairs
+
+||| One pair of a set-wise inclusion by attribute name: a child attribute and the parent attribute it lands on, each read
+||| as its value or as its predecessor (Check.Schema.Predecessor): the child row holds the parent row where the one's
+||| reading equals the other's.
+public export
+record PairedAttributes where
+  constructor MkPairedAttributes
+  childAttribute : String
+  childRead : SideRead
+  parentAttribute : String
+  parentRead : SideRead
+
+||| An admitted set-wise inclusion dependency: its constraint, its sides, its pairs of heading positions as an equality
+||| (InclusionPairs), the pairs by attribute name with how each side reads them, which rows of each side it names (every one, or a selection's, with the attributes it reads), what
 ||| the writes can do to each side's rows, and its probes. A probe of a selected side states its selection: an arriving
 ||| child row is one the child's selection picks (inserted, or moved into it by an update of a column it reads), and a
 ||| parent row holds a child only where the parent's selection picks it (a row an update moves out of it leaves).
@@ -158,8 +180,8 @@ record SetWiseInclusion where
   path : DeclPath
   child : QualName
   parent : QualName
-  pairs : NonEmpty (Bits32, Bits32)
-  columns : NonEmpty (String, String)
+  pairs : InclusionPairs
+  columns : NonEmpty PairedAttributes
   childRows : SideFilter
   parentRows : SideFilter
   childChange : RowChange
@@ -252,26 +274,41 @@ parentLock p = case p.rows of
     if all (\col => elem col.attribute (map (.text) (neToList (definedKey p.desc)))) (neToList p.columns) then KeyShareLock
     else ShareLock
 
+||| How a side reads each of its columns, in the side's order: every one as its value, or as its admitted predecessor
+||| side states (Predecessor.columnRead); an overlap side has no reading here (checkSetWise refuses it first).
+data SideReads = ReadsOf (NonEmpty SideRead) | OverlapSide
+
+sideReads : ResolvedSide -> SideReads
+sideReads s = case s.terms of
+  AttributesOnly => ReadsOf (neMap (const AsValue) s.columns)
+  WithPredecessor t => ReadsOf (neMap columnRead t.columns)
+  WithOverlap _ => OverlapSide
+
+-- Whether a side reads a predecessor.
+readsAPredecessor : NonEmpty SideRead -> Bool
+readsAPredecessor rs = any (\r => case r of { AsPredecessor => True; AsValue => False }) (neToList rs)
+
 ||| An inclusion dependency no native FOREIGN KEY checks unplanned, decided into its commit-time probes, or refused.
-||| The child's demand is refused only where a probe makes it: where the parent may lose rows.
+||| The child's demand is refused only where a probe makes it: where the parent may lose rows. A side reading a
+||| predecessor pairs its column with the other side's by that reading (each probe seeks the other side's column at the
+||| value the reading gives, a key equality like any other); a predecessor over a derived side is refused, its probes
+||| being its definition's deltas.
 export
 checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (from : ResolvedSide)
             -> (to : ResolvedSide) -> Verdict SetWiseInclusion
 checkSetWise kl k refs rule c p =
   case both (rowChange rule c.desc) (rowChange rule p.desc) of
     Declined (MkNonEmpty r _) => Declined (MkNonEmpty r [])
-    Accepted (cc, pc) => case (c.terms, p.terms) of
-      -- each pair of term kinds by name: an overlap term first (the child's, then the parent's), then a predecessor
-      (WithOverlap _, AttributesOnly) => overlapAt "from"
-      (WithOverlap _, WithOverlap _) => overlapAt "from"
-      (WithOverlap _, WithPredecessor _) => overlapAt "from"
-      (AttributesOnly, WithOverlap _) => overlapAt "to"
-      (WithPredecessor _, WithOverlap _) => overlapAt "to"
-      (WithPredecessor _, AttributesOnly) => predecessorAt "from"
-      (WithPredecessor _, WithPredecessor _) => predecessorAt "from"
-      (AttributesOnly, WithPredecessor _) => predecessorAt "to"
-      (AttributesOnly, AttributesOnly) =>
+    Accepted (cc, pc) => case (sideReads c, sideReads p) of
+      -- an overlap term first (the child's, then the parent's)
+      (OverlapSide, _) => overlapAt "from"
+      (_, OverlapSide) => overlapAt "to"
+      (ReadsOf cr, ReadsOf pr) =>
         let derived = orB (cc == AsDefined) (pc == AsDefined)
+            predecessorRefusals : List Refusal
+            predecessorRefusals = if derived
+              then (if readsAPredecessor cr then [predecessorAt "from"] else []) ++ (if readsAPredecessor pr then [predecessorAt "to"] else [])
+              else []
             ownDemand = indexDemandOf p.relation (neMap (.position) p.columns)
             parentDemand = if derived then Accepted ownDemand else demandOf kl refs (rule ++ [AtKey "to"]) c.relation p.relation p
             childDemand = case pc of
@@ -279,18 +316,22 @@ checkSetWise kl k refs rule c p =
               ArriveAndLeave => demandOf kl refs (rule ++ [AtKey "from"]) c.relation p.relation c
               AsDefined => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
             filters = both (sideFilter (rule ++ [AtKey "from"]) c) (sideFilter (rule ++ [AtKey "to"]) p)
-        in case both filters (both parentDemand childDemand) of
-             Accepted ((cf, pf), (pd, cd)) =>
-               Accepted (MkSetWiseInclusion k c.relation p.relation
-                           (zipNe (neMap (.position) c.columns) (neMap (.position) p.columns))
-                           (zipNe (neMap (.attribute) c.columns) (neMap (.attribute) p.columns))
-                           cf pf cc pc (if derived then ProbeDefinitions else probesOfChange pc (parentLock p) pd cd))
-             Declined rs => Declined rs
+            paired = zipNe (zipNe (neMap (.attribute) c.columns) cr) (zipNe (neMap (.attribute) p.columns) pr)
+        in case predecessorRefusals of
+             (x :: xs) => Declined (MkNonEmpty x xs)
+             [] => case both filters (both parentDemand childDemand) of
+               Accepted ((cf, pf), (pd, cd)) =>
+                 Accepted (MkSetWiseInclusion k c.relation p.relation
+                             (if orB (readsAPredecessor cr) (readsAPredecessor pr) then ShiftedPairs
+                                else EqualPairs (zipNe (neMap (.position) c.columns) (neMap (.position) p.columns)))
+                             (neMap (\((ca, car), (pa, par)) => MkPairedAttributes ca car pa par) paired)
+                             cf pf cc pc (if derived then ProbeDefinitions else probesOfChange pc (parentLock p) pd cd))
+               Declined rs => Declined rs
   where
     overlapAt : String -> Verdict SetWiseInclusion
     overlapAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented SetWiseOverlapTerm)
-    predecessorAt : String -> Verdict SetWiseInclusion
-    predecessorAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented SetWisePredecessorTerm)
+    predecessorAt : String -> Refusal
+    predecessorAt side = refuseAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented PredecessorOverDerivedSide)
 
 -- One conjunct, or the conjunction of several (a conjunction of one is its operand).
 conjunction : NonEmpty ExprDesc -> ExprDesc

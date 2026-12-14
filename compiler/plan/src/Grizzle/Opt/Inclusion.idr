@@ -137,10 +137,12 @@ factsOf s sideReads = mapOutcome concat (gatherAll factOf (declarations (envOf s
       _ => Missing
 
     setWise : (c, p : Decl (envOf s) KRelation) -> SetWiseInclusion -> Outcome (List (SomeFact (rosterOf (envOf s))))
-    setWise c p sw = case serialized sw of
-      Found why => fact (AtCommit why (sideReads (declName (envOf s) c) ++ sideReads (declName (envOf s) p))) c p
-                     (map (\(a, b) => (cast a, cast b)) (neToList sw.pairs))
-      Missing => Done []
+    setWise c p sw = case (serialized sw, sw.pairs) of
+      (Found why, EqualPairs ps) => fact (AtCommit why (sideReads (declName (envOf s) c) ++ sideReads (declName (envOf s) p))) c p
+                                      (map (\(a, b) => (cast a, cast b)) (neToList ps))
+      -- a predecessor read is no equality of the sides' columns: no fact
+      (Found _, ShiftedPairs) => Done []
+      (Missing, _) => Done []
 
     factOf : Decl (envOf s) KConstraint -> Outcome (List (SomeFact (rosterOf (envOf s))))
     factOf d = case constraintRole s d of
@@ -159,6 +161,7 @@ factsOf s sideReads = mapOutcome concat (gatherAll factOf (declarations (envOf s
 |||   rows only), where its commit probes serialize: arrivals into an insert-only parent (ProbeArrivals, or a derived
 |||   side's probes into one), or probes that lock the parent's rows (ProbeBothWays). A derived side's probes into a
 |||   parent that can lose rows read it unlocked, so two writers can each pass and commit a violation: no fact.
+|||   A predecessor read (ShiftedPairs) pairs no column with its equal: no fact.
 |||
 ||| A commit-checked one's reads are both sides and, for a derived side, the relations its definition reads.
 export

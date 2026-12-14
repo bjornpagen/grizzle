@@ -471,6 +471,72 @@ if required "$g/shop.ddl.sql"; then
 	grep -q 'tagColour' <<<"$direct" || { printf 'pg19-qti: the CHECK did not refuse a direct write:\n%s\n' "$direct" >&2; exit 1; }
 	echo "pg19-qti: an inclusion into a VALUES list is the child's CHECK: valid tags accepted, others refused, no probe"
 fi
+# QTI's gapless-sequence laws (lane QTI-E1; fixture gapless.desc): Version[doc, pred(number)] ⊆ Version[doc, number],
+# so every version above 0 holds its predecessor and a document's versions have no gap. Version is insert-only, so the
+# law is one probe at commit: each arriving version above 0 seeks its predecessor in Version's key, one seek per row
+# (the bound: O(k log n) for a write of k rows), never a scan. A family written whole in one call is accepted whatever
+# its order; appending n + 1 onto a stored n is accepted; appending n + 2 with n + 1 absent is refused whole, 23514
+# under the law's name with exactly that row's key in DETAIL; a version 0 seeks nothing. A delete of a version is no
+# program a schema can state: Version is insert-only. A parent side's predecessor, Head[doc, at] ⊆ Version[doc,
+# pred(number)] (a head names a version with a successor), seeks Version at at + 1: a head at 2 of a document holding
+# version 3 is accepted, a head at 0 of one holding no version 1 is refused naming its key.
+g="$here/golden/gapless"
+if required "$g/docs.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install gapless "$g/docs.ddl.sql"
+	w=$(grep -F '(text[], int8[]) AS SELECT "__grizzle__Docs".w__' "$g/docs.statements.sql"); wn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$w")
+	# gap_call <args>: addVersions as its login's principal, each nested statement's plan
+	# logged by auto_explain (loaded by the superuser before the role changes), then its transaction's seeks and scans
+	gap_call() {
+		psql -X -q -A -t -F ' ' -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+			-c 'SET ROLE "l__Docs__editor_app"' -c 'SET ROLE "r__Docs__editor"' -c "SET grizzle_r.claims = '{}'" -c "$w" \
+			-c BEGIN -c "EXECUTE $wn($1)" -c "SET client_min_messages = warning" \
+			-c "SELECT 'seeks', pg_stat_get_xact_numscans('\"Docs\".\"Version__pkey\"'::regclass)" \
+			-c "SELECT 'scans', coalesce(sum(seq_scan), 0) FROM pg_stat_xact_user_tables WHERE schemaname = 'Docs'" -c COMMIT 2>&1
+	}
+	heads=$(grep -F '(int8[], text[]) AS SELECT "__grizzle__Docs".w__' "$g/docs.statements.sql"); hn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$heads")
+	head_call() {
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Docs__editor_app"' \
+			-c 'SET ROLE "r__Docs__editor"' -c "SET grizzle_r.claims = '{}'" -c "$heads" -c "EXECUTE $hn($1)" 2>&1
+	}
+	versions() { run "$d" -c "SELECT doc || number FROM \"Docs\".\"Version\" ORDER BY doc, number" | paste -sd' '; }
+	# accepted <what> <out> <rows>: no error, the probe's plan seeks Version__pkey and scans nothing, at most 2 seeks a row
+	# (the insert's arbiter, the probe's predecessor)
+	accepted() {
+		local seeks
+		seeks=$(sed -n 's/^seeks \([0-9]*\)$/\1/p' <<<"$2")
+		if grep -q "ERROR" <<<"$2" || ! grep -q '^scans 0$' <<<"$2" || grep -q "Seq Scan" <<<"$2" \
+			|| ! grep -q 'Index.*Scan using "\{0,1\}Version__pkey"\{0,1\} on "\{0,1\}Version"\{0,1\} ' <<<"$2" \
+			|| [ -z "$seeks" ] || [ "$seeks" -gt $((2 * $3)) ]; then
+			printf 'pg19-qti: %s was not accepted by %s keyed seeks of Version__pkey, no scan (seeks %s):\n%s\n' "$1" $((2 * $3)) "${seeks:-none}" "$2" >&2
+			exit 1
+		fi
+	}
+	out=$(gap_call "'{\"a\",\"b\",\"a\",\"a\"}', '{2,0,0,1}'")
+	accepted "a whole family in one call, out of order" "$out" 4
+	[ "$(versions)" = "a0 a1 a2 b0" ] || { printf 'pg19-qti: the family wrote %s\n' "$(versions)" >&2; exit 1; }
+	out=$(gap_call "'{\"a\"}', '{3}'")
+	accepted "appending version 3 onto a stored 2" "$out" 1
+	out=$(gap_call "'{\"b\",\"a\"}', '{1,5}'" || true)
+	if ! grep -q "ERROR:  23514:" <<<"$out" || ! grep -q "CONSTRAINT NAME:  versionsGapless\$" <<<"$out" || ! grep -qF 'DETAIL:  {"(a,5)"}' <<<"$out"; then
+		printf 'pg19-qti: appending version 5 with 4 absent was not refused 23514 versionsGapless naming (a,5):\n%s\n' "$out" >&2
+		exit 1
+	fi
+	[ "$(versions)" = "a0 a1 a2 a3 b0" ] || { printf 'pg19-qti: the refused gap left %s\n' "$(versions)" >&2; exit 1; }
+	out=$(head_call "'{2}', '{\"a\"}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a head at 2 of a document holding version 3 was refused:\n%s\n' "$out" >&2; exit 1; }
+	out=$(head_call "'{0}', '{\"b\"}'" || true)
+	if ! grep -q "ERROR:  23514:" <<<"$out" || ! grep -q "CONSTRAINT NAME:  headHasNext\$" <<<"$out" || ! grep -qF 'DETAIL:  {(b)}' <<<"$out"; then
+		printf 'pg19-qti: a head at 0 of a document holding no version 1 was not refused 23514 headHasNext naming (b):\n%s\n' "$out" >&2
+		exit 1
+	fi
+	# k versions of a new document in one call: 2k seeks at most, whatever k is
+	k=64
+	out=$(gap_call "'{$(printf '"c",%.0s' $(seq $k) | sed 's/,$//')}', '{$(seq -s, 0 $((k - 1)))}'")
+	accepted "$k versions of one document in one call" "$out" $k
+	echo "pg19-qti: gapless versions: a family in one call, an append onto its predecessor and $k versions at once are accepted, each probe seeking Version__pkey ($(sed -n 's/^seeks //p' <<<"$out") seeks for $k rows, no scan); a gap is refused whole under versionsGapless naming its row; a head seeks its successor, refused under headHasNext where none is stored"
+fi
 # A derived relation read and probed through its definition (lane N-DERIVED2; fixture derived-probes.desc). reviewers
 # reads the derived Reviewer: its statement reads Review (no Reviewer table exists) and answers the body's rows.
 # reviewerNotAnon, a tuple constraint over Reviewer its body does not prove, and ReviewedName's key (sku) over Review,

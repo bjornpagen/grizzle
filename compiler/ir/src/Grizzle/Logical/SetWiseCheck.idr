@@ -22,6 +22,7 @@ import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.SetWise
+import public Grizzle.Check.Schema.Predecessor
 
 %default total
 
@@ -32,6 +33,32 @@ childPos pr = columnPos pr.childColumn
 export
 parentPos : ColumnPair s c p -> Nat
 parentPos pr = columnPos pr.parentColumn
+
+||| One pair of a set-wise check: a child column and the parent column it lands on, each read as its value or as its
+||| predecessor (the checker's PairedAttributes over the slots). Each probe compares the two by their readings.
+public export
+record ReadPair (s : CheckedSchema) (child : Decl (envOf s) KRelation) (parent : Decl (envOf s) KRelation) where
+  constructor MkReadPair
+  columns : ColumnPair s child parent
+  childRead : SideRead
+  parentRead : SideRead
+
+||| A pair as a probe reads it: the child's and the parent's heading positions, each with its reading.
+public export
+record ProbePair where
+  constructor MkProbePair
+  childAt : Nat
+  childRead : SideRead
+  parentAt : Nat
+  parentRead : SideRead
+
+-- A pair's heading positions, child then parent.
+readPositions : ReadPair s c p -> (Nat, Nat)
+readPositions (MkReadPair pr _ _) = (childPos pr, parentPos pr)
+
+-- A pair as a probe reads it.
+probePair : ReadPair s c p -> ProbePair
+probePair (MkReadPair pr cr pr') = MkProbePair (childPos pr) cr (parentPos pr) pr'
 
 ||| Which rows of its relation a side names: every one, or those the checker's admitted selection picks, with the
 ||| columns of the side's relation it reads (each once): a write of one moves a row into or out of the side, and every
@@ -59,7 +86,7 @@ record SetWiseCheck (s : CheckedSchema) where
   childRows : CheckRows s child
   parent : Decl (envOf s) KRelation
   parentRows : CheckRows s parent
-  pairs : NonEmpty (ColumnPair s child parent)
+  pairs : NonEmpty (ReadPair s child parent)
   obligation : Obligation
 
 export
@@ -86,15 +113,15 @@ export
 checkParentRows : (c : SetWiseCheck s) -> CheckRows s (checkParent c)
 checkParentRows c = c.parentRows
 
-||| A set-wise check's pairs: each a child column and the parent column it lands on, in the constraint's order.
-export
-checkPairs : (k : SetWiseCheck s) -> NonEmpty (ColumnPair s (checkChild k) (checkParent k))
-checkPairs k = k.pairs
-
 ||| The child's and the parent's paired positions in their headings, in the pairs' order.
 export
 pairedPositions : SetWiseCheck s -> NonEmpty (Nat, Nat)
-pairedPositions c = neMap (\p => (childPos p, parentPos p)) c.pairs
+pairedPositions c = neMap readPositions c.pairs
+
+||| Each pair as a probe reads it, in the pairs' order: its positions with how each side reads them.
+export
+probePairs : SetWiseCheck s -> NonEmpty ProbePair
+probePairs c = neMap probePair c.pairs
 
 ||| The positions of its relation's heading a side's selection reads, without repeats: none where it names every row.
 export
@@ -133,16 +160,21 @@ obligationOf ProbeDefinitions = ProbeThroughDefinitions
 fromSetWise : (s : CheckedSchema) -> (k : Decl (envOf s) KConstraint) -> (c, p : Decl (envOf s) KRelation) -> SetWiseInclusion
            -> Outcome (SetWiseCheck s)
 fromSetWise s k c p sw =
-  andThen (neOutcome (\(a, b) => andThen (columnNamed s c a) (\ca => mapOutcome (MkColumnPair ca) (columnNamed s p b)))
-                     sw.columns) (\pairs =>
+  andThen (neOutcome readPair sw.columns) (\pairs =>
   andThen (rowsOf s c sw.childRows) (\cr =>
   mapOutcome (\pr => MkSetWiseCheck k c cr p pr pairs (obligationOf sw.probes)) (rowsOf s p sw.parentRows)))
+  where
+    -- a pair the checker named, as the columns of the sides' relations, each with its reading
+    readPair : PairedAttributes -> Outcome (ReadPair s c p)
+    readPair pa = andThen (columnNamed s c pa.childAttribute) (\ca =>
+                  mapOutcome (\pc => MkReadPair (MkColumnPair ca pc) pa.childRead pa.parentRead) (columnNamed s p pa.parentAttribute))
 
 ||| A native inclusion's check at commit (one the catalogue enforces AtCommit): its arrivals probed, every row of both
 ||| sides. The one check setWiseChecks holds for it, and the one the catalogue's constraint facts read off its declaration.
 export
 atCommitCheck : ResolvedInclusion s -> SetWiseCheck s
-atCommitCheck i = MkSetWiseCheck (nativePath i) (nativeChild i) EveryRow (nativeParent i) EveryRow (nativePairs i) ProbeArrivals
+atCommitCheck i = MkSetWiseCheck (nativePath i) (nativeChild i) EveryRow (nativeParent i) EveryRow
+                   (neMap (\pr => MkReadPair pr AsValue AsValue) (nativePairs i)) ProbeArrivals
 
 ||| Every set-wise check of a checked catalogue: each set-wise inclusion the checker admitted, and each native one the
 ||| catalogue enforces at commit (no index its FOREIGN KEY could land on: arrivals probed, every row of both sides, its
