@@ -375,7 +375,11 @@ relationCheck ds rs groups cs layer p r =
            []
     DefinitionDerived heading body =>
       let v = checkDerived rel r (p ++ [AtKey "definition"]) heading body in
-      MkRelationCheck (verdictRefusals v) [] [] [] (map (\x => (rel, x)) (acceptedOf v))
+      MkRelationCheck
+        (concatMap (\(j, a) => typeRefusals ds (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type)
+                   (neIndexed heading)
+         ++ verdictRefusals v)
+        [] [] [] (map (\x => (rel, x)) (acceptedOf v))
 
 --------------------------------------------------------------------------------
 -- Types, compared structurally (a refinement type by its name)
@@ -461,13 +465,13 @@ plainColumns rel r p as =
                      (neIndexedNe as))
 
 -- A side: its relation, then its selection (Side), then its terms (attributes here, overlap terms by Temporal).
-sideCheck : List (Nat, SchemaDesc) -> JsonPath -> SideDesc -> SideCheck
-sideCheck layers p s = case relationIn layers s.relation.text of
+sideCheck : List (Nat, SchemaDesc) -> QualName -> JsonPath -> SideDesc -> SideCheck
+sideCheck layers c p s = case relationIn layers s.relation.text of
   Missing => SideRefused [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation s.relation.text NoNearest)]
   Found (rel, r) =>
     let rows = case s.whereConjuncts of
                  [] => Accepted AllRows
-                 (c :: cs) => case checkSelection rel r (p ++ [AtKey "where"]) (MkNonEmpty c cs) of
+                 (w :: ws) => case checkSelection c rel r (p ++ [AtKey "where"]) (MkNonEmpty w ws) of
                    Accepted sel => Accepted (SelectedRows sel)
                    Declined rs => Declined rs
     in case rows of
@@ -479,83 +483,6 @@ sideCheck layers p s = case relationIn layers s.relation.text of
            Missing => case checkTemporalTerms rel r (p ++ [AtKey "terms"]) s.terms of
              Accepted t => SideOk (MkResolvedSide rel r (sideColumns t) rows' (WithOverlap t))
              Declined rs => SideRefused (neToList rs)
-
--- An attribute a tuple constraint's predicate reads: one its row holds.
-rowAttribute : QualName -> List String -> JsonPath -> Name -> List Refusal
-rowAttribute rel hd p a = if elem a.text hd then [] else [refuseAt (p ++ [AtKey "attribute"]) (UnknownAttribute rel a.text NoNearest)]
-
--- The relation a source reads, by name (`self` is the constraint's own relation).
-sourceName : QualName -> SourceDesc -> String
-sourceName _ (SourceRelation n) = n.text
-sourceName _ (SourceQuery n _) = n.text
-sourceName _ (SourceRelationParam n) = n.text
-sourceName rel SourceSelf = rel.name
-sourceName _ (SourceCall n _) = n.text
-
--- A tuple constraint's predicate is a table CHECK: every term it reads is an attribute of its own row, a literal, or
--- a built-in function of those (Build refuses a stable one once the terms are typed). Each other term is refused at
--- its node, naming what it reads; an attribute the row does not hold is refused as unknown.
-mutual
-  rowLocalRefusals : (constraint : QualName) -> (rel : QualName) -> (heading : List String) -> JsonPath -> ExprDesc
-                  -> List Refusal
-  rowLocalRefusals c rel hd p (ExprField a) = rowAttribute rel hd p a
-  rowLocalRefusals c rel hd p (ExprRow a) = rowAttribute rel hd p a
-  rowLocalRefusals c rel hd p (ExprLiteral _) = []
-  rowLocalRefusals c rel hd p (ExprParam _) = [refuseAt p (TupleNotRowLocal c ReadsParameter)]
-  rowLocalRefusals c rel hd p (ExprClaim _ _) = [refuseAt p (TupleNotRowLocal c ReadsClaim)]
-  rowLocalRefusals c rel hd p ExprTransactionTime = [refuseAt p (TupleNotRowLocal c ReadsTransactionTime)]
-  rowLocalRefusals c rel hd p (ExprAttribute _ _) = [refuseAt p (TupleNotRowLocal c ReadsRuleTerm)]
-  rowLocalRefusals c rel hd p (ExprOuter _) = [refuseAt p (TupleNotRowLocal c ReadsRuleTerm)]
-  rowLocalRefusals c rel hd p ExprValue = [refuseAt p (TupleNotRowLocal c ReadsForeignContext)]
-  rowLocalRefusals c rel hd p (ExprInput _) = [refuseAt p (TupleNotRowLocal c ReadsForeignContext)]
-  rowLocalRefusals c rel hd p (ExprOutput _) = [refuseAt p (TupleNotRowLocal c ReadsForeignContext)]
-  rowLocalRefusals c rel hd p ExprElement = [refuseAt p (TupleNotRowLocal c ReadsForeignContext)]
-  rowLocalRefusals c rel hd p (ExprElementAttribute _) = [refuseAt p (TupleNotRowLocal c ReadsForeignContext)]
-  rowLocalRefusals c rel hd p (ExprCall f _) = [refuseAt p (TupleNotRowLocal c (CallsFunction f.text))]
-  rowLocalRefusals c rel hd p (ExprSemijoin src _) = [refuseAt p (TupleNotRowLocal c (ReadsRelation (sourceName rel src)))]
-  rowLocalRefusals c rel hd p (ExprAntijoin src _) = [refuseAt p (TupleNotRowLocal c (ReadsRelation (sourceName rel src)))]
-  rowLocalRefusals c rel hd p (ExprCompute _ args) = rowLocalList c rel hd (p ++ [AtKey "args"]) 0 args
-  rowLocalRefusals c rel hd p (ExprCompare _ l r) =
-    rowLocalRefusals c rel hd (p ++ [AtKey "left"]) l ++ rowLocalRefusals c rel hd (p ++ [AtKey "right"]) r
-  rowLocalRefusals c rel hd p (ExprAnd (MkNonEmpty x xs)) =
-    rowLocalRefusals c rel hd (p ++ [AtKey "args", AtIndex 0]) x ++ rowLocalList c rel hd (p ++ [AtKey "args"]) 1 xs
-  rowLocalRefusals c rel hd p (ExprOr (MkNonEmpty x xs)) =
-    rowLocalRefusals c rel hd (p ++ [AtKey "args", AtIndex 0]) x ++ rowLocalList c rel hd (p ++ [AtKey "args"]) 1 xs
-  rowLocalRefusals c rel hd p (ExprNot x) = rowLocalRefusals c rel hd (p ++ [AtKey "arg"]) x
-  rowLocalRefusals c rel hd p (ExprCond x a b) =
-    rowLocalRefusals c rel hd (p ++ [AtKey "pred"]) x ++ rowLocalRefusals c rel hd (p ++ [AtKey "whenTrue"]) a
-      ++ rowLocalRefusals c rel hd (p ++ [AtKey "whenFalse"]) b
-  rowLocalRefusals c rel hd p (ExprBetween x lo hi) =
-    rowLocalRefusals c rel hd (p ++ [AtKey "arg"]) x ++ rowLocalRefusals c rel hd (p ++ [AtKey "low"]) lo
-      ++ rowLocalRefusals c rel hd (p ++ [AtKey "high"]) hi
-  rowLocalRefusals c rel hd p (ExprIn x _) = rowLocalRefusals c rel hd (p ++ [AtKey "arg"]) x
-  rowLocalRefusals c rel hd p (ExprCast _ x) = rowLocalRefusals c rel hd (p ++ [AtKey "arg"]) x
-  rowLocalRefusals c rel hd p (ExprConstantAt _ _ (MkNonEmpty x xs)) =
-    rowLocalRefusals c rel hd (p ++ [AtKey "key", AtIndex 0]) x ++ rowLocalList c rel hd (p ++ [AtKey "key"]) 1 xs
-  rowLocalRefusals c rel hd p (ExprConstantHas _ (MkNonEmpty x xs)) =
-    rowLocalRefusals c rel hd (p ++ [AtKey "key", AtIndex 0]) x ++ rowLocalList c rel hd (p ++ [AtKey "key"]) 1 xs
-  rowLocalRefusals c rel hd p (ExprSumTag x) = rowLocalRefusals c rel hd (p ++ [AtKey "arg"]) x
-  rowLocalRefusals c rel hd p (ExprSumAttribute x _ _) = rowLocalRefusals c rel hd (p ++ [AtKey "arg"]) x
-  rowLocalRefusals c rel hd p (ExprSumMake _ _ args) = rowLocalArgs c rel hd (p ++ [AtKey "attributes"]) 0 args
-  rowLocalRefusals c rel hd p (ExprCases x (MkNonEmpty a as)) =
-    rowLocalRefusals c rel hd (p ++ [AtKey "subject"]) x ++ rowLocalArm c rel hd (p ++ [AtKey "arms"]) 0 a
-      ++ rowLocalArms c rel hd (p ++ [AtKey "arms"]) 1 as
-
-  rowLocalList : QualName -> QualName -> List String -> JsonPath -> Nat -> List ExprDesc -> List Refusal
-  rowLocalList _ _ _ _ _ [] = []
-  rowLocalList c rel hd p i (x :: xs) = rowLocalRefusals c rel hd (p ++ [AtIndex i]) x ++ rowLocalList c rel hd p (S i) xs
-
-  rowLocalArgs : QualName -> QualName -> List String -> JsonPath -> Nat -> List ArgumentDesc -> List Refusal
-  rowLocalArgs _ _ _ _ _ [] = []
-  rowLocalArgs c rel hd p i (MkArgument _ v :: xs) =
-    rowLocalRefusals c rel hd (p ++ [AtIndex i, AtKey "value"]) v ++ rowLocalArgs c rel hd p (S i) xs
-
-  rowLocalArms : QualName -> QualName -> List String -> JsonPath -> Nat -> List CaseArmDesc -> List Refusal
-  rowLocalArms _ _ _ _ _ [] = []
-  rowLocalArms c rel hd p i (x :: xs) = rowLocalArm c rel hd p i x ++ rowLocalArms c rel hd p (S i) xs
-
-  rowLocalArm : QualName -> QualName -> List String -> JsonPath -> Nat -> CaseArmDesc -> List Refusal
-  rowLocalArm c rel hd p i (MkCaseArm _ v) = rowLocalRefusals c rel hd (p ++ [AtIndex i, AtKey "value"]) v
 
 -- An insert-only base relation: an inclusion dependency between two is a native FOREIGN KEY PostgreSQL checks itself.
 insertOnlyBase : RelationDesc -> Bool
@@ -700,7 +627,7 @@ checkKeyConstraint : List (Nat, SchemaDesc) -> List RefinementDesc -> SchemaName
                   -> ConstraintCheck
 checkKeyConstraint layers refs l p k s =
   let rp = p ++ [AtKey "rule"] in
-  case sideCheck layers (rp ++ [AtKey "side"]) s of
+  case sideCheck layers (constraintPath l k).declName (rp ++ [AtKey "side"]) s of
     SideRefused rs => ConstraintRefused rs
     SideOk side => fromVerdict KeyAdmitted (declaredKey (constraintPath l k) refs rp side)
 
@@ -749,7 +676,8 @@ checkConstraint layers refs keys l p k =
   let rp = p ++ [AtKey "rule"] in
   case k.rule of
     RuleKey s => checkKeyConstraint layers refs l p k s
-    RuleInclusion f t => case (sideCheck layers (rp ++ [AtKey "from"]) f, sideCheck layers (rp ++ [AtKey "to"]) t) of
+    RuleInclusion f t => case (sideCheck layers (constraintPath l k).declName (rp ++ [AtKey "from"]) f,
+                               sideCheck layers (constraintPath l k).declName (rp ++ [AtKey "to"]) t) of
       (SideOk fs, SideOk ts) =>
         let aligned = sidesAlignRefusals refs rp fs ts in
         if andB (andB (plainSide fs) (insertOnlyBase fs.desc)) (andB (plainSide ts) (insertOnlyBase ts.desc))
@@ -890,6 +818,9 @@ checkSchema d =
         ++ concatMap (\(i, s) => map (\(j, _) =>
              refuseAt (layerPath i ++ [AtKey "claims", AtIndex j]) (NotImplemented "a claims declaration")) (indexed s.claims)) layers
         ++ concatMap constraintRefusalsOf constraints
+        ++ derivedCycles (concatMap (\(i, s) => concatMap (\(j, r) => case r.definition of
+             DefinitionDerived _ body => [MkDerivedReads (layerPath i ++ [AtKey "relations", AtIndex j]) r.name.text (derivedReads body)]
+             DefinitionBase _ _ => []) (indexed s.relations)) layers)
   in case refusals of
        [] => andThen (resolveKeys layers) (\ks => Done (MkCheckedSchema d ds (concatMap admittedOf constraints) ks
                                                           (concatMap tupleOf constraints)
