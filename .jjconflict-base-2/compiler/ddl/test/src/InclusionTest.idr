@@ -25,6 +25,7 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
 import Grizzle.Base.Collections
 import Grizzle.Ddl.TupleCheck
+import Grizzle.Ddl.Computed
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.Print
@@ -64,7 +65,7 @@ checkedOf ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
   Decoded i => checkSchema i.description
 
 objectsOf : List (String, List String) -> Outcome SchemaObjects
-objectsOf ks = andThen (checkedOf ks) (\s => schemaObjects s emptyMap (MkIndexPlan []) (MkStoragePlan [] []))
+objectsOf ks = andThen (checkedOf ks) (\s => schemaObjects s emptyMap emptyMap (MkIndexPlan []) (MkStoragePlan [] []))
 
 -- The name constraintIdent gives a declaration and the name its built object carries, side by side.
 identOf : List (String, List String) -> DeclKind -> String -> Outcome SqlIdent

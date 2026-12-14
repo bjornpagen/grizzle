@@ -16,6 +16,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Tuple
+import Grizzle.Logical.Computed
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Scalar.Sql
@@ -1474,7 +1475,8 @@ buildPolicy cat layer at (MkPolicy pr rel rule) =
 ||| A relation's definition: written rows (its write mode), or a query over other relations.
 public export
 data Definition : Heading -> Type where
-  Extensional : WriteMode -> Definition h
+  ||| Written rows, and the columns PostgreSQL computes from each written row.
+  Extensional : WriteMode -> ComputedColumns h -> Definition h
   Intensional : Rel [] [] h -> Definition h
 
 ||| One relation of the installation, base or derived: one record.
@@ -1504,11 +1506,33 @@ buildTuple cat h t =
     Right c => Done c
     Left why => Refused (MkNonEmpty (MkRefusal (InDescription at) (TupleNotRowLocal t.tuplePath.declName why)) []))
 
-buildRelation : Catalog -> TotalMap String (List ResolvedTuple) -> RelEntry -> Outcome RelationIR
-buildRelation cat tuples (MkRelEntry h _ ks md def at) = case def of
+||| The schema's admitted computed attributes, by the qualified name of their relation, each with its attribute's name.
+computedByRelation : CheckedSchema -> TotalMap String (List (String, ComputedAttribute))
+computedByRelation cs =
+  foldl (\m, ((q, a), c) => insertWithMap (++) (qualText q) [(a, c)] m) emptyMap (computedAttributes cs)
+
+||| A base relation's computed columns: each admitted computed attribute's term typed at its attribute's type over one
+||| stored row (the checked row, as a tuple constraint's), then proved row-local and total (Logical.Computed).
+buildComputed : Catalog -> (h : Heading) -> TotalMap String FieldMode -> List (String, ComputedAttribute)
+             -> Outcome (ComputedColumns h)
+buildComputed _ _ _ [] = Done NoComputed
+buildComputed cat h modes (c :: cs) =
+  andThen (storedRow h modes) (\s => mapOutcome (\(x, xs) => WithComputed s (MkNonEmpty x xs)) (both (column s c) (gatherAll (column s) cs)))
+  where
+    column : (s : StoredRow h) -> (String, ComputedAttribute) -> Outcome (ComputedColumn s)
+    column s (a, c) =
+      let at = computedAt c ++ [AtKey "expr"]
+          env = MkEnv cat (schemaText (schema (relation h))) NoAtoms Missing (Found 0) emptyMap emptyMap Missing at in
+      andThen (scalarOf cat (computedType c)) (\t =>
+        andThen (checkTerm env [storedOf s] t (computedExpr c)) (computedColumn (relation h) a at t))
+
+buildRelation : Catalog -> TotalMap String (List ResolvedTuple) -> TotalMap String (List (String, ComputedAttribute)) -> RelEntry
+             -> Outcome RelationIR
+buildRelation cat tuples computed (MkRelEntry h modes ks md def at) = case def of
   DefinitionBase _ _ =>
-    mapOutcome (MkRelationIR (relation h) h ks (Extensional md) at)
-      (gatherAll (buildTuple cat h) (lookupMapOr [] (qualText (relation h)) tuples))
+    andThen (both (buildComputed cat h modes (lookupMapOr [] (qualText (relation h)) computed))
+                  (gatherAll (buildTuple cat h) (lookupMapOr [] (qualText (relation h)) tuples))) (\(cc, checks) =>
+      Done (MkRelationIR (relation h) h ks (Extensional md cc) at checks))
   DefinitionDerived _ body =>
     let env = MkEnv cat (schemaText (schema (relation h))) NoAtoms Missing Missing emptyMap emptyMap Missing at in
     andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) body) (\sh => andThen (flatRel sh) (\o => case atHeading h o of
@@ -1543,7 +1567,7 @@ derivedRelations s = filter intensional (setRelations s)
     intensional : RelationIR -> Bool
     intensional r = case relDefinition r of
       Intensional _ => True
-      Extensional _ => False
+      Extensional _ _ => False
 
 export
 logicalPrograms : LogicalSet -> List LogicalProgram
@@ -1643,7 +1667,7 @@ buildLogical cs _ ap cb =
   let desc = checkedDesc cs
       nodes = declNodes desc in
   andThen (catalogOf desc) (\cat =>
-    andThen (gatherAll (buildRelation cat (tuplesByRelation cs)) (mapVals (catRelations cat))) (\rels =>
+    andThen (gatherAll (buildRelation cat (tuplesByRelation cs) (computedByRelation cs)) (mapVals (catRelations cat))) (\rels =>
       andThen (gatherAll (query cat nodes) (admittedQueries ap)) (\qs =>
         andThen (gatherAll (write cat nodes) (admittedWrites ap)) (\ws =>
           andThen (gatherAll (\(layer, at, p) => buildPolicy cat layer at p) (policyNodes desc)) (\ps =>

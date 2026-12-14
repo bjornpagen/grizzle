@@ -23,6 +23,7 @@ import Grizzle.Analysis.Storage.Decide
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.TupleCheck
+import Grizzle.Ddl.Computed
 import Grizzle.Ddl.Outcomes
 
 %default total
@@ -152,8 +153,8 @@ record Column where
   obj    : ColumnObj
   checks : List TableConstraint
 
-columnOf : Refinements -> UserName -> JsonPath -> BaseAttributeDesc -> Outcome Column
-columnOf rs t p a =
+columnOf : ComputedSqls -> QualName -> Refinements -> UserName -> JsonPath -> BaseAttributeDesc -> Outcome Column
+columnOf cc q rs t p a =
   andThen (userAt (p ++ [AtKey "name"]) a.name.text) (\c => andThen (resolve rs (p ++ [AtKey "type"]) a.type) (\res =>
     let col = spell (UserColumn c)
         nn  = notNullIdent t c
@@ -161,7 +162,9 @@ columnOf rs t p a =
     case a.writing of
       WritingCaller          => mapOutcome (MkColumn (StoredColumn col res.base nn Supplied)) (checks res.checks)
       WritingTransactionTime => mapOutcome (MkColumn (StoredColumn col res.base nn Supplied)) (checks res.checks)
-      WritingComputed _      => notYet (p ++ [AtKey "writing"]) "a computed attribute"
+      WritingComputed _      => case lookupMap (computedKey q a.name.text) cc of
+        Found sql => mapOutcome (MkColumn (StoredColumn col res.base nn (GeneratedStored sql))) (checks res.checks)
+        Missing => ice ("computed attribute " ++ computedKey q a.name.text ++ " has no built term")
       WritingPosition _      => notYet (p ++ [AtKey "writing"]) "a position attribute"))
 
 onDelete : InclusionAction -> OnDelete
@@ -220,13 +223,13 @@ nonEmptyColumns []        = ice "a relation of no attributes"
 nonEmptyColumns (c :: cs) = Done (MkNonEmpty c cs)
 
 -- A base relation's table and foreign keys.
-baseTable : CheckedSchema -> TupleChecks -> Refinements -> String -> JsonPath -> RelationDesc -> NonEmpty BaseAttributeDesc
-         -> Outcome (TableObj, List ForeignKeyObj)
-baseTable cs tc rs layer p r attrs =
+baseTable : CheckedSchema -> TupleChecks -> ComputedSqls -> Refinements -> String -> JsonPath -> RelationDesc
+         -> NonEmpty BaseAttributeDesc -> Outcome (TableObj, List ForeignKeyObj)
+baseTable cs tc cc rs layer p r attrs =
   andThen (user layer) (\l => andThen (userAt (p ++ [AtKey "name"]) r.name.text) (\t =>
     let tq = spellIn (UserSchema l) (UserRelation t)
         pk = map (.text) (neToList r.key) in
-    andThen (gather (map (\(i, a) => mapOutcome (\x => [x]) (columnOf rs t (p ++ [AtKey "definition", AtKey "attributes", AtIndex i]) a)) (indexed (neToList attrs)))) (\cols =>
+    andThen (gather (map (\(i, a) => mapOutcome (\x => [x]) (columnOf cc (MkQualName (MkSchemaName layer) r.name.text) rs t (p ++ [AtKey "definition", AtKey "attributes", AtIndex i]) a)) (indexed (neToList attrs)))) (\cols =>
     andThen (nonEmptyColumns (map (.obj) cols)) (\objs =>
     andThen (traverseO (\n => mapOutcome (spell . UserColumn) (user n)) pk) (\pkCols => andThen (keyShape pkCols) (\pkShape =>
     mapOutcome (\(keys, fks) =>
@@ -297,10 +300,10 @@ record SchemaObjects where
 
 -- A relation's objects: a base relation's table and foreign keys; a derived relation computed or elided has none (a
 -- computed one's view comes from lowering).
-relationObjects : CheckedSchema -> TupleChecks -> StoragePlan -> Refinements -> String -> JsonPath -> RelationDesc
-               -> Outcome (List TableObj, List ForeignKeyObj)
-relationObjects cs tc sp rs layer p r = case r.definition of
-  DefinitionBase _ attrs => mapOutcome (\(t, fks) => ([t], fks)) (baseTable cs tc rs layer p r attrs)
+relationObjects : CheckedSchema -> TupleChecks -> ComputedSqls -> StoragePlan -> Refinements -> String -> JsonPath
+               -> RelationDesc -> Outcome (List TableObj, List ForeignKeyObj)
+relationObjects cs tc cc sp rs layer p r = case r.definition of
+  DefinitionBase _ attrs => mapOutcome (\(t, fks) => ([t], fks)) (baseTable cs tc cc rs layer p r attrs)
   DefinitionDerived _ _ => case storageOf sp (MkQualName (MkSchemaName layer) r.name.text) of
     Found (Stored _)   => notYet p "a stored derived relation"
     Found (Computed _) => Done ([], [])
@@ -314,23 +317,23 @@ unbuilt p s =
     ++ map (\(j, _) => notYet (p ++ [AtKey "sums", AtIndex j]) "a sum type") (indexed s.sums)
     ++ map (\(j, _) => notYet (p ++ [AtKey "functions", AtIndex j]) "a declared function") (indexed s.functions)
 
-layerObjects : CheckedSchema -> TupleChecks -> StoragePlan -> Refinements -> (Nat, SchemaDesc)
+layerObjects : CheckedSchema -> TupleChecks -> ComputedSqls -> StoragePlan -> Refinements -> (Nat, SchemaDesc)
             -> Outcome (List SqlIdent, List DomainObj, List TableObj, List ForeignKeyObj)
-layerObjects cs tc sp rs (i, s) =
+layerObjects cs tc cc sp rs (i, s) =
   let p = layerPath i
       unbuiltO = gather (map (mapOutcome (const (the (List ()) []))) (unbuilt p s))
       domainsO = gather (map (\(j, r) => mapOutcome (\d => [d]) (domainOf (p ++ [AtKey "refinements", AtIndex j]) s.name.text r)) (indexed s.refinements))
-      relsO = gather (map (\(j, r) => mapOutcome (\x => [x]) (relationObjects cs tc sp rs s.name.text (p ++ [AtKey "relations", AtIndex j]) r)) (indexed s.relations)) in
+      relsO = gather (map (\(j, r) => mapOutcome (\x => [x]) (relationObjects cs tc cc sp rs s.name.text (p ++ [AtKey "relations", AtIndex j]) r)) (indexed s.relations)) in
   andThen (both unbuiltO (both domainsO relsO)) (\(_, ds, rels) =>
     mapOutcome (\l => ([spell (UserSchema l)], ds, concatMap fst rels, concatMap snd rels)) (userAt (p ++ [AtKey "name"]) s.name.text))
 
 ||| Every DDL object of the schema itself, typed by kind; a construct not built yet is refused at its node.
 export
-schemaObjects : CheckedSchema -> TupleChecks -> IndexPlan -> StoragePlan -> Outcome SchemaObjects
-schemaObjects cs tc ip sp =
+schemaObjects : CheckedSchema -> TupleChecks -> ComputedSqls -> IndexPlan -> StoragePlan -> Outcome SchemaObjects
+schemaObjects cs tc cc ip sp =
   let layers = indexed (neToList (checkedDesc cs).schemas)
       rs = mapFromList (concatMap (\(i, s) => map (\(j, r) => (r.name.text, (s.name.text, layerPath i ++ [AtKey "refinements", AtIndex j], r))) (indexed s.refinements)) layers) in
-  andThen (gather (map (\l => mapOutcome (\x => [x]) (layerObjects cs tc sp rs l)) layers)) (\parts =>
+  andThen (gather (map (\l => mapOutcome (\x => [x]) (layerObjects cs tc cc sp rs l)) layers)) (\parts =>
   mapOutcome (\ixs => MkSchemaObjects (concatMap (\(a, _, _, _) => a) parts) (concatMap (\(_, b, _, _) => b) parts)
                         (concatMap (\(_, _, c, _) => c) parts) (concatMap (\(_, _, _, d) => d) parts) (concat ixs))
     (traverseO (indexOf cs) ip.indexes))

@@ -180,11 +180,12 @@ tupleCheck path at p = case rowLocal p of
 unreachableName : SqlExpr NotNull
 unreachableName = EUnqualCol (spell (Variable 4294967295))
 
-||| A tuple check as the CHECK's SQL: the predicate under bare columns of its own table (attribute i of row 0 is the
-||| column the catalogue spells for the heading's i-th attribute).
+||| A term over one row of `h` that reads that row alone, as SQL under bare columns of its own table (attribute i of
+||| row 0 is the column the catalogue spells for the heading's i-th attribute): a table CHECK's predicate, a generated
+||| column's term. The one spelling of a row term in a table's own DDL.
 export
-tupleCheckSql : CatalogRender -> (h : Heading) -> TupleCheck h -> Outcome (SqlExpr NotNull)
-tupleCheckSql cat h c = exprSql (MkSqlRender cat statement) c.checkPred
+rowTermSql : CatalogRender -> (h : Heading) -> (e : Expr [h] t) -> (0 local : RowLocal e) -> Outcome (SqlExpr NotNull)
+rowTermSql cat h e _ = exprSql (MkSqlRender cat statement) e
   where
     byPos : List SqlIdent
     byPos = map (catAttribute cat . attributeName) (attributes h)
@@ -196,4 +197,9 @@ tupleCheckSql cat h c = exprSql (MkSqlRender cat statement) c.checkPred
     column (S _) _ = unreachableName
 
     statement : StatementSpelling
-    statement = MkStatementSpelling column (\_, _ => unreachableName) (\_, _, _ => Internal (MkIce "a claim in a tuple check: rowLocal admits none")) unreachableName
+    statement = MkStatementSpelling column (\_, _ => unreachableName) (\_, _, _ => Internal (MkIce "a claim in a row term: rowLocal admits none")) unreachableName
+
+||| A tuple check as the CHECK's SQL.
+export
+tupleCheckSql : CatalogRender -> (h : Heading) -> TupleCheck h -> Outcome (SqlExpr NotNull)
+tupleCheckSql cat h c = rowTermSql cat h c.checkPred c.checkLocal
