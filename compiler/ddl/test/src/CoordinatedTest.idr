@@ -26,6 +26,7 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.Snapshot
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
+import DraftBeside
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Draft
@@ -62,7 +63,7 @@ idOf = contractId . serving
 target : RootName -> String -> Target Ev
 target r contract =
   let cat = MkCatalogue [] [] in
-  MkTarget r (sha256Utf8 contract) AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (coarsePlan cat)
+  MkTarget r (sha256Utf8 contract) AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat)
 
 grown : RootName -> String -> Target Ev
 grown r contract =
@@ -192,7 +193,7 @@ overlapMatrix pg q a m who =
     service r label = singleContract (MkMember (identText (spell (LoginRole r who))) (sha256Utf8 label))
 
     serve : RootName -> InstallationContract -> List InstallationContract -> Target Ev
-    serve r c held = let cat = MkCatalogue [] [] in MkTarget r (contractId c) AdviceOff c held [DbSchema (spell (UserSchema r))] cat (coarsePlan cat)
+    serve r c held = let cat = MkCatalogue [] [] in MkTarget r (contractId c) AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat)
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
     expectedOf (keeps, title, samePolicy, usesTitle, alsoOld, switch) =
@@ -223,7 +224,7 @@ checkCoordinated = do
   pg <- assumePg19
   case (userName "qti", userName "analytics", userName "read", userName "metis", userName "analyst") of
     (IsUserName q, IsUserName a, IsUserName who, IsUserName m, IsUserName analyst) =>
-      let all = checks pg q a who ++ overlapMatrix pg q a m analyst in
+      let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ besideChecks pg q in
       case filter (not . snd) all of
         [] => putStrLn ("grizzle-ddl: a coordinated migration is one transaction, partial plans refused (" ++ show (length all) ++ " checks)")
         fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure

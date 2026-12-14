@@ -61,7 +61,8 @@ data Previous : Type where
 
 ||| What the accepted schema compiles to: the installation's root, the digest of its description, the plan-advice mode,
 ||| its installation contract (every login's member), the prior contracts it keeps accepting (the rollback-eligible ones),
-||| every object it installs, its program catalogue and its lock plan.
+||| every object it installs, its program catalogue and the lock plan proved for that catalogue (Analysis.Robust: robust
+||| under READ COMMITTED and deadlock-free), which a migration's gate decides against the committed generation's.
 public export
 record Target (0 lockEv : DeclPath -> List LockKey -> Type) where
   constructor MkTarget
@@ -72,7 +73,7 @@ record Target (0 lockEv : DeclPath -> List LockKey -> Type) where
   retained    : List InstallationContract
   objects     : List (DbObject lockEv)
   catalogue   : Catalogue
-  locks       : LockPlan
+  locks       : RobustPlan catalogue
 
 ||| The schema's own objects (Ddl.Objects) as the objects an installation holds: its schemas, domains, tables, foreign
 ||| keys and indexes.
@@ -162,6 +163,16 @@ export
 nextObjects : Previous -> Target lockEv -> List StoredObject
 nextObjects prior goal = let next = map storedOf (targetObjects goal) in next ++ retainedOf prior next
 
+||| Whether a target's write functions may serve beside its committed generation's: a fresh installation has none; an
+||| installed one's recorded catalogue and lock plan run together with the target's (Analysis.Robust.checkAcross:
+||| the union of both generations' programs, each under its own locks, has no dangerous cycle and a row order), so
+||| activating the new generation while bindings of the old one still serve can neither lose READ COMMITTED
+||| robustness nor deadlock.
+public export
+RunsBeside : Previous -> Target lockEv -> Type
+RunsBeside FreshInstallation _ = ()
+RunsBeside (Installed s) t = checkAcross (snapshotCatalogue s) (snapshotLocks s) t.locks = RunsTogether
+
 ||| A migration drafted from a previous snapshot to a target: nothing to write (the next snapshot is the committed
 ||| one), the snapshot alone written (the description or the bound contracts changed and no installed object did, or a
 ||| fresh installation installs no object), or a folder: one transaction's changes, verified (locks, views, roles) as
@@ -170,8 +181,9 @@ nextObjects prior goal = let next = map storedOf (targetObjects goal) in next ++
 public export
 data Draft : {0 lockEv : DeclPath -> List LockKey -> Type} -> Previous -> Target lockEv -> Type where
   Unchanged : {0 prior : Previous} -> {0 goal : Target lockEv} -> Draft prior goal
-  Restamped : {0 prior : Previous} -> {0 goal : Target lockEv} -> (next : Snapshot) -> Draft prior goal
-  Drafted   : {0 prior : Previous} -> {0 goal : Target lockEv} -> (plan : NonEmpty (DdlChange lockEv))
+  Restamped : {0 prior : Previous} -> {0 goal : Target lockEv} -> {auto 0 beside : RunsBeside prior goal} -> (next : Snapshot)
+           -> Draft prior goal
+  Drafted   : {0 prior : Previous} -> {0 goal : Target lockEv} -> {auto 0 beside : RunsBeside prior goal} -> (plan : NonEmpty (DdlChange lockEv))
            -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames [InOne plan])
            -> (next : Snapshot) -> Draft prior goal
 
@@ -320,7 +332,7 @@ changes drops creates =
 -- The next snapshot at an ordinal, or the engine's own fault (a contract id or an object key given twice).
 snapshotAt : Nat -> Previous -> Target lockEv -> Outcome Snapshot
 snapshotAt n prior t =
-  case mkSnapshot t.root t.description t.adviceMode n t.contract t.retained (nextObjects prior t) t.catalogue t.locks of
+  case mkSnapshot t.root t.description t.adviceMode n t.contract t.retained (nextObjects prior t) t.catalogue t.locks.plan of
     Built s => Done s
     DuplicateContract _ => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceContract WholeInstallation))
     DuplicateObject k => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
@@ -360,11 +372,11 @@ lockRefusal u = notYet (InDescription []) ("a migration statement outside one tr
 
 -- The plan verified as the one transaction it prints: the lock gate, the views' identity and the roles. A lock
 -- refusal is the author's change needing a non-transactional statement; a view or role refusal is the drafter's own fault.
-verified : (0 pg : Pg19Assumed) -> (prior : Previous) -> (goal : Target lockEv) -> NonEmpty (DdlChange lockEv) -> Snapshot
-        -> Outcome (Draft prior goal)
-verified pg prior goal plan next =
+verified : (0 pg : Pg19Assumed) -> (prior : Previous) -> (goal : Target lockEv) -> (0 _ : RunsBeside prior goal)
+        -> NonEmpty (DdlChange lockEv) -> Snapshot -> Outcome (Draft prior goal)
+verified pg prior goal together plan next =
   case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan] of
-    MigrationPasses ok => Done (Drafted plan ok next)
+    MigrationPasses ok => Done (Drafted {beside = together} plan ok next)
     LocksRejected (MkNonEmpty u us) => Refused (MkNonEmpty (lockRefusal u) (map lockRefusal us))
     ViewsRejected _ => Internal (MkIce InMigrateDraft (Rejected ViewIdentityLost WholeInstallation))
     RolesRejected _ => Internal (MkIce InMigrateDraft (Rejected RoleBroken WholeInstallation))
@@ -373,6 +385,19 @@ verified pg prior goal plan next =
 sameRoot : Previous -> Target lockEv -> Bool
 sameRoot FreshInstallation _ = True
 sameRoot (Installed s) t = snapshotRoot s == t.root
+
+-- The decision of RunsBeside: its proof, or why the two generations cannot serve side by side.
+beside : (prior : Previous) -> (t : Target lockEv) -> Either (NonEmpty ConflictReason) (RunsBeside prior t)
+beside FreshInstallation _ = Right ()
+beside (Installed s) t with (checkAcross (snapshotCatalogue s) (snapshotLocks s) t.locks) proof eq
+  _ | RunsTogether = Right Refl
+  _ | Conflicts rs = Left rs
+
+-- A conflict refused: the new generation's write functions cannot serve beside the committed one's until the old
+-- bindings are drained, which no migration does yet.
+besideRefusal : ConflictReason -> Refusal
+besideRefusal c =
+  notYet (InDescription []) ("activating a generation whose write functions cannot serve beside the committed ones (drain the old bindings first): " ++ renderConflict c)
 
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
 ||| installs, under the author's authorization. O((n + m) log (n + m)) in the previous and next objects, plus the
@@ -385,6 +410,7 @@ draft pg previous target auth =
   if not (null (conflictingKeys target))
     then Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
     else
+  either (\(MkNonEmpty c cs) => Refused (MkNonEmpty (besideRefusal c) (map besideRefusal cs))) (\together =>
   andThen (nextSnapshot previous target) (\decided =>
   let next = nextOf decided
       olds = previousObjects previous
@@ -409,5 +435,5 @@ draft pg previous target auth =
         andThen (ordered (.key) (.deps) (dropped ++ revoked)) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
         case neFromList (changes (reverse dropOrder) createOrder) of
-          EmptyList => Done (case decided of { SnapshotUnchanged _ => Unchanged; SnapshotAdvanced s => Restamped s })
-          HasElements plan => verified pg previous target plan next))))
+          EmptyList => Done (case decided of { SnapshotUnchanged _ => Unchanged; SnapshotAdvanced s => Restamped {beside = together} s })
+          HasElements plan => verified pg previous target together plan next))))) (beside previous target)

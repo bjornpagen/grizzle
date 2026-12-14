@@ -229,7 +229,7 @@ draftedOf pg auth i =
       ContractIs bundle =>
         let retaining = others prev bundle
             target = MkTarget (schemaRoot (installationSchema c)) (descDigest i.input.description) i.advice
-                      bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp).plan in
+                      bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp) in
         case i.installer of
           BootstrapSuperuser => andThen (draft pg prev target auth) (windowChange retaining)
           ManagedAdministrator => refuseNotYet [] "managed installer policy")))

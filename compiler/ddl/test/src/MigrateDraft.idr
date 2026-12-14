@@ -40,6 +40,7 @@ import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
+import DraftBeside
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
@@ -89,7 +90,7 @@ schemaOf i =
 targetOf : CompileInput -> Outcome (Target NoLocks)
 targetOf i = mapOutcome (\(r, os) =>
   let cat = MkCatalogue [] [] in
-  MkTarget r (descDigest i.description) AdviceOff (singleContract (MkMember "l__test__app" (descDigest i.description))) [] (schemaDbObjects os) cat (coarsePlan cat)) (schemaOf i)
+  MkTarget r (descDigest i.description) AdviceOff (singleContract (MkMember "l__test__app" (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat)) (schemaOf i)
 
 -- Whether a JSON value holds a string of `ns`.
 mutual

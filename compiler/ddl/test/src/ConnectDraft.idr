@@ -31,6 +31,7 @@ import Grizzle.Migrate.Kinds
 import Grizzle.Migrate.RoleCatalog
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
+import DraftBeside
 import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Auth
 
@@ -42,7 +43,7 @@ Ev _ _ = ()
 target : RootName -> String -> List (DbObject Ev) -> Target Ev
 target r tag objs =
   let cat = MkCatalogue [] [] in
-  MkTarget r (sha256Utf8 tag) AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 tag))) [] objs cat (coarsePlan cat)
+  MkTarget r (sha256Utf8 tag) AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 tag))) [] objs cat (plannedOf cat)
 
 required : Outcome a -> IO a
 required (Done x) = pure x
