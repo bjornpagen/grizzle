@@ -105,9 +105,10 @@ mutual
   substValue _ (ECurrentSetting st)   = ECurrentSetting st
   substValue _ (ECurrentSettingMissingOk st) = ECurrentSettingMissingOk st
   substValue _ EAggCountStar          = EAggCountStar
-  -- A CHECK holds no aggregate and no subquery (PostgreSQL refuses both), so these keep their terms.
+  -- A CHECK holds no aggregate, window function or subquery (PostgreSQL refuses each), so these keep their terms.
   substValue _ (EAggGrouped a)        = EAggGrouped a
   substValue _ (EAggNullable a)       = EAggNullable a
+  substValue _ (EWindow f ps os)      = EWindow f ps os
   substValue _ (EArraySubquery q)     = EArraySubquery q
   substValue _ (EExists q)            = EExists q
   substValue _ (ENotExists q)         = ENotExists q

@@ -295,6 +295,16 @@ data RowFn : Type where
   SrfUnnest : RowFn
   InstalledRows : QualIdent -> RowFn
 
+||| A FROM function's column aliases: its columns' names (none: no alias list), or its columns' names and then its
+||| ordinal's (`WITH ORDINALITY`, 1 the first row). An ordinal is named only after its columns' names: PostgreSQL reads
+||| a lone alias as the first column's, so an ordinal without them cannot be stated.
+public export
+data FnColumns = FnCols (List SqlIdent) | FnColsOrdinal (List1 SqlIdent) SqlIdent
+
+||| A window function. `row_number()` alone: a row's 1-based position within its partition in its window's order.
+public export
+data WindowFn = WinRowNumber
+
 ||| The transaction's isolation: READ COMMITTED, the only one grizzle runs (architecture 1.5).
 public export
 data TxIsolation = ReadCommitted
@@ -398,6 +408,9 @@ mutual
     EBetween : SqlExpr NotNull -> SqlExpr NotNull -> SqlExpr NotNull -> SqlExpr NotNull
     ||| `x IS NFC NORMALIZED`: a test of the value's form, never of NULL.
     EIsNfc : SqlExpr NotNull -> SqlExpr NotNull
+    ||| `fn() OVER (PARTITION BY p, … ORDER BY o, …)`: a window function over its partition (none: the whole result)
+    ||| in its order, which is never empty, so a row's position is the order's and never the executor's.
+    EWindow : WindowFn -> (partitionBy : List (SqlExpr NotNull)) -> (orderBy : List1 OrderItem) -> SqlExpr NotNull
 
   public export
   data SelectDistinct = SelectAll | SelectDistinctAll | SelectDistinctOn (List1 (SqlExpr NotNull))
@@ -417,7 +430,7 @@ mutual
     FromCte : (cte : SqlIdent) -> (alias : SqlIdent) -> FromItem
     FromSubquery : (isLateral : Bool) -> (query : SelectStmt) -> (alias : SqlIdent) -> FromItem
     FromFn : (isLateral : Bool) -> (fn : RowFn) -> (args : List (SqlExpr NotNull)) -> (alias : SqlIdent)
-          -> (colAliases : List SqlIdent) -> FromItem
+          -> (columns : FnColumns) -> FromItem
     FromValues : (rows : List1 (List1 (SqlExpr NotNull))) -> (alias : SqlIdent) -> (colAliases : List1 SqlIdent)
               -> FromItem
     FromJoin : (kind : JoinKind) -> (lhs : FromItem) -> (rhs : FromItem) -> FromItem
@@ -566,6 +579,10 @@ join (MkWidths a b c) (MkWidths x y z) = MkWidths (max a x) (max b y) (max c z)
 listLength1 : List1 a -> Nat
 listLength1 (_ ::: xs) = S (length xs)
 
+fnColumnCount : FnColumns -> Nat
+fnColumnCount (FnCols cs) = length cs
+fnColumnCount (FnColsOrdinal cs _) = S (listLength1 cs)
+
 mutual
   wExpr : SqlExpr n -> Widths
   wExpr (ELit _) = none
@@ -600,6 +617,7 @@ mutual
   wExpr (EInList a (b ::: bs)) = join (wExpr a) (join (wExpr b) (wExprs bs))
   wExpr (EBetween a b c) = join (wExpr a) (join (wExpr b) (wExpr c))
   wExpr (EIsNfc e) = wExpr e
+  wExpr (EWindow _ ps (MkOrderItem e _ ::: os)) = join (wExprs ps) (join (wExpr e) (wOrder os))
 
   wExprs : List (SqlExpr NotNull) -> Widths
   wExprs [] = none
@@ -641,7 +659,7 @@ mutual
   wFrom (FromTable _ _) = none
   wFrom (FromCte _ _) = none
   wFrom (FromSubquery _ q _) = wSelect q
-  wFrom (FromFn _ _ as _ cs) = join (MkWidths 0 (length as) (length cs)) (wExprs as)
+  wFrom (FromFn _ _ as _ cs) = join (MkWidths 0 (length as) (fnColumnCount cs)) (wExprs as)
   wFrom (FromValues (r ::: rs) _ cs) = join (MkWidths 0 0 (listLength1 cs)) (join (wRow r) (wRows rs))
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))
   wFrom (FromJoin CrossJoin a b) = join (wFrom a) (wFrom b)

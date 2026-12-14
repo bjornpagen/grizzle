@@ -178,6 +178,19 @@ rowFnText : RowFn -> String
 rowFnText SrfUnnest = "unnest"
 rowFnText (InstalledRows q) = printQual q
 
+windowFnText : WindowFn -> String
+windowFnText WinRowNumber = "row_number()"
+
+-- `WITH ORDINALITY`, when a FROM function's rows carry their ordinal.
+ordinalityText : FnColumns -> String
+ordinalityText (FnCols _) = ""
+ordinalityText (FnColsOrdinal _ _) = " WITH ORDINALITY"
+
+-- A FROM function's column aliases, the ordinal's last.
+fnAliases : FnColumns -> List SqlIdent
+fnAliases (FnCols cs) = cs
+fnAliases (FnColsOrdinal cs o) = forget cs ++ [o]
+
 dirText : SortDir -> String
 dirText SortAsc = ""
 dirText SortDesc = " DESC"
@@ -272,6 +285,13 @@ mutual
   expr (EInList a (b ::: bs)) = (at 8 a ++ " IN (" ++ commaSep (fst (expr b) :: args bs) ++ ")", 6)
   expr (EBetween a lo hi) = (at 8 a ++ " BETWEEN " ++ at 8 lo ++ " AND " ++ at 8 hi, 6)
   expr (EIsNfc e) = (at 6 e ++ " IS NFC NORMALIZED", 4)
+  expr (EWindow f ps (o ::: os)) =
+    (windowFnText f ++ " OVER (" ++ partitionText ps ++ "ORDER BY " ++ commaSep (orderItem o :: orderItems os) ++ ")",
+     16)
+
+  partitionText : List (SqlExpr NotNull) -> String
+  partitionText [] = ""
+  partitionText ps = "PARTITION BY " ++ commaSep (sortKeys ps) ++ " "
 
   -- An operand that must bind at least as tightly as `need`.
   at : Nat -> SqlExpr n -> String
@@ -351,7 +371,8 @@ mutual
   fromItem (FromCte c a) = printIdent c ++ " AS " ++ printIdent a
   fromItem (FromSubquery l q a) = lateral l ++ "(" ++ selectWith q ++ ") AS " ++ printIdent a
   fromItem (FromFn l f as a cs) =
-    lateral l ++ rowFnText f ++ "(" ++ commaSep (args as) ++ ") AS " ++ printIdent a ++ colAliases cs
+    lateral l ++ rowFnText f ++ "(" ++ commaSep (args as) ++ ")" ++ ordinalityText cs ++ " AS " ++ printIdent a
+      ++ colAliases (fnAliases cs)
   fromItem (FromValues rs a cs) =
     "(VALUES " ++ commaSep (valuesRows1 rs) ++ ") AS " ++ printIdent a ++ "(" ++ identList (forget cs) ++ ")"
   fromItem (FromJoin k l r) = fromItem l ++ joinText k (joinRight r)

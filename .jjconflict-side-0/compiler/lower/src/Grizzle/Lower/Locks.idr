@@ -245,14 +245,14 @@ termExpr ref sig term = case term of
 keyFromItems : LockGroupRef -> Signature -> KeyFrom -> Either Ice (List FromItem, WhereClause)
 keyFromItems _ _ NoRows = Right ([], NoWhere)
 keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
-  Found (RowsParam p _) => Right ([FromFn False SrfUnnest [EVar p] rowsAlias []], NoWhere)
+  Found (RowsParam p _) => Right ([FromFn False SrfUnnest [EVar p] rowsAlias (FnCols [])], NoWhere)
   Found (StagingTableRows t _) =>
     Right ( [FromTable t rowsAlias]
           , WhereExpr (EBinOp OpEq (ECol rowsAlias (spell (Fixed XactColumn)))
                                    (EFnCall (Catalog FnPgCurrentXactId) [])) )
   _ => Left (lockIce ref ("no relation input " ++ input))
 keyFromItems ref sig (ReadOf n) = case lookupAssoc n sig.reads of
-  Found (var, _) => Right ([FromFn False SrfUnnest [EVar var] rowsAlias []], NoWhere)
+  Found (var, _) => Right ([FromFn False SrfUnnest [EVar var] rowsAlias (FnCols [])], NoWhere)
   Missing => Left (lockIce ref ("no read statement " ++ show n ++ " before the lock point"))
 
 -- One binding: `SELECT <id> [FROM <rows>]`.

@@ -327,7 +327,7 @@ handshakeStmt : RootName -> Stmt
 handshakeStmt root =
   mkStmt
     (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
-      [FromFn False (InstalledRows (spellIn (InternalsSchema root) (Fixed HandshakeFn))) [] (spell (Alias 0)) []] NoWhere [] NoHaving))
+      [FromFn False (InstalledRows (spellIn (InternalsSchema root) (Fixed HandshakeFn))) [] (spell (Alias 0)) (FnCols [])] NoWhere [] NoHaving))
       [] NoLimit NoOffset NoRowLock)
     noAdvice []
     [ MkColumn "mode" text, MkColumn "recorded" text, MkColumn "server_version_num" (TyBuiltin TInt4)
