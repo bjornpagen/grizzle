@@ -9,6 +9,7 @@ import Data.List1
 import Data.Fin
 import Data.String
 import Grizzle.Name
+import Grizzle.UserName
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Sql.Print
