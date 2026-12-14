@@ -127,8 +127,8 @@ sourceKey (ConstantRows k) = "v" ++ framed k
 sourceKey (CallRows fn k) = "c" ++ framed fn ++ framed k
 
 ||| An atom: one occurrence of a relation. `keys` are its keys, each a non-empty list of column positions (its primary
-||| key, then its unique constraints, every one immediate; none for a let binding, a rows parameter, a VALUES list or a
-||| call).
+||| key, then its unique constraints, every one immediate; a let binding's declared keys; a rows parameter's whole
+||| heading; none for a VALUES list or a call).
 public export
 record RegionAtom where
   constructor MkRegionAtom
@@ -735,8 +735,18 @@ termOfView (ViewApp fn args) = TOpaque (termKey (ViewApp fn args))
       termKeys (t :: ts) = framed (termKey t) ++ termKeys ts
 termOfView (ViewOpaque k) = TOpaque ("x" ++ framed k)
 
+-- Every column of an atom of `n` columns, as one key (none for no column).
+wholeHeading : Nat -> List (NonEmpty Bits32)
+wholeHeading Z = []
+wholeHeading (S n) = [MkNonEmpty 0 (map cast32 (from 1 n))]
+  where
+    from : Nat -> Nat -> List Nat
+    from _ Z = []
+    from i (S m) = i :: from (S i) m
 ||| A view atom as the closure's atom: a relation's rows are distinct (it has a key) and number at most
-||| its table's; a VALUES list's may repeat (nothing compares them) and number exactly the rows it lists; a let binding's without a key, a rows parameter's and a call's may repeat, sized by their bindings and declarations.
+||| its table's; a rows parameter is a set by construction, so its rows are distinct, keyed by its whole heading, and
+||| number its length; a VALUES list's may repeat (nothing compares them) and number exactly the rows it lists; a let
+||| binding's without a key and a call's may repeat, sized by their bindings and declarations.
 atomOfView : ViewAtom -> RegionAtom
 atomOfView v =
   let keys = map (neMap cast32) v.declaredKeys
@@ -744,7 +754,7 @@ atomOfView v =
         OfRelation q => MkRegionAtom (Table q) (cast32 v.arity) keys Distinct Unbounded
         OfLet n => MkRegionAtom (LetBound n) (cast32 v.arity) keys (if isNil keys then Duplicates else Distinct)
                                 (LetRows n)
-        OfRows p => MkRegionAtom (RowsParam p) (cast32 v.arity) keys Duplicates (ParamRows p)
+        OfRows p => MkRegionAtom (RowsParam p) (cast32 v.arity) (keys ++ wholeHeading v.arity) Distinct (ParamRows p)
         OfValues k n => MkRegionAtom (ConstantRows k) (cast32 v.arity) keys Duplicates (Rows n)
         OfCall fn k => MkRegionAtom (CallRows fn k) (cast32 v.arity) keys Duplicates (DeclaredRows fn k)
 
