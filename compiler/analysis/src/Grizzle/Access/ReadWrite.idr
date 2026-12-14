@@ -172,17 +172,20 @@ noCascade s cs rel = case lookupDecl cs DeclRelation rel.name of
       RestrictChildren => Done ()
     one (SetWise _) = Done ()
 
-||| An assignment's terms read only the input row; a call among them is refused (its reads are unknown).
+||| An assignment's terms read only the input row; a call among them is refused (its reads are unknown). A term that may
+||| raise reveals no hidden row here: the input row it reads is itself read-checked by the program's terms.
 assignmentCalls : Site -> Assignment ctx fs -> Outcome ()
 assignmentCalls _ AssignNil = Done ()
 assignmentCalls s (AssignFrom e rest) = case effectsOf e of
   CallsFunction => notYet s callRefused
-  _ => assignmentCalls s rest
+  MayRaise => assignmentCalls s rest
+  Pure => assignmentCalls s rest
 assignmentCalls s (AssignFilled rest) = assignmentCalls s rest
 assignmentCalls s (AssignStamped _ rest) = assignmentCalls s rest
 assignmentCalls s (AssignChecked e rest) = case effectsOf e of
   CallsFunction => notYet s callRefused
-  _ => assignmentCalls s rest
+  MayRaise => assignmentCalls s rest
+  Pure => assignmentCalls s rest
 assignmentCalls s (AssignNow _ rest) = assignmentCalls s rest
 assignmentCalls s (AssignKept rest) = assignmentCalls s rest
 

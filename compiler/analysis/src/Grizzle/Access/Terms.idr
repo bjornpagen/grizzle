@@ -219,7 +219,11 @@ atomsAt s v eqs used i (AtomsSnoc rest a) =
     one : Atom renv cenv h -> Outcome Reading
     one (AtomRel (MkRelRef q hd _)) = occurrence s v eqs used i q hd
     one (AtomCall _ _ _) = notYet s callRefused
-    one _ = Done nothingRead
+    -- a let binding, a rows parameter and a VALUES list read no relation of the catalogue: their rows are the
+    -- program's own (a let's bound relation is read where it is bound)
+    one (AtomLet _ _) = Done nothingRead
+    one (AtomRows _ _) = Done nothingRead
+    one (AtomValues _ _) = Done nothingRead
 
 ||| The effects of a node's scalar terms (a selection, a projection, a grouping, an order): a call is refused, and a
 ||| term that may raise is recorded wherever it stands, since PostgreSQL may move it next to a hidden row (a subquery
@@ -351,7 +355,12 @@ mutual
     let eqs = claimEqs sel in
     concatMap (\(i, MkProjected e) => map (\c => (i, c)) (claimOfTerm eqs e)) (projTerms Z proj)
   inputClaims (FacetUnion a b rest _) = armsMeet (meet (inputClaims a) (inputClaims b)) rest
-  inputClaims _ = []
+  -- a grouping, an order, a fixpoint, a let and a dependent join state no claim of their output here: none is pinned
+  inputClaims (GroupBy _ _ _ _) = []
+  inputClaims (OrderLimit _ _ _ _ _) = []
+  inputClaims (Fix _ _ _) = []
+  inputClaims (Let _ _ _) = []
+  inputClaims (DJoin _ _ _ _ _) = []
 
   armsMeet : List (Nat, (ClaimSpec, ScalarTy)) -> List (Rel renv cenv h) -> List (Nat, (ClaimSpec, ScalarTy))
   armsMeet acc [] = acc
@@ -365,14 +374,19 @@ guardClaims : RowPred -> List (Nat, (ClaimSpec, ScalarTy))
 guardClaims (MkRowPred _ _ (Join _ atoms sel _ _ _)) =
   let row = atomsCount atoms in
   map (\q => (q.eqCol, (q.eqClaim, q.eqTy))) (filter (\q => q.eqRow == row) (claimEqs sel))
-guardClaims _ = []
+guardClaims (MkRowPred _ _ (GroupBy _ _ _ _)) = []
+guardClaims (MkRowPred _ _ (OrderLimit _ _ _ _ _)) = []
+guardClaims (MkRowPred _ _ (FacetUnion _ _ _ _)) = []
+guardClaims (MkRowPred _ _ (Fix _ _ _)) = []
+guardClaims (MkRowPred _ _ (Let _ _ _)) = []
+guardClaims (MkRowPred _ _ (DJoin _ _ _ _ _)) = []
 
 ||| The attributes a change's new rows equal a claim at, by its assignment from the input row: the input column's
 ||| claim, from the input relation or a guard every input row passes (else the call is refused).
 export
 newRowPins : Change -> List Pin
 newRowPins (MkChange _ th _ _ input guards asg) =
-  go Z (attributes th) asg
+  go (attributes th) asg
   where
     fromInput : List (Nat, (ClaimSpec, ScalarTy))
     fromInput = inputClaims input ++ concatMap guardClaims guards
@@ -383,14 +397,14 @@ newRowPins (MkChange _ th _ _ input guards asg) =
       then map (\(_, (k, _)) => MkPin a k) (filter (\(i, _) => i == colPos c) fromInput) else []
     pinsOf _ _ = []
 
-    go : Nat -> (fs : List Attribute) -> Assignment ctx fs -> List Pin
-    go _ [] AssignNil = []
-    go n (f :: fs) (AssignFrom e rest) = pinsOf (attributeName f) e ++ go (S n) fs rest
-    go n (_ :: fs) (AssignFilled rest) = go (S n) fs rest
-    go n (_ :: fs) (AssignStamped _ rest) = go (S n) fs rest
-    go n (_ :: fs) (AssignChecked _ rest) = go (S n) fs rest
-    go n (_ :: fs) (AssignNow _ rest) = go (S n) fs rest
-    go n (_ :: fs) (AssignKept rest) = go (S n) fs rest
+    go : (fs : List Attribute) -> Assignment ctx fs -> List Pin
+    go [] AssignNil = []
+    go (f :: fs) (AssignFrom e rest) = pinsOf (attributeName f) e ++ go fs rest
+    go (_ :: fs) (AssignFilled rest) = go fs rest
+    go (_ :: fs) (AssignStamped _ rest) = go fs rest
+    go (_ :: fs) (AssignChecked _ rest) = go fs rest
+    go (_ :: fs) (AssignNow _ rest) = go fs rest
+    go (_ :: fs) (AssignKept rest) = go fs rest
 
 ||| Whether the pins hold a binding: the same attribute equal to the same claim (both equalities are identities, so
 ||| the type each was compared at adds nothing: a pin at the claim's refinement holds a binding at its base).

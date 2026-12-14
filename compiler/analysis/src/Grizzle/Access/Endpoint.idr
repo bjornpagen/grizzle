@@ -223,7 +223,7 @@ proveEndpoint proved e =
     appsOf _ HttpEndpoint _ = Done HttpRoutes
     appsOf _ McpReadsAndWrites _ = Done (McpTools Endpoint.AppsReadsAndWrites)
     appsOf ep McpReadsOnly ms =
-      case filter (\(pp, use) => case use of { AppTool => isWrite pp.access; _ => False }) ms of
+      case filter (\(pp, use) => case use of { AppTool => isWrite pp.access; RouteUse => False; ModelTool => False }) ms of
         [] => Done (McpTools (AppsReadsOnly MkAppsRead))
         ((pp, _) :: rest) =>
           Refused (MkNonEmpty (refusalOf pp) (map (\(q, _) => refusalOf q) rest))
