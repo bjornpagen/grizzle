@@ -39,7 +39,7 @@ import { type ReadError, ReadFailure, StaleSnapshot } from "#adapter/errors/exec
 import {
 	type AloneFailure,
 	type BatchFailure,
-	type Behind,
+	Behind,
 	BatchRefused,
 	BeginRefused,
 	CommitLost,
@@ -425,13 +425,13 @@ export type CrossingCondition = (typeof crossingConditions)[number]
  * What proves a session meets the installation in transition, the one value a StaleReason is read from (staleOf):
  * `lockHeld`, a migration holding or awaiting the ledger (its fence's 55P03) or the installation's apply lock (the
  * seal's transition read, migrate/apply-lock.ts applyLockHeldRead); `head`, the snapshot guard's verdict on the ledger's
- * head (55Z02 Migrating, 55Z01 Migrated); `placement`, where the seal stands (wire/pool.ts sealPlacement), under a former
+ * head (55Z02 Migrating, 55Z03 Behind, a forward migration away, 55Z01 Migrated); `placement`, where the seal stands (wire/pool.ts sealPlacement), under a former
  * layout's name (Behind) or under none (Migrated). A refusal no evidence explains is the server's own, never a
  * transition.
  */
 export type TransitionEvidence =
 	| { readonly kind: "lockHeld" }
-	| { readonly kind: "head"; readonly reason: Migrating | Migrated }
+	| { readonly kind: "head"; readonly reason: Migrating | Behind | Migrated }
 	| { readonly kind: "placement"; readonly reason: Behind | Migrated }
 
 /** The StaleReason `evidence` proves. */
@@ -518,9 +518,11 @@ export const fenceReading = (step: FenceStep, failure: ServerError): FenceReadin
 		case "guard":
 			return failure.sqlstate === sqlstates.grizzleMigrating
 				? { kind: "stale", evidence: { kind: "head", reason: new Migrating() } }
-				: failure.sqlstate === sqlstates.grizzleMigrated
-					? { kind: "stale", evidence: { kind: "head", reason: new Migrated() } }
-					: { kind: "server" }
+				: failure.sqlstate === sqlstates.grizzleBehind
+					? { kind: "stale", evidence: { kind: "head", reason: new Behind() } }
+					: failure.sqlstate === sqlstates.grizzleMigrated
+						? { kind: "stale", evidence: { kind: "head", reason: new Migrated() } }
+						: { kind: "server" }
 	}
 }
 

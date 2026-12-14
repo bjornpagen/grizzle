@@ -213,7 +213,7 @@ export const ledgerPrologue = (
 	claims: PrologueClaims,
 	snapshot: SchemaFingerprint
 ): Prologue => {
-	const enter = enterStatement(schema, "pinned")
+	const enter = enterStatement(schema, "pinned", [snapshot])
 	if (!enter.ok) {
 		throw new Error(`the prologue entry of ${schema}: ${enter.error.message}`)
 	}

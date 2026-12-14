@@ -3,7 +3,7 @@
  * which the snapshot guard reads, and its columns, and the guard itself. The ledger's own statements and its state are
  * the deploy layer's (deploy/ledger/ledger.ts), which reads these.
  */
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { orThrow } from "#compiler/core/canonical.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -33,6 +33,8 @@ import {
 	eq,
 	exists,
 	firstNonNull,
+	hexOfDigest,
+	isIn,
 	lit,
 	namedType,
 	ne,
@@ -248,7 +250,7 @@ export const snapshotGuardName: string = identifierOf(identity.snapshotGuard())
 export const snapshotGuardFunction = (schema: string): FunctionName => ({
 	schema,
 	name: snapshotGuardName,
-	args: [types.text]
+	args: [types.text, types.boolean]
 })
 
 /**
@@ -312,12 +314,44 @@ export const headAdmits = (schema: string, fingerprint: Expr): Expr => {
 }
 
 /**
+ * Whether the ledger's head stands complete at a target of `chain`, the targets of the Db's committed folders in order
+ * (the shell's adapter/served/project.ts CompiledServed `chain`), each as its fingerprint's hex: the installation is at
+ * an ancestor of the Db's snapshot, which a forward migration reaches, read whole as the reader of the statement holding
+ * it, false where the ledger records no folder.
+ *
+ *   coalesce((SELECT h.complete AND encode(h.target, 'hex') IN (<chain>) FROM <ledger head> AS h), false)
+ */
+export const headBehind = (schema: string, chain: NonEmptyReadonlyArray<string>): Expr => {
+	const head = "r4"
+	return firstNonNull([
+		subquery(writtenSublink, () =>
+			simpleSelect(
+				[
+					target(
+						and([
+							col(head, "complete"),
+							isIn(
+								hexOfDigest(col(head, "target")),
+								mapNonEmpty(chain, (t) => lit.text(t, types.text))
+							)
+						])
+					)
+				],
+				[table(schema, ledgerHeadTableName, head)],
+				[]
+			)
+		),
+		lit.bool(false)
+	])
+}
+
+/**
  * The refusal of a Db at `fingerprint` the head does not admit (headAdmits): the guard's call, from a scalar sub-query
  * that answers no row it returns, since the guard refuses wherever the rule fails, and says why:
  *
  *   (SELECT false FROM "<schema>".__require_snapshot(<fingerprint>) AS r3(c1))
  */
-export const snapshotRefusal = (schema: string, fingerprint: Expr): Expr => {
+export const snapshotRefusal = (schema: string, fingerprint: Expr, behind: Expr): Expr => {
 	const guard = "r3"
 	return subquery(writtenSublink, () =>
 		simpleSelect(
@@ -327,7 +361,7 @@ export const snapshotRefusal = (schema: string, fingerprint: Expr): Expr => {
 					kind: "function",
 					call: qualifiedCall(
 						{ kind: "qualified", schema, name: snapshotGuardName, volatility: "VOLATILE" },
-						[fingerprint]
+						[fingerprint, behind]
 					),
 					alias: guard,
 					columns: { kind: "named", names: ["c1"], ordinality: false },
@@ -354,10 +388,14 @@ export const snapshotRefusal = (schema: string, fingerprint: Expr): Expr => {
  * call alone (deploy/ledger/ledger.ts plannedEntry). The backend's libraries are the seal's to check, once a session
  * (physical/ddl/session.ts libraryRefusals).
  */
-export const snapshotAdmission = (schema: string, fingerprint: Expr): Expr => ({
+export const snapshotAdmission = (
+	schema: string,
+	fingerprint: Expr,
+	chain: NonEmptyReadonlyArray<string>
+): Expr => ({
 	kind: "case",
 	whens: [{ when: headAdmits(schema, fingerprint), result: lit.bool(true) }],
-	else: snapshotRefusal(schema, fingerprint)
+	else: snapshotRefusal(schema, fingerprint, headBehind(schema, chain))
 })
 
 /**
@@ -422,6 +460,8 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 	const fn = snapshotGuardFunction(schema)
 	const fingerprint: Expr = { kind: "plVar", name: "fingerprint" }
 	const verdict: Expr = { kind: "plVar", name: verdictName }
+	/** Whether the head stands complete at an ancestor of the Db's snapshot, as its entry read it (headBehind). */
+	const behindVar: Expr = { kind: "plVar", name: "behind" }
 	const head = "r1"
 	const run = "r2"
 	/** Whether the ledger's run holds the Db's target (runDdl), probed at its key: a statement of its own, which the
@@ -463,7 +503,10 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 			language: "plpgsql",
 			runsUnder: "closedPath",
 			name: { schema, name: snapshotGuardName },
-			params: [{ name: "fingerprint", type: types.text }],
+			params: [
+				{ name: "fingerprint", type: types.text },
+				{ name: "behind", type: types.boolean }
+			],
 			returns: "void",
 			volatility: "VOLATILE",
 			parallel: "UNSAFE",
@@ -497,6 +540,15 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 									raiseAs(
 										"a grizzle migration of this schema is running or stopped part-way",
 										sqlstates.grizzleMigrating
+									)
+								]
+							},
+							{
+								condition: and([ne(verdict, verdictText("admitted")), behindVar]),
+								body: [
+									raiseAs(
+										"the latest grizzle migration of this schema is a migration before the snapshot of this Db, which a forward migration reaches",
+										sqlstates.grizzleBehind
 									)
 								]
 							},

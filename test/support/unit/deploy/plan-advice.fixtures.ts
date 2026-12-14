@@ -142,7 +142,9 @@ export const judgedAdvice = (c: AdviceCase, note: (feature: AdviceFeature) => vo
 		turned.snapshot.fingerprint,
 		"the switch turned is another snapshot"
 	)
-	const entry = succeeded(enterStatement(before.names.schema, "absent"))
+	const entry = succeeded(
+		enterStatement(before.names.schema, "absent", [turned.snapshot.fingerprint])
+	)
 	assert.ok(
 		!Str.includes(library)(entry.text),
 		`the Db prologue's entry under absent: ${entry.text}`

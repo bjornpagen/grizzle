@@ -42,6 +42,7 @@ import {
 	digestType,
 	fileNameType,
 	headAdmits,
+	headBehind,
 	type LedgerHeadColumn,
 	ledgerFilesTableName,
 	ledgerHeadColumns,
@@ -1285,9 +1286,14 @@ const enterOf = (
 }
 
 /** A Db transaction's prologue statement over the ledger of `schema` under `planAdvice` (enterOf), admitting the
- * transaction by the head's read, or refusing it by the guard (physical/ddl/ledger.ts snapshotAdmission). */
-export const enterQuery = (schema: string, planAdvice: PlanAdvice): Select =>
-	enterOf(schema, planAdvice, (fingerprint) => snapshotAdmission(schema, fingerprint))
+ * transaction by the head's read, or refusing it by the guard, told whether the head is complete at one of `chain`'s
+ * targets (physical/ddl/ledger.ts snapshotAdmission, headBehind). */
+export const enterQuery = (
+	schema: string,
+	planAdvice: PlanAdvice,
+	chain: NonEmptyReadonlyArray<string>
+): Select =>
+	enterOf(schema, planAdvice, (fingerprint) => snapshotAdmission(schema, fingerprint, chain))
 
 /**
  * The prologue's entry as the planned bound walks it (program/planned.ts PlannedSession `prologue`), the statement an
@@ -1298,14 +1304,19 @@ export const enterQuery = (schema: string, planAdvice: PlanAdvice): Select =>
  */
 export const plannedEntry = (
 	schema: string,
-	planAdvice: PlanAdvice
+	planAdvice: PlanAdvice,
+	chain: NonEmptyReadonlyArray<string>
 ): { readonly admitted: Select; readonly refusal: Select } => ({
 	admitted: enterOf(schema, planAdvice, (fingerprint) => headAdmits(schema, fingerprint)),
 	refusal: provedSelect(
 		"oneRow",
 		[
 			targetAs(
-				snapshotRefusal(schema, param(enterParameters[planAdvice].number("snapshot"), types.text)),
+				snapshotRefusal(
+					schema,
+					param(enterParameters[planAdvice].number("snapshot"), types.text),
+					headBehind(schema, chain)
+				),
 				"c1"
 			)
 		],
@@ -1316,13 +1327,17 @@ export const plannedEntry = (
 
 /**
  * The prologue statement of a Db transaction over the ledger of `schema` (enterQuery), emitted, under the PlanAdvice
- * of its installation: what generate serves its logins (served/forms.ts ServedPrologue `enter`).
+ * of its installation, for a Db of the committed folders' targets `chain`, its own last (the shell's
+ * adapter/served/project.ts CompiledServed `chain`): what generate serves its logins (served/forms.ts ServedPrologue
+ * `enter`). The chain is the entry's text: a Db refused at a head complete at one of its targets is Behind, a forward
+ * migration away, and at any other head Migrated (physical/ddl/ledger.ts snapshotGuardDdl).
  */
 export const enterStatement = (
 	schema: string,
-	planAdvice: PlanAdvice
+	planAdvice: PlanAdvice,
+	chain: NonEmptyReadonlyArray<string>
 ): Result.Result<EmittedSql, CompileError> =>
-	catchRefusal(() => emitted(enterQuery(schema, planAdvice)))
+	catchRefusal(() => emitted(enterQuery(schema, planAdvice, chain)))
 
 /**
  * The statements over the ledger of the internals schema `schema` (LedgerStatements), each statement read by `at` before

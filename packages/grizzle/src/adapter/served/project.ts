@@ -104,6 +104,13 @@ import {
  */
 export interface CompiledServed {
 	readonly login: LoginDesc
+	/**
+	 * The targets of the installation's committed folders, in folder order, each its fingerprint's hex, the last this
+	 * compile's snapshot's own (repeats kept, a custom folder's target its predecessor's): what the Db's entry tells the
+	 * snapshot guard a head is an ancestor of the Db by (engine deploy/ledger/ledger.ts enterStatement), Behind rather than
+	 * Migrated.
+	 */
+	readonly chain: Arr.NonEmptyReadonlyArray<string>
 	/** How the login is served beyond its served file (login.ts LoginSurface), which its catalogue is written for. */
 	readonly surface: LoginSurface
 	readonly snapshot: ServedSnapshot
@@ -424,14 +431,15 @@ const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {
 const roleOf = (
 	role: LayerRole,
 	footprints: ProgramFootprints,
-	snapshot: ServedSnapshot
+	snapshot: ServedSnapshot,
+	chain: Arr.NonEmptyReadonlyArray<string>
 ): Result.Result<ServedRoleForm, RefusedProgram> =>
 	Result.gen(function* () {
 		const name = role.schema.desc.name
 		const schema = role.artifacts.names.schema
 		const session: PlannedSession = {
 			seal: sealQuery(schema),
-			prologue: plannedEntry(schema, snapshot.planAdvice),
+			prologue: plannedEntry(schema, snapshot.planAdvice, chain),
 			fence: fenceQuery(schema)
 		}
 		const projected = (compiled: ServableWrite, advice: WriteAdvice): ServedWrite =>
@@ -601,12 +609,12 @@ export const servedFileOf = (
 		}
 		const schema = first.artifacts.names.schema
 		const ledger = yield* toResult(ledgerStatements(schema))
-		const entry = yield* toResult(enterStatement(schema, snapshot.planAdvice))
+		const entry = yield* toResult(enterStatement(schema, snapshot.planAdvice, compiled.chain))
 		const fitted = yield* toResult(loginStem(login, snapshot.key))
 		const role = identifierOf(fitted)
 		const roles = yield* Result.all([
-			roleOf(first, compiled.footprints, snapshot),
-			...Arr.map(rest, (layered) => roleOf(layered, compiled.footprints, snapshot))
+			roleOf(first, compiled.footprints, snapshot, compiled.chain),
+			...Arr.map(rest, (layered) => roleOf(layered, compiled.footprints, snapshot, compiled.chain))
 		])
 		const used = servedRosters(roles)
 		const live = yield* loginLive(liveReadsOf(roles), snapshot.key, schema, snapshot.derived.live)
