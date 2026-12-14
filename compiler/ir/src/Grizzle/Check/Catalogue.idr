@@ -512,7 +512,7 @@ record CheckedSchema where
   uniques : PerRel header relations
   constraints : Vect header.counts.nConstraints (ConstraintEntry header relations uniques)
   enumerations : Vect header.counts.nEnumerations EnumEntry
-  sums : Vect header.counts.nSums (NonEmpty (String, List (String, Typed)))
+  sums : Vect header.counts.nSums (NonEmpty (Name, List (Name, Typed)))
   lockGroups : Vect header.counts.nLockGroups LockGroupEntry
   claims : Vect header.counts.nClaims ClaimsEntry
   principals : Vect header.counts.nPrincipals (PrincipalEntry header.counts)
@@ -1138,13 +1138,13 @@ enumLabels e = (enumEntry e).labels
 ||| A sum's arms in their declared order, each its tag and its fields with their resolved types (a text's bound and
 ||| patterns, a bytea's facts), which the cell's arm composites are typed by.
 export
-sumArmFields : Decl s DeclSum -> NonEmpty (String, List (String, Typed))
+sumArmFields : Decl s DeclSum -> NonEmpty (Name, List (Name, Typed))
 sumArmFields (MkDecl s DeclSum i) = index i s.sums
 
 ||| A sum's arms in their declared order, each its tag and its fields' scalar types.
 export
 sumArms : Decl s DeclSum -> NonEmpty (String, List (String, ScalarTy))
-sumArms d = neMap (\(t, fs) => (t, map (\(n, x) => (n, x.ty)) fs)) (sumArmFields d)
+sumArms d = neMap (\(t, fs) => (t.text, map (\(n, x) => (n.text, x.ty)) fs)) (sumArmFields d)
 
 ||| A claims declaration's entry: its fields and their origin, as the check decided them.
 export
@@ -1798,7 +1798,7 @@ sumArmsWith sc d = case d.arms of
 -- resolved at its node. Refused at the arm: a tag given twice (SumArmRepeated), a field named `tag`, the name the
 -- value's arm is read by on the wire (SumFieldNamedTag), and an arm's own check, which the cell's domain does not
 -- state yet.
-sumEntryOf : TypeNames -> Layered SumTypeDesc -> Outcome (NonEmpty (String, List (String, Typed)))
+sumEntryOf : TypeNames -> Layered SumTypeDesc -> Outcome (NonEmpty (Name, List (Name, Typed)))
 sumEntryOf sc x =
   let q = MkQualName x.lLayer x.lDesc.name.text
       arms = indexed (neToList x.lDesc.arms)
@@ -1812,9 +1812,9 @@ sumEntryOf sc x =
       checked = concatMap (\(j, a) => case a.check of
                   CheckNone => []
                   CheckPredicate _ => [refuseAt (armAt j ++ [AtKey "check"]) (NotImplemented "a sum arm's check")]) arms
-      field = \j, (k, f) => mapOutcome (\t => (f.name.text, t))
+      field = \j, (k, f) => mapOutcome (\t => (f.name, t))
                               (typeOf sc (armAt j ++ [AtKey "attributes", AtIndex k, AtKey "type"]) f.type)
-      arm = \(j, a) => mapOutcome (\fs => (a.tag.text, fs)) (outcomes (map (field j) (indexed a.attributes)))
+      arm = \(j, a) => mapOutcome (\fs => (a.tag, fs)) (outcomes (map (field j) (indexed a.attributes)))
       MkNonEmpty a0 as0 = x.lDesc.arms
   in closeWith (refusing (repeated ++ named ++ checked))
        (andThen (arm (0, a0)) (\h => mapOutcome (MkNonEmpty h) (outcomes (map (\(j, a) => arm (S j, a)) (indexed as0)))))
@@ -2920,7 +2920,7 @@ relationsOf h decided drafts =
 -- is an internal error.
 -- The rest of the catalogue over its relations, once they are built.
 assemble : (0 pg : Pg19Assumed) -> RootName -> (h : Header) -> TypeResolver -> Declarations -> (rels : Vect h.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
-        -> (enums : List EnumEntry) -> (sums : List (NonEmpty (String, List (String, Typed)))) -> (groups : List LockGroupEntry) -> (claims : List ClaimsEntry)
+        -> (enums : List EnumEntry) -> (sums : List (NonEmpty (Name, List (Name, Typed)))) -> (groups : List LockGroupEntry) -> (claims : List ClaimsEntry)
         -> (principals : List (PrincipalEntry h.counts))
         -> (logins : List (LoginEntry h.counts)) -> (psqls : List (NonEmpty (Fin h.counts.nPrincipals)))
         -> (watched : List (WatchEntry h.counts)) -> (pubs : List (PublicationEntry h rels)) -> (exported : List (RawExport h.counts))
