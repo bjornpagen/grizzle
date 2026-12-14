@@ -4,11 +4,12 @@
  * the flow den-lease.job.ts names. Its handler is shaped like a real job's: outside work (a post to an outside service,
  * as a Caliper event's) between the task's claim and its end, holding no session, then Done.
  *
- * It reads one pass a line on its standard input (`<root> <call millis> <outside millis> <lease millis> <headroom
- * millis>`: the member whose tasks it works, each program call's bound, the handler's outside work, the claim's lease
- * and what of it the end keeps) and writes JSON lines
- * (`DenLineJson`): `InHandler` as its handler starts its outside work, so the test can look at the server then, and the
- * pass's `Worked` or `Failed`, each naming the instance and its login's role. Its sessions carry the application_name
+ * It reads one pass a line on its standard input (`<scope> <limit> <call millis> <outside millis> <lease millis>
+ * <headroom millis>`: whose tasks it works, `root:<root>` or `every`, how many at most, each program call's bound,
+ * the handler's outside work, the claim's lease and what of it the end keeps) and writes JSON lines (`DenLineJson`):
+ * `InHandler` as its handler starts its outside work, so the test can look at the server then, and the pass's
+ * `Worked` (with each program call's wait for its session and hold of it) or `Failed`, each naming the instance and its
+ * login's role. Its sessions carry the application_name
  * PGAPPNAME names (node-postgres's default), so the test tells its backends from every other instance's.
  *
  * Its environment: LEASE_INSTANCE, LEASE_ROLE, LEASE_PASSWORD, LEASE_PORT, LEASE_DATABASE, LEASE_CA, PGAPPNAME.
@@ -17,7 +18,7 @@ import { createInterface } from "node:readline"
 import { den, NodeDb, principal } from "@bjornpagen/grizzle-run"
 import { Array as Arr, Config, Duration, Effect, Layer, Redacted, Schema, Stream, String as Str } from "effect"
 import { author, web } from "#run-fixtures/web.schema.g.js"
-import { flowOf } from "#test/pg/run/den-lease.job.ts"
+import { type CallTimed, flowOf, type Scope } from "#test/pg/run/den-lease.job.ts"
 
 /** One line the instance writes. */
 export const DenLine = Schema.Union([
@@ -25,7 +26,14 @@ export const DenLine = Schema.Union([
 	Schema.TaggedStruct("Worked", {
 		instance: Schema.Int,
 		role: Schema.String,
-		ended: Schema.Array(Schema.String)
+		ended: Schema.Array(Schema.String),
+		calls: Schema.Array(
+			Schema.Struct({
+				program: Schema.Literals(["due", "claim", "end", "requeue"]),
+				waitMillis: Schema.Finite,
+				holdMillis: Schema.Finite
+			})
+		)
 	}),
 	Schema.TaggedStruct("Failed", { instance: Schema.Int, role: Schema.String, detail: Schema.String })
 ])
@@ -94,8 +102,10 @@ const instanceProgram = Effect.gen(function* () {
 		String(cause)
 	).pipe(
 		Stream.runForEach((line) => {
-			const [root = "", call = "0", outside = "0", lease = "0", headroom = "0"] = Str.split(line, " ")
-			const flow = flowOf(root)
+			const [scoped = "", limit = "0", call = "0", outside = "0", lease = "0", headroom = "0"] = Str.split(line, " ")
+			const scope: Scope = scoped === "every" ? { tag: "Every" } : { tag: "Root", root: Str.slice(5)(scoped) }
+			const calls: Array<CallTimed> = []
+			const flow = flowOf(scope, (timed) => Effect.sync(() => calls.push(timed)))
 			const handler: den.Handler<string, string, den.Bare, never> = {
 				leaseMillis: Number(lease),
 				headroomMillis: Number(headroom),
@@ -107,9 +117,11 @@ const instanceProgram = Effect.gen(function* () {
 						Effect.as<den.Ending<string, den.Bare>>({ tag: "Done", output: `posted ${input}` })
 					)
 			}
-			return den.work(flow, flow.kinds.job, handler, who, 1, Number(call)).pipe(
+			return den.work(flow, flow.kinds.job, handler, who, Number(limit), Number(call)).pipe(
 				Effect.provideContext(services),
-				Effect.map((worked): DenLine => ({ _tag: "Worked", instance, role, ended: Arr.map(worked, workedText) })),
+				Effect.map(
+					(worked): DenLine => ({ _tag: "Worked", instance, role, ended: Arr.map(worked, workedText), calls })
+				),
 				Effect.catch((cause) =>
 					Effect.succeed<DenLine>({ _tag: "Failed", instance, role, detail: `${cause._tag}: ${"detail" in cause ? String(cause.detail) : ""}` })
 				),
