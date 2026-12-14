@@ -107,15 +107,14 @@ export
 textChecks : CheckedText -> List (String, CheckPred)
 textChecks t =
   (case t.bytes of
-     AtMostBytes n => ("bytes", ByteBoundCheck n) :: nfc
-     NoByteBound => nfc)
+     AtMostBytes n => [("bytes", ByteBoundCheck n)]
+     NoByteBound => [])
+  -- NFC is checked unless the patterns prove every text NFC (Grizzle.Nfc): a provable check emits nothing.
+  ++ (case t.nfc of
+        NeedsNfcCheck => [("nfc", NfcCheck)]
+        IsNfcClosed _ => [])
   ++ concatMap pattern (indexed t.patterns)
   where
-    -- NFC is checked unless the patterns prove every text NFC (Grizzle.Nfc): a provable check emits nothing.
-    nfc : List (String, CheckPred)
-    nfc = case t.nfc of
-      NeedsNfcCheck => [("nfc", NfcCheck)]
-      IsNfcClosed _ => []
     tag : Nat -> String
     tag Z = "pattern"
     tag (S k) = "pattern" ++ show (S (S k))
