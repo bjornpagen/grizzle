@@ -99,7 +99,7 @@ export const aDecimalIsAdmittedIntoNumericPSExactlyWhenItFitsByEveryPathAValueEn
 				const admitted = fits(d)
 				const tags = [
 					kit.encode(64, (k) => k.numeric(text, d.precision, d.scale, ["n"])).tag,
-					kit.copy([text], 64, (t, k) => [k.numeric(t, d.precision, d.scale, ["n"])]).tag,
+					kit.copy([text], ["n"], 64, (t, k) => [k.numeric(t, d.precision, d.scale, ["n"])]).tag,
 					json.decode(64, (j) => j.numeric(jsonNumber(text), d.precision, d.scale, ["n"])).tag
 				]
 				for (const tag of tags) {

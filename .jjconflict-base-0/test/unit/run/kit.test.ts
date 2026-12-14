@@ -91,3 +91,75 @@ export const aTimestampWrittenAsIsoTextReadsBackAsItselfAndACursorsTextsReadBack
 		kept: [],
 		kills: []
 	})
+
+type RowsFeature = "a repeated row" | "distinct rows" | "the repeat far from its first"
+
+/** A relation input's rows: short texts, often repeating one. */
+const rowsGen: Gen<ReadonlyArray<string>> = (source) =>
+	source.draw(
+		array(element(["a", "b", "c", "d", "e", "f", 'g"', "h,"] as const), { min: 0, max: 8 })
+	)
+
+/**
+ * A relation input is a set: an encoder refuses the first row equal to an earlier one at its index, naming the earlier,
+ * and encodes rows that are all distinct; a load's COPY stream refuses the same rows at the same index.
+ */
+export const aRelationInputRefusesItsFirstRepeatedRowAndEncodesDistinctRows = property.explore(
+	rowsGen,
+	{
+		needs: {},
+		situations: [
+			"a repeated row",
+			"distinct rows",
+			"the repeat far from its first"
+		] satisfies ReadonlyArray<Reached<RowsFeature>>,
+		check: (_, c: Case<RowsFeature>) => (rows) =>
+			Effect.sync(() => {
+				const firstAt = new Map<string, number>()
+				const repeat = Arr.findFirstIndex(rows, (row, i) => {
+					const earlier = firstAt.get(row)
+					if (earlier === undefined) {
+						firstAt.set(row, i)
+						return false
+					}
+					return true
+				})
+				const encoded = kit.encode(4096, (k) =>
+					k.rows(rows, ["xs"], (row, kk, p) => [kk.textNfc(row, 64, p)])
+				)
+				const copied = kit.copy(rows, ["xs"], 4096, (row, kk) => [kk.textNfc(row, 64, ["xs"])])
+				if (repeat._tag === "Some") {
+					const later = repeat.value
+					const first = firstAt.get(rows[later] ?? "") ?? -1
+					c.note("a repeated row")
+					if (later - first > 2) {
+						c.note("the repeat far from its first")
+					}
+					const fault = {
+						path: ["xs", String(later)],
+						fault: `a row equal to row ${first} (a relation input is a set)`
+					}
+					assert.deepEqual(
+						encoded,
+						{ tag: "InputRefused", fault },
+						"the encoder refuses the first repeat"
+					)
+					assert.deepEqual(
+						copied,
+						{ tag: "InputRefused", fault },
+						"the COPY stream refuses the first repeat"
+					)
+				} else {
+					c.note("distinct rows")
+					assert.equal(encoded.tag, "Encoded", "distinct rows encode")
+					assert.equal(copied.tag, "Encoded", "distinct rows stream")
+				}
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "the first index whose row a map of earlier rows holds"
+		},
+		kept: [],
+		kills: []
+	}
+)

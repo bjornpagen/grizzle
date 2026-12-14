@@ -44,7 +44,7 @@ exportedName s = case tsName s of
 ||| `{ statement, encode }`: a prepared statement bound by a call (`R.Prepared<I>`), its parameters under its root by
 ||| type.
 prepared : {root : InputRoot} -> Bits64 -> PreparedSpec root -> TsExpr
-prepared maxBytes ps = EObject [("statement", jsonExpr (statement ps)), ("encode", preparedEncoder maxBytes (params ps))]
+prepared maxBytes ps = EObject [("statement", jsonExpr (statementJson (statement ps))), ("encode", preparedEncoder maxBytes (params ps))]
 
 cardinalityText : Cardinality -> String
 cardinalityText One  = "One"

@@ -20,6 +20,7 @@ import Grizzle.Emit.Runtime
 import Grizzle.Refusal
 import Data.Vect
 import Grizzle.Emit.Contract
+import Grizzle.Program
 import Grizzle.Json
 import Grizzle.Base.Collections
 import Grizzle.Encoding.Sha256
@@ -446,7 +447,7 @@ copyEncoder maxBytes p fs =
   mapOutcome
     (\cells => EArrow [param "i"]
        (ERun KitCopy
-          [pathOf (local "i") p, bits64Expr maxBytes, EKitArrow [param "e"] UsesKit [] (EArray cells)]))
+          [pathOf (local "i") p, strings p, bits64Expr maxBytes, EKitArrow [param "e"] UsesKit [] (EArray cells)]))
     (gatherAll (\(k, w) => copyScalar w (EProp (local "e") k) (Static (p ++ [k]))) (forget fs))
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -678,12 +679,12 @@ jsonValue (JObject ms) = ERun JsonObject [EArray (members ms)]
     members [] = []
     members ((k, v) :: rest) = EArray [EString k, jsonValue v] :: members rest
 
-||| A prepared statement as a program holds it: the statement's JSON (Emit.Contract) and where each `$n` comes from,
-||| indexed by where its input lives.
+||| A prepared statement as a program holds it: the opaque statement (Program.mkStmt's, printed to the contract's JSON
+||| only by Emit.Js) and where each `$n` comes from, indexed by where its input lives.
 public export
 record PreparedSpec (root : InputRoot) where
   constructor MkPreparedSpec
-  statement : Json
+  statement : Stmt
   params : List (RootParam root)
 
 ||| A page's statements, one per start (docs/generated-module.md "Page").

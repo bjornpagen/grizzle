@@ -7,7 +7,7 @@ import * as E from "@bjornpagen/grizzle/edge"
 import * as R from "@bjornpagen/grizzle/run"
 
 let copyKit
-R.kit.copy([0], 1, (_row, c) => {
+R.kit.copy([0], [], 1, (_row, c) => {
 	copyKit = c
 	return []
 })

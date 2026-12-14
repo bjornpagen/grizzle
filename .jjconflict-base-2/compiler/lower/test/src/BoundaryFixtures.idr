@@ -28,6 +28,10 @@ import Grizzle.Emit.Runtime
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
 import Grizzle.Emit.Dts
+import Grizzle.Program
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Advice
 
 %default total
 
@@ -46,13 +50,34 @@ text n = Text (MkTextFacts n CheckNfc)
 column : String -> String -> Json
 column n t = JObject [("name", JString n), ("type", JString t)]
 
-statement : String -> String -> List String -> List Json -> Json
-statement n sql ps cs =
-  JObject [ ("name", JString n), ("text", JString sql), ("advice", JString "")
-          , ("params", JArray (map JString ps)), ("columns", JArray cs) ]
+||| A type of the fixtures' schema `qti` (every name here is an author's name; the goldens pin the spelling).
+qtiType : String -> SqlType
+qtiType n = case (userName "qti", userName n) of
+  (IsUserName s, IsUserName t) => TyNamed (spellIn (UserSchema s) (UserRelation t))
+  _ => TyBuiltin TText
 
-prepared : {root : InputRoot} -> String -> List String -> List Json -> List (RootParam root) -> PreparedSpec root
-prepared n ps cs = MkPreparedSpec (statement n ("SELECT " ++ n) ps cs)
+tText : SqlType
+tText = TyBuiltin TText
+
+tInt8 : SqlType
+tInt8 = TyBuiltin TInt8
+
+tNumeric : SqlType
+tNumeric = TyBuiltin TNumeric
+
+tTimestamp : SqlType
+tTimestamp = TyBuiltin TTimestamptz
+
+col : String -> SqlType -> Column
+col = MkColumn
+
+||| A boundary statement: the opaque statement of `SELECT 1` at its parameter and column types (Program.mkStmt, so its
+||| name is the content address of what it holds); the boundary exercises its parameters and columns, not its text.
+prepared : {root : InputRoot} -> List SqlType -> List Column -> List (RootParam root) -> PreparedSpec root
+prepared ps cs = MkPreparedSpec (mkStmt selectOne noAdvice ps cs)
+  where
+    selectOne : SelectStmt
+    selectOne = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock
 
 itemId : DomainRef
 itemId = MkDomainRef "qti" "ItemId" (Pattern "^i_[0-9a-z]{1,32}$")
@@ -83,9 +108,9 @@ nested =
     [("org", text 64)]
     [("id", itemIdWire), ("title", text 128), ("meta", meta), ("parts", Array part), ("at", Scalar WTimestamp)]
     Columns 1024
-    (ReadCase Many (prepared "s_nested" ["text"]
-       [column "id" "\"qti\".\"ItemId\"", column "title" "text", column "meta" "\"qti\".\"meta\""
-       , column "parts" "\"qti\".\"part\"[]", column "at" "timestamp"]
+    (ReadCase Many (prepared [tText]
+       [col "id" (qtiType "ItemId"), col "title" tText, col "meta" (qtiType "meta")
+       , col "parts" (TyArray (qtiType "part")), col "at" tTimestamp]
        [Member ["org"] (text 64)]))
     (readers ["author", "reader"])
 
@@ -97,7 +122,7 @@ itemsAt =
     [("position", Scalar WInt8), ("title", text 128)]
     Columns 256
     (PageCase (PositionedSpec
-       (prepared "s_itemsAt" ["text", "int8", "int8"] [column "position" "int8", column "title" "text"]
+       (prepared [tText, tInt8, tInt8] [col "position" tInt8, col "title" tText]
           [Member ["org"] (text 64), PositionFrom 1, LimitPlusOne])
        "position" (ScalarOf WInt8) Int8Position))
     (readers ["reader"])
@@ -111,7 +136,7 @@ tagItem =
     OneRecord 64
     (WriteCase [MkRefusalSpec "23505" "Tag_pkey" "Tag.key" ViolatingFromDetail])
     (singletonMap "author"
-       (prepared "s_tagItem" ["\"qti\".\"ItemId\"", "text[]"] [column "tagItem" "\"qti\".\"tagItemRow\""]
+       (prepared [(qtiType "ItemId"), (TyArray tText)] [col "tagItem" (qtiType "tagItemRow")]
           [Member ["item"] itemIdWire, Member ["tags"] (Array (text 1))]))
 
 ||| A sum in the input and in the result, and a numeric(5,2) input checked against its typmod, and an
@@ -122,8 +147,8 @@ measure =
     [("shape", shape), ("factor", Scalar (WNumeric (NumericFixed 5 2))), ("copies", Scalar (WNumeric NumericIntegral))]
     [("shape", shape), ("area", Scalar (WNumeric NumericAny)), ("copies", Scalar (WNumeric NumericIntegral))]
     Columns 128
-    (ReadCase One (prepared "s_measure" ["\"qti\".\"shape\"", "numeric", "numeric"]
-       [column "shape" "\"qti\".\"shape\"", column "area" "numeric", column "copies" "numeric"]
+    (ReadCase One (prepared [(qtiType "shape"), tNumeric, tNumeric]
+       [col "shape" (qtiType "shape"), col "area" tNumeric, col "copies" tNumeric]
        [ Member ["shape"] shape, Member ["factor"] (Scalar (WNumeric (NumericFixed 5 2)))
        , Member ["copies"] (Scalar (WNumeric NumericIntegral)) ]))
     (readers ["reader"])
@@ -140,7 +165,7 @@ loadItems =
           (JArray [column "id" "\"qti\".\"ItemId\"", column "rank" "int8"]) ["items"]
           (("id", DomainOf itemId (TextOf (MkTextFacts 34 CheckNfc))) ::: [("rank", ScalarOf WInt8)]) ::: [])
        [])
-    (singletonMap "author" (prepared "s_loadItems" [] [column "loadItems" "\"qti\".\"loadItemsRow\""] []))
+    (singletonMap "author" (prepared [] [col "loadItems" (qtiType "loadItemsRow")] []))
 
 programs : List ProgramSpec
 programs = [nested, itemsAt, tagItem, measure, loadItems]
@@ -149,7 +174,9 @@ programs = [nested, itemsAt, tagItem, measure, loadItems]
 -- The login: two roles, each its own claims
 
 simple : String -> Json
-simple n = statement n ("SELECT " ++ n) [] []
+simple n =
+  JObject [ ("name", JString n), ("text", JString ("SELECT " ++ n)), ("advice", JString "")
+          , ("params", JArray []), ("columns", JArray []) ]
 
 web : LoginSpec
 web =

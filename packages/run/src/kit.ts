@@ -352,7 +352,7 @@ export interface Check {
 			) => ReadonlyArray<string>
 		}
 	) => string
-	/** A relation input: the composite-array literal of its rows' fields. */
+	/** A relation input: the composite-array literal of its rows' fields, a row equal to an earlier one refused. */
 	readonly rows: <A>(
 		rows: ReadonlyArray<A>,
 		path: ReadonlyArray<string>,
@@ -386,6 +386,52 @@ const armFields = (
 		}
 		return f
 	})
+}
+
+/**
+ * A relation input is a set: the first row (in input order) equal to an earlier one is refused at its index, naming the
+ * first row it equals, before any call. Rows are equal exactly when their canonical forms are (each field's parameter
+ * text, or its binary COPY form), so one sort of the k rows' forms (ties by index) and one pass over each run of equal
+ * forms decide it: O(k log k) comparisons.
+ */
+const refuseRepeated = <F>(
+	forms: ReadonlyArray<F>,
+	order: (a: F, b: F) => number,
+	path: ReadonlyArray<string>
+): void => {
+	const sorted = Arr.map(forms, (form, i) => ({ form, i })).sort(
+		(a, b) => order(a.form, b.form) || a.i - b.i
+	)
+	let first = { later: forms.length, earliest: 0 }
+	let head = sorted[0]
+	for (const row of sorted.slice(1)) {
+		if (head !== undefined && order(head.form, row.form) === 0) {
+			if (row.i < first.later) {
+				first = { later: row.i, earliest: head.i }
+			}
+		} else {
+			head = row
+		}
+	}
+	if (first.later < forms.length) {
+		refuse(
+			Arr.append(path, String(first.later)),
+			`a row equal to row ${first.earliest} (a relation input is a set)`
+		)
+	}
+}
+
+const textOrder = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
+const bytesOrder = (a: Uint8Array, b: Uint8Array): number => {
+	const n = Math.min(a.length, b.length)
+	for (let i = 0; i < n; i++) {
+		const d = (a[i] ?? 0) - (b[i] ?? 0)
+		if (d !== 0) {
+			return d
+		}
+	}
+	return a.length - b.length
 }
 
 const checkWithin = (budget: { spent: number; readonly max: number }): Check => {
@@ -438,12 +484,13 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 				Arr.prepend(armFields(arms, value, c), c.textNfc(value.tag, Number.MAX_SAFE_INTEGER, [])),
 				[]
 			),
-		rows: (rows, path, fields) =>
-			literal(
-				wire.arrayLiteral,
-				Arr.map(rows, (row, i) => c.record(fields(row, c, Arr.append(path, String(i))))),
-				path
-			),
+		rows: (rows, path, fields) => {
+			const records = Arr.map(rows, (row, i) =>
+				c.record(fields(row, c, Arr.append(path, String(i))))
+			)
+			refuseRepeated(records, textOrder, path)
+			return literal(wire.arrayLiteral, records, path)
+		},
 		limit: (size) => String(size + 1),
 		after: (from, k) =>
 			from.tag === "After" || from.tag === "Before"
@@ -531,21 +578,21 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 	}
 }
 
-/** The PGCOPY stream of `rows` a load COPYs in, each row's fields checked and bound in binary by `cells`. */
+/**
+ * The PGCOPY stream of `rows` (the relation input at `path`) a load COPYs in, each row's fields checked and bound in binary by `cells`, a row equal to an
+ * earlier one refused (a relation input is a set).
+ */
 export const copy = <A>(
 	rows: Iterable<A>,
+	path: ReadonlyArray<string>,
 	maxBytes: number,
 	cells: (row: A, c: CopyCheck) => ReadonlyArray<Uint8Array>
 ): Encoded<Iterable<Uint8Array>> =>
-	refusing(maxBytes, copyCheckWithin, (c): Iterable<Uint8Array> =>
-		Arr.append(
-			Arr.prepend(
-				Arr.map(Arr.fromIterable(rows), (row) => wire.copyTuple(cells(row, c))),
-				wire.copyHeader
-			),
-			wire.copyTrailer
-		)
-	)
+	refusing(maxBytes, copyCheckWithin, (c): Iterable<Uint8Array> => {
+		const tuples = Arr.map(Arr.fromIterable(rows), (row) => wire.copyTuple(cells(row, c)))
+		refuseRepeated(tuples, bytesOrder, path)
+		return Arr.append(Arr.prepend(tuples, wire.copyHeader), wire.copyTrailer)
+	})
 
 /** A positioned page's cursor after the row at `position`: the next position to read. */
 export const nextPosition = (position: bigint): string => cursor([(position + 1n).toString()])

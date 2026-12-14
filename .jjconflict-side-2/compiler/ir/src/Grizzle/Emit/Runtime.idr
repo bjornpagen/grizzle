@@ -101,7 +101,7 @@ data RMember : Nat -> Type where
   ||| `R.kit.encode(maxBytes, build)`: an encoder under the input's byte budget.
   KitEncode       : RMember 2
   ||| `R.kit.copy(rows, maxBytes, cells)`: a load's PGCOPY stream.
-  KitCopy         : RMember 3
+  KitCopy         : RMember 4
   ||| `R.kit.cursor(parts)`: a keyset page's cursor.
   KitCursor       : RMember 1
   ||| `R.kit.keyText(parts)`: a violating row's key text.
