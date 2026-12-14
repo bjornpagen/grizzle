@@ -153,30 +153,15 @@ termSpell : SqlRender -> Nat -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> Exp
 termSpell r n occOf columnsOf e =
   MkSpell (map (\i => (occOf i, columnsOf i)) (atomsReadBy n (exprMask e))) (\cols => exprSql (renderBound r n occOf cols) e)
 
-||| A planned seek of the program's plan: the first demand of relation `rel` binding exactly `eqs`.
-public export
-record FoundSeek (ip : IndexPlan) where
-  constructor MkFoundSeek
-  index : Index
-  member : Elem index ip.indexes
-  serving : Serving
-  eqPrefix : Nat
-  0 seekProof : SeekProof index
+||| The region planRel plans: Analysis.Closure.decompose's first (the binding region; the others are its tests' inner
+||| sides), the region its demands' probes name (Analysis.Index.ReadProbe).
+plannedRegion : Nat
+plannedRegion = 0
 
-export
-findSeek : (ds : List SeekDemand) -> Seeks ip ds -> QualName -> List Bits32 -> Lookup (FoundSeek ip)
-findSeek [] [] _ _ = Missing
-findSeek (d :: ds) (s :: ss) rel eqs =
-  if andB (d.demandRel == rel) (sortB32 d.eqCols == sortB32 eqs)
-    then Found (MkFoundSeek (seekIndex s) (seekMember s) (serving s) (eqPrefix s) (MkSeekProof _ d s Refl))
-    else findSeek ds ss rel eqs
-  where
-    sortB32 : List Bits32 -> List Bits32
-    sortB32 = sort
-
-||| The accesses of table atom `i` (relation `rel`, heading `hd`, occurrence `occ`): the seek bound by the region's
-||| bound classes alone, and each other atom's index nested-loop seek, each one Analysis.Index planned; its shape from
-||| its serving and the atom's own non-equality conjuncts (a residual filter).
+||| The accesses of table atom `i` (relation `rel`, heading `hd`, occurrence `occ`): one per probe Analysis.Index made of
+||| the atom (Analysis.Index.probesOf), each read as its probe states it: its seek columns, the atom whose row binds
+||| them (`needs`), and its residual (columns the region binds that the seek leaves to a filter); its shape from its
+||| serving, its residual and the atom's own non-equality conjuncts. Nothing here derives a seek again.
 ||| The region's atom at position `i`.
 export
 atomAt : Facts q at -> Nat -> Lookup (AtomAt q at)
@@ -193,9 +178,7 @@ tableAccesses :
   PlanInputs -> Facts q at -> AtomAt q at -> Nat -> List AtomRead -> Nat -> QualName -> Heading -> Bits32 ->
   (filtered : Bool) -> Either PlanRefusal (List Access)
 tableAccesses inp f ai n reads i rel hd occ filtered =
-  map concat (traverseE accessFor ((noRels, fixedColumns f [] ai)
-                                   :: map (\b => (single b, fixedColumns f (classesOfAtoms f [b]) ai))
-                                          (filter (\b => not (b == i)) (natsBelow n))))
+  traverseE accessFor (probesOf inp.demands inp.planned.seeks plannedRegion (toB32 i))
   where
     -- An index column by its heading position; one past the heading is the index plan's error, refused by name.
     colRef : Bits32 -> Either PlanRefusal ColRef
@@ -204,19 +187,21 @@ tableAccesses inp f ai n reads i rel hd occ filtered =
       Missing => Left (IndexColumnOutside rel)
 
     -- A seek's index is named by its place in the plan.
-    accessFor : (RelSet, List Bits32) -> Either PlanRefusal (List Access)
-    accessFor (needs, eqs) =
-      if andB (not (isNone needs)) (isNil eqs) then Right [] else
-      case findSeek inp.demands inp.planned.seeks rel eqs of
-        Missing => Right []
-        Found fs =>
-            let ident = inp.indexIdent fs.index fs.member
-                shape = case fs.serving of
-                          KeyPrefix => KeySeek
-                          ExactPrefix => if isNil eqs then IndexWalk else (if filtered then FilteredSeek else PrefixSeek)
-             in map (\order => [MkAccess (IndexScan fs.index ident SortAsc) (SeekPlanned fs.seekProof) shape needs
-                                          (seekVisits inp.sizes f ai eqs) order])
-                    (traverseE (\c => map (\r => MkSortKey r SortAsc) (colRef c)) (drop fs.eqPrefix (neToList fs.index.indexCols)))
+    accessFor : (d : SeekDemand ** (ReadProbe, PlannedSeek inp.planned.plan d)) -> Either PlanRefusal Access
+    accessFor (d ** (p, s)) =
+      if d.demandRel /= rel then Left (TermBroken (MkIce ("Plan.Rel: a probe of atom " ++ show i ++ " reads " ++ d.demandRel.name)))
+      else
+        let ident = inp.indexIdent (seekIndex s) (seekMember s)
+            needs = case p.outer of
+                      BoundAlone => noRels
+                      BoundByAtom b => single (toNat b)
+            shape = case serving s of
+                      KeyPrefix => KeySeek
+                      ExactPrefix => if isNil d.eqCols then IndexWalk
+                                     else (if orB filtered (not (isNil p.residual)) then FilteredSeek else PrefixSeek)
+         in map (\order => MkAccess (IndexScan (seekIndex s) ident SortAsc) (SeekPlanned (MkSeekProof _ d s Refl)) shape needs
+                                    (seekVisits inp.sizes f ai d.eqCols) order)
+                (traverseE (\c => map (\r => MkSortKey r SortAsc) (colRef c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols)))
 
 ||| The SortKeys of an order over a region's output, each key a plain column of the output that the projection takes
 ||| from an atom's column; anything else this slice refuses.

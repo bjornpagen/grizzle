@@ -83,7 +83,7 @@ record Read where
 
 -- An occurrence's evidence as text: its owner and its probe (a seek names its index by the plan's name, in its shape).
 evidenceText : List (Index, QualIdent) -> Occurrence p -> String
-evidenceText names o = owner o.owner ++ " " ++ probe o.probe
+evidenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++ show (length o.atScan)
   where
     owner : Owner -> String
     owner (OwnRelation q _) = "own " ++ q.name
@@ -187,9 +187,9 @@ checks (MkPlannedReads rs names) =
   (if map (.name) rs == ["timeback_reader_app_reader_modulePathsOf", "timeback_reader_app_reader_modulesOf"] then []
      else ["the reads planned are " ++ show (map (.name) rs)])
   ++ concatMap (\r => (if r.principals == 1 then [] else [r.name ++ ": proofs of " ++ show r.principals ++ " principals"])
-                      ++ (if elem "rows scan" r.evidence
-                               && any (\ix => elem ("own ModulePath seek " ++ identText ix.name ++ " key") r.evidence
-                                               || elem ("own ModulePath seek " ++ identText ix.name ++ " prefix") r.evidence)
+                      ++ (if any (isPrefixOf "rows scan") r.evidence
+                               && any (\ix => any (\e => isPrefixOf ("own ModulePath seek " ++ identText ix.name ++ " key") e
+                                                      || isPrefixOf ("own ModulePath seek " ++ identText ix.name ++ " prefix") e) r.evidence)
                                       (indexesOf names "ModulePath" isKey)
                             then [] else [r.name ++ ": evidence is not the key set's scan and ModulePath's key seek: " ++ show r.evidence])
                       ++ (if r.params == ["digests.configDigest"] then [] else [r.name ++ ": binds " ++ show r.params])
@@ -197,6 +197,39 @@ checks (MkPlannedReads rs names) =
                       ++ (if isInfixOf " ORDER BY " r.sql then [] else [r.name ++ ": states no ORDER BY: " ++ r.sql])) rs
   ++ concatMap (\r => if r.name == "timeback_reader_app_reader_modulesOf" && not (isPrefixOf "SELECT DISTINCT " r.sql)
                         then [r.name ++ ": a head dropping the key keeps duplicates: " ++ r.sql] else []) rs
+
+-- The residual fixture's laws (N-KEYS): A (id its key, body a text of no byte bound) joined to B on B.aid = A.id under
+-- A.body = $p. The text is never a seek column, so it is A's residual whatever A's access: A's occurrence is a filtered
+-- seek with a scan predicate, and both legal access paths stand. bodyJoin walks A under its residual and probes B by
+-- aid; bodyJoinKeyed, B sought by its key, probes A by its key from B. Every expectation is spelled by the planner's
+-- own rule (aliasIdent, the plan's index names, printItem), never a literal.
+residualChecks : Planned -> List String
+residualChecks (MkPlannedReads rs names) =
+  (if map (\r => r.name) rs == [keyed, plain] then [] else ["the reads planned are " ++ show (map (\r => r.name) rs)])
+  ++ concatMap law rs
+  where
+    plain : String
+    plain = "probe_reader_app_reader_bodyJoin"
+    keyed : String
+    keyed = "probe_reader_app_reader_bodyJoinKeyed"
+
+    scans : Bits32 -> List QualIdent -> List String
+    scans n ixs = map (\ix => printItem (IndexScanItem (target n) ix)) ixs
+
+    filteredA : Read -> Bool
+    filteredA r = any (\e => isPrefixOf "own A seek " e && not (isSuffixOf " at-scan 0" e)) r.evidence
+
+    law : Read -> List String
+    law r =
+      (if filteredA r then [] else [r.name ++ ": A's residual body = $p is not a predicate at A's scan: " ++ show r.evidence])
+      ++ (if r.name == plain
+            then (if elem joinsZeroThenOne r.items && elem nestedOne r.items
+                     && any (\i => elem i r.items) (scans 1 (indexesOf names "B" (not . isKey)))
+                    then [] else [r.name ++ ": does not walk A and probe B by aid: " ++ r.advice])
+            else (if elem (printItem (JoinOrder (OrderRel (target 1) ::: [OrderRel (target 0)]))) r.items
+                     && elem (printItem (JoinMethodItem NestedLoopPlainTag (InnerRel (target 0)))) r.items
+                     && any (\i => elem i r.items) (scans 0 (indexesOf names "A" isKey))
+                    then [] else [r.name ++ ": does not probe A by its key from B: " ++ r.advice]))
 
 -- One fixture's failures under its laws.
 covering
@@ -217,4 +250,5 @@ catalogueFailures : IO (List String)
 catalogueFailures = do
   a <- fixtureFailures "fixtures/modulePathsOf.desc" checks
   b <- fixtureFailures "fixtures/semijoin.desc" testedChecks
-  pure (a ++ b)
+  c <- fixtureFailures "fixtures/residual.desc" residualChecks
+  pure (a ++ b ++ c)

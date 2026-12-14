@@ -42,7 +42,7 @@ colOf i = MkColRef i (fromInteger (natToInteger i)) (spell (FenceColumn 0))
 ||| Table i's key-index access, its probes reading the relations `needs` (a parameterized seek when nonempty).
 probeOf : Nat -> RelSet -> List Access
 probeOf i needs =
-  let d = MkSeekDemand (qn i) [] [] (ReadsColumns [0]) (MkDeclPath DeclSchema (qn i)) []
+  let d = MkSeekDemand (qn i) [] [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0]) (MkDeclPath DeclSchema (qn i)) []
       deps = MkDependencies (mapFromList [(qn i, MkRelDeps ["a"] (MkNonEmpty (MkNonEmpty 0 []) []) [])]) []
    in case planIndexes deps [d] of
         Done (MkPlanned ip (s :: [])) =>
