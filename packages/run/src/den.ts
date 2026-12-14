@@ -1,6 +1,6 @@
 /**
  * den's runtime: the typed binding of a flow's task handlers to the programs den generates for it (compiler/den,
- * Den.Lower.Programs), which replaces v1's generated ledger. A flow's manifest (`Flow`) is what `grizzle generate` emits
+ * Den.Lower.Programs), the one ledger of its tasks. A flow's manifest (`Flow`) is what `grizzle generate` emits
  * for it into the generated module: per kind its due query, its done and failed ends (one program per output or failure
  * arm, chosen by the ending's tag), and its lease; and the flow's fixed programs. This module drives them:
  *
@@ -40,20 +40,29 @@ export interface DueTask<In> extends TaskRef {
 	readonly input: In
 }
 
-/** What a claim came to: this holder's claim until `until` (epoch milliseconds), or the task is not this call's. */
+/**
+ * What a claim came to, one arm per outcome den's claim program answers (its read-back channels and its expected
+ * conflict, each tag the Desc's name): this holder's claim until `untilMillis` (epoch milliseconds); another holder's
+ * live claim; the task already resulted; the task not due before `dueMillis`; or a concurrent claim of the same attempt.
+ */
 export type ClaimOutcome =
-	| { readonly tag: "Claimed"; readonly attempt: string; readonly untilMillis: number }
-	| { readonly tag: "Held" }
-	| { readonly tag: "Resulted" }
-	| { readonly tag: "NotDue" }
+	| { readonly tag: "claimed"; readonly attempt: string; readonly untilMillis: number }
+	| { readonly tag: "held" }
+	| { readonly tag: "resulted" }
+	| { readonly tag: "due"; readonly dueMillis: number }
+	| { readonly tag: "alreadyClaimed" }
 
-/** How an attempt ended, as its end program read it back, or that its lease was lost before it ended. */
+/**
+ * What an end program came to, one arm per outcome den's end programs answer (each tag the Desc's name): this call
+ * ended the attempt `how`; another call ended it first; or this holder's lease had passed, so the end wrote nothing.
+ */
 export type EndOutcome =
 	| {
-			readonly tag: "Ended"
+			readonly tag: "ended"
 			readonly how: "done" | "failed" | "spent" | "transient" | "later" | "lapsed"
 	  }
-	| { readonly tag: "LeaseLost" }
+	| { readonly tag: "alreadyEnded" }
+	| { readonly tag: "leaseLost" }
 
 /** A task's handler's ending: its output, its failure, or a requeue after `delayMillis`. */
 export type Ending<Out, Fail> =
@@ -95,7 +104,7 @@ export interface KindPrograms<R extends string, In, Out, Fail, Env> {
 export type AnyKind<R extends string, Env> = KindPrograms<R, unknown, never, never, Env>
 
 /** What an admission pass came to: its requests admitted, or a seat a concurrent pass took first (retried next pass). */
-export type AdmitOutcome = { readonly tag: "Admitted" } | { readonly tag: "SeatTaken" }
+export type AdmitOutcome = { readonly tag: "admitted" } | { readonly tag: "seatTaken" }
 
 /** A flow's manifest: its kinds' programs, and its fixed programs. */
 export interface Flow<
@@ -117,7 +126,7 @@ export interface Flow<
 	readonly spend: (attempt: Attempt) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
 	readonly expired: (limit: number) => Call<R, ReadonlyArray<AttemptRef>, ReadError, Env>
 	readonly lapse: (attempt: AttemptRef) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
-	/** Admits pending requests: `SeatTaken` when a concurrent admission took a seat first (den's expected `seatTaken`), retried next pass. */
+	/** Admits pending requests: `seatTaken` when a concurrent admission took a seat first, retried next pass. */
 	readonly admit: Call<R, AdmitOutcome, WriteError<RefusalKeys>, Env>
 	readonly finishGroups: Call<R, void, WriteError<RefusalKeys>, Env>
 	/** Each scheduled root kind of the flow (`tick`). */
@@ -144,7 +153,7 @@ export interface Handler<In, Out, Fail, S> {
 	readonly run: (input: In, task: TaskContext) => Effect.Effect<Ending<Out, Fail>, ReadError, S>
 	/**
 	 * What the attempt fails with when an app law refuses its done commit (a refusal the commit's program does not
-	 * expect): the attempt alone is ended failed through the kind's fail end, as v1 recorded `failed: law`, and no other
+	 * expect): the attempt alone is ended failed through the kind's fail end, and no other
 	 * attempt is touched. A kind that fails with no value answers `bare`.
 	 */
 	readonly refused: (refusal: Refused) => Fail
@@ -171,7 +180,7 @@ const mintHolder: Effect.Effect<string> = Effect.map(
 
 /** What one task of a `work` call came to. */
 export type Worked =
-	| { readonly tag: "Skipped"; readonly claim: Exclude<ClaimOutcome, { readonly tag: "Claimed" }> }
+	| { readonly tag: "Skipped"; readonly claim: Exclude<ClaimOutcome, { readonly tag: "claimed" }> }
 	| { readonly tag: "Ended"; readonly end: EndOutcome }
 	| { readonly tag: "Refused"; readonly refusal: Refused; readonly end: EndOutcome }
 	| { readonly tag: "Unknown"; readonly unknown: CommitUnknown }
@@ -196,7 +205,7 @@ export const work = <R extends string, In, Out, Fail, Env, S>(
 				const claimed = yield* callWithin(callMillis)(
 					flow.claim(task, holder, handler.leaseMillis)(who)
 				)
-				if (claimed.tag !== "Claimed") {
+				if (claimed.tag !== "claimed") {
 					return { tag: "Skipped", claim: claimed } satisfies Worked
 				}
 				const attempt: Attempt = {
@@ -385,8 +394,8 @@ export interface Drained {
 /**
  * Runs `flow` until it has nothing due: each pass housekeeps (lapses, admits, starts settled finishes) and works every
  * kind, and a pass that claims no task and lapses no claim ends the drain. A task due later (a requeue's delay) is left
- * for a later drain: den's due is the database's clock, never this one. What v1's in-process `drain` was for: running a
- * flow to its end in one process (a script, a test).
+ * for a later drain: den's due is the database's clock, never this one. It runs a flow to its end in one process (a
+ * script, a test).
  */
 export const drain = <
 	R extends string,
@@ -462,7 +471,7 @@ export type Serves<F extends string, A, E, R> = {
 }
 
 /**
- * The in-process wake, for tests and scripts (v1's `inProcess` transport): every wake rung is delivered, in order, to
+ * The in-process wake, for tests and scripts: every wake rung is delivered, in order, to
  * its own flow's serve, until none is left. A host instead rings its queue (den-queue.ts) and its consumer delivers
  * each wake the same way on whichever instance consumes it.
  */

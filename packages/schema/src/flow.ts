@@ -1,7 +1,7 @@
 /**
- * den's flow constructors (`@bjornpagen/den/flow` re-exports them): tasks, task groups, roots, the edges between them,
- * resources and pause handles, as plain values in a schema layer's description. A payload is a record of typed
- * attribute declarations, and every context (a start, an edge, an `each` element, a `byArm` arm, a task's reads,
+ * den's flow constructors (`@bjornpagen/grizzle-schema/flow`, their one import): tasks, task groups, roots, the edges
+ * between them, resources and pause handles, as plain values in a schema layer's description. A payload is a record
+ * of typed attribute declarations, and every context (a start, an edge, an `each` element, a `byArm` arm, a task's reads,
  * awaits and due, a root's exclusivity key) is a callback given its attributes as typed handles, so a projection
  * names what it reads by value, typed by its declaration: no attribute, kind, program or flow is named by a string.
  * Den's projection language is what the handles allow: an input attribute, an output attribute (an edge's context

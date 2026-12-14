@@ -1,11 +1,10 @@
 /**
- * den's deployed wake path on Vercel Queues (v1's den-vercel, ported onto `den.wake`): a wake is a hint that a flow may
+ * den's deployed wake path on Vercel Queues, onto `den.wake`: a wake is a hint that a flow may
  * have work at a minute, sent to one topic and consumed by one function that runs `den.wake` for it; a cron route rings
  * every flow each minute (its schedules and any work a lost wake left). Correctness never rests on a wake: what runs is
  * what the database holds due, a duplicate wake drains nothing more, and a wake delivered to a deployment of a superseded
  * generation fails Stale before any statement (the installation's generation fence), so a wake needs no deployment
- * identity and no promotion (v1's Host, alias, promote and retire are deleted by design; packages/run den-queue.test.ts
- * holds their business semantics).
+ * identity and no promotion (packages/run den-queue.test.ts holds that a superseded deployment's wake changes nothing).
  *
  * The queue is the app's `@vercel/queue` client, passed in (its QueueClient is structurally a `Queue`), so this package
  * does not depend on the SDK.
@@ -261,7 +260,7 @@ export const consumer = <F extends string, A, E, R>(
 	})
 
 /**
- * The cron route (v1's census): authorized by the cron secret, it serves every flow for the minute it runs, so every
+ * The cron route: authorized by the cron secret, it serves every flow for the minute it runs, so every
  * schedule ticks and any work a lost wake left runs within a minute. Any other caller is refused 401.
  */
 export const cron = <F extends string, A, E, R>(

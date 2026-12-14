@@ -59,14 +59,14 @@ const called = (
 /** The database's clock in epoch milliseconds, as a statement reads it. */
 const nowMillis = "(extract(epoch FROM clock_timestamp()) * 1000)::int8"
 
-/** An attempt ended `how`, when its holder still holds it: Ended, or LeaseLost. */
+/** An attempt ended `how`, when its holder still holds it: ended, or leaseLost. */
 const ending = (attempt: den.Attempt, how: "done" | "failed" | "spent"): Effect.Effect<den.EndOutcome, Unavailable, Env> =>
 	Effect.map(
 		called(
 			`INSERT INTO den_job.ended (root, task, how) SELECT t.root, t.task, $5 FROM den_job.task t WHERE t.root = $1 AND t.task = $2 AND t.attempt = $3::int8 AND t.holder = $4 ON CONFLICT (root, task) DO NOTHING RETURNING how`,
 			[attempt.root, attempt.task, attempt.attempt, attempt.holder, how]
 		),
-		(rows): den.EndOutcome => (rows.length === 1 ? { tag: "Ended", how } : { tag: "LeaseLost" })
+		(rows): den.EndOutcome => (rows.length === 1 ? { tag: "ended", how } : { tag: "leaseLost" })
 	)
 
 /** The flow over member `root`'s tasks. */
@@ -94,8 +94,8 @@ export const flowOf = (root: string): JobFlow => ({
 			(rows): den.ClaimOutcome => {
 				const [row] = rows
 				return row === undefined
-					? { tag: "Held" }
-					: { tag: "Claimed", attempt: row[0] ?? "", untilMillis: Number(row[1]) }
+					? { tag: "held" }
+					: { tag: "claimed", attempt: row[0] ?? "", untilMillis: Number(row[1]) }
 			}
 		),
 	requeue: (attempt, how, delayMillis) => () =>
@@ -104,12 +104,12 @@ export const flowOf = (root: string): JobFlow => ({
 				`UPDATE den_job.task t SET claimed_until = ${nowMillis} + $5::int8 WHERE t.root = $1 AND t.task = $2 AND t.attempt = $3::int8 AND t.holder = $4 RETURNING t.task`,
 				[attempt.root, attempt.task, attempt.attempt, attempt.holder, String(delayMillis)]
 			),
-			(rows): den.EndOutcome => (rows.length === 1 ? { tag: "Ended", how } : { tag: "LeaseLost" })
+			(rows): den.EndOutcome => (rows.length === 1 ? { tag: "ended", how } : { tag: "leaseLost" })
 		),
 	spend: (attempt) => () => ending(attempt, "spent"),
 	expired: () => () => Effect.succeed([]),
-	lapse: () => () => Effect.succeed({ tag: "Ended", how: "lapsed" }),
-	admit: () => Effect.succeed({ tag: "Admitted" }),
+	lapse: () => () => Effect.succeed({ tag: "ended", how: "lapsed" }),
+	admit: () => Effect.succeed({ tag: "admitted" }),
 	finishGroups: () => Effect.void,
 	schedules: []
 })

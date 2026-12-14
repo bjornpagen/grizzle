@@ -82,7 +82,7 @@ export const describedTower = (listing: Listing) =>
 				diagnosticOf(reason),
 				{
 					lines: [
-						'app.schema.ts GZ0010 a schema module imports only @bjornpagen/grizzle-schema, @bjornpagen/grizzle-schema/flow, @bjornpagen/den/flow and the schema modules the configuration lists, not "@t/lib/level": add the module it names to modules'
+						'app.schema.ts GZ0010 a schema module imports only @bjornpagen/grizzle-schema, @bjornpagen/grizzle-schema/flow and the schema modules the configuration lists, not "@t/lib/level": add the module it names to modules'
 					],
 					status: 1
 				},

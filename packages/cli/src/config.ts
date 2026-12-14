@@ -26,8 +26,7 @@ import { Array as Arr, Predicate, Record as Rec, String as Str } from "effect"
 /** The specifiers a schema module may import beside other schema modules. */
 export const schemaImports: ReadonlyArray<string> = [
 	"@bjornpagen/grizzle-schema",
-	"@bjornpagen/grizzle-schema/flow",
-	"@bjornpagen/den/flow"
+	"@bjornpagen/grizzle-schema/flow"
 ]
 
 export interface Config {

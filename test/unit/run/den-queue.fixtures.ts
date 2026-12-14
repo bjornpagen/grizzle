@@ -1,13 +1,13 @@
 /**
  * What den-queue.test.ts reads: an in-memory queue (sendBatch records each batch, answering each message sent or as the
  * case fails it; handleCallback answers a request by handing its body to the handler) and the cases of den's deployed
- * wake path over it: sends, deliveries, the cron route, and the semantics of what v1 had and Next deletes by design
- * (a retired deployment's queue message is harmless).
+ * wake path over it: sends, deliveries, the cron route, and that a superseded deployment's queue message
+ * is harmless.
  */
 
 import { denQueue } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Redacted } from "effect"
+import { Array as Arr, Effect, Redacted, String as Str } from "effect"
 
 /** The in-memory queue and what it saw. */
 const memoryQueue = (failing: ReadonlyArray<string>) => {
@@ -23,10 +23,14 @@ const memoryQueue = (failing: ReadonlyArray<string>) => {
 				)
 			)
 		},
-		handleCallback: (handler) => async (request) => {
-			await handler(await request.text(), { messageId: "m1", deliveryCount: 1 })
-			return new Response(null, { status: 200 })
-		}
+		handleCallback: (handler) => (request) =>
+			Effect.runPromise(
+				Effect.gen(function* () {
+					const body = yield* Effect.promise(() => request.text())
+					yield* Effect.promise(() => handler(body, { messageId: "m1", deliveryCount: 1 }))
+					return new Response(null, { status: 200 })
+				})
+			)
 	}
 	return { queue, batches }
 }
@@ -65,7 +69,7 @@ export const ringSends = (c: (typeof sendCases)[number]) =>
 		)
 		assert.ok(
 			Arr.every(
-				Arr.filter(sent, (m) => m.idempotencyKey.startsWith("G:")),
+				Arr.filter(sent, (m) => Str.startsWith("G:")(m.idempotencyKey)),
 				(m) => "delaySeconds" in m
 			),
 			"a delayed wake carries its delay"

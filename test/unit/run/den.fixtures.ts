@@ -29,7 +29,7 @@ const writer: Role<"writer", { readonly sub: string }> = {
 const who: Principal<"writer"> = principal(writer, { sub: "den" })
 
 /** What a case's one due task's claim answers. */
-export type ClaimAnswer = "claimed" | "held" | "resulted" | "notDue"
+export type ClaimAnswer = den.ClaimOutcome["tag"]
 
 /** What a case's handler does: end one way, die, or run past its lease. */
 export type Run = "done" | "failed" | "later" | "transient" | "dies" | "overruns"
@@ -83,7 +83,7 @@ export const passOf = (c: DenCase) =>
 								})
 							)
 						: Effect.succeed<den.EndOutcome>({
-								tag: "Ended",
+								tag: "ended",
 								how: program === "spend" ? "spent" : program
 							})
 			})
@@ -110,23 +110,24 @@ export const passOf = (c: DenCase) =>
 			claim: (_task, holder) => () =>
 				Effect.sync(() => {
 					seen.push({ program: "claim", holder })
-					const answers: Record<ClaimAnswer, den.ClaimOutcome> = {
-						claimed: { tag: "Claimed", attempt: "a0", untilMillis: leaseMillis },
-						held: { tag: "Held" },
-						resulted: { tag: "Resulted" },
-						notDue: { tag: "NotDue" }
+					const answers: { readonly [T in ClaimAnswer]: Extract<den.ClaimOutcome, { readonly tag: T }> } = {
+						claimed: { tag: "claimed", attempt: "a0", untilMillis: leaseMillis },
+						held: { tag: "held" },
+						resulted: { tag: "resulted" },
+						due: { tag: "due", dueMillis: leaseMillis },
+						alreadyClaimed: { tag: "alreadyClaimed" }
 					}
 					return answers[c.claim]
 				}),
 			requeue: (_attempt, how, delayMillis) => () =>
 				Effect.sync(() => {
 					seen.push({ program: "requeue", how, delayMillis })
-					return { tag: "Ended", how } as const
+					return { tag: "ended", how } as const
 				}),
 			spend: (attempt) => () => ended(attempt.holder, "spend"),
 			expired: () => () => Effect.succeed([]),
-			lapse: () => () => Effect.succeed({ tag: "LeaseLost" } as const),
-			admit: () => Effect.succeed({ tag: "Admitted" } as const),
+			lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
+			admit: () => Effect.succeed({ tag: "admitted" } as const),
 			finishGroups: () => Effect.void,
 			schedules: []
 		}
@@ -304,19 +305,19 @@ export const drainRunsEachTaskOnce = (tasks: (typeof drainSizes)[number]) =>
 			done: (attempt) => () =>
 				Effect.sync(() => {
 					pending.delete(attempt.task)
-					return { tag: "Ended", how: "done" } as const
+					return { tag: "ended", how: "done" } as const
 				}),
-			failed: () => () => Effect.succeed({ tag: "Ended", how: "failed" } as const)
+			failed: () => () => Effect.succeed({ tag: "ended", how: "failed" } as const)
 		}
 		const flow: den.Flow<"writer", { readonly Step: typeof kind }, never> = {
 			kinds: { Step: kind },
 			claim: () => () =>
-				Effect.succeed({ tag: "Claimed", attempt: "a0", untilMillis: leaseMillis } as const),
-			requeue: (_a, how) => () => Effect.succeed({ tag: "Ended", how } as const),
-			spend: () => () => Effect.succeed({ tag: "Ended", how: "spent" } as const),
+				Effect.succeed({ tag: "claimed", attempt: "a0", untilMillis: leaseMillis } as const),
+			requeue: (_a, how) => () => Effect.succeed({ tag: "ended", how } as const),
+			spend: () => () => Effect.succeed({ tag: "ended", how: "spent" } as const),
 			expired: () => () => Effect.succeed([]),
-			lapse: () => () => Effect.succeed({ tag: "LeaseLost" } as const),
-			admit: () => Effect.succeed({ tag: "Admitted" } as const),
+			lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
+			admit: () => Effect.succeed({ tag: "admitted" } as const),
 			finishGroups: () => Effect.void,
 			schedules: []
 		}

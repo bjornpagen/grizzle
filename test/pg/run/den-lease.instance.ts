@@ -34,13 +34,25 @@ export type DenLine = typeof DenLine.Type
 /** One line as its JSON text. */
 export const DenLineJson = Schema.fromJsonString(DenLine)
 
+/** What an end program came to, as a line states it: one text per arm den's end programs answer. */
+const endText = (end: den.EndOutcome): string => {
+	switch (end.tag) {
+		case "ended":
+			return end.how
+		case "alreadyEnded":
+			return "already ended"
+		case "leaseLost":
+			return "lease lost"
+	}
+}
+
 /** What one task of a pass came to, as a line states it. */
 const workedText = (w: den.Worked): string => {
 	switch (w.tag) {
 		case "Skipped":
 			return `skipped ${w.claim.tag}`
 		case "Ended":
-			return w.end.tag === "Ended" ? w.end.how : "lease lost"
+			return endText(w.end)
 		case "Refused":
 			return `law refused ${w.refusal.constraint}`
 		case "Unknown":
