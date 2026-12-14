@@ -1315,10 +1315,12 @@ firstUnfixed fs s (a :: as) =
     Duplicates => Unfixed a
 
 ||| Proof that the terms `outs` identify a row of the region: no two of its rows agree on them (every atom holds each
-||| row once and every column of every atom is determined by them and the bound classes). Made only by `uniqueOutput`.
+||| row once and every column of every atom is determined by them and the bound classes): the erased proof that the
+||| region's facts fix every atom by the classes the terms determine, so it is made only where that check passed.
 export
 data UniqueOutput : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> List (RegionTerm q at) -> Type where
-  MkUniqueOutput : UniqueOutput q at outs
+  MkUniqueOutput : {0 fs : Facts q at} -> (0 fixed : firstUnfixed fs (determinedBy fs (map (termClassOf fs) outs)) (atomsOf fs) = AllFixed)
+                   -> UniqueOutput q at outs
 
 public export
 data UniqueDecision : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> List (RegionTerm q at) -> Type where
@@ -1328,10 +1330,9 @@ data UniqueDecision : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> List (Region
 
 export
 uniqueOutput : Facts q at -> (outs : List (RegionTerm q at)) -> UniqueDecision q at outs
-uniqueOutput fs outs =
-  case firstUnfixed fs (determinedBy fs (map (termClassOf fs) outs)) (atomsOf fs) of
-    AllFixed => IsUnique MkUniqueOutput
-    Unfixed a => NotUnique a
+uniqueOutput fs outs with (firstUnfixed fs (determinedBy fs (map (termClassOf fs) outs)) (atomsOf fs)) proof fixed
+  _ | AllFixed = IsUnique (MkUniqueOutput {fs} fixed)
+  _ | Unfixed a = NotUnique a
 
 ||| A key shrunk to a minimal one: each term, left to right, is dropped when the others left determine it.
 export
