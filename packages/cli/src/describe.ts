@@ -121,6 +121,41 @@ const importConfined = (
 	return import("grizzle:schemas").finally(() => hooks.deregister())
 }
 
+/**
+ * Each listed package module's file: its specifier resolved from the configuration's directory, as Node resolves an
+ * import, through its package's `exports` (the resolution describe runs it by). Where generate writes its pair.
+ */
+export const packageModuleFiles = (
+	project: Project,
+	modules: Config["modules"]
+): Effect.Effect<ReadonlyMap<string, string>, CliError> =>
+	Effect.try({
+		try: () => {
+			const configUrl = pathToFileURL(`${project.root}/${project.configFile}`).href
+			const packages = Arr.filter(modules, isPackageModule)
+			const hooks = registerHooks({
+				resolve: (specifier, context, nextResolve) =>
+					context.parentURL === import.meta.url && Arr.contains(packages, specifier)
+						? nextResolve(specifier, { ...context, parentURL: configUrl })
+						: nextResolve(specifier, context)
+			})
+			try {
+				return new Map(
+					Arr.map(packages, (m) => [m, fileURLToPath(import.meta.resolve(m))] as const)
+				)
+			} finally {
+				hooks.deregister()
+			}
+		},
+		catch: (cause) =>
+			cliError(
+				new ModuleFailed({
+					file: project.configFile,
+					detail: Error.isError(cause) ? cause.message : String(cause)
+				})
+			)
+	})
+
 /** Runs the project's schema modules `modules` and describes them: every installation's compile input, by root. */
 export const describe = (
 	project: Project,
