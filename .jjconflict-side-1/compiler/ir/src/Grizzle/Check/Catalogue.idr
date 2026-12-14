@@ -1743,10 +1743,11 @@ zipNe (MkNonEmpty a as) (MkNonEmpty b bs) = MkNonEmpty (a, b) (zip as bs)
 
 -- What a constraint's check decided, by name, before the relations' slots exist: a declared key of a relation (its
 -- columns in its order), or a native inclusion dependency (its child and parent, its pairs by name, and whether a
--- btree over exactly its target fits). Every other admitted construct is refused until its typed payload lands.
+-- UNIQUE on exactly its target can be built: at most pgIndexMaxKeys columns whose btree entry fits). Every other
+-- admitted construct is refused until its typed payload lands.
 data Decided : Type where
   DKey : (relation : String) -> (columns : NonEmpty String) -> Decided
-  DNative : (child : String) -> (parent : String) -> (pairs : NonEmpty (String, String)) -> (fits : Bool) -> Decided
+  DNative : (child : String) -> (parent : String) -> (pairs : NonEmpty (String, String)) -> (unique : Bool) -> Decided
   ||| A set-wise inclusion, as Check.Schema.SetWise admitted it.
   DSetWise : (child : String) -> (parent : String) -> SetWiseInclusion -> Decided
   ||| A tuple constraint over a base relation, its predicate row-local, typed over the relation's heading once its
@@ -1794,21 +1795,26 @@ keyedOf ds rel = concatMap (\d => case d of
   _ => []) ds
 
 -- An inclusion dependency between two plain sides of insert-only base relations: a native FOREIGN KEY when its target
--- holds a key (Keys.targetKeyOf), else checked at commit by probing an index leading with its target attributes; no
--- key and no such index, refused GZ0401.
+-- is a key (Keys.targetKeyOf), or holds one where the UNIQUE on exactly its columns can be built (at most
+-- pgIndexMaxKeys columns, 54011 past them, whose btree entry fits), else checked at commit by probing an index leading
+-- with its target attributes; no key and no such index, refused GZ0401.
 nativeInclusion : List RefinementDesc -> List Decided -> JsonPath -> ResolvedSide -> ResolvedSide -> (aligned : List Refusal)
                -> Outcome Decided
 nativeInclusion refs keyed rp f t aligned =
   let tts = map (.type) (neToList t.columns)
       fits = probeIndexFits refs tts
+      unique = andB (cast (neLength t.columns) <= pgIndexMaxKeys) fits
       onKey = case targetKeyOf (neMap (.text) t.desc.key) (keyedOf keyed t.relation.name) (neMap (.attribute) t.columns) of
                 NoKey => False
-                _ => True
+                OntoPrimary _ => True
+                OntoDeclared _ _ _ => True
+                HoldsPrimary _ => unique
+                HoldsDeclared _ _ _ => unique
       -- sides of other arities say nothing of the target's index
       unindexed = if orB (neLength f.columns /= neLength t.columns) (orB onKey fits) then []
                   else [refuseAt (rp ++ [AtKey "to"]) (InclusionDependencyUnindexed f.relation t.relation)]
   in case aligned ++ unindexed of
-       [] => Done (DNative f.relation.name t.relation.name (zipNe (neMap (.attribute) f.columns) (neMap (.attribute) t.columns)) fits)
+       [] => Done (DNative f.relation.name t.relation.name (zipNe (neMap (.attribute) f.columns) (neMap (.attribute) t.columns)) unique)
        (x :: xs) => Refused (MkNonEmpty x xs)
 
 -- Every constraint but a declared key, given every admitted declared key.
@@ -1900,7 +1906,7 @@ record NativeAt (h : Header) (rels : Vect h.counts.nRelations (RelEntry h)) wher
   child : Fin h.counts.nRelations
   parent : Fin h.counts.nRelations
   pairs : NonEmpty (Fin (Arity (index child rels).heading), Fin (Arity (index parent rels).heading))
-  fits : Bool
+  unique : Bool
 
 buildPer : (rels : Vect m (RelEntry h))
         -> ((i : Fin m) -> List (UniqueEntry (Fin (Arity (index i rels).heading)) (Fin h.counts.nConstraints)))
@@ -1909,17 +1915,17 @@ buildPer [] _ = PNil
 buildPer (e :: es) f = PCons (f FZ) (buildPer es (\i => f (FS i)))
 
 -- The references onto relation i that need a UNIQUE on exactly their target: a native inclusion onto i whose target
--- holds a key and whose btree fits.
+-- holds a key and whose UNIQUE can be built.
 referencesOnto : (rels : Vect h.counts.nRelations (RelEntry h)) -> List (NativeAt h rels) -> (i : Fin h.counts.nRelations)
               -> List (Fin h.counts.nConstraints, NonEmpty (Fin (Arity (index i rels).heading)))
 referencesOnto rels natives i = concatMap onto natives
   where
     onto : NativeAt h rels -> List (Fin h.counts.nConstraints, NonEmpty (Fin (Arity (index i rels).heading)))
-    onto (MkNativeAt k _ p pairs fits) = case decEq p i of
+    onto (MkNativeAt k _ p pairs unique) = case decEq p i of
       No _ => []
       Yes prf =>
         let side = replace {p = \x => NonEmpty (Fin (Arity (index x rels).heading))} prf (neMap parentOf pairs) in
-        if not fits then [] else case targetKeyOf (index i rels).primary (keyeds (index i rels)) side of
+        if not unique then [] else case targetKeyOf (index i rels).primary (keyeds (index i rels)) side of
           NoKey => []
           _ => [(k, side)]
 
@@ -1974,9 +1980,9 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DKey _ _ => []
       DSetWise _ _ _ => []
       DTuple _ _ _ _ => []
-      DNative c p pairs fits =>
+      DNative c p pairs unique =>
         [andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
-           mapOutcome (\ps => MkNativeAt x.slot ci pi ps fits) (pairsAt ci pi pairs)))]
+           mapOutcome (\ps => MkNativeAt x.slot ci pi ps unique) (pairsAt ci pi pairs)))]
 
 -- Each constraint's entry over the relations, its uniques and its own slot.
 constraintEntries : (h : Header) -> TypeResolver -> (rels : Vect h.counts.nRelations (RelEntry h)) -> (us : PerRel h rels)
