@@ -7,7 +7,10 @@ import {
 	Option,
 	Order,
 	Result,
+	type FileSystem,
+	type Path,
 	type Scope,
+	type Stdio,
 	String as Str
 } from "effect"
 import {
@@ -89,6 +92,7 @@ import {
 } from "#adapter/migrate/errors.ts"
 
 import { bindFormerRoles, type StatedFormerSpace } from "#adapter/migrate/former-roles.ts"
+import { awaitGo, type Ready } from "#adapter/migrate/ready.ts"
 import {
 	type CommittedTarget,
 	filledTarget,
@@ -2990,6 +2994,13 @@ export interface ApplyInput extends MigrationInput {
 	readonly formerRoles: StatedFormerSpace
 }
 
+export type { Ready } from "#adapter/migrate/ready.ts"
+
+/** What `grizzle migrate` takes (ApplyInput), and when it runs once its offline work is done (ready.ts Ready). */
+export interface MigrateInput extends ApplyInput {
+	readonly ready: Ready
+}
+
 /**
  * Binds every target to the connection's installation (checkTargets), then connects as the migration identity and
  * runs `run` over the session and the bound targets: a target refused is refused before any connection is opened.
@@ -3011,12 +3022,13 @@ const withCheckedSession = <A, R extends MigrateReason>(
 
 /**
  * As withCheckedSession, each target checked offline first, so a target refused is refused before any session opens;
- * then, once the session is open, each target's former roles bound (boundFormers, under the space `stated` adds) and
- * the targets checked again under them, which `run` takes: what `grizzle migrate` and `grizzle plan` run a crossing's
- * folders by.
+ * then, once the session is open and `go` has come (`grizzle migrate`'s ready.ts awaitGo; at once for `grizzle
+ * plan`), nothing of the database read before it, each target's former roles bound (boundFormers, under the space `stated` adds) and the targets checked
+ * again under them, which `run` takes: what `grizzle migrate` and `grizzle plan` run a crossing's folders by.
  */
-const withBoundSession = <A, R extends MigrateReason>(
+const withBoundSession = <A, R extends MigrateReason, G>(
 	input: ApplyInput,
+	go: Effect.Effect<void, never, G>,
 	run: (
 		session: MigrationSession,
 		checked: ReadonlyArray<Checked>
@@ -3024,12 +3036,15 @@ const withBoundSession = <A, R extends MigrateReason>(
 ): Effect.Effect<
 	A,
 	MigrateError<R | TargetReason | ConnectRefused | FormerRolesUnbound>,
-	Scope.Scope
+	Scope.Scope | G
 > =>
 	Effect.gen(function* () {
 		const installation = connectionInstallation(input.connection)
 		const offline = yield* Effect.fromResult(checkTargets(input.targets, installation, noFormers))
 		const session = yield* openMigrationSession(input.connection)
+		/** Nothing of the database is read before the go: the binding, the survey under the lock and every folder
+		 * after it. */
+		yield* go
 		const formers = yield* boundFormers(session, input.targets, input.formerRoles)
 		/** Bound nothing, the targets stand as checked offline: each is filled once. */
 		const checked =
@@ -3054,15 +3069,23 @@ export const checkDriftOf = Effect.fn("checkDriftOf")(function* (
 export const planMigrations = Effect.fn("planMigrations")(function* (
 	input: ApplyInput
 ): Effect.fn.Return<ReadonlyArray<SchemaVerdict>, MigrateError<ApplyReason>, Scope.Scope> {
-	return yield* withBoundSession(input, planChecked)
+	return yield* withBoundSession(input, Effect.void, planChecked)
 }, Effect.scoped)
 
 /** `grizzle migrate`: binds every target, then connects as the migration identity and applies every target. */
 export const applyMigrations = Effect.fn("applyMigrations")(function* (
-	input: ApplyInput,
+	input: MigrateInput,
 	lockWait: LockWait
-): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
-	return yield* withBoundSession(input, (session, checked) =>
+): Effect.fn.Return<
+	ReadonlyArray<SchemaApplyReport>,
+	MigrateError<ApplyReason>,
+	Scope.Scope | Stdio.Stdio | FileSystem.FileSystem | Path.Path
+> {
+	const go = awaitGo(
+		input.ready,
+		Arr.map(input.targets, (t) => t.key)
+	)
+	return yield* withBoundSession(input, go, (session, checked) =>
 		applyChecked(session, checked, lockWait)
 	)
 }, Effect.scoped)

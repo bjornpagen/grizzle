@@ -944,9 +944,11 @@ export type CrossingObject = (typeof crossingObjects)[number]
 /**
  * Why a crossing would drop an installed object it carries by name (CrossingRecreates): `recreated`, the migration
  * creates an object of its kind and name again, which a rename in place carries instead; or `retired`, the target holds
- * no object to carry it to, a state table this grizzle no longer installs, whose rows no migration may drop unseen.
+ * no object to carry it to, a state table this grizzle no longer installs, whose rows no migration may drop unseen; or
+ * `untyped`, a stored derived relation's table a format before typed stored columns made by CREATE TABLE AS, a column of
+ * which the target types otherwise (a domain, a typmod, a collation), which PostgreSQL retypes under no view over it.
  */
-export type CrossingArm = "recreated" | "retired"
+export type CrossingArm = "recreated" | "retired" | "untyped"
 
 /** What renaming an object of the kind `object` keeps, which dropping and creating it would lose. */
 const crossingKeeps = (object: CrossingObject): string => {
@@ -1892,6 +1894,8 @@ export const compileReasonText = (reason: CompileReason): string => {
 					return `the crossing to installation keys would drop and create the ${reason.object} ${reason.name}: it renames an installed object in place (ALTER ${reason.object.toUpperCase()} ... RENAME), which keeps ${crossingKeeps(reason.object)}; declare the object under the name the installation key gives it, or migrate it at the old pin first, so the crossing finds it to rename`
 				case "retired":
 					return `the crossing to installation keys would drop the ${reason.object} ${reason.name}, which this grizzle no longer installs, and with it ${crossingKeeps(reason.object)}: empty it at the old pin, then declare its drop with --drop !${reason.name} and run grizzle generate again`
+				case "untyped":
+					return `the crossing to installation keys would drop and create the ${reason.object} ${reason.name}, a stored derived relation's table CREATE TABLE AS typed from its definition, and every view over it, to give its columns the types the target declares: migrate at a pin after e40af629 first, which creates it of its typed columns, then run grizzle generate again`
 			}
 		case "LevelRefused":
 			return `${reason.statement}, stated at level ${reason.level}, reaches ${reason.relation}, a relation of ${reason.below}, a level below it, whose writes are compiled over ${reason.below} alone: ${levelReachText(reason.reach, reason.relation, reason.below)}`
