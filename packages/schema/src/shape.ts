@@ -228,8 +228,7 @@ const cronShape: Shape = rec({ dayOfMonth: cronFieldShape, dayOfWeek: cronFieldS
 
 const triggerShape: Shape = sum({
 	schedule: { cron: cronShape, members: set1(str) },
-	operator: {},
-	app: {}
+	commanded: { requesters: set1(str) }
 })
 
 const windowShape: Shape = sum({
@@ -239,7 +238,7 @@ const windowShape: Shape = sum({
 
 const rootShape: Shape = rec({ exclusive: exclusiveShape, finish: finishShape, input: payloadShape, name: str, precondition: preconditionShape, source: rootSourceShape, start: seq(ref("spawn")), trigger: triggerShape, window: windowShape })
 
-const awaitShape: Shape = rec({ key: set1(ref("binding")), relation: str })
+const keyedRowShape: Shape = rec({ key: set1(ref("binding")), relation: str })
 
 const dueShape: Shape = sum({
 	spawned: {},
@@ -247,9 +246,11 @@ const dueShape: Shape = sum({
 	at: { attribute: str }
 })
 
-const flowReadShape: Shape = rec({ bind: set(ref("argument")), name: str, query: str })
+const flowRowsShape: Shape = rec({ param: str, sequence: str, tuple: set1(ref("argument")) })
 
-const taskShape: Shape = rec({ awaits: set(awaitShape), commit: commitShape, due: dueShape, error: errorPayloadShape, input: payloadShape, name: str, output: payloadShape, reads: set(flowReadShape), retry: againShape, uses: seq(str), waits: againShape })
+const flowReadShape: Shape = rec({ bind: set(ref("argument")), name: str, query: str, rows: set(flowRowsShape) })
+
+const taskShape: Shape = rec({ awaits: set(keyedRowShape), commit: commitShape, due: dueShape, error: errorPayloadShape, founded: set(keyedRowShape), input: payloadShape, name: str, output: payloadShape, reads: set(flowReadShape), retry: againShape, uses: seq(str), waits: againShape })
 
 const flowShape: Shape = rec({ edges: set(edgeShape), groups: set(taskGroupShape), name: str, pauseHandles: set(str), resources: set(flowResourceShape), roots: set(rootShape), tasks: set(taskShape), writer: str })
 

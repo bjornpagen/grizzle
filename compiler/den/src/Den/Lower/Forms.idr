@@ -35,10 +35,10 @@ againForms : (() -> Form) -> Again -> List Form
 againForms _ UntilSettled = []
 againForms once Once = [once ()]
 
-||| A task kind's forms. Lowered: input (Payload), output and failure (Payload, Programs' ends), reads (Reads), awaits
-||| (Programs' <P>Awaiting), uses (Schema's pausing and resource holds), due (Spawn), commit (Programs' commitProgram).
+||| A task kind's forms. Lowered: input (Payload), output and failure (Payload, Programs' ends), reads and their rows
+||| (Reads), awaits (Programs' <P>Awaiting), founded (Payload's inclusion constraints), uses (Schema's pausing and resource holds), due (Spawn), commit (Programs' commitProgram).
 taskForms : TaskKind -> List Form
-taskForms (MkTaskKind n input0 output0 failure0 reads0 awaits0 uses retry waits due0 commit0) =
+taskForms (MkTaskKind n input0 output0 failure0 reads0 awaits0 founded0 uses retry waits due0 commit0) =
   againForms (const (RetryOnce n)) retry ++ againForms (const (WaitsOnce n)) waits
 
 ||| A finish's forms. Lowered: output and failure, uses, commit.

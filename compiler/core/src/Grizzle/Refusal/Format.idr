@@ -194,6 +194,9 @@ flowItemDoc ItemInputAttribute = "input attribute"
 flowItemDoc (ItemPayloadAttribute r p) = roleDoc r <+> " " <+> partDoc p
 flowItemDoc ItemDenName = "den name"
 flowItemDoc ItemRequestAttribute = "request attribute"
+flowItemDoc ItemRowsParam = "rows parameter"
+flowItemDoc ItemRequester = "requester"
+flowItemDoc ItemFounded = "founding relation"
 
 ||| Where in a flow a refusal stands, as a message names it.
 public export
@@ -265,6 +268,10 @@ boundQueryDoc (RowsOfAnotherHeading p) = "has its relation parameter " <+> named
 boundQueryDoc (ArgumentOfAnotherType p) = "has its parameter " <+> named p <+> " bound to a term of another type"
 boundQueryDoc (ArgumentReadsItsAtom p) = "has its parameter " <+> named p <+> " bound to a term reading the atom that binds it (any atom of a rule that aggregates over it), or a parent's attribute"
 
+keyedUseDoc : KeyedUse -> Doc
+keyedUseDoc Awaited = " awaits "
+keyedUseDoc FoundedOn = " is founded on "
+
 ||| A den flow's refusal: a name a flow declares quoted, a name that resolved to nothing shown.
 public export
 flowDoc : FlowRefusal -> Doc
@@ -288,7 +295,10 @@ flowDoc (BadDue t d) = "the due of " <+> named t <+> " " <+> dueDoc d
 flowDoc (BadProjection site p) = flowSiteDoc site <+> ": " <+> projectionDoc p
 flowDoc (BadArm site a) = flowSiteDoc site <+> " spawns by " <+> armDoc a
 flowDoc (BadBind site b) = flowSiteDoc site <+> bindDoc b
-flowDoc (BadAwait t rel) = named t <+> " awaits " <+> named rel <+> " by a key no flat input field binds once"
+flowDoc (BadKeyedRow t u rel) = named t <+> keyedUseDoc u <+> named rel <+> " by a key no flat input field binds once"
+flowDoc (RowsOfNoSequence t r sq) =
+  "the read " <+> named r <+> " of " <+> named t <+> " binds rows of " <+> unresolved sq <+> ", no sequence field of its input"
+flowDoc (UnknownRequester r p) = "the root " <+> named r <+> " is requested by " <+> unresolved p <+> ", no principal of its layer"
 flowDoc (StemsMeet a b) = "the flows " <+> named a <+> " and " <+> named b <+> " would name one relation alike"
 flowDoc (BadPrecondition r p) = "the precondition of " <+> named r <+> " " <+> flowPreconditionDoc p
 

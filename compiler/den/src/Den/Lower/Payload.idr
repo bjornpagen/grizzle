@@ -226,6 +226,17 @@ inputSeqOf at stem s n o input (fld, e) = let k = nodeName s n in elementFields 
       seqDecls SGroupSeq ColGroup (MkHeading (Caller sha256) (Caller sha256 :+ Caller nat :+ Caller nat :+ HNil)) rel ofC denseC priorC
         (sideOf (Composed SGroupInput) input (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) whole) es
 
+||| A task input's founding rows: its input relation (`input`) included in each relation it is founded on, by the key
+||| its flat input fields bind, an ordinary inclusion constraint of the schema; a group input is founded on none.
+foundedOf : JsonPath -> Name -> (s : FlowSigs) -> NodeIx s -> (input : Name) -> Outcome (List ConstraintDesc)
+foundedOf _ _ _ (GroupIx _) _ = Done []
+foundedOf at stem s (TaskIx i) input = gatherAll one (taskAt s i).founded
+  where
+    one : RowAt -> Outcome ConstraintDesc
+    one r = mintComposed at stem s (InputFounded (TaskIx i) r.relation) `andThen` \c =>
+      Done (MkConstraint c Hidden (RuleInclusion (MkSide input (neMap (\k => TermAttribute k.inputField) r.key) [])
+                                                 (MkSide r.relation (neMap (\k => TermAttribute k.keyField) r.key) [])))
+
 ||| The input relation of a kind of at least one input field, `<stem><K>Input(root, key, f1..fn)` keyed (root, key),
 ||| within its owner's rows of that kind (`<K>InputOf<Task|Group>`) and held by every one of them (`<K>InputHeld`),
 ||| so an owner of kind `k` has exactly one input row and no owner of another kind has one; its sequence fields each a
@@ -238,13 +249,13 @@ inputOf at ns stem s n o (MkValue (p :: ps)) = let k = nodeName s n in inputPart
       Missing =>
         both (mintComposed at stem s (InputDecl n InputRelation))
              (both (mintComposed at stem s (InputDecl n InputOfOwner)) (mintComposed at stem s (InputDecl n InputHeld))) `andThen` \(rel, (ofC, heldC)) =>
-        gatherAll (inputSeqOf at stem s n o rel) qs `andThen` \seqs =>
+        both (gatherAll (inputSeqOf at stem s n o rel) qs) (foundedOf at stem s n rel) `andThen` \(seqs, founded) =>
             let relation = composed (inputShape o) rel (inputKey o) inRoot (inputHeading o) (map field fs)
                 mine = sideOf (Composed (inputShape o)) rel (inputKey o) whole
                 owner = sideOf (Fixed (ownerRelation o)) (ns.relation (ownerRelation o)) (ownerKey o) (ownerOfKind ns o k)
                 cs = [ MkConstraint ofC Hidden (RuleInclusion mine owner)
                      , MkConstraint heldC Hidden (RuleInclusion owner mine) ] in
-            Done (HasInput (MkTaskInput o rel fs relation (cs ++ concatMap (\(_, _, c) => c) seqs)
+            Done (HasInput (MkTaskInput o rel fs relation (cs ++ concatMap (\(_, _, c) => c) seqs ++ founded)
                     (map (\(q, _, _) => q) seqs) (map (\(_, r, _) => r) seqs)))
 
 ||| Every node's input, by its index.

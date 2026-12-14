@@ -253,7 +253,8 @@ rFlow f =
          (reverse f.pauseHandles)
   where
     task : TaskDesc -> TaskDesc
-    task t = MkTask t.name (rPayload t.input) (rPayload t.output) t.error (reverse t.reads) (reverse t.awaits) t.uses
+    task t = MkTask t.name (rPayload t.input) (rPayload t.output) t.error (reverse (map (\r => { rows $= reverse } r) t.reads))
+                    (reverse t.awaits) (reverse t.founded) t.uses
                     t.retry t.waits t.due t.commit
     grp : TaskGroupDesc -> TaskGroupDesc
     grp g = MkTaskGroup g.name (rPayload g.input) (rSpawns g.start) (rFinish g.finish)
@@ -793,17 +794,19 @@ finish = MkFinish [nm "T"] payload ErrorNever [nm "r"] AgainOnce AgainUntilSettl
 flow : FlowDesc
 flow =
   MkFlow (nm "F") (nm "P")
-    [ MkTask (nm "T") payload payload (ErrorPayload payload) [MkFlowRead (nm "r") (nm "Q") [arg "x" (ExprInput (nm "x"))]]
-             [MkAwait (nm "B") (ne (MkBinding (nm "a") (ExprInput (nm "a"))) [])] [nm "seat", nm "pause"] AgainUntilSettled AgainOnce
+    [ MkTask (nm "T") payload payload (ErrorPayload payload) [MkFlowRead (nm "r") (nm "Q") [arg "x" (ExprInput (nm "x"))]
+                [MkFlowRows (nm "p") (nm "s") (ne (arg "a" ExprElement) [arg "b" (ExprElementAttribute (nm "y"))]), MkFlowRows (nm "p2") (nm "s") (ne (arg "c" ExprElement) [])]]
+             [MkKeyedRow (nm "B") (ne (MkBinding (nm "a") (ExprInput (nm "a"))) [])]
+             [MkKeyedRow (nm "C") (ne (MkBinding (nm "a") (ExprInput (nm "a"))) [MkBinding (nm "b") (ExprInput (nm "b"))])] [nm "seat", nm "pause"] AgainUntilSettled AgainOnce
              DueSpawned (CommitThrough (nm "U") [MkClockEntry (nm "at") ResolutionMillis, MkClockEntry (nm "bt") ResolutionMicros])
-    , MkTask (nm "T2") payload payload ErrorNever [] [] [] AgainOnce AgainOnce (DueAfter (si 5)) CommitNothing
-    , MkTask (nm "T3") payload payload ErrorNever [] [] [] AgainOnce AgainOnce (DueAt (nm "f")) CommitNothing ]
+    , MkTask (nm "T2") payload payload ErrorNever [] [] [] [] AgainOnce AgainOnce (DueAfter (si 5)) CommitNothing
+    , MkTask (nm "T3") payload payload ErrorNever [] [] [] [] AgainOnce AgainOnce (DueAt (nm "f")) CommitNothing ]
     [MkTaskGroup (nm "G") payload spawns finish]
     [ MkRoot (nm "R") (TriggerSchedule (MkCron CronEvery (CronAt (ne (si 3) [si 1])) CronEvery CronEvery CronEvery) (ne (nm "m") []))
              RootGiven payload spawns finish Shared WindowAlways PreconditionNone
-    , MkRoot (nm "R2") TriggerOperator (RootDerived (ne (MkFlowAttribute (nm "k") (FlowTypeOf text)) []) (nm "Q")) payload [] finish
+    , MkRoot (nm "R2") (TriggerCommanded (ne (nm "app") [nm "operator"])) (RootDerived (ne (MkFlowAttribute (nm "k") (FlowTypeOf text)) []) (nm "Q")) payload [] finish
              (Exclusive (ExprInput (nm "k")) ContendedSkip) (WindowUtcHours (si 1) (si 5)) (PreconditionIdle (ne (nm "F") []))
-    , MkRoot (nm "R3") TriggerApp RootGiven payload [] finish (Exclusive ExprValue ContendedWait) WindowAlways PreconditionNone ]
+    , MkRoot (nm "R3") (TriggerCommanded (ne (nm "app") [])) RootGiven payload [] finish (Exclusive ExprValue ContendedWait) WindowAlways PreconditionNone ]
     [MkEdge (nm "e") (nm "T") (nm "G") spawns]
     [MkFlowResource (nm "seat") (si 2)] [nm "pause"]
 

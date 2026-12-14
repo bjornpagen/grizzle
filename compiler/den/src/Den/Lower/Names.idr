@@ -671,6 +671,8 @@ data ComposedName : (0 s : FlowSigs) -> Type where
   ArmDecl : KindIx s -> PayloadRole -> (field : Name) -> (tag : Name) -> ArmPart -> ComposedName s
   EndProgram : KindIx s -> End -> EndArm -> ComposedName s
   ReadQuery : Fin s.nTasks -> (read : Name) -> ComposedName s
+  ||| A task input's inclusion in a relation it is founded on (`<Task>InputFoundedOn<Relation>`).
+  InputFounded : NodeIx s -> (relation : Name) -> ComposedName s
   ||| The declaration a node's input sequence field names (`<Node>Input<Field>`, then the part).
   InputSeqDecl : NodeIx s -> (field : Name) -> SeqPart -> ComposedName s
   ||| The declaration a given root's request sequence field names (`<Root>Request<Field>`, then the part).
@@ -714,6 +716,7 @@ composedWord s (EndProgram k e a) =
   (case e of { Commits => "Commit"; Fails => "Fail" }) ++ (kindName s k).text
     ++ case a of { WholeValue => ""; ArmNamed t => t.text }
 composedWord s (ReadQuery i r) = "Read" ++ (taskAt s i).name.text ++ capitalised r
+composedWord s (InputFounded n r) = (nodeName s n).text ++ "InputFoundedOn" ++ capitalised r
 composedWord s (InputSeqDecl n fld p) =
   (nodeName s n).text ++ "Input" ++ capitalised fld
     ++ case p of { SeqRelation => ""; SeqOf => "Of"; SeqDense => "Dense"; SeqPrior => "Prior" }

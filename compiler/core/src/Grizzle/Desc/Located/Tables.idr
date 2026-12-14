@@ -96,8 +96,9 @@ data Outer
   | ODue
   | OClockEntry
   | OCommit
+  | OFlowRows
   | OFlowRead
-  | OAwait
+  | OKeyedRow
   | OTask
   | OFinish
   | OTaskGroup
@@ -195,8 +196,9 @@ OuterTy OAgain = AgainDesc
 OuterTy ODue = DueDesc
 OuterTy OClockEntry = ClockEntryDesc
 OuterTy OCommit = CommitDesc
+OuterTy OFlowRows = FlowRowsDesc
 OuterTy OFlowRead = FlowReadDesc
-OuterTy OAwait = AwaitDesc
+OuterTy OKeyedRow = KeyedRowDesc
 OuterTy OTask = TaskDesc
 OuterTy OFinish = FinishDesc
 OuterTy OTaskGroup = TaskGroupDesc
@@ -294,14 +296,15 @@ OuterArms OAgain = againObj.arms
 OuterArms ODue = [[], [SafeInt], [Name]]
 OuterArms OClockEntry = clockEntryObj.arms
 OuterArms OCommit = commitObj.arms
+OuterArms OFlowRows = flowRowsObj.arms
 OuterArms OFlowRead = flowReadObj.arms
-OuterArms OAwait = awaitObj.arms
+OuterArms OKeyedRow = keyedRowObj.arms
 OuterArms OTask = taskObj.arms
 OuterArms OFinish = finishObj.arms
 OuterArms OTaskGroup = taskGroupObj.arms
 OuterArms OCronField = cronFieldObj.arms
 OuterArms OCron = cronObj.arms
-OuterArms OTrigger = [[CronDesc, NonEmpty Name], [], []]
+OuterArms OTrigger = [[CronDesc, NonEmpty Name], [NonEmpty Name]]
 OuterArms ORootSource = [[], [NonEmpty FlowAttributeDesc, Name]]
 OuterArms OExclusive = [[], [Contended, ExprDesc]]
 OuterArms OWindow = [[], [SafeInt, SafeInt]]
@@ -393,8 +396,9 @@ outerShape OAgain = againObj.shape
 outerShape ODue = Sum dueArms
 outerShape OClockEntry = clockEntryObj.shape
 outerShape OCommit = commitObj.shape
+outerShape OFlowRows = flowRowsObj.shape
 outerShape OFlowRead = flowReadObj.shape
-outerShape OAwait = awaitObj.shape
+outerShape OKeyedRow = keyedRowObj.shape
 outerShape OTask = taskObj.shape
 outerShape OFinish = finishObj.shape
 outerShape OTaskGroup = taskGroupObj.shape
@@ -870,22 +874,27 @@ outerSteps OClockEntry FZ FZ = \[p, r] => clockEntryParam {c = MkClockEntry p r}
 outerSteps OClockEntry FZ (FS FZ) = \[p, r] => clockEntryResolution {c = MkClockEntry p r}
 outerSteps OCommit (FS FZ) FZ = \[c, u] => commitThroughClock {c} {u}
 outerSteps OCommit (FS FZ) (FS FZ) = \[c, u] => commitThroughUpdateProgram {c} {u}
-outerSteps OFlowRead FZ FZ = \[b, n, q] => flowReadBind {r = MkFlowRead n q b}
-outerSteps OFlowRead FZ (FS FZ) = \[b, n, q] => flowReadName {r = MkFlowRead n q b}
-outerSteps OFlowRead FZ (FS (FS FZ)) = \[b, n, q] => flowReadQuery {r = MkFlowRead n q b}
-outerSteps OAwait FZ FZ = \[k, r] => awaitKey {a = MkAwait r k}
-outerSteps OAwait FZ (FS FZ) = \[k, r] => awaitRelation {a = MkAwait r k}
-outerSteps OTask FZ FZ = \[aw, c, d, e, i, n, o, r, re, u, w] => taskAwaits {t = MkTask n i o e r aw u re w d c}
-outerSteps OTask FZ (FS FZ) = \[aw, c, d, e, i, n, o, r, re, u, w] => taskCommit {t = MkTask n i o e r aw u re w d c}
-outerSteps OTask FZ (FS (FS FZ)) = \[aw, c, d, e, i, n, o, r, re, u, w] => taskDue {t = MkTask n i o e r aw u re w d c}
-outerSteps OTask FZ (FS (FS (FS FZ))) = \[aw, c, d, e, i, n, o, r, re, u, w] => taskError {t = MkTask n i o e r aw u re w d c}
-outerSteps OTask FZ (FS (FS (FS (FS FZ)))) = \[aw, c, d, e, i, n, o, r, re, u, w] => taskInput {t = MkTask n i o e r aw u re w d c}
-outerSteps OTask FZ (FS (FS (FS (FS (FS FZ))))) = \[aw, c, d, e, i, n, o, r, re, u, w] => taskName {t = MkTask n i o e r aw u re w d c}
-outerSteps OTask FZ (FS (FS (FS (FS (FS (FS FZ)))))) = \[aw, c, d, e, i, n, o, r, re, u, w] => taskOutput {t = MkTask n i o e r aw u re w d c}
-outerSteps OTask FZ (FS (FS (FS (FS (FS (FS (FS FZ))))))) = \[aw, c, d, e, i, n, o, r, re, u, w] => taskReads {t = MkTask n i o e r aw u re w d c}
-outerSteps OTask FZ (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))) = \[aw, c, d, e, i, n, o, r, re, u, w] => taskRetry {t = MkTask n i o e r aw u re w d c}
-outerSteps OTask FZ (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))) = \[aw, c, d, e, i, n, o, r, re, u, w] => taskUses {t = MkTask n i o e r aw u re w d c}
-outerSteps OTask FZ (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))) = \[aw, c, d, e, i, n, o, r, re, u, w] => taskWaits {t = MkTask n i o e r aw u re w d c}
+outerSteps OFlowRows FZ FZ = \[p, s, t] => flowRowsParam {r = MkFlowRows p s t}
+outerSteps OFlowRows FZ (FS FZ) = \[p, s, t] => flowRowsSequence {r = MkFlowRows p s t}
+outerSteps OFlowRows FZ (FS (FS FZ)) = \[p, s, t] => flowRowsTuple {r = MkFlowRows p s t}
+outerSteps OFlowRead FZ FZ = \[b, n, q, rs] => flowReadBind {r = MkFlowRead n q b rs}
+outerSteps OFlowRead FZ (FS FZ) = \[b, n, q, rs] => flowReadName {r = MkFlowRead n q b rs}
+outerSteps OFlowRead FZ (FS (FS FZ)) = \[b, n, q, rs] => flowReadQuery {r = MkFlowRead n q b rs}
+outerSteps OFlowRead FZ (FS (FS (FS FZ))) = \[b, n, q, rs] => flowReadRows {r = MkFlowRead n q b rs}
+outerSteps OKeyedRow FZ FZ = \[k, r] => keyedRowKey {a = MkKeyedRow r k}
+outerSteps OKeyedRow FZ (FS FZ) = \[k, r] => keyedRowRelation {a = MkKeyedRow r k}
+outerSteps OTask FZ FZ = \[aw, c, d, e, fo, i, n, o, r, re, u, w] => taskAwaits {t = MkTask n i o e r aw fo u re w d c}
+outerSteps OTask FZ (FS (FZ)) = \[aw, c, d, e, fo, i, n, o, r, re, u, w] => taskCommit {t = MkTask n i o e r aw fo u re w d c}
+outerSteps OTask FZ (FS (FS (FZ))) = \[aw, c, d, e, fo, i, n, o, r, re, u, w] => taskDue {t = MkTask n i o e r aw fo u re w d c}
+outerSteps OTask FZ (FS (FS (FS (FZ)))) = \[aw, c, d, e, fo, i, n, o, r, re, u, w] => taskError {t = MkTask n i o e r aw fo u re w d c}
+outerSteps OTask FZ (FS (FS (FS (FS (FZ))))) = \[aw, c, d, e, fo, i, n, o, r, re, u, w] => taskFounded {t = MkTask n i o e r aw fo u re w d c}
+outerSteps OTask FZ (FS (FS (FS (FS (FS (FZ)))))) = \[aw, c, d, e, fo, i, n, o, r, re, u, w] => taskInput {t = MkTask n i o e r aw fo u re w d c}
+outerSteps OTask FZ (FS (FS (FS (FS (FS (FS (FZ))))))) = \[aw, c, d, e, fo, i, n, o, r, re, u, w] => taskName {t = MkTask n i o e r aw fo u re w d c}
+outerSteps OTask FZ (FS (FS (FS (FS (FS (FS (FS (FZ)))))))) = \[aw, c, d, e, fo, i, n, o, r, re, u, w] => taskOutput {t = MkTask n i o e r aw fo u re w d c}
+outerSteps OTask FZ (FS (FS (FS (FS (FS (FS (FS (FS (FZ))))))))) = \[aw, c, d, e, fo, i, n, o, r, re, u, w] => taskReads {t = MkTask n i o e r aw fo u re w d c}
+outerSteps OTask FZ (FS (FS (FS (FS (FS (FS (FS (FS (FS (FZ)))))))))) = \[aw, c, d, e, fo, i, n, o, r, re, u, w] => taskRetry {t = MkTask n i o e r aw fo u re w d c}
+outerSteps OTask FZ (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FZ))))))))))) = \[aw, c, d, e, fo, i, n, o, r, re, u, w] => taskUses {t = MkTask n i o e r aw fo u re w d c}
+outerSteps OTask FZ (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FZ)))))))))))) = \[aw, c, d, e, fo, i, n, o, r, re, u, w] => taskWaits {t = MkTask n i o e r aw fo u re w d c}
 outerSteps OFinish FZ FZ = \[c, e, o, r, re, u, w] => finishCommit {f = MkFinish r o e u re w c}
 outerSteps OFinish FZ (FS FZ) = \[c, e, o, r, re, u, w] => finishError {f = MkFinish r o e u re w c}
 outerSteps OFinish FZ (FS (FS FZ)) = \[c, e, o, r, re, u, w] => finishOutput {f = MkFinish r o e u re w c}
@@ -905,6 +914,7 @@ outerSteps OCron FZ (FS (FS (FS FZ))) = \[dm, dw, h, mi, mo] => cronMinute {c = 
 outerSteps OCron FZ (FS (FS (FS (FS FZ)))) = \[dm, dw, h, mi, mo] => cronMonth {c = MkCron mi h dm mo dw}
 outerSteps OTrigger FZ FZ = \[c, m] => triggerScheduleCron {c} {m}
 outerSteps OTrigger FZ (FS FZ) = \[c, m] => triggerScheduleMembers {c} {m}
+outerSteps OTrigger (FS FZ) FZ = \[rs] => triggerCommandedRequesters {rs}
 outerSteps ORootSource (FS FZ) FZ = \[k, q] => rootDerivedKey {k} {q}
 outerSteps ORootSource (FS FZ) (FS FZ) = \[k, q] => rootDerivedQuery {k} {q}
 outerSteps OExclusive (FS FZ) FZ = \[c, k] => exclusiveContended {c} {k}
@@ -1026,8 +1036,6 @@ outerSteps ORootSource FZ FZ impossible
 outerSteps OSequenceWriting FZ FZ impossible
 outerSteps OTokenAt FZ FZ impossible
 outerSteps OToolUi FZ FZ impossible
-outerSteps OTrigger (FS FZ) FZ impossible
-outerSteps OTrigger (FS (FS FZ)) FZ impossible
 outerSteps OWindow FZ FZ impossible
 outerSteps OWriting FZ FZ impossible
 outerSteps OWriting (FS FZ) FZ impossible
@@ -1111,9 +1119,10 @@ outerReach OAgain = ((), ())
 outerReach ODue = ((), (((), ()), ((), ())))
 outerReach OClockEntry = ((), ((), ()))
 outerReach OCommit = ((), ((OClockEntry ** Refl), ((), ())))
-outerReach OFlowRead = ((), ((), ((), ())))
-outerReach OAwait = ((), ((), ()))
-outerReach OTask = ((OAwait ** Refl), ((OCommit ** Refl), ((ODue ** Refl), ((OErrorPayload ** Refl), ((OPayload ** Refl), ((), ((OPayload ** Refl), ((OFlowRead ** Refl), ((OAgain ** Refl), ((), ((OAgain ** Refl), ())))))))))))
+outerReach OFlowRows = ((), ((), ((), ())))
+outerReach OFlowRead = ((), ((), ((), ((OFlowRows ** Refl), ()))))
+outerReach OKeyedRow = ((), ((), ()))
+outerReach OTask = ((OKeyedRow ** Refl), ((OCommit ** Refl), ((ODue ** Refl), ((OErrorPayload ** Refl), ((OKeyedRow ** Refl), ((OPayload ** Refl), ((), ((OPayload ** Refl), ((OFlowRead ** Refl), ((OAgain ** Refl), ((), ((OAgain ** Refl), ()))))))))))))
 outerReach OFinish = ((OCommit ** Refl), ((OErrorPayload ** Refl), ((OPayload ** Refl), ((), ((OAgain ** Refl), ((), ((OAgain ** Refl), ())))))))
 outerReach OTaskGroup = ((OFinish ** Refl), ((OPayload ** Refl), ((), ((), ()))))
 outerReach OCronField = ((), ((), ()))

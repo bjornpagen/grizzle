@@ -1467,6 +1467,17 @@ data CommitDesc : Type where
   ||| An update program of the writer; `clock` a set.
   CommitThrough : (updateProgram : Name) -> (clock : List ClockEntryDesc) -> CommitDesc
 
+||| A relation parameter of a task read's query bound to the rows of a sequence attribute of the task's input: one row per
+||| element, each attribute of the parameter's heading by a term of `tuple` (leaves: `element`, `elementAttribute`, `input`,
+||| literals, catalogue calls).
+public export
+record FlowRowsDesc where
+  constructor MkFlowRows
+  param : Name
+  sequence : Name
+  ||| A set: one argument per attribute of the parameter's heading.
+  tuple : NonEmpty ArgumentDesc
+
 public export
 record FlowReadDesc where
   constructor MkFlowRead
@@ -1474,10 +1485,13 @@ record FlowReadDesc where
   query : Name
   ||| A set (leaves: `input`).
   bind : List ArgumentDesc
+  ||| A set: each relation parameter of `query` bound once.
+  rows : List FlowRowsDesc
 
+||| A row of `relation` at the key the task's input binds: a task awaits one, or its input is founded on one.
 public export
-record AwaitDesc where
-  constructor MkAwait
+record KeyedRowDesc where
+  constructor MkKeyedRow
   relation : Name
   ||| A set: each key attribute of `relation` by an input flat attribute.
   key : NonEmpty BindingDesc
@@ -1498,7 +1512,9 @@ record TaskDesc where
   ||| A set.
   reads : List FlowReadDesc
   ||| A set.
-  awaits : List AwaitDesc
+  awaits : List KeyedRowDesc
+  ||| A set: the rows its input is included in (an inclusion constraint of the input relation each).
+  founded : List KeyedRowDesc
   ||| Resources and pause handles in the order the task takes them: a sequence.
   uses : List Name
   retry : AgainDesc
@@ -1563,8 +1579,8 @@ public export
 data TriggerDesc : Type where
   ||| `members` a set.
   TriggerSchedule : (cron : CronDesc) -> (members : NonEmpty Name) -> TriggerDesc
-  TriggerOperator : TriggerDesc
-  TriggerApp : TriggerDesc
+  ||| Requested through its request program by the principals `requesters` (a set).
+  TriggerCommanded : (requesters : NonEmpty Name) -> TriggerDesc
 
 public export
 data RootSourceDesc : Type where
@@ -1935,7 +1951,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 29
+formatVersion = 30
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

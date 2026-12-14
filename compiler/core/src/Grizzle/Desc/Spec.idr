@@ -1977,12 +1977,21 @@ clockEntryTs = descTs "ClockEntry" []
 
 public export
 flowReadTs : DescTsDecl
-flowReadTs = descTs "FlowRead" ["A declared read of a task: a query, its parameters bound from the task's `input`."]
+flowReadTs = descTs "FlowRead"
+  [ "A declared read of a task: a query, its scalar parameters bound from the task's `input`, its relation parameters"
+  , "to rows of the input's sequences." ]
 
 public export
-awaitTs : DescTsDecl
-awaitTs = descTs "Await"
-  [ "A fact a task awaits: a relation's tuple at a key, each key attribute bound from the task's input." ]
+flowRowsTs : DescTsDecl
+flowRowsTs = descTs "FlowRows"
+  [ "A relation parameter of a task read bound to the rows of a sequence attribute of the task's input: one row an"
+  , "element, each attribute of the parameter by a term over the element and the input." ]
+
+public export
+keyedRowTs : DescTsDecl
+keyedRowTs = descTs "KeyedRow"
+  [ "A relation's tuple at a key, each key attribute bound from the task's input: a fact the task awaits, or one its"
+  , "input is founded on (the input included in the relation)." ]
 
 public export
 taskTs : DescTsDecl
@@ -3163,26 +3172,35 @@ commitObj : Obj CommitDesc
 commitObj = sumObj commitTs commitArms commitFrom commitInj commitCovers Refl
 
 public export
-flowReadObj : Obj FlowReadDesc
-flowReadObj = recordObj flowReadTs (member "bind" (setOf (knot KArgument)) $ member "name" nameS $ member "query" nameS none)
-  (\[b, n, q] => MkFlowRead n q b) (\(MkFlowRead n q b) => [b, n, q]) (\[_, _, _] => Refl) (\(MkFlowRead _ _ _) => Refl) Refl
+flowRowsObj : Obj FlowRowsDesc
+flowRowsObj = recordObj flowRowsTs (member "param" nameS $ member "sequence" nameS $ member "tuple" (set1 (knot KArgument)) none)
+  (\[p, s, t] => MkFlowRows p s t) (\(MkFlowRows p s t) => [p, s, t]) (\[_, _, _] => Refl) (\(MkFlowRows _ _ _) => Refl) Refl
 
 public export
-awaitObj : Obj AwaitDesc
-awaitObj = recordObj awaitTs (member "key" (set1 (knot KBinding)) $ member "relation" nameS none)
-  (\[k, r] => MkAwait r k) (\(MkAwait r k) => [k, r]) (\[_, _] => Refl) (\(MkAwait _ _) => Refl) Refl
+flowReadObj : Obj FlowReadDesc
+flowReadObj =
+  recordObj flowReadTs (member "bind" (setOf (knot KArgument)) $ member "name" nameS $ member "query" nameS $
+             member "rows" (setOf (obj flowRowsObj)) none)
+    (\[b, n, q, rs] => MkFlowRead n q b rs) (\(MkFlowRead n q b rs) => [b, n, q, rs]) (\[_, _, _, _] => Refl)
+    (\(MkFlowRead _ _ _ _) => Refl) Refl
+
+public export
+keyedRowObj : Obj KeyedRowDesc
+keyedRowObj = recordObj keyedRowTs (member "key" (set1 (knot KBinding)) $ member "relation" nameS none)
+  (\[k, r] => MkKeyedRow r k) (\(MkKeyedRow r k) => [k, r]) (\[_, _] => Refl) (\(MkKeyedRow _ _) => Refl) Refl
 
 public export
 taskObj : Obj TaskDesc
 taskObj =
-  recordObj taskTs (member "awaits" (setOf (obj awaitObj)) $ member "commit" (obj commitObj) $
+  recordObj taskTs (member "awaits" (setOf (obj keyedRowObj)) $ member "commit" (obj commitObj) $
              member "due" (obj (sumObj dueTs dueArms dueFrom dueInj dueCovers Refl)) $ member "error" (obj errorPayloadObj) $
+             member "founded" (setOf (obj keyedRowObj)) $
              member "input" (obj payloadObj) $ member "name" nameS $ member "output" (obj payloadObj) $
              member "reads" (setOf (obj flowReadObj)) $ member "retry" (obj againObj) $ memberDoc "uses" ["The resources and pause handles it takes, in the order it takes them."] (seqOf nameS) $
              member "waits" (obj againObj) none)
-    (\[aw, c, d, e, i, n, o, r, re, u, w] => MkTask n i o e r aw u re w d c)
-    (\(MkTask n i o e r aw u re w d c) => [aw, c, d, e, i, n, o, r, re, u, w])
-    (\[_, _, _, _, _, _, _, _, _, _, _] => Refl) (\(MkTask _ _ _ _ _ _ _ _ _ _ _) => Refl) Refl
+    (\[aw, c, d, e, fo, i, n, o, r, re, u, w] => MkTask n i o e r aw fo u re w d c)
+    (\(MkTask n i o e r aw fo u re w d c) => [aw, c, d, e, fo, i, n, o, r, re, u, w])
+    (\[_, _, _, _, _, _, _, _, _, _, _, _] => Refl) (\(MkTask _ _ _ _ _ _ _ _ _ _ _ _) => Refl) Refl
 
 public export
 finishObj : Obj FinishDesc
@@ -3232,26 +3250,22 @@ cronObj =
     (\[_, _, _, _, _] => Refl) (\(MkCron _ _ _ _ _) => Refl) Refl
 
 public export
-triggerArms : Arms Outer TriggerDesc [[CronDesc, NonEmpty Name], [], []]
+triggerArms : Arms Outer TriggerDesc [[CronDesc, NonEmpty Name], [NonEmpty Name]]
 triggerArms = ACons (arm "schedule" (member "cron" (obj cronObj) $ kind $ member "members" (set1 nameS) none) (\[c, m] => TriggerSchedule c m))
-            $ ACons (arm "operator" (kind none) (\[] => TriggerOperator))
-            $ ALast (arm "app" (kind none) (\[] => TriggerApp))
+            $ ALast (arm "commanded" (kind $ member "requesters" (set1 nameS) none) (\[rs] => TriggerCommanded rs))
 
 public export
-triggerFrom : TriggerDesc -> Choice [[CronDesc, NonEmpty Name], [], []]
+triggerFrom : TriggerDesc -> Choice [[CronDesc, NonEmpty Name], [NonEmpty Name]]
 triggerFrom (TriggerSchedule c m) = Here [c, m]
-triggerFrom TriggerOperator = There (Here [])
-triggerFrom TriggerApp = There (There (Here []))
+triggerFrom (TriggerCommanded rs) = There (Here [rs])
 
-0 triggerInj : (c : Choice [[CronDesc, NonEmpty Name], [], []]) -> triggerFrom (injectArms triggerArms c) = c
+0 triggerInj : (c : Choice [[CronDesc, NonEmpty Name], [NonEmpty Name]]) -> triggerFrom (injectArms triggerArms c) = c
 triggerInj (Here [_, _]) = Refl
-triggerInj (There (Here [])) = Refl
-triggerInj (There (There (Here []))) = Refl
+triggerInj (There (Here [_])) = Refl
 
 0 triggerCovers : (x : TriggerDesc) -> injectArms triggerArms (triggerFrom x) = x
 triggerCovers (TriggerSchedule _ _) = Refl
-triggerCovers TriggerOperator = Refl
-triggerCovers TriggerApp = Refl
+triggerCovers (TriggerCommanded _) = Refl
 
 public export
 rootSourceArms : Arms Outer RootSourceDesc [[], [NonEmpty FlowAttributeDesc, Name]]

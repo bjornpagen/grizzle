@@ -277,16 +277,30 @@ record Bind (o : Bool) (e : Elem) where
   field : Name
   value : Proj o e
 
-||| A declared read: a named query of the app, its parameters bound from the task's input.
+||| A relation parameter of a read's query bound to the rows of a sequence field of the task's input: one row per
+||| element, each attribute of the parameter by a projection over the element (`e`, a value's or a tuple's) and the
+||| task's input.
+public export
+record RowsBind where
+  constructor MkRowsBind
+  param    : Name
+  sequence : Name
+  element  : Elem
+  tuple    : NonEmpty (Bind False element)
+
+||| A declared read: a named query of the app, its scalar parameters bound from the task's input, its relation
+||| parameters to rows of the input's sequence fields.
 public export
 record Read where
   constructor MkRead
   name  : Name
   query : Name
   binds : List (Bind False NoElement)
+  rows  : List RowsBind
 
-||| A fact a task awaits: the row of an app relation whose whole key the task's input names, each key field by the
-||| flat input field holding its value. The task is eligible once the row exists.
+||| A row of an app relation whose whole key the task's input names, each key field by the flat input field holding its
+||| value: a fact the task awaits (eligible once the row exists), or one its input is founded on (its input relation
+||| included in the relation, an inclusion constraint).
 public export
 record KeyBind where
   constructor MkKeyBind
@@ -294,8 +308,8 @@ record KeyBind where
   inputField : Name
 
 public export
-record Await where
-  constructor MkAwaitFact
+record RowAt where
+  constructor MkRowAt
   relation : Name
   key      : NonEmpty KeyBind
 
@@ -330,7 +344,8 @@ record TaskKind where
   output  : Value
   failure : Failure
   reads   : List Read
-  awaits  : List Await
+  awaits  : List RowAt
+  founded : List RowAt
   uses    : Uses
   retry   : Again
   waits   : Again
@@ -357,10 +372,6 @@ record GroupKind where
   input  : Value
   finish : Finish
 
-||| Who commands a root that no schedule starts: an operator, or the app's own write in its own transaction.
-public export
-data Command = ByOperator | ByApp
-
 ||| Where a commanded root's input comes from: given by its request (recorded, so a key requested again with another
 ||| input is refused), or derived from its key by a query of the app (at most one row a key; nothing recorded).
 public export
@@ -373,7 +384,8 @@ data Source : Type where
 public export
 data Entry : Type where
   Scheduled : Schedule -> (query : Name) -> Entry
-  Commanded : Command -> Source -> Entry
+  ||| Requested through its request program by each of `requesters`, principals of the flow's layer.
+  Commanded : (requesters : NonEmpty Name) -> Source -> Entry
 
 ||| Whether a root holds a seat for its whole life: shared (no), or one live root of its kind per key projected from
 ||| its input (or its derived key).

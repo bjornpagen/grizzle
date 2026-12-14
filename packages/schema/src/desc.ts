@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 29
+export const descVersion = 30
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -995,8 +995,7 @@ export type RootSource =
 
 export type Trigger =
 	| { readonly kind: "schedule"; readonly cron: Cron; readonly members: NonEmpty<string> }
-	| { readonly kind: "operator" }
-	| { readonly kind: "app" }
+	| { readonly kind: "commanded"; readonly requesters: NonEmpty<string> }
 
 export interface Cron {
 	readonly dayOfMonth: CronField
@@ -1016,10 +1015,11 @@ export type Window =
 	| { readonly kind: "utcHours"; readonly closes: number; readonly opens: number }
 
 export interface Task {
-	readonly awaits: ReadonlyArray<Await>
+	readonly awaits: ReadonlyArray<KeyedRow>
 	readonly commit: Commit
 	readonly due: Due
 	readonly error: ErrorPayload
+	readonly founded: ReadonlyArray<KeyedRow>
 	readonly input: Payload
 	readonly name: string
 	readonly output: Payload
@@ -1030,8 +1030,11 @@ export interface Task {
 	readonly waits: Again
 }
 
-/** A fact a task awaits: a relation's tuple at a key, each key attribute bound from the task's input. */
-export interface Await {
+/**
+ * A relation's tuple at a key, each key attribute bound from the task's input: a fact the task awaits, or one its
+ * input is founded on (the input included in the relation).
+ */
+export interface KeyedRow {
 	readonly key: NonEmpty<Binding>
 	readonly relation: string
 }
@@ -1042,11 +1045,25 @@ export type Due =
 	| { readonly kind: "after"; readonly millis: number }
 	| { readonly kind: "at"; readonly attribute: string }
 
-/** A declared read of a task: a query, its parameters bound from the task's `input`. */
+/**
+ * A declared read of a task: a query, its scalar parameters bound from the task's `input`, its relation parameters
+ * to rows of the input's sequences.
+ */
 export interface FlowRead {
 	readonly bind: ReadonlyArray<Argument>
 	readonly name: string
 	readonly query: string
+	readonly rows: ReadonlyArray<FlowRows>
+}
+
+/**
+ * A relation parameter of a task read bound to the rows of a sequence attribute of the task's input: one row an
+ * element, each attribute of the parameter by a term over the element and the input.
+ */
+export interface FlowRows {
+	readonly param: string
+	readonly sequence: string
+	readonly tuple: NonEmpty<Argument>
 }
 
 /**

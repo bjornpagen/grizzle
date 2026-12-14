@@ -1424,8 +1424,9 @@ export Encoded AgainDesc where encoding = encodeOut encodeKnot (SObj againObj)
 export Encoded DueDesc where encoding x = encodeChoice encodeKnot (Sum dueArms) (dueFrom x)
 export Encoded ClockEntryDesc where encoding = encodeOut encodeKnot (SObj clockEntryObj)
 export Encoded CommitDesc where encoding = encodeOut encodeKnot (SObj commitObj)
+export Encoded FlowRowsDesc where encoding = encodeOut encodeKnot (SObj flowRowsObj)
 export Encoded FlowReadDesc where encoding = encodeOut encodeKnot (SObj flowReadObj)
-export Encoded AwaitDesc where encoding = encodeOut encodeKnot (SObj awaitObj)
+export Encoded KeyedRowDesc where encoding = encodeOut encodeKnot (SObj keyedRowObj)
 export Encoded TaskDesc where encoding = encodeOut encodeKnot (SObj taskObj)
 export Encoded FinishDesc where encoding = encodeOut encodeKnot (SObj finishObj)
 export Encoded TaskGroupDesc where encoding = encodeOut encodeKnot (SObj taskGroupObj)
@@ -2857,90 +2858,112 @@ commitThroughUpdateProgram = shapeStep (Sum commitArms)
   (InArm $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
+flowRowsParam : {r : FlowRowsDesc} -> At r -> At r.param
+flowRowsParam {r = MkFlowRows p s t} = shapeStep flowRowsObj.shape (Here [p, s, t]) (InRecord MHere)
+
+export
+flowRowsSequence : {r : FlowRowsDesc} -> At r -> At r.sequence
+flowRowsSequence {r = MkFlowRows p s t} = shapeStep flowRowsObj.shape (Here [p, s, t]) (InRecord (MThere MHere))
+
+export
+flowRowsTuple : {r : FlowRowsDesc} -> At r -> At r.tuple
+flowRowsTuple {r = MkFlowRows p s t} = shapeStep flowRowsObj.shape (Here [p, s, t]) (InRecord (MThere (MThere MHere)))
+
+export
 flowReadBind : {r : FlowReadDesc} -> At r -> At r.bind
-flowReadBind {r = MkFlowRead n q b} = shapeStep flowReadObj.shape (Here [b, n, q]) (InRecord MHere)
+flowReadBind {r = MkFlowRead n q b rs} = shapeStep flowReadObj.shape (Here [b, n, q, rs]) (InRecord MHere)
 
 export
 flowReadName : {r : FlowReadDesc} -> At r -> At r.name
-flowReadName {r = MkFlowRead n q b} = shapeStep flowReadObj.shape (Here [b, n, q]) (InRecord (MThere MHere))
+flowReadName {r = MkFlowRead n q b rs} = shapeStep flowReadObj.shape (Here [b, n, q, rs]) (InRecord (MThere MHere))
 
 export
 flowReadQuery : {r : FlowReadDesc} -> At r -> At r.query
-flowReadQuery {r = MkFlowRead n q b} = shapeStep flowReadObj.shape (Here [b, n, q]) (InRecord (MThere (MThere MHere)))
+flowReadQuery {r = MkFlowRead n q b rs} = shapeStep flowReadObj.shape (Here [b, n, q, rs]) (InRecord (MThere (MThere MHere)))
 
 export
-awaitKey : {a : AwaitDesc} -> At a -> At a.key
-awaitKey {a = MkAwait r k} = shapeStep awaitObj.shape (Here [k, r]) (InRecord MHere)
+flowReadRows : {r : FlowReadDesc} -> At r -> At r.rows
+flowReadRows {r = MkFlowRead n q b rs} = shapeStep flowReadObj.shape (Here [b, n, q, rs]) (InRecord (MThere (MThere (MThere MHere))))
 
 export
-awaitRelation : {a : AwaitDesc} -> At a -> At a.relation
-awaitRelation {a = MkAwait r k} = shapeStep awaitObj.shape (Here [k, r]) (InRecord (MThere MHere))
+keyedRowKey : {a : KeyedRowDesc} -> At a -> At a.key
+keyedRowKey {a = MkKeyedRow r k} = shapeStep keyedRowObj.shape (Here [k, r]) (InRecord MHere)
+
+export
+keyedRowRelation : {a : KeyedRowDesc} -> At a -> At a.relation
+keyedRowRelation {a = MkKeyedRow r k} = shapeStep keyedRowObj.shape (Here [k, r]) (InRecord (MThere MHere))
 
 export
 taskAwaits : {t : TaskDesc} -> At t -> At t.awaits
-taskAwaits {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
-  (Here [aw, c, d, e, i, n, o, r, re, u, w])
+taskAwaits {t = MkTask n i o e r aw fo u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, fo, i, n, o, r, re, u, w])
   (InRecord MHere)
 
 export
 taskCommit : {t : TaskDesc} -> At t -> At t.commit
-taskCommit {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
-  (Here [aw, c, d, e, i, n, o, r, re, u, w])
-  (InRecord $ MThere MHere)
+taskCommit {t = MkTask n i o e r aw fo u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, fo, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MHere)
 
 export
 taskDue : {t : TaskDesc} -> At t -> At t.due
-taskDue {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
-  (Here [aw, c, d, e, i, n, o, r, re, u, w])
-  (InRecord $ MThere $ MThere MHere)
+taskDue {t = MkTask n i o e r aw fo u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, fo, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MHere)
 
 export
 taskError : {t : TaskDesc} -> At t -> At t.error
-taskError {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
-  (Here [aw, c, d, e, i, n, o, r, re, u, w])
-  (InRecord $ MThere $ MThere $ MThere MHere)
+taskError {t = MkTask n i o e r aw fo u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, fo, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MHere)
+
+export
+taskFounded : {t : TaskDesc} -> At t -> At t.founded
+taskFounded {t = MkTask n i o e r aw fo u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, fo, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MHere)
 
 export
 taskInput : {t : TaskDesc} -> At t -> At t.input
-taskInput {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
-  (Here [aw, c, d, e, i, n, o, r, re, u, w])
-  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
+taskInput {t = MkTask n i o e r aw fo u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, fo, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MHere)
 
 export
 taskName : {t : TaskDesc} -> At t -> At t.name
-taskName {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
-  (Here [aw, c, d, e, i, n, o, r, re, u, w])
-  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+taskName {t = MkTask n i o e r aw fo u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, fo, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MHere)
 
 export
 taskOutput : {t : TaskDesc} -> At t -> At t.output
-taskOutput {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
-  (Here [aw, c, d, e, i, n, o, r, re, u, w])
-  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+taskOutput {t = MkTask n i o e r aw fo u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, fo, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MHere)
 
 export
 taskReads : {t : TaskDesc} -> At t -> At t.reads
-taskReads {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
-  (Here [aw, c, d, e, i, n, o, r, re, u, w])
-  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+taskReads {t = MkTask n i o e r aw fo u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, fo, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MHere)
 
 export
 taskRetry : {t : TaskDesc} -> At t -> At t.retry
-taskRetry {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
-  (Here [aw, c, d, e, i, n, o, r, re, u, w])
-  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+taskRetry {t = MkTask n i o e r aw fo u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, fo, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MHere)
 
 export
 taskUses : {t : TaskDesc} -> At t -> At t.uses
-taskUses {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
-  (Here [aw, c, d, e, i, n, o, r, re, u, w])
-  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+taskUses {t = MkTask n i o e r aw fo u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, fo, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MHere)
 
 export
 taskWaits : {t : TaskDesc} -> At t -> At t.waits
-taskWaits {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
-  (Here [aw, c, d, e, i, n, o, r, re, u, w])
-  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+taskWaits {t = MkTask n i o e r aw fo u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, fo, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MHere)
 
 export
 finishCommit : {f : FinishDesc} -> At f -> At f.commit
@@ -3039,6 +3062,10 @@ triggerScheduleCron = shapeStep (Sum triggerArms) (Here [c, m]) (InArm (ArmHere 
 export
 triggerScheduleMembers : {c : CronDesc} -> {m : NonEmpty Name} -> At (TriggerSchedule c m) -> At m
 triggerScheduleMembers = shapeStep (Sum triggerArms) (Here [c, m]) (InArm (ArmHere (MThere (MKind MHere))))
+
+export
+triggerCommandedRequesters : {rs : NonEmpty Name} -> At (TriggerCommanded rs) -> At rs
+triggerCommandedRequesters = shapeStep (Sum triggerArms) (There (Here [rs])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 rootDerivedKey : {k : NonEmpty FlowAttributeDesc} -> {q : Name} -> At (RootDerived k q) -> At k

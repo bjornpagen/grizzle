@@ -422,24 +422,39 @@ readTask : FlowDesc -> TaskDesc -> Check TaskKind
 readTask f t = do
   let input = readValue t.input
   rs <- traverseCheck (readRead (SiteTask t.name) input) t.reads
-  as <- traverseCheck (readAwait t.name input) t.awaits
+  as <- traverseCheck (readRow Awaited t.name input) t.awaits
+  fs <- traverseCheck (readRow FoundedOn t.name input) t.founded
+  distinct ItemFounded (map (.relation) t.founded)
   us <- readUses f (SiteTask t.name) t.uses
   due <- readDue t.name input t.due
-  Right (MkTaskKind t.name input (readValue t.output) (readFailure t.error) rs as us
+  Right (MkTaskKind t.name input (readValue t.output) (readFailure t.error) rs as fs us
            (readAgain t.retry) (readAgain t.waits) due (readCommit t.commit))
   where
+    -- a relation parameter bound to the rows of a sequence field: its element is the context's, value or tuple
+    readRows : FlowSite -> Value -> Name -> FlowRowsDesc -> Check RowsBind
+    readRows owner input r d = case sequenceElement input d.sequence of
+      Missing => refuse (RowsOfNoSequence t.name r d.sequence)
+      Found ValueShape => do
+        bs <- traverseNE (readBind False ValueElement (MkContext owner (fieldNames input) [] [])) d.tuple
+        Right (MkRowsBind d.param d.sequence ValueElement bs)
+      Found (TupleShape as) => do
+        bs <- traverseNE (readBind False TupleElement (MkContext owner (fieldNames input) [] as)) d.tuple
+        Right (MkRowsBind d.param d.sequence TupleElement bs)
     readRead : FlowSite -> Value -> FlowReadDesc -> Check Read
     readRead owner input r = do
       bs <- readBinds False NoElement (MkContext owner (fieldNames input) [] []) r.bind
-      Right (MkRead r.name r.query bs)
-    readKey : Name -> Value -> Name -> BindingDesc -> Check KeyBind
-    readKey o v rel (MkBinding field (ExprInput i)) =
-      if isFlat v i then Right (MkKeyBind field i) else refuse (BadAwait o rel)
-    readKey o _ rel _ = refuse (BadAwait o rel)
-    readAwait : Name -> Value -> AwaitDesc -> Check Await
-    readAwait owner input a = do
-      ks <- traverseNE (readKey owner input a.relation) a.key
-      Right (MkAwaitFact a.relation ks)
+      distinct ItemRowsParam (map (.param) r.rows)
+      rs <- traverseCheck (readRows owner input r.name) r.rows
+      Right (MkRead r.name r.query bs rs)
+    readKey : KeyedUse -> Name -> Value -> Name -> BindingDesc -> Check KeyBind
+    readKey u o v rel (MkBinding field (ExprInput i)) =
+      if isFlat v i then Right (MkKeyBind field i) else refuse (BadKeyedRow o u rel)
+    readKey u o _ rel _ = refuse (BadKeyedRow o u rel)
+    readRow : KeyedUse -> Name -> Value -> KeyedRowDesc -> Check RowAt
+    readRow u owner input a = do
+      ks <- traverseNE (readKey u owner input a.relation) a.key
+      distinct ItemField (map (.keyField) (neToList ks))
+      Right (MkRowAt a.relation ks)
 
 ||| The task kind a group's or root's finish runs as, `<n>Finish`.
 finishKindOf : Name -> Check Name
@@ -513,8 +528,9 @@ readRoot f d = do
       distinct ItemScheduleMember (neToList members)
       Right (Scheduled (MkSchedule (MkCronMasks mi ho dm mo dw) members) q)
     readEntry r (TriggerSchedule _ _) _ = refuse (ScheduleNotDerived r)
-    readEntry _ TriggerOperator s = Right (Commanded ByOperator (readSource s))
-    readEntry _ TriggerApp s = Right (Commanded ByApp (readSource s))
+    readEntry _ (TriggerCommanded rs) s = do
+      distinct ItemRequester (neToList rs)
+      Right (Commanded rs (readSource s))
     keyFields : Value -> Entry -> List Name
     keyFields v (Commanded _ Given) = fieldNames v
     keyFields _ (Commanded _ (Derived key _)) = map (.name) (neToList key)

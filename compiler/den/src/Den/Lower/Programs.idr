@@ -775,6 +775,7 @@ flowPaths d = concatMap (\(i, s) => layerFlows i s) (neToList (indexedLayers d))
 record FlowDecls where
   constructor MkFlowDecls
   at           : JsonPath
+  stem         : Name
   writer       : Name
   enumerations : List EnumerationDesc
   relations    : List RelationDesc
@@ -783,6 +784,8 @@ record FlowDecls where
   queries      : List QueryDesc
   policies     : List PolicyDesc
   manifest     : FlowManifest
+  ||| Each commanded root's requesters: (root, principal, request program), the principal granted the program.
+  requesters   : List (Name, Name, Name)
 
 ||| Every relation and program name den minted for a flow is distinct, as PostgreSQL compares an unquoted identifier
 ||| (relations and programs share a namespace): the fixed words are distinct by their census, and a name composed
@@ -825,9 +828,14 @@ flowDecls appPrograms appQueries at c = unlowerable `andThen` \() => lowerAttemp
   -- type beside every enumeration); constraints another (each fixed constraint word and every composed one).
   both (distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads))
        (distinctNames at f.stem (map (.name) constraints)) `andThen` \_ =>
-  Done (MkFlowDecls at f.writer enumerations relations constraints programs reads
-    (concatMap (grantsOf f.writer) relations) manifest)
+  Done (MkFlowDecls at f.stem f.writer enumerations relations constraints programs reads
+    (concatMap (grantsOf f.writer) relations) manifest (concatMap requestersOf rs))
   where
+    requestersOf : Request f.sigs -> List (Name, Name, Name)
+    requestersOf q = case q.rootKind.entry of
+      Commanded rq _ => map (\p => (q.rootKind.name, p, q.program.name)) (neToList rq)
+      -- a scheduled root is requested by den's tick, under the flow's writer
+      Scheduled _ _ => []
     -- every form of the flow the lowering does not lower yet, refused by name at the flow (Den.Lower.Forms), never dropped
     unlowerable : Outcome ()
     unlowerable = case formsOf c.flow of
@@ -861,13 +869,21 @@ expandLayer i s (f :: fs) =
   Done ({ enumerations := es, relations := rs, constraints := cs, updatePrograms := ps, policies := qs
         , lockGroups := ls, principals := pr, queries := qrs } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6 ++ o7)
   where
+    -- each requester of a commanded root granted its request program, a principal of the layer or refused by name
+    requested : List PrincipalDesc -> FlowDecls -> List (Name, Name, Name) -> Outcome (List PrincipalDesc)
+    requested prs _ [] = Done prs
+    requested prs d ((r, p, prog) :: more) =
+      if any (\x => x.name == p) prs
+        then requested (map (\x => if x.name == p && not (elem prog x.updates) then { updates := x.updates ++ [prog] } x else x) prs) d more
+        else Refused (one (denRefusal d.at d.stem (UnknownRequester r p)))
+
     grant : List PrincipalDesc -> List FlowDecls -> Outcome (List PrincipalDesc)
     grant prs [] = Done prs
     grant prs (d :: rest) =
       if any (\p => p.name == d.writer) prs
-        then grant (map (\p => if p.name == d.writer
-                           then { updates := p.updates ++ map (.name) d.programs, reads := p.reads ++ map (.name) d.queries } p
-                           else p) prs) rest
+        then requested (map (\p => if p.name == d.writer
+                               then { updates := p.updates ++ map (.name) d.programs, reads := p.reads ++ map (.name) d.queries } p
+                               else p) prs) d d.requesters `andThen` \prs' => grant prs' rest
         else Refused (one (MkRefusal (InDescription d.at)
                (NotImplemented (DenWriterOutsideLayer d.writer))))
 

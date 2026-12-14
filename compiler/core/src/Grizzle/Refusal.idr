@@ -483,6 +483,12 @@ data FlowItemKind : Type where
   ItemDenName : FlowItemKind
   ||| An attribute of a commanded root's request relation.
   ItemRequestAttribute : FlowItemKind
+  ||| A relation parameter a task read binds to rows of a sequence.
+  ItemRowsParam : FlowItemKind
+  ||| A principal a commanded root names as a requester.
+  ItemRequester : FlowItemKind
+  ||| A relation a task's input is founded on.
+  ItemFounded : FlowItemKind
 
 ||| The declaration of a flow a refusal stands at.
 public export
@@ -963,6 +969,10 @@ data BoundQueryFault : Type where
 
 ||| What den refuses of a flow, each naming the declaration it is about. A name that resolved to nothing is the
 ||| author's text, which the message shows escaped.
+||| What a task does with a row of a relation its input keys: waits for it, or holds its input included in it.
+public export
+data KeyedUse = Awaited | FoundedOn
+
 public export
 data FlowRefusal : Type where
   BadName : (what : FlowItemKind) -> (name : Name) -> FlowRefusal
@@ -986,9 +996,13 @@ data FlowRefusal : Type where
   BadProjection : (site : FlowSite) -> (fault : FlowProjectionFault) -> FlowRefusal
   BadArm : (site : FlowSite) -> (fault : ArmFault) -> FlowRefusal
   BadBind : (site : FlowSite) -> (fault : BindFault) -> FlowRefusal
-  ||| An awaited relation's key field bound by no flat input field. The relation is the author's name, which den
-  ||| resolves at lowering, in the flow's layer.
-  BadAwait : (task : Name) -> (relation : Name) -> FlowRefusal
+  ||| A row a task awaits or its input is founded on, a key field of it bound by no flat input field. The relation is
+  ||| the author's name, which den resolves at lowering, in the flow's layer.
+  BadKeyedRow : (task : Name) -> (use : KeyedUse) -> (relation : Name) -> FlowRefusal
+  ||| A read binding a relation parameter to the rows of `sequence`, which is no sequence field of the task's input.
+  RowsOfNoSequence : (task : Name) -> (read : Name) -> (sequence : Name) -> FlowRefusal
+  ||| A commanded root naming as a requester a principal its flow's layer does not declare.
+  UnknownRequester : (root : Name) -> (principal : Name) -> FlowRefusal
   StemsMeet : (flow : Name) -> (other : Name) -> FlowRefusal
   BadPrecondition : (root : Name) -> (fault : PreconditionFault) -> FlowRefusal
 
