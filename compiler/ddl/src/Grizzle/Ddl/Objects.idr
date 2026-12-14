@@ -135,7 +135,7 @@ resolveBase _ (TypeScalar ScalarNatural)     = Done (MkResolved (TyBuiltin TInt8
 resolveBase p (TypeScalar k)                 = mapOutcome (\t => MkResolved t [] FromAttributeType) (scalarType p k)
 resolveBase _ (TypeNumeric PrecisionAny)     = Done (MkResolved (TyBuiltin TNumeric) [] FromAttributeType)
 resolveBase _ (TypeNumeric PrecisionIntegral) = Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
-resolveBase p (TypeNumeric (PrecisionFixed _ _)) = notYet p "a fixed-precision numeric"
+resolveBase _ (TypeNumeric (PrecisionFixed p s)) = Done (MkResolved (TyNumeric (cast p.value) (cast s.value)) [] FromAttributeType)
 resolveBase p (TypeText pats b)              =
   mapOutcome (\pcs => MkResolved (TyBuiltin TText) (textChecks b ++ pcs) FromAttributeType) (patternChecks p pats)
 resolveBase p (TypeRefinement _)             = notYet p "a refinement type over a refinement type"
@@ -238,9 +238,9 @@ constraintsOf cs tc q t tq pk = go [pk] (relationConstraints cs q)
     go seen (InclusionOut k _ _ :: rest) = case findFirst (\i => i.path == k) (resolvedInclusions cs) of
       Found i => case i.enforcement of
         Immediate => foreignKey seen i rest
-        -- No native key can reference a non-key target (42830): a constraint check probes an index at commit (not built).
-        AtCommit  => mapOutcome snd (both (andThen (constraintPath cs k) (\p => the (Outcome ()) (notYet p
-                       ("an inclusion dependency onto a non-key target, checked at commit: " ++ k.declName.name)))) (go seen rest))
+        -- No native key can reference a non-key target (42830): the write functions that can break it probe it at
+        -- commit (Plan.Catalogue's commit-time probes, over the index the installation's plan holds), so no object.
+        AtCommit  => go seen rest
       Missing => ice ("an inclusion dependency the checker did not resolve: " ++ k.declName.name)
     go seen (InclusionIn _ _ _ _ :: rest)   = go seen rest
     go seen (DenseSequenceOf _ _ :: rest)    = ice "a dense sequence reached DDL (Check.Schema refuses it)"
