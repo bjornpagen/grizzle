@@ -80,18 +80,17 @@ grizzleRoles s = gatherAll one (declarations (envOf s) KPrincipal)
 ddl : (0 pg : Pg19Assumed) -> CompileInput -> Outcome (List String)
 ddl pg i =
   andThen ((checkInstallation pg) Fresh i) (\c =>
-  let s = installationSchema c
-      ls = installationLogical c
-      r = schemaRoot (envOf s) in
-      andThen (nextCodebook emptyCodebook s) (\book =>
-      andThen (baseRender s (names r book)) (\render =>
-      andThen (entailConstraints s ls) (\plans =>
-      andThen (decideStorage s plans ls) (\sp =>
-      andThen (schemaObjects s book render (MkIndexPlan []) sp) (\os =>
-      andThen (buildViews (impliedByBase ls) ls) (\views =>
-      andThen (grizzleRoles s) (\gs =>
+  let ls = installationLogical c
+      r = schemaRoot (envOf (schemaOf ls)) in
+      andThen (nextCodebook emptyCodebook (schemaOf ls)) (\book =>
+      andThen (baseRender (schemaOf ls) (names r book)) (\render =>
+      andThen (entailConstraints (schemaOf ls) ls) (\plans =>
+      andThen (decideStorage (schemaOf ls) plans ls) (\sp =>
+      andThen (schemaObjects (schemaOf ls) book render (MkIndexPlan []) sp) (\os =>
+      andThen (buildViews ls (impliedByBase ls)) (\views =>
+      andThen (grizzleRoles (schemaOf ls)) (\gs =>
       let roles = ddlRoles gs in
-      andThen (claimAccessors s (names r book) roles NoReadGated) (\accessors =>
+      andThen (claimAccessors (schemaOf ls) (names r book) roles NoReadGated) (\accessors =>
       mapOutcome (\authority =>
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)

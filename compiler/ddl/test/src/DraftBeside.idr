@@ -6,6 +6,7 @@ module DraftBeside
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Name
 import Grizzle.PgAxiom
 import Grizzle.Refusal
@@ -53,7 +54,7 @@ named s = case userName s of
 -- An update of relation `r` setting attribute `a`, binding lock group g at its key parameter.
 upd : String -> String -> Access
 upd r a = MkAccess (MkRelRef (MkQualName sch r)) (KeyUpd OneRow NonKeyColumns (named a) (named a))
-            [MkGroupBinding (Declared (MkQualName sch "g")) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam "k" :& KNil))] ProgramAccess
+            [MkGroupBinding (Declared (MkQualName sch "g")) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "k" :& KNil))] ProgramAccess
 
 writer : String -> (String, String) -> (String, String) -> ProgramFacts
 writer n (a, x) (b, y) = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n))

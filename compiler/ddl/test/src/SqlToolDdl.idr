@@ -75,16 +75,15 @@ data CatalogInstaller = Named InstallerPrivilege | Unnamed
 ddl : (0 pg : Pg19Assumed) -> InstallerPrivilege -> CompileInput -> Outcome (List String)
 ddl pg installer i =
   andThen ((checkInstallation pg) Fresh i) (\c =>
-  let s = installationSchema c
-      ls = installationLogical c
-      r = schemaRoot (envOf s) in
-      andThen (nextCodebook emptyCodebook s) (\book =>
-      andThen (baseRender s (names r book)) (\render =>
-      andThen (entailConstraints s ls) (\plans =>
-      andThen (decideStorage s plans ls) (\sp =>
-      andThen (schemaObjects s book render (MkIndexPlan []) sp) (\os =>
-      andThen (buildViews (impliedByBase ls) ls) (\views =>
-      andThen (readerObjects s installer AdviceOff render (relationsIR ls) views) (\reader =>
+  let ls = installationLogical c
+      r = schemaRoot (envOf (schemaOf ls)) in
+      andThen (nextCodebook emptyCodebook (schemaOf ls)) (\book =>
+      andThen (baseRender (schemaOf ls) (names r book)) (\render =>
+      andThen (entailConstraints (schemaOf ls) ls) (\plans =>
+      andThen (decideStorage (schemaOf ls) plans ls) (\sp =>
+      andThen (schemaObjects (schemaOf ls) book render (MkIndexPlan []) sp) (\os =>
+      andThen (buildViews ls (impliedByBase ls)) (\views =>
+      andThen (readerObjects (schemaOf ls) installer AdviceOff render (relationsIR ls) views) (\reader =>
       andThen (readerEntries (relationsIR ls) views) (\entries =>
       mapOutcome (\tools =>
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
