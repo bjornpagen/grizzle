@@ -26,7 +26,9 @@ import { type ClusterFailed, failed, type Step, unitAwaited } from "#pg/server.t
  *   lease.
  * - A member's start and restart are run by a transient unit of Type=exec (whileLeased: leaseStarted, leaseRestarted),
  *   whose systemctl waits on the member's job in the unit's active phase, never inside its start, so no job of the
- *   manager waits on a running start; the member's own unit refuses to start while its lease is not active
+ *   manager waits on a running start; the unit requires the lease, unordered (Requisite=), so no hold's end stops the
+ *   lease while the member's job runs and the lease is judged again as the unit ends; the member's own unit refuses to
+ *   start while its lease is not active
  *   (postgres@'s ExecStartPre=). The lease depends on the member in no way, so a member's restart is one restart, never
  *   a stop and a start that a member in memory loses its data by.
  * - What wants a lease is a hold (familyHeld), `<family>-hold-<random>.scope`, a transient scope that wants every
@@ -257,14 +259,26 @@ const leaseMade = (family: CheckoutFamily, name: string, step: Step) => {
  * member's job in the unit's active phase, so no job of the account's manager is ever ordered behind a start that
  * waits on a member's job. The lease is the member's own guard, kept by the workbench's postgres@ unit and by the lease:
  * a member starts only while its lease is active (its ExecStartPre= refuses it otherwise), so a start or restart whose
- * lease has stopped, its last hold ended, is refused; and a lease stops its member as it stops (PropagatesStopTo=), its
- * stop job replacing a member's pending one, so a run's end mid-restart leaves nothing running.
+ * lease has stopped, its last hold ended, is refused; and a lease stops its member as it stops (PropagatesStopTo=).
  *
- * It was a oneshot running the same systemctl under Requisite= and After= the lease, whose start job waited for the
- * member's job: when a run's teardown stopped the lease under it, the lease's stop waited for that start job and the
- * member's job for the lease's stop, and the account's manager ran none of its jobs (2026-11-26, 06:20–06:28Z: 147 jobs
- * waiting, every repository's runs with them, until the 14 restart jobs of VALUECELL's family 03d935aa were cancelled by
- * hand). Its Requisite= kept nothing the member's ExecStartPre= does not.
+ * The unit requires its lease (Requisite=, never ordered After= it), so the lease is released by the unit's end, an event
+ * of systemd's, never by a race with the member's job: while the unit runs, its lease is needed (a requisite's holder
+ * pins StopWhenUnneeded=) and a last hold's end stops nothing, and as the unit ends, its systemctl returned and the
+ * member's job with it, systemd judges the lease again (a requisite's holder's stop queues it for StopWhenUnneeded=),
+ * before it answers any question after that end (its manager's loop runs that queue before its bus), so the lease's
+ * stop, the member's with it, is begun by the time `systemd-run --wait` returns. Without it, a last hold's end while
+ * the member's job ran asked systemd to stop the lease in the one mode StopWhenUnneeded= stops in, which refuses a
+ * transaction that would replace a pending job: "Transaction for <member>-lease.service/stop is destructive
+ * (postgres@<member>.service has 'restart' job queued)", "Failed to enqueue stop job, ignoring", and nothing asked
+ * again, so the lease stayed active and its member running for good (the account's journal: nine such leases
+ * 2026-12-12 to 12-14, grizzle-test-* and toolchain-test's tcs-* families among them; pg/hold.test.ts
+ * aRestartUnderItsRunsEndEndsCleanly red at 11:07Z on 12-14, its first member left running beside the refusal of
+ * tcs-e39c79f7-220f607b-0-lease.service's stop, lane N-FLAKE). Requisite= without After= orders nothing, so no job of
+ * the lease waits on the unit's or the member's: it was a oneshot running the same systemctl under Requisite= and After=
+ * the lease, whose start job waited for the member's job, and when a run's teardown stopped the lease under it, the
+ * lease's stop waited for that start job and the member's job for the lease's stop, and the account's manager ran none
+ * of its jobs (2026-11-26, 06:20–06:28Z: 147 jobs waiting, every repository's runs with them, until the 14 restart jobs
+ * of VALUECELL's family 03d935aa were cancelled by hand).
  */
 const whileLeased = (
 	family: CheckoutFamily,
@@ -287,6 +301,8 @@ const whileLeased = (
 				`--slice=${sliceOf(family.cluster)}`,
 				"-p",
 				"Type=exec",
+				"-p",
+				`Requisite=${leaseOf(name)}`,
 				"--",
 				"systemctl",
 				"--user",

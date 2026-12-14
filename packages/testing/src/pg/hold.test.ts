@@ -8,7 +8,7 @@
  * Every wait is on a process's exit or on a stop systemd has already begun, never a clock. Oracle: the specification,
  * stated in the checks.
  */
-import { Array as Arr, Effect, Fiber } from "effect"
+import { Array as Arr, Effect, Exit, Fiber, Scope } from "effect"
 import { assert } from "#assert.ts"
 import { finite } from "#gen.ts"
 import { Checkout } from "#mutate/checkout.ts"
@@ -298,6 +298,62 @@ export const aLeasedRestartWaitsInNoStartJob = property.exhaust(finite(whichMemb
 			original: '\t\t\t\t"Type=exec",\n',
 			replacement: '\t\t\t\t"Type=oneshot",\n',
 			why: "The member's restart is waited on by a client inside its unit's start, a oneshot's, so a lease's stop ordered after that unit waits on its start while the restart waits on the stop: no job of the account's manager runs (2026-11-26 06:20Z, 147 jobs)."
+		}
+	]
+})
+
+export const aLastHoldsEndUnderARestartStopsItsMember = property.exhaust(finite(whichMember), {
+	box: "a member of a family, its first or its last, started under the family's one hold and restarted by its lease while its new server's start is held on its family's hba file (hbaHeld), the hold ended once its old server has exited, the start then let go",
+	needs: { directory: Scratch.dir },
+	situations: [],
+	check:
+		({ directory }) =>
+		(which) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const scratch = yield* directory
+					const cluster = yield* clusterOf(spreadShape)
+					yield* removedAtEnd(cluster)
+					const family = yield* familyIn(cluster, widths.wide)
+					yield* familySettled(family)
+					const names = memberNames(family)
+					const name = which === "first" ? Arr.headNonEmpty(names) : Arr.lastNonEmpty(names)
+					const holding = yield* Scope.make()
+					yield* Effect.addFinalizer(() => Scope.close(holding, Exit.void))
+					yield* Scope.provide(familyHeld(family), holding)
+					yield* leaseStarted(family, name, { cluster: family.name, doing: "starting it" })
+					const old = yield* memberPid(name)
+					const restarting = yield* Effect.scoped(
+						Effect.gen(function* () {
+							yield* hbaHeld(family)
+							const forked = yield* Effect.forkChild(
+								leaseRestarted(family, name, { cluster: family.name, doing: "restarting it" })
+							)
+							yield* exitOf(old, scratch)
+							yield* Scope.close(holding, Exit.void)
+							return forked
+						})
+					)
+					yield* Fiber.join(restarting)
+					const left = yield* leftOnceUnheld(family, scratch)
+					assert.deepEqual(
+						left,
+						{ members: Arr.map(names, (): Afterwards => "stopped"), leasesActive: false },
+						"a member whose last hold ended while its restart ran is stopped with its lease once the restart has ended"
+					)
+				})
+			),
+	oracle: {
+		kind: "specification",
+		name: "a lease is released by the end of the unit that runs its member's job (hold.ts whileLeased, Requisite=), never by a race with that job: a family's last hold ending while its member restarts stops nothing until the restart has ended, and then the lease and its member, as the restart's return finds them"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/testing/src/pg/hold.ts",
+			original: '\t\t\t\t"-p",\n\t\t\t\t`Requisite=${leaseOf(name)}`,\n',
+			replacement: "",
+			why: "The member's restart does not hold its lease, as it did not: the last hold's end asks systemd to stop the lease while the member's job runs, a transaction systemd refuses as destructive and never asks again, so the lease stays active and its member running for good (nine leases in the account's journal, 2026-12-12 to 12-14); the property fails, the member left running and its lease active."
 		}
 	]
 })
