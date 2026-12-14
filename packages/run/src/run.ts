@@ -18,6 +18,7 @@ import {
 	Unavailable,
 	type WriteError
 } from "#run/errors.ts"
+import * as kit from "#run/kit.ts"
 import {
 	type Answer,
 	type Connection,
@@ -61,7 +62,6 @@ import {
 	type Transport
 } from "#run/session.ts"
 import { type SqlState, SqlStateCode, sqlStateText } from "#run/sqlstate.ts"
-import * as kit from "#run/kit.ts"
 import * as wire from "#run/wire.ts"
 
 /** How a call's messages ended: every answer, the first failure, or nothing by the deadline and its grace. */
@@ -817,11 +817,19 @@ const readTree = <I, O, R extends string>(
 				])
 				if (first.answers[0]?.command !== "BEGIN") {
 					return yield* new NotAnswered({
-						ran: { tag: "Failed", failure: protocolViolation("BEGIN answered another command"), at: 0 }
+						ran: {
+							tag: "Failed",
+							failure: protocolViolation("BEGIN answered another command"),
+							at: 0
+						}
 					})
 				}
 				const root: Filling = { rows: first.answers[2]?.rows ?? [], kids: [] }
-				let pending: ReadonlyArray<Pending<I>> = Arr.map(program.children, (child, at) => ({ child, parent: root, at }))
+				let pending: ReadonlyArray<Pending<I>> = Arr.map(program.children, (child, at) => ({
+					child,
+					parent: root,
+					at
+				}))
 				let answers = first.answers
 				let after = 3
 				for (let d = 1; d <= depth; d++) {
@@ -856,13 +864,20 @@ const readTree = <I, O, R extends string>(
 				const tail = answers.slice(after)
 				if (tail[tail.length - 1]?.command !== last) {
 					return yield* new NotAnswered({
-						ran: { tag: "Failed", failure: protocolViolation(`${last} answered another command`), at: 0 }
+						ran: {
+							tag: "Failed",
+							failure: protocolViolation(`${last} answered another command`),
+							at: 0
+						}
 					})
 				}
 				return { level: root, tail }
 			})
 		).pipe(
-			Effect.map((tree): Ran | { readonly tag: "Tree"; readonly tree: ReadTree } => ({ tag: "Tree", tree })),
+			Effect.map((tree): Ran | { readonly tag: "Tree"; readonly tree: ReadTree } => ({
+				tag: "Tree",
+				tree
+			})),
 			Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
 		)
 		switch (ran.tag) {
@@ -873,7 +888,10 @@ const readTree = <I, O, R extends string>(
 			case "Failed":
 				return yield* unclaimed(session, ran.failure)
 			case "Silent":
-				return yield* unavailable("deadline", `${program.prepared.statement.name} did not answer by the deadline`)
+				return yield* unavailable(
+					"deadline",
+					`${program.prepared.statement.name} did not answer by the deadline`
+				)
 		}
 	})
 
@@ -919,7 +937,8 @@ export const readMeasured = <I, O, R extends string>(
 	who: Principal<string>,
 	program: Read<I, O, R>,
 	input: I
-): Effect.Effect<ReadTree, ReadError, Deadline> => readTree(session, who, program, input, false, "Measure")
+): Effect.Effect<ReadTree, ReadError, Deadline> =>
+	readTree(session, who, program, input, false, "Measure")
 
 /** The edge at the first or last row of a page: the cursor of that row, or `End` for a page of none. */
 const edgeAt = <Row>(
@@ -1052,11 +1071,17 @@ export const readBacksOf = <I, O, Ks extends RefusalKeys, R extends string>(
 	input: I
 ): Effect.Effect<ReadonlyArray<After>, InputRefused> =>
 	Effect.forEach(program.reads, (r) =>
-		Effect.map(encoded(r.prepared.encode(input)), (params): After => ({ statement: r.prepared.statement, params }))
+		Effect.map(encoded(r.prepared.encode(input)), (params): After => ({
+			statement: r.prepared.statement,
+			params
+		}))
 	)
 
 /** The rows of a write's `count` read-backs, answered right after its call (answer 2). */
-export const backRows = (answers: ReadonlyArray<Answer>, count: number): ReadonlyArray<ReadonlyArray<Cells>> =>
+export const backRows = (
+	answers: ReadonlyArray<Answer>,
+	count: number
+): ReadonlyArray<ReadonlyArray<Cells>> =>
 	Array.from({ length: count }, (_, i) => answers[3 + i]?.rows ?? [])
 
 /**

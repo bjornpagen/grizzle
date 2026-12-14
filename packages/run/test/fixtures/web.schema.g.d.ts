@@ -13,6 +13,20 @@ export interface Item {
 export declare const author: R.Role<"author", { readonly sub: string }>
 export declare const web: R.Login<"web", { readonly author: typeof author }>
 export declare const titles: R.Read<{ readonly standard: string }, ReadonlyArray<string>, "author">
+export declare const courseTree: R.Read<
+	{ readonly org: string },
+	ReadonlyArray<{
+		readonly id: string
+		readonly title: string
+		readonly units: ReadonlyArray<{
+			readonly id: string
+			readonly course: string
+			readonly title: string
+			readonly lead: { readonly teacher: string }
+		}>
+	}>,
+	"author"
+>
 export declare const align: R.Write<
 	{ readonly item: string },
 	{ readonly item: string; readonly standard: string },

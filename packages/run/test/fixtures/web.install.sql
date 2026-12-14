@@ -34,6 +34,19 @@ CREATE TABLE qti."Alignment" (
 	CONSTRAINT "Alignment_pkey" PRIMARY KEY (item, standard)
 );
 
+-- A nested read's relations (courseTree): an organisation's courses, each course's units, each unit's one lead.
+CREATE TABLE qti."Course" (org text NOT NULL, id text NOT NULL, title text NOT NULL, CONSTRAINT "Course_pkey" PRIMARY KEY (org, id));
+CREATE TABLE qti."Unit" (
+	org text NOT NULL, course text NOT NULL, id text NOT NULL, title text NOT NULL,
+	CONSTRAINT "Unit_pkey" PRIMARY KEY (org, course, id),
+	CONSTRAINT "Unit_course_fkey" FOREIGN KEY (org, course) REFERENCES qti."Course" (org, id)
+);
+CREATE TABLE qti."UnitLead" (
+	org text NOT NULL, course text NOT NULL, unit text NOT NULL, teacher text NOT NULL,
+	CONSTRAINT "UnitLead_pkey" PRIMARY KEY (org, course, unit),
+	CONSTRAINT "UnitLead_unit_fkey" FOREIGN KEY (org, course, unit) REFERENCES qti."Unit" (org, course, id)
+);
+
 CREATE TABLE "__grizzle_qti".installation (
 	id bool PRIMARY KEY CHECK (id),
 	state text NOT NULL,
@@ -120,7 +133,7 @@ ALTER FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd
 
 GRANT USAGE ON SCHEMA qti, "__grizzle_qti" TO r_qti_author, w_qti_author, l_qti_web;
 GRANT USAGE ON TYPE "__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa TO r_qti_author;
-GRANT SELECT ON qti."Item", qti."Alignment" TO r_qti_author;
+GRANT SELECT ON qti."Item", qti."Alignment", qti."Course", qti."Unit", qti."UnitLead" TO r_qti_author;
 GRANT INSERT ON qti."Alignment", qti."Item" TO w_qti_author;
 GRANT SELECT ON qti."Item", qti."Alignment" TO w_qti_author;
 GRANT SELECT, DELETE ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq TO w_qti_author;

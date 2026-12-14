@@ -4,7 +4,7 @@
  * write), itemsPage (a keyset page) and loadItems (a load), each a frozen object literal of the program's data and its
  * codecs over the runtime's wire library.
  */
-import { json, wire } from "@bjornpagen/grizzle-run"
+import { json, kit, wire } from "@bjornpagen/grizzle-run"
 
 /** A value an encoder hands the runtime. */
 const encoded = (value) => Object.freeze({ tag: "Encoded", value })
@@ -167,6 +167,91 @@ export const titles = Object.freeze({
 	decode: (level) => level.rows.map((cells) => text(cells[0]))
 })
 
+/**
+ * An organisation's courses, each with its units (Many) and each unit with its one lead (One): a nested read of two
+ * levels, in the shape the planner gives a child (its parent's columns as arrays, unnested WITH ORDINALITY, each
+ * parent row one keyed probe; each row led by its parent's ordinal).
+ */
+export const courseTree = Object.freeze({
+	tag: "Read",
+	name: "courseTree",
+	roles: Object.freeze(["author"]),
+	prepared: Object.freeze({
+		statement: Object.freeze({
+			name: "s_coursetree_courses",
+			text: 'SELECT g_0."id", g_0."title" FROM "qti"."Course" AS g_0 WHERE g_0."org" = $1::text ORDER BY g_0."id"',
+			advice: "",
+			params: ["text"],
+			columns: [
+				{ name: "id", type: "text" },
+				{ name: "title", type: "text" }
+			]
+		}),
+		encode: (input) => encoded([input.org])
+	}),
+	cardinality: "Many",
+	children: Object.freeze([
+		Object.freeze({
+			name: "units",
+			prepared: Object.freeze({
+				statement: Object.freeze({
+					name: "s_coursetree_units",
+					text: 'SELECT p."#ordinal", g_1."id", g_1."course", g_1."title" FROM unnest($2::text[]) WITH ORDINALITY AS p("id", "#ordinal") JOIN "qti"."Unit" AS g_1 ON g_1."org" = $1::text AND g_1."course" = p."id" ORDER BY p."#ordinal", g_1."id"',
+					advice:
+						'JOIN_ORDER(p g_1) NESTED_LOOP_PLAIN(g_1) INDEX_SCAN(g_1 "qti"."Unit_pkey") NO_GATHER(p) NO_GATHER(g_1)',
+					params: ["text", "text[]"],
+					columns: [
+						{ name: "#ordinal", type: "int8" },
+						{ name: "id", type: "text" },
+						{ name: "course", type: "text" },
+						{ name: "title", type: "text" }
+					]
+				}),
+				encode: (call) =>
+					kit.encode(4096, (c) => [
+						c.text(call.input.org, 64, ["org"]),
+						...c.parents(call.parents, [0])
+					])
+			}),
+			children: Object.freeze([
+				Object.freeze({
+					name: "lead",
+					prepared: Object.freeze({
+						statement: Object.freeze({
+							name: "s_coursetree_lead",
+							text: 'SELECT p."#ordinal", g_2."teacher" FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS p("course", "unit", "#ordinal") JOIN "qti"."UnitLead" AS g_2 ON g_2."org" = $1::text AND g_2."course" = p."course" AND g_2."unit" = p."unit" ORDER BY p."#ordinal"',
+							advice:
+								'JOIN_ORDER(p g_2) NESTED_LOOP_PLAIN(g_2) INDEX_SCAN(g_2 "qti"."UnitLead_pkey") NO_GATHER(p) NO_GATHER(g_2)',
+							params: ["text", "text[]", "text[]"],
+							columns: [
+								{ name: "#ordinal", type: "int8" },
+								{ name: "teacher", type: "text" }
+							]
+						}),
+						encode: (call) =>
+							kit.encode(4096, (c) => [
+								c.text(call.input.org, 64, ["org"]),
+								...c.parents(call.parents, [1, 0])
+							])
+					}),
+					children: Object.freeze([])
+				})
+			])
+		})
+	]),
+	decode: (l) =>
+		l.rows.map((r, n) => ({
+			id: text(r[0]),
+			title: text(r[1]),
+			units: kit.many(l, 0, n, (r, n, l) => ({
+				id: text(r[0]),
+				course: text(r[1]),
+				title: text(r[2]),
+				lead: kit.single(l, 0, n, (r) => ({ teacher: text(r[0]) }))
+			}))
+		}))
+})
+
 /** An alignment of an item to S.1, by one call of its write function over the rows `t_` holds. */
 export const align = Object.freeze({
 	tag: "Write",
@@ -187,6 +272,7 @@ export const align = Object.freeze({
 			encode: (input) => encoded([wire.arrayLiteral([wire.recordLiteral([input.item, "S.1"])])])
 		})
 	}),
+	reads: Object.freeze([]),
 	outcome: (rows) => Object.freeze({ item: text(rows[0]?.[0]), standard: text(rows[0]?.[1]) }),
 	refusals: Object.freeze([
 		Object.freeze({

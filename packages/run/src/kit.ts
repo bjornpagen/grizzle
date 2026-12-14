@@ -110,7 +110,9 @@ const span = (nest: Nest, n: number): readonly [number, number] => {
 
 /** The row at `m` of a level, which its nest's starts bound. */
 const rowAt = (level: Level, m: number): Cells =>
-	Option.getOrThrowWith(Arr.get(level.rows, m), () => wire.unreadable(`a level of ${level.rows.length} rows has no row ${m}`))
+	Option.getOrThrowWith(Arr.get(level.rows, m), () =>
+		wire.unreadable(`a level of ${level.rows.length} rows has no row ${m}`)
+	)
 
 /**
  * The rows child `j` of `level` holds for its row `n`, of a child of cardinality Many: each decoded with its position
@@ -124,7 +126,9 @@ export const many = <A>(
 ): ReadonlyArray<A> => {
 	const nest = nestAt(level, j)
 	const [from, to] = span(nest, n)
-	return Array.from({ length: to - from }, (_, k) => decode(rowAt(nest.level, from + k), from + k, nest.level))
+	return Array.from({ length: to - from }, (_, k) =>
+		decode(rowAt(nest.level, from + k), from + k, nest.level)
+	)
 }
 
 /** The one row child `j` of `level` holds for its row `n`, of a child of cardinality One; any other count is ChildNotOne. */
@@ -531,7 +535,10 @@ export interface Check {
 	 * that column's cells over every parent row, in order. The cells are the server's own texts, so each element reads
 	 * back as the value the parent answered; nothing is checked or counted against the input's budget.
 	 */
-	readonly parents: (rows: ReadonlyArray<Cells>, columns: ReadonlyArray<number>) => ReadonlyArray<string>
+	readonly parents: (
+		rows: ReadonlyArray<Cells>,
+		columns: ReadonlyArray<number>
+	) => ReadonlyArray<string>
 	/** A page's row limit: its size and one more, so the runtime knows whether more follow. */
 	readonly limit: (size: number) => string
 	/** Part `k` of an After or Before page's cursor; a page start without a cursor is refused at `from`. */
