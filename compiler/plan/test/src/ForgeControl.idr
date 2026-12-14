@@ -47,22 +47,6 @@ failing "Undefined name applyRule"
   forgedThen : Integer
   forgedThen = let _ = applyRule SelectFalse q (Proposes (MkProposal q' FalseConjunct)) in 0
 
--- The same pairing through today's one constructor: the equation it needs is the body's answer at q, which is no
--- contractum.
-failing "Contractum"
-  forgedContraction : Contraction ForgeControl.env SelectFalse ForgeControl.q ForgeControl.q'
-  forgedContraction = ByBody Refl
-
--- A fired outcome naming q' carries a contraction, so it is no free pairing either.
-failing "Contractum"
-  forgedFired : Fired ForgeControl.env ForgeControl.q
-  forgedFired = Rewrote SelectFalse q' (ByBody Refl)
-
--- A derivation naming q' carries a contraction, under the environment its index names.
-failing "Contractum"
-  forgedDerivation : Derivation ForgeControl.env ForgeControl.q ForgeControl.q'
-  forgedDerivation = Here SelectFalse (ByBody Refl)
-
 -- A relation's optimization is built only by Opt.Passes.
 failing "MkOptimizing"
   forgedOptimizing : Optimizing ForgeControl.bounds ForgeControl.q

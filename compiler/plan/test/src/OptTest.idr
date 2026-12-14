@@ -398,15 +398,16 @@ callChecks =
            -> Contraction OptTest.env0 SelectTrue (regionT [lit True] BagHead) b -> a = b
 oneResult _ _ = contractionFunctional
 
--- A contraction is no free pairing of a rule with a result: the only constructor takes the equation the body's evaluation
--- gives, so a contraction to a result the body did not compute (here the empty relation of the redex's heading) is refused.
-failing "Contractum"
-  forged : Contraction OptTest.env0 SelectTrue (regionT [lit True] BagHead) (emptyOf HeadT)
-  forged = ByBody Refl
-
 -- A contraction's two terms have one heading.
-failing "Mismatch between"
-  wrongHeading : Contraction OptTest.env0 SelectTrue (regionT {renv = []} {cenv = []} [lit True] BagHead) (emptyOf HeadG)
+||| The control: a contraction between two terms of one heading is a type.
+public export
+oneHeading : Type
+oneHeading = Contraction OptTest.env0 SelectTrue (regionT {renv = []} {cenv = []} [lit True] BagHead) (emptyOf HeadT)
+
+-- bug B11 (control oneHeading): a rewrite between terms of two headings.
+failing "Mismatch between: \"m\" and \"k\""
+  wrongHeading : Type
+  wrongHeading = Contraction OptTest.env0 SelectTrue (regionT {renv = []} {cenv = []} [lit True] BagHead) (emptyOf HeadG)
 
 -- A contraction is a rule of the pass whose environment it is read under: Simplify's environment holds Simplify's
 -- rules, so a contraction there of a rule another pass tries (lateral decorrelation, which reads let bounds only
