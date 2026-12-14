@@ -429,10 +429,15 @@ kindEnumeration TaskKinds = ETaskKind
 kindEnumeration RootKinds = ERootKind
 kindEnumeration GroupKinds = EGroupKind
 
+||| A kind as a value of its enumeration.
+export
+kindHandle : FlowNames -> KindEnum -> Name -> ValueDesc
+kindHandle ns e k = ValueTyped (TypeEnum (ns.enumeration (kindEnumeration e)) SubsetEvery) k.text
+
 ||| A kind as a literal of its enumeration.
 export
 kindValue : FlowNames -> KindEnum -> Name -> ExprDesc
-kindValue ns e k = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration (kindEnumeration e)) SubsetEvery) k.text)
+kindValue ns e k = ExprLiteral (kindHandle ns e k)
 
 -- Declarations ---------------------------------------------------------------------------------------------------------
 

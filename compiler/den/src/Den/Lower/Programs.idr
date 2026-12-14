@@ -174,8 +174,8 @@ failProgram : FlowNames -> Flow -> List UpdateProgramDesc
 failProgram ns f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
-      let ofKind = \(n, _) => present ns RTask (withTask [Bind ColKind (kindValue ns TaskKinds n)])
-          guard = case ks of { [] => ofKind k; (k2 :: rest) => ExprOr (MkNonEmpty (ofKind k) (map ofKind (k2 :: rest))) } in
+      -- the result's rule reads the task's own row (atom 1), so its kind is a selection there: one key seek, no test
+      let guard = ExprIn (attrOf (Fixed RTask) (safeNat 1) ColKind) (neMap (\(n, _) => kindHandle ns TaskKinds n) (MkNonEmpty k ks)) in
       [MkUpdateProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns [guard] Failed_) [endedBack ns]
         [expected ns CResultOfEnd]]
   where
