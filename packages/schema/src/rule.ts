@@ -84,6 +84,21 @@ export type Vars<H extends Heading, A extends string> = {
 	readonly [K in keyof H & string]: Var<H[K]["ty"], `${A}.${K}`>
 }
 
+/**
+ * A source, or a source's heading, typed `any` (a value whose type was lost) is no source: `never`, so nothing reaches
+ * an atom or a rule's variables untyped. Every source read states it of its argument.
+ */
+type Known<S> = 0 extends 1 & S ? never : 0 extends 1 & HeadingOf<S> ? never : unknown
+
+/** A source's heading. */
+type HeadingOf<S> = S extends Source<string, infer H, string> ? H : never
+
+/** The variables a source's own terms read (a bound query's arguments). */
+type ReadsOf<S> = S extends Source<string, Heading, infer V> ? V : never
+
+/** Each source of a `vars` record, each one no `any`. */
+type TypedSources<M> = { readonly [A in keyof M]: Known<M[A]> }
+
 type VarsOf<M> = {
 	readonly [A in keyof M & string]: M[A] extends Source<string, infer H, string>
 		? Vars<H, A>
@@ -417,13 +432,13 @@ export const builtins: Builtins = {
 export interface Rule<N extends string, B extends string, R extends string> extends Builtins {
 	/** Logical variables over sources, by alias: `const { f } = r.vars({ f: Form })`, then `f.test`. */
 	readonly vars: <const M extends Readonly<Record<string, Source<N, Heading, string>>>>(
-		sources: M
+		sources: M & TypedSources<M>
 	) => VarsOf<M>
 	/** An atom: `source`, its named attributes bound to terms. */
-	readonly atom: <H extends Heading, SN extends N, V extends string, const M extends object>(
-		source: Source<SN, H, V>,
-		bindings: M & BindingMap<H, M>
-	) => Rule<N, B | BoundIds<M>, R | V | ReadIds<M>>
+	readonly atom: <S extends Source<N, Heading, string>, const M extends object>(
+		source: S & Known<S>,
+		bindings: M & BindingMap<HeadingOf<S>, M>
+	) => Rule<N, B | BoundIds<M>, R | ReadsOf<S> | ReadIds<M>>
 	/** A conjunct of the rule's selection (σ). */
 	readonly select: <V extends string>(predicate: Expr<Bool, V>) => Rule<N, B, R | V>
 	/**
@@ -457,15 +472,15 @@ export interface Rule<N extends string, B extends string, R extends string> exte
 /** The terms a rule's body builds beside its atoms: antijoins and semijoins over its variables. */
 export interface Joins<N extends string> {
 	/** No tuple of `source` holds the bindings (▷, stratified negation): binds nothing, reads every variable it names. */
-	readonly antijoin: <H extends Heading, SN extends N, V extends string, const M extends object>(
-		source: Source<SN, H, V>,
-		bindings: M & BindingMap<H, M>
-	) => Expr<Bool, V | AllReadIds<M>>
+	readonly antijoin: <S extends Source<N, Heading, string>, const M extends object>(
+		source: S & Known<S>,
+		bindings: M & BindingMap<HeadingOf<S>, M>
+	) => Expr<Bool, ReadsOf<S> | AllReadIds<M>>
 	/** Some tuple of `source` holds the bindings (⋉): binds nothing. */
-	readonly semijoin: <H extends Heading, SN extends N, V extends string, const M extends object>(
-		source: Source<SN, H, V>,
-		bindings: M & BindingMap<H, M>
-	) => Expr<Bool, V | AllReadIds<M>>
+	readonly semijoin: <S extends Source<N, Heading, string>, const M extends object>(
+		source: S & Known<S>,
+		bindings: M & BindingMap<HeadingOf<S>, M>
+	) => Expr<Bool, ReadsOf<S> | AllReadIds<M>>
 }
 
 interface AtomState {
