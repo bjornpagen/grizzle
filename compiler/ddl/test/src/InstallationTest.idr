@@ -36,7 +36,7 @@ document : QualName
 document = MkQualName (MkSchemaName "Public") "Document"
 
 -- A published column: its name, its type as spelled, and its type definition's pin.
-col : String -> TypeSpelling -> String -> PublishedColumn
+col : (n : String) -> {auto 0 named : isUserName n = True} -> TypeSpelling -> String -> PublishedColumn
 col n t pin = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 pin)
 
 -- A refinement named by schema `s`, spelled alike under any definition.
@@ -232,7 +232,7 @@ checkedPair pg owner reader = do
   where
     checked : Name -> RelationDesc -> List PrincipalDesc -> List PublicationDesc -> Either String CheckedInstallation
     checked root r users offers =
-      let d = oneLayer (MkSchema root [] [] [] [] [r] [] [] [] [] [] [] [] [] users [] [] offers [] [] []) in
+      let d = oneLayer (MkSchema root noNames [] [] [] [r] [] [] [] [] [] [] [] [] users [] [] offers [] [] []) in
       case (checkInstallation pg) Fresh (unspanned d (MkEmitMap [])) of
         Done c => Right c
         Refused (MkNonEmpty r _) => Left (renderDoc (refusalMessage r))

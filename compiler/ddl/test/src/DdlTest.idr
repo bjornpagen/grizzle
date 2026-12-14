@@ -136,7 +136,7 @@ snapshotChecks q z a = case built q [z, a] of
     , ("another format is refused", refused (withMember "format" (JString "grizzle.snapshot.v0") j))
     , ("a codebook whose live handle repeats is refused",
         refused (withMember "codebook" (JArray [JObject [("codes", JArray [JObject [("handle", JString "a"), ("kind", JString "live")], JObject [("handle", JString "a"), ("kind", JString "live")]]), ("layer", JString "s"), ("name", JString "Mode"), ("order", JString "ordered")]]) j))
-    , ("another version is refused", refused (withMember "version" (JInt 4) j))
+    , ("another version is refused", refused (withMember "version" (JInt (snapshotVersion + 1)) j))
     , ("a stored catalogue or lock plan is refused: the snapshot holds neither", case j of { JObject ms => refused (JObject (("catalogue", JObject []) :: ms)) && refused (JObject (ms ++ [("locks", JArray [])])); _ => False })
     , ("an unknown advice mode is refused", refused (withMember "adviceMode" (JString "auto") j))
     , ("a member past its own is refused", case j of

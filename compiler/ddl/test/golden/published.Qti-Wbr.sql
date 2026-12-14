@@ -19,7 +19,7 @@ GRANT SELECT ("id") ON TABLE "Qti__published"."items" TO "Wbr__importer";
 GRANT "Wbr__importer" TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 GRANT CREATE ON SCHEMA "Wbr__imports" TO "Wbr__importer";
 SET LOCAL ROLE "Wbr__importer";
-CREATE VIEW "Wbr__imports"."visitor__Zone" WITH (security_barrier = true) AS SELECT g__0."id" AS "id" FROM "Qti__published"."items" AS g__0;
+CREATE VIEW "Wbr__imports"."visitor__Zone" WITH (security_barrier = true) AS SELECT "visitor__Zone"."id" AS "id" FROM "Qti__published"."items" AS "visitor__Zone";
 RESET ROLE;
 REVOKE CREATE ON SCHEMA "Wbr__imports" FROM "Wbr__importer";
 REVOKE "Wbr__importer" FROM CURRENT_USER;

@@ -19,7 +19,7 @@ item : QualName
 item = MkQualName (MkSchemaName "qti") "Item"
 
 -- A published column: its name, its spelling and its type definition's pin.
-col : String -> TypeSpelling -> String -> PublishedColumn
+col : (n : String) -> {auto 0 named : isUserName n = True} -> TypeSpelling -> String -> PublishedColumn
 col n t pin = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 pin)
 
 -- The relation the publisher offers, and the projections a reader may request of it.
