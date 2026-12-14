@@ -61,7 +61,9 @@ cases =
   , MkCase "fixtures/commit-clock.desc" "golden/commit-clock/" "jobs"
   , MkCase "fixtures/task-reads.desc" "golden/task-reads/" "jobs"
   , MkCase "fixtures/task-reads-unknown.desc" "golden/task-reads-unknown/" "jobs"
-  , MkCase "fixtures/each-draft.desc" "golden/each-draft/" "jobs" ]
+  , MkCase "fixtures/each-draft.desc" "golden/each-draft/" "jobs"
+  , MkCase "fixtures/release-carved.desc" "golden/release-carved/" "jobs"
+  , MkCase "fixtures/pool-carved.desc" "golden/pool-carved/" "jobs" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r

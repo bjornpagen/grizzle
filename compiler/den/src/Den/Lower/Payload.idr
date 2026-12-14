@@ -215,8 +215,9 @@ seqOf at ns stem role k owner (n, e) = elementFields at k e `andThen` \es =>
         _ => Internal (MkIce "den minted the wrong number of sequence names")
 
 ||| The output of a kind of at least one output field. A tagged field `t` of arms a1..an is the owner's column `t` of
-||| the enumeration `<stem><Kind><T>` (the arms' tags, in their order), with `<stem><Kind>Output` keyed again by
-||| (root, task, t) as the arms' reference target; each arm of fields is `<stem><Kind><T><Tag>(root, task, t, f1..fm)`
+||| the enumeration `<stem><Kind><T>` (the arms' tags, in their order); the arms reference the owner's (root, task, t),
+||| which holds its primary key, so grizzle builds the UNIQUE that target needs (Keys.targetKeyOf's HoldsPrimary) and den
+||| declares no second key; each arm of fields is `<stem><Kind><T><Tag>(root, task, t, f1..fm)`
 ||| keyed (root, task), its `t` this arm's tag (`...Tag`, a tuple constraint), within the owner at that tag (`...Of`:
 ||| (root, task, t) within the owner's (root, task, t)), and held by every owner of that tag (`...Held`: the owner's
 ||| (root, task) where t is this tag, within the arm's), so an owner's arm row exists exactly when its tag names it.
@@ -259,7 +260,7 @@ taskOutputOf at ns stem role k v = case v.fields of
     tagged : Name -> Name -> List AttributeDesc -> Name -> NonEmpty Arm -> Outcome (Lookup TaskOutput)
     tagged rel inc fs t arms =
       let base = k.text ++ roleWord role ++ capitalised t in
-      both (mintComposed at stem base) (mintComposed at stem (base ++ "Tagged")) `andThen` \(enumName, ownerKey) =>
+      mintComposed at stem base `andThen` \enumName =>
       let tagType = TypeEnum enumName SubsetEvery
           tagValue = \a => ExprLiteral (ValueTyped tagType a.text) in
       gatherAll (\a => gatherAll (flatField at k "output arm") a.attributes `andThen` \afs =>
@@ -284,10 +285,9 @@ taskOutputOf at ns stem role k v = case v.fields of
           [] => Internal (MkIce "den lost a tagged field's arms")
           (p :: ps) =>
             let (MkNonEmpty a0 as) = neMap fst (MkNonEmpty p ps)
-                enum = MkEnumeration enumName (ValuesOrdered (neMap (.tag) arms))
-                ownerKeyC = MkConstraint ownerKey Hidden (RuleKey (side rel [t] [])) in
+                enum = MkEnumeration enumName (ValuesOrdered (neMap (.tag) arms)) in
             Done (Found (owner rel inc fs (Found (MkOutputTag t enumName (MkNonEmpty a0 as))) [enum]
-              (concatMap (\(_, r, _) => r) (p :: ps)) (ownerKeyC :: concatMap (\(_, _, c) => c) (p :: ps))))
+              (concatMap (\(_, r, _) => r) (p :: ps)) (concatMap (\(_, _, c) => c) (p :: ps))))
 
 ||| Every kind of a flow with its output: each task kind, each group's and each root's finish.
 export
