@@ -266,9 +266,9 @@ publicationOfText text = case checked text of
 withImport : String -> String -> String -> String
 withImport installation key =
   replaceFirst "\"name\":\"Tag\"}],\"sums\":"
-    ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"imported\","
+    ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"key\":[\"" ++ key ++ "\"],\"kind\":\"imported\","
       ++ "\"source\":{\"installation\":\"" ++ installation ++ "\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
-      ++ "\"key\":[\"" ++ key ++ "\"],\"name\":\"Zone\"}],\"sums\":")
+      ++ "\"name\":\"Zone\"}],\"sums\":")
 
 -- The imported relation's source and its column's role, as the catalogue holds them.
 importOfText : String -> String
@@ -404,7 +404,7 @@ main = do
         , ("an import from its own installation is refused GZ1107 at its source's installation",
             refusedOnce (withImport "Web" "id" text) (webAt "relations" 2 ++ [AtKey "definition", AtKey "source", AtKey "installation"]) "GZ1107")
         , ("an import keyed outside its heading is refused at that key attribute",
-            refusedOnce (withImport "Qti" "nothing" text) (webAt "relations" 2 ++ [AtKey "key", AtIndex 0]) "GZ0103")
+            refusedOnce (withImport "Qti" "nothing" text) (webAt "relations" 2 ++ [AtKey "definition", AtKey "key", AtIndex 0]) "GZ0103")
         , ("an inclusion onto an imported relation is refused GZ1108 at that side",
             refusedOnce (replaceFirst "\"to\":{\"relation\":\"Item\"" "\"to\":{\"relation\":\"Zone\"" (withImport "Qti" "id" text))
                         (webAt "constraints" 0 ++ [AtKey "rule", AtKey "to", AtKey "relation"]) "GZ1108")
