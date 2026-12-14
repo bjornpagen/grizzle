@@ -4,6 +4,7 @@ import {
 	type BaseAttribute,
 	type CompileInput,
 	type Constraint,
+	type Count,
 	descFormat,
 	descVersion,
 	type Endpoint,
@@ -12,6 +13,7 @@ import {
 	type LockGroup,
 	type LoginRole,
 	type NonEmpty,
+	type Ordering,
 	type Projected,
 	type Query,
 	type Relation,
@@ -25,7 +27,7 @@ import {
 	type Writing
 } from "@bjornpagen/grizzle-schema/desc"
 import { compareCodePoints } from "@bjornpagen/grizzle-schema/wire"
-import { Array as Arr, Option, Order, Record } from "effect"
+import { Array as Arr, Option, Order, Record, String as Str } from "effect"
 import {
 	canonicalText,
 	isRecord,
@@ -49,6 +51,7 @@ import {
 	isUndefined,
 	kindOf,
 	listAt,
+	numberText,
 	textAt,
 	textsAt,
 	unshared,
@@ -516,6 +519,70 @@ const stageOf = (
 				reads: Arr.flatMap(arms, (a) => a.reads)
 			}
 		}
+		case "order": {
+			const input = stageOf(g, need, named, headings, clock, lift, at(stage, "input"))
+			const by = Arr.flatMap(listAt(stage, "order"), (o): ReadonlyArray<Ordering> => {
+				const dir = textAt(o, "dir")
+				if (dir !== "asc" && dir !== "desc") {
+					gap(g, `an ordering of direction ${dir}`)
+					return []
+				}
+				return [{ attribute: textAt(o, "column"), direction: dir }]
+			})
+			if (!Arr.isReadonlyArrayNonEmpty(by)) {
+				return input
+			}
+			return { ...input, body: { kind: "order", input: input.body, by } }
+		}
+		case "take": {
+			const input = stageOf(g, need, named, headings, clock, lift, at(stage, "input"))
+			const take = at(stage, "take")
+			const k = Number(numberText(at(take, "k")))
+			const count: Count =
+				kindOf(take) === "param"
+					? { kind: "param", name: textAt(take, "name") }
+					: kindOf(take) === "literal" && Number.isSafeInteger(k) && k >= 0
+						? { kind: "literal", count: k }
+						: (() => {
+								gap(g, `a take of ${kindOf(take)} ${numberText(at(take, "k"))}`)
+								return { kind: "literal", count: 0 }
+							})()
+			return { ...input, body: { kind: "take", input: input.body, count } }
+		}
+		case "attach": {
+			const input = stageOf(g, need, named, headings, clock, lift, at(stage, "input"))
+			const attach = at(stage, "attach")
+			const child = stageOf(
+				g,
+				"untyped",
+				named,
+				headings,
+				clock,
+				lift,
+				at(at(attach, "child"), "stage")
+			)
+			if (need === "typed") {
+				gap(g, "a derived relation holding a nested relation")
+			}
+			if (Arr.some(input.heading, (a) => a.name === textAt(attach, "name"))) {
+				gap(g, `a nested relation named as an attribute it shadows (${textAt(attach, "name")})`)
+			}
+			approximate(
+				g,
+				"a nested relation carried as many (v1 states no cardinality on an attachment)"
+			)
+			return {
+				body: {
+					kind: "nest",
+					input: input.body,
+					name: textAt(attach, "name"),
+					cardinality: "many",
+					child: child.body
+				},
+				heading: input.heading,
+				reads: [...input.reads, ...child.reads]
+			}
+		}
 		default:
 			gap(g, `a ${kindOf(stage)} stage`)
 			return {
@@ -682,7 +749,7 @@ export const importDesc = (shared: Json): Imported => {
 							attributes: sorted
 						}
 					},
-					reads: []
+					reads: enumerationsIn(sorted)
 				})
 			} else if (kindOf(r) === "closedRelation") {
 				const heading = headingOf(
@@ -711,7 +778,7 @@ export const importDesc = (shared: Json): Imported => {
 						key,
 						definition: { kind: "derived", heading, body: { kind: "values", heading, tuples } }
 					},
-					reads: []
+					reads: enumerationsIn(heading)
 				})
 			}
 		}
@@ -773,7 +840,7 @@ export const importDesc = (shared: Json): Imported => {
 				key: Arr.isReadonlyArrayNonEmpty(key) ? key : [heading[0].name],
 				definition: { kind: "derived", heading, body: rules.body }
 			},
-			reads: rules.reads
+			reads: [...rules.reads, ...enumerationsIn(heading)]
 		})
 		relations.set(layerName, built)
 		visiting.delete(name)
@@ -1007,7 +1074,8 @@ export const importDesc = (shared: Json): Imported => {
 	}
 
 	const left = new Set(Arr.map(gaps, (x) => x.declaration))
-	const relationLeft = (r: string) => left.has(`relation ${r}`)
+	const relationLeft = (r: string) =>
+		Str.startsWith("enumeration ")(r) ? left.has(r) : left.has(`relation ${r}`)
 	let changed = true
 	while (changed) {
 		changed = false
@@ -1025,7 +1093,9 @@ export const importDesc = (shared: Json): Imported => {
 					left.add(built.declaration)
 					gaps.push({
 						declaration: built.declaration,
-						construct: `reads the left-out relation ${dropped.value}`
+						construct: Str.startsWith("enumeration ")(dropped.value)
+							? `holds a value of the left-out ${dropped.value}`
+							: `reads the left-out relation ${dropped.value}`
 					})
 					changed = true
 				}
@@ -1129,6 +1199,35 @@ const emptyLayer = (name: string): Schema => ({
 	endpoints: [],
 	flows: []
 })
+
+/**
+ * The enumerations a heading's types name, each as its declaration (`enumeration <name>`): a relation holding a value
+ * of a left-out enumeration is left out after it, so the one cause is reported at the enumeration, never as unknown
+ * declarations at each of its uses.
+ */
+const enumerationsIn = (
+	attributes: ReadonlyArray<{ readonly type: Type }>
+): ReadonlyArray<string> => {
+	const found: Array<string> = []
+	const walk = (value: unknown): void => {
+		if (Arr.isArray(value)) {
+			for (const v of value) {
+				walk(v)
+			}
+		} else if (isRecord(value)) {
+			const kind = Option.getOrUndefined(Record.get(value, "kind"))
+			const name = Option.getOrUndefined(Record.get(value, kind === "set" ? "enumeration" : "name"))
+			if ((kind === "enum" || kind === "set") && typeof name === "string") {
+				found.push(`enumeration ${name}`)
+			}
+			for (const v of Record.values(value)) {
+				walk(v)
+			}
+		}
+	}
+	walk(Arr.map(attributes, (a) => a.type))
+	return Arr.dedupe(found)
+}
 
 /** The relations a query's rules name (their relation sources, inline queries' included). */
 const relationsRead = (query: Json): ReadonlyArray<string> => {

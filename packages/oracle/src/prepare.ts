@@ -249,7 +249,10 @@ qti-pie) (set +eo pipefail; restate ${quoted(work)} ${side.commit} ${source.comm
 	advice=${quoted(adviceOf(source.consumer))}
 	if (set +eo pipefail; planAdviceSetting ${side.commit}); then
 		while read -r config; do
-			grep -q "planAdvice:" "$config" || (set +eo pipefail; restateAdvice "$config" "$advice") >&2 || { echo "RESTATE-FAILED $config" >&2; exit 5; }
+			grep -q "planAdvice:" "$config" || {
+				perl -pi -e 's/^(\\s*)(rolePrefixBytes(?:: .*)?,)$/$1$2\\n$1planAdvice: "'"$advice"'",/' "$config"
+				grep -q 'planAdvice: "'"$advice"'",' "$config" || { echo "RESTATE-FAILED $config: no rolePrefixBytes line (written out or shorthand) to state planAdvice after" >&2; exit 5; }
+			}
 		done <<< "$configs"
 	fi
 	;;

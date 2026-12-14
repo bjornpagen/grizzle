@@ -130,11 +130,20 @@ export const paramsOf = (
 				}
 			} else {
 				const type = at(node, "type")
+				if (
+					kindOf(type) === "callPattern" &&
+					Arr.some(entriesAt(type, "flags"), ([, on]) => on === true)
+				) {
+					approximate(
+						g,
+						"a caller's pattern carried without its match flags (v2's pattern parameter states none)"
+					)
+				}
 				found.set(name, {
 					param: {
 						name,
 						type:
-							kindOf(type) === "patternParam"
+							kindOf(type) === "patternParam" || kindOf(type) === "callPattern"
 								? { kind: "pattern" }
 								: { kind: "scalar", type: typeOf(g, named, type) }
 					},
@@ -225,6 +234,12 @@ export const importLogins = (schema: SchemaImport, logins: ReadonlyArray<Json>):
 	for (const entry of logins) {
 		const login = at(entry, "login")
 		const loginName = textAt(entry, "name")
+		if (kindOf(at(entry, "endpoint")) === "mcp") {
+			gap(
+				within(top, `endpoint ${loginName} (MCP)`),
+				"an MCP endpoint (its tools, resources and admission are not yet imported)"
+			)
+		}
 		if (isUndefined(login) || !isObject(login)) {
 			gap(within(top, `login ${loginName}`), "a login v1 describes no roles of")
 			continue
