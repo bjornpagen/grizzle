@@ -131,8 +131,11 @@ export interface Enumeration<N extends string, Vs extends string, O extends Orde
 	readonly name: N
 	/** Each value of the enumerated type, by its name: `Kind.value.element`. */
 	readonly value: { readonly [V in Vs]: Valued<readonly ["enum", N, O]> }
-	/** One value of the enumerated type, as an attribute's type. */
-	readonly one: FieldType<readonly ["enum", N, O]>
+	/**
+	 * One value of the enumerated type, as an attribute's type; its literals are its values' names, so an atom binds an
+	 * attribute of it to `"draft"` as it binds it to `Kind.value.draft`, a name of no value refused by tsc.
+	 */
+	readonly one: FieldType<readonly ["enum", N, O]> & Literals<readonly ["enum", N, O], Vs>
 	/** A set of its values, as an attribute's type. */
 	readonly set: FieldType<readonly ["set", N]>
 }
@@ -280,16 +283,26 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 	)
 	const ref: Decl = { decl }
 	const ty: readonly ["enum", N, O] = ["enum", name, order]
+	const member = (v: Vs): Valued<readonly ["enum", N, O]> =>
+		valued(
+			ty,
+			() => ({ kind: "text", text: v }),
+			refusedWhen(
+				!values.includes(v),
+				"GZ0102",
+				here(),
+				`${v} is no value of the enumerated type ${name}`
+			)
+		)
 	return {
 		name,
 		decl,
-		value: recordOf(
-			values.map((v) => [v, valued(ty, () => ({ kind: "text", text: v }), [])] as const)
-		),
+		value: recordOf(values.map((v) => [v, member(v)] as const)),
 		one: {
 			ty,
 			refusals: [],
-			type: (l) => ({ kind: "enum", name: l.ref(ref), only: { kind: "every" } })
+			type: (l) => ({ kind: "enum", name: l.ref(ref), only: { kind: "every" } }),
+			of: member
 		},
 		set: {
 			ty: ["set", name],
