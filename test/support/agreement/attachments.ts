@@ -37,8 +37,8 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * attachment's delivery (core/decoder.ts licenses): an array always; the one child where it proves exactly one. A
  * child of two
  * headings, which one attachment statement cannot deliver, and an attachment named as a field of its parent are the
- * engine's own refusals, and so is a child written over DeliverApart, a schema of Deliver's relations that is no level
- * of the parent's (ForeignLevel), which the types refuse as no child of the parent's schema. The program states each
+ * engine's own refusals, and so is a child written over DeliverApart, a root of Deliver's relations, another
+ * root (RootsApart), which the types refuse as no child of the parent's schema. The program states each
  * refusal under its directive at the child's line or the name's, and
  * each admitted one's records, of a snapshot read and of a read inside a write transaction alike, as the engine decodes
  * them: the parent's and the child's records, and the child under the delivery stated, which the engine must prove in
@@ -966,7 +966,7 @@ const engineRefusal = (spec: AttachSpec, reason: CompileReason): AttachRefused |
 			"an attached heterogeneous union; one attachment statement delivers one heading"
 		)
 	}
-	if (reason._tag === "ForeignLevel" && spec.child.schema === "DeliverApart") {
+	if (reason._tag === "RootsApart" && spec.child.schema === "DeliverApart") {
 		return { at: "child", claim: { kind: "prose", reason: foreignChild } }
 	}
 	return undefined

@@ -128,10 +128,18 @@ export const aLevelOverSeveralBasesHoldsEachOnceAndItsBasesAreAnAntichainOverOne
 				c.note(listing)
 				switch (listing) {
 					case "a base below another":
-					case "one base twice":
-					case "two roots": {
+					case "one base twice": {
 						const e = throwsRefused(() => build(listing), "Refused", listing)
 						assert.equal(e.reason.refusal, antichain, listing)
+						return
+					}
+					case "two roots": {
+						const e = throwsRefused(() => build(listing), "RootsApart", listing)
+						assert.deepEqual(
+							[e.reason.reader, e.reason.read, e.reason.by],
+							["Qti", "Apart", "base"],
+							`${listing}: a level over two roots, naming both`
+						)
 						return
 					}
 					case "one name apart": {
@@ -171,13 +179,7 @@ export const aLevelOverSeveralBasesHoldsEachOnceAndItsBasesAreAnAntichainOverOne
 				file: "packages/engine/src/schema/schema.ts",
 				original: "\tif (!basesApart(entries.map((e) => e.desc))) {\n",
 				replacement: "\tif (!basesApart(entries.slice(0, 1).map((e) => e.desc))) {\n",
-				why: "A base below another, one base twice and two roots admitted."
-			},
-			{
-				file: "packages/engine/src/ir/desc.ts",
-				original: "\t\troots.size <= 1 &&\n",
-				replacement: "\t\ttrue &&\n",
-				why: "Two bases over two roots admitted: an installation of two roots, whose schema holds the installation's own."
+				why: "A base below another and one base twice admitted."
 			},
 			{
 				file: "packages/engine/src/schema/schema.ts",

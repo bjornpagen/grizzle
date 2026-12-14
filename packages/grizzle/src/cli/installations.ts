@@ -21,6 +21,7 @@ import {
 	type BaseInput,
 	type BuiltSchema,
 	type CompileError,
+	crossInstallation,
 	declaredAlike,
 	identifierOf,
 	type InstallationKey,
@@ -249,6 +250,55 @@ export interface LoadedModule {
 	readonly module: unknown
 }
 
+/** The root `content` stands over: the level of no base its first bases reach (schema/levels.ts SchemaContent bases). */
+const rootContent = (content: SchemaContent): SchemaContent => {
+	let level = content
+	for (let base = level.bases[0]; base !== undefined; base = level.bases[0]) {
+		level = base
+	}
+	return level
+}
+
+/** Each installation's root value, its schema's root content, under its key: what CrossInstallation judges by. */
+interface InstalledRoot {
+	readonly key: InstallationKey
+	readonly root: SchemaContent
+}
+
+/**
+ * The first level a login of the installation of key `key` stands over that is another installation's root value and
+ * not its own (CrossInstallation): its base, each role's base, each workload's schema or role base, by `by`, the
+ * construct that places it. An installation is its key, and each value it is over is its own root's or none's, judged by
+ * the value a module built, never by a level's name: two installations whose levels share names and content stay two.
+ */
+const crossedLogin = (
+	key: InstallationKey,
+	roots: ReadonlyArray<InstalledRoot>,
+	login: BuiltLogin
+): Option.Option<{ readonly read: InstallationKey; readonly by: "login" | "workload" }> => {
+	const own = Arr.filter(roots, (r) => r.key === key)
+	const placed: ReadonlyArray<{
+		readonly content: SchemaContent
+		readonly by: "login" | "workload"
+	}> = [
+		{ content: login.base.content, by: "login" },
+		...Arr.map(login.roles, (r) => ({ content: r.level.base, by: "login" as const })),
+		...Arr.map(login.workload, (w) => ({
+			content: w.schema.kind === "role" ? w.schema.level.base : w.schema.content,
+			by: "workload" as const
+		}))
+	]
+	return Arr.findFirst(placed, ({ content, by }) => {
+		const root = rootContent(content)
+		return Arr.some(own, (r) => r.root === root)
+			? Option.none()
+			: Option.map(
+					Arr.findFirst(roots, (r) => r.key !== key && r.root === root),
+					(other) => ({ read: other.key, by })
+				)
+	})
+}
+
 /**
  * Each installation's module `modules`, of the configuration file `file`, read against `config`'s settings: the read
  * loadedConfig makes once every import has answered, a Result, so a caller that holds the modules already reads them
@@ -267,18 +317,32 @@ export const loadedWith = (
 	 */
 	const claimed = new Map<string, { readonly key: InstallationKey; readonly level: string }>()
 	const schemas: Array<ConfiguredSchema> = []
+	/** Each module's schema built, in configured order, before any login is read: a login is judged against every
+	 * installation's root (crossedLogin). */
+	const builts: Array<{
+		readonly configured: ConfiguredKey
+		readonly module: unknown
+		readonly built: BuiltSchema
+	}> = []
 	for (const { key: configured, module } of modules) {
-		const key = configured.key
 		const schemaValue = Predicate.hasProperty(module, "schema") ? module.schema : undefined
-		const loginValues = Predicate.hasProperty(module, "logins") ? module.logins : undefined
 		if (schemaValue === undefined) {
 			return malformedSetting("schema")
 		}
-		const built = builtSchema(schemaValue, key, file)
+		const built = builtSchema(schemaValue, configured.key, file)
 		if (Result.isFailure(built)) {
 			return Result.fail(built.failure)
 		}
-		const desc = built.success.desc
+		builts.push({ configured, module, built: built.success })
+	}
+	const roots: ReadonlyArray<InstalledRoot> = Arr.map(builts, ({ configured, built }) => ({
+		key: configured.key,
+		root: rootContent(built.content)
+	}))
+	for (const { configured, module, built } of builts) {
+		const key = configured.key
+		const loginValues = Predicate.hasProperty(module, "logins") ? module.logins : undefined
+		const desc = built.desc
 		const installed = Result.mapError(
 			Result.all(
 				Arr.map(levelOrder(desc), (l) => toResult(schemaInstallation(key, l.name, l.loc)))
@@ -310,14 +374,14 @@ export const loadedWith = (
 		if (!isList(loginValues)) {
 			return malformedSetting("logins")
 		}
-		const logins = loginsOf(key, built.success, loginValues, rolePrefixBytes)
+		const logins = loginsOf(key, built, loginValues, rolePrefixBytes, roots)
 		if (Result.isFailure(logins)) {
 			return Result.fail(logins.failure)
 		}
 		schemas.push({
 			key,
 			directory: configured.directory,
-			built: built.success,
+			built,
 			declared: desc.name,
 			logins: logins.success,
 			configModule: moduleSpecifier(path, path.join(configured.directory, servedDirectory), file),
@@ -338,7 +402,8 @@ const loginsOf = (
 	key: InstallationKey,
 	schema: BuiltSchema,
 	values: ReadonlyArray<unknown>,
-	rolePrefixBytes: RolePrefixBound
+	rolePrefixBytes: RolePrefixBound,
+	roots: ReadonlyArray<InstalledRoot>
 ): Result.Result<ReadonlyArray<ConfiguredLogin>, CliError> => {
 	const logins: Array<ConfiguredLogin> = []
 	const levels = levelsOf(schema)
@@ -350,6 +415,18 @@ const loginsOf = (
 			return Result.fail(refuseLogin({ kind: "notBuilt" }))
 		}
 		const login = read.desc
+		const crossed = crossedLogin(key, roots, read)
+		if (Option.isSome(crossed)) {
+			return Result.fail(
+				uncompiledSchema(key)(
+					crossInstallation(SourceLoc(`login ${login.name}`, []), key, {
+						kind: "installation",
+						installation: crossed.value.read,
+						by: crossed.value.by
+					})
+				)
+			)
+		}
 		if (!Arr.some(levels, (level) => level.name === login.base.name)) {
 			return Result.fail(
 				refuseLogin({ kind: "unlisted", login: login.name, declared: login.base.name })

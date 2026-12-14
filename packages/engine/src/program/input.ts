@@ -14,7 +14,7 @@ import { hostArguments } from "#compiler/query/build/host.ts"
 import type { OrderedValue, QueryValue } from "#compiler/query/build/query.ts"
 import { publicDesc, type QueryState, queryState } from "#compiler/query/build/state.ts"
 import { admitSchemaDesc } from "#compiler/schema/admit.ts"
-import { unheldOf } from "#compiler/schema/level.ts"
+import { refuseCrossing, unheldOf } from "#compiler/schema/level.ts"
 import {
 	type BuiltSchemaContent,
 	contentOfDesc,
@@ -297,11 +297,15 @@ export const levelSchema = (
 				})
 			)
 		case "none":
-			return Result.err(
-				malformedDescription(
-					loc,
-					"a value built over a level of the schema it is compiled against (the schema itself, one its extends chain reaches, a fragment one of those lists or the empty level, or the base of a role that holds every relation of it whole, or a fragment of it the role holds whole); its schema is none of them"
-				)
+			return Result.flatMap(
+				catchCompileError(() => refuseCrossing([named, carried], loc, "workload")),
+				() =>
+					Result.err(
+						malformedDescription(
+							loc,
+							"a value built over a level of the schema it is compiled against (the schema itself, one its extends chain reaches, a fragment one of those lists or the empty level, or the base of a role that holds every relation of it whole, or a fragment of it the role holds whole); its schema is none of them"
+						)
+					)
 			)
 	}
 }

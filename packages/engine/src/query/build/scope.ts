@@ -1,23 +1,39 @@
+import { sameContent } from "#compiler/core/canonical.ts"
 import { CompileError, ruleRefused } from "#compiler/core/errors.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
-import type { QueryDesc } from "#compiler/ir/desc.ts"
+import type { QueryDesc, RelationDesc } from "#compiler/ir/desc.ts"
 import type { VarRef } from "#compiler/ir/open.ts"
 import type { ScalarEnv } from "#compiler/scalar/registry.ts"
-import { isLevelOver, type Level, relationsOfLevel } from "#compiler/schema/level.ts"
+import {
+	isLevelOver,
+	type Level,
+	refuseCrossing,
+	relationsOfLevel
+} from "#compiler/schema/level.ts"
 
 /**
- * Refuses a query written over `written` that a rule or query over `over` reads, where it is no level of `over`'s
- * schema: a match's or a negation's source (rule.ts) and an attachment's child (attach.ts runAttach), ForeignLevel.
+ * Refuses a query written over `written` that a rule or query over `over` reads, `by` a match's or a negation's source
+ * (rule.ts, `match`) or an attachment's child (attach.ts runAttach, `attachment`), where it is no level of `over`'s
+ * schema: CrossInstallation where the two are of two installations (schema/level.ts refuseCrossing), ForeignLevel
+ * otherwise.
  */
-export const requireLevel = (written: Level, over: Level, label: string): void => {
-	if (!isLevelOver(written, over)) {
-		throw CompileError.make({
-			_tag: "ForeignLevel",
-			at: captureLoc(label, []),
-			written: written.desc.name,
-			over: over.desc.name
-		})
+export const requireLevel = (
+	written: Level,
+	over: Level,
+	label: string,
+	by: "match" | "attachment"
+): void => {
+	if (isLevelOver(written, over)) {
+		return
 	}
+	const at = captureLoc(label, [])
+	refuseCrossing([over, written], at, by)
+	throw CompileError.make({
+		_tag: "ForeignLevel",
+		at,
+		written: written.desc.name,
+		over: over.desc.name
+	})
 }
 
 /**
@@ -34,6 +50,19 @@ export const requireDeclared = (
 ): void => {
 	const held = relationsOfLevel(over).get(name)
 	if (held?.kind !== "derived" || held.query !== query) {
+		throw ruleRefused(captureLoc(label, []), "the relation is not in this query's schema")
+	}
+}
+
+/**
+ * Refuses a relation, `desc`, that a rule over `over` matches or negates where `over` declares another relation under
+ * its name: a relation is read by its name in its reader's schema, so a value that only shares the name, another
+ * schema's or another installation's relation, would be read as the reader's own. A relation the schema holds under no
+ * such name is the check's to refuse (analysis/schema.ts relation), with the same rule.
+ */
+export const requireRelation = (desc: RelationDesc, over: Level, label: string): void => {
+	const held = relationsOfLevel(over).get(desc.name)
+	if (held !== undefined && held !== desc && !sameContent(held, desc)) {
 		throw ruleRefused(captureLoc(label, []), "the relation is not in this query's schema")
 	}
 }

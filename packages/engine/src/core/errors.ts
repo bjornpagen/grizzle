@@ -72,7 +72,7 @@ import {
 	type RecordedFormat,
 	recordedFormatText
 } from "#compiler/core/format.ts"
-import type { DeclaredName } from "#compiler/core/identity.ts"
+import type { DeclaredName, InstallationKey } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { LibraryFn } from "#compiler/core/library.ts"
 import {
@@ -858,6 +858,83 @@ const levelReachText = (reach: LevelReach, relation: string, below: string): str
 }
 
 /**
+ * The constructs by which a value over one level reads another level (RootsApart, CrossInstallation), the roster every
+ * such refusal names one of: a level's bases (`base`), a rule's match or negation of a query (`match`), an attachment's
+ * child (`attachment`), a relation parameter's binding (`binding`), a call's rows arguments (`rows`), a ChangeSet's
+ * member or read-back (`member`), ChangeSet.union and sequence (`union`), ChangeSet.over (`over`), a program served or
+ * compiled against a schema or a role (`workload`), a derived relation's definition (`derived`) and a login's roles
+ * (`login`), each of which reads levels of one root, and of one installation, alone.
+ */
+export const crossings = [
+	"base",
+	"match",
+	"attachment",
+	"binding",
+	"rows",
+	"member",
+	"union",
+	"over",
+	"workload",
+	"derived",
+	"login"
+] as const
+export type Crossing = (typeof crossings)[number]
+
+/**
+ * What a refused read across installations reads (CrossInstallation): a level of the installation of key
+ * `installation`, through the construct `by`.
+ */
+export interface InstallationRead {
+	readonly kind: "installation"
+	readonly installation: InstallationKey
+	readonly by: Crossing
+}
+
+/**
+ * What a declared function's body reaches past its text (BodyReach): a schema it qualifies a name by, `schema`, which is
+ * not pg_catalog and no name the body binds; or a spelling, `by`, by which it runs SQL its text does not state
+ * (EXECUTE, DO, CREATE) or moves the search_path its unqualified names resolve by (search_path, UESCAPE).
+ */
+export type BodyReached =
+	| { readonly kind: "schema"; readonly schema: string }
+	| { readonly kind: "dynamic"; readonly by: UnstatedSpelling }
+
+/**
+ * A spelling by which a declared function's body runs SQL its own text does not state (EXECUTE, DO, CREATE) or resolves
+ * names its pinned search_path does not (search_path, UESCAPE): schema/function-own.ts unstatedSql.
+ */
+export const unstatedSpellings = ["EXECUTE", "DO", "CREATE", "search_path", "UESCAPE"] as const
+export type UnstatedSpelling = (typeof unstatedSpellings)[number]
+
+/** A Crossing as its sentence names it, of the level it reads. */
+const crossingReadText = (by: Crossing): string => {
+	switch (by) {
+		case "base":
+			return "a level over bases of both"
+		case "match":
+			return "a rule matching or negating a query over a level of it"
+		case "attachment":
+			return "an attachment whose child is a query over a level of it"
+		case "binding":
+			return "a relation parameter bound to a query over a level of it"
+		case "rows":
+			return "a call whose rows arguments are queries over levels of both"
+		case "member":
+			return "a ChangeSet member or read-back reading a query over a level of it"
+		case "union":
+			return "a ChangeSet combining ChangeSets over levels of both"
+		case "over":
+			return "ChangeSet.over taking a ChangeSet over a level of it"
+		case "workload":
+			return "serving or compiling a program written over a level of it"
+		case "derived":
+			return "a derived relation whose definition is a query over a level of it"
+		case "login":
+			return "a login holding a role over a level of it"
+	}
+}
+
+/**
  * The kinds of object the crossing to installation keys carries by name (CrossingRecreates): a schema, a table, a
  * sequence, a view or a role, each of which PostgreSQL renames in place, keeping its OID and everything held by it.
  */
@@ -877,6 +954,24 @@ const crossingKeeps = (object: CrossingObject): string => {
 			return "its OID, its grants and every view over it"
 		case "role":
 			return "its OID, its memberships, its grants, the objects it owns and its password"
+	}
+}
+
+/** A refused read across installations, as its sentence states it (CrossInstallation). */
+const crossText = (installation: InstallationKey, read: InstallationRead): string =>
+	`installation ${installation} reads installation ${read.installation} by ${crossingReadText(read.by)}: an installation reads no relation, view or program of another, whatever their levels are named or hold`
+
+/** A value over levels of two roots, as its sentence states it (RootsApart). */
+const rootsApartText = (reader: string, read: string, by: Crossing): string =>
+	`a value over a level of the root ${reader} reads a level of ${reader === read ? `another root named ${read}, of other content` : `the root ${read}`} by ${crossingReadText(by)}: every level a value is over stands over one root, and a root is one installation's`
+
+/** A body's reach past its text, as its sentence states it (BodyReach). */
+const bodyReachText = (fn: string, reached: BodyReached): string => {
+	switch (reached.kind) {
+		case "schema":
+			return `the body of function ${fn} qualifies a name by ${reached.schema}, which is neither pg_catalog nor a name the body binds: a body qualifies a name by pg_catalog or a name it binds (an argument, an alias after AS, a loop variable, a label or a declared variable) alone, and reaches its own installation's objects unqualified, since every schema an installation installs leads with its key`
+		case "dynamic":
+			return `the body of function ${fn} spells ${reached.by}, by which it runs SQL its text does not state or resolves names its pinned search_path does not: a body states its SQL in its own text, under its own search_path`
 	}
 }
 
@@ -922,7 +1017,7 @@ const crossingKeeps = (object: CrossingObject): string => {
  * - `IdentifierTooLong`: a declaration, `declaration` (its kind and name), whose identifier, `identifier`, takes
  *   `bytes` bytes, past PostgreSQL's `limit` (core/identity.ts maxIdentifierBytes), which PostgreSQL would cut short:
  *   a declared name's conversion, refused where the name is written (admitDeclaredName) and where it is declared, or a
- *   login's or role's PostgreSQL role, `<schema>__<name>` (fitted), under the installation's role prefix where it
+ *   login's or role's PostgreSQL role, `<key>__<name>` (fitted), under the installation's role prefix where it
  *   has one (roleInSpace).
  * - `DecodedColumnTooLong`: a closed-id field `field` of the relation `relation`, whose conversion, `conversion`, takes
  *   `bytes` bytes, past `limit`, PostgreSQL's maxIdentifierBytes less `_name`: its decoded column, `<field>_name`, which
@@ -942,6 +1037,15 @@ const crossingKeeps = (object: CrossingObject): string => {
  * - `ForeignLevel`: a rule over `over`, a schema or a role, matches a query or a bound import of one written over
  *   `written`, which is none of `over`'s levels: a query reads what its own schema declares, so a rule reads a query only
  *   over a level of its schema, whatever relations the two share.
+ * - `CrossInstallation`: a login, role, workload or program of the installation of key `installation` is over a level
+ *   of another installation's root value (InstallationRead), judged where a configuration keys its installations: an
+ *   installation is its key, never its levels' names, and grizzle v1 reads no relation, view or program across
+ *   installations.
+ * - `RootsApart`: a value over a level of the root `reader` reads a level of another root, `read`, of another name or of
+ *   the same name and other content, by `by` (Crossing): every level a value is over stands over one root, judged where
+ *   the value is built, before any key names an installation.
+ * - `BodyReach`: the body of the declared function `fn` reaches past its own text (BodyReached): a schema it qualifies a
+ *   name by, or SQL it runs that its text does not state.
  * - `CrossingRecreates`: the crossing that carries an installation to installation keys would drop and create the
  *   installed `object` `name` where PostgreSQL renames it in place, keeping its OID and what it holds (CrossingObject):
  *   the crossing renames, never recreates.
@@ -1140,6 +1244,25 @@ export type CompileReason =
 			readonly at: SourceLoc
 			readonly written: string
 			readonly over: string
+	  }
+	| {
+			readonly _tag: "CrossInstallation"
+			readonly at: SourceLoc
+			readonly installation: InstallationKey
+			readonly read: InstallationRead
+	  }
+	| {
+			readonly _tag: "RootsApart"
+			readonly at: SourceLoc
+			readonly reader: string
+			readonly read: string
+			readonly by: Crossing
+	  }
+	| {
+			readonly _tag: "BodyReach"
+			readonly at: SourceLoc
+			readonly fn: string
+			readonly reached: BodyReached
 	  }
 	| {
 			readonly _tag: "CrossingRecreates"
@@ -1742,6 +1865,12 @@ export const compileReasonText = (reason: CompileReason): string => {
 			return derivedRefusalText(reason.cause)
 		case "ForeignLevel":
 			return `a query over a level of ${reason.over}; it is written over ${reason.written}, which is none of its levels`
+		case "CrossInstallation":
+			return crossText(reason.installation, reason.read)
+		case "RootsApart":
+			return rootsApartText(reason.reader, reason.read, reason.by)
+		case "BodyReach":
+			return bodyReachText(reason.fn, reason.reached)
 		case "CrossingRecreates":
 			return `the crossing to installation keys would drop and create the ${reason.object} ${reason.name}: it renames an installed object in place (ALTER ${reason.object.toUpperCase()} ... RENAME), which keeps ${crossingKeeps(reason.object)}; declare the object under the name the installation key gives it, or migrate it at the old pin first, so the crossing finds it to rename`
 		case "LevelRefused":
@@ -1936,6 +2065,25 @@ export const crossingRecreates = (
 	object: CrossingObject,
 	name: string
 ): CompileError => new CompileError({ _tag: "CrossingRecreates", at, object, name })
+
+/** The refusal at `at` of a read by the installation of key `installation` of another (CrossInstallation), `read`. */
+export const crossInstallation = (
+	at: SourceLoc,
+	installation: InstallationKey,
+	read: InstallationRead
+): CompileError => new CompileError({ _tag: "CrossInstallation", at, installation, read })
+
+/** The refusal at `at` of a value over a level of the root `reader` reading one of the root `read` by `by` (RootsApart). */
+export const rootsApart = (
+	at: SourceLoc,
+	reader: string,
+	read: string,
+	by: Crossing
+): CompileError => new CompileError({ _tag: "RootsApart", at, reader, read, by })
+
+/** The refusal at `at` of the body of `fn` reaching past its text (BodyReach), `reached`. */
+export const bodyReach = (at: SourceLoc, fn: string, reached: BodyReached): CompileError =>
+	new CompileError({ _tag: "BodyReach", at, fn, reached })
 
 /** The user's schema or program value, malformed at `at`: `what` is the rule it breaks, by its facts. */
 export const malformedBy = (at: SourceLoc, what: Malformation): CompileError =>

@@ -68,7 +68,7 @@ export const attachments = agreement(
 			{
 				token: ReplayToken("test/types/evidence/attachments.test.ts#attachments:3ffff.11:"),
 				reason:
-					"a child written over DeliverApart, a root schema built apart over Deliver's relations, refused by the types (TS2322, no level of Deliver by LevelsOf) and by the engine as ForeignLevel; the engine admitted it while schema/levels.ts isLevelOf took a root holding its relations whole for a level (the floor stream's case 19 at seed 0x30145f48, red at 2de99778, green at 2ae7fb85)",
+					"a child written over DeliverApart, a root schema built apart over Deliver's relations, refused by the types (TS2322, no level of Deliver by LevelsOf) and by the engine as RootsApart, another root's; the engine admitted it while schema/levels.ts isLevelOf took a root holding its relations whole for a level (the floor stream's case 19 at seed 0x30145f48, red at 2de99778, green at 2ae7fb85)",
 				since: "2026-12-09"
 			}
 		],

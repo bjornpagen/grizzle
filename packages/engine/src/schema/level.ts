@@ -1,12 +1,18 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { sameContent } from "#compiler/core/canonical.ts"
+import { type Crossing, rootsApart } from "#compiler/core/errors.ts"
+import type { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	heldRelation,
+	levelOrder,
 	levelRelations,
 	type RelationDesc,
+	type RoleDesc,
 	type SchemaDesc
 } from "#compiler/ir/desc.ts"
 import {
 	type BuiltSchemaContent,
+	emptyLevelName,
 	isLevelOf,
 	type SchemaContent,
 	sameRoleLevel
@@ -120,4 +126,69 @@ export const levelOf = (value: unknown): Level | undefined => {
 		}
 	}
 	return undefined
+}
+
+/**
+ * What places a value at a level of an installation: a schema's description (a built schema's, an owned one's, a
+ * decoded one's), a role's, over its base's, or a fragment, which no root places.
+ */
+export type Placed =
+	| { readonly kind: "role"; readonly desc: RoleDesc }
+	| { readonly kind: "fragment" }
+	| { readonly kind: "schema" | "built" | "owned" | "desc"; readonly desc: SchemaDesc }
+
+/**
+ * The root a level stands over (Rooted): the root every level of it is over (ir/desc.ts basesApart), a role's its
+ * base's. A fragment and the empty level stand over no root and are levels of every root that lists or stands over
+ * them: `everywhere`.
+ */
+export type Rooted =
+	| { readonly kind: "root"; readonly root: SchemaDesc }
+	| { readonly kind: "everywhere" }
+
+const everywhere: Rooted = { kind: "everywhere" }
+
+export const rootOf = (level: Placed): Rooted => {
+	if (level.kind === "fragment") {
+		return everywhere
+	}
+	const root = levelOrder(level.kind === "role" ? level.desc.base : level.desc)[0]
+	return root.name === emptyLevelName ? everywhere : { kind: "root", root }
+}
+
+/**
+ * The roots `levels` stand over, each once, in the order they first stand (rootOf): two roots are one where they are
+ * one by content, whatever value built each, and two otherwise, whatever their names. Two or more is a value over
+ * levels of two roots, which no value is.
+ */
+export const rootsOf = (levels: ReadonlyArray<Placed>): ReadonlyArray<SchemaDesc> => {
+	const roots: Array<SchemaDesc> = []
+	for (const level of levels) {
+		const rooted = rootOf(level)
+		if (
+			rooted.kind === "root" &&
+			!roots.some((r) => r === rooted.root || sameContent(r, rooted.root))
+		) {
+			roots.push(rooted.root)
+		}
+	}
+	return roots
+}
+
+/**
+ * Refuses a construct `by` at `at` whose levels, the reader's first, stand over two roots (rootsOf): RootsApart, naming
+ * the first root as the reader's and the second as the one it reads. Every builder and compile that places one value
+ * over another's level calls it before its own level check, so a value over two roots is refused as one, never as a
+ * level the reader merely lacks. A root is no installation: the configuration's key is (cli/installations.ts
+ * CrossInstallation).
+ */
+export const refuseCrossing = (
+	levels: ReadonlyArray<Placed>,
+	at: SourceLoc,
+	by: Crossing
+): void => {
+	const [reader, read] = rootsOf(levels)
+	if (reader !== undefined && read !== undefined) {
+		throw rootsApart(at, reader.name, read.name, by)
+	}
 }

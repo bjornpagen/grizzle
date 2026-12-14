@@ -693,7 +693,7 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 		"a negation binds a variable at a field of its base carrier, an integer's never a bigint's"
 	),
 	foreignAttach: structural(
-		{ tag: "ForeignLevel" },
+		{ tag: "RootsApart" },
 		"an arm attaches a child over a level of its rule's schema"
 	),
 	setPrimaryKey: structural({ tag: "UnrepresentableKey" }, "a primary key lists no set"),
@@ -1035,6 +1035,9 @@ const reasonKey = (reason: CompileReason): string => {
 		case "InstantRefused":
 		case "PlaceRefused":
 		case "ForeignLevel":
+		case "CrossInstallation":
+		case "RootsApart":
+		case "BodyReach":
 		case "CrossingRecreates":
 		case "LevelRefused":
 		case "FragmentRefused":

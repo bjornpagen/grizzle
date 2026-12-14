@@ -71,7 +71,7 @@ export const composed = (c: Composition): (() => AnySchema) => {
 		case "a foreign derived definition before an alike one":
 			return () => {
 				const base = schema("Base", [Task], [], [])
-				const other = schema("Other", [Task, Note], [], [])
+				const other = schema.extend([base], "Other", [Note], [], [])
 				const alike = derivedBuilder("Ids", taskIds(base), [])
 				const foreign = derivedBuilder("Ids", taskIds(other), [])
 				return schema.extend(
