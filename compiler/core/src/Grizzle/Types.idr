@@ -282,11 +282,11 @@ Ord (ScalarTy r) where
 public export
 record Attribute (0 r : Roster) where
   constructor MkAttribute
-  attributeName : UserName
+  attributeName : AttrName
   attributeTy : ScalarTy r
 
-||| Whether attributes' names strictly ascend (in code point order, which is the order of their UTF-8 bytes): sorted
-||| and distinct.
+||| Whether attributes' names strictly ascend (authored names in code point order, which is the order of their UTF-8
+||| bytes, then places): sorted and distinct.
 public export
 ascendingAttributes : List (Attribute r) -> Bool
 ascendingAttributes (a :: rest@(b :: _)) = if attributeName a < attributeName b then ascendingAttributes rest else False
@@ -301,36 +301,43 @@ record Heading (0 r : Roster) where
   attributes : List (Attribute r)
   0 ascending : ascendingAttributes attributes = True
 
-||| A heading built from attributes in any order, or the name given twice.
+||| Sort attributes by name (the one merge sort).
 public export
-data HeadingCheck : (0 r : Roster) -> Type where
-  HeadingOk : Heading r -> HeadingCheck r
-  AttributeTwice : UserName -> HeadingCheck r
-
-||| Sort attributes by name (a stable merge sort).
 sortAttributes : List (Attribute r) -> List (Attribute r)
-sortAttributes xs = mergeAll (length xs) (map (\x => [x]) xs)
-  where
-    merge : Nat -> List (Attribute r) -> List (Attribute r) -> List (Attribute r)
-    merge Z as bs = as ++ bs
-    merge (S f) [] bs = bs
-    merge (S f) as [] = as
-    merge (S f) (a :: as) (b :: bs) =
-      if attributeName b < attributeName a then b :: merge f (a :: as) bs else a :: merge f as (b :: bs)
-    pairs : List (List (Attribute r)) -> List (List (Attribute r))
-    pairs (a :: b :: rest) = merge (length a + length b) a b :: pairs rest
-    pairs rest = rest
-    -- fuel: the number of runs halves each round
-    mergeAll : Nat -> List (List (Attribute r)) -> List (Attribute r)
-    mergeAll _ [] = []
-    mergeAll _ [run] = run
-    mergeAll Z runs = concat runs
-    mergeAll (S f) runs = mergeAll f (pairs runs)
+sortAttributes = mergeSortBy (\x, y => attributeName x < attributeName y)
+
+||| An attribute its author named.
+public export
+data AuthoredAttr : Attribute r -> Type where
+  IsAuthoredAttr : AuthoredAttr (MkAttribute (Authored u) t)
+
+||| Every attribute of a list named by its author.
+public export
+AllAuthored : List (Attribute r) -> Type
+AllAuthored = Each AuthoredAttr
+
+||| An authored attribute's name: an author's, by the proof (no place is one).
+public export
+authoredName : (a : Attribute r) -> (0 _ : AuthoredAttr a) -> UserName
+authoredName (MkAttribute (Authored u) _) _ = u
+authoredName (MkAttribute (Positional _ _) _) IsAuthoredAttr impossible
+
+||| A heading built from attributes in any order (its attributes, the input sorted), or the name given twice.
+public export
+data HeadingCheck : (0 r : Roster) -> List (Attribute r) -> Type where
+  HeadingOk : (h : Heading r) -> (0 sorted : attributes h = sortAttributes as) -> HeadingCheck r as
+  AttributeTwice : AttrName -> HeadingCheck r as
+
+||| A heading of authored attributes is authored.
+export
+0 headingAuthored : {as : List (Attribute r)} -> AllAuthored as -> attributes h = sortAttributes as
+                 -> AllAuthored (attributes h)
+headingAuthored ps eq = rewrite eq in sortedEach ps
 
 ||| Attributes checked to ascend, or the first name at which they do not (in a sorted list: a name given twice).
 data AscendingCheck : List (Attribute r) -> Type where
   Ascends : (0 prf : ascendingAttributes xs = True) -> AscendingCheck xs
-  NameTwice : UserName -> AscendingCheck xs
+  NameTwice : AttrName -> AscendingCheck xs
 
 checkFrom : (a : Attribute r) -> (rest : List (Attribute r)) -> AscendingCheck (a :: rest)
 checkFrom a [] = Ascends Refl
@@ -346,21 +353,11 @@ checkAscending (a :: rest) = checkFrom a rest
 
 ||| A heading from attributes in any order: sorted by name, refused when a name is given twice. O(n log n).
 export
-mkHeading : List (Attribute r) -> HeadingCheck r
-mkHeading attrs =
-  let sorted = sortAttributes attrs
-   in case checkAscending sorted of
-        Ascends prf => HeadingOk (MkHeading sorted prf)
-        NameTwice n => AttributeTwice n
-
-||| The attribute of a name in a heading.
-public export
-headingAttribute : Heading r -> UserName -> Lookup (Attribute r)
-headingAttribute h n = go (attributes h)
-  where
-    go : List (Attribute r) -> Lookup (Attribute r)
-    go [] = Missing
-    go (a :: as) = if attributeName a == n then Found a else go as
+mkHeading : (attrs : List (Attribute r)) -> HeadingCheck r attrs
+mkHeading attrs with (sortAttributes attrs) proof eq
+  _ | sorted = case checkAscending sorted of
+    Ascends prf => HeadingOk (MkHeading sorted prf) (sym eq)
+    NameTwice n => AttributeTwice n
 
 ||| Two attributes are one where their names and types are.
 export

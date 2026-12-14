@@ -11,6 +11,7 @@ import Grizzle.Encoding.Text
 import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Grizzle.UserName
+import Grizzle.Types
 
 %default total
 
@@ -936,6 +937,9 @@ data Obj : Type where
   ||| A fenced sub-select's output column, by position: `c_<n>` (two relation occurrences inside one fence may share a
   ||| column name, so the parent reads q_<k>.c_<n>).
   FenceColumn : Bits32 -> Obj
+  ||| A correlated rule's binding row's column, by its place (atom i's attribute at position j): `b__<i>__<j>`, the one
+  ||| text of `Positional i j` (attrNameText); no author's name holds `__`, and no other local name leads with `b`.
+  BindingColumn : (atom : Nat) -> (position : Nat) -> Obj
   ||| The STABLE, fail-closed accessor of one claims field, in the internals schema: `cr_<claims>_<field>` over
   ||| grizzle_r.claims, `cw_<claims>_<field>` over grizzle_w.claims.
   ClaimAccessor : ClaimSide -> (claims : UserName) -> (field : UserName) -> Obj
@@ -1009,6 +1013,7 @@ Eq Obj where
   Variable a == Variable b = a == b
   ParamName a == ParamName b = a == b
   FenceColumn a == FenceColumn b = a == b
+  BindingColumn i j == BindingColumn k l = andB (i == k) (j == l)
   LowerAlias a == LowerAlias b = a == b
   ClaimAccessor s c f == ClaimAccessor t d g = andB (s == t) (andB (c == d) (f == g))
   ClaimDomain c f == ClaimDomain d g = andB (c == d) (f == g)
@@ -1213,6 +1218,7 @@ spaceOf (SubplanName _) = LocalSpace
 spaceOf (Variable _) = LocalSpace
 spaceOf (ParamName _) = LocalSpace
 spaceOf (FenceColumn _) = LocalSpace
+spaceOf (BindingColumn _ _) = LocalSpace
 spaceOf (LowerAlias _) = LocalSpace
 spaceOf (ClaimAccessor _ _ _) = InternalFunctionSpace
 spaceOf (ClaimDomain _ _) = InternalRelationSpace
@@ -1592,6 +1598,7 @@ leadOf (SubplanName _) = Untagged Refl
 leadOf (Variable _) = Untagged Refl
 leadOf (ParamName _) = Untagged Refl
 leadOf (FenceColumn _) = Untagged Refl
+leadOf (BindingColumn _ _) = Untagged Refl
 leadOf (LowerAlias _) = Untagged Refl
 leadOf (ClaimAccessor ReaderClaims _ _) = ByTag claimReaderTag Refl
 leadOf (ClaimAccessor WriterClaims _ _) = ByTag claimWriterTag Refl
@@ -1672,6 +1679,7 @@ spelling (SubplanName n) = (Bare, underscored ["q", show n])
 spelling (Variable n) = (Bare, underscored ["x", show n])
 spelling (ParamName n) = (Bare, underscored ["p", show n])
 spelling (FenceColumn n) = (Bare, underscored ["c", show n])
+spelling (BindingColumn i j) = (Bare, attrNameText (Positional i j))
 spelling (LowerAlias n) = (Bare, underscored ["l", show n])
 spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored [claimReaderTag.word, userNameText c, userNameText f])
 spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored [claimWriterTag.word, userNameText c, userNameText f])
@@ -1708,6 +1716,12 @@ spell o = let (q, t) = spelling o in MkSqlIdent q t
 public export
 nameFits : Obj -> Bool
 nameFits o = length (snd (spelling o)) <= cast pgMaxIdentifierBytes
+
+||| An attribute's column: an author's name as theirs, a binding row's place as its BindingColumn.
+public export
+attrColumn : AttrName -> Obj
+attrColumn (Authored u) = UserColumn u
+attrColumn (Positional i j) = BindingColumn i j
 
 ||| A qualified name: an object in a schema.
 export
@@ -1792,20 +1806,27 @@ leadHolds o = case leadOf o of
     first : String -> List String
     first t = take 1 (segments t)
 
--- A decimal Bits32 without leading zeros.
-parseBits32 : String -> Lookup Bits32
-parseBits32 s = case unpack s of
-    [] => Missing
-    ['0'] => Found 0
-    ('0' :: _) => Missing
-    cs => if andB (length cs <= 10) (all isAsciiDigit cs) then fits (go cs 0) else Missing
+-- Decimal digits without a leading zero, as the number they spell (every local name's numbers are spelled so).
+decimalOf : List Char -> Lookup Integer
+decimalOf [] = Missing
+decimalOf ['0'] = Found 0
+decimalOf ('0' :: _) = Missing
+decimalOf cs = if all isAsciiDigit cs then Found (go cs 0) else Missing
   where
     go : List Char -> Integer -> Integer
     go [] acc = acc
     go (c :: rest) acc = go rest (acc * 10 + cast (ord c - ord '0'))
 
-    fits : Integer -> Lookup Bits32
-    fits n = if n <= 4294967295 then Found (fromInteger n) else Missing
+-- A decimal Bits32 without leading zeros.
+parseBits32 : String -> Lookup Bits32
+parseBits32 s = let cs = unpack s in
+  if length cs <= 10
+    then case decimalOf cs of { Found n => if n <= 4294967295 then Found (fromInteger n) else Missing; Missing => Missing }
+    else Missing
+
+-- A place's decimal digits as BindingColumn spells them, or none.
+placeOf : List Char -> Lookup Nat
+placeOf cs = mapLookup integerToNat (decimalOf cs)
 
 userSeg : String -> Lookup UserName
 userSeg s = case userName s of
@@ -1896,6 +1917,9 @@ localIn ["q", n] = mapLookup SubplanName (parseBits32 n)
 localIn ["x", n] = mapLookup Variable (parseBits32 n)
 localIn ["p", n] = mapLookup ParamName (parseBits32 n)
 localIn ["c", n] = mapLookup FenceColumn (parseBits32 n)
+localIn ["b", i, j] = case (placeOf (unpack i), placeOf (unpack j)) of
+  (Found a, Found p) => Found (BindingColumn a p)
+  _ => Missing
 localIn ["l", n] = mapLookup LowerAlias (parseBits32 n)
 localIn ["dm", n] = mapLookup (DeltaOf DeltaMinus) (parseBits32 n)
 localIn ["dp", n] = mapLookup (DeltaOf DeltaPlus) (parseBits32 n)

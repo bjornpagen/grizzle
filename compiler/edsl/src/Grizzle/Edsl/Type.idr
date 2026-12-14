@@ -407,14 +407,14 @@ export
 attributeDescs : DeclPath -> {as : List Attribute} -> TypeSpecs as -> Outcome (List AttributeDesc)
 attributeDescs _ [] = Done []
 attributeDescs at {as = MkAttribute nm _ :: _} (t :: rest) =
-  lift2 (::) (attributeDesc at (userNameText nm) t) (attributeDescs at rest)
+  lift2 (::) (attributeDesc at (attrNameText nm) t) (attributeDescs at rest)
 
 ||| The same, for a non-empty heading.
 export
 attributeDescsNE :
   DeclPath -> {a : Attribute} -> {as : List Attribute} -> TypeSpecs (a :: as) -> Outcome (NonEmpty AttributeDesc)
 attributeDescsNE at {a = MkAttribute nm _} (t :: rest) =
-  lift2 MkNonEmpty (attributeDesc at (userNameText nm) t) (attributeDescs at rest)
+  lift2 MkNonEmpty (attributeDesc at (attrNameText nm) t) (attributeDescs at rest)
 
 ||| The named types a heading's types reach.
 export

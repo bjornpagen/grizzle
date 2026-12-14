@@ -394,26 +394,171 @@ public export
 qualNameKey : QualName -> String
 qualNameKey (MkQualName (MkSchemaName s) n) = lengthPrefixed s ++ lengthPrefixed n
 
-||| Whether a list of names holds no name twice: sorted (a stable merge sort), then each name compared with the next,
+||| A logical attribute's name: an author's (`Authored`), or the place of an atom's attribute in a correlated rule's
+||| binding row (`Positional i j`: atom i's attribute at position j of its heading). Closed, its equality and order
+||| structural: a Positional name is never an Authored one, whatever its spelling, so a binding row's column cannot
+||| collide with an author's name in one heading (bug B23: a parameter named `a0_1` beside the binding row's
+||| `a<i>_<j>` columns reached headingNamed's internal error). UserName stays an author's name alone.
+||| When R1x's slice 5 (AttrIx) lands, a derived row's attributes are read by position and lose their names, and this
+||| sum shrinks back to the author's name.
+public export
+data AttrName : Type where
+  Authored : UserName -> AttrName
+  Positional : (atom : Nat) -> (position : Nat) -> AttrName
+
+
+export
+DecEq AttrName where
+  decEq (Authored a) (Authored b) = case decEq a b of
+    No c => No (\Refl => c Refl)
+    Yes Refl => Yes Refl
+  decEq (Positional i j) (Positional k l) = case decEq i k of
+    No c => No (\Refl => c Refl)
+    Yes Refl => case decEq j l of
+      No c => No (\Refl => c Refl)
+      Yes Refl => Yes Refl
+  decEq (Authored _) (Positional _ _) = No (\Refl impossible)
+  decEq (Positional _ _) (Authored _) = No (\Refl impossible)
+
+public export
+Eq AttrName where
+  Authored a == Authored b = a == b
+  Positional i j == Positional k l = i == k && j == l
+  _ == _ = False
+
+||| Authored names first, in code point order (the order of their UTF-8 bytes), then positions by atom, then position.
+public export
+Ord AttrName where
+  compare (Authored a) (Authored b) = compare a b
+  compare (Authored _) (Positional _ _) = LT
+  compare (Positional _ _) (Authored _) = GT
+  compare (Positional i j) (Positional k l) = case compare i k of
+    EQ => compare j l
+    o => o
+
+||| An attribute name's one text, for the print boundary (a refusal, a key, a wire label): an author's name as itself,
+||| a position as `_<i>_<j>`, which no author's name spells (each starts with a letter), so the spelling is injective.
+||| Total: no length is checked, none can fail.
+public export
+attrNameText : AttrName -> String
+attrNameText (Authored u) = userNameText u
+attrNameText (Positional i j) = "_" ++ show i ++ "_" ++ show j
+
+||| Whether an attribute name is an author's given name.
+public export
+isAuthored : UserName -> AttrName -> Bool
+isAuthored u (Authored a) = a == u
+isAuthored _ (Positional _ _) = False
+
+||| The value an author's name keys in a list, read by an attribute's name (a place keys none).
+public export
+authoredAssoc : AttrName -> List (UserName, a) -> Lookup a
+authoredAssoc (Authored u) xs = lookupAssoc u xs
+authoredAssoc (Positional _ _) _ = Missing
+
+
+||| Two runs, each ordered by `before`, merged (`fuel`: their lengths' sum, each step taking one element; stable: on a
+||| tie the left run's element first).
+public export
+mergeRuns : (before : a -> a -> Bool) -> (fuel : Nat) -> List a -> List a -> List a
+mergeRuns _ Z as bs = as ++ bs
+mergeRuns _ (S f) [] bs = bs
+mergeRuns _ (S f) (x :: xs) [] = x :: xs
+mergeRuns before (S f) (x :: xs) (y :: ys) =
+  if before y x then y :: mergeRuns before f (x :: xs) ys else x :: mergeRuns before f xs (y :: ys)
+
+||| Each two neighbouring runs merged.
+public export
+pairRuns : (before : a -> a -> Bool) -> List (List a) -> List (List a)
+pairRuns before (x :: y :: rest) = mergeRuns before (length x + length y) x y :: pairRuns before rest
+pairRuns _ rest = rest
+
+||| The runs one after another.
+public export
+joinRuns : List (List a) -> List a
+joinRuns [] = []
+joinRuns (r :: rs) = r ++ joinRuns rs
+
+||| The runs merged into one (`fuel`: the number of runs halves each round).
+public export
+mergeAllRuns : (before : a -> a -> Bool) -> (fuel : Nat) -> List (List a) -> List a
+mergeAllRuns _ _ [] = []
+mergeAllRuns _ _ [run] = run
+mergeAllRuns _ Z runs = joinRuns runs
+mergeAllRuns before (S f) runs = mergeAllRuns before f (pairRuns before runs)
+
+||| Each element its own run.
+public export
+singleRuns : List a -> List (List a)
+singleRuns [] = []
+singleRuns (x :: xs) = [x] :: singleRuns xs
+
+||| The one merge sort, stable, O(n log n): a list ordered by `before`.
+public export
+mergeSortBy : (before : a -> a -> Bool) -> List a -> List a
+mergeSortBy before xs = mergeAllRuns before (length xs) (singleRuns xs)
+
+||| Every element of a list holds `p`.
+public export
+data Each : (0 p : a -> Type) -> List a -> Type where
+  EachNone : Each p []
+  EachThen : {0 xs : List a} -> p x -> Each p xs -> Each p (x :: xs)
+
+-- Every run of a list holds `p` throughout.
+data EachRun : (0 p : a -> Type) -> List (List a) -> Type where
+  NoRunsLeft : EachRun p []
+  RunThen : {0 rs : List (List a)} -> Each p r -> EachRun p rs -> EachRun p (r :: rs)
+
+0 appendEach : {0 a : Type} -> {0 p : a -> Type} -> {xs, ys : List a} -> Each p xs -> Each p ys -> Each p (xs ++ ys)
+appendEach EachNone py = py
+appendEach (EachThen q qs) py = EachThen q (appendEach qs py)
+
+0 mergeEach : {0 a : Type} -> {0 p : a -> Type} -> (before : a -> a -> Bool) -> (f : Nat) -> (xs, ys : List a)
+           -> Each p xs -> Each p ys
+           -> Each p (mergeRuns before f xs ys)
+mergeEach _ Z xs ys px py = appendEach px py
+mergeEach _ (S f) [] ys _ py = py
+mergeEach _ (S f) (x :: xs) [] px _ = px
+mergeEach before (S f) (x :: xs) (y :: ys) (EachThen q qs) (EachThen r rs) with (before y x)
+  _ | True = EachThen r (mergeEach before f (x :: xs) ys (EachThen q qs) rs)
+  _ | False = EachThen q (mergeEach before f xs (y :: ys) qs (EachThen r rs))
+
+0 pairEach : {0 a : Type} -> {0 p : a -> Type} -> (before : a -> a -> Bool) -> (runs : List (List a)) -> EachRun p runs
+          -> EachRun p (pairRuns before runs)
+pairEach _ [] NoRunsLeft = NoRunsLeft
+pairEach _ [x] (RunThen q NoRunsLeft) = RunThen q NoRunsLeft
+pairEach before (x :: y :: rest) (RunThen q (RunThen r rs)) =
+  RunThen (mergeEach before (length x + length y) x y q r) (pairEach before rest rs)
+
+0 joinEach : {0 a : Type} -> {0 p : a -> Type} -> {runs : List (List a)} -> EachRun p runs -> Each p (joinRuns runs)
+joinEach NoRunsLeft = EachNone
+joinEach (RunThen q qs) = appendEach q (joinEach qs)
+
+0 mergeAllEach : {0 a : Type} -> {0 p : a -> Type} -> (before : a -> a -> Bool) -> (f : Nat) -> (runs : List (List a))
+              -> EachRun p runs
+              -> Each p (mergeAllRuns before f runs)
+mergeAllEach _ _ [] NoRunsLeft = EachNone
+mergeAllEach _ _ [run] (RunThen q NoRunsLeft) = q
+mergeAllEach _ Z (x :: y :: rest) qs = joinEach qs
+mergeAllEach before (S f) (x :: y :: rest) qs =
+  mergeAllEach before f (pairRuns before (x :: y :: rest)) (pairEach before (x :: y :: rest) qs)
+
+0 singleEach : {0 a : Type} -> {0 p : a -> Type} -> {xs : List a} -> Each p xs -> EachRun p (singleRuns xs)
+singleEach EachNone = NoRunsLeft
+singleEach (EachThen q qs) = RunThen (EachThen q EachNone) (singleEach qs)
+
+||| Sorting keeps every element, so what each element of a list holds, each of it sorted holds.
+export
+0 sortedEach : {0 a : Type} -> {0 p : a -> Type} -> {before : a -> a -> Bool} -> {xs : List a} -> Each p xs
+            -> Each p (mergeSortBy before xs)
+sortedEach {xs} {before} qs = mergeAllEach before (length xs) (singleRuns xs) (singleEach qs)
+
+||| Whether a list of names holds no name twice: sorted (the one merge sort), then each name compared with the next,
 ||| O(n log n).
 public export
 distinctNames : List String -> Bool
-distinctNames names = adjacentDiffer (sortNames (length names) (map (\n => [n]) names))
+distinctNames names = adjacentDiffer (mergeSortBy (<) names)
   where
-    merge : Nat -> List String -> List String -> List String
-    merge Z as bs = as ++ bs
-    merge (S f) [] bs = bs
-    merge (S f) as [] = as
-    merge (S f) (a :: as) (b :: bs) = if b < a then b :: merge f (a :: as) bs else a :: merge f as (b :: bs)
-    pairs : List (List String) -> List (List String)
-    pairs (a :: b :: rest) = merge (length a + length b) a b :: pairs rest
-    pairs rest = rest
-    -- fuel: the number of runs halves each round
-    sortNames : Nat -> List (List String) -> List String
-    sortNames _ [] = []
-    sortNames _ [run] = run
-    sortNames Z runs = concat runs
-    sortNames (S f) runs = sortNames f (pairs runs)
     adjacentDiffer : List String -> Bool
     adjacentDiffer (a :: b :: rest) = if a == b then False else adjacentDiffer (b :: rest)
     adjacentDiffer _ = True

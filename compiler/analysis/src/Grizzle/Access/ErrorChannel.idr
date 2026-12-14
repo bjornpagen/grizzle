@@ -213,9 +213,9 @@ itemsOf cs c = case relationNamed cs rel of
     one : Decl (envOf cs) KRelation -> SchemaConstraint -> List (Item cs)
     one r (KeyOf k d cols) = case site of
       DeleteSite _ _ => []
-      InsertOrSelectSite _ key0 => let key = map userNameText key0 in if sameNames cols key then item k d (SelectedRow r cols pins) else item k d (RowsOf rel cols pins)
+      InsertOrSelectSite _ key0 => let key = map attrNameText key0 in if sameNames cols key then item k d (SelectedRow rel cols pins) else item k d (RowsOf rel cols pins)
       -- DO UPDATE absorbs a conflict on its own key (the existing row is the changed relation's, read in full).
-      PutSite _ key0 _ => let key = map userNameText key0 in if sameNames cols key then [] else item k d (RowsOf rel cols pins)
+      PutSite _ key0 _ => let key = map attrNameText key0 in if sameNames cols key then [] else item k d (RowsOf rel cols pins)
       _ => item k d (RowsOf rel cols pins)
     one _ (InclusionOut k d parent pairs) = case site of
       DeleteSite _ _ => []
@@ -236,7 +236,7 @@ itemsOf cs c = case relationNamed cs rel of
     -- ON CONFLICT DO SELECT names a key of the changed relation; one it does not hold is the builder's bug.
     conflictKeyItems : List SchemaConstraint -> List (Item cs)
     conflictKeyItems mine = case site of
-      InsertOrSelectSite _ key0 => let key = map userNameText key0 in
+      InsertOrSelectSite _ key0 => let key = map attrNameText key0 in
         if any (keyed key) mine then [] else [MkItem (MkDeclPath DeclRelation rel) Hidden rel ConflictKeyUnknown]
       _ => []
 
@@ -254,8 +254,8 @@ inView v holder cols pins = case readGrant v holder of
   ReadReleased _ => False
   ReadThroughImport vcols => null (missingFrom cols vcols)
   ReadGranted vcols (ClaimBound bs) =>
-    andB (null (missingFrom cols (vcols ++ map (userNameText . (.attribute)) (neToList bs))))
-         (all (\b => andB (elem (userNameText b.attribute) cols) (pinned pins b)) (neToList bs))
+    andB (null (missingFrom cols (vcols ++ map (attrNameText . (.attribute)) (neToList bs))))
+         (all (\b => andB (elem (attrNameText b.attribute) cols) (pinned pins b)) (neToList bs))
 
 classify : Site -> (cs : CheckedSchema) -> ViewsFor vs p -> (it : Item cs) -> Outcome (ChannelEntry p)
 classify s cs v it = case it.reveal of

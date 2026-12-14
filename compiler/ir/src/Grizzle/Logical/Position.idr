@@ -69,7 +69,7 @@ orderOf = (.columnOrder)
 
 -- A column of the heading by name, or the checker's own bug.
 colNamed : (h : Heading) -> UserName -> Outcome (HeadingCol h)
-colNamed h n = case lookupColNamed h n of
+colNamed h n = case lookupColNamed h (Authored n) of
   ColFound tp c => Done (MkHeadingCol n tp c)
   ColMissing => Internal (MkIce InLogicalPosition (Missed (LookupMember MAttribute WholeInstallation)))
 

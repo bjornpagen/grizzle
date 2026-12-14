@@ -266,7 +266,7 @@ relationPath h = MkDeclPath DeclRelation (headingRelation h)
 baseAttributes : DeclPath -> {as : List Attribute} -> AttrSpecs h as -> List (Outcome BaseAttributeDesc)
 baseAttributes _ [] = []
 baseAttributes at {as = MkAttribute nm _ :: _} (SpecCons s rest) =
-  lift3 MkBaseAttribute (nameOf at BearsAttribute (userNameText nm)) (typeDesc at (specType s)) (writingDesc at s)
+  lift3 MkBaseAttribute (nameOf at BearsAttribute (attrNameText nm)) (typeDesc at (specType s)) (writingDesc at s)
     :: baseAttributes at rest
 
 attrSpecsTypes : AttrSpecs h as -> List TypeDecl
@@ -341,7 +341,7 @@ tupleDesc at (v :: rest) = lift2 (::) (literalDesc at v) (tupleDesc at rest)
 -- A heading's attributes as the description states them, one per attribute of the list.
 specsDescs : DeclPath -> {as : List Attribute} -> TypeSpecs as -> Outcome (Vect (listLen as) AttributeDesc)
 specsDescs _ [] = Done []
-specsDescs at {as = MkAttribute nm _ :: _} (t :: rest) = lift2 (::) (attributeDesc at (userNameText nm) t) (specsDescs at rest)
+specsDescs at {as = MkAttribute nm _ :: _} (t :: rest) = lift2 (::) (attributeDesc at (attrNameText nm) t) (specsDescs at rest)
 
 -- A constant relation's heading and its body: each row typed by the heading it is of (one length by construction), the
 -- heading put in its one order by relValues, which moves each row's values with it.

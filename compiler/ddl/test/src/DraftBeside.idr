@@ -47,7 +47,7 @@ sch = MkSchemaName "t"
 -- The one attribute of this name (an author's name; a text that is none names every attribute).
 named : String -> Attrs
 named s = case userName s of
-  IsUserName u => attrs [u]
+  IsUserName u => attrs [Authored u]
   NotUserName _ _ => allAttrs
 
 -- An update of relation `r` setting attribute `a`, binding lock group g at its key parameter.

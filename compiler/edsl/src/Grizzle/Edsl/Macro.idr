@@ -56,7 +56,7 @@ headingLayer h = schema (headingRelation h)
 ||| `as` holds attribute `n` of type `t`: an element of the list, by its position.
 public export
 data Has : List Attribute -> String -> ScalarTy -> Type where
-  Here : {auto 0 named : userNameText n = s} -> Has (MkAttribute n t :: as) s t
+  Here : {auto 0 named : attrNameText n = s} -> Has (MkAttribute n t :: as) s t
   There : Has as n t -> Has (a :: as) n t
 
 ||| A column of heading `h`: attribute `n`, of type `t`, with the proof that `h` holds it (its position, which finds
@@ -112,7 +112,7 @@ public export
 searchFrom : Nat -> String -> List Attribute -> AttributeSearch
 searchFrom _ _ [] = NotFound
 searchFrom pos target (MkAttribute nm ty :: rest) =
-  if userNameText nm == target then FoundAt pos ty else searchFrom (S pos) target rest
+  if attrNameText nm == target then FoundAt pos ty else searchFrom (S pos) target rest
 
 ||| The one scan: the attribute of the list named `target` (a heading names each once).
 public export
@@ -180,7 +180,7 @@ nearestName target (n :: ns) = nearestFrom target n (editDistance target n) ns
 
 public export
 fieldNameOf : Attribute -> String
-fieldNameOf (MkAttribute nm _) = userNameText nm
+fieldNameOf (MkAttribute nm _) = attrNameText nm
 
 -- A macro's refusal: the message alone, since Idris locates an elaboration failure at the macro's call.
 public export
@@ -222,7 +222,7 @@ scan h name =
 ||| being its answer, not its question.
 public export
 data HasNamed : List Attribute -> String -> Type where
-  HereNamed : {t : ScalarTy} -> {auto 0 named : userNameText n = s} -> HasNamed (MkAttribute n t :: as) s
+  HereNamed : {t : ScalarTy} -> {auto 0 named : attrNameText n = s} -> HasNamed (MkAttribute n t :: as) s
   ThereNamed : HasNamed as n -> HasNamed (a :: as) n
 
 ||| The type of the attribute the proof finds.

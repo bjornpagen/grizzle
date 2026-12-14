@@ -38,7 +38,7 @@ keyNames (Publish _ _ _ (MkRelRef _ h ks _)) =
     names k =
       let ns = neToList k in
       if mapSize (mapFromList (map (\n => (n, ())) ns)) == length ns
-         then collect (\i => mapLookup (userNameText . attributeName) (indexList i h.attributes)) ns
+         then collect (\i => mapLookup (attrNameText . attributeName) (indexList i h.attributes)) ns
          else Missing
 
 -- A projection preserves attribute order and exact scalar types, including named refinements and their schema.
@@ -54,7 +54,7 @@ data Match : Type -> (0 claim : Type) -> Type where
 
 columns : (xs, ys : List Attribute) -> Match Difference (Columns xs ys)
 columns [] _ = Fits Done
-columns (x :: _) [] = Differs (MissingColumn (userNameText x.attributeName))
+columns (x :: _) [] = Differs (MissingColumn (attrNameText x.attributeName))
 columns (MkAttribute n t :: xs) (MkAttribute m u :: ys) = case decEq n m of
   No _ => case columns (MkAttribute n t :: xs) ys of
     Fits ok => Fits (Skip ok)

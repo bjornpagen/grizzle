@@ -53,7 +53,7 @@ posOf h n = go 0 (attributes h)
   where
     go : Nat -> List Attribute -> Lookup Nat
     go _ [] = Missing
-    go i (a :: as) = if userNameText (attributeName a) == n then Found i else go (S i) as
+    go i (a :: as) = if attrNameText (attributeName a) == n then Found i else go (S i) as
 
 ||| The verdict of a position column (heading position `column`) of `relation`: `keys` its keys as heading positions,
 ||| the primary key first, then each declared key; `at` its `writing` node; `o` the order its owning constraint states,
@@ -62,7 +62,7 @@ export
 checkPosition : (relation : QualName) -> (heading : Heading) -> (keys : NonEmpty (NonEmpty Nat)) -> (column : Nat)
              -> (at : JsonPath) -> (orderAt : JsonPath) -> PositionOrderDesc -> Verdict PositionAt
 checkPosition relation heading keys column at orderAt o =
-  let name = case colAt heading column of { Found a => userNameText (attributeName a); Missing => show column }
+  let name = case colAt heading column of { Found a => attrNameText (attributeName a); Missing => show column }
       primary = neHead keys
       natural = case colAt heading column of { Found a => attributeTy a == TyNatural; Missing => False }
       refused = \rule => the (Verdict PositionAt) (declinedAt at (PositionRefused relation name rule))
@@ -87,7 +87,7 @@ checkPosition relation heading keys column at orderAt o =
                          (PositionRefused relation name (PositionByUnkeyed (MkNonEmpty (nameAt g) (map nameAt gs ++ [b.text]))))
   where
     nameAt : Nat -> String
-    nameAt p = case colAt heading p of { Found a => userNameText (attributeName a); Missing => show p }
+    nameAt p = case colAt heading p of { Found a => attrNameText (attributeName a); Missing => show p }
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The stamp

@@ -119,7 +119,7 @@ keyEqualities : (hd : Heading) -> List Nat -> Outcome (List (Expr [hd] TyBool), 
 keyEqualities _ [] = Done ([], [])
 keyEqualities hd (k :: ks) = andThen (keyEqualities hd ks) (\(es, ps) => case (lookupColAt hd k, indexList k (attributes hd)) of
   (ColFound t c, Found f) =>
-    let n = userNameText (attributeName f) in
+    let n = attrNameText (attributeName f) in
     case applyFn (FnCompare CmpEq t) [MkAnyExpr t (ECol (MkRowIx Z Refl) c), MkAnyExpr t (EParam n t)] of
       Found eq => case asTyped TyBool eq of
         IsTyped b => Done (b :: es, ScalarParam n t :: ps)
@@ -148,7 +148,7 @@ insertProgram s r =
   where
     -- Whether the caller writes the attribute (every attribute of the input rows, nothing the database fills).
     callerWritten : TotalMap String WriteFill -> Attribute -> Bool
-    callerWritten modes f = case lookupMap (userNameText (attributeName f)) modes of
+    callerWritten modes f = case lookupMap (attrNameText (attributeName f)) modes of
       Found md => callerGives md
       Missing => False
 

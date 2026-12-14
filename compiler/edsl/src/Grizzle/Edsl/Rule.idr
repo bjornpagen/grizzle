@@ -278,7 +278,7 @@ namespace Projection
   public export
   data Projection : (0 sc : Type) -> (0 ps : RelHeading) -> List Attribute -> Type where
     Nil : Projection sc ps []
-    (::) : Head sc ps (userNameText nm) t -> Projection sc ps as -> Projection sc ps (MkAttribute nm t :: as)
+    (::) : Head sc ps (attrNameText nm) t -> Projection sc ps as -> Projection sc ps (MkAttribute nm t :: as)
 
 ||| A projected attribute's description pieces: its name, how its head is built, and what it uses.
 record Projected where

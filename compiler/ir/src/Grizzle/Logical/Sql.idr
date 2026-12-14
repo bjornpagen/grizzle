@@ -41,7 +41,7 @@ record CatalogRender where
   sqlNames : SqlNames
   ||| The table of a catalogue relation, and the name of one of its attributes.
   catTable : QualName -> QualIdent
-  catAttribute : UserName -> SqlIdent
+  catAttribute : AttrName -> SqlIdent
   ||| A declared function's call, its arguments by name.
   catCall : {0 a : Nat} -> String -> ScalarTy -> List (String, SqlExpr a NotNull) -> SqlExpr a NotNull
   catSums : SumSpelling

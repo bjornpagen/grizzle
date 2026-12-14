@@ -97,7 +97,7 @@ grantedColumns r cs = case attrs cs of
   Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (relationName r))))
   where
     attr : String -> Lookup Attribute
-    attr n = findFirst (\a => userNameText (attributeName a) == n) (attributes (relationHeading r))
+    attr n = findFirst (\a => attrNameText (attributeName a) == n) (attributes (relationHeading r))
     attrs : List String -> Lookup (List Attribute)
     attrs [] = Found []
     attrs (n :: ns) = case (attr n, attrs ns) of

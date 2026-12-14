@@ -143,8 +143,8 @@ rowQ : QualName
 rowQ = MkQualName (MkSchemaName "T") "Row"
 
 rowHeading : Lookup Heading
-rowHeading = case mkHeading [MkAttribute (userNameLit "a") TyInt8, MkAttribute (userNameLit "b") TyText] of
-  HeadingOk h => Found h
+rowHeading = case mkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyText] of
+  HeadingOk h _ => Found h
   _ => Missing
 
 scalarsOnly : TypeResolver

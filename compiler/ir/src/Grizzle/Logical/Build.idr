@@ -414,7 +414,7 @@ baseRender cat names =
   andThen (nameMap UserRelation relNames) (\tables =>
     andThen (nameMap UserSchema layers) (\schemas =>
       andThen (nameMap UserFunction (map (\f => (declName e f).name) fns)) (\fnIdents =>
-        Done (MkCatalogRender names (table schemas tables) (\a => spell (UserColumn a))
+        Done (MkCatalogRender names (table schemas tables) (\a => spell (attrColumn a))
           (call fnDecls schemas fnIdents) (sumSpelling names cat) (\n => spell (Alias (cast n)))))))
   where
     ident : TotalMap String SqlIdent -> String -> SqlIdent
@@ -444,7 +444,7 @@ nk n = show n ++ ";"
 
 headingKey : Heading -> String
 headingKey h = fastConcat (nk (length (attributes h))
-  :: concatMap (\a => [tk (userNameText (attributeName a)), tk (spellingText (spellTy (attributeTy a)))]) (attributes h))
+  :: concatMap (\a => [tk (attrNameText (attributeName a)), tk (spellingText (spellTy (attributeTy a)))]) (attributes h))
 
 atomKey : Atom renv cenv h -> List String
 atomKey (AtomRel (MkRelRef q hd _ _)) = ["R", tk (qualNameKey q), tk (headingKey hd)]

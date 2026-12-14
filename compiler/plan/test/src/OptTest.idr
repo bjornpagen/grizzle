@@ -33,11 +33,11 @@ qn n = MkQualName (MkSchemaName "t") n
 
 public export
 keyF : Attribute
-keyF = MkAttribute (userNameLit "k") TyInt8
+keyF = MkAttribute (Authored (userNameLit "k")) TyInt8
 
 public export
 flagF : Attribute
-flagF = MkAttribute (userNameLit "flag") TyBool
+flagF = MkAttribute (Authored (userNameLit "flag")) TyBool
 
 public export
 HeadT : Heading
@@ -46,12 +46,12 @@ HeadT = MkHeading [flagF, keyF] Refl
 ||| The heading of t grouped by k with one aggregate m.
 public export
 HeadG : Heading
-HeadG = MkHeading [MkAttribute (userNameLit "k") TyInt8, MkAttribute (userNameLit "m") TyInt8] Refl
+HeadG = MkHeading [MkAttribute (Authored (userNameLit "k")) TyInt8, MkAttribute (Authored (userNameLit "m")) TyInt8] Refl
 
 ||| The heading of t grouped by k with its mean m (a mean of int8 is a numeric).
 public export
 HeadM : Heading
-HeadM = MkHeading [MkAttribute (userNameLit "k") TyInt8, MkAttribute (userNameLit "m") (TyNumeric NumericAny)] Refl
+HeadM = MkHeading [MkAttribute (Authored (userNameLit "k")) TyInt8, MkAttribute (Authored (userNameLit "m")) (TyNumeric NumericAny)] Refl
 
 public export
 RefT : RelRef HeadT

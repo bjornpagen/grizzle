@@ -92,7 +92,7 @@ qualText q = q.schema.schemaText ++ "." ++ q.name
 contractText : Either String BundleCheck -> String
 contractText (Right (Bundled b)) = case bundleContracts b of
   [k] => userNameText (contractConsumer k) ++ " " ++ qualText (contractRelation k) ++ " <- " ++ userNameText (contractPublisher k) ++ " " ++ qualText (contractPublication k)
-         ++ " to " ++ joinBy "," (map userNameText (neToList (contractOfferedTo k))) ++ " by " ++ joinBy "," (map (userNameText . (.attributeName)) (neToList (contractBinding k)))
+         ++ " to " ++ joinBy "," (map userNameText (neToList (contractOfferedTo k))) ++ " by " ++ joinBy "," (map (attrNameText . (.attributeName)) (neToList (contractBinding k)))
   _ => "not one contract"
 contractText (Right (BundleRefused rs)) = "refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs))
 contractText (Right (BundleIce ice)) = renderDoc (iceDoc ice)
@@ -119,7 +119,7 @@ narrowRead (Right (Bundled b)) = case bundleContracts b of
       let Reads owner p = barrierRead k u v in
       owner == contractPublisher k && publishedTo p == (contractConsumer k, u) &&
       publishedName p == contractPublication k && publishedDefinition p == contractDefinition k &&
-      map (userNameText . attributeName) (publishedAttributes p) == ["title"] && map (map (userNameText . attributeName)) (publishedKeys p) == [["title"]]
+      map (attrNameText . attributeName) (publishedAttributes p) == ["title"] && map (map (attrNameText . attributeName)) (publishedKeys p) == [["title"]]
     _ => False
   _ => False
 narrowRead _ = False

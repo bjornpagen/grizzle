@@ -52,10 +52,10 @@ qual n = MkQualName (MkSchemaName "Test") n
 
 -- Two headings: P (a int8, b int8) and Q (c int8).
 hP : Heading
-hP = MkHeading [MkAttribute (userNameLit "a") TyInt8, MkAttribute (userNameLit "b") TyInt8] Refl
+hP = MkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyInt8] Refl
 
 hQ : Heading
-hQ = MkHeading [MkAttribute (userNameLit "c") TyInt8] Refl
+hQ = MkHeading [MkAttribute (Authored (userNameLit "c")) TyInt8] Refl
 
 hT : Heading
 hT = MkHeading [] Refl
@@ -315,7 +315,7 @@ sumQ : QualName
 sumQ = qual "S"
 
 sumRow : Heading
-sumRow = MkHeading [MkAttribute (userNameLit "s") (TySum sumQ)] Refl
+sumRow = MkHeading [MkAttribute (Authored (userNameLit "s")) (TySum sumQ)] Refl
 
 sumResolver : TypeResolver
 sumResolver = MkTypeResolver scalar entry (\_ => Missing) (\_ => Undeclared) (\_, _ => Missing)
@@ -357,7 +357,7 @@ ratesQ : QualName
 ratesQ = qual "Rates"
 
 ratesOver : QualName -> Heading
-ratesOver q = MkHeading [MkAttribute "code" TyText, MkAttribute "rate" TyInt8] Refl
+ratesOver q = MkHeading [MkAttribute (Authored "code") TyText, MkAttribute (Authored "rate") TyInt8] Refl
 
 constantResolver : TypeResolver
 constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constant (\_, _ => Missing)
@@ -436,7 +436,7 @@ failing "Mismatch between: Found h and Missing"
 
 -- DT (d sha256, t text); a linked reference declares d the digest of t, a plain one declares nothing.
 hDT : Heading
-hDT = MkHeading [MkAttribute (userNameLit "d") TySha256, MkAttribute (userNameLit "t") TyText] Refl
+hDT = MkHeading [MkAttribute (Authored (userNameLit "d")) TySha256, MkAttribute (Authored (userNameLit "t")) TyText] Refl
 
 refDT : Bool -> RelRef LogicalTest.hDT
 refDT linked = MkRelRef (qual "DT") hDT (MkNonEmpty (MkNonEmpty 1 []) [])

@@ -368,8 +368,8 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered anchor di
 ||| A column a statement names that the catalogue may not hold (a relation parameter's, an output's): spelled by
 ||| Grizzle.Name's one rule for a column, the rule the catalogue spells its own attributes by (Logical.Build.baseRender),
 ||| never looked up in the catalogue. The checker admitted every such name; one it did not is the pipeline's error.
-columnIdent : UserName -> SqlIdent
-columnIdent u = spell (UserColumn u)
+columnIdent : AttrName -> SqlIdent
+columnIdent u = spell (attrColumn u)
 
 ||| The select list of a region: each output attribute labelled by its name (columnIdent), its term a Spell.
 selectList : CatalogRender -> Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> Heading -> Proj out fs

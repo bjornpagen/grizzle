@@ -84,10 +84,10 @@ relDeps = MkDependencies
   []
 
 HeadItem : Heading
-HeadItem = MkHeading [MkAttribute (userNameLit "id") TyInt8, MkAttribute (userNameLit "sku") TyText, MkAttribute (userNameLit "title") TyText] Refl
+HeadItem = MkHeading [MkAttribute (Authored (userNameLit "id")) TyInt8, MkAttribute (Authored (userNameLit "sku")) TyText, MkAttribute (Authored (userNameLit "title")) TyText] Refl
 
 HeadTag : Heading
-HeadTag = MkHeading [MkAttribute (userNameLit "item") TyInt8, MkAttribute (userNameLit "tid") TyInt8] Refl
+HeadTag = MkHeading [MkAttribute (Authored (userNameLit "item")) TyInt8, MkAttribute (Authored (userNameLit "tid")) TyInt8] Refl
 
 RefItem : RelRef HeadItem
 RefItem = MkRelRef item HeadItem (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 1 []]) []

@@ -542,7 +542,7 @@ indexedRelation s q = case relationNamed s q of
 -- An index's key columns, by name from their heading positions, each with whether it is stored descending.
 indexColumns : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Index -> Outcome (NonEmpty (UserName, Bool))
 indexColumns s r ix@(MkIndex q positions _) =
-  let names = map attributeName (attributes (heading (envOf s) r)) in
+  let names = map (columnName s) (neToList (columns s r)) in
   gatherNe (\i => case indexList (cast i) names of { Found n => Done (n, elem i (descendingOf ix)); Missing => ice (PastItsEnd MColumn (SubjectRelation q)) }) positions
 
 ||| An index's name as CREATE INDEX spells it, the one plan advice names: a planned index's, or a key's index (its

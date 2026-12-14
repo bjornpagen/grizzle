@@ -141,7 +141,7 @@ resolveOffer at c o owner with (lookupMap (o.relation, o.readerRoot, o.principal
                                            (userNameText o.publisher) o.relation)
   _ | Found p with (changedDomains p (neToList o.attributes)) proof fields
     _ | (w :: ws) = Declined (neMap (\x => refuseAt at (PublishedDomainChanged (userNameText o.readerRoot)
-                                   (userNameText o.publisher) o.relation (userNameText x.attributeName))) (MkNonEmpty w ws))
+                                   (userNameText o.publisher) o.relation (attrNameText x.attributeName))) (MkNonEmpty w ws))
     _ | [] = case checkBool (bindsKey p o.binding) of
       IsTrue ok => Accepted (MkResolvedRead o p c owner grant fields ok)
       IsFalse _ => declinedAt at (PublishedKeyUnused (userNameText o.readerRoot) (userNameText o.publisher) o.relation)
@@ -402,7 +402,7 @@ contractOf catalogs e r src =
       where
         go : Nat -> List Attribute -> Nat
         go k [] = k
-        go k (a :: rest) = if userNameText a.attributeName == x then k else go (S k) rest
+        go k (a :: rest) = if attrNameText a.attributeName == x then k else go (S k) rest
 
 -- Every import of one installation resolved: its contracts, or every refusal tagged with its root.
 importsOf : List TargetCatalog -> CheckedInstallation -> Either (List BundleRefusal) (List ImportContract)

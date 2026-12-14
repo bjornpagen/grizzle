@@ -51,7 +51,7 @@ faultsOf : (relation : QualName) -> (heading : Heading) -> (column : String) -> 
 faultsOf relation heading column = MkTermFaults unknown (ComputedNotRowLocal relation column)
   where
     unknown : String -> RefusalKind
-    unknown a = if elem a (map (userNameText . attributeName) (attributes heading))
+    unknown a = if elem a (map (attrNameText . attributeName) (attributes heading))
                   then ComputedNotRowLocal relation column (ReadsComputed a)
                   else UnknownAttribute relation a NoNearest
 
@@ -127,7 +127,7 @@ mutual
 
 -- The names of a heading's columns at positions.
 namesAt : Heading -> List Nat -> List String
-namesAt h ps = concatMap (\p => case indexList p (attributes h) of { Found a => [userNameText (attributeName a)]; Missing => [] }) ps
+namesAt h ps = concatMap (\p => case indexList p (attributes h) of { Found a => [attrNameText (attributeName a)]; Missing => [] }) ps
 
 ||| The columns a computed term reads, each once, in reading order: its generated column's inputs (a write of any of
 ||| them recomputes it).

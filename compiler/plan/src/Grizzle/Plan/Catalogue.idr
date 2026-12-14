@@ -677,7 +677,7 @@ everyFound f (x :: xs) = case f x of
   Missing => Missing
 
 -- Each attribute of `fs` by its name's term, typed at the attribute's type; Missing where a name has none.
-projNamed : (fs : List Attribute) -> (UserName -> Lookup (AnyExpr ctx)) -> Lookup (Proj ctx fs)
+projNamed : (fs : List Attribute) -> (AttrName -> Lookup (AnyExpr ctx)) -> Lookup (Proj ctx fs)
 projNamed [] _ = Found ProjNil
 projNamed (f :: fs) at = case at (attributeName f) of
   Found e => case asTyped (attributeTy f) e of
@@ -696,7 +696,7 @@ data Given : List Heading -> Type where
   ||| A stamp the database fills from its clock's head, its source as the write states it.
   StampFilled : StampFill -> Given ctx
 
-givenOf : (fs : List Attribute) -> Assignment ctx fs -> List (UserName, Given ctx)
+givenOf : (fs : List Attribute) -> Assignment ctx fs -> List (AttrName, Given ctx)
 givenOf [] AssignNil = []
 givenOf (f :: fs) (AssignFrom e rest) = (attributeName f, Written (MkAnyExpr (attributeTy f) e)) :: givenOf fs rest
 givenOf (f :: fs) (AssignChecked e rest) = (attributeName f, CheckedGiven (MkAnyExpr (attributeTy f) e)) :: givenOf fs rest
@@ -738,7 +738,7 @@ record InsertRow (ih : Heading) (th : Heading) where
   given : Proj [ih] (attributes th)
   differs : List (UserName, Expr [ih] TyBool)
   ||| The attributes the caller gives (written from the input, or given and checked): what an identical replay repeats.
-  callerGiven : List UserName
+  callerGiven : List AttrName
 
 -- A projected transaction reading is new on replay even when the caller's rows are
 -- identical. Only the transaction time itself through immutable operations with
@@ -779,20 +779,22 @@ insertRow : (cs : CheckedSchema) -> Decl (envOf cs) KRelation -> (ih : Heading) 
 insertRow cs r ih th asg through = case computedTerms cs r th of
   (sh ** terms) =>
     let gs = givenOf (attributes th) asg
-        starts = ownerStarts cs r in
-    case projNamed (attributes sh) (\n => case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; Found (StampFilled f) => stampAt gs n f; Found NotGiven => lookupAssoc n starts; _ => Missing }) of
+        starts = ownerStarts cs q in
+    case projNamed (attributes sh) (\n => case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; Found (StampFilled f) => stampAt gs n f; Found NotGiven => authoredAssoc n starts; _ => Missing }) of
       Missing => Done Missing
       Found written =>
         let sigma : Subst [sh] [ih]
             sigma = SubstRow written (SubstThin (Drop ThinId))
-            computedAt : UserName -> Lookup (AnyExpr [ih])
-            computedAt n = mapLookup (\(MkAnyExpr t e) => MkAnyExpr t (substExpr sigma e)) (lookupAssoc n (map (\(a, e, _) => (a, e)) terms))
+            computedNamed : AttrName -> Lookup (UserName, AnyExpr [ih])
+            computedNamed n = mapLookup (\(a, MkAnyExpr t e, _) => (a, MkAnyExpr t (substExpr sigma e))) (findFirst (\(a, _, _) => isAuthored a n) terms)
+            computedAt : AttrName -> Lookup (AnyExpr [ih])
+            computedAt n = mapLookup snd (computedNamed n)
             -- an owner's accumulator, its identity, else a computed attribute's term
-            startOr : UserName -> Lookup (AnyExpr [ih])
-            startOr n = case lookupAssoc n starts of { Found e => Found e; Missing => computedAt n }
-            fullAt : UserName -> Lookup (AnyExpr [ih])
+            startOr : AttrName -> Lookup (AnyExpr [ih])
+            startOr n = case authoredAssoc n starts of { Found e => Found e; Missing => computedAt n }
+            fullAt : AttrName -> Lookup (AnyExpr [ih])
             fullAt n = case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; Found (StampFilled f) => stampAt gs n f; Found NotGiven => startOr n; _ => computedAt n }
-            givenAt : UserName -> Lookup (AnyExpr [ih])
+            givenAt : AttrName -> Lookup (AnyExpr [ih])
             givenAt n = case lookupAssoc n gs of
               Found (Written e) => Found e
               Found (CheckedGiven e) => Found e
@@ -801,7 +803,7 @@ insertRow cs r ih th asg through = case computedTerms cs r th of
               Found NotGiven => startOr n
               _ => computedAt n
             checked = concatMap (\(n, g) => case g of { CheckedGiven e => the (List _) [(n, e)]; _ => [] }) gs in
-        Done (case (projNamed (attributes th) fullAt, projNamed (attributes th) givenAt, everyFound (differ computedAt) checked) of
+        Done (case (projNamed (attributes th) fullAt, projNamed (attributes th) givenAt, everyFound (differ computedNamed) checked) of
           (Found full, Found given, Found ds) =>
             Found (MkInsertRow sh written (map (\(a, e, _) => (a, e)) terms) (map (\(a, _, sp) => (a, sp)) terms) full given ds
                      (concatMap (\(n, g) => case g of
@@ -819,22 +821,22 @@ insertRow cs r ih th asg through = case computedTerms cs r th of
     argsOfAny (MkAnyExpr t e :: rest) = let (ts ** as) = argsOfAny rest in (t :: ts ** ArgCons e as)
 
     -- The stamp of attribute `n`: its clock's stamp at the clock key the row's caller-written key columns hold.
-    stampAt : List (UserName, Given [ih]) -> UserName -> StampFill -> Lookup (AnyExpr [ih])
+    stampAt : List (AttrName, Given [ih]) -> AttrName -> StampFill -> Lookup (AnyExpr [ih])
     stampAt gs n (MkStampFill clk key) =
       case (clockKeyOf clk, everyFound (\c => case userName c of
                                    NotUserName _ _ => Missing
-                                   IsUserName u => case lookupAssoc u gs of
+                                   IsUserName u => case lookupAssoc (Authored u) gs of
                                      Found (Written e) => Found e
                                      Found (CheckedGiven e) => Found e
                                      _ => Missing) (neToList key),
             find (\a => attributeName a == n) (attributes th)) of
         (Found k, Found es, Just a) => let (_ ** as) = argsOfAny es in Found (MkAnyExpr (attributeTy a) (EStamp k (attributeTy a) as))
         _ => Missing
-    differ : (UserName -> Lookup (AnyExpr [ih])) -> (UserName, AnyExpr [ih]) -> Lookup (UserName, Expr [ih] TyBool)
-    differ computedAt (n, MkAnyExpr t e) = case computedAt n of
-      Found c => case applyFn (FnCompare CmpNe t) [MkAnyExpr t e, c] of
+    differ : (AttrName -> Lookup (UserName, AnyExpr [ih])) -> (AttrName, AnyExpr [ih]) -> Lookup (UserName, Expr [ih] TyBool)
+    differ computedNamed (n, MkAnyExpr t e) = case computedNamed n of
+      Found (u, c) => case applyFn (FnCompare CmpNe t) [MkAnyExpr t e, c] of
         Found ne => case asTyped TyBool ne of
-          IsTyped b => Found (n, b)
+          IsTyped b => Found (u, b)
           NotTyped _ => Missing
         Missing => Missing
       Missing => Missing
@@ -861,7 +863,7 @@ keyHeadOf ch key =
     Missing => Missing
     Found attrs => case mkHeading attrs of
       AttributeTwice _ => Missing
-      HeadingOk kh => mapLookup (\p => (kh ** p)) (go kh.attributes)
+      HeadingOk kh _ => mapLookup (\p => (kh ** p)) (go kh.attributes)
   where
     go : (fs : List Attribute) -> Lookup (Proj [ch] fs)
     go [] = Found ProjNil
@@ -927,7 +929,7 @@ record ForeignKeyReady where
 
 ||| How an insert meets a stored row of its key: the relation stores nothing beyond its key (a row of the key is the
 ||| submitted row), or the probe of the submitted keys whose stored row differs on some column.
-data ConflictReady = KeyAlone | ReplayProbe ProbeTerm | ReplaceProbe (List1 UserName) ProbeTerm
+data ConflictReady = KeyAlone | ReplayProbe ProbeTerm | ReplaceProbe (List1 AttrName) ProbeTerm
 
 ||| A fold's step, as the advance aggregates it: one per new member (count), or a member column.
 public export
@@ -1052,7 +1054,7 @@ record InsertReady where
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
 ||| deletes them.
-data KeyedKind = SetColumns (List1 UserName) | DeleteRows | DeleteUnderRows
+data KeyedKind = SetColumns (List1 AttrName) | DeleteRows | DeleteUnderRows
 
 ||| An update or delete of a mutable relation by its key, made ready: its input rows ordered by the key (the order the
 ||| stored rows are reached and row-locked in), the key's columns (named alike in the input and the relation), and what
@@ -1066,7 +1068,7 @@ record KeyedReady where
   target : QualName
   input : Heading
   term : Rel [] [] input
-  key : List1 UserName
+  key : List1 AttrName
   kind : KeyedKind
   demands : List SeekDemand
   fact : ChangeFact
@@ -1147,7 +1149,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         stepNames : CheckedFold cs -> List UserName
         stepNames f = stepNamesOf cs f.step
         positionOf : UserName -> Lookup Nat
-        positionOf n = indexWhere (\a => a.attributeName == n) (attributes c.targetHeading)
+        positionOf n = indexWhere (\a => isAuthored n a.attributeName) (attributes c.targetHeading)
         made : Lookup (kh ** Rel [] [] kh) -> Outcome ProbeTerm
         made (Found (kh ** t)) = mapOutcome (MkProbeTerm kh t) (demandsOfRel deps path at t)
         made Missing = Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
@@ -1201,7 +1203,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         spelled : Attribute -> Lookup KeySpelling
         spelled a = case lookupColNamed row.stored (attributeName a) of
           ColFound _ ix => Found (WrittenKey (colPos ix))
-          ColMissing => mapLookup ComputedKey (lookupAssoc (attributeName a) row.computedSql)
+          ColMissing => mapLookup ComputedKey (authoredAssoc (attributeName a) row.computedSql)
 
     -- the submitted keys (as given) whose rows fail the rule
     inputCheck : Atoms [] [] out -> List (Expr out TyBool) -> Subst [c.inputHeading] out
@@ -1229,7 +1231,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
     -- the submitted keys whose stored row differs on some column beyond the key
     -- a replay is identical where every column the caller gives is: a computed column follows them, and the
     -- transaction time is the replay's own
-    replayOf : List UserName -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
+    replayOf : List AttrName -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
     replayOf given arrivals key =
       let others = map fst (filter (\(p, a) => not (elem p key) && elem (attributeName a) given)
                                    (zip (indexes 0 c.targetHeading.attributes) c.targetHeading.attributes))
@@ -1246,7 +1248,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         indexes n (_ :: xs) = n :: indexes (S n) xs
 
     -- A put writes each key once. Its duplicate probe projects the submitted keys as a bag.
-    conflictOf : List UserName -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
+    conflictOf : List AttrName -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
     conflictOf given arrivals key = case siteOf c of
       InsertSite _ => replayOf given arrivals key
       InsertOrSelectSite _ _ => refuseAt at (NotImplemented PlanFirstWriterWins)
@@ -1328,7 +1330,7 @@ keyedReady deps cs at path i fact c op = case (c.guards, c.input) of
                     (demandsOfRel deps path at t)
                 Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
             _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
-    kindOf : List1 UserName -> Outcome KeyedKind
+    kindOf : List1 AttrName -> Outcome KeyedKind
     kindOf names = case op of
       DeleteOf => Done DeleteRows
       DeleteUnderOf => Done DeleteUnderRows
@@ -1545,7 +1547,7 @@ decisionOf deps cs w 1 [MkChange op th target ih
           parent = mkJoin ph (AtomsSnoc AtomsNil (AtomRel ref)) (map (substExpr under) terms)
                      (identityProj {ctx = [ih]} ph) BagHead
           inputKey : Column cs owner -> Lookup Nat
-          inputKey c = indexWhere (\a => a.attributeName == columnName cs c) ih.attributes in
+          inputKey c = indexWhere (\a => isAuthored (columnName cs c) a.attributeName) ih.attributes in
       case everyFound inputKey (neToList (primaryKey cs owner)) of
         Missing => refuseAt w.at (NotImplemented GuardOnUnsubmittedKey)
         Found ks => case keyHeadOf ih ks of
@@ -1788,7 +1790,7 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
   let (gSeeks, rest1) = splitSeeks {xs = groups.demands} ss
       (fSeeks, rest) = splitSeeks {xs = fresh.demands} rest1
       statement = paramSpelling sp WriterClaims params
-      col = catAttribute sp.catalogue
+      col = catAttribute sp.catalogue . Authored
       owner = catTable sp.catalogue fa.owner
       group = map (\(m, o) => (col m, col o)) fa.group
       count = col (head fa.ends).end in
@@ -1817,10 +1819,10 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
     projected (DmlFailed (TermInternal ice)) _ = Internal ice
     projected (DmlFailed _) _ = Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     endOf : EndSpell -> OwnerEnd
-    endOf e = MkOwnerEnd (catAttribute sp.catalogue e.end) (case (e.monoid, e.step) of
+    endOf e = MkOwnerEnd (catAttribute sp.catalogue (Authored e.end)) (case (e.monoid, e.step) of
       (_, StepCounted) => AdvanceCount
-      (MonoidMax, StepValued v) => AdvanceMax (catAttribute sp.catalogue v) e.identity
-      (_, StepValued v) => AdvanceSum (catAttribute sp.catalogue v))
+      (MonoidMax, StepValued v) => AdvanceMax (catAttribute sp.catalogue (Authored v)) e.identity
+      (_, StepValued v) => AdvanceSum (catAttribute sp.catalogue (Authored v)))
 
 planInsert : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
           -> (params : List StmtParam) -> (ir : InsertReady) -> {ws : List SeekDemand} -> Seeks ixp (oneInsertDemands ir ws)

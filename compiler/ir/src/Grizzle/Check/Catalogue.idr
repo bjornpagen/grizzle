@@ -377,6 +377,9 @@ record OverlapKeyed c d where
 record RelEntry (hd : EnvBase) where
   constructor MkRelEntry
   heading : Heading
+  ||| Every attribute named by its author: a stored, derived or imported relation's columns are its author's names, so
+  ||| a column's name is a UserName by this proof (columnName), never a binding row's place.
+  0 authored : AllAuthored (attributes heading)
   ||| The columns that are not computed (PostgreSQL computes a generated column from stored columns only, 42P17).
   stored : Heading
   cols : Cols hd (Arity heading) stored (attributes heading)
@@ -676,9 +679,19 @@ Eq (Column s r) where
 attributeAt : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> Attribute
 attributeAt s (MkColumn r j) = atSlot (attributes (relEntry s r).heading) j
 
+-- The attribute at a slot of an authored list is authored.
+0 authoredAt : AllAuthored as -> (j : Fin (length as)) -> AuthoredAttr (atSlot as j)
+authoredAt (EachThen p _) FZ = p
+authoredAt (EachThen _ ps) (FS j) = authoredAt ps j
+
+-- A column's attribute is authored.
+0 columnAuthored : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> (c : Column s r) -> AuthoredAttr (attributeAt s c)
+columnAuthored s (MkColumn r j) = authoredAt (relEntry s r).authored j
+
+||| A column's name: its author's, by its relation's proof that every column's is (RelEntry.authored).
 export
 columnName : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> UserName
-columnName s c = attributeName (attributeAt s c)
+columnName s c = authoredName (attributeAt s c) (columnAuthored s c)
 
 export
 columnType : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> ScalarTy
@@ -844,7 +857,7 @@ constraintNamed s q = findFirst (\d => declName (envOf s) d == q) (declarations 
 ||| A relation's column by its checked name.
 export
 column : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UserName -> Lookup (Column s r)
-column s r n = mapLookup (MkColumn r) (slotWhere (\a => attributeName a == n) (attributes (relEntry s r).heading))
+column s r n = mapLookup (MkColumn r) (slotWhere (\a => isAuthored n (attributeName a)) (attributes (relEntry s r).heading))
 
 --------------------------------------------------------------------------------
 -- Keys
@@ -1984,11 +1997,23 @@ typeWithin rs f t =
       PatternsAtMost k => cast k <= m.value
       _ => False
 
+-- Attributes each named by its author, the proof erased.
+record AuthoredAttrs where
+  constructor MkAuthoredAttrs
+  attrs : List Attribute
+  0 authored : AllAuthored attrs
+
+-- A heading each of whose attributes its author named, the proof erased.
+record AuthoredHeading where
+  constructor MkAuthoredHeading
+  heading : Heading
+  0 authored : AllAuthored (attributes heading)
+
 -- Attributes of names the checker refuses unless each is an author's name (Missing where one is not).
-attributesNamed : List (String, ScalarTy) -> Lookup (List Attribute)
-attributesNamed [] = Found []
+attributesNamed : List (String, ScalarTy) -> Lookup AuthoredAttrs
+attributesNamed [] = Found (MkAuthoredAttrs [] EachNone)
 attributesNamed ((n, t) :: rest) = case (userName n, attributesNamed rest) of
-  (IsUserName u, Found as) => Found (MkAttribute u t :: as)
+  (IsUserName u, Found (MkAuthoredAttrs as p)) => Found (MkAuthoredAttrs (MkAttribute (Authored u) t :: as) (EachThen IsAuthoredAttr p))
   _ => Missing
 
 -- Attributes with their scalar types, in order; Missing where one's type does not resolve (refused at its node).
@@ -2145,9 +2170,11 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
             Done ty => Found (MkFunctionSig args (ReturnsScalarTy ty))
             _ => Missing
           ReturnsRelation hd _ => case typedAttrs (neToList hd) of
-            Found as => case mapLookup mkHeading (attributesNamed as) of
-              Found (HeadingOk h) => Found (MkFunctionSig args (ReturnsRows h))
-              _ => Missing
+            Found as => case mapLookup (.attrs) (attributesNamed as) of
+              Found named => case mkHeading named of
+                HeadingOk h _ => Found (MkFunctionSig args (ReturnsRows h))
+                AttributeTwice _ => Missing
+              Missing => Missing
             Missing => Missing
 
     -- a constant: a derived relation of a values body, its heading typed, its key the heading's slots, its tuples
@@ -2157,11 +2184,13 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
       Missing => Undeclared
       Found x => let q = MkQualName x.lLayer n.text in case x.lDesc.definition of
         DefinitionDerived _ _ (RelValues hd _ tuples) _ => case typedAttrs (neToList hd) of
-          Found as => case mapLookup mkHeading (attributesNamed as) of
-            Found (HeadingOk h) => case (slotsOf h (definedKey x.lDesc), rowsOf (attributes h) (map vectList tuples)) of
-              (Found ks, Found rows) => IsConstant (MkConstantEntry q h ks rows)
-              _ => NotConstant q
-            _ => NotConstant q
+          Found as => case mapLookup (.attrs) (attributesNamed as) of
+            Found named => case mkHeading named of
+              HeadingOk h _ => case (slotsOf h (definedKey x.lDesc), rowsOf (attributes h) (map vectList tuples)) of
+                (Found ks, Found rows) => IsConstant (MkConstantEntry q h ks rows)
+                _ => NotConstant q
+              AttributeTwice _ => NotConstant q
+            Missing => NotConstant q
           Missing => NotConstant q
         _ => NotConstant q
       where
@@ -2190,13 +2219,13 @@ keysAt hd primary cs rel =
   where
     posOf : NonEmpty String -> Lookup (NonEmpty Nat)
     posOf (MkNonEmpty x xs) =
-      case (slotWhere (\a => userNameText (attributeName a) == x) (attributes hd), posOfList xs) of
+      case (slotWhere (\a => attrNameText (attributeName a) == x) (attributes hd), posOfList xs) of
         (Found j, Found js) => Found (MkNonEmpty (finToNat j) js)
         _ => Missing
       where
         posOfList : List String -> Lookup (List Nat)
         posOfList [] = Found []
-        posOfList (y :: ys) = case (slotWhere (\a => userNameText (attributeName a) == y) (attributes hd), posOfList ys) of
+        posOfList (y :: ys) = case (slotWhere (\a => attrNameText (attributeName a) == y) (attributes hd), posOfList ys) of
           (Found j, Found js) => Found (finToNat j :: js)
           _ => Missing
 
@@ -2224,6 +2253,7 @@ keysAt hd primary cs rel =
 record RelDraft (h : EnvBase) where
   constructor MkRelDraft
   heading : Heading
+  0 authored : AllAuthored (attributes heading)
   stored : Heading
   cols : Cols h (Arity heading) stored (attributes heading)
   inhabited : NonEmpty (Fin (Arity heading))
@@ -2516,7 +2546,7 @@ roleAt h _ rel hd st keys name t at owners _ WritingPosition =
   case owners of
     [] => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (PositionOwnership rel PositionUnowned)) [])
     (_ :: _ :: _) => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (PositionOwnership rel PositionOwnedTwice)) [])
-    [(orderAt, o)] => case slotWhere (\a => userNameText (attributeName a) == name.text) (attributes hd) of
+    [(orderAt, o)] => case slotWhere (\a => attrNameText (attributeName a) == name.text) (attributes hd) of
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel)))
       Found j => case checkPosition rel hd keys (finToNat j) (at ++ [AtKey "writing"]) orderAt o of
         Declined rs => Refused rs
@@ -2540,7 +2570,7 @@ colsOf h n st (a :: as) f =
 
 -- A name's slot in a heading.
 slotOf : (hd : Heading) -> String -> Outcome (Fin (Arity hd))
-slotOf hd n = case slotWhere (\a => userNameText (attributeName a) == n) (attributes hd) of
+slotOf hd n = case slotWhere (\a => attrNameText (attributeName a) == n) (attributes hd) of
   Found j => Done j
   Missing => ice (Missed (LookupMember MAttribute WholeInstallation))
 
@@ -2549,12 +2579,12 @@ slotsOfNames hd (MkNonEmpty x xs) = andThen (slotOf hd x) (\j => mapOutcome (MkN
 
 
 -- A relation's heading from its attributes' names and types (every name an author's name: attributeRefusals refused
--- the others before).
-headingFrom : QualName -> List (Name, ScalarTy) -> Outcome Heading
+-- the others before), each named by its author.
+headingFrom : QualName -> List (Name, ScalarTy) -> Outcome AuthoredHeading
 headingFrom q as = case attributesNamed (map (\(n, t) => (n.text, t)) as) of
   Missing => ice (Unadmitted (AdmittedName (SubjectRelation q)))
-  Found named => case mkHeading named of
-    HeadingOk hd => Done hd
+  Found (MkAuthoredAttrs named p) => case mkHeading named of
+    HeadingOk hd sorted => Done (MkAuthoredHeading hd (headingAuthored p sorted))
     AttributeTwice _ => ice (TwoWhereOne TwiceAttribute (SubjectRelation q))
 
 -- An outcome with refusals after its own.
@@ -2586,13 +2616,13 @@ checkRelation h cx (MkLayered layer p r) =
       in closeWith (concatMap gathered typed <+> refusing keyOutside) $ case asUser src.installation.text of
            Missing => ice (Unadmitted (AdmittedName (SubjectNode (p ++ [AtKey "definition", AtKey "source", AtKey "installation"]))))
            Found inst => andThen (outcomes typed) (\tys =>
-             andThen (headingFrom rel (zipWith (\a, t => (a.name, t.ty)) (neToList hd) tys)) (\hdg =>
-             andThen (colsOf h (Arity hdg) hdg (attributes hdg) (\at => case findFirst (\(a, _) => a.name.text == userNameText (attributeName at)) (zip (neToList hd) tys) of
+             andThen (headingFrom rel (zipWith (\a, t => (a.name, t.ty)) (neToList hd) tys)) (\(MkAuthoredHeading hdg hauth) =>
+             andThen (colsOf h (Arity hdg) hdg (attributes hdg) (\at => case findFirst (\(a, _) => a.name.text == attrNameText (attributeName at)) (zip (neToList hd) tys) of
                         Found (_, t) => Done (t, RReadFromPublisher)
                         Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))) (\cols =>
              andThen (inhabitedOf hdg) (\inh =>
              andThen (slotsOfNames hdg (neMap (\a => a.name.text) hd)) (\written =>
-             mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary
+             mapOutcome (\primary => MkRelDraft hdg hauth hdg cols inh written primary
                                        (RImported (MkImportSource inst (MkQualName (MkSchemaName src.publicationSchema.text) src.publication.text) src.definition)))
                (slotsOfNames hdg (neMap (.text) key)))))))
     DefinitionDerived _ hd body gs =>
@@ -2601,14 +2631,14 @@ checkRelation h cx (MkLayered layer p r) =
       in closeWith (concatMap gathered typed <+> refusing (verdictRefusals v)) $ case v of
              Declined e => Refused e
              Accepted dr => andThen (outcomes typed) (\tys =>
-               andThen (headingFrom rel (zipWith (\a, t => (a.name, t.ty)) (neToList hd) tys)) (\hdg =>
-               andThen (colsOf h (Arity hdg) hdg (attributes hdg) (\at => case findFirst (\(a, _) => a.name.text == userNameText (attributeName at)) (zip (neToList hd) tys) of
+               andThen (headingFrom rel (zipWith (\a, t => (a.name, t.ty)) (neToList hd) tys)) (\(MkAuthoredHeading hdg hauth) =>
+               andThen (colsOf h (Arity hdg) hdg (attributes hdg) (\at => case findFirst (\(a, _) => a.name.text == attrNameText (attributeName at)) (zip (neToList hd) tys) of
                           Found (_, t) => Done (t, RMaintained)
                           Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))) (\cols =>
                andThen (inhabitedOf hdg) (\inh =>
                andThen (slotsOfNames hdg (neMap (\a => a.name.text) hd)) (\written =>
                andThen (bodyReadsAt h cx.declared (p ++ [AtKey "definition", AtKey "body"]) (derivedBodyReads body)) (\reads =>
-               mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary (RDerived dr reads)) (slotsOfNames hdg (neMap (.text) (definedKey r)))))))))
+               mapOutcome (\primary => MkRelDraft hdg hauth hdg cols inh written primary (RDerived dr reads)) (slotsOfNames hdg (neMap (.text) (definedKey r)))))))))
     DefinitionBase key mode attrs =>
       let as = neToList attrs
           kp = p ++ [AtKey "definition", AtKey "key"]
@@ -2632,14 +2662,14 @@ checkRelation h cx (MkLayered layer p r) =
          GatheredIce i => Internal i
          Clear => andThen (outcomes typed) (\tys =>
              let pairs = zip (indexed as) tys in
-             andThen (headingFrom rel (map (\((_, a), t) => (a.name, t.ty)) pairs)) (\hdg =>
+             andThen (headingFrom rel (map (\((_, a), t) => (a.name, t.ty)) pairs)) (\(MkAuthoredHeading hdg hauth) =>
              andThen (headingFrom rel (concatMap (\((_, a), t) => case a.writing of
                                                    WritingComputed _ => []
-                                                   _ => [(a.name, t.ty)]) pairs)) (\st =>
+                                                   _ => [(a.name, t.ty)]) pairs)) (\(MkAuthoredHeading st _) =>
              case keysAt hdg key (map (.lDesc) layerConstraints) r.name.text of
                Missing => orIce (keyed.refusals ++ writings ++ groupRefusals) (Missed (LookupMember MKey (SubjectRelation rel)))
                Found ks =>
-                 let cols = colsOf h (Arity hdg) st (attributes hdg) (\at => case findFirst (\((_, a), _) => a.name.text == userNameText (attributeName at)) pairs of
+                 let cols = colsOf h (Arity hdg) st (attributes hdg) (\at => case findFirst (\((_, a), _) => a.name.text == attrNameText (attributeName at)) pairs of
                               Found ((j, a), t) =>
                                 if null writings
                                   then mapOutcome (\role => (t, role))
@@ -2656,7 +2686,7 @@ checkRelation h cx (MkLayered layer p r) =
                                andThen (inhabitedOf hdg) (\inh =>
                                andThen (slotsOfNames hdg (neMap (\a => a.name.text) attrs)) (\written =>
                                andThen (slotsOfNames hdg (neMap (.text) key)) (\primary =>
-                               mapOutcome (MkRelDraft hdg st cs inh written primary) (definitionOf hdg primary mode))))))))
+                               mapOutcome (MkRelDraft hdg hauth st cs inh written primary) (definitionOf hdg primary mode))))))))
   where
     inhabitedOf : (hd : Heading) -> Outcome (NonEmpty (Fin (Arity hd)))
     inhabitedOf hd = case slotsOf (attributes hd) of
@@ -3234,10 +3264,10 @@ functionSigOf tn x =
          let hp = p ++ [AtKey "returns", AtKey "heading"]
              names = concatMap (\(j, a) => userNameAt (hp ++ [AtIndex j, AtKey "name"]) a.name.text) (neIndexed hd)
          in closeWith (refusing names) (andThen (outcomes (map (typedAt [AtKey "returns", AtKey "heading"]) (neIndexed hd))) (\hs =>
-              case attributesNamed hs of
+              case mapLookup (.attrs) (attributesNamed hs) of
                 Found attrs => case mkHeading attrs of
-                  HeadingOk h => Done (MkFunctionSig as (ReturnsRows h))
-                  AttributeTwice u => Refused (MkNonEmpty (refuseAt hp (DuplicateAttribute q (userNameText u))) [])
+                  HeadingOk h _ => Done (MkFunctionSig as (ReturnsRows h))
+                  AttributeTwice u => Refused (MkNonEmpty (refuseAt hp (DuplicateAttribute q (attrNameText u))) [])
                 Missing => ice (Unadmitted (AdmittedName (SubjectNode hp))))))
 
 -- A lock group, its key typed and its retention checked: an erasable group's identity names a refinement typing exactly
@@ -3428,7 +3458,7 @@ publicationOf h rels sc sums layers root (MkLayered l p pub) =
     slotsOf (S m) = FZ :: map FS (slotsOf m)
 
     named : List Name -> Attribute -> Bool
-    named ns a = any (\n => n.text == userNameText a.attributeName) ns
+    named ns a = any (\n => n.text == attrNameText a.attributeName) ns
 
     slotsIn : (hd : Heading) -> List Name -> List (Fin (Arity hd))
     slotsIn hd ns = filter (\j => named ns (atSlot (attributes hd) j)) (slotsOf (Arity hd))
@@ -3476,7 +3506,7 @@ namedOf xs nm = map (\x => MkNamed (MkQualName x.lLayer (nm x.lDesc).text) x.lPa
 relationsOf : (h : EnvBase) -> List (DecidedAt h) -> List (String, RelDraft h) -> Outcome (Vect h.roster.counts.nRelations (RelEntry h))
 relationsOf h decided drafts =
   andThen (outcomes (map (\(n, d) => andThen (declaredOf h decided n d) (\ks =>
-                                      mapOutcome (\os => MkRelEntry d.heading d.stored d.cols d.inhabited d.written d.primary ks os d.definition)
+                                      mapOutcome (\os => MkRelEntry d.heading d.authored d.stored d.cols d.inhabited d.written d.primary ks os d.definition)
                                                  (overlapKeysOf h decided n d))) drafts))
           (vectOfLength h.roster.counts.nRelations)
 

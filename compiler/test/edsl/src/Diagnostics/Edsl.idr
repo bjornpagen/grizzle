@@ -33,9 +33,9 @@ ItemId = refinement (Str.matchingWithin (regex "^i_[0-9a-z]{1,32}$") 34)
 public export
 ItemH : RelHeading
 ItemH = MkRelHeading (qti "Item")
-  (MkHeading [ MkAttribute (userNameLit "id") (TyRefinement (qti "ItemId"))
-  , MkAttribute (userNameLit "stamped") TyTimestamp
-  , MkAttribute (userNameLit "title") TyText ] Refl)
+  (MkHeading [ MkAttribute (Authored (userNameLit "id")) (TyRefinement (qti "ItemId"))
+  , MkAttribute (Authored (userNameLit "stamped")) TyTimestamp
+  , MkAttribute (Authored (userNameLit "title")) TyText ] Refl)
 
 itemRow : Row (InTuple ItemH) ItemH
 itemRow = TupleRow
@@ -98,7 +98,7 @@ failing "is not in Unicode Normalization Form C"
 -- Rules: each runs in a scope of its own, so a variable stands only in the rule that declares it.
 
 OutH : RelHeading
-OutH = MkRelHeading (qti "out") (MkHeading [MkAttribute (userNameLit "id") (TyRefinement (qti "ItemId"))] Refl)
+OutH = MkRelHeading (qti "out") (MkHeading [MkAttribute (Authored (userNameLit "id")) (TyRefinement (qti "ItemId"))] Refl)
 
 ownVariable : Rule NoParams OutH
 ownVariable = rule OutH (\_ => do

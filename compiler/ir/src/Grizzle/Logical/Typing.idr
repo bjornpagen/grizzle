@@ -387,23 +387,12 @@ valueName = MkUserName "value" Refl
 ||| The heading of a refinement's checked value: one attribute, `value`, at its base type.
 public export
 valueHeading : ScalarTy -> Heading
-valueHeading base = MkHeading [MkAttribute valueName base] Refl
+valueHeading base = MkHeading [MkAttribute (Authored valueName) base] Refl
 
 ||| An attribute's name as the description spells it, as an author's name (the checker refused every other spelling).
 export
 attrName : String -> Outcome UserName
 attrName a = case userName a of
-  IsUserName u => Done u
-  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
-
-||| The j-th attribute of atom i as the binding row of a rule's atoms names it, `a<i>_<j>`: positions, never the
-||| author's text, so no attribute name, however long, lengthens it (an author's 62-byte attribute made `a<i>_<name>`
-||| pass PostgreSQL's 63 bytes, an internal error). Distinct for distinct (i, j): the underscore ends i's digits. Its
-||| text is 3 bytes plus the digits of i and j, so it fits unless the rule holds an atom or an attribute past 10^29;
-||| the decider's other arm is that unreachable case (Idris proves nothing of a String built at run time).
-export
-bindingName : (atom : Nat) -> (position : Nat) -> Outcome UserName
-bindingName i j = case userName ("a" ++ show i ++ "_" ++ show j) of
   IsUserName u => Done u
   NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
 
@@ -648,7 +637,7 @@ valueAt _ t (ValueBoolean b) = fitting t (UBool b)
 
 -- The attribute of a row of the context, by name.
 export
-colAt : (ctx : List Heading) -> Nat -> UserName -> Outcome (AnyExpr ctx)
+colAt : (ctx : List Heading) -> Nat -> AttrName -> Outcome (AnyExpr ctx)
 colAt ctx row a = case lookupRow ctx row of
   RowMissing => ice (PastItsEnd MRow WholeInstallation)
   RowFound h r => case lookupColNamed h a of
@@ -658,7 +647,7 @@ colAt ctx row a = case lookupRow ctx row of
 ||| The attribute of a row of the context, by its name as the description spells it.
 export
 colNamedAt : (ctx : List Heading) -> Nat -> String -> Outcome (AnyExpr ctx)
-colNamedAt ctx row a = andThen (attrName a) (colAt ctx row)
+colNamedAt ctx row a = andThen (attrName a) (colAt ctx row . Authored)
 
 ||| Atom i's attribute a, and its position j in the atom's heading: refused at the term's node when the rule has no
 ||| atom i, or its atom (the relation it reads) lacks the attribute.
@@ -673,7 +662,7 @@ atomAttr env hs i a = case indexList i hs of
   where
     positionOf : UserName -> Nat -> List Attribute -> Lookup Nat
     positionOf _ _ [] = Missing
-    positionOf u j (f :: fs) = if attributeName f == u then Found j else positionOf u (S j) fs
+    positionOf u j (f :: fs) = if isAuthored u (attributeName f) then Found j else positionOf u (S j) fs
 
 export
 attrRef : TermEnv -> (ctx : List Heading) -> Nat -> String -> Outcome (AnyExpr ctx)
@@ -684,13 +673,13 @@ attrRef env ctx i a = case env.context of
     -- atom i of the innermost scope holding it; a leaf past a scope's atoms reads the scope beyond, that many fewer
     at : AttrAt -> Nat -> Outcome (AnyExpr ctx)
     at (RegionAtoms n b hs beyond) j = case (j < n, beyond) of
-      (False, NoAtoms) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus n j) 1) u)
+      (False, NoAtoms) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus n j) 1) (Authored u))
       (False, _) => at beyond (minus j n)
-      (True, _) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus n j) 1) u)
+      (True, _) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus n j) 1) (Authored u))
     at (BindingRow row hs beyond) j = case (j < length hs, beyond) of
-      (False, NoAtoms) => andThen (atomAttr env hs j a) (\(_, c) => andThen (bindingName j c) (colAt ctx row))
+      (False, NoAtoms) => andThen (atomAttr env hs j a) (\(_, c) => colAt ctx row (Positional j c))
       (False, _) => at beyond (minus j (length hs))
-      (True, _) => andThen (atomAttr env hs j a) (\(_, c) => andThen (bindingName j c) (colAt ctx row))
+      (True, _) => andThen (atomAttr env hs j a) (\(_, c) => colAt ctx row (Positional j c))
     at NoAtoms _ = foreign env ReadsRuleTerm
 
 
@@ -828,7 +817,7 @@ constantNamed env r = case env.resolver.constantOf r of
 export
 slotNamed : (fs : List Attribute) -> Name -> Lookup (Fin (length fs))
 slotNamed [] _ = Missing
-slotNamed (f :: fs) a = if userNameText (attributeName f) == a.text then Found FZ else mapLookup FS (slotNamed fs a)
+slotNamed (f :: fs) a = if attrNameText (attributeName f) == a.text then Found FZ else mapLookup FS (slotNamed fs a)
 
 -- Whether a lookup's key is the key attributes, in the key's order, of one atom of the rule over the constant itself:
 -- that atom's tuple is the key's, so the key is held.
@@ -840,7 +829,7 @@ boundByAtom env c (MkNonEmpty x xs) = case x of
     sameAtom : Nat -> List ExprDesc -> List (Fin (length (attributes c.heading))) -> Bool
     sameAtom _ [] [] = True
     sameAtom i (ExprAttribute j n :: rest) (k :: ks) =
-      i == j.value && n.text == userNameText (attributeName (index' (attributes c.heading) k)) && sameAtom i rest ks
+      i == j.value && n.text == attrNameText (attributeName (index' (attributes c.heading) k)) && sameAtom i rest ks
     sameAtom _ _ _ = False
     atomsOf : AttrAt -> List (QualName, Heading)
     atomsOf (RegionAtoms _ _ hs _) = hs
@@ -1050,7 +1039,7 @@ mutual
       andThen (keyTerms env ctx c k0 ks0) (\ks =>
         mapOutcome (Typed . MkAnyExpr TyBool) (constantHolds ks c.tuples)))
   inferRaw env ctx ExprValue = case env.value of
-    Found row => mapOutcome Typed (colAt ctx row valueName)
+    Found row => mapOutcome Typed (colAt ctx row (Authored valueName))
     Missing => case env.context of
       OnRow _ RowScope faults => refuse env (faults.foreignLeaf ReadsRefinementValue)
       OnRow _ StoredRowScope faults => refuse env (faults.foreignLeaf ReadsRefinementValue)
@@ -1067,7 +1056,7 @@ mutual
     Found row => case env.context of
       InProgram _ => mapOutcome Typed (colNamedAt ctx row a)
       OnRow _ _ faults => case lookupRow ctx row of
-        RowFound h _ => if elem a (map (userNameText . attributeName) (attributes h)) then mapOutcome Typed (colNamedAt ctx row a)
+        RowFound h _ => if elem a (map (attrNameText . attributeName) (attributes h)) then mapOutcome Typed (colNamedAt ctx row a)
                         else refuse (under env [AtKey "attribute"]) (faults.unknownAttribute a)
         RowMissing => ice (PastItsEnd MRow (SubjectNode env.at))
     Missing => case env.context of

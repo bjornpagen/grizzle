@@ -46,9 +46,9 @@ import Grizzle.Analysis.Delta
 export
 data Attrs : Type where
   AllAttrs : Attrs
-  SomeAttrs : (ascending : List UserName) -> Attrs
+  SomeAttrs : (ascending : List AttrName) -> Attrs
 
-insertAsc : UserName -> List UserName -> List UserName
+insertAsc : AttrName -> List AttrName -> List AttrName
 insertAsc x [] = [x]
 insertAsc x (y :: ys) =
   if x < y then x :: y :: ys
@@ -57,7 +57,7 @@ insertAsc x (y :: ys) =
 
 ||| The attribute set of these names, held ascending without repeats.
 export
-attrs : List UserName -> Attrs
+attrs : List AttrName -> Attrs
 attrs xs = SomeAttrs (foldr insertAsc [] xs)
 
 ||| The attributes at these positions of a heading. Every position a catalogue states is one its heading holds; one past
@@ -66,7 +66,7 @@ export
 attrsAt : Heading -> List Nat -> Attrs
 attrsAt h ns = named [] ns
   where
-    named : List UserName -> List Nat -> Attrs
+    named : List AttrName -> List Nat -> Attrs
     named acc [] = attrs acc
     named acc (n :: rest) = case indexList n h.attributes of
       Found a => named (attributeName a :: acc) rest
@@ -93,7 +93,7 @@ attrsEmpty AllAttrs = False
 attrsEmpty (SomeAttrs []) = True
 attrsEmpty (SomeAttrs (_ :: _)) = False
 
-meetAsc : List UserName -> List UserName -> Bool
+meetAsc : List AttrName -> List AttrName -> Bool
 meetAsc [] _ = False
 meetAsc (_ :: _) [] = False
 meetAsc (x :: xs) (y :: ys) =
@@ -641,7 +641,7 @@ pathJson d = JObject [("kind", JInt (cast (declKindIndex d.declKind))), ("name",
 
 attrsJson : Attrs -> Json
 attrsJson AllAttrs = tagged "all" []
-attrsJson (SomeAttrs xs) = tagged "some" [("names", JArray (map (JString . userNameText) xs))]
+attrsJson (SomeAttrs xs) = tagged "some" [("names", JArray (map (JString . attrNameText) xs))]
 
 relJson : RelRef -> Json
 relJson r = qualJson r.relName
@@ -811,7 +811,7 @@ readAttrs j = readThen (field "kind" Found j) pick
   where
     pick : Json -> Lookup Attrs
     pick (JString "all") = Found AllAttrs
-    pick (JString "some") = mapLookup attrs (field "names" (readEach readUserName) j)
+    pick (JString "some") = mapLookup (attrs . map Authored) (field "names" (readEach readUserName) j)
     pick _ = Missing
 
 readRel : Json -> Lookup RelRef
@@ -1278,7 +1278,7 @@ inputTerm (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (projAt 
   SourceParam p => Found (KeyParam p)
   SourceClaim c => Found (claimKey c)
   SourceCol r c => case atomAtRow atoms r of
-    AtomRows (RowsOfParam p) hd => Found (KeyBatchField p (userNameText (attributeName (colAttribute hd c))))
+    AtomRows (RowsOfParam p) hd => Found (KeyBatchField p (attrNameText (attributeName (colAttribute hd c))))
     -- a nested read's parent rows feed no write
     AtomRows RowsOfParent _ => Missing
     AtomRel _ => Missing
@@ -1314,7 +1314,7 @@ keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
   SourceParam p => Found (KeyParam p)
   SourceClaim cl => Found (claimKey cl)
   SourceCol r col => case rows of
-    BySplitRead n => Found (KeyFromRead n (userNameText (attributeName (colAttribute c.inputHeading (onlyRowCol r col)))))
+    BySplitRead n => Found (KeyFromRead n (attrNameText (attributeName (colAttribute c.inputHeading (onlyRowCol r col)))))
     ByInput => inputTerm c.input (onlyRowCol r col)
   SourceOther => Missing
 

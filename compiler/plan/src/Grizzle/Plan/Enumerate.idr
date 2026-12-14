@@ -531,8 +531,8 @@ findFin p (x :: xs) = if p x then Found FZ else mapLookup FS (findFin p xs)
 public export
 data FenceRefusal : Type where
   NoAccessInsideFence : Nat -> FenceRefusal
-  ExposedTwice : UserName -> FenceRefusal
-  ExposedUnnamed : Bits32 -> UserName -> FenceRefusal
+  ExposedTwice : AttrName -> FenceRefusal
+  ExposedUnnamed : Bits32 -> AttrName -> FenceRefusal
   UnclusteredRelation : Nat -> FenceRefusal
   OutsideItsCluster : Nat -> FenceRefusal
   FencingStalled : Nat -> FenceRefusal
@@ -621,8 +621,8 @@ exposedAttributes : RegionRel ip fv n -> Either FenceRefusal (List Attribute)
 exposedAttributes rr = traverse (\(col, at) => named (fst col).occNumber at) (zip rr.columns rr.heading.attributes)
   where
     named : Bits32 -> Attribute -> Either FenceRefusal Attribute
-    named occ at = case userName ("o" ++ show occ ++ "_" ++ userNameText at.attributeName) of
-      IsUserName u => Right (MkAttribute u at.attributeTy)
+    named occ at = case userName ("o" ++ show occ ++ "_" ++ attrNameText at.attributeName) of
+      IsUserName u => Right (MkAttribute (Authored u) at.attributeTy)
       NotUserName _ _ => Left (ExposedUnnamed occ at.attributeName)
 
 ||| A cluster made a fence: the fence, its relation in the parent, and the predicates of the boundary edges a lateral
@@ -683,10 +683,10 @@ buildFence : {n, m, k, lv : Nat} -> JoinRegion ip fv n -> List (Cluster n) -> Ve
 buildFence r cl cs lift nm ms =
   case traverse innerRel ms of
     Left why => Left why
-    Right rels => case map (mkHeading . concat) (traverse exposedAttributes (toList rels)) of
+    Right rels => case map (\as => (as ** mkHeading as)) (map concat (traverse exposedAttributes (toList rels))) of
      Left why => Left why
-     Right (AttributeTwice name) => Left (ExposedTwice name)
-     Right (HeadingOk heading) =>
+     Right (_ ** AttributeTwice name) => Left (ExposedTwice name)
+     Right (_ ** HeadingOk heading _) =>
       case ( traverse (reEdge into (restrictTo ms)) within
            , traverse (\l => map (MkLocalPred l.pred) (into l.rel)) (filter (\l => member l.rel c) r.locals)
            , lateralLocals ) of

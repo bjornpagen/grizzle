@@ -203,7 +203,7 @@ changeWithin s cs v c = case relationNamed cs rel of
   Found r => mapOutcome fst (both (bySite r (siteOf c)) (allOf [assignmentCalls s (assignment c), noCascade s cs r]))
   where
     heading : List String
-    heading = map (userNameText . attributeName) (attributes (targetHeading c))
+    heading = map (attrNameText . attributeName) (attributes (targetHeading c))
     rel : QualName
     rel = relRefName (target c)
     bySite : Decl (envOf cs) KRelation -> WriteSite -> Outcome (List Touch)
@@ -212,9 +212,9 @@ changeWithin s cs v c = case relationNamed cs rel of
     -- DO SELECT returns the stored row: Access.ErrorChannel decides that every attribute of it is in view.
     bySite r (InsertOrSelectSite _ _) = mapOutcome (\(_, reads) => TouchInsert rel :: reads)
       (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v r heading))
-    bySite _ (PutSite _ _ set0) = let set = map userNameText set0 in mapOutcome (const [TouchInsert rel, TouchUpdate rel set])
+    bySite _ (PutSite _ _ set0) = let set = map attrNameText set0 in mapOutcome (const [TouchInsert rel, TouchUpdate rel set])
       (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel set, readsWhole s v rel heading])
-    bySite _ (UpdateSite _ set0 _) = let set = map userNameText set0 in mapOutcome (const [TouchUpdate rel set]) (allOf [updateWithin s v rel set, readsWhole s v rel heading])
+    bySite _ (UpdateSite _ set0 _) = let set = map attrNameText set0 in mapOutcome (const [TouchUpdate rel set]) (allOf [updateWithin s v rel set, readsWhole s v rel heading])
     bySite _ (DeleteSite _ _) = mapOutcome (const [TouchDelete rel]) (allOf [deleteWithin s v rel, readsWhole s v rel heading])
 
 ||| Proves what a write's caller sees and what it changes, every refusal gathered.

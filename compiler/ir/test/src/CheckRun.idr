@@ -70,13 +70,13 @@ names = case (un "metis", un "qti", un "reader", un "writer") of
 
 -- No publication when the heading names an attribute twice (the fixture's does not).
 publications : Names -> ScalarTy -> List PublishedRelation
-publications ns titleTy = case mkHeading [MkAttribute (userNameLit "id") TyText, MkAttribute (userNameLit "title") titleTy] of
-  HeadingOk hd => [Publish ns.metis ns.reader (sha256 emptyBytes) (MkRelRef itemName hd (MkNonEmpty (MkNonEmpty 0 []) []) [])]
+publications ns titleTy = case mkHeading [MkAttribute (Authored (userNameLit "id")) TyText, MkAttribute (Authored (userNameLit "title")) titleTy] of
+  HeadingOk hd _ => [Publish ns.metis ns.reader (sha256 emptyBytes) (MkRelRef itemName hd (MkNonEmpty (MkNonEmpty 0 []) []) [])]
   AttributeTwice _ => []
 
 readTitle : Names -> Occurrence
 readTitle ns = MkOccurrence (MkDeclPath DeclQuery (MkQualName (MkSchemaName "metis") "titles")) ns.metis ns.reader
-                 ns.qti itemName (MkNonEmpty (MkAttribute (userNameLit "title") TyText) []) UnkeyedScan
+                 ns.qti itemName (MkNonEmpty (MkAttribute (Authored (userNameLit "title")) TyText) []) UnkeyedScan
 
 -- The read resolved against a publisher's catalog of these offers (False when the offers repeat, which the fixture's
 -- do not).
@@ -122,12 +122,12 @@ publishedChecks = case names of
     , ("a principal the relation is not published to is refused",
         resolvedBy ns.qti v1 ({ principal := ns.writer } read) (refusedWith isNotRecipient))
     , ("a read binding no key of the publication is refused",
-        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (userNameLit "title") TyText) []) } read) (not . resolves))
-    , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (userNameLit "id") TyText) []) } read) resolves)
+        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (Authored (userNameLit "title")) TyText) []) } read) (not . resolves))
+    , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (Authored (userNameLit "id")) TyText) []) } read) resolves)
     , ("the right key name at a different domain is refused",
-        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (userNameLit "id") TyInt8) []) } read) (not . resolves))
+        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (Authored (userNameLit "id")) TyInt8) []) } read) (not . resolves))
     , ("a repeated key column cannot stand for one occurrence",
-        let k = MkAttribute (userNameLit "id") TyText in
+        let k = MkAttribute (Authored (userNameLit "id")) TyText in
         resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty k [k]) } read) (not . resolves))
     , ("the same publication granted to another principal cannot witness this projection",
         case v1 of

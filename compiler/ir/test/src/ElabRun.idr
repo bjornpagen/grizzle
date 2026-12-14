@@ -24,17 +24,6 @@ import Grizzle.UserName
 
 %default total
 
--- Control: the binding row's name of atom 1's attribute at position 0, minted from positions alone.
-slotOfPosition : Outcome UserName
-slotOfPosition = bindingName 1 0
-
--- bug B23 (control slotOfPosition): a synthesized row name built from the author's attribute, `a<i>_<attr>`, passed
--- PostgreSQL's 63 bytes for a 62-byte attribute and reached an internal error; the minter takes positions, so the
--- author's name is no argument it accepts.
-failing "Mismatch between: UserName and Nat"
-  slotOfAuthorText : Outcome UserName
-  slotOfAuthorText = bindingName 1 (userNameLit "title")
-
 -- The fixture's selection conjunct as the canonical description writes it.
 conjunct : String
 conjunct = "{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"tag\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"kind\":\"param\",\"name\":\"tag\"}}"
@@ -209,6 +198,16 @@ correlatedOverParam n =
   . replaceFirst "\"params\":[{\"name\":\"tag\",\"type\""
       ("\"params\":[{\"name\":\"rows\",\"type\":{\"heading\":[{\"name\":\"" ++ nameOf n 'r' ++ "\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"relation\"}},{\"name\":\"tag\",\"type\"")
 
+-- Bug B23's program, run: the correlated rule above, its scalar parameter named `a0_1` and its relation parameter's
+-- attribute `a2_0`, the texts the binding row once gave atom 0's column 1 and atom 2's column 0 (a parameter `a0_1`
+-- beside them in one heading reached headingNamed's internal error). A binding row's columns are places, never
+-- authors' names, so the rule is admitted.
+correlatedNamedLikeBinding : String -> String
+correlatedNamedLikeBinding =
+  replaceFirst "{\"name\":\"tag\",\"type\"" "{\"name\":\"a0_1\",\"type\""
+  . replaceFirst ("\"name\":\"" ++ nameOf 1 'r' ++ "\"") "\"name\":\"a2_0\""
+  . correlatedOverParam 1
+
 -- A derived relation Lowered projecting lowerAscii(slug), slug of the refinement Slug over text: lowerAscii takes a
 -- text, and a refinement only narrows its base, so it applies at the base.
 refinedTextFn : String
@@ -282,7 +281,9 @@ editCases =
       Missing)
   , ("a correlated rule over a relation parameter with a 62-byte attribute is admitted (its binding row names positions, never an ICE)",
       correlatedOverParam 62, Missing)
-  , ("control: the same rule over a 1-byte attribute is admitted", correlatedOverParam 1, Missing) ]
+  , ("control: the same rule over a 1-byte attribute is admitted", correlatedOverParam 1, Missing)
+  , ("a correlated rule whose parameter is named a0_1 and whose relation parameter's attribute is named a2_0 is admitted (binding columns are places, never authors' names; B23)",
+      correlatedNamedLikeBinding, Missing) ]
 
 ||| Each case's answer checked against its expectation; True when every one holds.
 export covering

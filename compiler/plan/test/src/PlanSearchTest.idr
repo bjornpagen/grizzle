@@ -40,7 +40,7 @@ qn : Nat -> QualName
 qn i = MkQualName (MkSchemaName "s") ("t" ++ show i)
 
 headingOf : Nat -> Heading
-headingOf i = MkHeading [MkAttribute (userNameLit "a") TyInt8] Refl
+headingOf i = MkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8] Refl
 
 ||| Table i's occurrence.
 occOf : Nat -> OccId

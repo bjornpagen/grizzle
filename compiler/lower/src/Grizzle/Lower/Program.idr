@@ -292,7 +292,7 @@ claimWireOf env c = andThen (wireOf env [] (MkWireType (claimType c) NoByteBound
 ||| A heading's wires, in the heading's order, each attribute's from the wire facts its admission recorded beside it (a
 ||| computed column's none: its type's alone, a text bounded by varlena only).
 headingWires : WireEnv -> JsonPath -> List (Attribute, WireFacts) -> Outcome (List (PropKey, Wire))
-headingWires env at aws = traverseO (\aw => mapOutcome (\w => (propKey (userNameText (fst aw).attributeName), w)) (wireOf env at (attributeWire aw))) aws
+headingWires env at aws = traverseO (\aw => mapOutcome (\w => (propKey (attrNameText (fst aw).attributeName), w)) (wireOf env at (attributeWire aw))) aws
 
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -427,7 +427,7 @@ rootParamsOf ms own ps = traverseO one (runsOf ps)
     one (BoundRun n names) = case memberAt ms n of
       Found i => case index' ms i of
         RowsInput _ fs =>
-          if map (keyText . fst) fs == map (userNameText . fst) (forget names) then Done (FromInput i)
+          if map (keyText . fst) fs == map (attrNameText . fst) (forget names) then Done (FromInput i)
           else ice (LengthsDiffer PairFieldArrays WholeInstallation)
         FieldInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
@@ -523,8 +523,7 @@ lowerRead cs admitted env root cr pr =
       (OutNode h _, Found q) =>
         andThen (inputOf env r.readAt (queryParamWires q)) (\members =>
         andThen (headingWires env r.readAt (queryResultWires q)) (\outs =>
-        andThen (gateOf r.readGates) (\gate =>
-          let cols = map (\a => MkColumn (userNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) h.attributes
+          let cols = map (\a => MkColumn (attrNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) h.attributes
               roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr)))
               imports = any (\o => case o.owner of { Imported _ => True; _ => False }) (readOccurrences pr) in
           case readPage pr of
@@ -573,7 +572,7 @@ lowerRead cs admitted env root cr pr =
     childrenOf ms (MkPlannedChild name card _ positions ps printed _ hd _ grand :: rest) =
       let ns = sqlNamesOf root env.codebook
           cols = MkColumn (identText nestOrdinal) (sqlTypeOf ns TyInt8)
-                   :: map (\a => MkColumn (userNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) hd.attributes in
+                   :: map (\a => MkColumn (attrNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) hd.attributes in
       andThen (preparedFor ms cols (childRoot positions) ps printed.statement printed.advice) (\prepared =>
       andThen (headingWires env (readIR pr).readAt (map (\a => (a, NoWireFacts)) hd.attributes)) (\out =>
       andThen (childrenOf ms grand) (\kids =>
@@ -584,7 +583,7 @@ lowerRead cs admitted env root cr pr =
     cursorWires outs (c ::: cs) = andThen (one c) (\w => mapOutcome (w :::) (traverseO one cs))
       where
         one : Attribute -> Outcome (PropKey, ScalarWire)
-        one a = case findFirst (\kw => keyText (fst kw) == userNameText a.attributeName) outs of
+        one a = case findFirst (\kw => keyText (fst kw) == attrNameText a.attributeName) outs of
           Found (k, w) => case readScalar w of
             IsScalar sw => Done (k, sw)
             NotScalar kind => notYet (readIR pr).readAt (PageOrderOfNonScalar kind)
@@ -888,7 +887,7 @@ signatureOf cs ns ps reads =
   mapOutcome (\ins => MkSignature ins [] (\q => mapLookup (refinementBaseTy cs) (refinementNamed cs q)) ns reads)
     (traverseO one (runsOf ps))
   where
-    tyOf : String -> UserName -> Outcome ScalarTy
+    tyOf : String -> AttrName -> Outcome ScalarTy
     tyOf n f = case findFirst (\(_, p) => case p of { (RowsField m a ** _) => m == n && a.attributeName == f; _ => False }) ps of
       Found (_, (RowsField _ a ** _)) => Done a.attributeTy
       _ => ice (Missed (LookupMember MField WholeInstallation))
@@ -903,7 +902,7 @@ signatureOf cs ns ps reads =
     one (BoundRun n (f ::: fs)) =
       andThen (field f) (\x => mapOutcome (\xs => (n, RowsArrays (x ::: xs))) (traverseO field fs))
       where
-        field : (UserName, SqlIdent) -> Outcome (Attribute, SqlIdent)
+        field : (AttrName, SqlIdent) -> Outcome (Attribute, SqlIdent)
         field (g, v) = mapOutcome (\t => (MkAttribute g t, v)) (tyOf n g)
 
 ||| The founding after a change into a write-once group's member (Lower.Founding): its statements, run right after the
@@ -1021,7 +1020,7 @@ lowerWrite cs admitted env root cr rs advice rp w =
       andThen (rootParamsOf ms wholeRoot (sentOf rb.params)) (\rps =>
       andThen (withinLimits at (StmtSelect rb.statement)) (\_ =>
         let stmt = mkStmt rb.statement (advisedByPlan rb.advice) (map (stmtParamType ns) sent)
-                     (map (\a => MkColumn (userNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) rb.head.attributes) in
+                     (map (\a => MkColumn (attrNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) rb.head.attributes) in
         mapOutcome (\prep => MkReadBackSpec (propKey (userNameText rb.name)) prep outs) (preparedOf stmt ms rps)))))
 
     perRole : {args : Nat} -> (members : List InputMember) -> List (RootParam (length members) WholeInput)
@@ -1256,7 +1255,7 @@ importViewsOf cs b =
     -- the publisher's index of the publication's declared key the contract binds
     keyIndexOf : ImportContract -> Outcome QualIdent
     keyIndexOf k =
-      let bound = map (\a => userNameText a.attributeName) (neToList (contractBinding k)) in
+      let bound = map (\a => attrNameText a.attributeName) (neToList (contractBinding k)) in
       case findFirst (\m => fst m == contractPublisher k) b.members of
         Missing => ice (Missed (LookupMember MInstallation WholeInstallation))
         Found (_, pi) =>

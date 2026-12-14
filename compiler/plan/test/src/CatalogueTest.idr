@@ -188,8 +188,8 @@ occurrenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++
 
 paramText : StmtParam -> String
 paramText (ScalarArg n _) = n
-paramText (RowsField n a) = n ++ "." ++ userNameText a.attributeName
-paramText (SplitColumn k a) = show k ++ "." ++ userNameText a.attributeName
+paramText (RowsField n a) = n ++ "." ++ attrNameText a.attributeName
+paramText (SplitColumn k a) = show k ++ "." ++ attrNameText a.attributeName
 paramText (PageArg PageRows) = "page.rows"
 paramText (PageArg (AnchorPart i _)) = "page.anchor." ++ show i
 
@@ -200,7 +200,7 @@ readsOf names = map (\r => MkRead (case readRef r of MkProgramRef (MkDeclPath _ 
                             (case readPage r of
                                NoPage => []
                                KeysetPage a cursor => [MkAfterFacts (printSelect (afterStatement a)) (map paramText (afterParams a))
-                                                         (planFacts (afterPlan a)) (map (\c => userNameText c.attributeName) (forget cursor))]))
+                                                         (planFacts (afterPlan a)) (map (\c => attrNameText c.attributeName) (forget cursor))]))
 
 -- The installation's index names, as the plan carries them.
 record Planned where
@@ -600,11 +600,11 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
             [_] => []
             _ => ["Review's one native foreign key is not found"])
           Missing => ["probe.desc declares no Review"])
-    ++ (case paramAt [RowsField "rows" (MkAttribute (userNameLit "sku") TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
+    ++ (case paramAt [RowsField "rows" (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
           Internal _ => []
           Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
           Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
-    ++ (case paramAt [RowsField "rows" (MkAttribute (userNameLit "sku") TyInt4), ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyInt4) of
+    ++ (case paramAt [RowsField "rows" (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] "n" (ParamScalar TyInt4) of
           Done e => if printExpr e == "$2" then [] else ["the scalar parameter n spells " ++ printExpr e ++ ", not $2"]
           _ => ["the bound scalar parameter n is not spelled"])
     ++ (case paramAt [ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyText) of
@@ -615,7 +615,7 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
               Internal _ => []
               Done es => ["an unbound relation parameter spells " ++ show (map printExpr (forget es)) ++ ", not an internal error"]
               Refused _ => ["an unbound relation parameter is refused, not an internal error"])
-            ++ (case paramAt [RowsField "rows" (MkAttribute (userNameLit "sku") TyInt8)] (ByName "rows") (ParamRows (heading (envOf cs) r)) of
+            ++ (case paramAt [RowsField "rows" (MkAttribute (Authored (userNameLit "sku")) TyInt8)] (ByName "rows") (ParamRows (heading (envOf cs) r)) of
               Internal _ => []
               _ => ["a relation parameter read at another heading than its fields' is spelled, not an internal error"])
             ++ (case paramAt (map (RowsField "rows") (heading (envOf cs) r).attributes) (ByName "rows") (ParamRows (heading (envOf cs) r)) of

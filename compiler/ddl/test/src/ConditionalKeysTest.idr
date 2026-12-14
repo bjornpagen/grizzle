@@ -47,7 +47,7 @@ description left right =
 
 -- Ask the closure whether a projection onto this column needs duplicate elimination.
 agrees : Heading -> Facts q at -> UserName -> Bool -> Bool
-agrees hd fs name expected = case lookupColNamed hd name of
+agrees hd fs name expected = case lookupColNamed hd (Authored name) of
   ColMissing => False
   ColFound _ col => case viewTermIn fs (ViewSlot 0 (colPos col)) of
     NotInRegion => False

@@ -164,7 +164,7 @@ importedScans pg text = case decodeInputBytes (bytesFromUtf8 text) of
 
 -- A read of one row projecting the transaction time as `now`.
 nowHeading : Heading
-nowHeading = MkHeading [MkAttribute (userNameLit "now") TyTimestamp] Refl
+nowHeading = MkHeading [MkAttribute (Authored (userNameLit "now")) TyTimestamp] Refl
 
 nowRead : ReadIR
 nowRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "nowRead")) [] One []
@@ -224,7 +224,7 @@ withCopies =
 
 -- A read of the rows echo(t) returns for a parameter t, on the e2e fixture declaring echo at the given volatility.
 echo : Heading
-echo = MkHeading [MkAttribute (userNameLit "t") TyText] Refl
+echo = MkHeading [MkAttribute (Authored (userNameLit "t")) TyText] Refl
 
 echoRead : ReadIR
 echoRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "echoRead")) [] Many []

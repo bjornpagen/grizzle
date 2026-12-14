@@ -96,7 +96,7 @@ repeatedNames xs = map fst (filter (\(j, x) => elem x (take j xs)) (indexed xs))
 export
 headingNamed : QualName -> List Attribute -> Outcome Heading
 headingNamed q as = case mkHeading as of
-  HeadingOk h => Done h
+  HeadingOk h _ => Done h
   AttributeTwice _ => ice (TwoWhereOne TwiceAttribute (SubjectRelation q))
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -361,8 +361,8 @@ data Target : Type where
 
 -- The type a target demands of a head of a name: its declared or written-into heading's attribute's, where it has one.
 expectedAt : Target -> UserName -> Lookup Attribute
-expectedAt (Declared _ hd) n = findFirst (\f => attributeName f == n) (attributes hd)
-expectedAt (Into _ hd) n = findFirst (\f => attributeName f == n) (attributes hd)
+expectedAt (Declared _ hd) n = findFirst (\f => isAuthored n (attributeName f)) (attributes hd)
+expectedAt (Into _ hd) n = findFirst (\f => isAuthored n (attributeName f)) (attributes hd)
 expectedAt (Inferred _) _ = Missing
 
 ||| The relation a rule's head is the heading of, as a refusal names it.
@@ -617,7 +617,7 @@ plainPredicate env out c = mapOutcome polar (predicate (under env c.plainAt) out
 plains : Env -> (out : List Heading) -> List PlainConjunct -> Outcome (List (Expr out TyBool))
 plains env out cs = gatherAll (plainPredicate env out) cs
 
-projFrom : (fs : List Attribute) -> List (UserName, AnyExpr ctx) -> Outcome (Proj ctx fs)
+projFrom : (fs : List Attribute) -> List (AttrName, AnyExpr ctx) -> Outcome (Proj ctx fs)
 projFrom [] _ = Done ProjNil
 projFrom (f :: fs) named = case filter (\(n, _) => n == attributeName f) named of
   ((_, a) :: _) => case asTyped (attributeTy f) a of
@@ -711,9 +711,9 @@ projectionNames env ps = case envSite env of
   _ => Done ()
 
 itemField : HeadItem ctx -> Attribute
-itemField (KeyItem n a) = MkAttribute n (anyTy a)
-itemField (CountItem n) = MkAttribute n TyInt8
-itemField (AggItem n _ r _ _) = MkAttribute n r
+itemField (KeyItem n a) = MkAttribute (Authored n) (anyTy a)
+itemField (CountItem n) = MkAttribute (Authored n) TyInt8
+itemField (AggItem n _ r _ _) = MkAttribute (Authored n) r
 
 targetHeading : Target -> List (HeadItem ctx) -> Outcome Heading
 targetHeading (Declared _ hd) _ = Done hd
@@ -723,32 +723,32 @@ targetHeading (Into q _) items = headingNamed q (map itemField items)
 -- The inner relation of an aggregation: every grouping term and aggregate argument, each named by its head (distinct,
 -- as a head's names are), so no name is minted: a prefixed name (`k_<head>`, `a_<head>`) passed PostgreSQL's 63 bytes
 -- for a head of 62, an internal error.
-innerNamed : List (HeadItem ctx) -> List (UserName, AnyExpr ctx)
+innerNamed : List (HeadItem ctx) -> List (AttrName, AnyExpr ctx)
 innerNamed [] = []
-innerNamed (KeyItem n a :: rest) = (n, a) :: innerNamed rest
+innerNamed (KeyItem n a :: rest) = (Authored n, a) :: innerNamed rest
 innerNamed (CountItem _ :: rest) = innerNamed rest
-innerNamed (AggItem n _ _ {a} e _ :: rest) = (n, MkAnyExpr a e) :: innerNamed rest
+innerNamed (AggItem n _ _ {a} e _ :: rest) = (Authored n, MkAnyExpr a e) :: innerNamed rest
 
 grouping : (ctx : List Heading) -> (fs : List Attribute) -> List (HeadItem out) -> Outcome (Grouping ctx fs)
 grouping _ [] _ = Done GroupNil
 grouping ctx (f :: fs) items = case filter (named (attributeName f)) items of
-    (KeyItem n _ :: _) => andThen (colAt ctx 0 n) (\a => case asTyped (attributeTy f) a of
+    (KeyItem n _ :: _) => andThen (colAt ctx 0 (Authored n)) (\a => case asTyped (attributeTy f) a of
       IsTyped e => mapOutcome (GroupKey e) (grouping ctx fs items)
       NotTyped t => ice (Mistyping (TermType (spellTy (attributeTy f)) (spellTy t))))
     (CountItem _ :: _) =>
       case decEq TyInt8 (attributeTy f) of
         Yes same => mapOutcome (GroupAgg AggCount (ELit TyInt8 (LitInteger 1)) (rewrite sym same in CountRows)) (grouping ctx fs items)
         No _ => ice (Mistyping (TermType (spellTy (attributeTy f)) (spellTy TyInt8)))
-    (AggItem n fn r {a} _ typing :: _) => andThen (colAt ctx 0 n) (\col => case (asTyped a col, decEq r (attributeTy f)) of
+    (AggItem n fn r {a} _ typing :: _) => andThen (colAt ctx 0 (Authored n)) (\col => case (asTyped a col, decEq r (attributeTy f)) of
       (IsTyped e, Yes same) => mapOutcome (GroupAgg fn e (rewrite sym same in typing)) (grouping ctx fs items)
       (NotTyped t, _) => ice (Mistyping (TermType (spellTy a) (spellTy t)))
       (_, No _) => ice (Mistyping (TermType (spellTy (attributeTy f)) (spellTy r))))
     [] => ice (Missed (LookupMember MHead WholeInstallation))
   where
-    named : UserName -> HeadItem out -> Bool
-    named s (KeyItem n _) = n == s
-    named s (CountItem n) = n == s
-    named s (AggItem n _ _ _ _) = n == s
+    named : AttrName -> HeadItem out -> Bool
+    named s (KeyItem n _) = isAuthored n s
+    named s (CountItem n) = isAuthored n s
+    named s (AggItem n _ _ _ _) = isAuthored n s
 
 ||| A rule's head over its region, from its typed items: a projection, or an aggregation over the region's bindings.
 buildHead : Env -> (renv : List Heading) -> (cenv : List Heading) -> (out : List Heading) -> Atoms renv cenv out
@@ -765,9 +765,9 @@ buildHead env renv cenv out atoms sel target ps items sb =
           (grouping (inner :: cenv) (attributes hd) items)))
     else mapOutcome (\p => MkRelOut hd (mkJoin hd atoms sel p sb)) (projFrom (attributes hd) (keyed items)))
   where
-    keyed : List (HeadItem out) -> List (UserName, AnyExpr out)
+    keyed : List (HeadItem out) -> List (AttrName, AnyExpr out)
     keyed [] = []
-    keyed (KeyItem n a :: rest) = (n, a) :: keyed rest
+    keyed (KeyItem n a :: rest) = (Authored n, a) :: keyed rest
     keyed (_ :: rest) = keyed rest
 
 ||| A test's inner side under the current row (heading `b`): its source atom, its bindings equalities between the
@@ -792,7 +792,7 @@ innerAtom at renv cenv b src bindings =
         one : Env -> String -> ExprDesc -> Outcome (Expr (sh :: b :: cenv) TyBool)
         one at n v = case userName n of
           NotUserName _ _ => refuse at (UnknownAttribute q n NoNearest)
-          IsUserName u => case lookupColNamed sh u of
+          IsUserName u => case lookupColNamed sh (Authored u) of
             ColFound t col => andThen (bindingValue at (sh :: b :: cenv) v)
                                 (bindingEquality at (MkAnyExpr t (ECol (MkRowIx Z Refl) col)))
             ColMissing => refuse at (UnknownAttribute q n NoNearest)
@@ -809,26 +809,21 @@ atHeading h (MkRelOut h' r) = case decEq h' h of
   Yes Refl => Found r
   No _ => Missing
 
--- The binding row's heading over atoms (each by its index and heading): atom i's j-th attribute as `bindingName i j`,
--- its position, never the author's text.
+-- The binding row's heading over atoms (each by its index and heading): atom i's j-th attribute at its place,
+-- `Positional i j`, never the author's text, so no author's name (a parameter `a0_1`, an attribute of 62 bytes) can be
+-- one of its columns or collide with one.
 bindingOf : Env -> List (Nat, Heading) -> Outcome Heading
 bindingOf env atoms =
-  andThen (outcomeList (\(i, j, f) => mapOutcome (\u => MkAttribute u (attributeTy f)) (bindingName i j))
-             (concatMap (\(i, h) => map (\(j, f) => (i, j, f)) (indexed (attributes h))) atoms))
-    (headingNamed (MkQualName (MkSchemaName (envLayer env)) "binding"))
+  headingNamed (MkQualName (MkSchemaName (envLayer env)) "binding")
+    (concatMap (\(i, h) => map (\(j, f) => MkAttribute (Positional i j) (attributeTy f)) (indexed (attributes h))) atoms)
 
-||| How a row's attributes are named in a projection reading it: as its heading names them, or as atom i's in a
-||| binding row (`bindingName i j`, the attribute's position j).
-data Naming = AsHeld | OfAtom Nat
-
--- Every attribute of row `r` of a row context, named as `naming` says.
-columnsNamed : (ctx : List Heading) -> Nat -> Naming -> Outcome (List (UserName, AnyExpr ctx))
-columnsNamed ctx r naming = case lookupRow ctx r of
-  RowFound h rix => mapOutcome concat (outcomeList (\(j, f) => case lookupColNamed h (attributeName f) of
-    ColFound t c => mapOutcome (\u => [(u, MkAnyExpr t (ECol rix c))])
-                      (case naming of { AsHeld => Done (attributeName f); OfAtom i => bindingName i j })
-    ColMissing => Done []) (indexed (attributes h)))
-  RowMissing => Done []
+-- Atom i's attributes, read from row `r` of a row context, each at its place in the binding row (`Positional i j`).
+placedColumns : (ctx : List Heading) -> Nat -> Nat -> List (AttrName, AnyExpr ctx)
+placedColumns ctx r i = case lookupRow ctx r of
+  RowFound h rix => concatMap (\(j, f) => case lookupColNamed h (attributeName f) of
+    ColFound t c => [(Positional i j, MkAnyExpr t (ECol rix c))]
+    ColMissing => []) (indexed (attributes h))
+  RowMissing => []
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Bound queries: a program's rule reading a query as an atom, unfolded (Check.Unfold)
@@ -865,7 +860,7 @@ calleeRowsOf c nt q = mapOutcome concat (outcomeList one (indexed q.desc.params)
     one : (Nat, ParamDesc) -> Outcome (List (String, Heading))
     one (j, MkParam n (ParamRelation h)) =
       let hp = q.at ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "heading"] in
-      andThen (outcomeList (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (MkAttribute u) (typeIn c nt (hp ++ [AtIndex k, AtKey "type"]) a.type)))
+      andThen (outcomeList (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (MkAttribute (Authored u)) (typeIn c nt (hp ++ [AtIndex k, AtKey "type"]) a.type)))
                            (indexed (neToList h)))
         (\fs => mapOutcome (\hd => [(nameText n, hd)]) (headingNamed (MkQualName q.layer (nameText n)) fs))
     one _ = Done []
@@ -1091,7 +1086,7 @@ mutual
         [] => andThen (both names (both region (headItems envR target out Z ps))) (\(_, ((bs, cs), items)) =>
                 buildHead envR renv cenv out atoms (bs ++ cs) target ps items sb)
         _ => andThen (bindingOf env (map (\(_, i, h) => (i, h)) (rows out n))) (\b =>
-            andThen (andThen (mapOutcome concat (outcomeList (\(r, i, _) => columnsNamed out r (OfAtom i)) (rows out n))) (projFrom (attributes b))) (\pb =>
+            andThen (projFrom (attributes b) (concatMap (\(r, i, _) => placedColumns out r i) (rows out n))) (\pb =>
               let envB = { term.atoms := BindingRow 0 hs (shiftRows 1 env).term.atoms } (shiftRows 1 env)
                   envF = shiftLet envB
                   single = AtomsSnoc AtomsNil (AtomLet b (MkLetIx 0 Refl)) in
@@ -1150,7 +1145,7 @@ dirOf Descending = Desc
 orderCols : Env -> QualName -> (h : Heading) -> Nat -> List OrderingDesc -> Outcome (List (ColOrder h))
 orderCols _ _ _ _ [] = Done []
 orderCols at q h j (MkOrdering a d :: rest) = case userName (nameText a) of
-  IsUserName u => case lookupColNamed h u of
+  IsUserName u => case lookupColNamed h (Authored u) of
     ColFound _ c => mapOutcome (MkColOrder c (dirOf d) ::) (orderCols at q h (S j) rest)
     ColMissing => unknown
   NotUserName _ _ => unknown
@@ -1235,7 +1230,7 @@ headingOf : CheckedSchema -> QualName -> List AttributeDesc -> Outcome Heading
 headingOf cat q as = andThen (outcomeList field as) (headingNamed q)
   where
     field : AttributeDesc -> Outcome Attribute
-    field (Desc.Ast.MkAttribute n t) = andThen (attrName (nameText n)) (\u => mapOutcome (MkAttribute u) ((typeResolver cat).scalarOf t))
+    field (Desc.Ast.MkAttribute n t) = andThen (attrName (nameText n)) (\u => mapOutcome (MkAttribute (Authored u)) ((typeResolver cat).scalarOf t))
 
 shiftPos : Nat -> Lookup Nat -> Lookup Nat
 shiftPos k (Found p) = Found (k + p)
@@ -1436,7 +1431,7 @@ paramOf c nt kind layer at (MkParam n t) = case (kind, t) of
         let hp = at ++ [AtKey "type", AtKey "heading"]
             as = neToList heading
             twice = map (\k => notYetAt (hp ++ [AtIndex k]) HeadingNamesTwice) (repeatedNames (map (.name.text) as))
-            attrs = gatherAll (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (\ty => (MkAttribute u ty, declaredWire a.type)) (typeIn c nt (hp ++ [AtIndex k, AtKey "type"]) a.type)))
+            attrs = gatherAll (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (\ty => (MkAttribute (Authored u) ty, declaredWire a.type)) (typeIn c nt (hp ++ [AtIndex k, AtKey "type"]) a.type)))
                               (indexed as)
             -- each attribute's declared facts, read at its own position of the heading the names sort into
             factOf : List (Attribute, WireFacts) -> Attribute -> Outcome WireFacts
@@ -1525,14 +1520,14 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
     factWire Computed = NoWireFacts
 
     -- a relation parameter's attributes with the facts its admission recorded
-    rowsFacts : String -> ParamWire -> List (UserName, ResultFact)
+    rowsFacts : String -> ParamWire -> List (AttrName, ResultFact)
     rowsFacts n (RowsWire m aws) = if m == n then map (\(a, w) => (a.attributeName, Stated a.attributeTy w)) aws else []
     rowsFacts _ (ScalarWire _ _ _) = []
 
-    atomFacts : AtomDesc -> List (UserName, ResultFact)
+    atomFacts : AtomDesc -> List (AttrName, ResultFact)
     atomFacts a = case a.source of
       SourceRelation n => case lookupName nt KRelation n.text of
-        Found rel => map (\col => (columnName cs col, Stated (columnType cs col) (columnWire cs col))) (neToList (columns cs rel))
+        Found rel => map (\col => (Authored (columnName cs col), Stated (columnType cs col) (columnWire cs col))) (neToList (columns cs rel))
         Missing => []
       SourceRelationParam n => concatMap (rowsFacts n.text) params
       _ => []
@@ -1543,7 +1538,7 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
     column : RuleDesc -> ProjectedDesc -> Outcome (UserName, ResultFact)
     column r pr = case pr.head of
       HeadTerm (ExprAttribute i a) => case indexList i.value r.atoms of
-        Found atom => named pr.name (case findFirst (\(u, _) => userNameText u == a.text) (atomFacts atom) of
+        Found atom => named pr.name (case findFirst (\(u, _) => attrNameText u == a.text) (atomFacts atom) of
           Found (_, f) => f
           Missing => Computed)
         Missing => named pr.name Computed
@@ -1637,7 +1632,7 @@ queryProgram c nt qs p at (MkQuery n card params body gates) =
           let ir0 = MkReadIR p at card params'.specs (OutNode h kids) plan (shPage sh) gs in
           andThen (inheritedGatesOf c nt penv (ReadLogical ir0)) (\igs =>
           mapOutcome (\rf => MkBuiltRead ({ readGates := gs ++ igs } ir0) params'.facts rf)
-            (factsAlong (attributes h) (\a => case lookupAssoc a.attributeName ws of
+            (factsAlong (attributes h) (\a => case authoredAssoc a.attributeName ws of
               Found w => Done w
               Missing => Done NoWireFacts)))))))
 
@@ -1676,8 +1671,8 @@ assignmentAt at rel kind key modes input fs =
     extra : Attribute -> List Refusal
     extra a = if any (\f => attributeName f == attributeName a) fs then []
               else [refuseAt at (case kind of
-                      InsertingChange => AttributeNotCallerWritten rel (userNameText (attributeName a))
-                      _ => UnknownAttribute rel (userNameText (attributeName a)) NoNearest)]
+                      InsertingChange => AttributeNotCallerWritten rel (attrNameText (attributeName a))
+                      _ => UnknownAttribute rel (attrNameText (attributeName a)) NoNearest)]
 
     isKey : String -> Bool
     isKey n = elem n key
@@ -1692,20 +1687,20 @@ assignmentAt at rel kind key modes input fs =
       case (kind, md) of
         (InsertingChange, GivenByCaller) => typed AssignFrom
         (InsertingChange, FilledComputed) => typed AssignChecked
-        (InsertingChange, _) => refusedAt (AttributeNotCallerWritten rel (userNameText (attributeName f)))
+        (InsertingChange, _) => refusedAt (AttributeNotCallerWritten rel (attrNameText (attributeName f)))
         (UpdatingChange, GivenByCaller) => typed AssignFrom
-        (UpdatingChange, _) => if isKey (userNameText (attributeName f)) then typed AssignFrom
-                               else refusedAt (AttributeNotCallerWritten rel (userNameText (attributeName f)))
-        (DeletingChange, _) => if isKey (userNameText (attributeName f)) then typed AssignFrom
+        (UpdatingChange, _) => if isKey (attrNameText (attributeName f)) then typed AssignFrom
+                               else refusedAt (AttributeNotCallerWritten rel (attrNameText (attributeName f)))
+        (DeletingChange, _) => if isKey (attrNameText (attributeName f)) then typed AssignFrom
                                else refusedAt (NotImplemented DeleteBeyondKey)
 
     absent : (f : Attribute) -> WriteFill -> Outcome (Assignment [input] gs -> Assignment [input] (f :: gs))
     absent f md = case (kind, md) of
-      (InsertingChange, GivenByCaller) => refusedAt (UnknownAttribute rel (userNameText (attributeName f)) NoNearest)
-      (_, GivenByCaller) => if isKey (userNameText (attributeName f)) then refusedAt (UnknownAttribute rel (userNameText (attributeName f)) NoNearest)
+      (InsertingChange, GivenByCaller) => refusedAt (UnknownAttribute rel (attrNameText (attributeName f)) NoNearest)
+      (_, GivenByCaller) => if isKey (attrNameText (attributeName f)) then refusedAt (UnknownAttribute rel (attrNameText (attributeName f)) NoNearest)
                      else Done AssignKept
       (InsertingChange, _) => filled
-      (_, _) => if isKey (userNameText (attributeName f)) then refusedAt (UnknownAttribute rel (userNameText (attributeName f)) NoNearest) else filled
+      (_, _) => if isKey (attrNameText (attributeName f)) then refusedAt (UnknownAttribute rel (attrNameText (attributeName f)) NoNearest) else filled
       where
         filled : Outcome (Assignment [input] gs -> Assignment [input] (f :: gs))
         filled = case md of
@@ -1718,7 +1713,7 @@ assignmentAt at rel kind key modes input fs =
 
     go : (gs : List Attribute) -> Outcome (Assignment [input] gs)
     go [] = Done AssignNil
-    go (f :: gs) = case lookupMap (userNameText (attributeName f)) modes of
+    go (f :: gs) = case lookupMap (attrNameText (attributeName f)) modes of
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel)))
       Found md =>
         let here = case lookupColNamed input (attributeName f) of
@@ -1856,7 +1851,7 @@ buildChange c nt env erasing at (MkChange op rel (MkNonEmpty (MkBranchDesc tuple
       andThen (gates d) (\kind =>
         andThen (both (inputOf env tuplesAt (heading (envOf c) d) kind tuples) (columnModes c d)) (\(MkRelOut ih irel, modes) =>
           let key = map (userNameText . columnName c) (neToList (primaryKey c d))
-              given = map (userNameText . attributeName) (attributes ih)
+              given = map (attrNameText . attributeName) (attributes ih)
               lead = takeWhile (\k => elem k given) key
               -- a delete whose input names a proper lead of the key, and nothing else, deletes every row under it; an
               -- erase program's every delete is one (its group's whole key may be a member's whole key: nothing stored
@@ -1992,7 +1987,7 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (M
         case (shPage sh, toPlan sh) of
           (Unpaged, MkSomePlan ty plan) =>
             mapOutcome (\u => (Logical.Write.MkReadBack u ty plan,
-                                map (\a => (a, case lookupAssoc a.attributeName ws of { Found f => f; Missing => NoWireFacts }))
+                                map (\a => (a, case authoredAssoc a.attributeName ws of { Found f => f; Missing => NoWireFacts }))
                                     (attributes (rootHeading ty))))
               (attrName (nameText n))
           (Paged _, _) => notYet benv PagedReadBack))

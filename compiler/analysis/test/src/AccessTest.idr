@@ -59,13 +59,13 @@ qual : String -> QualName
 qual n = MkQualName (MkSchemaName "T") n
 
 hDoc : Heading
-hDoc = MkHeading [MkAttribute (userNameLit "id") TyInt8, MkAttribute (userNameLit "org") TyInt8, MkAttribute (userNameLit "v") TyInt8] Refl
+hDoc = MkHeading [MkAttribute (Authored (userNameLit "id")) TyInt8, MkAttribute (Authored (userNameLit "org")) TyInt8, MkAttribute (Authored (userNameLit "v")) TyInt8] Refl
 
 hOne : Heading
-hOne = MkHeading [MkAttribute (userNameLit "x") TyInt8] Refl
+hOne = MkHeading [MkAttribute (Authored (userNameLit "x")) TyInt8] Refl
 
 hTwo : Heading
-hTwo = MkHeading [MkAttribute (userNameLit "x") TyInt8, MkAttribute (userNameLit "y") TyInt8] Refl
+hTwo = MkHeading [MkAttribute (Authored (userNameLit "x")) TyInt8, MkAttribute (Authored (userNameLit "y")) TyInt8] Refl
 
 doc : RelRef AccessTest.hDoc
 doc = MkRelRef (qual "Doc") hDoc (MkNonEmpty (MkNonEmpty 1 [0]) []) []
@@ -73,7 +73,7 @@ doc = MkRelRef (qual "Doc") hDoc (MkNonEmpty (MkNonEmpty 1 [0]) []) []
 -- A column of a context row by name, as int8 (every attribute here is int8).
 col : (ctx : List Heading) -> Nat -> UserName -> Expr ctx TyInt8
 col ctx r n = case lookupRow ctx r of
-  RowFound h ix => case lookupColNamed h n of
+  RowFound h ix => case lookupColNamed h (Authored n) of
     ColFound t c => case decEq t TyInt8 of
       Yes Refl => ECol ix c
       No _ => ELit TyInt8 (LitInteger 99)
@@ -343,7 +343,7 @@ viewOf (ReadGranted cols rows) db =
   where
     holds : ViewRows -> Row -> Bool
     holds EveryRow _ = True
-    holds (ClaimBound bs) r = all (\b => at (colIndex (userNameText b.attribute)) r == Found 1) (neToList bs)
+    holds (ClaimBound bs) r = all (\b => at (colIndex (attrNameText b.attribute)) r == Found 1) (neToList bs)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Cases
@@ -353,7 +353,7 @@ viewOf (ReadGranted cols rows) db =
 -- cases expecting a refusal would then fail).
 orgBound : ViewRows
 orgBound = case orgClaim of
-  Found k => ClaimBound (MkNonEmpty (MkClaimBinding "org" TyInt8 k) [])
+  Found k => ClaimBound (MkNonEmpty (MkClaimBinding (Authored "org") TyInt8 k) [])
   Missing => EveryRow
 
 tenantAll : ReadGrant

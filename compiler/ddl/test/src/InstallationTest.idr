@@ -40,8 +40,8 @@ domain s = TyRefinement (MkQualName (MkSchemaName s) "Score")
 -- The demanded columns have a composite primary key in a different order from the canonical heading.
 plain : Project -> RootName -> PublishedRelation
 plain p r =
-  let h = MkHeading [MkAttribute (userNameLit "id") TyInt8, MkAttribute (userNameLit "score") (domain "Points"),
-                              MkAttribute (userNameLit "tenant") TyInt4] Refl
+  let h = MkHeading [MkAttribute (Authored (userNameLit "id")) TyInt8, MkAttribute (Authored (userNameLit "score")) (domain "Points"),
+                              MkAttribute (Authored (userNameLit "tenant")) TyInt4] Refl
   in Publish r p.principal p.policy (MkRelRef document h (neSingleton (MkNonEmpty 2 [0])) [])
 
 Edge : Type
@@ -80,19 +80,19 @@ data Score = Omitted | Same | DifferentDomain
 
 provider : Project -> RootName -> Score -> Bool -> Bool -> Either String PublishedRelation
 provider p c score more reversed =
-  let attrs = (if more then [MkAttribute (userNameLit "extra") TyBool] else []) ++
-              [MkAttribute (userNameLit "id") TyInt8] ++ column score ++ [MkAttribute (userNameLit "tenant") TyInt4]
+  let attrs = (if more then [MkAttribute (Authored (userNameLit "extra")) TyBool] else []) ++
+              [MkAttribute (Authored (userNameLit "id")) TyInt8] ++ column score ++ [MkAttribute (Authored (userNameLit "tenant")) TyInt4]
       pos : Nat = if more then 1 else 0
       key = if reversed then MkNonEmpty pos [minus (length attrs) 1]
                         else MkNonEmpty (minus (length attrs) 1) [pos] in
   case mkHeading attrs of
     AttributeTwice n => Left (userNameText n)
-    HeadingOk h => Right (Publish c p.principal p.policy (MkRelRef document h (neSingleton key) []))
+    HeadingOk h _ => Right (Publish c p.principal p.policy (MkRelRef document h (neSingleton key) []))
   where
     column : Score -> List Attribute
     column Omitted = []
-    column Same = [MkAttribute (userNameLit "score") (domain "Points")]
-    column DifferentDomain = [MkAttribute (userNameLit "score") (domain "Percent")]
+    column Same = [MkAttribute (Authored (userNameLit "score")) (domain "Points")]
+    column DifferentDomain = [MkAttribute (Authored (userNameLit "score")) (domain "Percent")]
 
 checkChange : Project -> RootName -> RootName -> RootName -> Score -> Bool -> Bool -> Bool
 checkChange p owner reader other score more reversed =
@@ -114,7 +114,7 @@ checkChange p owner reader other score more reversed =
           (Right t, Left (NotAdjacent _ _)) => case readDependencies (after t) of
             [e] => withReadEdge e (\c, o, role, _, h, policy =>
               c.root == reader && o == versionOf changed && role == p.principal &&
-              map (userNameText . attributeName) h.attributes == ["id", "score", "tenant"] && policy == p.policy)
+              map (attrNameText . attributeName) h.attributes == ["id", "score", "tenant"] && policy == p.policy)
             _ => False
           _ => False
         _ => False
@@ -246,12 +246,12 @@ sealedPair p b owner reader absent advanced =
   case (generation owner, generation reader, generation absent) of
     (Right source, Right target, Left _) => case (bundleContracts b, source.published, admit [source, target]) of
       ([bound], [offer], Right c) =>
-        let h = MkHeading [MkAttribute (userNameLit "id") TyInt4] Refl
+        let h = MkHeading [MkAttribute (Authored (userNameLit "id")) TyInt4] Refl
             name = MkQualName (MkSchemaName (userNameText owner)) "items"
             requested = Publish reader (userNameLit "visitor") (contractDefinition bound)
                           (MkRelRef name h (neSingleton (neSingleton 0)) []) in
         versionOf source == expected owner && versionOf target == expected reader &&
-        publishedAttributes offer == h.attributes ++ [MkAttribute (userNameLit "title") TyInt4] &&
+        publishedAttributes offer == h.attributes ++ [MkAttribute (Authored (userNameLit "title")) TyInt4] &&
         null source.reads && null target.published &&
         target.reads == [Reads owner requested] && length (readDependencies c) == 1
       _ => False

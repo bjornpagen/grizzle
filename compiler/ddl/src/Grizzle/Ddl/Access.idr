@@ -51,7 +51,7 @@ relationObjects : {sch : CheckedSchema} -> CatalogRender -> List (RelationIR sch
                -> (QualName, RelationPolicy) -> Outcome (List (DbObject ev))
 relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
   let table = catTable cat rel
-      cols = \ns => traverseO (\n => mapOutcome (catAttribute cat) (user n)) ns in
+      cols = \ns => traverseO (\n => mapOutcome (catAttribute cat . Authored) (user n)) ns in
   andThen (user rel.name) $ \t =>
   andThen (user principal.declName.name) $ \p =>
   let policyName = \op => andThen (user op) (\o => Done (spell (TableConstraint t (PolicyOf p o)))) in
@@ -146,9 +146,9 @@ authorityObjects cat rels roles views =
         Found sq =>
           let ot = catTable cat (declName (envOf sch) sq.owner)
               mt = catTable cat rel
-              accs = catAttribute cat (columnName sch sq.count) :: map (\f => catAttribute cat (columnName sch f.end)) (foldsOver sch sq)
-              okey = map (\c => catAttribute cat (columnName sch c)) (neToList (primaryKey sch sq.owner))
-              mkey = map (\c => catAttribute cat (columnName sch c)) (neToList (primaryKey sch r))
+              accs = catAttribute cat (Authored $ columnName sq.count) :: map (\f => catAttribute cat (Authored $ columnName f.end)) (foldsOver sq)
+              okey = map (\c => catAttribute cat (Authored $ columnName c)) (neToList (primaryKey sq.owner))
+              mkey = map (\c => catAttribute cat (Authored $ columnName c)) (neToList (primaryKey r))
               yes = ELit (LitBool True) in
           andThen (user p.declName.name) $ \pu =>
           andThen (user (declName (envOf sch) sq.owner).name) $ \ou =>

@@ -93,7 +93,7 @@ publicationName (Matched c p (Publish _ who d (MkRelRef q h keys _))) =
            , JString (qualNameKey q), JArray (map column h.attributes), JArray (map key (neToList keys)) ]
   where
     column : Attribute -> Json
-    column a = JArray [JString (userNameText a.attributeName), JString (spellingText (spellTy a.attributeTy))]
+    column a = JArray [JString (attrNameText a.attributeName), JString (spellingText (spellTy a.attributeTy))]
 
     key : NonEmpty Nat -> Json
     key k = JArray (map (JInt . cast) (neToList k))

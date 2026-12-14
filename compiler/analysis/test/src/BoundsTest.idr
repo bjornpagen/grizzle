@@ -73,7 +73,7 @@ schema = MkSchemaName "t"
 
 ||| Every atom's heading: two int8 attributes a and b (a heading's attributes ascend by name).
 H : Heading
-H = MkHeading [MkAttribute (userNameLit "a") TyInt8, MkAttribute (userNameLit "b") TyInt8] Refl
+H = MkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyInt8] Refl
 
 litRow : Integer -> Integer -> LitRow (attributes H)
 litRow x y = LitCons (LitInteger x) (LitCons (LitInteger y) LitNil)

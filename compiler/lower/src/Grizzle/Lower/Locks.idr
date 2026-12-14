@@ -158,8 +158,8 @@ keyFromOf ref k = case keySourceOf k of
   KeyAlong f => Right f
   KeyMixes _ _ => Left (lockIce ref (Rejected KeyFromMixedSources))
 
-colIdent : LockGroupRef -> UserName -> Either Ice SqlIdent
-colIdent _ c = Right (spell (UserColumn c))
+colIdent : LockGroupRef -> AttrName -> Either Ice SqlIdent
+colIdent _ c = Right (spell (attrColumn c))
 
 ||| A key term's value, of its key slot's type: a parameter, a field or a claim of another type is refused here.
 export
@@ -185,7 +185,7 @@ keyValueExpr ref sig ty term = case term of
     slot : ScalarTy -> SqlExpr p NotNull -> Either Ice (SqlExpr p NotNull)
     slot found e = if found == ty then Right e else Left (lockIce ref (\_ => Mistyping (TermType (spellTy ty) (spellTy found))))
     fieldTerm : List Attribute -> String -> Either Ice (SqlExpr p NotNull)
-    fieldTerm fs field = case findFirst (\a => userNameText a.attributeName == field) fs of
+    fieldTerm fs field = case findFirst (\a => attrNameText a.attributeName == field) fs of
       Found spec => do
         c <- colIdent ref spec.attributeName
         slot spec.attributeTy (ECol rowsAlias c)
