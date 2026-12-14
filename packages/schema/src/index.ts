@@ -1068,6 +1068,40 @@ export type GcdDomain = Prim<"numeric" | "int4" | "int8" | "natural">
 /** numeric, float8: sign, ceil, floor, sqrt, power, widthBucket. */
 export type Real = Prim<"numeric" | "float8">
 
+/**
+ * The aggregates a rule's head takes (rule.ts `r.sum`, `r.mean`, `r.min`, `r.max`; `r.count` is int8 whatever it
+ * counts), at the argument types PostgreSQL 19 defines them for (pg_aggregate's sum, avg, min and max of one argument)
+ * and at its result types, as the engine's Logical.Rel AggTyping states them: a sum is over Additive (int2 and int4 sum
+ * to int8; int8, natural and numeric to numeric; float4, float8 and money to themselves), a mean over Multiplicative
+ * (a float to float8, any other to numeric). A sum or a mean of a refinement's values is of its base's (the engine's
+ * atBase); a min or a max is one of its values, so it keeps its argument's type, a refinement's included.
+ */
+export type SumOf<B extends Additive> =
+	B extends Prim<"int2" | "int4">
+		? Prim<"int8">
+		: B extends Prim<"int8" | "natural" | "numeric">
+			? Numeric
+			: B
+export type MeanOf<B extends Multiplicative> =
+	B extends Prim<"float4" | "float8"> ? Prim<"float8"> : Numeric
+/** The types with a min and a max (Logical.Rel hasExtremes): no bool, uuid, cidr, range, vector, sum or unordered enumeration. */
+export type Extremal =
+	| Prim<
+			| IntK
+			| "natural"
+			| "float4"
+			| "float8"
+			| "numeric"
+			| "money"
+			| "date"
+			| "timestamp"
+			| "text"
+			| "inet"
+			| "bytea"
+			| "sha256"
+	  >
+	| readonly ["enum", string, "ordered"]
+
 type ArithFn =
 	| "add"
 	| "sub"

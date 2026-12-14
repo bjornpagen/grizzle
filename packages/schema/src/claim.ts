@@ -7,6 +7,7 @@
  * holds exactly the heading's keys, each a field of that attribute's tag.
  */
 
+import type { Aggregate } from "#schema/rule.ts"
 import type { Expr, Heading, Row, Ty } from "#schema/value.ts"
 
 export const rowOf = <H extends Heading>(
@@ -41,3 +42,11 @@ export const recordAs = <R>(record: object): R => record as R
  */
 export const resultAs = <T extends Ty, V extends string>(e: Expr<Ty, string>): Expr<T, V> =>
 	e as Expr<T, V>
+
+/**
+ * The fifth, the fourth's of an aggregate (rule.ts): its result is of the tag SumOf or MeanOf computes from its
+ * argument's, which the builder also computes at run time, and it reads its argument's variables.
+ */
+export const aggregateAs = <T extends Ty, V extends string>(
+	a: Aggregate<Ty, string>
+): Aggregate<T, V> => a as Aggregate<T, V>

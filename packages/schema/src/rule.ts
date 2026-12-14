@@ -16,8 +16,18 @@
  * equality, as does an atom binding to a variable an atom after it defines.
  */
 
-import { readingAs, recordAs } from "#schema/claim.ts"
+import { aggregateAs, readingAs, recordAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
+import type {
+	Additive,
+	Extremal,
+	MeanOf,
+	Multiplicative,
+	Prim,
+	Refined,
+	SumOf,
+	Term
+} from "#schema/index.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	appendAll,
@@ -117,6 +127,42 @@ export interface Aggregate<T extends Ty, V extends string> extends Refused {
 export type HeadValue = Expr<Ty, string> | Aggregate<Ty, string>
 export type HeadShape = Readonly<Record<string, HeadValue>>
 
+/** An aggregate of tag `ty` over the terms `operands` (whose variables, parent reads and refusals it holds). */
+const aggregateOf = (
+	ty: Ty,
+	operands: ReadonlyArray<Expr<Ty, string>>,
+	head: (l: Lower) => D.Head
+): Aggregate<Ty, string> => ({
+	ty,
+	head,
+	vars: operands.flatMap((o) => o.vars),
+	origins: operands.flatMap((o) => o.origins),
+	fields: operands.flatMap((o) => o.fields),
+	refusals: operands.flatMap((o) => o.refusals)
+})
+
+/** The aggregate `fn` of `arg`, of tag `ty`. */
+const applied = (fn: D.AggregateFn, ty: Ty, arg: Expr<Ty, string>): Aggregate<Ty, string> =>
+	aggregateOf(ty, [arg], (l) => ({ kind: "aggregate", fn, arg: arg.expr(l) }))
+
+/** A tag's base: a refinement's base, any other tag itself (a sum or a mean is of its argument's base values). */
+const baseOf = (ty: Ty): Ty => (ty[0] === "refinement" ? ty[2] : ty)
+
+const primIn = (ty: Ty, kinds: ReadonlyArray<string>): boolean =>
+	ty[0] === "prim" && kinds.includes(ty[1])
+
+/** index.ts SumOf at run time. */
+const sumTy = (base: Ty): Ty =>
+	primIn(base, ["int2", "int4"])
+		? ["prim", "int8"]
+		: primIn(base, ["int8", "natural", "numeric"])
+			? ["prim", "numeric"]
+			: base
+
+/** index.ts MeanOf at run time. */
+const meanTy = (base: Ty): Ty =>
+	primIn(base, ["float4", "float8"]) ? ["prim", "float8"] : ["prim", "numeric"]
+
 type HeadVars<H> = {
 	[K in keyof H]: H[K] extends { readonly vars: ReadonlyArray<VarRef<infer V>> } ? V : never
 }[keyof H]
@@ -190,6 +236,25 @@ export interface Rule<N extends string, B extends string, R extends string> {
 	) => Rule<N, B | BoundIds<M>, R | V | ReadIds<M>>
 	/** A conjunct of the rule's selection (σ). */
 	readonly select: <V extends string>(predicate: Expr<Bool, V>) => Rule<N, B, R | V>
+	/**
+	 * The count of the tuples of a head's group (γ, PostgreSQL's count(*)): int8, whatever it counts. A head holding an
+	 * aggregate groups the rule's tuples by its other attributes; with none, the rule is one group.
+	 */
+	readonly count: () => Aggregate<Prim<"int8">, never>
+	/** The sum of a term over a head's group, at PostgreSQL's result type (index.ts SumOf). */
+	readonly sum: <T extends Additive, V extends string>(arg: Term<T, V>) => Aggregate<SumOf<T>, V>
+	/** The mean of a term over a head's group (PostgreSQL's avg), at its result type (index.ts MeanOf). */
+	readonly mean: <T extends Multiplicative, V extends string>(
+		arg: Term<T, V>
+	) => Aggregate<MeanOf<T>, V>
+	/** The least value of a term over a head's group: one of its values, of its type. */
+	readonly min: <T extends Extremal | Refined<Extremal>, V extends string>(
+		arg: Expr<T, V>
+	) => Aggregate<T, V>
+	/** The greatest value of a term over a head's group: one of its values, of its type. */
+	readonly max: <T extends Extremal | Refined<Extremal>, V extends string>(
+		arg: Expr<T, V>
+	) => Aggregate<T, V>
 	/**
 	 * The rule's projection (π): every variable it and the rule read must be bound by an atom, or be the transaction's
 	 * clock, which every rule binds (value.ts TransactionClock).
@@ -354,6 +419,11 @@ export const ruleOf = <N extends string>(
 				selection.push({ span: here(), predicate })
 				return builder()
 			},
+			count: () => aggregateAs(aggregateOf(["prim", "int8"], [], () => ({ kind: "count" }))),
+			sum: (arg) => aggregateAs(applied("sum", sumTy(baseOf(arg.ty)), arg)),
+			mean: (arg) => aggregateAs(applied("mean", meanTy(baseOf(arg.ty)), arg)),
+			min: (arg) => aggregateAs(applied("min", arg.ty, arg)),
+			max: (arg) => aggregateAs(applied("max", arg.ty, arg)),
 			project: (head) => projectOf(head)
 		}
 	}
