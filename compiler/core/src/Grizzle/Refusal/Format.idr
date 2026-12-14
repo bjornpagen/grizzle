@@ -852,8 +852,6 @@ unimplementedDoc (DenIdleAtAdmission r) =
   "den root " <+> Quote (QName r.text) <+> "'s idle precondition at admission"
 unimplementedDoc (DenReadOfNonUnion t q) =
   "den task " <+> Quote (QName t.text) <+> "'s read of the query " <+> Quote (QName q.text) <+> ", whose body is no union of rules"
-unimplementedDoc (DenSpawnEachOfInput e sq) =
-  "den edge " <+> Quote (QName e.text) <+> "'s spawn of each of the input sequence " <+> Quote (QName sq.text)
 unimplementedDoc (DenSpawnEachOfMissing e sq) =
   "den edge " <+> Quote (QName e.text) <+> "'s spawn of each of " <+> Quote (QName sq.text) <+> ", no sequence of its source's output"
 unimplementedDoc (DenSpawnByArmUntagged e) =
@@ -866,8 +864,6 @@ unimplementedDoc (DenGivenSequenceField r f) =
   "den root " <+> Quote (QName r.text) <+> "'s given sequence field " <+> Quote (QName f.text)
 unimplementedDoc (DenGivenTaggedField r f) =
   "den root " <+> Quote (QName r.text) <+> "'s given tagged field " <+> Quote (QName f.text)
-unimplementedDoc (DenStartSpawningEach k) =
-  "den start spawning each of a sequence into " <+> Quote (QName k.text)
 unimplementedDoc (DenLiteralValuesField k DenInputField f) =
   "den kind " <+> Quote (QName k.text) <+> "'s input field " <+> Quote (QName f.text) <+> " of literal values"
 unimplementedDoc (DenLiteralValuesField k (DenRoleField PayloadOutput) f) =
@@ -880,8 +876,9 @@ unimplementedDoc (DenLiteralValuesField k (DenRoleArm PayloadOutput) f) =
   "den kind " <+> Quote (QName k.text) <+> "'s output arm field " <+> Quote (QName f.text) <+> " of literal values"
 unimplementedDoc (DenLiteralValuesField k (DenRoleArm PayloadError) f) =
   "den kind " <+> Quote (QName k.text) <+> "'s error arm field " <+> Quote (QName f.text) <+> " of literal values"
-unimplementedDoc (DenInputSequenceField k f) =
-  "den kind " <+> Quote (QName k.text) <+> "'s input sequence field " <+> Quote (QName f.text)
+unimplementedDoc (DenSequenceBinding k f) =
+  "den kind " <+> Quote (QName k.text) <+> "'s input field " <+> Quote (QName f.text)
+    <+> " bound by other than a whole sequence of its spawning site, or a sequence bound to a field that is not one"
 unimplementedDoc (DenInputTaggedField k f) =
   "den kind " <+> Quote (QName k.text) <+> "'s input tagged field " <+> Quote (QName f.text)
 unimplementedDoc (DenSecondTaggedField k PayloadOutput f) =

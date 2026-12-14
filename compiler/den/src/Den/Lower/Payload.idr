@@ -5,7 +5,8 @@
 |||     <P><Task>InputOfTask: (root, task) within <P>Task(root, task) of kind Task; <P><Task>InputHeld: the reverse
 |||
 ||| each field at its declared type, so a spawn's binds are typed by the heading they land in; outputs and typed
-||| failures likewise beside their results (taskOutputOf). An input's sequence or tagged field and a field of literal
+||| failures likewise beside their results (taskOutputOf). An input's sequence field is a relation of its own beside
+||| the input row, `<stem><Node>Input<Field>(root, key, position, prior, e1..en)`; its tagged field and a field of literal
 ||| values are refused by name until they land; a field taking a reserved column is refused as Twice.
 module Den.Lower.Payload
 
@@ -96,6 +97,21 @@ inputHeading : (o : InputOwner) -> Heading (\_ => ColSpec (Composed (inputShape 
 inputHeading OfTask = MkHeading (Caller sha256) (Caller sha256 :+ HNil)
 inputHeading OfGroup = MkHeading (Caller sha256) (Caller sha256 :+ HNil)
 
+||| A node's input sequence field: its name, its relation `<stem><Node>Input<Field>(root, key, position, prior, e1..en)`
+||| keyed (root, key, position), and its element's attributes (a value's `value`, or a tuple's).
+public export
+record InputSeq where
+  constructor MkInputSeq
+  field    : Name
+  relation : Name
+  elements : NonEmpty AttributeDesc
+
+||| The shape of an input sequence's relation, by its owner.
+public export
+seqShape : InputOwner -> ComposedShape
+seqShape OfTask = SSeq
+seqShape OfGroup = SGroupSeq
+
 ||| A task kind's or a group kind's input relation: what its rows are keyed by beside the root, its name,
 ||| its fields in declaration order, and its declarations.
 public export
@@ -106,6 +122,9 @@ record TaskInput where
   fields      : List AttributeDesc
   declared    : RelationDesc
   constraints : List ConstraintDesc
+  ||| Its sequence fields, each a relation of its own beside the input row (Of, Dense, Prior among `constraints`).
+  sequences   : List InputSeq
+  seqRelations : List RelationDesc
 
 ||| What a node's input lowers to, by its value: no relation for a value of no field, its input relation otherwise.
 public export
@@ -140,30 +159,92 @@ inputRow i as gs root key fs = ruleDesc (head i.owner)
     head OfTask = rule as gs (MkNonEmpty (Out ColRoot root) (Out ColTask key :: fields))
     head OfGroup = rule as gs (MkNonEmpty (Out ColRoot root) (Out ColGroup key :: fields))
 
-fieldOf : JsonPath -> Name -> Payload -> Outcome AttributeDesc
-fieldOf at t (Flat (MkFlowAttr n (Typed ty))) = Done (MkAttribute n ty)
-fieldOf at t (Flat (MkFlowAttr n (Handles _))) =
-  refuse at (DenLiteralValuesField t DenInputField n)
-fieldOf at t (Sequence n _) = refuse at (DenInputSequenceField t n)
-fieldOf at t (Tagged n _) = refuse at (DenInputTaggedField t n)
+flatField : JsonPath -> Name -> DenField -> PayloadAttribute -> Outcome AttributeDesc
+flatField at k what (MkFlowAttr n (Typed ty)) = Done (MkAttribute n ty)
+flatField at k what (MkFlowAttr n (Handles _)) =
+  refuse at (DenLiteralValuesField k what n)
+
+||| A sequence field's element as the attributes of its relation: a value is den's one column `value`; a tuple its
+||| attributes (flat).
+elementFields : JsonPath -> Name -> Element -> Outcome (NonEmpty AttributeDesc)
+elementFields at k (SeqValue t) =
+  flatField at k DenSequenceElement (MkFlowAttr (colName ColValue) t) `andThen` \a => Done (MkNonEmpty a [])
+elementFields at k (SeqTuple (MkNonEmpty a as)) =
+  both (flatField at k DenSequenceElement a) (gatherAll (flatField at k DenSequenceElement) as) `andThen` \(x, xs) =>
+  Done (MkNonEmpty x xs)
+
+||| An input's flat fields and its sequence fields; a tagged input field is refused by name until it lands.
+inputParts : JsonPath -> Name -> List Payload -> Outcome (List AttributeDesc, List (Name, Element))
+inputParts _ _ [] = Done ([], [])
+inputParts at t (Flat a :: rest) =
+  both (flatField at t DenInputField a) (inputParts at t rest) `andThen` \(f, (fs, qs)) => Done (f :: fs, qs)
+inputParts at t (Sequence n e :: rest) = inputParts at t rest `andThen` \(fs, qs) => Done (fs, (n, e) :: qs)
+inputParts at t (Tagged n _ :: _) = refuse at (DenInputTaggedField t n)
+
+||| A sequence relation keyed (root, key, position) within its owner's rows (`ownerSide`, by (root, key)), dense from 0
+||| (each position past 0 has its predecessor `prior`) and `prior` the position before (0 at 0), as an output's
+||| sequence is (seqOf).
+seqDecls : (sh : ComposedShape) -> (key : DenCol)
+        -> {auto 0 r : HasCol (Composed sh) ColRoot} -> {auto 0 k : HasCol (Composed sh) key}
+        -> {auto 0 p : HasCol (Composed sh) ColPosition} -> {auto 0 q : HasCol (Composed sh) ColPrior}
+        -> Heading (\_ => ColSpec (Composed sh)) (composedCols sh)
+        -> (rel, ofC, denseC, priorC : Name) -> SideDesc -> NonEmpty AttributeDesc -> (RelationDesc, List ConstraintDesc)
+seqDecls sh key h rel ofC denseC priorC ownerSide es =
+  let zero = literalNatural 0
+      successive : Row (Composed sh) -> ExprDesc
+      successive r = ExprOr (MkNonEmpty
+        (ExprAnd (MkNonEmpty (ExprCompare CompareEq (cell r ColPosition) zero) [ExprCompare CompareEq (cell r ColPrior) zero]))
+        [ExprCompare CompareEq (ExprCompute FnSub [cell r ColPosition, cell r ColPrior]) (literalInt8 1)])
+      relation = composed sh rel (MkNonEmpty (MkCol ColRoot) [MkCol key, MkCol ColPosition]) inRoot h (map field (neToList es))
+      cs = [ MkConstraint ofC Hidden (RuleInclusion (sideOf (Composed sh) rel (MkNonEmpty (MkCol ColRoot) [MkCol key]) whole) ownerSide)
+           , MkConstraint denseC Hidden (RuleInclusion
+               (sideOf (Composed sh) rel (MkNonEmpty (MkCol ColRoot) [MkCol key, MkCol ColPrior]) (\r => [ExprCompare CompareGt (cell r ColPosition) zero]))
+               (sideOf (Composed sh) rel (MkNonEmpty (MkCol ColRoot) [MkCol key, MkCol ColPosition]) whole))
+           , MkConstraint priorC Hidden (tupleOn (Composed sh) rel successive) ] in
+  (relation, cs)
+
+||| An input sequence field `fld` of node `n`: its relation, within the node's input row (relation `input`).
+inputSeqOf : JsonPath -> Name -> (s : FlowSigs) -> NodeIx s -> (o : InputOwner) -> (input : Name) -> (Name, Element)
+          -> Outcome (InputSeq, RelationDesc, List ConstraintDesc)
+inputSeqOf at stem s n o input (fld, e) = let k = nodeName s n in elementFields at k e `andThen` \es =>
+  case clash (map (.name) (neToList es)) (seqShape o) [] of
+    Found x => twice at stem ItemInputAttribute x
+    Missing =>
+      both (both (mintComposed at stem s (InputSeqDecl n fld SeqRelation)) (mintComposed at stem s (InputSeqDecl n fld SeqOf)))
+           (both (mintComposed at stem s (InputSeqDecl n fld SeqDense)) (mintComposed at stem s (InputSeqDecl n fld SeqPrior)))
+      `andThen` \((rel, ofC), (denseC, priorC)) =>
+        let (relation, cs) = decls o rel ofC denseC priorC es in Done (MkInputSeq fld rel es, relation, cs)
+  where
+    nat : TypeDesc
+    nat = TypeScalar ScalarNatural
+    decls : InputOwner -> (rel, ofC, denseC, priorC : Name) -> NonEmpty AttributeDesc -> (RelationDesc, List ConstraintDesc)
+    decls OfTask rel ofC denseC priorC es =
+      seqDecls SSeq ColTask (MkHeading (Caller sha256) (Caller sha256 :+ Caller nat :+ Caller nat :+ HNil)) rel ofC denseC priorC
+        (sideOf (Composed STaskInput) input (MkNonEmpty (MkCol ColRoot) [MkCol ColTask]) whole) es
+    decls OfGroup rel ofC denseC priorC es =
+      seqDecls SGroupSeq ColGroup (MkHeading (Caller sha256) (Caller sha256 :+ Caller nat :+ Caller nat :+ HNil)) rel ofC denseC priorC
+        (sideOf (Composed SGroupInput) input (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) whole) es
 
 ||| The input relation of a kind of at least one input field, `<stem><K>Input(root, key, f1..fn)` keyed (root, key),
 ||| within its owner's rows of that kind (`<K>InputOf<Task|Group>`) and held by every one of them (`<K>InputHeld`),
-||| so an owner of kind `k` has exactly one input row and no owner of another kind has one; none for a kind of no field.
+||| so an owner of kind `k` has exactly one input row and no owner of another kind has one; its sequence fields each a
+||| relation beside it (inputSeqOf); none for a kind of no field.
 inputOf : JsonPath -> FlowNames -> Name -> (s : FlowSigs) -> NodeIx s -> (o : InputOwner) -> (v : Value) -> Outcome (NodeInput o v)
 inputOf at ns stem s n o (MkValue []) = Done NoInput
-inputOf at ns stem s n o (MkValue (p :: ps)) = let k = nodeName s n in gatherAll (fieldOf at k) (p :: ps) `andThen` \fs =>
-    case clash (map (.name) fs) (inputShape o) [] of
+inputOf at ns stem s n o (MkValue (p :: ps)) = let k = nodeName s n in inputParts at k (p :: ps) `andThen` \(fs, qs) =>
+    case clash (map (.name) fs ++ map fst qs) (inputShape o) [] of
       Found x => twice at stem ItemInputAttribute x
       Missing =>
         both (mintComposed at stem s (InputDecl n InputRelation))
              (both (mintComposed at stem s (InputDecl n InputOfOwner)) (mintComposed at stem s (InputDecl n InputHeld))) `andThen` \(rel, (ofC, heldC)) =>
+        gatherAll (inputSeqOf at stem s n o rel) qs `andThen` \seqs =>
             let relation = composed (inputShape o) rel (inputKey o) inRoot (inputHeading o) (map field fs)
                 mine = sideOf (Composed (inputShape o)) rel (inputKey o) whole
                 owner = sideOf (Fixed (ownerRelation o)) (ns.relation (ownerRelation o)) (ownerKey o) (ownerOfKind ns o k)
                 cs = [ MkConstraint ofC Hidden (RuleInclusion mine owner)
                      , MkConstraint heldC Hidden (RuleInclusion owner mine) ] in
-            Done (HasInput (MkTaskInput o rel fs relation cs))
+            Done (HasInput (MkTaskInput o rel fs relation (cs ++ concatMap (\(_, _, c) => c) seqs)
+                    (map (\(q, _, _) => q) seqs) (map (\(_, r, _) => r) seqs)))
 
 ||| Every node's input, by its index.
 public export
@@ -277,11 +358,6 @@ heldFailure : LoweredFailure x -> List TaskOutput
 heldFailure NoErrorEnd = []
 heldFailure (ErrorEnd v) = heldValue v
 
-flatField : JsonPath -> Name -> DenField -> PayloadAttribute -> Outcome AttributeDesc
-flatField at k what (MkFlowAttr n (Typed ty)) = Done (MkAttribute n ty)
-flatField at k what (MkFlowAttr n (Handles _)) =
-  refuse at (DenLiteralValuesField k what n)
-
 ||| A value's flat fields, its tagged fields' arms (their fields flat), and its sequence fields.
 outputParts : JsonPath -> Name -> DenField -> Value -> Outcome (List AttributeDesc, List (Name, NonEmpty Arm), List (Name, Element))
 outputParts at k what v = go v.fields
@@ -291,15 +367,6 @@ outputParts at k what v = go v.fields
     go (Flat a :: rest) = both (flatField at k what a) (go rest) `andThen` \(f, (fs, ts, qs)) => Done (f :: fs, ts, qs)
     go (Tagged n arms :: rest) = go rest `andThen` \(fs, ts, qs) => Done (fs, (n, arms) :: ts, qs)
     go (Sequence n e :: rest) = go rest `andThen` \(fs, ts, qs) => Done (fs, ts, (n, e) :: qs)
-
-||| A sequence field's element as the attributes of its relation: a value is den's one column `value`; a tuple its
-||| attributes (flat).
-elementFields : JsonPath -> Name -> Element -> Outcome (NonEmpty AttributeDesc)
-elementFields at k (SeqValue t) =
-  flatField at k DenSequenceElement (MkFlowAttr (colName ColValue) t) `andThen` \a => Done (MkNonEmpty a [])
-elementFields at k (SeqTuple (MkNonEmpty a as)) =
-  both (flatField at k DenSequenceElement a) (gatherAll (flatField at k DenSequenceElement) as) `andThen` \(x, xs) =>
-  Done (MkNonEmpty x xs)
 
 ||| A value owner's or an arm's key, (root, task).
 ownerKey' : {s : ComposedShape} -> {auto 0 r : HasCol (Composed s) ColRoot} -> {auto 0 t : HasCol (Composed s) ColTask}

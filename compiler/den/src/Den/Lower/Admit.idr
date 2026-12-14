@@ -52,7 +52,7 @@ rowsOf at ns f inputs q =
       let root = requestRoot q
           pending = MkAtom (SourceRelation q.relation.name) []
           gates = absent ns RAdmission [Bind ColRoot root] :: windowGuards r.window
-          carried = \n => if any (\a => a.name == n) (attributesOf q.relation) then Found (ExprAttribute (safeNat 0) n) else Missing
+          carried = \n => if any (\a => a.name == n) (attributesOf q.relation) then Found (BindTerm (ExprAttribute (safeNat 0) n)) else Missing
           admitted : Site -> Rows -> Outcome Rows
           admitted site extra =
             let row : (rel : DenRelation) -> {auto 0 ok : HasCol (Fixed rel) ColRoot} -> List (OutOf (Fixed rel)) -> (Name, RuleDesc)

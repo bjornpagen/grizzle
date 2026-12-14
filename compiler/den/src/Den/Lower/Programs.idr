@@ -268,6 +268,13 @@ tupleLeaf inAt _ (FromInput n) = ExprAttribute inAt n
 tupleLeaf _ _ (FromOutput n) = ExprParam n
 tupleLeaf _ elAt (FromElementAttribute n) = ExprAttribute elAt n
 
+||| A leaf of an edge's bind as what it binds: a sequence field of the source's input (`input`) or output (`output`)
+||| binds its rows whole; any other leaf its term (`term`).
+seqLeaf : (input, output : Name -> Lookup SeqSource) -> (Leaf True e -> ExprDesc) -> Leaf True e -> Outcome Bound
+seqLeaf input _ term l@(FromInput n) = Done (case input n of { Found s => BindRows s; Missing => BindTerm (term l) })
+seqLeaf _ output term l@(FromOutput n) = Done (case output n of { Found s => BindRows s; Missing => BindTerm (term l) })
+seqLeaf _ _ term l = Done (BindTerm (term l))
+
 ||| A spawned task: named by its parent task, the edge and the spawn's position, so a commit replayed spawns nothing new.
 childId : Name -> Nat -> List ExprDesc -> ExprDesc
 childId edge i extra = ExprCompute FnFramedSha256
@@ -375,6 +382,25 @@ commitProgram at ns f app inputs end output ix arm =
     inputAtomOf : NodeIx f.sigs -> ExprDesc -> List AtomDesc
     inputAtomOf n key = map (\i => inputAtom i (param PRoot) key) (heldInput (inputAt inputs n))
 
+    -- A sequence of the input rows `ins` hold, by name, over the owner at its key column `keyCol` = `key`.
+    seqIn : List TaskInput -> Name -> ExprDesc -> Name -> Lookup SeqSource
+    seqIn ins keyCol key n = case findFirst (\q => q.field == n) (concatMap (.sequences) ins) of
+      Found q => Found (MkSeqSource (SourceRelation q.relation) [MkBinding (colName ColRoot) (param PRoot), MkBinding keyCol key])
+      Missing => Missing
+
+    -- The source's input sequences: a task's own, a group's by its Group row (atom 1); a root's finish has no edge.
+    inSeq : Name -> Lookup SeqSource
+    inSeq = case ix of
+      TaskKindIx i => seqIn (heldInput (inputAt inputs (TaskIx i))) (colName ColTask) (param PTask)
+      GroupFinishIx j => seqIn (heldInput (inputAt inputs (GroupIx j))) (colName ColGroup) (attrOf (Fixed RGroup) (safeNat 1) ColGroup)
+      RootFinishIx _ => const Missing
+
+    -- The end's output sequences: its relation parameters of those names.
+    outSeq : Name -> Lookup SeqSource
+    outSeq n = case findFirst (\q => q.field == n) (lookupElim [] (.sequences) output) of
+      Found _ => Found (MkSeqSource (SourceRelationParam n) [])
+      Missing => Missing
+
     -- The end's atoms (the claim at 0, then where the kind lives at 1, then its input at 2) and the group its edges
     -- spawn in: a task kind's group is its Member's; a group's finish reads the group's Group row by its finish task,
     -- its edges spawning in the group's parent; a root's finish has no edge.
@@ -411,7 +437,7 @@ commitProgram at ns f app inputs end output ix arm =
     -- The spawns an edge makes at this end, numbered across the edge: each with the atoms it adds to the end's (an
     -- each-spawn's sequence parameter), what names it beside its number (the element's position), and its binds.
     spawnsOf : SafeNat -> (e : Edge f.sigs)
-            -> Outcome (List (List AtomDesc, List ExprDesc, Env (fieldNames (nodeInput f.sigs e.to)) ExprDesc))
+            -> Outcome (List (List AtomDesc, List ExprDesc, Env (fieldNames (nodeInput f.sigs e.to)) Bound))
     spawnsOf elAt e = gatherAll one' (neToList e.spawns) `andThen` \ls => Done (concat ls)
       where
         each : Name -> Outcome (Lookup OutputSeq)
@@ -420,24 +446,37 @@ commitProgram at ns f app inputs end output ix arm =
         elemAtom : Name -> (List AtomDesc, List ExprDesc)
         elemAtom sq = ([MkAtom (SourceRelationParam sq) []], [attrOf (Composed SSeqParam) elAt ColPosition])
 
+        k : Name
+        k = nodeName f.sigs e.to
+
+        bind : Env fs (Proj True el) -> (Leaf True el -> ExprDesc) -> Outcome (Env fs Bound)
+        bind bs term = traverseEnv (boundOf at k (seqLeaf inSeq outSeq term)) bs
+
         one' : EdgeSpawn (fieldNames (nodeInput f.sigs e.to))
-            -> Outcome (List (List AtomDesc, List ExprDesc, Env (fieldNames (nodeInput f.sigs e.to)) ExprDesc))
-        one' (EdgeOne bs) = Done [([], [], mapEnv (lowerProj (edgeLeaf (safeNat 2))) bs)]
-        one' (EdgeEach OfInput sq _ _) = refuseAt (DenSpawnEachOfInput e.name sq)
+            -> Outcome (List (List AtomDesc, List ExprDesc, Env (fieldNames (nodeInput f.sigs e.to)) Bound))
+        one' (EdgeOne bs) = bind bs (edgeLeaf (safeNat 2)) `andThen` \env => Done [([], [], env)]
+        one' (EdgeEach OfInput sq ValueElement bs) = case inSeq sq of
+          Missing => refuseAt (DenSpawnEachOfMissing e.name sq)
+          Found src => bind bs (valueLeaf (safeNat 2) elAt) `andThen` \env =>
+            Done [([MkAtom src.source src.binds], [ExprAttribute elAt (colName ColPosition)], env)]
+        one' (EdgeEach OfInput sq TupleElement bs) = case inSeq sq of
+          Missing => refuseAt (DenSpawnEachOfMissing e.name sq)
+          Found src => bind bs (tupleLeaf (safeNat 2) elAt) `andThen` \env =>
+            Done [([MkAtom src.source src.binds], [ExprAttribute elAt (colName ColPosition)], env)]
+        one' (EdgeEach OfInput sq _ _) = Internal (MkIce InDenLower (Unproduced ShapeNoRow (SubjectNode at)))
         one' (EdgeEach OfOutput sq ValueElement bs) = each sq `andThen` \q => case q of
           Missing => refuseAt (DenSpawnEachOfMissing e.name sq)
-          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, mapEnv (lowerProj (valueLeaf (safeNat 2) elAt)) bs)]
+          Found _ => let (as, ix) = elemAtom sq in bind bs (valueLeaf (safeNat 2) elAt) `andThen` \env => Done [(as, ix, env)]
         one' (EdgeEach OfOutput sq TupleElement bs) = each sq `andThen` \q => case q of
           Missing => refuseAt (DenSpawnEachOfMissing e.name sq)
-          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, mapEnv (lowerProj (tupleLeaf (safeNat 2) elAt)) bs)]
+          Found _ => let (as, ix) = elemAtom sq in bind bs (tupleLeaf (safeNat 2) elAt) `andThen` \env => Done [(as, ix, env)]
         one' (EdgeEach OfOutput sq _ _) = Internal (MkIce InDenLower (Unproduced ShapeNoRow (SubjectNode at)))
         one' (EdgeByArm fld armSpawns) = case arm of
           Untagged => refuseAt (DenSpawnByArmUntagged e.name)
           ArmOf t a => if fld /= t.field
             then refuseAt (DenSpawnByArmOfOther e.name fld)
-            else Done (concatMap (\(MkArmSpawn tag bss) => if tag == armTag a
-                         then map (\bs => ([], [], mapEnv (lowerProj (armLeaf (safeNat 2))) bs)) (neToList bss) else [])
-                       (neToList armSpawns))
+            else gatherAll (\bs => bind bs (armLeaf (safeNat 2)) `andThen` \env => Done ([], [], env))
+                   (concatMap (\(MkArmSpawn tag bss) => if tag == armTag a then neToList bss else []) (neToList armSpawns))
 
     edgeRows : Site -> ExprDesc -> Edge f.sigs -> Outcome Rows
     -- The element atom stands after the site's atoms: its index is their count, in the description's safe range.
@@ -658,7 +697,7 @@ flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
   `andThen` \(admit, (commits, manifest)) =>
   let inputList = inputsList inputs
       outputList = outputsList outputs
-      relations = moduleRelations m ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat) rs ++ map (.declared) inputList ++ concatMap (.relations) outputList
+      relations = moduleRelations m ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
       programs = map snd (neToList (attemptPrograms m)) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in

@@ -287,11 +287,11 @@ colWordsDistinct = Refl
 ||| tuples, or of values), and a tagged field's arm.
 public export
 data ComposedShape
-  = SGivenRequest | SDerivedRequest | STaskInput | SGroupInput | SValueOwner | SSeq | SSeqParam | SSeqValueParam | SArm
+  = SGivenRequest | SDerivedRequest | STaskInput | SGroupInput | SValueOwner | SSeq | SGroupSeq | SSeqParam | SSeqValueParam | SArm
 
 public export
 composedShapes : List ComposedShape
-composedShapes = [SGivenRequest, SDerivedRequest, STaskInput, SGroupInput, SValueOwner, SSeq, SSeqParam, SSeqValueParam, SArm]
+composedShapes = [SGivenRequest, SDerivedRequest, STaskInput, SGroupInput, SValueOwner, SSeq, SGroupSeq, SSeqParam, SSeqValueParam, SArm]
 
 ||| A relation of den's by what fixes its own columns: one of den's fixed relations, or a shape it composes.
 public export
@@ -309,6 +309,7 @@ composedCols STaskInput = MkNonEmpty ColRoot [ColTask]
 composedCols SGroupInput = MkNonEmpty ColRoot [ColGroup]
 composedCols SValueOwner = MkNonEmpty ColRoot [ColTask]
 composedCols SSeq = MkNonEmpty ColRoot [ColTask, ColPosition, ColPrior]
+composedCols SGroupSeq = MkNonEmpty ColRoot [ColGroup, ColPosition, ColPrior]
 composedCols SSeqParam = MkNonEmpty ColPosition [ColPrior]
 composedCols SSeqValueParam = MkNonEmpty ColPosition [ColPrior, ColValue]
 composedCols SArm = MkNonEmpty ColRoot [ColTask]
@@ -583,6 +584,8 @@ data ComposedName : (0 s : FlowSigs) -> Type where
   ArmDecl : KindIx s -> PayloadRole -> (field : Name) -> (tag : Name) -> ArmPart -> ComposedName s
   EndProgram : KindIx s -> End -> EndArm -> ComposedName s
   ReadQuery : Fin s.nTasks -> (read : Name) -> ComposedName s
+  ||| The declaration a node's input sequence field names (`<Node>Input<Field>`, then the part).
+  InputSeqDecl : NodeIx s -> (field : Name) -> SeqPart -> ComposedName s
   ||| The tasks of a kind due and unclaimed, the earliest first, at most `limit` (`<stem>Due<Kind>`).
   DueQuery : KindIx s -> ComposedName s
   ||| The claims whose lease passed with no end, the earliest first, at most `limit` (`<stem>Expired`).
@@ -622,6 +625,9 @@ composedWord s (EndProgram k e a) =
   (case e of { Commits => "Commit"; Fails => "Fail" }) ++ (kindName s k).text
     ++ case a of { WholeValue => ""; ArmNamed t => t.text }
 composedWord s (ReadQuery i r) = "Read" ++ (taskAt s i).name.text ++ capitalised r
+composedWord s (InputSeqDecl n fld p) =
+  (nodeName s n).text ++ "Input" ++ capitalised fld
+    ++ case p of { SeqRelation => ""; SeqOf => "Of"; SeqDense => "Dense"; SeqPrior => "Prior" }
 composedWord s (DueQuery k) = "Due" ++ (kindName s k).text
 composedWord s ExpiredQuery = "Expired"
 

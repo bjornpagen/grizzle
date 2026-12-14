@@ -871,16 +871,14 @@ data Unimplemented : Type where
   DenSeatFieldUnheld : (root : Name) -> (field : Name) -> Unimplemented
   DenIdleAtAdmission : (root : Name) -> Unimplemented
   DenReadOfNonUnion : (task : Name) -> (query : Name) -> Unimplemented
-  DenSpawnEachOfInput : (edge : Name) -> (sequence : Name) -> Unimplemented
   DenSpawnEachOfMissing : (edge : Name) -> (sequence : Name) -> Unimplemented
   DenSpawnByArmUntagged : (edge : Name) -> Unimplemented
   DenSpawnByArmOfOther : (edge : Name) -> (field : Name) -> Unimplemented
   DenRequestLiteralField : (root : Name) -> (field : Name) -> Unimplemented
   DenGivenSequenceField : (root : Name) -> (field : Name) -> Unimplemented
   DenGivenTaggedField : (root : Name) -> (field : Name) -> Unimplemented
-  DenStartSpawningEach : (kind : Name) -> Unimplemented
   DenLiteralValuesField : (kind : Name) -> (at : DenField) -> (field : Name) -> Unimplemented
-  DenInputSequenceField : (kind : Name) -> (field : Name) -> Unimplemented
+  DenSequenceBinding : (kind : Name) -> (field : Name) -> Unimplemented
   DenInputTaggedField : (kind : Name) -> (field : Name) -> Unimplemented
   DenSecondTaggedField : (kind : Name) -> (role : PayloadRole) -> (field : Name) -> Unimplemented
   DenCommitBindingClock : (kind : Name) -> (parameter : Name) -> Unimplemented
