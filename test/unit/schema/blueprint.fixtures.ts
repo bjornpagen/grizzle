@@ -35,9 +35,11 @@ const currentReleaseExports: ReadonlyArray<string> = [
 	"Session",
 	"ClerkRole",
 	"currentRelease",
+	"myRole",
 	"Builder",
 	"builderReadsActivations",
-	"BlueprintApp"
+	"BlueprintApp",
+	"BlueprintEndpoint"
 ]
 
 /** The fixture's two export lists: the whole schema module, and currentRelease's slice of it. */
