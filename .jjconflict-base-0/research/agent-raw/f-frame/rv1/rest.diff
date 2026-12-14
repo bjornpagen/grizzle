@@ -1,0 +1,173 @@
+diff --git a/docs/access.md b/docs/access.md
+index dfe7fa8d00..940b1d38ea 100644
+--- a/docs/access.md
++++ b/docs/access.md
+@@ -365,8 +365,8 @@ ### The claims
+   over the field holds `-0` and `0` as one key (23505), and apart from it as a fact's identity. A vector component's
+   `-0` is a spelling of `0`: grizzle reads it as `0`, no query result depends on the spelling stored, and `[-0,1]` and
+   `[0,1]` in a vector key field collide (23505).
+-- **A login without `SET ROLE`** holds only USAGE on its schema, SELECT on the ledger, and EXECUTE on the snapshot
+-  guard, the lock and the check that every `Db` transaction takes, and on the session's seal, claims entry and claims
++- **A login without `SET ROLE`** holds only USAGE on its schema, SELECT on the ledger and its head, and EXECUTE on
++  the snapshot guard, the lock and the check that every `Db` transaction takes, and on the session's seal, claims entry and claims
+   reader ([The claims](#the-claims)).
+ - **The owner and superusers bypass** every rule and role, and the owner is reserved for migrations.
+ 
+diff --git a/docs/operations.md b/docs/operations.md
+index 7c450bcb3c..2e31e64b6e 100644
+--- a/docs/operations.md
++++ b/docs/operations.md
+@@ -749,7 +749,7 @@ ## Deploying
+ "iam" }`: `grizzle migrate` grants it `rds_iam` WITH INHERIT TRUE, SET FALSE and clears its password
+ ([Login sign-in](#login-sign-in)). `grizzle drift` judges what a login can do, not
+ how its memberships are spelled: a membership beyond the login's roles is no drift when it carries SET FALSE and no
+-ADMIN and the login's privileges on the installation stay exactly its own (USAGE on the schema, SELECT on the ledger).
++ADMIN and the login's privileges on the installation stay exactly its own (USAGE on the schema, SELECT on the ledger and its head).
+ `rds_iam` holds nothing in the installation, so it is no drift; a membership that would hand the login any privilege or
+ ownership there is.
+ 
+diff --git a/packages/engine/src/deploy/snapshot/build.ts b/packages/engine/src/deploy/snapshot/build.ts
+index bd40c7fa35..7e7bc64069 100644
+--- a/packages/engine/src/deploy/snapshot/build.ts
++++ b/packages/engine/src/deploy/snapshot/build.ts
+@@ -1049,7 +1049,7 @@ value: (a: A) => B
+  * Setup, after the digest domain the tables' digest columns name, the ledger's file name domain first, which their
+  * names are typed by, then the tables, the migrations ledger's folders first, then its files and its head, then the
+  * drift check's proofs; PUBLIC's privileges on the file name domain revoked among the installation's PUBLIC revokes
+- * (fileNameDomainRevoke); every login's SELECT on the ledger's folders in Publish, and the ledger's folders and files
++ * (fileNameDomainRevoke); every login's SELECT on the ledger's folders and its head in Publish, and the ledger's folders and files
+  * among the tables of the live source's publication (ledgerPublished), where the installation holds one. */
+ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, CompileError> =>
+ 	catchRefusal(() => {
+diff --git a/packages/engine/src/physical/ddl/roles.ts b/packages/engine/src/physical/ddl/roles.ts
+index 7c1ebf68df..cee4182f82 100644
+--- a/packages/engine/src/physical/ddl/roles.ts
++++ b/packages/engine/src/physical/ddl/roles.ts
+@@ -2034,9 +2034,9 @@ worldViews: (role: CheckedRole) => Pick<RoleWorldViews, "views" | "instances">
+  * Publish phase emits:
+  *
+  * - `CREATE ROLE <login> LOGIN NOINHERIT`: the one credential of a pool, holding no privilege of its own but
+- *   USAGE on the base schema, SELECT on the ledger and EXECUTE on the snapshot guard: the fence Db.open's admission and
+- *   every transaction of its Dbs take as the login, the ledger's lock (deploy/ledger/ledger.ts) and the guard
+- *   (physical/ddl/ledger.ts);
++ *   USAGE on the base schema, SELECT on the ledger and its head and EXECUTE on the snapshot guard: the fence every
++ *   transaction of its Dbs takes as the login, the ledger's lock (deploy/ledger/ledger.ts), the head's read its entry
++ *   admits it by, and the guard it calls where that read refuses (physical/ddl/ledger.ts snapshotAdmission);
+  * - the login's defaults (`roleDefaultSettings`), as ALTER ROLE ... SET, which PostgreSQL applies at login and never on
+  *   SET ROLE, over any default of the database's or the cluster's, and which every session of a login's pool sets
+  *   again in its startup options (`loginStartupOptions`): `search_path = pg_catalog, pg_temp` (closedSearchPath), so
+diff --git a/packages/grizzle/skills/grizzle/SKILL.md b/packages/grizzle/skills/grizzle/SKILL.md
+index ea74deecff..cadbf978b9 100644
+--- a/packages/grizzle/skills/grizzle/SKILL.md
++++ b/packages/grizzle/skills/grizzle/SKILL.md
+@@ -1098,7 +1098,7 @@ ## Deploy
+   installation its live source, once a login serves a read, creates its decoder login, which a reading login's served
+   file names, `roleNameOf(served.decoder, connection.roleSpace)`; `signIn` is called for it too, and its
+   password is the one the password function gives for its role. Never find it by scanning `pg_roles`. A login holds only USAGE on the
+-  schema, SELECT on the ledger and EXECUTE on the snapshot guard, the lock and the check every transaction takes;
++  schema, SELECT on the ledger and its head and EXECUTE on the snapshot guard, the lock and the check every transaction takes;
+   everything else it does as one of its roles, one per transaction. The drift check takes a membership beyond the
+   login's roles as no drift only with SET FALSE and no ADMIN, and only while the login's effective privileges on the
+   installation stay exactly those three: `rds_iam` holds nothing there, so it is no drift, and a membership handing the
+diff --git a/test/support/catalog/installed.ts b/test/support/catalog/installed.ts
+index ad2d860ded..59180ca212 100644
+--- a/test/support/catalog/installed.ts
++++ b/test/support/catalog/installed.ts
+@@ -8,7 +8,7 @@
+ import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
+ import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+ import type { PhysicalKind } from "#compiler/ir/products.ts"
+-import { ledgerFilesTableName, ledgerTableName } from "#compiler/physical/ddl/ledger.ts"
++import { ledgerFilesTableName, ledgerHeadTableName, ledgerTableName } from "#compiler/physical/ddl/ledger.ts"
+ import { roleView } from "#compiler/physical/ddl/names.ts"
+ import { searchPolicySettings } from "#compiler/physical/ddl/roles.ts"
+ import { sessionSealName } from "#compiler/physical/ddl/session.ts"
+@@ -463,7 +463,9 @@ what: (table: string) => InstalledTable
+ 						? { kind: "ledger", part: "folders" }
+ 						: table === ledgerFilesTableName
+ 							? { kind: "ledger", part: "files" }
+-							: { kind: "bookkeeping" }
++							: table === ledgerHeadTableName
++								? { kind: "ledgerHead" }
++								: { kind: "bookkeeping" }
+ 				),
+ 				...tablesOf("head", tableOf, () => ({ kind: "head" })),
+ 				...tablesOf("sessions", tableOf, () => ({ kind: "bookkeeping" })),
+diff --git a/test/support/catalog/verify.ts b/test/support/catalog/verify.ts
+index dba48d6e70..f4f6059ad3 100644
+--- a/test/support/catalog/verify.ts
++++ b/test/support/catalog/verify.ts
+@@ -111,7 +111,8 @@
+  * relation a non-owner role may UPDATE, which its family statements set on the member an append follows,
+  * physical/ddl/roles.ts seamHolds); a stored derived relation's, which only the rule judge's upkeep writes and its
+  * views read as their owner; a table of the migrations ledger, its folders' or its files' (`part`), each of which the
+- * live source publishes, its folders' the one every login reads; another of grizzle's bookkeeping tables
++ * live source publishes, its folders' the one every login reads; the ledger's head, which every login reads and nothing
++ * publishes (deploy/ledger/ledger.ts headTable); another of grizzle's bookkeeping tables
+  * (deploy/ledger/ledger.ts bookkeepingTables); a head's (physical/ddl/stamps.ts), written by its stamp function alone;
+  * a sealed unit's founding table (physical/ddl/seal.ts),
+  * written by its root's founding stamp and read by its members' seal guards; the rule judge's log's
+@@ -126,6 +127,7 @@
+ 	  }
+ 	| { readonly kind: "stored" }
+ 	| { readonly kind: "ledger"; readonly part: "folders" | "files" }
++	| { readonly kind: "ledgerHead" }
+ 	| { readonly kind: "bookkeeping" }
+ 	| { readonly kind: "head" }
+ 	| { readonly kind: "founding" }
+@@ -478,8 +480,8 @@ function: new Set(["EXECUTE"]),
+ 
+ /**
+  * Every grant names the owner, a world role holding only what its object allows, or a login holding what admission and
+- * a Db transaction take as the login (`forLogins`: USAGE on the schema, SELECT on the ledger, EXECUTE on the snapshot
+- * guard, nothing elsewhere); PUBLIC holds nothing.
++ * a Db transaction take as the login (`forLogins`: USAGE on the schema, SELECT on the ledger and its head, EXECUTE on
++ * the snapshot guard, nothing elsewhere); PUBLIC holds nothing.
+  */
+ const grantProblems = (
+ 	j: Judging,
+@@ -581,6 +583,7 @@ function: new Set(["EXECUTE"]),
+ 		case "head":
+ 		case "stored":
+ 		case "ledger":
++		case "ledgerHead":
+ 		case "bookkeeping":
+ 		case "founding":
+ 		case "judgeLog":
+@@ -589,10 +592,14 @@ function: new Set(["EXECUTE"]),
+ 	}
+ }
+ 
+-/** What a login may hold on a table: SELECT on the ledger's folders, which Db.open's admission locks, nothing on any
+- * other. */
++/** Whether every login reads `table`: the ledger's folders, which every Db transaction's fence locks, and its head,
++ * which every Db transaction's entry reads (physical/ddl/ledger.ts snapshotAdmission). */
++const loginsRead = (table: InstalledTable): boolean =>
++	(table.kind === "ledger" && table.part === "folders") || table.kind === "ledgerHead"
++
++/** What a login may hold on a table: SELECT on a table every login reads (loginsRead), nothing on any other. */
+ const loginPrivileges = (table: InstalledTable): ReadonlySet<string> =>
+-	table.kind === "ledger" && table.part === "folders" ? allowed.ledger : allowed.none
++	loginsRead(table) ? allowed.ledger : allowed.none
+ 
+ /**
+  * What a non-owner's grant on a table or a column of it confers: no TRUNCATE, UPDATE only on an authored mutable
+@@ -673,9 +680,7 @@ onSome: (table) => installedTableProblems(j, t, table)
+ 		...unless(!t.forceRowSecurity, { kind: "rowSecurityForced", table: t.name }),
+ 		...grantProblems(j, own, world.table, loginPrivileges(table)),
+ 		...grantProblems(j, columns, world.column, allowed.none),
+-		...(table.kind === "ledger" && table.part === "folders"
+-			? loginLacks(j, relation, t.grants, "SELECT")
+-			: []),
++		...(loginsRead(table) ? loginLacks(j, relation, t.grants, "SELECT") : []),
+ 		...unless(table.kind !== "liveSecret" || Arr.some(held, (g) => decoderReads(j, table, g)), {
+ 			kind: "decoderLacks",
+ 			object: relation,
+@@ -1269,6 +1274,7 @@ onSome: (d) => Arr.map(d.constraints, (c) => c.calls)
+ 		case "stored":
+ 			return ["truncate"]
+ 		case "ledger":
++		case "ledgerHead":
+ 		case "bookkeeping":
+ 		case "head":
+ 		case "founding":

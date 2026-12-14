@@ -1,0 +1,134 @@
+{
+	"$schema": "https://turbo.build/schema.json",
+	"agentGuidance": false,
+	"concurrency": "100%",
+	"globalDependencies": [
+		"pnpm-workspace.yaml",
+		"**/*.tgz",
+		"tsconfig.json",
+		"tsconfig.base.json",
+		"oxlint.config.ts",
+		"toolchain.config.ts",
+		".gitmodules",
+		"vendor/toolchain/packages/**",
+		"!vendor/toolchain/packages/*/.turbo/**"
+	],
+	"globalEnv": ["NODE_ENV", "TOOLCHAIN_SUBMODULES"],
+	"globalPassThroughEnv": [
+		"TMPDIR",
+		"NODE_OPTIONS",
+		"NODE_COMPILE_CACHE",
+		"pnpm_config_workspace_dir"
+	],
+	"tasks": {
+		"source": {
+			"description": "Carries each package's source hash to its dependents, so a check reruns when a package it loads changes, without waiting for that package's checks.",
+			"dependsOn": ["^source"]
+		},
+		"typecheck": {
+			"description": "Every task's key holds every file its command reads: its package's files, its dependencies' keys, the root's configurations and the tools it runs (globalDependencies): the toolchain's packages (vendor/toolchain/packages, the checker toolchain-typecheck and the lint's preset and plugins among them, its .turbo logs aside) and .gitmodules, which the toolchain reads to tell the submodules' files from the repository's; the compiler and every other package the lockfile resolves turbo keys by itself (the root's external dependencies are in every task's key, a package's own in its tasks'). A key that left out the checker replayed a package's pass after the toolchain moved (TURBO-STALE-PASS, 2026-12-11). pnpm types and pnpm check's typecheck: each project checked from scratch by toolchain-typecheck, which reads no build info (TypeScript 7.1.0-beta's incremental check passed an unused import over an earlier version's build info, METIS-BOOT 2026-11-20; microsoft/TypeScript#64386, #64591). A composite package removes its types/ and checks its own project alone (tsrs -p), against the declarations its references' checks wrote, so it runs after theirs and writes nothing of theirs. Its outputs are the declarations it writes, so a cache hit restores exactly this tree's. A package with schema modules generates first (its own generate task), so the generated declarations its check reads are current; the TypeScript check daemon's verify runs the same task.",
+			"dependsOn": ["^typecheck", "generate"],
+			"outputs": ["types/**"]
+		},
+		"@bjornpagen/grizzle-oracle#typecheck": {
+			"description": "The oracle checks with the root's noEmit: it writes nothing, so there is no output.",
+			"dependsOn": ["^typecheck"],
+			"outputs": []
+		},
+		"@bjornpagen/grizzle-pg#typecheck": {
+			"description": "The pin's package checks with --noEmit: it writes nothing, so there is no output.",
+			"dependsOn": ["^typecheck"],
+			"outputs": []
+		},
+		"generate": {
+			"description": "`grizzle generate`: runs the package's schema modules, sends their compile inputs to grizzle-compile (packages/engine/src/protocol.ts), and writes the generated pair beside each module (<m>.schema.g.js, <m>.schema.g.d.ts), the openapi/ and mcp/ documents, each installation's admin/<key>.ts and its reports/, deleting the generated files the answer no longer names; it never reads or writes migrations/ (grizzle migrate new drafts there). Its key holds every input of the request: the package's files but those it writes and its migrations, the packages it depends on (^source: the TypeScript API, the command line, and each imported installation's package with its committed interface record), and the engine (the compiler's sources here; a consumer's lockfile holds @bjornpagen/grizzle-engine's version and integrity). A cache hit restores the generated files and deletes none; the generated task refuses a file a restore left stale. A package with schema modules declares a `generate` script; until one does, the task runs nowhere.",
+			"dependsOn": ["^source"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"!**/*.schema.g.js",
+				"!**/*.schema.g.d.ts",
+				"!openapi/**",
+				"!mcp/**",
+				"!admin/**",
+				"!reports/**",
+				"!migrations/**",
+				"!grizzle.generated.json",
+				"$TURBO_ROOT$/compiler/**"
+			],
+			"outputs": [
+				"**/*.schema.g.js",
+				"**/*.schema.g.d.ts",
+				"openapi/**",
+				"mcp/**",
+				"admin/**",
+				"reports/**",
+				"grizzle.generated.json"
+			]
+		},
+		"generated": {
+			"description": "`grizzle check` (packages/engine/src/protocol.ts): the same compile as generate, writing nothing, failing when a generated file is missing, differs or is no longer answered. Its key holds generate's inputs and every generated file, so it reruns whenever either changes. A package with schema modules declares a `generated` script.",
+			"dependsOn": ["^source"],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/compiler/**"],
+			"outputs": []
+		},
+		"oxlint": {
+			"dependsOn": ["^source"]
+		},
+		"oracle": {
+			"description": "The two-tier oracle's tier 1 over every corpus entry (packages/oracle, `oracle tier1 all`): the reference (main's frozen compiler at its pinned commit) and the candidate (this checkout's HEAD commit) each compile every entry, fresh and over each committed migration history, and every output must be byte-identical. It lays out commits from git stores and consumers' hubs outside the repository and keeps its runs under ~/.cache/grizzle/oracle, none of which turbo can hash, so it never caches; it runs by hand, outside pnpm check.",
+			"cache": false
+		},
+		"oracle-tier2": {
+			"description": "The two-tier oracle's tier 2 over every corpus entry (packages/oracle, `oracle tier2 all`): a PostgreSQL 19 cluster of its own per side and configuration, one installed by each side, compared by catalog and whole-database state digest, and each side's drift and plan over the other's database. It holds clusters and reads stores outside the repository, so it never caches; it runs by hand, outside pnpm check.",
+			"cache": false
+		},
+		"//#typecheck": {
+			"description": "The tooling project (test, scripts, the root's configurations) checked alone and from scratch (tsrs -p), against the declarations grizzle-text's check wrote, so it runs after it. It writes nothing. A root task's inputs are the whole repository, the packages and the toolchain included; the root checks but format read no Markdown, so theirs leave it out.",
+			"dependsOn": ["@bjornpagen/grizzle-text#typecheck"],
+			"inputs": ["$TURBO_DEFAULT$", "!**/*.md"],
+			"outputs": []
+		},
+		"//#oxlint": {
+			"description": "The root lint.",
+			"inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
+		},
+		"//#workspace-gate": {
+			"description": "The toolchain's repository-wide checks (workspace-gate): every tsconfig's Effect plugin block and diagnostics, the Effect-free package's tsconfig and manifest, and the tree's file names, read as JSON and git's file list, never a TypeScript program. Uncached: it reads the whole tree in about a second, which a cache would have to hash.",
+			"cache": false
+		},
+		"//#idris": {
+			"description": "The Idris gate (compiler/test/build.sh): every package of compiler/ built and installed in dependency order with every module --total, every test package built; the structural rule (no package cycle) first. A public signature change lands in the same commit as every dependent adapted, which this whole-tree build proves. land-push runs it, so no landing leaves next uncompilable. Its key is the compiler's sources and its scripts; the pinned Idris 2 lives outside the repository (compiler/test/idris2.sh names it).",
+			"inputs": ["compiler/**", "!compiler/**/build/**"],
+			"outputs": [],
+			"passThroughEnv": ["HOME"]
+		},
+		"//#format": {},
+		"//#load": {
+			"description": "toolchain-test load: every test module the runner includes loaded, together in a few processes and alone wherever a shared process cannot vouch for it (a closure holding an import cycle, an import that moved global state, a failure), failing on one that throws as it loads (a const read in its temporal dead zone, an initializer that throws, an export that is no property). Uncached by turbo: toolchain-test keeps each module's pass by its closure hash, so a check loads only what changed.",
+			"cache": false
+		},
+		"//#documents": {
+			"description": "The properties that read the tree's texts as data, which no test's imports lead to: every citation of a document names one heading of it (references), and no package's source holds an optional member past its bound (optional-members). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
+			"cache": false
+		},
+		"//#dead-code": {
+			"inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
+		},
+		"//#architecture": {
+			"description": "fallow's boundaries and cycles over .fallowrc.json. Uncached by turbo: fallow's check takes about a second.",
+			"cache": false
+		},
+		"//#dedupe": {
+			"description": "pnpm dedupe --check reads the manifests, the lockfile and what they install, never source.",
+			"inputs": [
+				"**/package.json",
+				"**/*.tgz",
+				"pnpm-lock.yaml",
+				"pnpm-workspace.yaml",
+				".npmrc",
+				"patches/**",
+				"!**/node_modules/**"
+			]
+		}
+	}
+}
