@@ -798,7 +798,11 @@ type MemberRule<Tags> = RuleBody<string, Record<never, never>, Tags>
  * A derived relation: its rules' union, the relation its first rule's projection heads (each later rule projects that
  * heading; the engine refuses one that does not, RulesOfDifferentHeadings). `rule` adds a rule, as a query's does.
  */
-export interface Derived<N extends string, Tags> extends Relation<N, ProjectedHeading<Tags>, "derived"> {
+export interface Derived<N extends string, Tags> extends Relation<
+	N,
+	ProjectedHeading<Tags>,
+	"derived"
+> {
 	readonly rule: (body: MemberRule<NoInfer<Tags>>) => Derived<N, Tags>
 }
 
@@ -831,7 +835,8 @@ const derivedValue = <N extends string, Tags extends object, K extends D.Derived
 	)
 	return {
 		...relation,
-		rule: (body) => derivedValue<N, Tags, K>(span, name, [...arms, runRule(noParams.scope, body)], key)
+		rule: (body) =>
+			derivedValue<N, Tags, K>(span, name, [...arms, runRule(noParams.scope, body)], key)
 	}
 }
 
@@ -1179,7 +1184,9 @@ export interface Claims<C extends Heading> extends Member {
 	readonly claim: { readonly [K in keyof C]: Expr<C[K]["ty"], never> }
 }
 
-type ArmsUnion<U> = (U extends unknown ? (u: U) => void : never) extends (i: infer I) => void ? I : never
+type ArmsUnion<U> = (U extends unknown ? (u: U) => void : never) extends (i: infer I) => void
+	? I
+	: never
 
 /**
  * A claims sum's arms, in their decode order: each arm's name and the attributes it carries. A token's claims are the
@@ -1191,22 +1198,31 @@ export interface Arms<A extends Readonly<Record<string, Heading>>> {
 }
 
 /** `g.arms({ Verified: { sub: UserId, email: Email }, Unverified: { sub: UserId } })`, for `g.claims`. */
-export const arms = <const A extends Readonly<Record<string, Heading>>>(of: A): Arms<A> => ({ arms: of })
+export const arms = <const A extends Readonly<Record<string, Heading>>>(of: A): Arms<A> => ({
+	arms: of
+})
 
 /** The heading a claims declaration reads: its attributes, or the union of its arms' (each attribute at one type). */
 export type ClaimsHeading<C> = C extends Arms<infer A> ? ArmsUnion<A[keyof A]> & Heading : C
 
-const isArms = (c: Heading | Arms<Readonly<Record<string, Heading>>>): c is Arms<Readonly<Record<string, Heading>>> =>
+const isArms = (
+	c: Heading | Arms<Readonly<Record<string, Heading>>>
+): c is Arms<Readonly<Record<string, Heading>>> =>
 	"arms" in c && typeof c.arms === "object" && !("ty" in c.arms)
 
 /** `g.claims("Session", { sub: UserId }, g.fromToken)`, or of `g.arms({...})`. */
-export const claims = <const N extends string, const C extends Heading | Arms<Readonly<Record<string, Heading>>>>(
+export const claims = <
+	const N extends string,
+	const C extends Heading | Arms<Readonly<Record<string, Heading>>>
+>(
 	name: N,
 	of: C,
 	source: ClaimsSource
 ): Claims<ClaimsHeading<C>> => {
 	const span = here()
-	const armList: ReadonlyArray<readonly [string, Heading]> = isArms(of) ? Object.entries(of.arms) : []
+	const armList: ReadonlyArray<readonly [string, Heading]> = isArms(of)
+		? Object.entries(of.arms)
+		: []
 	const union: Record<string, Heading[string]> = {}
 	const clashes: Array<string> = []
 	for (const [, h] of armList) {
@@ -1219,25 +1235,41 @@ export const claims = <const N extends string, const C extends Heading | Arms<Re
 	const attributes: Heading = isArms(of) ? union : of
 	const h = headingOf(attributes, span, `claims ${name}`)
 	const armRefusals = [
-		...refusedWhen(isArms(of) && armList.length === 0, "GZ0101", span, `claims ${name} needs at least one arm`),
+		...refusedWhen(
+			isArms(of) && armList.length === 0,
+			"GZ0101",
+			span,
+			`claims ${name} needs at least one arm`
+		),
 		...armList.flatMap(([arm, ah]) =>
-			refusedWhen(Object.keys(ah).length === 0, "GZ0101", span, `arm ${arm} of claims ${name} needs at least one attribute`)
+			refusedWhen(
+				Object.keys(ah).length === 0,
+				"GZ0101",
+				span,
+				`arm ${arm} of claims ${name} needs at least one attribute`
+			)
 		),
 		...[...new Set(clashes)].flatMap((a) =>
 			refusedWhen(true, "GZ0102", span, `claims ${name} names ${a} at two types in its arms`)
 		)
 	]
-	const shape: { readonly kind: "shaped"; readonly shape: D.ClaimsShape } | { readonly kind: "armless" } = ((): {
-		readonly kind: "shaped"
-		readonly shape: D.ClaimsShape
-	} | { readonly kind: "armless" } => {
+	const shape:
+		| { readonly kind: "shaped"; readonly shape: D.ClaimsShape }
+		| { readonly kind: "armless" } = (():
+		| {
+				readonly kind: "shaped"
+				readonly shape: D.ClaimsShape
+		  }
+		| { readonly kind: "armless" } => {
 		if (!isArms(of)) return { kind: "shaped", shape: { kind: "product" } }
 		const lowered = armList.flatMap(([arm, ah]) => {
 			const [first, ...rest] = Object.keys(ah).sort(compareCodePoints)
 			return first === undefined ? [] : [{ name: arm, attributes: [first, ...rest] as const }]
 		})
 		const [a0, ...more] = lowered
-		return a0 === undefined ? { kind: "armless" } : { kind: "shaped", shape: { kind: "sum", arms: [a0, ...more] } }
+		return a0 === undefined
+			? { kind: "armless" }
+			: { kind: "shaped", shape: { kind: "sum", arms: [a0, ...more] } }
 	})()
 	const decl = member(
 		"claims",
