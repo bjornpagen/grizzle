@@ -351,6 +351,14 @@ data RefusalKind : Type where
   StampNotMicros : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A predecessor term over an attribute whose values are not naturals: `pred(a)` is a natural less one.
   PredecessorNotNatural : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A declared stamp no inclusion carries (so a clock) that its relation's primary key does not hold.
+  StampOutsideKey : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A declared stamp no inclusion carries (so a clock) that stands first in its primary key: no child orders it.
+  StampChildless : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A declared stamp its inclusions carry to no parent stamp, to two scopes or keys, or round a cycle.
+  StampUnreached : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A declared stamp whose scope another stamp holds at another domain or key types.
+  StampScopeDisagrees : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A `numeric(precision, scale)` PostgreSQL refuses: precision outside 1..1000 or scale outside -1000..1000.
   NumericTypmodOutOfRange : (precision : Bits32) -> (scale : Int32) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
@@ -523,6 +531,10 @@ refusalCodes =
   , (216, "TransactionTimeNotTimestamp")
   , (217, "StampNotMicros")
   , (218, "PredecessorNotNatural")
+  , (219, "StampOutsideKey")
+  , (220, "StampChildless")
+  , (221, "StampUnreached")
+  , (222, "StampScopeDisagrees")
   , (301, "KeyTooWide")
   , (302, "UnboundedKeyText")
   , (303, "KeyRepeatsAttribute")
@@ -636,6 +648,10 @@ refusalCodeNumber (PatternTooCostly _ _) = coded 215 "PatternTooCostly" Refl Ref
 refusalCodeNumber (TransactionTimeNotTimestamp _ _) = coded 216 "TransactionTimeNotTimestamp" Refl Refl
 refusalCodeNumber (StampNotMicros _ _) = coded 217 "StampNotMicros" Refl Refl
 refusalCodeNumber (PredecessorNotNatural _ _) = coded 218 "PredecessorNotNatural" Refl Refl
+refusalCodeNumber (StampOutsideKey _ _) = coded 219 "StampOutsideKey" Refl Refl
+refusalCodeNumber (StampChildless _ _) = coded 220 "StampChildless" Refl Refl
+refusalCodeNumber (StampUnreached _ _) = coded 221 "StampUnreached" Refl Refl
+refusalCodeNumber (StampScopeDisagrees _ _) = coded 222 "StampScopeDisagrees" Refl Refl
 refusalCodeNumber (KeyTooWide _ _ _ _ _) = coded 301 "KeyTooWide" Refl Refl
 refusalCodeNumber (UnboundedKeyText _ _) = coded 302 "UnboundedKeyText" Refl Refl
 refusalCodeNumber (KeyRepeatsAttribute _ _) = coded 303 "KeyRepeatsAttribute" Refl Refl
