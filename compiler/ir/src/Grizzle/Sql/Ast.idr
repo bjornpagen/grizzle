@@ -90,7 +90,7 @@ data Setting
   = SetRole | StatementTimeout | LockTimeout | ClaimsRead | ClaimsWrite | PlanAdvice
   | AlwaysStoreAdviceDetails | FeedbackWarnings | SearchPath | RowSecurity | PlanCacheMode
   | ServerVersionNum | Jit | Geqo | GeqoThreshold | JoinCollapseLimit | FromCollapseLimit | StashName
-  | TransactionIsolation
+  | TransactionIsolation | TimeZone | DateStyle | IntervalStyle | ExtraFloatDigits
 
 export
 settingName : Setting -> String
@@ -113,6 +113,10 @@ settingName JoinCollapseLimit = "join_collapse_limit"
 settingName FromCollapseLimit = "from_collapse_limit"
 settingName StashName = "pg_stash_advice.stash_name"
 settingName TransactionIsolation = "transaction_isolation"
+settingName TimeZone = "TimeZone"
+settingName DateStyle = "DateStyle"
+settingName IntervalStyle = "IntervalStyle"
+settingName ExtraFloatDigits = "extra_float_digits"
 
 ||| The settings a statement may assign (`set_config(…, true)`, `SET LOCAL`). The rest are read only.
 public export

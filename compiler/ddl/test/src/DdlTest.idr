@@ -20,6 +20,11 @@ import System
 import MigrateProbes
 import InclusionTest
 import Grizzle.Refusal
+import Grizzle.Ddl.Role
+import Grizzle.Types
+import Grizzle.Sql.PlPgSql
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Print
 
 %default total
 
@@ -91,9 +96,23 @@ checks = case (userName "qti", userName "zeta", userName "alpha", noLocks) of
   (IsUserName q, IsUserName z, IsUserName a, Found lp) => snapshotChecks q lp (schemaObject z) (schemaObject a)
   _ => [("the test's names are author names and the empty lock plan reads", False)]
 
+-- A login role's statements, for a probe login of the given name.
+loginDdl : UserName -> List String
+loginDdl u = neToList (printDdl {lockEv = \_, _ => ()} (DbRole (MkRoleObj (spell (UserRelation u)) LoginRole)))
+
+-- A login states its own session settings, so a pooler that drops startup options cannot change the wire's text.
+loginChecks : List (String, Bool)
+loginChecks = case userName "probe" of
+  IsUserName u =>
+    let ss = loginDdl u in
+    map (\want => ("a login role sets " ++ want, any (isInfixOf want) ss))
+      ["SET plan_cache_mode = force_generic_plan", "SET TimeZone = 'UTC'", "SET DateStyle = 'ISO, YMD'",
+       "SET IntervalStyle = 'postgres'", "SET extra_float_digits = 1"]
+  _ => [("the probe login's name is an author name", False)]
+
 runChecks : IO ()
 runChecks = do
-  let all = checks ++ inclusionChecks
+  let all = checks ++ inclusionChecks ++ loginChecks
   case filter (\c => not (snd c)) all of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do
@@ -108,6 +127,9 @@ main = do
   args <- getArgs
   case drop 1 args of
     ["probes"] => putStrLn probesJson
+    ["login", n] => case userName n of
+      IsUserName u => traverse_ putStrLn (loginDdl u)
+      _ => exitFailure
     ["sql"] => case installSql of
       Done ss => traverse_ putStrLn ss
       _ => do

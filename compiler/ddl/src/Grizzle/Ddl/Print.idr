@@ -35,12 +35,20 @@ roleAttributes : RoleKind -> String
 roleAttributes LoginRole = "LOGIN NOINHERIT NOBYPASSRLS"
 roleAttributes _         = "NOLOGIN NOINHERIT NOBYPASSRLS"
 
--- A login's prepared reads plan generically (the approved setting); every other role runs only inside a
--- transaction its login opened, so the login's session setting is the one that holds.
+-- A login's session settings, stated by the installation itself (a pooler such as Hyperdrive may not forward startup
+-- options): its prepared reads plan generically (the approved setting), and every value crosses the wire in the one
+-- text form the runtime's codecs read (UTC, ISO dates, postgres intervals, shortest exact floats, as docs/desc.md
+-- frames them), whatever the server's own defaults. Every other role runs only inside a transaction its login opened,
+-- so the login's settings are the ones that hold.
+loginSettings : List (Setting, String)
+loginSettings =
+  [ (PlanCacheMode, "force_generic_plan"), (TimeZone, "'UTC'"), (DateStyle, "'ISO, YMD'")
+  , (IntervalStyle, "'postgres'"), (ExtraFloatDigits, "1") ]
+
 printRole : RoleObj -> NonEmpty String
 printRole (MkRoleObj n LoginRole) =
   MkNonEmpty ("CREATE ROLE " ++ printIdent n ++ " " ++ roleAttributes LoginRole)
-    ["ALTER ROLE " ++ printIdent n ++ " SET plan_cache_mode = force_generic_plan"]
+    (map (\(s, v) => "ALTER ROLE " ++ printIdent n ++ " SET " ++ settingName s ++ " = " ++ v) loginSettings)
 printRole (MkRoleObj n k) = neSingleton ("CREATE ROLE " ++ printIdent n ++ " " ++ roleAttributes k)
 
 printMembership : MembershipObj -> String
