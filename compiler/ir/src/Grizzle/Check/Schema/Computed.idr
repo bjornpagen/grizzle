@@ -187,3 +187,11 @@ digestOf ct = case ct.term of
 export
 computedSql : {stored : Heading} -> CatalogRender -> RowTerm stored t -> Outcome (SqlExpr NotNull)
 computedSql cat ct = rowTermSql cat stored ct.term ct.local
+
+||| A computed column's term as SQL over a statement's row (`column` spells each stored column, e.g. an input alias's):
+||| what a write compares a caller's supplied value against, so a supplied digest is verified, never stored as given
+||| (generated-input exclusion: the column itself is always PostgreSQL's to compute).
+export
+computedSqlOver : {stored : Heading} -> CatalogRender -> (column : SqlIdent -> SqlExpr NotNull) -> RowTerm stored t
+               -> Outcome (SqlExpr NotNull)
+computedSqlOver cat column ct = rowTermSqlOver cat stored column ct.term ct.local
