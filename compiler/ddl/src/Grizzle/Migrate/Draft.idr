@@ -411,10 +411,14 @@ nextOf (SnapshotUnchanged s) = s
 nextOf (SnapshotAdvanced s) = s
 
 -- The target's snapshot at the committed ordinal and window is the committed snapshot when its canonical text is the
--- committed one's (Snapshot holds no other equality).
+-- committed one's (Snapshot holds no other equality). Only a target serving the committed contract can be it: one
+-- serving another (back to the committed window's previous contract included, which the committed window cannot hold
+-- beside itself) advances.
 nextSnapshot : History Snapshot -> Target ev -> Keeps -> Outcome NextSnapshot
 nextSnapshot Fresh t keeps = mapOutcome SnapshotAdvanced (snapshotAt 0 keeps Fresh t)
 nextSnapshot prior@(Installed s) t keeps =
+  if contractId t.contract /= (snapshotGeneration s).contract
+    then mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) keeps prior t) else
   andThen (committedKeeps s) (\kept =>
   andThen (snapshotAt (committedOrdinal prior) kept prior t) (\same =>
     if printJson (snapshotJson s) == printJson (snapshotJson same)
