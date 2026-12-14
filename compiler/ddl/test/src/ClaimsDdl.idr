@@ -25,6 +25,7 @@ import Grizzle.Desc.Decode
 import Grizzle.Name
 import Grizzle.Scalar.Sql
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Check.Installation
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
@@ -37,7 +38,6 @@ import Grizzle.Access.Views
 import Grizzle.Access.Endpoint
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
-import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Access
 import Grizzle.Ddl.Claims
@@ -68,25 +68,24 @@ statements o = map (++ ";") (neToList (printDdl o))
 
 -- Each principal's grizzle role: its read role `r_<root>_<principal>` and writer role `w_<root>_<principal>`.
 grizzleRoles : (s : CheckedSchema) -> Outcome (List GrizzleRole)
-grizzleRoles s = gatherAll one (declarations s DeclPrincipal)
+grizzleRoles s = gatherAll one (declarations (envOf s) KPrincipal)
   where
-    one : Decl s DeclPrincipal -> Outcome GrizzleRole
-    one p = case userName (declName p).name of
-      IsUserName u => Done (MkGrizzleRole (declPath p) (spell (ReadRole (schemaRoot s) u)) (spell (WriterRole (schemaRoot s) u)))
-      NotUserName _ _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName (SubjectDecl (declPath p)))))
+    one : Decl (envOf s) KPrincipal -> Outcome GrizzleRole
+    one p = case userName (declName (envOf s) p).name of
+      IsUserName u => Done (MkGrizzleRole (declPath (envOf s) p) (spell (ReadRole (schemaRoot (envOf s)) u)) (spell (WriterRole (schemaRoot (envOf s)) u)))
+      NotUserName _ _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) p)))))
 
 ddl : (0 pg : Pg19Assumed) -> CompileInput -> Outcome (List String)
 ddl pg i =
   andThen ((checkInstallation pg) Fresh i) (\c =>
   let s = installationSchema c
       ls = installationLogical c
-      r = schemaRoot s in
+      r = schemaRoot (envOf s) in
       andThen (nextCodebook emptyCodebook s) (\book =>
       andThen (baseRender s (names r book)) (\render =>
-      andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints s ls) (\plans =>
       andThen (decideStorage s plans ls) (\sp =>
-      andThen (schemaObjects s book render tc (MkIndexPlan []) sp) (\os =>
+      andThen (schemaObjects s book render (MkIndexPlan []) sp) (\os =>
       andThen (buildViews (impliedByBase ls) ls) (\views =>
       andThen (grizzleRoles s) (\gs =>
       let roles = ddlRoles gs in
@@ -98,7 +97,7 @@ ddl pg i =
           ++ concatMap statements (concatMap (\g => [DbRole (readRoleObj g), DbRole (writerRoleObj g)]) gs)
           ++ concatMap statements accessors
           ++ concatMap statements authority)
-        (authorityObjects render (relationsIR ls) roles views)))))))))))
+        (authorityObjects render (relationsIR ls) roles views))))))))))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)

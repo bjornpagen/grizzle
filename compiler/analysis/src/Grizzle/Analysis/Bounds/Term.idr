@@ -14,6 +14,7 @@ import Grizzle.Analysis.Bounds
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Logical.Build
 import Grizzle.Schema.Env
 

@@ -68,6 +68,8 @@ import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Plan.Catalogue
 import Grizzle.Analysis.Catalogue
+import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Analysis.Robust
 import Grizzle.Plan.Statement
 import Grizzle.Plan.Node
@@ -270,12 +272,12 @@ planned pg d =
   andThen (checkPolicies cs adm) $ \cp =>
   andThen (admitPrograms cs adm) $ \ap =>
   andThen (checkBindings adm cp ap) $ \cb =>
-  andThen (buildLogical cs cp ap cb) $ \ls =>
+  andThen (buildLogical cs adm cp ap cb) $ \ls =>
   andThen (entailConstraints cs ls) $ \cpl =>
   andThen (decideStorage cs cpl ls) $ \sp =>
   andThen (proveAccess cs cpl sp ls) $ \proofs =>
   andThen (renderOf cs) $ \cat =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (namedIndexes (catalogueIndexNames pc)) (plannedReads pc)) (namedIndexes (catalogueIndexNames pc)) (writesOf {c = plannedCatalogueOf pc} (namedIndexes (catalogueIndexNames pc)) (plannedWrites pc))) (planCatalogue cs ls proofs (spellingOf cs cat))
+  mapOutcome (\pc => MkPlannedReads (readsOf (namedIndexes (catalogueIndexNames pc)) (plannedReads pc)) (namedIndexes (catalogueIndexNames pc)) (writesOf {c = plannedCatalogueOf pc} (namedIndexes (catalogueIndexNames pc)) (plannedWrites pc))) (planCatalogue cs ls proofs (spellingOf cs cat) (noImports (userNameText (schemaRoot (envOf cs)))))
 
 constraintName : DeclPath -> String
 constraintName (MkDeclPath _ q) = q.name
@@ -287,7 +289,7 @@ channelsOf pg d =
   andThen (checkPolicies cs adm) $ \cp =>
   andThen (admitPrograms cs adm) $ \ap =>
   andThen (checkBindings adm cp ap) $ \cb =>
-  andThen (buildLogical cs cp ap cb) $ \ls =>
+  andThen (buildLogical cs adm cp ap cb) $ \ls =>
   andThen (entailConstraints cs ls) $ \cpl =>
   andThen (decideStorage cs cpl ls) $ \sp =>
   mapOutcome (\proofs => concatMap (\w => concatMap (\wp => map (\e => constraintName (entryConstraint e)) (writeChannels wp)) (neToList (provedWriteProofs w))) (provedWrites proofs))
@@ -300,7 +302,7 @@ doorsOf pg d =
   andThen (checkPolicies cs adm) $ \cp =>
   andThen (admitPrograms cs adm) $ \ap =>
   andThen (checkBindings adm cp ap) $ \cb =>
-  andThen (buildLogical cs cp ap cb) $ \ls =>
+  andThen (buildLogical cs adm cp ap cb) $ \ls =>
   andThen (entailConstraints cs ls) $ \cpl =>
   andThen (decideStorage cs cpl ls) $ \sp =>
   mapOutcome (\proofs => map (\pe => constraintName (provedEndpointPath pe) ++ " on " ++ constraintName (provedEndpointLogin pe)
@@ -319,8 +321,8 @@ doorFailures pg file expected = do
     NotDecoded u => [file ++ ": not decoded: " ++ u.message]
     Decoded i => case (doorsOf pg) i.description of
       Done parts => if parts == expected then [] else [file ++ ": the door's parts are " ++ show parts ++ ", expected " ++ show expected]
-      Refused (MkNonEmpty r rs) => [file ++ " refused: " ++ show (map formatRefusal (r :: rs))]
-      Internal ice => ["internal: " ++ formatIce ice])
+      Refused (MkNonEmpty r rs) => [file ++ " refused: " ++ show (map (renderDoc . refusalMessage) (r :: rs))]
+      Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
 
 -- The fixture's write channels name every constraint in `expected`.
 covering
@@ -587,19 +589,17 @@ mediaChecks (MkPlannedReads _ _ ws) = case ws of
       _ => ["no one commit probe of the inclusion" ++ suffix ++ ": " ++ show sts]
 
 -- The planner's lookups over probe.desc's checked schema answer evidence or an internal error, never a default: the
--- foreign keys out of a relation the catalogue lacks are an ICE (never "none", which would drop their checks), and a
+-- foreign keys out of a relation are read off its declaration (no relation the catalogue lacks can be asked), and a
 -- parameter a statement does not bind is an ICE (never a name PostgreSQL is left to refuse); a bound one is its $n.
 lookupChecks : (0 pg : Pg19Assumed) -> SemanticDesc -> List String
 lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
   Done (cs ** _) =>
     let shop = MkSchemaName "Shop" in
-    (case nativeFksOf cs (MkQualName shop "Absent") of
-       Internal _ => []
-       Done fks => ["the foreign keys out of an absent relation answer " ++ show (length fks) ++ ", not an internal error"]
-       Refused _ => ["the foreign keys out of an absent relation are refused, not an internal error"])
-    ++ (case nativeFksOf cs (MkQualName shop "Review") of
-          Done [_] => []
-          _ => ["Review's one native foreign key is not found"])
+    (case relationNamed cs (MkQualName shop "Review") of
+          Found r => (case nativeFksOf cs r of
+            [_] => []
+            _ => ["Review's one native foreign key is not found"])
+          Missing => ["probe.desc declares no Review"])
     ++ (case paramAt [RowsField "rows" (MkAttribute (userNameLit "sku") TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
           Internal _ => []
           Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
@@ -610,21 +610,21 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
     ++ (case paramAt [ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyText) of
           Internal _ => []
           _ => ["a scalar parameter read at another type than its slot's is spelled, not an internal error"])
-    ++ (case lookupDecl cs DeclRelation "Review" of
-          Found r => (case paramAt [ScalarArg "n" TyInt4] (ByName "absent") (ParamRows (heading r)) of
+    ++ (case relationNamed cs (MkQualName shop "Review") of
+          Found r => (case paramAt [ScalarArg "n" TyInt4] (ByName "absent") (ParamRows (heading (envOf cs) r)) of
               Internal _ => []
               Done es => ["an unbound relation parameter spells " ++ show (map printExpr (forget es)) ++ ", not an internal error"]
               Refused _ => ["an unbound relation parameter is refused, not an internal error"])
-            ++ (case paramAt [RowsField "rows" (MkAttribute (userNameLit "sku") TyInt8)] (ByName "rows") (ParamRows (heading r)) of
+            ++ (case paramAt [RowsField "rows" (MkAttribute (userNameLit "sku") TyInt8)] (ByName "rows") (ParamRows (heading (envOf cs) r)) of
               Internal _ => []
               _ => ["a relation parameter read at another heading than its fields' is spelled, not an internal error"])
-            ++ (case paramAt (map (RowsField "rows") (heading r).attributes) (ByName "rows") (ParamRows (heading r)) of
-              Done es => if length (forget es) == length (heading r).attributes then [] else ["the relation parameter rows spells " ++ show (length (forget es)) ++ " arrays, not one per field"]
+            ++ (case paramAt (map (RowsField "rows") (heading (envOf cs) r).attributes) (ByName "rows") (ParamRows (heading (envOf cs) r)) of
+              Done es => if length (forget es) == length (heading (envOf cs) r).attributes then [] else ["the relation parameter rows spells " ++ show (length (forget es)) ++ " arrays, not one per field"]
               _ => ["the bound relation parameter rows is not spelled"])
-            ++ (case paramAt (map ParentField (heading r).attributes) ParentKey (ParamRows (heading r)) of
-              Done es => if length (forget es) == length (heading r).attributes then [] else ["a child's parent rows spell " ++ show (length (forget es)) ++ " arrays, not one per parent column"]
+            ++ (case paramAt (map ParentField (heading (envOf cs) r).attributes) ParentKey (ParamRows (heading (envOf cs) r)) of
+              Done es => if length (forget es) == length (heading (envOf cs) r).attributes then [] else ["a child's parent rows spell " ++ show (length (forget es)) ++ " arrays, not one per parent column"]
               _ => ["a child's parent rows are not spelled"])
-            ++ (case paramAt (map (RowsField "rows") (heading r).attributes) ParentKey (ParamRows (heading r)) of
+            ++ (case paramAt (map (RowsField "rows") (heading (envOf cs) r).attributes) ParentKey (ParamRows (heading (envOf cs) r)) of
               Internal _ => []
               _ => ["an author's relation parameter is read as a child's parent rows"])
           Missing => ["probe.desc declares no Review"])

@@ -15,6 +15,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Check.Schema
 import Grizzle.Analysis.Catalogue
+import Grizzle.Schema.Env
 
 %default total
 
@@ -68,33 +69,29 @@ computedCheckIdent t c = andThen (user t.name) (\tn => mapOutcome (columnCheckId
 
 ||| A relation's primary key constraint's name.
 export
-primaryKeyOf : {0 s : CheckedSchema} -> Decl s DeclRelation -> Outcome SqlIdent
-primaryKeyOf r = mapOutcome primaryKeyIdent (user (declName r).name)
+primaryKeyOf : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Outcome SqlIdent
+primaryKeyOf s r = mapOutcome primaryKeyIdent (user (declName (envOf s) r).name)
 
 ||| A relation's UNIQUE constraint's name: its first source's declaration (Keys.uniqueName), on the relation's table.
 export
-uniqueOf : {0 s : CheckedSchema} -> (r : Decl s DeclRelation) -> UniqueEntry (Column s r) (Decl s DeclConstraint) -> Outcome SqlIdent
-uniqueOf r u = andThen (user (declName r).name) (\t => mapOutcome (uniqueIdent t) (user (declName (uniqueName u)).name))
+uniqueOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UniqueEntry (Column s r) (Decl (envOf s) KConstraint) -> Outcome SqlIdent
+uniqueOf s r u = andThen (user (declName (envOf s) r).name) (\t => mapOutcome (uniqueIdent t) (user (declName (envOf s) (uniqueName u)).name))
 
 ||| A key whose last term is an overlap: its UNIQUE ... WITHOUT OVERLAPS constraint, and the GiST index PostgreSQL
 ||| names after it, `<table>__<columns>__excl` (Derived ExclusionName over its equality columns then its range column),
 ||| the name a write that overlaps a row reports under 23P01.
 export
-overlapKeyIdent : {0 s : CheckedSchema} -> (r : Decl s DeclRelation) -> OverlapKeyEntry s r -> Outcome SqlIdent
-overlapKeyIdent r k =
-  andThen (user (declName r).name) (\t =>
-  andThen (Done (map columnName (neToList k.equal ++ [k.period]))) (\cs =>
+overlapKeyIdent : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> OverlapKeyEntry s r -> Outcome SqlIdent
+overlapKeyIdent s r k =
+  andThen (user (declName (envOf s) r).name) (\t =>
+  andThen (Done (map (columnName s) (neToList k.equal ++ [k.period]))) (\cs =>
   Done (spell (Derived ExclusionName (OnUser t cs)))))
-  where
-    traverseUser : List String -> Outcome (List UserName)
-    traverseUser [] = Done []
-    traverseUser (x :: xs) = andThen (user x) (\u => mapOutcome (u ::) (traverseUser xs))
 
 -- The UNIQUE of the relation a declared key's index is: the one whose sources hold the key's declaration.
-uniqueHolding : {0 s : CheckedSchema} -> (r : Decl s DeclRelation) -> Decl s DeclConstraint -> Lookup (UniqueEntry (Column s r) (Decl s DeclConstraint))
-uniqueHolding r d = findFirst (\u => any holds (neToList u.sources)) (relationUniques r)
+uniqueHolding : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Decl (envOf s) KConstraint -> Lookup (UniqueEntry (Column s r) (Decl (envOf s) KConstraint))
+uniqueHolding s r d = findFirst (\u => any holds (neToList u.sources)) (relationUniques s r)
   where
-    holds : UniqueSource (Decl s DeclConstraint) -> Bool
+    holds : UniqueSource (Decl (envOf s) KConstraint) -> Bool
     holds (DeclaredUnique k) = case decEqDecl k d of { Yes _ => True; No _ => False }
     holds (ReferencedUnique _) = False
 
@@ -105,38 +102,38 @@ uniqueHolding r d = findFirst (\u => any holds (neToList u.sources)) (relationUn
 ||| named by the declaration on the child's table; a tuple constraint, its CHECK (23514), named by the declaration on its
 ||| relation's table.
 export
-constraintIdent : {0 s : CheckedSchema} -> (d : Decl s DeclConstraint) -> Outcome SqlIdent
-constraintIdent d = case constraintRole d of
+constraintIdent : (s : CheckedSchema) -> (d : Decl (envOf s) KConstraint) -> Outcome SqlIdent
+constraintIdent s d = case constraintRole s d of
     KeyOf r k => case keyEnforcer k of
-      PrimaryIndex => primaryKeyOf r
-      ImpliedByPrimary => primaryKeyOf r
+      PrimaryIndex => primaryKeyOf s r
+      ImpliedByPrimary => primaryKeyOf s r
       OwnUnique => enforcedBy r d
       ImpliedBy o => enforcedBy r o
-    OverlapKeyOf r k => overlapKeyIdent r k
-    InclusionOf child _ => andThen (user (declName child).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName d).name))
-    TupleOf r _ => andThen (user (declName r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName d).name))
+    OverlapKeyOf r k => overlapKeyIdent s r k
+    InclusionOf child _ => andThen (user (declName (envOf s) child).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName (envOf s) d).name))
+    TupleOf r _ => andThen (user (declName (envOf s) r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName (envOf s) d).name))
     -- a dense sequence owning a position is held by the stamp and the primary key (group, position) it ends
-    DenseSequenceOf r _ => primaryKeyOf r
+    DenseSequenceOf r _ => primaryKeyOf s r
     -- a tuple constraint over a derived relation its body proves is never violated; its name is a CHECK's, never emitted
-    ProvedTupleOf r => andThen (user (declName r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName d).name))
+    ProvedTupleOf r => andThen (user (declName (envOf s) r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName (envOf s) d).name))
     -- a sequence's member group onto its owner's key: its foreign key, on the member's table
-    SequenceOf q => andThen (user (declName q.member).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName d).name))
+    SequenceOf q => andThen (user (declName (envOf s) q.member).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName (envOf s) d).name))
     -- a fold is held by the program appending its members, its accumulators no caller writes: the owner's primary key
     -- names it, the row its end stands in
-    FoldOf f => primaryKeyOf f.owner
+    FoldOf f => primaryKeyOf s f.owner
   where
-    enforcedBy : (r : Decl s DeclRelation) -> Decl s DeclConstraint -> Outcome SqlIdent
-    enforcedBy r k = case uniqueHolding r k of
-      Found u => uniqueOf r u
-      Missing => Internal (MkIce InDdlConstraintName (Disagreed KeyIndexUnique (SubjectDecl (MkDeclPath DeclConstraint (declName k)))))
+    enforcedBy : (r : Decl (envOf s) KRelation) -> Decl (envOf s) KConstraint -> Outcome SqlIdent
+    enforcedBy r k = case uniqueHolding s r k of
+      Found u => uniqueOf s r u
+      Missing => Internal (MkIce InDdlConstraintName (Disagreed KeyIndexUnique (SubjectDecl (declPath (envOf s) k))))
 
 ||| A catalogue constraint's name as the DDL spells it, the name a refusal of its violation carries: a relation's
 ||| primary key's by its relation (primaryKeyOf), a declared constraint's by its declaration (constraintIdent).
 export
 constraintRefIdent : (s : CheckedSchema) -> ConstraintRef -> Outcome SqlIdent
-constraintRefIdent s (PrimaryKeyOf q) = case lookupDecl s DeclRelation q.name of
-  Found r => primaryKeyOf r
+constraintRefIdent s (PrimaryKeyOf q) = case relationNamed s q of
+  Found r => primaryKeyOf s r
   Missing => Internal (MkIce InDdlConstraintName (Missed (LookupDecl (MkDeclPath DeclRelation q))))
-constraintRefIdent s (ConstraintDecl q) = case lookupDecl s DeclConstraint q.name of
-  Found d => constraintIdent d
+constraintRefIdent s (ConstraintDecl q) = case constraintNamed s q of
+  Found d => constraintIdent s d
   Missing => Internal (MkIce InDdlConstraintName (Missed (LookupDecl (MkDeclPath DeclConstraint q))))

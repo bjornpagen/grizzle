@@ -22,6 +22,7 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.Functions
 import Grizzle.Ddl.Function
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Check.Claims
 
 %default total
@@ -67,12 +68,12 @@ accessorSpec names side c = case textLit (claimMember c) of
 
 -- Every claim a principal holds, with the principal.
 heldBy : (s : CheckedSchema) -> List (ClaimSpec, DeclPath)
-heldBy s = concatMap one (declarations s DeclPrincipal)
+heldBy s = concatMap one (declarations (envOf s) KPrincipal)
   where
-    one : Decl s DeclPrincipal -> List (ClaimSpec, DeclPath)
-    one p = case principalSlice p of
+    one : Decl (envOf s) KPrincipal -> List (ClaimSpec, DeclPath)
+    one p = case principalSlice s p of
       Anonymous => []
-      Authenticated hs => map (\h => (heldSpec h, declPath p)) (neToList hs)
+      Authenticated hs => map (\h => (heldSpec s h, declPath (envOf s) p)) (neToList hs)
 
 -- Each claim once, with every principal holding it, in first-held order.
 grouped : List (ClaimSpec, DeclPath) -> List (ClaimSpec, List DeclPath)

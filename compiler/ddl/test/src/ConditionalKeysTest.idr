@@ -8,6 +8,8 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Check.Program
+import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Logical.Expr
@@ -54,17 +56,19 @@ agrees hd fs name expected = case lookupColNamed hd name of
       NotUnique _ => not expected
 
 holds : (0 pg : Pg19Assumed) -> List Name -> List Name -> Bool
-holds pg left right = case andThen (mapOutcome fst ((checkSchema pg) (unspanned (description left right) (MkEmitMap []))))
-                                 (\cs => relRefOf cs "Entry") of
+holds pg left right = case mapOutcome fst ((checkSchema pg) (unspanned (description left right) (MkEmitMap []))) of
   -- A key over a selection is declined by the check (no partial unique index enforces one yet), so it is never a
   -- fact of the closure: a description holding one is refused, never admitted with that key unconditional.
   Refused _ => not (null left && null right)
-  Done (MkSomeRef hd ref) =>
-    let atoms = the (Atoms [] [] [hd]) (AtomsSnoc AtomsNil (AtomRel ref)) in
-    case decompose (mkJoin hd atoms [] (identityProj {ctx = []} hd) SetHead) of
-      Done (MkRegions [MkRegionEntry _ _ (Consistent fs) _]) =>
-        agrees hd fs (userNameLit "id") True && agrees hd fs (userNameLit "code") (globallyUnique left) && agrees hd fs (userNameLit "tag") (globallyUnique right)
-      _ => False
+  Done cs => case findFirst (\d => (declName (envOf cs) d).name == "Entry") (declarations (envOf cs) KRelation) of
+    Found r => case the (hd : Heading ** RelRef hd) (_ ** relRef cs r) of
+     (hd ** ref) =>
+      let atoms = the (Atoms [] [] [hd]) (AtomsSnoc AtomsNil (AtomRel ref)) in
+      case decompose (mkJoin hd atoms [] (identityProj {ctx = []} hd) SetHead) of
+        Done (MkRegions [MkRegionEntry _ _ (Consistent fs) _]) =>
+          agrees hd fs (userNameLit "id") True && agrees hd fs (userNameLit "code") (globallyUnique left) && agrees hd fs (userNameLit "tag") (globallyUnique right)
+        _ => False
+    Missing => False
   _ => False
 
 export

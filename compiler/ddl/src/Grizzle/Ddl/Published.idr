@@ -22,6 +22,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Check.Published
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
@@ -29,12 +30,12 @@ import Grizzle.Ddl.Outcomes
 
 %default total
 
--- Where a name is read from: a relation's layer or its own name (or a publication's), one of its columns, or an
--- imported relation's attribute, each named under the relation it belongs to.
+-- Where a name is read from: a relation's layer or its own name (or a publication's), or an imported relation's
+-- attribute, each named under the relation it belongs to. A publication's columns are the checked catalogue's, names
+-- by construction.
 data NameSource : Type where
   LayerOf : QualName -> NameSource
   NameOf : QualName -> NameSource
-  ColumnOf : {0 s : CheckedSchema} -> {0 r : Decl s DeclRelation} -> QualName -> Column s r -> NameSource
   AttributeOf : QualName -> Attribute -> NameSource
 
 -- The name rule's verdict on a name read under relation `q`: an author's name, or an internal error.
@@ -46,7 +47,6 @@ verdict q (NotUserName _ _) = Internal (MkIce InDdlPublished (Unadmitted (Admitt
 admitted : NameSource -> Outcome UserName
 admitted (LayerOf q) = verdict q (userName q.schema.schemaText)
 admitted (NameOf q) = verdict q (userName q.name)
-admitted (ColumnOf _ c) = Done (Grizzle.Check.Catalogue.columnName c)
 admitted (AttributeOf _ a) = Done a.attributeName
 
 -- A view reading `columns` of `source`, aliased `g`, as themselves, each by its own name.
@@ -80,23 +80,19 @@ onceEach = go []
 
 -- One publication's source view, in its publisher's published schema, and the publisher role's grants on its relation
 -- that the view's creation reads through.
-sourceOf : RootName -> (s : CheckedSchema) -> Decl s DeclPublication -> Outcome (List (DbObject ev))
+sourceOf : RootName -> (s : CheckedSchema) -> Decl (envOf s) KPublication -> Outcome (List (DbObject ev))
 sourceOf root s p =
-  let rel = declName (publicationRelation p)
-      pub = declName p in
+  let rel = declName (envOf s) (publicationRelation s p)
+      pub = declName (envOf s) p
+      columns = neMap (Grizzle.Check.Catalogue.columnName s) (publicationColumns s p) in
   andThen (admitted (LayerOf rel)) (\layer =>
   andThen (admitted (NameOf rel)) (\table =>
   andThen (admitted (NameOf pub)) (\name =>
-  andThen (traverseO (admitted . ColumnOf rel) (neToList (publicationColumns p))) (\cols =>
-  case cols of
-    [] => Internal (MkIce InDdlPublished (WasEmpty (EmptyOf MColumn) (SubjectRelation pub)))
-    c :: cs =>
-      let columns = MkNonEmpty c cs
-          base = spellIn (UserSchema layer) (UserRelation table)
-          view = spellIn (PublishedSchema root) (SourceView name)
-          owner = publisherRole root
-          reach = reading base columns owner in
-      Done (granted reach ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting (spell (Alias 0)) base columns))])))))
+  let base = spellIn (UserSchema layer) (UserRelation table)
+      view = spellIn (PublishedSchema root) (SourceView name)
+      owner = publisherRole root
+      reach = reading base columns owner in
+  Done (granted reach ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting (spell (Alias 0)) base columns))]))))
 
 -- One import's offer and barrier views: its import role's USAGE and SELECT on the imported columns of its publisher's
 -- source view (the reach every barrier view's creation reads through), and one barrier view per principal it is
@@ -129,7 +125,7 @@ export
 publishedObjects : RootName -> CheckedSchema -> List ImportContract -> Outcome (List (DbObject ev))
 publishedObjects root s contracts =
   let mine = filter (\k => contractConsumer k == root) contracts in
-  andThen (traverseO (sourceOf root s) (publications s)) (\sources =>
+  andThen (traverseO (sourceOf root s) (declarations (envOf s) KPublication)) (\sources =>
   andThen (traverseO bindingsOf mine) (\bound =>
   let publisher = case sources of
         [] => []

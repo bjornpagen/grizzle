@@ -8,6 +8,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Schema.Env
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
@@ -33,7 +34,6 @@ import Grizzle.Analysis.Index
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Ddl.Object
-import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Print
 import Grizzle.Sql.PlPgSql
@@ -68,15 +68,14 @@ tables pg what i =
   andThen (checkPolicies cs adm) (\cp =>
   andThen (admitPrograms cs adm) (\ap =>
   andThen (checkBindings adm cp ap) (\cb =>
-  andThen (buildLogical cs cp ap cb) (\ls =>
-  let r = schemaRoot cs in
+  andThen (buildLogical cs adm cp ap cb) (\ls =>
+  let r = schemaRoot (envOf cs) in
       andThen (nextCodebook emptyCodebook cs) (\book =>
       andThen (baseRender cs (names r book)) (\render =>
-      andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
       mapOutcome (printed what)
-        (schemaObjects cs book render tc (MkIndexPlan []) sp)))))))))))
+        (schemaObjects cs book render (MkIndexPlan []) sp))))))))))
 
 ||| A CREATE TABLE line's clauses: its columns and constraints, split at the commas between its parentheses (none inside
 ||| a quoted literal or a nested parenthesis).

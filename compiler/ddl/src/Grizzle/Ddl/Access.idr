@@ -13,6 +13,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Logical.Sql
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Logical.Build
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
@@ -46,7 +47,7 @@ user s = case userName s of
 -- the read role, and to the writer role whose functions read; a write to the writer role) and its policy, named
 -- `<principal>__<operation>__policy` in the table's own namespace (a read's policy for the writer role is its
 -- `writer_select`).
-relationObjects : CatalogRender -> List (RelationIR sch) -> DeclPath -> (RoleRef ReadRole, RoleRef WriterRole)
+relationObjects : {sch : CheckedSchema} -> CatalogRender -> List (RelationIR sch) -> DeclPath -> (RoleRef ReadRole, RoleRef WriterRole)
                -> (QualName, RelationPolicy) -> Outcome (List (DbObject ev))
 relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
   let table = catTable cat rel
@@ -137,18 +138,20 @@ authorityObjects cat rels roles views =
       (_, DeleteGranted _) => True
       _ => False
     appendObjects : DeclPath -> (RoleRef ReadRole, RoleRef WriterRole) -> (QualName, RelationPolicy) -> Outcome (List (DbObject ev))
-    appendObjects p (_, w) (rel, pol) = case (changesMembers pol, relationEntry sch rel) of
-      (True, Found r) => case sequenceOf r of
+    appendObjects p (_, w) (rel, pol) = case changesMembers pol of
+     True => case relationNamed sch rel of
+      Missing => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
+      Found r => case sequenceOf sch r of
         Missing => Done []
         Found sq =>
-          let ot = catTable cat (declName sq.owner)
+          let ot = catTable cat (declName (envOf sch) sq.owner)
               mt = catTable cat rel
-              accs = catAttribute cat (columnName sq.count) :: map (\f => catAttribute cat (columnName f.end)) (foldsOver sq)
-              okey = map (\c => catAttribute cat (columnName c)) (neToList (primaryKey sq.owner))
-              mkey = map (\c => catAttribute cat (columnName c)) (neToList (primaryKey r))
+              accs = catAttribute cat (columnName sch sq.count) :: map (\f => catAttribute cat (columnName sch f.end)) (foldsOver sch sq)
+              okey = map (\c => catAttribute cat (columnName sch c)) (neToList (primaryKey sch sq.owner))
+              mkey = map (\c => catAttribute cat (columnName sch c)) (neToList (primaryKey sch r))
               yes = ELit (LitBool True) in
           andThen (user p.declName.name) $ \pu =>
-          andThen (user (declName sq.owner).name) $ \ou =>
+          andThen (user (declName (envOf sch) sq.owner).name) $ \ou =>
           andThen (user rel.name) $ \mu =>
           andThen (user "append_select") $ \sel =>
           andThen (user "append") $ \app =>
@@ -158,7 +161,7 @@ authorityObjects cat rels roles views =
                 ++ [ DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint ou (PolicyOf pu sel))) ot ForSelect WriterRole WriterCommand w (SelectUsing yes))
                    , DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint ou (PolicyOf pu app))) ot ForUpdate WriterRole WriterCommand w (UpdateUsingCheck yes yes))
                    , DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint mu (PolicyOf pu sel))) mt ForSelect WriterRole WriterCommand w (SelectUsing yes)) ])
-      _ => Done []
+     False => Done []
     principalObjects : (DeclPath, List (QualName, RelationPolicy)) -> Outcome (List (DbObject ev))
     principalObjects (p, pols) = case rolesOf roles p of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupMember MPrincipal (SubjectDecl p))))

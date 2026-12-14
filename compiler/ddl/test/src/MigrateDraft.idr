@@ -19,6 +19,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Schema.Env
 import Grizzle.PgAxiom
 import Grizzle.Json
 import Grizzle.Refusal
@@ -46,7 +47,6 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Graph
-import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Print
 import Grizzle.Ddl.Codec
@@ -80,14 +80,13 @@ schemaOf pg prior i =
   andThen (checkPolicies cs adm) (\cp =>
   andThen (admitPrograms cs adm) (\ap =>
   andThen (checkBindings adm cp ap) (\cb =>
-  andThen (buildLogical cs cp ap cb) (\ls =>
-  let r = schemaRoot cs in
+  andThen (buildLogical cs adm cp ap cb) (\ls =>
+  let r = schemaRoot (envOf cs) in
       andThen (nextCodebook prior cs) (\book =>
       andThen (baseRender cs (names r book)) (\render =>
-      andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
-      mapOutcome (\os => (r, book, os)) (schemaObjects cs book render tc (MkIndexPlan []) sp)))))))))))
+      mapOutcome (\os => (r, book, os)) (schemaObjects cs book render (MkIndexPlan []) sp))))))))))
 
 -- The draft's target over the prior codes: the schema's objects, no program (an empty catalogue, its coarse lock plan), no
 -- contract.

@@ -53,6 +53,7 @@ import Grizzle.Ddl.Object
 import Grizzle.Access.Views
 import Grizzle.Logical.Claim
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 
 %default total
 
@@ -89,7 +90,7 @@ claimArgs (MkNonEmpty b bs) = MkNonEmpty b.claim (go [b.claim] bs)
 
 -- The granted columns as the relation's attributes, in the grant's order; an attribute the relation lacks is the
 -- pipeline's own error (the views were built from this logical set).
-grantedColumns : RelationIR sch -> List String -> Outcome (NonEmpty Attribute)
+grantedColumns : {sch : CheckedSchema} -> RelationIR sch -> List String -> Outcome (NonEmpty Attribute)
 grantedColumns r cs = case attrs cs of
   Found (a :: as) => Done (MkNonEmpty a as)
   Found [] => ice (WasEmpty (EmptyOf MColumn) (SubjectRelation (relationName r)))
@@ -105,7 +106,7 @@ grantedColumns r cs = case attrs cs of
 
 ||| Every principal's read of every relation, one entry each, read off the principals' typed views.
 export
-readerEntries : List (RelationIR sch) -> PolicyViews -> Outcome (List (ReaderEntry sch))
+readerEntries : {sch : CheckedSchema} -> List (RelationIR sch) -> PolicyViews -> Outcome (List (ReaderEntry sch))
 readerEntries rels views = mapOutcome concat (gatherAll principal (principalPolicies views))
   where
     entry : DeclPath -> (QualName, RelationPolicy) -> Outcome (List (ReaderEntry sch))
@@ -146,10 +147,10 @@ record PsqlReader where
 ||| Every psql login the checked catalogue holds.
 export
 psqlReaders : (s : CheckedSchema) -> Outcome (List PsqlReader)
-psqlReaders s = gatherAll one (psqlLogins s)
+psqlReaders s = gatherAll one (declarations (envOf s) KPsqlLogin)
   where
-    one : Decl s DeclPsqlLogin -> Outcome PsqlReader
-    one d = mapOutcome (\u => MkPsqlReader u (neMap declPath (psqlLoginPrincipals d)) (psqlLoginConnections d) (declAt d)) (user (declName d).name)
+    one : Decl (envOf s) KPsqlLogin -> Outcome PsqlReader
+    one d = mapOutcome (\u => MkPsqlReader u (neMap (declPath (envOf s)) (psqlLoginPrincipals s d)) (psqlLoginConnections s d) (declAt (envOf s) d)) (user (declName (envOf s) d).name)
 
 -- The installation's reader owner, and a declared psql login's role, created from these objects alone.
 ownerObj : RootName -> RoleObj
@@ -223,7 +224,7 @@ argIndex args b = go (neToList args)
 
 -- An entry's SELECT: its columns of its relation (alias catAlias 0), where the guard holds and its rows' conjunction
 -- over its arguments.
-entrySelect : RootName -> CatalogRender -> (e : ReaderEntry sch) -> Outcome (SelectStmt (entryArity e.rows))
+entrySelect : {sch : CheckedSchema} -> RootName -> CatalogRender -> (e : ReaderEntry sch) -> Outcome (SelectStmt (entryArity e.rows))
 entrySelect root cat e =
   let alias = catAlias cat 0
       items = neMap (\a => SelectExpr (col alias (attributeName a)) (Labelled (catAttribute cat (attributeName a)))) e.columns
@@ -247,7 +248,7 @@ entrySelect root cat e =
 
 -- An entry's function: its arguments (none for every row), its columns as RETURNS TABLE, its SELECT, callable by the
 -- declared psql logins whose principals it reads for.
-entryFunction : (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome FunctionObj
+entryFunction : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome FunctionObj
 entryFunction _ advice root cat logins e =
   andThen (user e.principal.declName.name) (\p =>
   andThen (user (relationName e.relation).name) (\r =>
@@ -271,7 +272,7 @@ entryFunction _ advice root cat logins e =
     callers [] = ice (WasEmpty (EmptyOf MPrincipal) (SubjectDecl e.principal))
 
 -- The tables the entries read, each with the columns some entry reads there (its grant to the reader owner).
-readColumns : CatalogRender -> List (ReaderEntry sch) -> List (QualName, List SqlIdent)
+readColumns : {sch : CheckedSchema} -> CatalogRender -> List (ReaderEntry sch) -> List (QualName, List SqlIdent)
 readColumns cat = foldl add []
   where
     colsOf : ReaderEntry sch -> List SqlIdent
@@ -302,7 +303,7 @@ catalogRevokes installer = case catalogReach installer of
 ||| can make it take effect, each table's SELECT and FOR SELECT policy for the reader owner (with USAGE on its schema, and on
 ||| the reader schema, where its entries call the guard), the large-object guard, each entry's function, and USAGE on the
 ||| reader schema for each login.
-surfaceWith : (0 ax : Holds AxNameDataLen) -> InstallerPrivilege -> AdviceMode -> RootName -> CatalogRender -> NonEmpty PsqlReader
+surfaceWith : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> InstallerPrivilege -> AdviceMode -> RootName -> CatalogRender -> NonEmpty PsqlReader
            -> List (ReaderEntry sch)
            -> Outcome (List (DbObject ev))
 surfaceWith ax installer advice root cat logins entries =
@@ -341,7 +342,7 @@ surfaceWith ax installer advice root cat logins entries =
 ||| surface under the installer the installation states (a deployment fact). Only the entries of a declared login's
 ||| principals are made.
 export
-surfaceObjects : (0 ax : Holds AxNameDataLen) -> List PsqlReader -> InstallerPrivilege -> AdviceMode -> RootName -> CatalogRender -> List (ReaderEntry sch)
+surfaceObjects : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> List PsqlReader -> InstallerPrivilege -> AdviceMode -> RootName -> CatalogRender -> List (ReaderEntry sch)
               -> Outcome (List (DbObject ev))
 surfaceObjects _ [] _ _ _ _ _ = Done []
 surfaceObjects ax (l :: ls) installer advice root cat entries =
@@ -352,8 +353,8 @@ surfaceObjects ax (l :: ls) installer advice root cat entries =
 ||| checked catalogue holds and the installation's installer. A schema that declares no psql login has no surface, and its
 ||| entries are not derived.
 export
-readerObjects : (s : CheckedSchema) -> InstallerPrivilege -> AdviceMode -> CatalogRender -> List (RelationIR sch) -> PolicyViews
+readerObjects : {sch : CheckedSchema} -> (s : CheckedSchema) -> InstallerPrivilege -> AdviceMode -> CatalogRender -> List (RelationIR sch) -> PolicyViews
              -> Outcome (List (DbObject ev))
 readerObjects s installer advice cat rels views = andThen (psqlReaders s) (\logins => case logins of
   [] => Done []
-  _ => andThen (readerEntries rels views) (surfaceObjects (schemaAxiom s AxNameDataLen) logins installer advice (schemaRoot s) cat))
+  _ => andThen (readerEntries rels views) (surfaceObjects (schemaAxiom s AxNameDataLen) logins installer advice (schemaRoot (envOf s)) cat))

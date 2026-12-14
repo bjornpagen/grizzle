@@ -44,7 +44,6 @@ import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.ConstraintName
-import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Computed
 import Grizzle.Ddl.EnumCodes
 import Grizzle.Desc.History
@@ -250,30 +249,30 @@ refinementQual : String -> String -> Outcome QualIdent
 refinementQual layer name = andThen (user layer) (\l => mapOutcome (\u => spellIn (UserSchema l) (UserRelation u)) (user name))
 
 -- What a refinement's predicate states: nothing for one of every value, else its CHECK over VALUE, tagged `predicate`.
-predicateChecks : {s : CheckedSchema} -> CatalogRender -> (d : Decl s DeclRefinement) -> Outcome (List (String, CheckPred))
-predicateChecks render d = case refinementCheck d of
+predicateChecks : (s : CheckedSchema) -> CatalogRender -> (d : Decl (envOf s) KRefinement) -> Outcome (List (String, CheckPred))
+predicateChecks s render d = case refinementCheck s d of
   ValuesUnchecked => Done []
   ValuesChecked tc _ => mapOutcome (\e => [("predicate", PredCheck e)])
-                            (tupleCheckSqlOver render (valueHeading (refinementBaseTy d)) (const EDomainValue) tc)
+                            (tupleCheckSqlOver render (valueHeading (refinementBaseTy s d)) (const EDomainValue) tc)
 
 -- A refinement's checks: its base's, then its predicate's.
-refinementResolved : {s : CheckedSchema} -> CatalogRender -> Decl s DeclRefinement -> Outcome Resolved
-refinementResolved render d = andThen (resolveBase (declAt d ++ [AtKey "base"]) (refinementBaseTy d) (refinementFacts d)) (\res =>
-  mapOutcome (\cs => { checks := res.checks ++ cs } res) (predicateChecks render d))
+refinementResolved : (s : CheckedSchema) -> CatalogRender -> Decl (envOf s) KRefinement -> Outcome Resolved
+refinementResolved s render d = andThen (resolveBase (declAt (envOf s) d ++ [AtKey "base"]) (refinementBaseTy s d) (refinementFacts s d)) (\res =>
+  mapOutcome (\cs => { checks := res.checks ++ cs } res) (predicateChecks s render d))
 
 -- A column's type. A refinement resolves through its declaration, its checks named for the refinement; if the
 -- refinement is not built (domainOf refuses it at its own node) the column adds no refusal of its own, so each fault
 -- is reported once.
-resolve : {s : CheckedSchema} -> Codebook -> CatalogRender -> JsonPath -> ScalarTy -> TypeFacts -> Outcome Resolved
-resolve _ render p (TyRefinement q) _ = case lookupDecl s DeclRefinement q.name of
-  Found d => case refinementResolved render d of
+resolve : (s : CheckedSchema) -> Codebook -> CatalogRender -> JsonPath -> ScalarTy -> TypeFacts -> Outcome Resolved
+resolve s _ render p (TyRefinement q) _ = case refinementNamed s q of
+  Found d => case refinementResolved s render d of
     Done res => mapOutcome (\qi => { origin := FromRefinement qi } res) (refinementQual (schemaText q.schema) q.name)
     Internal e => Internal e
     _ => Done (MkResolved (TyBuiltin TText) [] FromAttributeType)
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
-resolve _ render p (TyRange (OverRefined q rb)) _ = case lookupDecl s DeclRefinement q.name of
+resolve s _ render p (TyRange (OverRefined q rb)) _ = case refinementNamed s q of
   Found d => let b = rangeBuiltin rb in
-    andThen (rangeChecks b (refinementCheck d)) (\cs =>
+    andThen (rangeChecks b (refinementCheck s d)) (\cs =>
     mapOutcome (\qi => MkResolved (TyBuiltin b) cs (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name))
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
   where
@@ -297,7 +296,7 @@ resolve _ render p (TyRange (OverRefined q rb)) _ = case lookupDecl s DeclRefine
     rangeChecks b (ValuesChecked _ (IsInterval (MkNonEmpty x xs))) =
       andThen (within b x) (\w => mapOutcome (\ws => [("predicate", PredCheck (foldl (EBinOp OpAnd) w ws))]) (traverseO (within b) xs))
     rangeChecks _ (ValuesChecked _ NotInterval) = ice (Unproduced ShapeRowPredicate (SubjectDecl (MkDeclPath DeclRefinement q)))
-resolve cb _ p (TyEnum q _) facts =
+resolve _ cb _ p (TyEnum q _) facts =
   andThen (refinementQual (schemaText q.schema) q.name) (\qi => case facts of
     SomeHandles hs => mapOutcome (\codes => MkResolved (TyNamed qi) [("only", onlyCodes codes)] FromAttributeType)
                         (traverseO (codeIn q) (neToList hs))
@@ -312,17 +311,17 @@ resolve cb _ p (TyEnum q _) facts =
     -- The column admits exactly the codes of its handles, beside its domain's live codes.
     onlyCodes : List Nat -> CheckPred
     onlyCodes cs = PredCheck (EEqAny EDomainValue (EArray (TyBuiltin TInt2) (map (\c => ELit (LitInt (natToInteger c))) cs)))
-resolve _ render _ t@(TySum _) _ = Done (MkResolved (sqlTypeOf render.sqlNames t) [] FromAttributeType)
-resolve _ _ p t facts = resolveBase p t facts
+resolve _ _ render _ t@(TySum _) _ = Done (MkResolved (sqlTypeOf render.sqlNames t) [] FromAttributeType)
+resolve _ _ _ p t facts = resolveBase p t facts
 
 -- Domains -------------------------------------------------------------------------------------------------------------
 
-domainOf : {s : CheckedSchema} -> CatalogRender -> Decl s DeclRefinement -> Outcome DomainObj
-domainOf render d =
-  let p = declAt d
-      q = declName d
+domainOf : (s : CheckedSchema) -> CatalogRender -> Decl (envOf s) KRefinement -> Outcome DomainObj
+domainOf s render d =
+  let p = declAt (envOf s) d
+      q = declName (envOf s) d
   in
-    (andThen (userAt (p ++ [AtKey "name"]) q.name) (\u => andThen (refinementResolved render d) (\res =>
+    (andThen (userAt (p ++ [AtKey "name"]) q.name) (\u => andThen (refinementResolved s render d) (\res =>
      andThen (refinementQual (schemaText q.schema) q.name) (\qi =>
       mapOutcome (\cs => MkDomainObj qi res.base cs)
         (traverseO (\(tag, pr) => mapOutcome (\t => MkNamedCheck (domainCheckIdent u t) pr) (user tag))
@@ -353,8 +352,8 @@ domainOf render d =
 -- `num_nulls`. A value is thus its tag's arm whole, every other arm empty (verified on PostgreSQL 19.0, 2026-12-14).
 -- A field's own checks (a natural's floor, a refinement's predicate, a text's bound and patterns) are its type's,
 -- over the field, as a stored column of its type states them.
-sumObjects : {s : CheckedSchema} -> Codebook -> CatalogRender -> SumCell -> Outcome (List CompositeObj, CompositeObj, DomainObj)
-sumObjects cb render c =
+sumObjects : (s : CheckedSchema) -> Codebook -> CatalogRender -> SumCell -> Outcome (List CompositeObj, CompositeObj, DomainObj)
+sumObjects s cb render c =
   andThen (gatherAll armComposite (slots c)) (\arms =>
   andThen (armWhen (neHead c.arms)) (\w0 =>
   andThen (gatherAll armWhen (neTail c.arms)) (\ws =>
@@ -388,7 +387,7 @@ sumObjects cb render c =
 
     -- A field's base type and its checks, as a stored column of its type has them.
     fieldResolved : Typed -> Outcome Resolved
-    fieldResolved t = resolve {s} cb render at t.ty t.facts
+    fieldResolved t = resolve s cb render at t.ty t.facts
 
     armComposite : ArmSlot -> Outcome CompositeObj
     armComposite sl =
@@ -419,10 +418,9 @@ temporalShape cs p with ((S (length cs) <= 32)) proof prf
   _ | True  = Done (TemporalKey cs p prf)
   _ | False = ice (Unadmitted (AdmittedWidth MOverlapKey WholeInstallation))
 
-keyShape : List SqlIdent -> Outcome KeyShape
-keyShape [] = ice (WasEmpty (EmptyOf MColumn) WholeInstallation)
-keyShape (c :: cs) with ((neLength (MkNonEmpty c cs) <= 32)) proof p
-  _ | True  = Done (PlainKey (MkNonEmpty c cs) p)
+keyShape : NonEmpty SqlIdent -> Outcome KeyShape
+keyShape cols with ((neLength cols <= 32)) proof p
+  _ | True  = Done (PlainKey cols p)
   _ | False = ice (Unadmitted (AdmittedWidth MKey WholeInstallation))
 
 record TableColumn where
@@ -431,44 +429,40 @@ record TableColumn where
   colChecks : List TableConstraint
 
 -- How a column is filled: by its writer, or generated from its computed term (the check's, Ddl.Computed spells it).
-filling : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> JsonPath -> (c : Column s r)
-       -> ColumnRole s r t -> Outcome ColumnFill
-filling _ _ _ ByCaller = Done Supplied
-filling _ _ _ AtTransactionTime = Done Supplied
-filling render p c (Computed _) = case computedColumnSql render c of
-  Found o => mapOutcome GeneratedStored o
-  Missing => ice (Missed (LookupMember MTerm (SubjectDecl (declPath r))))
-filling _ p _ (Position _) = notYet p PositionAttributeStored
-filling _ _ _ Accumulated = Done Supplied
-filling _ _ _ (ClockStamp _) = Done Supplied
-filling _ _ c Maintained = ice (Unproduced ShapeMaintainedBase (SubjectDecl (declPath r)))
-filling _ _ c ReadFromPublisher = ice (Unproduced ShapeImportedColumn (SubjectDecl (declPath r)))
+filling : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> CatalogRender -> JsonPath -> ColumnRole s r t -> Outcome ColumnFill
+filling _ _ _ _ ByCaller = Done Supplied
+filling _ _ _ _ AtTransactionTime = Done Supplied
+filling s r render _ (Computed rt) = mapOutcome GeneratedStored (computedColumnSql s r render rt)
+filling _ _ _ p (Position _) = notYet p PositionAttributeStored
+filling _ _ _ _ Accumulated = Done Supplied
+filling _ _ _ _ (ClockStamp _) = Done Supplied
+filling s r _ _ Maintained = ice (Unproduced ShapeMaintainedBase (SubjectDecl (declPath (envOf s) r)))
+filling s r _ _ ReadFromPublisher = ice (Unproduced ShapeImportedColumn (SubjectDecl (declPath (envOf s) r)))
 
-columnOf : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> Codebook -> CatalogRender -> UserName -> (c : Column s r) -> Outcome TableColumn
-columnOf cb render t c =
-  let p = declAt r ++ [AtKey "definition", AtKey "attributes"] in
-  andThen (Done (columnName c)) (\cu => andThen (resolve {s} cb render p (columnType c) (columnFacts c)) (\res =>
+columnOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Codebook -> CatalogRender -> UserName -> (c : Column s r) -> Outcome TableColumn
+columnOf s r cb render t c =
+  let p = declAt (envOf s) r ++ [AtKey "definition", AtKey "attributes"] in
+  andThen (Done (columnName s c)) (\cu => andThen (resolve s cb render p (columnType s c) (columnFacts s c)) (\res =>
     let col = spell (UserColumn cu)
         nn  = notNullIdent t cu in
     andThen (traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t cu g) col res.origin pr) (user tag)) res.checks) (\cks =>
-    mapOutcome (\fill => MkTableColumn (StoredColumn col res.base nn fill) cks) (filling render p c (columnRole c)))))
+    mapOutcome (\fill => MkTableColumn (StoredColumn col res.base nn fill) cks) (filling s r render p (columnRole s c)))))
 
-pairsShape : List (SqlIdent, SqlIdent) -> OnDelete -> Outcome RefShape
-pairsShape [] _ = ice (WasEmpty (EmptyOf MColumn) WholeInstallation)
-pairsShape (x :: xs) act with ((neLength (MkNonEmpty x xs) <= 32)) proof p
-  _ | True  = Done (PlainRef (MkNonEmpty x xs) p act)
+pairsShape : NonEmpty (SqlIdent, SqlIdent) -> OnDelete -> Outcome RefShape
+pairsShape ps act with ((neLength ps <= 32)) proof p
+  _ | True  = Done (PlainRef ps p act)
   _ | False = ice (Unadmitted (AdmittedWidth MInclusion WholeInstallation))
 
-columnIdents : NonEmpty (Column s r) -> Outcome (List SqlIdent)
-columnIdents cs = traverseO (\c => mapOutcome (spell . UserColumn) (Done (columnName c))) (neToList cs)
+columnIdents : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> NonEmpty (Column s r) -> NonEmpty SqlIdent
+columnIdents s = neMap (spell . UserColumn . columnName s)
 
 -- A UNIQUE constraint beside the primary key (the catalogue's relationUniques: a declared key needing its own index,
 -- or a target a foreign key references).
-uniqueConstraint : {s : CheckedSchema} -> (r : Decl s DeclRelation) -> UniqueEntry (Column s r) (Decl s DeclConstraint)
+uniqueConstraint : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UniqueEntry (Column s r) (Decl (envOf s) KConstraint)
                 -> Outcome TableConstraint
-uniqueConstraint r u =
-  andThen (columnIdents u.columns) (\cols => andThen (keyShape cols) (\shape =>
-  mapOutcome (\n => UniqueKey n shape) (uniqueOf r u)))
+uniqueConstraint s r u =
+  andThen (keyShape (columnIdents s u.columns)) (\shape =>
+  mapOutcome (\n => UniqueKey n shape) (uniqueOf s r u))
 
 -- A native inclusion onto a key: one NOT DEFERRABLE FOREIGN KEY named from its inclusion dependency, so two
 -- dependencies over one column list are two constraints. One checked at commit (onto a non-key target, which
@@ -479,98 +473,97 @@ onDelete : InclusionAction -> OnDelete
 onDelete RestrictChildren = NoAction
 onDelete CascadeChildren = Cascade
 
-foreignKeysOf : {s : CheckedSchema} -> UserName -> QualIdent -> CheckedInclusion s -> Outcome (List ForeignKeyObj)
-foreignKeysOf _ _ (SetWise _) = Done []
-foreignKeysOf t tq (NativeInclusion i) = case nativeEnforcement i of
+foreignKeysOf : (s : CheckedSchema) -> UserName -> QualIdent -> CheckedInclusion s -> Outcome (List ForeignKeyObj)
+foreignKeysOf _ _ _ (SetWise _) = Done []
+foreignKeysOf s t tq (NativeInclusion i) = case nativeEnforcement i of
   AtCommit => Done []
   Immediate _ =>
-    let parent = declName (nativeParent i) in
-    andThen (traverseO (\pr => andThen (Done (columnName pr.childColumn)) (\cu =>
-               mapOutcome (\pu => (spell (UserColumn cu), spell (UserColumn pu))) (Done (columnName pr.parentColumn))))
-               (neToList (nativePairs i))) (\ps =>
+    let parent = declName (envOf s) (nativeParent i)
+        ps = neMap (\pr => (spell (UserColumn (columnName s pr.childColumn)), spell (UserColumn (columnName s pr.parentColumn))))
+               (nativePairs i) in
     andThen (user (schemaText parent.schema)) (\psch => andThen (user parent.name) (\pn =>
-    andThen (user (declName (nativePath i)).name) (\kn =>
+    andThen (user (declName (envOf s) (nativePath i)).name) (\kn =>
     andThen (pairsShape ps (onDelete (nativeAction i))) (\shape =>
-      Done [MkForeignKeyObj (foreignKeyIdent t kn) tq (spellIn (UserSchema psch) (UserRelation pn)) shape])))))
+      Done [MkForeignKeyObj (foreignKeyIdent t kn) tq (spellIn (UserSchema psch) (UserRelation pn)) shape]))))
 
--- The relation's UNIQUE constraints beside its primary key, its tuple CHECKs, and its foreign keys to its parents.
-constraintsOf : {s : CheckedSchema} -> TupleChecks -> (r : Decl s DeclRelation) -> UserName -> QualIdent
+-- The relation's UNIQUE constraints beside its primary key, its tuple CHECKs (each the check's own typed predicate
+-- over the relation's heading, spelled under the catalogue render), and its foreign keys to its parents.
+constraintsOf : (s : CheckedSchema) -> CatalogRender -> (r : Decl (envOf s) KRelation) -> UserName -> QualIdent
              -> Outcome (List TableConstraint, List ForeignKeyObj)
-constraintsOf tc r t tq =
-  andThen (traverseO (uniqueConstraint r) (relationUniques r)) (\us =>
-  andThen (traverseO overlapConstraint (overlapKeys r)) (\os =>
-  andThen (traverseO tupleCheck (tupleConstraints r)) (\cks =>
-  mapOutcome (\fks => (us ++ os ++ cks, concat fks)) (traverseO (foreignKeysOf t tq) (inclusionsOut r)))))
+constraintsOf s render r t tq =
+  andThen (traverseO (uniqueConstraint s r) (relationUniques s r)) (\us =>
+  andThen (traverseO overlapConstraint (overlapKeys s r)) (\os =>
+  andThen (traverseO tupleCheck (tupleConstraints s r)) (\cks =>
+  mapOutcome (\fks => (us ++ os ++ cks, concat fks)) (traverseO (foreignKeysOf s t tq) (inclusionsOut s r)))))
   where
     -- A key whose last term is an overlap: UNIQUE (<equality columns>, <range> WITHOUT OVERLAPS), its GiST index
     -- named by its constraint.
     overlapConstraint : OverlapKeyEntry s r -> Outcome TableConstraint
     overlapConstraint k =
-      andThen (columnIdents k.equal) (\cs =>
-      andThen (mapOutcome (spell . UserColumn) (Done (columnName k.period))) (\p =>
-      andThen (temporalShape cs p) (\shape =>
-      mapOutcome (\n => UniqueKey n shape) (overlapKeyIdent r k))))
+      andThen (temporalShape (neToList (columnIdents s k.equal)) (spell (UserColumn (columnName s k.period)))) (\shape =>
+      mapOutcome (\n => UniqueKey n shape) (overlapKeyIdent s r k))
 
-    tupleCheck : (Decl s DeclConstraint, a) -> Outcome TableConstraint
-    tupleCheck (k, _) = case lookupMap (declKey (declPath k)) tc of
-      Found sql => mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql) (user (declName k).name)
-      Missing => ice (Missed (LookupMember MTerm (SubjectDecl (declPath k))))
+    tupleCheck : (Decl (envOf s) KConstraint, TupleCheck (heading (envOf s) r)) -> Outcome TableConstraint
+    tupleCheck (k, c) =
+      andThen (tupleCheckSql render (heading (envOf s) r) c) (\sql =>
+      mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql) (user (declName (envOf s) k).name))
+
+-- Each element of a non-empty list, every refusal gathered.
+gatherNe : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
+gatherNe f (MkNonEmpty x xs) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (both (f x) (gatherAll f xs))
 
 -- A base relation's table and foreign keys, its columns in the author's order (writtenColumns).
-baseTable : {s : CheckedSchema} -> Codebook -> CatalogRender -> TupleChecks -> (r : Decl s DeclRelation) -> Outcome (TableObj, List ForeignKeyObj)
-baseTable cb render tc r =
-  let q = declName r
-      p = declAt r in
+baseTable : (s : CheckedSchema) -> Codebook -> CatalogRender -> (r : Decl (envOf s) KRelation) -> Outcome (TableObj, List ForeignKeyObj)
+baseTable s cb render r =
+  let q = declName (envOf s) r
+      p = declAt (envOf s) r in
   andThen (user (schemaText q.schema)) (\l => andThen (userAt (p ++ [AtKey "name"]) q.name) (\t =>
     let tq = spellIn (UserSchema l) (UserRelation t) in
-    andThen (gatherAll (columnOf cb render t) (neToList (writtenColumns r))) (\cols =>
-    andThen (case map (.colObj) cols of { [] => ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation q)); (c :: cs) => Done (MkNonEmpty c cs) }) (\objs =>
-    andThen (columnIdents (primaryKey r)) (\pkCols => andThen (keyShape pkCols) (\pkShape =>
+    andThen (gatherNe (columnOf s r cb render t) (writtenColumns s r)) (\cols =>
+    andThen (keyShape (columnIdents s (primaryKey s r))) (\pkShape =>
     mapOutcome (\(keys, fks) =>
-        (MkTableObj tq Logged objs (primaryKeyIdent t, pkShape) (keys ++ concatMap (.colChecks) cols), fks))
-      (constraintsOf tc r t tq)))))))
+        (MkTableObj tq Logged (neMap (.colObj) cols) (primaryKeyIdent t, pkShape) (keys ++ concatMap (.colChecks) (neToList cols)), fks))
+      (constraintsOf s render r t tq)))))
 
 -- Indexes -------------------------------------------------------------------------------------------------------------
 
 -- A planned index, its columns by heading position; a key's index is the key constraint's own.
-btree : SqlIdent -> QualIdent -> List IndexKey -> Outcome IndexObj
-btree _ _ [] = ice (WasEmpty (EmptyOf MColumn) WholeInstallation)
-btree n tq (k :: ks) with ((neLength (MkNonEmpty k ks) + length (the (List SqlIdent) []) <= 32)) proof p
-  _ | True  = Done (MkIndexObj n tq (BtreeIndex NonUniqueIndex (MkNonEmpty k ks) [] p) AllRows)
+btree : SqlIdent -> QualIdent -> NonEmpty IndexKey -> Outcome IndexObj
+btree n tq ks with ((neLength ks + length (the (List SqlIdent) []) <= 32)) proof p
+  _ | True  = Done (MkIndexObj n tq (BtreeIndex NonUniqueIndex ks [] p) AllRows)
   _ | False = ice (Unadmitted (AdmittedWidth MIndex WholeInstallation))
 
--- Whether each of an index's columns is stored descending, in its column order.
-flags : Index -> List Bool
-flags ix = map (\c => elem c (descendingOf ix)) (neToList ix.indexCols)
+-- The relation an index is on (the boundary relationNamed names; deleted when an index carries its relation's Decl).
+indexedRelation : (s : CheckedSchema) -> QualName -> Outcome (Decl (envOf s) KRelation)
+indexedRelation s q = case relationNamed s q of
+  Found r => Done r
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
 
--- An index's key columns, by name, from their heading positions.
-indexColumns : CheckedSchema -> Index -> Outcome (List UserName)
-indexColumns cs (MkIndex q positions _) =
-  let names = case lookupDecl cs DeclRelation q.name of
-                Found r => map attributeName (attributes (heading r))
-                Missing => [] in
-  traverseO (\i => case indexList (cast i) names of { Found n => Done n; Missing => ice (PastItsEnd MColumn (SubjectRelation q)) }) (neToList positions)
+-- An index's key columns, by name from their heading positions, each with whether it is stored descending.
+indexColumns : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Index -> Outcome (NonEmpty (UserName, Bool))
+indexColumns s r ix@(MkIndex q positions _) =
+  let names = map attributeName (attributes (heading (envOf s) r)) in
+  gatherNe (\i => case indexList (cast i) names of { Found n => Done (n, elem i (descendingOf ix)); Missing => ice (PastItsEnd MColumn (SubjectRelation q)) }) positions
 
 ||| An index's name as CREATE INDEX spells it, the one plan advice names: a planned index's, or a key's index (its
 ||| primary key or UNIQUE constraint's, which PostgreSQL names its index after).
 export
-indexName : CheckedSchema -> Index -> Outcome QualIdent
-indexName cs ix@(MkIndex q cols kind) =
+indexName : (s : CheckedSchema) -> Index -> Outcome QualIdent
+indexName s ix@(MkIndex q cols kind) =
+  andThen (indexedRelation s q) (\r =>
   andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
     case kind of
-      KeyIndex => case lookupDecl cs DeclRelation q.name of
-        Found r =>
-          if map (cast . columnPos) (neToList (primaryKey r)) == neToList cols
-            then Done (spellIn (UserSchema l) (Derived PrimaryKeyName (OnUser t [])))
-            else case findFirst (\u => map (cast . columnPos) (neToList u.columns) == neToList cols) (relationUniques r) of
-              Found u => mapOutcome (MkQualIdent (spell (UserSchema l))) (uniqueOf r u)
-              Missing => ice (Missed (LookupMember MUnique (SubjectRelation q)))
-        Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
-      PlannedIndex _ _ => andThen (indexColumns cs ix) (\us =>
-        let cols = zip us (flags ix) in
+      KeyIndex =>
+        if map (cast . columnPos) (neToList (primaryKey s r)) == neToList cols
+          then Done (spellIn (UserSchema l) (Derived PrimaryKeyName (OnUser t [])))
+          else case findFirst (\u => map (cast . columnPos) (neToList u.columns) == neToList cols) (relationUniques s r) of
+            Found u => mapOutcome (MkQualIdent (spell (UserSchema l))) (uniqueOf s r u)
+            Missing => ice (Missed (LookupMember MUnique (SubjectRelation q)))
+      PlannedIndex _ _ => andThen (indexColumns s r ix) (\us =>
+        let cols = neToList us in
         case plannedIndexName (indexOn t cols) (definitionOf l t cols) of
           Found n => Done (spellIn (UserSchema l) (plannedObj n))
-          Missing => ice (Unadmitted (AdmittedWidth MIndex (SubjectRelation q))))))
+          Missing => ice (Unadmitted (AdmittedWidth MIndex (SubjectRelation q)))))))
   where
     -- what identifies a planned index: its table and its columns, each with its direction
     definitionOf : UserName -> UserName -> List (UserName, Bool) -> Bytes
@@ -579,14 +572,15 @@ indexName cs ix@(MkIndex q cols kind) =
         ++ concatMap (\(c, d) => userNameText c ++ (if d then " desc," else ",")) cols ++ ")")
 
 
-indexOf : CheckedSchema -> Index -> Outcome (List IndexObj)
+indexOf : (s : CheckedSchema) -> Index -> Outcome (List IndexObj)
 indexOf _ (MkIndex _ _ KeyIndex) = Done []
-indexOf cs ix@(MkIndex q _ (PlannedIndex _ _)) =
-  andThen (indexColumns cs ix) (\us => andThen (indexName cs ix) (\n =>
+indexOf s ix@(MkIndex q _ (PlannedIndex _ _)) =
+  andThen (indexedRelation s q) (\r =>
+  andThen (indexColumns s r ix) (\us => andThen (indexName s ix) (\n =>
   andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
     mapOutcome (\i => [i])
       (btree n.name (spellIn (UserSchema l) (UserRelation t))
-        (map (\(u, d) => KeyColumn (spell (UserColumn u)) DefaultOpClass (if d then SortDesc else SortAsc)) (zip us (flags ix))))))))
+        (neMap (\(u, d) => KeyColumn (spell (UserColumn u)) DefaultOpClass (if d then SortDesc else SortAsc)) us)))))))
 
 -- The schema's objects ------------------------------------------------------------------------------------------------
 
@@ -604,34 +598,34 @@ record SchemaObjects where
 
 -- A relation's objects: a base relation's table and foreign keys; a derived relation computed or elided has none (a
 -- computed one's view comes from lowering).
-relationObjects : {s : CheckedSchema} -> Codebook -> CatalogRender -> TupleChecks -> StoragePlan -> Decl s DeclRelation
+relationObjects : (s : CheckedSchema) -> Codebook -> CatalogRender -> StoragePlan -> Decl (envOf s) KRelation
                -> Outcome (List TableObj, List ForeignKeyObj)
-relationObjects cb render tc sp r = case definition r of
-  DerivedBody _ => case storageOf sp (declName r) of
-    Found (Stored _)   => notYet (declAt r) StoredDerivedRelation
+relationObjects s cb render sp r = case definition s r of
+  DerivedBody _ => case storageOf sp (declName (envOf s) r) of
+    Found (Stored _)   => notYet (declAt (envOf s) r) StoredDerivedRelation
     Found (Computed _) => Done ([], [])
     Found (Elided _)   => Done ([], [])
-    Missing            => ice (Disagreed StorageUndecided (SubjectDecl (declPath r)))
+    Missing            => ice (Disagreed StorageUndecided (SubjectDecl (declPath (envOf s) r)))
   -- an imported relation is its publisher's: this installation creates none of its objects (the bundle's barrier
   -- views read it)
   ImportedFrom _ => Done ([], [])
-  _ => mapOutcome (\(t, fks) => ([t], fks)) (baseTable cb render tc r)
+  _ => mapOutcome (\(t, fks) => ([t], fks)) (baseTable s cb render r)
 
 -- What the catalogue declares that this module does not build yet, refused at its node.
 unbuilt : CheckedSchema -> List (Outcome ())
 unbuilt s =
-  map (\d => notYet (declAt d) DeclaredFunctionStored) (declarations s DeclFunction)
+  map (\d => notYet (declAt (envOf s) d) DeclaredFunctionStored) (declarations (envOf s) KFunction)
 
 ||| Every DDL object of the schema itself, typed by kind, read from the checked catalogue and the installation's
 ||| codebook (its enumerations' domains, first among the domains); a construct not built yet is refused at its node.
 export
-schemaObjects : CheckedSchema -> Codebook -> CatalogRender -> TupleChecks -> IndexPlan -> StoragePlan -> Outcome SchemaObjects
-schemaObjects cs cb render tc ip sp =
+schemaObjects : CheckedSchema -> Codebook -> CatalogRender -> IndexPlan -> StoragePlan -> Outcome SchemaObjects
+schemaObjects cs cb render ip sp =
   let unbuiltO = gather (map (mapOutcome (const (the (List ()) []))) (unbuilt cs))
-      schemasO = traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt d ++ [AtKey "name"]) (declName d).name)) (declarations cs DeclSchema)
-      domainsO = mapOutcome (\(es, rs) => es ++ rs) (both (enumDomains cb) (traverseO (domainOf render) (declarations cs DeclRefinement)))
-      relsO = traverseO (relationObjects cb render tc sp) (declarations cs DeclRelation)
-      sumsO = andThen (sumCells render.sqlNames cs) (traverseO (sumObjects {s = cs} cb render)) in
+      schemasO = traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt (envOf cs) d ++ [AtKey "name"]) (declName (envOf cs) d).name)) (declarations (envOf cs) KLayer)
+      domainsO = mapOutcome (\(es, rs) => es ++ rs) (both (enumDomains cb) (traverseO (domainOf cs render) (declarations (envOf cs) KRefinement)))
+      relsO = traverseO (relationObjects cs cb render sp) (declarations (envOf cs) KRelation)
+      sumsO = andThen (sumCells render.sqlNames cs) (traverseO (sumObjects cs cb render)) in
   andThen (both unbuiltO (both schemasO (both domainsO (both sumsO relsO)))) (\(_, schs, ds, sums, rels) =>
   mapOutcome (\ixs => MkSchemaObjects schs ds (concatMap (\(as, _, _) => as) sums ++ map (\(_, cell, _) => cell) sums)
                         (map (\(_, _, d) => d) sums) (concatMap fst rels) (concatMap snd rels) (concat ixs))
@@ -650,37 +644,37 @@ record ClockPlan where
 ||| A write-once lock group's members: each relation clocked under it, with its lead columns (the group's key, in the
 ||| group's order), as Check.Catalogue's definition states them. A mutable relation is never one (GZ0405).
 export
-writeOnceMembers : (cs : CheckedSchema) -> Decl cs DeclLockGroup -> List (r : Decl cs DeclRelation ** NonEmpty (Column cs r))
-writeOnceMembers cs g = concatMap member (declarations cs DeclRelation)
+writeOnceMembers : (cs : CheckedSchema) -> Decl (envOf cs) KLockGroup -> List (r : Decl (envOf cs) KRelation ** NonEmpty (Column cs r))
+writeOnceMembers cs g = concatMap member (declarations (envOf cs) KRelation)
   where
-    member : (r : Decl cs DeclRelation) -> List (r : Decl cs DeclRelation ** NonEmpty (Column cs r))
-    member r = case definition r of
-      BaseInsertOnly (ClockedUnder g' lead) => if declName g' == declName g then [(r ** lead)] else []
+    member : (r : Decl (envOf cs) KRelation) -> List (r : Decl (envOf cs) KRelation ** NonEmpty (Column cs r))
+    member r = case definition cs r of
+      BaseInsertOnly (ClockedUnder g' lead) => if g' == g then [(r ** lead)] else []
       _ => []
 
 ||| The write-once lock groups (v1's sealed units) that hold a member.
 export
-writeOnceGroups : (cs : CheckedSchema) -> List (Decl cs DeclLockGroup)
-writeOnceGroups cs = filter founded (declarations cs DeclLockGroup)
+writeOnceGroups : (cs : CheckedSchema) -> List (Decl (envOf cs) KLockGroup)
+writeOnceGroups cs = filter founded (declarations (envOf cs) KLockGroup)
   where
-    founded : Decl cs DeclLockGroup -> Bool
-    founded g = case lockGroupFirstInsert g of
+    founded : Decl (envOf cs) KLockGroup -> Bool
+    founded g = case lockGroupFirstInsert cs g of
       FirstInsertWriteOnce => not (null (writeOnceMembers cs g))
       FirstInsertAny => False
 
 ||| A write-once lock group's founding table's layer and group, as the internals schema names it.
 export
-foundingNames : Decl cs DeclLockGroup -> Lookup (UserName, UserName)
-foundingNames g = case (userName (schemaText (declName g).schema), userName (declName g).name) of
+foundingNames : (cs : CheckedSchema) -> Decl (envOf cs) KLockGroup -> Lookup (UserName, UserName)
+foundingNames cs g = case (userName (schemaText (declName (envOf cs) g).schema), userName (declName (envOf cs) g).name) of
   (IsUserName l, IsUserName n) => Found (l, n)
   _ => Missing
 
 ||| A founding table's key columns: its group's first member's lead columns by name, every other member's key landing
 ||| there position by position (the checker types every member's lead as the group's key).
 export
-foundingKeyColumns : (cs : CheckedSchema) -> Decl cs DeclLockGroup -> Lookup (NonEmpty SqlIdent)
+foundingKeyColumns : (cs : CheckedSchema) -> Decl (envOf cs) KLockGroup -> Lookup (NonEmpty SqlIdent)
 foundingKeyColumns cs g = case writeOnceMembers cs g of
-  (_ ** lead) :: _ => Found (neMap (\c => spell (UserColumn (columnName c))) lead)
+  (_ ** lead) :: _ => Found (neMap (\c => spell (UserColumn (columnName cs c))) lead)
   [] => Missing
 
 ||| The founding table of every write-once lock group (v1's sealed unit: every member row at a key is written by the
@@ -694,33 +688,30 @@ foundingObjects : (cs : CheckedSchema) -> SqlNames -> CatalogRender -> (authorit
                -> Outcome (List (DbObject lockEv))
 foundingObjects cs names render authority = mapOutcome concat (gatherAll objectsOf (writeOnceGroups cs))
   where
-    writersOn : Decl cs DeclRelation -> List (RoleRef WriterRole)
+    writersOn : Decl (envOf cs) KRelation -> List (RoleRef WriterRole)
     writersOn r = concatMap writer authority
       where
         writer : DbObject lockEv -> List (RoleRef WriterRole)
-        writer (DbGrant WriterRole (GrantInsert _ q _ w)) = if q == render.catTable (declName r) then [w] else []
+        writer (DbGrant WriterRole (GrantInsert _ q _ w)) = if q == render.catTable (declName (envOf cs) r) then [w] else []
         writer _ = []
 
-    keyShapeOf : NonEmpty SqlIdent -> Outcome KeyShape
-    keyShapeOf cols with ((neLength cols <= 32)) proof p
-      _ | True = Done (PlainKey cols p)
-      _ | False = ice (Unadmitted (AdmittedWidth MKey WholeInstallation))
-
-    objectsOf : Decl cs DeclLockGroup -> Outcome (List (DbObject lockEv))
-    objectsOf g = case (foundingNames g, writeOnceMembers cs g, foundingKeyColumns cs g) of
-      (Found (l, n), (r ** lead) :: more, Found (MkNonEmpty k0 ks)) =>
-        let q = spellIn (InternalsSchema names.root) (Founding l n)
+    objectsOf : Decl (envOf cs) KLockGroup -> Outcome (List (DbObject lockEv))
+    objectsOf g = case writeOnceMembers cs g of
+      [] => Done []
+      (r ** lead) :: more => case foundingNames cs g of
+       Missing => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf cs) g))))
+       Found (l, n) =>
+        let MkNonEmpty k0 ks = neMap (\c => spell (UserColumn (columnName cs c))) lead
+            q = spellIn (InternalsSchema names.root) (Founding l n)
             founder = spell (Fixed XactColumn)
-            keyCols = neMap (\c => StoredColumn (spell (UserColumn (columnName c))) (sqlTypeOf names (columnType c))
-                                     (spell (FoundingNotNull l n (FoundingKeyColumn (columnName c)))) Supplied) lead
+            keyCols = neMap (\c => StoredColumn (spell (UserColumn (columnName cs c))) (sqlTypeOf names (columnType cs c))
+                                     (spell (FoundingNotNull l n (FoundingKeyColumn (columnName cs c)))) Supplied) lead
             cols = MkNonEmpty (neHead keyCols) (neTail keyCols ++ [XactColumn founder (spell (FoundingNotNull l n FoundingFounderColumn))])
             writers = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap (\(m ** _) => writersOn m) ((r ** lead) :: more))
             grants = concatMap (\w => map (\c => DbGrant WriterRole (GrantSelect q c w)) (k0 :: ks ++ [founder])
                                       ++ map (\c => DbGrant WriterRole (GrantInsert WriterWrites q c w)) (k0 :: ks ++ [founder])
                                       ++ [DbGrant WriterRole (GrantUsage (spell (InternalsSchema names.root)) w)]) writers in
-        mapOutcome (\shape => DbTable (MkTableObj q Logged cols (spell (FoundingKey l n), shape) []) :: grants) (keyShapeOf (MkNonEmpty k0 ks))
-      (_, [], _) => Done []
-      _ => ice (Missed (LookupDecl (MkDeclPath DeclLockGroup (declName g))))
+        mapOutcome (\shape => DbTable (MkTableObj q Logged cols (spell (FoundingKey l n), shape) []) :: grants) (keyShape (MkNonEmpty k0 ks))
 
 ||| The objects of every clock of the installation (Check.Schema.Stamp's heads): its head table in the internals schema
 ||| (the clock's key, the last stamp taken there and the transaction that took it; its primary key on the clock's key),
@@ -748,7 +739,7 @@ clockObjects cs names render owner authority advice =
     writersOn st = concatMap writer authority
       where
         table : QualIdent
-        table = render.catTable (declName (stampRelation st))
+        table = render.catTable (declName (envOf cs) (stampRelation st))
         writer : DbObject ev -> List (RoleRef WriterRole)
         writer (DbGrant WriterRole (GrantInsert _ q _ w)) = if q == table then [w] else []
         writer _ = []
@@ -759,16 +750,11 @@ clockObjects cs names render owner authority advice =
       Found k => case filter (\st => keyOfStamp st == Found k) sts of
         [] => ice (Unproduced ShapeMaintainedBase WholeInstallation)
         (st :: more) =>
-          let cols = map (\c => Check.Catalogue.columnName c) (neToList (stampKey st)) in
+          let cols = map (Check.Catalogue.columnName cs) (neToList (stampKey st)) in
           case zip cols (map (sqlTypeOf names) (neToList (headKeyTypes h))) of
             (c :: cs') => Done (MkClockPlan k (MkNonEmpty c cs')
                                  (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writersOn (st :: more))))
             [] => ice (Unproduced ShapeMaintainedBase WholeInstallation)
-
-    keyShapeOf : NonEmpty SqlIdent -> Outcome KeyShape
-    keyShapeOf cols with ((neLength cols <= 32)) proof p
-      _ | True = Done (PlainKey cols p)
-      _ | False = ice (Unadmitted (AdmittedWidth MKey WholeInstallation))
 
     stampFunction : ClockPlan -> QualIdent -> SqlIdent -> SqlIdent -> SqlIdent -> List SqlIdent -> Outcome FunctionObj
     stampFunction p headQ headC xactC k0 ks =
@@ -814,7 +800,7 @@ clockObjects cs names render owner authority advice =
                    ++ map (\c => DbGrant InternalsRole (GrantInsert InternalsWrites headQ c owner)) allCols
                    ++ map (\c => DbGrant InternalsRole (GrantUpdate InternalsWrites headQ c owner)) [headC, xactC]
           usage = map (\w => DbGrant WriterRole (GrantUsage internals w)) p.writers in
-      andThen (keyShapeOf keyIdents) $ \shape =>
+      andThen (keyShape keyIdents) $ \shape =>
       andThen (stampFunction p headQ headC xactC (spell (UserColumn k0)) (map (spell . UserColumn) ks)) $ \fn =>
       Done (DbTable (MkTableObj headQ Logged cols (spell (ClockHeadKey p.key), shape) []) :: grants ++ usage ++ [DbFunction fn])
       where

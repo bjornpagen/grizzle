@@ -25,6 +25,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Logical.Build
 import Grizzle.Logical.Sql
 import Grizzle.Scalar.Sql
@@ -35,7 +36,6 @@ import Grizzle.Analysis.Storage.Decide
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
 import Grizzle.Base.Collections
-import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.Print
@@ -95,8 +95,8 @@ inputObjects : (0 pg : Pg19Assumed) -> String -> String -> Outcome SchemaObjects
 inputObjects pg what input = case decodeInputBytes (bytesFromUtf8 input) of
   NotDecoded u => Internal (MkIce InTestDriver (Unproduced ShapePassOrder (SubjectNode u.path)))
   Decoded i => andThen (mapOutcome fst ((checkSchema pg) i)) (\s =>
-    andThen (nextCodebook emptyCodebook s) (\book => andThen (baseRender s (names (schemaRoot s) book)) (\render =>
-      schemaObjects s book render emptyMap (MkIndexPlan []) (MkStoragePlan [] []))))
+    andThen (nextCodebook emptyCodebook s) (\book => andThen (baseRender s (names (schemaRoot (envOf s)) book)) (\render =>
+      schemaObjects s book render (MkIndexPlan []) (MkStoragePlan [] []))))
 
 objectsOf : (0 pg : Pg19Assumed) -> List Decl -> Outcome SchemaObjects
 objectsOf pg ks = (inputObjects pg) "inclusion" (desc ks)
@@ -104,11 +104,11 @@ objectsOf pg ks = (inputObjects pg) "inclusion" (desc ks)
 -- The name constraintIdent gives a declaration and the name its built object carries, side by side.
 identOf : (0 pg : Pg19Assumed) -> List Decl -> DeclKind -> String -> Outcome SqlIdent
 identOf pg ks k n = andThen ((checkedOf pg) ks) (\s => case k of
-  DeclRelation => case lookupDecl s DeclRelation n of
-    Found r => primaryKeyOf r
+  DeclRelation => case findFirst (\d => (declName (envOf s) d).name == n) (declarations (envOf s) KRelation) of
+    Found r => primaryKeyOf s r
     Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclRelation)))
-  _ => case lookupDecl s DeclConstraint n of
-    Found d => constraintIdent d
+  _ => case findFirst (\d => (declName (envOf s) d).name == n) (declarations (envOf s) KConstraint) of
+    Found d => constraintIdent s d
     Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclConstraint))))
 
 sameIdent : Outcome SqlIdent -> Outcome SqlIdent -> Bool
@@ -291,12 +291,12 @@ parameterDomainHolds : (0 pg : Pg19Assumed) -> Bool
 parameterDomainHolds pg = case decodeInputBytes (bytesFromUtf8 mediaFileInput) of
   NotDecoded _ => False
   Decoded i => case (checkSchema pg) i of
-    Done (s ** _) => case lookupDecl s DeclRelation "MediaFile" of
-      Found r => case filter (\c => userNameText (columnName c) == "extension") (neToList (columns r)) of
-        [c] => case columnFacts c of
+    Done (s ** _) => case findFirst (\d => (declName (envOf s) d).name == "MediaFile") (declarations (envOf s) KRelation) of
+      Found r => case filter (\c => userNameText (columnName s c) == "extension") (neToList (columns s r)) of
+        [c] => case columnFacts s c of
           TextFacts t =>
-            let d1 = parameterDomain (schemaRoot s) t
-                d2 = parameterDomain (schemaRoot s) t
+            let d1 = parameterDomain (schemaRoot (envOf s)) t
+                d2 = parameterDomain (schemaRoot (envOf s)) t
                 names = map (identText . (.name)) d1.checks in
             identText d1.name.name == identText d2.name.name
               && length d1.checks == length (textChecks t)

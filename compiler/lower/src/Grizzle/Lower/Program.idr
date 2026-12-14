@@ -71,7 +71,6 @@ import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Claims
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.Computed
-import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Print
 import Grizzle.Desc.History
 import Grizzle.Check.Codebook
@@ -1161,7 +1160,6 @@ readGatesOf ls = if any gated (logicalPrograms ls) then SomeReadGated else NoRea
 objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> CatalogRender -> IndexPlan -> Codebook
          -> AdviceMode -> (ps : Parts) -> Outcome (InstallationObjects (installationEvidence ps.robust))
 objectsOf cs ls views sp render ip cb advice ps =
-  andThen (tupleChecks render (relationsIR ls)) (\tc =>
   andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
   andThen (clockObjects cs render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority advice) (\heads =>
   andThen (foundingObjects cs render.sqlNames render authority) (\foundings =>
@@ -1170,7 +1168,7 @@ objectsOf cs ls views sp render ip cb advice ps =
   mapOutcome (\os =>
       MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects cs render ps.root authority)
         os clocks claims authority ps.functions)
-    (schemaObjects cs cb render tc ip sp))))))
+    (schemaObjects cs cb render ip sp)))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation
