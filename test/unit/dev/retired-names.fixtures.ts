@@ -418,6 +418,14 @@ const allowances: ReadonlyArray<Allowance> = [
 		why: "PostgreSQL's BEGIN ISOLATION LEVEL clause, quoted as the statement it sends, never a schema layer"
 	},
 	{ file: "test/pg/watch/append.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/watch/budget.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/watch/budget.test.ts", phrase: "tree", why: bTree },
+	{ file: "test/pg/watch/budget.test.ts", phrase: "series", why: generateSeries },
+	{
+		file: "test/pg/watch/budget.test.ts",
+		phrase: "level",
+		why: "pageinspect's bt_metap level, a B-tree's depth, never a schema layer"
+	},
 	{ file: "test/pg/admin/module.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/pg/admin/module.test.ts", phrase: "unit", why: unitWord },
 	{ file: "packages/run/src/calendar.ts", phrase: "scope", why: scopeWord },
