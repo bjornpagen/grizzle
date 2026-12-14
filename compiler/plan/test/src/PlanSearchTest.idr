@@ -7,6 +7,7 @@ module PlanSearchTest
 
 import Data.List
 import Data.List1
+import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -21,6 +22,12 @@ import Grizzle.Plan.Select
 import Grizzle.Plan.Project
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
+import Grizzle.Scalar.Registry
+import Grizzle.Scalar.Sql
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
+import Grizzle.Logical.Sql
+import Grizzle.Plan.Rel
 import Grizzle.Refusal
 import System
 import System.Clock
@@ -450,8 +457,167 @@ adviceTraversalWhole = all whole everyArm
       andB (map (\t => t.alias) (adviceTargets item) == map (\n => (targetN n).alias) ns)
            (all inSubplan (adviceTargets (mapAdviceTargets moved item)))
 
+-- ---------------------------------------------------------------------------------------------------------------
+-- planRel end to end: LOWER-WRITE's violating-rows reads, a relation parameter's keys semijoined (or antijoined) to
+-- Item on its key, the right side correlated with the left's output.
+
+itemQ : QualName
+itemQ = MkQualName (MkSchemaName "s") "Item"
+
+HeadKey : Heading
+HeadKey = MkHeading itemQ [MkAttribute "id" TyInt8] Refl
+
+HeadItemRow : Heading
+HeadItemRow = MkHeading itemQ [MkAttribute "id" TyInt8, MkAttribute "title" TyInt8] Refl
+
+RefItemRow : RelRef HeadItemRow
+RefItemRow = MkRelRef itemQ HeadItemRow (MkNonEmpty (MkNonEmpty 0 []) [])
+
+itemDeps : Dependencies
+itemDeps = MkDependencies (mapFromList [(itemQ, MkRelDeps ["id", "title"] (MkNonEmpty (MkNonEmpty 0 []) []) [])]) []
+
+eqInt8 : Expr ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyBool
+eqInt8 a b = case applyFn (FnCompare CmpEq TyInt8) [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b] of
+  Found x => case asTyped TyBool x of
+    IsTyped e => e
+    NotTyped _ => ELit TyBool (LitBool False)
+  Missing => ELit TyBool (LitBool False)
+
+||| Left: the parameter `keys`'s ids. Right: Item rows whose id is the left row's.
+violating : DKind -> Rel [] [] HeadKey
+violating k =
+  let left = mkJoin HeadKey (AtomsSnoc AtomsNil (AtomRows "keys" HeadKey)) []
+               (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)) ProjNil) BagHead
+      right = mkJoin HeadKey (AtomsSnoc AtomsNil (AtomRel RefItemRow))
+                [eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl))]
+                (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)) ProjNil) BagHead
+   in case k of
+        DAnti => mkDJoin DAnti left right AntiOut
+        _ => mkDJoin DSemi left right SemiOut
+
+testRender : UserName -> SqlRender
+testRender r =
+  MkSqlRender (MkCatalogRender (MkSqlNames r (\_ => spellIn (UserSchema r) (UserRelation r))) tableOf attrOf
+                 (\_, _, _ => ELit (LitBool False)) NoSumRender (\n => spell (Alias (cast n))))
+              (MkStatementSpelling (\_, _ => EParam 99) (\_, _ => EParam 0) (\_, _, _ => Internal (MkIce "no claims"))
+                 (ELit (LitBool False)))
+  where
+    named : String -> Obj -> (UserName -> Obj) -> Obj
+    named s dflt f = case userName s of
+      IsUserName u => f u
+      NotUserName _ _ => dflt
+
+    tableOf : QualName -> QualIdent
+    tableOf (MkQualName (MkSchemaName l) n) = MkQualIdent (spell (named l (UserSchema r) UserSchema)) (spell (named n (UserRelation r) UserRelation))
+
+    attrOf : String -> SqlIdent
+    attrOf a = spell (named a (UserColumn r) UserColumn)
+
+||| The violating-rows read planned and printed with its advice, or why not.
+printedViolating : DKind -> Either String String
+printedViolating k =
+  let q = violating k
+      origin = MkDeclPath DeclQuery itemQ
+   in case (userName "app", demandsOfRel itemDeps origin [] q) of
+        (IsUserName r, Done ds) => case planIndexes itemDeps ds of
+          Done planned =>
+            let inp = MkPlanInputs origin ds planned (MkAtomSizes (\_ => literalRows 1000) (\_, _ => NoRowBound) (\_ => BaseRows)) (testRender r)
+                        (\ix => spellIn (UserSchema r) (UserRelation r)) (\_, _ => EParam 0 ::: []) 0
+             in case planRel inp q of
+                  Left why => Left "planRel refused"
+                  Right pr => case projectPlan pr.entry of
+                    ProjectionFailed _ => Left "not printed"
+                    Projected stmt advice => Right (printSelect stmt ++ "\n" ++ printAdvice advice)
+          _ => Left "no index plan"
+        _ => Left "no demands"
+
+||| AQ-INTEGRATOR's provenanceMissing shape: Issued(sitting, package, path) rows with no Provenance(package, path, source)
+||| row on both columns, Provenance keyed by (package, path).
+issuedQ : QualName
+issuedQ = MkQualName (MkSchemaName "s") "Issued"
+
+provQ : QualName
+provQ = MkQualName (MkSchemaName "s") "Provenance"
+
+HeadIssued : Heading
+HeadIssued = MkHeading issuedQ [MkAttribute "package" TyInt8, MkAttribute "path" TyInt8, MkAttribute "sitting" TyInt8] Refl
+
+HeadProv : Heading
+HeadProv = MkHeading provQ [MkAttribute "package" TyInt8, MkAttribute "path" TyInt8, MkAttribute "source" TyInt8] Refl
+
+RefIssued : RelRef HeadIssued
+RefIssued = MkRelRef issuedQ HeadIssued (MkNonEmpty (MkNonEmpty 2 []) [])
+
+RefProv : RelRef HeadProv
+RefProv = MkRelRef provQ HeadProv (MkNonEmpty (MkNonEmpty 0 [1]) [])
+
+provDeps : Dependencies
+provDeps = MkDependencies
+  (mapFromList [ (issuedQ, MkRelDeps ["package", "path", "sitting"] (MkNonEmpty (MkNonEmpty 2 []) []) [])
+               , (provQ, MkRelDeps ["package", "path", "source"] (MkNonEmpty (MkNonEmpty 0 [1]) []) []) ])
+  []
+
+||| `guarded`: the right side also holds a conjunct over no atom (a parameter), which must stay inside NOT EXISTS
+||| (applied outside it, a false one would empty the antijoin instead of keeping every row).
+provenanceMissing : Bool -> Rel [] [] HeadIssued
+provenanceMissing guarded =
+  let left = mkJoin HeadIssued (AtomsSnoc AtomsNil (AtomRel RefIssued)) []
+               (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl))
+                 (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl))
+                   (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 2 TyInt8 Refl)) ProjNil))) BagHead
+      right = mkJoin HeadProv (AtomsSnoc AtomsNil (AtomRel RefProv))
+                ([ eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl))
+                 , eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 1 TyInt8 Refl)) ]
+                 ++ (if guarded then [EParam "on" TyBool] else []))
+                (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl))
+                  (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl))
+                    (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 2 TyInt8 Refl)) ProjNil))) BagHead
+   in mkDJoin DAnti left right AntiOut
+
+||| An index's name as the replay database states it: its relation's name and `Ix` and its columns' letters.
+indexNamed : UserName -> Index -> QualIdent
+indexNamed r ix = case userName (relName ix.indexRel ++ "Ix" ++ pack (map (\c => chr (97 + cast c)) (neToList ix.indexCols))) of
+  IsUserName u => spellIn (UserSchema r) (UserRelation u)
+  NotUserName _ _ => spellIn (UserSchema r) (UserRelation r)
+  where
+    relName : QualName -> String
+    relName (MkQualName _ n) = n
+
+printedProvenanceMissing : Bool -> Either String String
+printedProvenanceMissing guarded =
+  let origin = MkDeclPath DeclQuery issuedQ
+   in case (userName "app", demandsOfRel provDeps origin [] (provenanceMissing guarded)) of
+        (IsUserName r, Done ds) => case planIndexes provDeps ds of
+          Done planned =>
+            let inp = MkPlanInputs origin ds planned (MkAtomSizes (\_ => literalRows 1000) (\_, _ => NoRowBound) (\_ => BaseRows)) (testRender r)
+                        (indexNamed r) (\_, _ => EParam 0 ::: []) 0
+             in case planRel inp (provenanceMissing guarded) of
+                  Left _ => Left "planRel refused"
+                  Right pr => case projectPlan pr.entry of
+                    ProjectionFailed _ => Left "not printed"
+                    Projected stmt advice => Right (printSelect stmt ++ "\n" ++ printAdvice advice)
+          _ => Left "no index plan"
+        _ => Left "no demands"
+
 main : IO ()
 main = do
+  case printedProvenanceMissing False of
+    Right t => putStrLn ("provenance missing (antijoin on two columns):\n" ++ t)
+    Left why => do putStrLn ("provenance missing: FAIL " ++ why)
+                   exitWith (ExitFailure 1)
+  case printedProvenanceMissing True of
+    Right t => case break (== "EXISTS") (words t) of
+      (before, after) => if andB (not (any (isInfixOf "$1") before)) (any (isInfixOf "$1") after)
+                           then putStrLn "a right-side conjunct over no atom stays inside NOT EXISTS: PASS"
+                           else do putStrLn ("a right-side conjunct over no atom stays inside NOT EXISTS: FAIL\n" ++ t)
+                                   exitWith (ExitFailure 1)
+    Left why => do putStrLn ("guarded provenance missing: FAIL " ++ why)
+                   exitWith (ExitFailure 1)
+  case (printedViolating DSemi, printedViolating DAnti) of
+    (Right a, Right b) => do putStrLn ("violating keys (semijoin):\n" ++ a)
+                             putStrLn ("violating references (antijoin):\n" ++ b)
+    (x, y) => do putStrLn ("violating reads: FAIL " ++ either id (const "") x ++ " / " ++ either id (const "") y)
+                 exitWith (ExitFailure 1)
   if adviceTraversalWhole then putStrLn "advice traversal reads and rewrites every arm: PASS"
     else do putStrLn "advice traversal reads and rewrites every arm: FAIL"
             exitWith (ExitFailure 1)
