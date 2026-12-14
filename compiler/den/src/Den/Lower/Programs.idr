@@ -59,14 +59,19 @@ one x = MkNonEmpty x []
 theTask : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> {auto 0 t : HasCol s ColTask} -> List (BindingOf s)
 theTask = [Bind ColRoot (param PRoot), Bind ColTask (param PTask)]
 
+||| The call's task, then more bindings of the same relation.
+withTask : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> {auto 0 t : HasCol s ColTask} -> List (BindingOf s)
+        -> List (BindingOf s)
+withTask bs = Bind ColRoot (param PRoot) :: Bind ColTask (param PTask) :: bs
+
 ||| The call's attempt.
 theAttempt : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> {auto 0 t : HasCol s ColTask}
           -> {auto 0 a : HasCol s ColAttempt} -> List (BindingOf s)
-theAttempt = theTask ++ [Bind ColAttempt (param PAttempt)]
+theAttempt = withTask [Bind ColAttempt (param PAttempt)]
 
 ||| The call's attempt, as its holder claimed it: a worker ends only a claim it holds.
 heldAttempt : List (BindingOf (Fixed RClaim))
-heldAttempt = theAttempt ++ [Bind ColHolder (param PHolder)]
+heldAttempt = withTask [Bind ColAttempt (param PAttempt), Bind ColHolder (param PHolder)]
 
 attemptParams : List ParamDesc
 attemptParams = [typed sha256 PRoot, typed sha256 PTask, typed sha256 PAttempt]
@@ -84,26 +89,6 @@ ofTheTask cs = MkNonEmpty (Out ColRoot (param PRoot)) (Out ColTask (param PTask)
 
 claimProgram : FlowNames -> UpdateProgramDesc
 claimProgram ns =
-  let until = plusMillis now (param PLease)
-      first = into RClaim [atom ns RTask theTask]
-                [cmp CompareLe (own RTask ColDue) now, absent ns RClaim theTask, unresulted ns]
-                (ofTheTask [ Out ColAttempt (firstAttempt (param PRoot) (param PTask)), Out ColHolder (param PHolder)
-                           , Out ColUntil until ])
-      again = into RClaim [atom ns RRequeue theTask]
-                [ cmp CompareLe (own RRequeue ColDue) now
-                , absent ns RClaim (theTask ++ [Bind ColAttempt (own RRequeue ColNext)]), unresulted ns ]
-                (ofTheTask [Out ColAttempt (own RRequeue ColNext), Out ColHolder (param PHolder), Out ColUntil until])
-      mine = MkRule [atom ns RClaim (theTask ++ [Bind ColHolder (param PHolder)])]
-               [absent ns RAttemptEnd (theTask ++ [Bind ColAttempt (own RClaim ColAttempt)])]
-               (MkNonEmpty (back ColAttempt (own RClaim ColAttempt)) [back ColUntil (own RClaim ColUntil)])
-      held = MkRule [atom ns RClaim theTask]
-               [cmp CompareNe (own RClaim ColHolder) (param PHolder), absent ns RAttemptEnd (theTask ++ [Bind ColAttempt (own RClaim ColAttempt)])]
-               (MkNonEmpty (back ColAttempt (own RClaim ColAttempt)) [back ColUntil (own RClaim ColUntil)])
-      firstDue = MkRule [atom ns RTask theTask] [absent ns RClaim theTask] (one (back ColDue (own RTask ColDue)))
-      againDue = MkRule [atom ns RRequeue theTask] [absent ns RClaim (theTask ++ [Bind ColAttempt (own RRequeue ColNext)])]
-               (one (back ColDue (own RRequeue ColDue)))
-      resulted = MkRule [atom ns RResult theTask] []
-               (MkNonEmpty (back ColAttempt (own RResult ColAttempt)) [back ColOutcome (own RResult ColOutcome)]) in
   MkUpdateProgram (ns.program PClaim) ModeCall
     [typed sha256 PRoot, typed sha256 PTask, typed sha256 PHolder, typed natural PLease]
     (one (insert ns RClaim (MkNonEmpty first [again])))
@@ -112,6 +97,35 @@ claimProgram ns =
     , MkReadBack (claimChannelName RbResulted) (RelRules (one resulted))
     , MkReadBack (claimChannelName RbDue) (RelRules (MkNonEmpty firstDue [againDue])) ]
     []
+  where
+    until : ExprDesc
+    until = plusMillis now (param PLease)
+    first : RuleOf (Fixed RClaim)
+    first = into RClaim [atom ns RTask theTask]
+              [cmp CompareLe (own RTask ColDue) now, absent ns RClaim theTask, unresulted ns]
+              (ofTheTask [ Out ColAttempt (firstAttempt (param PRoot) (param PTask)), Out ColHolder (param PHolder)
+                         , Out ColUntil until ])
+    again : RuleOf (Fixed RClaim)
+    again = into RClaim [atom ns RRequeue theTask]
+              [ cmp CompareLe (own RRequeue ColDue) now
+              , absent ns RClaim (withTask [Bind ColAttempt (own RRequeue ColNext)]), unresulted ns ]
+              (ofTheTask [Out ColAttempt (own RRequeue ColNext), Out ColHolder (param PHolder), Out ColUntil until])
+    mine : RuleDesc
+    mine = MkRule [atom ns RClaim (withTask [Bind ColHolder (param PHolder)])]
+             [absent ns RAttemptEnd (withTask [Bind ColAttempt (own RClaim ColAttempt)])]
+             (MkNonEmpty (back ColAttempt (own RClaim ColAttempt)) [back ColUntil (own RClaim ColUntil)])
+    held : RuleDesc
+    held = MkRule [atom ns RClaim theTask]
+             [cmp CompareNe (own RClaim ColHolder) (param PHolder), absent ns RAttemptEnd (withTask [Bind ColAttempt (own RClaim ColAttempt)])]
+             (MkNonEmpty (back ColAttempt (own RClaim ColAttempt)) [back ColUntil (own RClaim ColUntil)])
+    firstDue : RuleDesc
+    firstDue = MkRule [atom ns RTask theTask] [absent ns RClaim theTask] (one (back ColDue (own RTask ColDue)))
+    againDue : RuleDesc
+    againDue = MkRule [atom ns RRequeue theTask] [absent ns RClaim (withTask [Bind ColAttempt (own RRequeue ColNext)])]
+                 (one (back ColDue (own RRequeue ColDue)))
+    resulted : RuleDesc
+    resulted = MkRule [atom ns RResult theTask] []
+                 (MkNonEmpty (back ColAttempt (own RResult ColAttempt)) [back ColOutcome (own RResult ColOutcome)])
 
 -- Ends --------------------------------------------------------------------------------------------------------------
 
@@ -160,7 +174,7 @@ failProgram : FlowNames -> Flow -> List UpdateProgramDesc
 failProgram ns f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
-      let ofKind = \(n, _) => present ns RTask (theTask ++ [Bind ColKind (kindValue ns TaskKinds n)])
+      let ofKind = \(n, _) => present ns RTask (withTask [Bind ColKind (kindValue ns TaskKinds n)])
           guard = case ks of { [] => ofKind k; (k2 :: rest) => ExprOr (MkNonEmpty (ofKind k) (map ofKind (k2 :: rest))) } in
       [MkUpdateProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns [guard] Failed_) [endedBack ns]
         [expected ns CResultOfEnd]]
@@ -176,38 +190,30 @@ rangeFrom k (S n) = k :: rangeFrom (S k) n
 
 -- A kind's commit ---------------------------------------------------------------------------------------------------
 
-||| A term of an edge's bind over a commit: the source's input (its Input row, atom `inAt`), its output (the commit's
-||| own parameter of that name), a literal, or a total computation of these.
-edgeTerm : SafeNat -> Proj True NoElement -> ExprDesc
-edgeTerm inAt (FromInput n) = ExprAttribute inAt n
-edgeTerm _ (FromOutput n) = ExprParam n
-edgeTerm _ (Literal v) = ExprLiteral v
-edgeTerm inAt (Computed fn ps) = ExprCompute fn (assert_total (map (edgeTerm inAt) ps))
+||| A leaf of an edge's bind over a commit: the source's input (its Input row, atom `inAt`) or its output (the commit's
+||| own parameter of that name).
+edgeLeaf : SafeNat -> Leaf True NoElement -> ExprDesc
+edgeLeaf inAt (FromInput n) = ExprAttribute inAt n
+edgeLeaf _ (FromOutput n) = ExprParam n
 
-||| A term of a by-arm spawn's bind: as an edge's, or an attribute the matched arm carries (the commit's parameter of
+||| A leaf of a by-arm spawn's bind: as an edge's, or an attribute the matched arm carries (the commit's parameter of
 ||| that name: the arm's fields are parameters of the arm's own commit).
-armTerm : SafeNat -> Proj True ArmElement -> ExprDesc
-armTerm inAt (FromInput n) = ExprAttribute inAt n
-armTerm _ (FromOutput n) = ExprParam n
-armTerm _ (FromArmAttribute n) = ExprParam n
-armTerm _ (Literal v) = ExprLiteral v
-armTerm inAt (Computed fn ps) = ExprCompute fn (assert_total (map (armTerm inAt) ps))
+armLeaf : SafeNat -> Leaf True ArmElement -> ExprDesc
+armLeaf inAt (FromInput n) = ExprAttribute inAt n
+armLeaf _ (FromOutput n) = ExprParam n
+armLeaf _ (FromArmAttribute n) = ExprParam n
 
-||| A term of an each-spawn's bind over a value element (the sequence's row, atom `elAt`, its `value`).
-valueTerm : SafeNat -> SafeNat -> Proj True ValueElement -> ExprDesc
-valueTerm inAt _ (FromInput n) = ExprAttribute inAt n
-valueTerm _ _ (FromOutput n) = ExprParam n
-valueTerm _ elAt FromElement = attrOf (Composed SSeqValueParam) elAt ColValue
-valueTerm _ _ (Literal v) = ExprLiteral v
-valueTerm inAt elAt (Computed fn ps) = ExprCompute fn (assert_total (map (valueTerm inAt elAt) ps))
+||| A leaf of an each-spawn's bind over a value element (the sequence's row, atom `elAt`, its `value`).
+valueLeaf : SafeNat -> SafeNat -> Leaf True ValueElement -> ExprDesc
+valueLeaf inAt _ (FromInput n) = ExprAttribute inAt n
+valueLeaf _ _ (FromOutput n) = ExprParam n
+valueLeaf _ elAt FromElement = attrOf (Composed SSeqValueParam) elAt ColValue
 
-||| A term of an each-spawn's bind over a tuple element (the sequence's row, atom `elAt`, its attributes).
-tupleTerm : SafeNat -> SafeNat -> Proj True TupleElement -> ExprDesc
-tupleTerm inAt _ (FromInput n) = ExprAttribute inAt n
-tupleTerm _ _ (FromOutput n) = ExprParam n
-tupleTerm _ elAt (FromElementAttribute n) = ExprAttribute elAt n
-tupleTerm _ _ (Literal v) = ExprLiteral v
-tupleTerm inAt elAt (Computed fn ps) = ExprCompute fn (assert_total (map (tupleTerm inAt elAt) ps))
+||| A leaf of an each-spawn's bind over a tuple element (the sequence's row, atom `elAt`, its attributes).
+tupleLeaf : SafeNat -> SafeNat -> Leaf True TupleElement -> ExprDesc
+tupleLeaf inAt _ (FromInput n) = ExprAttribute inAt n
+tupleLeaf _ _ (FromOutput n) = ExprParam n
+tupleLeaf _ elAt (FromElementAttribute n) = ExprAttribute elAt n
 
 ||| A spawned task: named by its parent task, the edge and the spawn's position, so a commit replayed spawns nothing new.
 childId : Name -> Nat -> List ExprDesc -> ExprDesc
@@ -344,21 +350,21 @@ commitProgram at ns f app inputs end output ix arm =
         elemAtom sq = ([MkAtom (SourceRelationParam sq) []], [attrOf (Composed SSeqParam) elAt ColPosition])
 
         one' : EdgeSpawn -> Outcome (List (List AtomDesc, List ExprDesc, List (Name, ExprDesc)))
-        one' (EdgeOne bs) = Done [([], [], map (\b => (b.field, edgeTerm (safeNat 2) b.value)) bs)]
+        one' (EdgeOne bs) = Done [([], [], map (\b => (b.field, lowerProj (edgeLeaf (safeNat 2)) b.value)) bs)]
         one' (EdgeEach OfInput sq _ _) = refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of the input sequence " ++ sq.text)
         one' (EdgeEach OfOutput sq ValueElement bs) = each sq `andThen` \q => case q of
           Missing => refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of " ++ sq.text ++ ", no sequence of its source's output")
-          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, valueTerm (safeNat 2) elAt b.value)) bs)]
+          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, lowerProj (valueLeaf (safeNat 2) elAt) b.value)) bs)]
         one' (EdgeEach OfOutput sq TupleElement bs) = each sq `andThen` \q => case q of
           Missing => refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of " ++ sq.text ++ ", no sequence of its source's output")
-          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, tupleTerm (safeNat 2) elAt b.value)) bs)]
+          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, lowerProj (tupleLeaf (safeNat 2) elAt) b.value)) bs)]
         one' (EdgeEach OfOutput sq _ _) = Internal (MkIce InDenLower (Unproduced ShapeNoRow (SubjectNode at)))
         one' (EdgeByArm fld armSpawns) = case arm of
           Untagged => refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of an output with no tagged field")
           ArmOf t a => if fld /= t.field
             then refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of " ++ fld.text ++ ", not the output's tagged field")
             else Done (concatMap (\(MkArmSpawn tag bss) => if tag == armTag a
-                         then map (\bs => ([], [], map (\b => (b.field, armTerm (safeNat 2) b.value)) bs)) (neToList bss) else [])
+                         then map (\bs => ([], [], map (\b => (b.field, lowerProj (armLeaf (safeNat 2)) b.value)) bs)) (neToList bss) else [])
                        (neToList armSpawns))
 
     edgeRows : Site -> ExprDesc -> Edge f.sigs -> Outcome Rows

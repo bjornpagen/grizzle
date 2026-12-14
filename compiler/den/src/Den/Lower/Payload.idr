@@ -12,7 +12,6 @@ module Den.Lower.Payload
 import Data.List
 import Data.List.Elem
 import Data.Fin
-import Data.Vect
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -99,8 +98,8 @@ ownerOfKind ns OfTask k r = [ExprCompare CompareEq (cell r ColKind) (kindValue n
 ownerOfKind ns OfGroup k r = [ExprCompare CompareEq (cell r ColKind) (kindValue ns GroupKinds k)]
 
 inputHeading : (o : InputOwner) -> Heading (\_ => ColSpec (Composed (inputShape o))) (composedCols (inputShape o))
-inputHeading OfTask = MkHeading (Caller sha256) [Caller sha256]
-inputHeading OfGroup = MkHeading (Caller sha256) [Caller sha256]
+inputHeading OfTask = MkHeading (Caller sha256) (Caller sha256 :+ HNil)
+inputHeading OfGroup = MkHeading (Caller sha256) (Caller sha256 :+ HNil)
 
 ||| A task kind's or a group kind's input relation: what its rows are keyed by beside the root, its name,
 ||| its fields in declaration order, and its declarations.
@@ -199,15 +198,18 @@ inputsList ins = concat (fvToList (\_, x => heldInput x) ins.ofTasks) ++ concat 
 export
 gatherFinVect : {n : Nat} -> {0 p : Fin n -> Type} -> ((i : Fin n) -> Outcome (p i)) -> Outcome (FinVect n p)
 gatherFinVect {n = Z} _ = Done FVNil
-gatherFinVect {n = S _} g = both (g FZ) (gatherFinVect (\j => g (FS j))) `andThen` \(x, xs) => Done (FVCons x xs)
+gatherFinVect {n = S _} g =
+  both (g FZ) (gatherFinVect {p = \j => p (FS j)} (\j => g (FS j))) `andThen` \(x, xs) => Done (FVCons x xs)
 
 ||| Every task kind's and group kind's input relation of a flow.
 export
 taskInputsOf : JsonPath -> FlowNames -> (f : Flow) -> Outcome (FlowInputs f.sigs)
-taskInputsOf at ns f =
-  both (gatherFinVect (\i => inputOf at ns f.stem (taskAt f.sigs i).name OfTask (taskAt f.sigs i).input))
-       (gatherFinVect (\i => inputOf at ns f.stem (groupAt f.sigs i).name OfGroup (groupAt f.sigs i).input))
-  `andThen` \(ts, gs) => Done (MkFlowInputs ts gs)
+taskInputsOf at ns f = both ofTasks ofGroups `andThen` \(ts, gs) => Done (MkFlowInputs ts gs)
+  where
+    ofTasks : Outcome (FinVect f.sigs.nTasks (\i => NodeInput OfTask (taskAt f.sigs i).input))
+    ofTasks = gatherFinVect {p = \i => NodeInput OfTask (taskAt f.sigs i).input} (\i => inputOf at ns f.stem (taskAt f.sigs i).name OfTask (taskAt f.sigs i).input)
+    ofGroups : Outcome (FinVect f.sigs.nGroups (\i => NodeInput OfGroup (groupAt f.sigs i).input))
+    ofGroups = gatherFinVect {p = \i => NodeInput OfGroup (groupAt f.sigs i).input} (\i => inputOf at ns f.stem (groupAt f.sigs i).name OfGroup (groupAt f.sigs i).input)
 
 -- Outputs and typed failures ----------------------------------------------------------------------------------------
 
@@ -332,7 +334,7 @@ seqOf at ns stem role k owner (n, e) = elementFields at k e `andThen` \es =>
                 (ExprAnd (MkNonEmpty (ExprCompare CompareEq (cell r ColPosition) zero) [ExprCompare CompareEq (cell r ColPrior) zero]))
                 [ExprCompare CompareEq (ExprCompute FnSub [cell r ColPosition, cell r ColPrior]) one'])
               relation = composed SSeq rel (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColPosition]) inRoot
-                (MkHeading (Caller sha256) [Caller sha256, Caller nat, Caller nat]) (map field (neToList es))
+                (MkHeading (Caller sha256) (Caller sha256 :+ Caller nat :+ Caller nat :+ HNil)) (map field (neToList es))
               mine = \cols => sideOf (Composed SSeq) rel cols
               cs = [ MkConstraint ofC Hidden (RuleInclusion (mine ownerKey' whole) (sideOf (Composed SValueOwner) owner ownerKey' whole))
                    , MkConstraint denseC Hidden (RuleInclusion
@@ -372,7 +374,7 @@ taskOutputOf at ns stem role k (MkValue (p :: ps)) = outputParts at k (roleWhat 
           _ => Internal (MkIce InDenLower (LengthsDiffer PairNames (SubjectNode at)))
   where
     shaCols : {s : ComposedShape} -> Heading (\_ => ColSpec (Composed s)) (MkNonEmpty ColRoot [ColTask])
-    shaCols = MkHeading (Caller sha256) [Caller sha256]
+    shaCols = MkHeading (Caller sha256) (Caller sha256 :+ HNil)
 
     owner : Name -> Name -> Name -> List AttributeDesc -> Lookup OutputTag -> List EnumerationDesc -> List RelationDesc
          -> List ConstraintDesc -> TaskOutput
@@ -396,7 +398,7 @@ taskOutputOf at ns stem role k (MkValue (p :: ps)) = outputParts at k (roleWhat 
           case clash (map (.name) afs) SArm [t] of
             Found x => twice at stem (ItemPayloadAttribute role ArmPart) x
             Missing => case afs of
-              [] => Done (BareArm a.tag, the (List RelationDesc) [], the (List ConstraintDesc) [])
+              [] => Done (BareArm a.tag, [], [])
               (f0 :: frest) =>
                 let armBase = base ++ a.tag.text in
                 gatherAll (mintComposed at stem) [armBase, armBase ++ "Tag", armBase ++ "Of", armBase ++ "Held"] `andThen` \ns' =>
@@ -406,7 +408,6 @@ taskOutputOf at ns stem role k (MkValue (p :: ps)) = outputParts at k (roleWhat 
                                      (MkBaseAttribute t tagType WritingCaller :: map field afs)
                         isTag : {0 sh : ComposedShape} -> Row (Composed sh) -> ExprDesc
                         isTag r = ExprCompare CompareEq (fieldCell r t) (tagValue a.tag)
-                        cs : List ConstraintDesc
                         cs = [ MkConstraint tagC Hidden (tupleOn (Composed SArm) armRel isTag)
                              , MkConstraint ofC Hidden (RuleInclusion (sideWith (Composed SArm) armRel ownerKey' [t] whole)
                                  (sideWith (Composed SValueOwner) rel ownerKey' [t] whole))
@@ -462,15 +463,23 @@ failureKinds f = map (\k => (kindName f.sigs k, kindFailure f.sigs k)) (kinds f.
 export
 taskOutputsOf : JsonPath -> FlowNames -> (f : Flow) -> Outcome (FlowOutputs f.sigs)
 taskOutputsOf at ns f =
-  let out = \k, v => taskOutputOf at ns f.stem PayloadOutput k v in
-  both (both (gatherFinVect (\i => out (taskAt f.sigs i).name (taskAt f.sigs i).output))
-             (both (gatherFinVect (\i => out (groupAt f.sigs i).finish.kind (groupAt f.sigs i).finish.output))
-                   (gatherFinVect (\i => out (rootAt f.sigs i).finish.kind (rootAt f.sigs i).finish.output))))
-       (both (gatherFinVect (\i => errorOf (taskAt f.sigs i).name (taskAt f.sigs i).failure))
-             (both (gatherFinVect (\i => errorOf (groupAt f.sigs i).finish.kind (groupAt f.sigs i).finish.failure))
-                   (gatherFinVect (\i => errorOf (rootAt f.sigs i).finish.kind (rootAt f.sigs i).finish.failure))))
+  both (both outTasks (both outGroups outRoots)) (both errTasks (both errGroups errRoots))
   `andThen` \((ot, (og, or)), (et, (eg, er))) => Done (MkFlowOutputs ot og or et eg er)
   where
+    out : Name -> (v : Value) -> Outcome (LoweredValue v)
+    out k v = taskOutputOf at ns f.stem PayloadOutput k v
     errorOf : Name -> (x : Failure) -> Outcome (LoweredFailure x)
     errorOf _ NeverFails = Done NoErrorEnd
     errorOf k (FailsWith v) = mapOutcome ErrorEnd (taskOutputOf at ns f.stem PayloadError k v)
+    outTasks : Outcome (FinVect f.sigs.nTasks (\i => LoweredValue (taskAt f.sigs i).output))
+    outTasks = gatherFinVect (\i => out (taskAt f.sigs i).name (taskAt f.sigs i).output)
+    outGroups : Outcome (FinVect f.sigs.nGroups (\i => LoweredValue (groupAt f.sigs i).finish.output))
+    outGroups = gatherFinVect (\i => out (groupAt f.sigs i).finish.kind (groupAt f.sigs i).finish.output)
+    outRoots : Outcome (FinVect (S f.sigs.nExtraRoots) (\i => LoweredValue (rootAt f.sigs i).finish.output))
+    outRoots = gatherFinVect (\i => out (rootAt f.sigs i).finish.kind (rootAt f.sigs i).finish.output)
+    errTasks : Outcome (FinVect f.sigs.nTasks (\i => LoweredFailure (taskAt f.sigs i).failure))
+    errTasks = gatherFinVect (\i => errorOf (taskAt f.sigs i).name (taskAt f.sigs i).failure)
+    errGroups : Outcome (FinVect f.sigs.nGroups (\i => LoweredFailure (groupAt f.sigs i).finish.failure))
+    errGroups = gatherFinVect (\i => errorOf (groupAt f.sigs i).finish.kind (groupAt f.sigs i).finish.failure)
+    errRoots : Outcome (FinVect (S f.sigs.nExtraRoots) (\i => LoweredFailure (rootAt f.sigs i).finish.failure))
+    errRoots = gatherFinVect (\i => errorOf (rootAt f.sigs i).finish.kind (rootAt f.sigs i).finish.failure)

@@ -322,11 +322,15 @@ public export
 colOfName : ColOf s -> Name
 colOfName (MkCol c) = colName c
 
-||| A row's value for each column of a list, in its order (a relation's heading, read off `relCols`).
+export infixr 5 :+
+
+||| A row's value for each column of a list, in its order (a relation's heading, read off `relCols`). Its constructors
+||| are its own, never a list literal's: an overloaded `[...]` beside List's would be elaborated against every
+||| alternative, nested.
 public export
 data AllCols : (DenCol -> Type) -> List DenCol -> Type where
-  Nil : AllCols p []
-  (::) : p c -> AllCols p cs -> AllCols p (c :: cs)
+  HNil : AllCols p []
+  (:+) : p c -> AllCols p cs -> AllCols p (c :: cs)
 
 -- Parameters and read-backs -------------------------------------------------------------------------------------------
 

@@ -98,11 +98,11 @@ kindType ns r = TypeEnum (ns.enumeration ERootKind) (SubsetSome (MkNonEmpty r.na
 requestRelation : FlowNames -> Name -> RootKind -> RequestHeading -> RelationDesc
 requestRelation ns n r (GivenHeading carried) =
   composed SGivenRequest n rootKey (WriteInsertOnly ClockOwnRows)
-    (MkHeading (FramedOf (MkNonEmpty (MkCol ColKind) [MkCol ColKey]) []) [Caller (kindType ns r), Caller keyType])
+    (MkHeading (FramedOf (MkNonEmpty (MkCol ColKind) [MkCol ColKey]) []) (Caller (kindType ns r) :+ Caller keyType :+ HNil))
     (map field carried)
 requestRelation ns n r (DerivedHeading identity) =
   composed SDerivedRequest n rootKey (WriteInsertOnly ClockOwnRows)
-    (MkHeading (FramedOf (MkNonEmpty (MkCol ColKind) []) (map (.name) (neToList identity))) [Caller (kindType ns r)])
+    (MkHeading (FramedOf (MkNonEmpty (MkCol ColKind) []) (map (.name) (neToList identity))) (Caller (kindType ns r) :+ HNil))
     (map field (neToList identity))
 
 ||| den's request program, `<stem>Request<Root>`: the rows of its relation parameter `requests` (the identity's heading,

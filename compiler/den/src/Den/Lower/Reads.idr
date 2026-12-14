@@ -7,7 +7,6 @@ module Den.Lower.Reads
 
 import Data.List
 import Data.Fin
-import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
@@ -22,11 +21,9 @@ import Den.Lower.Schema
 refuse : JsonPath -> String -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
 
--- A read bind's term over the task's input row (atom 0).
-readTerm : Proj False NoElement -> ExprDesc
-readTerm (FromInput n) = ExprAttribute (safeNat 0) n
-readTerm (Literal v) = ExprLiteral v
-readTerm (Computed fn ps) = ExprCompute fn (assert_total (map readTerm ps))
+-- A read bind's leaf: a field of the task's input row (atom 0).
+readLeaf : Leaf False NoElement -> ExprDesc
+readLeaf (FromInput n) = ExprAttribute (safeNat 0) n
 
 ||| The heading an app query answers: its rules' projected names (every arm's, the first's order).
 headingOf : JsonPath -> Name -> QueryDesc -> Outcome (NonEmpty Name)
@@ -46,18 +43,16 @@ readQuery at stem app input t r = case findFirst (\q => q.name == r.query) app o
   Missing => Refused (MkNonEmpty (MkRefusal (InDescription at) (UnknownDeclaration DeclQuery r.query.text NoNearest)) [])
   Found q => headingOf at t.name q `andThen` \heading =>
     mintComposed at stem ("Read" ++ t.name.text ++ capitalised r.name) `andThen` \name =>
-    let args = map (\b => MkArgument b.field (readTerm b.value)) r.binds
+    let args = map (\b => MkArgument b.field (lowerProj readLeaf b.value)) r.binds
         (atoms, params, qAt) = inputAtoms input
-        rule = MkRule (atoms ++ the (List AtomDesc) [MkAtom (SourceQuery r.query args) []]) []
+        rule = MkRule (atoms ++ [MkAtom (SourceQuery r.query args) []]) []
                  (neMap (\a => MkProjected a (HeadTerm (ExprAttribute qAt a))) heading) in
-    case (atoms, any (\b => readsInput b.value) r.binds) of
+    case (atoms, any (\b => anyLeaf readsInput b.value) r.binds) of
       ([], True) => Internal (MkIce InDenLower (Missed (LookupMember MField (SubjectNode at))))
       _ => Done (MkQuery name Many params (RelRules (MkNonEmpty rule [])))
   where
-    readsInput : Proj False NoElement -> Bool
+    readsInput : Leaf False NoElement -> Bool
     readsInput (FromInput _) = True
-    readsInput (Literal _) = False
-    readsInput (Computed _ ps) = any (assert_total readsInput) ps
 
 ||| Every read of every task kind of a flow.
 export

@@ -192,20 +192,47 @@ record Uses where
 public export
 data Elem = NoElement | ValueElement | TupleElement | ArmElement
 
-||| A term of den's projection language over the context a spawn, a read or an exclusivity key is written in, indexed
-||| by what that context holds, so a projection reaching outside its context is not a value: an input field; an
-||| output field (an edge's context alone); the value element or a tuple element's attribute an `Each` spawn ranges
-||| over; an attribute the arm a `ByArm` spawn matched carries; a literal; or a total computation of these. Nothing
+||| A leaf of den's projection language: what the context a spawn, a read or an exclusivity key is written in holds,
+||| indexed by that context, so a leaf reaching outside its context is not a value: an input field; an output field
+||| (an edge's context alone); the value element or a tuple element's attribute an `Each` spawn ranges over; an
+||| attribute the arm a `ByArm` spawn matched carries.
+public export
+data Leaf : (output : Bool) -> Elem -> Type where
+  FromInput            : Name -> Leaf o e
+  FromOutput           : Name -> Leaf True e
+  FromElement          : Leaf o ValueElement
+  FromElementAttribute : Name -> Leaf o TupleElement
+  FromArmAttribute     : Name -> Leaf True ArmElement
+
+||| A term of den's projection language: a leaf of its context, a literal, or a total computation of these. Nothing
 ||| else: complex partitioning belongs in the preceding task's typed output.
 public export
 data Proj : (output : Bool) -> Elem -> Type where
-  FromInput            : Name -> Proj o e
-  FromOutput           : Name -> Proj True e
-  FromElement          : Proj o ValueElement
-  FromElementAttribute : Name -> Proj o TupleElement
-  FromArmAttribute     : Name -> Proj True ArmElement
-  Literal              : ValueDesc -> Proj o e
-  Computed             : ComputeFn -> List (Proj o e) -> Proj o e
+  Reach    : Leaf o e -> Proj o e
+  Literal  : ValueDesc -> Proj o e
+  Computed : ComputeFn -> List (Proj o e) -> Proj o e
+
+mutual
+  ||| A projection folded: each leaf, literal and computation by its own function, structurally.
+  export
+  foldProj : (Leaf o e -> a) -> (ValueDesc -> a) -> (ComputeFn -> List a -> a) -> Proj o e -> a
+  foldProj l _ _ (Reach x) = l x
+  foldProj _ v _ (Literal x) = v x
+  foldProj l v c (Computed fn ps) = c fn (foldProjs l v c ps)
+
+  foldProjs : (Leaf o e -> a) -> (ValueDesc -> a) -> (ComputeFn -> List a -> a) -> List (Proj o e) -> List a
+  foldProjs _ _ _ [] = []
+  foldProjs l v c (p :: ps) = foldProj l v c p :: foldProjs l v c ps
+
+||| A projection as a term of the description, each leaf lowered by the context it stands in.
+export
+lowerProj : (Leaf o e -> ExprDesc) -> Proj o e -> ExprDesc
+lowerProj l = foldProj l ExprLiteral ExprCompute
+
+||| Whether a projection reaches a leaf `p` holds of.
+export
+anyLeaf : (Leaf o e -> Bool) -> Proj o e -> Bool
+anyLeaf p = foldProj p (const False) (\_, bs => any id bs)
 
 ||| A field bound to a projection: a spawned kind's input field, or a read's query parameter.
 public export
@@ -440,15 +467,15 @@ public export
 indices : (n : Nat) -> Vect n (Fin n)
 indices = Data.Vect.allFins
 
-public export
+export
 taskAt : (s : FlowSigs) -> Fin s.nTasks -> TaskKind
 taskAt s i = index i s.tasks
 
-public export
+export
 groupAt : (s : FlowSigs) -> Fin s.nGroups -> GroupKind
 groupAt s i = index i s.groups
 
-public export
+export
 rootAt : (s : FlowSigs) -> Fin (S s.nExtraRoots) -> RootKind
 rootAt s i = index i s.roots
 

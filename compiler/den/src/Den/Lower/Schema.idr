@@ -377,8 +377,8 @@ specAttr c (FramedOf cs fs) =
 ||| Each column of a list with its spec, as base attributes.
 export
 attrsOf : {cs : List DenCol} -> ((c : DenCol) -> p c -> a) -> AllCols p cs -> List a
-attrsOf f [] = []
-attrsOf {cs = c :: _} f (x :: xs) = f c x :: attrsOf f xs
+attrsOf f HNil = []
+attrsOf {cs = c :: _} f (x :+ xs) = f c x :: attrsOf f xs
 
 export
 headingOf : {ne : NonEmpty DenCol} -> ((c : DenCol) -> p c -> a) -> Heading p ne -> NonEmpty a
@@ -477,17 +477,17 @@ relations ns =
       enum e = Caller (TypeEnum (ns.enumeration e) SubsetEvery)
       sha : {0 s : RelShape} -> ColSpec s
       sha = Caller sha256 in
-  [ base ns RRoot rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha [enum ERootKind, Stamped])
-  , base ns RTask taskKey inRoot (MkHeading sha [sha, enum ETaskKind, Caller timestamp])
-  , base ns RClaim attemptKey inRoot (MkHeading sha [sha, sha, sha, Stamped, Caller timestamp])
-  , base ns RAttemptEnd attemptKey inRoot (MkHeading sha [sha, sha, enum EHow, Stamped])
-  , base ns RResult taskKey inRoot (MkHeading sha [sha, sha, Caller (outcomeType ns), enum ETaskKind])
-  , base ns RRequeue attemptKey inRoot (MkHeading sha [sha, sha, Caller timestamp, FramedOf (MkNonEmpty (MkCol ColAttempt) []) []])
-  , base ns RAdmission rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha [enum EAdmission, Stamped])
+  [ base ns RRoot rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha (enum ERootKind :+ Stamped :+ HNil))
+  , base ns RTask taskKey inRoot (MkHeading sha (sha :+ enum ETaskKind :+ Caller timestamp :+ HNil))
+  , base ns RClaim attemptKey inRoot (MkHeading sha (sha :+ sha :+ sha :+ Stamped :+ Caller timestamp :+ HNil))
+  , base ns RAttemptEnd attemptKey inRoot (MkHeading sha (sha :+ sha :+ enum EHow :+ Stamped :+ HNil))
+  , base ns RResult taskKey inRoot (MkHeading sha (sha :+ sha :+ Caller (outcomeType ns) :+ enum ETaskKind :+ HNil))
+  , base ns RRequeue attemptKey inRoot (MkHeading sha (sha :+ sha :+ Caller timestamp :+ FramedOf (MkNonEmpty (MkCol ColAttempt) []) [] :+ HNil))
+  , base ns RAdmission rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha (enum EAdmission :+ Stamped :+ HNil))
   , base ns RGroup (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) inRoot
-      (MkHeading sha [sha, enum EGroupKind, sha, FramedOf (MkNonEmpty (MkCol ColGroup) [MkCol ColKind]) []])
-  , base ns RMember taskKey inRoot (MkHeading sha [sha, sha])
-  , derived ns RPending (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) (MkHeading sha256 [sha256])
+      (MkHeading sha (sha :+ enum EGroupKind :+ sha :+ FramedOf (MkNonEmpty (MkCol ColGroup) [MkCol ColKind]) [] :+ HNil))
+  , base ns RMember taskKey inRoot (MkHeading sha (sha :+ sha :+ HNil))
+  , derived ns RPending (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) (MkHeading sha256 (sha256 :+ HNil))
       (MkNonEmpty
         (rule [MkAtom (SourceRelation (ns.relation RMember)) []]
           [absent ns RResult [Bind ColRoot (attrOf (Fixed RMember) (safeNat 0) ColRoot), Bind ColTask (attrOf (Fixed RMember) (safeNat 0) ColTask)]]
@@ -496,7 +496,7 @@ relations ns =
           [ ExprCompare CompareNe (attrOf (Fixed RGroup) (safeNat 0) ColGroup) (attrOf (Fixed RGroup) (safeNat 0) ColParent)
           , absent ns RResult [Bind ColRoot (attrOf (Fixed RGroup) (safeNat 0) ColRoot), Bind ColTask (attrOf (Fixed RGroup) (safeNat 0) ColFinish)] ]
           (MkNonEmpty (Out ColRoot (attrOf (Fixed RGroup) (safeNat 0) ColRoot)) [Out ColGroup (attrOf (Fixed RGroup) (safeNat 0) ColParent)])])
-  , derived ns RSpent (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColSpent]) (MkHeading sha256 [sha256, natural])
+  , derived ns RSpent (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColSpent]) (MkHeading sha256 (sha256 :+ natural :+ HNil))
       (MkNonEmpty (rule
         [ MkAtom (SourceRelation (ns.relation RAttemptEnd)) []
         , atom ns RRequeue

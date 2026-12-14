@@ -45,11 +45,12 @@ startChild ns group k i =
 
 ||| A start bind's term, its input fields read through `resolve` (the spawning group's input as the site states it).
 startTerm : (Name -> Lookup ExprDesc) -> Proj False NoElement -> Outcome ExprDesc
-startTerm resolve (FromInput n) = case resolve n of
-  Found e => Done e
-  Missing => Internal (MkIce InDenLower (Missed (LookupMember MField WholeInstallation)))
-startTerm _ (Literal v) = Done (ExprLiteral v)
-startTerm resolve (Computed fn ps) = mapOutcome (ExprCompute fn) (assert_total (gatherAll (startTerm resolve) ps))
+startTerm resolve = foldProj leaf (Done . ExprLiteral) (\fn, xs => mapOutcome (ExprCompute fn) (gatherAll id xs))
+  where
+    leaf : Leaf False NoElement -> Outcome ExprDesc
+    leaf (FromInput n) = case resolve n of
+      Found e => Done e
+      Missing => Internal (MkIce InDenLower (Missed (LookupMember MField WholeInstallation)))
 
 mutual
   ||| The rows spawning `target` named `id` in `group` write, its input bound by `binds`. A group spawns its start in

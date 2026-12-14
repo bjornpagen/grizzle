@@ -222,23 +222,23 @@ record Context (o : Bool) (e : Elem) where
 
 outOf : (o : Bool) -> Context o e -> Name -> Check (Proj o e)
 outOf True ctx f =
-  if elem f ctx.output then Right (FromOutput f)
+  if elem f ctx.output then Right (Reach (FromOutput f))
   else refuse (BadProjection ctx.owner (NoOutputField f))
 outOf False ctx _ = refuse (BadProjection ctx.owner NoOutput)
 
 elementOf : (e : Elem) -> Context o e -> Check (Proj o e)
-elementOf ValueElement _ = Right FromElement
+elementOf ValueElement _ = Right (Reach FromElement)
 elementOf _ ctx = refuse (BadProjection ctx.owner NoValueSequence)
 
 elementAttributeOf : (e : Elem) -> Context o e -> Name -> Check (Proj o e)
 elementAttributeOf TupleElement ctx f =
-  if elem f ctx.element then Right (FromElementAttribute f)
+  if elem f ctx.element then Right (Reach (FromElementAttribute f))
   else refuse (BadProjection ctx.owner (NoElementAttribute f))
 elementAttributeOf _ ctx _ = refuse (BadProjection ctx.owner NoTupleSequence)
 
 armAttributeOf : (o : Bool) -> (e : Elem) -> Context o e -> Name -> Check (Proj o e)
 armAttributeOf True ArmElement ctx f =
-  if elem f ctx.element then Right (FromArmAttribute f)
+  if elem f ctx.element then Right (Reach (FromArmAttribute f))
   else refuse (BadProjection ctx.owner (NoArmAttribute f))
 armAttributeOf _ _ ctx _ = refuse (BadProjection ctx.owner NoArmMatched)
 
@@ -246,7 +246,7 @@ mutual
   ||| A projection of the description's expression, refused outside den's projection language or its context.
   readProj : (o : Bool) -> (e : Elem) -> Context o e -> ExprDesc -> Check (Proj o e)
   readProj o e ctx (ExprInput f) =
-    if elem f ctx.input then Right (FromInput f)
+    if elem f ctx.input then Right (Reach (FromInput f))
     else refuse (BadProjection ctx.owner (NoInputField f))
   readProj o e ctx (ExprOutput f) = outOf o ctx f
   readProj o e ctx ExprElement = elementOf e ctx
