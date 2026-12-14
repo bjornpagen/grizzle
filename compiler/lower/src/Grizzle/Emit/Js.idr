@@ -20,6 +20,9 @@ import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Runtime
 import Data.Vect
+import Grizzle.Program
+import Grizzle.Name
+import Grizzle.Sql.Ast
 
 %default total
 
@@ -43,8 +46,9 @@ exportedName s = case tsName s of
 
 ||| `{ statement, encode }`: a prepared statement bound by a call (`R.Prepared<I>`), its parameters under its root by
 ||| type.
-prepared : {root : InputRoot} -> Bits64 -> PreparedSpec root -> TsExpr
-prepared maxBytes ps = EObject [("statement", jsonExpr (statementJson (statement ps))), ("encode", preparedEncoder maxBytes (params ps))]
+prepared : {root : InputRoot} -> Bits64 -> (ms : List InputMember) -> PreparedSpec (length ms) root -> TsExpr
+prepared maxBytes ms ps =
+  EObject [("statement", jsonExpr (statementJson (statement ps))), ("encode", preparedEncoder maxBytes ms (params ps))]
 
 cardinalityText : Cardinality -> String
 cardinalityText One  = "One"
@@ -75,47 +79,68 @@ programValue p = valueOf (shape p) (roles p)
     common tag = [("tag", str tag), ("name", str prog), ("roles", strs (roleNames p))]
 
     ||| Each role's call of its own function, keyed by role (`RoleCalls<I, R>`).
-    byRole : TotalMap String (PreparedSpec WholeInput) -> TsExpr
-    byRole calls = EObject (map (\(r, ps) => (r, prepared m ps)) (mapToList calls))
+    ms : List InputMember
+    ms = input p
+
+    byRole : TotalMap String (PreparedSpec (length (input p)) WholeInput) -> TsExpr
+    byRole calls = EObject (map (\(r, ps) => (r, prepared m ms ps)) (mapToList calls))
 
     ||| A keyset page's cursor holds its key; a positioned page's the next position.
-    pageCursor : PageSpec -> TsExpr
+    pageCursor : PageSpec (length (input p)) -> TsExpr
     pageCursor (KeysetSpec _ _ key) = keyEncoder key
     pageCursor (BidirectionalSpec _ _ _ _ key) = keyEncoder key
     pageCursor (PositionedSpec _ position w isPosition) = positionCursor position w isPosition
 
     ||| `{ tag: "Keyset", first, after }`, the bidirectional form, or `{ tag: "Positioned", at }`.
-    pageForm : PageSpec -> TsExpr
+    pageForm : PageSpec (length (input p)) -> TsExpr
     pageForm (KeysetSpec first after _) =
-      EObject [("tag", str "Keyset"), ("first", prepared m first), ("after", prepared m after)]
+      EObject [("tag", str "Keyset"), ("first", prepared m ms first), ("after", prepared m ms after)]
     pageForm (BidirectionalSpec first after last before _) =
-      EObject [ ("tag", str "Bidirectional"), ("first", prepared m first), ("after", prepared m after)
-              , ("last", prepared m last), ("before", prepared m before) ]
-    pageForm (PositionedSpec at _ _ _) = EObject [("tag", str "Positioned"), ("at", prepared m at)]
+      EObject [ ("tag", str "Bidirectional"), ("first", prepared m ms first), ("after", prepared m ms after)
+              , ("last", prepared m ms last), ("before", prepared m ms before) ]
+    pageForm (PositionedSpec at _ _ _) = EObject [("tag", str "Positioned"), ("at", prepared m ms at)]
 
     ||| A refusal: `{ sqlstate, constraint, id, violating }`, its violating keys from DETAIL or by a read after the
     ||| rollback under the same principal.
-    refusal : RefusalSpec -> TsExpr
+    refusal : RefusalSpec (length (input p)) -> TsExpr
     refusal r =
       EObject [ ("sqlstate", str (sqlstate r)), ("constraint", str (constraintName r))
               , ("id", str (constraintId r)), ("violating", violatingExpr (violating r)) ]
       where
-        violatingExpr : ViolatingSpec -> TsExpr
+        violatingExpr : ViolatingSpec (length (input p)) -> TsExpr
         violatingExpr ViolatingFromDetail = EObject [("tag", str "Detail"), ("decode", violatingDetail)]
         violatingExpr (ViolatingFromRead ps key) =
-          EObject [("tag", str "Read"), ("prepared", prepared m ps), ("decode", violatingRow key)]
+          EObject [("tag", str "Read"), ("prepared", prepared m ms ps), ("decode", violatingRow key)]
 
     ||| A load's COPY: `{ copy, columns, encode }`.
-    copyTable : CopySpec -> Outcome TsExpr
+    ||| The fields a COPY streams: its relation input's, each a scalar wire, named as its staging table's columns in
+    ||| their order; anything else is an internal error of the lowering that paired them.
+    copyFields : StagingTableCopy -> InputMember -> Outcome (String, List1 (String, ScalarWire))
+    copyFields st (RowsInput n _ fs) =
+      if map fst fs /= map (identText . fst) (forget st.columns)
+        then ice ("Emit.Js: a COPY of " ++ n ++ " names other columns than its relation input's fields")
+        else andThen (gatherAll scalarField fs) (\ws => case ws of
+               (w :: rest) => Done (n, w ::: rest)
+               [] => ice ("Emit.Js: a COPY of " ++ n ++ " of no field"))
+      where
+        scalarField : (String, Wire) -> Outcome (String, ScalarWire)
+        scalarField (k, w) = case readScalar w of
+          IsScalar sw => Done (k, sw)
+          NotScalar what => ice ("Emit.Js: the COPY column " ++ k ++ " of " ++ n ++ " is a " ++ what)
+    copyFields _ (FieldInput n _) = ice ("Emit.Js: a COPY streams " ++ n ++ ", which is no relation input")
+
+    ||| A load's COPY: `{ copy, columns, encode }`, its statement and columns the staging table's (Emit.Contract).
+    copyTable : CopySpec (length (input p)) -> Outcome TsExpr
     copyTable c =
-      mapOutcome (\e => EObject [("copy", str (copy c)), ("columns", jsonExpr (columns c)), ("encode", e)])
-        (copyEncoder m (inputPath c) (fields c))
+      andThen (copyFields c.table (index' ms c.from)) (\(n, fs) =>
+        mapOutcome (\e => EObject [("copy", str (copyText c.table)), ("columns", jsonExpr (stagingColumnsJson c.table)), ("encode", e)])
+          (copyEncoder m [n] fs))
 
     ||| The value of a program of each case, its roles' map typed by the case (a write's or load's role holds its call).
-    valueOf : (sh : CaseSpec) -> TotalMap String (CallOf sh) -> Outcome TsExpr
+    valueOf : (sh : CaseSpec (length (input p))) -> TotalMap String (CallOf sh) -> Outcome TsExpr
     valueOf (ReadCase card ps) _ =
       Done (EObject (common "Read" ++
-        [("prepared", prepared m ps), ("cardinality", str (cardinalityText card)), ("decode", rowsDecoder card src out)]))
+        [("prepared", prepared m ms ps), ("cardinality", str (cardinalityText card)), ("decode", rowsDecoder card src out)]))
     valueOf (PageCase form) _ =
       Done (EObject (common "Page" ++ [("form", pageForm form), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
     valueOf (WriteCase refusals) calls =
