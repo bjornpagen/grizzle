@@ -1,0 +1,182 @@
+import type * as R from "@bjornpagen/grizzle-run"
+import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
+import type { Effect } from "effect"
+import type { CallError } from "#edge/errors.ts"
+
+/**
+ * What the edge serves of a generated module (`<m>.schema.g.js`): one `<login>Endpoints` export per login it serves (a module may serve two logins), which the engine's
+ * Grizzle.Emit.Http and Grizzle.Emit.Mcp emit only with each endpoint's access proofs (ReadsWithin, WritesWithin, ErrorChannelWithin):
+ * the login every endpoint is mounted under, its HTTP endpoints and its MCP endpoints. The edge serves exactly what it
+ * lists, reads it as data and holds no compiler logic. `S` is what an endpoint's call needs: the runtime's
+ * `QueryDb | Deadline` in a generated module, a model's in a test.
+ *
+ * PROVISIONAL (lane NEXT-EDGE's half of the generated-module contract, beside NEXT-RUN's docs/generated-module.md):
+ * C-EMIT's Grizzle.Emit.Http and Grizzle.Emit.Mcp print this shape; a change to it is made here and in that document together.
+ */
+export interface Endpoints<S> {
+	readonly login: R.Login<string, unknown>
+	readonly http: ReadonlyArray<HttpEndpoint<S>>
+	readonly mcp: ReadonlyArray<McpEndpoint>
+}
+
+/**
+ * An HTTP endpoint: a POST to its path (`/<login>/<role>/<program>`, the one spelling the OpenAPI document and the
+ * client read), the role it runs as, its program (a read, a page or a write: QueryDb's, since Hyperdrive serves no
+ * COPY and no replication), its description, its JSON Schemas (the documents OpenAPI and MCP's catalogue print), the
+ * most bytes its body may hold, and `authorize`.
+ *
+ * `authorize` is the endpoint's whole typed path, printed by the engine so the edge calls nothing at an unknown type:
+ * a verified session's payload to the role's claims (`role.claims`, refused as `InputRefused`, which the edge answers
+ * as `forbidden`), and with them the call, its principal fixed (R.principal): the body's JSON to the program's input
+ * (refused as R.InputRefused, with the member's path), the program run (R.read, R.page or R.write), its output to JSON.
+ */
+export interface HttpEndpoint<S> {
+	readonly method: "POST"
+	readonly path: string
+	readonly role: string
+	readonly program: {
+		readonly tag: "Read" | "Page" | "Write"
+		readonly name: string
+		readonly roles: ReadonlyArray<string>
+	}
+	readonly description: string
+	readonly inputSchema: JsonObject
+	readonly outputSchema: JsonObject
+	readonly maxBodyBytes: number
+	readonly authorize: (payload: JsonObject) => R.Encoded<EndpointCall<S>>
+}
+
+/**
+ * An authorized call of an endpoint: its body's JSON decoded into the program's input (refused with the member's
+ * path, before anything runs), and then, decoded, the call itself: the program run, its output as JSON.
+ */
+export interface EndpointCall<S> {
+	readonly input: (json: Json) => R.Encoded<PreparedCall<S>>
+}
+
+/** A call whose input decoded: run, it answers the program's output as JSON or the call's error. */
+export interface PreparedCall<S> {
+	readonly run: Effect.Effect<Json, CallError, S>
+}
+
+/**
+ * An MCP endpoint: its name (its endpoint is `/mcp/<name>`), its description, what its MCP Apps views may call (`reads`:
+ * only tools whose programs read, which the engine's Check.Access proves and the edge refuses otherwise at mount;
+ * `readsAndWrites`: any of its tools), the most bytes one JSON-RPC request to it may hold (its tools' largest input
+ * bound and the envelope's, which the engine sums), its tools and its resources (a text, or an MCP Apps view a tool renders with). A tool is
+ * an HTTP endpoint of the module, called as its role.
+ */
+export interface McpEndpoint {
+	readonly name: string
+	readonly description: string
+	readonly appAccess: "reads" | "readsAndWrites"
+	readonly maxRequestBytes: number
+	readonly tools: ReadonlyArray<McpTool>
+	readonly resources: ReadonlyArray<McpResource>
+}
+
+/**
+ * A tool: its name, the HTTP endpoint it calls, by path, whether it renders an MCP Apps view (McpToolUi), and whether a
+ * person confirms each call before it runs (McpConfirm).
+ */
+export interface McpTool {
+	readonly name: string
+	readonly endpoint: string
+	readonly ui: McpToolUi
+	readonly confirm: McpConfirm
+}
+
+/**
+ * Whether a call is confirmed by a person before it runs: `none`; or `elicit`, a write's alone, asked over MCP
+ * 2026-07-28's form elicitation (MRTR): the form states `message` and the call's exact arguments, and asks `fields`;
+ * the accept and the arguments arrive in one request, and the write runs on exactly those arguments. A client of a 2025
+ * revision, or one that declares no form elicitation, is refused (-32021) and nothing runs.
+ */
+export type McpConfirm =
+	| { readonly kind: "none" }
+	| {
+			readonly kind: "elicit"
+			readonly message: string
+			readonly fields: ReadonlyArray<McpConfirmField>
+	  }
+
+/** A field a confirmation form asks, every one required: a yes or no, a text, or one of its options. */
+export type McpConfirmField =
+	| {
+			readonly kind: "boolean" | "text"
+			readonly name: string
+			readonly title: string
+			readonly description: string
+	  }
+	| {
+			readonly kind: "choice"
+			readonly name: string
+			readonly title: string
+			readonly description: string
+			readonly options: readonly [McpConfirmOption, ...ReadonlyArray<McpConfirmOption>]
+	  }
+
+/** One option of a choice field: the value it answers and its title. */
+export interface McpConfirmOption {
+	readonly value: string
+	readonly title: string
+}
+
+/**
+ * How a tool meets MCP Apps (ext-apps 2026-01-26): `none`, content alone, callable by the model and by apps (MCP Apps'
+ * default); `app`, rendered in one of its MCP endpoint's app resources, by name, callable as `visibility` says; or
+ * `viewless`, no view of its own, callable by the model alone or by views alone (`visibility`).
+ */
+export type McpToolUi =
+	| { readonly kind: "none" }
+	| { readonly kind: "app"; readonly resource: string; readonly visibility: McpVisibility }
+	| { readonly kind: "viewless"; readonly visibility: McpVisibility }
+
+/** Who may call a tool: the model, apps (views), or both; never neither. */
+export type McpVisibility = readonly ["model"] | readonly ["app"] | readonly ["model", "app"]
+
+/**
+ * A resource of an MCP endpoint, by name: a `text` (`grizzle://<login>/<name>`, plain text), or an `app`, an MCP Apps
+ * view (`ui://<login>/<name>`, `text/html;profile=mcp-app`): its HTML5 document, its content security policy's four
+ * lists of sources, the permissions it asks, and its border.
+ */
+export type McpResource =
+	| {
+			readonly kind: "text"
+			readonly name: string
+			readonly description: string
+			readonly text: string
+	  }
+	| {
+			readonly kind: "app"
+			readonly name: string
+			readonly description: string
+			readonly html: string
+			readonly csp: McpCsp
+			readonly permissions: McpPermissions
+			readonly border: "visible" | "none" | "host"
+	  }
+
+/** An app's content security policy (MCP Apps `_meta.ui.csp`): each list's sources, any list possibly empty. */
+export interface McpCsp {
+	readonly connectDomains: ReadonlyArray<CspSource>
+	readonly resourceDomains: ReadonlyArray<CspSource>
+	readonly frameDomains: ReadonlyArray<CspSource>
+	readonly baseUriDomains: ReadonlyArray<CspSource>
+}
+
+/**
+ * One source of a CSP list: an origin as the schema wrote it (`https://<dns host>`, no address, path or port), or a
+ * setting the mount binds at deploy (`mcpSettings`), an origin fixed per deployment, such as a signed media host.
+ */
+export type CspSource =
+	| { readonly kind: "origin"; readonly origin: string }
+	| { readonly kind: "setting"; readonly name: string }
+
+/** The device permissions an app asks (MCP Apps `_meta.ui.permissions`), each asked or not. */
+export interface McpPermissions {
+	readonly camera: boolean
+	readonly microphone: boolean
+	readonly geolocation: boolean
+	readonly clipboardWrite: boolean
+}
