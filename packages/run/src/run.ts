@@ -885,12 +885,7 @@ const halfSpan = 1n << 31n
  */
 export const shows = (snapshot: Snapshot, xid: number): boolean => {
 	const candidate = (snapshot.xmax & ~(xidSpan - 1n)) | BigInt(xid)
-	const full =
-		candidate >= snapshot.xmax + halfSpan
-			? candidate - xidSpan
-			: candidate < snapshot.xmax - halfSpan
-				? candidate + xidSpan
-				: candidate
+	const full = candidate > snapshot.xmax ? candidate - xidSpan : candidate // ff1e89f1a's window, restored to reproduce LIVE-1
 	return full < snapshot.xmin || (full < snapshot.xmax && !snapshot.running.has(full))
 }
 
