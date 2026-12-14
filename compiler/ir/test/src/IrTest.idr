@@ -60,16 +60,19 @@ generatedObjs =
             , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text
             , HelperFrame, HelperShardOf, HelperPlusMillis, HelperUtcHour, ExtensionsSchema
             , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId
-            , InstallationState, InstallationContracts, InstallationAdviceMode, LeaseDeployment, LeaseFingerprint
-            , VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes, GenerationTable ]
+            , InstallationState, InstallationAdviceMode, LeaseDeployment, LeaseFingerprint
+            , VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes, GenerationTable, AcceptedContractTable
+            , TransitionFn, TransitionConstraint ]
   ++ concatMap (\t => InternalConstraint t InternalPrimaryKey
-                      :: map (InternalConstraint t . InternalNotNull)
-                           [ HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId
-                           , InstallationState, InstallationContracts, InstallationAdviceMode, LeaseDeployment
-                           , LeaseFingerprint, VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes, CacheProbeCount ])
-       (the (List FixedObj) [MigrationHistoryTable, InstallationTable, BindingLeaseTable, PlanVerdictTable, GenerationTable])
-  ++ [ InternalConstraint GenerationTable (InternalUnique (MkNonEmpty HistoryOrdinal []))
-     , InternalConstraint GenerationTable (InternalUnique (MkNonEmpty HistoryFolder [HistoryContract])) ]
+                      :: map (InternalConstraint t . InternalNotNull) allInternalColumns
+                      ++ map (InternalConstraint t . InternalCheck) allInternalColumns)
+       allInternalTables
+  ++ [ InternalConstraint TableGeneration (InternalUnique (MkNonEmpty ColOrdinal []))
+     , InternalConstraint TableGeneration (InternalUnique (MkNonEmpty ColFolder [ColContract]))
+     , InternalConstraint TableMigrationHistory (InternalForeignKey (MkNonEmpty ColFolder []))
+     , InternalConstraint TableAcceptedContract (InternalForeignKey (MkNonEmpty ColContract []))
+     , InternalConstraint TableGeneration (InternalForeignKey (MkNonEmpty ColFolder [ColContract])) ]
+  ++ map HandshakeColumn allHandshakeFacts
   ++ concatMap (\u => [UserSchema u, InternalsSchema u, UserRelation u, UserColumn u, UserFunction u, LoginRole u u,
                        ReadRole u u, WriterRole u u, MaintainerRole u, PolicyReaderRole u, InternalsRole u]) users
   ++ concatMap (\u => [LoginRole (user "qti") u, ReadRole (user "qti") u, WriterRole (user "Q2") u]) users
@@ -94,19 +97,35 @@ roundTrips o = case leftInverse o of
   DoesRoundTrip _ => True
   NoRoundTrip _ => False
 
+raises : List InternalRaise
+raises = [FenceRefused, TransitionRefused]
+
 nameChecks : List (String, Bool)
 nameChecks =
   [ ("every generated object reads back as itself", all roundTrips generatedObjs)
   , ("the generated objects' names are distinct and fit", case checkNames generatedObjs of { NamesOk _ => True; _ => False })
   , ("an internals table's key and a NOT NULL spell as a user table's",
-      andB (identText (spell (InternalConstraint MigrationHistoryTable InternalPrimaryKey)) == "migration_history__pkey")
-           (identText (spell (InternalConstraint InstallationTable (InternalNotNull InstallationAdviceMode))) == "advice_mode__not_null"))
+      andB (identText (spell (InternalConstraint TableMigrationHistory InternalPrimaryKey)) == "migration_history__pkey")
+           (identText (spell (InternalConstraint TableInstallation (InternalNotNull ColAdviceMode))) == "advice_mode__not_null"))
   , ("an internals UNIQUE spells its table, columns and key",
-      identText (spell (InternalConstraint GenerationTable (InternalUnique (MkNonEmpty HistoryFolder [HistoryContract]))))
+      identText (spell (InternalConstraint TableGeneration (InternalUnique (MkNonEmpty ColFolder [ColContract]))))
         == "generation__folder__contract__key")
+  , ("an internals CHECK and FOREIGN KEY spell their table, columns and kind",
+      andB (identText (spell (InternalConstraint TableInstallation (InternalCheck ColId))) == "installation__id__check")
+           (identText (spell (InternalConstraint TableAcceptedContract (InternalForeignKey (MkNonEmpty ColContract []))))
+              == "accepted_contract__contract__fkey"))
+  , ("the fence and the transition raise under their own SQLSTATE and constraint",
+      andB (map raiseSqlstate raises == ["GZ001", "GZ002"])
+           (map (identText . spell . Fixed . raiseConstraint) raises
+              == ["grizzle__fence", "grizzle__transition"]))
+  , ("the handshake's result columns are its facts' settings names, in their own namespace beside plan_verdict's mode",
+      andB (map (identText . spell . HandshakeColumn) allHandshakeFacts
+              == [ "mode", "recorded", "server_version_num", "plan_cache_mode", "jit", "geqo", "geqo_threshold"
+                 , "join_collapse_limit", "from_collapse_limit", "stash" ])
+           (case checkNames [Fixed VerdictMode, HandshakeColumn HandshakeMode] of { NamesOk _ => True; _ => False }))
   , ("one column's NOT NULL in two internals tables is two names (each table's own namespace)",
-      case checkNames [ InternalConstraint InstallationTable (InternalNotNull InstallationId)
-                      , InternalConstraint PlanVerdictTable (InternalNotNull InstallationId) ] of { NamesOk _ => True; _ => False })
+      case checkNames [ InternalConstraint TableInstallation (InternalNotNull ColId)
+                      , InternalConstraint TablePlanVerdict (InternalNotNull ColId) ] of { NamesOk _ => True; _ => False })
   , ("a derived name past 63 bytes is refused",
       case checkNames [Derived IndexName (OnUser (user (pack (replicate 40 'A'))) [user (pack (replicate 30 'b'))])] of
         NameTooLong _ => True

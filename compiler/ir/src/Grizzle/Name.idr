@@ -345,16 +345,16 @@ Eq ContentKind where
 ||| The helpers (Scalar.Sql's installed functions of what PostgreSQL has no expression for) are internals too.
 public export
 data FixedObj
-  = FenceFn | DiagnoseFn | HandshakeFn | CacheProbeBumpFn | LeaseBindingFn | RecordPlanVerdictFn
+  = FenceFn | DiagnoseFn | HandshakeFn | CacheProbeBumpFn | LeaseBindingFn | RecordPlanVerdictFn | TransitionFn
   | InstallationTable | CacheProbeTable | BindingLeaseTable | PlanVerdictTable | BindingManifestTable
-  | MigrationHistoryTable | GenerationTable | FenceConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
+  | MigrationHistoryTable | GenerationTable | AcceptedContractTable | FenceConstraint | TransitionConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
   | HelperCollapse | HelperResolveReference | HelperIsXsdPattern | HelperUtf16Length | HelperCutBefore
   | HelperCutFrom | HelperAllen | HelperWall | HelperSetUnion | HelperSetIntersection | HelperSetDifference
   | HelperUtf8Bytes | HelperUtf8Text | HelperFrame | HelperShardOf | HelperPlusMillis | HelperUtcHour
   | ExtensionsSchema
   -- the internals tables' own columns: migration_history, installation, binding_lease, plan_verdict
   | HistoryOrdinal | HistoryFolder | HistoryFile | HistoryDigest | HistoryContract
-  | InstallationId | InstallationState | InstallationContracts | InstallationAdviceMode
+  | InstallationId | InstallationState | InstallationAdviceMode
   | LeaseDeployment | LeaseFingerprint
   | VerdictMode | VerdictStatement | VerdictVerdict | VerdictNotes
 
@@ -366,6 +366,7 @@ fixedText HandshakeFn = "handshake"
 fixedText CacheProbeBumpFn = "cache_probe_bump"
 fixedText LeaseBindingFn = "lease_binding"
 fixedText RecordPlanVerdictFn = "record_plan_verdict"
+fixedText TransitionFn = "transition"
 fixedText InstallationTable = "installation"
 fixedText CacheProbeTable = "cache_probe"
 fixedText BindingLeaseTable = "binding_lease"
@@ -373,7 +374,9 @@ fixedText PlanVerdictTable = "plan_verdict"
 fixedText BindingManifestTable = "binding_manifest"
 fixedText MigrationHistoryTable = "migration_history"
 fixedText GenerationTable = "generation"
+fixedText AcceptedContractTable = "accepted_contract"
 fixedText FenceConstraint = "grizzle__fence"
+fixedText TransitionConstraint = "grizzle__transition"
 fixedText XactColumn = "__xact"
 fixedText MultiplicityColumn = "__cnt"
 fixedText WeightColumn = "__w"
@@ -405,7 +408,6 @@ fixedText HistoryDigest = "digest"
 fixedText HistoryContract = "contract"
 fixedText InstallationId = "id"
 fixedText InstallationState = "state"
-fixedText InstallationContracts = "contracts"
 fixedText InstallationAdviceMode = "advice_mode"
 fixedText LeaseDeployment = "deployment"
 fixedText LeaseFingerprint = "fingerprint"
@@ -424,9 +426,9 @@ allFixed =
   , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
   , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperFrame, HelperShardOf, HelperPlusMillis
   , HelperUtcHour, ExtensionsSchema
-  , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId, InstallationState, InstallationContracts
+  , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId, InstallationState
   , InstallationAdviceMode, LeaseDeployment, LeaseFingerprint, VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes
-  , GenerationTable ]
+  , GenerationTable, AcceptedContractTable, TransitionFn, TransitionConstraint ]
 
 fixedTag : FixedObj -> Nat
 fixedTag FenceFn = 0
@@ -471,7 +473,6 @@ fixedTag HistoryDigest = 38
 fixedTag HistoryContract = 39
 fixedTag InstallationId = 40
 fixedTag InstallationState = 41
-fixedTag InstallationContracts = 42
 fixedTag InstallationAdviceMode = 43
 fixedTag LeaseDeployment = 44
 fixedTag LeaseFingerprint = 45
@@ -480,6 +481,9 @@ fixedTag VerdictStatement = 47
 fixedTag VerdictVerdict = 48
 fixedTag VerdictNotes = 49
 fixedTag GenerationTable = 50
+fixedTag AcceptedContractTable = 51
+fixedTag TransitionFn = 52
+fixedTag TransitionConstraint = 53
 
 export
 Eq FixedObj where
@@ -529,23 +533,143 @@ Eq TableConstraintName where
   PolicyOf a x == PolicyOf b y = andB (a == b) (x == y)
   _ == _ = False
 
-||| A name of an internals table's own constraints, spelled as a user table's: its primary key `<table>__pkey` and a
-||| UNIQUE `<table>__<column>[__<column>]__key` (indexes, so in the internals schema's relation namespace), and a
-||| column's NOT NULL `<column>__not_null` (in the table's own constraint namespace).
+||| A refusal an internals function raises itself, never a PostgreSQL error: the fence refusing a contract the
+||| installation does not serve, and the one state transition refusing a move from a state the installation is not in.
+||| Each is raised under its own SQLSTATE and constraint name, so a caller tells them apart by construction.
 public export
-data InternalConstraintName = InternalPrimaryKey | InternalUnique (NonEmpty FixedObj) | InternalNotNull FixedObj
+data InternalRaise = FenceRefused | TransitionRefused
 
-eqFixedList : List FixedObj -> List FixedObj -> Bool
-eqFixedList [] [] = True
-eqFixedList (a :: as) (b :: bs) = andB (a == b) (eqFixedList as bs)
-eqFixedList _ _ = False
+||| The SQLSTATE an internals refusal is raised under (class GZ, grizzle's own).
+export
+raiseSqlstate : InternalRaise -> String
+raiseSqlstate FenceRefused = "GZ001"
+raiseSqlstate TransitionRefused = "GZ002"
+
+||| The constraint name an internals refusal is raised under.
+export
+raiseConstraint : InternalRaise -> FixedObj
+raiseConstraint FenceRefused = FenceConstraint
+raiseConstraint TransitionRefused = TransitionConstraint
+
+||| An internals table: only these hold constraints of their own (no function, schema or column is a table).
+public export
+data InternalTable
+  = TableMigrationHistory | TableInstallation | TableBindingLease | TablePlanVerdict | TableGeneration
+  | TableAcceptedContract | TableCacheProbe | TableBindingManifest
+
+||| Every internals table.
+export
+allInternalTables : List InternalTable
+allInternalTables =
+  [ TableMigrationHistory, TableInstallation, TableBindingLease, TablePlanVerdict, TableGeneration, TableAcceptedContract
+  , TableCacheProbe, TableBindingManifest ]
+
+||| The fixed object an internals table is.
+export
+internalTable : InternalTable -> FixedObj
+internalTable TableMigrationHistory = MigrationHistoryTable
+internalTable TableInstallation = InstallationTable
+internalTable TableBindingLease = BindingLeaseTable
+internalTable TablePlanVerdict = PlanVerdictTable
+internalTable TableGeneration = GenerationTable
+internalTable TableAcceptedContract = AcceptedContractTable
+internalTable TableCacheProbe = CacheProbeTable
+internalTable TableBindingManifest = BindingManifestTable
+
+export
+Eq InternalTable where
+  a == b = internalTable a == internalTable b
+
+||| An internals table's column: only these stand in an internals table's constraint.
+public export
+data InternalColumn
+  = ColOrdinal | ColFolder | ColFile | ColDigest | ColContract | ColId | ColState | ColAdviceMode
+  | ColDeployment | ColFingerprint | ColMode | ColStatement | ColVerdict | ColNotes | ColCount
+
+||| Every internals column.
+export
+allInternalColumns : List InternalColumn
+allInternalColumns =
+  [ ColOrdinal, ColFolder, ColFile, ColDigest, ColContract, ColId, ColState, ColAdviceMode, ColDeployment
+  , ColFingerprint, ColMode, ColStatement, ColVerdict, ColNotes, ColCount ]
+
+||| The fixed object an internals column is.
+export
+internalColumn : InternalColumn -> FixedObj
+internalColumn ColOrdinal = HistoryOrdinal
+internalColumn ColFolder = HistoryFolder
+internalColumn ColFile = HistoryFile
+internalColumn ColDigest = HistoryDigest
+internalColumn ColContract = HistoryContract
+internalColumn ColId = InstallationId
+internalColumn ColState = InstallationState
+internalColumn ColAdviceMode = InstallationAdviceMode
+internalColumn ColDeployment = LeaseDeployment
+internalColumn ColFingerprint = LeaseFingerprint
+internalColumn ColMode = VerdictMode
+internalColumn ColStatement = VerdictStatement
+internalColumn ColVerdict = VerdictVerdict
+internalColumn ColNotes = VerdictNotes
+internalColumn ColCount = CacheProbeCount
+
+export
+Eq InternalColumn where
+  a == b = internalColumn a == internalColumn b
+
+||| A name of an internals table's own constraints, spelled as PostgreSQL spells a table's: its primary key
+||| `<table>__pkey` and a UNIQUE `<table>__<column>[__<column>]__key` (indexes, so in the internals schema's relation
+||| namespace); a column's NOT NULL `<column>__not_null`, a CHECK over one column `<table>__<column>__check` and a FOREIGN
+||| KEY `<table>__<column>[__<column>]__fkey` (in the table's own constraint namespace).
+public export
+data InternalConstraintName
+  = InternalPrimaryKey | InternalUnique (NonEmpty InternalColumn) | InternalNotNull InternalColumn
+  | InternalCheck InternalColumn | InternalForeignKey (NonEmpty InternalColumn)
+
+eqColumns : List InternalColumn -> List InternalColumn -> Bool
+eqColumns [] [] = True
+eqColumns (a :: as) (b :: bs) = andB (a == b) (eqColumns as bs)
+eqColumns _ _ = False
 
 export
 Eq InternalConstraintName where
   InternalPrimaryKey == InternalPrimaryKey = True
-  InternalUnique a == InternalUnique b = eqFixedList (neToList a) (neToList b)
+  InternalUnique a == InternalUnique b = eqColumns (neToList a) (neToList b)
   InternalNotNull a == InternalNotNull b = a == b
+  InternalCheck a == InternalCheck b = a == b
+  InternalForeignKey a == InternalForeignKey b = eqColumns (neToList a) (neToList b)
   _ == _ = False
+
+||| A fact the handshake function answers, one column of its result (`RETURNS TABLE`): the installation's mode and what
+||| it recorded, the server's version, the planner settings a binding was verified under, and the binding's stash.
+public export
+data HandshakeFact
+  = HandshakeMode | HandshakeRecorded | HandshakeServerVersionNum | HandshakePlanCacheMode | HandshakeJit | HandshakeGeqo
+  | HandshakeGeqoThreshold | HandshakeJoinCollapseLimit | HandshakeFromCollapseLimit | HandshakeStash
+
+||| Every handshake fact, in the result's column order.
+export
+allHandshakeFacts : List HandshakeFact
+allHandshakeFacts =
+  [ HandshakeMode, HandshakeRecorded, HandshakeServerVersionNum, HandshakePlanCacheMode, HandshakeJit, HandshakeGeqo
+  , HandshakeGeqoThreshold, HandshakeJoinCollapseLimit, HandshakeFromCollapseLimit, HandshakeStash ]
+
+||| A handshake fact's column name, as PostgreSQL's settings name it.
+export
+handshakeText : HandshakeFact -> String
+handshakeText HandshakeMode = "mode"
+handshakeText HandshakeRecorded = "recorded"
+handshakeText HandshakeServerVersionNum = "server_version_num"
+handshakeText HandshakePlanCacheMode = "plan_cache_mode"
+handshakeText HandshakeJit = "jit"
+handshakeText HandshakeGeqo = "geqo"
+handshakeText HandshakeGeqoThreshold = "geqo_threshold"
+handshakeText HandshakeJoinCollapseLimit = "join_collapse_limit"
+handshakeText HandshakeFromCollapseLimit = "from_collapse_limit"
+handshakeText HandshakeStash = "stash"
+
+export
+Eq HandshakeFact where
+  a == b = handshakeText a == handshakeText b
 
 ||| What a derived name in a schema's namespace is derived from: an author's table and the parts after it (a declared key's or
 ||| an exclusion constraint's name, an index's columns).
@@ -611,7 +735,9 @@ data Obj : Type where
   ||| A name in a table's (or domain's) own constraint namespace.
   TableConstraint : (on : UserName) -> TableConstraintName -> Obj
   ||| A constraint of an internals table (migration_history, installation, binding_lease, plan_verdict).
-  InternalConstraint : (table : FixedObj) -> InternalConstraintName -> Obj
+  InternalConstraint : (table : InternalTable) -> InternalConstraintName -> Obj
+  ||| A column of the handshake function's result, in that function's own result namespace.
+  HandshakeColumn : HandshakeFact -> Obj
   ||| A statement-local relation alias, by its occurrence number in the statement: `g_<n>`. No relation's name can
   ||| take this form (an author's name has no `_`; the internals' tables are digit-free words; content names are
   ||| t_/st_/d_ and 52 base32 characters), so a column reference qualified by an alias never binds a table's row.
@@ -654,6 +780,7 @@ Eq Obj where
   Derived k a == Derived l b = andB (k == l) (a == b)
   TableConstraint t a == TableConstraint u b = andB (t == u) (a == b)
   InternalConstraint t a == InternalConstraint u b = andB (t == u) (a == b)
+  HandshakeColumn a == HandshakeColumn b = a == b
   Alias a == Alias b = a == b
   SubplanName a == SubplanName b = a == b
   Variable a == Variable b = a == b
@@ -673,7 +800,9 @@ data Space
   -- one table's (or domain's) own constraint namespace
   | TableConstraintSpace UserName
   -- one internals table's own constraint namespace
-  | InternalTableConstraintSpace FixedObj
+  | InternalTableConstraintSpace InternalTable
+  -- the handshake function's result columns
+  | HandshakeResultSpace
 
 export
 Eq Space where
@@ -691,6 +820,7 @@ Eq Space where
   InternalFunctionSpace == InternalFunctionSpace = True
   TableConstraintSpace a == TableConstraintSpace b = a == b
   InternalTableConstraintSpace a == InternalTableConstraintSpace b = a == b
+  HandshakeResultSpace == HandshakeResultSpace = True
   _ == _ = False
 
 -- Internals live in their own schema, so their namespaces are their own: an author's table may be named
@@ -702,6 +832,7 @@ fixedSpace HandshakeFn = InternalFunctionSpace
 fixedSpace CacheProbeBumpFn = InternalFunctionSpace
 fixedSpace LeaseBindingFn = InternalFunctionSpace
 fixedSpace RecordPlanVerdictFn = InternalFunctionSpace
+fixedSpace TransitionFn = InternalFunctionSpace
 fixedSpace InstallationTable = InternalRelationSpace
 fixedSpace CacheProbeTable = InternalRelationSpace
 fixedSpace BindingLeaseTable = InternalRelationSpace
@@ -709,7 +840,9 @@ fixedSpace PlanVerdictTable = InternalRelationSpace
 fixedSpace BindingManifestTable = InternalRelationSpace
 fixedSpace MigrationHistoryTable = InternalRelationSpace
 fixedSpace GenerationTable = InternalRelationSpace
+fixedSpace AcceptedContractTable = InternalRelationSpace
 fixedSpace FenceConstraint = ConstraintSpace
+fixedSpace TransitionConstraint = ConstraintSpace
 fixedSpace XactColumn = ColumnSpace
 fixedSpace MultiplicityColumn = ColumnSpace
 fixedSpace WeightColumn = ColumnSpace
@@ -739,7 +872,6 @@ fixedSpace HistoryDigest = InternalColumnSpace
 fixedSpace HistoryContract = InternalColumnSpace
 fixedSpace InstallationId = InternalColumnSpace
 fixedSpace InstallationState = InternalColumnSpace
-fixedSpace InstallationContracts = InternalColumnSpace
 fixedSpace InstallationAdviceMode = InternalColumnSpace
 fixedSpace LeaseDeployment = InternalColumnSpace
 fixedSpace LeaseFingerprint = InternalColumnSpace
@@ -784,6 +916,9 @@ spaceOf (TableConstraint t _) = TableConstraintSpace t
 spaceOf (InternalConstraint _ InternalPrimaryKey) = InternalRelationSpace
 spaceOf (InternalConstraint _ (InternalUnique _)) = InternalRelationSpace
 spaceOf (InternalConstraint t (InternalNotNull _)) = InternalTableConstraintSpace t
+spaceOf (InternalConstraint t (InternalCheck _)) = InternalTableConstraintSpace t
+spaceOf (InternalConstraint t (InternalForeignKey _)) = InternalTableConstraintSpace t
+spaceOf (HandshakeColumn _) = HandshakeResultSpace
 spaceOf (Alias _) = LocalSpace
 spaceOf (SubplanName _) = LocalSpace
 spaceOf (Variable _) = LocalSpace
@@ -805,6 +940,12 @@ derivedOnText : DerivedOn -> String
 derivedOnText (OnUser t cs) = underscored (userNameText t :: map userNameText cs)
 
 
+
+tableText : InternalTable -> String
+tableText t = fixedText (internalTable t)
+
+columnText : InternalColumn -> String
+columnText c = fixedText (internalColumn c)
 
 ||| An object's name text and how it prints.
 export
@@ -828,9 +969,12 @@ spelling (TableConstraint _ (ColumnCheck c tag)) = (Quoted, underscored [userNam
 spelling (TableConstraint _ (DomainCheck tag)) = (Quoted, underscored [userNameText tag, "check"])
 spelling (TableConstraint _ (NotNullOf c)) = (Quoted, underscored [userNameText c, "not_null"])
 spelling (TableConstraint _ (PolicyOf p op)) = (Quoted, underscored [userNameText p, userNameText op, "policy"])
-spelling (InternalConstraint t InternalPrimaryKey) = (Bare, underscored [fixedText t, "pkey"])
-spelling (InternalConstraint t (InternalUnique cs)) = (Bare, underscored (fixedText t :: map fixedText (neToList cs) ++ ["key"]))
-spelling (InternalConstraint _ (InternalNotNull c)) = (Bare, underscored [fixedText c, "not_null"])
+spelling (InternalConstraint t InternalPrimaryKey) = (Bare, underscored [tableText t, "pkey"])
+spelling (InternalConstraint t (InternalUnique cs)) = (Bare, underscored (tableText t :: map columnText (neToList cs) ++ ["key"]))
+spelling (InternalConstraint _ (InternalNotNull c)) = (Bare, underscored [columnText c, "not_null"])
+spelling (InternalConstraint t (InternalCheck c)) = (Bare, underscored [tableText t, columnText c, "check"])
+spelling (InternalConstraint t (InternalForeignKey cs)) = (Bare, underscored (tableText t :: map columnText (neToList cs) ++ ["fkey"]))
+spelling (HandshakeColumn f) = (Bare, handshakeText f)
 spelling (Alias n) = (Bare, underscored ["g", show n])
 spelling (SubplanName n) = (Bare, underscored ["q", show n])
 spelling (Variable n) = (Bare, underscored ["x", show n])
@@ -946,6 +1090,18 @@ derivedIn sp segs = case reverse segs of
     Missing => Missing
   [] => Missing
 
+tableNamed : String -> Lookup InternalTable
+tableNamed n = findFirst (\t => tableText t == n) allInternalTables
+
+columnNamed : String -> Lookup InternalColumn
+columnNamed n = findFirst (\c => columnText c == n) allInternalColumns
+
+columnsNamed : List String -> Lookup (List InternalColumn)
+columnsNamed [] = Found []
+columnsNamed (x :: xs) = case (columnNamed x, columnsNamed xs) of
+  (Found c, Found cs) => Found (c :: cs)
+  _ => Missing
+
 fixedIn : Space -> String -> Lookup Obj
 fixedIn sp t = mapLookup Fixed (findFirst (\f => andB (fixedText f == t) (fixedSpace f == sp)) allFixed)
 
@@ -994,18 +1150,10 @@ parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), map
 parse InternalRelationSpace t =
   firstFound id [fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t), internalKeyIn (segments t)]
   where
-    columnsIn : List String -> Lookup (List FixedObj)
     internalKeyIn : List String -> Lookup Obj
-    columnsIn [] = Found []
-    columnsIn (x :: xs) = case (fixedIn InternalColumnSpace x, columnsIn xs) of
-      (Found (Fixed o), Found os) => Found (o :: os)
-      _ => Missing
-
-    internalKeyIn [tb, "pkey"] = case fixedIn InternalRelationSpace tb of
-      Found (Fixed f) => Found (InternalConstraint f InternalPrimaryKey)
-      _ => Missing
-    internalKeyIn (tb :: c :: rest) = case (fixedIn InternalRelationSpace tb, reverse rest) of
-      (Found (Fixed f), "key" :: revCols) => case columnsIn (c :: reverse revCols) of
+    internalKeyIn [tb, "pkey"] = mapLookup (\f => InternalConstraint f InternalPrimaryKey) (tableNamed tb)
+    internalKeyIn (tb :: c :: rest) = case (tableNamed tb, reverse rest) of
+      (Found f, "key" :: revCols) => case columnsNamed (c :: reverse revCols) of
         Found (x :: xs) => Found (InternalConstraint f (InternalUnique (MkNonEmpty x xs)))
         _ => Missing
       _ => Missing
@@ -1023,8 +1171,14 @@ parse (TableConstraintSpace on) t = mapLookup (TableConstraint on) (case segment
       _ => Missing
     _ => Missing)
 parse (InternalTableConstraintSpace tb) t = case segments t of
-  [c, "not_null"] => case fixedIn InternalColumnSpace c of
-    Found (Fixed f) => Found (InternalConstraint tb (InternalNotNull f))
+  [c, "not_null"] => mapLookup (InternalConstraint tb . InternalNotNull) (columnNamed c)
+  [t', c, "check"] => if t' == tableText tb then mapLookup (InternalConstraint tb . InternalCheck) (columnNamed c) else Missing
+  (t' :: c :: rest) => case reverse rest of
+    "fkey" :: revCols => if t' == tableText tb
+      then case columnsNamed (c :: reverse revCols) of
+        Found (x :: xs) => Found (InternalConstraint tb (InternalForeignKey (MkNonEmpty x xs)))
+        _ => Missing
+      else Missing
     _ => Missing
   _ => Missing
 parse FunctionSpace t = mapLookup UserFunction (userSeg t)
@@ -1035,6 +1189,7 @@ parse LocalSpace t = localIn (segments t)
 parse StatementSpace t = contentIn StatementSpace (segments t)
 parse PreparedSpace t = contentIn PreparedSpace (segments t)
 parse InternalColumnSpace t = fixedIn InternalColumnSpace t
+parse HandshakeResultSpace t = mapLookup HandshakeColumn (findFirst (\f => handshakeText f == t) allHandshakeFacts)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The left inverse and distinctness, decided
@@ -1091,11 +1246,12 @@ spaceRank InternalRelationSpace = 10
 spaceRank InternalFunctionSpace = 11
 spaceRank (TableConstraintSpace _) = 12
 spaceRank (InternalTableConstraintSpace _) = 13
+spaceRank HandshakeResultSpace = 14
 
 -- A namespace's identity: its rank, and the table it belongs to (empty for a database- or schema-wide one).
 spaceKey : Space -> (Nat, String)
 spaceKey (TableConstraintSpace t) = (spaceRank (TableConstraintSpace t), userNameText t)
-spaceKey (InternalTableConstraintSpace t) = (spaceRank (InternalTableConstraintSpace t), fixedText t)
+spaceKey (InternalTableConstraintSpace t) = (spaceRank (InternalTableConstraintSpace t), tableText t)
 spaceKey sp = (spaceRank sp, "")
 
 keyed : Obj -> (((Nat, String), String), Obj)
