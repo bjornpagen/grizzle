@@ -130,6 +130,14 @@ mutual
   sourceReads (SourceRelationParam _) = []
   sourceReads SourceSelf = []
   sourceReads (SourceCall f args) = CallsFunction f :: argsReads args
+  sourceReads (SourceBuiltin c) = builtinReads c
+
+  builtinReads : BuiltinDesc -> List BodyRead
+  builtinReads (BuiltinRest t p) = exprReads t ++ exprReads p
+  builtinReads (BuiltinSplit t _) = exprReads t
+  builtinReads (BuiltinSplitLast t _) = exprReads t
+  builtinReads (BuiltinTokens t) = exprReads t
+  builtinReads (BuiltinSeries l h) = exprReads l ++ exprReads h
 
   exprReads : ExprDesc -> List BodyRead
   exprReads (ExprSemijoin s bs) = sourceReads s ++ bindingsReads bs

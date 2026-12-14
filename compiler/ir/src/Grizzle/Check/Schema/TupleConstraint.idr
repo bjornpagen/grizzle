@@ -45,6 +45,7 @@ sourceRead named c _ p (SourceQuery n _) = namedRead named c p DeclQuery n Reads
 sourceRead _ c _ p (SourceRelationParam _) = refuseAt p (TupleNotRowLocal c ReadsParameter)
 sourceRead _ c rel p SourceSelf = refuseAt p (TupleNotRowLocal c (ReadsRelation rel))
 sourceRead named c _ p (SourceCall n _) = namedRead named c p DeclFunction n CallsFunction
+sourceRead _ _ _ p (SourceBuiltin _) = refuseAt p (NotImplemented ExistenceOverBuiltin)
 
 mutual
   ||| The refusals of a predicate that is not row-local over `rel`'s row of attributes `heading`, each at its node and

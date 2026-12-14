@@ -175,6 +175,14 @@ mutual
   sourceLeaves _ (SourceRelation _) = []
   sourceLeaves _ (SourceRelationParam _) = []
   sourceLeaves _ SourceSelf = []
+  sourceLeaves p (SourceBuiltin c) = builtinLeaves p c
+
+  builtinLeaves : JsonPath -> BuiltinDesc -> List (JsonPath, Name, Name)
+  builtinLeaves p (BuiltinRest t x) = claimLeaves (p ++ [AtKey "text"]) t ++ claimLeaves (p ++ [AtKey "prefix"]) x
+  builtinLeaves p (BuiltinSplit t _) = claimLeaves (p ++ [AtKey "text"]) t
+  builtinLeaves p (BuiltinSplitLast t _) = claimLeaves (p ++ [AtKey "text"]) t
+  builtinLeaves p (BuiltinTokens t) = claimLeaves (p ++ [AtKey "text"]) t
+  builtinLeaves p (BuiltinSeries l h) = claimLeaves (p ++ [AtKey "low"]) l ++ claimLeaves (p ++ [AtKey "high"]) h
 
 ||| Every claim a term of p's policy reads, each held by p, or every leaf's refusal at its node. One HeldClaim a
 ||| distinct (claims, field), in first-read order.

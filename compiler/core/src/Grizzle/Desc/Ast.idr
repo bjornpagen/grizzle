@@ -254,6 +254,21 @@ export
 Ord ProjectPath where
   compare a b = compare a.text b.text
 
+||| Whether a text is one Unicode scalar value but U+0000: a split's separator.
+public export
+isSeparator : String -> Bool
+isSeparator s = case unpack s of
+  [c] => c /= '\0'
+  _ => False
+
+||| A split's separator (SourceSplit, SourceSplitLast): one Unicode scalar value but U+0000, so an occurrence of its
+||| UTF-8 bytes is the character itself and never bytes inside another, and no split is of the empty separator.
+public export
+record Separator where
+  constructor MkSeparator
+  text : String
+  0 valid : isSeparator text = True
+
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.2 Types
@@ -563,6 +578,24 @@ mutual
     SourceSelf : SourceDesc
     ||| `args` a set.
     SourceCall : (function : Name) -> (args : List ArgumentDesc) -> SourceDesc
+    ||| A set-returning builtin, its heading fixed by its function, its arguments terms over the atoms before it.
+    SourceBuiltin : (call : BuiltinDesc) -> SourceDesc
+
+  ||| A set-returning builtin's call. Each heading is its PostgreSQL function's row type: a place `at` int8 (WITH
+  ||| ORDINALITY's bigint less 1, generate_series(int8, int8)'s element), a piece of text text.
+  public export
+  data BuiltinDesc : Type where
+    ||| {rest}: one row, the text past the prefix, where the text starts with it; none where it does not.
+    BuiltinRest : (text : ExprDesc) -> (start : ExprDesc) -> BuiltinDesc
+    ||| {at, piece}: the pieces between the separator's occurrences, n occurrences n + 1 pieces, the empty ones kept, so
+    ||| the empty text is one empty piece (JavaScript's String.prototype.split).
+    BuiltinSplit : (text : ExprDesc) -> (separator : Separator) -> BuiltinDesc
+    ||| {before, after}: one row, the text split at the separator's last occurrence, where it holds one; none otherwise.
+    BuiltinSplitLast : (text : ExprDesc) -> (separator : Separator) -> BuiltinDesc
+    ||| {at, token}: the text's XML-whitespace-collapsed tokens, none of a text of whitespace alone.
+    BuiltinTokens : (text : ExprDesc) -> BuiltinDesc
+    ||| {at}: each integer from low to high, both included, none where low lies above high.
+    BuiltinSeries : (low : ExprDesc) -> (high : ExprDesc) -> BuiltinDesc
 
 public export
 data CheckDesc = CheckNone | CheckPredicate ExprDesc
@@ -1751,7 +1784,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 14
+formatVersion = 15
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

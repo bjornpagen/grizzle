@@ -366,6 +366,7 @@ sourceRead env _ (SourceQuery n _) = foreignNamed env DeclQuery n (\q => ReadsRe
 sourceRead env _ (SourceRelationParam _) = foreign env ReadsParameter
 sourceRead env rel SourceSelf = foreign env (ReadsRelation rel)
 sourceRead env _ (SourceCall n _) = foreignNamed env DeclFunction n (\q => CallsFunction q)
+sourceRead env _ (SourceBuiltin _) = notYet env ExistenceOverBuiltin
 
 ||| A sum type's qualified name.
 sumQual : TypeResolver -> String -> Outcome QualName

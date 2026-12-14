@@ -61,12 +61,12 @@ encodeDesc d = printJson (encodeDescJson d)
 ||| compile (format 4 had left it at v3, so the TypeScript writer's digest and this one disagreed).
 export
 descDigestDomain : DigestDomain
-descDigestDomain = digestDomain "grizzle.desc.v14" Refl
+descDigestDomain = digestDomain "grizzle.desc.v15" Refl
 
-0 domainVersion : Grizzle.Desc.Ast.formatVersion = 14
+0 domainVersion : Grizzle.Desc.Ast.formatVersion = 15
 domainVersion = Refl
 
-||| The installation's identity: SHA-256 of `grizzle.desc.v14`, one 0x00 byte, and the
+||| The installation's identity: SHA-256 of `grizzle.desc.v15`, one 0x00 byte, and the
 ||| description's canonical text. The sidecars are never hashed.
 export
 descDigest : SemanticDesc -> Digest

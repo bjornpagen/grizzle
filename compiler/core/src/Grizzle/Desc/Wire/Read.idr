@@ -22,7 +22,7 @@ import Grizzle.Encoding.Sha256
 
 ||| A text of the format refined by a check: an integer's digits, a decimal's, a path from the project root.
 public export
-data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText | DigestHexText
+data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText | DigestHexText | SeparatorText
 
 ||| Why a node is no node of its spec. Every fault is the writer's bug, never the author's (the author's mistakes are
 ||| refused by the checker, at their span).
@@ -98,6 +98,7 @@ data Refined : Type -> Type where
   ADecimalText : Refined DecimalText
   AProjectPath : Refined ProjectPath
   ADigest : Refined Digest
+  ASeparator : Refined Separator
 
 ||| A text as its refinement reads it, or the fault refusing it.
 public export
@@ -121,6 +122,9 @@ refineText AProjectPath s = case checkBool (isProjectPath s) of
 refineText ADigest s = case digestOfHex (unpack s) of
   Found d => if digestHex d == s then Right d else Left (Malformed DigestHexText)
   Missing => Left (Malformed DigestHexText)
+refineText ASeparator s = case checkBool (isSeparator s) of
+  IsTrue prf => Right (MkSeparator s prf)
+  IsFalse _ => Left (Malformed SeparatorText)
 
 ||| A string node read as its refinement.
 public export
@@ -188,6 +192,7 @@ decodeLeaf LDecimalText h j = decodeText ADecimalText h j
 decodeLeaf LProjectPath h j = decodeText AProjectPath h j
 decodeLeaf LDigest h j = decodeText ADigest h j
 decodeLeaf LPatternFlags h j = decodeFlags h j
+decodeLeaf LSeparator h j = decodeText ASeparator h j
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Nodes

@@ -759,6 +759,10 @@ data Unimplemented : Type where
   AntijoinInScalar : Unimplemented
   TermReadingUnheld : Unimplemented
   NamedQueryAsAtom : (query : Name) -> Unimplemented
+  ||| A set-returning builtin's rows (r.rest, r.split, ...) where the rule reading them is not planned yet.
+  BuiltinRows : Unimplemented
+  ||| An existence test (a semijoin or an antijoin) over a set-returning builtin's rows.
+  ExistenceOverBuiltin : Unimplemented
   BindingOfTwoTypes : Unimplemented
   UnionBeyondValueIdentity : Unimplemented
   RulesOfDifferentHeadings : Unimplemented

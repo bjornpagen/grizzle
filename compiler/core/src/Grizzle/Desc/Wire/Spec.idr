@@ -122,6 +122,8 @@ data Leaf : Type -> Type where
   LDigest : Leaf Digest
   ||| A pattern's flags: exactly `["u"]` or `["s","u"]`.
   LPatternFlags : Leaf PatternFlags
+  ||| A split's separator: one Unicode scalar value but U+0000.
+  LSeparator : Leaf Separator
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Nodes

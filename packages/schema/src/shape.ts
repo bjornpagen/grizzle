@@ -70,7 +70,12 @@ const source = sum({
 	query: { name: str, bind: set(argument) },
 	relationParam: { name: str },
 	self: {},
-	call: { function: str, args: set(argument) }
+	call: { function: str, args: set(argument) },
+	rest: { text: expr, prefix: expr },
+	split: { text: expr, separator: str },
+	splitLast: { text: expr, separator: str },
+	tokens: { text: expr },
+	series: { low: expr, high: expr }
 })
 const atom = rec({ source, bindings: set(binding) })
 const head = sum({

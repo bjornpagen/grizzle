@@ -1,7 +1,7 @@
 /** What the properties of desc.test.ts read: the fixture schema modules, their compile inputs, and the wire mutations. */
 
 import * as g from "@bjornpagen/grizzle-schema"
-import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
+import { type CompileInput, descVersion } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { type Decoded, decodeInput, descDigest, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
@@ -396,7 +396,7 @@ const withRefinements = (f: (items: ReadonlyArray<string>) => ReadonlyArray<stri
 const mutated: Readonly<Record<Mutation, () => string>> = {
 	whitespace: () => swapped(qtiText, '{"description"', '{ "desc"'),
 	"members out of order": () =>
-		`{"version":14,${Str.slice(1)(swapped(qtiText, ',"version":14}', "}"))}`,
+		`{"version":${descVersion},${Str.slice(1)(swapped(qtiText, `,"version":${descVersion}}`, "}"))}`,
 	"a set out of order": () => withRefinements(Arr.reverse),
 	"a duplicate set element": () =>
 		withRefinements((items) => Arr.prependAll(items, Arr.take(items, 1))),
@@ -405,7 +405,7 @@ const mutated: Readonly<Record<Mutation, () => string>> = {
 	"an extra member": () => swapped(qtiText, '{"root":', '{"note":"x","root":'),
 	"a string not NFC": () => swapped(qtiText, '"Qti"', '"Qtié"'),
 	"a fraction": () => swapped(qtiText, '"connections":20', '"connections":20.5'),
-	"another version": () => swapped(qtiText, '"version":14', '"version":13'),
+	"another version": () => swapped(qtiText, `"version":${descVersion}`, `"version":${descVersion - 1}`),
 	"a span past the last node": () =>
 		swapped(qtiText, '}]},"version"', '},{"column":1,"file":0,"line":1,"node":1000000}]},"version"')
 }

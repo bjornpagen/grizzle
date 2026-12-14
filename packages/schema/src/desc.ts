@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 14
+export const descVersion = 15
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -713,6 +713,19 @@ export type Source =
 	| { readonly kind: "relationParam"; readonly name: string }
 	| { readonly kind: "self" }
 	| { readonly kind: "call"; readonly function: string; readonly args: ReadonlyArray<Argument> }
+	| BuiltinSource
+
+/**
+ * A set-returning builtin, its heading its PostgreSQL function's row type (`at` an int8 place from 0, a piece of text
+ * a text), each argument a term over the atoms before it: `rest` {rest}, `split` {at, piece}, `splitLast` {before,
+ * after}, `tokens` {at, token}, `series` {at}. A separator is one Unicode scalar value but U+0000.
+ */
+export type BuiltinSource =
+	| { readonly kind: "rest"; readonly text: Expr; readonly prefix: Expr }
+	| { readonly kind: "split"; readonly text: Expr; readonly separator: string }
+	| { readonly kind: "splitLast"; readonly text: Expr; readonly separator: string }
+	| { readonly kind: "tokens"; readonly text: Expr }
+	| { readonly kind: "series"; readonly low: Expr; readonly high: Expr }
 
 /** An atom of a rule: its source, and its attributes equated to terms. */
 export interface Atom {

@@ -104,6 +104,7 @@ writeRefined AnIntegerText t = JString t.text
 writeRefined ADecimalText t = JString t.text
 writeRefined AProjectPath t = JString t.text
 writeRefined ADigest d = JString (digestHex d)
+writeRefined ASeparator s = JString s.text
 
 refinedGot : PrimLaws -> (r : Refined a) -> (s : String) -> (x : a) -> refineText r s = Right x -> writeRefined r x = JString s
 refinedGot l AnyText s _ Refl = Refl
@@ -127,6 +128,9 @@ refinedGot l ADigest s x prf with (digestOfHex (unpack s))
     refinedGot l ADigest s x prf | Found d | True = case prf of Refl => cong JString (l.textEq (digestHex d) s e)
     refinedGot l ADigest s x prf | Found d | False = case prf of Refl impossible
   refinedGot l ADigest s x prf | Missing = case prf of Refl impossible
+refinedGot l ASeparator s x prf with (checkBool (isSeparator s))
+  refinedGot l ASeparator s x prf | IsTrue _ = case prf of Refl => Refl
+  refinedGot l ASeparator s x prf | IsFalse _ = case prf of Refl impossible
 
 textRead : PrimLaws -> (r : Refined a) -> (h : Here) -> (j : Json) -> (x : a) -> decodeText r h j = Got x -> writeRefined r x = j
 textRead l r h (JString s) x prf with (refineText r s) proof e
@@ -210,6 +214,7 @@ canonLeaf l LIntegerText h j x prf = textRead l AnIntegerText h j x prf
 canonLeaf l LDecimalText h j x prf = textRead l ADecimalText h j x prf
 canonLeaf l LProjectPath h j x prf = textRead l AProjectPath h j x prf
 canonLeaf l LDigest h j x prf = textRead l ADigest h j x prf
+canonLeaf l LSeparator h j x prf = textRead l ASeparator h j x prf
 canonLeaf l LSafeInt h j x prf =
   let MkBoundGot i got v = bindGot (asInteger h j) (safeIntOf h) prf in
   rewrite integerGot h j got in cong JInt (safeGot h i v)
@@ -907,6 +912,9 @@ acceptLeaf l LProjectPath (MkProjectPath t p) h with (checkBool (isProjectPath t
 acceptLeaf l LDigest d h = rewrite l.digestRoundTrip d in rewrite l.textRefl (digestHex d) in (d ** Refl)
 acceptLeaf l LPatternFlags (MkPatternFlags False) h = (MkPatternFlags False ** Refl)
 acceptLeaf l LPatternFlags (MkPatternFlags True) h = (MkPatternFlags True ** Refl)
+acceptLeaf l LSeparator (MkSeparator t p) h with (checkBool (isSeparator t))
+  acceptLeaf l LSeparator (MkSeparator t p) h | IsTrue q = (MkSeparator t q ** Refl)
+  acceptLeaf l LSeparator (MkSeparator t p) h | IsFalse q = absurd (trans (sym p) q)
 
 ||| The reader of a spec, its knots read through their shapes.
 public export
@@ -1578,6 +1586,11 @@ mutual
   acceptSource lw (SourceRelationParam n) = armAccept lw sourceRelationParamA [n] (acceptIn lw (nameS) n, ())
   acceptSource lw SourceSelf = armAccept lw sourceSelfA [] ()
   acceptSource lw (SourceCall f as) = armAccept lw sourceCallA [as, f] (acceptIn lw ((setOf (knot KArgument))) as, (acceptIn lw (nameS) f, ()))
+  acceptSource lw (SourceBuiltin (BuiltinRest t p)) = armAccept lw sourceRestA [p, t] (acceptExpr lw p, (acceptExpr lw t, ()))
+  acceptSource lw (SourceBuiltin (BuiltinSeries l h)) = armAccept lw sourceSeriesA [h, l] (acceptExpr lw h, (acceptExpr lw l, ()))
+  acceptSource lw (SourceBuiltin (BuiltinSplit t s)) = armAccept lw sourceSplitA [s, t] (acceptIn lw separatorS s, (acceptExpr lw t, ()))
+  acceptSource lw (SourceBuiltin (BuiltinSplitLast t s)) = armAccept lw sourceSplitLastA [s, t] (acceptIn lw separatorS s, (acceptExpr lw t, ()))
+  acceptSource lw (SourceBuiltin (BuiltinTokens t)) = armAccept lw sourceTokensA [t] (acceptExpr lw t, ())
 
   0 acceptRelation : PrimLaws -> (x : RelationExprDesc) -> Accepts (SKnot {v = Inner} KRelation) (encodeRelation x)
   acceptRelation lw (RelRules rs) = armAccept lw relRulesA [rs] (acceptIn lw ((set1 (knot KRule))) rs, ())

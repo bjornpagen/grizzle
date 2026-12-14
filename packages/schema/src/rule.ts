@@ -20,13 +20,15 @@ import { aggregateAs, readingAs, recordAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import type {
 	Additive,
+	Arg,
 	Extremal,
 	MeanOf,
 	Multiplicative,
 	Prim,
 	Refined,
 	SumOf,
-	Term
+	Term,
+	Text
 } from "#schema/index.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
@@ -39,6 +41,7 @@ import {
 	type FieldType,
 	type Heading,
 	here,
+	type Literals,
 	type Lower,
 	type Lowering,
 	nonEmptyOf,
@@ -48,6 +51,8 @@ import {
 	type RuleScope,
 	type TransactionClock,
 	type Ty,
+	type Valued,
+	valued,
 	type VarRef
 } from "#schema/value.ts"
 
@@ -217,6 +222,163 @@ export const projectionHeading = <Tags>(
 	return { heading: recordAs(heading), refusals }
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// Set-returning builtins
+
+type Int8 = Prim<"int8">
+
+/** A builtin's text column or argument: any text (PostgreSQL's text), its literals a JavaScript string's. */
+const textTy: Text = ["prim", "text"]
+const int8Ty: Int8 = ["prim", "int8"]
+
+const textLiteral = (text: string): Valued<Text> =>
+	valued(textTy, () => ({ kind: "text", text }), [])
+const int8Literal = (n: bigint): Valued<Int8> =>
+	valued(int8Ty, () => ({ kind: "integer", integer: n.toString() }), [])
+
+const textColumn: FieldType<Text> & Literals<Text, string> = {
+	ty: textTy,
+	refusals: [],
+	type: () => ({ kind: "text", patterns: [], bytes: { kind: "unbounded" } }),
+	of: textLiteral
+}
+const int8Column: FieldType<Int8> & Literals<Int8, bigint> = {
+	ty: int8Ty,
+	refusals: [],
+	type: () => ({ kind: "int8" }),
+	of: int8Literal
+}
+
+/** A rest's heading (Rule.rest): the text past the prefix. */
+export type RestHeading = { readonly rest: typeof textColumn }
+/** A split's heading (Rule.split): each piece's place from 0, and the piece. */
+export type PiecesHeading = { readonly at: typeof int8Column; readonly piece: typeof textColumn }
+/** A split at the last separator's heading (Rule.splitLast): the text before it and the text after it. */
+export type SplitLastHeading = { readonly before: typeof textColumn; readonly after: typeof textColumn }
+/** A token split's heading (Rule.tokens): each token's place from 0, and the token. */
+export type TokensHeading = { readonly at: typeof int8Column; readonly token: typeof textColumn }
+/** A series' heading (Rule.series): each integer. */
+export type SeriesHeading = { readonly at: typeof int8Column }
+
+/** A builtin's text argument: a term of text (or of a refinement over it) reading `V`, or a JavaScript string. */
+type TextArg<V extends string> = Arg<Text, V>
+/** A builtin's integer argument: a term of int8 (or of a refinement over it) reading `V`, or a JavaScript bigint. */
+type Int8Arg<V extends string> = Term<Int8, V> | bigint
+
+/** A separator is no empty text (one Unicode scalar value but U+0000, which the builder holds it to). */
+type OneSeparator<S extends string> = S extends "" ? { readonly "a separator of one character": S } : unknown
+
+/** A builtin, a source the rule matches: its heading, its arguments' terms, its node. */
+export type BuiltinOf<H extends Heading, V extends string> = Source<never, H, V>
+
+/** The set-returning builtins a rule matches as it matches a relation (Rule.rest, .split, .splitLast, .tokens, .series). */
+export interface Builtins {
+	/** One row, `rest`, the text past the prefix, where the text starts with the prefix; none where it does not. */
+	readonly rest: <V extends string = never, W extends string = never>(
+		text: TextArg<V>,
+		prefix: TextArg<W>
+	) => BuiltinOf<RestHeading, V | W>
+	/**
+	 * The pieces of the text between its separator's occurrences, `at` each one's place from 0: n occurrences give
+	 * n + 1 pieces, the empty ones kept, so the empty text is one empty piece.
+	 */
+	readonly split: <const S extends string, V extends string = never>(
+		text: TextArg<V>,
+		separator: S & OneSeparator<S>
+	) => BuiltinOf<PiecesHeading, V>
+	/** One row, the text `before` and `after` its separator's last occurrence, where it holds one; none otherwise. */
+	readonly splitLast: <const S extends string, V extends string = never>(
+		text: TextArg<V>,
+		separator: S & OneSeparator<S>
+	) => BuiltinOf<SplitLastHeading, V>
+	/** The text's XML-whitespace-collapsed tokens, `at` each one's place from 0; none of a text of whitespace alone. */
+	readonly tokens: <V extends string = never>(text: TextArg<V>) => BuiltinOf<TokensHeading, V>
+	/** Each integer `at` from `low` to `high`, both included; none where `low` lies above `high`. */
+	readonly series: <V extends string = never, W extends string = never>(
+		low: Int8Arg<V>,
+		high: Int8Arg<W>
+	) => BuiltinOf<SeriesHeading, V | W>
+}
+
+const textArg = <V extends string>(value: TextArg<V>): Expr<Ty, V> =>
+	typeof value === "string" ? textLiteral(value) : value
+const int8Arg = <V extends string>(value: Int8Arg<V>): Expr<Ty, V> =>
+	typeof value === "bigint" ? int8Literal(value) : value
+
+/** Whether a separator is one Unicode scalar value but U+0000 (the description's Separator). */
+const isSeparator = (s: string): boolean => {
+	const points = [...s]
+	return points.length === 1 && s !== "\u0000"
+}
+
+/** A builtin over `args`, of `heading`, its node built from the arguments' lowered terms. */
+const builtinOf = <H extends Heading, V extends string>(
+	heading: H,
+	args: ReadonlyArray<Expr<Ty, V>>,
+	refusals: ReadonlyArray<Refusal>,
+	node: (l: Lower) => D.BuiltinSource
+): BuiltinOf<H, V> => ({
+	relations: [],
+	heading,
+	reads: args,
+	origins: [],
+	refusals,
+	source: node
+})
+
+const separatorRefusals = (separator: string): ReadonlyArray<Refusal> =>
+	refusedWhen(
+		!isSeparator(separator),
+		"GZ0102",
+		here(),
+		`a separator is one Unicode scalar value but U+0000, not ${JSON.stringify(separator)}`
+	)
+
+export const builtins: Builtins = {
+	rest: <V extends string = never, W extends string = never>(text: TextArg<V>, prefix: TextArg<W>) => {
+		const t: Expr<Ty, V | W> = textArg(text)
+		const p: Expr<Ty, V | W> = textArg(prefix)
+		return builtinOf({ rest: textColumn }, [t, p], [], (l) => ({
+			kind: "rest",
+			text: t.expr(l),
+			prefix: p.expr(l)
+		}))
+	},
+	split: (text, separator) => {
+		const t = textArg(text)
+		return builtinOf({ at: int8Column, piece: textColumn }, [t], separatorRefusals(separator), (l) => ({
+			kind: "split",
+			text: t.expr(l),
+			separator
+		}))
+	},
+	splitLast: (text, separator) => {
+		const t = textArg(text)
+		return builtinOf(
+			{ before: textColumn, after: textColumn },
+			[t],
+			separatorRefusals(separator),
+			(l) => ({ kind: "splitLast", text: t.expr(l), separator })
+		)
+	},
+	tokens: (text) => {
+		const t = textArg(text)
+		return builtinOf({ at: int8Column, token: textColumn }, [t], [], (l) => ({
+			kind: "tokens",
+			text: t.expr(l)
+		}))
+	},
+	series: <V extends string = never, W extends string = never>(low: Int8Arg<V>, high: Int8Arg<W>) => {
+		const lo: Expr<Ty, V | W> = int8Arg(low)
+		const hi: Expr<Ty, V | W> = int8Arg(high)
+		return builtinOf({ at: int8Column }, [lo, hi], [], (l) => ({
+			kind: "series",
+			low: lo.expr(l),
+			high: hi.expr(l)
+		}))
+	}
+}
 // ---------------------------------------------------------------------------------------------------------------
 // The rule
 
@@ -224,7 +386,7 @@ export const projectionHeading = <Tags>(
  * A rule under construction over the layer whose relations `N` names. B: the variable ids its atoms bind; R: the ids
  * everything else reads. Each step returns the same builder, typed by what it added.
  */
-export interface Rule<N extends string, B extends string, R extends string> {
+export interface Rule<N extends string, B extends string, R extends string> extends Builtins {
 	/** Logical variables over sources, by alias: `const { f } = r.vars({ f: Form })`, then `f.test`. */
 	readonly vars: <const M extends Readonly<Record<string, Source<N, Heading, string>>>>(
 		sources: M
@@ -406,6 +568,7 @@ export const ruleOf = <N extends string>(
 
 	function builder<B extends string, R extends string>(): Rule<N, B, R> {
 		return {
+			...builtins,
 			vars: (sources) =>
 				recordAs(Object.fromEntries(Object.entries(sources).map(([a, s]) => [a, varsOf(s, a)]))),
 			atom: (source, bindings) => {

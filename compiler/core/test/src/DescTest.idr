@@ -529,9 +529,26 @@ rowsAt (k :: ks) = case exactVect (neLength heading) (row k) of
   Found v => v :: rowsAt ks
   Missing => rowsAt ks
 
+
+||| A separator of one character, checked as the literals above are; a text that is none (two characters, the empty
+||| text) is left out, so `builtinAtoms` holds one atom fewer and the round trip test's count fails.
+separatorOf : String -> List Separator
+separatorOf s = case checkBool (isSeparator s) of
+  IsTrue p => [MkSeparator s p]
+  IsFalse _ => []
+
+||| An atom of every set-returning builtin, each reading the first atom's attribute.
+builtinAtoms : List AtomDesc
+builtinAtoms =
+  [ MkAtom (SourceBuiltin (BuiltinRest (ExprAttribute (safeNat 0) (nm "k")) (ExprParam (nm "p")))) []
+  , MkAtom (SourceBuiltin (BuiltinTokens (ExprAttribute (safeNat 0) (nm "k")))) [MkBinding (nm "token") ExprValue]
+  , MkAtom (SourceBuiltin (BuiltinSeries (int "1") (ExprParam (nm "n")))) [] ] ++
+  concatMap (\s => [ MkAtom (SourceBuiltin (BuiltinSplit (ExprAttribute (safeNat 0) (nm "k")) s)) []
+                   , MkAtom (SourceBuiltin (BuiltinSplitLast (ExprAttribute (safeNat 0) (nm "k")) s)) [] ])
+            (separatorOf "," ++ separatorOf "\x1F600")
 rule : RuleDesc
 rule =
-  MkRule [MkAtom (SourceRelation (nm "T")) [MkBinding (nm "k") ExprValue], MkAtom SourceSelf []] (drop 3 exprs)
+  MkRule ([MkAtom (SourceRelation (nm "T")) [MkBinding (nm "k") ExprValue], MkAtom SourceSelf []] ++ builtinAtoms) (drop 3 exprs)
          (ne (MkProjected (nm "c") HeadCount)
              [ MkProjected (nm "t") (HeadTerm ExprValue)
              , MkProjected (nm "s") (HeadAggregate AggregateSum ExprValue), MkProjected (nm "m") (HeadAggregate AggregateMean ExprValue)
@@ -712,14 +729,18 @@ sinkRoundTrip t = case sink of
         t1 = check ("every arm reads back as itself: " ++ describe (decodeText text)) (readsAs text) t
         t2 = check "every arm, every set reversed, writes the same text" (lookupElim False (\p => encodeInput p == text) (permuted s)) t1
         t3 = check "the sink's checked literals are all in it"
-                   (andB (length s.emit.exports == 14) (andB (length s.spans.files == 2) (length values == 7))) t2
+                   (andB (length s.emit.exports == 14) (andB (length s.spans.files == 2) (andB (length values == 7) (length builtinAtoms == 7)))) t2
         noPool = replaceFirst "\"connections\":20" "\"connections\":0" text
         noSla = replaceFirst "\"slaMillis\":5000" "\"slaMillis\":-1" text
         wide = replaceFirst "\"connections\":20" "\"connections\":4294967296"
              (replaceFirst "\"slaMillis\":5000" "\"slaMillis\":9007199254740991" text)
         t4 = check "a zero connection pool is refused" (refusedWith NonCanonical (decodeText noPool)) t3
         t5 = check "a negative deadline is refused" (refusedWith NonCanonical (decodeText noSla)) t4
-    in check "login settings round-trip above 32 bits" (wide /= text && readsAs wide) t5
+        twoChars = replaceFirst "\"separator\":\",\"" "\"separator\":\",,\"" text
+        noChar = replaceFirst "\"separator\":\",\"" "\"separator\":\"\"" text
+        t6 = check "a separator of two characters is refused" (twoChars /= text && refusedWith NonCanonical (decodeText twoChars)) t5
+        t7 = check "the empty separator is refused" (noChar /= text && refusedWith NonCanonical (decodeText noChar)) t6
+    in check "login settings round-trip above 32 bits" (wide /= text && readsAs wide) t7
   where
     readsAs : String -> Bool
     readsAs s = case decodeText s of

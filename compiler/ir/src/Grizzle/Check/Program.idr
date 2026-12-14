@@ -420,6 +420,7 @@ atomOf env renv cenv src = case envSite env of
       Found _ => notYet env (ScalarFunctionAsRows fn)
       Missing => refuse env (UnknownDeclaration DeclFunction (nameText fn) NoNearest)
     wider _ (SourceQuery n _) = notYet env (NamedQueryAsAtom n)
+    wider _ (SourceBuiltin _) = notYet env BuiltinRows
     -- a relation and a relation parameter are read above, in every rule
     wider _ (SourceRelation n) = refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
     wider _ (SourceRelationParam n) = refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
@@ -905,7 +906,15 @@ mutual
   argSource : Arguments -> SourceDesc -> SourceDesc
   argSource s (SourceQuery n bind) = SourceQuery n (argArguments s bind)
   argSource s (SourceCall f as) = SourceCall f (argArguments s as)
+  argSource s (SourceBuiltin c) = SourceBuiltin (argBuiltin s c)
   argSource _ src = src
+
+  argBuiltin : Arguments -> BuiltinDesc -> BuiltinDesc
+  argBuiltin s (BuiltinRest t p) = BuiltinRest (argExpr s t) (argExpr s p)
+  argBuiltin s (BuiltinSplit t sep) = BuiltinSplit (argExpr s t) sep
+  argBuiltin s (BuiltinSplitLast t sep) = BuiltinSplitLast (argExpr s t) sep
+  argBuiltin s (BuiltinTokens t) = BuiltinTokens (argExpr s t)
+  argBuiltin s (BuiltinSeries l h) = BuiltinSeries (argExpr s l) (argExpr s h)
 
 argAtoms : Arguments -> List AtomDesc -> List AtomDesc
 argAtoms _ [] = []
