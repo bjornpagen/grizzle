@@ -138,7 +138,8 @@ const waitWithin = <A, E>(
 
 /**
  * What a SQLSTATE means to a call: the fence's code (the binding's check, with its constraint), a catalog changed under
- * the client (docs/generated-module.md section 5.5), an integrity violation no refusal of the call claims, a deadline
+ * the client (docs/generated-module.md section 5.5), an integrity violation no refusal of the call claims (an update
+ * or delete by key's unheld key, P0002, and doubled key, 21000, among them), a deadline
  * the server enforced (statement_timeout or lock_timeout, transaction_timeout), or the server's own error.
  */
 export type CallClass = "Fence" | "Drift" | "Integrity" | "Timeout" | "Server"
@@ -155,6 +156,8 @@ export const callClassOf = (code: SqlState): CallClass => {
 		case SqlStateCode.UndefinedColumn:
 		case SqlStateCode.InternalError:
 			return "Drift"
+		case SqlStateCode.NoDataFound:
+		case SqlStateCode.CardinalityViolation:
 		case SqlStateCode.IntegrityConstraintViolation:
 		case SqlStateCode.RestrictViolation:
 		case SqlStateCode.NotNullViolation:

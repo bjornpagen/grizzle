@@ -241,6 +241,16 @@ data PartialPrecondition : Type where
   ||| A text of the target's lexical form (a cast from text).
   LexicalForm : (target : ScalarTy) -> PartialPrecondition
 
+||| A hard limit of PostgreSQL's a lowered statement can pass.
+public export
+data ResourceKind : Type where
+  ||| A statement's parameters (the Bind message's Int16 count).
+  StatementParameters : ResourceKind
+  ||| A function call's arguments (FUNC_MAX_ARGS).
+  FunctionArguments : ResourceKind
+  ||| A result row's columns (MaxTupleAttributeNumber).
+  ResultColumns : ResourceKind
+
 ||| Every refusal of an author's schema description.
 public export
 data RefusalKind : Type where
@@ -322,6 +332,9 @@ data RefusalKind : Type where
   WatchReadsClock : (watch : QualName) -> RefusalKind
   ||| A watch of a read calling a declared function, whose body's reads are not in the read's plan.
   WatchCallsFunction : (watch : QualName) -> (function : String) -> RefusalKind
+  ||| A statement past one of PostgreSQL's hard limits (its parameters, a function's arguments, a result row's columns):
+  ||| `actual` of `kind`, past `limit`, refused at generate rather than at PREPARE (Lower.Program's withinLimits).
+  ResourceBound : (kind : ResourceKind) -> (actual : Nat) -> (limit : Nat) -> (0 past : LtNat limit actual) -> RefusalKind
   ||| A `numeric(precision, scale)` PostgreSQL refuses: precision outside 1..1000 or scale outside -1000..1000.
   NumericTypmodOutOfRange : (precision : Integer) -> (scale : Integer) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
@@ -476,6 +489,7 @@ data RefusalTag : Type where
   TagLiteralNotNfc : RefusalTag
   TagPatternRefused : RefusalTag
   TagNumericTypmodOutOfRange : RefusalTag
+  TagResourceBound : RefusalTag
   TagVectorDimensionsOutOfRange : RefusalTag
   TagComputedNotRowLocal : RefusalTag
   TagComputeAtTypes : RefusalTag
@@ -565,6 +579,7 @@ tagCode TagLiteralOutsideRefinement = MkBelow32 206 Refl
 tagCode TagLiteralNotNfc = MkBelow32 207 Refl
 tagCode TagPatternRefused = MkBelow32 208 Refl
 tagCode TagNumericTypmodOutOfRange = MkBelow32 209 Refl
+tagCode TagResourceBound = MkBelow32 91 Refl
 tagCode TagVectorDimensionsOutOfRange = MkBelow32 210 Refl
 tagCode TagComputedNotRowLocal = MkBelow32 211 Refl
 tagCode TagComputeAtTypes = MkBelow32 225 Refl
@@ -634,6 +649,7 @@ data CodeOwner : Type where
 public export
 codeOwner : Bits32 -> CodeOwner
 codeOwner 90 = OwnedBy TagNotImplemented
+codeOwner 91 = OwnedBy TagResourceBound
 codeOwner 101 = OwnedBy TagNothingGiven
 codeOwner 102 = OwnedBy TagInvalidLiteral
 codeOwner 103 = OwnedBy TagUnknownAttribute
@@ -749,6 +765,7 @@ codesDistinct TagLiteralOutsideRefinement = Refl
 codesDistinct TagLiteralNotNfc = Refl
 codesDistinct TagPatternRefused = Refl
 codesDistinct TagNumericTypmodOutOfRange = Refl
+codesDistinct TagResourceBound = Refl
 codesDistinct TagVectorDimensionsOutOfRange = Refl
 codesDistinct TagComputedNotRowLocal = Refl
 codesDistinct TagComputeAtTypes = Refl
@@ -842,6 +859,7 @@ outsideCliBand TagLiteralOutsideRefinement = Refl
 outsideCliBand TagLiteralNotNfc = Refl
 outsideCliBand TagPatternRefused = Refl
 outsideCliBand TagNumericTypmodOutOfRange = Refl
+outsideCliBand TagResourceBound = Refl
 outsideCliBand TagVectorDimensionsOutOfRange = Refl
 outsideCliBand TagComputedNotRowLocal = Refl
 outsideCliBand TagComputeAtTypes = Refl
@@ -931,6 +949,7 @@ refusalTag (LiteralOutsideRefinement _ _) = TagLiteralOutsideRefinement
 refusalTag (LiteralNotNfc _) = TagLiteralNotNfc
 refusalTag (PatternRefused _ _) = TagPatternRefused
 refusalTag (NumericTypmodOutOfRange _ _) = TagNumericTypmodOutOfRange
+refusalTag (ResourceBound _ _ _ _) = TagResourceBound
 refusalTag (VectorDimensionsOutOfRange _) = TagVectorDimensionsOutOfRange
 refusalTag (ComputedNotRowLocal _ _ _) = TagComputedNotRowLocal
 refusalTag (ComputeAtTypes _ _) = TagComputeAtTypes

@@ -3,6 +3,7 @@ module Grizzle.Sql.Ast
 import Data.List
 import Data.List.Elem
 import Data.List1
+import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
@@ -642,9 +643,9 @@ mutual
 ||| Which limit a statement passed.
 public export
 data LimitViolation : Type where
-  TooManyParams : (found : Nat) -> (limit : Nat) -> LimitViolation
-  TooManyFnArgs : (found : Nat) -> (limit : Nat) -> LimitViolation
-  TooManyColumns : (found : Nat) -> (limit : Nat) -> LimitViolation
+  TooManyParams : (found : Nat) -> (limit : Nat) -> (0 past : LtNat limit found) -> LimitViolation
+  TooManyFnArgs : (found : Nat) -> (limit : Nat) -> (0 past : LtNat limit found) -> LimitViolation
+  TooManyColumns : (found : Nat) -> (limit : Nat) -> (0 past : LtNat limit found) -> LimitViolation
 
 ||| A statement within PostgreSQL 19's hard limits: its parameters fit Bind (65,535), every call takes at most 100
 ||| arguments (FUNC_MAX_ARGS), every row and select list at most 1,664 columns.
@@ -876,7 +877,10 @@ checkWithinLimits s =
       maxParams = cast {to = Nat} pgMaxBindParameters
       maxArgs = cast {to = Nat} pgMaxFunctionArgs
       maxCols = cast {to = Nat} pgMaxTupleColumns in
-  if params w > maxParams then LimitsExceeded (TooManyParams (params w) maxParams)
-  else if fnArgs w > maxArgs then LimitsExceeded (TooManyFnArgs (fnArgs w) maxArgs)
-  else if columns w > maxCols then LimitsExceeded (TooManyColumns (columns w) maxCols)
-  else LimitsOk (MkWithinLimits s)
+  case decEq (maxParams < params w) True of
+    Yes p => LimitsExceeded (TooManyParams (params w) maxParams p)
+    No _ => case decEq (maxArgs < fnArgs w) True of
+      Yes p => LimitsExceeded (TooManyFnArgs (fnArgs w) maxArgs p)
+      No _ => case decEq (maxCols < columns w) True of
+        Yes p => LimitsExceeded (TooManyColumns (columns w) maxCols p)
+        No _ => LimitsOk (MkWithinLimits s)

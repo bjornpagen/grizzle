@@ -153,6 +153,23 @@ survey f = do
       Right _ => putStrLn (f ++ "\tlowered")
       Left lines => putStrLn (f ++ "\t" ++ joinBy "\t" lines)
 
+||| Cases the lowering must refuse, each by a word of its refusal's line: a read whose result passes PostgreSQL's
+||| 1,664 columns (MaxTupleAttributeNumber) is refused at generate, never left to fail at PREPARE.
+refusedCases : List (String, String)
+refusedCases = [("fixtures/wide.desc", "GZ0091 $.schemas[0].queries[0] a statement of this program takes 1802 columns of a result row")]
+
+covering
+runRefused : (String, String) -> IO Nat
+runRefused (fixture, word) = do
+  Right text <- readFile fixture
+    | Left e => do putStrLn (fixture ++ ": " ++ show e); pure 1
+  case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => do putStrLn (fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
+    Decoded i => case filesOf (MkCase fixture "" "m") i of
+      Left lines => if any (isInfixOf word) lines then pure 0
+                    else do putStrLn (fixture ++ ": refused, but not " ++ word); traverse_ putStrLn lines; pure 1
+      Right _ => do putStrLn (fixture ++ ": lowered, but must be refused " ++ word); pure 1
+
 covering
 main : IO ()
 main = do
@@ -161,4 +178,5 @@ main = do
     ("survey" :: files) => traverse_ survey files
     rest => do
       bad <- traverse (runCase (rest == ["write"])) cases
-      if sum bad == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad) ++ " QTI lowering checks failed")
+      refused <- traverse runRefused refusedCases
+      if sum bad + sum refused == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused) ++ " QTI lowering checks failed")

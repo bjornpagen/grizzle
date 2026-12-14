@@ -16,6 +16,7 @@ export const SqlStateCode = {
 	ProtocolViolation: "08P01",
 	InvalidParameterValue: "22023",
 	FeatureNotSupported: "0A000",
+	CardinalityViolation: "21000",
 	IntegrityConstraintViolation: "23000",
 	RestrictViolation: "23001",
 	NotNullViolation: "23502",
@@ -38,6 +39,7 @@ export const SqlStateCode = {
 	QueryCanceled: "57014",
 	FenceRefused: "GZ001",
 	TransitionRefused: "GZ002",
+	NoDataFound: "P0002",
 	InternalError: "XX000"
 } as const
 
@@ -49,12 +51,18 @@ export type SqlState =
 	| { readonly tag: KnownSqlState }
 	| { readonly tag: "Other"; readonly raw: string }
 
-/** The SQLSTATEs a generated program's refusal can name: the integrity violations a write's constraints raise. */
+/**
+ * The SQLSTATEs a generated program's refusal can name: the integrity violations a write's constraints raise, and an
+ * update or delete by key's own two, under its key constraint: a key no stored row holds (P0002) and a key submitted
+ * twice (21000).
+ */
 export const refusalSqlStates = [
+	SqlStateCode.CardinalityViolation,
 	SqlStateCode.ForeignKeyViolation,
 	SqlStateCode.UniqueViolation,
 	SqlStateCode.CheckViolation,
-	SqlStateCode.ExclusionViolation
+	SqlStateCode.ExclusionViolation,
+	SqlStateCode.NoDataFound
 ] as const
 
 /** A SQLSTATE a generated program's refusal can name. */

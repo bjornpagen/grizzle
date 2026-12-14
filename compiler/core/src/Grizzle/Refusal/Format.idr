@@ -198,6 +198,11 @@ rowForeign (CallsStable f) = "the stable function " ++ quoted f
 rowForeign (ReadsComputed a) = "the computed attribute " ++ quoted a
 rowForeign (ReadsRowAttribute a) = "the attribute " ++ quoted a ++ " of a row"
 
+resourceText : ResourceKind -> String
+resourceText StatementParameters = "parameters of a statement"
+resourceText FunctionArguments = "arguments of a function"
+resourceText ResultColumns = "columns of a result row"
+
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
 formatRefusalKind : RefusalKind -> String
@@ -264,6 +269,8 @@ formatRefusalKind (LiteralNotNfc lit) =
   "the literal " ++ shown lit ++ " is not in Unicode Normalization Form C; write it normalized (grizzle never normalizes)"
 formatRefusalKind (PatternRefused pat (MkPatternFault off construct reason)) =
   shown construct ++ " at code point " ++ show off ++ " of the pattern " ++ shown pat ++ ": " ++ patternReasonText reason
+formatRefusalKind (ResourceBound kind actual limit _) =
+  "a statement of this program takes " ++ show actual ++ " " ++ resourceText kind ++ ", past the bound of " ++ show limit ++ "; split it or shrink it"
 formatRefusalKind (NumericTypmodOutOfRange p s) =
   "numeric(" ++ show p ++ ", " ++ show s ++ ") is not a PostgreSQL type: precision is 1 to 1000 and scale -1000 to 1000"
 formatRefusalKind (TransactionTimeNotTimestamp r a) =

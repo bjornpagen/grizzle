@@ -88,6 +88,18 @@ notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemente
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InLowerProgram f)
 
+||| A statement the program sends, held within PostgreSQL's hard limits (Sql.Ast.checkWithinLimits): one past a limit
+||| is refused at the program's declaration, named by the limit, so it never reaches PREPARE.
+withinLimits : JsonPath -> SqlStmt -> Outcome ()
+withinLimits at s = case checkWithinLimits s of
+  LimitsOk _ => Done ()
+  LimitsExceeded (TooManyParams n l p) => past (ResourceBound StatementParameters n l p)
+  LimitsExceeded (TooManyFnArgs n l p) => past (ResourceBound FunctionArguments n l p)
+  LimitsExceeded (TooManyColumns n l p) => past (ResourceBound ResultColumns n l p)
+  where
+    past : RefusalKind -> Outcome ()
+    past k = Refused (neSingleton (MkRefusal (InDescription at) k))
+
 traverseO : (a -> Outcome b) -> List a -> Outcome (List b)
 traverseO _ [] = Done []
 traverseO f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (traverseO f xs))
@@ -447,13 +459,14 @@ lowerRead cs admitted env root pr =
         andThen (andThen (outputTypes cs r.readAt q.desc) (\ts => headingWires env r.readAt ts h)) (\outs =>
         andThen (traverseO (stmtParamType ns) (readParams pr)) (\types =>
         andThen (rootParamsOf members (readParams pr)) (\rps =>
+        andThen (withinLimits r.readAt (StmtSelect (readStatement pr))) (\_ =>
           let stmt = mkStmt (readStatement pr) (readAdvice pr) types
                        (map (\a => MkColumn a.attributeName (sqlTypeOf ns a.attributeTy)) h.attributes)
               roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr))) in
           mapOutcome (\prepared =>
             MkProgramSpec path (readRef pr).digest path.declName.name members outs
               Columns varlenaMax (ReadCase r.readCardinality prepared) roles)
-            (preparedOf stmt members rps)))))
+            (preparedOf stmt members rps))))))
       (_, Missing, _) => ice (Missed (LookupDecl path))
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -750,6 +763,7 @@ lowerWrite cs admitted env root rs rp w =
     -- parameters, which may bind what no lowered statement binds, are read only of a write every statement of which
     -- is lowered.
     (Found u, s0 :: _) =>
+      andThen (traverseO (\st => withinLimits ir.at (stmtOfPlanned st).sql) sts) (\_ =>
       andThen (mapOutcome concat (traverseO (plStmtOf ir.at) (filter isBodyStmt sts))) (\body =>
       andThen (checksOf sts) (\checks =>
       let params = (stmtOfPlanned s0).params in
@@ -766,7 +780,7 @@ lowerWrite cs admitted env root rs rp w =
             mapOutcome (\roles =>
               (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
                  (WriteCase refusals) roles, map snd calls))
-              (rolesMap (map fst calls)))))))))))
+              (rolesMap (map fst calls))))))))))))
   where
     perRole : List StmtParam -> (members : List InputMember) -> List (RootParam (length members) WholeInput) -> List FnParam
            -> List PlStmt -> List CheckSpec -> LockStatement (InstallationLocks rp) (writeRef w).path
