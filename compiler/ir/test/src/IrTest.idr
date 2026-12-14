@@ -14,6 +14,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Ascii
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Are
+import Grizzle.Regex.Automata
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Refusal
@@ -267,6 +268,16 @@ faultChecks =
       RefusedPattern (MkPatternFault o n r) => o == off && substr o n src == construct && isReason r
       ParsedRegex _ => False
 
+-- A decision's witness is a text of code points, and a difference names the pattern that alone matches it.
+witnessChecks : List (String, Bool)
+witnessChecks =
+  let a = Chars (csSingle 0x61)
+      b = Chars (csSingle 0x62)
+      ab = Alt [a, b] in
+  [ ("witness: a shared text", case overlap ab b of { Shared t => t == [0x62]; _ => False })
+  , ("witness: a text only the second matches", case sameLanguage a ab of { Differ OnlyInSecond t => t == [0x62]; _ => False })
+  , ("witness: a text only the first matches", case sameLanguage ab a of { Differ OnlyInFirst t => t == [0x62]; _ => False }) ]
+
 isolationChecks : List (String, Bool)
 isolationChecks =
   [ ("no printed transaction names another isolation",
@@ -376,7 +387,7 @@ runChecks : IO ()
 runChecks = do
   n1 <- report nameChecks
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
-  n3 <- report (areChecks ++ faultChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ guardChecks)
+  n3 <- report (areChecks ++ faultChecks ++ witnessChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ guardChecks)
   n4 <- checkSqlstatesGolden
   finish (n1 + n2 + n3 + n4)
 

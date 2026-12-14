@@ -210,10 +210,10 @@ public export
 Count : Type
 Count = Bits64
 
-||| The count a numeral reads as: its value, held at 2^53.
+||| The count a numeral reads as: its value (a natural number, so no count is negative), held at 2^53.
 public export
-countOf : Integer -> Count
-countOf i = if i > 9007199254740992 then 9007199254740992 else fromInteger i
+countOf : Nat -> Count
+countOf i = if i > 9007199254740992 then 9007199254740992 else fromInteger (natToInteger i)
 
 ||| The greatest count of a repetition: a whole number, or none.
 public export
@@ -900,7 +900,7 @@ offsetOf srcLen rest = minus srcLen (len rest)
 public export
 record Digits (cs : List Char) where
   constructor MkDigits
-  value : Integer
+  value : Nat
   count : Nat
   rest : List Char
   0 within : (len rest <= len cs) = True
@@ -909,7 +909,7 @@ public export
 readDigits : (cs : List Char) -> Digits cs
 readDigits cs = go 0 0 cs (leSelf cs)
   where
-    go : Integer -> Nat -> (ys : List Char) -> (0 _ : (len ys <= len cs) = True) -> Digits cs
+    go : Nat -> Nat -> (ys : List Char) -> (0 _ : (len ys <= len cs) = True) -> Digits cs
     go v n [] p = MkDigits v n [] p
     go v n (y :: ys) p =
       if isDigitChar y then go (v * 10 + cast (ord y - ord '0')) (S n) ys (natLeTrans (natLeSuccR (leSelf ys)) p)
@@ -1108,7 +1108,7 @@ classToken srcLen at cs = case classBody srcLen at (len cs) csEmpty cs (leSelf c
 
 -- After `{m,` (cs follows the comma's digits).
 public export
-maxEnd : Nat -> Nat -> Integer -> Integer -> Nat -> (cs : List Char) -> Read cs (Count, RepeatMax)
+maxEnd : Nat -> Nat -> Nat -> Nat -> Nat -> (cs : List Char) -> Read cs (Count, RepeatMax)
 maxEnd srcLen at m x k ('}' :: r) =
   if k == 0 then fault at 1 IncompleteQuantifier
   else if m <= x then ReadOk (countOf m, UpTo (countOf x)) r (leDrop ['}'] r)
@@ -1117,7 +1117,7 @@ maxEnd _ at _ _ _ _ = fault at 1 IncompleteQuantifier
 
 -- After `{m` (cs follows its digits).
 public export
-minEnd : Nat -> Nat -> Integer -> (cs : List Char) -> Read cs (Count, RepeatMax)
+minEnd : Nat -> Nat -> Nat -> (cs : List Char) -> Read cs (Count, RepeatMax)
 minEnd _ at m ('}' :: r) = ReadOk (countOf m, UpTo (countOf m)) r (leDrop ['}'] r)
 minEnd _ at m (',' :: '}' :: r) = ReadOk (countOf m, NoLimit) r (leDrop [',', '}'] r)
 minEnd srcLen at m (',' :: r) =

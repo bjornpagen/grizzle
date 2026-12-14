@@ -227,7 +227,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ir/src/Grizzle/Name.idr", 81],
 	["compiler/ir/src/Grizzle/Program.idr", 16],
 	["compiler/ir/src/Grizzle/Regex/Are.idr", 2],
-	["compiler/ir/src/Grizzle/Regex/Automata.idr", 4],
+	["compiler/ir/src/Grizzle/Regex/Automata.idr", 1],
 	["compiler/ir/src/Grizzle/Regex/Ir.idr", 1],
 	["compiler/ir/src/Grizzle/Scalar/Registry.idr", 17],
 	["compiler/ir/src/Grizzle/Scalar/Sql.idr", 4],
