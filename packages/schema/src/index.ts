@@ -255,6 +255,13 @@ export type Text = Prim<"text">
 export type Numeric = Prim<"numeric">
 export type Bytea = Prim<"bytea">
 
+/**
+ * The host values of the schema's types a read returns and a call takes, as the codecs carry them: a `numeric` is a
+ * Decimal (its finite decimal text as numeric_out prints it, branded), a `sha256` a Sha256 (its 32 bytes, branded).
+ */
+export { Decimal, type DecimalFault, type DecimalRead } from "@bjornpagen/grizzle-text/decimal"
+export { Sha256, type Sha256Fault, type Sha256Read } from "@bjornpagen/grizzle-text/digest"
+
 const numericTy: Numeric = ["prim", "numeric"]
 
 const numericType = <V extends string | bigint>(

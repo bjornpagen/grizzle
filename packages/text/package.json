@@ -20,6 +20,8 @@
 		"./json": "./src/json.ts",
 		"./framing": "./src/framing.ts",
 		"./sha256": "./src/sha256.ts",
+		"./digest": "./src/digest.ts",
+		"./decimal": "./src/decimal.ts",
 		"./package.json": "./package.json"
 	},
 	"sideEffects": false,
