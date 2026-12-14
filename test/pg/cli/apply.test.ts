@@ -2,21 +2,21 @@
  * `grizzle migrate` (packages/cli/src/apply.ts), run as the command line runs it (bin.ts from the checkout, its
  * PostgreSQL environment naming a fresh database of stock PostgreSQL 19), over gate one's QTI project
  * (test/fixtures/next-gate) and the folders and snapshots grizzle generated for it (test/fixtures/apply: release a,
- * `grizzle migrate new grizzle.config.ts init` of the project, 266 files and its version 4 snapshot; release b,
+ * `grizzle migrate new grizzle.config.ts init` of the project, 269 files and its version 4 snapshot; release b,
  * `grizzle migrate new grizzle.config.ts sla` after the reader's login deadline moved from 16_929 to 16_931 ms in
  * qti/TimebackLists.schema.ts, a restamp whose folder holds no file, its snapshot alone, accepting only its own
  * contract; the generated admin module's history statements, `admin.history` of `grizzle generate`'s
  * admin/TimebackLists.ts), in one sequence:
  *
  * - a fresh installation refuses a false digest or any predecessor before writing a file;
- * - a fresh installation of a (no internals yet, so no lock): every file run whole, one receipt each numbered 0 to 265,
+ * - a fresh installation of a (no internals yet, so no lock): every file run whole, one receipt each numbered 0 to 268,
  *   generation 0 under a's contract, Ready under the snapshot's advice mode; and its repeat, a no-op;
  * - a missing folder or snapshot refused before applying any folder, the history untouched;
  * - drift of a's acceptance, members or advice refused before b, even under a fence. A fence permits a retry of b
  *   but never counts as applied on a repeat;
  * - b's folder (its restamp, given one no-op file of the test's so its receipt is numbered after a's) refused while a
  *   deployment leases a member no contract b accepts holds (GZ0918, naming it), and applied once only a lease of the
- *   reader's member under b's contract stands (generation 1, b's contract alone accepted, its receipt 266); its repeat a
+ *   reader's member under b's contract stands (generation 1, b's contract alone accepted, its receipt 269); its repeat a
  *   no-op;
  * - a conflicting member of b already held: no generation, receipt or acceptance may survive the refusal;
  * - a repeat with a wrong, missing or extra member refused, a withdrawn contract's members ignored;
@@ -35,7 +35,7 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Predicate, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Order, Predicate, String as Str } from "effect"
 import { asSuperuser, copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -62,10 +62,6 @@ const empty = Template.database({
 const root = "TimebackLists"
 const internals = `"__grizzle__${root}"`
 
-/** a's contract, b's, and the reader's member b's contract holds. */
-const contractA = "58e8fc4de357001596a3861c14be5ab197579fb08153af90a8697f5bede2f77d"
-const contractB = "e38c3b8383545f279cbadca1ff4c31490c55832f33cde21bc56bd929790b4974"
-const readerB = "9b45664a60a6db703505904bdf92db42272270fb51ef9a45ddb008c4ab4f1154"
 const reader = `l__${root}__timeback_reader_app`
 
 /** A member no contract holds. */
@@ -124,7 +120,21 @@ const release = (text: string) => {
 	) {
 		return assert.fail("expected a single contract in the fixture")
 	}
-	return { snapshot: s, own: s.accepted[0] }
+	const own = s.accepted[0]
+	if (!Predicate.hasProperty(own, "id") || !Predicate.isString(own.id) || !Predicate.hasProperty(own, "members") || !Arr.isArray(own.members)) {
+		return assert.fail("expected the contract's id and members")
+	}
+	const members = own.members
+	const id = own.id
+	/** The member the contract holds for `login`. */
+	const memberOf = (login: string): string => {
+		const found = Arr.findFirst(members, (m) => Predicate.isObject(m) && Predicate.hasProperty(m, "login") && m.login === login)
+		const m = Option.getOrUndefined(found)
+		return Predicate.isObject(m) && Predicate.hasProperty(m, "member") && Predicate.isString(m.member)
+			? m.member
+			: assert.fail(`expected ${login}'s member`)
+	}
+	return { snapshot: s, own: { ...own, id }, id, memberOf }
 }
 
 const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
@@ -145,7 +155,15 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const aRelease = release(original)
 			const second = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/b/snapshot.json`)
 			const bRelease = release(second)
-			const beside = [aRelease.own, bRelease.own]
+			const contractA = aRelease.id
+			const contractB = bRelease.id
+			const readerB = bRelease.memberOf(reader)
+			/** a's and b's contracts as a snapshot accepts them, ascending by id, and the same two out of that order. */
+			const beside = Arr.sort([aRelease.own, bRelease.own], Order.mapInput(Str.Order, (c: { readonly id: string }) => c.id))
+			const [low, high] = beside
+			const reversed = [high, low]
+			/** a's and b's contracts as the database lists them, ascending. */
+			const both = Arr.sort([contractA, contractB], Str.Order)
 			const restamped = (ordinal: number, accepted: ReadonlyArray<unknown>) =>
 				textOf({ ...aRelease.snapshot, generation: { ordinal, contract: contractA }, accepted })
 			const invalid = (folder: string, text: string) =>
@@ -171,7 +189,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.deepEqual([fresh.status, ...fresh.lines], [0, `${a1} applied`], "a fresh install")
 			yield* holds(
 				`SELECT count(*), min(ordinal), max(ordinal) FROM ${internals}.migration_history`,
-				["266|0|265"],
+				["269|0|268"],
 				"one receipt a file, numbered from the history's first"
 			)
 			yield* holds(
@@ -264,7 +282,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			yield* holds(
 				`SELECT ordinal, file FROM ${internals}.migration_history WHERE folder = '2_b'`,
-				["266|001.sql"],
+				["269|001.sql"],
 				"a later folder's receipts numbered after every earlier one"
 			)
 			yield* holds(
@@ -347,14 +365,14 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				[changed.status, ...changed.lines],
 				[
 					1,
-					`${a1} GZ0917 applied with other files than it holds now: its 266 receipts are not its 266 files'`
+					`${a1} GZ0917 applied with other files than it holds now: its 269 receipts are not its 269 files'`
 				],
 				"a committed file changed after it was applied"
 			)
 			yield* fs.writeFileString(`${folders}/1_init/001.sql`, first)
 
 			yield* fs.makeDirectory(`${folders}/3_return`)
-			yield* invalid("3_return", restamped(2, [bRelease.own, aRelease.own]))
+			yield* invalid("3_return", restamped(2, reversed))
 			yield* fs.writeFileString(`${folders}/3_return/snapshot.json`, restamped(2, beside))
 			const c3 = `migrations/${root}/3_return`
 			const previous = [0, `${a1} already applied`, `${b2} already applied`]
@@ -372,7 +390,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			yield* holds(
 				`SELECT encode(contract, 'hex') FROM ${internals}.accepted_contract ORDER BY 1`,
-				[contractA, contractB],
+				both,
 				"only a and b"
 			)
 			yield* fs.makeDirectory(`${folders}/4_stale`)

@@ -1,1 +1,1 @@
-GRANT SELECT (mode) ON TABLE "__grizzle__TimebackLists".plan_verdict TO "TimebackLists__internals";
+GRANT SELECT (state) ON TABLE "__grizzle__TimebackLists".installation TO "TimebackLists__internals";

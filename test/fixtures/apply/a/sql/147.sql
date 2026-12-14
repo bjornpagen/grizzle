@@ -1,1 +1,1 @@
-GRANT INSERT ("configDigest") ON TABLE "TimebackStored"."ModulePath" TO "w__TimebackLists__timeback_loader_app_loader";
+GRANT INSERT ("extension") ON TABLE "TimebackStored"."MediaUrl" TO "w__TimebackLists__timeback_loader_app_loader";

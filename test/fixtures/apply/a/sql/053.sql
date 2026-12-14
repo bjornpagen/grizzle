@@ -1,1 +1,1 @@
-GRANT INSERT (mode) ON TABLE "__grizzle__TimebackLists".plan_verdict TO "TimebackLists__internals";
+GRANT INSERT (member) ON TABLE "__grizzle__TimebackLists".binding_lease TO "TimebackLists__internals";

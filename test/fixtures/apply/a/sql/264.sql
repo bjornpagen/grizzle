@@ -1,1 +1,1 @@
-CREATE POLICY "timeback_writer_app_writer__insert__policy" ON "TimebackStored"."ModulePath" AS PERMISSIVE FOR INSERT TO "w__TimebackLists__timeback_writer_app_writer" WITH CHECK (true);
+CREATE POLICY "timeback_loader_app_loader__writer_select__policy" ON "TimebackStored"."ModulePath" AS PERMISSIVE FOR SELECT TO "w__TimebackLists__timeback_loader_app_loader" USING (true);

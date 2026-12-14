@@ -1,1 +1,1 @@
-ALTER TABLE "TimebackStored"."MediaFile" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "TimebackStored"."MediaAbsent" ENABLE ROW LEVEL SECURITY;

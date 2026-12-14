@@ -1,1 +1,1 @@
-ALTER TABLE "__grizzle__TimebackLists".migration_history ADD CONSTRAINT migration_history__folder__fkey FOREIGN KEY (folder) REFERENCES "__grizzle__TimebackLists".generation (folder);
+ALTER TABLE "__grizzle__TimebackLists".generation ADD CONSTRAINT generation__contract__fkey FOREIGN KEY (contract) REFERENCES "__grizzle__TimebackLists".contract (id);

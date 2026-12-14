@@ -1,1 +1,1 @@
-GRANT SELECT ("extension") ON TABLE "TimebackStored"."MediaUrl" TO "w__TimebackLists__timeback_loader_app_loader";
+GRANT SELECT ("urlDigest") ON TABLE "TimebackStored"."MediaContentName" TO "w__TimebackLists__timeback_loader_app_loader";

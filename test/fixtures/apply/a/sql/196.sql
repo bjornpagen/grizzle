@@ -1,1 +1,1 @@
-GRANT INSERT ("path") ON TABLE "TimebackStored"."ModulePath" TO "w__TimebackLists__timeback_writer_app_writer";
+GRANT INSERT ("urlDigest") ON TABLE "TimebackStored"."MediaUrl" TO "w__TimebackLists__timeback_writer_app_writer";

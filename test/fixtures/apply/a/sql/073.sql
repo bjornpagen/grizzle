@@ -1,1 +1,1 @@
-GRANT UPDATE (state) ON TABLE "__grizzle__TimebackLists".installation TO "TimebackLists__internals";
+GRANT UPDATE (n) ON TABLE "__grizzle__TimebackLists".cache_probe TO "TimebackLists__internals";

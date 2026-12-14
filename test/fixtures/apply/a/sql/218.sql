@@ -1,1 +1,1 @@
-ALTER TABLE "TimebackStored"."ModulePath" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "TimebackStored"."MediaContentName" ENABLE ROW LEVEL SECURITY;

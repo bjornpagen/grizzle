@@ -1,1 +1,1 @@
-GRANT SELECT ("contentName") ON TABLE "TimebackStored"."MediaContentName" TO "w__TimebackLists__timeback_writer_app_writer";
+GRANT SELECT ("url") ON TABLE "TimebackStored"."MediaAddress" TO "w__TimebackLists__timeback_writer_app_writer";

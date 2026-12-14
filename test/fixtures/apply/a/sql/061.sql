@@ -1,1 +1,1 @@
-GRANT SELECT (n) ON TABLE "__grizzle__TimebackLists".cache_probe TO "TimebackLists__internals";
+GRANT SELECT (member) ON TABLE "__grizzle__TimebackLists".binding_lease TO "TimebackLists__internals";

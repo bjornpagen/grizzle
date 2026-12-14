@@ -1,1 +1,1 @@
-GRANT SELECT ("url") ON TABLE "TimebackStored"."MediaAddress" TO "r__TimebackLists__timeback_writer_app_writer";
+GRANT USAGE ON SCHEMA "TimebackStored" TO "r__TimebackLists__timeback_reader_app_reader";

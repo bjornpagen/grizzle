@@ -1,1 +1,1 @@
-CREATE INDEX "MediaContentName__contentName__idx" ON "TimebackStored"."MediaContentName" USING btree ("contentName");
+CREATE TABLE "__grizzle__TimebackLists".plan_verdict (mode text CONSTRAINT mode__not_null NOT NULL, statement text CONSTRAINT statement__not_null NOT NULL, verdict text CONSTRAINT verdict__not_null NOT NULL, notes text[] CONSTRAINT notes__not_null NOT NULL, CONSTRAINT plan_verdict__pkey PRIMARY KEY (mode, statement)) USING heap;
