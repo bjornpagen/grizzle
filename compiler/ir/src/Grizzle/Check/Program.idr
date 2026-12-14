@@ -964,6 +964,78 @@ record BoundAtom where
   rowsArgs : List RowsArgumentDesc
   bindings : List BindingDesc
 
+-- An atom over a derived relation a program's rule reads: its index, the relation, its bindings, and the arms of its
+-- definition (rules, none aggregating). No table holds a derived relation's rows, so the rule reads its definition,
+-- unfolded into it as a bound query's arms are (Check.Unfold.unfoldAt, no arguments): one implementation of a named
+-- relation read through its body. A derived relation of any other body stays an atom of its own, which the planner
+-- refuses by its name (Plan.Rel.atomRead), never reads as a table.
+record DerivedAtom where
+  constructor MkDerivedAtom
+  index : Nat
+  relation : Name
+  bindings : List BindingDesc
+  arms : NonEmpty RuleDesc
+
+-- A rule's atoms over derived relations whose definitions are rules `keep` takes (a program's rule only).
+derivedAtoms : {s : CheckedSchema} -> (Env s) -> (keep : NonEmpty RuleDesc -> Bool) -> List AtomDesc -> List DerivedAtom
+derivedAtoms env keep as = case envSite env of
+  ProgramRule _ => go Z as
+  _ => []
+  where
+    go : Nat -> List AtomDesc -> List DerivedAtom
+    go _ [] = []
+    go i (MkAtom (SourceRelation n) bnds :: rest) = case lookupName (envNames env) KRelation (nameText n) of
+      Found r => case definition s r of
+        DerivedBody dr => case dr.body of
+          RelRules arms => if keep arms then MkDerivedAtom i n bnds arms :: go (S i) rest else go (S i) rest
+          _ => go (S i) rest
+        _ => go (S i) rest
+      Missing => go (S i) rest
+    go i (_ :: rest) = go (S i) rest
+
+-- The terms a rule pins atom `k`'s attributes to that read no atom (a parameter or a literal): its bindings' and its
+-- selection's equality conjuncts, each with the attribute it pins.
+pinnedOf : Nat -> RuleDesc -> List (String, ExprDesc)
+pinnedOf k (MkRule atoms sel _) = bound (drop k atoms) ++ concatMap conj sel
+  where
+    free : ExprDesc -> Bool
+    free (ExprParam _) = True
+    free (ExprLiteral _) = True
+    free _ = False
+    bound : List AtomDesc -> List (String, ExprDesc)
+    bound (MkAtom _ bs :: _) = concatMap (\(MkBinding a v) => if free v then [(a.text, v)] else []) bs
+    bound [] = []
+    conj : ExprDesc -> List (String, ExprDesc)
+    conj (ExprCompare CompareEq (ExprAttribute i a) v) = if andB (i.value == k) (free v) then [(a.text, v)] else []
+    conj (ExprCompare CompareEq v (ExprAttribute i a)) = if andB (i.value == k) (free v) then [(a.text, v)] else []
+    conj _ = []
+
+-- A definition's arm restricted to the rows its reader pins: each pinned attribute the arm projects as a plain term (a
+-- grouping column, where the arm aggregates), that term equal to the pinned one in its selection. Sound below an
+-- aggregation (a grouping column's equality picks whole groups), so the reader's key binds the definition's relations.
+pinArm : List (String, ExprDesc) -> RuleDesc -> RuleDesc
+pinArm pins (MkRule as sel proj) = MkRule as (sel ++ concatMap pin pins) proj
+  where
+    pin : (String, ExprDesc) -> List ExprDesc
+    pin (a, v) = case findFirst (\(MkProjected n _) => n.text == a) (neToList proj) of
+      Found (MkProjected _ (HeadTerm t)) => [ExprCompare CompareEq t v]
+      _ => []
+
+-- An atom a rule's unfolding replaces: a bound query's or a derived relation's.
+data Unfolded = ByQuery BoundAtom | ByDerived DerivedAtom
+
+-- Whether a definition's or a query's rules aggregate: their rows are no rule's to unfold into another.
+aggregatingArms : NonEmpty RuleDesc -> Bool
+aggregatingArms arms = any (\a => isAggregating (neToList a.projection)) (neToList arms)
+
+unfoldedIndex : Unfolded -> Nat
+unfoldedIndex (ByQuery b) = b.index
+unfoldedIndex (ByDerived d) = d.index
+
+unfoldedBindings : Unfolded -> List BindingDesc
+unfoldedBindings (ByQuery b) = b.bindings
+unfoldedBindings (ByDerived d) = d.bindings
+
 boundAtoms : List AtomDesc -> List BoundAtom
 boundAtoms as = go Z as
   where
@@ -1092,11 +1164,13 @@ mutual
   unfoldRule : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (visited : List String) -> RuleDesc -> Outcome (NonEmpty RuleDesc)
   unfoldRule fuel env visited rule@(MkRule atoms _ proj) =
     if isAggregating (neToList proj) then Done (MkNonEmpty rule [])
-    else unfoldAtoms fuel env visited rule (reverse (filter (\b => not (aggregatingQuery env b.query)) (boundAtoms atoms)))
+    else unfoldAtoms fuel env visited rule
+           (sortBy (\x, y => compare (unfoldedIndex y) (unfoldedIndex x))
+              (map ByQuery (filter (\b => not (aggregatingQuery env b.query)) (boundAtoms atoms)) ++ map ByDerived (derivedAtoms env (not . aggregatingArms) atoms)))
            (MkNonEmpty rule [])
 
   -- The bound atoms of `rule` still to unfold, over the rules unfolded so far.
-  unfoldAtoms : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (visited : List String) -> RuleDesc -> List BoundAtom -> NonEmpty RuleDesc
+  unfoldAtoms : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (visited : List String) -> RuleDesc -> List Unfolded -> NonEmpty RuleDesc
              -> Outcome (NonEmpty RuleDesc)
   unfoldAtoms _ _ _ _ [] rs = Done rs
   unfoldAtoms fuel env visited rule (b :: more) rs = andThen (calleeArms fuel env visited rule b) (\(args, arms) =>
@@ -1108,17 +1182,32 @@ mutual
       product : Arguments -> NonEmpty RuleDesc -> NonEmpty RuleDesc -> Outcome (NonEmpty RuleDesc)
       product args arms (MkNonEmpty r rest) =
         mapOutcome (\(MkNonEmpty y ys, zs) => MkNonEmpty y (ys ++ concatMap neToList zs))
-          (both (neOutcome (\a => unfoldAt b.index b.bindings args r a) arms)
-                (outcomeList (\r' => neOutcome (\a => unfoldAt b.index b.bindings args r' a) arms) rest))
+          (both (neOutcome (\a => unfoldAt (unfoldedIndex b) (unfoldedBindings b) args r a) arms)
+                (outcomeList (\r' => neOutcome (\a => unfoldAt (unfoldedIndex b) (unfoldedBindings b) args r' a) arms) rest))
 
   -- One bound atom of a rule of terms checked against its query, and that query's arms, unfolded: its arguments by
   -- parameter. An argument may not read the atom it binds, and every attribute the rule reads of the atom is one the
   -- query projects.
-  calleeArms : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (visited : List String) -> RuleDesc -> BoundAtom
+  calleeArms : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (visited : List String) -> RuleDesc -> Unfolded
             -> Outcome (Arguments, NonEmpty RuleDesc)
-  calleeArms fuel env visited rule b =
+  calleeArms fuel env visited rule (ByDerived d) = derivedArms fuel (under env [AtKey "atoms", AtIndex d.index, AtKey "source"]) visited d (ruleReadsOfAtom d.index rule)
+  calleeArms fuel env visited rule (ByQuery b) =
     boundQueryArms fuel (under env [AtKey "atoms", AtIndex b.index, AtKey "source"]) visited b.query b.scalars b.rowsArgs
            (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule)
+
+  -- A derived relation's definition read as a rule's atom, at the node of its source: every attribute the rule reads of
+  -- it one its definition projects, and its arms, each unfolded through the derived relations and bound queries it
+  -- reads in turn (`visited` and `fuel`, as a bound query's). No arguments: a derived relation has no parameter.
+  derivedArms : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (visited : List String) -> DerivedAtom -> (reads : List String)
+             -> Outcome (Arguments, NonEmpty RuleDesc)
+  derivedArms Z at _ d _ = refuse at (BoundQueryRefused d.relation ReadsItself)
+  derivedArms (S fuel') at visited d reads =
+    let q = nameText d.relation
+        projected = map (\(MkProjected n _) => n.text) (neToList d.arms.neHead.projection) in
+    if elem q visited then refuse at (BoundQueryRefused d.relation ReadsItself)
+    else case filter (\a => not (elem a projected)) reads of
+      (a :: _) => refuse at (UnknownAttribute (MkQualName (MkSchemaName (envLayer at)) q) a NoNearest)
+      [] => mapOutcome (\unfolded => (MkArguments [] [], unfolded)) (armsUnfolded fuel' at (q :: visited) Z d.arms)
 
   -- A bound query, at the node of its source: its arguments checked against its parameters (each scalar one bound to a
   -- term reading no atom `readsItsAtom` names, each relation one to a relation parameter of the reader of its heading),
@@ -1212,7 +1301,9 @@ mutual
 -- rule's arms stand as they are: a derived relation or a row predicate reads no query (atomOf refuses one).
 unfoldArms : {s : CheckedSchema} -> (Env s) -> NonEmpty RuleDesc -> Outcome (NonEmpty (Nat, RuleDesc))
 unfoldArms env (MkNonEmpty a as) = case envSite env of
-  ProgramRule qs => andThen (one (S qs.remaining) Z a) (\(MkNonEmpty r rs) => mapOutcome (\more => MkNonEmpty r (rs ++ more)) (rest (S qs.remaining) 1 as))
+  -- fuel: every query and every derived relation once (a chain of them reading each other runs it out)
+  ProgramRule qs => let fuel = S (qs.remaining + length (declarations (envOf s) KRelation)) in
+    andThen (one fuel Z a) (\(MkNonEmpty r rs) => mapOutcome (\more => MkNonEmpty r (rs ++ more)) (rest fuel 1 as))
   _ => Done (MkNonEmpty (Z, a) (zip (indices 1 as) as))
   where
     indices : Nat -> List RuleDesc -> List Nat
@@ -1312,19 +1403,29 @@ mutual
   buildRule : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> RuleDesc
            -> Outcome (SetOut renv cenv)
   buildRule fuel env renv cenv target rule@(MkRule ads _ _) = boundThen fuel env renv cenv target rule [] (case envSite env of
-    ProgramRule _ => boundAtoms ads
+    ProgramRule _ => sortBy (\x, y => compare (unfoldedIndex x) (unfoldedIndex y))
+                       (map ByQuery (boundAtoms ads) ++ map ByDerived (derivedAtoms env (const True) ads))
     _ => [])
 
   -- The rule's bound atoms still to bind, each a set the rule's region reads as a let (`lets`, by atom index): one
   -- binds no argument reading an atom of the rule or a parent (its rows are the rule's before its region).
   boundThen : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> RuleDesc
-           -> List (LetAt {r = rosterOf (envOf s)} renv) -> List BoundAtom -> Outcome (SetOut renv cenv)
+           -> List (LetAt {r = rosterOf (envOf s)} renv) -> List Unfolded -> Outcome (SetOut renv cenv)
   boundThen fuel env renv cenv target rule lets [] = regionRule fuel env renv cenv target rule lets
   boundThen fuel env renv cenv target rule lets (b :: bs) =
-    andThen (boundSet fuel (under env [AtKey "atoms", AtIndex b.index, AtKey "source"]) renv cenv b.query b.scalars b.rowsArgs
-               (\v => not (null (anyAtomReads v) && null (outerReads v))) (ruleReadsOfAtom b.index rule)) (\(MkSetOut l bound) =>
-      mapOutcome (\(MkSetOut h body) => MkSetOut h (MkSetRel (mkSetLet bound body.setRel) body.isSet))
-        (boundThen fuel (shiftLet env) (l :: renv) cenv target rule (MkLetAt b.index l (MkLetIx 0 Refl) :: map letUnder lets) bs))
+    andThen (bound b) (\(MkSetOut l set) =>
+      mapOutcome (\(MkSetOut h body) => MkSetOut h (MkSetRel (mkSetLet set body.setRel) body.isSet))
+        (boundThen fuel (shiftLet env) (l :: renv) cenv target rule (MkLetAt (unfoldedIndex b) l (MkLetIx 0 Refl) :: map letUnder lets) bs))
+    where
+      -- a bound query's rows as a set, or a derived relation's definition's (its rules' union), restricted to the rows
+      -- the rule pins (pinArm)
+      bound : Unfolded -> Outcome (SetOut renv cenv)
+      bound (ByQuery q) = boundSet fuel (under env [AtKey "atoms", AtIndex q.index, AtKey "source"]) renv cenv q.query q.scalars q.rowsArgs
+                            (\v => not (null (anyAtomReads v) && null (outerReads v))) (ruleReadsOfAtom q.index rule)
+      bound (ByDerived d) = case fuel of
+        Z => refuse env (BoundQueryRefused d.relation ReadsItself)
+        S f => let at = under env [AtKey "atoms", AtIndex d.index, AtKey "source"] in
+          rulesUnion f at renv cenv (Inferred (MkQualName (MkSchemaName (envLayer at)) (nameText d.relation))) (neMap (\x => (at, pinArm (pinnedOf d.index rule) x)) d.arms)
 
   ||| A bound query bound as a set, at its source's node: its arms, each with its parameters its reader's arguments
   ||| (Unfold.boundArm), their union (Check.Unfold's unfolding of each arm through the queries it reads first). Its
@@ -1900,15 +2001,50 @@ gatedFrom c decls = go (length (declarations (envOf c) KRelation)) [] decls
             ++ go k (d :: vs) (reads d ++ ds)
         _ => go k (d :: vs) ds
 
+-- Every source a relational expression's rules read, at any depth (atoms and tests).
+exprSources : RelationExprDesc -> List SourceDesc
+exprSources (RelRules arms) = concatMap (ruleTerms (const []) (\x => [x])) (neToList arms)
+exprSources (RelValues _ _ _) = []
+exprSources (RelRecursive _ b i) = concatMap (ruleTerms (const []) (\x => [x])) (neToList b ++ neToList i)
+exprSources (RelNest i _ _ c) = exprSources i ++ exprSources c
+exprSources (RelOrder i _) = exprSources i
+exprSources (RelTake i _) = exprSources i
+exprSources (RelNearest i _ _) = exprSources i
+exprSources (RelPage i _ _) = exprSources i
+
+-- The sources a change's tuples read where they are a relational expression.
+changeSources : ChangeDesc -> List SourceDesc
+changeSources ch = concatMap (\b => case b.tuples of { TuplesExpr e => exprSources e; _ => [] }) (neToList ch.branches)
+
+-- The sources an update program's lets, changes and read-backs read.
+updateSources : UpdateProgramDesc -> List SourceDesc
+updateSources u =
+  concatMap (\st => concatMap (\l => exprSources l.body) st.lets ++ concatMap changeSources (neToList st.changes)) (neToList u.strata)
+    ++ concatMap (\r => exprSources r.body) u.reads
+
+||| The relations a program's description names: its sources and, through every bound query it reads, theirs (each query
+||| at most `fuel` deep). A derived relation a program reads is unfolded into its rules (unfoldRule), so the gates it
+||| inherits (inheritedGates) are read off its name here, never off the term that runs.
+namedRelations : ProgramQueries -> (fuel : Nat) -> List SourceDesc -> List Name
+namedRelations _ Z _ = []
+namedRelations qs (S f) ss = concatMap one ss
+  where
+    one : SourceDesc -> List Name
+    one (SourceRelation n) = [n]
+    one (SourceQuery q _ _) = case qs.queryNamed q of
+      Found cq => namedRelations qs f (exprSources cq.desc.body)
+      Missing => []
+    one _ = []
+
 ||| The gates a program inherits from the derived relations it reads, directly or through other derived relations:
 ||| each gated derived relation once, with its gates (Desc's) and its `definition` node. A derived relation is no
 ||| call, so its gate is enforced where it is read: every program reading it meets its gates before its statements
 ||| run (the B41 rule), as its own.
 export
-inheritedGates : (c : CheckedSchema) -> NameTable (envOf c) -> (LogicalProgram (rosterOf (envOf c))) -> List (JsonPath, List ExprDesc)
-inheritedGates c nt prog =
-  let roots = concatMap (\(MkSomeRel _ _ _ r) => relationsRead r) (programTerms prog) in
-  gatedFrom c (concatMap (\q => case lookupName nt KRelation q.name of { Found d => [d]; Missing => [] }) roots)
+inheritedGates : (c : CheckedSchema) -> NameTable (envOf c) -> (named : List Name) -> (LogicalProgram (rosterOf (envOf c))) -> List (JsonPath, List ExprDesc)
+inheritedGates c nt named prog =
+  let roots = map (.name) (concatMap (\(MkSomeRel _ _ _ r) => relationsRead r) (programTerms prog)) ++ map nameText named in
+  gatedFrom c (concatMap (\q => case lookupName nt KRelation q of { Found d => [d]; Missing => [] }) roots)
 
 ||| A relation's gates as a release serves it: its own (a derived relation's) and those of every derived relation its body
 ||| reads, transitively, each with its `definition` node: the set a program reading it inherits.
@@ -1930,9 +2066,9 @@ gatesOf c nt env at gates = gatherAll gateOf (indexed gates)
 
 ||| The gates a program inherits (inheritedGates), each typed at its derived relation's `definition.gates[j]` as a
 ||| program's own are.
-inheritedGatesOf : (c : CheckedSchema) -> NameTable (envOf c) -> (Env c) -> (LogicalProgram (rosterOf (envOf c))) -> Outcome (List (Expr {r = rosterOf (envOf c)} [] TyBool))
-inheritedGatesOf c nt env prog =
-  mapOutcome concat (gatherAll (\(at, gs) => gatesOf c nt env at gs) (inheritedGates c nt prog))
+inheritedGatesOf : (c : CheckedSchema) -> NameTable (envOf c) -> (Env c) -> (named : List Name) -> (LogicalProgram (rosterOf (envOf c))) -> Outcome (List (Expr {r = rosterOf (envOf c)} [] TyBool))
+inheritedGatesOf c nt env named prog =
+  mapOutcome concat (gatherAll (\(at, gs) => gatesOf c nt env at gs) (inheritedGates c nt named prog))
 
 ||| A released relation's gates, typed once (each at its relation's `definition.gates[j]`, as a program's are): the
 ||| gates a read of it through its release meets before its statements run (Logical.Build's releasedGates).
@@ -1960,8 +2096,14 @@ releaseClaimRefusals c nt = concatMap principal (declarations (envOf c) KPrincip
 ||| A program's declared scans: each name of its `scans` set resolved to a relation of the schema at its node, an
 ||| unknown name refused there (an author's refusal at the text, never an internal error later).
 scansAt : (c : CheckedSchema) -> NameTable (envOf c) -> JsonPath -> List Name -> Outcome DeclaredScans
-scansAt c nt at ns = mapOutcome (declaredScans . map (declName (envOf c))) (gatherAll relationAt (indexed ns))
+scansAt c nt at ns = mapOutcome (declaredScans . map (declName (envOf c)) . concatMap (through (length (declarations (envOf c) KRelation)))) (gatherAll relationAt (indexed ns))
   where
+    -- a declared scan of a derived relation reads whole what its definition reads (unfoldRule reads the definition, never
+    -- the derived relation by its name), each derived relation it reads in turn; `fuel`, the relation count, bounds the
+    -- walk (derived relations read no cycle)
+    through : Nat -> Decl (envOf c) KRelation -> List (Decl (envOf c) KRelation)
+    through Z r = [r]
+    through (S f) r = r :: concatMap (\b => case b of { ReadsRelationOf r' => through f r'; _ => [] }) (derivedReadsOf c r)
     relationAt : (Nat, Name) -> Outcome (Decl (envOf c) KRelation)
     relationAt (j, n) = case lookupName nt KRelation (nameText n) of
       Found r => Done r
@@ -1984,7 +2126,7 @@ readBuilt c nt qs p at params' readAt bodyAt n card body gates scans' premise =
     andThen (resultWires c nt (paramWires params'.specs params'.facts) body) (\ws => case toPlan sh of
       MkSomePlan (OutNode h kids) plan =>
         let ir0 = MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) gs scans' premise in
-        andThen (inheritedGatesOf c nt penv (ReadLogical ir0)) (\igs =>
+        andThen (inheritedGatesOf c nt penv (namedRelations qs (S qs.remaining) (exprSources body)) (ReadLogical ir0)) (\igs =>
         mapOutcome (\rf => MkBuiltRead (MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) (gs ++ igs) scans' premise) params'.facts rf)
           (factsAlong (attributes h) (\a => case authoredAssoc a.attributeName ws of
             Found w => Done w
@@ -2363,7 +2505,7 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (M
                   (gatesOf c nt env at gates)) (\((built, backs), gs) =>
       let ordered = orderChanges order (map snd built)
           w0 = MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) ordered) (map fst backs) gs scans' [] in
-      andThen (both (inheritedGatesOf c nt env (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
+      andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
       closeWith (refusing (twice (indexed built)))
         (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) ordered) (map fst backs) (gs ++ igs) scans' es
                  ** (params'.facts, map snd backs)))))))
@@ -2631,9 +2773,9 @@ admitPrograms c adm =
   let nt = admissionNames adm
       order = inclusionOrderOf c
       called = MkProgramQueries (calledQuery nt) (length (declarations (envOf c) KQuery))
-      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt (q.gates ++ concatMap snd (inheritedGates c nt (ReadLogical b.program))))) (queryProgram c nt called (declPath (envOf c) d) p q))
+      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt (q.gates ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (exprSources q.body)) (ReadLogical b.program))))) (queryProgram c nt called (declPath (envOf c) d) p q))
                      (declarations (envOf c) KQuery)
-      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs (programClaimsRead c nt (w.gates ++ concatMap snd (inheritedGates c nt (WriteLogical x))))) (writeProgram c nt called order (declPath (envOf c) d) p w))
+      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs (programClaimsRead c nt (w.gates ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (updateSources w)) (WriteLogical x))))) (writeProgram c nt called order (declPath (envOf c) d) p w))
                      (declarations (envOf c) KUpdate)
       ss = gatherAll (\d => let (p, x) = snapshotNode adm d in mapOutcome (MkAdmittedSnapshot d) (snapshotProgram c nt called (declPath (envOf c) d) p x))
                      (declarations (envOf c) KSnapshot) in
