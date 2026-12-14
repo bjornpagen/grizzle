@@ -26,4 +26,5 @@ modules = Grizzle.Opt.Rewrite,
           Grizzle.Plan.Dml,
           Grizzle.Plan.Summary,
           Grizzle.Plan.Evidence,
+          Grizzle.Plan.WriteFacts,
           Grizzle.Plan.Catalogue

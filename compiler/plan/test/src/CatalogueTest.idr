@@ -43,6 +43,7 @@ import Grizzle.Access.Endpoint
 import Grizzle.Access.Program
 import Grizzle.Access.Views
 import Grizzle.Ddl.Objects
+import Grizzle.Ddl.ConstraintName
 import Grizzle.Plan.Catalogue
 import Grizzle.Plan.Evidence
 import Grizzle.Plan.Node
@@ -57,7 +58,7 @@ user s = case userName s of
 -- A read spelled as a prepared statement: a relation parameter's arrays are its parameters in heading order; no
 -- scalar parameter, claim or stamp is read by these programs.
 spellingOf : CheckedSchema -> CatalogRender -> Spelling
-spellingOf cs cat = MkSpelling cat stmt (indexName cs)
+spellingOf cs cat = MkSpelling cat stmt (indexName cs) (Grizzle.Ddl.ConstraintName.constraintIdent cs)
   where
     stmt : DeclPath -> StatementSpelling
     stmt _ = MkStatementSpelling (\_, _ => EVar (spell (Variable 0))) (\_, _ => EVar (spell (Variable 1)))
@@ -115,6 +116,17 @@ record Planned where
   constructor MkPlannedReads
   reads : List Read
   indexNames : List (Index, QualIdent)
+  ||| Each planned write, by name, with its statements' text.
+  writes : List (String, List String)
+
+stmtText : PlannedStmt p -> String
+stmtText (SplitReadAt _ st) = "split " ++ printSql st.sql
+stmtText (ChangeStmt _ _ st checks) = "change " ++ printSql st.sql ++ " checks " ++ show (length checks)
+stmtText (ReadBackStmt st) = "readback " ++ printSql st.sql
+stmtText (CommitProbeOf _ st) = "probe " ++ printSql st.sql
+
+writesOf : List (PlannedWrite v p) -> List (String, List String)
+writesOf = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name, map stmtText (writeStatements w)))
 
 -- Advice items as the planner spells and prints them (Plan.Project.aliasIdent: the Name rule's statement alias), never
 -- literals: occurrence n's target, the join order of occurrences 0 then 1, occurrence 1 nested-loop inner, and
@@ -152,11 +164,11 @@ planned d =
   andThen (decideStorage cs cpl ls) $ \sp =>
   andThen (proveAccess cs cp cpl sp ls) $ \proofs =>
   andThen (renderOf cs) $ \cat =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc)) (planCatalogue cs ls proofs (spellingOf cs cat))
+  mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc) (writesOf (plannedWrites pc))) (planCatalogue cs cp ls proofs (spellingOf cs cat))
 
 -- Every law of the semijoin fixture's tested reads.
 testedChecks : Planned -> List String
-testedChecks (MkPlannedReads rs names) =
+testedChecks (MkPlannedReads rs names _) =
   concatMap one ["timeback_reader_app_reader_filterIdentifiersIdentifierAscP110P128P136",
                  "timeback_reader_app_reader_filterIdentifiersIdentifierAscP110P128P137"]
   where
@@ -182,8 +194,26 @@ seeksKey names r =
   any (\ix => elem (scansOne ix) r.items) (indexesOf names "ModulePath" isKey)
   && elem nestedOne r.items && elem joinsZeroThenOne r.items
 
+-- The loader's write (mediaVerdictsWrite, its MediaFile and ModulePath changes): planned as one INSERT per change, in
+-- strata order (MediaFile, the parent, first), each a batch from its relation parameter's arrays ordered by its key,
+-- and ModulePath's native foreign key onto MediaFile stated as its evidence.
+writeChecks : List (String, List String) -> List String
+writeChecks ws = case ws of
+  [(name, [mediaFile, modulePath])] =>
+    (if name == "timeback_loader_app_loader_mediaVerdictsWrite" then [] else ["the write planned is " ++ name])
+    ++ law mediaFile "MediaFile" "0" ++ law modulePath "ModulePath" "1"
+  _ => ["the writes planned are " ++ show ws]
+  where
+    law : String -> String -> String -> List String
+    law st rel nChecks =
+      (if isPrefixOf "change INSERT INTO " st && isInfixOf (rel ++ "\"") st && isInfixOf " FROM unnest(" st
+            && isInfixOf " ORDER BY " st then []
+         else [rel ++ ": not a key-ordered INSERT from its parameter's rows: " ++ st])
+      ++ (if isSuffixOf (" checks " ++ nChecks) st then [] else [rel ++ ": its native checks are not " ++ nChecks ++ ": " ++ st])
+
 checks : Planned -> List String
-checks (MkPlannedReads rs names) =
+checks (MkPlannedReads rs names ws) =
+  writeChecks ws ++
   (if map (.name) rs == ["timeback_reader_app_reader_modulePathsOf", "timeback_reader_app_reader_modulesOf"] then []
      else ["the reads planned are " ++ show (map (.name) rs)])
   ++ concatMap (\r => (if r.principals == 1 then [] else [r.name ++ ": proofs of " ++ show r.principals ++ " principals"])
@@ -204,7 +234,7 @@ checks (MkPlannedReads rs names) =
 -- aid; bodyJoinKeyed, B sought by its key, probes A by its key from B. Every expectation is spelled by the planner's
 -- own rule (aliasIdent, the plan's index names, printItem), never a literal.
 residualChecks : Planned -> List String
-residualChecks (MkPlannedReads rs names) =
+residualChecks (MkPlannedReads rs names _) =
   (if map (\r => r.name) rs == [keyed, plain] then [] else ["the reads planned are " ++ show (map (\r => r.name) rs)])
   ++ concatMap law rs
   where
