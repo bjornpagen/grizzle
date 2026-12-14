@@ -319,9 +319,12 @@ capitalised n = case unpack n.text of
   [] => ""
   (c :: cs) => pack (toUpper c :: cs)
 
-||| A name den composes for a flow from an author's kind, field and tag (a tagged field's enumeration, its arm relations
-||| and their constraints), `<stem><parts>`, refused past 63 bytes at the flow's node; two composed names that meet are
-||| refused by the flow's census (Programs.distinctNames).
+||| A name den composes for a flow from an author's kind, field, tag or read (inputs, outputs, arms, sequences, commits,
+||| reads, tagged fields' enumerations and every constraint of these), `<stem><parts>`, refused past 63 bytes at the
+||| flow's node. Composition is not injective (no separator, PascalCase boundaries shift), so injectivity is not claimed
+||| here: every name of a flow, fixed or composed, passes its namespace's census (Programs.distinctNames: relations,
+||| programs, queries and enumerations in one, as PostgreSQL's types and relations share pg_type; constraints in
+||| another), compared as PostgreSQL compares unquoted identifiers, two that meet refused as Twice.
 export
 mintComposed : (at : JsonPath) -> (stem : Name) -> (parts : String) -> Outcome Name
 mintComposed at stem parts = mint at stem parts

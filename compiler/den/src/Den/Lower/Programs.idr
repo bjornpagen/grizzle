@@ -653,11 +653,14 @@ flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
   both (admissionOf at ns f inputs rs) (commitPrograms at ns f appPrograms inputs outputs) `andThen` \(admit, commits) =>
   let relations = moduleRelations m ++ map (.relation) rs ++ map (.declared) inputs ++ concatMap (.relations) outputs
       programs = map snd (neToList (attemptPrograms m)) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
-      enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputs in
+      enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputs
+      constraints = moduleConstraints m ++ concatMap (.constraints) inputs ++ concatMap (.constraints) outputs in
   readsOf at f appQueries inputs `andThen` \reads =>
-  distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads) `andThen` \_ =>
-  Done (MkFlowDecls at (layerOf at) f.writer enumerations relations
-    (moduleConstraints m ++ concatMap (.constraints) inputs ++ concatMap (.constraints) outputs) programs reads
+  -- Two censuses: relations, programs, queries and enumerations share one namespace (a relation's row type is a
+  -- type beside every enumeration); constraints another (each fixed constraint word and every composed one).
+  both (distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads))
+       (distinctNames at f.stem (map (.name) constraints)) `andThen` \_ =>
+  Done (MkFlowDecls at (layerOf at) f.writer enumerations relations constraints programs reads
     (concatMap (grantsOf f.writer) relations))
 
 ||| `xs` appended after `base` at `schemas[i].<set>`, each appended node's path paired with its flow's.
