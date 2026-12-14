@@ -1001,20 +1001,6 @@ definitionAt d q h = case lookupMap q d of
     No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation q))))
   Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))
 
--- The refusal of a set-wise check over a derived side whose selection the probe would test on the definition's rows.
-selectedDefinitionConstruct : String
-selectedDefinitionConstruct = "planning a commit-time probe of a set-wise check whose derived side is selected"
-
--- The refusal of a derived child's arrivals no one match region (under its existence tests) holds: a union of arms
--- each reading the inserted relation, a grouping, an order, a lateral join.
-unfusedArrivalsConstruct : String
-unfusedArrivalsConstruct = "planning a commit-time probe of a derived child whose arrivals no one match region holds"
-
--- The refusal of a derived parent whose definition, bound by an arrival, is no union of arms each one relation's
--- rows: an arm joining several relations, or under an existence test, a grouping, an order, a recursion.
-joinedParentConstruct : String
-joinedParentConstruct = "planning a commit-time probe of a derived parent whose definition joins several relations, groups, orders or recurses"
-
 -- Each arm of a term bound by a correlation row that reads one relation, as the existence test of it; Missing where an
 -- arm reads several, or the term is no union of such arms.
 singleArms : Rel renv cenv h -> Lookup (List (Rel renv cenv h))
@@ -1086,7 +1072,8 @@ definedArrivals deps cs ls w irs k =
                               mapOutcome (MkProbeReady (declaredRef (checkPath k)) child kh term) (demandsOfRel deps w.path w.at term)
                             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
                    (concat arrivals)
-       _ => refuseAt w.at (NotImplemented selectedDefinitionConstruct)
+       -- a selection the probe would test on a definition's rows
+       _ => refuseAt w.at (NotImplemented "planning a commit-time probe of a set-wise check whose derived side is selected")
   where
     -- the parent rows an arrival (correlation row 0) is tested against, as existence tests of one relation each: a
     -- table's by its paired columns; a derived one's definition restricted to the arrival's values, each arm of it
@@ -1098,11 +1085,12 @@ definedArrivals deps cs ls w irs k =
         Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl (declPath (checkPath k)))))
       Found _ =>
         andThen (definitionAt d (declName (checkParent k)) (heading (checkParent k))) $ \body =>
-        case restrictTo ch (MkRowIx 0 Refl) (map (\(c, p) => (p, c)) pairs) (thinRel (Drop ThinId) body) of
-          Found restricted => case singleArms restricted of
-            Found (t :: ts) => Done (MkNonEmpty t ts)
-            _ => refuseAt w.at (NotImplemented joinedParentConstruct)
-          Missing => refuseAt w.at (NotImplemented joinedParentConstruct)
+        case (case restrictTo ch (MkRowIx 0 Refl) (map (\(c, p) => (p, c)) pairs) (thinRel (Drop ThinId) body) of
+                Found restricted => singleArms restricted
+                Missing => Missing) of
+          Found (t :: ts) => Done (MkNonEmpty t ts)
+          -- an arm joining several relations, or under an existence test, a grouping, an order, a recursion, a VALUES list
+          _ => refuseAt w.at (NotImplemented "planning a commit-time probe of a derived parent whose definition is no union of arms each one table's rows")
     -- the child rows an insert makes arrive: its rows where the child is the relation inserted into, else each term of
     -- the child definition's arrivals, fused into one match region
     arrivalsOf : Definitions -> QualName -> (ch : Heading) -> InsertReady -> Outcome (List (Rel [] [] ch))
@@ -1114,7 +1102,8 @@ definedArrivals deps cs ls w irs k =
         andThen (definitionAt d child ch) $ \body =>
         gatherAll (\t => case fused t of
                            Found r => Done (asBag r)
-                           Missing => refuseAt w.at (NotImplemented unfusedArrivalsConstruct))
+                           -- a union of arms each reading the inserted relation, a grouping, an order, a lateral join
+                           Missing => refuseAt w.at (NotImplemented "planning a commit-time probe of a derived child whose arrivals no one match region holds"))
                   (arrivalsThrough d ir.target ir.head ir.arrivals body)
 
 probeReady : Dependencies -> (cs : CheckedSchema) -> LogicalSet -> WriteIR -> List InsertReady -> CommitProbe cs
