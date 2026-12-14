@@ -159,13 +159,62 @@ digestInput =
     ++ "{\"name\":\"note\",\"type\":" ++ text ++ ",\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":[\"digest\"],\"name\":\"Blob\"}"
     ++ "],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":4}"
 
-digestObjects : Outcome SchemaObjects
-digestObjects = case decodeInputBytes (bytesFromUtf8 digestInput) of
-  NotDecoded u => Internal (MkIce ("the digest case does not decode: " ++ printJsonPath u.path ++ " " ++ u.message))
+-- A described schema's objects, built over its checked catalogue as Pipeline builds them.
+inputObjects : String -> String -> Outcome SchemaObjects
+inputObjects what input = case decodeInputBytes (bytesFromUtf8 input) of
+  NotDecoded u => Internal (MkIce ("the " ++ what ++ " case does not decode: " ++ printJsonPath u.path ++ " " ++ u.message))
   Decoded i => andThen (mapOutcome fst (checkSchema i)) (\s => case sumFree s of
     SumFree free => andThen (baseRender s (names (schemaRoot s)) (NoSums free)) (\render =>
       schemaObjects s render emptyMap (MkIndexPlan []) (MkStoragePlan [] []))
-    HoldsSums => Internal (MkIce "the case declares no sum type"))
+    HoldsSums => Internal (MkIce ("the " ++ what ++ " case declares no sum type")))
+
+digestObjects : Outcome SchemaObjects
+digestObjects = inputObjects "digest" digestInput
+
+-- QTI's byte strings (Codex's control, d0705): a UTF-8 domain of four bytes, three UTF-8 columns at their real bounds
+-- (the widest a source's or a raw XML's bytes may be) and one opaque column.
+utf8Input : String
+utf8Input =
+  "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"queries\":[],"
+    ++ "\"refinements\":[{\"base\":" ++ utf8 4 ++ ",\"check\":{\"kind\":\"none\"},\"name\":\"EncodedBytes\"}],\"relations\":["
+    ++ joinBy "," [table "SourceBytes" (utf8 103026754), table "TinyBytes" (utf8 4), table "RawXmlBytes" (utf8 52428800),
+                   table "Binary" "{\"bytes\":{\"kind\":\"unbounded\"},\"content\":{\"kind\":\"opaque\"},\"kind\":\"bytea\"}"]
+    ++ "],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":4}"
+  where
+    utf8 : Integer -> String
+    utf8 n = "{\"bytes\":{\"bytes\":" ++ show n ++ ",\"kind\":\"atMost\"},\"content\":{\"kind\":\"utf8\"},\"kind\":\"bytea\"}"
+    table : String -> String -> String
+    table n ty = "{\"definition\":{\"attributes\":[{\"name\":\"bytes\",\"type\":" ++ ty ++ ",\"writing\":{\"kind\":\"caller\"}},"
+      ++ "{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"" ++ n ++ "\"}"
+
+export
+utf8Objects : Outcome SchemaObjects
+utf8Objects = inputObjects "UTF-8 bytea" utf8Input
+
+-- A UTF-8 column carries exactly one CHECK, its validity, and the opaque one none; the domain one.
+utf8IsOneCheck : Outcome SchemaObjects -> Bool
+utf8IsOneCheck (Done os) =
+  map (\d => length d.checks) os.domains == [1]
+  && map (\t => concatMap (\c => case c of { ColumnCheck _ col _ (PredCheck _) => [identText col]; ColumnCheck _ col _ _ => ["other " ++ identText col]; _ => [] }) t.constraints) os.tables
+     == [["bytes"], ["bytes"], ["bytes"], []]
+utf8IsOneCheck _ = False
+
+-- A UTF-8 bytea of no byte bound is refused, never left unchecked.
+utf8Unbounded : Outcome SchemaObjects
+utf8Unbounded = inputObjects "unbounded UTF-8" (pack (replaceUtf8 (unpack utf8Input)))
+  where
+    -- The first bound of four bytes (the domain's), made unbounded.
+    replaceUtf8 : List Char -> List Char
+    replaceUtf8 cs = let needle = unpack "{\"bytes\":4,\"kind\":\"atMost\"}" in go needle cs
+      where
+        go : List Char -> List Char -> List Char
+        go nd [] = []
+        go nd xs@(x :: rest) = if isPrefixOf nd xs then unpack "{\"kind\":\"unbounded\"}" ++ drop (length nd) xs else x :: go nd rest
+
+export
+utf8Sql : Outcome (List String)
+utf8Sql = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+                                (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables)) utf8Objects
 
 -- Blob's digest column is a bytea, and exactly it carries a CHECK of the digest's exact 32-byte width.
 digestIsExactBytea : Outcome SchemaObjects -> Bool
@@ -183,6 +232,8 @@ export
 inclusionChecks : List (String, Bool)
 inclusionChecks =
   [ ("a SHA-256 column is a bytea of exactly 32 bytes (CHECK octet_length = 32), never refused", digestIsExactBytea digestObjects)
+  , ("a UTF-8 bytea is one validity CHECK, on its domain and on each column; an opaque bytea has none", utf8IsOneCheck utf8Objects)
+  , ("a UTF-8 bytea of no byte bound is refused", case utf8Unbounded of { Refused _ => True; _ => False })
   , ("an inclusion onto a target holding no key is no native foreign key (its writes' commit probes enforce it)", noForeignKey (objectsOf [Incl "itemModeDocument" ["package"]]))
   , ("two inclusions onto non-key targets are neither a native foreign key", noForeignKey twoNonKey)
   , ("an inclusion onto a key is one native foreign key, and needs no UNIQUE", case keyed of

@@ -8,6 +8,7 @@ module Grizzle.Ddl.Objects
 -- numerics, computed attributes, stored derived relations, sum, enumeration, range, vector, search types, functions.
 
 import Data.List
+import Data.List1
 import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -19,6 +20,8 @@ import Grizzle.Sql.Ast
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
 import Grizzle.Regex.Are
+import Grizzle.Regex.Ir
+import Grizzle.Scalar.Interval
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Sql
 import Grizzle.Analysis.Index
@@ -69,23 +72,75 @@ record Resolved where
   origin : CheckOrigin
 
 -- A text's checks from its checked facts: NFC always, its byte bound when it has one; a pattern is not built yet.
-textChecks : JsonPath -> Lookup CheckedText -> Outcome (List (String, CheckPred))
-textChecks p (Found t) = case t.patterns of
+textChecks : JsonPath -> CheckedText -> Outcome (List (String, CheckPred))
+textChecks p t = case t.patterns of
   (_ :: _) => notYet p "a text pattern"
   [] => Done (case t.bytes of
     AtMostBytes n => [("bytes", ByteBoundCheck n), ("nfc", NfcCheck)]
     NoByteBound => [("nfc", NfcCheck)])
-textChecks _ Missing = Done [("nfc", NfcCheck)]
 
--- A bytea's byte bound, when it has one, is a CHECK.
-byteaChecks : ByteBound -> List (String, CheckPred)
-byteaChecks NoByteBound = []
-byteaChecks (AtMostBytes n) = [("bytes", ByteBoundCheck n)]
+-- One UTF-8 scalar value per arm, over the lowercase hex of the bytes as they are: no NUL, no overlong form, no
+-- surrogate, nothing above U+10FFFF. The bytes are never normalized.
+utf8Hex : Regex
+utf8Hex =
+  let digit = nibble "0123456789abcdef"
+      trail = seqOf [nibble "89ab", digit]
+      scalar = altOf
+        [ seqOf [nibble "0", nibble "123456789abcdef"]
+        , seqOf [nibble "1234567", digit]
+        , seqOf [nibble "c", nibble "23456789abcdef", trail]
+        , seqOf [nibble "d", digit, trail]
+        , seqOf [nibble "e", nibble "0", nibble "ab", digit, trail]
+        , seqOf [nibble "e", nibble "123456789abcef", trail, trail]
+        , seqOf [nibble "e", nibble "d", nibble "89", digit, trail]
+        , seqOf [nibble "f", nibble "0", nibble "9ab", digit, trail, trail]
+        , seqOf [nibble "f", nibble "123", trail, trail, trail]
+        , seqOf [nibble "f", nibble "4", nibble "8", digit, trail, trail] ] in
+  seqOf [Bol, repeatOf scalar 0 NoLimit, Eol]
+  where
+    nibble : String -> Regex
+    nibble ds = altOf (map (\c => Chars (csSingle (cast (ord c)))) (unpack ds))
+
+-- The widest UTF-8 bytea whose validity CHECK PostgreSQL can run: the ARE engine holds the subject (2 * bytes hex
+-- digits, and one) as four-byte pg_wchars in one allocation of at most MaxAllocSize (maxVarlenaBytes): 134,217,727.
+utf8MaxBytes : Nat
+utf8MaxBytes = integerToNat ((maxVarlenaBytes `div` 4 - 1) `div` 2)
+
+-- The byte bound a UTF-8 bytea is admitted at, the one its CHECK and its wire (Lower.Program, through utf8ByteBound)
+-- both read: a bound of 1..utf8MaxBytes. No bound, or one past it, is refused at its node.
+utf8Bound : JsonPath -> ByteBound -> Outcome Nat
+utf8Bound p NoByteBound = notYet p "a UTF-8 bytea without a byte bound"
+utf8Bound p (AtMostBytes n) =
+  if n > utf8MaxBytes || n == 0
+    then notYet p ("a UTF-8 bytea with a byte bound outside 1.." ++ show utf8MaxBytes)
+    else Done n
+
+||| A UTF-8 bytea's admitted byte bound, from its description: the wire's (Lower.Program), the same as its CHECK's.
+export
+utf8ByteBound : JsonPath -> ByteBoundDesc -> Outcome Bits64
+utf8ByteBound p BytesUnbounded = mapOutcome cast (utf8Bound p NoByteBound)
+utf8ByteBound p (BytesAtMost n) = if n.value < 1 then mapOutcome cast (utf8Bound p (AtMostBytes 0)) else mapOutcome cast (utf8Bound p (AtMostBytes (integerToNat n.value)))
+
+-- A UTF-8 bytea's checks: one CHECK, its byte bound guarding the match (separate CHECKs have no evaluation order, and
+-- the bound is what keeps encode's text within the ARE engine's allocation).
+utf8Checks : JsonPath -> ByteBound -> Outcome (List (String, CheckPred))
+utf8Checks p b = andThen (utf8Bound p b) (\n =>
+  mapOutcome (\(are ** noNul) =>
+    let fits = EBinOp OpLte (EFnCall (Catalog FnOctetLength) [EDomainValue]) (ELit (LitInt (natToInteger n)))
+        hex = EFnCall (Catalog FnEncode) [EDomainValue, ELit (LitText "hex" Refl)]
+        valid = EBinOp OpRegexMatch hex (ELit (LitText are noNul))
+    in [("utf8", PredCheck (ECase ((fits, valid) ::: []) (ELit (LitBool False))))]) (printAre utf8Hex))
+
+-- A bytea's checks from its checked facts: an opaque one its byte bound when it has one, a UTF-8 one its validity.
+byteaChecks : JsonPath -> CheckedBytea -> Outcome (List (String, CheckPred))
+byteaChecks _ (MkCheckedBytea NoByteBound ContentOpaque) = Done []
+byteaChecks _ (MkCheckedBytea (AtMostBytes n) ContentOpaque) = Done [("bytes", ByteBoundCheck n)]
+byteaChecks p (MkCheckedBytea b ContentUtf8) = utf8Checks (p ++ [AtKey "bytes"]) b
 
 -- A scalar type as a table column's type and the checks it states. A refinement resolves by its declaration
 -- (resolve); the types not built yet are refused at the node.
-resolveBase : JsonPath -> ScalarTy -> Lookup CheckedText -> ByteBound -> Outcome Resolved
-resolveBase p ty text bytes = case ty of
+resolveBase : JsonPath -> ScalarTy -> TypeFacts -> Outcome Resolved
+resolveBase p ty facts = case ty of
   TyBool => plain TBool
   TyInt2 => plain TInt2
   TyInt4 => plain TInt4
@@ -97,8 +152,12 @@ resolveBase p ty text bytes = case ty of
   TyUuid => plain TUuid
   TyInet => plain TInet
   TyCidr => plain TCidr
-  TyText => mapOutcome (\cs => MkResolved (TyBuiltin TText) cs FromAttributeType) (textChecks p text)
-  TyBytea => Done (MkResolved (TyBuiltin TBytea) (byteaChecks bytes) FromAttributeType)
+  TyText => case facts of
+    TextFacts t => mapOutcome (\cs => MkResolved (TyBuiltin TText) cs FromAttributeType) (textChecks p t)
+    _ => ice "a checked text type without its text facts"
+  TyBytea => case facts of
+    ByteaFacts b => mapOutcome (\cs => MkResolved (TyBuiltin TBytea) cs FromAttributeType) (byteaChecks p b)
+    _ => ice "a checked bytea type without its byte facts"
   TySha256 => Done (MkResolved (TyBuiltin TBytea) [("sha256", ByteLengthCheck 32)] FromAttributeType)
   TyNumeric NumericAny => plain TNumeric
   TyNumeric NumericIntegral => Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
@@ -121,14 +180,14 @@ refinementQual layer name = andThen (user layer) (\l => mapOutcome (\u => spellI
 -- A column's type. A refinement resolves through its declaration, its base's checks named for the refinement; if the
 -- refinement is not built (domainOf refuses it at its own node) the column adds no refusal of its own, so each fault
 -- is reported once.
-resolve : {s : CheckedSchema} -> JsonPath -> ScalarTy -> Lookup CheckedText -> ByteBound -> Outcome Resolved
-resolve p (TyRefinement q) text bytes = case lookupDecl s DeclRefinement q.name of
-  Found d => case resolveBase (declAt d ++ [AtKey "base"]) (refinementBaseTy d) (refinementText d) bytes of
+resolve : {s : CheckedSchema} -> JsonPath -> ScalarTy -> TypeFacts -> Outcome Resolved
+resolve p (TyRefinement q) _ = case lookupDecl s DeclRefinement q.name of
+  Found d => case resolveBase (declAt d ++ [AtKey "base"]) (refinementBaseTy d) (refinementFacts d) of
     Done res => mapOutcome (\qi => { origin := FromRefinement qi } res) (refinementQual (schemaText q.schema) q.name)
     Internal e => Internal e
     _ => Done (MkResolved (TyBuiltin TText) [] FromAttributeType)
   Missing => ice ("a checked refinement type not declared: " ++ q.name)
-resolve p t text bytes = resolveBase p t text bytes
+resolve p t facts = resolveBase p t facts
 
 -- Domains -------------------------------------------------------------------------------------------------------------
 
@@ -137,7 +196,7 @@ domainOf d =
   let p = declAt d
       q = declName d
   in
-    (andThen (userAt (p ++ [AtKey "name"]) q.name) (\u => andThen (resolveBase (p ++ [AtKey "base"]) (refinementBaseTy d) (refinementText d) NoByteBound) (\res =>
+    (andThen (userAt (p ++ [AtKey "name"]) q.name) (\u => andThen (resolveBase (p ++ [AtKey "base"]) (refinementBaseTy d) (refinementFacts d)) (\res =>
      andThen (refinementQual (schemaText q.schema) q.name) (\qi =>
       mapOutcome (\cs => MkDomainObj qi res.base cs)
         (traverseO (\(tag, pr) => mapOutcome (\t => MkNamedCheck (domainCheckIdent u t) pr) (user tag))
@@ -171,7 +230,7 @@ filling _ _ c Maintained = ice ("a maintained column of a base relation: " ++ co
 columnOf : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> UserName -> (c : Column s r) -> Outcome TableColumn
 columnOf render t c =
   let p = declAt r ++ [AtKey "definition", AtKey "attributes"] in
-  andThen (userAt p (columnName c)) (\cu => andThen (resolve {s} p (columnType c) (columnText c) (columnBytes c)) (\res =>
+  andThen (userAt p (columnName c)) (\cu => andThen (resolve {s} p (columnType c) (columnFacts c)) (\res =>
     let col = spell (UserColumn cu)
         nn  = notNullIdent t cu in
     andThen (traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t cu g) col res.origin pr) (user tag)) res.checks) (\cks =>

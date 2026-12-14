@@ -185,6 +185,18 @@ record CheckedText where
   patterns : List CheckedPattern
   bytes : ByteBound
 
+||| A byte string's checked facts: its byte bound and what its bytes must be (any bytes, or valid UTF-8).
+public export
+record CheckedBytea where
+  constructor MkCheckedBytea
+  bytes : ByteBound
+  content : ByteContent
+
+||| A type's own facts beyond its scalar type: a text's, a byte string's, or none (every other type, and a refinement
+||| type, whose facts are its declaration's).
+public export
+data TypeFacts = TextFacts CheckedText | ByteaFacts CheckedBytea | NoFacts
+
 --------------------------------------------------------------------------------
 -- The header record: every slot's identity, and the refinements a column's type and stamp domain name
 --------------------------------------------------------------------------------
@@ -195,7 +207,7 @@ record RefinementEntry where
   constructor MkRefinementEntry
   base : ScalarTy
   identity : Bool
-  text : Lookup CheckedText
+  facts : TypeFacts
 
 ||| The header: the slots of every kind with each declaration's identity, and the refinements, decided first so every
 ||| later entry is typed over them (no knot).
@@ -234,7 +246,7 @@ data RawRole : Header -> Nat -> Heading -> ScalarTy -> Type where
 record ColEntry (h : Header) (n : Nat) (st : Heading) (t : ScalarTy) where
   constructor MkColEntry
   bytes : ByteBound
-  text : Lookup CheckedText
+  facts : TypeFacts
   role : RawRole h n st t
 
 -- Every column's entry, in heading order, each indexed by its heading attribute's type.
@@ -526,11 +538,11 @@ export
 columnBytes : Column s r -> ByteBound
 columnBytes c = (entryAt c).bytes
 
-||| A column's own text facts (its declared text type's patterns and bound); Missing for any other type (a refinement
-||| type's text is its refinement's, refinementText).
+||| A column's own type facts: a text's patterns and bound, a byte string's bound and content, NoFacts for any other
+||| type (a refinement type's are its declaration's, refinementFacts).
 export
-columnText : Column s r -> Lookup CheckedText
-columnText c = (entryAt c).text
+columnFacts : Column s r -> TypeFacts
+columnFacts c = (entryAt c).facts
 
 refinementEntry : Decl s DeclRefinement -> RefinementEntry
 refinementEntry (MkDecl s DeclRefinement i) = index i s.header.refinements
@@ -924,8 +936,8 @@ refinementIdentity : Decl s DeclRefinement -> Bool
 refinementIdentity r = (refinementEntry r).identity
 
 export
-refinementText : Decl s DeclRefinement -> Lookup CheckedText
-refinementText r = (refinementEntry r).text
+refinementFacts : Decl s DeclRefinement -> TypeFacts
+refinementFacts r = (refinementEntry r).facts
 
 enumEntry : Decl s DeclEnumeration -> EnumEntry
 enumEntry (MkDecl s DeclEnumeration i) = index i s.enumerations
@@ -1245,10 +1257,10 @@ record Typed where
   constructor MkTyped
   ty : ScalarTy
   bytes : ByteBound
-  text : Lookup CheckedText
+  facts : TypeFacts
 
 plainTyped : ScalarTy -> Typed
-plainTyped t = MkTyped t NoByteBound Missing
+plainTyped t = MkTyped t NoByteBound NoFacts
 
 -- A declared type by its reference, refused at `p` when no declaration of the kind has the name.
 known : TypeNames -> JsonPath -> DeclKind -> Name -> Outcome Declared
@@ -1263,15 +1275,15 @@ typeOf _ _ (TypeNumeric PrecisionIntegral) = Done (plainTyped (TyNumeric Numeric
 typeOf _ _ (TypeNumeric (PrecisionFixed pr sc)) =
   Done (plainTyped (TyNumeric (NumericFixed (fromInteger (cast pr.value)) (fromInteger (cast sc.value)))))
 typeOf _ p t@(TypeText pats _) =
-  mapOutcome (\cs => let b = boundOfDesc t in MkTyped TyText b (Found (MkCheckedText cs b))) (checkedPatterns p pats)
+  mapOutcome (\cs => let b = boundOfDesc t in MkTyped TyText b (TextFacts (MkCheckedText cs b))) (checkedPatterns p pats)
 typeOf sc p (TypeRange e) = mapOutcome (\x => plainTyped (TyRange x.ty)) (typeOf sc (p ++ [AtKey "endpoint"]) e)
 typeOf _ _ (TypeVector d) = Done (plainTyped (TyVector (fromInteger (cast d.value))))
-typeOf _ _ t@(TypeBytea _ _) = Done (MkTyped TyBytea (boundOfDesc t) Missing)
+typeOf _ _ t@(TypeBytea _ c) = let b = boundOfDesc t in Done (MkTyped TyBytea b (ByteaFacts (MkCheckedBytea b c)))
 typeOf _ _ (TypeSearch c) = Done (plainTyped (TySearch c))
 typeOf sc p (TypeRefinement n) =
   mapOutcome (\d => MkTyped (TyRefinement (MkQualName d.dLayer n.text))
                             (case refinementNamed n.text sc.refinements of { Found r => boundOfDesc r.base; Missing => NoByteBound })
-                            Missing)
+                            NoFacts)
              (known sc p DeclRefinement n)
 typeOf sc p (TypeSum n) =
   closeWith (gathered (known sc p DeclSum n) <+> refusing [refuseAt p (NotImplemented "a sum-typed value")]) (Done (plainTyped TyBool))
@@ -1640,7 +1652,7 @@ colsOf : (h : Header) -> (n : Nat) -> (st : Heading) -> (as : List Attribute)
       -> ((a : Attribute) -> Outcome (Typed, RawRole h n st (attributeTy a))) -> Outcome (Cols h n st as)
 colsOf _ _ _ [] _ = Done ColsNil
 colsOf h n st (a :: as) f = case (f a, colsOf h n st as f) of
-  (Done (ty, role), Done rest) => Done (ColsCons (MkColEntry ty.bytes ty.text role) rest)
+  (Done (ty, role), Done rest) => Done (ColsCons (MkColEntry ty.bytes ty.facts role) rest)
   (x, y) => closeWith (gathered x <+> gathered y) (ice "a column refused with no refusal")
 
 -- A name's slot in a heading.
@@ -2111,7 +2123,7 @@ lockGroupOf sc (MkLayered _ p g) =
 
 refinementOf : TypeNames -> Layered RefinementDesc -> Outcome RefinementEntry
 refinementOf sc (MkLayered _ p r) =
-  mapOutcome (\t => MkRefinementEntry t.ty (baseIdentity r.base) t.text) (typeOf sc (p ++ [AtKey "base"]) r.base)
+  mapOutcome (\t => MkRefinementEntry t.ty (baseIdentity r.base) t.facts) (typeOf sc (p ++ [AtKey "base"]) r.base)
 
 -- A principal's claims, reads and updates resolved to their slots, each unknown one refused at its node.
 principalOf : (c : Counts) -> Declarations -> Layered PrincipalDesc -> Outcome (PrincipalEntry c)

@@ -158,6 +158,11 @@ main = do
     ["login", n] => case userName n of
       IsUserName u => traverse_ putStrLn (loginDdl u)
       _ => exitFailure
+    ["utf8-sql"] => case utf8Sql of
+      Done ss => traverse_ putStrLn ss
+      _ => do
+        putStrLn ("FAILED: the UTF-8 install does not build: " ++ explain utf8Objects)
+        exitFailure
     ["digest-sql"] => case digestSql of
       Done ss => traverse_ putStrLn ss
       _ => do
