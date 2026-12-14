@@ -1108,8 +1108,11 @@ export const watch = <I, Row, R extends string>(
 					}
 				})
 				/** Reads `keys` again: each row an upsert, each held key of them it does not answer a removal. */
-				const reread = (keys: ReadonlySet<string>) =>
+				const reread = (changed: ReadonlySet<string>) =>
 					Effect.gen(function* () {
+						const keys = yield* decoded(
+							() => new Set(Arr.map([...changed], (k) => program.keyOfCells(wire.record(k))))
+						)
 						const refreshParams = yield* encoded(refresh.encode({ input, keys: [...keys] }))
 						const fresh = yield* within(readRows(session, who, refresh.statement, refreshParams))
 						const rows = yield* decoded(() => Arr.map(fresh, (cells) => program.decode(cells)))

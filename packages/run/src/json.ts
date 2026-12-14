@@ -16,7 +16,7 @@ import {
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
-import { type Checked, checkedWithin, keyPart, refuse, refusing } from "#run/kit.ts"
+import { type Checked, checkedWithin, jsonTimestamp, keyPart, refuse, refusing } from "#run/kit.ts"
 import type { BidirectionalFrom, Edge, Encoded, PageOf, PageRequest } from "#run/program.ts"
 import * as wire from "#run/wire.ts"
 
@@ -128,7 +128,7 @@ const readerOf = (v: Checked): JsonCheck => {
 		},
 		timestamp: (json, path) => {
 			try {
-				return v.timestamp(wire.timestamp(stringOf(json, path)), path)
+				return v.timestamp(wire.utcTimestamp(stringOf(json, path)), path)
 			} catch {
 				return refuse(path, "a timestamp, YYYY-MM-DD HH:MM:SS[.ffffff]")
 			}
@@ -212,7 +212,7 @@ export const of = Object.freeze({
 	numericIntegral: (value: bigint): Json => jsonNumber(value.toString()),
 	bool: (value: boolean): Json => value,
 	date: (days: number): Json => keyPart.date(days),
-	timestamp: (micros: bigint): Json => keyPart.timestamp(micros),
+	timestamp: (micros: bigint): Json => jsonTimestamp(micros),
 	uuid: (value: string): Json => value,
 	inet: (value: string): Json => value,
 	cidr: (value: string): Json => value,

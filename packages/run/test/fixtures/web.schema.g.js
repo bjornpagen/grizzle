@@ -322,6 +322,7 @@ export const itemsLive = Object.freeze({
 	}),
 	decode: (cells) => Object.freeze({ id: text(cells[0]), title: text(cells[1]) }),
 	keyOf: (row) => wire.recordLiteral([row.id]),
+	keyOfCells: (cells) => wire.recordLiteral([text(cells[0])]),
 	live: Object.freeze({
 		relation: "qti.Item",
 		key: Object.freeze([0]),

@@ -258,8 +258,15 @@ export interface Watch<I, Row, R extends string> {
 	readonly snapshot: Prepared<I>
 	/** A row from its fields' texts (a row `snapshot` or `refresh` answers). */
 	readonly decode: (cells: Cells) => Row
-	/** A row's key text: `R.wire.recordLiteral` of its key columns' texts. */
+	/** A row's key text: `R.wire.recordLiteral` of its key columns' canonical texts (`R.kit.keyPart`). */
 	readonly keyOf: (row: Row) => string
+	/**
+	 * The key text of a change, from its key columns' texts as the leader's stream sent them (in `live.key` order, in
+	 * whatever form the walsender's session printed them): each decoded by its type and printed as `keyOf` prints a
+	 * row's, so a key compares as its typed value, never as the server's text (a timestamp at `-06` or with its
+	 * fraction trimmed is the same key as the row's).
+	 */
+	readonly keyOfCells: (cells: Cells) => string
 	readonly live: LiveSpec<I>
 }
 

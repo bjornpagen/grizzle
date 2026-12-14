@@ -7,6 +7,7 @@
  * format (docs, COPY, "Binary Format"). A reader throws WireUnreadable only on text the server cannot have sent for the
  * type, which the runtime reports as a defect.
  */
+import { regex } from "arkregex"
 import { Array as Arr, Data, Number as Num, Option, String as Str } from "effect"
 
 /** Bytes a reader cannot have been sent for its type: a defect of the generated module or of the server. */
@@ -166,18 +167,53 @@ export const date = (cell: string): number =>
 	Number(daysFromCivil(fieldOf(cell, 0, 4), fieldOf(cell, 5, 2), fieldOf(cell, 8, 2)))
 
 /**
- * A `timestamp` (ISO, `YYYY-MM-DD HH:MM:SS[.ffffff]`, no time zone) as microseconds since the Unix epoch: grizzle's
- * transaction-time timestamps.
+ * PostgreSQL's ISO output has fractional seconds, then a UTC offset (which can itself include seconds), then the era.
+ * A JSON timestamp omits the offset and always names UTC.
  */
-export const timestamp = (cell: string): bigint => {
-	const days = daysFromCivil(fieldOf(cell, 0, 4), fieldOf(cell, 5, 2), fieldOf(cell, 8, 2))
-	const seconds = fieldOf(cell, 11, 2) * 3600n + fieldOf(cell, 14, 2) * 60n + fieldOf(cell, 17, 2)
-	const fraction = cell.length > 19 ? Str.padEnd(6, "0")(Str.slice(20)(cell)) : "0"
-	if (!isDigits(fraction)) {
+const timestampText = regex(
+	"^(\\d{4,6})-(\\d{2})-(\\d{2}) (\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,6}))?(?:([+-])(\\d{2})(?::(\\d{2})(?::(\\d{2}))?)?)?( BC)?$"
+)
+
+const secondsOf = (hours: string, minutes: string, seconds: string): bigint =>
+	(BigInt(hours) * 60n + BigInt(minutes)) * 60n + BigInt(seconds)
+
+const timestampOf = (cell: string, source: "PostgreSQL" | "JSON"): bigint => {
+	const read = timestampText.exec(cell)
+	if (read === null) {
 		throw unreadable(`not an ISO timestamp: ${cell}`)
 	}
-	return (days * 86_400n + seconds) * 1_000_000n + BigInt(fraction)
+	const [, y, m, d, h, min, s, fraction = "", sign, zh = "0", zm = "0", zs = "0", era] = read
+	const year = era === " BC" ? 1n - BigInt(y) : BigInt(y)
+	const month = BigInt(m)
+	const days = daysFromCivil(year, month, BigInt(d))
+	if (
+		(source === "JSON" && sign !== undefined) ||
+		BigInt(y) === 0n ||
+		m < "01" ||
+		m > "12" ||
+		d < "01" ||
+		(d > "28" && days >= daysFromCivil(year, month + 1n, 1n)) ||
+		h > "23" ||
+		min > "59" ||
+		s > "59" ||
+		zh > "23" ||
+		zm > "59" ||
+		zs > "59"
+	) {
+		throw unreadable(`not an ISO timestamp: ${cell}`)
+	}
+	const offset = secondsOf(zh, zm, zs) * (sign === "-" ? -1n : 1n)
+	return (
+		(days * 86_400n + secondsOf(h, min, s) - offset) * 1_000_000n +
+		BigInt(Str.padEnd(6, "0")(fraction))
+	)
 }
+
+/** A finite PostgreSQL timestamp as microseconds since the Unix epoch. PostgreSQL's 1 BC is civil year zero. */
+export const timestamp = (cell: string): bigint => timestampOf(cell, "PostgreSQL")
+
+/** A JSON timestamp has no time zone. */
+export const utcTimestamp = (cell: string): bigint => timestampOf(cell, "JSON")
 
 /**
  * The items of a composite's or an array's text form between `open` and `close`, split at its outermost commas, each

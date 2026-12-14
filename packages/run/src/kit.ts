@@ -113,18 +113,23 @@ const civil = (days: bigint): readonly [bigint, bigint, bigint] => {
 
 const padded = (n: bigint, width: number): string => Str.padStart(width, "0")(n.toString())
 
-const dateOf = (days: bigint): string => {
-	const [year, month, day] = civil(days)
-	return `${padded(year, 4)}-${padded(month, 2)}-${padded(day, 2)}`
-}
+const dateText = (year: bigint, month: bigint, day: bigint): string =>
+	`${padded(year, 4)}-${padded(month, 2)}-${padded(day, 2)}`
 
-/** Microseconds since the Unix epoch as `YYYY-MM-DD HH:MM:SS.ffffff` (UTC, no time zone). */
-const isoOf = (micros: bigint): string => {
+const dateOf = (days: bigint): string => dateText(...civil(days))
+
+/** SQL parameters and cursor parts state UTC explicitly, independent of the session's TimeZone. JSON omits it. */
+const isoOf = (micros: bigint, zone: "+00" | ""): string => {
 	const days = (micros >= 0n ? micros : micros - microsPerDay + 1n) / microsPerDay
 	const inDay = micros - days * microsPerDay
 	const seconds = inDay / 1_000_000n
-	return `${dateOf(days)} ${padded(seconds / 3600n, 2)}:${padded((seconds / 60n) % 60n, 2)}:${padded(seconds % 60n, 2)}.${padded(inDay % 1_000_000n, 6)}`
+	const [year, month, day] = civil(days)
+	const date = dateText(year > 0n ? year : 1n - year, month, day)
+	return `${date} ${padded(seconds / 3600n, 2)}:${padded((seconds / 60n) % 60n, 2)}:${padded(seconds % 60n, 2)}.${padded(inDay % 1_000_000n, 6)}${zone}${year > 0n ? "" : " BC"}`
 }
+
+/** A JSON timestamp is UTC without an offset. */
+export const jsonTimestamp = (micros: bigint): string => isoOf(micros, "")
 
 const floatText = (value: number): string =>
 	Number.isNaN(value)
@@ -159,7 +164,7 @@ export const keyPart = Object.freeze({
 	numericIntegral: (value: bigint): string => value.toString(),
 	bool: (value: boolean): string => (value ? "t" : "f"),
 	date: (days: number): string => dateOf(BigInt(days)),
-	timestamp: isoOf,
+	timestamp: (value: bigint): string => isoOf(value, "+00"),
 	uuid: (value: string): string => value,
 	inet: (value: string): string => value,
 	cidr: (value: string): string => value,
