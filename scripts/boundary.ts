@@ -18,8 +18,18 @@
  * Prints one line a check and exits non-zero on the first failure, naming it.
  */
 import { execFileSync } from "node:child_process"
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempDisposableSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync
+} from "node:fs"
 import { stripTypeScriptTypes } from "node:module"
+import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { HARDENED_FLAGS } from "@bjornpagen/testing/runner"
 
@@ -35,11 +45,46 @@ const version = "0.0.0-boundary"
 const report = (line: string): void => {
 	process.stdout.write(`boundary: ${line}\n`)
 }
+/**
+ * The environment every child runs with: the caller's, less whatever could make Node, tsc or pnpm resolve a package from
+ * outside the consumer (NODE_OPTIONS' preloaded hooks and conditions, NODE_PATH's folders, npm and pnpm configuration that
+ * hoists or relocates packages).
+ */
+const childEnv: NodeJS.ProcessEnv = Object.fromEntries(
+	Object.entries(process.env).filter(
+		([key]) =>
+			key !== "NODE_OPTIONS" &&
+			key !== "NODE_PATH" &&
+			!key.toLowerCase().startsWith("npm_config_") &&
+			!key.toLowerCase().startsWith("pnpm_")
+	)
+)
 const run = (command: string, args: ReadonlyArray<string>, cwd: string): string =>
-	execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] })
+	execFileSync(command, args, {
+		cwd,
+		env: childEnv,
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "inherit"]
+	})
 
 rmSync(work, { recursive: true, force: true })
-const consumer = join(work, "consumer")
+
+/**
+ * The consumer, outside every directory an ancestor search could reach a package from: Node and tsc search ancestors'
+ * node_modules, so a consumer inside the checkout (or under any directory holding node_modules) would silently resolve
+ * the workspace's own packages once the packed ones are removed. It is a fresh temporary directory, refused
+ * when any ancestor holds node_modules (set TMPDIR elsewhere), and removed when the check ends.
+ */
+using scratch = mkdtempDisposableSync(join(tmpdir(), "grizzle-boundary-"))
+const consumer = realpathSync(scratch.path)
+for (let dir = dirname(consumer); ; dir = dirname(dir)) {
+	if (existsSync(join(dir, "node_modules"))) {
+		throw new Error(`boundary: set TMPDIR outside ${dir} to isolate the consumer`)
+	}
+	if (dirname(dir) === dir) {
+		break
+	}
+}
 mkdirSync(join(consumer, "ts"), { recursive: true })
 mkdirSync(join(consumer, "js"), { recursive: true })
 
@@ -164,12 +209,43 @@ process.stdout.write(run("node", [...HARDENED_FLAGS, "surface.mjs"], consumer))
 process.stdout.write(run("node", [...HARDENED_FLAGS, "consumer.mjs"], consumer))
 report("the consumer's run holds")
 
-rmSync(join(consumer, "node_modules/@bjornpagen"), { recursive: true, force: true })
-for (const entry of readdirSync(join(consumer, "node_modules/.pnpm"))) {
-	if (entry.startsWith("@bjornpagen+")) {
-		rmSync(join(consumer, "node_modules/.pnpm", entry), { recursive: true, force: true })
-	}
+/**
+ * The erased consumer: a second empty project that never held a grizzle package, its dependencies only what an app
+ * supplies (Effect, pg, Node's types), the same generated module and cases copied in. Its run and its type check must
+ * hold there, so nothing of grizzle's is reachable however a package manager hoists or links what it once installed.
+ */
+using erasedScratch = mkdtempDisposableSync(join(tmpdir(), "grizzle-boundary-erased-"))
+const erased = realpathSync(erasedScratch.path)
+mkdirSync(join(erased, "ts"), { recursive: true })
+mkdirSync(join(erased, "js"), { recursive: true })
+writeFileSync(
+	join(erased, "package.json"),
+	JSON.stringify({
+		name: "boundary-erased",
+		private: true,
+		type: "module",
+		dependencies: {
+			effect: installed("effect"),
+			pg: installed("pg"),
+			"@types/node": installed("@types/node")
+		}
+	})
+)
+writeFileSync(join(erased, "pnpm-workspace.yaml"), "packages: []\n")
+run("pnpm", ["install", "--prefer-offline"], erased)
+for (const file of [
+	"ts/boundary.schema.g.ts",
+	"ts/transport.g.d.ts",
+	"js/boundary.schema.g.js",
+	"js/boundary.schema.g.d.ts",
+	"consumer.mjs",
+	"tsconfig.json"
+]) {
+	copyFileSync(join(consumer, file), join(erased, file))
 }
-report("removed every @bjornpagen package from the consumer's node_modules")
-process.stdout.write(run("node", [...HARDENED_FLAGS, "consumer.mjs"], consumer))
-report("the erased run holds: the generated module needs no grizzle package")
+report(
+	"installed an empty project of Effect, pg and Node's types alone, the generated module beside it"
+)
+process.stdout.write(run("node", [...HARDENED_FLAGS, "consumer.mjs"], erased))
+run(join(root, "node_modules/.bin/tsc"), ["-p", "tsconfig.json"], erased)
+report("the erased run and type check hold: the generated module needs no grizzle package")
