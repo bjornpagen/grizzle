@@ -46,6 +46,7 @@ import Grizzle.Scalar.Sql
 import Grizzle.Desc.History
 import Grizzle.Check.Codebook
 import Grizzle.Logical.Sql
+import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Check.Program

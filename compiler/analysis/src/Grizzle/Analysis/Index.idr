@@ -29,6 +29,7 @@ import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
 import Grizzle.Check.Schema
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
 

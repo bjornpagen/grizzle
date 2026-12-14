@@ -12,6 +12,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
 import Grizzle.Check.Schema

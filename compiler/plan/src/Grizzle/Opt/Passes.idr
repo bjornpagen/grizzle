@@ -22,6 +22,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Analysis.Bounds

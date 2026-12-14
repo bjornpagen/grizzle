@@ -28,6 +28,7 @@ import Grizzle.Check.Schema.Derived
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 
 %default total

@@ -24,6 +24,7 @@ import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
+import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue

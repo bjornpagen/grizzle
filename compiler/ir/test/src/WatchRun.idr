@@ -15,6 +15,7 @@ import Grizzle.Desc.Decode
 import Grizzle.Json
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Installation
+import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel

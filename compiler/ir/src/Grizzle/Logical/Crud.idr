@@ -15,6 +15,7 @@ import Grizzle.Check.Catalogue
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
+import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 
 %default total

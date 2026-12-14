@@ -36,6 +36,7 @@ import Grizzle.Check.Program
 import Grizzle.Logical.Claim
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
+import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
 import Grizzle.Analysis.Index

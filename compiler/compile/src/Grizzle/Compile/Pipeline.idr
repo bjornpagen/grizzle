@@ -29,6 +29,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
 import Grizzle.Check.Installation
 import Grizzle.Check.Access
+import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Emit.Admin
 import Grizzle.Emit.Dts
