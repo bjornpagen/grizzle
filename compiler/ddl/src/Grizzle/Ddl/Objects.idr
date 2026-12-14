@@ -202,9 +202,9 @@ constraintsOf cs tc q t tq =
     go (InclusionOut k _ _ :: rest) = case findFirst (\i => i.path == k) (resolvedInclusions cs) of
       Found i => case i.enforcement of
         Immediate => foreignKey i rest
-        -- No native key can reference a non-key target (42830): a constraint check probes an index at commit (not built).
-        AtCommit  => mapOutcome snd (both (andThen (constraintPath cs k) (\p => the (Outcome ()) (notYet p
-                       ("an inclusion dependency onto a non-key target, checked at commit: " ++ k.declName.name)))) (go rest))
+        -- No native key can reference a non-key target (42830): the write functions that can break it probe it at
+        -- commit (Plan.Catalogue's commit-time probes, over the index the installation's plan holds), so no object.
+        AtCommit  => go rest
       Missing => ice ("an inclusion dependency the checker did not resolve: " ++ k.declName.name)
     go (InclusionIn _ _ _ _ :: rest)   = go rest
     go (DenseSequenceOf _ _ :: rest)    = ice "a dense sequence reached DDL (Check.Schema refuses it)"
