@@ -1833,8 +1833,8 @@ claimsEntryOf tn (MkLayered layer p d) =
     originOf SourceAttested = FromAttested
 
 -- The typer's resolver at check time, over the descriptions' types: every name it resolves is one the header declared.
-checkResolver : TypeNames -> List (Layered SumTypeDesc) -> List (Layered FnDesc) -> TypeResolver
-checkResolver tn sums fns = MkTypeResolver scalar entry function
+checkResolver : TypeNames -> List (Layered SumTypeDesc) -> List (Layered FnDesc) -> List (Layered RelationDesc) -> TypeResolver
+checkResolver tn sums fns rels = MkTypeResolver scalar entry function constant
   where
     scalar : TypeDesc -> Outcome ScalarTy
     scalar t = mapOutcome (.ty) (typeOf tn [] t)
@@ -1871,6 +1871,37 @@ checkResolver tn sums fns = MkTypeResolver scalar entry function
               HeadingOk h => Found (MkFunctionSig args (ReturnsRows h))
               AttributeTwice _ => Missing
             Missing => Missing
+
+    -- a constant: a derived relation of a values body, its heading typed, its key the heading's slots, its tuples
+    -- literal rows of the heading
+    constant : Name -> ConstantOf
+    constant n = case findFirst (\x => x.lDesc.name.text == n.text) rels of
+      Missing => Undeclared
+      Found x => let q = MkQualName x.lLayer n.text in case x.lDesc.definition of
+        DefinitionDerived _ _ (RelValues hd tuples) => case typedAttrs (neToList hd) of
+          Found as => case mkHeading q (map (\(a, t) => MkAttribute a t) as) of
+            HeadingOk h => case (slotsOf h (definedKey x.lDesc), rowsOf (attributes h) tuples) of
+              (Found ks, Found rows) => IsConstant (MkConstantEntry h ks rows)
+              _ => NotConstant q
+            AttributeTwice _ => NotConstant q
+          Missing => NotConstant q
+        _ => NotConstant q
+      where
+        rowsOf : (fs : List Attribute) -> List (List ValueDesc) -> Lookup (List (LitRow fs))
+        rowsOf _ [] = Found []
+        rowsOf fs (t :: ts) = case (litRowOf fs t, rowsOf fs ts) of
+          (Done r, Found rs) => Found (r :: rs)
+          _ => Missing
+        slotsOf : (h : Heading) -> NonEmpty Name -> Lookup (NonEmpty (Fin (length (attributes h))))
+        slotsOf h (MkNonEmpty k ks) = case (slotNamed (attributes h) k, rest ks) of
+          (Found j, Found js) => Found (MkNonEmpty j js)
+          _ => Missing
+          where
+            rest : List Name -> Lookup (List (Fin (length (attributes h))))
+            rest [] = Found []
+            rest (y :: ys) = case (slotNamed (attributes h) y, rest ys) of
+              (Found j, Found js) => Found (j :: js)
+              _ => Missing
 
 -- A relation's keys as heading positions, primary first: its primary key, then each key its layer declares on it.
 keysAt : Heading -> NonEmpty Name -> List ConstraintDesc -> String -> Lookup (NonEmpty (NonEmpty Nat))
@@ -2953,7 +2984,7 @@ checkSchema input =
       counts = countsOf nm
       refs = map (.lDesc) lRefs
       sc = MkTypeNames ds refs lEnums
-      refinementEntries = map (refinementOf sc (checkResolver sc lSums lFns)) lRefs
+      refinementEntries = map (refinementOf sc (checkResolver sc lSums lFns lRels)) lRefs
       sums = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a sum type")) []))) lSums
       claims = map (claimsEntryOf sc) lClaims
       groups = map (lockGroupOf sc) lGroups
@@ -2963,7 +2994,7 @@ checkSchema input =
               ++ (case rootName of { Found _ => []; Missing => userNameAt [AtKey "root"] d.root.text })
   in andThen (andThen (outcomes refinementEntries) (vectOfLength counts.nRefinements)) (\rv =>
      let h = MkHeader counts (namesOf nm) rv
-         cx = MkCtx sc lGroups (checkResolver sc lSums lFns) lCons
+         cx = MkCtx sc lGroups (checkResolver sc lSums lFns lRels) lCons
          principals = map (principalOf h.counts ds) lPrincipals
          logins = map (loginOf h.counts ds) lLogins
          psqls = map (psqlLoginOf h.counts ds) lPsqls

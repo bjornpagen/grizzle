@@ -183,6 +183,17 @@ data ConflictSelectReason : Type where
 public export
 data CaseArmFault = UnknownArm String | RepeatedArm String | MissingArms (NonEmpty String)
 
+||| Why a program's lookup in a constant relation is refused: the relation it names is no constant (a derived relation
+||| of a values body), its key is stated by another count of terms than the constant's key has attributes, or (for
+||| `constantAt`, which yields the attribute of the one tuple of its key) the checker cannot prove a tuple of that key
+||| is held: a literal key no tuple holds, or a key bound by neither literals nor one atom over the constant itself.
+public export
+data ConstantFault : Type where
+  NotAConstant : ConstantFault
+  KeyArity : (expected : Nat) -> (stated : Nat) -> ConstantFault
+  KeyAbsent : ConstantFault
+  KeyUnproved : ConstantFault
+
 public export
 data RowForeign : Type where
   ReadsParameter : RowForeign
@@ -499,6 +510,8 @@ data RefusalKind : Type where
   RangeEndpointUnranged : (endpoint : TypeSpelling) -> RefusalKind
   ||| A case over a sum type whose arms are not exactly the sum's, each once.
   CaseArmsMismatch : (sum : QualName) -> (fault : CaseArmFault) -> RefusalKind
+  ||| A program's `constantAt` or `constantHas` over the relation it names, refused as the fault says.
+  ConstantLookup : (relation : QualName) -> (fault : ConstantFault) -> RefusalKind
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
@@ -645,6 +658,7 @@ data RefusalTag : Type where
   TagOverlapNotRange : RefusalTag
   TagRangeEndpointUnranged : RefusalTag
   TagCaseArmsMismatch : RefusalTag
+  TagConstantLookup : RefusalTag
   TagPositionRefused : RefusalTag
   TagPatternTooCostly : RefusalTag
   TagTransactionTimeNotTimestamp : RefusalTag
@@ -744,6 +758,7 @@ tagCode TagRangeOverNonInterval = MkBelow32 231 Refl
 tagCode TagOverlapNotRange = MkBelow32 232 Refl
 tagCode TagRangeEndpointUnranged = MkBelow32 233 Refl
 tagCode TagCaseArmsMismatch = MkBelow32 234 Refl
+tagCode TagConstantLookup = MkBelow32 235 Refl
 tagCode TagPositionRefused = MkBelow32 214 Refl
 tagCode TagPatternTooCostly = MkBelow32 215 Refl
 tagCode TagTransactionTimeNotTimestamp = MkBelow32 216 Refl
@@ -848,6 +863,7 @@ codeOwner 231 = OwnedBy TagRangeOverNonInterval
 codeOwner 232 = OwnedBy TagOverlapNotRange
 codeOwner 233 = OwnedBy TagRangeEndpointUnranged
 codeOwner 234 = OwnedBy TagCaseArmsMismatch
+codeOwner 235 = OwnedBy TagConstantLookup
 codeOwner 214 = OwnedBy TagPositionRefused
 codeOwner 215 = OwnedBy TagPatternTooCostly
 codeOwner 216 = OwnedBy TagTransactionTimeNotTimestamp
@@ -948,6 +964,7 @@ codesDistinct TagRangeOverNonInterval = Refl
 codesDistinct TagOverlapNotRange = Refl
 codesDistinct TagRangeEndpointUnranged = Refl
 codesDistinct TagCaseArmsMismatch = Refl
+codesDistinct TagConstantLookup = Refl
 codesDistinct TagPositionRefused = Refl
 codesDistinct TagPatternTooCostly = Refl
 codesDistinct TagTransactionTimeNotTimestamp = Refl
@@ -1051,6 +1068,7 @@ outsideCliBand TagRangeOverNonInterval = Refl
 outsideCliBand TagOverlapNotRange = Refl
 outsideCliBand TagRangeEndpointUnranged = Refl
 outsideCliBand TagCaseArmsMismatch = Refl
+outsideCliBand TagConstantLookup = Refl
 outsideCliBand TagPositionRefused = Refl
 outsideCliBand TagPatternTooCostly = Refl
 outsideCliBand TagTransactionTimeNotTimestamp = Refl
@@ -1151,6 +1169,7 @@ refusalTag (RangeOverNonInterval _) = TagRangeOverNonInterval
 refusalTag (OverlapNotRange _ _) = TagOverlapNotRange
 refusalTag (RangeEndpointUnranged _) = TagRangeEndpointUnranged
 refusalTag (CaseArmsMismatch _ _) = TagCaseArmsMismatch
+refusalTag (ConstantLookup _ _) = TagConstantLookup
 refusalTag (PatternTooCostly _ _) = TagPatternTooCostly
 refusalTag (TransactionTimeNotTimestamp _ _) = TagTransactionTimeNotTimestamp
 refusalTag (StampNotMicros _ _) = TagStampNotMicros

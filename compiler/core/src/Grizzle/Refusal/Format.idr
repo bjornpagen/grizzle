@@ -379,6 +379,15 @@ formatRefusalKind (CaseArmsMismatch s (RepeatedArm a)) =
 formatRefusalKind (CaseArmsMismatch s (MissingArms as)) =
   "the case over " ++ qual s ++ " names no arm for " ++ joinWith ", " (map quoted (neToList as))
     ++ "; name every arm, so no value takes another arm's"
+formatRefusalKind (ConstantLookup r NotAConstant) =
+  qual r ++ " is no constant relation; constantAt and constantHas read a relation of constant tuples (g.constant)"
+formatRefusalKind (ConstantLookup r (KeyArity k n)) =
+  "the lookup in " ++ qual r ++ " states " ++ show n ++ " key terms; its key has " ++ show k ++ " attributes"
+formatRefusalKind (ConstantLookup r KeyAbsent) =
+  "no tuple of " ++ qual r ++ " holds this key, so constantAt has no attribute to yield; test it with constantHas"
+formatRefusalKind (ConstantLookup r KeyUnproved) =
+  "constantAt in " ++ qual r ++ " yields the attribute of its key's tuple only where the key is proved held: a literal"
+    ++ " key a tuple holds, or the key attributes of one atom over " ++ qual r ++ "; test any other key with constantHas"
 formatRefusalKind (OverlapNotRange r a) =
   "the overlap term " ++ quoted a ++ " of " ++ qual r ++ " reads an attribute that is no range; only a range's values overlap"
 formatRefusalKind (RangeOverNonInterval r) =

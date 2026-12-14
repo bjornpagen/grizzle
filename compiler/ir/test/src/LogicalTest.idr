@@ -18,6 +18,7 @@ import Data.List1
 import Data.String
 import System
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Scalar.Registry
@@ -312,7 +313,7 @@ sumRow : Heading
 sumRow = MkHeading (qual "R") [MkAttribute "s" (TySum sumQ)] Refl
 
 sumResolver : TypeResolver
-sumResolver = MkTypeResolver scalar entry (\_ => Missing)
+sumResolver = MkTypeResolver scalar entry (\_ => Missing) (\_ => Undeclared)
   where
     scalar : TypeDesc -> Outcome ScalarTy
     scalar (TypeScalar ScalarInt8) = Done TyInt8
@@ -345,9 +346,73 @@ caseCases =
   , ("a case naming an arm twice is refused GZ0234", casesOver ["a", "a", "b"] == "GZ0234")
   , ("a case naming an arm the sum has not is refused GZ0234", casesOver ["a", "b", "c"] == "GZ0234") ]
 
+-- A constant Test.Rates (code text, rate int8) keyed by code, of the tuples (EUR, 2) and (USD, 1), and Test.Other of
+-- the same heading, which is no constant; a program reads them under one atom, over the relation `atom` names.
+ratesQ : QualName
+ratesQ = qual "Rates"
+
+ratesOver : QualName -> Heading
+ratesOver q = MkHeading q [MkAttribute "code" TyText, MkAttribute "rate" TyInt8] Refl
+
+constantResolver : TypeResolver
+constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constant
+  where
+    scalar : TypeDesc -> Outcome ScalarTy
+    scalar (TypeScalar ScalarInt8) = Done TyInt8
+    scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellTy TyInt8))))
+    constant : Name -> ConstantOf
+    constant n = if n.text == ratesQ.name
+      then IsConstant (MkConstantEntry (ratesOver ratesQ) (MkNonEmpty FZ [])
+             [LitCons (LitText "EUR") (LitCons (LitTyped "2") LitNil), LitCons (LitText "USD") (LitCons (LitTyped "1") LitNil)])
+      else if n.text == "Other" then NotConstant (qual "Other") else Undeclared
+
+-- A program term over one atom of `atom`, with the text parameter `p`: the refusal codes, "admitted" with what it
+-- types to (a literal's text, a column, or another term), or the internal error.
+inProgram : QualName -> ExprDesc -> String
+inProgram atom x =
+  let faults = MkTermFaults (\a => UnknownAttribute atom a NoNearest) (TupleNotRowLocal (qual "C"))
+      env = MkTermEnv (InProgram ReadsNoClaim) constantResolver faults "Test" (RegionAtoms 1 0 [ratesOver atom])
+              Missing Missing Missing (singletonMap "p" TyText) emptyMap [] in
+  case inferRaw env [ratesOver atom] x of
+    Done (Typed (MkAnyExpr _ (ELit _ (LitTyped t)))) => "literal " ++ t
+    Done (Typed (MkAnyExpr _ (ECol _ _))) => "column"
+    Done (Typed (MkAnyExpr TyBool _)) => "boolean"
+    Done _ => "admitted"
+    Refused rs => joinBy " " (map refusalCode (neToList rs))
+    Internal e => "internal: " ++ formatIce e
+
+lit : String -> ExprDesc
+lit = ExprLiteral . ValueText
+
+-- constantAt yields the attribute of its key's tuple only where the key is proved held (a literal key a tuple holds,
+-- or the key attributes of an atom over the constant itself), refused GZ0235 otherwise; constantHas needs no proof.
+constantCases : List (String, Bool)
+constantCases =
+  [ ("constantAt by a literal key a tuple holds is that tuple's attribute",
+      inProgram ratesQ (ExprConstantAt (nameOf "Rates") (nameOf "rate") (MkNonEmpty (lit "EUR") [])) == "literal 2")
+  , ("constantAt by a literal key no tuple holds is refused GZ0235",
+      inProgram ratesQ (ExprConstantAt (nameOf "Rates") (nameOf "rate") (MkNonEmpty (lit "GBP") [])) == "GZ0235")
+  , ("constantAt by a parameter is refused GZ0235 (the key is not proved held)",
+      inProgram ratesQ (ExprConstantAt (nameOf "Rates") (nameOf "rate") (MkNonEmpty (ExprParam (nameOf "p")) [])) == "GZ0235")
+  , ("constantAt by the key of an atom over the constant reads that atom's attribute",
+      inProgram ratesQ (ExprConstantAt (nameOf "Rates") (nameOf "rate") (MkNonEmpty (ExprAttribute 0 (nameOf "code")) [])) == "column")
+  , ("constantAt by the key of an atom over another relation is refused GZ0235",
+      inProgram (qual "Other") (ExprConstantAt (nameOf "Rates") (nameOf "rate") (MkNonEmpty (ExprAttribute 0 (nameOf "code")) [])) == "GZ0235")
+  , ("constantAt of an attribute the constant has not is refused GZ0103",
+      inProgram ratesQ (ExprConstantAt (nameOf "Rates") (nameOf "fee") (MkNonEmpty (lit "EUR") [])) == "GZ0103")
+  , ("constantHas of no declared relation is refused GZ0105",
+      inProgram ratesQ (ExprConstantHas (nameOf "Nowhere") (MkNonEmpty (lit "EUR") [])) == "GZ0105")
+  , ("constantHas by a parameter is a boolean",
+      inProgram ratesQ (ExprConstantHas (nameOf "Rates") (MkNonEmpty (ExprParam (nameOf "p")) [])) == "boolean")
+  , ("constantHas by more key terms than the key has is refused GZ0235",
+      inProgram ratesQ (ExprConstantHas (nameOf "Rates") (MkNonEmpty (lit "EUR") [lit "x"])) == "GZ0235")
+  , ("constantHas of a relation that is no constant is refused GZ0235",
+      inProgram ratesQ (ExprConstantHas (nameOf "Other") (MkNonEmpty (lit "EUR") [])) == "GZ0235") ]
+
 computeFailures : List Failure
 computeFailures = concatMap (\(label, ok) => failIf (not ok) "resolveCompute" label) (computeCases ++ domainCases ++ rangeCases)
                    ++ concatMap (\(label, ok) => failIf (not ok) "cases" label) caseCases
+                   ++ concatMap (\(label, ok) => failIf (not ok) "constants" label) constantCases
 
 main : IO ()
 main = do

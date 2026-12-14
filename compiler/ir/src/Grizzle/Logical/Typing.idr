@@ -6,6 +6,7 @@ module Grizzle.Logical.Typing
 
 import Data.List
 import Data.List1
+import Data.Fin
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -40,6 +41,22 @@ data TypeEntry : Type where
   EnumType : SchemaName -> OrderState -> TypeEntry
   SumType : SchemaName -> List (String, List (String, ScalarTy)) -> TypeEntry
 
+||| A constant relation (a derived relation of a values body) as a program's lookup reads it: its heading, its key's
+||| attributes in their stated order (each a slot of the heading, the derived check proved), and its tuples, each a
+||| literal row of the heading.
+public export
+record ConstantEntry where
+  constructor MkConstantEntry
+  heading : Heading
+  key : NonEmpty (Fin (length (attributes heading)))
+  tuples : List (LitRow (attributes heading))
+
+||| What a relation name is to a constant lookup: a constant, a declared relation that is no constant, or no
+||| declared relation.
+public export
+data ConstantOf = IsConstant ConstantEntry | NotConstant QualName | Undeclared
+
+
 ||| What the typer asks of the schema it types against: supplied by the checker (Check.Catalogue), never a walk of
 ||| the description. Every name resolved here is one the checker declared.
 public export
@@ -51,6 +68,8 @@ record TypeResolver where
   typeEntry : String -> Lookup TypeEntry
   ||| A declared function by its name.
   functionOf : String -> Lookup FunctionSig
+  ||| A relation name as a constant lookup reads it.
+  constantOf : Name -> ConstantOf
 
 ||| What a term's leaves read: the rule's atoms (attribute positions), the parent row of a nested relation, the
 ||| checked row (ExprField, ExprRow), a refinement's checked value (ExprValue), the parameters by name, and where a
@@ -607,40 +626,127 @@ argTypes cat ts = map one ts
       Found t => t
       Missing => defaultTy cat v
 
--- A case subject's sum and its declared arms' tags, in the sum's order.
-sumArms : TermEnv -> ScalarTy -> Outcome (QualName, List String)
-sumArms env (TySum q) = case env.resolver.typeEntry (qualText q) of
-  Found (SumType _ arms) => Done (q, map fst arms)
+-- The case's arms over its subject's sum, each the sum's arm once, in the sum's order; else each unknown and repeated
+-- arm refused at its node, and the missing ones at the case's.
+exactArms : TermEnv -> TermEnv -> ScalarTy -> List (CaseArmDesc, Term ctx) -> Outcome (List (CaseArmDesc, Term ctx))
+exactArms env armsEnv (TySum q) arms = case env.resolver.typeEntry (qualText q) of
+  Found (SumType _ sumArms) =>
+    let declared = map fst sumArms
+        tags = map (\(MkCaseArm tag _, _) => tag.text) arms
+        indexed = zip [0 .. length tags] tags
+        unknown = concatMap (\(i, tag) => if elem tag declared then [] else [atArm i (UnknownArm tag)]) indexed
+        repeated = concatMap (\(i, tag) => if elem tag (take i tags) then [atArm i (RepeatedArm tag)] else []) indexed
+        missing = case filter (\d => not (elem d tags)) declared of
+          [] => []
+          (m :: ms) => [MkRefusal (InDescription env.at) (CaseArmsMismatch q (MissingArms (MkNonEmpty m ms)))]
+    in case unknown ++ repeated ++ missing of
+         (r :: rs) => Refused (MkNonEmpty r rs)
+         [] => Done (concatMap (\d => filter (\(MkCaseArm tag _, _) => tag.text == d) arms) declared)
   _ => ice (Missed (LookupDecl (MkDeclPath DeclSum q)))
-sumArms _ t = ice (Mistyping (NotSum (spellTy t)))
-
--- The case's arms, each the sum's arm once, in the sum's order; else each unknown and repeated arm refused at its
--- node, and the missing ones at the case's.
-exactArms : TermEnv -> TermEnv -> QualName -> List String -> List (String, Term ctx) -> Outcome (List (String, Term ctx))
-exactArms env armsEnv q declared arms =
-  let indexed = zip [0 .. length arms] arms
-      unknown = concatMap (\(i, (tag, _)) => if elem tag declared then [] else [atArm i (UnknownArm tag)]) indexed
-      repeated = concatMap (\(i, (tag, _)) => if elem tag (map fst (take i arms)) then [atArm i (RepeatedArm tag)] else []) indexed
-      missing = case filter (\d => not (elem d (map fst arms))) declared of
-        [] => []
-        (m :: ms) => [MkRefusal (InDescription env.at) (CaseArmsMismatch q (MissingArms (MkNonEmpty m ms)))]
-  in case unknown ++ repeated ++ missing of
-       (r :: rs) => Refused (MkNonEmpty r rs)
-       [] => Done (concatMap (\d => filter (\(tag, _) => tag == d) arms) declared)
   where
     atArm : Nat -> CaseArmFault -> Refusal
     atArm i f = MkRefusal (InDescription (armsEnv.at ++ [AtIndex i])) (CaseArmsMismatch q f)
+exactArms _ _ t _ = ice (Mistyping (NotSum (spellTy t)))
 
 -- Each arm at the case's type; an arm of another type is refused at its node.
-armsFor : TermEnv -> (t : ScalarTy) -> List (String, Term ctx) -> Outcome (List (CaseArm ctx t))
+armsFor : TermEnv -> (t : ScalarTy) -> List (CaseArmDesc, Term ctx) -> Outcome (List (CaseArm ctx t))
 armsFor _ _ [] = Done []
-armsFor env t ((tag, v) :: rest) = andThen (termFor env t v) (\e => mapOutcome (MkCaseArm tag e ::) (armsFor env t rest))
+armsFor env t ((MkCaseArm tag _, v) :: rest) = andThen (termFor env t v) (\e => mapOutcome (MkCaseArm tag.text e ::) (armsFor env t rest))
 
 ||| Named arguments at their declared parameters' types.
 typedNamed : TypeResolver -> List (String, ScalarTy) -> List (String, Term ctx) -> Outcome (NamedArgs ctx)
 typedNamed _ _ [] = Done NamedNil
 typedNamed cat ps ((n, v) :: rest) = andThen (attrTyIn cat ps n) (\t =>
   andThen (termAt t v) (\e => mapOutcome (NamedCons n t e) (typedNamed cat ps rest)))
+
+||| A key term of a constant lookup over a heading of attributes fs: the slot its key attribute stands at, and the term at
+||| that attribute's type.
+record KeyedTerm (fs : List Attribute) (ctx : List Heading) where
+  constructor MkKeyedTerm
+  slot : Fin (length fs)
+  term : Expr ctx (attributeTy (index' fs slot))
+
+-- Whether two literals of one type are one value by their spelling (PostgreSQL's input text): equal spellings are one
+-- value; unequal spellings may still be one (decimal 1.0 and 1.00), so a match is sound and a miss is a refusal only.
+sameValue : Literal -> Literal -> Bool
+sameValue (LitText a) (LitText b) = a == b
+sameValue (LitTyped a) (LitTyped b) = a == b
+sameValue (LitText a) (LitTyped b) = a == b
+sameValue (LitTyped a) (LitText b) = a == b
+sameValue (LitInteger a) (LitInteger b) = a == b
+sameValue (LitInteger a) (LitTyped b) = show a == b
+sameValue (LitTyped a) (LitInteger b) = a == show b
+sameValue (LitDecimal a) (LitDecimal b) = a == b
+sameValue (LitDecimal a) (LitTyped b) = a == b
+sameValue (LitTyped a) (LitDecimal b) = a == b
+sameValue (LitBool a) (LitBool b) = a == b
+sameValue _ _ = False
+
+-- A literal row's value at a slot.
+litAt : LitRow fs -> Fin (length fs) -> Literal
+litAt (LitCons l _) FZ = l
+litAt (LitCons _ rest) (FS j) = litAt rest j
+
+-- A key whose every term is a literal, each with its literal; any other key is no literal key.
+literalKey : List (KeyedTerm fs ctx) -> Lookup (List (KeyedTerm fs ctx, Literal))
+literalKey [] = Found []
+literalKey (k :: ks) = case k.term of
+  ELit _ l => mapLookup ((k, l) ::) (literalKey ks)
+  _ => Missing
+
+-- The first tuple that holds a literal key: each key literal one value with the tuple's at its slot.
+heldTuple : List (KeyedTerm fs ctx, Literal) -> List (LitRow fs) -> Lookup (LitRow fs)
+heldTuple _ [] = Missing
+heldTuple ks (t :: ts) = if all (\(k, l) => sameValue (litAt t k.slot) l) ks then Found t else heldTuple ks ts
+
+-- Whether one tuple holds the key terms: each term equal to the tuple's value at its slot.
+tupleHolds : {fs : List Attribute} -> List (KeyedTerm fs ctx) -> LitRow fs -> Outcome (Expr ctx TyBool)
+tupleHolds ks tuple = mapOutcome conjoin (outcomeList (\(MkKeyedTerm slot e) =>
+  compareAtTy CmpEq (attributeTy (index' fs slot)) (Typed (MkAnyExpr _ e)) (Typed (MkAnyExpr _ (ELit (attributeTy (index' fs slot)) (litAt tuple slot))))) ks)
+
+-- Whether some tuple holds the key terms: a key of one attribute is `in` the tuples' values; a constant of no tuple
+-- holds none.
+constantHolds : {fs : List Attribute} -> List (KeyedTerm fs ctx) -> List (LitRow fs) -> Outcome (Expr ctx TyBool)
+constantHolds [k] tuples = case map (\t => litAt t k.slot) tuples of
+  [] => Done (ELit TyBool (LitBool False))
+  (l :: rest) => Done (EIn k.term l rest)
+constantHolds ks tuples = andThen (outcomeList (tupleHolds ks) tuples) (\ps => case ps of
+  [] => Done (ELit TyBool (LitBool False))
+  (p :: rest) => Done (disjoin (MkNonEmpty p rest)))
+
+-- The constant a lookup names, or its refusal: a declared relation that is no constant (GZ0235), or no declared one.
+constantNamed : TermEnv -> Name -> Outcome ConstantEntry
+constantNamed env r = case env.resolver.constantOf r of
+  IsConstant c => Done c
+  NotConstant q => refuse env (ConstantLookup q NotAConstant)
+  Undeclared => refuse env (UnknownDeclaration DeclRelation r.text NoNearest)
+
+||| The slot of a heading's attribute by its name.
+export
+slotNamed : (fs : List Attribute) -> Name -> Lookup (Fin (length fs))
+slotNamed [] _ = Missing
+slotNamed (f :: fs) a = if attributeName f == a.text then Found FZ else mapLookup FS (slotNamed fs a)
+
+-- Whether a lookup's key is the key attributes, in the key's order, of one atom of the rule over the constant itself:
+-- that atom's tuple is the key's, so the key is held.
+boundByAtom : TermEnv -> ConstantEntry -> NonEmpty ExprDesc -> Lookup Nat
+boundByAtom env c (MkNonEmpty x xs) = case x of
+  ExprAttribute i _ => if sameAtom i (x :: xs) (neToList c.key) && overConstant i then Found i else Missing
+  _ => Missing
+  where
+    sameAtom : Nat -> List ExprDesc -> List (Fin (length (attributes c.heading))) -> Bool
+    sameAtom _ [] [] = True
+    sameAtom i (ExprAttribute j n :: rest) (k :: ks) =
+      i == j && n.text == attributeName (index' (attributes c.heading) k) && sameAtom i rest ks
+    sameAtom _ _ _ = False
+    atomsOf : AttrAt -> List Heading
+    atomsOf (RegionAtoms _ _ hs) = hs
+    atomsOf (BindingRow _ hs) = hs
+    atomsOf NoAtoms = []
+    overConstant : Nat -> Bool
+    overConstant i = case indexList i (atomsOf env.atoms) of
+      Found h => relation h == relation c.heading
+      Missing => False
 
 mutual
   ||| A Desc term in a row context, at its own type (a literal stays untyped until its context types it).
@@ -748,24 +854,40 @@ mutual
     let arms = arm0 :: arms0 in
     let st = termTy (env.resolver) x' in
     andThen (termAt st x') (\subject =>
-    andThen (sumArms env st) (\(q, declared) =>
-    andThen (exactArms env armsEnv q declared arms) (\ordered =>
+    andThen (exactArms env armsEnv st arms) (\ordered =>
       let t = unifyTy (env.resolver) (map snd ordered) in
       andThen (armsFor armsEnv t ordered) (\arms' => case arms' of
         (first :: rest) => Done (Typed (MkAnyExpr t (ECases subject first rest)))
-        [] => ice (WasEmpty (EmptyOf MArm) (SubjectNode env.at)))))))
+        [] => ice (WasEmpty (EmptyOf MArm) (SubjectNode env.at))))))
   inferRaw env _ (ExprSemijoin src _) = case env.context of
     OnRow rel => foreign env (ReadsRelation (sourceText rel src))
     InProgram _ => notYet env "a semijoin inside a scalar term (only a conjunct is lowered)"
   inferRaw env _ (ExprAntijoin src _) = case env.context of
     OnRow rel => foreign env (ReadsRelation (sourceText rel src))
     InProgram _ => notYet env "an antijoin inside a scalar term (only a conjunct is lowered)"
-  inferRaw env _ (ExprConstantAt r _ _) = case env.context of
+  -- The attribute of the constant's one tuple of a key, accepted only where the key is proved held (GZ0235 else): a
+  -- literal key is matched against the constant's tuples here (the tuple's value is the term), and a key bound by one
+  -- atom over the constant reads that atom's attribute.
+  inferRaw env ctx (ExprConstantAt r a key@(MkNonEmpty k0 ks0)) = case env.context of
     OnRow _ => foreign env (ReadsRelation (nameText r))
-    InProgram _ => notYet env ("a constant lookup in " ++ nameText r)
-  inferRaw env _ (ExprConstantHas r _) = case env.context of
+    InProgram _ => andThen (constantNamed env r) (\c =>
+      case slotNamed (attributes c.heading) a of
+        Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute (relation c.heading) (nameText a) NoNearest)
+        Found j => andThen (keyTerms env ctx c k0 ks0) (\ks =>
+          let t = attributeTy (index' (attributes c.heading) j) in
+          case literalKey ks of
+            Found lits => case heldTuple lits c.tuples of
+              Found tuple => Done (Typed (MkAnyExpr t (ELit t (litAt tuple j))))
+              Missing => refuse env (ConstantLookup (relation c.heading) KeyAbsent)
+            Missing => case boundByAtom env c key of
+              Found i => mapOutcome Typed (attrRef env ctx i (nameText a))
+              Missing => refuse env (ConstantLookup (relation c.heading) KeyUnproved)))
+  -- Whether the constant holds a tuple of a key: a boolean over the constant's tuples, needing no proof.
+  inferRaw env ctx (ExprConstantHas r (MkNonEmpty k0 ks0)) = case env.context of
     OnRow _ => foreign env (ReadsRelation (nameText r))
-    InProgram _ => notYet env ("a constant membership in " ++ nameText r)
+    InProgram _ => andThen (constantNamed env r) (\c =>
+      andThen (keyTerms env ctx c k0 ks0) (\ks =>
+        mapOutcome (Typed . MkAnyExpr TyBool) (constantHolds ks c.tuples)))
   inferRaw env ctx ExprValue = case env.value of
     Found row => mapOutcome Typed (colAt ctx row "value")
     Missing => foreign env ReadsForeignContext
@@ -804,6 +926,32 @@ mutual
           Found ss => let f = Scalar.Registry.FnShard n inRange ss in
             mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) bs)
           Missing => refuse env (ComputeAtTypes "shard" (map spellTy tys)))))
+
+  -- A constant lookup's key terms, each at its key attribute's type (a term of another type is refused at its node), as
+  -- many as the key has attributes (GZ0235 else), each by an equality that is value identity.
+  keyTerms : TermEnv -> (ctx : List Heading) -> (c : ConstantEntry) -> ExprDesc -> List ExprDesc
+          -> Outcome (List (KeyedTerm (attributes c.heading) ctx))
+  keyTerms env ctx c x xs =
+    let expected = length (neToList c.key)
+        stated = S (length xs) in
+    if expected /= stated then refuse (under env [AtKey "key"]) (ConstantLookup (relation c.heading) (KeyArity expected stated))
+    else mapOutcome (\(k, ks) => k :: ks) (both (keyTermAt env 0 ctx c.key.neHead x) (keyTermsAt env 1 ctx c.key.neTail xs))
+
+  -- The key term at position j, of the key attribute at a slot.
+  keyTermAt : {fs : List Attribute} -> TermEnv -> Nat -> (ctx : List Heading) -> Fin (length fs) -> ExprDesc
+           -> Outcome (KeyedTerm fs ctx)
+  keyTermAt env j ctx slot x =
+    let at = under env [AtKey "key", AtIndex j]
+        t = attributeTy (index' fs slot) in
+    if eqIdentity (env.resolver) t
+      then andThen (inferRaw at ctx x) (\x' => mapOutcome (MkKeyedTerm slot) (termFor at (attributeTy (index' fs slot)) x'))
+      else notYet at "a constant lookup by a key whose equality is not value identity"
+
+  keyTermsAt : {fs : List Attribute} -> TermEnv -> Nat -> (ctx : List Heading) -> List (Fin (length fs)) -> List ExprDesc
+            -> Outcome (List (KeyedTerm fs ctx))
+  keyTermsAt env j ctx (k :: ks) (x :: xs) =
+    mapOutcome (\(k', ks') => k' :: ks') (both (keyTermAt env j ctx k x) (keyTermsAt env (S j) ctx ks xs))
+  keyTermsAt _ _ _ _ _ = Done []
 
   inferList : TermEnv -> Nat -> (ctx : List Heading) -> List ExprDesc -> Outcome (List (Term ctx))
   inferList _ _ _ [] = Done []
@@ -852,10 +1000,10 @@ mutual
       (both (inferRaw (under env [AtIndex i, AtKey "value"]) ctx v) (inferNamed env (S i) ctx rest))
 
   ||| A case arm at position i below its `arms` node, its term at its `value`.
-  armTerm : TermEnv -> Nat -> (ctx : List Heading) -> CaseArmDesc -> Outcome (String, Term ctx)
-  armTerm env i ctx (MkCaseArm tag v) = mapOutcome (\v' => (nameText tag, v')) (inferRaw (under env [AtIndex i, AtKey "value"]) ctx v)
+  armTerm : TermEnv -> Nat -> (ctx : List Heading) -> CaseArmDesc -> Outcome (CaseArmDesc, Term ctx)
+  armTerm env i ctx (MkCaseArm tag v) = mapOutcome (\v' => (MkCaseArm tag v, v')) (inferRaw (under env [AtIndex i, AtKey "value"]) ctx v)
 
-  armTerms : TermEnv -> Nat -> (ctx : List Heading) -> List CaseArmDesc -> Outcome (List (String, Term ctx))
+  armTerms : TermEnv -> Nat -> (ctx : List Heading) -> List CaseArmDesc -> Outcome (List (CaseArmDesc, Term ctx))
   armTerms _ _ _ [] = Done []
   armTerms env i ctx (a :: rest) = mapOutcome (\(a', rest') => a' :: rest') (both (armTerm env i ctx a) (armTerms env (S i) ctx rest))
 

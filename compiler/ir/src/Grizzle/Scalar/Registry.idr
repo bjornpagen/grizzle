@@ -822,17 +822,6 @@ rangeKey Width = "width"
 rangeKey PointIn = "pointIn"
 rangeKey Allen = "allen"
 
-baseKey : RangeBase -> String
-baseKey RangeInt4 = "int4"
-baseKey RangeInt8 = "int8"
-baseKey RangeNumeric = "numeric"
-baseKey RangeDate = "date"
-baseKey RangeTimestamp = "timestamptz"
-
-endpointKey : RangeOver -> String
-endpointKey (OverBase b) = baseKey b
-endpointKey (OverRefined q b) = "refined(" ++ spellingText (SpellRefinement q) ++ "," ++ baseKey b ++ ")"
-
 timeKey : TimeOp -> String
 timeKey Wall = "wall"
 timeKey (Epoch ResolutionMicros) = "epochMicros"
@@ -858,7 +847,7 @@ fnKey (FnSearch op c) = "search." ++ searchKey op ++ "(" ++ configKey c ++ ")"
 fnKey (FnSet op q) = "set." ++ setKey op ++ "(" ++ qualKey q ++ ")"
 fnKey (FnSingleton q o) = "set.singleton(" ++ qualKey q ++ orderKey o ++ ")"
 fnKey (FnNet op l r) = "net." ++ netKey op ++ "(" ++ netTyKey l ++ "," ++ netTyKey r ++ ")"
-fnKey (FnRange op e) = "range." ++ rangeKey op ++ "(" ++ endpointKey e ++ ")"
+fnKey (FnRange op e) = "range." ++ rangeKey op ++ "(" ++ tyKey (TyRange e) ++ ")"
 fnKey (FnTime op) = "time." ++ timeKey op
 fnKey FnFloatBits = "float.bits"
 fnKey (FnCosineDistance d _) = "vector.cosineDistance(" ++ show d ++ ")"
