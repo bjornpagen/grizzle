@@ -154,7 +154,8 @@ record RawSpan where
 public export
 rawSpanObj : Obj RawSpan
 rawSpanObj =
-  recordObj (member "column" (SLeaf LPositive) $ member "file" (SLeaf LSafeNat) $ member "line" (SLeaf LPositive) $ member "node" (SLeaf LSafeNat) none)
+  recordObj (descTs "NodeSpan" ["Where one node was built: its preorder index, its file's index in `files`, and a 1-based line and column."])
+    (member "column" (SLeaf LPositive) $ member "file" (SLeaf LSafeNat) $ member "line" (SLeaf LPositive) $ member "node" (SLeaf LSafeNat) none)
     (\[c, f, l, n] => MkRawSpan c f l n) (\(MkRawSpan c f l n) => [c, f, l, n]) (\[_, _, _, _] => Refl)
     (\(MkRawSpan _ _ _ _) => Refl) Refl
 

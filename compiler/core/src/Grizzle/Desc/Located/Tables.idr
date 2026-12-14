@@ -426,7 +426,7 @@ mutual
   public export
   FieldsReached : Fields Outer h ts -> Type
   FieldsReached FNil = ()
-  FieldsReached (FMember _ s fs) = (Reached s, FieldsReached fs)
+  FieldsReached (FMember _ _ s fs) = (Reached s, FieldsReached fs)
   FieldsReached (FKind fs) = FieldsReached fs
 
 ||| What a sum's arms' members need, one per arm.

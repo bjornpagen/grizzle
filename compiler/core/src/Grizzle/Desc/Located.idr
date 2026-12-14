@@ -96,8 +96,8 @@ Show Placed where
 ||| passes an arm's `kind`, which holds no value.
 public export
 data Member : {0 v : Stratum} -> {0 h : HasKind} -> {0 ts : List Type} -> Fields v h ts -> Type -> Type where
-  MHere : {0 n : WireName} -> {0 s : Spec v t} -> {0 fs : Fields v h ts} -> Member (FMember n s fs) t
-  MThere : {0 n : WireName} -> {0 s : Spec v u} -> {0 fs : Fields v h ts} -> Member fs t -> Member (FMember n s fs) t
+  MHere : {0 n : WireName} -> {0 d : DescTsDoc} -> {0 s : Spec v t} -> {0 fs : Fields v h ts} -> Member (FMember n d s fs) t
+  MThere : {0 n : WireName} -> {0 d : DescTsDoc} -> {0 s : Spec v u} -> {0 fs : Fields v h ts} -> Member fs t -> Member (FMember n d s fs) t
   MKind : {0 fs : Fields v NoKind ts} -> Member fs t -> Member (FKind fs) t
 
 ||| A member of the arm a choice picks, by the arm's position among the sum's arms.
@@ -116,8 +116,8 @@ data ShapeMember : Shape v a tss -> Choice tss -> Type -> Type where
 ||| The value a member names among its object's values.
 public export
 valueAt : {fs : Fields v h ts} -> Member fs t -> All ts -> t
-valueAt {fs = FMember _ _ _} MHere (x :: _) = x
-valueAt {fs = FMember _ _ _} (MThere m) (_ :: xs) = valueAt m xs
+valueAt {fs = FMember _ _ _ _} MHere (x :: _) = x
+valueAt {fs = FMember _ _ _ _} (MThere m) (_ :: xs) = valueAt m xs
 valueAt {fs = FKind _} (MKind m) xs = valueAt m xs
 
 ||| The value a member of a shape names, in the arm its choice picks.
@@ -148,8 +148,8 @@ stands (SObj _) = OwnNode
 
 -- A member's name, where it stands, and the objects of the members before it.
 facts : {v : Stratum} -> {fs : Fields v h ts} -> Member fs t -> All ts -> (String, Stands, Nat)
-facts {fs = FMember n s _} MHere _ = (n.text, stands s, 0)
-facts {fs = FMember _ s _} (MThere m) (x :: xs) = let (k, d, c) = facts m xs in (k, d, objectCount (encodeAt s x) + c)
+facts {fs = FMember n _ s _} MHere _ = (n.text, stands s, 0)
+facts {fs = FMember _ _ s _} (MThere m) (x :: xs) = let (k, d, c) = facts m xs in (k, d, objectCount (encodeAt s x) + c)
 facts {fs = FKind _} (MKind m) xs = facts m xs
 
 -- The facts of a member of the arm a choice picks.

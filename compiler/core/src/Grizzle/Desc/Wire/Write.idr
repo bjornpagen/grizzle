@@ -58,7 +58,7 @@ mutual
   encodeOut knots (SList1 Sequence s) (MkNonEmpty x xs) = JArray (encodeOut knots s x :: encodeOutList knots s xs)
   encodeOut knots (SList1 Set s) (MkNonEmpty x xs) = setJson (encodeOut knots s x :: encodeOutList knots s xs)
   encodeOut knots (SKnot k) x = knots k x
-  encodeOut knots (SObj (MkObj sh from _ _ _)) x = encodeChoice knots sh (from x)
+  encodeOut knots (SObj (MkObj _ sh from _ _ _)) x = encodeChoice knots sh (from x)
 
   public export
   encodeOutList : ((k : Knot) -> KnotTy k -> Json) -> Spec Outer a -> List a -> List Json
@@ -72,12 +72,12 @@ mutual
 
   public export
   encodeArms : ((k : Knot) -> KnotTy k -> Json) -> Arms Outer a tss -> Choice tss -> Json
-  encodeArms knots (ALast (MkArm t fs _)) (Here hs) = JObject (encodeFields knots fs t.text hs)
-  encodeArms knots (ACons (MkArm t fs _) _) (Here hs) = JObject (encodeFields knots fs t.text hs)
+  encodeArms knots (ALast (MkArm t fs _ _)) (Here hs) = JObject (encodeFields knots fs t.text hs)
+  encodeArms knots (ACons (MkArm t fs _ _) _) (Here hs) = JObject (encodeFields knots fs t.text hs)
   encodeArms knots (ACons _ rest) (There c) = encodeArms knots rest c
 
   public export
   encodeFields : ((k : Knot) -> KnotTy k -> Json) -> Fields Outer h ts -> String -> All ts -> List (String, Json)
   encodeFields _ FNil _ [] = []
-  encodeFields knots (FMember n s fs) tag (x :: xs) = (n.text, encodeOut knots s x) :: encodeFields knots fs tag xs
+  encodeFields knots (FMember n _ s fs) tag (x :: xs) = (n.text, encodeOut knots s x) :: encodeFields knots fs tag xs
   encodeFields knots (FKind fs) tag xs = ("kind", JString tag) :: encodeFields knots fs tag xs

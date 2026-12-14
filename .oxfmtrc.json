@@ -28,6 +28,8 @@
 		"test/fixtures/consumers/blueprint/release.request.json",
 		"compiler/test/edsl/counterparts/*.desc.json",
 		"test/fixtures/apply/*/snapshot.json",
-		"test/unit/codemod/fixtures/**"
+		"test/unit/codemod/fixtures/**",
+		"packages/schema/src/desc.ts",
+		"packages/schema/src/shape.ts"
 	]
 }

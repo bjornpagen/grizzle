@@ -475,7 +475,7 @@ familyOfText pg text = case (checked pg) text of
     (Found l, Found f) => case (constraintRole s l, constraintRole s f) of
       (SequenceOf q, FoldOf fd) =>
         joinBy " " [ (declName (envOf s) q.member).name, (declName (envOf s) q.owner).name, orderingText s q.ordering, userNameText (columnName s q.count)
-                   , (declName (envOf s) fd.family).name, (case monoidWords of { MkWords _ word _ => word fd.monoid }), show (identity fd.admits)
+                   , (declName (envOf s) fd.family).name, (monoidWords.text fd.monoid), show (identity fd.admits)
                    , stepText s fd.step
                    , case fd.pair of { NoRunning => "-"; Running b a => userNameText (columnName s b) ++ "," ++ userNameText (columnName s a) }
                    , userNameText (columnName s fd.end)

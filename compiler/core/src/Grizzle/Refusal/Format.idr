@@ -503,7 +503,7 @@ familyDoc f (FoldStepShape m) =
   "the fold " <+> qual f <+> "'s step is not its group, then " <+> stepValueDoc m <+> ", then none or one (before, after) pair of accumulated attributes"
 familyDoc f FoldEndShape = "the fold " <+> qual f <+> "'s end is not its owner's key then one accumulated attribute"
 familyDoc f (FoldCarrier m v) =
-  "the fold " <+> qual f <+> "'s monoid " <+> quoted (case monoidWords of { MkWords _ word _ => word m }) <+> " admits no value of the type of its step value " <+> quoted v.text
+  "the fold " <+> qual f <+> "'s monoid " <+> quoted (monoidWords.text m) <+> " admits no value of the type of its step value " <+> quoted v.text
     <+> ": count counts into a natural, sum adds an exact integer, max keeps the greater integer"
 familyDoc f (FoldPlaneType a t) =
   "the accumulator " <+> quoted a.text <+> " of the fold " <+> qual f <+> " is not of its plane's type " <+> Quote (QSpelling t)

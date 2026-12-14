@@ -32,7 +32,7 @@ wireWord w x = w.text x
 public export
 searchWords : Words SearchConfig
 searchWords =
-  MkWords [SearchSimple, SearchEnglish]
+  MkWords (descTs "SearchConfiguration" []) (descTsName "searchConfigurations") [SearchSimple, SearchEnglish]
     (\x => case x of
        SearchSimple => "simple"
        SearchEnglish => "english"
@@ -46,7 +46,14 @@ searchWords =
 public export
 matchFlagWords : Words MatchFlag
 matchFlagWords =
-  MkWords [MatchCaseless, MatchDotAll]
+  MkWords
+    (descTs "MatchFlag"
+      [ "A caller pattern's match flags (a set): `i` matches case-insensitively, `s` lets `.` and a negated bracket match a"
+      , "line break. A pattern always reads code points (PostgreSQL's ARE in a UTF-8 database), so no flag states it. `i`"
+      , "compares each code point with its other case under the database's C.UTF-8 ctype, one code point for one, never a"
+      , "multi-character mapping (`ß` never matches `ss`)." ])
+    (descTsName "matchFlags")
+    [MatchCaseless, MatchDotAll]
     (\x => case x of
        MatchCaseless => "i"
        MatchDotAll => "s"
@@ -60,7 +67,7 @@ matchFlagWords =
 public export
 compareWords : Words CompareOp
 compareWords =
-  MkWords compareOps
+  MkWords (descTs "CompareOp" []) (descTsName "compareOps") compareOps
     (\x => case x of
        CompareEq => "eq"
        CompareNe => "ne"
@@ -82,7 +89,21 @@ compareWords =
 public export
 computeWords : Words ComputeFn
 computeWords =
-  MkWords computeFns
+  MkWords
+    (descTs "ComputeFn"
+      [ "The scalar catalogue: each a function of PostgreSQL's or grizzle's, typed by the engine's registry, taking its"
+      , "arguments positionally. `round` and `trunc` take the scale as their second argument and `allen` its mask between its"
+      , "two ranges (int4 literals). `plusMillis(timestamp, int8)` is a timestamp that many milliseconds later;"
+      , "`utcHour(timestamp)` its UTC hour, an int4. `framedSha256(a1, ..., an)` is a sha256: the SHA-256 of the"
+      , "concatenation, in argument order and with no separator, of each argument's frame, its canonical text's UTF-8 byte"
+      , "length as an 8-byte big-endian unsigned integer and then that text in UTF-8; an argument's canonical text is"
+      , "PostgreSQL's `::text` of it under DateStyle `ISO, YMD`, IntervalStyle `postgres`, TimeZone `UTC`,"
+      , "extra_float_digits 1 and bytea_output `hex` (a text is itself, an integer its decimal digits). It is an explicit"
+      , "digest the schema states, never one the engine derives. `shard(s, a1, ..., an)` is the int4 in [0, s) that is the"
+      , "first eight bytes of framedSha256(a1, ..., an), read big-endian and unsigned, modulo `s`, an int4 literal of at"
+      , "least 1: a shard the schema declares, its count stated." ])
+    (descTsName "computeFns")
+    computeFns
     (\x => case x of
        FnAdd => "add"
        FnSub => "sub"
@@ -250,7 +271,7 @@ computeWords =
 public export
 aggregateWords : Words AggregateFn
 aggregateWords =
-  MkWords [AggregateSum, AggregateMean, AggregateMin, AggregateMax]
+  MkWords (descTs "AggregateFn" []) (descTsName "aggregateFns") [AggregateSum, AggregateMean, AggregateMin, AggregateMax]
     (\x => case x of
        AggregateSum => "sum"
        AggregateMean => "mean"
@@ -268,7 +289,7 @@ aggregateWords =
 public export
 directionWords : Words Direction
 directionWords =
-  MkWords [Ascending, Descending]
+  MkWords (descTs "Direction" []) (descTsName "directions") [Ascending, Descending]
     (\x => case x of
        Ascending => "asc"
        Descending => "desc"
@@ -282,7 +303,7 @@ directionWords =
 public export
 pageFormWords : Words PageForm
 pageFormWords =
-  MkWords [PageKeyset, PageBidirectional, PagePositioned]
+  MkWords (descTs "PageForm" []) (descTsName "pageForms") [PageKeyset, PageBidirectional, PagePositioned]
     (\x => case x of
        PageKeyset => "keyset"
        PageBidirectional => "bidirectional"
@@ -298,7 +319,14 @@ pageFormWords =
 public export
 cardinalityWords : Words Cardinality
 cardinalityWords =
-  MkWords [Many, AtLeastOne, One]
+  MkWords
+    (descTs "Cardinality"
+      [ "How many tuples a read answers: `many`, any number; `nonEmpty`, at least one; `one`, exactly one. `nonEmpty` and"
+      , "`one` are proved where the read is compiled, never checked when it runs: at least one by a chain of inclusion laws"
+      , "from a driver row whose existence the call's own structure premises (a den task's input row) to every atom the"
+      , "read reads, and at most one by keys its parameters and the driver bind. A read not so proved is refused." ])
+    (descTsName "cardinalities")
+    [Many, AtLeastOne, One]
     (\x => case x of
        Many => "many"
        One => "one"
@@ -314,7 +342,7 @@ cardinalityWords =
 public export
 disclosureWords : Words Disclosure
 disclosureWords =
-  MkWords [Hidden, Disclosed]
+  MkWords (descTs "Disclosure" []) (descTsName "disclosures") [Hidden, Disclosed]
     (\x => case x of
        Hidden => "hidden"
        Disclosed => "disclosed"
@@ -328,7 +356,10 @@ disclosureWords =
 public export
 monoidWords : Words MonoidDesc
 monoidWords =
-  MkWords [MonoidCount, MonoidSum, MonoidMax]
+  MkWords
+    (descTs "Monoid" ["The closed monoids a fold combines by: count adds one per member, sum its value, max keeps the greater."])
+    (descTsName "monoids")
+    [MonoidCount, MonoidSum, MonoidMax]
     (\x => case x of
        MonoidCount => "count"
        MonoidSum => "sum"
@@ -344,7 +375,7 @@ monoidWords =
 public export
 firstInsertWords : Words FirstInsert
 firstInsertWords =
-  MkWords [FirstInsertWriteOnce, FirstInsertAny]
+  MkWords (descTs "FirstInsert" []) (descTsName "firstInserts") [FirstInsertWriteOnce, FirstInsertAny]
     (\x => case x of
        FirstInsertWriteOnce => "writeOnce"
        FirstInsertAny => "any"
@@ -358,7 +389,7 @@ firstInsertWords =
 public export
 lockingWords : Words Locking
 lockingWords =
-  MkWords [LockingKeyed, LockingBulk]
+  MkWords (descTs "Locking" []) (descTsName "lockingKinds") [LockingKeyed, LockingBulk]
     (\x => case x of
        LockingKeyed => "keyed"
        LockingBulk => "bulk"
@@ -372,7 +403,7 @@ lockingWords =
 public export
 languageWords : Words Language
 languageWords =
-  MkWords [LanguageSql, LanguagePlpgsql]
+  MkWords (descTs "Language" []) (descTsName "languages") [LanguageSql, LanguagePlpgsql]
     (\x => case x of
        LanguageSql => "sql"
        LanguagePlpgsql => "plpgsql"
@@ -386,7 +417,7 @@ languageWords =
 public export
 volatilityWords : Words Volatility
 volatilityWords =
-  MkWords [VolatilityImmutable, VolatilityStable, VolatilityVolatile]
+  MkWords (descTs "Volatility" []) (descTsName "volatilities") [VolatilityImmutable, VolatilityStable, VolatilityVolatile]
     (\x => case x of
        VolatilityImmutable => "immutable"
        VolatilityStable => "stable"
@@ -402,7 +433,7 @@ volatilityWords =
 public export
 changeOpWords : Words ChangeOp
 changeOpWords =
-  MkWords [ChangeInsert, ChangePut, ChangeUpdate, ChangeDelete]
+  MkWords (descTs "ChangeOp" []) (descTsName "changeOps") [ChangeInsert, ChangePut, ChangeUpdate, ChangeDelete]
     (\x => case x of
        ChangeInsert => "insert"
        ChangePut => "put"
@@ -420,7 +451,7 @@ changeOpWords =
 public export
 programModeWords : Words ProgramMode
 programModeWords =
-  MkWords [ModeCall, ModeLoad]
+  MkWords (descTs "ProgramMode" []) (descTsName "programModes") [ModeCall, ModeLoad]
     (\x => case x of
        ModeCall => "call"
        ModeLoad => "load"
@@ -434,7 +465,7 @@ programModeWords =
 public export
 releaseKindWords : Words ReleaseKind
 releaseKindWords =
-  MkWords [ReleaseGuarded, ReleaseInteractive]
+  MkWords (descTs "ReleaseKind" []) (descTsName "releaseKinds") [ReleaseGuarded, ReleaseInteractive]
     (\x => case x of
        ReleaseGuarded => "guarded"
        ReleaseInteractive => "interactive"
@@ -448,7 +479,8 @@ releaseKindWords =
 public export
 visibilityWords : Words Visibility
 visibilityWords =
-  MkWords [VisibleModel, VisibleApp, VisibleBoth]
+  MkWords (descTs "Visibility" ["Who may call a tool: the model, the views, or both."]) (descTsName "visibilities")
+    [VisibleModel, VisibleApp, VisibleBoth]
     (\x => case x of
        VisibleModel => "model"
        VisibleApp => "app"
@@ -464,7 +496,7 @@ visibilityWords =
 public export
 borderWords : Words Border
 borderWords =
-  MkWords [BorderPrefers, BorderNone]
+  MkWords (descTs "Border" []) (descTsName "borders") [BorderPrefers, BorderNone]
     (\x => case x of
        BorderPrefers => "prefers"
        BorderNone => "none"
@@ -478,7 +510,7 @@ borderWords =
 public export
 appsWords : Words Apps
 appsWords =
-  MkWords [AppsReads, AppsReadsAndWrites]
+  MkWords (descTs "Apps" []) (descTsName "appsModes") [AppsReads, AppsReadsAndWrites]
     (\x => case x of
        AppsReads => "reads"
        AppsReadsAndWrites => "readsAndWrites"
@@ -492,7 +524,7 @@ appsWords =
 public export
 methodWords : Words Method
 methodWords =
-  MkWords [MethodGet, MethodPost]
+  MkWords (descTs "Method" []) (descTsName "methods") [MethodGet, MethodPost]
     (\x => case x of
        MethodGet => "GET"
        MethodPost => "POST"
@@ -506,7 +538,7 @@ methodWords =
 public export
 resolutionWords : Words Resolution
 resolutionWords =
-  MkWords [ResolutionMillis, ResolutionMicros]
+  MkWords (descTs "Resolution" []) (descTsName "resolutions") [ResolutionMillis, ResolutionMicros]
     (\x => case x of
        ResolutionMillis => "millis"
        ResolutionMicros => "micros"
@@ -520,7 +552,7 @@ resolutionWords =
 public export
 spawnOfWords : Words SpawnOf
 spawnOfWords =
-  MkWords [OfInput, OfOutput]
+  MkWords (descTs "SpawnOf" []) (descTsName "spawnOfs") [OfInput, OfOutput]
     (\x => case x of
        OfInput => "input"
        OfOutput => "output"
@@ -534,7 +566,7 @@ spawnOfWords =
 public export
 contendedWords : Words Contended
 contendedWords =
-  MkWords [ContendedSkip, ContendedWait]
+  MkWords (descTs "Contended" []) (descTsName "contentions") [ContendedSkip, ContendedWait]
     (\x => case x of
        ContendedSkip => "skip"
        ContendedWait => "wait"
@@ -659,10 +691,15 @@ scalarWire ScalarSha256 = wire "sha256"
 scalarWire ScalarInet = wire "inet"
 scalarWire ScalarCidr = wire "cidr"
 
+||| The scalar types' arms, written in the TypeScript statement as one arm whose `kind` is a ScalarKind.
+public export
+scalarKindGroup : ArmGroup
+scalarKindGroup = TagGroup (descTs "ScalarKind" []) (descTsName "scalarKinds")
+
 ||| A scalar type's arm: its tag, no member beside `kind`, for every scalar alike.
 public export
 scalarA : (k : ScalarKind) -> ArmSpec Inner TypeDesc []
-scalarA k = MkArm (scalarWire k) (kind none) (\[] => TypeScalar k)
+scalarA k = MkArm (scalarWire k) (kind none) (\[] => TypeScalar k) (InGroup scalarKindGroup)
 
 public export
 typeNumericA : ArmSpec Inner TypeDesc [NumericPrecisionDesc]
@@ -928,33 +965,44 @@ public export
 separatorS : {v : Stratum} -> Spec v Separator
 separatorS = SLeaf LSeparator
 
+||| The set-returning builtins' arms, written in the TypeScript statement as a union of their own.
+public export
+builtinSourceGroup : ArmGroup
+builtinSourceGroup = UnionGroup $ descTs "BuiltinSource"
+  [ "A set-returning builtin, its heading its PostgreSQL function's row type (`at` an int8 place from 0, a piece of text"
+  , "a text), each argument a term over the atoms before it: `rest` {rest}, `split` {at, piece}, `splitLast` {before,"
+  , "after}, `tokens` {at, token}, `series` {at}. A separator is one Unicode scalar value but U+0000." ]
+
 public export
 sourceRestA : ArmSpec Inner SourceDesc [ExprDesc, ExprDesc]
-sourceRestA = arm "rest" (kind $ member "prefix" (knot KExpr) $ member "text" (knot KExpr) none)
+sourceRestA = armIn builtinSourceGroup "rest" (kind $ member "prefix" (knot KExpr) $ member "text" (knot KExpr) none)
   (\[p, t] => SourceBuiltin (BuiltinRest t p))
 
 public export
 sourceSeriesA : ArmSpec Inner SourceDesc [ExprDesc, ExprDesc]
-sourceSeriesA = arm "series" (member "high" (knot KExpr) $ kind $ member "low" (knot KExpr) none)
+sourceSeriesA = armIn builtinSourceGroup "series" (member "high" (knot KExpr) $ kind $ member "low" (knot KExpr) none)
   (\[h, l] => SourceBuiltin (BuiltinSeries l h))
 
 public export
 sourceSplitA : ArmSpec Inner SourceDesc [Separator, ExprDesc]
-sourceSplitA = arm "split" (kind $ member "separator" separatorS $ member "text" (knot KExpr) none)
+sourceSplitA = armIn builtinSourceGroup "split" (kind $ member "separator" separatorS $ member "text" (knot KExpr) none)
   (\[s, t] => SourceBuiltin (BuiltinSplit t s))
 
 public export
 sourceSplitLastA : ArmSpec Inner SourceDesc [Separator, ExprDesc]
-sourceSplitLastA = arm "splitLast" (kind $ member "separator" separatorS $ member "text" (knot KExpr) none)
+sourceSplitLastA = armIn builtinSourceGroup "splitLast" (kind $ member "separator" separatorS $ member "text" (knot KExpr) none)
   (\[s, t] => SourceBuiltin (BuiltinSplitLast t s))
 
 public export
 sourceTokensA : ArmSpec Inner SourceDesc [ExprDesc]
-sourceTokensA = arm "tokens" (kind $ member "text" (knot KExpr) none) (\[t] => SourceBuiltin (BuiltinTokens t))
+sourceTokensA = armIn builtinSourceGroup "tokens" (kind $ member "text" (knot KExpr) none) (\[t] => SourceBuiltin (BuiltinTokens t))
 
 public export
 sourceAddedA : ArmSpec Inner SourceDesc [Name]
-sourceAddedA = arm "added" (kind $ member "relation" nameS none) (\[r] => SourceAdded r)
+sourceAddedA = armDoc "added"
+  [ "The tuples of `relation` now that were not in it before the call: in a stratum's changes and lets, now is the"
+  , "state the strata before it left; in a read-back, the state after the last." ]
+  (kind $ member "relation" nameS none) (\[r] => SourceAdded r)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.6 Relation expressions (knots)
@@ -1181,6 +1229,73 @@ knotsAscend KOrdering = Refl
 knotsAscend KCount = Refl
 knotsAscend KSpawn = Refl
 knotsAscend KArmSpawns = Refl
+
+||| Every knot's declaration in the TypeScript statement: its type's name and its prose. Its shape in shape.ts is
+||| named by the same name, its first letter lowered.
+public export
+knotTs : Knot -> DescTsDecl
+knotTs KType = descTs "Type"
+  [ "The types an attribute, a parameter or a literal has. A scalar kind is PostgreSQL's type of that name, but `natural`"
+  , "is an int8 at least 0, `timestamp` a timestamptz in microseconds and `sha256` a 32-byte digest. `text` matches every"
+  , "pattern and holds at most `bytes` UTF-8 bytes, NFC always. `bytea` holds at most `bytes` bytes (PostgreSQL's"
+  , "octet_length CHECK), stored exactly as given, its content any bytes or valid UTF-8. `range` is a range over its"
+  , "endpoint type, `vector` vector(dimensions), `search` a text search document. Named types (refinement, sum, enum, set)"
+  , "refer by name: an `enum` is one value of the enumerated type (of `only` its values), a `set` a set of its values."
+  , "A `pattern` is a regular expression a caller states (PostgreSQL's ARE), matched by `matches` under `flags`: the type"
+  , "of a parameter or of a relation parameter's attribute only, never stored, compared or projected." ]
+knotTs KNumericPrecision = descTs "NumericPrecision"
+  [ "numeric with no typmod, holding every numeric value; one holding only integers, of any size (PostgreSQL holds it as"
+  , "numeric with a CHECK that its scale is 0, so a fraction is refused, never rounded); or numeric(precision, scale)." ]
+knotTs KByteBound = descTs "ByteBound"
+  [ "The most bytes a value holds: for a text none but its patterns', for a bytea its longest value; or a stated bound." ]
+knotTs KByteContent = descTs "ByteContent"
+  [ "What a bytea's bytes are: any bytes, or a valid UTF-8 encoding, PostgreSQL's CHECK refusing any other, stored exactly"
+  , "as given and never normalized; text functions read its decode." ]
+knotTs KEnumSubset = descTs "EnumSubset"
+  [ "Which values of an enumerated type a value is one of: every one, or the listed ones (a set)." ]
+knotTs KPattern = descTs "Pattern"
+  [ "A pattern a text matches: its source and its flags (a set holding `u`, and `s` where `.` matches a newline), as the"
+  , "TypeScript API takes it from an arkregex pattern. The engine refuses a construct whose meaning PostgreSQL's ARE does"
+  , "not share (a back-reference, a lookaround, a flag of another meaning), naming it, so the type checker's, the"
+  , "compiler's and the database's readings of a pattern agree." ]
+knotTs KAttribute = descTs "Attribute" ["An attribute of a heading: its name and type."]
+knotTs KValue = descTs "Value"
+  [ "A value as written: typed by its context (text, integer, decimal, boolean), or by its stated type and text." ]
+knotTs KExpr = descTs "Expr"
+  [ "A term or predicate. Leaves name what a context binds: `attribute`, an attribute of a rule's atom by its index;"
+  , "`outer`, an attribute of the enclosing query's projection (inside a nested relation); `param`, a program's parameter;"
+  , "`claim`, an attribute of the caller's claims; `value` and `field`, the checked value and its relation's attributes"
+  , "(checks, computed attributes, sides, policies); `row`, an attribute of the tuple a change writes; `input` and"
+  , "`output`, a den context's payload attributes; `element` and `elementAttribute`, the sequence element an `each` spawn"
+  , "reads (a value, or an attribute of a tuple); `transactionTime`, the writing transaction's timestamp (the database's"
+  , "clock, never a host's)." ]
+knotTs KBinding = descTs "Binding" ["An attribute of a source equated to a term. A set, by attribute."]
+knotTs KArgument = descTs "Argument" ["A named argument of a call, or an attribute of a made value. A set, by name."]
+knotTs KRowsArgument = descTs "RowsArgument"
+  [ "A bound query's relation parameter `name` bound to rows `value`, a relation expression in the reading rule's scope"
+  , "(a reader's own relation parameter is the one-atom rule over it), whose heading is the parameter's, exactly:"
+  , "evaluated once per call. A set, by name." ]
+knotTs KCaseArm = descTs "CaseArm" ["One arm of a `cases` expression: the sum's tag it answers and its value."]
+knotTs KSource = descTs "Source"
+  [ "What an atom reads: a relation, a query with its parameters bound, a relation parameter, an update program's let,"
+  , "the recursion's own tuples, or a function's." ]
+knotTs KRelation = descTs "RelationExpr"
+  [ "A relational expression, innermost first: a union of rules, fixed tuples (`values`, a set, each a value per heading"
+  , "attribute in the heading's canonical order), or a recursive rule (its least fixpoint); then nested relations, order,"
+  , "take, nearest, page. A result leaving the database is ordered by its key ascending unless an `order` or `page`"
+  , "expression states otherwise (the canonical result order); a query states no order it does not need." ]
+knotTs KRule = descTs "Rule"
+  [ "A Datalog rule: its atoms (a sequence; `attribute` leaves index it), its selection (conjuncts), its projection." ]
+knotTs KAtom = descTs "Atom" ["An atom of a rule: its source, and its attributes equated to terms."]
+knotTs KProjected = descTs "Projected" ["A projected attribute of a rule: its name and its value."]
+knotTs KHead = descTs "Head"
+  [ "A projected attribute's value: a term (a grouping term where the rule aggregates), or an aggregate." ]
+knotTs KOrdering = descTs "Ordering" ["An attribute an order or a page sorts by, and its direction."]
+knotTs KCount = descTs "Count" ["How many tuples a take or a nearest keeps: a literal count, or a parameter's."]
+knotTs KSpawn = descTs "Spawn"
+  [ "A spawn: one task or task group, one per element of a sequence attribute of the context's input or output, or per"
+  , "arm of a tagged output attribute. `target` names the spawned task or task group." ]
+knotTs KArmSpawns = descTs "ArmSpawns" ["The spawns a `byArm` spawn makes for one arm of its tagged attribute."]
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The knots' writers: structurally recursive, one clause per constructor, each the arm's node from its members'
@@ -1423,6 +1538,522 @@ mutual
   encodeArmSpawns (MkArmSpawns t ss) = recordNode armSpawnsF [encodeIn (seqOf (knot KSpawn)) ss, encodeIn nameS t]
 
 ------------------------------------------------------------------------------------------------------------------------
+-- The nodes outside every knot: their declarations in the TypeScript statement
+------------------------------------------------------------------------------------------------------------------------
+
+public export
+descriptionTs : DescTsDecl
+descriptionTs = descTs "SemanticDesc"
+  [ "One installation: its root schema layer's name, and every layer the root reaches, each once, each after all its"
+  , "bases, the root last; among layers that may come next, the least name first. Hashed: no span, path or module." ]
+
+public export
+schemaTs : DescTsDecl
+schemaTs = descTs "Schema"
+  [ "A schema layer: its name, the layers it extends (a set, by name; none for a root layer), and its declarations (each a"
+  , "set). A declaration belongs to the layer its author declared it on. Names are unique per kind across the whole"
+  , "description; relations, queries and update programs share one namespace (a principal names each by name)." ]
+
+public export
+checkTs : DescTsDecl
+checkTs = descTs "Check"
+  [ "A check on a value: none, or a predicate whose leaves read the checked value (`value`) or its attributes (`field`)." ]
+
+public export
+refinementTs : DescTsDecl
+refinementTs = descTs "Refinement" ["A refinement type `{ x : base | check }`."]
+
+public export
+enumValuesTs : DescTsDecl
+enumValuesTs = descTs "EnumValues" []
+
+public export
+enumerationTs : DescTsDecl
+enumerationTs = descTs "Enumeration"
+  [ "An enumerated type: its values in declared order (their comparison order, a sequence), or unordered (a set)." ]
+
+public export
+sumArmTs : DescTsDecl
+sumArmTs = descTs "SumArm" []
+
+public export
+sumTypeTs : DescTsDecl
+sumTypeTs = descTs "SumType"
+  [ "A sum type: its tags, an enumeration each of whose values tags exactly one arm (its order the sum's), and its arms"
+  , "(a set, one per value), each tagged and with its attributes." ]
+
+public export
+paramTypeTs : DescTsDecl
+paramTypeTs = descTs "ParamType" []
+
+public export
+paramTs : DescTsDecl
+paramTs = descTs "Param" []
+
+public export
+premiseTs : DescTsDecl
+premiseTs = descTs "Premise"
+  [ "What a call guarantees exists, the premise a read's proof of at least one row rests on: nothing (every parameter is"
+  , "the caller's), or a row of `relation` the call holds, read by the query's atom 0 at its key, which its parameters"
+  , "bind (a den task's read, inside the transaction holding its task's claim). Only den's lowering states one." ]
+
+public export
+queryTs : DescTsDecl
+queryTs = descTs "Query" ["A query: its tuples of its cardinality."]
+
+public export
+snapshotBodyTs : DescTsDecl
+snapshotBodyTs = descTs "SnapshotBody"
+  [ "One body of a snapshot: its field of the snapshot's result, its cardinality and its read over the snapshot's"
+  , "parameters." ]
+
+public export
+snapshotTs : DescTsDecl
+snapshotTs = descTs "Snapshot"
+  [ "A snapshot: named bodies over shared parameters, every body read at one snapshot of the database (one READ ONLY"
+  , "REPEATABLE READ transaction), its result a record of the bodies' results. Its name is in the queries' namespace, and"
+  , "a principal reads it as it reads a query. Its parameters and its bodies are sets." ]
+
+public export
+relationTs : DescTsDecl
+relationTs = descTs "Relation"
+  [ "A relation, base or derived alike, with its key. A base relation's tuples are written by update programs: its"
+  , "attributes, each with how it is written, and its write mode, insert-only or mutable within a lock group. A derived"
+  , "relation's tuples are its body's (a constant relation's body is a `values` expression); whether it is computed,"
+  , "stored or elided is the engine's decision with proof, never the author's. Keys beyond `key` are `key` constraints." ]
+
+public export
+definitionTs : DescTsDecl
+definitionTs = descTs "Definition"
+  [ "A relation's definition, each arm stating its key: a base relation's attributes and write mode, its key declared; a"
+  , "derived relation's body, its heading the body's projection and its key the one the engine proves of the body, or"
+  , "the author's (which the engine checks the body proves)." ]
+
+public export
+derivedKeyTs : DescTsDecl
+derivedKeyTs = descTs "DerivedKey"
+  [ "A derived relation's key: the one minimal key the engine proves of its body, or the author's, a sequence." ]
+
+public export
+importSourceTs : DescTsDecl
+importSourceTs = descTs "ImportSource"
+  [ "Where an imported relation's rows come from: the publication of the installation whose root is `installation`." ]
+
+public export
+writeModeTs : DescTsDecl
+writeModeTs = descTs "WriteMode"
+  [ "Insert-only, keeping its clock, or mutable within its lock group (whose key the relation's key leads with)." ]
+
+public export
+clockingTs : DescTsDecl
+clockingTs = descTs "Clock"
+  [ "An insert-only relation's clock: its own rows', or its lock group's (whose key the relation's key leads with), so its"
+  , "stamps share the group's head." ]
+
+public export
+baseAttributeTs : DescTsDecl
+baseAttributeTs = descTs "BaseAttribute" []
+
+public export
+writingTs : DescTsDecl
+writingTs = descTs "Writing"
+  [ "How a base attribute is written: by the update program's caller; as the transaction-time timestamp; as a stamp (the"
+  , "call's time on its clock, microseconds since the Unix epoch); computed from the tuple's own attributes;"
+  , "as a position, one past its group's greatest, by the insert that adds the tuple; or as an accumulator of the one"
+  , "sequence or fold that names it, from `start` (its monoid's identity), by the program appending the family's members." ]
+
+public export
+positionOrderTs : DescTsDecl
+positionOrderTs = descTs "PositionOrder"
+  [ "How a migration that adds positions numbers the tuples it finds in each group: none may share one, or by an"
+  , "attribute." ]
+
+public export
+sideTs : DescTsDecl
+sideTs = descTs "Side"
+  [ "One side of a key or inclusion dependency: a relation's terms, over its tuples meeting every `where` conjunct." ]
+
+public export
+termTs : DescTsDecl
+termTs = descTs "Term"
+  [ "A side's term: an attribute; a range attribute read for overlap (a temporal key or dependency); or a natural"
+  , "attribute's predecessor, its value less one, defined only above zero, so a tuple whose attribute is 0 is no tuple of"
+  , "the side." ]
+
+public export
+slotsTs : DescTsDecl
+slotsTs = descTs "Slots"
+  [ "A sequence's or hierarchy's owner: the owner relation, and its attribute holding the members' count." ]
+
+public export
+constraintTs : DescTsDecl
+constraintTs = descTs "Constraint"
+  [ "An integrity constraint: its name, whether a write refused by it may disclose that a tuple the caller cannot read"
+  , "exists (`disclosed`, which its author declares) or may not (`hidden`, which the engine proves of every write it"
+  , "compiles), and its rule." ]
+
+public export
+constraintRuleTs : DescTsDecl
+constraintRuleTs = descTs "ConstraintRule"
+  [ "A constraint's rule: a key; an inclusion dependency; a tuple constraint; a denial constraint (its violations, a"
+  , "relational expression, are empty); a first-writer-wins key; a dense sequence (an attribute numbering 0, 1, 2, ..."
+  , "with no gap); a sequence (each owner's members at positions 0 ... n-1); a hierarchy; a fold (the"
+  , "members of a sequence combined by a monoid in slot order: its step over the member, its group then its value, none"
+  , "for count, then none or one (before, after) pair; its end over the owner, its key then one accumulated attribute)." ]
+
+public export
+sequenceWritingTs : DescTsDecl
+sequenceWritingTs = descTs "SequenceWriting"
+  [ "How a dense sequence's, a sequence's or a hierarchy's positions are written: by the caller (the constraint checks"
+  , "them), or as a position attribute the constraint owns (Writing `position`), with how a migration that adds it"
+  , "numbers the tuples it finds in each group. A position attribute has exactly one owning constraint." ]
+
+public export
+lockGroupTs : DescTsDecl
+lockGroupTs = descTs "LockGroup"
+  [ "A lock group: the tuples of every relation whose key leads with `key`'s attributes, taken as one per key value. A"
+  , "relation is mutable only within one (WriteMode `mutable`)." ]
+
+public export
+retentionTs : DescTsDecl
+retentionTs = descTs "Retention"
+  [ "Whether a lock group's rows are ever erased: kept for ever, or erasable at a key of the group by its one generated"
+  , "erase program, which the principal `by` alone may call. `identity` names the refinement typing one column of the"
+  , "group's key: every column of that type, in any relation, holds the group's key, so it belongs to the group." ]
+
+public export
+fnTs : DescTsDecl
+fnTs = descTs "Fn"
+  [ "A declared PostgreSQL function: its typed signature, volatility and body, the author's trusted text. A function"
+  , "returning a relation states `rows`, the most tuples one call returns (at least 1): the optimizer keeps a correlated"
+  , "call under a proved outer cap by it, and a call that returns more is an error at run time." ]
+
+public export
+returnsTs : DescTsDecl
+returnsTs = descTs "FnReturns" []
+
+public export
+tuplesTs : DescTsDecl
+tuplesTs = descTs "Tuples" ["A change's tuples: a relation parameter of the update program, or a relational expression's."]
+
+public export
+branchTs : DescTsDecl
+branchTs = descTs "Branch"
+  [ "One branch of a change: its tuples and its guards over each `row` (the call is refused unless every guard holds of"
+  , "every tuple of the branch). A set." ]
+
+public export
+changeTs : DescTsDecl
+changeTs = descTs "Change"
+  [ "One change of a stratum: its operation on a relation, written as one statement over the union of its branches'"
+  , "tuples, each branch keeping its own guards (a union of two programs' changes of one operation on one relation, whose"
+  , "guards differ). A stratum's changes are a set: the engine orders their statements, and refuses two changes over one"
+  , "relation's key." ]
+
+public export
+letTs : DescTsDecl
+letTs = descTs "Let"
+  [ "A let: a relation, named, evaluated once at its stratum's start (after every earlier stratum's changes), which the"
+  , "stratum's and every later stratum's changes, lets after it and read-backs read by its name (a `let` source or"
+  , "tuples), its value fixed though later changes write what it read. A relation parameter bound by `bind`." ]
+
+public export
+stratumTs : DescTsDecl
+stratumTs = descTs "Stratum"
+  [ "A stratum: its lets, in order, each reading the lets before it, then its changes, a set, each reading the state the"
+  , "strata before it left (never another change of its own stratum)." ]
+
+public export
+readBackTs : DescTsDecl
+readBackTs = descTs "ReadBack" []
+
+public export
+expectedTs : DescTsDecl
+expectedTs = descTs "Expected"
+  [ "A key or inclusion constraint the program can name, which one of its changes can raise, answered as the success arm"
+  , "`arm` beside the call's refusals. Every other constraint the program can raise is a refusal." ]
+
+public export
+updateProgramTs : DescTsDecl
+updateProgramTs = descTs "UpdateProgram"
+  [ "An update program: one SECURITY DEFINER PL/pgSQL function, called once (`call`), or its relation parameters copied"
+  , "by COPY into tables of its own and applied in one call (`load`). Its strata run in order, each a transition from the"
+  , "state the one before it left; its read-backs read the state after the last, and every let. Its parameters,"
+  , "read-backs, expected constraints and gates are sets; no two expected entries share an arm or a constraint; a let's"
+  , "name is no parameter's and no other let's." ]
+
+public export
+tokenAtTs : DescTsDecl
+tokenAtTs = descTs "TokenAt" []
+
+public export
+claimsSourceTs : DescTsDecl
+claimsSourceTs = descTs "ClaimsSource"
+  [ "Where a claims record's facts come from: a verified Clerk token (its whole payload, or one claim's object), or the"
+  , "server's attestation." ]
+
+public export
+claimsTs : DescTsDecl
+claimsTs = descTs "Claims" ["A principal's typed claims: one tuple, its attributes typed. `claim` leaves read them."]
+
+public export
+policyTuplesTs : DescTsDecl
+policyTuplesTs = descTs "PolicyTuples"
+  [ "The tuples a policy rule admits: every tuple, or those meeting a predicate (leaves: `field`, `claim`; joins by"
+  , "semijoins)." ]
+
+public export
+policyRuleTs : DescTsDecl
+policyRuleTs = descTs "PolicyRule"
+  [ "A policy rule for one operation: read reaches the tuples `using` admits and sees only `attributes` (a set); delete"
+  , "reaches the tuples `using` admits; insert writes only tuples `check` admits; update reaches the tuples `using`"
+  , "admits, changes only `attributes` (a set), and leaves tuples `check` admits." ]
+
+public export
+policyTs : DescTsDecl
+policyTs = descTs "Policy"
+  [ "A policy, an authorization view: for one principal and relation, one operation's rule. A (principal, relation,"
+  , "operation) no policy names is no access. The engine proves every program a principal names, and every endpoint"
+  , "serving it, inside the principal's policies (reads determined by its policy views, update programs inside each"
+  , "operation's policy, no escalation, the error channel included), and emits RLS and grants from the same policies." ]
+
+public export
+releaseTs : DescTsDecl
+releaseTs = descTs "Release" []
+
+||| A release's arms: their tags are the release's kind.
+public export
+releaseKindGroup : ArmGroup
+releaseKindGroup = TagGroup (descTs "ReleaseKind" []) (descTsName "releaseKinds")
+
+public export
+principalTs : DescTsDecl
+principalTs = descTs "Principal"
+  [ "A principal: the claims its callers bring (none for an anonymous one), the programs it may call, each proved inside"
+  , "its policies, its releases of derived relations, and its hidden reads. Sets." ]
+
+public export
+loginRoleTs : DescTsDecl
+loginRoleTs = descTs "LoginRole"
+  [ "A login role: the principals it serves (a set), its most connections, and its calls' deadline." ]
+
+public export
+psqlLoginTs : DescTsDecl
+psqlLoginTs = descTs "PsqlLogin"
+  [ "A psql login: a login role a person (or an MCP endpoint's SQL tool) reads through, holding the reads of its"
+  , "principals (a set), and the most sessions it opens at once (its role's CONNECTION LIMIT, a positive safe integer)." ]
+
+public export
+recipientTs : DescTsDecl
+recipientTs = descTs "Recipient" []
+
+public export
+publicationTs : DescTsDecl
+publicationTs = descTs "Publication"
+  [ "A publication: a projection of one of this installation's relations (`attributes`, a set holding one of its keys)"
+  , "offered to its recipients (a set), each an installation's root and one of its principals." ]
+
+public export
+watchTs : DescTsDecl
+watchTs = descTs "Watch"
+  [ "A watch: a declared query its readers re-read at most every `freshnessMillis` milliseconds (a positive count)." ]
+
+public export
+endpointTs : DescTsDecl
+endpointTs = descTs "Endpoint"
+  [ "An endpoint: an MCP door (its title, description, tools and resources; under `apps: \"reads\"`, an app-visible tool"
+  , "whose program writes is refused), each tool run on every login whose principal serves its program, the caller's"
+  , "claims choosing one; or HTTP routes serving one principal under one login role." ]
+
+public export
+sqlToolTs : DescTsDecl
+sqlToolTs = descTs "SqlTool"
+  [ "An MCP endpoint's read-only SQL tool, named by its psql login `login` (a login that is a member of no role, so SET"
+  , "ROLE and RESET ROLE reach no grant it lacks), which is no other tool's name of the endpoint: an agent's statements,"
+  , "each opened as a NO SCROLL cursor in a READ ONLY transaction under that login, its answer the rows that fit `budget`"
+  , "characters of their JSON texts (a positive safe integer) and a count of the rest. Before any statement opens, its"
+  , "`audit` (an update program of the endpoint's principal, its one parameter a relation of one text"
+  , "attribute) is committed with the call's statements under the caller's claims; an audit refused reads nothing. A set." ]
+
+public export
+toolTs : DescTsDecl
+toolTs = descTs "Tool"
+  [ "An MCP tool: a program of the endpoint's principal, and the view it shows (an MCP App resource), or none. A set." ]
+
+public export
+toolUiTs : DescTsDecl
+toolUiTs = descTs "ToolUi" []
+
+public export
+confirmTs : DescTsDecl
+confirmTs = descTs "Confirm"
+  [ "Whether a person confirms each call of a tool before it runs: `none`; or `elicit`, a write's alone, over MCP's form"
+  , "elicitation: the form states `message` and the call's arguments, and asks `fields`, in order." ]
+
+public export
+confirmFieldTs : DescTsDecl
+confirmFieldTs = descTs "ConfirmField"
+  [ "A field a confirmation form asks, every one required: a yes or no, a text, or one of its options, in order." ]
+
+public export
+confirmOptionTs : DescTsDecl
+confirmOptionTs = descTs "ConfirmOption" ["One option of a choice field: the value it answers and its title."]
+
+public export
+resourceTs : DescTsDecl
+resourceTs = descTs "McpResource"
+  [ "An MCP resource: a text, or an MCP App view (SEP-1865), its HTML document and its content security policy." ]
+
+public export
+cspTs : DescTsDecl
+cspTs = descTs "Csp" ["An app's CSP: each list a set of origins."]
+
+public export
+routeTs : DescTsDecl
+routeTs = descTs "Route"
+  [ "An HTTP route: its method, its path, and the program it calls. A set. A path is its segments in order, each a literal"
+  , "text or a scalar parameter of the program the segment's text binds; a GET binds every parameter of its program by its"
+  , "path, so each is a segment exactly once, and a POST binds by its path the parameters its path names and the rest by"
+  , "its body." ]
+
+public export
+pathSegmentTs : DescTsDecl
+pathSegmentTs = descTs "PathSegment"
+  [ "A segment of a route's path: a literal text, or a parameter of the route's program, by its name." ]
+
+public export
+flowTs : DescTsDecl
+flowTs = descTs "Flow"
+  [ "A den flow: its writer principal, its task, task group and root kinds, edges, resources and pause handles (sets)." ]
+
+public export
+flowTypeTs : DescTsDecl
+flowTypeTs = descTs "FlowType"
+  [ "A den flow attribute's type: a type of the description, or a literal union of values (den derives its enumeration)." ]
+
+public export
+flowAttributeTs : DescTsDecl
+flowAttributeTs = descTs "FlowAttribute" []
+
+public export
+payloadTs : DescTsDecl
+payloadTs = descTs "Payload" ["A task's or task group's payload: its attributes (a set; none is the empty tuple)."]
+
+public export
+payloadAttributeTs : DescTsDecl
+payloadAttributeTs = descTs "PayloadAttribute"
+  [ "A payload attribute: a flat one, an ordered sequence (positions from 0), or a tagged one of arms." ]
+
+public export
+elementTs : DescTsDecl
+elementTs = descTs "PayloadElement" []
+
+public export
+taggedArmTs : DescTsDecl
+taggedArmTs = descTs "TaggedArm" []
+
+public export
+errorPayloadTs : DescTsDecl
+errorPayloadTs = descTs "ErrorPayload" []
+
+public export
+againTs : DescTsDecl
+againTs = descTs "Again" ["Whether a failed or waiting task runs again until it settles, or once."]
+
+public export
+dueTs : DescTsDecl
+dueTs = descTs "Due"
+  [ "When a task is due: when spawned, a fixed time after, or at a timestamp attribute of its input." ]
+
+public export
+commitTs : DescTsDecl
+commitTs = descTs "Commit"
+  [ "What a task's ending commits: nothing, or a call of an update program of the flow's writer, its clock parameters"
+  , "stated." ]
+
+public export
+clockEntryTs : DescTsDecl
+clockEntryTs = descTs "ClockEntry" []
+
+public export
+flowReadTs : DescTsDecl
+flowReadTs = descTs "FlowRead" ["A declared read of a task: a query, its parameters bound from the task's `input`."]
+
+public export
+awaitTs : DescTsDecl
+awaitTs = descTs "Await"
+  [ "A fact a task awaits: a relation's tuple at a key, each key attribute bound from the task's input." ]
+
+public export
+taskTs : DescTsDecl
+taskTs = descTs "Task" []
+
+public export
+finishTs : DescTsDecl
+finishTs = descTs "Finish"
+  [ "How a task group or root finishes, once all its children have: what it reads, outputs, and commits." ]
+
+public export
+taskGroupTs : DescTsDecl
+taskGroupTs = descTs "TaskGroup" []
+
+public export
+cronFieldTs : DescTsDecl
+cronFieldTs = descTs "CronField"
+  [ "A cron field (UTC): every value, or the listed ones (the writer expands every range and stride)." ]
+
+public export
+cronTs : DescTsDecl
+cronTs = descTs "Cron" []
+
+public export
+triggerTs : DescTsDecl
+triggerTs = descTs "Trigger" []
+
+public export
+rootSourceTs : DescTsDecl
+rootSourceTs = descTs "RootSource" []
+
+public export
+exclusiveTs : DescTsDecl
+exclusiveTs = descTs "Exclusive" []
+
+public export
+windowTs : DescTsDecl
+windowTs = descTs "Window" []
+
+public export
+preconditionTs : DescTsDecl
+preconditionTs = descTs "Precondition" []
+
+public export
+rootTs : DescTsDecl
+rootTs = descTs "Root" []
+
+public export
+edgeTs : DescTsDecl
+edgeTs = descTs "Edge"
+  [ "An edge: from a task or task group kind to another (never a root), and the spawns it makes. A start's context is its"
+  , "task group's or root's input; an edge's the `from` kind's input and output." ]
+
+public export
+flowResourceTs : DescTsDecl
+flowResourceTs = descTs "FlowResource" ["A resource of a flow: a pool of seats, each held by one task at a time."]
+
+public export
+emitMapTs : DescTsDecl
+emitMapTs = descTs "EmitMap" ["Which module exports each exported declaration, by its kind and name (a set)."]
+
+public export
+exportTs : DescTsDecl
+exportTs = descTs "Export" []
+
+||| An export's arms: their tags are the kinds of declaration a module exports.
+public export
+declKindGroup : ArmGroup
+declKindGroup = TagGroup (descTs "DeclKind" []) (descTsName "declKinds")
+
+------------------------------------------------------------------------------------------------------------------------
 -- The nodes outside every knot: records and sums, each with its decomposition
 ------------------------------------------------------------------------------------------------------------------------
 
@@ -1454,11 +2085,11 @@ checkCovers (CheckPredicate _) = Refl
 
 public export
 checkObj : Obj CheckDesc
-checkObj = sumObj checkArms checkFrom checkInj checkCovers Refl
+checkObj = sumObj checkTs checkArms checkFrom checkInj checkCovers Refl
 
 public export
 refinementObj : Obj RefinementDesc
-refinementObj = recordObj (member "base" (knot KType) $ member "check" (obj checkObj) $ member "name" nameS none)
+refinementObj = recordObj refinementTs (member "base" (knot KType) $ member "check" (obj checkObj) $ member "name" nameS none)
   (\[b, c, n] => MkRefinement n b c) (\(MkRefinement n b c) => [b, c, n]) (\[_, _, _] => Refl) (\(MkRefinement _ _ _) => Refl) Refl
 
 public export
@@ -1482,18 +2113,18 @@ enumValuesCovers (ValuesUnordered _) = Refl
 public export
 enumerationObj : Obj EnumerationDesc
 enumerationObj =
-  recordObj (member "name" nameS $ member "values" (obj (sumObj enumValuesArms enumValuesFrom enumValuesInj enumValuesCovers Refl)) none)
+  recordObj enumerationTs (member "name" nameS $ member "values" (obj (sumObj enumValuesTs enumValuesArms enumValuesFrom enumValuesInj enumValuesCovers Refl)) none)
     (\[n, v] => MkEnumeration n v) (\(MkEnumeration n v) => [n, v]) (\[_, _] => Refl) (\(MkEnumeration _ _) => Refl) Refl
 
 public export
 sumArmObj : Obj SumArmDesc
 sumArmObj =
-  recordObj (member "attributes" (setOf (knot KAttribute)) $ member "check" (obj checkObj) $ member "tag" nameS none)
+  recordObj sumArmTs (member "attributes" (setOf (knot KAttribute)) $ member "check" (obj checkObj) $ member "tag" nameS none)
     (\[as, c, t] => MkSumArm t as c) (\(MkSumArm t as c) => [as, c, t]) (\[_, _, _] => Refl) (\(MkSumArm _ _ _) => Refl) Refl
 
 public export
 sumTypeObj : Obj SumTypeDesc
-sumTypeObj = recordObj (member "arms" (set1 (obj sumArmObj)) $ member "name" nameS $ member "tags" nameS none)
+sumTypeObj = recordObj sumTypeTs (member "arms" (set1 (obj sumArmObj)) $ member "name" nameS $ member "tags" nameS none)
   (\[as, n, t] => MkSumType n t as) (\(MkSumType n t as) => [as, n, t]) (\[_, _, _] => Refl) (\(MkSumType _ _ _) => Refl) Refl
 
 -- 2.6 Queries
@@ -1519,7 +2150,7 @@ paramTypeCovers (ParamRelation _) = Refl
 public export
 paramObj : Obj ParamDesc
 paramObj =
-  recordObj (member "name" nameS $ member "type" (obj (sumObj paramTypeArms paramTypeFrom paramTypeInj paramTypeCovers Refl)) none)
+  recordObj paramTs (member "name" nameS $ member "type" (obj (sumObj paramTypeTs paramTypeArms paramTypeFrom paramTypeInj paramTypeCovers Refl)) none)
     (\[n, t] => MkParam n t) (\(MkParam n t) => [n, t]) (\[_, _] => Refl) (\(MkParam _ _) => Refl) Refl
 
 public export
@@ -1544,23 +2175,23 @@ premiseCovers PremiseNone = Refl
 public export
 queryObj : Obj QueryDesc
 queryObj =
-  recordObj (member "body" (knot KRelation) $ member "cardinality" (word cardinalityWords) $ member "gates" (setOf (knot KExpr)) $
+  recordObj queryTs (member "body" (knot KRelation) $ member "cardinality" (word cardinalityWords) $ memberDoc "gates" ["Predicates over the caller's claims and literals every call meets before the read runs, else it is refused (NotPermitted), never answered fewer rows; none for a read every bound caller may make."] (setOf (knot KExpr)) $
              member "name" nameS $ member "params" (setOf (obj paramObj)) $
-             member "premise" (obj (sumObj premiseArms premiseFrom premiseInj premiseCovers Refl)) $ member "scans" (setOf nameS) none)
+             memberDoc "premise" ["What the call itself guarantees exists (Premise)."] (obj (sumObj premiseTs premiseArms premiseFrom premiseInj premiseCovers Refl)) $ memberDoc "scans" ["A set: the relations the query reads whole, binding no column of them (no key, no index prefix), each a read of", "every row the query states it pays. A whole read of a relation this set does not name is refused (GZ0307)."] (setOf nameS) none)
     (\[b, c, g, n, ps, pr, sc] => MkQuery n c ps b g sc pr) (\(MkQuery n c ps b g sc pr) => [b, c, g, n, ps, pr, sc])
     (\[_, _, _, _, _, _, _] => Refl) (\(MkQuery _ _ _ _ _ _ _) => Refl) Refl
 
 public export
 snapshotBodyObj : Obj SnapshotBodyDesc
 snapshotBodyObj =
-  recordObj (member "body" (knot KRelation) $ member "cardinality" (word cardinalityWords) $ member "name" nameS none)
+  recordObj snapshotBodyTs (member "body" (knot KRelation) $ member "cardinality" (word cardinalityWords) $ member "name" nameS none)
     (\[b, c, n] => MkSnapshotBody n c b) (\(MkSnapshotBody n c b) => [b, c, n]) (\[_, _, _] => Refl)
     (\(MkSnapshotBody _ _ _) => Refl) Refl
 
 public export
 snapshotObj : Obj SnapshotDesc
 snapshotObj =
-  recordObj (member "bodies" (set1 (obj snapshotBodyObj)) $ member "name" nameS $ member "params" (setOf (obj paramObj)) none)
+  recordObj snapshotTs (member "bodies" (set1 (obj snapshotBodyObj)) $ member "name" nameS $ member "params" (setOf (obj paramObj)) none)
     (\[bs, n, ps] => MkSnapshot n ps bs) (\(MkSnapshot n ps bs) => [bs, n, ps]) (\[_, _, _] => Refl)
     (\(MkSnapshot _ _ _) => Refl) Refl
 
@@ -1587,7 +2218,7 @@ clockingCovers (ClockUnderGroup _) = Refl
 public export
 writeModeArms : Arms Outer WriteModeDesc [[ClockingDesc], [Name]]
 writeModeArms =
-  ACons (arm "insertOnly" (member "clock" (obj (sumObj clockingArms clockingFrom clockingInj clockingCovers Refl)) $ kind none)
+  ACons (arm "insertOnly" (member "clock" (obj (sumObj clockingTs clockingArms clockingFrom clockingInj clockingCovers Refl)) $ kind none)
           (\[c] => WriteInsertOnly c))
   $ ALast (arm "mutable" (kind $ member "lockGroup" nameS none) (\[g] => WriteMutable g))
 
@@ -1661,7 +2292,7 @@ sequenceWritingArms : Arms Outer SequenceWritingDesc [[], [PositionOrderDesc]]
 sequenceWritingArms =
   ACons (arm "caller" (kind none) (\[] => SequenceCaller))
   $ ALast (arm "position"
-             (kind $ member "order" (obj (sumObj positionOrderArms positionOrderFrom positionOrderInj positionOrderCovers Refl)) none)
+             (kind $ member "order" (obj (sumObj positionOrderTs positionOrderArms positionOrderFrom positionOrderInj positionOrderCovers Refl)) none)
              (\[o] => SequencePosition o))
 
 public export
@@ -1680,20 +2311,20 @@ sequenceWritingCovers (SequencePosition _) = Refl
 ||| A sequence constraint's `writing` member.
 public export
 sequenceWritingS : Spec Outer SequenceWritingDesc
-sequenceWritingS = obj (sumObj sequenceWritingArms sequenceWritingFrom sequenceWritingInj sequenceWritingCovers Refl)
+sequenceWritingS = obj (sumObj sequenceWritingTs sequenceWritingArms sequenceWritingFrom sequenceWritingInj sequenceWritingCovers Refl)
 
 public export
 baseAttributeObj : Obj BaseAttributeDesc
 baseAttributeObj =
-  recordObj (member "name" nameS $ member "type" (knot KType) $
-             member "writing" (obj (sumObj writingArms writingFrom writingInj writingCovers Refl)) none)
+  recordObj baseAttributeTs (member "name" nameS $ member "type" (knot KType) $
+             member "writing" (obj (sumObj writingTs writingArms writingFrom writingInj writingCovers Refl)) none)
     (\[n, t, w] => MkBaseAttribute n t w) (\(MkBaseAttribute n t w) => [n, t, w]) (\[_, _, _] => Refl)
     (\(MkBaseAttribute _ _ _) => Refl) Refl
 
 public export
 importSourceObj : Obj ImportSourceDesc
 importSourceObj =
-  recordObj (member "definition" (SLeaf LDigest) $ member "installation" nameS $ member "publication" nameS $
+  recordObj importSourceTs (memberDoc "definition" ["The digest of the publication's definition the consumer was written against: 64 lowercase hexadecimal digits. A", "publisher whose publication now digests otherwise is refused, never rebound."] (SLeaf LDigest) $ member "installation" nameS $ member "publication" nameS $
              member "publicationSchema" nameS none)
     (\[d, i, p, s] => MkImportSource i s p d) (\(MkImportSource i s p d) => [d, i, p, s]) (\[_, _, _, _] => Refl)
     (\(MkImportSource _ _ _ _) => Refl) Refl
@@ -1726,10 +2357,10 @@ public export
 definitionArms : Arms Outer DefinitionDesc DefinitionArms
 definitionArms =
   ACons (arm "base" (member "attributes" (set1 (obj baseAttributeObj)) $ member "key" (seq1 nameS) $ kind $
-                     member "writeMode" (obj (sumObj writeModeArms writeModeFrom writeModeInj writeModeCovers Refl)) none)
+                     member "writeMode" (obj (sumObj writeModeTs writeModeArms writeModeFrom writeModeInj writeModeCovers Refl)) none)
           (\[as, k, m] => DefinitionBase k m as))
-  $ ACons (arm "derived" (member "body" (knot KRelation) $ member "gates" (setOf (knot KExpr)) $ member "heading" (set1 (knot KAttribute)) $
-                          member "key" (obj (sumObj derivedKeyArms derivedKeyFrom derivedKeyInj derivedKeyCovers Refl)) $ kind none)
+  $ ACons (arm "derived" (member "body" (knot KRelation) $ memberDoc "gates" ["Predicates over the caller's claims and literals that every program reading the relation (directly or through another derived relation) meets before its statements run, else it is refused (NotPermitted), never answered fewer rows."] (setOf (knot KExpr)) $ member "heading" (set1 (knot KAttribute)) $
+                          member "key" (obj (sumObj derivedKeyTs derivedKeyArms derivedKeyFrom derivedKeyInj derivedKeyCovers Refl)) $ kind none)
             (\[b, g, h, k] => DefinitionDerived k h b g))
   $ ALast (arm "imported" (member "heading" (set1 (knot KAttribute)) $ member "key" (seq1 nameS) $ kind $
                            member "source" (obj importSourceObj) none)
@@ -1754,7 +2385,7 @@ definitionCovers (DefinitionImported _ _ _) = Refl
 public export
 relationObj : Obj RelationDesc
 relationObj =
-  recordObj (member "definition" (obj (sumObj definitionArms definitionFrom definitionInj definitionCovers Refl)) $
+  recordObj relationTs (member "definition" (obj (sumObj definitionTs definitionArms definitionFrom definitionInj definitionCovers Refl)) $
              member "name" nameS none)
     (\[d, n] => MkRelation n d) (\(MkRelation n d) => [d, n]) (\[_, _] => Refl) (\(MkRelation _ _) => Refl) Refl
 
@@ -1785,13 +2416,13 @@ termCovers (TermPred _) = Refl
 public export
 sideObj : Obj SideDesc
 sideObj =
-  recordObj (member "relation" nameS $ member "terms" (seq1 (obj (sumObj termArms termFrom termInj termCovers Refl))) $
+  recordObj sideTs (member "relation" nameS $ member "terms" (seq1 (obj (sumObj termTs termArms termFrom termInj termCovers Refl))) $
              member "where" (setOf (knot KExpr)) none)
     (\[r, t, w] => MkSide r t w) (\(MkSide r t w) => [r, t, w]) (\[_, _, _] => Refl) (\(MkSide _ _ _) => Refl) Refl
 
 public export
 slotsObj : Obj SlotsDesc
-slotsObj = recordObj (member "count" nameS $ member "owner" nameS none)
+slotsObj = recordObj slotsTs (member "count" nameS $ member "owner" nameS none)
   (\[c, o] => MkSlots o c) (\(MkSlots o c) => [c, o]) (\[_, _] => Refl) (\(MkSlots _ _) => Refl) Refl
 
 public export
@@ -1861,8 +2492,8 @@ constraintRuleCovers (RuleCounted _ _) = Refl
 public export
 constraintObj : Obj ConstraintDesc
 constraintObj =
-  recordObj (member "disclosure" (word disclosureWords) $ member "name" nameS $
-             member "rule" (obj (sumObj constraintRuleArms constraintRuleFrom constraintRuleInj constraintRuleCovers Refl)) none)
+  recordObj constraintTs (member "disclosure" (word disclosureWords) $ member "name" nameS $
+             member "rule" (obj (sumObj constraintRuleTs constraintRuleArms constraintRuleFrom constraintRuleInj constraintRuleCovers Refl)) none)
     (\[d, n, r] => MkConstraint n d r) (\(MkConstraint n d r) => [d, n, r]) (\[_, _, _] => Refl) (\(MkConstraint _ _ _) => Refl) Refl
 
 public export
@@ -1886,9 +2517,9 @@ retentionCovers (RetentionErasable _ _) = Refl
 public export
 lockGroupObj : Obj LockGroupDesc
 lockGroupObj =
-  recordObj (member "firstInsert" (word firstInsertWords) $ member "key" (seq1 (knot KAttribute)) $
+  recordObj lockGroupTs (member "firstInsert" (word firstInsertWords) $ member "key" (seq1 (knot KAttribute)) $
              member "locking" (word lockingWords) $ member "name" nameS $
-             member "retention" (obj (sumObj retentionArms retentionFrom retentionInj retentionCovers Refl)) none)
+             member "retention" (obj (sumObj retentionTs retentionArms retentionFrom retentionInj retentionCovers Refl)) none)
     (\[f, k, l, n, r] => MkLockGroup n k f l r) (\(MkLockGroup n k f l r) => [f, k, l, n, r]) (\[_, _, _, _, _] => Refl)
     (\(MkLockGroup _ _ _ _ _) => Refl) Refl
 
@@ -1914,8 +2545,8 @@ returnsCovers (ReturnsRelation _ _) = Refl
 public export
 fnObj : Obj FnDesc
 fnObj =
-  recordObj (member "args" (seqOf (knot KAttribute)) $ member "body" textS $ member "language" (word languageWords) $
-             member "name" nameS $ member "returns" (obj (sumObj returnsArms returnsFrom returnsInj returnsCovers Refl)) $
+  recordObj fnTs (member "args" (seqOf (knot KAttribute)) $ member "body" textS $ member "language" (word languageWords) $
+             member "name" nameS $ member "returns" (obj (sumObj returnsTs returnsArms returnsFrom returnsInj returnsCovers Refl)) $
              member "volatility" (word volatilityWords) none)
     (\[a, b, l, n, r, v] => MkFn n a r l v b) (\(MkFn n a r l v b) => [a, b, l, n, r, v]) (\[_, _, _, _, _, _] => Refl)
     (\(MkFn _ _ _ _ _ _) => Refl) Refl
@@ -1947,43 +2578,43 @@ tuplesCovers (TuplesExpr _) = Refl
 public export
 branchObj : Obj BranchDesc
 branchObj =
-  recordObj (member "guards" (setOf (knot KExpr)) $
-             member "tuples" (obj (sumObj tuplesArms tuplesFrom tuplesInj tuplesCovers Refl)) none)
+  recordObj branchTs (member "guards" (setOf (knot KExpr)) $
+             member "tuples" (obj (sumObj tuplesTs tuplesArms tuplesFrom tuplesInj tuplesCovers Refl)) none)
     (\[g, t] => MkBranchDesc t g) (\(MkBranchDesc t g) => [g, t]) (\[_, _] => Refl) (\(MkBranchDesc _ _) => Refl) Refl
 
 public export
 changeObj : Obj ChangeDesc
 changeObj =
-  recordObj (member "branches" (set1 (obj branchObj)) $ member "op" (word changeOpWords) $ member "relation" nameS none)
+  recordObj changeTs (member "branches" (set1 (obj branchObj)) $ member "op" (word changeOpWords) $ member "relation" nameS none)
     (\[b, o, r] => MkChange o r b) (\(MkChange o r b) => [b, o, r]) (\[_, _, _] => Refl)
     (\(MkChange _ _ _) => Refl) Refl
 
 public export
 letObj : Obj LetDesc
-letObj = recordObj (member "body" (knot KRelation) $ member "name" nameS none)
+letObj = recordObj letTs (member "body" (knot KRelation) $ member "name" nameS none)
   (\[b, n] => MkLetDesc n b) (\(MkLetDesc n b) => [b, n]) (\[_, _] => Refl) (\(MkLetDesc _ _) => Refl) Refl
 
 public export
 stratumObj : Obj StratumDesc
-stratumObj = recordObj (member "changes" (set1 (obj changeObj)) $ member "lets" (seqOf (obj letObj)) none)
+stratumObj = recordObj stratumTs (member "changes" (set1 (obj changeObj)) $ member "lets" (seqOf (obj letObj)) none)
   (\[c, l] => MkStratumDesc l c) (\(MkStratumDesc l c) => [c, l]) (\[_, _] => Refl) (\(MkStratumDesc _ _) => Refl) Refl
 
 public export
 readBackObj : Obj ReadBackDesc
-readBackObj = recordObj (member "body" (knot KRelation) $ member "name" nameS none)
+readBackObj = recordObj readBackTs (member "body" (knot KRelation) $ member "name" nameS none)
   (\[b, n] => MkReadBack n b) (\(MkReadBack n b) => [b, n]) (\[_, _] => Refl) (\(MkReadBack _ _) => Refl) Refl
 
 public export
 expectedObj : Obj ExpectedDesc
-expectedObj = recordObj (member "arm" nameS $ member "constraint" nameS none)
+expectedObj = recordObj expectedTs (member "arm" nameS $ member "constraint" nameS none)
   (\[a, c] => MkExpected c a) (\(MkExpected c a) => [a, c]) (\[_, _] => Refl) (\(MkExpected _ _) => Refl) Refl
 
 public export
 updateProgramObj : Obj UpdateProgramDesc
 updateProgramObj =
-  recordObj (member "expected" (setOf (obj expectedObj)) $
-             member "gates" (setOf (knot KExpr)) $ member "mode" (word programModeWords) $ member "name" nameS $ member "params" (setOf (obj paramObj)) $
-             member "reads" (setOf (obj readBackObj)) $ member "scans" (setOf nameS) $ member "strata" (seq1 (obj stratumObj)) none)
+  recordObj updateProgramTs (member "expected" (setOf (obj expectedObj)) $
+             memberDoc "gates" ["Predicates over the caller's claims and literals every call must meet before any statement, else it is refused (NotPermitted); none for a program every bound caller may call."] (setOf (knot KExpr)) $ member "mode" (word programModeWords) $ member "name" nameS $ member "params" (setOf (obj paramObj)) $
+             member "reads" (setOf (obj readBackObj)) $ memberDoc "scans" ["A set: the relations the program reads whole, in any of its terms or its laws (Query.scans)."] (setOf nameS) $ member "strata" (seq1 (obj stratumObj)) none)
     (\[e, g, m, n, p, r, sc, c] => MkUpdateProgram n m p c r e g sc) (\(MkUpdateProgram n m p c r e g sc) => [e, g, m, n, p, r, sc, c])
     (\[_, _, _, _, _, _, _, _] => Refl) (\(MkUpdateProgram _ _ _ _ _ _ _ _) => Refl) Refl
 
@@ -2010,7 +2641,7 @@ tokenAtCovers (AtClaim _) = Refl
 public export
 claimsSourceArms : Arms Outer ClaimsSourceDesc [[TokenAtDesc], []]
 claimsSourceArms =
-  ACons (arm "token" (member "at" (obj (sumObj tokenAtArms tokenAtFrom tokenAtInj tokenAtCovers Refl)) $ kind none) (\[a] => SourceToken a))
+  ACons (arm "token" (member "at" (obj (sumObj tokenAtTs tokenAtArms tokenAtFrom tokenAtInj tokenAtCovers Refl)) $ kind none) (\[a] => SourceToken a))
   $ ALast (arm "attested" (kind none) (\[] => SourceAttested))
 
 public export
@@ -2029,8 +2660,8 @@ claimsSourceCovers SourceAttested = Refl
 public export
 claimsObj : Obj ClaimsDesc
 claimsObj =
-  recordObj (member "attributes" (set1 (knot KAttribute)) $ member "name" nameS $
-             member "source" (obj (sumObj claimsSourceArms claimsSourceFrom claimsSourceInj claimsSourceCovers Refl)) none)
+  recordObj claimsTs (member "attributes" (set1 (knot KAttribute)) $ member "name" nameS $
+             member "source" (obj (sumObj claimsSourceTs claimsSourceArms claimsSourceFrom claimsSourceInj claimsSourceCovers Refl)) none)
     (\[a, n, s] => MkClaims n a s) (\(MkClaims n a s) => [a, n, s]) (\[_, _, _] => Refl) (\(MkClaims _ _ _) => Refl) Refl
 
 public export
@@ -2053,7 +2684,7 @@ policyTuplesCovers (PolicyWhere _) = Refl
 
 public export
 policyTuplesObj : Obj PolicyTuplesDesc
-policyTuplesObj = sumObj policyTuplesArms policyTuplesFrom policyTuplesInj policyTuplesCovers Refl
+policyTuplesObj = sumObj policyTuplesTs policyTuplesArms policyTuplesFrom policyTuplesInj policyTuplesCovers Refl
 
 public export
 PolicyRuleArms : List (List Type)
@@ -2092,15 +2723,15 @@ policyRuleCovers (RuleDelete _) = Refl
 public export
 policyObj : Obj PolicyDesc
 policyObj =
-  recordObj (member "principal" nameS $ member "relation" nameS $
-             member "rule" (obj (sumObj policyRuleArms policyRuleFrom policyRuleInj policyRuleCovers Refl)) none)
+  recordObj policyTs (member "principal" nameS $ member "relation" nameS $
+             member "rule" (obj (sumObj policyRuleTs policyRuleArms policyRuleFrom policyRuleInj policyRuleCovers Refl)) none)
     (\[p, r, u] => MkPolicy p r u) (\(MkPolicy p r u) => [p, r, u]) (\[_, _, _] => Refl) (\(MkPolicy _ _ _) => Refl) Refl
 
 ||| A release: its kind is its tag, so the node is a sum over the release kinds.
 public export
 releaseArms : Arms Outer ReleaseDesc [[Name], [Name]]
-releaseArms = ACons (arm "guarded" (kind $ member "relation" nameS none) (\[r] => MkRelease r ReleaseGuarded))
-            $ ALast (arm "interactive" (kind $ member "relation" nameS none) (\[r] => MkRelease r ReleaseInteractive))
+releaseArms = ACons (armIn releaseKindGroup "guarded" (kind $ member "relation" nameS none) (\[r] => MkRelease r ReleaseGuarded))
+            $ ALast (armIn releaseKindGroup "interactive" (kind $ member "relation" nameS none) (\[r] => MkRelease r ReleaseInteractive))
 
 public export
 releaseFrom : ReleaseDesc -> Choice [[Name], [Name]]
@@ -2118,9 +2749,9 @@ releaseCovers (MkRelease _ ReleaseInteractive) = Refl
 public export
 principalObj : Obj PrincipalDesc
 principalObj =
-  recordObj (member "claims" (setOf nameS) $ member "hiddenReads" (setOf nameS) $ member "name" nameS $
+  recordObj principalTs (memberDoc "claims" ["The Claims declarations it reads, by name; none for an anonymous principal. A Claims whose source a request lacks holds no tuple."] (setOf nameS) $ memberDoc "hiddenReads" ["The relations its policies read outside its own read policies (through the policy reader's lookups)."] (setOf nameS) $ member "name" nameS $
              member "reads" (setOf nameS) $
-             member "releases" (setOf (obj (sumObj releaseArms releaseFrom releaseInj releaseCovers Refl))) $
+             memberDoc "releases" ["The derived relations it may read beyond its policies' views, each released guarded or interactive."] (setOf (obj (sumObj releaseTs releaseArms releaseFrom releaseInj releaseCovers Refl))) $
              member "updates" (setOf nameS) none)
     (\[c, h, n, r, l, u] => MkPrincipal n c r u l h) (\(MkPrincipal n c r u l h) => [c, h, n, r, l, u])
     (\[_, _, _, _, _, _] => Refl) (\(MkPrincipal _ _ _ _ _ _) => Refl) Refl
@@ -2128,32 +2759,32 @@ principalObj =
 public export
 loginRoleObj : Obj LoginRoleDesc
 loginRoleObj =
-  recordObj (member "connections" positiveS $ member "name" nameS $ member "principals" (set1 nameS) $
+  recordObj loginRoleTs (member "connections" positiveS $ member "name" nameS $ member "principals" (set1 nameS) $
              member "slaMillis" positiveS none)
     (\[c, n, p, s] => MkLoginRole n p c s) (\(MkLoginRole n p c s) => [c, n, p, s]) (\[_, _, _, _] => Refl)
     (\(MkLoginRole _ _ _ _) => Refl) Refl
 
 public export
 psqlLoginObj : Obj PsqlLoginDesc
-psqlLoginObj = recordObj (member "connections" positiveS $ member "name" nameS $ member "principals" (set1 nameS) none)
+psqlLoginObj = recordObj psqlLoginTs (member "connections" positiveS $ member "name" nameS $ member "principals" (set1 nameS) none)
   (\[c, n, p] => MkPsqlLogin n p c) (\(MkPsqlLogin n p c) => [c, n, p]) (\[_, _, _] => Refl) (\(MkPsqlLogin _ _ _) => Refl) Refl
 
 public export
 recipientObj : Obj RecipientDesc
-recipientObj = recordObj (member "installation" nameS $ member "principal" nameS none)
+recipientObj = recordObj recipientTs (member "installation" nameS $ member "principal" nameS none)
   (\[i, p] => MkRecipient i p) (\(MkRecipient i p) => [i, p]) (\[_, _] => Refl) (\(MkRecipient _ _) => Refl) Refl
 
 public export
 publicationObj : Obj PublicationDesc
 publicationObj =
-  recordObj (member "attributes" (set1 nameS) $ member "name" nameS $ member "recipients" (set1 (obj recipientObj)) $
+  recordObj publicationTs (member "attributes" (set1 nameS) $ member "name" nameS $ member "recipients" (set1 (obj recipientObj)) $
              member "relation" nameS none)
     (\[a, n, rs, r] => MkPublication n r a rs) (\(MkPublication n r a rs) => [a, n, rs, r]) (\[_, _, _, _] => Refl)
     (\(MkPublication _ _ _ _) => Refl) Refl
 
 public export
 watchObj : Obj WatchDesc
-watchObj = recordObj (member "freshnessMillis" intS $ member "name" nameS $ member "query" nameS none)
+watchObj = recordObj watchTs (member "freshnessMillis" intS $ member "name" nameS $ member "query" nameS none)
   (\[f, n, q] => MkWatch n q f) (\(MkWatch n q f) => [f, n, q]) (\[_, _, _] => Refl) (\(MkWatch _ _ _) => Refl) Refl
 
 -- 2.9 Endpoints
@@ -2182,7 +2813,7 @@ toolUiCovers (UiViewless _) = Refl
 
 public export
 confirmOptionObj : Obj ConfirmOptionDesc
-confirmOptionObj = recordObj (member "title" textS $ member "value" textS none)
+confirmOptionObj = recordObj confirmOptionTs (member "title" textS $ member "value" textS none)
   (\[t, v] => MkConfirmOption v t) (\(MkConfirmOption v t) => [t, v]) (\[_, _] => Refl) (\(MkConfirmOption _ _) => Refl) Refl
 
 public export
@@ -2220,7 +2851,7 @@ public export
 confirmArms : Arms Outer ConfirmDesc [[], [List ConfirmFieldDesc, String]]
 confirmArms =
   ACons (arm "none" (kind none) (\[] => ConfirmNone))
-  $ ALast (arm "elicit" (member "fields" (seqOf (obj (sumObj confirmFieldArms confirmFieldFrom confirmFieldInj confirmFieldCovers Refl))) $
+  $ ALast (arm "elicit" (member "fields" (seqOf (obj (sumObj confirmFieldTs confirmFieldArms confirmFieldFrom confirmFieldInj confirmFieldCovers Refl))) $
                          kind $ member "message" textS none)
             (\[fs, m] => ConfirmElicit m fs))
 
@@ -2240,21 +2871,21 @@ confirmCovers (ConfirmElicit _ _) = Refl
 public export
 toolObj : Obj ToolDesc
 toolObj =
-  recordObj (member "confirm" (obj (sumObj confirmArms confirmFrom confirmInj confirmCovers Refl)) $
+  recordObj toolTs (member "confirm" (obj (sumObj confirmTs confirmArms confirmFrom confirmInj confirmCovers Refl)) $
              member "program" nameS $ member "title" textS $
-             member "ui" (obj (sumObj toolUiArms toolUiFrom toolUiInj toolUiCovers Refl)) none)
+             member "ui" (obj (sumObj toolUiTs toolUiArms toolUiFrom toolUiInj toolUiCovers Refl)) none)
     (\[c, p, t, u] => MkTool p t c u) (\(MkTool p t c u) => [c, p, t, u]) (\[_, _, _, _] => Refl) (\(MkTool _ _ _ _) => Refl) Refl
 
 public export
 sqlToolObj : Obj SqlToolDesc
 sqlToolObj =
-  recordObj (member "audit" nameS $ member "budget" positiveS $ member "login" nameS none)
+  recordObj sqlToolTs (member "audit" nameS $ member "budget" positiveS $ member "login" nameS none)
     (\[a, b, l] => MkSqlTool l b a) (\(MkSqlTool l b a) => [a, b, l]) (\[_, _, _] => Refl) (\(MkSqlTool _ _ _) => Refl) Refl
 
 public export
 cspObj : Obj CspDesc
 cspObj =
-  recordObj (member "baseUri" (setOf textS) $ member "connect" (setOf textS) $ member "frame" (setOf textS) $
+  recordObj cspTs (member "baseUri" (setOf textS) $ member "connect" (setOf textS) $ member "frame" (setOf textS) $
              member "resource" (setOf textS) none)
     (\[b, c, f, r] => MkCsp c r f b) (\(MkCsp c r f b) => [b, c, f, r]) (\[_, _, _, _] => Refl) (\(MkCsp _ _ _ _) => Refl) Refl
 
@@ -2300,8 +2931,8 @@ pathSegmentCovers (PathParam _) = Refl
 public export
 routeObj : Obj RouteDesc
 routeObj =
-  recordObj (member "method" (word methodWords) $
-             member "path" (seq1 (obj (sumObj pathSegmentArms pathSegmentFrom pathSegmentInj pathSegmentCovers Refl))) $
+  recordObj routeTs (member "method" (word methodWords) $
+             member "path" (seq1 (obj (sumObj pathSegmentTs pathSegmentArms pathSegmentFrom pathSegmentInj pathSegmentCovers Refl))) $
              member "program" nameS none)
   (\[m, pa, pr] => MkRoute m pa pr) (\(MkRoute m pa pr) => [m, pa, pr]) (\[_, _, _] => Refl) (\(MkRoute _ _ _) => Refl) Refl
 
@@ -2316,7 +2947,7 @@ endpointArms : Arms Outer EndpointDesc EndpointArms
 endpointArms =
   ACons (arm "mcp" (member "apps" (word appsWords) $ member "description" textS $ kind $
                     member "name" nameS $
-                    member "resources" (setOf (obj (sumObj resourceArms resourceFrom resourceInj resourceCovers Refl))) $
+                    member "resources" (setOf (obj (sumObj resourceTs resourceArms resourceFrom resourceInj resourceCovers Refl))) $
                     member "sqlTools" (setOf (obj sqlToolObj)) $
                     member "title" textS $ member "tools" (set1 (obj toolObj)) none)
           (\[a, d, n, rs, qs, t, ts] => EndpointMcp n t d a ts qs rs))
@@ -2339,7 +2970,7 @@ endpointCovers (EndpointHttp _ _ _ _) = Refl
 
 public export
 endpointObj : Obj EndpointDesc
-endpointObj = sumObj endpointArms endpointFrom endpointInj endpointCovers Refl
+endpointObj = sumObj endpointTs endpointArms endpointFrom endpointInj endpointCovers Refl
 
 -- 2.10 den flows
 
@@ -2363,11 +2994,11 @@ flowTypeCovers (FlowTypeValues _) = Refl
 
 public export
 flowTypeObj : Obj FlowTypeDesc
-flowTypeObj = sumObj flowTypeArms flowTypeFrom flowTypeInj flowTypeCovers Refl
+flowTypeObj = sumObj flowTypeTs flowTypeArms flowTypeFrom flowTypeInj flowTypeCovers Refl
 
 public export
 flowAttributeObj : Obj FlowAttributeDesc
-flowAttributeObj = recordObj (member "name" nameS $ member "type" (obj flowTypeObj) none)
+flowAttributeObj = recordObj flowAttributeTs (member "name" nameS $ member "type" (obj flowTypeObj) none)
   (\[n, t] => MkFlowAttribute n t) (\(MkFlowAttribute n t) => [n, t]) (\[_, _] => Refl) (\(MkFlowAttribute _ _) => Refl) Refl
 
 public export
@@ -2390,14 +3021,14 @@ elementCovers (ElementTuple _) = Refl
 
 public export
 taggedArmObj : Obj TaggedArmDesc
-taggedArmObj = recordObj (member "attributes" (setOf (obj flowAttributeObj)) $ member "tag" nameS none)
+taggedArmObj = recordObj taggedArmTs (member "attributes" (setOf (obj flowAttributeObj)) $ member "tag" nameS none)
   (\[as, t] => MkTaggedArm t as) (\(MkTaggedArm t as) => [as, t]) (\[_, _] => Refl) (\(MkTaggedArm _ _) => Refl) Refl
 
 public export
 payloadAttributeArms : Arms Outer PayloadAttributeDesc [[Name, FlowTypeDesc], [ElementDesc, Name], [NonEmpty TaggedArmDesc, Name]]
 payloadAttributeArms =
   ACons (arm "flat" (kind $ member "name" nameS $ member "type" (obj flowTypeObj) none) (\[n, t] => PayloadFlat n t))
-  $ ACons (arm "sequence" (member "element" (obj (sumObj elementArms elementFrom elementInj elementCovers Refl)) $ kind $
+  $ ACons (arm "sequence" (member "element" (obj (sumObj elementTs elementArms elementFrom elementInj elementCovers Refl)) $ kind $
                            member "name" nameS none)
             (\[e, n] => PayloadSequence n e))
   $ ALast (arm "tagged" (member "arms" (seq1 (obj taggedArmObj)) $ kind $ member "name" nameS none) (\[as, n] => PayloadTagged n as))
@@ -2422,7 +3053,7 @@ payloadAttributeCovers (PayloadTagged _ _) = Refl
 public export
 payloadObj : Obj PayloadDesc
 payloadObj =
-  recordObj (member "attributes" (setOf (obj (sumObj payloadAttributeArms payloadAttributeFrom payloadAttributeInj payloadAttributeCovers Refl))) none)
+  recordObj payloadTs (member "attributes" (setOf (obj (sumObj payloadAttributeTs payloadAttributeArms payloadAttributeFrom payloadAttributeInj payloadAttributeCovers Refl))) none)
     (\[as] => MkPayload as) (\(MkPayload as) => [as]) (\[_] => Refl) (\(MkPayload _) => Refl) Refl
 
 public export
@@ -2445,7 +3076,7 @@ errorPayloadCovers (ErrorPayload _) = Refl
 
 public export
 errorPayloadObj : Obj ErrorPayloadDesc
-errorPayloadObj = sumObj errorPayloadArms errorPayloadFrom errorPayloadInj errorPayloadCovers Refl
+errorPayloadObj = sumObj errorPayloadTs errorPayloadArms errorPayloadFrom errorPayloadInj errorPayloadCovers Refl
 
 public export
 againArms : Arms Outer AgainDesc [[], []]
@@ -2466,7 +3097,7 @@ againCovers AgainOnce = Refl
 
 public export
 againObj : Obj AgainDesc
-againObj = sumObj againArms againFrom againInj againCovers Refl
+againObj = sumObj againTs againArms againFrom againInj againCovers Refl
 
 public export
 dueArms : Arms Outer DueDesc [[], [SafeInt], [Name]]
@@ -2492,7 +3123,7 @@ dueCovers (DueAt _) = Refl
 
 public export
 clockEntryObj : Obj ClockEntryDesc
-clockEntryObj = recordObj (member "param" nameS $ member "resolution" (word resolutionWords) none)
+clockEntryObj = recordObj clockEntryTs (member "param" nameS $ member "resolution" (word resolutionWords) none)
   (\[p, r] => MkClockEntry p r) (\(MkClockEntry p r) => [p, r]) (\[_, _] => Refl) (\(MkClockEntry _ _) => Refl) Refl
 
 public export
@@ -2516,25 +3147,25 @@ commitCovers (CommitThrough _ _) = Refl
 
 public export
 commitObj : Obj CommitDesc
-commitObj = sumObj commitArms commitFrom commitInj commitCovers Refl
+commitObj = sumObj commitTs commitArms commitFrom commitInj commitCovers Refl
 
 public export
 flowReadObj : Obj FlowReadDesc
-flowReadObj = recordObj (member "bind" (setOf (knot KArgument)) $ member "name" nameS $ member "query" nameS none)
+flowReadObj = recordObj flowReadTs (member "bind" (setOf (knot KArgument)) $ member "name" nameS $ member "query" nameS none)
   (\[b, n, q] => MkFlowRead n q b) (\(MkFlowRead n q b) => [b, n, q]) (\[_, _, _] => Refl) (\(MkFlowRead _ _ _) => Refl) Refl
 
 public export
 awaitObj : Obj AwaitDesc
-awaitObj = recordObj (member "key" (set1 (knot KBinding)) $ member "relation" nameS none)
+awaitObj = recordObj awaitTs (member "key" (set1 (knot KBinding)) $ member "relation" nameS none)
   (\[k, r] => MkAwait r k) (\(MkAwait r k) => [k, r]) (\[_, _] => Refl) (\(MkAwait _ _) => Refl) Refl
 
 public export
 taskObj : Obj TaskDesc
 taskObj =
-  recordObj (member "awaits" (setOf (obj awaitObj)) $ member "commit" (obj commitObj) $
-             member "due" (obj (sumObj dueArms dueFrom dueInj dueCovers Refl)) $ member "error" (obj errorPayloadObj) $
+  recordObj taskTs (member "awaits" (setOf (obj awaitObj)) $ member "commit" (obj commitObj) $
+             member "due" (obj (sumObj dueTs dueArms dueFrom dueInj dueCovers Refl)) $ member "error" (obj errorPayloadObj) $
              member "input" (obj payloadObj) $ member "name" nameS $ member "output" (obj payloadObj) $
-             member "reads" (setOf (obj flowReadObj)) $ member "retry" (obj againObj) $ member "uses" (seqOf nameS) $
+             member "reads" (setOf (obj flowReadObj)) $ member "retry" (obj againObj) $ memberDoc "uses" ["The resources and pause handles it takes, in the order it takes them."] (seqOf nameS) $
              member "waits" (obj againObj) none)
     (\[aw, c, d, e, i, n, o, r, re, u, w] => MkTask n i o e r aw u re w d c)
     (\(MkTask n i o e r aw u re w d c) => [aw, c, d, e, i, n, o, r, re, u, w])
@@ -2543,7 +3174,7 @@ taskObj =
 public export
 finishObj : Obj FinishDesc
 finishObj =
-  recordObj (member "commit" (obj commitObj) $ member "error" (obj errorPayloadObj) $ member "output" (obj payloadObj) $
+  recordObj finishTs (member "commit" (obj commitObj) $ member "error" (obj errorPayloadObj) $ member "output" (obj payloadObj) $
              member "reads" (setOf nameS) $ member "retry" (obj againObj) $ member "uses" (seqOf nameS) $
              member "waits" (obj againObj) none)
     (\[c, e, o, r, re, u, w] => MkFinish r o e u re w c) (\(MkFinish r o e u re w c) => [c, e, o, r, re, u, w])
@@ -2552,7 +3183,7 @@ finishObj =
 public export
 taskGroupObj : Obj TaskGroupDesc
 taskGroupObj =
-  recordObj (member "finish" (obj finishObj) $ member "input" (obj payloadObj) $ member "name" nameS $
+  recordObj taskGroupTs (member "finish" (obj finishObj) $ member "input" (obj payloadObj) $ member "name" nameS $
              member "start" (seqOf (knot KSpawn)) none)
     (\[f, i, n, s] => MkTaskGroup n i s f) (\(MkTaskGroup n i s f) => [f, i, n, s]) (\[_, _, _, _] => Refl)
     (\(MkTaskGroup _ _ _ _) => Refl) Refl
@@ -2577,12 +3208,12 @@ cronFieldCovers (CronAt _) = Refl
 
 public export
 cronFieldObj : Obj CronFieldDesc
-cronFieldObj = sumObj cronFieldArms cronFieldFrom cronFieldInj cronFieldCovers Refl
+cronFieldObj = sumObj cronFieldTs cronFieldArms cronFieldFrom cronFieldInj cronFieldCovers Refl
 
 public export
 cronObj : Obj CronDesc
 cronObj =
-  recordObj (member "dayOfMonth" (obj cronFieldObj) $ member "dayOfWeek" (obj cronFieldObj) $ member "hour" (obj cronFieldObj) $
+  recordObj cronTs (member "dayOfMonth" (obj cronFieldObj) $ member "dayOfWeek" (obj cronFieldObj) $ member "hour" (obj cronFieldObj) $
              member "minute" (obj cronFieldObj) $ member "month" (obj cronFieldObj) none)
     (\[dm, dw, h, mi, mo] => MkCron mi h dm mo dw) (\(MkCron mi h dm mo dw) => [dm, dw, h, mi, mo])
     (\[_, _, _, _, _] => Refl) (\(MkCron _ _ _ _ _) => Refl) Refl
@@ -2686,31 +3317,31 @@ preconditionCovers (PreconditionIdle _) = Refl
 public export
 rootObj : Obj RootDesc
 rootObj =
-  recordObj (member "exclusive" (obj (sumObj exclusiveArms exclusiveFrom exclusiveInj exclusiveCovers Refl)) $
+  recordObj rootTs (member "exclusive" (obj (sumObj exclusiveTs exclusiveArms exclusiveFrom exclusiveInj exclusiveCovers Refl)) $
              member "finish" (obj finishObj) $ member "input" (obj payloadObj) $ member "name" nameS $
-             member "precondition" (obj (sumObj preconditionArms preconditionFrom preconditionInj preconditionCovers Refl)) $
-             member "source" (obj (sumObj rootSourceArms rootSourceFrom rootSourceInj rootSourceCovers Refl)) $
+             member "precondition" (obj (sumObj preconditionTs preconditionArms preconditionFrom preconditionInj preconditionCovers Refl)) $
+             member "source" (obj (sumObj rootSourceTs rootSourceArms rootSourceFrom rootSourceInj rootSourceCovers Refl)) $
              member "start" (seqOf (knot KSpawn)) $
-             member "trigger" (obj (sumObj triggerArms triggerFrom triggerInj triggerCovers Refl)) $
-             member "window" (obj (sumObj windowArms windowFrom windowInj windowCovers Refl)) none)
+             member "trigger" (obj (sumObj triggerTs triggerArms triggerFrom triggerInj triggerCovers Refl)) $
+             member "window" (obj (sumObj windowTs windowArms windowFrom windowInj windowCovers Refl)) none)
     (\[e, f, i, n, p, s, st, t, w] => MkRoot n t s i st f e w p) (\(MkRoot n t s i st f e w p) => [e, f, i, n, p, s, st, t, w])
     (\[_, _, _, _, _, _, _, _, _] => Refl) (\(MkRoot _ _ _ _ _ _ _ _ _) => Refl) Refl
 
 public export
 edgeObj : Obj EdgeDesc
 edgeObj =
-  recordObj (member "from" nameS $ member "name" nameS $ member "spawns" (seqOf (knot KSpawn)) $ member "to" nameS none)
+  recordObj edgeTs (member "from" nameS $ member "name" nameS $ member "spawns" (seqOf (knot KSpawn)) $ member "to" nameS none)
     (\[f, n, s, t] => MkEdge n f t s) (\(MkEdge n f t s) => [f, n, s, t]) (\[_, _, _, _] => Refl) (\(MkEdge _ _ _ _) => Refl) Refl
 
 public export
 flowResourceObj : Obj FlowResourceDesc
-flowResourceObj = recordObj (member "name" nameS $ member "seats" intS none)
+flowResourceObj = recordObj flowResourceTs (member "name" nameS $ member "seats" intS none)
   (\[n, s] => MkFlowResource n s) (\(MkFlowResource n s) => [n, s]) (\[_, _] => Refl) (\(MkFlowResource _ _) => Refl) Refl
 
 public export
 flowObj : Obj FlowDesc
 flowObj =
-  recordObj (member "edges" (setOf (obj edgeObj)) $ member "groups" (setOf (obj taskGroupObj)) $ member "name" nameS $
+  recordObj flowTs (member "edges" (setOf (obj edgeObj)) $ member "groups" (setOf (obj taskGroupObj)) $ member "name" nameS $
              member "pauseHandles" (setOf nameS) $ member "resources" (setOf (obj flowResourceObj)) $
              member "roots" (setOf (obj rootObj)) $ member "tasks" (setOf (obj taskObj)) $ member "writer" nameS none)
     (\[e, g, n, p, r, ro, t, w] => MkFlow n w t g ro e r p) (\(MkFlow n w t g ro e r p) => [e, g, n, p, r, ro, t, w])
@@ -2721,7 +3352,7 @@ flowObj =
 public export
 schemaObj : Obj SchemaDesc
 schemaObj =
-  recordObj (member "bases" (SLeaf LNameSet) $ member "claims" (setOf (obj claimsObj)) $
+  recordObj schemaTs (member "bases" (SLeaf LNameSet) $ member "claims" (setOf (obj claimsObj)) $
              member "constraints" (setOf (obj constraintObj)) $ member "endpoints" (setOf (obj endpointObj)) $
              member "enumerations" (setOf (obj enumerationObj)) $ member "flows" (setOf (obj flowObj)) $
              member "functions" (setOf (obj fnObj)) $ member "lockGroups" (setOf (obj lockGroupObj)) $
@@ -2748,24 +3379,31 @@ public export
 ExportArms : List (List Type)
 ExportArms = [[Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name]]
 
+||| An export's members, the same in every arm: its identifier, its module, and its declaration's name.
+public export
+exportFields : Fields Outer WithKind [Name, ProjectPath, Name]
+exportFields = memberDoc "export" ["The export's identifier in that module."] nameS $ kind $
+               memberDoc "module" ["The schema module, by its path from the project root."] (SLeaf LProjectPath) $
+               member "name" nameS none
+
 public export
 exportArms : Arms Outer Export ExportArms
 exportArms =
-  ACons (arm "schema" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclSchema Refl n m e)) $
-  ACons (arm "refinement" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclRefinement Refl n m e)) $
-  ACons (arm "enumeration" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclEnumeration Refl n m e)) $
-  ACons (arm "sum" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclSum Refl n m e)) $
-  ACons (arm "relation" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclRelation Refl n m e)) $
-  ACons (arm "lockGroup" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclLockGroup Refl n m e)) $
-  ACons (arm "function" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclFunction Refl n m e)) $
-  ACons (arm "claims" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclClaims Refl n m e)) $
-  ACons (arm "query" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclQuery Refl n m e)) $
-  ACons (arm "updateProgram" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclUpdateProgram Refl n m e)) $
-  ACons (arm "principal" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclPrincipal Refl n m e)) $
-  ACons (arm "loginRole" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclLoginRole Refl n m e)) $
-  ACons (arm "endpoint" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclEndpoint Refl n m e)) $
-  ACons (arm "flow" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclFlow Refl n m e)) $
-  ALast (arm "snapshot" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclSnapshot Refl n m e))
+  ACons (armIn declKindGroup "schema" exportFields (\[e, m, n] => MkExport DeclSchema Refl n m e)) $
+  ACons (armIn declKindGroup "refinement" exportFields (\[e, m, n] => MkExport DeclRefinement Refl n m e)) $
+  ACons (armIn declKindGroup "enumeration" exportFields (\[e, m, n] => MkExport DeclEnumeration Refl n m e)) $
+  ACons (armIn declKindGroup "sum" exportFields (\[e, m, n] => MkExport DeclSum Refl n m e)) $
+  ACons (armIn declKindGroup "relation" exportFields (\[e, m, n] => MkExport DeclRelation Refl n m e)) $
+  ACons (armIn declKindGroup "lockGroup" exportFields (\[e, m, n] => MkExport DeclLockGroup Refl n m e)) $
+  ACons (armIn declKindGroup "function" exportFields (\[e, m, n] => MkExport DeclFunction Refl n m e)) $
+  ACons (armIn declKindGroup "claims" exportFields (\[e, m, n] => MkExport DeclClaims Refl n m e)) $
+  ACons (armIn declKindGroup "query" exportFields (\[e, m, n] => MkExport DeclQuery Refl n m e)) $
+  ACons (armIn declKindGroup "updateProgram" exportFields (\[e, m, n] => MkExport DeclUpdateProgram Refl n m e)) $
+  ACons (armIn declKindGroup "principal" exportFields (\[e, m, n] => MkExport DeclPrincipal Refl n m e)) $
+  ACons (armIn declKindGroup "loginRole" exportFields (\[e, m, n] => MkExport DeclLoginRole Refl n m e)) $
+  ACons (armIn declKindGroup "endpoint" exportFields (\[e, m, n] => MkExport DeclEndpoint Refl n m e)) $
+  ACons (armIn declKindGroup "flow" exportFields (\[e, m, n] => MkExport DeclFlow Refl n m e)) $
+  ALast (armIn declKindGroup "snapshot" exportFields (\[e, m, n] => MkExport DeclSnapshot Refl n m e))
 
 public export
 exportFrom : Export -> Choice ExportArms
@@ -2829,7 +3467,7 @@ exportCovers (MkExport DeclWatch Refl _ _ _) impossible
 
 public export
 emitMapObj : Obj EmitMap
-emitMapObj = recordObj (member "exports" (setOf (obj (sumObj exportArms exportFrom exportInj exportCovers Refl))) none)
+emitMapObj = recordObj emitMapTs (member "exports" (setOf (obj (sumObj exportTs exportArms exportFrom exportInj exportCovers Refl))) none)
   (\[es] => MkEmitMap es) (\(MkEmitMap es) => [es]) (\[_] => Refl) (\(MkEmitMap _) => Refl) Refl
 
 ||| The description as written: its root's name and its layers, in order. The reader stacks it (Grizzle.Desc.Decode),
@@ -2848,7 +3486,7 @@ toRaw d = MkRawDesc (rootLayer d).name (layerList d)
 ||| The description: its root's name and its layers, in their one order (stacked by the reader beside the spec).
 public export
 descriptionObj : Obj RawDesc
-descriptionObj = recordObj (member "root" nameS $ member "schemas" (seq1 (obj schemaObj)) none)
+descriptionObj = recordObj descriptionTs (member "root" nameS $ member "schemas" (seq1 (obj schemaObj)) none)
   (\[r, ss] => MkRawDesc r ss) (\(MkRawDesc r ss) => [r, ss]) (\[_, _] => Refl) (\(MkRawDesc _ _) => Refl) Refl
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -2859,7 +3497,7 @@ descriptionObj = recordObj (member "root" nameS $ member "schemas" (seq1 (obj sc
 public export
 encodeFieldsIn : {0 h : HasKind} -> {0 ts : List Type} -> Fields Inner h ts -> String -> All ts -> List (String, Json)
 encodeFieldsIn FNil _ [] = []
-encodeFieldsIn (FMember n s fs) tag (x :: xs) = (n.text, encodeIn s x) :: encodeFieldsIn fs tag xs
+encodeFieldsIn (FMember n _ s fs) tag (x :: xs) = (n.text, encodeIn s x) :: encodeFieldsIn fs tag xs
 encodeFieldsIn (FKind fs) tag xs = ("kind", JString tag) :: encodeFieldsIn fs tag xs
 encodeFieldsIn FValues tag [MkValuesBody (MkNonEmpty a as) _ ts] =
   membersOf {v = Inner} FValues tag (valuesMembers (encodeAttribute a :: encodeHeading as) (encodeTuples ts))
@@ -2908,3 +3546,106 @@ agree KOrdering = AgreeRecord (\[x1, x2] => Refl)
 agree KCount = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1] => Refl)
 agree KSpawn = AgreeSum $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3, x4] => Refl) $ AgreeLast (\[x1, x2] => Refl)
 agree KArmSpawns = AgreeRecord (\[x1, x2] => Refl)
+
+------------------------------------------------------------------------------------------------------------------------
+-- The TypeScript statement's own prose: its opening rules, the envelope's declarations, and shape.ts's opening
+------------------------------------------------------------------------------------------------------------------------
+
+||| desc.ts's opening prose: the format's normative rules.
+public export
+descTsDoc : DescTsDoc
+descTsDoc = MkDescTsDoc
+  [ "The schema description: the description of one installation, the one input of grizzle's engine (`grizzle-compile`)"
+  , "and the contract between the two APIs that write it (this TypeScript API and the Idris API, `grizzle-edsl`) and the"
+  , "engine that reads it (`Grizzle.Desc.Decode.decodeDesc`; `Grizzle.Desc.Encode.encodeDesc` and `descDigest` write it"
+  , "back and hash it). This file is its normative statement: these types, member for member, with shape.ts (which marks"
+  , "every array a set or a sequence, and every NonEmpty one), and the rules below. Its names are the semantic vocabulary:"
+  , "base and derived relations, keys, inclusion dependencies, tuple constraints, refinement, sum and enumerated types,"
+  , "Datalog rules of atoms, selections and projections, semijoins and antijoins, nested relations, update programs,"
+  , "principals and policies over claims."
+  , ""
+  , "The semantic description holds no span, path or module, so one schema written in TypeScript and in Idris is one text"
+  , "and one digest; where each node was built, and which module exports each declaration, ride beside it in the compile"
+  , "input's two sidecars (SpanTable, EmitMap), so every refusal of the engine still names a line of the author's code."
+  , ""
+  , "Its one wire format is canonical JSON, UTF-8, with no byte order mark and no trailing newline:"
+  , "1. Values: objects, arrays, strings, booleans and integers; no null, no fraction, no exponent, no number outside"
+  , "   [-(2^53 - 1), 2^53 - 1], and -0 is no number of the format. Exact values of any size (an int8, a numeric) are"
+  , "   strings inside Value nodes, never JSON numbers."
+  , "2. Every member present, no other member: nothing is optional and nothing is null; an absence is an arm of a sum that"
+  , "   names it (`{\"kind\":\"none\"}`, `{\"kind\":\"unbounded\"}`), or an empty array where an array may be empty."
+  , "3. Member names are ASCII, and an object's members are written sorted by the bytes of their names."
+  , "4. No whitespace outside strings."
+  , "5. Strings are NFC with no lone surrogate, written as ECMAScript's JSON.stringify writes them: `\"` and `\\` escaped,"
+  , "   U+0008, U+0009, U+000A, U+000C and U+000D as `\\b \\t \\n \\f \\r`, every other code point below U+0020 as `\\u00xx`"
+  , "   (lowercase hex), every other code point as itself."
+  , "6. Integers in decimal, a leading `-` for a negative one, no leading zero (but 0 itself)."
+  , "7. Every array is a set or a sequence (shape.ts says which, member by member). A sequence is written in its order,"
+  , "   which is meaning (a key's attributes, a rule's atoms, a function's parameters). A set is written sorted ascending by the"
+  , "   bytes of each element's canonical text, and holds no two equal elements. A NonEmpty array holds at least one."
+  , "8. An installation's identity is descDigest, the lowercase hexadecimal SHA-256 of the bytes `grizzle.desc.v<version>`,"
+  , "   one 0x00 byte, then the canonical text of `description`. The sidecars are never hashed: a description moved to"
+  , "   other lines, files or modules has the same digest, and one whose sets were built in another order has the same"
+  , "   text and digest."
+  , "9. Member names are ASCII and every number a safe integer, so the canonical text is the JCS (RFC 8785) text of the"
+  , "   same value: any JCS writer writes it."
+  , "10. The nodes of `description` are its JSON objects, numbered 0, 1, 2, ... in the order their `{` occurs in its"
+  , "   canonical text (`description` itself is 0). A NodeSpan names a node by that number; a node with no span is"
+  , "   located by its nearest spanned ancestor and its path from it."
+  , ""
+  , "Reading: a reader (wire.ts decodeInput) accepts a text exactly when it is the canonical text of a compile input of"
+  , "this version: it parses the JSON, checks every node against these types and shape.ts, writes the canonical text of"
+  , "what it read, and requires it byte-identical to its input (GZ0001). It refuses, naming the JSON path of the first"
+  , "offending node, a text that is not JSON of this form; an unknown format or version (GZ0002); a missing, extra or"
+  , "mistyped member; an unknown kind; an empty NonEmpty array; a set out of order or holding a duplicate; members out of"
+  , "order; whitespace; a string not NFC; a NodeSpan naming no node of `description` or no file. Every such refusal is a"
+  , "writer's bug, never the author's: an author's mistakes are refused by the writers and the engine's checker, at the"
+  , "author's span."
+  , ""
+  , "A name is a non-empty string; its admissible spelling (an identifier PostgreSQL holds) is the checker's to refuse, at"
+  , "the node's span. A path is `/`-separated, from the directory of `grizzle.config.ts`, with no `.` segment and `..`"
+  , "segments only first."
+  , ""
+  , "The TypeScript writer spans every declaration (schema layer, refinement, enumerated and sum type, relation,"
+  , "constraint, lock group, function, claims, policy, query, update program, principal, login role, endpoint, flow,"
+  , "task, task group, root), every rule, atom and selection conjunct of a query, every change and read-back of an update"
+  , "program, and every edge and spawn of a flow: the calls an author writes. An expression inside them is located by its"
+  , "spanned ancestor and its path. The Idris writer spans declarations alone."
+  ]
+
+||| The prose of the format's name and version.
+public export
+descFormatTsDoc : DescTsDoc
+descFormatTsDoc = MkDescTsDoc
+  [ "The format's name and version. Any change to a node (a member, an arm, a set or sequence ruling) is a new version,"
+  , "in the same change; a reader reads exactly its own version. No installation holds a description: every"
+  , "`grizzle generate` writes it afresh from the schema modules, so the writer of a new version is its whole format"
+  , "migration."
+  ]
+
+||| The compile input's declaration: the envelope Grizzle.Desc.Decode reads by hand around the description.
+public export
+compileInputTs : DescTsDecl
+compileInputTs = descTs "CompileInput"
+  [ "The compile input the command line hands the engine for one installation: the semantic description, which alone is"
+  , "hashed and snapshotted, and two sidecars, never hashed: where each spanned node of it was built (SpanTable), and"
+  , "which schema module exports each declaration (EmitMap). Its canonical JSON text is the wire form."
+  ]
+
+||| The span table's declaration.
+public export
+spanTableTs : DescTsDecl
+spanTableTs = descTs "SpanTable"
+  [ "The spans of the description's spanned nodes: `files`, every file a span names (a set), and `spans`, one per spanned"
+  , "node by its preorder index (the index of its `{` among every object's in the description's canonical text), in that"
+  , "order."
+  ]
+
+||| shape.ts's opening prose.
+public export
+shapeTsDoc : DescTsDoc
+shapeTsDoc = MkDescTsDoc
+  [ "The schema description's shape as data: every node of desc.ts, member by member, each array a set or a"
+  , "sequence. The one statement of the format the reader checks against (wire.ts decodeInput) and the writer"
+  , "normalizes by (wire.ts encodeInput, sortDesc), so the two cannot disagree on a member or on which arrays are sets."
+  ]

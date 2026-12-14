@@ -72,6 +72,60 @@ wire : (s : String) -> {auto 0 ok : isWireName s = True} -> WireName
 wire s = MkWireName s ok
 
 ------------------------------------------------------------------------------------------------------------------------
+-- The TypeScript statement (packages/schema/src/desc.ts and shape.ts, written from the spec)
+------------------------------------------------------------------------------------------------------------------------
+
+||| Whether a text is a TypeScript name the statement declares: ASCII letters and digits, non-empty.
+public export
+isDescTsIdent : String -> Bool
+isDescTsIdent s = andB (isWireChars (unpack s)) (s /= "")
+
+||| A name the TypeScript statement declares (a type's, or a vocabulary's array).
+public export
+record DescTsName where
+  constructor MkDescTsName
+  text : String
+  0 valid : isDescTsIdent text = True
+
+||| A TypeScript name written as a literal: its check reduces at compile time.
+public export
+descTsName : (s : String) -> {auto 0 ok : isDescTsIdent s = True} -> DescTsName
+descTsName s = MkDescTsName s ok
+
+||| Normative prose of the TypeScript statement: its lines, as the statement writes them (none for a node its name and
+||| members state whole).
+public export
+record DescTsDoc where
+  constructor MkDescTsDoc
+  lines : List String
+
+||| How a node is declared in the TypeScript statement: its exported type's name and its prose.
+public export
+record DescTsDecl where
+  constructor MkDescTsDecl
+  name : DescTsName
+  doc : DescTsDoc
+
+||| A declaration written in a spec: its name and its prose's lines.
+public export
+descTs : (s : String) -> {auto 0 ok : isDescTsIdent s = True} -> List String -> DescTsDecl
+descTs s ls = MkDescTsDecl (descTsName s) (MkDescTsDoc ls)
+
+||| Arms the TypeScript statement declares together: a tag group, arms of one set of members whose tags are a
+||| vocabulary of their own (its type and its array's name), written as one arm whose `kind` is that type; or a union
+||| group, arms written as an exported union of their own, which the sum's union names.
+public export
+data ArmGroup : Type where
+  TagGroup : DescTsDecl -> (plural : DescTsName) -> ArmGroup
+  UnionGroup : DescTsDecl -> ArmGroup
+
+||| How an arm is written in the TypeScript statement: as itself, with its prose, or in a group.
+public export
+data ArmTs : Type where
+  OwnArm : DescTsDoc -> ArmTs
+  InGroup : ArmGroup -> ArmTs
+
+------------------------------------------------------------------------------------------------------------------------
 -- Closed vocabularies
 ------------------------------------------------------------------------------------------------------------------------
 
@@ -94,11 +148,14 @@ findWord : (a -> String) -> List a -> String -> Lookup a
 findWord _ [] _ = Missing
 findWord text (c :: cs) s = if text c == s then Found c else findWord text cs s
 
-||| A closed vocabulary written as words: its values and each one's text. `roundTrip` (each value found again from
-||| its text, so the texts are distinct and every value is listed) is proved per value, on the literals.
+||| A closed vocabulary written as words: its TypeScript declaration (its type, and `vocabPlural`, its exported array of
+||| words), its values and each one's text. `roundTrip` (each value found again from its text, so the texts are
+||| distinct and every value is listed) is proved per value, on the literals.
 public export
 record Words (a : Type) where
   constructor MkWords
+  vocabTs : DescTsDecl
+  vocabPlural : DescTsName
   cases : List a
   text : a -> String
   0 roundTrip : (x : a) -> findWord text cases (text x) = Found x
@@ -184,20 +241,22 @@ mutual
   public export
   data Fields : Stratum -> HasKind -> List Type -> Type where
     FNil : Fields v NoKind []
-    FMember : WireName -> Spec v t -> Fields v h ts -> Fields v h (t :: ts)
+    ||| A member: its name, its prose in the TypeScript statement, and its spec.
+    FMember : WireName -> DescTsDoc -> Spec v t -> Fields v h ts -> Fields v h (t :: ts)
     FKind : Fields v NoKind ts -> Fields v WithKind ts
     ||| A constant relation's members: `heading` (a set of attributes), its `kind`, and `tuples` (a set of sequences of
     ||| values, each as long as the heading, its values in the heading's order), read as one value: the heading and
     ||| tuples typed by its length.
     FValues : Fields Inner WithKind [ValuesBody]
 
-  ||| One arm of a sum: its tag, its members, and the constructor it builds.
+  ||| One arm of a sum: its tag, its members, the constructor it builds, and how the TypeScript statement writes it.
   public export
   record ArmSpec (v : Stratum) (a : Type) (ts : List Type) where
     constructor MkArm
     tag : WireName
     fields : Fields v WithKind ts
     inject : All ts -> a
+    armTs : ArmTs
 
   ||| A sum's arms, at least one.
   public export
@@ -212,11 +271,13 @@ mutual
     Sum : Arms v a tss -> Shape v a tss
 
   ||| An object outside every knot, encoded through `from`, which picks the arm and its values; `fromInj` and `covers`
-  ||| make `from` and the arms' constructors inverse, so no value collapses onto another's text.
+  ||| make `from` and the arms' constructors inverse, so no value collapses onto another's text. `objTs` is its
+  ||| declaration in the TypeScript statement.
   public export
   record Obj (a : Type) where
     constructor MkObj
     {0 arms : List (List Type)}
+    objTs : DescTsDecl
     shape : Shape Outer a arms
     from : a -> Choice arms
     0 fromInj : (c : Choice arms) -> from (injectOf shape c) = c
@@ -255,7 +316,7 @@ mutual
   public export
   fieldNames : Fields v h ts -> List String
   fieldNames FNil = []
-  fieldNames (FMember k _ fs) = k.text :: fieldNames fs
+  fieldNames (FMember k _ _ fs) = k.text :: fieldNames fs
   fieldNames (FKind fs) = "kind" :: fieldNames fs
   fieldNames FValues = ["heading", "kind", "tuples"]
 
@@ -281,7 +342,7 @@ pick {tss = _ :: _} (FS i) hs = There (pick i hs)
 public export
 width : Fields v h ts -> Nat
 width FNil = 0
-width (FMember _ _ fs) = S (width fs)
+width (FMember _ _ _ fs) = S (width fs)
 width (FKind fs) = width fs
 width FValues = 2
 
@@ -289,7 +350,7 @@ width FValues = 2
 public export
 membersOf : (fs : Fields v h ts) -> String -> Vect (width fs) Json -> List (String, Json)
 membersOf FNil _ [] = []
-membersOf (FMember n _ fs) tag (j :: js) = (n.text, j) :: membersOf fs tag js
+membersOf (FMember n _ _ fs) tag (j :: js) = (n.text, j) :: membersOf fs tag js
 membersOf (FKind fs) tag js = ("kind", JString tag) :: membersOf fs tag js
 membersOf FValues tag [h, t] = [("heading", h), ("kind", JString tag), ("tuples", t)]
 
@@ -306,26 +367,42 @@ recordNode fs js = JObject (membersOf fs "" js)
 ||| A member, written in a spec.
 public export
 member : (s : String) -> {auto 0 ok : isWireName s = True} -> Spec v t -> Fields v h ts -> Fields v h (t :: ts)
-member s sp fs = FMember (wire s) sp fs
+member s sp fs = FMember (wire s) (MkDescTsDoc []) sp fs
+
+||| A member with its prose in the TypeScript statement, written in a spec.
+public export
+memberDoc : (s : String) -> {auto 0 ok : isWireName s = True} -> List String -> Spec v t -> Fields v h ts -> Fields v h (t :: ts)
+memberDoc s doc sp fs = FMember (wire s) (MkDescTsDoc doc) sp fs
 
 ||| An arm, written in a spec.
 public export
 arm : (s : String) -> {auto 0 ok : isWireName s = True} -> Fields v WithKind ts -> (All ts -> a) -> ArmSpec v a ts
-arm s fs inj = MkArm (wire s) fs inj
+arm s fs inj = MkArm (wire s) fs inj (OwnArm (MkDescTsDoc []))
 
-||| A record outside every knot: its members, its constructor and its decomposition, inverse to each other.
+||| An arm with its prose in the TypeScript statement, written in a spec.
 public export
-recordObj : {0 a : Type} -> {0 ts : List Type} -> (fs : Fields Outer NoKind ts) -> (build : All ts -> a) -> (from : a -> All ts)
+armDoc : (s : String) -> {auto 0 ok : isWireName s = True} -> List String -> Fields v WithKind ts -> (All ts -> a) -> ArmSpec v a ts
+armDoc s doc fs inj = MkArm (wire s) fs inj (OwnArm (MkDescTsDoc doc))
+
+||| An arm the TypeScript statement writes in a group, written in a spec.
+public export
+armIn : ArmGroup -> (s : String) -> {auto 0 ok : isWireName s = True} -> Fields v WithKind ts -> (All ts -> a) -> ArmSpec v a ts
+armIn g s fs inj = MkArm (wire s) fs inj (InGroup g)
+
+||| A record outside every knot: its declaration, its members, its constructor and its decomposition, inverse to each
+||| other.
+public export
+recordObj : {0 a : Type} -> {0 ts : List Type} -> DescTsDecl -> (fs : Fields Outer NoKind ts) -> (build : All ts -> a) -> (from : a -> All ts)
          -> (0 fromInj : (hs : All ts) -> from (build hs) = hs) -> (0 covers : (x : a) -> build (from x) = x)
          -> (0 ascending : ascendingNames (fieldNames fs) = True) -> Obj a
-recordObj fs build from fi cv asc = MkObj (Record fs build) (\x => Here (from x)) law cv asc
+recordObj d fs build from fi cv asc = MkObj d (Record fs build) (\x => Here (from x)) law cv asc
   where
     0 law : (c : Choice [ts]) -> Here (from (injectOf (Record fs build) c)) = c
     law (Here hs) = cong Here (fi hs)
 
-||| A sum outside every knot: its arms and its decomposition, inverse to the arms' constructors.
+||| A sum outside every knot: its declaration, its arms and its decomposition, inverse to the arms' constructors.
 public export
-sumObj : {0 a : Type} -> {0 tss : List (List Type)} -> (as : Arms Outer a tss) -> (from : a -> Choice tss)
+sumObj : {0 a : Type} -> {0 tss : List (List Type)} -> DescTsDecl -> (as : Arms Outer a tss) -> (from : a -> Choice tss)
       -> (0 fromInj : (c : Choice tss) -> from (injectArms as c) = c) -> (0 covers : (x : a) -> injectArms as (from x) = x)
       -> (0 ascending : shapeAscends (Sum as) = True) -> Obj a
-sumObj as from fi cv asc = MkObj (Sum as) from fi cv asc
+sumObj d as from fi cv asc = MkObj d (Sum as) from fi cv asc

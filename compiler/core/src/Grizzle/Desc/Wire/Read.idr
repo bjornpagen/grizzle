@@ -242,7 +242,7 @@ memberNamed k ((k', j) :: ms) = if k == k' then Found j else memberNamed k ms
 ||| A constant relation's members after its heading, before the tuples' lengths are checked.
 public export
 valuesTail : Fields v WithKind [List (List ValueDesc)]
-valuesTail = FKind $ FMember (wire "tuples") (SList Set (SList Sequence (SKnot KValue))) FNil
+valuesTail = FKind $ FMember (wire "tuples") (MkDescTsDoc []) (SList Set (SList Sequence (SKnot KValue))) FNil
 
 ||| Every tuple of a constant relation as a Vect as long as its heading, the first of another length refused.
 public export
@@ -314,11 +314,11 @@ parameters (armsOf : Knot -> List (List Type)) (shapeOf : (k : Knot) -> Shape In
     decodeFields : Fields v hk ts -> Here -> String -> List (String, Json) -> Reading (All ts)
     decodeFields FNil _ _ [] = Got []
     decodeFields FNil h _ ((k, _) :: _) = refuse (AtKey k :: h) (ExtraMember k)
-    decodeFields (FMember n s fs) h tag ((k, j) :: ms) =
+    decodeFields (FMember n _ s fs) h tag ((k, j) :: ms) =
       if n.text == k then bindR (decode s (AtKey k :: h) j) (\x => mapR (x ::) (decodeFields fs h tag ms))
       else if compareNames k n.text == LT then refuse (AtKey k :: h) (ExtraMember k)
       else refuse h (MissingMember n.text)
-    decodeFields (FMember n _ _) h _ [] = refuse h (MissingMember n.text)
+    decodeFields (FMember n _ _ _) h _ [] = refuse h (MissingMember n.text)
     decodeFields (FKind fs) h tag ((k, JString t) :: ms) =
       if k == "kind" then (if t == tag then decodeFields fs h tag ms else refuse (AtKey "kind" :: h) (UnknownKind t [tag]))
       else if compareNames k "kind" == LT then refuse (AtKey k :: h) (ExtraMember k) else refuse h (MissingMember "kind")
