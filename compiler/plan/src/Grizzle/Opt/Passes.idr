@@ -394,11 +394,10 @@ export
 optimizedSizes : OptimizedRel -> SizeEnv
 optimizedSizes = relSizes
 
-||| A relation's original term, the passes replayed from it, and the instances they met.
+||| A relation's original term, the passes replayed from it (provably its result), and the instances they met.
 export
-replayRel : (r : OptimizedRel) -> (Rel [] r.relCenv r.relHead, List Instance)
-replayRel r = case replayPassed r.relSizes r.original r.script of
-  (Element x _, instances) => (x, instances)
+replayRel : (r : OptimizedRel) -> (Subset (Rel [] r.relCenv r.relHead) (\x => x = r.result), List Instance)
+replayRel r = replayPassed r.relSizes r.original r.script
 
 ||| An optimized program and its relations' derivations, in program order (`traverseProgramRels` concatenates each
 ||| relation's list left to right). Only `optimizeProgram` builds one: each relation's derivation is made where it is

@@ -72,3 +72,14 @@ failing "MkOptimizing"
 failing "MkOptimizedRel"
   forgedRel : OptimizedRel
   forgedRel = MkOptimizedRel bounds _ _ q q' NoPass
+
+-- An instance of a replay holds its contraction, so one is no free pairing of a rule with a result either.
+||| The control: the instance of a contraction someone holds.
+public export
+heldInstance : Contraction ForgeControl.env SelectFalse ForgeControl.q ForgeControl.q' -> Instance
+heldInstance c = MkInstance SelectFalse q q' c
+
+-- bug B11 (control heldInstance): an instance naming a rule and a result no contraction holds (Instance was forgeable).
+failing "Contraction"
+  forgedInstance : Instance
+  forgedInstance = MkInstance SelectFalse q q'

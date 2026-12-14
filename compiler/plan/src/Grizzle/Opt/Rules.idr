@@ -181,11 +181,18 @@ noRedexIsNoContractum Refl impossible
 0 inconsistentIsNoContractum : {0 x : Rel renv cenv h} -> Inconsistent w = Contractum x -> Void
 inconsistentIsNoContractum Refl impossible
 
-||| One contraction a replay met: its rule, and the subterm before and after it (under the bindings and rows enclosing its position).
+||| One contraction a replay met: its rule, the subterm before and after it (under the bindings and rows enclosing its
+||| position), and the contraction itself (erased): an instance names only a result its rule's body computed.
 public export
 data Instance : Type where
-  MkInstance : {0 renv, cenv : List Heading} -> {0 h : Heading} -> RuleId -> (before, after : Rel renv cenv h)
+  MkInstance : {0 renv, cenv : List Heading} -> {0 h : Heading} -> {0 p : PassId} -> {0 env : PassEnv p renv}
+            -> (r : RuleOf p) -> (before, after : Rel renv cenv h) -> (0 c : Contraction env r before after)
             -> Instance
+
+||| The rule an instance fired.
+export
+instanceRule : Instance -> RuleId
+instanceRule (MkInstance r _ _ _) = MkRuleId r
 
 mutual
   ||| A derivation replayed from its original term under its root environment: each contraction's rule body run again
@@ -209,7 +216,7 @@ mutual
       here : (k : Contract renv cenv h) -> (0 _ : ruleBody env r q = k)
           -> (Subset (Rel renv cenv h) (\x => x = q'), List Instance)
       here (Contractum x)   eq =
-        (Element x (contractumInjective (trans (sym eq) (computedOf c))), MkInstance (MkRuleId r) q x :: acc)
+        (Element x (contractumInjective (trans (sym eq) (computedOf c))), MkInstance r q x (ByBody eq) :: acc)
       here NoRedex          eq = void (noRedexIsNoContractum (trans (sym eq) (computedOf c)))
       here (Inconsistent w) eq = void (inconsistentIsNoContractum (trans (sym eq) (computedOf c)))
   replayAt env Refl q Refl (Chain d e) acc = case replayAt env Refl q Refl d acc of
