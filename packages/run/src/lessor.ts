@@ -7,14 +7,19 @@
  *
  * The budget is the server's: an opening it refuses for the login's limit (53300, too_many_connections: the role's
  * CONNECTION LIMIT, or the server's max_connections) is the budget spent, not a fault, so the call waits for a session to
- * be handed back in its instance or opens again, within its deadline. Each pause before opening again is twice the one
- * before it, the first the refused opening's own duration, so a waiting call opens at most log2(deadline / opening) + 1
- * times and no constant paces it. Any other refusal ends the acquire.
+ * be handed back in its instance or opens again, within its deadline. A hand-back in the instance wakes it at once; a
+ * session ended in another instance is no event it can observe (that would take a session of its own, held idle, which
+ * a frozen instance must not hold), so between openings it pauses, and no constant paces the pause: it is drawn
+ * uniformly between the refused opening's own duration and the time the call has waited so far, both read at run time.
+ * So every round costs at least two openings' time, the pauses of calls refused together are decorrelated (no herd
+ * opens in lockstep), a session freed elsewhere is taken within at most the time already waited, and the expected
+ * openings grow with the logarithm of the wait (each round adds half the wait so far, in expectation). The call's
+ * deadline, at most its login's declared SLA, ends the wait; nothing else caps it. Any other refusal ends the acquire.
  *
  * The host's kind is a required variant: where a call's background work runs (a detached fiber on a long-lived
  * process, `waitUntil` on a host whose instances freeze), never whether sessions are kept, since no host keeps one.
  */
-import { Data, Deferred, Duration, Effect } from "effect"
+import { Data, Deferred, Duration, Effect, Random } from "effect"
 import { Unavailable } from "#run/errors.ts"
 import { failureOf } from "#run/pg.ts"
 import { SecretUnavailable } from "#run/reach.ts"
@@ -197,21 +202,19 @@ export const lessorOf = <C>(opener: Opener<C>): Lessor<C> => {
 			)
 		})
 	const acquire: Effect.Effect<C, Unavailable> = Effect.gen(function* () {
-		const first = yield* opening
-		if (first.tag === "Opened") {
-			return first.client
-		}
-		let pause = first.took
+		const began = performance.now()
 		for (;;) {
-			const back = yield* handed(pause)
-			if (back.tag === "Handed") {
-				return back.client
-			}
 			const opened = yield* opening
 			if (opened.tag === "Opened") {
 				return opened.client
 			}
-			pause = Duration.sum(pause, pause)
+			const took = Duration.toMillis(opened.took)
+			const waited = performance.now() - began
+			const draw = yield* Random.next
+			const back = yield* handed(Duration.millis(took + draw * Math.max(0, waited - took)))
+			if (back.tag === "Handed") {
+				return back.client
+			}
 		}
 	}).pipe(Effect.catchTag("Refused", (refused) => Effect.fail(refused.unavailable)))
 	return { acquire, give, end: opener.end }
