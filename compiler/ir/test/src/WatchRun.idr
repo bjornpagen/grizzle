@@ -37,11 +37,21 @@ replaceFirst old new s = pack (go (unpack s))
     go [] = []
     go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ drop (length pre) cs else c :: go rest
 
--- The e2e fixture declaring, in its layer Web, the watches `itemsByTagWatch` and `nowWatch`, each of itemsByTag (the
--- one query it declares; the clock case pairs nowWatch with a read built here) at a freshness of a second.
+-- The e2e fixture's layer Web declaring a watch of each read a case checks, each a second fresh: itemsByTagWatch of
+-- itemsByTag, and nowReadWatch and echoReadWatch, whose reads are built here, of itemsByTag (the one query the fixture
+-- declares). withCopies adds copiesWatch of the query copies it adds.
 withWatches : String -> String
-withWatches = replaceFirst "\"watches\":[]"
-  "\"watches\":[{\"freshnessMillis\":1000,\"name\":\"itemsByTagWatch\",\"query\":\"itemsByTag\"},{\"freshnessMillis\":1000,\"name\":\"nowWatch\",\"query\":\"itemsByTag\"}]"
+withWatches = replaceFirst "\"watches\":[]" ("\"watches\":[" ++ watchOf "echoRead" "itemsByTag" ++ "," ++ watchOf "itemsByTag" "itemsByTag"
+  ++ "," ++ watchOf "nowRead" "itemsByTag" ++ "]")
+  where
+    watchOf : String -> String -> String
+    watchOf q r = "{\"freshnessMillis\":1000,\"name\":\"" ++ q ++ "Watch\",\"query\":\"" ++ r ++ "\"}"
+
+-- The checked watch of the read `q`, `q`Watch.
+checkedWatch : (s : CheckedSchema) -> FunctionVolatility -> String -> ReadIR -> Outcome (WatchProgram s)
+checkedWatch s v q r = case lookupDecl s DeclWatch (q ++ "Watch") of
+  Found w => checkWatch s v w r
+  Missing => Internal (MkIce ("no watch " ++ q ++ "Watch"))
 
 -- The read the installation built for a query.
 readNamed : String -> List LogicalProgram -> Lookup ReadIR
@@ -49,9 +59,30 @@ readNamed _ [] = Missing
 readNamed q (ReadLogical r :: rest) = if ((readPath r).declName).name == q then Found r else readNamed q rest
 readNamed q (WriteLogical _ :: rest) = readNamed q rest
 
+bindingText : Binding -> String
+bindingText (ToParam p) = "param " ++ p
+bindingText (ToConst k) = "const " ++ k
+bindingText (ToClaim c f) = "claim " ++ c ++ "." ++ f
+
+scanText : Scan s -> String
+scanText (MkScan r Whole) = (declName r).name ++ " whole"
+scanText (MkScan r (Bound bs)) =
+  (declName r).name ++ " by " ++ joinBy ", " (map (\(c, b) => columnName c ++ " = " ++ bindingText b) (neToList bs))
+
 footprintText : Footprint s -> String
 footprintText ClosedRowsOnly = "closed rows only"
-footprintText (Bases ds) = joinBy ", " (map (\d => (declName d).name) (neToList ds))
+footprintText (Scans ss) = joinBy "; " (map scanText (neToList ss))
+
+changeText : ChangeRelation s -> String
+changeText (MkChangeRelation r cs) = (declName r).name ++ "(" ++ joinBy ", " (map columnName cs) ++ ")"
+
+-- The functions the description declares, by name, with their volatility.
+volatilityOf : CompileInput -> FunctionVolatility
+volatilityOf i f = findVol (concatMap (\sc => sc.functions) (neToList i.description.schemas))
+  where
+    findVol : List FnDesc -> Lookup Volatility
+    findVol [] = Missing
+    findVol (d :: ds) = if d.name.text == f then Found d.volatility else findVol ds
 
 -- A watch of the query `q` on the installation the description checks to: its footprint and the watched relations,
 -- or its refusals' codes.
@@ -63,11 +94,9 @@ watched q text = case decodeInputBytes (bytesFromUtf8 text) of
     Internal (MkIce m) => "internal: " ++ m
     Done c => case readNamed q (logicalPrograms (installationLogical c)) of
       Missing => "no read " ++ q
-      Found r => case lookupDecl (installationSchema c) DeclWatch (q ++ "Watch") of
-       Missing => "no watch " ++ q ++ "Watch"
-       Found wd => case checkWatch (installationSchema c) wd r of
+      Found r => case checkedWatch (installationSchema c) (volatilityOf i) q r of
         Done w => footprintText (watchFootprint w) ++ " | watched: "
-                  ++ joinBy ", " (map (\d => (declName d).name) (watchedRelations [w]))
+                  ++ joinBy ", " (map changeText (watchedRelations [w]))
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
         Internal (MkIce m) => "internal: " ++ m
 
@@ -84,24 +113,105 @@ clockWatched : String -> String
 clockWatched text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case checkInstallation i of
-    Done c => case lookupDecl (installationSchema c) DeclWatch "nowWatch" of
-     Missing => "no watch nowWatch"
-     Found wd => case checkWatch (installationSchema c) wd nowRead of
+    Done c => case checkedWatch (installationSchema c) (volatilityOf i) "nowRead" nowRead of
       Done _ => "admitted"
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
       Internal (MkIce m) => "internal: " ++ m
     Refused _ => "the installation refused"
     Internal (MkIce m) => "internal: " ++ m
 
+text32 : String
+text32 = "{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}"
+
+attr : Nat -> String -> String
+attr a n = "{\"atom\":" ++ show a ++ ",\"attribute\":\"" ++ n ++ "\",\"kind\":\"attribute\"}"
+
+relationAtom : String -> String
+relationAtom n = "{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"" ++ n ++ "\"}}"
+
+-- item and tag, projected from the given terms.
+itemTag : String -> String -> String
+itemTag item tag = "\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":" ++ item ++ "},\"name\":\"item\"},"
+  ++ "{\"head\":{\"kind\":\"term\",\"value\":" ++ tag ++ "},\"name\":\"tag\"}],\"selection\":[]}],\"kind\":\"rules\"}"
+
+-- A derived relation (item, tag) keyed by both, over the given atoms and projection.
+derived : String -> String -> String
+derived name rule = "{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[" ++ rule ++ ",\"heading\":[{\"name\":\"item\",\"type\":"
+  ++ "{\"kind\":\"refinement\",\"name\":\"ItemId\"}},{\"name\":\"tag\",\"type\":" ++ text32 ++ "}],\"kind\":\"derived\"},"
+  ++ "\"key\":[\"item\",\"tag\"],\"name\":\"" ++ name ++ "\"}"
+
+-- The function echo(t) returning its text as a relation, of the given volatility.
+echoFunction : String -> String
+echoFunction vol = "\"functions\":[{\"args\":[{\"name\":\"t\",\"type\":" ++ text32 ++ "}],\"body\":\"select t\","
+  ++ "\"language\":\"sql\",\"name\":\"echo\",\"returns\":{\"heading\":[{\"name\":\"t\",\"type\":" ++ text32 ++ "}],"
+  ++ "\"kind\":\"relation\",\"rows\":1},\"volatility\":\"" ++ vol ++ "\"}]"
+
+-- The e2e fixture with TagCopy (Tag's rows) and TagCopy2 over TagCopy, and the query copies of TagCopy2: a footprint
+-- two derived relations deep.
+withCopies : String -> String
+withCopies =
+  let copy = relationAtom "Tag" ++ "]," ++ itemTag (attr 0 "item") (attr 0 "tag")
+      copy2 = relationAtom "TagCopy" ++ "]," ++ itemTag (attr 0 "item") (attr 0 "tag")
+      rule = relationAtom "TagCopy2" ++ "]," ++ itemTag (attr 0 "item") (attr 0 "tag")
+      query = "{\"body\":{\"arms\":[{\"atoms\":[" ++ rule
+              ++ ",\"cardinality\":\"many\",\"name\":\"copies\",\"params\":[]}" in
+  replaceFirst "\"key\":[\"item\",\"tag\"],\"name\":\"Tag\"}]"
+    ("\"key\":[\"item\",\"tag\"],\"name\":\"Tag\"}," ++ derived "TagCopy" copy ++ "," ++ derived "TagCopy2" copy2 ++ "]")
+  . replaceFirst "\"patterns\":[]}}}]}],\"refinements\"" ("\"patterns\":[]}}}]}," ++ query ++ "],\"refinements\"")
+  . replaceFirst "\"watches\":[" "\"watches\":[{\"freshnessMillis\":1000,\"name\":\"copiesWatch\",\"query\":\"copies\"},"
+
+-- A read of the rows echo(t) returns for a parameter t, on the e2e fixture declaring echo at the given volatility.
+echo : Heading
+echo = MkHeading (MkQualName (MkSchemaName "Web") "echoRead") [MkAttribute "t" TyText] Refl
+
+echoRead : ReadIR
+echoRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "echoRead")) [] Many []
+  (OutNode echo []) (MkNestedPlan (mkJoin echo (AtomsSnoc AtomsNil (AtomCall "echo" echo (NamedCons "t" TyText (EParam "t" TyText) NamedNil))) []
+                                        (ProjCons (ECol (MkRowIx Z Refl) (MkColIx Z TyText Refl)) ProjNil) BagHead) ByResultKey NoChildren) Unpaged
+
+callWatched : String -> String -> String
+callWatched vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"functions\":[]" (echoFunction vol) text)) of
+  NotDecoded u => "the description does not decode: " ++ u.message
+  Decoded i => case checkInstallation i of
+    Done c => case checkedWatch (installationSchema c) (volatilityOf i) "echoRead" echoRead of
+      Done w => footprintText (watchFootprint w) ++ " | watched: " ++ joinBy ", " (map changeText (watchedRelations [w]))
+      Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
+      Internal (MkIce m) => "internal: " ++ m
+    Refused rs => "the installation refused: " ++ joinBy " " (map refusalCode (neToList rs))
+    Internal (MkIce m) => "internal: " ++ m
+
+-- The change relations of two watches together: itemsByTag and copies.
+bothWatched : String -> String
+bothWatched text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded u => "the description does not decode: " ++ u.message
+  Decoded i => case checkInstallation i of
+    Done c => let ps = logicalPrograms (installationLogical c) in
+      case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
+        (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
+                                    checkedWatch (installationSchema c) (volatilityOf i) "copies" b) of
+          (Done wa, Done wb) => joinBy ", " (map changeText (watchedRelations [wa, wb]))
+          _ => "a watch refused"
+        _ => "a read missing"
+    Refused rs => "the installation refused: " ++ joinBy " " (map refusalCode (neToList rs))
+    Internal (MkIce m) => "internal: " ++ m
+
 covering
 main : IO ()
 main = do
-  Right text <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
+  Right raw <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
+  let text = withWatches raw
   let cases =
-        [ ("a watch of itemsByTag reads Tag and Item: its footprint, and the relations that carry a change relation",
-            watched "itemsByTag" (withWatches text), "Tag, Item | watched: Tag, Item")
-        , ("a watch of a read projecting the transaction time is refused GZ0223 (built here: no description builds one yet)", clockWatched (withWatches text), "refused GZ0223") ]
+        [ ("a watch of itemsByTag scans Tag by its tag parameter and Item whole; the change relations follow",
+            watched "itemsByTag" text, "Tag by tag = param tag; Item whole | watched: Tag(tag), Item()")
+        , ("a watch two derived relations deep (TagCopy2 over TagCopy over Tag) scans Tag whole",
+            watched "copies" (withCopies text), "Tag whole | watched: Tag()")
+        , ("two watches, one scanning Tag by tag and one whole: Tag's change relation holds tag, Item's none",
+            bothWatched (withCopies text), "Tag(tag), Item()")
+        , ("a watch of a read calling an immutable function (built here: no description builds one yet) reads no relation",
+            callWatched "immutable" text, "closed rows only | watched: ")
+        , ("a watch of a read calling a stable function (built here) is refused GZ0224", callWatched "stable" text, "refused GZ0224")
+        , ("a watch of a read projecting the transaction time is refused GZ0223 (built here: no description builds one yet)", clockWatched text, "refused GZ0223") ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

@@ -2,14 +2,18 @@
 ||| installation (Bjorn: live reads stay within one installation; across installations nothing is replicated). Owner
 ||| N-TEMPORAL. Design: research N-TEMPORAL/watch.
 |||
-||| A watch names a query; the checker derives its FOOTPRINT, the base relations whose writes can change its value: every
-||| relation its plan reads, a derived relation standing for the relations its body reads, at every depth. The closed
-||| set of an installation's watches decides which relations carry a change relation (watchedRelations): a relation no
-||| watch reads gets none and its writes append nothing.
+||| A watch names a query; the checker derives its FOOTPRINT, never declared: every scan of a base relation by its plan,
+||| each with its ROUTE, the columns its region binds by equality to a parameter, a literal or a claim (a scan binding
+||| none is whole); a derived relation's scan stands for whole scans of the base relations its body reads, at every
+||| depth. The closed set of an installation's watches decides which relations carry a change relation and its columns
+||| (watchedRelations): every column some scan binds, so a change routes to exactly the subscriptions whose values it
+||| holds; a relation no watch scans gets none and its writes append nothing.
 |||
 ||| Refused, at the watch:
-||| - a read over the transaction time (WatchReadsClock): time passing is no change a write makes;
-||| - a read calling a declared function (WatchCallsFunction): what a function body reads is not in its plan.
+||| - a read over the transaction time (WatchReadsClock), in its plan or a derived body under it: time passing is no
+|||   change a write makes;
+||| - a call to a declared function that is not immutable (WatchCallsFunction), in its plan or a derived body under it:
+|||   a stable or volatile body may read relations or the clock its plan does not show.
 module Grizzle.Check.Watch
 
 import Data.List
@@ -19,6 +23,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Catalogue
+import Grizzle.Name
 import Grizzle.Check.Schema.Derived
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
@@ -27,35 +32,12 @@ import Grizzle.Logical.Build
 
 %default total
 
-||| The relations whose writes can change a watch's value: none (it reads only rows no write changes, so its value
-||| changes only at a migration), or its base relations, each once.
-public export
-data Footprint : CheckedSchema -> Type where
-  ClosedRowsOnly : Footprint s
-  Bases : NonEmpty (Decl s DeclRelation) -> Footprint s
-
-||| A checked watch, minted only by checkWatch: its declaration (the catalogue's: its query and its freshness, a
-||| positive count of milliseconds the hub's period follows), the read it delivers and its footprint.
-export
-record WatchProgram (s : CheckedSchema) where
-  constructor MkWatchProgram
-  theDecl : Decl s DeclWatch
-  theRead : ReadIR
-  theFootprint : Footprint s
-
-export watchDecl : WatchProgram s -> Decl s DeclWatch
-watchDecl = theDecl
-export watchRead : WatchProgram s -> ReadIR
-watchRead = theRead
-export watchFootprint : WatchProgram s -> Footprint s
-watchFootprint = theFootprint
-
 --------------------------------------------------------------------------------
 -- What a plan reads
 --------------------------------------------------------------------------------
 
 -- What a term reads that no write changes: the transaction time, or a declared function's body.
-data Foreign = ReadsClock | CallsFunction String
+data Foreign = AtClock | Calls String
 
 mutual
   exprForeign : Expr ctx tp -> List Foreign
@@ -63,9 +45,9 @@ mutual
   exprForeign (EParam _ _) = []
   exprForeign (EClaim _) = []
   exprForeign (ELit _ _) = []
-  exprForeign ETransactionTime = [ReadsClock]
+  exprForeign ETransactionTime = [AtClock]
   exprForeign (EApply _ as) = argsForeign as
-  exprForeign (ECall f _ as) = CallsFunction f :: namedForeign as
+  exprForeign (ECall f _ as) = Calls f :: namedForeign as
   exprForeign (EAnd x xs) = exprForeign x ++ listForeign xs
   exprForeign (EOr x xs) = exprForeign x ++ listForeign xs
   exprForeign (ENot x) = exprForeign x
@@ -116,7 +98,7 @@ limitForeign (LimitTo x) = exprForeign x
 
 atomsForeign : Atoms renv cenv out -> List Foreign
 atomsForeign AtomsNil = []
-atomsForeign (AtomsSnoc rest (AtomCall f _ as)) = CallsFunction f :: namedForeign as ++ atomsForeign rest
+atomsForeign (AtomsSnoc rest (AtomCall f _ as)) = Calls f :: namedForeign as ++ atomsForeign rest
 atomsForeign (AtomsSnoc rest _) = atomsForeign rest
 
 doutForeign : DOut k cenv l r h -> List Foreign
@@ -139,30 +121,130 @@ mutual
   armsRelForeign [] = []
   armsRelForeign (x :: xs) = relForeign x ++ armsRelForeign xs
 
--- One node of the plan: the relations it reads and what it reads that no write changes.
-data NodeReads = MkNodeReads (List QualName) (List Foreign)
+--------------------------------------------------------------------------------
+-- Scans and their routes
+--------------------------------------------------------------------------------
+
+||| What a scan's column is bound to by equality in its region: a parameter of the read, a literal (by its canonical
+||| key), or a claim of the watcher. A subscription routes a change row to itself where the row's column holds the
+||| value the subscription binds.
+public export
+data Binding = ToParam String | ToConst String | ToClaim String String
+
+eqBinding : Binding -> Binding -> Bool
+eqBinding (ToParam a) (ToParam b) = a == b
+eqBinding (ToConst a) (ToConst b) = a == b
+eqBinding (ToClaim a f) (ToClaim b g) = a == b && f == g
+eqBinding (ToParam _) _ = False
+eqBinding (ToConst _) _ = False
+eqBinding (ToClaim _ _) _ = False
+
+||| Which changes of a scanned relation can change the watch: every change (no column of the scan is bound), or those
+||| whose bound columns hold each subscription's values.
+public export
+data ScanRoute : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
+  Whole : ScanRoute s r
+  Bound : NonEmpty (Column s r, Binding) -> ScanRoute s r
+
+||| One scan of a base relation by the watch's plan, with its route. A derived relation's scan stands for whole scans of
+||| the base relations under it (its columns are no base relation's).
+public export
+record Scan (s : CheckedSchema) where
+  constructor MkScan
+  relation : Decl s DeclRelation
+  route : ScanRoute s relation
+
+-- The binding a term of a region states, where it is no column of the region.
+bindingOf : ViewTerm -> List Binding
+bindingOf (ViewParam n _) = [ToParam n]
+bindingOf (ViewConst k _) = [ToConst k]
+bindingOf (ViewClaim c) = [ToClaim (userNameText (claimClaims c)) (userNameText (claimField c))]
+bindingOf (ViewSlot _ _) = []
+bindingOf (ViewOuter _ _) = []
+bindingOf (ViewApp _ _) = []
+bindingOf (ViewOpaque _) = []
+
+-- The bindings of atom `i`'s columns among a region's equalities, by column position.
+atomBindings : Nat -> List (ViewTerm, ViewTerm) -> List (Nat, Binding)
+atomBindings i = concatMap one
+  where
+    side : ViewTerm -> ViewTerm -> List (Nat, Binding)
+    side (ViewSlot a c) other = if a == i then map (\b => (c, b)) (bindingOf other) else []
+    side _ _ = []
+    one : (ViewTerm, ViewTerm) -> List (Nat, Binding)
+    one (x, y) = side x y ++ side y x
+
+-- Each relation atom of a region with its bindings.
+regionScans : Atoms renv cenv out -> List (Expr out TyBool) -> Proj out fs -> List (QualName, List (Nat, Binding))
+regionScans atoms sel p =
+  let rv = regionView atoms sel p in
+  concatMap (\(i, va) => case va.identity of
+                OfRelation q => [(q, atomBindings i rv.equalities)]
+                _ => []) (zip (iota (length rv.viewAtoms)) rv.viewAtoms)
+  where
+    iota : Nat -> List Nat
+    iota n = go 0 n
+      where
+        go : Nat -> Nat -> List Nat
+        go _ Z = []
+        go k (S m) = k :: go (S k) m
+
+mutual
+  relScans : Rel renv cenv h -> List (QualName, List (Nat, Binding))
+  relScans (Join _ atoms sel p _ _) = regionScans atoms sel p
+  relScans (GroupBy _ input _ _) = relScans input
+  relScans (OrderLimit _ input _ _ _) = relScans input
+  relScans (FacetUnion a b rest _) = relScans a ++ relScans b ++ armsScans rest
+  relScans (Fix base arm _) = relScans base ++ relScans arm
+  relScans (Let bound body _) = relScans bound ++ relScans body
+  relScans (DJoin _ left right _ _) = relScans left ++ relScans right
+
+  armsScans : List (Rel renv cenv h) -> List (QualName, List (Nat, Binding))
+  armsScans [] = []
+  armsScans (x :: xs) = relScans x ++ armsScans xs
+
+-- One node of the plan: its scans and what it reads that no write changes.
+data NodeReads = MkNodeReads (List (QualName, List (Nat, Binding))) (List Foreign)
 
 -- Every node of the read's plan, through the builder's one traversal of a read's relations.
 planReads : ReadIR -> Outcome (List NodeReads)
 planReads r = mapOutcome snd (traverseProgramRels visit (ReadLogical r))
   where
     visit : Visit NodeReads
-    visit rel = Done (rel, [MkNodeReads (relationsRead rel) (relForeign rel)])
+    visit rel = Done (rel, [MkNodeReads (relScans rel) (relForeign rel)])
 
 --------------------------------------------------------------------------------
 -- The footprint
 --------------------------------------------------------------------------------
 
--- The base relations a relation stands for: itself if base, else, for a derived relation, the base relations of every
--- relation its body reads. `fuel` is the catalogue's relation count: a derived relation's reads are checked acyclic
--- (Check.Schema.Derived's view order), so no chain is longer.
-basesOf : (s : CheckedSchema) -> (fuel : Nat) -> Decl s DeclRelation -> Outcome (List (Decl s DeclRelation))
+-- What a relation stands for: a base relation itself; a derived one, the base relations of every relation its body
+-- reads, with what its body reads that no write changes. `fuel` is the catalogue's relation count: derived reads are
+-- acyclic (Check.Schema.Derived's view order), so no chain is longer.
+data Under : CheckedSchema -> Type where
+  MkUnder : List (Decl s DeclRelation) -> List Foreign -> Under s
+
+basesOf : (s : CheckedSchema) -> (fuel : Nat) -> Decl s DeclRelation -> Outcome (Under s)
 basesOf s Z r = Internal (MkIce ("Check.Watch: the derived relations under " ++ qualText (declName r) ++ " do not end"))
 basesOf s (S fuel) r = case definition r of
-  BaseInsertOnly _ => Done [r]
-  BaseMutable _ _ => Done [r]
-  DerivedBody d => andThen (named (derivedReads d.body)) (\rs => mapOutcome concat (traverseOutcome (basesOf s fuel) rs))
+  BaseInsertOnly _ => Done (MkUnder [r] [])
+  BaseMutable _ _ => Done (MkUnder [r] [])
+  DerivedBody d =>
+    let reads = derivedBodyReads d.body in
+    andThen (named (concatMap relationRead reads)) (\rs =>
+      mapOutcome (\us => MkUnder (concatMap (\(MkUnder bs _) => bs) us)
+                                 (concatMap foreignRead reads ++ concatMap (\(MkUnder _ fs) => fs) us))
+        (traverseOutcome (basesOf s fuel) rs))
   where
+    relationRead : BodyRead -> List String
+    relationRead (ReadsRelation n) = [n]
+    relationRead (CallsFunction _) = []
+    relationRead ReadsTransactionTime = []
+
+    foreignRead : BodyRead -> List Foreign
+    foreignRead (ReadsRelation _) = []
+    foreignRead (CallsFunction f) = [Calls f]
+    foreignRead ReadsTransactionTime = [AtClock]
+
     named : List String -> Outcome (List (Decl s DeclRelation))
     named [] = Done []
     named (n :: ns) = case lookupDecl s DeclRelation n of
@@ -173,59 +255,148 @@ basesOf s (S fuel) r = case definition r of
     traverseOutcome _ [] = Done []
     traverseOutcome g (x :: xs) = andThen (g x) (\y => mapOutcome (y ::) (traverseOutcome g xs))
 
--- Each relation once, in first-read order.
-distinctDecls : List (Decl s DeclRelation) -> List (Decl s DeclRelation)
-distinctDecls = go []
-  where
-    seen : List (Decl s DeclRelation) -> Decl s DeclRelation -> Bool
-    seen [] _ = False
-    seen (x :: xs) d = case decEqDecl x d of
-      Yes _ => True
-      No _ => seen xs d
-    go : List (Decl s DeclRelation) -> List (Decl s DeclRelation) -> List (Decl s DeclRelation)
-    go acc [] = reverse acc
-    go acc (d :: ds) = if seen acc d then go acc ds else go (d :: acc) ds
+-- A relation's column at a heading position.
+columnAt : (r : Decl s DeclRelation) -> Nat -> Lookup (Column s r)
+columnAt r n = findFirst (\c => columnPos c == n) (neToList (columns r))
 
-footprintOf : List (Decl s DeclRelation) -> Footprint s
-footprintOf ds = case distinctDecls ds of
+-- The scan of a base relation: its bound columns (each once, first binding kept), or whole.
+routeOf : (r : Decl s DeclRelation) -> List (Nat, Binding) -> Outcome (ScanRoute s r)
+routeOf r bs = mapOutcome route (resolve (firsts [] bs))
+  where
+    firsts : List Nat -> List (Nat, Binding) -> List (Nat, Binding)
+    firsts _ [] = []
+    firsts seen ((c, b) :: rest) = if elem c seen then firsts seen rest else (c, b) :: firsts (c :: seen) rest
+    resolve : List (Nat, Binding) -> Outcome (List (Column s r, Binding))
+    resolve [] = Done []
+    resolve ((c, b) :: rest) = case columnAt r c of
+      Found col => mapOutcome ((col, b) ::) (resolve rest)
+      Missing => Internal (MkIce ("Check.Watch: a scan of " ++ qualText (declName r)
+                                  ++ " binds no column at " ++ show c))
+    route : List (Column s r, Binding) -> ScanRoute s r
+    route [] = Whole
+    route (x :: xs) = Bound (MkNonEmpty x xs)
+
+sameScan : Scan s -> Scan s -> Bool
+sameScan (MkScan r a) (MkScan r' b) = case decEqDecl r r' of
+  No _ => False
+  Yes Refl => sameRoute a b
+  where
+    sameRoute : ScanRoute s r -> ScanRoute s r -> Bool
+    sameRoute Whole Whole = True
+    sameRoute (Bound xs) (Bound ys) =
+      length (neToList xs) == length (neToList ys)
+      && all (\((c, b), (c', b')) => c == c' && eqBinding b b') (zip (neToList xs) (neToList ys))
+    sameRoute Whole (Bound _) = False
+    sameRoute (Bound _) Whole = False
+
+distinctScans : List (Scan s) -> List (Scan s)
+distinctScans = go []
+  where
+    go : List (Scan s) -> List (Scan s) -> List (Scan s)
+    go acc [] = reverse acc
+    go acc (x :: xs) = if any (sameScan x) acc then go acc xs else go (x :: acc) xs
+
+||| The scans whose writes can change a watch's value: none (it reads only rows no write changes, so its value changes
+||| only at a migration), or its scans of base relations, each once.
+public export
+data Footprint : CheckedSchema -> Type where
+  ClosedRowsOnly : Footprint s
+  Scans : NonEmpty (Scan s) -> Footprint s
+
+footprintOf : List (Scan s) -> Footprint s
+footprintOf ss = case distinctScans ss of
   [] => ClosedRowsOnly
-  (d :: rest) => Bases (MkNonEmpty d rest)
+  (x :: xs) => Scans (MkNonEmpty x xs)
+
+||| A checked watch, minted only by checkWatch: its declaration, the read it delivers and its footprint.
+export
+record WatchProgram (s : CheckedSchema) where
+  constructor MkWatchProgram
+  theDecl : Decl s DeclWatch
+  theRead : ReadIR
+  theFootprint : Footprint s
+
+export watchDecl : WatchProgram s -> Decl s DeclWatch
+watchDecl = theDecl
+export watchRead : WatchProgram s -> ReadIR
+watchRead = theRead
+export watchFootprint : WatchProgram s -> Footprint s
+watchFootprint = theFootprint
 
 --------------------------------------------------------------------------------
 -- The check
 --------------------------------------------------------------------------------
 
-refuseForeign : Decl s DeclWatch -> Foreign -> Refusal
-refuseForeign w ReadsClock = MkRefusal (InDescription (declAt w)) (WatchReadsClock (declName w))
-refuseForeign w (CallsFunction f) = MkRefusal (InDescription (declAt w)) (WatchCallsFunction (declName w) f)
+||| A declared function's volatility by its name, from the installation's admitted functions.
+public export
+FunctionVolatility : Type
+FunctionVolatility = String -> Lookup Desc.Ast.Volatility
 
-||| A watch of `read` (the checked read of its declaration's query), decided: its footprint, or refused at the watch.
+-- Each foreign read, refused: the transaction time; a call to a function that is not immutable (a stable or volatile
+-- body may read relations or the clock; an immutable one reads only its arguments).
+refusalsOf : FunctionVolatility -> Decl s DeclWatch -> Foreign -> Outcome (List Refusal)
+refusalsOf _ w AtClock = Done [MkRefusal (InDescription (declAt w)) (WatchReadsClock (declName w))]
+refusalsOf vol w (Calls f) = case vol f of
+  Found VolatilityImmutable => Done []
+  Found VolatilityStable => Done [MkRefusal (InDescription (declAt w)) (WatchCallsFunction (declName w) f)]
+  Found VolatilityVolatile => Done [MkRefusal (InDescription (declAt w)) (WatchCallsFunction (declName w) f)]
+  Missing => Internal (MkIce ("Check.Watch: the read calls " ++ f ++ ", no declared function"))
+
+||| A watch of `read` (the checked read its declaration names), decided: its footprint, or refused at the watch.
 export
-checkWatch : (s : CheckedSchema) -> Decl s DeclWatch -> ReadIR -> Outcome (WatchProgram s)
-checkWatch s w read = andThen (planReads read) (\nodes =>
-  case concatMap (\(MkNodeReads _ fs) => map (refuseForeign w) fs) nodes of
-    (x :: xs) => Refused (MkNonEmpty x xs)
-    [] => andThen (named (concatMap (\(MkNodeReads qs _) => qs) nodes)) (\rs =>
-            mapOutcome (\bs => MkWatchProgram w read (footprintOf (concat bs)))
-              (all (basesOf s (S (length (declarations s DeclRelation)))) rs)))
+checkWatch : (s : CheckedSchema) -> FunctionVolatility -> Decl s DeclWatch -> ReadIR -> Outcome (WatchProgram s)
+checkWatch s vol w read = andThen (planReads read) (\nodes =>
+  let fuel = S (length (declarations s DeclRelation)) in
+  andThen (all (scansOf fuel) (concatMap (\(MkNodeReads ss _) => ss) nodes)) (\parts =>
+    let foreign = concatMap (\(MkNodeReads _ fs) => fs) nodes ++ concatMap snd parts in
+    andThen (mapOutcome concat (all (refusalsOf vol w) foreign)) (\refusals => case refusals of
+      (x :: xs) => Refused (MkNonEmpty x xs)
+      [] => Done (MkWatchProgram w read (footprintOf (concatMap fst parts))))))
   where
-    named : List QualName -> Outcome (List (Decl s DeclRelation))
-    named [] = Done []
-    named (q :: qs) = case relationEntry s q of
-      Found d => mapOutcome (d ::) (named qs)
-      Missing => Internal (MkIce ("Check.Watch: a read's plan reads " ++ qualText q ++ ", no relation of the catalogue"))
-
     all : (a -> Outcome b) -> List a -> Outcome (List b)
     all _ [] = Done []
     all g (x :: xs) = andThen (g x) (\y => mapOutcome (y ::) (all g xs))
 
-||| The relations that carry a change relation: every base relation of every watch's footprint, each once. A relation
-||| outside it has no change relation and its writes append nothing.
+    -- A scan of the plan: a base relation's with its route; a derived relation's as whole scans of its bases, with
+    -- what its body reads that no write changes.
+    scansOf : Nat -> (QualName, List (Nat, Binding)) -> Outcome (List (Scan s), List Foreign)
+    scansOf fuel (q, bs) = case relationEntry s q of
+      Missing => Internal (MkIce ("Check.Watch: a read's plan reads " ++ qualText q
+                                  ++ ", no relation of the catalogue"))
+      Found r => case definition r of
+        DerivedBody _ => mapOutcome (\(MkUnder bases fs) => (map (\b => MkScan b Whole) bases, fs)) (basesOf s fuel r)
+        BaseInsertOnly _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf r bs)
+        BaseMutable _ _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf r bs)
+
+||| One relation that carries a change relation, with its route columns: every column some scan of some watch binds,
+||| each once, in heading order. A relation that no scan binds holds the transaction alone.
+public export
+record ChangeRelation (s : CheckedSchema) where
+  constructor MkChangeRelation
+  changed : Decl s DeclRelation
+  routeColumns : List (Column s changed)
+
+||| The relations that carry a change relation, from the closed set of the installation's watches: every base relation
+||| some watch scans, each once, with its route columns. A relation outside it has no change relation and its writes
+||| append nothing.
 export
-watchedRelations : List (WatchProgram s) -> List (Decl s DeclRelation)
-watchedRelations ws = distinctDecls (concatMap bases ws)
+watchedRelations : List (WatchProgram s) -> List (ChangeRelation s)
+watchedRelations ws = foldl add [] (concatMap scans ws)
   where
-    bases : WatchProgram s -> List (Decl s DeclRelation)
-    bases w = case watchFootprint w of
+    scans : WatchProgram s -> List (Scan s)
+    scans w = case watchFootprint w of
       ClosedRowsOnly => []
-      Bases ds => neToList ds
+      Scans ss => neToList ss
+
+    boundColumns : (r : Decl s DeclRelation) -> ScanRoute s r -> List (Column s r)
+    boundColumns _ Whole = []
+    boundColumns _ (Bound bs) = map fst (neToList bs)
+
+    merge : List (Column s r) -> List (Column s r) -> List (Column s r)
+    merge xs ys = sortBy (\a, b => compare (columnPos a) (columnPos b)) (nubBy (\a, b => a == b) (xs ++ ys))
+
+    add : List (ChangeRelation s) -> Scan s -> List (ChangeRelation s)
+    add [] (MkScan r rt) = [MkChangeRelation r (merge [] (boundColumns r rt))]
+    add (MkChangeRelation r cs :: rest) sc@(MkScan r' rt) = case decEqDecl r r' of
+      Yes Refl => MkChangeRelation r (merge cs (boundColumns r rt)) :: rest
+      No _ => MkChangeRelation r cs :: add rest sc

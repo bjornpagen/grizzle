@@ -90,16 +90,23 @@ checkDerived rel r at heading body =
        [] => Accepted (MkDerivedRelation heading body KeyedByHeading)
        (x :: xs) => Declined (MkNonEmpty x xs)
 
+||| What a derived relation's body reads: a relation by name, a declared function it calls, or the transaction time.
+public export
+data BodyRead : Type where
+  ReadsRelation : String -> BodyRead
+  CallsFunction : String -> BodyRead
+  ReadsTransactionTime : BodyRead
+
 mutual
   -- The relations a source names, and those its arguments read (a parameter or `self` names none).
-  sourceReads : SourceDesc -> List String
-  sourceReads (SourceRelation n) = [n.text]
+  sourceReads : SourceDesc -> List BodyRead
+  sourceReads (SourceRelation n) = [ReadsRelation n.text]
   sourceReads (SourceQuery _ bind) = argsReads bind
   sourceReads (SourceRelationParam _) = []
   sourceReads SourceSelf = []
-  sourceReads (SourceCall _ args) = argsReads args
+  sourceReads (SourceCall f args) = CallsFunction f.text :: argsReads args
 
-  exprReads : ExprDesc -> List String
+  exprReads : ExprDesc -> List BodyRead
   exprReads (ExprSemijoin s bs) = sourceReads s ++ bindingsReads bs
   exprReads (ExprAntijoin s bs) = sourceReads s ++ bindingsReads bs
   exprReads (ExprCompute _ args) = exprsReads args
@@ -111,9 +118,9 @@ mutual
   exprReads (ExprBetween x lo hi) = exprReads x ++ exprReads lo ++ exprReads hi
   exprReads (ExprIn x _) = exprReads x
   exprReads (ExprCast _ x) = exprReads x
-  exprReads (ExprCall _ args) = argsReads args
-  exprReads (ExprConstantAt r _ (MkNonEmpty x xs)) = r.text :: exprReads x ++ exprsReads xs
-  exprReads (ExprConstantHas r (MkNonEmpty x xs)) = r.text :: exprReads x ++ exprsReads xs
+  exprReads (ExprCall f args) = CallsFunction f.text :: argsReads args
+  exprReads (ExprConstantAt r _ (MkNonEmpty x xs)) = ReadsRelation r.text :: exprReads x ++ exprsReads xs
+  exprReads (ExprConstantHas r (MkNonEmpty x xs)) = ReadsRelation r.text :: exprReads x ++ exprsReads xs
   exprReads (ExprSumTag x) = exprReads x
   exprReads (ExprSumAttribute x _ _) = exprReads x
   exprReads (ExprSumMake _ _ args) = argsReads args
@@ -129,45 +136,45 @@ mutual
   exprReads (ExprOutput _) = []
   exprReads ExprElement = []
   exprReads (ExprElementAttribute _) = []
-  exprReads ExprTransactionTime = []
+  exprReads ExprTransactionTime = [ReadsTransactionTime]
   exprReads (ExprLiteral _) = []
 
-  exprsReads : List ExprDesc -> List String
+  exprsReads : List ExprDesc -> List BodyRead
   exprsReads [] = []
   exprsReads (x :: xs) = exprReads x ++ exprsReads xs
 
-  bindingsReads : List BindingDesc -> List String
+  bindingsReads : List BindingDesc -> List BodyRead
   bindingsReads [] = []
   bindingsReads (MkBinding _ v :: bs) = exprReads v ++ bindingsReads bs
 
-  argsReads : List ArgumentDesc -> List String
+  argsReads : List ArgumentDesc -> List BodyRead
   argsReads [] = []
   argsReads (MkArgument _ v :: as) = exprReads v ++ argsReads as
 
-  armReads : CaseArmDesc -> List String
+  armReads : CaseArmDesc -> List BodyRead
   armReads (MkCaseArm _ v) = exprReads v
 
-  armsReads : List CaseArmDesc -> List String
+  armsReads : List CaseArmDesc -> List BodyRead
   armsReads [] = []
   armsReads (a :: as) = armReads a ++ armsReads as
 
-headReads : HeadDesc -> List String
+headReads : HeadDesc -> List BodyRead
 headReads (HeadTerm v) = exprReads v
 headReads HeadCount = []
 headReads (HeadAggregate _ v) = exprReads v
 
-ruleReads : RuleDesc -> List String
+ruleReads : RuleDesc -> List BodyRead
 ruleReads r =
   concatMap (\a => sourceReads a.source ++ bindingsReads a.bindings) r.atoms
   ++ exprsReads r.selection
   ++ concatMap (\pr => headReads pr.head) (neToList r.projection)
 
-||| The relations a derived relation's body reads, each once.
+||| Everything a derived relation's body reads, in reading order, repeats kept.
 export
-derivedReads : RelationExprDesc -> List String
-derivedReads body = nub (go body)
+derivedBodyReads : RelationExprDesc -> List BodyRead
+derivedBodyReads = go
   where
-    go : RelationExprDesc -> List String
+    go : RelationExprDesc -> List BodyRead
     go (RelRules arms) = concatMap ruleReads (neToList arms)
     go (RelValues _ _) = []
     go (RelRecursive _ base inductive) = concatMap ruleReads (neToList base) ++ concatMap ruleReads (neToList inductive)
@@ -176,6 +183,16 @@ derivedReads body = nub (go body)
     go (RelTake input _) = go input
     go (RelNearest input _ _) = go input
     go (RelPage input _ _) = go input
+
+||| The relations a derived relation's body reads, each once.
+export
+derivedReads : RelationExprDesc -> List String
+derivedReads body = nub (concatMap relation (derivedBodyReads body))
+  where
+    relation : BodyRead -> List String
+    relation (ReadsRelation n) = [n]
+    relation (CallsFunction _) = []
+    relation ReadsTransactionTime = []
 
 ||| One derived relation: where it stands, its name and the relations its body reads.
 public export
