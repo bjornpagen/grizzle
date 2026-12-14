@@ -48,13 +48,6 @@ data PassId : Type where
   ||| Two atoms that are one row merged; aggregations keyed by their input's key read as regions.
   Keys          : PassId
 
-export
-passName : PassId -> String
-passName Simplify      = "Simplify"
-passName Existence     = "Existence"
-passName Decorrelation = "Decorrelation"
-passName Keys          = "Keys"
-
 ||| Every rewrite the optimizer makes, named by the algebra (docs/names.md, layer A), indexed by the one pass that
 ||| tries it, so a derivation under one pass's environment can fire no other pass's rule. A rule's body and its
 ||| precondition decision live in `Opt.Rules` or `Opt.Decorrelate`; its identity, its axiom footprint and its
@@ -222,38 +215,10 @@ export
 0 ruleTagInjective : (a : RuleOf p) -> (b : RuleOf p') -> ruleTag a = ruleTag b -> MkRuleId a = MkRuleId b
 ruleTagInjective a b eq = trans (sym (ruleTagRoundtrip a)) (trans (cong tagRule eq) (ruleTagRoundtrip b))
 
-||| The rule's name, as reports print it.
-public export
-ruleName : RuleOf p -> String
-ruleName SelectTrue             = "SelectTrue"
-ruleName SelectFalse            = "SelectFalse"
-ruleName SelectDuplicate        = "SelectDuplicate"
-ruleName EmptyRegion            = "EmptyRegion"
-ruleName ConstantRow            = "ConstantRow"
-ruleName EmptyArm               = "EmptyArm"
-ruleName EmptyDependentJoin     = "EmptyDependentJoin"
-ruleName EmptyInput             = "EmptyInput"
-ruleName EmptyBinding           = "EmptyBinding"
-ruleName LetDead                = "LetDead"
-ruleName RegionFusion           = "RegionFusion"
-ruleName SelfJoinCollapse       = "SelfJoinCollapse"
-ruleName KeyedAggregation       = "KeyedAggregation"
-ruleName SemijoinOneRow         = "SemijoinOneRow"
-ruleName SemijoinOverArms       = "SemijoinOverArms"
-ruleName SemijoinGate           = "SemijoinGate"
-ruleName DecorrelateIndependent = "DecorrelateIndependent"
-ruleName DecorrelateLateral     = "DecorrelateLateral"
-ruleName OrderOfOneRow          = "OrderOfOneRow"
-
 ||| A rule's tag, whatever its pass.
 public export
 ruleIdTag : RuleId -> Bits32
 ruleIdTag (MkRuleId r) = ruleTag r
-
-||| A rule's name, whatever its pass.
-public export
-ruleIdName : RuleId -> String
-ruleIdName (MkRuleId r) = ruleName r
 
 export
 Eq RuleId where
