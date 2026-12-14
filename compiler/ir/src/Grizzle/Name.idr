@@ -741,6 +741,15 @@ data Obj : Type where
   PolicyReaderRole : RootName -> Obj
   ||| The owner of the installation's functions and tables: `<root>_internals`.
   InternalsRole : RootName -> Obj
+  ||| A read-only psql login the schema declares: `p_<root>_<login>`.
+  PsqlLoginRole : RootName -> UserName -> Obj
+  ||| The NOLOGIN, SELECT-only owner of the installation's reader views and functions: `<root>__reader`.
+  ReaderOwnerRole : RootName -> Obj
+  ||| The schema holding the installation's reader views and functions: `<root>__read`.
+  ReaderSchema : RootName -> Obj
+  ||| One principal's read of one relation in the reader schema (a view, or a function of its claims):
+  ||| `<principal>__<relation>`.
+  ReaderEntry : (principal : UserName) -> (relation : UserName) -> Obj
   Fixed : FixedObj -> Obj
   Content : ContentKind -> ContentName -> Obj
   Derived : DerivedKind -> DerivedOn -> Obj
@@ -799,6 +808,10 @@ Eq Obj where
   MaintainerRole a == MaintainerRole b = a == b
   PolicyReaderRole a == PolicyReaderRole b = a == b
   InternalsRole a == InternalsRole b = a == b
+  PsqlLoginRole r a == PsqlLoginRole q b = andB (r == q) (a == b)
+  ReaderOwnerRole a == ReaderOwnerRole b = a == b
+  ReaderSchema a == ReaderSchema b = a == b
+  ReaderEntry p r == ReaderEntry q s = andB (p == q) (r == s)
   Fixed a == Fixed b = a == b
   Content k a == Content l b = andB (k == l) (a == b)
   Derived k a == Derived l b = andB (k == l) (a == b)
@@ -830,6 +843,8 @@ data Space
   | InternalTableConstraintSpace InternalTable
   -- the handshake function's result columns
   | HandshakeResultSpace
+  -- the reader schema's views and functions (one entry per principal and relation, a view or a function)
+  | ReaderSpace
 
 export
 Eq Space where
@@ -848,6 +863,7 @@ Eq Space where
   TableConstraintSpace a == TableConstraintSpace b = a == b
   InternalTableConstraintSpace a == InternalTableConstraintSpace b = a == b
   HandshakeResultSpace == HandshakeResultSpace = True
+  ReaderSpace == ReaderSpace = True
   _ == _ = False
 
 -- Internals live in their own schema, so their namespaces are their own: an author's table may be named
@@ -940,6 +956,10 @@ spaceOf (WriterRole _ _) = RoleSpace
 spaceOf (MaintainerRole _) = RoleSpace
 spaceOf (PolicyReaderRole _) = RoleSpace
 spaceOf (InternalsRole _) = RoleSpace
+spaceOf (PsqlLoginRole _ _) = RoleSpace
+spaceOf (ReaderOwnerRole _) = RoleSpace
+spaceOf (ReaderSchema _) = SchemaSpace
+spaceOf (ReaderEntry _ _) = ReaderSpace
 spaceOf (Fixed f) = fixedSpace f
 spaceOf (Content k _) = contentSpace k
 spaceOf (Derived k _) = derivedSpace k
@@ -995,6 +1015,10 @@ spelling (WriterRole r u) = (Quoted, underscored ["w", userNameText r, userNameT
 spelling (MaintainerRole r) = (Quoted, underscored [userNameText r, "maintainer"])
 spelling (PolicyReaderRole r) = (Quoted, underscored [userNameText r, "policy_reader"])
 spelling (InternalsRole r) = (Quoted, underscored [userNameText r, "internals"])
+spelling (PsqlLoginRole r u) = (Quoted, underscored ["p", userNameText r, userNameText u])
+spelling (ReaderOwnerRole r) = (Quoted, underscored [userNameText r, "reader"])
+spelling (ReaderSchema r) = (Quoted, underscored [userNameText r, "read"])
+spelling (ReaderEntry p r) = (Quoted, underscored [userNameText p, userNameText r])
 spelling (Fixed f) = (Bare, fixedText f)
 spelling (Content k n) = (Bare, underscored [contentPrefix k, contentText n])
 spelling (Derived k on) = (Quoted, underscored [derivedOnText on, derivedSuffix k])
@@ -1169,7 +1193,9 @@ parse : Space -> String -> Lookup Obj
 parse SchemaSpace t =
   if t == fixedText ExtensionsSchema then Found (Fixed ExtensionsSchema)
   else if isPrefixOf "__grizzle__" t then mapLookup InternalsSchema (userSeg (substr 11 (length t) t))
-  else mapLookup UserSchema (userSeg t)
+  else case segments t of
+    [r, "read"] => mapLookup ReaderSchema (userSeg r)
+    _ => mapLookup UserSchema (userSeg t)
 parse RoleSpace t = case segments t of
   ["l", r, u] => rootRole LoginRole r u
   ["r", r, u] => rootRole ReadRole r u
@@ -1177,6 +1203,8 @@ parse RoleSpace t = case segments t of
   [r, "maintainer"] => mapLookup MaintainerRole (userSeg r)
   [r, "policy_reader"] => mapLookup PolicyReaderRole (userSeg r)
   [r, "internals"] => mapLookup InternalsRole (userSeg r)
+  ["p", r, u] => rootRole PsqlLoginRole r u
+  [r, "reader"] => mapLookup ReaderOwnerRole (userSeg r)
   _ => Missing
   where
     rootRole : (RootName -> UserName -> Obj) -> String -> String -> Lookup Obj
@@ -1241,6 +1269,11 @@ parse StatementSpace t = contentIn StatementSpace (segments t)
 parse PreparedSpace t = contentIn PreparedSpace (segments t)
 parse InternalColumnSpace t = fixedIn InternalColumnSpace t
 parse HandshakeResultSpace t = mapLookup HandshakeColumn (findFirst (\f => handshakeText f == t) (forget allHandshakeFacts))
+parse ReaderSpace t = case segments t of
+  [p, r] => case (userSeg p, userSeg r) of
+    (Found pu, Found ru) => Found (ReaderEntry pu ru)
+    _ => Missing
+  _ => Missing
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The left inverse and distinctness, decided
@@ -1298,6 +1331,7 @@ spaceRank InternalFunctionSpace = 11
 spaceRank (TableConstraintSpace _) = 12
 spaceRank (InternalTableConstraintSpace _) = 13
 spaceRank HandshakeResultSpace = 14
+spaceRank ReaderSpace = 15
 
 -- A namespace's identity: its rank, and the table it belongs to (empty for a database- or schema-wide one).
 spaceKey : Space -> (Nat, String)

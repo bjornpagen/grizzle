@@ -32,8 +32,14 @@ parens s = "(" ++ s ++ ")"
 -- Roles -------------------------------------------------------------------------------------------------------------
 
 roleAttributes : RoleKind -> String
-roleAttributes LoginRole = "LOGIN NOINHERIT NOBYPASSRLS"
-roleAttributes _         = "NOLOGIN NOINHERIT NOBYPASSRLS"
+roleAttributes LoginRole        = "LOGIN NOINHERIT NOBYPASSRLS"
+roleAttributes PsqlLoginRole    = "LOGIN NOINHERIT NOBYPASSRLS"
+roleAttributes ReadRole         = "NOLOGIN NOINHERIT NOBYPASSRLS"
+roleAttributes WriterRole       = "NOLOGIN NOINHERIT NOBYPASSRLS"
+roleAttributes MaintainerRole   = "NOLOGIN NOINHERIT NOBYPASSRLS"
+roleAttributes PolicyReaderRole = "NOLOGIN NOINHERIT NOBYPASSRLS"
+roleAttributes InternalsRole    = "NOLOGIN NOINHERIT NOBYPASSRLS"
+roleAttributes ReaderOwnerRole  = "NOLOGIN NOINHERIT NOBYPASSRLS"
 
 ||| The text form of every value that crosses the wire, as the runtime's codecs read it: UTC timestamps, ISO dates
 ||| read year-month-day, postgres intervals, shortest exact floats. A closed set, each with its one setting and value,
@@ -413,3 +419,5 @@ printDdl (DbWriteFunction w) = printWriteFunction w
 printDdl (DbGrant _ g)       = neSingleton (printGrant g)
 printDdl (DbRlsEnable t)     = neSingleton ("ALTER TABLE " ++ printQual t ++ " ENABLE ROW LEVEL SECURITY")
 printDdl (DbRlsPolicy p)     = neSingleton (printPolicy p)
+printDdl (DbPublicRevoke _ r) =
+  neSingleton ("REVOKE EXECUTE ON FUNCTION " ++ commaSep (neToList (revokedFunctions r)) ++ " FROM PUBLIC")

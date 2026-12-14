@@ -121,6 +121,7 @@ kindAndParts (DbWriteFunction w) =
 kindAndParts (DbGrant _ _)       = (KGrant, NoParts)
 kindAndParts (DbRlsEnable _)     = (KRlsEnable, NoParts)
 kindAndParts (DbRlsPolicy _)     = (KPolicy, NoParts)
+kindAndParts (DbPublicRevoke _ _) = (KGrant, NoParts)
 
 ||| The stored form of an object; its dependencies sorted and without repeats.
 export

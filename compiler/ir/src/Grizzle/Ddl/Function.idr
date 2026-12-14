@@ -102,6 +102,17 @@ mintAdmin n ps r fits owner (AdminWrite b) ls =
 public export
 data DeclaredVolatility = DeclaredStable | DeclaredImmutable
 
+||| One entry of the installation's read-only psql surface (Ddl.Reader): a STABLE SQL SELECT, SECURITY DEFINER owned
+||| by the reader owner (NOLOGIN, SELECT-only on the tables it reads), callable by the psql logins whose principals'
+||| reads it is (at least one) alone. Its body is a SELECT, so nothing it runs writes; its owner holds no write
+||| privilege, so nothing it could run would.
+export
+mintReader : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
+          -> RoleRef ReaderOwnerRole -> SelectStmt -> NonEmpty (RoleRef PsqlLoginRole) -> FunctionObj
+mintReader n ps r fits owner q logins =
+  MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (SqlSource (BodySelect q))
+    (map roleIdent (neToList logins))
+
 ||| A schema's declared function: its author's body, run as its caller (every read and writer role).
 export
 mintDeclared : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)

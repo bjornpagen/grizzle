@@ -5,6 +5,7 @@ module Grizzle.Ddl.Drop
 -- a dependent still installed refuses the drop, and the migration's order drops dependents first. An index drops
 -- CONCURRENTLY (no write blocked), so its drop runs outside a transaction.
 
+import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -48,3 +49,5 @@ printDrop (DbWriteFunction w) = "DROP FUNCTION " ++ signatureOf (writeSpec w).na
 printDrop (DbGrant _ g)       = revokeGrant g
 printDrop (DbRlsEnable t)     = "ALTER TABLE " ++ printQual t ++ " DISABLE ROW LEVEL SECURITY"
 printDrop (DbRlsPolicy (MkRlsPolicyObj n t _ _ _ _ _)) = "DROP POLICY " ++ printIdent n ++ " ON " ++ printQual t
+printDrop (DbPublicRevoke _ r) =
+  "GRANT EXECUTE ON FUNCTION " ++ joinBy ", " (neToList (revokedFunctions r)) ++ " TO PUBLIC"

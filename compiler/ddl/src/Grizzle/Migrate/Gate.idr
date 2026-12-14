@@ -85,6 +85,7 @@ opKindOf (Create (DbGrant _ (GrantConnect _)) _) = GrantOnDatabase
 opKindOf (Create (DbGrant _ _) _)       = GrantOnTable
 opKindOf (Create (DbRlsEnable _) _)     = EnableRowSecurity
 opKindOf (Create (DbRlsPolicy _) _)     = CreatePolicy
+opKindOf (Create (DbPublicRevoke _ _) _) = GrantOnFunction
 opKindOf (DropStored s) = case s.kind of
   KSchema        => DropSchema
   KRole          => DropRole

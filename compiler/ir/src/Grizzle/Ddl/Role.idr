@@ -17,9 +17,13 @@ import Grizzle.Name
 -- Roles -------------------------------------------------------------------------------------------------------------
 
 -- A login is LOGIN NOINHERIT NOBYPASSRLS; every other role NOLOGIN NOINHERIT NOBYPASSRLS. The internals role owns
--- the installation functions a login calls and holds privileges on the internals tables alone.
+-- the installation functions a login calls and holds privileges on the internals tables alone. The psql login is the
+-- installation's read-only login for one-off reads: LOGIN, a member of no role (a membership names a LoginRole), its
+-- privileges SELECT on the reader views and EXECUTE on the reader functions alone; the reader owner owns those views
+-- and functions and holds SELECT on the tables they read, nothing else.
 public export
 data RoleKind = LoginRole | ReadRole | WriterRole | MaintainerRole | PolicyReaderRole | InternalsRole
+              | PsqlLoginRole | ReaderOwnerRole
 
 public export
 record RoleObj where

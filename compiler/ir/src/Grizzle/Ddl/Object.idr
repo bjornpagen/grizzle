@@ -206,6 +206,8 @@ public export
 data PolicyGrantee : PolicyCommand -> RoleKind -> Type where
   ReadsAsRead         : PolicyGrantee ForSelect ReadRole
   ReadsAsPolicyReader : PolicyGrantee ForSelect PolicyReaderRole
+  ||| The reader owner reads every row of a table a reader entry reads (Ddl.Reader): its entries state the rows.
+  ReadsAsReaderOwner  : PolicyGrantee ForSelect ReaderOwnerRole
   WriterCommand       : PolicyGrantee c WriterRole
   MaintainerCommand   : PolicyGrantee c MaintainerRole
 
@@ -221,6 +223,45 @@ public export
 data RlsPolicyObj : Type where
   MkRlsPolicyObj : (name : SqlIdent) -> (table : QualIdent) -> (c : PolicyCommand) -> (k : RoleKind)
                 -> PolicyGrantee c k -> RoleRef k -> RlsClauses c -> RlsPolicyObj
+
+||| Who installs, a stated fact of the installation: PostgreSQL's bootstrap superuser (a self-hosted server), the only
+||| role that owns pg_catalog's functions and so the only one whose REVOKE on them takes effect; or a managed service's
+||| administrator (RDS's rds_superuser, PlanetScale's default role: NOSUPERUSER), whose REVOKE on a pg_catalog function
+||| stock PostgreSQL 19 answers with WARNING 01006 "no privileges could be revoked" and revokes nothing.
+public export
+data InstallerPrivilege = BootstrapSuperuser | ManagedAdministrator
+
+||| The authority to change a pg_catalog object's privileges: held only by an installer that is the bootstrap superuser.
+||| Minted only by `catalogReach`, so a catalog revoke exists only for an installation that declared that installer.
+export
+data CatalogAuthority : Type where
+  HeldByBootstrapSuperuser : CatalogAuthority
+
+||| Whether an installation's installer reaches pg_catalog's privileges.
+public export
+data CatalogReach : Type where
+  CatalogRevocable : CatalogAuthority -> CatalogReach
+  CatalogOutOfReach : CatalogReach
+
+export
+catalogReach : InstallerPrivilege -> CatalogReach
+catalogReach BootstrapSuperuser = CatalogRevocable HeldByBootstrapSuperuser
+catalogReach ManagedAdministrator = CatalogOutOfReach
+
+||| A PUBLIC default the installation revokes, closed: EXECUTE on every pg_catalog function that writes a large object
+||| (they persist in pg_largeobject, a write no grizzle program serves). Its signatures are pg_proc's in PostgreSQL 19.
+public export
+data PublicRevoke = LargeObjectWrites
+
+||| The pg_catalog functions a revoke names, each by its signature.
+export
+revokedFunctions : PublicRevoke -> NonEmpty String
+revokedFunctions LargeObjectWrites =
+  MkNonEmpty "pg_catalog.lo_create(oid)"
+    [ "pg_catalog.lo_creat(integer)", "pg_catalog.lo_from_bytea(oid, bytea)", "pg_catalog.lowrite(integer, bytea)"
+    , "pg_catalog.lo_put(oid, bigint, bytea)", "pg_catalog.lo_truncate(integer, integer)"
+    , "pg_catalog.lo_truncate64(integer, bigint)", "pg_catalog.lo_unlink(oid)", "pg_catalog.lo_import(text)"
+    , "pg_catalog.lo_import(text, oid)" ]
 
 public export
 data DbObject : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
@@ -238,3 +279,7 @@ data DbObject : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   DbGrant         : (k : RoleKind) -> GrantObj k -> DbObject lockEv
   DbRlsEnable     : QualIdent -> DbObject lockEv
   DbRlsPolicy     : RlsPolicyObj -> DbObject lockEv
+  ||| A privilege PostgreSQL grants PUBLIC by default, revoked database-wide (Ddl.Reader: only grizzle's write programs
+  ||| write, and stock PostgreSQL lets every login write large objects), by an installer holding the catalog's
+  ||| authority (its REVOKE takes effect).
+  DbPublicRevoke  : CatalogAuthority -> PublicRevoke -> DbObject lockEv

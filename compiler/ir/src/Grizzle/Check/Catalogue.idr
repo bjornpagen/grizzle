@@ -1295,7 +1295,8 @@ nameRefusals : SemanticDesc -> List (Nat, SchemaDesc) -> List Refusal
 nameRefusals d layers =
   let root = asUser d.root.text in
   (case root of
-     Found r => derivedAt [AtKey "root"] d.root.text [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r]
+     Found r => derivedAt [AtKey "root"] d.root.text [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r,
+                                                      ReaderOwnerRole r, ReaderSchema r]
      Missing => [])
   ++ concatMap (\(i, s) => layerNames root i s) layers
   where
@@ -1365,6 +1366,12 @@ nameRefusals d layers =
                     (Found r, Found u) => derivedAt p x.name.text [LoginRole r u]
                     _ => []))
               (indexed s.loginRoles)
+         ++ concatMap (\(j, x) => let p = at "psqlLogins" j in
+              userNameAt p x.name.text
+              ++ (case (root, asUser x.name.text) of
+                    (Found r, Found u) => derivedAt p x.name.text [PsqlLoginRole r u]
+                    _ => []))
+              (indexed s.psqlLogins)
          ++ spelledByContent "queries" (map (\(j, x) => (j, x.name)) (indexed s.queries))
          ++ spelledByContent "updatePrograms" (map (\(j, x) => (j, x.name)) (indexed s.updatePrograms))
 

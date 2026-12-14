@@ -62,6 +62,8 @@ objKey (DbWriteFunction w) = fnKey (writeSpec w).name
 objKey (DbGrant _ g)       = grantKey g
 objKey (DbRlsEnable t)     = MkObjKey KeyRlsEnable (qualParts t)
 objKey (DbRlsPolicy p@(MkRlsPolicyObj n t _ _ _ _ _)) = MkObjKey KeyPolicy (qualParts t ++ [identText n])
+-- A revoke from PUBLIC: in the grant class, under PUBLIC (no grizzle role is spelled so) and the revoke's name.
+objKey (DbPublicRevoke _ LargeObjectWrites) = MkObjKey KeyGrant ["PUBLIC", "REVOKE EXECUTE", "largeObjectWrites"]
 
 -- What each object's CREATE resolves ---------------------------------------------------------------------------------
 
@@ -150,3 +152,4 @@ objDeps (DbWriteFunction w) =
 objDeps (DbGrant _ g)       = grantDeps (grantKeyOf g)
 objDeps (DbRlsEnable t)     = [typeRelKey t]
 objDeps (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ r cl)) = typeRelKey t :: roleKey (roleIdent r) :: clausesRefs cl []
+objDeps (DbPublicRevoke _ _) = []
