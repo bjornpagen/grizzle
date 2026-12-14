@@ -364,29 +364,29 @@ sizeLimit n s =
 
 ||| A variable of the region's hypergraph: a class, or an atom's private row (for an atom that can repeat a row).
 public export
-data Var : Type where
-  ClassVar : Bits32 -> Var
-  RowVar : Bits32 -> Var
+data Var : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  ClassVar : ClassAt q at -> Var q at
+  RowVar : AtomAt q at -> Var q at
 
-compareVar : Var -> Var -> Ordering
+compareVar : Var q at -> Var q at -> Ordering
 compareVar (ClassVar a) (ClassVar b) = compare a b
 compareVar (RowVar a) (RowVar b) = compare a b
 compareVar (ClassVar _) (RowVar _) = LT
 compareVar (RowVar _) (ClassVar _) = GT
 
 export
-Eq Var where
+Eq (Var q at) where
   x == y = compareVar x y == EQ
 
 export
-Ord Var where
+Ord (Var q at) where
   compare = compareVar
 
 ||| An atom's edge: the variables its rows determine within the joined atoms, its size, and the facts the edge rests
 ||| on (its keys, read by the closure).
-record Edge where
+record Edge (0 q : SomeRel) (0 at : RegionAt q sub) where
   constructor MkEdge
-  vars : List Var
+  vars : List (Var q at)
   size : Size
   keyBasis : List Basis
 
@@ -398,7 +398,7 @@ record EdgeWeight where
   proved : List Basis
   unproved : List Unproved
 
-weightOf : Edge -> EdgeWeight
+weightOf : Edge q at -> EdgeWeight
 weightOf e = case e.size of
   Proved c => MkEdgeWeight c.value c.restsOn []
   Estimated b rs => MkEdgeWeight b [] (neToList rs)
@@ -406,23 +406,19 @@ weightOf e = case e.size of
 
 ||| Why a proposed cover is refused: a weight list of the wrong length, a weight outside [0, 1], or a variable whose
 ||| edges' weights sum below 1.
-data CoverRefusal : Type where
-  WrongLength : CoverRefusal
-  OutOfRange : CoverRefusal
-  Uncovered : Var -> CoverRefusal
-
-data CoverCheck : Type where
-  CoverHolds : Size -> CoverCheck
-  CoverRefused : CoverRefusal -> CoverRefusal -> CoverCheck
+data CoverRefusal : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  WrongLength : CoverRefusal q at
+  OutOfRange : CoverRefusal q at
+  Uncovered : Var q at -> CoverRefusal q at
 
 -- Each edge's variables once (a variable listed twice in one edge would count its weight twice).
-distinctVars : List Var -> List Var
+distinctVars : List (Var q at) -> List (Var q at)
 distinctVars vs = mapKeys (foldl (\m, v => insertMap v () m) emptyMap vs)
 
 ||| Accepts a fractional edge cover `xs` (one weight per edge, in order) and computes its bound: N to sum e_a x_a, the
 ||| factors and arrays of the edges it weighs positively, proved when every such edge is. An edge weighed 0 enters
 ||| nothing, not even its unproved size. One pass over the incidences, exact arithmetic, no search.
-checkCover : List Edge -> List Q -> Either CoverRefusal Size
+checkCover : List (Edge q at) -> List Q -> Either (CoverRefusal q at) Size
 checkCover es xs =
   if length es /= length xs then Left WrongLength
     else if not (all inRange xs) then Left OutOfRange
@@ -435,10 +431,10 @@ checkCover es xs =
     inRange : Q -> Bool
     inRange x = x.qDen > 0 && not (qNegative x) && qCompare x qOne /= GT
 
-    addEdge : TotalMap Var Q -> (Edge, Q) -> TotalMap Var Q
+    addEdge : TotalMap (Var q at) Q -> (Edge q at, Q) -> TotalMap (Var q at) Q
     addEdge m (e, x) = foldl (\acc, v => insertWithMap qAdd v x acc) m (distinctVars e.vars)
 
-    sizeOf : List (Edge, Q) -> Size
+    sizeOf : List (Edge q at, Q) -> Size
     sizeOf used =
       let ws = map (\(e, x) => (weightOf e, e.keyBasis, x)) used
           expo = foldl (\acc, (w, _, x) => qAdd acc (qMul (exponentQ w.bound.tables) x)) qZero ws
@@ -531,12 +527,12 @@ simplex fuel t = case entering t.objective of
 
 ||| The cover the simplex proposes for edges over `vars`: the reduced costs of the slack columns of the optimal dual
 ||| tableau (max sum y_v subject to, per edge, sum over its variables of y_v <= its N exponent).
-propose : List Var -> List Edge -> Lookup (List Q)
+propose : List (Var q at) -> List (Edge q at) -> Lookup (List Q)
 propose vars es =
   let nv = length vars
       m = length es
       slacks = map fst (indexed es)
-      row : (Nat, Edge) -> (List Q, Q)
+      row : (Nat, Edge q at) -> (List Q, Q)
       row (i, e) = let own = foldl (\acc, v => insertMap v () acc) emptyMap e.vars
                     in ( map (\v => if memberMap v own then qOne else qZero) vars
                            ++ map (\j => if j == i then qOne else qZero) slacks
@@ -631,15 +627,15 @@ boundFrom seedMode sizes f atoms0 given =
         Found e => emptyJoin e.size
         Missing => certify vars es
   where
-    edgeOf : List (AtomAt q at) -> ClassesAt q at -> AtomAt q at -> Edge
+    edgeOf : List (AtomAt q at) -> ClassesAt q at -> AtomAt q at -> Edge q at
     edgeOf atoms known a =
       let atom = atomOf a
           own = determinedWithinAtoms seedMode f atoms (columnClasses f a ++ classesToList given)
           free = filter (\c => not (memberOf c known)) (classesToList own)
           -- a row of a base table or a rows parameter is its column values; any other atom's rows, a derived
           -- relation's included, are counted as a bag by a private row variable, so its own size weighs fully
-          row = if rowsAreValues sizes atom then [] else [RowVar (atomPosition a)]
-       in MkEdge (map (ClassVar . classKey) free ++ row) (atomSize sizes atom) (keyBasisOf sizes atom)
+          row = if rowsAreValues sizes atom then [] else [RowVar a]
+       in MkEdge (map ClassVar free ++ row) (atomSize sizes atom) (keyBasisOf sizes atom)
 
     -- an atom whose size is 0 rows makes the join empty
     isEmpty : Size -> Bool
@@ -652,7 +648,7 @@ boundFrom seedMode sizes f atoms0 given =
     emptyJoin (Estimated _ rs) = Estimated (atMost 0) rs
     emptyJoin (Unknown r) = Unknown r
 
-    certify : List Var -> List Edge -> Size
+    certify : List (Var q at) -> List (Edge q at) -> Size
     certify vars es =
       let integral = map (const qOne) es
           proposal = case propose vars es of

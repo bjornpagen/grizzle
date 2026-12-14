@@ -843,6 +843,10 @@ export
 Eq (AtomAt q at) where
   MkAtomAt a _ _ _ == MkAtomAt b _ _ _ = a == b
 
+export
+Ord (AtomAt q at) where
+  compare (MkAtomAt a _ _ _) (MkAtomAt b _ _ _) = compare a b
+
 ||| The atom's position in its region (the rule's order).
 export
 atomPosition : AtomAt q at -> Bits32
@@ -962,11 +966,6 @@ Eq (ClassAt q at) where
 export
 Ord (ClassAt q at) where
   compare (MkClassAt a) (MkClassAt b) = compare a b
-
-||| The class's number, for a map keyed by the classes of one region.
-export
-classKey : ClassAt q at -> Bits32
-classKey (MkClassAt c) = c.classRoot
 
 ||| A set of classes of the region at `at`.
 export
@@ -1286,8 +1285,7 @@ boundClassesOf : Facts q at -> List (ClassAt q at)
 boundClassesOf (MkFacts f _ _) = map MkClassAt (boundClasses f)
 
 columnsIn : Facts q at -> ClassesAt q at -> AtomAt q at -> List Bits32
-columnsIn fs s a =
-  map fst (filter (\(_, c) => memberOf c s) (zip (range32 0 (cast (length (columnClasses fs a)))) (columnClasses fs a)))
+columnsIn fs s a = map fst (filter (\(_, c) => memberOf c s) (zip (range32 0 (atomOf a).arity) (columnClasses fs a)))
 
 ||| The columns of atom `a` whose values are available from `given` (and the bound classes) before `a` is read: the
 ||| columns an index seek on `a` can bind by equality.
