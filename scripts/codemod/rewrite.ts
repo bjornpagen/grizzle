@@ -2065,7 +2065,7 @@ export const rewrite = (
 			head.call.end,
 			`.changes((${u}${ctx.params.size > 0 ? `, ${paramsName}` : ""}) => [`
 		)
-		ms.appendLeft(prev.end, "]), [], () => [])")
+		ms.appendLeft(prev.end, "]), [], [], () => [])")
 	}
 
 	/** Replaces a wrapper call by a gap whose argument is its first argument rewritten, the rest kept as a comment. */

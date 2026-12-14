@@ -48,6 +48,7 @@ export const beat = g.updateProgram(
 				.where((b) => g.ge(b.atMillis, g.epochMillis(g.transactionTimestamp)))
 		]),
 	[],
+	[],
 	() => []
 )
 

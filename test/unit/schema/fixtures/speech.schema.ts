@@ -67,6 +67,7 @@ export const spokenOf = g.updateProgram(
 		.params({ spoken: g.tuplesOf(SpokenText) })
 		.changes((u, p) => [u.insert(SpokenText, p.spoken)]),
 	[],
+	[],
 	() => []
 )
 

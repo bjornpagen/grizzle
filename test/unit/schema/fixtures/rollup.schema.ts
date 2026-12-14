@@ -34,6 +34,7 @@ const rollupProgram = <const N extends string>(name: N) =>
 			.params({ rows: g.tuplesOf(Rolled) })
 			.changes((u, p) => [u.insert(Rolled, p.rows)]),
 		[],
+		[],
 		() => []
 	)
 

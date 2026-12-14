@@ -27,7 +27,7 @@ const bind = g
 
 /** The program, its second arm named `second`. */
 const programOf = (second: string) =>
-	g.updateProgram("signIn", L, g.call, bind, [], (q) => [
+	g.updateProgram("signIn", L, g.call, bind, [], [], (q) => [
 		g.outcomeArm(
 			"bound",
 			q.rule((r) => {

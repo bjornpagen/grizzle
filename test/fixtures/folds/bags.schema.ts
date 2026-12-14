@@ -71,6 +71,7 @@ export const openBags = g.updateProgram(
 		.params({ bags: g.tuplesOf(Bag) })
 		.changes((u, p) => [u.insert(Bag, p.bags)]),
 	[],
+	[],
 	() => []
 )
 
@@ -83,6 +84,7 @@ export const appendLines = g.updateProgram(
 		.transition(Bags)
 		.params({ lines: g.tuplesOf(Line) })
 		.changes((u, p) => [u.insert(Line, p.lines)]),
+	[],
 	[],
 	() => []
 )

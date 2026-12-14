@@ -93,6 +93,7 @@ export const align = g.updateProgram(
 				.where((t, j) => j.semijoin(Item, { id: t.item, author: Session.claim.sub }))
 		]),
 	[g.expected(alignedItem, "unknownItem")],
+	[],
 	() => []
 )
 

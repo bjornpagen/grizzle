@@ -200,9 +200,25 @@ export interface QueryBody<N extends string, P extends ParamSpecs> {
 	) => Nested<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>>
 }
 
-/** A query's start past its declared scans: its parameters, then its rules; or its rules, with no parameters. */
-export interface QueryScanned<N extends string> extends QueryBody<N, NoParams> {
+/** A query's start past its gates: its parameters, then its rules; or its rules, with no parameters. */
+export interface QueryGated<N extends string> extends QueryBody<N, NoParams> {
 	readonly params: <const P extends ParamSpecs>(params: P) => QueryBody<N, P>
+}
+
+/**
+ * A program's gate: a condition over the caller's claims, literals and the transaction's clock alone (no row, no
+ * parameter: an `Expr<Bool, TransactionClock>` binds no other variable, so tsc refuses a term reading one), which the
+ * call meets before its statements run; a call failing any gate is refused NotPermitted (GZ004), never answered with
+ * fewer rows. A principal serving a gated program holds every claims declaration its gates read (else GZ0713).
+ */
+export type Gate = Expr<Bool, TransactionClock>
+
+/**
+ * A query's start past its declared scans: its gates (`.gated(holdsAdmin, ...)`, each a call must meet), then its
+ * parameters and rules; or those, gated by none.
+ */
+export interface QueryScanned<N extends string> extends QueryGated<N> {
+	readonly gated: (first: Gate, ...rest: ReadonlyArray<Gate>) => QueryGated<N>
 }
 
 /**
@@ -220,8 +236,10 @@ const queryStart = <N extends string>(
 	cardinality: D.Query["cardinality"]
 ): QueryStart<N> => {
 	const span = here()
-	const scanned = (scans: ReadonlyArray<AnyRelation>): QueryScanned<N> =>
-		queryScanned(name, layer, cardinality, span, scans)
+	const scanned = (scans: ReadonlyArray<AnyRelation>): QueryScanned<N> => ({
+		...queryScanned(name, layer, cardinality, span, scans, []),
+		gated: (first, ...rest) => queryScanned(name, layer, cardinality, span, scans, [first, ...rest])
+	})
 	return { ...scanned([]), scans: (first, ...rest) => scanned([first, ...rest]) }
 }
 
@@ -230,8 +248,9 @@ const queryScanned = <N extends string>(
 	layer: ReadLayer<N>,
 	cardinality: D.Query["cardinality"],
 	span: SourceSpan,
-	scans: ReadonlyArray<AnyRelation>
-): QueryScanned<N> => {
+	scans: ReadonlyArray<AnyRelation>,
+	gates: ReadonlyArray<Gate>
+): QueryGated<N> => {
 	const finishing =
 		<P extends ParamSpecs, Tags>(
 			specs: P,
@@ -249,7 +268,7 @@ const queryScanned = <N extends string>(
 					layer.info,
 					name,
 					span,
-					[...params.refusals, ...e.refusals],
+					[...params.refusals, ...e.refusals, ...gates.flatMap((g) => g.refusals)],
 					thenLower(e.body, (l, body) => ({
 						kind: "query",
 						node: l.spanned(
@@ -258,7 +277,7 @@ const queryScanned = <N extends string>(
 								cardinality,
 								params: params.lower(l),
 								body,
-								gates: [],
+								gates: gates.map((g) => g.expr(l)),
 								scans: scans.map((r) => l.ref(r)),
 								premise: { kind: "none" }
 							},
@@ -1246,9 +1265,10 @@ export const outcomeArm = (arm: string, body: RelExpr<object>): OutcomeArm => ({
 })
 
 /**
- * `g.updateProgram("align", Qti, g.call, t, [], (q) => [g.outcomeArm("bound", q.rule(...)), ...])`: the transition
- * `t`, served as the update program `name` over `layer`, its parameters `t`'s; a transition over a layer `layer` does
- * not reach does not type-check. Its outcome is the first arm whose body yields a tuple in the call's final state, each
+ * `g.updateProgram("align", Qti, g.call, t, [], [holdsEditor], (q) => [g.outcomeArm("bound", q.rule(...)), ...])`: the
+ * transition `t`, served as the update program `name` over `layer`, its parameters `t`'s; a transition over a layer
+ * `layer` does not reach does not type-check. Its gates (`[]` for none) are conditions every call meets before its
+ * statements run, else it is refused NotPermitted (Gate). Its outcome is the first arm whose body yields a tuple in the call's final state, each
  * read over the program's parameters, the last arm's total (the engine checks both); none (`() => []`) for a program
  * whose result is its commit and read-backs alone.
  */
@@ -1258,6 +1278,7 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 	mode: ProgramMode,
 	body: Transition<NoInfer<N>, P>,
 	expected: ReadonlyArray<ExpectedOutcome>,
+	gates: ReadonlyArray<Gate>,
 	outcome: (read: Read<N, P>) => ReadonlyArray<OutcomeArm>
 ): Program<P> => {
 	const span = here()
@@ -1279,6 +1300,7 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 			[
 				...body.refusals,
 				...params.refusals,
+				...gates.flatMap((g) => g.refusals),
 				...arms.flatMap((a) => a.body.refusals),
 				...arms.flatMap((a, i) =>
 					refusedWhen(
@@ -1315,7 +1337,7 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 									strata: [stratumOf(first), ...rest.map(stratumOf)],
 									reads: lowered.reads,
 									expected: expected.map((e) => ({ constraint: l.ref(e.constraint), arm: e.arm })),
-									gates: [],
+									gates: gates.map((g) => g.expr(l)),
 									outcome: armsLowered.map((a) =>
 										l.spanned({ arm: a.arm, body: a.lower(l) }, a.span)
 									),

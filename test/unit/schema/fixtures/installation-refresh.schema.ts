@@ -51,6 +51,7 @@ const refreshProgram = <const N extends string>(name: N) =>
 			.params({ rows: g.tuplesOf(Row) })
 			.changes((u, p) => [u.insert(Row, p.rows)]),
 		[],
+		[],
 		() => []
 	)
 

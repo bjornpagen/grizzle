@@ -25,6 +25,7 @@ export const releaseRowsOf = g.updateProgram(
 		.params({ releaseLoadedRows: g.tuplesOf(ReleaseLoaded) })
 		.changes((u, p) => [u.insert(ReleaseLoaded, p.releaseLoadedRows)]),
 	[],
+	[],
 	() => []
 )
 

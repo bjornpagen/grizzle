@@ -37,6 +37,7 @@ export const tagItems = g.updateProgram(
 		.params({ tags: g.tuplesOf(Tag) })
 		.changes((u, p) => [u.insert(Tag, p.tags)]),
 	[],
+	[],
 	() => []
 )
 

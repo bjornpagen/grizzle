@@ -88,6 +88,7 @@ export const filterRowsWrite = g.updateProgram(
 			u.insert(LiveEntry, p.LiveEntry)
 		]),
 	[],
+	[],
 	() => []
 )
 

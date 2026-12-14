@@ -41,6 +41,7 @@ export const cannotTestOf = g.updateProgram(
 		.params({ cannotTestRows: g.tuplesOf(CannotTest) })
 		.changes((u, p) => [u.insert(CannotTest, p.cannotTestRows)]),
 	[],
+	[],
 	() => []
 )
 export const pooledOf = g.updateProgram(
@@ -51,6 +52,7 @@ export const pooledOf = g.updateProgram(
 		.transition(Jobs)
 		.params({ poolTaskRows: g.tuplesOf(PoolTask) })
 		.changes((u, p) => [u.insert(PoolTask, p.poolTaskRows)]),
+	[],
 	[],
 	() => []
 )

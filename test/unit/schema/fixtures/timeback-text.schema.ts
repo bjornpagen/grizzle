@@ -33,6 +33,7 @@ const textProgram = <const N extends string>(name: N) =>
 			.params({ rows: g.tuplesOf(TextRow) })
 			.changes((u, p) => [u.insert(TextRow, p.rows)]),
 		[],
+		[],
 		() => []
 	)
 

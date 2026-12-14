@@ -49,6 +49,7 @@ export const addProducts = g.updateProgram(
 		.params({ products: g.tuplesOf(Product) })
 		.changes((u, p) => [u.insert(Product, p.products)]),
 	[],
+	[],
 	() => []
 )
 
@@ -61,6 +62,7 @@ export const addReviews = g.updateProgram(
 		.transition(Shop)
 		.params({ reviews: g.tuplesOf(Review) })
 		.changes((u, p) => [u.insert(Review, p.reviews)]),
+	[],
 	[],
 	() => []
 )

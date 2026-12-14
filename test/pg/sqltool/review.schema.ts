@@ -40,10 +40,13 @@ export const Review = g.schema(
 )
 
 /** Every item, the door's one program tool. */
-export const items = g.query("items", Review).scans(Item).rule((r) => {
-	const { i } = r.vars({ i: Item })
-	return r.atom(Item, { id: i.id, body: i.body }).project({ id: i.id, body: i.body })
-})
+export const items = g
+	.query("items", Review)
+	.scans(Item)
+	.rule((r) => {
+		const { i } = r.vars({ i: Item })
+		return r.atom(Item, { id: i.id, body: i.body }).project({ id: i.id, body: i.body })
+	})
 
 /** The audit of one SQL tool call: its statements. */
 export const auditRead = g.updateProgram(
@@ -54,6 +57,7 @@ export const auditRead = g.updateProgram(
 		.transition(Review)
 		.params({ statements: g.relationParam({ statement: g.str.bytes(2_000) }) })
 		.changes((u, p) => [u.insert(ReviewRead, p.statements)]),
+	[],
 	[],
 	() => []
 )

@@ -44,6 +44,7 @@ export const mediaVerdictsWrite = g.updateProgram(
 			u.insert(ModulePath, p.ModulePath)
 		]),
 	[],
+	[],
 	() => []
 )
 

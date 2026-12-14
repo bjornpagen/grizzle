@@ -38,6 +38,7 @@ export const startAndEnter = g.updateProgram(
 	g.call,
 	g.sequential(start, enter.bind({ sittings: ownSittings })),
 	[],
+	[],
 	() => []
 )
 
@@ -72,6 +73,7 @@ export const refusedLayer = g.updateProgram(
 	g.call,
 	// @ts-expect-error Sitting is no relation of Elsewhere
 	start,
+	[],
 	[],
 	() => []
 )

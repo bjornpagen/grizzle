@@ -274,6 +274,7 @@ const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
 						.params({ p: rows })
 						.changes((u, p) => [u.insert(R, p.p), u.insert(S, p.p)]),
 					[],
+					[],
 					() => []
 				)
 			}
@@ -301,6 +302,7 @@ const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
 							Option.getOrElse(Arr.head(leaked), () => assert.fail("q1's parameter"))
 						)
 					]),
+					[],
 					[],
 					() => []
 				)

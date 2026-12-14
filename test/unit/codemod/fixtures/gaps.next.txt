@@ -26,7 +26,7 @@ export const latest = __v1_query_attach_option__awaits_variant_or_fact_relation_
 	})
 	.attach("order", (p) => g.query(Shop).rule((r) => r.match(Order, { sku: p.sku }).find({ sku: p.sku })), "option") */)
 
-export const remove = g.updateProgram("remove", Shop, g.call, g.transition(Shop).params({ sku: Product.fields.sku }).changes((u, p) => [u.delete(Order, (r, p) => r.atom(Order, { sku: p.sku }).project({ sku: p.sku }))]), [], () => [])
+export const remove = g.updateProgram("remove", Shop, g.call, g.transition(Shop).params({ sku: Product.fields.sku }).changes((u, p) => [u.delete(Order, (r, p) => r.atom(Order, { sku: p.sku }).project({ sku: p.sku }))]), [], [], () => [])
 
 /** A workload: its live read becomes a watch, whose freshness v1 never states; its read answered once stays a read. */
 export const clerkWorkload = {

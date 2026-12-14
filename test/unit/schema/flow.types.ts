@@ -52,6 +52,7 @@ const stamp = g.updateProgram(
 		.params({ at: g.timestamp, code: Code, rows: g.tuplesOf(Shelf) })
 		.changes((u, p) => [u.insert(Shelf, p.rows)]),
 	[],
+	[],
 	() => []
 )
 
@@ -417,6 +418,7 @@ const other = g.updateProgram(
 		.transition(Shelves)
 		.params({ when: g.timestamp, rows: g.tuplesOf(Shelf) })
 		.changes((u, p) => [u.insert(Shelf, p.rows)]),
+	[],
 	[],
 	() => []
 )

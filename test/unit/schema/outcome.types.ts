@@ -13,7 +13,7 @@ const bind = g
 	.changes((u, p) => [u.insert(Binding, p.rows)])
 
 /** The bound person of the call's clerk, else none. */
-export const signIn = g.updateProgram("signIn", L, g.call, bind, [], (q) => [
+export const signIn = g.updateProgram("signIn", L, g.call, bind, [], [], (q) => [
 	g.outcomeArm(
 		"bound",
 		q.rule((r, p) => {
@@ -28,7 +28,7 @@ export const signIn = g.updateProgram("signIn", L, g.call, bind, [], (q) => [
 ])
 
 /** An arm reading a parameter the program has not. */
-export const refusedForeignParam = g.updateProgram("signIn2", L, g.call, bind, [], (q) => [
+export const refusedForeignParam = g.updateProgram("signIn2", L, g.call, bind, [], [], (q) => [
 	g.outcomeArm(
 		"bound",
 		q.rule((r, p) => {
@@ -40,7 +40,7 @@ export const refusedForeignParam = g.updateProgram("signIn2", L, g.call, bind, [
 ])
 
 /** An arm whose body is no read. */
-export const refusedNoRead = g.updateProgram("signIn3", L, g.call, bind, [], () => [
+export const refusedNoRead = g.updateProgram("signIn3", L, g.call, bind, [], [], () => [
 	// @ts-expect-error an arm's body is a read
 	g.outcomeArm("bound", true)
 ])

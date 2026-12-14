@@ -28,6 +28,7 @@ export const seed = g.updateProgram(
 		)
 	]),
 	[],
+	[],
 	() => []
 )
 

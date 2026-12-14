@@ -83,6 +83,7 @@ export const loadModulePaths = g.updateProgram(
 		.params({ mediaFiles: g.tuplesOf(MediaFile), modulePaths: g.tuplesOf(ModulePath) })
 		.changes((u, p) => [u.insert(MediaFile, p.mediaFiles), u.insert(ModulePath, p.modulePaths)]),
 	[],
+	[],
 	() => []
 )
 

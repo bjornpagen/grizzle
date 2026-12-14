@@ -59,6 +59,7 @@ export const openTotals = g.updateProgram(
 		.params({ totals: g.tuplesOf(DocumentTotal) })
 		.changes((u, p) => [u.insert(DocumentTotal, p.totals)]),
 	[],
+	[],
 	() => []
 )
 
@@ -72,6 +73,7 @@ export const publish = g.updateProgram(
 		.params({ documents: g.tuplesOf(CurrentDocument) })
 		.changes((u, p) => [u.put(CurrentDocument, p.documents)]),
 	[],
+	[],
 	() => []
 )
 
@@ -84,6 +86,7 @@ export const retire = g.updateProgram(
 		.transition(Documents)
 		.params({ documents: g.keysOf(CurrentDocument) })
 		.changes((u, p) => [u.delete(CurrentDocument, p.documents)]),
+	[],
 	[],
 	() => []
 )

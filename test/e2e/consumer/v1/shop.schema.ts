@@ -23,6 +23,7 @@ export const addProducts = g.updateProgram(
 		.params({ products: g.tuplesOf(Product) })
 		.changes((u, p) => [u.insert(Product, p.products)]),
 	[],
+	[],
 	() => []
 )
 

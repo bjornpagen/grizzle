@@ -525,6 +525,7 @@ export const loadRelease = g.updateProgram(
 			u.insert(LoadRequested, (r, p) => r.select(isAdmin).project({ release: p.release }))
 		]),
 	[],
+	[],
 	() => []
 )
 /** metis standards src (logins module) line 139: a loaded release made current at the transaction's timestamp, where the caller is an admin. */
@@ -545,6 +546,7 @@ export const cutOver = g.updateProgram(
 			})
 		]),
 	[g.expected(ActivationsMoveOn, "rollsBack")],
+	[],
 	() => []
 )
 /** metis standards src (logins module) line 152: every loaded release with its load's timestamp. */
@@ -634,6 +636,7 @@ export const commitRelease = g.updateProgram(
 			u.insert(ReleaseLoaded, p.loaded)
 		]),
 	[g.expected(loadedOnce, "loadedTwice")],
+	[],
 	() => []
 )
 /** The load's role: den's service, which states no claims. */

@@ -59,6 +59,7 @@ export const copiedOf = g.updateProgram(
 		.params({ objects: g.tuplesOf(MediaObject), sources: g.tuplesOf(CopiedSource) })
 		.changes((u, p) => [u.insert(MediaObject, p.objects), u.insert(CopiedSource, p.sources)]),
 	[],
+	[],
 	() => []
 )
 

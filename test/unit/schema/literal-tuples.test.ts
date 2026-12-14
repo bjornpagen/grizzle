@@ -32,6 +32,7 @@ const seedOf = (rows: Parameters<typeof g.tuples<typeof Grade.heading>>[1]) =>
 		g.call,
 		g.transition(L).changes((u) => [u.insert(Grade, g.tuples(Grade, rows))]),
 		[],
+		[],
 		() => []
 	)
 
