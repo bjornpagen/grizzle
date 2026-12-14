@@ -740,8 +740,8 @@ renumbered (MkOrigin _ ins) p = renumber ins p
 -- Expansion -----------------------------------------------------------------------------------------------------------
 
 ||| The sets of a schema layer den appends to, each by its key in the description's path.
-data Section = SecEnumerations | SecRelations | SecConstraints | SecUpdatePrograms | SecQueries | SecPolicies | SecLockGroups
-             | SecFlows
+data Section = SecEnumerations | SecRelations | SecConstraints | SecUpdatePrograms | SecQueries | SecSnapshots | SecPolicies
+             | SecLockGroups | SecFlows
 
 sectionSegment : Section -> JsonSegment
 sectionSegment SecEnumerations = AtKey "enumerations"
@@ -749,6 +749,7 @@ sectionSegment SecRelations = AtKey "relations"
 sectionSegment SecConstraints = AtKey "constraints"
 sectionSegment SecUpdatePrograms = AtKey "updatePrograms"
 sectionSegment SecQueries = AtKey "queries"
+sectionSegment SecSnapshots = AtKey "snapshots"
 sectionSegment SecPolicies = AtKey "policies"
 sectionSegment SecLockGroups = AtKey "lockGroups"
 sectionSegment SecFlows = AtKey "flows"
@@ -782,6 +783,7 @@ record FlowDecls where
   constraints  : List ConstraintDesc
   programs     : List UpdateProgramDesc
   queries      : List QueryDesc
+  snapshots    : List SnapshotDesc
   policies     : List PolicyDesc
   manifest     : FlowManifest
   ||| Each commanded root's requesters: (root, principal, request program), the principal granted the program.
@@ -808,8 +810,8 @@ grantsOf w r = case r.definition of
   -- den declares no imported relation, so its writer is granted none
   DefinitionImported _ _ _ => []
 
-flowDecls : List UpdateProgramDesc -> List QueryDesc -> JsonPath -> CheckedFlow -> Outcome FlowDecls
-flowDecls appPrograms appQueries at c = unlowerable `andThen` \() => lowerAttempts at c `andThen` \m =>
+flowDecls : List UpdateProgramDesc -> List QueryDesc -> List SnapshotDesc -> JsonPath -> CheckedFlow -> Outcome FlowDecls
+flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() => lowerAttempts at c `andThen` \m =>
   let ns = moduleNames m
       f = c.flow in
   both (requestsOf at ns f) (both (taskInputsOf at ns f) (taskOutputsOf at ns f)) `andThen` \(rs, (inputs, outputs)) =>
@@ -821,14 +823,15 @@ flowDecls appPrograms appQueries at c = unlowerable `andThen` \() => lowerAttemp
       programs = map snd (neToList (attemptPrograms m (pausingOf f) (awaitingOf f) (boundingOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
-  both (readsOf at f appQueries inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (expiredQuery at ns f))
-  `andThen` \(taskReads, (dues, expired)) =>
+  both (readsOf at f appQueries appSnapshots inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (expiredQuery at ns f))
+  `andThen` \((taskReads, snapshotReads), (dues, expired)) =>
   let reads = taskReads ++ dues ++ [expired] in
   -- Two censuses: relations, programs, queries and enumerations share one namespace (a relation's row type is a
   -- type beside every enumeration); constraints another (each fixed constraint word and every composed one).
-  both (distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads))
+  both (distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads
+                                 ++ map (.name) snapshotReads))
        (distinctNames at f.stem (map (.name) constraints)) `andThen` \_ =>
-  Done (MkFlowDecls at f.stem f.writer enumerations relations constraints programs reads
+  Done (MkFlowDecls at f.stem f.writer enumerations relations constraints programs reads snapshotReads
     (concatMap (grantsOf f.writer) relations) manifest (concatMap requestersOf rs))
   where
     requestersOf : Request f.sigs -> List (Name, Name, Name)
@@ -863,11 +866,12 @@ expandLayer i s (f :: fs) =
       (cs, o3) = appended i SecConstraints s.constraints (map (\d => (d.at, d.constraints)) ds)
       (ps, o4) = appended i SecUpdatePrograms s.updatePrograms (map (\d => (d.at, d.programs)) ds)
       (qrs, o7) = appended i SecQueries s.queries (map (\d => (d.at, d.queries)) ds)
+      (sns, o8) = appended i SecSnapshots s.snapshots (map (\d => (d.at, d.snapshots)) ds)
       (qs, o5) = appended i SecPolicies s.policies (map (\d => (d.at, d.policies)) ds)
       (ls, o6) = appended i SecLockGroups s.lockGroups [(f.at, [rootLockGroupDesc])] in
   grant s.principals ds `andThen` \pr =>
   Done ({ enumerations := es, relations := rs, constraints := cs, updatePrograms := ps, policies := qs
-        , lockGroups := ls, principals := pr, queries := qrs } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6 ++ o7)
+        , lockGroups := ls, principals := pr, queries := qrs, snapshots := sns } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6 ++ o7 ++ o8)
   where
     -- each requester of a commanded root granted its request program, a principal of the layer or refused by name
     requested : List PrincipalDesc -> FlowDecls -> List (Name, Name, Name) -> Outcome (List PrincipalDesc)
@@ -882,7 +886,7 @@ expandLayer i s (f :: fs) =
     grant prs (d :: rest) =
       if any (\p => p.name == d.writer) prs
         then requested (map (\p => if p.name == d.writer
-                               then { updates := p.updates ++ map (.name) d.programs, reads := p.reads ++ map (.name) d.queries } p
+                               then { updates := p.updates ++ map (.name) d.programs, reads := p.reads ++ map (.name) d.queries ++ map (.name) d.snapshots } p
                                else p) prs) d d.requesters `andThen` \prs' => grant prs' rest
         else Refused (one (MkRefusal (InDescription d.at)
                (NotImplemented (DenWriterOutsideLayer d.writer))))
@@ -942,7 +946,7 @@ expandFlows d = case flowPaths d of
          -> Outcome (((SchemaDesc, List (JsonPath, JsonPath)), List FlowDecls), List CheckedFlow)
     layer (i, s) checked =
       let own = layerFlows i s in
-      gatherAll (\((at, _), c) => flowDecls s.updatePrograms s.queries at c) (zip own (take (length own) checked))
+      gatherAll (\((at, _), c) => flowDecls s.updatePrograms s.queries s.snapshots at c) (zip own (take (length own) checked))
       `andThen` \fds => expandLayer i s fds `andThen` \x => Done ((x, fds), drop (length own) checked)
 
     layers : List (Nat, SchemaDesc) -> List CheckedFlow

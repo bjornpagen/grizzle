@@ -11,6 +11,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Check.Unfold
 import Den.Flow
 import Den.Lower.Names
 import Den.Lower.Payload
@@ -77,8 +78,54 @@ readQuery at stem s i app input r = let t = taskAt s i in case findFirst (\q => 
     readsInput : Leaf False NoElement -> Bool
     readsInput (FromInput _) = True
 
-||| Every read of every task kind of a flow.
+||| One read of task kind `t` of an app snapshot, as a snapshot of den's, `<stem>Read<Task><Read>(root, task)`: each body
+||| the app's, its every rule (at every depth) reading the task's input row first and the snapshot's parameters bound from
+||| it (Check.Unfold.boundRule, the bound query's binder), so every body reads one snapshot of the task's call. A
+||| parameter the read leaves unbound is refused (DenSnapshotParameterUnbound), and a take or a search counted by a
+||| parameter (DenSnapshotCountParam): a parameter's bound term is no count.
+readSnapshot : JsonPath -> Name -> (s : FlowSigs) -> Fin s.nTasks -> SnapshotDesc -> NodeInput o v -> Read -> Outcome SnapshotDesc
+readSnapshot at stem s i snap input r = let t = taskAt s i in
+  case filter (\p => not (any (\b => b.field == p.name) r.binds)) snap.params of
+    (p :: _) => refuse at (DenSnapshotParameterUnbound t.name snap.name p.name)
+    [] => case (inputAtoms input, any (\b => anyLeaf readsInput b.value) r.binds) of
+     (([], _, _), True) => Internal (MkIce InDenLower (Missed (LookupMember MField (SubjectNode at))))
+     ((atoms, params, _), _) =>
+      mintComposed at stem s (ReadQuery i r.name) `andThen` \name =>
+      let args = MkArguments (map (\b => (b.field.text, lowerProj readLeaf b.value)) r.binds) []
+          count : CountDesc -> Outcome CountDesc
+          count = \c => case c of
+            CountLiteral n => Done (CountLiteral n)
+            CountParam p => refuse at (DenSnapshotCountParam t.name snap.name p)
+          body : SnapshotBodyDesc -> Outcome SnapshotBodyDesc
+          body = \b => mapOutcome (MkSnapshotBody b.name b.cardinality) (eachRule (boundRule atoms args) count b.body) in
+      case snap.bodies of
+        MkNonEmpty b0 bs => mapOutcome (\(x, xs) => MkSnapshot name params (MkNonEmpty x xs)) (both (body b0) (gatherAll body bs))
+  where
+    readsInput : Leaf False NoElement -> Bool
+    readsInput (FromInput _) = True
+
+||| A task's read of an app program, lowered: a read of an app query as den's query, of an app snapshot as den's
+||| snapshot (their names share one namespace, so a read's target is one or the other).
+public export
+data Lowered = LoweredQuery QueryDesc | LoweredSnapshot SnapshotDesc
+
+readOf : JsonPath -> Name -> (s : FlowSigs) -> Fin s.nTasks -> List QueryDesc -> List SnapshotDesc -> NodeInput o v -> Read
+      -> Outcome Lowered
+readOf at stem s i app snaps input r = case findFirst (\q => q.name == r.query) snaps of
+  Found snap => mapOutcome LoweredSnapshot (readSnapshot at stem s i snap input r)
+  Missing => mapOutcome LoweredQuery (readQuery at stem s i app input r)
+
+||| Every read of every task kind of a flow: den's queries and den's snapshots.
 export
-readsOf : JsonPath -> (f : Flow) -> List QueryDesc -> FlowInputs f.sigs -> Outcome (List QueryDesc)
-readsOf at f app inputs =
-  gatherAll (\i => gatherAll (readQuery at f.stem f.sigs i app (inputAt inputs (TaskIx i))) (taskAt f.sigs i).reads) (taskIxs f.sigs) `andThen` \qs => Done (concat qs)
+readsOf : JsonPath -> (f : Flow) -> List QueryDesc -> List SnapshotDesc -> FlowInputs f.sigs
+       -> Outcome (List QueryDesc, List SnapshotDesc)
+readsOf at f app snaps inputs =
+  gatherAll (\i => gatherAll (readOf at f.stem f.sigs i app snaps (inputAt inputs (TaskIx i))) (taskAt f.sigs i).reads) (taskIxs f.sigs)
+  `andThen` \ls => Done (concatMap queryOf (concat ls), concatMap snapshotOf (concat ls))
+  where
+    queryOf : Lowered -> List QueryDesc
+    queryOf (LoweredQuery q) = [q]
+    queryOf (LoweredSnapshot _) = []
+    snapshotOf : Lowered -> List SnapshotDesc
+    snapshotOf (LoweredSnapshot n) = [n]
+    snapshotOf (LoweredQuery _) = []

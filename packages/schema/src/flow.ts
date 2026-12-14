@@ -18,7 +18,9 @@ import type {
 	ParamSpecs,
 	Principal,
 	Program,
-	QueryProgram
+	QueryProgram,
+	SnapshotBodies,
+	SnapshotProgram
 } from "#schema/program.ts"
 import type { ReadLayer, RelationParamType } from "#schema/query.ts"
 import type { SourceSpan } from "#schema/span.ts"
@@ -537,10 +539,13 @@ type AnyRows = Pick<RowsOf<never>, "rows">
 
 const isRows = (v: Expr<Ty, never> | AnyRows): v is AnyRows => "rows" in v
 
-/** A declared read of a task: a query, each of its parameters bound from the task's input. */
-export const read = <P extends ParamSpecs>(
+/**
+ * A declared read of a task: a query or a snapshot (den reads a snapshot's every body at one snapshot of the task's call),
+ * each of its parameters bound from the task's input.
+ */
+export const read = <P extends ParamSpecs, B extends SnapshotBodies>(
 	name: string,
-	query: QueryProgram<P>,
+	query: QueryProgram<P> | SnapshotProgram<P, B>,
 	bind: ReadArgs<P>
 ): Reading<D.FlowRead> => {
 	// ReadArgs<P> maps each parameter to a term or rows, which TypeScript cannot read back from the deferred mapped type.

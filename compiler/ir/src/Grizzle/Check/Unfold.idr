@@ -453,3 +453,34 @@ letBoundRule : RuleDesc -> Outcome RuleDesc
 letBoundRule (MkRule atoms sel proj) =
   let own = MkRenaming (\i, a => attributeAt i a) (\p => Done (ExprParam p)) SourceRelationParam RowsLetBound in
   lift3 MkRule (renameAtoms own atoms) (renameExprs own sel) (renameProjection own proj)
+
+||| A rule read under its caller's bound inputs: the caller's `input` atoms first, the rule's atoms after them, its
+||| parameters read as `args` binds them (armRenaming, the bound query's binder: each argument a term over the input
+||| atoms, read as it stands) and its relation parameters as `args` binds them. A caller (a den task's read of an app
+||| snapshot) binds every parameter the rule reads; one it leaves unbound is the caller's to refuse first.
+export
+boundRule : (input : List AtomDesc) -> Arguments -> RuleDesc -> Outcome RuleDesc
+boundRule input args (MkRule atoms sel proj) =
+  let armR = armRenaming (length input) args (MkRenaming (\i, a => attributeAt i a) (\p => Done (ExprParam p)) SourceRelationParam RowsRenamed) in
+  lift3 (\as, s, p => MkRule (input ++ as) s p) (renameAtoms armR atoms) (renameExprs armR sel) (renameProjection armR proj)
+
+-- Each rule of a non-empty set mapped, every refusal gathered.
+eachOf : (RuleDesc -> Outcome RuleDesc) -> NonEmpty RuleDesc -> Outcome (NonEmpty RuleDesc)
+eachOf f (MkNonEmpty r rs) = lift2 MkNonEmpty (f r) (go rs)
+  where
+    go : List RuleDesc -> Outcome (List RuleDesc)
+    go [] = Done []
+    go (x :: xs) = lift2 (::) (f x) (go xs)
+
+||| A relation expression with every rule mapped by `rule` at every depth (a union's arms, a recursion's arms, a nested
+||| relation's input and child) and every count by `count`, the rest of its structure kept.
+export
+eachRule : (RuleDesc -> Outcome RuleDesc) -> (CountDesc -> Outcome CountDesc) -> RelationExprDesc -> Outcome RelationExprDesc
+eachRule f _ (RelRules arms) = mapOutcome RelRules (eachOf f arms)
+eachRule _ _ v@(RelValues _ _ _) = Done v
+eachRule f _ (RelRecursive h b i) = lift2 (RelRecursive h) (eachOf f b) (eachOf f i)
+eachRule f c (RelNest input n card child) = lift2 (\x, y => RelNest x n card y) (eachRule f c input) (eachRule f c child)
+eachRule f c (RelOrder input by) = mapOutcome (\x => RelOrder x by) (eachRule f c input)
+eachRule f c (RelTake input n) = lift2 RelTake (eachRule f c input) (c n)
+eachRule f c (RelNearest input by n) = lift2 (\x, y => RelNearest x by y) (eachRule f c input) (c n)
+eachRule f c (RelPage input by form) = mapOutcome (\x => RelPage x by form) (eachRule f c input)

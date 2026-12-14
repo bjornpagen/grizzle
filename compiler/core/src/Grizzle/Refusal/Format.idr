@@ -891,6 +891,10 @@ unimplementedDoc (DenWaitsOnce k) =
   "den kind " <+> Quote (QName k.text) <+> "'s waits once"
 unimplementedDoc (DenReadOfNonUnion t q) =
   "den task " <+> Quote (QName t.text) <+> "'s read of the query " <+> Quote (QName q.text) <+> ", whose body is no union of rules"
+unimplementedDoc (DenSnapshotParameterUnbound t n p) =
+  "den task " <+> Quote (QName t.text) <+> "'s read of the snapshot " <+> Quote (QName n.text) <+> " binding no " <+> Quote (QName p.text)
+unimplementedDoc (DenSnapshotCountParam t n p) =
+  "den task " <+> Quote (QName t.text) <+> "'s read of the snapshot " <+> Quote (QName n.text) <+> " counted by its parameter " <+> Quote (QName p.text)
 unimplementedDoc (DenSpawnEachOfMissing e sq) =
   "den edge " <+> Quote (QName e.text) <+> "'s spawn of each of " <+> Quote (QName sq.text) <+> ", no sequence of its source's output"
 unimplementedDoc (DenSpawnByArmUntagged e) =

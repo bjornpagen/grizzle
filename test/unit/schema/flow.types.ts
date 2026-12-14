@@ -28,6 +28,21 @@ const shelvesAmong = g
 			.atom(Shelf, { code: c.code, at: s.at })
 			.project({ code: c.code, at: s.at })
 	})
+
+/** A shelf at one snapshot: its stamp, and every shelf's code. */
+const shelfSnapshot = g
+	.snapshot("flowShelfSnapshot", Shelves)
+	.params({ code: Code })
+	.bodies((q) => ({
+		at: q.rule((r, p) => {
+			const { s } = r.vars({ s: Shelf })
+			return r.atom(Shelf, { code: p.code, at: s.at }).project({ at: s.at })
+		}),
+		codes: q.rule((r) => {
+			const { s } = r.vars({ s: Shelf })
+			return r.atom(Shelf, { code: s.code, at: s.at }).project({ code: s.code })
+		})
+	}))
 const stamp = g.updateProgram(
 	"flowStamp",
 	Shelves,
@@ -181,6 +196,28 @@ export const readWrongParam = den.task("FlowRead", {
 	output: den.nothing,
 	// @ts-expect-error bug B02 (control Read): a read binding a parameter its query does not declare
 	reads: (input) => [den.read("shelf", byCode, { kode: input.code })],
+	awaits: () => [],
+	founded: () => [],
+	due: () => den.dueWhenSpawned,
+	...settled
+})
+
+/** A task reading a snapshot by its typed input: the control of the snapshot read case. */
+export const ReadSnapshot = den.task("FlowReadSnapshot", {
+	input: den.payload({ code: den.flat(Code), at: den.flat(g.timestamp) }),
+	output: den.nothing,
+	reads: (input) => [den.read("shelf", shelfSnapshot, { code: input.code })],
+	awaits: () => [],
+	founded: () => [],
+	due: () => den.dueWhenSpawned,
+	...settled
+})
+
+export const readSnapshotWrongParam = den.task("FlowReadSnapshot", {
+	input: den.payload({ code: den.flat(Code), at: den.flat(g.timestamp) }),
+	output: den.nothing,
+	// @ts-expect-error bug B02 (control ReadSnapshot): a read binding a parameter its snapshot does not declare
+	reads: (input) => [den.read("shelf", shelfSnapshot, { kode: input.code })],
 	awaits: () => [],
 	founded: () => [],
 	due: () => den.dueWhenSpawned,

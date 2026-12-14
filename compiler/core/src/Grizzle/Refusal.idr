@@ -930,6 +930,11 @@ data Unimplemented : Type where
   DenRetryOnce : (kind : Name) -> Unimplemented
   DenWaitsOnce : (kind : Name) -> Unimplemented
   DenReadOfNonUnion : (task : Name) -> (query : Name) -> Unimplemented
+  ||| A den task's read of an app snapshot binding none of its parameter `param`.
+  DenSnapshotParameterUnbound : (task : Name) -> (snapshot : Name) -> (param : Name) -> Unimplemented
+  ||| A den task's read of an app snapshot whose body takes or searches a count its parameter `param` holds (a bound term
+  ||| of the task's input is no count).
+  DenSnapshotCountParam : (task : Name) -> (snapshot : Name) -> (param : Name) -> Unimplemented
   DenSpawnEachOfMissing : (edge : Name) -> (sequence : Name) -> Unimplemented
   DenSpawnByArmUntagged : (edge : Name) -> Unimplemented
   DenSpawnByArmOfOther : (edge : Name) -> (field : Name) -> Unimplemented
