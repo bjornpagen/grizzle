@@ -595,7 +595,7 @@ pathKey : DeclPath -> String
 pathKey (MkDeclPath k q) = nk (cast (declKindIndex k)) ++ tk (qualNameKey q)
 
 readKey : RosterSpell r -> String -> (ReadIR r) -> List String
-readKey sp tag (MkReadIR p _ card ps _ plan pg gs _ _) =
+readKey sp tag (MkReadIR p _ card ps _ plan pg gs _ _ _) =
   tag :: pathKey p :: (case card of { One => "1"; AtLeastOne => "+"; Many => "*" }) :: nk (length ps) :: concatMap (paramKey sp) ps
   ++ planKey sp plan ++ pageKey pg
   -- an ungated read's key is its key before gates existed, so its digest stands

@@ -1,7 +1,7 @@
 import * as R from "@bjornpagen/grizzle-run"
 import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect } from "effect"
-import { type CallError, RequestRefused } from "#edge/errors.ts"
+import { type CallError, NoRow, RequestRefused } from "#edge/errors.ts"
 import type { EndpointCall } from "#edge/generated.ts"
 
 /** What login L's generated endpoints' calls need: its QueryDb, the call's Deadline, and its SQL tools' sessions. */
@@ -78,9 +78,24 @@ const authorizeWith =
 	}
 
 /**
+ * A CRUD get's answer of the rows its key reads: its one row, or NoRow (404) where the key finds none. Its key binds
+ * every column of the relation's primary key, so it reads at most one row.
+ */
+export const theRow = <Row, E, S>(
+	rows: Effect.Effect<ReadonlyArray<Row>, E, S>
+): Effect.Effect<Row, E | NoRow, S> =>
+	Effect.flatMap(
+		rows,
+		Arr.match({
+			onEmpty: () => Effect.fail(new NoRow()),
+			onNonEmpty: (found) => Effect.succeed(Arr.headNonEmpty(found))
+		})
+	)
+
+/**
  * The `authorize` of a generated endpoint, by its program's case (Grizzle.Emit.Http prints these calls): a read
- * or a read of an import (R.read), a page (R.page, its input a PageRequest) or a write (R.write), each with the role it runs as and its JSON
- * codecs.
+ * or a read of an import (R.read), a CRUD get (R.read, its row or NoRow: theRow), a page (R.page, its input a
+ * PageRequest) or a write (R.write), each with the role it runs as and its JSON codecs.
  */
 export const authorize = Object.freeze({
 	read: <I, O, L extends string, Name extends string, C>(
@@ -90,6 +105,13 @@ export const authorize = Object.freeze({
 		output: (output: O) => Json
 	): Authorize<L> =>
 		authorizeWith(role, input, output, (decoded, who) => R.read(program, decoded, who)),
+	get: <I, Row, L extends string, Name extends string, C>(
+		program: R.Read<I, ReadonlyArray<Row>, L, Name> | R.RoleRead<I, ReadonlyArray<Row>, L, Name>,
+		role: R.Role<L, Name, C>,
+		input: (json: Json) => R.Encoded<I>,
+		output: (row: Row) => Json
+	): Authorize<L> =>
+		authorizeWith(role, input, output, (decoded, who) => theRow(R.read(program, decoded, who))),
 	page: <I, Row, F extends R.PageFormTag, L extends string, Name extends string, C>(
 		program: R.Page<I, Row, F, L, Name>,
 		role: R.Role<L, Name, C>,

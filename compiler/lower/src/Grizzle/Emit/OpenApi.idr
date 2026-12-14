@@ -61,6 +61,9 @@ stale = errorArm "Stale" [("reason", oneOfString ["Behind", "Migrating", "Migrat
 unavailable : Json
 unavailable = errorArm "Unavailable" [("retry", JObject [("const", JString "safe")]), ("phase", string), ("detail", string)]
 
+noRowArm : Json
+noRowArm = errorArm "NoRow" []
+
 commitUnknown : Json
 commitUnknown = errorArm "CommitUnknown" [("retry", JObject [("const", JString "never")]), ("phase", string)]
 
@@ -84,6 +87,9 @@ responses r =
            , ("401", response "No Clerk session token, or one that does not verify or has expired."
                        (requestRefused ["unauthenticated", "tokenExpired"]))
            , ("403", response "The session's claims are not the route's role's." (requestRefused ["forbidden"])) ]
+           ++ (if docNoRow r
+                 then [("404", response "No row has the key." noRowArm)]
+                 else [])
            ++ (if docWrites r
                  then [("409", response "A constraint refused the write; its violating keys when the read confirmed them." refused)]
                  else [])

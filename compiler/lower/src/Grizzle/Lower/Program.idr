@@ -47,6 +47,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Program
+import Grizzle.Logical.Origin
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
 import Grizzle.Analysis.Index
@@ -519,7 +520,7 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
     -- one role's statement of a read of an import, at the first read's input (every read of the program binds the
     -- one IR's members)
     callOf : (first : ProgramSpec ev) -> ProgramSpec ev -> Outcome (String, PreparedSpec ev (length (input first)) WholeInput)
-    callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles _) =
+    callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ _ prepared []) roles _) =
       case (mapKeys roles, decEq (length ms) (length (input first))) of
         ([r], Yes eq) => Done (r, rewrite sym eq in prepared)
         _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl path))
@@ -527,14 +528,14 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
     specOf : (ProgramSpec ev, Bool) -> List (ProgramSpec ev, Bool) -> Outcome (ProgramSpec ev)
     specOf (p, False) [] = Done p
     specOf (p, _) qs =
-      andThen (cardOf p) (\card =>
+      andThen (caseOf p) (\(origin, card) =>
       mapOutcome (\calls => MkProgramSpec p.programPath p.programDigest p.exportName p.input p.output p.source p.maxInputBytes
-                              (RoleReadCase card) (mapFromList calls) p.gate)
+                              (RoleReadCase origin card) (mapFromList calls) p.gate)
         (traverseO (callOf p) (p :: map fst qs)))
       where
-        cardOf : ProgramSpec ev -> Outcome Cardinality
-        cardOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase card _ _) _ _) = Done card
-        cardOf _ = notYet [] PageOfImport
+        caseOf : ProgramSpec ev -> Outcome (ReadOrigin, Cardinality)
+        caseOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase origin card _ _) _ _) = Done (origin, card)
+        caseOf _ = notYet [] PageOfImport
 
 ||| A gate's SQL: its claims its side's accessors (a read's the read side the prologue sets; a write function's the
 ||| writer side it copies the prologue's claims into), its literals the catalogue's. A gate's context is empty, so it
@@ -576,7 +577,7 @@ lowerRead cs admitted env root cr pr =
             NoPage =>
               andThen (preparedFor members cols wholeRoot (readParams pr) (readStatement pr) (readAdvice pr)) (\prepared =>
               mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                      (ReadCase r.readCardinality prepared kids) roles gate, imports))
+                                      (ReadCase r.readOrigin r.readCardinality prepared kids) roles gate, imports))
                 (childrenOf members (readChildren pr)))
             KeysetPage after cursor =>
               andThen (preparedFor members cols pageRoot (readParams pr) (readStatement pr) (readAdvice pr)) (\first =>
@@ -669,7 +670,7 @@ lowerSnapshot cs admitted env root cr planned a =
     -- carried to `ms` (the same members, the same list) by its members' length.
     bodyAt : (first : ProgramSpec (installationEvidence rp)) -> UserName -> ProgramSpec (installationEvidence rp)
           -> Outcome (BodySpec (installationEvidence rp) (length first.input))
-    bodyAt first n (MkProgramSpec path _ _ ms outs _ _ (ReadCase card prepared kids) _ _) =
+    bodyAt first n (MkProgramSpec path _ _ ms outs _ _ (ReadCase _ card prepared kids) _ _) =
       case decEq (length ms) (length first.input) of
         Yes eq => Done (MkBodySpec (propKey (userNameText n)) card (rewrite sym eq in prepared) (rewrite sym eq in kids) outs)
         No _ => ice (LengthsDiffer PairTableSlots (SubjectDecl path))

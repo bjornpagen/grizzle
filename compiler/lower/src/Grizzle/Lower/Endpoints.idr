@@ -69,8 +69,8 @@ data Routable : CaseSpec ev k -> Type where
   IsSnapshot : Routable c
 
 routable : (c : CaseSpec ev k) -> Routable c
-routable (ReadCase _ _ _) = IsRoute RouteRead
-routable (RoleReadCase _) = IsRoute RouteRoleRead
+routable (ReadCase _ _ _ _) = IsRoute RouteRead
+routable (RoleReadCase _ _) = IsRoute RouteRoleRead
 routable (PageCase _) = IsRoute RoutePage
 routable (WriteCase _ _ _) = IsRoute RouteWrite
 routable (LoadCase _ _ _) = IsLoad

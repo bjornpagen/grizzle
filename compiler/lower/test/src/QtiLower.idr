@@ -126,7 +126,7 @@ prepares ps = nub (concatMap prepare ps)
     line st = "SET pg_plan_advice.advice = " ++ printTextLiteral (printAdvice (stmtAdvice st)) ++ "; PREPARE "
               ++ identText (stmtName st) ++ types (stmtParams st) ++ " AS " ++ stmtText st ++ ";"
     prepare : (ProgramSpec ev) -> List String
-    prepare (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp _) _ g) = gated g ++ [line sp.statement]
+    prepare (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ _ sp _) _ g) = gated g ++ [line sp.statement]
       where
         gated : CallGate ev -> List String
         gated Ungated = []

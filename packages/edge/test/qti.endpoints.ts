@@ -1,9 +1,10 @@
 /**
  * A hand-written endpoints module, as Grizzle.Emit.Endpoints would emit it beside a generated `qti.schema.g.js`
  * (docs/generated-module.md, packages/edge/src/generated.ts), until the engine emits real ones: login `web`, role
- * `author` whose claims are a Clerk session's `sub`, a `user_` id, and two programs over a relation Item, its CRUD list
+ * `author` whose claims are a Clerk session's `sub`, a `user_` id, and four programs over a relation Item: its CRUD list
  * (a read) and insert (a write refused for Item's key), each an HTTP endpoint and a tool of MCP endpoint `qti`, the list
- * rendering an MCP Apps view. Its programs' statements are placeholders: the edge never reads them, and the model
+ * rendering an MCP Apps view; its CRUD get (`GET /web/author/items/{id}`, the item's object or NoRow, 404, by
+ * `theRow`, as `authorize.get` answers); and a declared read, the items of a title (its rows, none included). Its programs' statements are placeholders: the edge never reads them, and the model
  * runtime (edge.fixtures.ts) runs the programs by name.
  */
 
@@ -18,6 +19,7 @@ import {
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect, String as Str } from "effect"
+import { theRow } from "#edge/authorize.ts"
 import type { CallError } from "#edge/errors.ts"
 import type { EndpointCall, Endpoints } from "#edge/generated.ts"
 
@@ -65,6 +67,37 @@ export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "web"
 	logins: ["web"],
 	roles: ["author"],
 	prepared: { statement: statement("s-item-list"), encode: () => encoded([]) },
+	gate: { tag: "Ungated" },
+	cardinality: "Many",
+	children: [],
+	decode: () => []
+}
+
+/** Item's CRUD get: the item of an id, by Item's key, read as rows (none where no item has the id). */
+export const getItem: R.Read<{ readonly id: string }, ReadonlyArray<Item>, "web", "author"> = {
+	tag: "Read",
+	name: "Item.get",
+	logins: ["web"],
+	roles: ["author"],
+	prepared: { statement: statement("s-item-get"), encode: () => encoded([]) },
+	gate: { tag: "Ungated" },
+	cardinality: "Many",
+	children: [],
+	decode: () => []
+}
+
+/** A declared read: the items of a title, in key order. */
+export const titledItems: R.Read<
+	{ readonly title: string },
+	ReadonlyArray<Item>,
+	"web",
+	"author"
+> = {
+	tag: "Read",
+	name: "Item.titled",
+	logins: ["web"],
+	roles: ["author"],
+	prepared: { statement: statement("s-item-titled"), encode: () => encoded([]) },
 	gate: { tag: "Ungated" },
 	cardinality: "Many",
 	children: [],
@@ -139,7 +172,7 @@ const itemSchema = jsonObject([
 	["additionalProperties", false]
 ])
 
-const itemJson = (item: Item): Json =>
+export const itemJson = (item: Item): Json =>
 	jsonObject([
 		["id", item.id],
 		["title", item.title]
@@ -158,12 +191,35 @@ export const itemOf = (json: Json): R.Encoded<Item> => {
 	return typeof title === "string" ? encoded({ id, title }) : refused(["title"], "is no text")
 }
 
+/** The get's input: the item's id. */
+export const idOf = (json: Json): R.Encoded<{ readonly id: string }> => {
+	const id = isObject(json) ? json.members.get("id") : undefined
+	return typeof id === "string" ? encoded({ id }) : refused(["id"], "a text")
+}
+
+/** The titled read's input: the title. */
+export const titleOf = (json: Json): R.Encoded<{ readonly title: string }> => {
+	const title = isObject(json) ? json.members.get("title") : undefined
+	return typeof title === "string" ? encoded({ title }) : refused(["title"], "is no text")
+}
+
+/** The titled read's output as JSON: its rows, an array, none included. */
+export const rowsJson = (rows: ReadonlyArray<Item>): Json => jsonArray(Arr.map(rows, itemJson))
+
 /**
- * How the module's calls run: in a generated module, `R.read(listItems, {}, who)` and `R.write(insertItem, item, who)`;
- * in a test, a model's.
+ * How the module's calls run: in a generated module, `R.read(listItems, {}, who)`, `R.read(getItem, { id }, who)`,
+ * `R.read(titledItems, { title }, who)` and `R.write(insertItem, item, who)`; in a test, a model's.
  */
 export interface Runs<S> {
 	readonly list: (
+		who: R.Principal<"web", "author">
+	) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
+	readonly get: (
+		id: string,
+		who: R.Principal<"web", "author">
+	) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
+	readonly titled: (
+		title: string,
 		who: R.Principal<"web", "author">
 	) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
 	readonly insert: (
@@ -198,7 +254,7 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => ({
 			method: "GET",
 			path: "/web/author/items/{id}",
 			role: "author",
-			program: listItems,
+			program: getItem,
 			segments: [
 				{ kind: "literal", text: "web" },
 				{ kind: "literal", text: "author" },
@@ -207,24 +263,10 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => ({
 			],
 			authorize: authorized((who) => ({
 				input: (json) => {
-					const id = isObject(json) ? json.members.get("id") : null
-					return typeof id === "string"
-						? encoded({
-								run: Effect.map(runs.list(who), (rows) =>
-									jsonObject([
-										[
-											"rows",
-											jsonArray(
-												Arr.map(
-													Arr.filter(rows, (row) => row.id === id),
-													itemJson
-												)
-											)
-										]
-									])
-								)
-							})
-						: refused(["id"], "a text")
+					const id = idOf(json)
+					return id.tag === "InputRefused"
+						? id
+						: encoded({ run: runs.get(id.value.id, who).pipe(theRow, Effect.map(itemJson)) })
 				}
 			})),
 			inputSchema: jsonObject([
@@ -233,8 +275,38 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => ({
 				["required", jsonArray(["id"])],
 				["additionalProperties", false]
 			]),
-			outputSchema: jsonObject([["type", "object"]]),
+			outputSchema: itemSchema,
 			maxBodyBytes: 64
+		},
+		{
+			method: "POST",
+			path: "/web/author/Item.titled",
+			role: "author",
+			program: titledItems,
+			segments: [
+				{ kind: "literal", text: "web" },
+				{ kind: "literal", text: "author" },
+				{ kind: "literal", text: "Item.titled" }
+			],
+			authorize: authorized((who) => ({
+				input: (json) => {
+					const title = titleOf(json)
+					return title.tag === "InputRefused"
+						? title
+						: encoded({ run: Effect.map(runs.titled(title.value.title, who), rowsJson) })
+				}
+			})),
+			inputSchema: jsonObject([
+				["type", "object"],
+				["properties", jsonObject([["title", text]])],
+				["required", jsonArray(["title"])],
+				["additionalProperties", false]
+			]),
+			outputSchema: jsonObject([
+				["type", "array"],
+				["items", itemSchema]
+			]),
+			maxBodyBytes: 256
 		},
 		{
 			method: "POST",

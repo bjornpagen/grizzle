@@ -118,6 +118,25 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 				original: "\tRefused: 409,",
 				replacement: "\tRefused: 400,",
 				why: "A write its constraint refuses answers as a bad input, which a client would not retry differently."
+			},
+			{
+				file: "packages/edge/src/authorize.ts",
+				original: "onNonEmpty: (found) => Effect.succeed(Arr.headNonEmpty(found))",
+				replacement: "onNonEmpty: () => Effect.fail(new NoRow())",
+				why: "A CRUD get answers NoRow for a key whose row it read: the get of i_a answers 404, not the item's object."
+			},
+			{
+				file: "packages/edge/src/errors.ts",
+				original: "\tNoRow: 404",
+				replacement: "\tNoRow: 200",
+				why: "A CRUD get whose key finds no row answers 200, as a get answered `200 []` before its origin was its own: the get of i_z answers 200."
+			},
+			{
+				file: "packages/edge/src/host.ts",
+				original: "Effect.map((output): Answer => ({",
+				replacement:
+					'Effect.map((output): Answer => writeJson(output) === "[]" ? { status: 404, headers: [], body: { kind: "json", json: output } } : ({',
+				why: "The edge reads a read's empty answer as absence: a declared read of no row answers 404, not its rows, `200 []`."
 			}
 		]
 	}

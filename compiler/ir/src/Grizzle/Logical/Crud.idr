@@ -19,6 +19,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
+import Grizzle.Logical.Origin
 import Grizzle.Logical.Scan
 import Grizzle.Logical.Build
 
@@ -105,7 +106,7 @@ listProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (
 listProgram s r = andThen (keyOrder (primaryPositions s r)) (\cols =>
   let byKey = ByColumns cols in
   mapOutcome (\x => ReadLogical (MkReadIR (programAt DeclQuery (declName (envOf s) r) "list") (declAt (envOf s) r) Many []
-      (OutNode (heading (envOf s) r) []) (MkNestedPlan x byKey NoChildren) (Paged PageKeyset) [] (declaredScans [declName (envOf s) r]) NoPremise))
+      (OutNode (heading (envOf s) r) []) (MkNestedPlan x byKey NoChildren) (Paged PageKeyset) [] (declaredScans [declName (envOf s) r]) NoPremise Declared))
     (orderedRoot byKey (wholeRelation s r)))
   where
     col : Nat -> Outcome (ColOrder {r = rosterOf (envOf s)} (heading (envOf s) r))
@@ -134,7 +135,7 @@ getProgram s r =
   andThen (keyEqualities (heading (envOf s) r) (primaryPositions s r)) (\(sel, ps) =>
       let r0 = mkJoin (heading (envOf s) r) (AtomsSnoc AtomsNil (AtomRel (relRef s r))) sel (identityProj {ctx = []} (heading (envOf s) r)) SetHead in
       mapOutcome (\x => ReadLogical (MkReadIR (programAt DeclQuery (declName (envOf s) r) "get") (declAt (envOf s) r) Many ps
-        (OutNode (heading (envOf s) r) []) (MkNestedPlan x ByResultKey NoChildren) Unpaged [] noScans NoPremise)) (orderedRoot ByResultKey r0))
+        (OutNode (heading (envOf s) r) []) (MkNestedPlan x ByResultKey NoChildren) Unpaged [] noScans NoPremise CrudGet)) (orderedRoot ByResultKey r0))
 
 insertProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (LogicalProgram (rosterOf (envOf s)))
 insertProgram s r =

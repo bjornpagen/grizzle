@@ -204,11 +204,11 @@ programValue p logins = valueOf (shape p) (roles p)
 
     ||| The value of a program of each case, its roles' map typed by the case (a write's or load's role holds its call).
     valueOf : (sh : CaseSpec ev (length (input p))) -> TotalMap String (CallOf sh) -> Outcome TsExpr
-    valueOf (ReadCase card ps kids) _ =
+    valueOf (ReadCase _ card ps kids) _ =
       Done (EObject (common "Read" ++
         [ ("prepared", prepared m ms ps), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("children", children kids)
         , ("decode", readDecoder card out kids) ]))
-    valueOf (RoleReadCase card) calls =
+    valueOf (RoleReadCase _ card) calls =
       Done (EObject (common "RoleRead" ++
         [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
     valueOf (PageCase form) _ =

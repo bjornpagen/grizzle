@@ -33,6 +33,7 @@ import Grizzle.Emit.Js
 import Grizzle.Emit.Admin
 import Grizzle.Emit.Dts
 import Grizzle.Program
+import Grizzle.Logical.Origin
 import Data.Fin
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -127,7 +128,7 @@ nested =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "nested") ir "nested" input
       [("id", itemIdWire), ("title", text 128), ("meta", meta), ("parts", Array part), ("at", Scalar WTimestamp)]
-      Columns 1024 (ReadCase Many st []) (readers ["author", "reader"]) Ungated)
+      Columns 1024 (ReadCase Declared Many st []) (readers ["author", "reader"]) Ungated)
     (prepared [tText]
        [col "id" (qtiType "ItemId"), col "title" tText, col "meta" (qtiType "meta")
        , col "parts" (TyArray (qtiType "part")), col "at" tTimestamp]
@@ -168,7 +169,7 @@ measure =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "measure") ir "measure" input
       [("shape", shape), ("area", Scalar (WNumeric NumericAny)), ("copies", Scalar (WNumeric NumericIntegral))]
-      Columns 128 (ReadCase One st []) (readers ["reader"]) Ungated)
+      Columns 128 (ReadCase Declared One st []) (readers ["reader"]) Ungated)
     (prepared [(qtiType "shape"), tNumeric, tNumeric]
        [col "shape" (qtiType "shape"), col "area" tNumeric, col "copies" tNumeric] input (everyMember input))
 
@@ -182,7 +183,7 @@ byKind =
   let input = [FieldInput "kind" kind] in
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "byKind") ir "byKind" input [("kind", kind), ("title", text 128)]
-      Columns 128 (ReadCase Many st []) (readers ["reader"]) Ungated)
+      Columns 128 (ReadCase Declared Many st []) (readers ["reader"]) Ungated)
     (prepared [qtiType "Kind"] [col "kind" (qtiType "Kind"), col "title" tText] input (everyMember input))
 
 ||| A load: one staging table streamed by COPY from its relation input, then the apply call (which binds nothing).

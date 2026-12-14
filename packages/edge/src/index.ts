@@ -5,7 +5,7 @@
  */
 export { type Authorize, authorize, type Caller, type Query } from "#edge/authorize.ts"
 export type { ClerkConfig } from "#edge/clerk.ts"
-export { callStatus, refusalStatus, RequestRefused, type RefusalKind } from "#edge/errors.ts"
+export { callStatus, NoRow, refusalStatus, RequestRefused, type RefusalKind } from "#edge/errors.ts"
 export type * from "#edge/generated.ts"
 export {
 	type Hosts,

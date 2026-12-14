@@ -56,7 +56,7 @@ programInterfaces p =
     -- A read's children are fields of its row (a Many child an array of its rows, a One child its row); a snapshot's
     -- row is its bodies' results, each delivered as its read's.
     rowFields : CaseSpec ev k -> List TsField
-    rowFields (ReadCase _ _ kids) = fieldTypes (output p) ++ childFieldTypes kids
+    rowFields (ReadCase _ _ _ kids) = fieldTypes (output p) ++ childFieldTypes kids
     rowFields (SnapshotCase bs) = map (\b => MkTsField b.bodyKey (deliveredType b.cardinality b.output b.children)) (forget bs)
     rowFields _ = fieldTypes (output p)
 

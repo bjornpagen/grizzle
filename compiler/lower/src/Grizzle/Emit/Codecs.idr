@@ -31,6 +31,7 @@ import public Grizzle.Sql.PlPgSql
 import Grizzle.Json
 import Grizzle.Base.Collections
 import Grizzle.Encoding.Sha256
+import Grizzle.Logical.Origin
 
 %default total
 
@@ -990,11 +991,12 @@ record BodySpec (0 ev : Evidence) (k : Nat) where
 ||| What a program is, by its case, with what each case alone holds.
 public export
 data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
-  ||| A read: its cardinality, its statement and its children, each run after its parents' rows (none for a flat read).
-  ReadCase  : Cardinality -> PreparedSpec ev k WholeInput -> List (ChildSpec ev k) -> CaseSpec ev k
+  ||| A read: its origin (an author's declaration, or a relation's CRUD get, which a route answers as its one row or
+  ||| 404), its cardinality, its statement and its children, each run after its parents' rows (none for a flat read).
+  ReadCase  : ReadOrigin -> Cardinality -> PreparedSpec ev k WholeInput -> List (ChildSpec ev k) -> CaseSpec ev k
   ||| A flat read whose statement is each role's own (the program's `roles`, `CallOf`): it reads an imported relation,
   ||| which each principal reads through its own barrier view.
-  RoleReadCase : Cardinality -> CaseSpec ev k
+  RoleReadCase : ReadOrigin -> Cardinality -> CaseSpec ev k
   PageCase  : PageSpec ev k -> CaseSpec ev k
   ||| A write: its refusals, its read-backs and its lock footprint (each role's call of its own write function is the
   ||| program's `roles`, `CallOf`).
@@ -1011,8 +1013,8 @@ public export
 CallOf : {k : Nat} -> CaseSpec ev k -> Type
 CallOf (WriteCase _ _ _)  = PreparedSpec ev k WholeInput
 CallOf (LoadCase _ _ _) = PreparedSpec ev k WholeInput
-CallOf (ReadCase _ _ _) = ()
-CallOf (RoleReadCase _) = PreparedSpec ev k WholeInput
+CallOf (ReadCase _ _ _ _) = ()
+CallOf (RoleReadCase _ _) = PreparedSpec ev k WholeInput
 CallOf (PageCase _)    = ()
 CallOf (SnapshotCase _) = ()
 
@@ -1239,12 +1241,12 @@ programType p logins =
       ls = literals (forget logins)
       rs = literals (roleNames p)
   in case shape p of
-       ReadCase One _ _       => TRun TyRead [i, row, ls, rs]
-       ReadCase Many _ _      => TRun TyRead [i, TArray row, ls, rs]
-       ReadCase AtLeastOne _ _ => TRun TyRead [i, TRun TyNonEmpty [row], ls, rs]
-       RoleReadCase One       => TRun TyRoleRead [i, row, ls, rs]
-       RoleReadCase Many      => TRun TyRoleRead [i, TArray row, ls, rs]
-       RoleReadCase AtLeastOne => TRun TyRoleRead [i, TRun TyNonEmpty [row], ls, rs]
+       ReadCase _ One _ _       => TRun TyRead [i, row, ls, rs]
+       ReadCase _ Many _ _      => TRun TyRead [i, TArray row, ls, rs]
+       ReadCase _ AtLeastOne _ _ => TRun TyRead [i, TRun TyNonEmpty [row], ls, rs]
+       RoleReadCase _ One       => TRun TyRoleRead [i, row, ls, rs]
+       RoleReadCase _ Many      => TRun TyRoleRead [i, TArray row, ls, rs]
+       RoleReadCase _ AtLeastOne => TRun TyRoleRead [i, TRun TyNonEmpty [row], ls, rs]
        PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", ls, rs]
        PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
        PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
