@@ -129,6 +129,12 @@ regconfig SearchEnglish = ELit (LitTyped (TyBuiltin TRegconfig) "english" Refl)
 epoch : SqlExpr NotNull
 epoch = ELit (LitTyped (TyBuiltin TDate) "1970-01-01" Refl)
 
+-- A timestamptz's seconds since the epoch, exact and IMMUTABLE: extract over its UTC wall time (timezone('UTC', x) is
+-- IMMUTABLE, and extract of a timestamp without time zone is; extract of a timestamptz is STABLE in pg_proc), numeric
+-- since PostgreSQL 14, and the epoch of a UTC wall time is the instant's.
+epochOf : SqlExpr NotNull -> SqlExpr NotNull
+epochOf x = cat FnExtract [text "epoch", cat FnTimezone [text "UTC", x]]
+
 isIntegralTy : ScalarTy -> Bool
 isIntegralTy TyInt2 = True
 isIntegralTy TyInt4 = True
@@ -251,6 +257,9 @@ scalarRendered (FnTime EpochDay) [a] = done (EBinOp OpSub a epoch)
 scalarRendered (FnTime DateOfEpochDay) [a] = done (EBinOp OpAdd epoch a)
 scalarRendered (FnTime PlusMillis) [a, b] = help HelperPlusMillis [a, b]
 scalarRendered (FnTime UtcHour) [a] = help HelperUtcHour [a]
+-- extract(epoch from ...) is numeric since PostgreSQL 14: scaled in numeric, floored for milliseconds, cast once
+scalarRendered (FnTime EpochMillis) [a] = done (ECast (cat FnFloor [EBinOp OpMul (epochOf a) (int 1000)]) (TyBuiltin TInt8))
+scalarRendered (FnTime EpochMicros) [a] = done (ECast (EBinOp OpMul (epochOf a) (int 1000000)) (TyBuiltin TInt8))
 scalarRendered FnFloatBits [a] = done (cat FnFloat8Send [a])
 scalarRendered (FnCosineDistance _) [a, b] = done (EBinOp OpCosineDistance a b)
 scalarRendered (FnCast _ to) [a] = named (\ns => ECast a (sqlTypeOf ns to))

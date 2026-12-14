@@ -78,7 +78,10 @@ endpointTy EndTimestamp = TyTimestamp
 
 ||| Time: a timestamptz's wall-clock reading in UTC, days since 1970-01-01, and back.
 public export
-data TimeOp = Wall | EpochDay | DateOfEpochDay | PlusMillis | UtcHour
+||| EpochMillis and EpochMicros: a timestamptz's milliseconds or microseconds since 1970-01-01 00:00:00 UTC, exact
+||| (PostgreSQL's numeric extract, scaled in numeric, cast once), milliseconds floored (toward the past, so a negative
+||| time keeps its order), microseconds exact (a timestamptz holds whole microseconds).
+data TimeOp = Wall | EpochDay | DateOfEpochDay | PlusMillis | UtcHour | EpochMillis | EpochMicros
 
 ||| A scalar function, resolved to its argument types (typmods included).
 public export
@@ -423,6 +426,8 @@ scalarSig (FnTime EpochDay) = MkScalarSig [TyDate] TyInt4
 scalarSig (FnTime DateOfEpochDay) = MkScalarSig [TyInt4] TyDate
 scalarSig (FnTime PlusMillis) = MkScalarSig [TyTimestamp, TyInt8] TyTimestamp
 scalarSig (FnTime UtcHour) = MkScalarSig [TyTimestamp] TyInt4
+scalarSig (FnTime EpochMillis) = MkScalarSig [TyTimestamp] TyInt8
+scalarSig (FnTime EpochMicros) = MkScalarSig [TyTimestamp] TyInt8
 scalarSig FnFloatBits = MkScalarSig [TyFloat8] TyBytea
 scalarSig (FnCosineDistance d) = MkScalarSig [TyVector d, TyVector d] TyFloat8
 scalarSig (FnCast from to) = MkScalarSig [from] to
@@ -527,6 +532,10 @@ fnPreconditions (FnText op) = textPre op
 fnPreconditions (FnRange op e) = rangePre op e
 fnPreconditions (FnTime DateOfEpochDay) = [EpochDayInRange 0]
 fnPreconditions (FnTime PlusMillis) = [NoOverflow TyTimestamp]
+-- a finite timestamptz's microseconds since the epoch fit int8 (PostgreSQL stores them as int8), its milliseconds
+-- too; only an infinite one (whose epoch is numeric Infinity) has none, so the cast raises (22003) there
+fnPreconditions (FnTime EpochMillis) = [NoOverflow TyInt8]
+fnPreconditions (FnTime EpochMicros) = [NoOverflow TyInt8]
 fnPreconditions (FnCosineDistance _) = [NonZeroVectors, NoOverflow TyFloat8]
 fnPreconditions (FnCast from to) = [CastTotal from to]
 fnPreconditions _ = []
@@ -811,6 +820,8 @@ timeKey EpochDay = "epochDay"
 timeKey DateOfEpochDay = "dateOfEpochDay"
 timeKey PlusMillis = "plusMillis"
 timeKey UtcHour = "utcHour"
+timeKey EpochMillis = "epochMillis"
+timeKey EpochMicros = "epochMicros"
 
 qualKey : QualName -> String
 qualKey (MkQualName (MkSchemaName s) n) = framed s ++ framed n

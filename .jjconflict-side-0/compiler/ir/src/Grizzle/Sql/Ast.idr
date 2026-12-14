@@ -210,7 +210,7 @@ data CatalogFn
   | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnNow | FnRight
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
-  | FnTimestamptzSend
+  | FnTimestamptzSend | FnExtract | FnTimezone
 
 export
 catalogFnName : CatalogFn -> String
@@ -274,6 +274,8 @@ catalogFnName FnInt8Send = "int8send"
 catalogFnName FnFloat4Send = "float4send"
 catalogFnName FnNumericSend = "numeric_send"
 catalogFnName FnTrimScale = "trim_scale"
+catalogFnName FnExtract = "extract"
+catalogFnName FnTimezone = "timezone"
 catalogFnName FnTextSend = "textsend"
 catalogFnName FnUuidSend = "uuid_send"
 catalogFnName FnDateSend = "date_send"
