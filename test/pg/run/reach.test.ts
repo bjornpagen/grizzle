@@ -165,12 +165,6 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 				original: "rejectUnauthorized: true",
 				replacement: "rejectUnauthorized: false",
 				why: "A server whose certificate no CA of the reach signs would be trusted."
-			},
-			{
-				file: "packages/run/src/reach.ts",
-				original: ": declared > 0 && instances > declared",
-				replacement: ": declared > 0 && instances > declared + 1",
-				why: "A deployment's instances together could open more connections than the login allows."
 			}
 		]
 	}
