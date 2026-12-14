@@ -251,7 +251,7 @@ data CatalogFn
   | FnFloat8Send | FnToTsvector | FnWebsearchToTsquery | FnPlainToTsquery | FnTsRank | FnTsRankCd | FnCardinality
   | FnArrayToString | FnLowerBound | FnUpperBound | FnRangeMerge | FnIsNormalized
   | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnNow | FnRight
-  | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
+  | FnTimezone | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
   | FnTimestamptzSend
 
@@ -309,6 +309,7 @@ catalogFnName FnPgVisibleInSnapshot = "pg_visible_in_snapshot"
 catalogFnName FnNow = "now"
 catalogFnName FnRight = "right"
 catalogFnName FnConvertTo = "convert_to"
+catalogFnName FnTimezone = "timezone"
 catalogFnName FnDiv = "div"
 catalogFnName FnBoolSend = "boolsend"
 catalogFnName FnInt2Send = "int2send"

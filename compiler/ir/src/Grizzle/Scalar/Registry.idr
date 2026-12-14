@@ -104,6 +104,10 @@ data ScalarFn : Type where
   ||| The int4 in [0, count) that is the first eight bytes of the arguments' framed SHA-256, big-endian and
   ||| unsigned, modulo count.
   FnShard : (count : Bits32) -> (args : List1 ScalarTy) -> ScalarFn
+  ||| The wall clock of an instant in a zone, read as a UTC instant (wall's convention): the zone a value of a
+  ||| refinement over text whose check is membership in PostgreSQL 19's IANA names (C-CHECK admits exactly those).
+  ||| Stable: tzdata can change under a zone name, so no index or stored fact is built over it.
+  FnWallIn : (zones : QualName) -> ScalarFn
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Where PostgreSQL defines each function
@@ -305,6 +309,7 @@ fnArity (FnCosineDistance _) = 2
 fnArity (FnCast _ _) = 1
 fnArity (FnFramedSha256 args) = length (forget args)
 fnArity (FnShard _ args) = length (forget args)
+fnArity (FnWallIn _) = 2
 
 ||| The type PostgreSQL answers: numeric arithmetic drops the typmod (no operation keeps a precision and scale), a
 ||| natural's difference and negation are int8, money divided by money is float8.
@@ -428,6 +433,7 @@ scalarSig (FnCosineDistance d) = MkScalarSig [TyVector d, TyVector d] TyFloat8
 scalarSig (FnCast from to) = MkScalarSig [from] to
 scalarSig (FnFramedSha256 args) = MkScalarSig (fromList (forget args)) TySha256
 scalarSig (FnShard _ args) = MkScalarSig (fromList (forget args)) TyInt4
+scalarSig (FnWallIn z) = MkScalarSig [TyTimestamp, TyRefinement z] TyTimestamp
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Preconditions: what an argument must satisfy for the function to answer a non-NULL value without an error
@@ -612,6 +618,7 @@ stableCast _ _ = False
 export
 fnVolatility : ScalarFn -> Volatility
 fnVolatility (FnCast from to) = if stableCast from to then Stable else Immutable
+fnVolatility (FnWallIn _) = Stable
 fnVolatility _ = Immutable
 
 ||| Whether a function maps arguments PostgreSQL's `=` equates to results its `=` equates (a = b implies
@@ -834,4 +841,5 @@ fnKey FnFloatBits = "float.bits"
 fnKey (FnCosineDistance d) = "vector.cosineDistance(" ++ show d ++ ")"
 fnKey (FnCast from to) = "cast(" ++ tyKey from ++ tyKey to ++ ")"
 fnKey (FnFramedSha256 args) = "framedSha256(" ++ concatMap tyKey (forget args) ++ ")"
+fnKey (FnWallIn z) = "time.wallIn(" ++ qualKey z ++ ")"
 fnKey (FnShard n args) = "shard(" ++ show n ++ ":" ++ concatMap tyKey (forget args) ++ ")"

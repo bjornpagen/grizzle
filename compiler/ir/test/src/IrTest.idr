@@ -162,6 +162,9 @@ printerGoldens =
   , ("pgvector's type and operator are qualified by their schema",
       printExpr (EBinOp OpCosineDistance (ECast (p 0) (TyVector 3)) (ECast (p 1) (TyVector 3))),
       "$1::grizzle_extensions.vector(3) OPERATOR(grizzle_extensions.<=>) $2::grizzle_extensions.vector(3)")
+  , ("a zone's wall clock passes the zone's text to timezone, with no lookup",
+      printExpr (scalarSql qtiNames (FnWallIn (MkQualName (MkSchemaName "qti") "SchoolZone")) (the (Vect 2 (SqlExpr NotNull)) [p 0, p 1])),
+      "pg_catalog.timezone(E'UTC', pg_catalog.timezone($2, $1))")
   , ("a text digest reads the UTF-8 bytes through the installed helper",
       printExpr (scalarSql qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr NotNull)) [ELit (LitText "a" Refl)])),
       "pg_catalog.sha256(\"__grizzle_qti\".utf8_bytes(E'a'))")
@@ -224,6 +227,9 @@ congruenceChecks =
   , ("an integer's text is congruent", not (observes (FnCast TyInt4 TyText)))
   , ("numeric addition is congruent", not (observes (FnArith Add (TyNumeric NumericAny))))
   , ("integer division is congruent", not (observes (FnArith Div TyInt8)))
+  , ("a zone's wall clock is stable, never immutable", case fnVolatility (FnWallIn (MkQualName (MkSchemaName "qti") "SchoolZone")) of
+      Stable => True
+      Immutable => False)
   , ("a dollar tag never closes across the body's end", dollarTag "x $g" == "$g1$")
   , ("a dollar tag skips one the body holds", dollarTag "a $g$ b" == "$g1$")
   , ("a plain body takes the first tag", dollarTag "BEGIN END" == "$g$") ]

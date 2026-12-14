@@ -221,5 +221,8 @@ scalarSql _ FnFloatBits [a] = cat FnFloat8Send [a]
 scalarSql _ (FnCosineDistance _) [a, b] = EBinOp OpCosineDistance a b
 scalarSql ns (FnCast _ to) [a] = ECast a (sqlTypeOf ns to)
 scalarSql ns (FnFramedSha256 (_ ::: _)) (a :: as) = framedDigest ns a (toList as)
+-- timezone(zone, t) is the zone's wall clock (a timestamp without zone); timezone('UTC', that) reads it as an instant.
+-- The zone is passed as its text, so the step costs O(1) per row (no lookup).
+scalarSql _ (FnWallIn _) [t, z] = cat FnTimezone [text "UTC", cat FnTimezone [z, t]]
 scalarSql ns (FnShard n (_ ::: _)) (a :: as) =
   help ns HelperShardOf [ELit (LitInt (cast n)), framedDigest ns a (toList as)]
