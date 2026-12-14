@@ -24,6 +24,7 @@
 	},
 	"scripts": {
 		"prepare": "effect-tsgo patch",
+		"cutover": "node --disable-proto=delete --disable-sigusr1 packages/oracle/src/bin.ts coverage && pnpm check && scripts/release.sh && scripts/e2e.sh",
 		"types": "toolchain-turbo run typecheck --filter=./packages/* --filter=//",
 		"lint": "toolchain-turbo run oxlint --filter=./packages/* --filter=// --continue=dependencies-successful",
 		"check": "toolchain-turbo run typecheck generated workspace-gate oxlint format dead-code architecture dedupe load documents --filter=./packages/* --filter=// --continue=dependencies-successful",

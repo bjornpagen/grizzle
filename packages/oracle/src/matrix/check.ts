@@ -1,5 +1,5 @@
 import { Array as Arr, Option, String as Str } from "effect"
-import { prefixOf, type Requirement } from "#oracle/matrix/types.ts"
+import { consumers, prefixOf, type Requirement } from "#oracle/matrix/types.ts"
 
 /**
  * What a test reference resolves against, as a run of the repository's properties finds it: whether a path from the
@@ -62,7 +62,8 @@ const referenceOf = (reference: string): { readonly file: string; readonly name:
 }
 
 /**
- * Every fault of the matrix, one line each: an id twice; an id without its consumer's prefix; a test reference with no
+ * Every fault of the matrix, one line each: an id twice; an id without its consumer's prefix; a refused row's code
+ * that is no refusal code; a test reference (a tested or refused row's) with no
  * `#<id>`, outside the run's include, naming a file that does not exist, or an id the file's properties do not hold.
  */
 export const matrixFaults = (
@@ -79,7 +80,13 @@ export const matrixFaults = (
 		if (!Str.startsWith(prefixOf(row.consumer))(row.id)) {
 			faults.push(`${row.id}: a ${row.consumer} requirement's id starts ${prefixOf(row.consumer)}`)
 		}
-		const tests = row.coverage.kind === "tested" ? row.coverage.tests : []
+		const tests = row.coverage.kind === "open" ? [] : row.coverage.tests
+		if (row.coverage.kind === "refused" && !refusalCode(row.coverage.code)) {
+			faults.push(`${row.id}: ${row.coverage.code} is no refusal code (GZ and four digits)`)
+		}
+		if (row.coverage.kind === "refused" && !Str.startsWith("$.")(row.coverage.at)) {
+			faults.push(`${row.id}: ${row.coverage.at} is no description node's path ($.…)`)
+		}
 		for (const reference of tests) {
 			const { file, name } = referenceOf(reference)
 			const properties = files.properties.get(file)
@@ -101,12 +108,42 @@ export const matrixFaults = (
 const familyOf = (name: string): string =>
 	Option.match(Str.indexOf("/")(name), { onNone: () => name, onSome: (i) => Str.slice(0, i)(name) })
 
+/** Whether a text is a refusal code: `GZ` and four decimal digits. */
+const refusalCode = (code: string): boolean =>
+	code.length === 6 &&
+	Str.startsWith("GZ")(code) &&
+	Arr.every(Str.split(Str.slice(2)(code), ""), (c) => c >= "0" && c <= "9")
+
 /** Every test file the matrix references, once. */
 export const referencedFiles = (requirements: ReadonlyArray<Requirement>): ReadonlyArray<string> =>
 	Arr.dedupe(
 		Arr.flatMap(requirements, (row) =>
-			row.coverage.kind === "tested"
-				? Arr.map(row.coverage.tests, (reference) => referenceOf(reference).file)
-				: []
+			row.coverage.kind === "open"
+				? []
+				: Arr.map(row.coverage.tests, (reference) => referenceOf(reference).file)
 		)
 	)
+
+/**
+ * What blocks a cutover, a line each: every requirement not yet held by tests (open, or still refused by the engine),
+ * and every consumer of no recorded requirement. A recorded gap is useful during development; at a cutover it blocks.
+ */
+export const coverageGaps = (rows: ReadonlyArray<Requirement>): ReadonlyArray<string> => {
+	const seen = new Set<Requirement["consumer"]>()
+	const gaps: Array<string> = []
+	for (const row of rows) {
+		seen.add(row.consumer)
+		if (row.coverage.kind === "open") {
+			gaps.push(`${row.id} [${row.owner}] ${row.coverage.status}`)
+		}
+		if (row.coverage.kind === "refused") {
+			gaps.push(`${row.id} [${row.owner}] refused ${row.coverage.code} at ${row.coverage.at}`)
+		}
+	}
+	for (const consumer of consumers) {
+		if (!seen.has(consumer)) {
+			gaps.push(`${consumer} has no recorded requirements`)
+		}
+	}
+	return gaps
+}

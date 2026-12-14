@@ -8,13 +8,19 @@
  * - Property: over drawn rows, each sound or broken in one drawn way, the check names exactly the broken ones, each by
  *   its fault. Oracle: the specification, matrix/check.ts's list of faults, the broken rows built to hold one each.
  *
+ * - Property: every open or refused requirement and every consumer of no requirement blocks cutover, each once, even
+ *   beside tested requirements. Oracle: a consumer is ready exactly when every requirement it states is tested.
+ *
  * Features: none.
  */
 
 import {
+	consumers,
+	coverageGaps,
 	globDirectory,
 	includedBy,
 	matrixFaults,
+	prefixOf,
 	readableGlob,
 	referencedFiles,
 	requirements
@@ -22,7 +28,7 @@ import {
 import type { Requirement } from "@bjornpagen/grizzle-oracle/matrix"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
-import { array, finite, type Gen, int } from "@bjornpagen/testing/gen"
+import { array, boolean, finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import * as ts from "typescript/ast"
@@ -112,6 +118,12 @@ type Breakage =
 	| "missing"
 	| "undeclared"
 	| "secondBroken"
+	| "badCode"
+	| "shortCode"
+	| "otherPrefix"
+	| "badNode"
+	| "refusedSound"
+	| "refusedMissing"
 
 const breakages: ReadonlyArray<Breakage> = [
 	"sound",
@@ -122,7 +134,13 @@ const breakages: ReadonlyArray<Breakage> = [
 	"helper",
 	"missing",
 	"undeclared",
-	"secondBroken"
+	"secondBroken",
+	"badCode",
+	"shortCode",
+	"otherPrefix",
+	"badNode",
+	"refusedSound",
+	"refusedMissing"
 ]
 
 /** The one test file the drawn rows may name, and the property ids it holds. */
@@ -150,7 +168,47 @@ const testsOf = (breakage: Breakage): readonly [string, ...Array<string>] => {
 		case "sound":
 		case "twice":
 		case "prefix":
+		case "badCode":
+		case "shortCode":
+		case "otherPrefix":
+		case "badNode":
+		case "refusedSound":
 			return [known]
+		case "refusedMissing":
+			return ["test/oracle/absent.test.ts#heldProperty"]
+	}
+}
+
+/** A drawn row's coverage: a refused one for the refused breakages, its code and node as drawn. */
+const coverageOf = (breakage: Breakage): Requirement["coverage"] => {
+	const refused = (code: string, at: string): Requirement["coverage"] => ({
+		kind: "refused",
+		code,
+		at,
+		tests: testsOf(breakage)
+	})
+	switch (breakage) {
+		case "badCode":
+			return refused("GZ09x0", "$.schemas[0]")
+		case "shortCode":
+			return refused("GZ009", "$.schemas[0]")
+		case "otherPrefix":
+			return refused("XX0090", "$.schemas[0]")
+		case "badNode":
+			return refused("GZ0090", "schemas[0]")
+		case "refusedSound":
+		case "refusedMissing":
+			return refused("GZ0090", "$.schemas[0].relations[3]")
+		case "sound":
+		case "twice":
+		case "prefix":
+		case "unnamed":
+		case "excluded":
+		case "helper":
+		case "missing":
+		case "undeclared":
+		case "secondBroken":
+			return { kind: "tested", proof: "pg19", tests: testsOf(breakage) }
 	}
 }
 
@@ -166,7 +224,7 @@ const rowOf = (breakage: Breakage, i: number): Requirement => ({
 	need: "a drawn requirement",
 	caller: "metis@0:src/x.ts:1 x",
 	owner: "NEXT-ORACLE",
-	coverage: { kind: "tested", proof: "pg19", tests: testsOf(breakage) }
+	coverage: coverageOf(breakage)
 })
 
 /** The faults a broken row at index i holds, by the check's list. */
@@ -195,6 +253,18 @@ const faultsOf = (breakage: Breakage, i: number): ReadonlyArray<string> => {
 			return [`${id}: ${knownFile}#neverDeclared names no property its file exports`]
 		case "secondBroken":
 			return [`${id}: ${knownFile}#family names no property its file exports`]
+		case "badCode":
+			return [`${id}: GZ09x0 is no refusal code (GZ and four digits)`]
+		case "shortCode":
+			return [`${id}: GZ009 is no refusal code (GZ and four digits)`]
+		case "otherPrefix":
+			return [`${id}: XX0090 is no refusal code (GZ and four digits)`]
+		case "badNode":
+			return [`${id}: schemas[0] is no description node's path ($.…)`]
+		case "refusedSound":
+			return []
+		case "refusedMissing":
+			return [`${id}: test/oracle/absent.test.ts#heldProperty names a file that does not exist`]
 	}
 }
 
@@ -249,6 +319,106 @@ export const theCheckNamesEachBrokenRow = property.explore(rowsGen, {
 			original: "\t\t\t\tStr.endsWith(suffix)(name) &&",
 			replacement: "\t\t\t\ttrue &&",
 			why: "A helper module in an included directory passes, though the run loads only its test modules."
+		},
+		{
+			file: "packages/oracle/src/matrix/check.ts",
+			original: "\tcode.length === 6 &&",
+			replacement: "\ttrue &&",
+			why: "A refused row may name a code of another length, which no refusal of the engine has."
+		},
+		{
+			file: "packages/oracle/src/matrix/check.ts",
+			original: '\tStr.startsWith("GZ")(code) &&',
+			replacement: "\ttrue &&",
+			why: "A refused row may name a code of another prefix, which no refusal of the engine has."
+		},
+		{
+			file: "packages/oracle/src/matrix/check.ts",
+			original: '\t\tconst tests = row.coverage.kind === "open" ? [] : row.coverage.tests',
+			replacement: '\t\tconst tests = row.coverage.kind === "tested" ? row.coverage.tests : []',
+			why: "A refused row's tests go unchecked, so it may claim a refusal no run asserts."
 		}
 	]
 })
+
+/** Each consumer independently contributes a tested requirement, an open one, both or neither. */
+export const cutoverReportsEveryOpenRequirementAndMissingConsumer = property.exhaust(
+	finite((source) =>
+		Arr.map(consumers, (consumer) => ({
+			consumer,
+			tested: source.draw(boolean),
+			open: source.draw(boolean),
+			refused: source.draw(boolean)
+		}))
+	),
+	{
+		box: "the presence of a tested, an open and a refused requirement for each declared consumer",
+		needs: {},
+		situations: [],
+		check: () => (entries) =>
+			Effect.sync(() => {
+				const rows: Array<Requirement> = []
+				for (const { consumer, tested, open, refused } of entries) {
+					const row = { ...rowOf("sound", 0), consumer }
+					if (tested) {
+						rows.push({ ...row, id: `${prefixOf(consumer)}001` })
+					}
+					if (open) {
+						rows.push({
+							...row,
+							id: `${prefixOf(consumer)}002`,
+							coverage: { kind: "open", status: "awaiting a test" }
+						})
+					}
+					if (refused) {
+						rows.push({
+							...row,
+							id: `${prefixOf(consumer)}003`,
+							coverage: {
+								kind: "refused",
+								code: "GZ0090",
+								at: "$.schemas[0]",
+								tests: [known]
+							}
+						})
+					}
+				}
+				const expected = Arr.reduce(
+					entries,
+					0,
+					(n, e) =>
+						n +
+						(e.open ? 1 : 0) +
+						(e.refused ? 1 : 0) +
+						(!e.tested && !e.open && !e.refused ? 1 : 0)
+				)
+				assert.equal(coverageGaps(rows).length, expected)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a consumer is ready exactly when every requirement it states is tested, and it states one"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/matrix/check.ts",
+				original: "\t\tif (!seen.has(consumer)) {",
+				replacement: "\t\tif (seen.size > 0 && !seen.has(consumer)) {",
+				why: "An entirely empty matrix would pass."
+			},
+			{
+				file: "packages/oracle/src/matrix/check.ts",
+				original: '\t\tif (row.coverage.kind === "open") {',
+				replacement:
+					'\t\tif (row.coverage.kind === "open" && !Arr.some(rows, (r) => r.consumer === row.consumer && r.coverage.kind === "tested")) {',
+				why: "A tested row would hide an open requirement for the same consumer."
+			},
+			{
+				file: "packages/oracle/src/matrix/check.ts",
+				original: '\t\tif (row.coverage.kind === "refused") {',
+				replacement: '\t\tif (row.coverage.kind === "refused" && row.coverage.code === "GZ9999") {',
+				why: "A requirement the engine still refuses would pass the cutover."
+			}
+		]
+	}
+)

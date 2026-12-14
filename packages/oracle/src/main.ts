@@ -16,6 +16,8 @@ import { EntryAwaiting, OracleError, RunBroken, UsageRefused } from "#oracle/err
 import { type Home, runOf } from "#oracle/home.ts"
 import { auditDriver, auditSection, importConfig } from "#oracle/import/run.ts"
 import { isObject, parseJson } from "#oracle/json.ts"
+import { coverageGaps } from "#oracle/matrix/check.ts"
+import { requirements } from "#oracle/matrix/index.ts"
 import {
 	type Side,
 	type PreparedConfig,
@@ -572,7 +574,7 @@ const overEntries = <E, R>(name: string, each: (entry: Entry) => Effect.Effect<n
 
 /** A command the oracle's command line names. */
 type Command =
-	| { readonly kind: "corpus" }
+	| { readonly kind: "corpus" | "coverage" }
 	| { readonly kind: "checkout"; readonly side: "reference" }
 	| { readonly kind: "checkout"; readonly side: "candidate"; readonly revision: string }
 	| {
@@ -584,8 +586,8 @@ type Command =
 /** Reads a command line: a command and its operand, nothing more. */
 const parseCommand = (args: ReadonlyArray<string>): Effect.Effect<Command, OracleError> => {
 	const [command, operand, revision] = args
-	if (args.length === 1 && command === "corpus") {
-		return Effect.succeed({ kind: "corpus" })
+	if (args.length === 1 && (command === "corpus" || command === "coverage")) {
+		return Effect.succeed({ kind: command })
 	}
 	if (args.length === 2 && command === "checkout" && operand === "reference") {
 		return Effect.succeed({ kind: "checkout", side: "reference" })
@@ -620,6 +622,15 @@ export const oracle = Effect.fn("oracle")(function* (
 	args: ReadonlyArray<string>
 ) {
 	const command = yield* parseCommand(args)
+	if (command.kind === "coverage") {
+		const gaps = coverageGaps(requirements)
+		if (Arr.isReadonlyArrayNonEmpty(gaps)) {
+			yield* Console.error(Arr.join(gaps, "\n"))
+			return 1
+		}
+		yield* Console.log(`All ${String(requirements.length)} requirements name tests.`)
+		return 0
+	}
 	const fs = yield* FileSystem.FileSystem
 	yield* fs.makeDirectory(home.root, { recursive: true })
 	const stamp = `${yield* stampNow}-${String(home.pid)}`

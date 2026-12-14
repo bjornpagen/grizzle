@@ -1,9 +1,11 @@
 import type { Requirement } from "#oracle/matrix/types.ts"
 
-/** The QTI database's checkout: qti-pie at its tip, its timeback installation the database QTI-service runs. */
-const q = "qti-pie@59868524"
-/** QTI-service's checkout: metis main at the hub. */
-const s = "metis@720154cd"
+/** QTI-service's checkout: metis at hub main 3e6661a83d, the consumer QTI-service and its vendored qti-pie live in. */
+const s = "metis@3e6661a83d"
+/** The QTI database's schemas and programs as metis carries them: qti-pie vendored in metis (vendor/qti-pie). */
+const q = `${s}:vendor/qti-pie`
+/** qti-pie at its tip, where the installation history QTI-023 crosses from was recorded. */
+const qtiPie = "qti-pie@59868524"
 /** The construct audit the schema rows (QTI-001..QTI-033) cite: qti-pie@59868524's three configurations dumped by
  * their vendored v1 grizzle (5b29a12d), their schemas carried by `oracle import`'s importer, and run through next
  * 842d80a4's Desc.Decode, Check.Schema and Check.Access (timeback refused 208, pantry 29, checks 10; at db538fcb 288,
@@ -20,7 +22,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-001",
 		consumer: "qti",
 		need: "An inclusion into a superkey of its target (a key plus a discriminating column, as ItemMode(package, path, root) in Document(package, path, root)) is enforced by probing an index that leads with the target's key.",
-		caller: `${q}:packages/pantry/src/qti/declarations.ts:217 contained(ItemMode, Document)`,
+		caller: `${q}/packages/pantry/src/qti/declarations.ts:217 contained(ItemMode, Document)`,
 		owner: "C-CHECK",
 		coverage: {
 			kind: "open",
@@ -31,7 +33,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-002",
 		consumer: "qti",
 		need: 'A column of an enumeration subset (closedId(DocumentRoot, { only: ["item"] })) is included in its full enumeration\'s column, compatible by injection.',
-		caller: `${q}:packages/pantry/src/qti/declarations.ts:146 ItemMode.root`,
+		caller: `${q}/packages/pantry/src/qti/declarations.ts:143 ItemMode.root`,
 		owner: "C-CHECK",
 		coverage: {
 			kind: "open",
@@ -42,7 +44,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-003",
 		consumer: "qti",
 		need: "An inclusion or key whose side is a selection (typedDeclarations: DeclarationName where cardinality <> 'record') holds only over the selected rows.",
-		caller: `${q}:packages/pantry/src/qti/declarations.ts:170 typedDeclarations`,
+		caller: `${q}/packages/pantry/src/qti/declarations.ts:170 typedDeclarations`,
 		owner: "C-CHECK",
 		coverage: {
 			kind: "open",
@@ -53,7 +55,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-004",
 		consumer: "qti",
 		need: "A tuple constraint (check Test_parts_counted: TestRoot.parts >= 1) refuses every row that falsifies it, as a CHECK.",
-		caller: `${q}:packages/pantry/src/qti/tests.ts:523 Test_parts_counted`,
+		caller: `${q}/packages/pantry/src/qti/tests.ts:523 Test_parts_counted`,
 		owner: "C-CHECK",
 		coverage: {
 			kind: "open",
@@ -64,7 +66,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-005",
 		consumer: "qti",
 		need: "A declared key beside the primary key (DeclarationName(package, path, identifier)) is unique and serves as an inclusion target.",
-		caller: `${q}:packages/pantry/src/qti/declarations.ts:177 key(DeclarationName)`,
+		caller: `${q}/packages/pantry/src/qti/declarations.ts:177 key(DeclarationName)`,
 		owner: "C-CHECK",
 		coverage: {
 			kind: "open",
@@ -75,7 +77,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-006",
 		consumer: "qti",
 		need: "A dense sequence below a count: a parent's count (TestRoot.parts) equals its members' positions, gapless from 0 (TestPart), checked at commit; the importer carries it as an overlap term.",
-		caller: `${q}:packages/pantry/src/qti/tests.ts:94 TestPart`,
+		caller: `${q}/packages/pantry/src/qti/tests.ts:94 TestPart`,
 		owner: "C-CHECK",
 		coverage: {
 			kind: "open",
@@ -86,7 +88,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-007",
 		consumer: "qti",
 		need: "Derived relations (17 in timeback's schema, constant values relations such as RefKindRoot) read as their definitions and are stored or computed as the storage decision proves.",
-		caller: `${q}:packages/timeback/src/schema.ts:3489 BundledExternalReference`,
+		caller: `${q}/packages/timeback/src/schema.ts:3438 BundledExternalReference`,
 		owner: "C-LOGICAL",
 		coverage: {
 			kind: "open",
@@ -97,7 +99,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-008",
 		consumer: "qti",
 		need: "A computed attribute (textDigest = sha256(text), octets = octetLength(text)) is written by the database from its row, never by the caller.",
-		caller: `${q}:packages/pantry/src/qti/operators.ts:125 textDigest`,
+		caller: `${q}/packages/pantry/src/qti/operators.ts:125 textDigest`,
 		owner: "C-CHECK",
 		coverage: {
 			kind: "open",
@@ -108,7 +110,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-009",
 		consumer: "qti",
 		need: "An inclusion into a derived (closed values) relation (PackagedReference(kind, targetRoot) in RefKindRoot) is checked set-wise.",
-		caller: `${q}:packages/pantry/src/qti/rosters.ts:306 RefKindRoot`,
+		caller: `${q}/packages/pantry/src/qti/rosters.ts:306 RefKindRoot`,
 		owner: "C-DELTA",
 		coverage: {
 			kind: "open",
@@ -119,7 +121,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-010",
 		consumer: "qti",
 		need: "A refinement type's predicate (DocumentTime: int8 between 0 and 253402300799999999; Qti's int8 time refinement >= 0) is a domain CHECK every value meets.",
-		caller: `${q}:packages/timeback/src/schema.ts:479 DocumentTime`,
+		caller: `${q}/packages/timeback/src/schema.ts:470 DocumentTime`,
 		owner: "C-CHECK",
 		coverage: {
 			kind: "open",
@@ -130,7 +132,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-011",
 		consumer: "qti",
 		need: "A byte string bounded in length and valid UTF-8 (bytea.utf8(sourceBytesMax)) stores the bytes sent and refuses invalid UTF-8 and one byte more.",
-		caller: `${q}:packages/timeback/src/schema.ts:1344 SourceBytes.bytes`,
+		caller: `${q}/packages/timeback/src/schema.ts:1322 SourceBytes.bytes`,
 		owner: "C-DESC",
 		coverage: {
 			kind: "open",
@@ -142,7 +144,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-012",
 		consumer: "qti",
 		need: "Six lock groups keyed by SHA-256 digests (TimebackSource, Title, RawXml, Content, Body, Media) are written once by their founding write and read without locks after it commits.",
-		caller: `${q}:packages/timeback/src/schema.ts:1299 timebackSource`,
+		caller: `${q}/packages/timeback/src/schema.ts:1277 timebackSource`,
 		owner: "C-LOCKS",
 		coverage: {
 			kind: "open",
@@ -154,7 +156,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-013",
 		consumer: "qti",
 		need: "A refined value (str.bytes, str.regex, domain) keeps its refinement through every read, parameter and key, not only its base type.",
-		caller: `${q}:packages/timeback/src/schema.ts:409 str.regex`,
+		caller: `${q}/packages/timeback/src/schema.ts:400 str.regex`,
 		owner: "NEXT-ORACLE",
 		coverage: {
 			kind: "open",
@@ -165,7 +167,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-014",
 		consumer: "qti",
 		need: "A clocked write stamps the database's clock (micros) under its lock group's lock, so each key's changes are strictly ordered in time.",
-		caller: `${q}:packages/timeback/src/logins.ts:4238 continueItemPublished`,
+		caller: `${q}/packages/timeback/src/logins.ts:2245 continueItemPublished`,
 		owner: "C-LOWER",
 		coverage: {
 			kind: "open",
@@ -177,7 +179,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-015",
 		consumer: "qti",
 		need: "Paged, answered listings (136) read one index range in the window's order, O(log n + offset + size), with a positioned page token.",
-		caller: `${q}:packages/timeback/src/facet-lists.ts:313 facetCreatedAtAsc`,
+		caller: `${q}/packages/timeback/src/facet-lists.ts:354 facetCreatedAtAsc`,
 		owner: "C-PLAN",
 		coverage: {
 			kind: "open",
@@ -188,7 +190,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-016",
 		consumer: "qti",
 		need: "Key reads (a key's reply, history, texts and facts) cost O(k log n) for the k keys named, one descent a relation.",
-		caller: `${q}:packages/timeback/src/logins.ts:979 replyAt`,
+		caller: `${q}/packages/timeback/src/logins.ts:975 replyAt`,
 		owner: "C-PLAN",
 		coverage: {
 			kind: "open",
@@ -199,7 +201,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-017",
 		consumer: "qti",
 		need: "Search filters match a case-insensitive copy of a text by a parameter pattern (Text.matches as PostgreSQL ~*, Text.contains) over every live key of a kind.",
-		caller: `${q}:packages/timeback/src/logins.ts:4722 Text.matches over the title's case-insensitive copy`,
+		caller: `${q}/packages/timeback/src/logins.ts:4417 Text.matches over the title's case-insensitive copy`,
 		owner: "C-CHECK",
 		coverage: {
 			kind: "open",
@@ -211,7 +213,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-018",
 		consumer: "qti",
 		need: "A publish is one atomic write of a union of changes (49 unions of update programs), every integrity constraint checked once over the whole change.",
-		caller: `${q}:packages/timeback/src/logins.ts:2310 publishFacts`,
+		caller: `${q}/packages/timeback/src/logins.ts:2150 publishFacts`,
 		owner: "C-LOWER",
 		coverage: {
 			kind: "open",
@@ -222,7 +224,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-019",
 		consumer: "qti",
 		need: "An unconditional PUT numbers its change from the stored one inside the statement (Num.within(base(floor) + 1), Logic.greatest(now, before.updatedAt)), with no host read-then-write.",
-		caller: `${q}:packages/timeback/src/logins.ts:1810 createWrite ChangeRevision`,
+		caller: `${q}/packages/timeback/src/logins.ts:1739 createWrite ChangeRevision`,
 		owner: "C-LOGICAL",
 		coverage: { kind: "open", status: "missing: programs are not carried by oracle import" }
 	},
@@ -230,7 +232,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-020",
 		consumer: "qti",
 		need: "A kind's live count reads every live key of the kind once, on the scan login, under its SLA.",
-		caller: `${q}:packages/timeback/src/logins.ts:4632 liveCountOf`,
+		caller: `${q}/packages/timeback/src/logins.ts:4325 liveCountOf`,
 		owner: "C-PLAN",
 		coverage: { kind: "open", status: "missing: programs are not carried by oracle import" }
 	},
@@ -238,7 +240,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-021",
 		consumer: "qti",
 		need: "Five logins (reader, scan, writer, metadata, loader), each with its roles, connection count and SLA, each role granted whole entries of TimebackLists and the writes under its lock groups.",
-		caller: `${q}:packages/timeback/src/logins.ts:4133 timeback_reader_app`,
+		caller: `${q}/packages/timeback/src/logins.ts:3835 timeback_reader_app`,
 		owner: "ACCESS",
 		coverage: {
 			kind: "open",
@@ -249,7 +251,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-022",
 		consumer: "qti",
 		need: "With plan advice off (PlanetScale), every read keeps its proved plan by its statement shape and drafted indexes alone.",
-		caller: `${q}:packages/timeback/grizzle.config.ts:28 planAdvice off`,
+		caller: `${q}/packages/timeback/grizzle.config.ts:27 planAdvice off`,
 		owner: "C-PLAN",
 		coverage: { kind: "open", status: "missing: no QTI program compiles on next" }
 	},
@@ -257,15 +259,19 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-023",
 		consumer: "qti",
 		need: "An installation at migrations 1_init through 5_closed_key_current holding data crosses to next's format with every row carried.",
-		caller: `${q}:packages/timeback/migrations/qti/5_closed_key_current`,
+		caller: `${qtiPie}:packages/timeback/migrations/qti/5_closed_key_current`,
 		owner: "C-MIGRATE",
-		coverage: { kind: "open", status: "missing: no format migration from v1's format to next's" }
+		coverage: {
+			kind: "open",
+			status:
+				"missing: no format migration from v1's format to next's; metis@3e6661a83d carries two other QTI histories, packages/database/migrations/qti (1_init) and vendor/qti-pie/packages/timeback/migrations/qti (1_init, 2_f), neither adopted twice: which one the populated installation's ledger holds is V1's adoption inventory's (lanes 03, 09), never inferred from spelling"
+		}
 	},
 	{
 		id: "QTI-024",
 		consumer: "qti",
 		need: "QTI-service opens each login's database (Db.open and its login handle), bounds every call by a deadline and SLA, pages by Window tokens and reads typed CallError kinds.",
-		caller: `${s}:packages/qti-service/src/store.ts:62 TimebackReach`,
+		caller: `${s}:packages/qti-service/src/store.ts:58 TimebackReach`,
 		owner: "NEXT-RUN",
 		coverage: {
 			kind: "open",
@@ -277,7 +283,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-025",
 		consumer: "qti",
 		need: "An integrity constraint over a write-once lock group's base fact is admitted at the group's founding write, which holds the group exclusively until commit (qti-pie finding 67).",
-		caller: `${q}:packages/ledger/src/ledger.ts:364 SittingMember`,
+		caller: `${q}/packages/ledger/src/ledger.ts:364 SittingMember`,
 		owner: "C-LOCKS",
 		coverage: {
 			kind: "open",
@@ -288,7 +294,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-026",
 		consumer: "qti",
 		need: "A clock guard pairs its lock group's heading with a clocked relation's key by name, whatever order either lists them in (qti-pie finding 68).",
-		caller: `${q}:packages/timeback/src/schema.ts:419 TimebackKey`,
+		caller: `${q}/packages/timeback/src/schema.ts:410 TimebackKey`,
 		owner: "C-LOWER",
 		coverage: { kind: "open", status: "missing: qti-pie finding 68, open at v1 79943d0c" }
 	},
@@ -296,7 +302,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-027",
 		consumer: "qti",
 		need: "A nested relation's join chain leads with the relation its parent binds by a whole key, a code held at the parent's value counting toward the key, so a per-slot read costs slots + media, not slots times media (qti-pie finding 70).",
-		caller: `${q}:packages/timeback/src/logins.ts:3935 testItemsOf`,
+		caller: `${q}/packages/timeback/src/logins.ts:3637 testItemsOf`,
 		owner: "C-PLAN",
 		coverage: {
 			kind: "open",
@@ -307,7 +313,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-028",
 		consumer: "qti",
 		need: "An inclusion dependency is checked once per distinct target key of the change, O(distinct keys log n), not once per inserted row (qti-pie finding 71).",
-		caller: `${q}:packages/timeback/src/logins.ts:2310 publishFacts`,
+		caller: `${q}/packages/timeback/src/logins.ts:2150 publishFacts`,
 		owner: "C-DELTA",
 		coverage: { kind: "open", status: "missing: qti-pie finding 71, open at v1 79943d0c" }
 	},
@@ -315,7 +321,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-029",
 		consumer: "qti",
 		need: "A nested relation's child read is fenced without DISTINCT where its facts prove it unique per parent binding, so no aggregate is rescanned a parent row (qti-pie finding 72).",
-		caller: `${q}:packages/timeback/src/logins.ts:3935 testItemsOf`,
+		caller: `${q}/packages/timeback/src/logins.ts:3637 testItemsOf`,
 		owner: "C-LOWER",
 		coverage: { kind: "open", status: "missing: qti-pie finding 72, open at v1 79943d0c" }
 	},
@@ -323,7 +329,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-030",
 		consumer: "qti",
 		need: "An inclusion dependency's reverse index leads with the columns its relation's key leads with, so no key-prefix read can take it by a skip scan without plan advice (qti-pie finding 73).",
-		caller: `${q}:packages/timeback/src/schema.ts:1575 BodySlot`,
+		caller: `${q}/packages/timeback/src/schema.ts:1553 BodySlot`,
 		owner: "C-DDL",
 		coverage: { kind: "open", status: "missing: qti-pie finding 73, open at v1 78ed34da" }
 	},
@@ -331,7 +337,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-031",
 		consumer: "qti",
 		need: "A dense sequence's member is written by a query like any insert, its parent's count computed in the statement from the rows the rule produces (qti-pie finding 74).",
-		caller: `${q}:packages/timeback/src/logins.ts:1784 createWrite`,
+		caller: `${q}/packages/timeback/src/logins.ts:1712 createWrite`,
 		owner: "C-LOGICAL",
 		coverage: {
 			kind: "open",
@@ -343,7 +349,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-032",
 		consumer: "qti",
 		need: "A call's parameters are checked on the host by their domains (byte bound, pattern) before the call runs, as facts are by factsDecoder.",
-		caller: `${q}:packages/timeback/src/put-input.ts:55 paramsOf`,
+		caller: `${q}/packages/timeback/src/put-input.ts:55 paramsOf`,
 		owner: "BOUNDARY",
 		coverage: {
 			kind: "open",
@@ -355,7 +361,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-033",
 		consumer: "qti",
 		need: "The checks database keeps pulls and refusals with their tallies as derived relations of its base facts.",
-		caller: `${q}:packages/checks/src/schema.ts:132 Pull`,
+		caller: `${q}/packages/checks/src/schema.ts:132 Pull`,
 		owner: "C-DELTA",
 		coverage: {
 			kind: "open",
@@ -366,7 +372,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-034",
 		consumer: "qti",
 		need: "The schema front end states a relation parameter the caller sends (modulePathsOf's digests { configDigest: sha256 }), declared once per program and read by rule atoms, joined here to ModulePath's key; the engine's planning of one key range a digest is QTI-035's.",
-		caller: `${q}:packages/timeback/src/logins.ts:1256 modulePathsOf`,
+		caller: `${q}/packages/timeback/src/logins.ts:1185 modulePathsOf`,
 		owner: "NEXT-API",
 		coverage: {
 			kind: "tested",
@@ -382,7 +388,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-035",
 		consumer: "qti",
 		need: "QTI's first program end to end through the public entry: Timeback's modulePathsOf (a digest set joined to ModulePath, whose configDigest is a native foreign key onto MediaFile's key) generated, its module imported, installed and executed on PostgreSQL 19 after the loader's insert, the read seeking ModulePath's key prefix once a digest (one index range each, no scan).",
-		caller: `${q}:packages/timeback/src/logins.ts:1256 modulePathsOf`,
+		caller: `${q}/packages/timeback/src/logins.ts:1185 modulePathsOf`,
 		owner: "C-MAIN",
 		coverage: {
 			kind: "open",
@@ -394,7 +400,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-036",
 		consumer: "qti",
 		need: "A relation parameter's column may be a pattern with its own flags (matchClause's and rawXmlClause's \"isu\", metaMatchClause's \"iu\": whether . matches a newline), the caller sending tuples of a clause, its field or path and a pattern; a rule tests a text expression (an attribute, or Bytes.utf8Text of stored bytes) by Text.matches against it, and a pattern outside grizzle's grammar is refused before any statement runs, naming its row and column (matchAll[2].pattern).",
-		caller: `${q}:packages/timeback/src/filters.ts:180 matchClause`,
+		caller: `${q}/packages/timeback/src/filters.ts:180 matchClause`,
 		owner: "NEXT-API",
 		coverage: {
 			kind: "open",
@@ -405,7 +411,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		id: "QTI-037",
 		consumer: "qti",
 		need: "A query reads another query binding several of its relation parameters (each forwarded from the caller's own, pattern columns included) beside scalar arguments, through several hops (filterIdentifiersCountOf to identifiersDrivenOf to each clause kind's query), the bound read's rows those of the callee read directly with the same sets and scalars, an empty set included.",
-		caller: `${q}:packages/timeback/src/filters.ts:2765 filterIdentifiersCountOf`,
+		caller: `${q}/packages/timeback/src/filters.ts:2761 filterIdentifiersCountOf`,
 		owner: "C-DESC",
 		coverage: {
 			kind: "open",
