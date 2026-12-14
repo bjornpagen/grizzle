@@ -1054,8 +1054,13 @@ record ConstraintDesc where
 public export
 data FirstInsert = FirstInsertWriteOnce | FirstInsertAny
 
+||| How a lock group's writers lock it: one lock per key they write (`keyed`), or, for a `bulk` group, one lock per value
+||| of its grain `by` (a non-empty set of the group key's attribute names) that a batch writer takes exclusively in place
+||| of its rows' keys, while a writer of single keys takes its grain's lock shared beside its key's own.
 public export
-data Locking = LockingKeyed | LockingBulk
+data Locking : Type where
+  LockingKeyed : Locking
+  LockingBulk : (by : NonEmpty Name) -> Locking
 
 ||| Whether a lock group's rows are ever erased: kept for ever, or erasable at a key of the group by its one generated
 ||| erase program, which the principal `by` alone may call. An erasable group's `identity` names the refinement typing
@@ -2016,7 +2021,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 40
+formatVersion = 41
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

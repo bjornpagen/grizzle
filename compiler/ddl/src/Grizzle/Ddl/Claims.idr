@@ -72,7 +72,8 @@ accessorSpec sp names side c = case textLit (claimMember c) of
     Done (MkAccessorSpec (accessorName names.root side c) domain body)
   TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
 
--- Every claim a principal holds, with the principal.
+||| Every claim a principal holds, with the principal.
+export
 heldBy : (s : CheckedSchema) -> List ((ClaimSpec (rosterOf (envOf s))), DeclPath)
 heldBy s = concatMap one (declarations (envOf s) KPrincipal)
   where

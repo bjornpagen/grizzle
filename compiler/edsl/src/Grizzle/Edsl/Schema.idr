@@ -392,8 +392,9 @@ public export
 keyed : Locking
 keyed = LockingKeyed
 
+||| `g.bulk({ by: [...] })`: its grain, the key attributes a batch writer locks by.
 public export
-bulk : Locking
+bulk : (by : NonEmpty Name) -> Locking
 bulk = LockingBulk
 
 public export

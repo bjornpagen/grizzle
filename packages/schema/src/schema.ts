@@ -89,12 +89,21 @@ export interface FirstInsert {
 export const writeOnce: FirstInsert = { firstInsert: "writeOnce" }
 export const anyFirstInsert: FirstInsert = { firstInsert: "any" }
 
-/** How a lock group's tuples are locked: one key at a time, or the whole group at once. */
-export interface Locking {
-	readonly locking: D.LockGroup["locking"]
+/**
+ * How a lock group's writers lock it, over a key of attributes `K`: one lock per key a write holds (`g.keyed`), or one
+ * per value of its grain (`g.bulk({ by: ["kind"] })`, a non-empty set of the key's attributes), which a batch write
+ * takes exclusively in place of its rows' keys and a write of single keys takes shared beside its key's own.
+ */
+export interface Locking<K extends string> {
+	readonly locking: D.Locking
+	readonly grain: ReadonlyArray<K>
 }
-export const keyed: Locking = { locking: "keyed" }
-export const bulk: Locking = { locking: "bulk" }
+export const keyed: Locking<never> = { locking: { kind: "keyed" }, grain: [] }
+/** A bulk group's grain: the key attributes a batch write locks by, one lock per value it writes. */
+export const bulk = <const K extends string>(grain: { readonly by: D.NonEmpty<K> }): Locking<K> => ({
+	locking: { kind: "bulk", by: grain.by },
+	grain: grain.by
+})
 
 /** Whether a lock group's rows are kept for ever, or erasable at a key by its generated erase program. */
 export interface Retention {
@@ -1110,11 +1119,11 @@ export interface LockGroup extends Member {
 }
 
 /** `g.lockGroup("BuyerGroup", { buyer: BuyerId }, g.anyFirstInsert, g.keyed, g.kept)`. */
-export const lockGroup = <const N extends string>(
+export const lockGroup = <const N extends string, const H extends Heading>(
 	name: N,
-	key: Heading,
+	key: H,
 	firstInsert: FirstInsert,
-	locking: Locking,
+	locking: Locking<keyof H & string>,
 	retention: Retention
 ): LockGroup => {
 	const span = here()

@@ -542,13 +542,37 @@ data GroupRetention : Type where
   GroupKept : GroupRetention
   GroupErasable : (identity : QualName) -> (at : Nat) -> (by : Name) -> GroupRetention
 
+||| How a lock group's writers lock it, checked against its key of `width` attributes: one lock per key (`ByKey`), or a
+||| bulk group's grain (`ByGrain`), positions of its key in its order, none twice: a batch writer locks each grain value
+||| it writes, exclusively, in place of its rows' keys; a writer of single keys locks its grain value shared beside its
+||| key's own.
+public export
+data GroupLocking : (width : Nat) -> Type where
+  ByKey : GroupLocking width
+  ByGrain : (grain : NonEmpty (Fin width)) -> GroupLocking width
+
 public export
 record LockGroupEntry (0 r : Roster) where
   constructor MkLockGroupEntry
   key : NonEmpty (String, ScalarTy r)
   firstInsert : FirstInsert
-  locking : Locking
+  locking : GroupLocking (neLength key)
   retention : GroupRetention
+
+||| A key's attribute at a position of it.
+export
+grainAttributeAt : (key : NonEmpty a) -> Fin (neLength key) -> a
+grainAttributeAt (MkNonEmpty x _) FZ = x
+grainAttributeAt (MkNonEmpty _ (y :: ys)) (FS i) = grainAttributeAt (MkNonEmpty y ys) i
+
+||| The position of the key attribute a test picks, as an index into the key.
+export
+keyPosition : (key : NonEmpty (nm, a)) -> (nm -> Bool) -> Lookup (Fin (neLength key))
+keyPosition (MkNonEmpty (n, _) rest) picks = if picks n then Found FZ else mapLookup FS (go rest)
+  where
+    go : (xs : List (nm, a)) -> Lookup (Fin (listLen xs))
+    go [] = Missing
+    go ((m, _) :: ys) = if picks m then Found FZ else mapLookup FS (go ys)
 
 -- What a principal reads: a query, a snapshot, or a relation directly.
 data RawRead : Counts -> Type where
@@ -1096,6 +1120,9 @@ lockGroup s r = case definition s r of
   DerivedBody _ => Missing
   ImportedFrom _ => Missing
 
+||| A lock group's checked entry: its key, its first insert, how its writers lock it (`locking`, indexed by the key's
+||| width) and its retention.
+export
 lockGroupEntry : (s : CheckedSchema) -> Decl (envOf s) KLockGroup -> LockGroupEntry (rosterOf (envOf s))
 lockGroupEntry s g = index (slotIn g) s.lockGroups
 
@@ -1112,10 +1139,6 @@ lockGroupFirstInsert s g = (lockGroupEntry s g).firstInsert
 export
 lockGroupRetention : (s : CheckedSchema) -> Decl (envOf s) KLockGroup -> GroupRetention
 lockGroupRetention s g = (lockGroupEntry s g).retention
-
-export
-lockGroupLocking : (s : CheckedSchema) -> Decl (envOf s) KLockGroup -> Locking
-lockGroupLocking s g = (lockGroupEntry s g).locking
 
 ||| The erasable group a relation belongs to: the group it is written under (mutable, or clocked under it), when that
 ||| group is erasable. Check.Catalogue refuses every other relation holding an erasable group's identity (GZ0408).
@@ -3772,7 +3795,8 @@ functionSigOf tn x =
 lockGroupOf : TypeNames r -> Layered LockGroupDesc -> Outcome (LockGroupEntry r)
 lockGroupOf sc (MkLayered layer p g) =
   andThen (typedKey (neIndexedNe g.key)) $ \tys =>
-  mapOutcome (\rt => MkLockGroupEntry tys g.firstInsert g.locking rt) (retentionOf (map snd (neToList tys)) g.retention)
+  andThen (lockingOf tys (\n, m => m == n.text) g.locking) $ \lk =>
+  mapOutcome (\rt => MkLockGroupEntry tys g.firstInsert lk rt) (retentionOf (map snd (neToList tys)) g.retention)
   where
     groupName : QualName
     groupName = MkQualName layer g.name.text
@@ -3798,6 +3822,20 @@ lockGroupOf sc (MkLayered layer p g) =
 
     typedKey : NonEmpty (Nat, AttributeDesc) -> Outcome (NonEmpty (String, (ScalarTy r)))
     typedKey (MkNonEmpty x rest) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (Grizzle.Refusal.both (typedAt x) (outcomes (map typedAt rest)))
+
+    -- a bulk group's grain: each name an attribute of its key (GZ0103 at its node), none twice (GZ0201)
+    lockingOf : (key : NonEmpty (nm, t)) -> (Name -> nm -> Bool) -> Locking -> Outcome (GroupLocking (neLength key))
+    lockingOf _ _ LockingKeyed = Done ByKey
+    lockingOf key names (LockingBulk by) =
+      let named = neIndexedNe by
+          at = \j => p ++ [AtKey "locking", AtKey "by", AtIndex j]
+          twice = concatMap (\(j, n) => if any (\(i, m) => andB (i < j) (m == n)) (neToList named)
+                                          then [refuseAt (at j) (DuplicateAttribute groupName n.text)] else []) (neToList named)
+          position = \(j, n) => case keyPosition key (names n) of
+            Found i => Done i
+            Missing => Refused (MkNonEmpty (refuseAt (at j) (UnknownAttribute groupName n.text NoNearest)) [])
+      in closeWith (refusing twice) (mapOutcome (\(i, is) => ByGrain (MkNonEmpty i is))
+           (Grizzle.Refusal.both (position named.neHead) (outcomes (map position named.neTail))))
 
 -- A refinement resolved: its base typed, and its predicate, if it states one, typed once over its checked value (each
 -- term reading anything else refused GZ0212 at its node, naming what it reads).

@@ -103,6 +103,10 @@ CREATE VIEW "__grizzle__Documents".call_gate WITH (security_barrier = true) AS S
 GRANT USAGE ON SCHEMA "__grizzle__Documents" TO "l__Documents__library";
 GRANT SELECT (n) ON TABLE "__grizzle__Documents".cache_probe TO "l__Documents__library";
 GRANT SELECT ON TABLE "__grizzle__Documents".call_gate TO "l__Documents__library";
+CREATE FUNCTION "__grizzle__Documents".utf8_bytes(x__0 text) RETURNS bytea LANGUAGE sql IMMUTABLE SECURITY INVOKER AS E'SELECT pg_catalog.convert_to($1, E''UTF8'')';
+REVOKE ALL ON FUNCTION "__grizzle__Documents".utf8_bytes(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__Documents".utf8_bytes(text) TO "w__Documents__librarian";
+GRANT USAGE ON SCHEMA "__grizzle__Documents" TO "w__Documents__librarian";
 CREATE SCHEMA "Documents";
 CREATE DOMAIN "Documents"."DocumentRoot" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0, 1, 2]::int2[]));
 CREATE DOMAIN "Documents"."DocumentId" AS text NOT NULL CONSTRAINT "bytes__check" CHECK (pg_catalog.octet_length(VALUE) <= 512) CONSTRAINT "nfc__check" CHECK (VALUE IS NFC NORMALIZED);

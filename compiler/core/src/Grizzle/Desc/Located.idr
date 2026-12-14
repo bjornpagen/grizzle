@@ -1404,6 +1404,7 @@ export Encoded SideDesc where encoding = encodeOut encodeKnot (SObj sideObj)
 export Encoded SlotsDesc where encoding = encodeOut encodeKnot (SObj slotsObj)
 export Encoded ConstraintRuleDesc where encoding x = encodeChoice encodeKnot (Sum constraintRuleArms) (constraintRuleFrom x)
 export Encoded ConstraintDesc where encoding = encodeOut encodeKnot (SObj constraintObj)
+export Encoded Locking where encoding x = encodeChoice encodeKnot (Sum lockingArms) (lockingFrom x)
 export Encoded RetentionDesc where encoding x = encodeChoice encodeKnot (Sum retentionArms) (retentionFrom x)
 export Encoded LockGroupDesc where encoding = encodeOut encodeKnot (SObj lockGroupObj)
 export Encoded FnReturnsDesc where encoding x = encodeChoice encodeKnot (Sum returnsArms) (returnsFrom x)
@@ -2134,6 +2135,10 @@ constraintRuleAt : {c : ConstraintDesc} -> At c -> At c.rule
 constraintRuleAt {c = MkConstraint n d r} = shapeStep constraintObj.shape
   (Here [d, n, r])
   (InRecord $ MThere $ MThere MHere)
+
+export
+lockingBulkBy : {b : NonEmpty Name} -> At (LockingBulk b) -> At b
+lockingBulkBy = shapeStep (Sum lockingArms) (There (Here [b])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 retentionErasableBy : {i, b : Name} -> At (RetentionErasable i b) -> At b

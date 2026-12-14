@@ -171,6 +171,58 @@ objRefs (DbRlsEnable t)     = [OnObject (typeRelKey t)]
 objRefs (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ r cl)) = OnObject (typeRelKey t) :: OnObject (roleKey (roleIdent r)) :: clausesRefs cl []
 objRefs (DbPublicRevoke _ _) = []
 
+-- What a PL/pgSQL write function's body runs (its gates, split reads, lock statement's key queries, statements,
+-- checks and result), every statement walked: PostgreSQL resolves none of it at CREATE (PL/pgSQL plans a statement at
+-- its first run), so these are no creation dependencies, but they are what the function's owner must reach.
+writeBodyRefs : FnSpec ev -> Acc
+writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
+  exprsList b.gates (fillsRefs b.before (locksRefs b.lock.keys (stmtsRefs b.statements (checksRefs b.checks (resultRefs' b.result acc)))))
+  where
+    exprsList : List (SqlExpr ar NotNull) -> Acc
+    exprsList [] a = a
+    exprsList (e :: es) a = exprRefs e (exprsList es a)
+    fillsRefs : List (SplitFill ev' ar) -> Acc
+    fillsRefs [] a = a
+    fillsRefs (f :: fs) a = selectRefs f.query (fillsRefs fs a)
+    locksRefs : List LockKey -> Acc
+    locksRefs [] a = a
+    locksRefs (k :: ks) a = selectRefs k.keys (locksRefs ks a)
+    checkRefs' : CheckSpec ev' ar -> Acc
+    checkRefs' c a = selectRefs c.violation a
+    checksRefs : List (CheckSpec ev' ar) -> Acc
+    checksRefs [] a = a
+    checksRefs (c :: cs) a = checkRefs' c (checksRefs cs a)
+    nativesRefs : List (NativeRefusal ev' ar) -> Acc
+    nativesRefs [] a = a
+    nativesRefs (n :: ns) a = selectRefs n.probe (nativesRefs ns a)
+    mutual
+      stmtRefs : PlStmt ev' ar -> Acc
+      stmtRefs (PlRun body _ _) a = sqlBodyRefs body a
+      stmtRefs (PlUpdateOldNew u _ _ _ _ _) a = sqlBodyRefs (BodyUpdate u) a
+      stmtRefs (PlAssign _ e) a = exprRefs e a
+      stmtRefs (PlNative body _ _ rs) a = sqlBodyRefs body (nativesRefs (forget rs) a)
+      stmtRefs (PlCheck c) a = checkRefs' c a
+      stmtRefs (PlKeyed body _ _ _ _) a = sqlBodyRefs body a
+      stmtRefs (PlFill f) a = selectRefs f.query a
+      stmtRefs (PlLoop (h ::: hs) e t) a = stmtRefs h (stmtsRefs hs (exprRefs e.test (stmtsRefs t a)))
+      stmtsRefs : List (PlStmt ev' ar) -> Acc
+      stmtsRefs [] a = a
+      stmtsRefs (x :: xs) a = stmtRefs x (stmtsRefs xs a)
+    resultRefs' : PlResult ev' ar -> Acc
+    resultRefs' (ReturnsValue e _) a = exprRefs e a
+    resultRefs' (ReturnsTable _ q _) a = selectRefs q a
+    resultRefs' _ a = a
+
+||| The installed functions a generated function's body calls: for a SQL function its source's references (Ddl.Graph's
+||| sourceRefs, which CREATE resolves), for a write function every statement its PL/pgSQL body runs. What its owner
+||| must hold EXECUTE on, and the internals helpers among them are what the installation must install
+||| (Lower.Program's helperObjects).
+export
+calledFunctions : DbObject ev -> List ObjKey
+calledFunctions (DbFunction f) = objectRefs (sourceRefs (fnSource f) [])
+calledFunctions (DbWriteFunction w) = objectRefs (writeBodyRefs (writeSpec w) [])
+calledFunctions _ = []
+
 ||| The objects that must exist before this one is created: what CREATE resolves at creation time (types, the
 ||| relations and functions its expressions, view, SQL body, foreign key, index or policy name, roles named as owner,
 ||| grantee, member or caller). A function calling itself names itself; Ddl.Plan drops such a self-edge.

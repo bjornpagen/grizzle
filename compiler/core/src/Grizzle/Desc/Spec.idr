@@ -399,20 +399,6 @@ firstInsertWords =
        FirstInsertAny => Refl
     )
 
-||| Locking's words.
-public export
-lockingWords : Words Locking
-lockingWords =
-  MkWords (descTs "Locking" []) (descTsName "lockingKinds") [LockingKeyed, LockingBulk]
-    (\x => case x of
-       LockingKeyed => "keyed"
-       LockingBulk => "bulk"
-    )
-    (\x => case x of
-       LockingKeyed => Refl
-       LockingBulk => Refl
-    )
-
 ||| Language's words.
 public export
 languageWords : Words Language
@@ -1764,6 +1750,13 @@ lockGroupTs = descTs "LockGroup"
   , "relation is mutable only within one (WriteMode `mutable`)." ]
 
 public export
+lockingTs : DescTsDecl
+lockingTs = descTs "Locking"
+  [ "How a lock group's writers lock it: `keyed`, one lock per key a write holds; `bulk`, one lock per value of its grain"
+  , "`by` (a non-empty set of the group key's attributes), which a batch write takes exclusively in place of its rows' keys"
+  , "and a write of single keys takes shared beside each key's own." ]
+
+public export
 retentionTs : DescTsDecl
 retentionTs = descTs "Retention"
   [ "Whether a lock group's rows are ever erased: kept for ever, or erasable at a key of the group by its one generated"
@@ -2591,10 +2584,28 @@ retentionCovers RetentionKept = Refl
 retentionCovers (RetentionErasable _ _) = Refl
 
 public export
+lockingArms : Arms Outer Locking [[], [NonEmpty Name]]
+lockingArms = ACons (arm "keyed" (kind none) (\[] => LockingKeyed))
+            $ ALast (arm "bulk" (member "by" (seq1 nameS) $ kind none) (\[b] => LockingBulk b))
+
+public export
+lockingFrom : Locking -> Choice [[], [NonEmpty Name]]
+lockingFrom LockingKeyed = Here []
+lockingFrom (LockingBulk b) = There (Here [b])
+
+0 lockingInj : (c : Choice [[], [NonEmpty Name]]) -> lockingFrom (injectArms lockingArms c) = c
+lockingInj (Here []) = Refl
+lockingInj (There (Here [_])) = Refl
+
+0 lockingCovers : (x : Locking) -> injectArms lockingArms (lockingFrom x) = x
+lockingCovers LockingKeyed = Refl
+lockingCovers (LockingBulk _) = Refl
+
+public export
 lockGroupObj : Obj LockGroupDesc
 lockGroupObj =
   recordObj lockGroupTs (member "firstInsert" (word firstInsertWords) $ member "key" (seq1 (knot KAttribute)) $
-             member "locking" (word lockingWords) $ member "name" nameS $
+             member "locking" (obj (sumObj lockingTs lockingArms lockingFrom lockingInj lockingCovers Refl)) $ member "name" nameS $
              member "retention" (obj (sumObj retentionTs retentionArms retentionFrom retentionInj retentionCovers Refl)) none)
     (\[f, k, l, n, r] => MkLockGroup n k f l r) (\(MkLockGroup n k f l r) => [f, k, l, n, r]) (\[_, _, _, _, _] => Refl)
     (\(MkLockGroup _ _ _ _ _) => Refl) Refl

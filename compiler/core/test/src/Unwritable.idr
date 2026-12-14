@@ -173,3 +173,14 @@ pairSteps FZ (FS FZ) = \[a, b] => pairSecond {a} {b}
 failing "pairStepsMissing is not covering"
   0 pairStepsMissing : Exhaustive Unwritable.pairShape
   pairStepsMissing FZ FZ = \[a, b] => pairFirst {a} {b}
+
+-- Control: a bulk group's locking names its grain.
+grainedBulk : Name -> Locking
+grainedBulk kind = LockingBulk (MkNonEmpty kind [])
+
+-- bug B42 (control grainedBulk): `bulk` was a bare word the lock planner never read, so a bulk group's batch
+-- write locked one key per row (~850,000 for QTI's itemsMetadataWrite, past the shared lock table): a bulk group's
+-- locking is only ever written with its grain.
+failing "Mismatch between: NonEmpty Name -> Locking and Locking"
+  bareBulk : Locking
+  bareBulk = LockingBulk

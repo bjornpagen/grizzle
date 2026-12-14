@@ -1202,3 +1202,49 @@ if required "$g/shop.ddl.sql"; then
 	listed_equal "a write whose maintenance failed"
 	echo "pg19-qti: a failing maintenance aborts its write, its SQLSTATE kept, no row in its message"
 fi
+# A bulk lock group (lane N-BULKLOCK; fixture bulk.desc, QTI's TimebackKey: keyed by (identifier text, kind), bulk by
+# kind). patchMany, a batch put, holds one advisory lock per kind it writes, exclusive, whatever its row count; patchOne,
+# a put of one key, holds its kind's lock shared and its (identifier, kind) lock exclusive. Its first call is a text
+# key's lock id: the internals helper utf8_bytes is installed and its owner reaches it (USAGE and EXECUTE).
+g="$here/golden/bulk"
+if required "$g/bulk.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install bulk "$g/bulk.ddl.sql"
+	many=$(grep -o 'w__[a-z0-9]*(\$1::bytea\[\]' "$g/bulk.statements.sql" | sed 's/(.*//')
+	one=$(grep -o 'w__[a-z0-9]*(\$1::bytea,' "$g/bulk.statements.sql" | sed 's/(.*//')
+	as="LOAD 'pg_plan_advice'; SET ROLE \"l__Bulk__app\"; SET ROLE \"r__Bulk__patcher\"; SET grizzle_r.claims = '{}';"
+	callOne() { echo "SELECT \"__grizzle__Bulk\".$one(pg_catalog.sha256('$1'::bytea), '$1', $2::int2);"; }
+	out=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c "$as $(callOne first 0)" 2>&1) \
+		|| { printf 'pg19-qti: a text-keyed group'"'"'s first call failed:\n%s\n' "$out" >&2; exit 1; }
+	echo "pg19-qti: a text-keyed lock group's first call takes its lock (utf8_bytes installed, its owner reaches it)"
+	rows=100000
+	race=$(mktemp -d)
+	coproc A { psql -X -q -A -t -d "$d" -v VERBOSITY=verbose >"$race/A" 2>&1; }
+	echo "BEGIN; $as SELECT \"__grizzle__Bulk\".$many(ARRAY(SELECT pg_catalog.sha256(i::text::bytea) FROM generate_series(1, $rows) AS i), ARRAY(SELECT 'k' || i FROM generate_series(1, $rows) AS i), ARRAY(SELECT (i % 2)::int2 FROM generate_series(1, $rows) AS i)); RESET ROLE; SELECT 'A holds ' || count(*) FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory';" >&"${A[1]}"
+	for _ in $(seq 600); do grep -q "A holds" "$race/A" && break; grep -q ERROR "$race/A" && break; sleep 0.1; done
+	held=$(sed -n 's/^A holds //p' "$race/A")
+	if [ "$held" != 2 ]; then
+		echo '\q' >&"${A[1]}"; wait
+		printf 'pg19-qti: a %s-row batch of two kinds holds %s advisory locks, not 2:\n%s\n' "$rows" "${held:-no}" "$(cat "$race/A")" >&2; exit 1
+	fi
+	# a key of a kind the batch holds waits (lock_timeout: 55P03); a key of a kind it does not hold does not
+	waits=$(psql -X -q -A -t -d "$d" -v VERBOSITY=verbose -c "SET lock_timeout = '2s'; $as $(callOne waits 0)" 2>&1 || true)
+	free=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c "SET lock_timeout = '2s'; $as $(callOne free 2)" 2>&1) || free="ERROR $free"
+	echo "COMMIT;" >&"${A[1]}"; echo '\q' >&"${A[1]}"; wait
+	grep -q "ERROR:  55P03" <<<"$waits" || { printf 'pg19-qti: a key of a kind a batch holds did not wait on it:\n%s\n' "$waits" >&2; exit 1; }
+	grep -q "ERROR" <<<"$free" && { printf 'pg19-qti: a key of a kind no batch holds waited:\n%s\n' "$free" >&2; exit 1; }
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Bulk\".\"TimebackKey\"")" = $((rows + 2)) ] \
+		|| { echo "pg19-qti: the batch did not write its $rows keys" >&2; exit 1; }
+	# two keys of one kind: neither waits on the other (the kind's lock is shared between them)
+	coproc B { psql -X -q -A -t -d "$d" >"$race/B" 2>&1; }
+	echo "BEGIN; $as $(callOne x 0) SELECT 'B holds';" >&"${B[1]}"
+	for _ in $(seq 100); do grep -q "B holds" "$race/B" && break; sleep 0.1; done
+	other=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c "SET lock_timeout = '2s'; $as $(callOne y 0)" 2>&1) || other="ERROR $other"
+	same=$(psql -X -q -A -t -d "$d" -v VERBOSITY=verbose -c "SET lock_timeout = '2s'; $as $(callOne x 0)" 2>&1 || true)
+	echo "COMMIT;" >&"${B[1]}"; echo '\q' >&"${B[1]}"; wait
+	grep -q "B holds" "$race/B" || { printf 'pg19-qti: the first key'"'"'s put did not hold:\n%s\n' "$(cat "$race/B")" >&2; exit 1; }
+	grep -q "ERROR" <<<"$other" && { printf 'pg19-qti: a key waited on another key of its kind:\n%s\n' "$other" >&2; exit 1; }
+	grep -q "ERROR:  55P03" <<<"$same" || { printf 'pg19-qti: a key did not wait on its own key held:\n%s\n' "$same" >&2; exit 1; }
+	rm -r "$race"
+	echo "pg19-qti: a $rows-row bulk batch of two kinds holds 2 advisory locks; a key of a held kind waits, of another kind does not; two keys of one kind do not wait on each other, one key on itself does"
+fi

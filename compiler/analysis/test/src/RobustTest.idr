@@ -99,6 +99,7 @@ record Outcome where
 groupName : GroupId -> String
 groupName (Declared q) = q.name
 groupName (ConstraintKey c) = (constraintPath c).declName.name
+groupName (GrainOf q _) = q.name ++ "/grain"
 
 showTarget : LockTarget -> String
 showTarget (GroupAt g k) = "group " ++ groupName g ++ "[" ++ show (length (neToList k.keyTys)) ++ "]"
@@ -548,6 +549,56 @@ auditCases =
   ++ expectAcross "audit: N.f beside N+1.g conflicts after N+1 added _a0 (was a false admit)" genN genN1 False
   ++ expectAcross "audit: N.h beside N+1.g runs together after N+1 added _a0 (was a false refusal)" genNh genN1 True
 
+||| A bulk group's two writers (QTI's itemsMetadataWrite and a single key's patch): `item` keyed by (id, kind) under
+||| group `meta`, bulk by `kind`. Each reads its rows and then updates them (a write skew each, against itself and the
+||| other). The batch writer binds the grain alone (its keys are its rows'); the single key's writer binds its key and
+||| the grain. The plan: the batch writer holds the grain exclusively, the single key's writer the grain shared and its
+||| key exclusively, so two batches and a batch beside a key serialize on the grain, two keys on their keys alone.
+grainAt : KeyTerm SpellInt8 -> Access -> Access
+grainAt t a = { binds $= (MkGroupBinding (GrainOf (grp "meta") (FiniteGrain 3)) (MkGroupKey (MkNonEmpty SpellInt8 []) (t :& KNil)) ::) } a
+
+metaKeyAt : Access -> Access
+metaKeyAt a = { binds $= (MkGroupBinding (Declared (grp "meta")) (MkGroupKey (MkNonEmpty SpellInt8 [SpellInt8]) (KeyParam "id" :& KeyParam "kind" :& KNil)) ::) } a
+
+singleKey : Access -> Access
+singleKey a = metaKeyAt (grainAt (KeyParam "kind") a)
+
+batchRows : Access -> Access
+batchRows = grainAt (KeyBatchField "items" "kind")
+
+bulkGroup : Catalogue
+bulkGroup = MkCatalogue
+  [ writer "patchOne" (stmt (singleKey (acc "item" (PredSel v v))) [])
+      [stmt (singleKey (acc "item" (KeyUpd OneRow NonKeyColumns noAttrs v))) []]
+  , writer "patchMany" (stmt (batchRows (acc "item" (PredSel v v))) [])
+      [stmt (batchRows (acc "item" (KeyUpd KeyOrder NonKeyColumns noAttrs v))) []]
+  ] []
+
+||| The modes the bulk group's plan holds: the single key's writer the grain shared and its key exclusively, the batch
+||| writer the grain exclusively.
+bulkModes : List Outcome
+bulkModes = planned bulkGroup k "bulk group"
+  where
+    k : RobustPlan bulkGroup -> List Outcome
+    k rp =
+      let got = planLocksHeld rp.plan
+          want = [(0, "group meta/grain[1]/shared"), (0, "group meta[2]/exclusive"), (1, "group meta/grain[1]/exclusive")]
+          shown = map (\(p, x) => (p, showTarget x.target ++ "/" ++ showMode x.heldMode)) got
+       in [MkOutcome "bulk group: modes" (andB (length want == length shown) (all (\w => elem w shown) want)) (showLocks got)]
+
+||| A plan where the batch writer holds the grain shared beside the single key's writer's shared grain is refused: a
+||| bulk writer and a keyed writer of one group must conflict on the grain.
+bulkUnserialized : List Outcome
+bulkUnserialized =
+  let grainLock = \t => GroupAt (GrainOf (grp "meta") (FiniteGrain 3)) (MkGroupKey (MkNonEmpty SpellInt8 []) (t :& KNil))
+      held = insertMap 1 [MkHeld (grainLock (KeyBatchField "items" "kind")) SharedLock]
+               (insertMap 0 [ MkHeld (grainLock (KeyParam "kind")) SharedLock
+                            , MkHeld (GroupAt (Declared (grp "meta")) (MkGroupKey (MkNonEmpty SpellInt8 [SpellInt8]) (KeyParam "id" :& KeyParam "kind" :& KNil))) ExclusiveLock ]
+                  emptyMap)
+      got = checkPlan bulkGroup (planOf (MkHoldings held) emptyMap)
+      ok = case got of { NotRobust _ => True; _ => False }
+   in [MkOutcome "bulk group: a batch writer sharing the grain with a keyed writer is refused" ok (checkName got)]
+
 cases : List Outcome
 cases =
   expectPlan "counter" counter []
@@ -600,6 +651,10 @@ cases =
   ++ expectAcross "same generation" oldGeneration oldGeneration True
   ++ auditCases
   ++ recordedCases
+  ++ expectPlan "bulk group" bulkGroup [(0, "group meta/grain[1]"), (0, "group meta[2]"), (1, "group meta/grain[1]")]
+  ++ expectUnlockedRefused "bulk group" bulkGroup
+  ++ bulkModes
+  ++ bulkUnserialized
 
 -- The planner's budget ----------------------------------------------------------------------------------------
 

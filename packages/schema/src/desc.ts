@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 40
+export const descVersion = 41
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -1147,8 +1147,14 @@ export interface LockGroup {
 export const firstInserts = ["writeOnce", "any"] as const
 export type FirstInsert = (typeof firstInserts)[number]
 
-export const lockingKinds = ["keyed", "bulk"] as const
-export type Locking = (typeof lockingKinds)[number]
+/**
+ * How a lock group's writers lock it: `keyed`, one lock per key a write holds; `bulk`, one lock per value of its grain
+ * `by` (a non-empty set of the group key's attributes), which a batch write takes exclusively in place of its rows' keys
+ * and a write of single keys takes shared beside each key's own.
+ */
+export type Locking =
+	| { readonly kind: "keyed" }
+	| { readonly kind: "bulk"; readonly by: NonEmpty<string> }
 
 /**
  * Whether a lock group's rows are ever erased: kept for ever, or erasable at a key of the group by its one generated

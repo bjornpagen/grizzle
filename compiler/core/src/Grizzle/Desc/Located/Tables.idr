@@ -48,6 +48,7 @@ data Outer
   | OSlots
   | OConstraintRule
   | OConstraint
+  | OLocking
   | ORetention
   | OLockGroup
   | OFnReturns
@@ -152,6 +153,7 @@ OuterTy OSide = SideDesc
 OuterTy OSlots = SlotsDesc
 OuterTy OConstraintRule = ConstraintRuleDesc
 OuterTy OConstraint = ConstraintDesc
+OuterTy OLocking = Locking
 OuterTy ORetention = RetentionDesc
 OuterTy OLockGroup = LockGroupDesc
 OuterTy OFnReturns = FnReturnsDesc
@@ -256,6 +258,7 @@ OuterArms OSide = sideObj.arms
 OuterArms OSlots = slotsObj.arms
 OuterArms OConstraintRule = ConstraintRuleArms
 OuterArms OConstraint = constraintObj.arms
+OuterArms OLocking = [[], [NonEmpty Name]]
 OuterArms ORetention = [[], [Name, Name]]
 OuterArms OLockGroup = lockGroupObj.arms
 OuterArms OFnReturns = [[TypeDesc], [NonEmpty AttributeDesc, PositiveInt]]
@@ -360,6 +363,7 @@ outerShape OSide = sideObj.shape
 outerShape OSlots = slotsObj.shape
 outerShape OConstraintRule = Sum constraintRuleArms
 outerShape OConstraint = constraintObj.shape
+outerShape OLocking = Sum lockingArms
 outerShape ORetention = Sum retentionArms
 outerShape OLockGroup = lockGroupObj.shape
 outerShape OFnReturns = Sum returnsArms
@@ -743,6 +747,7 @@ outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))) (FS F
 outerSteps OConstraint FZ FZ = \[d, n, r] => constraintDisclosure {c = MkConstraint n d r}
 outerSteps OConstraint FZ (FS FZ) = \[d, n, r] => constraintName {c = MkConstraint n d r}
 outerSteps OConstraint FZ (FS (FS FZ)) = \[d, n, r] => constraintRuleAt {c = MkConstraint n d r}
+outerSteps OLocking (FS FZ) FZ = \[b] => lockingBulkBy {b}
 outerSteps ORetention (FS FZ) FZ = \[b, i] => retentionErasableBy {b} {i}
 outerSteps ORetention (FS FZ) (FS FZ) = \[b, i] => retentionErasableIdentity {b} {i}
 outerSteps OLockGroup FZ FZ = \[f, k, l, n, r] => lockGroupFirstInsert {g = MkLockGroup n k f l r}
@@ -1067,6 +1072,7 @@ outerSteps OScopeThrough FZ FZ impossible
 outerSteps OPositionOrder FZ FZ impossible
 outerSteps OPrecondition FZ FZ impossible
 outerSteps OPremise (FS FZ) FZ impossible
+outerSteps OLocking FZ FZ impossible
 outerSteps ORetention FZ FZ impossible
 outerSteps ORootSource FZ FZ impossible
 outerSteps OSequenceWriting FZ FZ impossible
@@ -1108,8 +1114,9 @@ outerReach OSide = ((), ((OTerm ** Refl), ((), ())))
 outerReach OSlots = ((), ((), ()))
 outerReach OConstraintRule = (((OSide ** Refl), ()), (((OSide ** Refl), ((OSide ** Refl), ())), (((), ((), ())), (((), ()), (((), ()), (((), ((), ((OSequenceWriting ** Refl), ()))), (((OSide ** Refl), ((OSlots ** Refl), ((OSequenceWriting ** Refl), ()))), (((OSide ** Refl), ((), ((OSlots ** Refl), ((OSequenceWriting ** Refl), ())))), (((OSide ** Refl), ((), ((), ((OSide ** Refl), ())))), ((OSide ** Refl), ((OSlots ** Refl), ())))))))))))
 outerReach OConstraint = ((), ((), ((OConstraintRule ** Refl), ())))
+outerReach OLocking = ((), ((), ()))
 outerReach ORetention = ((), ((), ((), ())))
-outerReach OLockGroup = ((), ((), ((), ((), ((ORetention ** Refl), ())))))
+outerReach OLockGroup = ((), ((), ((OLocking ** Refl), ((), ((ORetention ** Refl), ())))))
 outerReach OFnReturns = (((), ()), ((), ((), ())))
 outerReach OFn = ((), ((), ((), ((), ((OFnReturns ** Refl), ((), ()))))))
 outerReach OTuples = (((), ()), (((), ()), ((), ())))

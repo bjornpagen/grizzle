@@ -106,6 +106,7 @@ GRANT SELECT ON TABLE "__grizzle__TimebackLists".call_gate TO "l__TimebackLists_
 CREATE FUNCTION "__grizzle__TimebackLists".utf8_bytes(x__0 text) RETURNS bytea LANGUAGE sql IMMUTABLE SECURITY INVOKER AS E'SELECT pg_catalog.convert_to($1, E''UTF8'')';
 REVOKE ALL ON FUNCTION "__grizzle__TimebackLists".utf8_bytes(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__TimebackLists".utf8_bytes(text) TO "w__TimebackLists__timeback_loader_app_loader";
+GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "w__TimebackLists__timeback_loader_app_loader";
 CREATE SCHEMA "TimebackStored";
 CREATE SCHEMA "TimebackLists";
 CREATE DOMAIN "TimebackStored"."MediaAbsentStatus" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0, 1, 2, 3, 4, 5, 6, 7]::int2[]));

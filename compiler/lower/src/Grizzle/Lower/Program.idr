@@ -1044,12 +1044,13 @@ typeOfSpelling e t = case t of
 
 ||| A write function's signature as its lock statement reads it (Lower.Locks): each input by name, a scalar its `p_k`,
 ||| a relation input its field arrays, each its `p_k`, in its heading's order; a refinement type its checked base (a
-||| lock key over a refinement-typed column frames its base's value); and the split reads filled before the lock
-||| statement, each its columns' locals. No claim is lowered yet: a lock key reading one is an internal error at the
-||| lock statement, never a weaker lock.
+||| lock key over a refinement-typed column frames its base's value); every claim a principal holds, by its member, its
+||| writer accessor (Ddl.Claims, the one a write function's owner executes) and its base type, so a lock key a claim
+||| pins (a learner's put whose child is the caller's `sub`) reads the claim's value; and the split reads filled before
+||| the lock statement, each its columns' locals.
 signatureOf : (cs : CheckedSchema) -> SqlNames -> List (Fin n, SentParam (rosterOf (envOf cs))) -> List (Nat, List1 (Attribute (rosterOf (envOf cs)), SqlIdent)) -> Outcome (Signature (rosterOf (envOf cs)))
 signatureOf cs ns ps reads =
-  mapOutcome (\ins => MkSignature ins [] (\d => refinementBaseTy cs (MkDecl d)) (typeOfSpelling (envOf cs)) (typeResolver cs).sumLayout
+  mapOutcome (\ins => MkSignature ins (nubBy (\a, b => fst a == fst b) (map (\(c, _) => (claimMember c, (accessorName ns.root WriterClaims c, claimBase c))) (heldBy cs))) (\d => refinementBaseTy cs (MkDecl d)) (typeOfSpelling (envOf cs)) (typeResolver cs).sumLayout
                          (spellerOf (rosterNames (envOf cs))) ns reads)
     (traverseO one (runsOf ps))
   where
@@ -1591,27 +1592,30 @@ writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer o
     writer _ = []
 
 ||| The installation's helpers, each defined one (Scalar.Helpers' helperDefinition) minted once in its internals schema
-||| (Ddl.Function.mintHelper), in Name's order of the helpers: every one a computed term's functions call, EXECUTE
-||| to the writer roles of every relation whose computed term calls it (`authority`'s INSERT and UPDATE grants name
-||| them); and every one a psql entry of the `surface` calls (a released relation's planned read, run as the reader
-||| owner), EXECUTE to the reader owner, with its USAGE on the internals schema. Every helper is defined
-||| (helperDefinition is total).
+||| (Ddl.Function.mintHelper), in Name's order of the helpers, read off what calls it: a computed term's functions
+||| (EXECUTE to the writer roles of every relation whose computed term calls it, `authority`'s INSERT and UPDATE grants
+||| naming them), and every generated function whose body calls it (Ddl.Graph's calledFunctions: a write function's
+||| every statement, its lock statement's key queries among them, EXECUTE to its owner; a psql entry of the `surface`,
+||| EXECUTE to the reader owner). Every owner granted EXECUTE on a helper holds USAGE on the internals schema that holds
+||| it. Every helper is defined (helperDefinition is total).
 helperObjects : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> RootName -> (authority : List (DbObject ev))
-             -> (surface : List (DbObject ev)) -> List (DbObject ev)
-helperObjects cs render root authority surface =
+             -> (surface : List (DbObject ev)) -> (functions : List (DbObject ev)) -> List (DbObject ev)
+helperObjects cs render root authority surface functions =
   let rels = map (\r => (computedFns cs r, writersOf (render.catTable (declName (envOf cs) r)) authority)) (declarations (envOf cs) KRelation)
-      callers = \h => nubBy (\a, b => roleIdent a == roleIdent b)
-                        (concatMap (\(fs, ws) => if elem h (concatMap fnHelpers fs) then ws else []) rels)
-      computed = concatMap fnHelpers (concatMap fst rels)
       name = \h => spellIn (InternalsSchema root) (Fixed (FixedHelper h))
-      surfaced = \h => any (\o => elem (fnKey (name h)) (objDeps o)) surface
+      calls = \h, o => elem (fnKey (name h)) (calledFunctions o)
+      owners = \h => concatMap (\o => case o of { DbWriteFunction w => if calls h o then [writeOwnerRef w] else []; _ => [] }) functions
+      callers = \h => nubBy (\a, b => roleIdent a == roleIdent b)
+                        (concatMap (\(fs, ws) => if elem h (concatMap fnHelpers fs) then ws else []) rels ++ owners h)
+      computed = concatMap fnHelpers (concatMap fst rels)
+      surfaced = \h => any (calls h) surface
       readers = \h => if surfaced h then [readerOwnerRef root] else []
-      helpers = concatMap (\h => if elem h computed || surfaced h
-                     then [DbFunction (mintHelper (name h) (helperDefinition h) (callers h) (readers h))]
-                     else [])
-            allHelpers in
+      installed = filter (\h => elem h computed || surfaced h || not (isNil (owners h))) allHelpers
+      helpers = map (\h => DbFunction (mintHelper (name h) (helperDefinition h) (callers h) (readers h))) installed
+      writerUsage = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w))
+                      (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap owners installed)) in
   -- the reader owner reaches a helper it executes through USAGE on the internals schema that holds it
-  helpers ++ (if any surfaced allHelpers
+  helpers ++ writerUsage ++ (if any surfaced allHelpers
                 then [DbGrant ReaderOwnerRole (GrantUsage (spell (InternalsSchema root)) (readerOwnerRef root))]
                 else [])
 
@@ -1672,7 +1676,7 @@ objectsOf ls views privileges schema render installer advice released ps =
   andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
   andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained) (\maintenance =>
-  Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface)
+  Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions))
           schema clocks claims authority maintenance (surface ++ tools) ps.functions))))))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and

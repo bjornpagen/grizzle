@@ -106,11 +106,13 @@ framedBytes b = concatBytes (be32 (cast (byteLen b))) b
 groupFrame : LockGroupRef -> (String, List String)
 groupFrame (KeyedGroup (Declared (MkQualName (MkSchemaName s) n))) = ("group", [s, n])
 groupFrame (KeyedGroup (ConstraintKey c)) = ("constraint", [constraintId c])
+groupFrame (KeyedGroup (GrainOf (MkQualName (MkSchemaName s) n) _)) = ("grain", [s, n])
 groupFrame (WholeRelation (MkRelRef (MkQualName (MkSchemaName s) n))) = ("relation", [s, n])
 
 ||| The 32-byte tag of a lock group: SHA-256 of a domain-separated frame of what it locks (a declared lock group's
-||| qualified name, a constraint's key by the constraint's id, or a whole relation's name), the kind framed first, so
-||| two lock groups never share a tag.
+||| qualified name, a constraint's key by the constraint's id, a bulk group's grain by the group's name, or a whole
+||| relation's name), the kind framed first, so two lock groups never share a tag (a group's grain and its key lock two
+||| ids, so a writer of single keys holds both).
 export
 groupTag : LockGroupRef -> Digest
 groupTag ref =
@@ -133,6 +135,7 @@ lockIce ref fault = MkIce InLowerLocks (fault (groupSubject ref))
     groupSubject : LockGroupRef -> Subject
     groupSubject (KeyedGroup (Declared q)) = SubjectDecl (MkDeclPath DeclLockGroup q)
     groupSubject (KeyedGroup (ConstraintKey _)) = WholeInstallation
+    groupSubject (KeyedGroup (GrainOf q _)) = SubjectDecl (MkDeclPath DeclLockGroup q)
     groupSubject (WholeRelation (MkRelRef q)) = SubjectRelation q
 
 ||| A value's frame as a lock key holds it: Scalar.Sql's frameSql, the one frame every digest of a value reads (its

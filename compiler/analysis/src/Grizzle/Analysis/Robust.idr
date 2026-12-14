@@ -190,9 +190,10 @@ serializeRelation ctx r ns =
       BeforeLockPoint => []
       AfterLockPoint gs _ => map fst gs
 
-    -- an insert's key wait is serialized only by a group leading the relation's key (`RowOrder.keyWaitServes`)
+    -- an insert's key wait is serialized only by a group leading the relation's key, or a grain of one
+    -- (`RowOrder.keyWaitServes`)
     declaredOnly : AccessClass -> List GroupId
-    declaredOnly c = filter (\g => case g of { Declared _ => True; ConstraintKey _ => False }) (groupsOf c)
+    declaredOnly c = filter (\g => case g of { Declared _ => True; GrainOf _ _ => True; ConstraintKey _ => False }) (groupsOf c)
 
     commonGroup : (AccessClass -> List GroupId) -> List AccessClass -> Lookup GroupId
     commonGroup _ [] = Missing
@@ -421,9 +422,50 @@ withoutHeld : Nat -> Held -> Holdings -> Holdings
 withoutHeld p x h =
   MkHoldings (insertMap p (filter (\y => not (y.target == x.target)) (holdingsOf h p)) h.held)
 
+||| A writer of single keys of a bulk group never holds the group's grain exclusively: where every write a program's
+||| exclusive grain lock covers also binds the group at a key of one call (a bulk group offers its key only so,
+||| Analysis.Catalogue `bindingOf`), the program holds the grain shared and each of those keys exclusively instead.
+||| Every link the exclusive grain served stays served: against a batch writer (which holds the grain exclusively, the
+||| only group its writes bind) by the grain, and against another writer of single keys (which holds its keys
+||| exclusively by this same split) by the group at the key, which both writes bind. `checkPlan` proves the plan again.
+splitGrains : Context -> Holdings -> Holdings
+splitGrains ctx h = MkHoldings (foldl (\m, (p, xs) => insertMap p (splitAt p xs) m) emptyMap (mapToList h.held))
+  where
+    writesOf : Nat -> List Access
+    writesOf p = case lookupMap p ctx.effects of
+      Missing => []
+      Found es => map (\e => e.access) (filter (\e => opWrites e.access.op) es.effects)
+
+    -- the keys of one call each write under the grain lock binds its group at, or none where one binds no such key
+    singleKeys : Nat -> QualName -> GroupId -> GroupKey -> List GroupKey
+    singleKeys p q gid gk =
+      let ws = filter (\a => any (\b => andB (b.bindGroup == gid) (b.bindKey == gk)) a.binds) (writesOf p)
+          keyed = map (\a => [ b.bindKey | b <- a.binds, b.bindGroup == Declared q ]) ws
+       in if any isNil keyed then [] else concat keyed
+
+    expand : Nat -> Held -> List Held
+    expand p x = case (x.heldMode, x.target) of
+      (ExclusiveLock, GroupAt gid@(GrainOf q _) gk) => case singleKeys p q gid gk of
+        [] => [x]
+        ks => MkHeld x.target SharedLock :: map (\k => MkHeld (GroupAt (Declared q) k) ExclusiveLock) ks
+      _ => [x]
+
+    -- one lock once, in its strongest mode
+    place : List Held -> Held -> List Held
+    place acc y =
+      if any (\z => z.target == y.target) acc
+        then map (\z => if z.target == y.target
+                           then MkHeld z.target (if z.heldMode == ExclusiveLock then ExclusiveLock else y.heldMode)
+                           else z) acc
+        else acc ++ [y]
+
+    splitAt : Nat -> List Held -> List Held
+    splitAt p xs = foldl place [] (concatMap (expand p) xs)
+
 finish : Context -> Holdings -> LockPlan
-finish ctx h =
-  let edges = precedence ctx.lockers h
+finish ctx h0 =
+  let h = splitGrains ctx h0
+      edges = precedence ctx.lockers h
    in MkLockPlan h ctx.graph.lockPoints (rankTableOf h) (rowRanksOf edges)
 
 

@@ -8,6 +8,7 @@
 module Grizzle.Analysis.Catalogue
 
 import Data.List
+import Data.Fin
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.TypeSpelling
@@ -177,28 +178,48 @@ constraintId : ConstraintRef -> String
 constraintId (PrimaryKeyOf q) = "key " ++ q.schema.schemaText ++ "." ++ q.name
 constraintId (ConstraintDecl q) = "constraint " ++ q.schema.schemaText ++ "." ++ q.name
 
-||| A lock group taken at a key: a declared one (the rows under one key prefix, taken as one), or a constraint's
-||| own key (one lock per key value of a key or an inclusion dependency whose atoms lie in several declared
-||| groups: its writers and its probes meet at the value, not at a group).
+||| How many values a bulk group's grain takes: at most `values` (every grain attribute of a type of finitely many
+||| values: an enumeration's labels, a boolean's two), or unbounded, at most one a row.
+public export
+data GrainDomain : Type where
+  FiniteGrain : (values : Nat) -> GrainDomain
+  OpenGrain : GrainDomain
+
+export
+Eq GrainDomain where
+  FiniteGrain a == FiniteGrain b = a == b
+  OpenGrain == OpenGrain = True
+  _ == _ = False
+
+||| A lock group taken at a key: a declared one (the rows under one key prefix, taken as one), a constraint's own key
+||| (one lock per key value of a key or an inclusion dependency whose atoms lie in several declared groups: its
+||| writers and its probes meet at the value, not at a group), or a bulk group's grain (one lock per value of the
+||| grain's attributes, a projection of the group's key: a batch writer holds it exclusively in place of its rows' keys,
+||| a writer of single keys shared beside its key's own). Every row of a grain's instance lies in the instances of the
+||| group keys projecting to its value, so a grain's binding is a function of the group's.
 public export
 data GroupId : Type where
   Declared : (group : QualName) -> GroupId
   ConstraintKey : (constraint : ConstraintRef) -> GroupId
+  GrainOf : (group : QualName) -> (domain : GrainDomain) -> GroupId
 
 groupIdTag : GroupId -> Bits8
 groupIdTag (Declared _) = 0
 groupIdTag (ConstraintKey _) = 1
+groupIdTag (GrainOf _ _) = 2
 
 export
 Eq GroupId where
   Declared a == Declared b = a == b
   ConstraintKey a == ConstraintKey b = a == b
+  GrainOf a d == GrainOf b e = andB (a == b) (d == e)
   _ == _ = False
 
 export
 Ord GroupId where
   compare (Declared a) (Declared b) = compare a b
   compare (ConstraintKey a) (ConstraintKey b) = compare a b
+  compare (GrainOf a _) (GrainOf b _) = compare a b
   compare a b = compare (groupIdTag a) (groupIdTag b)
 
 ||| A lock group: one taken at a key, or a whole relation, whose lock has no key. Every access can be serialized
@@ -714,6 +735,11 @@ export
 groupIdJson : GroupId -> Json
 groupIdJson (Declared q) = tagged "declared" [("group", qualJson q)]
 groupIdJson (ConstraintKey c) = tagged "constraintKey" [("constraint", constraintJson c)]
+groupIdJson (GrainOf q d) = tagged "grain" [("domain", domainJson d), ("group", qualJson q)]
+  where
+    domainJson : GrainDomain -> Json
+    domainJson (FiniteGrain n) = tagged "finite" [("values", natJson n)]
+    domainJson OpenGrain = tagged "open" []
 
 export
 relJsonOf : RelRef -> Json
@@ -930,10 +956,18 @@ export
 readGroupId : Json -> Lookup GroupId
 readGroupId j = readThen (field "kind" Found j) pick
   where
+    readDomain : Json -> Lookup GrainDomain
+    readDomain d = readThen (field "kind" Found d) (\k => case k of
+      JString "finite" => mapLookup FiniteGrain (field "values" readNat d)
+      JString "open" => Found OpenGrain
+      _ => Missing)
+
     pick : Json -> Lookup GroupId
     pick (JString "declared") = mapLookup Declared (field "group" readQual j)
     pick (JString "constraintKey") = mapLookup ConstraintKey (field "constraint" readConstraint j)
+    pick (JString "grain") = readThen (field "group" readQual j) (\q => mapLookup (GrainOf q) (field "domain" readDomain j))
     pick _ = Missing
+
 
 export
 readRelOf : Json -> Lookup RelRef
@@ -1554,17 +1588,69 @@ parentBindings s keyings rows c = case c.op of
     one : (ConstraintRef, NonEmpty TypeSpelling, NonEmpty Nat) -> Outcome (List GroupBinding)
     one (ref, tys, cs) = mapOutcome (keyBinding ref) (keyAt s rows c tys cs)
 
+||| Whether a key's terms draw on rows (a batch input's or a split read's): its lock ids are one a row.
+export
+keyDrawsRows : GroupKey -> Bool
+keyDrawsRows k = any (\(_ ** t) => case t of { KeyBatchField _ _ => True; KeyFromRead _ _ => True; _ => False }) (keyTermsOf k.terms)
+
+||| A group key's grain: its terms at the grain's positions, in the grain's order; none where a position is past the
+||| key's end (Check.Catalogue's grain is positions of the group's key, which the key's terms follow one for one).
+export
+grainKey : GroupKey -> NonEmpty Nat -> Lookup GroupKey
+grainKey k (MkNonEmpty i is) =
+  let terms = keyTermsOf k.terms in
+  readThen (termAt terms i) (\(t ** x) =>
+    mapLookup (\rest => let (ts ** tup) = tupleOf rest in MkGroupKey (MkNonEmpty t ts) (x :& tup))
+      (traverseLookup (termAt terms) is))
+  where
+    tupleOf : List (u ** KeyTerm u) -> (ts ** KeyTuple ts)
+    tupleOf [] = ([] ** KNil)
+    tupleOf ((u ** y) :: more) = let (us ** tup) = tupleOf more in (u :: us ** y :& tup)
+
+    termAt : List (u ** KeyTerm u) -> Nat -> Lookup (u ** KeyTerm u)
+    termAt [] _ = Missing
+    termAt (y :: _) Z = Found y
+    termAt (_ :: ys) (S n) = termAt ys n
+
+    traverseLookup : (Nat -> Lookup b) -> List Nat -> Lookup (List b)
+    traverseLookup _ [] = Found []
+    traverseLookup f (n :: ns) = readThen (f n) (\y => mapLookup (y ::) (traverseLookup f ns))
+
+||| How many values a grain of these attribute types takes: the product of each type's, where every one has finitely
+||| many (an enumeration's labels, a boolean's two), else unbounded.
+export
+grainDomain : (s : CheckedSchema) -> NonEmpty (ScalarTy (rosterOf (envOf s))) -> GrainDomain
+grainDomain s tys = foldl times (FiniteGrain 1) (map values (neToList tys))
+  where
+    values : ScalarTy (rosterOf (envOf s)) -> GrainDomain
+    values TyBool = FiniteGrain 2
+    values (TyEnum d) = FiniteGrain (neLength (enumLabels (envOf s) (MkDecl d)))
+    values _ = OpenGrain
+    times : GrainDomain -> GrainDomain -> GrainDomain
+    times (FiniteGrain a) (FiniteGrain b) = FiniteGrain (a * b)
+    times _ _ = OpenGrain
+
 -- The lock group a change's rows lie in (its relation's checked definition: a mutable relation's group), bound at the
 -- terms the key columns leading with the group's key are written from: every row it touches lies in the group's
 -- instance at that key. A change no term binds wholly binds nothing.
 bindingOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> InputRows -> (c : Write.Change (rosterOf (envOf s)) ls) -> (r : Decl (envOf s) KRelation) -> Outcome (List GroupBinding)
 bindingOf s rows c r = case definition s r of
   BaseMutable g lead =>
-    mapOutcome (\k => case k of { Found key => [MkGroupBinding (Declared (declName (envOf s) g)) key]; Missing => [] })
-      (groupKeyOf s rows c r g lead)
+    andThen (groupKeyOf s rows c r g lead) (\k => case k of { Found key => bindingsAt g key; Missing => Done [] })
   BaseInsertOnly _ => Done []
   DerivedBody _ => Done []
   ImportedFrom _ => Done []
+  where
+    -- a keyed group binds its key; a bulk group binds its grain at the key's grain, and its key beside it only where
+    -- the key is one a call (its terms no row's): a key a batch's rows draw is never offered, so no plan locks a row
+    bindingsAt : Decl (envOf s) KLockGroup -> GroupKey -> Outcome (List GroupBinding)
+    bindingsAt g key = let e = lockGroupEntry s g in case e.locking of
+      ByKey => Done [MkGroupBinding (Declared (declName (envOf s) g)) key]
+      ByGrain grain => case grainKey key (neMap finToNat grain) of
+        Missing => Internal (MkIce InAnalysisCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+        Found gkey =>
+          let at = MkGroupBinding (GrainOf (declName (envOf s) g) (grainDomain s (neMap (\i => snd (grainAttributeAt e.key i)) grain))) gkey
+           in Done (if keyDrawsRows key then [at] else [MkGroupBinding (Declared (declName (envOf s) g)) key, at])
 
 ||| The write-once lock group a change founds keys of (its relation clocked under a group whose first insert is
 ||| writeOnce, v1's sealed unit), with its relation's lead columns (the group's key) and the key its rows are written

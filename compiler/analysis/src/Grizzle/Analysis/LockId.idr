@@ -141,7 +141,8 @@ Eq Source where
 
 ||| A program's lock footprint: its sources and, over them, the entries one call's transaction takes in the shared lock
 ||| table (Grizzle.LockTable.Footprint): its own entries (ownEntries), one a whole-relation take, one a key binding over
-||| no rows, and per row of each source one a key binding drawing on it. Each binding counts once a row although two
+||| no rows, the domain's size once for a bulk group's grain of finitely many values bound over rows, and per row of
+||| each source one a key binding drawing on it. Each binding counts once a row although two
 ||| may answer one id (the statement takes each id once), so the footprint bounds the entries from above.
 public export
 ProgramFootprint : Type
@@ -168,6 +169,12 @@ footprintOf rp ix = map close (foldlM add (ownEntries, []) (lockTakes rp ix))
     add : (Nat, List (Source, Nat)) -> LockTake -> Either LockGroupRef (Nat, List (Source, Nat))
     add (fixed, scaled) t = case t.target of
       RelationTake _ => Right (S fixed, scaled)
+      -- a grain of finitely many values takes at most that many ids over its rows, whatever their count (the
+      -- statement takes each id once): its row-drawn keys cost the domain once, its keys of one call one each
+      GroupTake g@(GrainOf _ (FiniteGrain n)) ks =>
+        let rowKeys = filter keyDrawsRows (neToList ks)
+            callKeys = filter (not . keyDrawsRows) (neToList ks)
+         in foldlM (addKey (KeyedGroup g)) (if isNil rowKeys then fixed else fixed + n, scaled) callKeys
       GroupTake g ks => foldlM (addKey (KeyedGroup g)) (fixed, scaled) (neToList ks)
 
     close : (Nat, List (Source, Nat)) -> ProgramFootprint

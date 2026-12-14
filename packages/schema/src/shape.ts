@@ -22,7 +22,6 @@ import {
 	disclosures,
 	firstInserts,
 	languages,
-	lockingKinds,
 	matchFlags,
 	methods,
 	monoids,
@@ -268,12 +267,17 @@ const fnReturnsShape: Shape = sum({
 
 const fnShape: Shape = rec({ args: seq(ref("attribute")), body: str, language: oneOf(languages), name: str, returns: fnReturnsShape, volatility: oneOf(volatilities) })
 
+const lockingShape: Shape = sum({
+	keyed: {},
+	bulk: { by: seq1(str) }
+})
+
 const retentionShape: Shape = sum({
 	kept: {},
 	erasable: { by: str, identity: str }
 })
 
-const lockGroupShape: Shape = rec({ firstInsert: oneOf(firstInserts), key: seq1(ref("attribute")), locking: oneOf(lockingKinds), name: str, retention: retentionShape })
+const lockGroupShape: Shape = rec({ firstInsert: oneOf(firstInserts), key: seq1(ref("attribute")), locking: lockingShape, name: str, retention: retentionShape })
 
 const loginRoleShape: Shape = rec({ connections: int, name: str, principals: set1(str), slaMillis: int })
 

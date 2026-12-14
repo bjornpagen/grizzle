@@ -1318,13 +1318,19 @@ export const importDesc = (shared: Json): Imported => {
 			if (at(s, "sealed") === true) {
 				approximate(g, "a sealed unit read as one written once (firstInsert writeOnce)")
 			}
+			if (locking === "bulk") {
+				approximate(g, "a bulk unit read as bulk by its whole key (its grain states none)")
+			}
 			built.push({
 				declaration: g.declaration,
 				value: {
 					name: textAt(s, "name"),
 					key,
 					firstInsert: at(s, "sealed") === true ? "writeOnce" : "any",
-					locking,
+					locking:
+						locking === "bulk"
+							? { kind: "bulk", by: Arr.map(key, (k) => k.name) }
+							: { kind: "keyed" },
 					retention: { kind: "kept" }
 				},
 				reads: []

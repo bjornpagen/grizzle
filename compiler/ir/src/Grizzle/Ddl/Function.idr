@@ -237,6 +237,8 @@ export writeSpec : WriteFunctionObj ev -> FnSpec ev
 writeSpec (MkWriteFunctionObj sp _ _ _) = sp
 export writeOwner : WriteFunctionObj ev -> SqlIdent
 writeOwner (MkWriteFunctionObj _ o _ _) = roleIdent o
+export writeOwnerRef : WriteFunctionObj ev -> RoleRef WriterRole
+writeOwnerRef (MkWriteFunctionObj _ o _ _) = o
 export writeCaller : WriteFunctionObj ev -> SqlIdent
 writeCaller (MkWriteFunctionObj _ _ c _) = roleIdent c
 export writeAdvice : WriteFunctionObj ev -> AdviceMode
