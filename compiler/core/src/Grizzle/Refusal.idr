@@ -839,7 +839,7 @@ data Unimplemented : Type where
   PageServedByGet : Unimplemented
   WriteServedByGet : Unimplemented
   -- the pipeline and migrations
-  LoweringExport : (kind : DeclKind) -> (name : Name) -> Unimplemented
+  LoweringExport : (exported : DeclPath) -> Unimplemented
   LiveWindowChange : Unimplemented
   MigrationWithoutLoginContract : Unimplemented
   LoginRepeated : (login : String) -> Unimplemented

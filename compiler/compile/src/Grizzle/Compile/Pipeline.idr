@@ -140,13 +140,6 @@ modulesOf es lw =
       andThen (both (moduleTypes ps ls) (both (moduleValues ps ls) (endpointsIn ls))) $ \(types, (values, eps)) =>
         mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps])
 
--- An export's declaration's path, as the checker declared it (Check.Schema.declarationPath). Every export names a
--- declaration of its installation (the command line's description), so an export of none is an internal error.
-exportPath : CheckedInstallation -> Export -> Either Ice JsonPath
-exportPath c e = case installationDeclarationPath c e.kind e.name.text of
-  Found p => Right p
-  Missing => Left (MkIce InCompilePipeline (Missed (LookupKind e.kind)))
-
 -- A construct this engine does not compute yet, refused at one path of the description.
 notYet : JsonPath -> Unimplemented -> Refusal
 notYet path construct = MkRefusal (InDescription path) (NotImplemented construct)
@@ -175,22 +168,22 @@ documentsOf i lw = mapOutcome (mapFromList . concat) (gatherAll document lw.endp
         (openApiDocument e.spec e.spec.login.contractId e.http)
 
 -- Every export's value is in its module: a login role's module value is not computed yet (N-EMIT's LoginSpec), and a
--- program the lowering did not lower is refused, each at its declaration.
-exportsComputed : Installation -> CheckedInstallation -> Lowered -> Outcome ()
-exportsComputed i c lw = mapOutcome (const ()) (gatherAll computed i.input.emit.exports)
+-- program the lowering did not lower is refused, each at its declaration (the checked emit map's, Check.Catalogue's
+-- exports, so every export is its declaration and none is looked up again by name).
+exportsComputed : CheckedInstallation -> Lowered -> Outcome ()
+exportsComputed c lw = mapOutcome (const ()) (gatherAll computed (exports s))
   where
+    s : CheckedSchema
+    s = installationSchema c
     lowered : TotalMap (DeclKind, String) ()
     lowered = foldl (\m, l => insertMap (programKey DeclLoginRole (loginExport l)) () m)
                 (foldl (\m, p => insertMap (programKey p.programPath.declKind p.programPath.declName.name) () m) emptyMap lw.programs)
                 lw.logins
-    at : Export -> Unimplemented -> Outcome ()
-    at e construct = case exportPath c e of
-      Left ice => Internal ice
-      Right p  => refuseNotYet p construct
-    computed : Export -> Outcome ()
-    computed e =
-      if (isProgram e.kind || e.kind == DeclLoginRole) && not (memberMap (programKey e.kind e.name.text) lowered)
-        then at e (LoweringExport e.kind (the Name e.name))
+    computed : CheckedExport s -> Outcome ()
+    computed x = let (_ ** d) = x.decl
+                     path = declPath (envOf s) d in
+      if (isProgram path.declKind || path.declKind == DeclLoginRole) && not (memberMap (programKey path.declKind path.declName.name) lowered)
+        then refuseNotYet (declAt (envOf s) d) (LoweringExport path)
         else Done ()
 
 -- What an installation held before this request: nothing, or its committed snapshot, read once (Ddl.Snapshot's
@@ -252,7 +245,7 @@ generatedOf (MkChecked i _ c _) =
   andThen (loweredOf i.advice c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
-          (both (andThen (ownSchemas (installationSchema c)) (\own => adminText (schemaRoot (envOf (installationSchema c))) own lw.extensions)) (both (documentsOf i lw) (exportsComputed i c lw)))))
+          (both (andThen (ownSchemas (installationSchema c)) (\own => adminText (schemaRoot (envOf (installationSchema c))) own lw.extensions)) (both (documentsOf i lw) (exportsComputed c lw)))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. A description declares no publication, so
 -- an installation publishes nothing by construction: its interface record is none.
@@ -309,8 +302,8 @@ crossInstallation b c =
   case (declarations e KPublication, imports) of
     ([], []) => Done ()
     (p :: _, _) => refuseNotYet (declAt e p) construct
-    ([], k :: _) => case installationDeclarationPath c DeclRelation (contractRelation k).name of
-      Found path => refuseNotYet path CrossInstallationMigration
+    ([], k :: _) => case relationNamed (installationSchema c) (contractRelation k) of
+      Found r => refuseNotYet (declAt e r) CrossInstallationMigration
       Missing => Internal (MkIce InCompilePipeline (Missed (LookupKind DeclRelation)))
 
 -- An installation's next migration (Migrate.Draft), from its one check and its one lowering: its target is the
