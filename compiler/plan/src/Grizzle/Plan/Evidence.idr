@@ -16,6 +16,8 @@ import Grizzle.Sql.Advice
 import Grizzle.Logical.Write
 import Grizzle.Analysis.Index
 import Grizzle.Plan.Node
+import Grizzle.Desc.Ast
+import Grizzle.Analysis.Catalogue
 
 %default total
 
@@ -78,3 +80,67 @@ data StmtParam : Type where
 ||| cursor's columns, when the planner plans it (Plan.Catalogue refuses it until then).
 public export
 data ReadShape = Flat
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Writes: each statement of a write function, in Analysis.Catalogue's order (catalogueOf): its split reads, one
+-- statement per change in strata order (with the native foreign keys PostgreSQL checks as it writes), its read-back,
+-- then the commit-time containment probes. Each stage's evidence is its own typed arm, never read back off catalogue
+-- facts.
+
+||| How many rows a change's statement writes: one row, or a batch, locked and written in its key's order (the sort
+||| columns the statement orders its rows by).
+public export
+data WriteArity = OneRowWritten | InKeyOrder (List1 SqlIdent)
+
+||| Which unique index an insert's conflict arbiter is: its relation's primary key, or a declared unique key (by its
+||| constraint and columns). No other arbiter exists.
+public export
+data Arbiter = OnPrimaryKey | OnUnique ConstraintRef (List1 SqlIdent)
+
+||| Whether an insert reads its stored row back where its key already holds one (a first-writer-wins insert).
+public export
+data ConflictRead = FirstWriterWins | NoReadBack
+
+||| What a change's statement does to its relation.
+public export
+data WriteAccess : Type where
+  InsertRows : WriteArity -> Arbiter -> ConflictRead -> WriteAccess
+  UpdateByKey : WriteArity -> UpdateReach -> WriteAccess
+  DeleteByKey : WriteArity -> WriteAccess
+
+||| A constraint a probe enforces, as a refusal names it: its identity, its spelled name, the relation it belongs to,
+||| and whether its violation may disclose a row the caller cannot read.
+public export
+record Violation where
+  constructor MkViolation
+  ref : ConstraintRef
+  name : SqlIdent
+  owner : QualName
+  disclosure : Disclosure
+
+||| One statement's text and evidence: its SQL and plan advice, the parameters it binds in $n order, the evidence of
+||| each occurrence it touches, and the lock groups whose key its terms bind.
+public export
+record Stmt (plan : IndexPlan) where
+  constructor MkStmt
+  sql : SqlStmt
+  advice : Advice
+  params : List StmtParam
+  occurrences : List (Occurrence plan)
+  binds : List GroupBinding
+
+||| A native foreign key PostgreSQL checks as a change writes (ri_FastPathCheck, FOR KEY SHARE on the parent): no
+||| statement of grizzle's own, only its evidence, the parent occurrence it locks and the refusal it raises.
+public export
+record NativeCheck (plan : IndexPlan) where
+  constructor MkNativeCheck
+  violation : Violation
+  parent : Occurrence plan
+
+||| One statement of a write function, by its stage.
+public export
+data PlannedStmt : IndexPlan -> Type where
+  SplitReadAt : (change : Nat) -> Stmt plan -> PlannedStmt plan
+  ChangeStmt : (change : Nat) -> WriteAccess -> Stmt plan -> (checks : List (NativeCheck plan)) -> PlannedStmt plan
+  ReadBackStmt : Stmt plan -> PlannedStmt plan
+  CommitProbeOf : Violation -> Stmt plan -> PlannedStmt plan
