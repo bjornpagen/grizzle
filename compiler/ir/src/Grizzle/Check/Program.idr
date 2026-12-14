@@ -1614,26 +1614,37 @@ orderChanges (MkInclusionOrder incl) cs =
       (before, c :: after) => c :: topo k (before ++ after)
       (_, []) => rest
 
-||| An update program of s, checked and built in one walk: its mode and read-backs (a call writing no read-back, the
-||| slice's), its parameters (relation parameters, each read by a change), then every change at its node, two changes
-||| of one relation refused at the first.
+||| An update program of s, checked and built in one walk: its mode, its parameters (relation parameters, each read by a
+||| change), then every change at its node, two changes of one relation refused at the first, and every read-back at its
+||| node (a read of the state after the changes, built as a query's body is).
 writeProgram : CheckedSchema -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
 writeProgram c qs order p at (MkUpdateProgram _ mode params (MkNonEmpty ch chs) reads _) =
   let layer = layerOf p
       changes = ch :: chs
       modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => False }) "a load"
-      readsGate = gate (at ++ [AtKey "reads"]) (null reads) "a read-back"
       unread = concatMap (\(j, x) => case x.type of
                  ParamRelation _ => if any (\d => elem x.name (paramsRead d)) changes then []
                                     else [notYetAt (at ++ [AtKey "params", AtIndex j]) "a parameter no change reads"]
                  _ => []) (indexed params)
       ps = programParams c WriteProgram layer at params in
-  closeWith (modeGate <+> readsGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>
+  closeWith (modeGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>
     let env = paramsEnv c qs layer at params' in
-    andThen (gatherAll (\(j, d) => buildChange c env (at ++ [AtKey "changes", AtIndex j]) d) (indexed changes)) (\built =>
+    andThen (both (gatherAll (\(j, d) => buildChange c env (at ++ [AtKey "changes", AtIndex j]) d) (indexed changes))
+                  (gatherAll (\(j, r) => readBack (under env [AtKey "reads", AtIndex j]) r) (indexed reads))) (\(built, backs) =>
       closeWith (refusing (twice (indexed built)))
-        (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) [])))))
+        (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) backs)))))
   where
+    -- A read-back: a read of the state after every change, built as a query's body is (any relation expression, its
+    -- root ordered as it leaves the database) under the program's parameters. It answers its rows whole: a page has
+    -- no cursor to resume in a write's one transaction, so a paged read-back is refused at its body.
+    readBack : Env -> ReadBackDesc -> Outcome ReadBack
+    readBack env (Desc.Ast.MkReadBack n body) =
+      let benv = under env [AtKey "body"] in
+      andThen (buildRelExpr benv [] [] (Inferred (MkQualName (layerOf p) (nameText n))) body `andThen` orderedShape) (\sh =>
+        case (shPage sh, toPlan sh) of
+          (Unpaged, MkSomePlan ty plan) => Done (Logical.Write.MkReadBack (nameText n) ty plan)
+          (Paged _, _) => notYet benv "a paged read-back")
+
     -- two changes of one relation: refused at the first
     twice : List (Nat, (Decl c DeclRelation, Change)) -> List Refusal
     twice [] = []
