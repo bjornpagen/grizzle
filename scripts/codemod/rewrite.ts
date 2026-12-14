@@ -1313,6 +1313,19 @@ export const rewrite = (
 	const fieldsOf = (heading: AstNode): ReadonlyArray<readonly [string, string]> | undefined =>
 		objectFields(heading, (name) => constants.get(name))?.map(([k, v]) => [k, original(v)] as const)
 
+	/** The statement a node stands in, in the block or module that holds it: where a declaration beside it goes. */
+	const enclosingStatement = (n: AstNode): AstNode => {
+		let at = n
+		for (
+			let p = parents.get(at);
+			p !== undefined && p.type !== "Program" && p.type !== "BlockStatement";
+			p = parents.get(at)
+		) {
+			at = p
+		}
+		return at
+	}
+
 	/** The top-level statement a node stands in. */
 	const statementOf = (n: AstNode): AstNode => {
 		let at = n
@@ -1729,6 +1742,15 @@ export const rewrite = (
 	 * The relations an `insertAll` of the caller's rows names, in order: a record of relations to `[]`
 	 * (`{ UserGrade: [] }`), or one mapped to `[]` (`Rec.map(CATALOG, () => [])`, a module record of relations).
 	 */
+	/** Whether a name is bound at the module's top level, declared or imported. */
+	const inScope = (name: string): boolean =>
+		constants.has(name) ||
+		childList(program, "body").some(
+			(d) =>
+				d.type === "ImportDeclaration" &&
+				childList(d, "specifiers").some((sp) => identName(child(sp, "local")) === name)
+		)
+
 	const insertAllRelations = (arg: AstNode | undefined): ReadonlyArray<string> | undefined => {
 		if (arg?.type === "ObjectExpression") {
 			const out = childList(arg, "properties").map((p) => {
@@ -1736,7 +1758,9 @@ export const rewrite = (
 				const v = child(p, "value")
 				return p.type === "Property" &&
 					v?.type === "ArrayExpression" &&
-					childList(v, "elements").length === 0
+					childList(v, "elements").length === 0 &&
+					key !== undefined &&
+					inScope(key)
 					? key
 					: undefined
 			})
@@ -2531,7 +2555,7 @@ export const rewrite = (
 				const backed = baseReads.get(backing)
 				if (backed?.params.size === 0 && backed.head.length > 0) {
 					const heading = backed.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
-					const statement = statementOf(call)
+					const statement = enclosingStatement(call)
 					const doc: unknown = Reflect.get(statement, "docStart")
 					ms.appendLeft(
 						typeof doc === "number" ? doc : statement.start,
