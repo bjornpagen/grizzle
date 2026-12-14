@@ -8,6 +8,8 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
+import Grizzle.Check.Schema.Derived
+import Grizzle.Check.Schema.Verdict
 
 %default total
 
@@ -62,6 +64,9 @@ kinds rs = case checkSchema (describeAll rs) of
 
 refusedWith : String -> RelationDesc -> Bool
 refusedWith what r = any (\k => case k of { NotImplemented t => t == what; _ => False }) (kinds [r])
+
+viewQ : QualName
+viewQ = MkQualName (MkSchemaName "T") "View"
 
 cycleText : String
 cycleText = "a derived relation that reads itself through derived relations (a recursive body reads itself as self)"
@@ -123,8 +128,31 @@ derivedChecks = do
                                [MkConstraint (MkName "BaseCheck" Refl) Hidden (RuleTuple base (ExprField x))]) of
              Done _ => True
              _ => False)
-  pure (all id [d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14])
+  d15 <- check "a key of fewer attributes is accepted as needing a check, at its heading position (y is 1)"
+          (case checkDerived viewQ (derived (MkNonEmpty y []) (RelRules (MkNonEmpty rule []))) [] heading (RelRules (MkNonEmpty rule [])) of
+             Accepted d => case d.key of { KeyNeedsCheck (MkNonEmpty 1 []) => True; _ => False }
+             Declined _ => False)
+  d16 <- check "control: the whole heading in another order is keyed by the heading"
+          (case checkDerived viewQ (derived (MkNonEmpty y [x]) (RelRules (MkNonEmpty rule []))) [] heading (RelRules (MkNonEmpty rule [])) of
+             Accepted d => case d.key of { KeyedByHeading => True; _ => False }
+             Declined _ => False)
+  d17 <- check "a key's positions follow the key's order in the declared heading: heading z x y, key y z is [2, 0]"
+          (case checkDerived viewQ (MkRelation view (MkNonEmpty y [z]) (DefinitionDerived zxy (RelRules (MkNonEmpty rule []))))
+                  [] zxy (RelRules (MkNonEmpty rule [])) of
+             Accepted d => case d.key of { KeyNeedsCheck (MkNonEmpty 2 [0]) => True; _ => False }
+             Declined _ => False)
+  d18 <- check "Check.Schema refuses a key needing a check at the relation's key, until SetWise decides it"
+          (case checkSchema (describe (derived (MkNonEmpty x []) (RelRules (MkNonEmpty rule [])))) of
+             Refused rs => any (\q => case (q.at, q.kind) of
+                                  (InDescription pth, NotImplemented t) => t == "a derived relation keyed by fewer than all its attributes"
+                                                                           && last' pth == Just (AtKey "key")
+                                  _ => False) (neToList rs)
+             _ => False)
+  pure (all id [d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15, d16, d17, d18])
   where
+    zxy : NonEmpty AttributeDesc
+    zxy = MkNonEmpty (MkAttribute z boolT) [MkAttribute x boolT, MkAttribute y boolT]
+
     cycles : List RelationDesc -> Nat
     cycles rs = length (filter (\k => case k of { NotImplemented t => t == cycleText; _ => False }) (kinds rs))
 

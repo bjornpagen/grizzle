@@ -5,9 +5,10 @@
 ||| hands it to the closure's key repair), so it must hold of every state, never be taken on the author's word. Its body
 ||| is a set (a union of rules, a set of value tuples, or a least fixpoint: each built at a set head), so its whole
 ||| heading is a key of it by construction: `KeyedByHeading` is admitted on that proof alone. A key of fewer attributes
-||| holds only by a proof over the body (the closure's unique output in every arm, and arms that never share a key) that
-||| this module does not make, so it is refused, as is a body that is not one flat set (nested, ordered, limited,
-||| nearest or paged). A key naming an attribute the heading lacks, or one twice, and a heading naming an attribute
+||| holds of no body by construction, so it is admitted as `KeyNeedsCheck`, its positions in the declared heading:
+||| Check.Schema hands it to SetWise, which checks at commit that no key value holds two rows (or proves it from the
+||| body's closure), and refuses it until SetWise decides it. A body that is not one flat set (nested, ordered,
+||| limited, nearest or paged) is refused. A key naming an attribute the heading lacks, or one twice, and a heading naming an attribute
 ||| twice, are refused as such.
 |||
 ||| A derived relation is a view over what it reads: the relations its rules' atoms and their semijoins and antijoins
@@ -35,6 +36,9 @@ public export
 data DerivedKey : Type where
   ||| The key is the whole heading, each attribute once: a set's rows are distinct.
   KeyedByHeading : DerivedKey
+  ||| A key of fewer attributes than the heading, by position in the declared heading, in the key's order: it holds
+  ||| only where SetWise checks it (no key value holds two rows).
+  KeyNeedsCheck : (positions : NonEmpty Bits32) -> DerivedKey
 
 ||| An admitted derived relation: its heading, the body that computes it, and why its key holds.
 public export
@@ -84,11 +88,16 @@ checkDerived rel r at heading body =
       shape = if flatSet body then []
                 else [refuseAt (at ++ [AtKey "body"])
                         (NotImplemented "a derived relation over a nested, ordered, limited, nearest or paged body")]
-      narrower = if all (\h => elem h ks) hs then []
-                   else [refuseAt keyPath (NotImplemented "a derived relation keyed by fewer than all its attributes")]
-  in case twice ++ named ++ shape ++ (if null named then narrower else []) of
-       [] => Accepted (MkDerivedRelation heading body KeyedByHeading)
+  in case twice ++ named ++ shape of
+       [] => Accepted (MkDerivedRelation heading body
+                (if all (\h => elem h ks) hs then KeyedByHeading
+                 else KeyNeedsCheck (neMap (\k => positionIn 0 k.text hs) r.key)))
        (x :: xs) => Declined (MkNonEmpty x xs)
+  where
+    -- a key attribute's position in the heading (every one stands there: `named` refused any other)
+    positionIn : Bits32 -> String -> List String -> Bits32
+    positionIn i _ [] = i
+    positionIn i k (h :: rest) = if h == k then i else positionIn (i + 1) k rest
 
 mutual
   -- The relations a source names, and those its arguments read (a parameter or `self` names none).
