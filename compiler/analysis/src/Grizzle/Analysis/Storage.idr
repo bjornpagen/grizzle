@@ -58,7 +58,7 @@ withProofs d = case d.refusals of
 export
 decideStorage : CheckedSchema -> ConstraintPlans -> LogicalSet -> Outcome StoragePlan
 decideStorage _ _ logical =
-  withProofs (MkDecisions (map (\r => (r.relName, Computed NotDecided)) (derivedRelations logical)) [] [])
+  withProofs (MkDecisions (map (\r => (relationName r, Computed NotDecided)) (derivedRelations logical)) [] [])
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Readers

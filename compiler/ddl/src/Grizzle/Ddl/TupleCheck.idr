@@ -11,6 +11,7 @@ import Grizzle.Refusal
 import public Grizzle.Sql.Ast
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Tuple
+import Grizzle.Check.Catalogue
 import Grizzle.Logical.Build
 
 %default total
@@ -28,8 +29,8 @@ TupleChecks = TotalMap String (SqlExpr NotNull)
 
 ||| The tuple checks of the logical set's relations, spelled under the installation's catalogue render.
 export
-tupleChecks : CatalogRender -> List RelationIR -> Outcome TupleChecks
+tupleChecks : CatalogRender -> List (RelationIR sch) -> Outcome TupleChecks
 tupleChecks render rels =
   mapOutcome (mapFromList . concat)
-    (gatherAll (\r => gatherAll (\c => mapOutcome (\e => (declKey (tupleCheckPath c), e)) (tupleCheckSql render r.relHeading c)) r.relChecks) rels)
+    (gatherAll (\r => gatherAll (\c => mapOutcome (\e => (declKey (tupleCheckPath c), e)) (tupleCheckSql render (relationHeading r) c)) r.relChecks) rels)
 

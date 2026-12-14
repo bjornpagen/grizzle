@@ -462,7 +462,7 @@ optimizedAxioms o = concatMap (\r => concatMap ruleAxioms (passedRules r.script)
 ||| sizes each relation an atom reads (a derived one by its definition, never as a table). An internal compiler error
 ||| of a pass is the program's.
 export
-optimizeProgram : CallBounds -> (catalogue : List RelationIR) -> LogicalProgram -> Outcome Optimized
+optimizeProgram : CallBounds -> (catalogue : List CatalogueExtent) -> LogicalProgram -> Outcome Optimized
 optimizeProgram cb catalogue prog =
   andThen (callsFor cb prog) (\calls => let sizes = catalogueSizes calls catalogue in
     mapOutcome (\(prog', rels) => MkOptimized prog' rels)

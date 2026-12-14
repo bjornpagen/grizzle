@@ -1014,8 +1014,8 @@ declaredRef : Decl s DeclConstraint -> ConstraintRef
 declaredRef d = ConstraintDecl (declName d)
 
 -- A relation's heading in the logical set.
-headingIn : List RelationIR -> QualName -> Lookup RelationIR
-headingIn rels q = findFirst (\r => r.relName == q) rels
+headingIn : List (RelationIR sch) -> QualName -> Lookup (RelationIR sch)
+headingIn rels q = findFirst (\r => relationName r == q) rels
 
 -- Whether the positions hold some key of the relation.
 holdsKey : NonEmpty (NonEmpty Nat) -> List Nat -> Bool
@@ -1071,12 +1071,12 @@ orderedChecks s = mapOutcome (\ks => filter nativeAtCommit ks ++ filter (not . n
 -- Every constraint of the checked catalogue as the concurrency proof reads it: each base relation's primary key, each
 -- declared key, each inclusion dependency (native at each statement, else its one checked set-wise check) and each
 -- tuple constraint, each read off its checked declaration.
-constraintsOfSchema : (s : CheckedSchema) -> List RelationIR -> List (SetWiseCheck s) -> List ConstraintFacts
+constraintsOfSchema : (s : CheckedSchema) -> List (RelationIR sch) -> List (SetWiseCheck s) -> List ConstraintFacts
 constraintsOfSchema s rels checks =
   -- a base relation (every definition but a derived one's, whatever stored facts it carries) holds its key natively
   let keys = concatMap (\r => case r.relDefinition of
                Intensional _ => []
-               _ => [MkConstraintFacts (PrimaryKeyOf r.relName) NativeKey]) rels
+               _ => [MkConstraintFacts (PrimaryKeyOf (relationName r)) NativeKey]) rels
       decls = declarations s DeclConstraint
       declared = concatMap (\k => case constraintRole k of
                    KeyOf _ _ => [MkConstraintFacts (declaredRef k) NativeKey]
@@ -1211,13 +1211,13 @@ setPositions c = go Z c.assignment
     go i (AssignKept rest) = go (S i) rest
 
 -- The positions of a relation a unique index or a reference reads: its keys', and those an inclusion lands on.
-keyColumns : List RelationIR -> List (QualName, List Nat) -> QualName -> List Nat
+keyColumns : List (RelationIR sch) -> List (QualName, List Nat) -> QualName -> List Nat
 keyColumns rels referenced q = case headingIn rels q of
-  Found r => concatMap neToList (neToList r.relKeys) ++ concatMap snd (filter (\(p, _) => p == q) referenced)
+  Found r => concatMap neToList (neToList (relationKeys r)) ++ concatMap snd (filter (\(p, _) => p == q) referenced)
   Missing => []
 
 -- An upsert is an insert and a key update in one statement; a first-writer-wins insert reads the stored row back.
-targetAccesses : List RelationIR -> List (QualName, List Nat) -> List QualName -> List GroupBinding -> Write.Change
+targetAccesses : List (RelationIR sch) -> List (QualName, List Nat) -> List QualName -> List GroupBinding -> Write.Change
               -> NonEmpty Access
 targetAccesses rels referenced secondary bs c =
   let q = MkRelRef (relRefName c.target)
@@ -1370,7 +1370,7 @@ statementsOf changes ReadsNoCatalogue probes = changes ++ probes
 -- A write function's facts: its split reads (each change whose input or guards read the catalogue, in change order),
 -- then one statement per change in strata order (its relation's access, then its native checks), its read-backs'
 -- one statement, then the commit-time probes of every set-wise check its writes can break.
-writeFacts : (s : CheckedSchema) -> List RelationIR -> List (SetWiseCheck s) -> WriteIR -> Outcome ProgramFacts
+writeFacts : (s : CheckedSchema) -> List (RelationIR sch) -> List (SetWiseCheck s) -> WriteIR -> Outcome ProgramFacts
 writeFacts s rels checks w =
   let changes = writeChanges w
       referenced = nativeReferences s

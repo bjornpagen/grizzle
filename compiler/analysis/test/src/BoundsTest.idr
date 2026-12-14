@@ -402,8 +402,8 @@ derived =
    in case relOfQuery defQ of
         Missing => ["derived: definition not built"]
         Found def =>
-          let base = \n => MkRelationIR (MkQualName schema n) H (MkNonEmpty (MkNonEmpty 0 []) []) (Extensional InsertOnly Unpositioned) [] []
-              cat = [base "r0", base "r1", MkRelationIR (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 [1]) []) (Intensional def) [] []]
+          let base = \n => BaseExtent (MkQualName schema n)
+              cat = [base "r0", base "r1", DerivedExtent (MkQualName schema "d") def]
               byDefinition = relSize (catalogueSizes (\_, _ => NoRowBound) cat) NoBindings readD
               asTable = relSize noCalls NoBindings readD
               dbs = databases defQ.atoms
@@ -425,8 +425,8 @@ falseDerivedKey =
       q = MkQuery [MkQAtom KeyBoth "d", MkQAtom Key0 "r2"] [0, 1, 0, 2] []
    in case (relOfQuery defQ, joinOf rows2 (AtomsSnoc (AtomsSnoc AtomsNil dAtom) (atomOfQ (MkQAtom Key0 "r2"))) q) of
         (Found def, Found region) =>
-          let base = \n => MkRelationIR (MkQualName schema n) H (MkNonEmpty (MkNonEmpty 0 []) []) (Extensional InsertOnly Unpositioned) [] []
-              cat = [base "r0", base "r1", base "r2", MkRelationIR (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 []) []) (Intensional def) [] []]
+          let base = \n => BaseExtent (MkQualName schema n)
+              cat = [base "r0", base "r1", base "r2", DerivedExtent (MkQualName schema "d") def]
            in case relSize (catalogueSizes (\_, _ => NoRowBound) cat) NoBindings region of
                 Proved c =>
                   let b = certifiedValue c

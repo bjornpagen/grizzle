@@ -158,7 +158,7 @@ Derivations = List (QualName, List QualName)
 
 export
 derivationsOf : LogicalSet -> Derivations
-derivationsOf s = map (\r => (relName r, readsOf (relDefinition r))) (derivedRelations s)
+derivationsOf s = map (\r => (relationName r, readsOf (relDefinition r))) (derivedRelations s)
   where
     readsOf : Definition h -> List QualName
     readsOf (Intensional q) = relationsRead q

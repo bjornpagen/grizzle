@@ -330,7 +330,7 @@ fileAll m (x :: xs) = andThen (file m x) (\m' => fileAll m' xs)
 export
 buildViews : LogicalSet -> Outcome PolicyViews
 buildViews ls =
-  let derived = mapFromList (map (\r => (relName r, ())) (derivedRelations ls))
+  let derived = mapFromList (map (\r => (relationName r, ())) (derivedRelations ls))
       empty = mapFromList (map (\d => (declPath d, MkPrincipalViews (declPath d) emptyMap))
                                (declarations (schemaOf ls) DeclPrincipal)) in
   andThen (gatherAll (resolvePolicy derived) (builtPolicies ls)) $ \arms =>

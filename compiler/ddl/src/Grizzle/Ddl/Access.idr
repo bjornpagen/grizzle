@@ -12,6 +12,7 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Logical.Sql
+import Grizzle.Check.Catalogue
 import Grizzle.Logical.Build
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
@@ -44,7 +45,7 @@ user s = case userName s of
 -- the read role, and to the writer role whose functions read; a write to the writer role) and its policy, named
 -- `<principal>__<operation>__policy` in the table's own namespace (a read's policy for the writer role is its
 -- `writer_select`).
-relationObjects : CatalogRender -> List RelationIR -> DeclPath -> (RoleRef ReadRole, RoleRef WriterRole)
+relationObjects : CatalogRender -> List (RelationIR sch) -> DeclPath -> (RoleRef ReadRole, RoleRef WriterRole)
                -> (QualName, RelationPolicy) -> Outcome (List (DbObject lockEv))
 relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
   let table = catTable cat rel
@@ -58,8 +59,8 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
   mapOutcome (\d => r ++ i ++ u ++ d) (deletes policyName table)
   where
     allColumns : List SqlIdent
-    allColumns = case findFirst (\ri => ri.relName == rel) rels of
-      Found ri => map (\a => catAttribute cat a.attributeName) (attributes ri.relHeading)
+    allColumns = case findFirst (\ri => relationName ri == rel) rels of
+      Found ri => map (\a => catAttribute cat a.attributeName) (attributes (relationHeading ri))
       Missing => []
     nonEmpty : List SqlIdent -> Outcome (NonEmpty SqlIdent)
     nonEmpty (c :: cs) = Done (MkNonEmpty c cs)
@@ -112,7 +113,7 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
 ||| policy grants, so the database enforces the views the proofs assume. The roles themselves and their memberships are
 ||| the installation DDL's (N-EMIT's), named by Ddl.Role.
 export
-authorityObjects : CatalogRender -> List RelationIR -> DdlRoles -> PolicyViews -> Outcome (List (DbObject lockEv))
+authorityObjects : CatalogRender -> List (RelationIR sch) -> DdlRoles -> PolicyViews -> Outcome (List (DbObject lockEv))
 authorityObjects cat rels roles views =
   andThen (gatherAll principalObjects (principalPolicies views)) $ \per =>
   let objs = concat per

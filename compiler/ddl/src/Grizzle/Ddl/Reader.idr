@@ -60,10 +60,10 @@ data EntryRows : Type where
 
 ||| One principal's read of one relation, as the psql login reads it.
 public export
-record ReaderEntry where
+record ReaderEntry (0 sch : CheckedSchema) where
   constructor MkReaderEntry
   principal : DeclPath
-  relation : RelationIR
+  relation : RelationIR sch
   columns : NonEmpty Attribute
   rows : EntryRows
 
@@ -80,14 +80,14 @@ claimArgs (MkNonEmpty b bs) = MkNonEmpty b.claim (go [b.claim] bs)
 
 -- The granted columns as the relation's attributes, in the grant's order; an attribute the relation lacks is the
 -- pipeline's own error (the views were built from this logical set).
-grantedColumns : RelationIR -> List String -> Outcome (NonEmpty Attribute)
+grantedColumns : RelationIR sch -> List String -> Outcome (NonEmpty Attribute)
 grantedColumns r cs = case attrs cs of
   Found (a :: as) => Done (MkNonEmpty a as)
-  Found [] => ice (WasEmpty (EmptyOf MColumn) (SubjectRelation r.relName))
-  Missing => ice (Missed (LookupMember MAttribute (SubjectRelation r.relName)))
+  Found [] => ice (WasEmpty (EmptyOf MColumn) (SubjectRelation (relationName r)))
+  Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (relationName r))))
   where
     attr : String -> Lookup Attribute
-    attr n = findFirst (\a => attributeName a == n) (attributes r.relHeading)
+    attr n = findFirst (\a => attributeName a == n) (attributes (relationHeading r))
     attrs : List String -> Lookup (List Attribute)
     attrs [] = Found []
     attrs (n :: ns) = case (attr n, attrs ns) of
@@ -96,18 +96,18 @@ grantedColumns r cs = case attrs cs of
 
 ||| Every principal's read of every relation, one entry each, read off the principals' typed views.
 export
-readerEntries : List RelationIR -> PolicyViews -> Outcome (List ReaderEntry)
+readerEntries : List (RelationIR sch) -> PolicyViews -> Outcome (List (ReaderEntry sch))
 readerEntries rels views = mapOutcome concat (gatherAll principal (principalPolicies views))
   where
-    entry : DeclPath -> (QualName, RelationPolicy) -> Outcome (List ReaderEntry)
+    entry : DeclPath -> (QualName, RelationPolicy) -> Outcome (List (ReaderEntry sch))
     entry p (q, pol) = case policyRead pol of
       NoRead => Done []
-      ReadGranted cs vr => case findFirst (\r => r.relName == q) rels of
+      ReadGranted cs vr => case findFirst (\r => relationName r == q) rels of
         Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
         Found r => andThen (grantedColumns r cs) (\cols => Done [MkReaderEntry p r cols (case vr of
           EveryRow => AllRows
           ClaimBound bs => ByClaims (claimArgs bs) bs)])
-    principal : (DeclPath, List (QualName, RelationPolicy)) -> Outcome (List ReaderEntry)
+    principal : (DeclPath, List (QualName, RelationPolicy)) -> Outcome (List (ReaderEntry sch))
     principal (p, pols) = mapOutcome concat (gatherAll (entry p) pols)
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -162,13 +162,13 @@ argIndex args b = case findFirst (\(_, c) => c == b.claim) (indexed (neToList ar
     indexed xs = zip [0 .. length xs] xs
 
 -- An entry's SELECT: its columns of its relation (alias catAlias 0), its rows' conjunction.
-entrySelect : CatalogRender -> ReaderEntry -> Outcome SelectStmt
+entrySelect : CatalogRender -> ReaderEntry sch -> Outcome SelectStmt
 entrySelect cat e =
   let alias = catAlias cat 0
       col = \n => ECol alias (catAttribute cat n)
       items = neMap (\a => SelectExpr (col (attributeName a)) (Labelled (catAttribute cat (attributeName a)))) e.columns
   in andThen (whereOf alias col e.rows) (\w =>
-     Done (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [FromTable (catTable cat e.relation.relName) alias]
+     Done (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [FromTable (catTable cat (relationName e.relation)) alias]
                                                              w [] NoHaving))
                         [] NoLimit NoOffset))
   where
@@ -184,10 +184,10 @@ entrySelect cat e =
 
 -- An entry's function: its arguments (none for every row), its columns as RETURNS TABLE, its SELECT, callable by the
 -- declared psql logins whose principals it reads for.
-entryFunction : RootName -> CatalogRender -> NonEmpty PsqlReader -> ReaderEntry -> Outcome FunctionObj
+entryFunction : RootName -> CatalogRender -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome FunctionObj
 entryFunction root cat logins e =
   andThen (user e.principal.declName.name) (\p =>
-  andThen (user e.relation.relName.name) (\r =>
+  andThen (user (relationName e.relation).name) (\r =>
   andThen (entrySelect cat e) (\q =>
   andThen (callers (filter (\l => elem e.principal (neToList l.principals)) (neToList logins))) (\cs =>
   let names = sqlNames cat
@@ -198,11 +198,11 @@ entryFunction root cat logins e =
                                                           (sqlTypeOf names (attributeTy a))) e.columns)
       name = spellIn (ReaderSchema root) (ReaderEntry p r)
   in if utf8Length (identText name.name) > cast pgMaxIdentifierBytes
-       then Refused (MkNonEmpty (MkRefusal (InDescription e.relation.relAt)
-              (DerivedNameTooLong e.relation.relName.name (identText name.name))) [])
+       then Refused (MkNonEmpty (MkRefusal (InDescription (relationAt e.relation))
+              (DerivedNameTooLong (relationName e.relation).name (identText name.name))) [])
      else case decEq (length params + outColumns result <= 100) True of
        Yes fits => Done (mintReader name params result fits (roleRef (ownerObj root)) q cs)
-       No _ => Refused (MkNonEmpty (MkRefusal (InDescription e.relation.relAt)
+       No _ => Refused (MkNonEmpty (MkRefusal (InDescription (relationAt e.relation))
                  (NotImplemented ("a psql reader entry of more than 100 arguments and columns: " ++ identText name.name))) [])))))
   where
     callers : List PsqlReader -> Outcome (NonEmpty (RoleRef PsqlLoginRole))
@@ -210,10 +210,10 @@ entryFunction root cat logins e =
     callers [] = ice (WasEmpty (EmptyOf MPrincipal) (SubjectDecl e.principal))
 
 -- The tables the entries read, each with the columns some entry reads there (its grant to the reader owner).
-readColumns : CatalogRender -> List ReaderEntry -> List (QualName, List SqlIdent)
+readColumns : CatalogRender -> List (ReaderEntry sch) -> List (QualName, List SqlIdent)
 readColumns cat = foldl add []
   where
-    colsOf : ReaderEntry -> List SqlIdent
+    colsOf : ReaderEntry sch -> List SqlIdent
     colsOf e = map (catAttribute cat . attributeName) (neToList e.columns)
                ++ (case e.rows of
                      AllRows => []
@@ -221,9 +221,9 @@ readColumns cat = foldl add []
     union : List SqlIdent -> List SqlIdent -> List SqlIdent
     union xs [] = xs
     union xs (y :: ys) = if elem y xs then union xs ys else union (xs ++ [y]) ys
-    add : List (QualName, List SqlIdent) -> ReaderEntry -> List (QualName, List SqlIdent)
+    add : List (QualName, List SqlIdent) -> ReaderEntry sch -> List (QualName, List SqlIdent)
     add acc e =
-      let q = e.relation.relName in
+      let q = relationName e.relation in
       case findFirst (\(u, _) => u == q) acc of
         Found _ => map (\(u, cs) => if u == q then (u, union cs (colsOf e)) else (u, cs)) acc
         Missing => acc ++ [(q, union [] (colsOf e))]
@@ -244,7 +244,7 @@ installerClass ManagedAdministrator = "managedAdministrator"
 ||| the reader owner and each declared psql login, the large-object revoke (by the installer's catalog authority), each
 ||| table's SELECT and FOR SELECT policy for the reader owner (with USAGE on its schema), each entry's function, and
 ||| USAGE on the reader schema for each login, its installer holding the catalog's authority.
-surfaceWith : CatalogAuthority -> RootName -> CatalogRender -> NonEmpty PsqlReader -> List ReaderEntry
+surfaceWith : CatalogAuthority -> RootName -> CatalogRender -> NonEmpty PsqlReader -> List (ReaderEntry sch)
            -> Outcome (List (DbObject lockEv))
 surfaceWith authority root cat logins entries =
   andThen (gatherAll (entryFunction root cat logins) entries) (\fns =>
@@ -281,7 +281,7 @@ surfaceWith authority root cat logins entries =
 ||| installer the installation states (a deployment fact), one out of the catalog's reach refusing the surface up front,
 ||| before any statement. Only the entries of a declared login's principals are made.
 export
-surfaceObjects : List PsqlReader -> InstallerPrivilege -> RootName -> CatalogRender -> List ReaderEntry
+surfaceObjects : List PsqlReader -> InstallerPrivilege -> RootName -> CatalogRender -> List (ReaderEntry sch)
               -> Outcome (List (DbObject lockEv))
 surfaceObjects [] _ _ _ _ = Done []
 surfaceObjects (l :: ls) installer root cat entries = case catalogReach installer of
@@ -296,7 +296,7 @@ surfaceObjects (l :: ls) installer root cat entries = case catalogReach installe
 ||| checked catalogue holds and the installation's installer. A schema that declares no psql login has no surface and no
 ||| refusal, and its entries are not derived.
 export
-readerObjects : (s : CheckedSchema) -> InstallerPrivilege -> CatalogRender -> List RelationIR -> PolicyViews
+readerObjects : (s : CheckedSchema) -> InstallerPrivilege -> CatalogRender -> List (RelationIR sch) -> PolicyViews
              -> Outcome (List (DbObject lockEv))
 readerObjects s installer cat rels views = andThen (psqlReaders s) (\logins => case logins of
   [] => Done []

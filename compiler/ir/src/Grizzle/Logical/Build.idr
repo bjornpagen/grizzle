@@ -1089,18 +1089,32 @@ data Definition : Heading -> Type where
   Extensional : WriteMode -> Positioning h -> Definition h
   Intensional : Rel [] [] h -> Definition h
 
-||| One relation of the installation, base or derived: one record.
+||| One relation of the installation, base or derived: its declaration in the checked schema (its name, heading, keys
+||| and node are the declaration's, read from it, never a copy), its definition and its tuple constraints, each a
+||| predicate over one of its rows, typed once by the check (Check.Catalogue's tupleConstraints).
 public export
-record RelationIR where
+record RelationIR (0 s : CheckedSchema) where
   constructor MkRelationIR
-  relName : QualName
-  relHeading : Heading
-  relKeys : NonEmpty (NonEmpty Nat)
-  relDefinition : Definition relHeading
-  relAt : JsonPath
-  ||| Its tuple constraints, each a predicate over one of its rows, typed once by the check (Check.Catalogue's
-  ||| tupleConstraints).
-  relChecks : List (TupleCheck relHeading)
+  relDecl : Decl s DeclRelation
+  relDefinition : Definition (heading relDecl)
+  relChecks : List (TupleCheck (heading relDecl))
+
+public export
+relationName : RelationIR s -> QualName
+relationName r = declName r.relDecl
+
+public export
+relationHeading : RelationIR s -> Heading
+relationHeading r = heading r.relDecl
+
+||| Each of its keys as its columns' heading positions, the primary key first.
+public export
+relationKeys : RelationIR s -> NonEmpty (NonEmpty Nat)
+relationKeys r = keyPositions r.relDecl
+
+public export
+relationAt : RelationIR s -> JsonPath
+relationAt r = Check.Catalogue.declAt r.relDecl
 
 ||| A base relation's position: none, or the column whose role is Position (the catalogue admits at most one: its
 ||| primary key's last column).
@@ -1123,19 +1137,17 @@ positioningOf r = case concatMap one (neToList (columns r)) of
 ||| One relation from its slot: a base relation's write mode, position and tuple checks (each typed once by the
 ||| check), or a derived relation's body built over its heading. A tuple constraint over a derived relation is
 ||| refused by the check, so a derived relation carries none here.
-buildRelation : {s : CheckedSchema} -> Decl s DeclRelation -> Outcome RelationIR
+buildRelation : {s : CheckedSchema} -> Decl s DeclRelation -> Outcome (RelationIR s)
 buildRelation r = case definition r of
   DerivedBody d =>
-    let h = heading r
-        env = mkEnv s (schemaText (declName r).schema) NoAtoms Missing Missing emptyMap emptyMap Missing (Check.Catalogue.declAt r) in
-    andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) d.body) (\sh =>
-      andThen (flatRel sh) (\o => case atHeading h o of
-        Found rel => Done (MkRelationIR (declName r) h (keyPositions r) (Intensional rel) (Check.Catalogue.declAt r) [])
+    let env = mkEnv s (schemaText (declName r).schema) NoAtoms Missing Missing emptyMap emptyMap Missing (Check.Catalogue.declAt r) in
+    andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared (heading r)) d.body) (\sh =>
+      andThen (flatRel sh) (\o => case atHeading (heading r) o of
+        Found rel => Done (MkRelationIR r (Intensional rel) [])
         Missing => ice (Mistyping (TwoHeadings (SubjectRelation (declName r))))))
   def =>
     andThen (columnModes r) (\_ =>
-      mapOutcome (\pp => MkRelationIR (declName r) (heading r) (keyPositions r) (Extensional (writeModeOf def) pp)
-                            (Check.Catalogue.declAt r) (map snd (tupleConstraints r)))
+      mapOutcome (\pp => MkRelationIR r (Extensional (writeModeOf def) pp) (map snd (tupleConstraints r)))
         (positioningOf r))
 
 ||| Which rows of a relation of heading `h` an inclusion's side names: every one, or those its selection picks, the
@@ -1200,7 +1212,7 @@ record LogicalSet where
   setPolicyCheck : CheckedPolicies setSchema
   setAdmitted : AdmittedPrograms setSchema
   setBindings : CheckedBindings setSchema setPolicyCheck setAdmitted
-  setRelations : List RelationIR
+  setRelations : List (RelationIR setSchema)
   setPrograms : List ServedProgram
   setPolicies : List BuiltPolicy
   ||| Each set-wise inclusion's two sides, typed once, by its constraint's path (Check.Schema's setWiseInclusions).
@@ -1213,15 +1225,15 @@ inclusionSides : LogicalSet -> DeclPath -> Lookup InclusionSidesIR
 inclusionSides s p = lookupMap p (setInclusionSides s)
 
 export
-relationsIR : LogicalSet -> List RelationIR
+relationsIR : (ls : LogicalSet) -> List (RelationIR (setSchema ls))
 relationsIR = setRelations
 
 ||| The derived relations (each with its defining query).
 export
-derivedRelations : LogicalSet -> List RelationIR
+derivedRelations : (ls : LogicalSet) -> List (RelationIR (setSchema ls))
 derivedRelations s = filter intensional (setRelations s)
   where
-    intensional : RelationIR -> Bool
+    intensional : RelationIR c -> Bool
     intensional r = case relDefinition r of
       Intensional _ => True
       Extensional _ _ => False

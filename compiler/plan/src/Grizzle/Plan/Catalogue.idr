@@ -286,7 +286,7 @@ record Ready (0 views : PolicyViews) where
 -- (so the installation's index plan serves exactly what runs). Its proofs are its own by their type.
 ready : Dependencies -> CheckedSchema -> LogicalSet -> ProvedRead v -> Outcome (Ready v)
 ready deps cs ls pr =
-  andThen (optimizeProgram (declaredCallBounds cs) (relationsIR ls) (ReadLogical (provedReadIR pr))) $ \o =>
+  andThen (optimizeProgram (declaredCallBounds cs) (map extentOf (relationsIR ls)) (ReadLogical (provedReadIR pr))) $ \o =>
   case (optimizedProgram o, optimizedRelations o) of
     (ReadLogical ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged), r :: _) =>
       mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes r) h root ds)
@@ -1340,7 +1340,7 @@ planCatalogue cs ls ap sp =
   andThen (gatherAll (writeReady deps cs ls cat) (provedWrites ap)) $ \wrs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   let ws = concatMap writeDemands (writes (logicalPrograms ls))
-      sz = catalogueSizes (\_, _ => NoRowBound) (relationsIR ls) in
+      sz = catalogueSizes (\_, _ => NoRowBound) (map extentOf (relationsIR ls)) in
   andThen (planIndexes (keyIndexesOf cs) deps (allDemands rds (writesDemands wrs ws))) $ \(MkPlanned ixp seeks) =>
   andThen (namesOf sp.indexName ixp.indexes) $ \names =>
   andThen (planAll names sp rds seeks) $ \(reads, rest) =>

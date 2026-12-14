@@ -13,6 +13,7 @@ import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Check.Catalogue
 import Grizzle.Logical.Build
 
 %default total
@@ -107,8 +108,21 @@ outerCap sizes lets r = case relSize sizes lets r of
 sameQual : QualName -> QualName -> Bool
 sameQual a b = a.schema.schemaText == b.schema.schemaText && a.name == b.name
 
+||| A catalogue relation as sizing reads it: a base relation by its name, or a derived one with its definition.
+public export
+data CatalogueExtent : Type where
+  BaseExtent : QualName -> CatalogueExtent
+  DerivedExtent : QualName -> {h : Heading} -> Rel [] [] h -> CatalogueExtent
+
+||| A logical set's relation as sizing reads it.
 export
-catalogueSizes : (String -> String -> CallRows) -> List RelationIR -> SizeEnv
+extentOf : RelationIR s -> CatalogueExtent
+extentOf r = case r.relDefinition of
+  Extensional _ _ => BaseExtent (relationName r)
+  Intensional d => DerivedExtent (relationName r) d
+
+export
+catalogueSizes : (String -> String -> CallRows) -> List CatalogueExtent -> SizeEnv
 catalogueSizes callRows rels = MkSizeEnv callRows (extentIn (rounds (length rels)))
   where
     extentIn : List (QualName, Extent) -> QualName -> Extent
@@ -119,11 +133,11 @@ catalogueSizes callRows rels = MkSizeEnv callRows (extentIn (rounds (length rels
     -- Round 0 knows the base relations; each round sizes every derived relation from the round before, so after as
     -- many rounds as relations every non-recursive derivation is sized from its inputs' sizes.
     rounds : Nat -> List (QualName, Extent)
-    rounds Z = map (\r => (r.relName, case r.relDefinition of
-                                        Extensional _ _ => BaseRows
-                                        Intensional _ => DerivedRows (Unknown RecursiveRows))) rels
+    rounds Z = map (\r => case r of
+                            BaseExtent n => (n, BaseRows)
+                            DerivedExtent n _ => (n, DerivedRows (Unknown RecursiveRows))) rels
     rounds (S k) =
       let before = rounds k in
-      map (\r => (r.relName, case r.relDefinition of
-                               Extensional _ _ => BaseRows
-                               Intensional d => DerivedRows (relSize (MkSizeEnv callRows (extentIn before)) NoBindings d))) rels
+      map (\r => case r of
+                   BaseExtent n => (n, BaseRows)
+                   DerivedExtent n d => (n, DerivedRows (relSize (MkSizeEnv callRows (extentIn before)) NoBindings d))) rels
