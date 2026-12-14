@@ -49,8 +49,9 @@ export const sideOf = Effect.fn("sideOf")(function* (
 })
 
 /**
- * The inputs a side compiles: every corpus entry is written in v1's API, so a v2 side has none until the snapshot
- * importer writes each entry's v2 form; it refuses the preparation, naming the entry.
+ * The inputs a side compiles from an entry itself: every corpus entry is written in v1's API, so only a v1 side
+ * compiles it; a v2 side compiles the reference's import of it (import/candidate.ts prepareImported), and a
+ * preparation of the entry itself for it refuses, naming the entry.
  */
 const v1Inputs = (side: Side, entry: string) =>
 	side.cli === "v1"
@@ -58,7 +59,7 @@ const v1Inputs = (side: Side, entry: string) =>
 		: Effect.fail(
 				new OracleError({
 					reason: new RunBroken({
-						detail: `the ${side.role} (v2, ${side.commit}) has no inputs for ${entry}: the snapshot importer writes each entry's v2 form`
+						detail: `the ${side.role} (v2, ${side.commit}) compiles ${entry} from the reference's import of it (prepareImported), never the entry itself`
 					})
 				})
 			)

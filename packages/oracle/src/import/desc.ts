@@ -1487,12 +1487,25 @@ export const importDesc = (shared: Json): Imported => {
 				schemas: Arr.isReadonlyArrayNonEmpty(schemas) ? schemas : [emptyLayer(root)]
 			},
 			spans: { files: [], spans: [] },
-			emit: { exports: [] }
+			emit: {
+				exports: Arr.map(loginRoles, (l) => ({
+					kind: "loginRole" as const,
+					name: l.name,
+					module: importedModule(root),
+					export: l.name
+				}))
+			}
 		},
 		gaps,
 		approximations
 	}
 }
+
+/**
+ * The one module an imported installation's exports stand in, by its root: each login role's, so its generated module
+ * (`<root>.schema.g.js`) exports the login's endpoints, which the oracle's candidate host serves.
+ */
+export const importedModule = (root: string): string => `${root}.schema.ts`
 
 const emptyLayer = (name: string): Schema => ({
 	name,

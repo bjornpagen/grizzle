@@ -13,7 +13,7 @@ import type { Engine } from "#cli/engine.ts"
 import { ArgumentsMalformed, type CliError, cliError, diagnosticOf } from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
 import { migrateNew, plan } from "#cli/migrate.ts"
-import { loadProject } from "#cli/project.ts"
+import { loadProject, type Project } from "#cli/project.ts"
 
 /** The exit statuses a run ends with. */
 export type Status = 0 | 1 | 2 | 70
@@ -22,12 +22,27 @@ const done: Status = 0
 
 /**
  * Runs the command line `argv` (the arguments after the program's own) from the directory `cwd`, with the engine
- * `engine` yields, to its exit status.
+ * `engine` yields, to its exit status, its project the configuration file's (loadProject).
  */
 export const runCli = <R>(
 	argv: ReadonlyArray<string>,
 	cwd: string,
 	engine: Effect.Effect<Engine, CliError, R>
+): Effect.Effect<
+	Status,
+	never,
+	R | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> => runCliWith(argv, cwd, engine, loadProject)
+
+/**
+ * Runs the command line `argv` as runCli does, its project the one `load` makes of the configuration file the command
+ * names (absolute): the oracle's differential loads one whose installations a v1 entry's import already described.
+ */
+export const runCliWith = <R>(
+	argv: ReadonlyArray<string>,
+	cwd: string,
+	engine: Effect.Effect<Engine, CliError, R>,
+	load: (file: string) => Effect.Effect<Project, CliError, FileSystem.FileSystem | Path.Path>
 ): Effect.Effect<
 	Status,
 	never,
@@ -44,7 +59,7 @@ export const runCli = <R>(
 			return done
 		}
 		const path = yield* Path.Path
-		const project = yield* loadProject(path.resolve(cwd, command.config))
+		const project = yield* load(path.resolve(cwd, command.config))
 		switch (command.kind) {
 			case "generate":
 				yield* Effect.flatMap(engine, (e) => generate(project, e))

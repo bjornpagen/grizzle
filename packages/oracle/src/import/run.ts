@@ -52,14 +52,20 @@ interface ConfigAudit {
 /** A configuration's label as one path segment. */
 const slugOf = (label: string): string => Str.replaceAll("/", "_")(label)
 
+/** A reference configuration's import: what the importer made of it, its compile input's canonical text, and where both are written. */
+export interface ImportedConfig {
+	readonly imported: Imported
+	readonly text: string
+	readonly base: string
+}
+
 /**
- * One reference configuration imported: v1's description dumped by its own engine, carried into a v2 compile input
- * (written `<run>/<label>.desc`, its gaps and approximations beside it), and run through the audit driver.
+ * One reference configuration imported: v1's description dumped by its own engine and carried into a v2 compile input,
+ * written `<run>/<label>.desc`, its gaps and approximations beside it.
  */
-export const importConfig = Effect.fn("importConfig")(function* (
+export const importedConfig = Effect.fn("importedConfig")(function* (
 	runDir: string,
-	config: PreparedConfig,
-	driver: string
+	config: PreparedConfig
 ) {
 	const fs = yield* FileSystem.FileSystem
 	const dumper = `${config.dir}/oracle-dump.ts`
@@ -89,6 +95,18 @@ export const importConfig = Effect.fn("importConfig")(function* (
 	yield* fs.writeFileString(`${base}.desc`, written.text)
 	yield* fs.writeFileString(`${base}.gaps.txt`, gapLines(imported.gaps))
 	yield* fs.writeFileString(`${base}.approximations.txt`, gapLines(imported.approximations))
+	const done: ImportedConfig = { imported, text: written.text, base }
+	return done
+})
+
+/** One reference configuration imported (importedConfig) and run through the audit driver. */
+export const importConfig = Effect.fn("importConfig")(function* (
+	runDir: string,
+	config: PreparedConfig,
+	driver: string
+) {
+	const fs = yield* FileSystem.FileSystem
+	const { imported, base } = yield* importedConfig(runDir, config)
 	const audited = yield* run(driver, [`${base}.desc`], { cwd: runDir, env: {} })
 	yield* fs.writeFileString(`${base}.audit`, audited.stdout)
 	const result: ConfigAudit = {

@@ -71,13 +71,7 @@ export const serve = Effect.fn("serve")(function* (
 	const args =
 		side.cli === "v1"
 			? [...hardened, `${config.dir}/oracle-agent.ts`, `${config.dir}/${file}`]
-			: [
-					...hardened,
-					`${config.dir}/oracle-host.ts`,
-					at.socket,
-					String(at.port),
-					at.database
-				]
+			: [...hardened, `${config.dir}/oracle-host.ts`, at.socket, String(at.port), at.database]
 	const handle = yield* ChildProcess.make("node", args, {
 		cwd: config.dir,
 		extendEnv: true,

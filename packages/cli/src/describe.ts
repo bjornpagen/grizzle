@@ -16,7 +16,7 @@ import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { Array as Arr, Effect, Path, Predicate, Record as Rec, String as Str } from "effect"
-import { isModulePath, schemaImports } from "#cli/config.ts"
+import { type Config, isModulePath, schemaImports } from "#cli/config.ts"
 import {
 	type CliError,
 	cliError,
@@ -102,14 +102,14 @@ const importConfined = (
 	return import("grizzle:schemas").finally(() => hooks.deregister())
 }
 
-/** Runs the project's schema modules and describes them: every installation's compile input, by root. */
+/** Runs the project's schema modules `modules` and describes them: every installation's compile input, by root. */
 export const describe = (
-	project: Project
+	project: Project,
+	modules: Config["modules"]
 ): Effect.Effect<ReadonlyArray<Described>, CliError, Path.Path> =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
 		const toSlashes = (p: string): string => Arr.join(Str.split(path.sep)(p), "/")
-		const modules = project.config.modules
 		const urls = Arr.map(modules, (m) => pathToFileURL(`${project.root}/${m}`).href)
 		const refused: Array<ImportRefusal> = []
 		const namespace = yield* Effect.tryPromise({

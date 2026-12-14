@@ -57,7 +57,10 @@ export const installationsOf = (
 	project: Project
 ): Effect.Effect<NonEmpty<Installation>, CliError, Path.Path> =>
 	Effect.gen(function* () {
-		const described = yield* describe(project)
+		const described =
+			project.inputs.kind === "modules"
+				? yield* describe(project, project.inputs.modules)
+				: project.inputs.described
 		const byRoot = Arr.sort(
 			described,
 			Order.mapInput(textOrder, (d: Described) => d.input.description.root)
@@ -180,7 +183,7 @@ export const installedOf = (
 		Effect.map(historyOf(project, i.root), (history) => ({
 			input: i.text,
 			history,
-			planAdvice: project.config.planAdvice,
-			installer: project.config.installer
+			planAdvice: project.planAdvice,
+			installer: project.installer
 		}))
 	)
