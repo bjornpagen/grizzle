@@ -43,7 +43,7 @@ export interface McpRoute<S> {
 
 /**
  * An endpoints module as mounted: its login, its endpoints (each reached by its method and its path's segments), its
- * POST endpoints by their path (what an MCP tool names) and its MCP endpoints by path (`/mcp/<name>`).
+ * POST endpoints by their path (what an MCP tool names) and its MCP endpoints by name (each reached at the protected resource its mount declares, host.ts).
  */
 export interface Tables<S> {
 	readonly login: Endpoints<S>["login"]
@@ -159,13 +159,10 @@ export const inputJson = <S>(
 		})
 	)
 
-/** An MCP endpoint's path: `/mcp/<name>`. */
-const mcpPath = (mcp: McpEndpoint): string => `/mcp/${mcp.name}`
-
 /**
  * An endpoints module's tables, or the first fact that makes it no module the engine emits, which `mount` throws when
  * the Worker's module is evaluated, so a Worker over a broken module never deploys: an endpoint whose program its
- * role may not run, two endpoints or MCP endpoints at one path, a tool naming no endpoint,
+ * role may not run, two endpoints at one path, two MCP endpoints of one name, a tool naming no endpoint,
  * two tools of one name, an MCP endpoint of no tool or of tools of two roles, a tool its MCP endpoint's apps may call (a plain tool, or one whose view's visibility holds `app`)
  * whose program writes, where the MCP endpoint lets its apps only read, a view outside `ui://`, two views of one URI, or a tool rendering a view its MCP endpoint lacks.
  */
@@ -196,15 +193,10 @@ export const tablesOf = <S>(
 			posted.set(endpoint.path, route)
 		}
 	}
-	const answered = (path: string): boolean => {
-		const parts = pathParts(path)
-		return Result.isSuccess(parts) && routesAt(endpoints, parts.success).length > 0
-	}
 	const mcpEndpoints = new Map<string, McpRoute<S>>()
 	for (const mcp of module.mcp) {
-		const path = mcpPath(mcp)
-		if (answered(path) || mcpEndpoints.has(path)) {
-			return Result.fail(`two endpoints or MCP endpoints are at ${path}`)
+		if (mcpEndpoints.has(mcp.name)) {
+			return Result.fail(`two MCP endpoints are named ${mcp.name}`)
 		}
 		const resources = new Map<string, MountedResource>()
 		const names = new Set<string>()
@@ -283,14 +275,17 @@ export const tablesOf = <S>(
 			if (tools.has(tool.name) || sqlTools.has(tool.name)) {
 				return Result.fail(`MCP endpoint ${mcp.name} holds two tools named ${tool.name}`)
 			}
-			if (audit.endpoint.program.tag !== "Write" || audit.endpoint.role !== first.route.endpoint.role) {
+			if (
+				audit.endpoint.program.tag !== "Write" ||
+				audit.endpoint.role !== first.route.endpoint.role
+			) {
 				return Result.fail(
 					`MCP endpoint ${mcp.name}'s SQL tool ${tool.name} is audited by ${tool.audit}, which is no write of role ${first.route.endpoint.role}`
 				)
 			}
 			sqlTools.set(tool.name, { tool, audit })
 		}
-		mcpEndpoints.set(path, {
+		mcpEndpoints.set(mcp.name, {
 			login: module.login.name,
 			mcp,
 			admission: first.route,

@@ -1596,10 +1596,6 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 							}
 						]
 					}
-				},
-				{
-					name: "an MCP endpoint at an endpoint's path",
-					module: { ...endpoints, http: [...endpoints.http, { ...listEndpoint, path: "/mcp/qti" }] }
 				}
 			]
 

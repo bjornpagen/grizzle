@@ -74,7 +74,7 @@ export interface PreparedCall<S> {
 }
 
 /**
- * An MCP endpoint: its name (its endpoint is `/mcp/<name>`), its description, what its MCP Apps views may call (`reads`:
+ * An MCP endpoint: its name (where it is reached is the protected resource its mount declares for it, mount.ts mcpResources), its description, what its MCP Apps views may call (`reads`:
  * only tools whose programs read, which the engine's Check.Access proves and the edge refuses otherwise at mount;
  * `readsAndWrites`: any of its tools), the most bytes one JSON-RPC request to it may hold (its tools' largest input
  * bound and the envelope's, which the engine sums), its tools and its resources (a text, or an MCP Apps view a tool renders with). A tool is
