@@ -663,9 +663,10 @@ outerSteps OQuery FZ (FS (FS (FS FZ))) = \[b, c, g, n, ps, pr, sc] => queryName 
 outerSteps OQuery FZ (FS (FS (FS (FS FZ)))) = \[b, c, g, n, ps, pr, sc] => queryParams {q = MkQuery n c ps b g sc pr}
 outerSteps OQuery FZ (FS (FS (FS (FS (FS FZ))))) = \[b, c, g, n, ps, pr, sc] => queryPremise {q = MkQuery n c ps b g sc pr}
 outerSteps OQuery FZ (FS (FS (FS (FS (FS (FS FZ)))))) = \[b, c, g, n, ps, pr, sc] => queryScans {q = MkQuery n c ps b g sc pr}
-outerSteps OSnapshotBody FZ FZ = \[b0, c, n] => snapshotBodyRelation {b = MkSnapshotBody n c b0}
-outerSteps OSnapshotBody FZ (FS FZ) = \[b0, c, n] => snapshotBodyCardinality {b = MkSnapshotBody n c b0}
-outerSteps OSnapshotBody FZ (FS (FS FZ)) = \[b0, c, n] => snapshotBodyName {b = MkSnapshotBody n c b0}
+outerSteps OSnapshotBody FZ FZ = \[b0, c, n, sc] => snapshotBodyRelation {b = MkSnapshotBody n c b0 sc}
+outerSteps OSnapshotBody FZ (FS FZ) = \[b0, c, n, sc] => snapshotBodyCardinality {b = MkSnapshotBody n c b0 sc}
+outerSteps OSnapshotBody FZ (FS (FS FZ)) = \[b0, c, n, sc] => snapshotBodyName {b = MkSnapshotBody n c b0 sc}
+outerSteps OSnapshotBody FZ (FS (FS (FS FZ))) = \[b0, c, n, sc] => snapshotBodyScans {b = MkSnapshotBody n c b0 sc}
 outerSteps OSnapshot FZ FZ = \[bs, n, ps] => snapshotBodies {s = MkSnapshot n ps bs}
 outerSteps OSnapshot FZ (FS FZ) = \[bs, n, ps] => snapshotNameAt {s = MkSnapshot n ps bs}
 outerSteps OSnapshot FZ (FS (FS FZ)) = \[bs, n, ps] => snapshotParams {s = MkSnapshot n ps bs}
@@ -1071,7 +1072,7 @@ outerReach OSumType = ((OSumArm ** Refl), ((), ((), ())))
 outerReach OParamType = (((), ()), ((), ()))
 outerReach OParam = ((), ((OParamType ** Refl), ()))
 outerReach OQuery = ((), ((), ((), ((), ((OParam ** Refl), ((OPremise ** Refl), ((), ())))))))
-outerReach OSnapshotBody = ((), ((), ((), ())))
+outerReach OSnapshotBody = ((), ((), ((), ((), ()))))
 outerReach OSnapshot = ((OSnapshotBody ** Refl), ((), ((OParam ** Refl), ())))
 outerReach OClocking = ((), ((), ()))
 outerReach OWriteMode = (((OClocking ** Refl), ()), ((), ()))

@@ -3462,16 +3462,22 @@ snapshotBodies {s = MkSnapshot n ps bs} = shapeStep snapshotObj.shape (Here [bs,
 
 export
 snapshotBodyName : {b : SnapshotBodyDesc} -> At b -> At b.name
-snapshotBodyName {b = MkSnapshotBody n c b0} = shapeStep snapshotBodyObj.shape
-  (Here [b0, c, n])
+snapshotBodyName {b = MkSnapshotBody n c b0 sc} = shapeStep snapshotBodyObj.shape
+  (Here [b0, c, n, sc])
   (InRecord $ MThere $ MThere MHere)
 
 export
 snapshotBodyCardinality : {b : SnapshotBodyDesc} -> At b -> At b.cardinality
-snapshotBodyCardinality {b = MkSnapshotBody n c b0} = shapeStep snapshotBodyObj.shape
-  (Here [b0, c, n])
+snapshotBodyCardinality {b = MkSnapshotBody n c b0 sc} = shapeStep snapshotBodyObj.shape
+  (Here [b0, c, n, sc])
   (InRecord $ MThere MHere)
 
 export
 snapshotBodyRelation : {b : SnapshotBodyDesc} -> At b -> At b.body
-snapshotBodyRelation {b = MkSnapshotBody n c b0} = shapeStep snapshotBodyObj.shape (Here [b0, c, n]) (InRecord MHere)
+snapshotBodyRelation {b = MkSnapshotBody n c b0 sc} = shapeStep snapshotBodyObj.shape (Here [b0, c, n, sc]) (InRecord MHere)
+
+export
+snapshotBodyScans : {b : SnapshotBodyDesc} -> At b -> At b.scans
+snapshotBodyScans {b = MkSnapshotBody n c b0 sc} = shapeStep snapshotBodyObj.shape
+  (Here [b0, c, n, sc])
+  (InRecord $ MThere $ MThere $ MThere MHere)

@@ -16,7 +16,7 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Option, Order, Schema } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Schema } from "effect"
 import { asSuperuser, copied, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -72,23 +72,15 @@ const model = (written: ReadonlyArray<Day>, learner: number) => {
 			Arr.filter(names, ([l]) => l === learner),
 			([, name]) => ({ name })
 		),
-		weeks: Arr.map(
-			Arr.sort(
-			Arr.map(weeks, (w) => {
-				const inWeek = Arr.filter(own, (d) => Math.trunc(d.day / 7) === w)
-				return { week: w, xp: Arr.reduce(inWeek, 0, (acc, d) => acc + d.xp), days: inWeek.length }
-			}),
-			// a projection leaves the database ordered by its whole heading, its attributes in name order (days, week, xp)
-			Order.combine(
-				Order.mapInput(Order.Number, (r: { readonly days: number }) => r.days),
-				Order.combine(
-					Order.mapInput(Order.Number, (r: { readonly week: number }) => r.week),
-					Order.mapInput(Order.Number, (r: { readonly xp: number }) => r.xp)
-				)
-			)
-			),
-			(r) => ({ week: r.week, xp: String(r.xp), days: String(r.days) })
-		)
+		// a grouped read leaves the database ordered by its group key (the week): the days are in order, so their weeks are
+		weeks: Arr.map(weeks, (w) => {
+			const inWeek = Arr.filter(own, (d) => Math.trunc(d.day / 7) === w)
+			return {
+				week: w,
+				xp: String(Arr.reduce(inWeek, 0, (acc, d) => acc + d.xp)),
+				days: String(inWeek.length)
+			}
+		})
 	}
 }
 

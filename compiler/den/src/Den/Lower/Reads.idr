@@ -100,7 +100,7 @@ readSnapshot at stem s i snap input r = let t = taskAt s i in
             CountLiteral n => Done (CountLiteral n)
             CountParam p => refuse at (DenSnapshotCountParam t.name snap.name p)
           body : SnapshotBodyDesc -> Outcome SnapshotBodyDesc
-          body = \b => mapOutcome (MkSnapshotBody b.name b.cardinality) (eachRule (boundRule atoms args) count b.body) in
+          body = \b => mapOutcome (\r => MkSnapshotBody b.name b.cardinality r b.scans) (eachRule (boundRule atoms args) count b.body) in
       case snap.bodies of
         MkNonEmpty b0 bs => mapOutcome (\(x, xs) => MkSnapshot name params (MkNonEmpty x xs)) (both (body b0) (gatherAll body bs))
   where

@@ -2273,7 +2273,8 @@ queryProgram c nt qs p at (MkQuery n card params body gates scans premise) =
 ||| (`bodies[j]`), its read built as a query's body is (readBuilt, its cardinality proved where it is planned) under the
 ||| snapshot's parameters, the body's node its read's; two bodies of one name are refused at the second. Each body's
 ||| read is the snapshot's (its path), so the pipeline proves, plans and lowers it as a read, and the lowering answers
-||| the bodies together. A snapshot states no gate and declares no scan.
+||| the bodies together. A snapshot states no gate; each body declares the relations it reads whole (its scans,
+||| resolved at the body's node as a query's are).
 snapshotProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> DeclPath -> JsonPath -> SnapshotDesc
                -> Outcome (NonEmpty (UserName, BuiltRead (rosterOf (envOf c))))
 snapshotProgram c nt qs p at (MkSnapshot _ params bodies@(MkNonEmpty b0 bs)) =
@@ -2283,7 +2284,7 @@ snapshotProgram c nt qs p at (MkSnapshot _ params bodies@(MkNonEmpty b0 bs)) =
   closeWith (gathered ps <+> refusing twice) (andThen ps (\params' =>
     let built : (Nat, SnapshotBodyDesc) -> Outcome (UserName, BuiltRead (rosterOf (envOf c)))
         built = \(j, b) => both (attrName (nameText b.name))
-                                (andThen (readBuilt c nt qs p at params' (bodyAt j) [AtKey "bodies", AtIndex j, AtKey "body"] b.name b.cardinality b.body [] noScans NoPremise)
+                                (andThen (andThen (scansAt c nt (bodyAt j) b.scans) (\sc => readBuilt c nt qs p at params' (bodyAt j) [AtKey "bodies", AtIndex j, AtKey "body"] b.name b.cardinality b.body [] sc NoPremise))
                                          (unpaged (bodyAt j ++ [AtKey "body"]))) in
     mapOutcome (\(x, xs) => MkNonEmpty x xs) (both (built (0, b0)) (gatherAll built (map (\(j, b) => (S j, b)) (indexed bs))))))
   where

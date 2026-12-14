@@ -277,7 +277,7 @@ rSchema s =
     (reverse s.functions) (reverse (map (\c => MkClaims c.name (revNE (mapNE rAttr c.attributes)) (rShape c.shape) c.source) s.claims))
     (reverse (map rPolicy s.policies))
     (reverse (map (\q => MkQuery q.name q.cardinality (reverse (map rParam q.params)) (rRel q.body) (reverse q.gates) (reverse q.scans) q.premise) s.queries))
-    (reverse (map (\q => MkSnapshot q.name (reverse (map rParam q.params)) (revNE (mapNE (\b => MkSnapshotBody b.name b.cardinality (rRel b.body)) q.bodies))) s.snapshots))
+    (reverse (map (\q => MkSnapshot q.name (reverse (map rParam q.params)) (revNE (mapNE (\b => MkSnapshotBody b.name b.cardinality (rRel b.body) (reverse b.scans)) q.bodies))) s.snapshots))
     (reverse (map rUpdate s.updatePrograms))
     (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads) (reverse p.requests)) s.principals))
     (reverse (map (\l => MkLoginRole l.name (revNE l.principals) l.connections l.slaMillis) s.loginRoles))
@@ -836,7 +836,7 @@ schema n bases =
     , MkPolicy (nm "P") (nm "B") (RuleUpdate (ne (nm "a") []) PolicyAll (PolicyWhere ExprValue))
     , MkPolicy (nm "P") (nm "B") (RuleDelete PolicyAll) ]
     (zipWith (\i, b => MkQuery (nm ("Q" ++ show i)) (if i == 0 then One else if i == 2 then AtLeastOne else Many) params b (if i == 0 then [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))] else []) (if i == 1 then [nm "B", nm "A"] else []) (if i == 0 then PremiseHeld (nm "B") else PremiseNone)) [the Nat 0 .. 3] bodies)
-    [MkSnapshot (nm "S") params (ne (MkSnapshotBody (nm "y") One body) [MkSnapshotBody (nm "x") Many body])]
+    [MkSnapshot (nm "S") params (ne (MkSnapshotBody (nm "y") One body [nm "A", nm "B"]) [MkSnapshotBody (nm "x") Many body []])]
     [ MkUpdateProgram (nm "U") ModeCall params
         (ne (MkStratumDesc [MkLetDesc (nm "rows__1") body, MkLetDesc (nm "rows__2") body]
                (ne (MkChange ChangeInsert (nm "B") (ne (MkBranchDesc (TuplesParam (nm "rows")) [ExprRow (nm "a")])

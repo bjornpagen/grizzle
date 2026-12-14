@@ -361,7 +361,7 @@ const definitionShape: Shape = sum({
 
 const relationShape: Shape = rec({ definition: definitionShape, name: str })
 
-const snapshotBodyShape: Shape = rec({ body: ref("relationExpr"), cardinality: oneOf(cardinalities), name: str })
+const snapshotBodyShape: Shape = rec({ body: ref("relationExpr"), cardinality: oneOf(cardinalities), name: str, scans: set(str) })
 
 const snapshotShape: Shape = rec({ bodies: set1(snapshotBodyShape), name: str, params: set(paramShape) })
 

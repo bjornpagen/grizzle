@@ -369,9 +369,13 @@ export const queryOne = <N extends string>(name: string, layer: ReadLayer<N>): Q
 // ---------------------------------------------------------------------------------------------------------------
 // Snapshots
 
-/** A snapshot body's cardinality, which each stage of its read holds: every tuple, or exactly one. */
+/**
+ * What each stage of a snapshot body's read holds: its cardinality (every tuple, or exactly one) and the relations it
+ * declares it reads whole (`q.scans(R)`, as a query declares them).
+ */
 export interface BodyCardinality {
 	readonly bodyCardinality: D.SnapshotBody["cardinality"]
+	readonly bodyScans: ReadonlyArray<AnyRelation>
 }
 
 /** A body of a snapshot: its read, holding its cardinality. */
@@ -387,9 +391,13 @@ export interface BodyRead<N extends string, P> {
 	) => Nested<N, P, Tags, BodyCardinality>
 }
 
-/** What a snapshot's bodies are read with: `q.rule(...)` a body of many tuples, `q.one.rule(...)` one of exactly one. */
+/**
+ * What a snapshot's bodies are read with: `q.rule(...)` a body of many tuples, `q.one.rule(...)` one of exactly one,
+ * `q.scans(R).rule(...)` a body declaring the relations it reads whole (each a read of every row it states it pays).
+ */
 export interface SnapshotReads<N extends string, P> extends BodyRead<N, P> {
 	readonly one: BodyRead<N, P>
+	readonly scans: (first: AnyRelation, ...rest: ReadonlyArray<AnyRelation>) => SnapshotReads<N, P>
 }
 
 /** A snapshot's bodies, by name: each name the field of the snapshot's result its body answers. */
@@ -426,12 +434,13 @@ export interface SnapshotStart<N extends string> extends SnapshotBodiesOf<N, NoP
 	readonly params: <const P extends ParamSpecs>(params: P) => SnapshotBodiesOf<N, P>
 }
 
-/** A read of a body in `scope`, each stage holding `cardinality`. */
+/** A read of a body in `scope`, each stage holding `cardinality` and the body's declared `scans`. */
 const bodyRead = <N extends string, P>(
 	scope: ReadScope<P>,
-	cardinality: D.SnapshotBody["cardinality"]
+	cardinality: D.SnapshotBody["cardinality"],
+	scans: ReadonlyArray<AnyRelation>
 ): BodyRead<N, P> => {
-	const held: BodyCardinality = { bodyCardinality: cardinality }
+	const held: BodyCardinality = { bodyCardinality: cardinality, bodyScans: scans }
 	return {
 		rule: (body) => rulesOf(scope, runRule(scope, body), () => held),
 		recursiveRule: (arms) => recursiveOf(scope, arms, () => () => held)
@@ -471,8 +480,12 @@ export const snapshot = <N extends string>(name: string, layer: ReadLayer<N>): S
 	const span = here()
 	const start = <P extends ParamSpecs>(specs: P, params: Params<P>): SnapshotBodiesOf<N, P> => ({
 		bodies: (make) => {
-			const many = bodyRead<N, P>(params.scope, "many")
-			const made = make({ ...many, one: bodyRead<N, P>(params.scope, "one") }, params.scope.terms)
+			const readsOf = (scans: ReadonlyArray<AnyRelation>): SnapshotReads<N, P> => ({
+				...bodyRead<N, P>(params.scope, "many", scans),
+				one: bodyRead<N, P>(params.scope, "one", scans),
+				scans: (first, ...rest) => readsOf([first, ...rest])
+			})
+			const made = make(readsOf([]), params.scope.terms)
 			const entries: ReadonlyArray<readonly [string, SnapshotBody<object>]> = Object.entries(made)
 			const listed = nonEmptyOf(entries)
 			const refusals = [
@@ -490,10 +503,11 @@ export const snapshot = <N extends string>(name: string, layer: ReadLayer<N>): S
 					? refusedLowering
 					: thenLower(
 							lowerEach(listed.items, ([body, e]) =>
-								thenLower(e.body, (_, read): D.SnapshotBody => ({
+								thenLower(e.body, (l, read): D.SnapshotBody => ({
 									name: body,
 									cardinality: e.bodyCardinality,
-									body: read
+									body: read,
+									scans: e.bodyScans.map((r) => l.ref(r))
 								}))
 							),
 							(l, bodies) => ({

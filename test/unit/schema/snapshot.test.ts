@@ -27,12 +27,12 @@ const Learner = g.relation("SnapLearner", { learner: g.int8, name: g.str.bytes(6
 ])
 const L = g.schema("Snapshots", [Day, Learner], [])
 
-/** A learner's days, every one, and the learner's own row, exactly one, at one snapshot. */
+/** A learner's days, every one (its body declaring a whole read of SnapDay), and the learner's own row, exactly one, at one snapshot. */
 const activity = g
 	.snapshot("activity", L)
 	.params({ learner: g.int8 })
 	.bodies((q) => ({
-		days: q.rule((r, p) => {
+		days: q.scans(Day).rule((r, p) => {
 			const { d } = r.vars({ d: Day })
 			return r
 				.atom(Day, { learner: p.learner, day: d.day, xp: d.xp })
@@ -69,6 +69,7 @@ interface BodyShape {
 	readonly name: string
 	readonly cardinality: D.SnapshotBody["cardinality"]
 	readonly reads: ReadonlyArray<string>
+	readonly scans: ReadonlyArray<string>
 }
 
 const shapeOf = (b: D.SnapshotBody): BodyShape => ({
@@ -79,7 +80,8 @@ const shapeOf = (b: D.SnapshotBody): BodyShape => ({
 			? Arr.flatMap(b.body.arms[0].atoms, (a) =>
 					a.source.kind === "relation" ? [a.source.name] : []
 				)
-			: []
+			: [],
+	scans: b.scans
 })
 
 export const aSnapshotIsDescribedAsItsNamedBodiesOverItsParameters = property.exhaust(
@@ -122,10 +124,10 @@ export const aSnapshotIsDescribedAsItsNamedBodiesOverItsParameters = property.ex
 						Order.mapInput(Order.String, (b: BodyShape) => b.name)
 					),
 					[
-						{ name: "days", cardinality: "many", reads: ["SnapDay"] },
-						{ name: "learner", cardinality: "one", reads: ["SnapLearner"] }
+						{ name: "days", cardinality: "many", reads: ["SnapDay"], scans: ["SnapDay"] },
+						{ name: "learner", cardinality: "one", reads: ["SnapLearner"], scans: [] }
 					],
-					"each body by its name, its cardinality and its read"
+					"each body by its name, its cardinality, its read and its declared scans"
 				)
 				assert.ok(
 					Arr.some(input.emit.exports, (e) => e.kind === "snapshot" && e.name === "activity"),
@@ -153,8 +155,8 @@ export const aSnapshotIsDescribedAsItsNamedBodiesOverItsParameters = property.ex
 			},
 			{
 				file: "packages/schema/src/program.ts",
-				original: 'one: bodyRead<N, P>(params.scope, "one")',
-				replacement: 'one: bodyRead<N, P>(params.scope, "many")',
+				original: 'one: bodyRead<N, P>(params.scope, "one", scans),',
+				replacement: 'one: bodyRead<N, P>(params.scope, "many", scans),',
 				why: "q.one reads many tuples."
 			},
 			{
@@ -162,6 +164,12 @@ export const aSnapshotIsDescribedAsItsNamedBodiesOverItsParameters = property.ex
 				original: "`snapshot ${name} reads at least one body`",
 				replacement: "`snapshot ${name} reads no body`",
 				why: "A snapshot of no body is refused naming another fault."
+			},
+			{
+				file: "packages/schema/src/program.ts",
+				original: "scans: e.bodyScans.map((r) => l.ref(r))",
+				replacement: "scans: []",
+				why: "A body's declared scans are dropped: a body reading a relation whole is refused GZ0307 though it declares the read."
 			}
 		]
 	}

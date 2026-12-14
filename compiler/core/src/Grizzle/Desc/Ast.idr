@@ -845,6 +845,8 @@ record SnapshotBodyDesc where
   name : Name
   cardinality : Cardinality
   body : RelationExprDesc
+  ||| A set: the relations the body reads whole, as a query's scans (a whole read it does not name is refused, GZ0307).
+  scans : List Name
 
 ||| A snapshot: named bodies over shared parameters, every body read at one snapshot of the database (one READ ONLY
 ||| REPEATABLE READ transaction), its result a record of the bodies' results. Its name is in the queries' namespace,
@@ -1978,7 +1980,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 35
+formatVersion = 36
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

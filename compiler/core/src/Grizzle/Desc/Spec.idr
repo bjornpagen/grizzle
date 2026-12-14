@@ -2218,9 +2218,9 @@ queryObj =
 public export
 snapshotBodyObj : Obj SnapshotBodyDesc
 snapshotBodyObj =
-  recordObj snapshotBodyTs (member "body" (knot KRelation) $ member "cardinality" (word cardinalityWords) $ member "name" nameS none)
-    (\[b, c, n] => MkSnapshotBody n c b) (\(MkSnapshotBody n c b) => [b, c, n]) (\[_, _, _] => Refl)
-    (\(MkSnapshotBody _ _ _) => Refl) Refl
+  recordObj snapshotBodyTs (member "body" (knot KRelation) $ member "cardinality" (word cardinalityWords) $ member "name" nameS $ memberDoc "scans" ["A set: the relations the body reads whole, as a query's scans: a whole read it does not name is refused (GZ0307)."] (setOf nameS) none)
+    (\[b, c, n, sc] => MkSnapshotBody n c b sc) (\(MkSnapshotBody n c b sc) => [b, c, n, sc]) (\[_, _, _, _] => Refl)
+    (\(MkSnapshotBody _ _ _ _) => Refl) Refl
 
 public export
 snapshotObj : Obj SnapshotDesc

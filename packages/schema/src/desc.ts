@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 35
+export const descVersion = 36
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -1380,12 +1380,14 @@ export interface Snapshot {
 
 /**
  * One body of a snapshot: its field of the snapshot's result, its cardinality and its read over the snapshot's
- * parameters.
+ * parameters, and the relations it reads whole (a set, as a query's scans: a whole read it does not
+ * name is refused GZ0307).
  */
 export interface SnapshotBody {
 	readonly body: RelationExpr
 	readonly cardinality: Cardinality
 	readonly name: string
+	readonly scans: ReadonlyArray<string>
 }
 
 /**
