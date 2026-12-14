@@ -48,6 +48,11 @@ public export
 HeadG : Heading
 HeadG = MkHeading (qn "g") [MkAttribute "k" TyInt8, MkAttribute "m" TyInt8] Refl
 
+||| The heading of t grouped by k with its mean m (a mean of int8 is a numeric).
+public export
+HeadM : Heading
+HeadM = MkHeading (qn "g") [MkAttribute "k" TyInt8, MkAttribute "m" (TyNumeric NumericAny)] Refl
+
 public export
 RefT : RelRef HeadT
 RefT = MkRelRef (qn "t") HeadT (MkNonEmpty (MkNonEmpty 1 []) [])
@@ -202,8 +207,8 @@ simplifyChecks =
   ++ fires "EmptyArm lone bag arm" Simplify EmptyArm bagAndEmpty setHeaded
   ++ leaves "EmptyArm lone bag non-region" EmptyArm productAndEmpty
   ++ fires "EmptyDependentJoin inner" Simplify EmptyDependentJoin innerEmpty isEmpty
-  ++ fires "KeyedAggregation max" Keys KeyedAggregation (grouped AggMax) (\r => atomsOf r == 1)
-  ++ leaves "KeyedAggregation mean" KeyedAggregation (grouped AggMean)
+  ++ fires "KeyedAggregation max" Keys KeyedAggregation groupedMax (\r => atomsOf r == 1)
+  ++ leaves "KeyedAggregation mean" KeyedAggregation groupedMean
   ++ fires "SelfJoinCollapse" Keys SelfJoinCollapse (selfJoin True) (\r => atomsOf r == 2)
   ++ leaves "SelfJoinCollapse unkeyed" SelfJoinCollapse (selfJoin False)
   ++ fires "OrderOfOneRow" Simplify OrderOfOneRow (byKey (regionT [eqInt8 key0 one] BagHead) Unlimited) (not . isOrder)
@@ -220,10 +225,12 @@ simplifyChecks =
     isOrder _ = False
     innerEmpty : Rel [] [] HeadT
     innerEmpty = mkDJoin DInner (regionT [] BagHead) (emptyOf HeadT) (InnerOut HeadT idT)
-    ||| t grouped by k, with an aggregate of k as m.
-    grouped : AggFn -> Rel [] [] HeadG
-    grouped fn = mkGroupBy HeadG (regionT [] BagHead)
-                   (GroupKey key0 (GroupAgg fn (MkAnyExpr TyInt8 key0) GroupNil))
+    ||| t grouped by k, with the max of k as m.
+    groupedMax : Rel [] [] HeadG
+    groupedMax = mkGroupBy HeadG (regionT [] BagHead) (GroupKey key0 (GroupAgg AggMax key0 (MaxOf Refl) GroupNil))
+    ||| t grouped by k, with the mean of k as m.
+    groupedMean : Rel [] [] HeadM
+    groupedMean = mkGroupBy HeadM (regionT [] BagHead) (GroupKey key0 (GroupAgg AggMean key0 MeanInt8 GroupNil))
     bagAndEmpty : Rel [] [] HeadT
     bagAndEmpty = mkFacetUnion (regionT [] BagHead) (emptyOf HeadT) []
     productAndEmpty : Rel [] [] HeadT
@@ -357,9 +364,9 @@ callChecks =
        (mkOrderLimit ExactOrder (regionT {renv = []} {cenv = []} [eqInt8 key0 (ELit TyInt8 (LitInteger 1))] BagHead)
           (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 intCall) Asc) []) Unlimited)
   ++ leaves "KeyedAggregation count of a call" KeyedAggregation
-       (mkGroupBy HeadG (regionT {renv = []} {cenv = []} [] BagHead) (GroupKey key0 (GroupAgg AggCount (MkAnyExpr TyInt8 intCall) GroupNil)))
+       (mkGroupBy HeadG (regionT {renv = []} {cenv = []} [] BagHead) (GroupKey key0 (GroupAgg AggCount intCall CountRows GroupNil)))
   ++ fires "KeyedAggregation count" Keys KeyedAggregation
-       (mkGroupBy HeadG (regionT {renv = []} {cenv = []} [] BagHead) (GroupKey key0 (GroupAgg AggCount (MkAnyExpr TyInt8 key0) GroupNil)))
+       (mkGroupBy HeadG (regionT {renv = []} {cenv = []} [] BagHead) (GroupKey key0 (GroupAgg AggCount key0 CountRows GroupNil)))
        (\r => atomsOf r == 1)
   ++ leaves "SemijoinOneRow, a call its predicate" SemijoinOneRow
        (mkDJoin DSemi (regionT {renv = []} {cenv = []} [] SetHead) (rowTest [scalarCall]) SemiOut)

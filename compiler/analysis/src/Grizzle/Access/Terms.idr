@@ -245,7 +245,7 @@ orderSensitive _ _ = False
 groupingEffects : Grouping ctx fs -> Effects
 groupingEffects GroupNil = Pure
 groupingEffects (GroupKey e rest) = joinEffects (effectsOf e) (groupingEffects rest)
-groupingEffects (GroupAgg fn (MkAnyExpr t e) rest) =
+groupingEffects (GroupAgg fn {a = t} e _ rest) =
   joinEffects (raisesUnless (not (orderSensitive fn t))) (joinEffects (effectsOf e) (groupingEffects rest))
 
 ||| An exact order over every column of the ordered row (row 0 of its context) decides every row; any other may tie.

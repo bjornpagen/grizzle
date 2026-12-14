@@ -492,18 +492,6 @@ aggOf AggregateMean = AggMean
 aggOf AggregateMin = AggMin
 aggOf AggregateMax = AggMax
 
--- PostgreSQL's result type of an aggregate over an argument type.
-aggResultTy : AggregateFn -> ScalarTy -> ScalarTy
-aggResultTy AggregateSum TyInt2 = TyInt8
-aggResultTy AggregateSum TyInt4 = TyInt8
-aggResultTy AggregateSum TyInt8 = TyNumeric NumericAny
-aggResultTy AggregateSum TyNatural = TyNumeric NumericAny
-aggResultTy AggregateSum (TyNumeric _) = TyNumeric NumericAny
-aggResultTy AggregateMean TyFloat4 = TyFloat8
-aggResultTy AggregateMean TyFloat8 = TyFloat8
-aggResultTy AggregateMean _ = TyNumeric NumericAny
-aggResultTy _ t = t
-
 isAggregating : List ProjectedDesc -> Bool
 isAggregating [] = False
 isAggregating (MkProjected _ (HeadTerm _) :: rest) = isAggregating rest
@@ -513,7 +501,10 @@ isAggregating (_ :: _) = True
 data HeadItem : List Heading -> Type where
   KeyItem : String -> AnyExpr ctx -> HeadItem ctx
   CountItem : String -> HeadItem ctx
-  AggItem : String -> AggregateFn -> AnyExpr ctx -> HeadItem ctx
+  ||| An aggregate at the typing PostgreSQL defines for its argument's type (`Logical.Rel.aggTypingOf`), its result type
+  ||| its attribute's.
+  AggItem : String -> (fn : AggFn) -> (result : ScalarTy) -> {a : ScalarTy} -> Expr ctx a
+         -> (0 typing : AggTyping fn a result) -> HeadItem ctx
 
 -- A head term at its attribute's type: a declared heading's attribute types the term (a literal takes it, so a text
 -- literal into an enumeration's attribute is that enumeration's handle, never a text), a term of another type refused
@@ -532,6 +523,25 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
   where
     at : Env
     at = under env [AtKey "projection", AtIndex j, AtKey "head"]
+    -- a sum or a mean of a refinement's values is a new value, read at the refinement's base
+    argOf : AggregateFn -> Term out -> Outcome (Term out)
+    argOf AggregateSum x = atBase env.term.resolver x
+    argOf AggregateMean x = atBase env.term.resolver x
+    argOf _ x = Done x
+    -- a refinement's base type, which orders its min and max
+    baseOf : ScalarTy -> ScalarTy
+    baseOf t@(TyRefinement q) = case env.term.resolver.typeEntry q.name of
+      Found (RefinementType _ _ b) => b
+      _ => t
+    baseOf t = t
+    -- a declared heading's attribute takes the aggregate at its own type, refused at the head where it differs
+    declaredAt : ScalarTy -> Outcome ()
+    declaredAt r = case target of
+      Declared hd => case findFirst (\f => attributeName f == nameText n) (attributes hd) of
+        Found f =>
+          if attributeTy f == r then Done () else refuse at.term (TypeMismatch (spellTy (attributeTy f)) (spellTy r))
+        Missing => Done ()
+      Inferred _ => Done ()
     item : RuleSite -> HeadDesc -> Outcome (HeadItem out)
     item ProgramRule (HeadTerm v) = case clockHead v of
       -- a reading of a clock (the transaction's instant or a value's), shifted or scaled by integer literals, is a head
@@ -543,8 +553,13 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
     item ProgramRule _ = notYet at "an aggregation"
     item _ (HeadTerm v) = let vat = under at [AtKey "value"] in
       mapOutcome (KeyItem (nameText n)) (andThen (inferRaw vat.term out v) (headTerm vat target (nameText n)))
-    item _ HeadCount = Done (CountItem (nameText n))
-    item _ (HeadAggregate fn a) = mapOutcome (AggItem (nameText n) fn . termAny env.term.resolver) (inferRaw (under at [AtKey "arg"]).term out a)
+    item _ HeadCount = mapOutcome (\_ => CountItem (nameText n)) (declaredAt TyInt8)
+    item _ (HeadAggregate fn a) =
+      let aat = under at [AtKey "arg"] in
+      andThen (inferRaw aat.term out a) (\x => andThen (argOf fn x) (\x' => case termAny env.term.resolver x' of
+        MkAnyExpr t e => case aggTypingOf (aggOf fn) t (baseOf t) of
+          AggDefined r typing => andThen (declaredAt r) (\_ => Done (AggItem (nameText n) (aggOf fn) r e typing))
+          AggUndefined => refuse aat.term (ComputeAtTypes (aggregateFnText fn) [spellTy t])))
 
 -- A program's projection names each attribute once: each repeat refused at its node.
 projectionNames : Env -> List ProjectedDesc -> Outcome ()
@@ -558,7 +573,7 @@ projectionNames env ps = case envSite env of
 itemField : HeadItem ctx -> Attribute
 itemField (KeyItem n a) = MkAttribute n (anyTy a)
 itemField (CountItem n) = MkAttribute n TyInt8
-itemField (AggItem n fn a) = MkAttribute n (aggResultTy fn (anyTy a))
+itemField (AggItem n _ r _ _) = MkAttribute n r
 
 targetHeading : Target -> List (HeadItem ctx) -> Outcome Heading
 targetHeading (Declared hd) _ = Done hd
@@ -569,7 +584,7 @@ innerNamed : List (HeadItem ctx) -> List (String, AnyExpr ctx)
 innerNamed [] = []
 innerNamed (KeyItem n a :: rest) = ("k:" ++ n, a) :: innerNamed rest
 innerNamed (CountItem _ :: rest) = innerNamed rest
-innerNamed (AggItem n _ a :: rest) = ("a:" ++ n, a) :: innerNamed rest
+innerNamed (AggItem n _ _ {a} e _ :: rest) = ("a:" ++ n, MkAnyExpr a e) :: innerNamed rest
 
 grouping : (ctx : List Heading) -> (fs : List Attribute) -> List (HeadItem out) -> Outcome (Grouping ctx fs)
 grouping _ [] _ = Done GroupNil
@@ -578,14 +593,19 @@ grouping ctx (f :: fs) items = case filter (named (attributeName f)) items of
       IsTyped e => mapOutcome (GroupKey e) (grouping ctx fs items)
       NotTyped t => ice (Mistyping (TermType (spellTy (attributeTy f)) (spellTy t))))
     (CountItem _ :: _) =>
-      mapOutcome (GroupAgg AggCount (MkAnyExpr TyInt8 (ELit TyInt8 (LitInteger 1)))) (grouping ctx fs items)
-    (AggItem n fn _ :: _) => andThen (colAt ctx 0 ("a:" ++ n)) (\a => mapOutcome (GroupAgg (aggOf fn) a) (grouping ctx fs items))
+      case decEq TyInt8 (attributeTy f) of
+        Yes same => mapOutcome (GroupAgg AggCount (ELit TyInt8 (LitInteger 1)) (rewrite sym same in CountRows)) (grouping ctx fs items)
+        No _ => ice (Mistyping (TermType (spellTy (attributeTy f)) (spellTy TyInt8)))
+    (AggItem n fn r {a} _ typing :: _) => andThen (colAt ctx 0 ("a:" ++ n)) (\col => case (asTyped a col, decEq r (attributeTy f)) of
+      (IsTyped e, Yes same) => mapOutcome (GroupAgg fn e (rewrite sym same in typing)) (grouping ctx fs items)
+      (NotTyped t, _) => ice (Mistyping (TermType (spellTy a) (spellTy t)))
+      (_, No _) => ice (Mistyping (TermType (spellTy (attributeTy f)) (spellTy r))))
     [] => ice (Missed (LookupMember MHead WholeInstallation))
   where
     named : String -> HeadItem out -> Bool
     named s (KeyItem n _) = n == s
     named s (CountItem n) = n == s
-    named s (AggItem n _ _) = n == s
+    named s (AggItem n _ _ _ _) = n == s
 
 ||| A rule's head over its region, from its typed items: a projection, or an aggregation over the region's bindings.
 buildHead : Env -> (renv : List Heading) -> (cenv : List Heading) -> (out : List Heading) -> Atoms renv cenv out

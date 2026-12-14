@@ -386,9 +386,9 @@ cases =
   , MkCase "a hidden column of an every-row grant" everyNoV (top (docOne [] [] "v")) RefusedWithChannel
   , MkCase "every row, visible columns" everyNoV (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "id") param] "id" "org")) Admitted
   , MkCase "count of the bound rows" tenantAll
-      (top (mkGroupBy hOne (docOne [] [bound []] "id") (GroupAgg AggCount (MkAnyExpr TyInt8 (lit 1)) GroupNil))) Admitted
+      (top (mkGroupBy hOne (docOne [] [bound []] "id") (GroupAgg AggCount (lit 1) CountRows GroupNil))) Admitted
   , MkCase "count of all rows" tenantAll
-      (top (mkGroupBy hOne (docOne [] [] "id") (GroupAgg AggCount (MkAnyExpr TyInt8 (lit 1)) GroupNil))) RefusedWithChannel
+      (top (mkGroupBy hOne (docOne [] [] "id") (GroupAgg AggCount (lit 1) CountRows GroupNil))) RefusedWithChannel
   , MkCase "semijoin, both sides bound" tenantAll
       (top (mkDJoin DSemi (docOne [] [bound []] "id")
               (underLeft [bound [hOne], cmp CmpNe (col [hDoc, hOne] 0 "id") (col [hDoc, hOne] 1 "x")]) SemiOut)) Admitted

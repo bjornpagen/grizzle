@@ -129,20 +129,111 @@ Eq AggFn where
   AggMax == AggMax = True
   _ == _ = False
 
+||| Whether PostgreSQL 19 orders a type for min and max (pg_aggregate: the integers, floats, numeric, money, date,
+||| timestamptz, text, inet and bytea, an enumeration whose order the author declared), and so whether a min or a max of it
+||| is defined. A refinement is ordered as its base is (`RefinedExtreme`).
+public export
+hasExtremes : ScalarTy -> Bool
+hasExtremes TyInt2 = True
+hasExtremes TyInt4 = True
+hasExtremes TyInt8 = True
+hasExtremes TyNatural = True
+hasExtremes TyFloat4 = True
+hasExtremes TyFloat8 = True
+hasExtremes (TyNumeric _) = True
+hasExtremes TyMoney = True
+hasExtremes TyDate = True
+hasExtremes TyTimestamp = True
+hasExtremes TyText = True
+hasExtremes TyInet = True
+hasExtremes TyBytea = True
+hasExtremes TySha256 = True
+hasExtremes (TyEnum _ Ordered) = True
+hasExtremes _ = False
+
+||| The aggregates grizzle writes, at an argument type, with their result type, as PostgreSQL 19 defines them
+||| (pg_aggregate's sum, avg, min and max over one argument, and count(*), int8 whatever it counts). A min or a max is one
+||| of its inputs, so it keeps its argument's type (a typmod, a natural, a refinement); a sum and a mean are new values at
+||| PostgreSQL's result type. No other pair is a typing, so an aggregate PostgreSQL does not define is unwritable.
+public export
+data AggTyping : AggFn -> ScalarTy -> ScalarTy -> Type where
+  CountRows : AggTyping AggCount t TyInt8
+  SumInt2 : AggTyping AggSum TyInt2 TyInt8
+  SumInt4 : AggTyping AggSum TyInt4 TyInt8
+  SumInt8 : AggTyping AggSum TyInt8 (TyNumeric NumericAny)
+  SumNatural : AggTyping AggSum TyNatural (TyNumeric NumericAny)
+  SumNumeric : AggTyping AggSum (TyNumeric p) (TyNumeric NumericAny)
+  SumFloat4 : AggTyping AggSum TyFloat4 TyFloat4
+  SumFloat8 : AggTyping AggSum TyFloat8 TyFloat8
+  SumMoney : AggTyping AggSum TyMoney TyMoney
+  MeanInt2 : AggTyping AggMean TyInt2 (TyNumeric NumericAny)
+  MeanInt4 : AggTyping AggMean TyInt4 (TyNumeric NumericAny)
+  MeanInt8 : AggTyping AggMean TyInt8 (TyNumeric NumericAny)
+  MeanNatural : AggTyping AggMean TyNatural (TyNumeric NumericAny)
+  MeanNumeric : AggTyping AggMean (TyNumeric p) (TyNumeric NumericAny)
+  MeanFloat4 : AggTyping AggMean TyFloat4 TyFloat8
+  MeanFloat8 : AggTyping AggMean TyFloat8 TyFloat8
+  MinOf : (0 ordered : hasExtremes t = True) -> AggTyping AggMin t t
+  MaxOf : (0 ordered : hasExtremes t = True) -> AggTyping AggMax t t
+  ||| A min or a max of a refinement's values: one of them, ordered as its base `b` is.
+  RefinedMin : (0 ordered : hasExtremes b = True) -> AggTyping AggMin (TyRefinement q) (TyRefinement q)
+  RefinedMax : (0 ordered : hasExtremes b = True) -> AggTyping AggMax (TyRefinement q) (TyRefinement q)
+
+||| An aggregate's typing at an argument type, when PostgreSQL defines it: its result type and the proof. A refinement's
+||| min or max is decided on its base (`base`, the refinement's base type the caller read from the schema); a sum or a
+||| mean of a refinement's values is not one of them, so the caller reads it at the base (`atBase`) first.
+public export
+data AggDecision : AggFn -> ScalarTy -> Type where
+  AggDefined : (result : ScalarTy) -> (0 typing : AggTyping fn t result) -> AggDecision fn t
+  AggUndefined : AggDecision fn t
+
+extremeOf : (fn : AggFn) -> (t : ScalarTy) -> (0 ordered : hasExtremes t = True) -> AggDecision fn t
+extremeOf AggMin t ok = AggDefined t (MinOf ok)
+extremeOf AggMax t ok = AggDefined t (MaxOf ok)
+extremeOf _ _ _ = AggUndefined
+
+export
+aggTypingOf : (fn : AggFn) -> (t : ScalarTy) -> (base : ScalarTy) -> AggDecision fn t
+aggTypingOf AggCount t _ = AggDefined TyInt8 CountRows
+aggTypingOf AggSum TyInt2 _ = AggDefined TyInt8 SumInt2
+aggTypingOf AggSum TyInt4 _ = AggDefined TyInt8 SumInt4
+aggTypingOf AggSum TyInt8 _ = AggDefined (TyNumeric NumericAny) SumInt8
+aggTypingOf AggSum TyNatural _ = AggDefined (TyNumeric NumericAny) SumNatural
+aggTypingOf AggSum (TyNumeric _) _ = AggDefined (TyNumeric NumericAny) SumNumeric
+aggTypingOf AggSum TyFloat4 _ = AggDefined TyFloat4 SumFloat4
+aggTypingOf AggSum TyFloat8 _ = AggDefined TyFloat8 SumFloat8
+aggTypingOf AggSum TyMoney _ = AggDefined TyMoney SumMoney
+aggTypingOf AggMean TyInt2 _ = AggDefined (TyNumeric NumericAny) MeanInt2
+aggTypingOf AggMean TyInt4 _ = AggDefined (TyNumeric NumericAny) MeanInt4
+aggTypingOf AggMean TyInt8 _ = AggDefined (TyNumeric NumericAny) MeanInt8
+aggTypingOf AggMean TyNatural _ = AggDefined (TyNumeric NumericAny) MeanNatural
+aggTypingOf AggMean (TyNumeric _) _ = AggDefined (TyNumeric NumericAny) MeanNumeric
+aggTypingOf AggMean TyFloat4 _ = AggDefined TyFloat8 MeanFloat4
+aggTypingOf AggMean TyFloat8 _ = AggDefined TyFloat8 MeanFloat8
+aggTypingOf AggMin (TyRefinement q) base with (hasExtremes base) proof ok
+  _ | True = AggDefined (TyRefinement q) (RefinedMin ok)
+  _ | False = AggUndefined
+aggTypingOf AggMax (TyRefinement q) base with (hasExtremes base) proof ok
+  _ | True = AggDefined (TyRefinement q) (RefinedMax ok)
+  _ | False = AggUndefined
+aggTypingOf fn t _ with (hasExtremes t) proof ok
+  _ | True = extremeOf fn t ok
+  _ | False = AggUndefined
+
 ||| The output of an aggregation (γ), one column per attribute of its heading: a grouping term, or an aggregate of a
-||| term over the group's rows. An aggregate's result type is its attribute's; the builder checks it against
-||| PostgreSQL's (count is int8, sum of int4 is int8, ...).
+||| term over the group's rows at a typing PostgreSQL defines, its result its attribute's type.
 public export
 data Grouping : List Heading -> List Attribute -> Type where
   GroupNil : Grouping ctx []
   GroupKey : Expr ctx (attributeTy f) -> Grouping ctx fs -> Grouping ctx (f :: fs)
-  GroupAgg : AggFn -> AnyExpr ctx -> Grouping ctx fs -> Grouping ctx (f :: fs)
+  GroupAgg : (fn : AggFn) -> {a : ScalarTy} -> Expr ctx a -> (0 typing : AggTyping fn a (attributeTy f))
+          -> Grouping ctx fs -> Grouping ctx (f :: fs)
 
 export
 groupingMask : Grouping ctx fs -> ThinMask
 groupingMask GroupNil = maskEmpty
 groupingMask (GroupKey e rest) = maskUnion (exprMask e) (groupingMask rest)
-groupingMask (GroupAgg _ (MkAnyExpr _ e) rest) = maskUnion (exprMask e) (groupingMask rest)
+groupingMask (GroupAgg _ e _ rest) = maskUnion (exprMask e) (groupingMask rest)
 
 public export
 data Direction : Type where
@@ -593,7 +684,7 @@ thinAtoms t (AtomsSnoc rest a) = case thinAtoms t rest of
 thinGrouping : Thin xs ys -> Grouping xs fs -> Grouping ys fs
 thinGrouping _ GroupNil = GroupNil
 thinGrouping t (GroupKey e rest) = GroupKey (thinExpr t e) (thinGrouping t rest)
-thinGrouping t (GroupAgg fn (MkAnyExpr tp e) rest) = GroupAgg fn (MkAnyExpr tp (thinExpr t e)) (thinGrouping t rest)
+thinGrouping t (GroupAgg fn e ty rest) = GroupAgg fn (thinExpr t e) ty (thinGrouping t rest)
 
 thinOrder : Thin xs ys -> OrderBy xs -> OrderBy ys
 thinOrder t (MkOrderBy k ks) = MkOrderBy (thinKey k) (map thinKey ks)
@@ -666,8 +757,8 @@ strengthenGrouping _ GroupNil = StrongGrouping GroupNil
 strengthenGrouping t (GroupKey e rest) = case (strengthenExpr t e, strengthenGrouping t rest) of
   (Strong e', StrongGrouping rest') => StrongGrouping (GroupKey e' rest')
   _ => GroupingReadsDropped
-strengthenGrouping t (GroupAgg fn (MkAnyExpr tp e) rest) = case (strengthenExpr t e, strengthenGrouping t rest) of
-  (Strong e', StrongGrouping rest') => StrongGrouping (GroupAgg fn (MkAnyExpr tp e') rest')
+strengthenGrouping t (GroupAgg fn e ty rest) = case (strengthenExpr t e, strengthenGrouping t rest) of
+  (Strong e', StrongGrouping rest') => StrongGrouping (GroupAgg fn e' ty rest')
   _ => GroupingReadsDropped
 
 data StrongOrderR : List Heading -> Type where

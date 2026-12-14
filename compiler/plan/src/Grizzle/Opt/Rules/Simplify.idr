@@ -93,7 +93,7 @@ projMayCall (ProjCons x xs) = exprMayCall x || projMayCall xs
 groupingMayCall : Grouping ctx fs -> Bool
 groupingMayCall GroupNil                         = False
 groupingMayCall (GroupKey x rest)                = exprMayCall x || groupingMayCall rest
-groupingMayCall (GroupAgg _ (MkAnyExpr _ x) rest) = exprMayCall x || groupingMayCall rest
+groupingMayCall (GroupAgg _ x _ rest) = exprMayCall x || groupingMayCall rest
 
 export
 orderMayCall : OrderBy ctx -> Bool
@@ -358,7 +358,7 @@ groupingKeys GroupNil = NoGroupKeys
 groupingKeys (GroupKey e rest) = case groupingKeys rest of
   NoGroupKeys                    => HasGroupKeys (MkNonEmpty (MkGroupKeyTerm e) [])
   HasGroupKeys (MkNonEmpty k ks) => HasGroupKeys (MkNonEmpty (MkGroupKeyTerm e) (k :: ks))
-groupingKeys (GroupAgg _ _ rest) = groupingKeys rest
+groupingKeys (GroupAgg _ _ _ rest) = groupingKeys rest
 
 ||| EmptyInput: an aggregation with a grouping term over an empty input has no group, and an order and limit over an
 ||| empty input keeps no row. Measure: the node and its input become the empty form.

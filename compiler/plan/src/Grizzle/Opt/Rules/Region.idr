@@ -217,33 +217,42 @@ selfJoinCollapse _ = NoRedex
 --------------------------------------------------------------------------------------------------------------------
 -- KeyedAggregation
 
-||| An argument read at its aggregate's attribute type, where the two agree.
-sameTyped : (tp : ScalarTy) -> AnyExpr out -> Lookup (Expr out tp)
-sameTyped tp arg = case asTyped tp arg of
-  IsTyped e  => Found e
-  NotTyped _ => Missing
+-- A count is an int8; a min or a max is one of its inputs, so its result type is its argument's (by their typings).
+0 countIsInt8 : AggTyping AggCount a r -> r = TyInt8
+countIsInt8 CountRows = Refl
 
-||| An aggregate's value over a group of exactly one row, at its attribute's type: count is 1 (an int8), and min, max
-||| and sum are their argument where its type is the attribute's (sum of int4 is int8 and of int8 numeric, so those,
-||| needing a cast, are not read this way). Mean is never read this way: PG19's numeric avg sets its result's scale
-||| (select_div_scale), so the argument's text differs from the mean's. Count's argument is dropped, so a count of an
-||| argument that may call is not read this way (dropping it would drop the call's error).
-oneRowValue : (tp : ScalarTy) -> AggFn -> AnyExpr out -> Lookup (Expr out tp)
-oneRowValue tp AggCount (MkAnyExpr _ arg) = if exprMayCall arg then Missing else case decEq TyInt8 tp of
-  Yes same => Found (replace {p = Expr out} same (ELit TyInt8 (LitInteger 1)))
-  No _     => Missing
-oneRowValue _ AggMean _ = Missing
-oneRowValue tp AggSum arg = sameTyped tp arg
-oneRowValue tp AggMin arg = sameTyped tp arg
-oneRowValue tp AggMax arg = sameTyped tp arg
+0 minKeeps : AggTyping AggMin a r -> a = r
+minKeeps (MinOf _) = Refl
+minKeeps (RefinedMin _) = Refl
+
+0 maxKeeps : AggTyping AggMax a r -> a = r
+maxKeeps (MaxOf _) = Refl
+maxKeeps (RefinedMax _) = Refl
+
+||| An aggregate's value over a group of exactly one row, at its attribute's type: count is 1 (an int8), min and max
+||| their argument (their typing keeps its type), and sum its argument where its type is the attribute's (sum of int4
+||| is int8 and of int8 numeric, so those, needing a cast, are not read this way). Mean is never read this way: PG19's
+||| numeric avg sets its result's scale (select_div_scale), so the argument's text differs from the mean's. Count's
+||| argument is dropped, so a count of an argument that may call is not read this way (dropping it would drop the
+||| call's error).
+oneRowValue : (tp : ScalarTy) -> (fn : AggFn) -> {a : ScalarTy} -> Expr out a -> (0 typing : AggTyping fn a tp)
+           -> Lookup (Expr out tp)
+oneRowValue _ AggCount arg typing =
+  if exprMayCall arg then Missing else Found (replace {p = Expr out} (sym (countIsInt8 typing)) (ELit TyInt8 (LitInteger 1)))
+oneRowValue _ AggMean _ _ = Missing
+oneRowValue _ AggMin arg typing = Found (replace {p = Expr out} (minKeeps typing) arg)
+oneRowValue _ AggMax arg typing = Found (replace {p = Expr out} (maxKeeps typing) arg)
+oneRowValue tp AggSum {a} arg _ = case asTyped tp (MkAnyExpr a arg) of
+  IsTyped e => Found e
+  NotTyped _ => Missing
 
 ||| The head of the region an aggregation of one row per group becomes: each grouping term, and each aggregate at its
 ||| one row, read over the input region's row context.
 groupHead : (fs : List Attribute) -> Subst (l :: cenv) out -> Grouping (l :: cenv) fs -> Lookup (Proj out fs)
 groupHead [] _ GroupNil = Found ProjNil
 groupHead (_ :: fs) s (GroupKey e rest) = mapLookup (ProjCons (substExpr s e)) (groupHead fs s rest)
-groupHead (f :: fs) s (GroupAgg fn (MkAnyExpr t e) rest) =
-  case (oneRowValue (attributeTy f) fn (MkAnyExpr t (substExpr s e)), groupHead fs s rest) of
+groupHead (f :: fs) s (GroupAgg fn e typing rest) =
+  case (oneRowValue (attributeTy f) fn (substExpr s e) typing, groupHead fs s rest) of
     (Found v, Found vs) => Found (ProjCons v vs)
     _                   => Missing
 

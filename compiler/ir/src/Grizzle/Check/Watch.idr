@@ -85,7 +85,7 @@ projForeign (ProjCons x xs) = exprForeign x ++ projForeign xs
 groupingForeign : Grouping ctx fs -> List Foreign
 groupingForeign GroupNil = []
 groupingForeign (GroupKey x rest) = exprForeign x ++ groupingForeign rest
-groupingForeign (GroupAgg _ (MkAnyExpr _ x) rest) = exprForeign x ++ groupingForeign rest
+groupingForeign (GroupAgg _ x _ rest) = exprForeign x ++ groupingForeign rest
 
 orderForeign : OrderBy ctx -> List Foreign
 orderForeign (MkOrderBy k ks) = concatMap key (k :: ks)

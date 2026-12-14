@@ -316,7 +316,7 @@ sumResolver = MkTypeResolver scalar entry (\_ => Missing)
   where
     scalar : TypeDesc -> Outcome ScalarTy
     scalar (TypeScalar ScalarInt8) = Done TyInt8
-    scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind TyInt8)))
+    scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellTy TyInt8))))
     entry : String -> Lookup TypeEntry
     entry n = if n == sumQ.name then Found (SumType (MkSchemaName "Test") [("a", []), ("b", [])]) else Missing
 

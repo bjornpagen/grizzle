@@ -495,7 +495,7 @@ aggTag AggMax = ">"
 groupingKey : Grouping ctx fs -> List String
 groupingKey GroupNil = ["."]
 groupingKey (GroupKey e rest) = "k" :: tk (exprSpelling e) :: groupingKey rest
-groupingKey (GroupAgg fn a rest) = "a" :: aggTag fn :: anyKey a :: groupingKey rest
+groupingKey (GroupAgg fn {a = t} e _ rest) = "a" :: aggTag fn :: anyKey (MkAnyExpr t e) :: groupingKey rest
 
 dirTag : Logical.Rel.Direction -> String
 dirTag Asc = "+"
