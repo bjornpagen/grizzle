@@ -102,7 +102,7 @@ rowsOf at ns f inputs q =
     derivation : RequestHeading -> (List AtomDesc, SafeNat, SafeNat, SafeNat)
     derivation (GivenHeading _ _) = ([], safeNat 1, safeNat 2, safeNat 3)
     derivation (DerivedHeading identity query) =
-      ([MkAtom (SourceQuery query (map (\a => MkArgument a.name (ExprAttribute (safeNat 0) a.name)) (neToList identity))) []],
+      ([MkAtom (SourceQuery query (map (\a => MkArgument a.name (ExprAttribute (safeNat 0) a.name)) (neToList identity)) []) []],
        safeNat 2, safeNat 3, safeNat 4)
     -- A derived root's input field, its query's attribute (atom 1); a given root's every field is its request's.
     derivedInput : RequestHeading -> Name -> Lookup Bound
