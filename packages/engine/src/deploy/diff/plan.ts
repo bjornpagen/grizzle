@@ -44,6 +44,8 @@ export const renameOf = (from: Named, to: Named): Rename | undefined => {
 			return to.kind === "login" ? { kind: "login", from, to } : undefined
 		case "level":
 			return to.kind === "level" ? { kind: "level", from, to } : undefined
+		case "retired":
+			return undefined
 	}
 }
 

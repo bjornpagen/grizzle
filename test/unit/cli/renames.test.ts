@@ -3,7 +3,8 @@
  * shares no code with it but the naming door's rule of a declared name (core/identity.ts parseDeclaredName) and its
  * reading of two names as one (declaredAlike):
  *
- * - a side is NAME (a relation), NAME.NAME (a field), NAME#HANDLE (a roster's handle), @NAME (a login) or %NAME (a level), where NAME
+ * - a side is NAME (a relation), NAME.NAME (a field), NAME#HANDLE (a roster's handle), @NAME (a login), %NAME (a level) or, a drop's alone, !TEXT.TEXT (a retired table, split at its first `.`, each
+ *   TEXT a PostgreSQL name as a HANDLE is), where NAME
  *   is a declared name and HANDLE is text a PostgreSQL name holds: not empty, at most 63 UTF-8 bytes, with no NUL and
  *   no lone surrogate;
  * - a rename's readings are the splits of its text at one `=` into two sides of one kind; it parses exactly when it
@@ -16,7 +17,7 @@
  *
  * The spaces, generated: sides of every form, their names drawn from the identifier dictionary
  * (test/support/kernel/dict.ts), admitted and refused, alias groups among them, and the empty text; their handles from
- * a few letters, the signs `=`, `#`, `@`, `%` and `.`, characters of two, three and four UTF-8 bytes, a NUL and a lone
+ * a few letters, the signs `=`, `#`, `@`, `%`, `!` and `.`, characters of two, three and four UTF-8 bytes, a NUL and a lone
  * surrogate, short, straddling the 63 bytes a name holds, or holding a side of their own after an `=`, so a handle
  * rename splits two ways; renames of two sides, of two sides of one form, of a side and itself, and of a handle that
  * holds a side; command lines of up to three renames and two drops over a pool of three sides of one form, so swaps,
@@ -157,6 +158,7 @@ export const theRenameDeclarationReaderReadsEveryDropAsD9ReadsASideAndARenameOfO
 			"a parsed drop",
 			"a parsed login drop",
 			"a parsed level drop",
+			"a parsed retired drop",
 			"a parsed handle drop",
 			"a refused drop"
 		] satisfies ReadonlyArray<Reached<Dropped>>,
@@ -176,6 +178,9 @@ export const theRenameDeclarationReaderReadsEveryDropAsD9ReadsASideAndARenameOfO
 					if (side.kind === "level") {
 						c.note("a parsed level drop")
 					}
+					if (side.kind === "retired") {
+						c.note("a parsed retired drop")
+					}
 					if (side.kind === "handle") {
 						c.note("a parsed handle drop")
 					}
@@ -190,6 +195,12 @@ export const theRenameDeclarationReaderReadsEveryDropAsD9ReadsASideAndARenameOfO
 		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
+			{
+				file: "packages/grizzle/src/cli/renames.ts",
+				original: "\tif (Str.startsWith(retiredSign)(text)) {",
+				replacement: "\tif (Str.startsWith(retiredSign)(text) && Str.isEmpty(text)) {",
+				why: "A retired table's drop is read as a relation's or a field's, which no declared name spelled with ! is: the drop is refused."
+			},
 			{
 				file: "packages/engine/src/core/identity.ts",
 				original: '\tif (text.includes("\\u0000")) {\n\t\treturn Result.err({ kind: "nul" })\n\t}',

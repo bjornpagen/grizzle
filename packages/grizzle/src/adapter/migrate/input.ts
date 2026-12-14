@@ -1,5 +1,5 @@
 import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import { Array as Arr, Brand, Record as Rec, Result, String as Str } from "effect"
+import { Array as Arr, Brand, Option, Record as Rec, Result, String as Str } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import {
 	type FileFault,
@@ -37,6 +37,7 @@ import {
 	type ReadMeta,
 	type RecordedStanding,
 	type RoleNaming,
+	type RoleSpace,
 	type Token,
 	type VariableStatement
 } from "#compiler/plan/migration.ts"
@@ -156,9 +157,30 @@ export interface FolderOf<S> {
 	readonly files: ReadonlyArray<FileOf<S>>
 }
 
+/**
+ * A committed statement filled under an installation's names: one migrate `send`s, or a move of a role onto the name
+ * it already holds in the connection's role space (`same`), which a crossing states for every role it keeps
+ * (deploy/render/generate.ts RoleCrossing `stays`) and which sends nothing, since PostgreSQL refuses a role renamed
+ * onto its own name. Each keeps its filled text, which the ledger's and the compatibility readers read as the file
+ * states it.
+ */
+export type FilledStatement =
+	| { readonly kind: "send"; readonly text: MigrationText }
+	| { readonly kind: "same"; readonly text: MigrationText }
+
 /** A committed file filled under an installation's names. */
-export type ParsedFile = FileOf<MigrationText>
-export type ParsedFolder = FolderOf<MigrationText>
+export type ParsedFile = FileOf<FilledStatement>
+export type ParsedFolder = FolderOf<FilledStatement>
+
+/** Each statement's filled text, sent or not, as the ledger's and the compatibility readers read a file. */
+export const filledTexts = (file: ParsedFile): ReadonlyArray<MigrationText> =>
+	Arr.map(file.statements, (s) => s.text)
+
+/** A file as the ledger's and the compatibility readers read it: its name and each statement's filled text. */
+export const stepFile = (file: ParsedFile): { readonly name: string; readonly statements: ReadonlyArray<string> } => ({
+	name: file.name,
+	statements: filledTexts(file)
+})
 
 /**
  * One schema's committed installation as its one offline parse proved it (committedTarget): its snapshot and every
@@ -171,7 +193,18 @@ export type CommittedTarget = {
 	readonly key: InstallationKey
 	readonly snapshot: DeploySnapshot
 	readonly folders: ReadonlyArray<FolderOf<VariableStatement>>
+	/** Where the installation's crossing to keys stands in its history (CrossingAt). */
+	readonly crossing: CrossingAt
 } & Brand.Brand<"CommittedTarget">
+
+/**
+ * Where a history's crossing to keys stands: `none`, a history whose every folder names its roles by the key; or `at`,
+ * the ordinal of the folder named `crossing` whose statements move the installation's roles (renamedRoleLead), every
+ * folder before it naming its roles as a grizzle before keys did, in the role space the database held them in then.
+ */
+export type CrossingAt =
+	| { readonly kind: "none" }
+	| { readonly kind: "at"; readonly ordinal: FolderOrdinal; readonly leads: Arr.NonEmptyReadonlyArray<string> }
 
 /** The one door of CommittedTarget: committedTarget's parse. */
 const committed = Brand.nominal<CommittedTarget>()
@@ -502,33 +535,46 @@ const renamedRoleLead = (statement: string): ReadonlyArray<string> => {
 	return lead !== undefined && lead !== "" && Arr.isReadonlyArrayNonEmpty(rest) ? [lead] : []
 }
 
-/**
- * How each folder of `sources` names its roles (core/identity.ts RoleNaming), by its name: the folders up to and
- * including the installation's crossing to keys (its folder named `crossing`, render/folder.ts crossingMigrationName,
- * whose statements rename each former role to its key's stem) name them as a grizzle before keys did, under the leads its
- * renames read (renamedRoleLead), a fact of the folder's own files, never of a pattern; every folder after it, and
- * every folder of a history with no such crossing, by the key (`keyed`).
- */
-const folderNaming = (sources: ReadonlyArray<FolderSource>): ((name: string) => RoleNaming) => {
-	const crossings = Arr.flatMap(sources, (source) => {
+/** Where the crossing to keys of the history `sources` stands (CrossingAt): its last folder named `crossing` that
+ * moves roles, by the leads its own renames read (renamedRoleLead). */
+const crossingAtOf = (sources: ReadonlyArray<FolderSource>): CrossingAt => {
+	const crossings = Arr.flatMap(sources, (source): ReadonlyArray<CrossingAt> => {
 		const parsed = parseFolderName(source.name)
-		return parsed !== undefined && parsed.migration === crossingMigrationName
-			? [{ ordinal: parsed.ordinal, leads: Arr.dedupe(Arr.flatMap(source.files, (f) => Arr.flatMap(f.statements, renamedRoleLead))) }]
-			: []
+		if (parsed === undefined || parsed.migration !== crossingMigrationName) {
+			return []
+		}
+		const leads = Arr.dedupe(
+			Arr.flatMap(source.files, (f) => Arr.flatMap(f.statements, renamedRoleLead))
+		)
+		return Arr.isReadonlyArrayNonEmpty(leads) ? [{ kind: "at", ordinal: parsed.ordinal, leads }] : []
 	})
-	const renaming = Arr.filter(crossings, (c) => Arr.isReadonlyArrayNonEmpty(c.leads))
-	const crossing = renaming.at(-1)
-	if (crossing === undefined || !Arr.isReadonlyArrayNonEmpty(crossing.leads)) {
-		return () => ({ kind: "keyed" })
+	return Arr.last(crossings).pipe(Option.getOrElse((): CrossingAt => ({ kind: "none" })))
+}
+
+/** Where the folder of ordinal `ordinal` stands against the crossing `crossing`: before it, the crossing itself, or
+ * after it (or in a history of none). */
+const placeOf = (crossing: CrossingAt, ordinal: FolderOrdinal): "before" | "crossing" | "after" => {
+	if (crossing.kind === "none") {
+		return "after"
 	}
-	const former: RoleNaming = { kind: "former", leads: crossing.leads }
-	return (name) => {
+	const order = compareOrdinals(ordinal, crossing.ordinal)
+	return order < 0 ? "before" : order === 0 ? "crossing" : "after"
+}
+
+/**
+ * How each folder names its roles (core/identity.ts RoleNaming), by its name: the folders up to and including the
+ * installation's crossing to keys name them as a grizzle before keys did, under the leads its renames read, a fact of
+ * the folder's own files, never of a pattern; every folder after it, and every folder of a history with no such
+ * crossing, by the key (`keyed`).
+ */
+const folderNaming =
+	(crossing: CrossingAt) =>
+	(name: string): RoleNaming => {
 		const parsed = parseFolderName(name)
-		return parsed !== undefined && compareOrdinals(parsed.ordinal, crossing.ordinal) <= 0
-			? former
+		return crossing.kind === "at" && parsed !== undefined && placeOf(crossing, parsed.ordinal) !== "after"
+			? { kind: "former", leads: crossing.leads }
 			: { kind: "keyed" }
 	}
-}
 
 /**
  * A schema's committed folders, as the command line read them, parsed once, offline, under the schema `owner` their
@@ -542,7 +588,7 @@ export const committedFolders = (
 ): Parsed<ReadonlyArray<FolderOf<VariableStatement>>> => {
 	const seen = new Set<string>()
 	const folders: Array<Parsed<FolderOf<VariableStatement>>> = []
-	const namingOf = folderNaming(sources)
+	const namingOf = folderNaming(crossingAtOf(sources))
 	for (const source of sources) {
 		folders.push(committedFolder(owner, source, seen.has(source.name), namingOf(source.name)))
 		seen.add(source.name)
@@ -561,7 +607,7 @@ export const committedTarget = (
 ): Result.Result<CommittedTarget, Arr.NonEmptyReadonlyArray<FileFault>> => {
 	const key = targetKey(target)
 	return Result.map(committedFolders({ key }, target.folders), (folders) =>
-		committed({ key, snapshot: target.snapshot, folders })
+		committed({ key, snapshot: target.snapshot, folders, crossing: crossingAtOf(target.folders) })
 	)
 }
 
@@ -590,13 +636,33 @@ export const writtenStatement = (read: VariableStatement): string =>
 		""
 	)
 
-/** Each statement of a folder that names a former role, refused as a variable no installation fills (formerUnbound),
- * by its file and place: none in a folder of the key's naming. */
+/** Whether a statement read for its variables is a move of a role, `ALTER ROLE :"<from>" RENAME TO :"<to>"`, as a
+ * crossing states one (deploy/render/generate.ts crossedOf): its two role variables, `from` and `to`. */
+const roleMoveOf = (
+	read: VariableStatement
+): ReadonlyArray<{ readonly from: VariableStatement[number]; readonly to: VariableStatement[number] }> => {
+	const [head, from, middle, to, tail, ...rest] = read
+	const text = (piece: VariableStatement[number] | undefined): string =>
+		piece?.kind === "text" ? Str.toUpperCase(Str.trim(piece.text)) : "\u0000"
+	return from?.kind === "variable" &&
+		from.variable.kind === "role" &&
+		to?.kind === "variable" &&
+		to.variable.kind === "role" &&
+		text(head) === "ALTER ROLE" &&
+		text(middle) === "RENAME TO" &&
+		text(tail) === "" &&
+		rest.length === 0
+		? [{ from, to }]
+		: []
+}
+
+/** Each role variable of a folder's statements, refused as one no installation fills where no crossing bound the space
+ * its folder's roles stand under (formerUnbound), by its file and place. */
 export const formerFaults = (folder: FolderOf<VariableStatement>): ReadonlyArray<FileFault> =>
 	Arr.flatMap(folder.files, (file) =>
 		Arr.flatMap(file.statements, (statement, i) =>
 			Arr.flatMap(statement, (piece): ReadonlyArray<FileFault> =>
-				piece.kind === "variable" && piece.variable.kind === "role" && piece.variable.form === "former"
+				piece.kind === "variable" && piece.variable.kind === "role"
 					? [
 							{
 								kind: "variable",
@@ -611,10 +677,73 @@ export const formerFaults = (folder: FolderOf<VariableStatement>): ReadonlyArray
 		)
 	)
 
+/** The former roles a crossing moves: each move's `from` (roleMoveOf), what bindFormerRoles binds. */
+export const movedRoles = (target: CommittedTarget): ReadonlyArray<string> =>
+	Arr.dedupe(
+		Arr.flatMap(target.folders, (folder) =>
+			target.crossing.kind === "at" && placeOf(target.crossing, folder.ordinal) === "crossing"
+				? Arr.flatMap(folder.files, (file) =>
+						Arr.flatMap(file.statements, (statement) =>
+							Arr.flatMap(roleMoveOf(statement), ({ from }) =>
+								from.kind === "variable" && from.variable.kind === "role" ? [from.variable.name] : []
+							)
+						)
+					)
+				: []
+		)
+	)
+
+/**
+ * The statement `read` of a folder at `place` filled: a folder after the crossing under the connection's names; one
+ * before it, every role in the former space `space`, where the database held its roles when it ran; the crossing
+ * itself, its statements before its first role move like one before it, each move's `from` in the former space and its
+ * `to` in the connection's (`same` where the two fill alike: the role already stands there), and every later statement
+ * under the connection's names.
+ */
+export const filledAt = (
+	read: VariableStatement,
+	names: InstallationNames,
+	space: RoleSpace,
+	former: "former" | "connection"
+): Result.Result<FilledStatement, FillFault> => {
+	const bound: FormerSpace = { kind: "bound", space }
+	const [move] = roleMoveOf(read)
+	if (move === undefined) {
+		const text = fillStatement(read, former === "former" ? { ...names, roles: space } : names, bound)
+		return text.ok ? Result.succeed({ kind: "send", text: reviewed(text.value) }) : Result.fail(text.error)
+	}
+	const from = fillStatement([move.from], { ...names, roles: space }, bound)
+	if (!from.ok) {
+		return Result.fail(from.error)
+	}
+	const to = fillStatement([move.to], names, bound)
+	if (!to.ok) {
+		return Result.fail(to.error)
+	}
+	const text = fillStatement(
+		Arr.map(read, (piece): VariableStatement[number] =>
+			piece === move.from ? { kind: "text", text: from.value } : piece
+		),
+		names,
+		bound
+	)
+	if (!text.ok) {
+		return Result.fail(text.error)
+	}
+	return Result.succeed(
+		from.value === to.value
+			? { kind: "same", text: reviewed(text.value) }
+			: { kind: "send", text: reviewed(text.value) }
+	)
+}
+
+/** What filling a statement refuses (deploy/render/variables.ts fillStatement). */
+type FillFault = Extract<Extract<FileFault, { readonly kind: "variable" }>["fault"], { readonly kind: "formerUnbound" | "roleTooLong" }>
+
 /**
  * A committed target bound to the installation `installation` names: each statement's variables filled with what it
- * names them (fillStatement), a former role's under the space `former` a crossing bound; a folder that names a former
- * role where none is bound kept as read (TargetFolder `former`); every other fault binding finds, a role its role space
+ * names them (filledAt), a folder at or before the crossing under the space `former` a crossing bound; such a folder
+ * where none is bound kept as read (TargetFolder `former`); every other fault binding finds, a role its role space
  * names past PostgreSQL's longest identifier, refused with every such statement.
  */
 export const filledTarget = (
@@ -624,31 +753,50 @@ export const filledTarget = (
 ): Result.Result<ParsedTarget, MigrateError<InputRefused>> => {
 	const folders = gathered(
 		Arr.map(target.folders, (folder): Parsed<TargetFolder> => {
-			const unbound = former.kind === "unbound" ? formerFaults(folder) : []
-			if (Arr.isReadonlyArrayNonEmpty(unbound)) {
-				return Result.succeed({ ...folder, fill: "former", faults: unbound })
+			const place = placeOf(target.crossing, folder.ordinal)
+			if (place !== "after" && former.kind === "unbound") {
+				const unbound = formerFaults(folder)
+				if (Arr.isReadonlyArrayNonEmpty(unbound)) {
+					return Result.succeed({ ...folder, fill: "former", faults: unbound })
+				}
 			}
+			const space = former.kind === "bound" ? former.space : installation.roles
 			return Result.map(
 				gathered(
-					Arr.map(folder.files, (file) =>
-						Result.map(
+					Arr.map(folder.files, (file) => {
+						/** The crossing's statements before its first role move run in the former space. */
+						const firstMove = Arr.findFirstIndex(file.statements, (st) => roleMoveOf(st).length > 0)
+						return Result.map(
 							gathered(
-								Arr.map(file.statements, (statement, i) => {
-									const filled = fillStatement(statement, installation, former)
-									return filled.ok
-										? Result.succeed(reviewed(filled.value))
-										: refusedBy({
-												kind: "variable",
-												folder: folder.name,
-												file: file.name,
-												statement: i + 1,
-												fault: filled.error
-											})
+								Arr.map(file.statements, (statement, i): Parsed<FilledStatement> => {
+									const where =
+										place === "before" ||
+										(place === "crossing" && Option.match(firstMove, { onNone: () => false, onSome: (at) => i < at }))
+											? "former"
+											: "connection"
+									const refused = (fault: FillFault): Parsed<FilledStatement> =>
+										refusedBy({
+											kind: "variable",
+											folder: folder.name,
+											file: file.name,
+											statement: i + 1,
+											fault
+										})
+									if (place === "after") {
+										const text = fillStatement(statement, installation, former)
+										return text.ok
+											? Result.succeed<FilledStatement>({ kind: "send", text: reviewed(text.value) })
+											: refused(text.error)
+									}
+									return Result.match(filledAt(statement, installation, space, where), {
+										onFailure: refused,
+										onSuccess: (filled): Parsed<FilledStatement> => Result.succeed(filled)
+									})
 								})
 							),
 							(statements): ParsedFile => ({ ...file, statements })
 						)
-					)
+					})
 				),
 				(files): TargetFolder => ({ ...folder, files, fill: "filled" })
 			)

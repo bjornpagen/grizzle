@@ -178,7 +178,7 @@ export const aCrossingRunsItsRenamesAfterEveryCarriedStatementAndBeforeEveryStat
 					wholeViews: forwardWholes,
 					roles: new Map()
 				})
-				const crossed = crossedOf(relocation, renamed)
+				const crossed = crossedOf(relocation, renamed, [])
 				const texts = Arr.map(crossed.statements, printStatement)
 				const isRename = (i: number): boolean => {
 					const s = crossed.statements[i]

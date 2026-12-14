@@ -112,6 +112,7 @@ const handleCharacters = [
 	"#",
 	"@",
 	"%",
+	"!",
 	".",
 	"-",
 	"é",
@@ -147,7 +148,8 @@ const formsOf = (
 	(source) => `${source.draw(name)}.${source.draw(name)}`,
 	(source) => `${source.draw(name)}#${source.draw(handle)}`,
 	(source) => `@${source.draw(name)}`,
-	(source) => `%${source.draw(name)}`
+	(source) => `%${source.draw(name)}`,
+	(source) => `!${source.draw(name)}.${source.draw(handle)}`
 ]
 
 /** The forms of a side over every token. */
@@ -237,13 +239,21 @@ const around = (text: string, sign: string): readonly [string, string] | undefin
 }
 
 /** A side's text read as D9 reads it, or none: a `#` makes a handle, a leading `@` a login, a leading `%` a level, a
- * `.` a field. */
+ * leading `!` a retired table, `<schema>.<table>` split at its first `.`, each a PostgreSQL name, a `.` a field; a
+ * retired table is a drop's alone, so no rename reads one. */
 export const sideOf = (text: string): Named | undefined => {
 	const handle = around(text, "#")
 	if (handle !== undefined) {
 		const [roster, h] = handle
 		return isName(roster) && isHandle(h)
 			? { kind: "handle", roster: parsedName(roster), handle: h }
+			: undefined
+	}
+	const retired = around(text, "!")
+	if (retired !== undefined && Str.isEmpty(retired[0])) {
+		const dotted = around(retired[1], ".")
+		return dotted !== undefined && isHandle(dotted[0]) && isHandle(dotted[1])
+			? { kind: "retired", schema: dotted[0], table: dotted[1] }
 			: undefined
 	}
 	const login = around(text, "@")
@@ -287,6 +297,8 @@ export const sameSide = (a: Named, b: Named): boolean => {
 			return b.kind === "login" && declaredAlike(a.login, b.login)
 		case "level":
 			return b.kind === "level" && declaredAlike(a.level, b.level)
+		case "retired":
+			return b.kind === "retired" && a.schema === b.schema && a.table === b.table
 	}
 }
 
@@ -300,7 +312,10 @@ export const readingsOf = (text: string): ReadonlyArray<Rename> => {
 		}
 		const from = sideOf(Arr.join(Arr.take(units, at), ""))
 		const to = sideOf(Arr.join(Arr.drop(units, at + 1), ""))
-		const rename = from === undefined || to === undefined ? undefined : renameOf(from, to)
+		const rename =
+			from === undefined || to === undefined || from.kind === "retired" || to.kind === "retired"
+				? undefined
+				: renameOf(from, to)
 		if (rename !== undefined) {
 			readings.push(rename)
 		}
@@ -336,6 +351,7 @@ export type Dropped =
 	| "a parsed drop"
 	| "a parsed login drop"
 	| "a parsed level drop"
+	| "a parsed retired drop"
 	| "a parsed handle drop"
 	| "a refused drop"
 
@@ -369,7 +385,8 @@ const poolForms: Arr.NonEmptyReadonlyArray<PoolForm> = [
 	(name, second) => `${name}.${second}`,
 	(name, second) => `${name}#${second}`,
 	(name) => `@${name}`,
-	(name) => `%${name}`
+	(name) => `%${name}`,
+	(name, second) => `!${name}.${second}`
 ]
 
 /** A pooled side: its declared name and its second part, a field's name or a handle's text. */

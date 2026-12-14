@@ -193,7 +193,8 @@ export interface MetaDeclarations {
 
 /**
  * A declaration's name as meta.json records it (MetaNamed): a relation, a field, a roster's handle or a login as
- * itself; a level, nothing, since the crossing folder's own statements carry a level's rename. Exhaustive over Named,
+ * itself; a level or a retired crossing object, nothing, since the crossing folder's own statements carry a level's
+ * rename and a retired object's drop. Exhaustive over Named,
  * so a name a declaration comes to speak of is decided here, at compile time, never dropped from meta.json unseen.
  */
 const metaNamedOf = (n: Named): ReadonlyArray<MetaNamed> => {
@@ -204,6 +205,7 @@ const metaNamedOf = (n: Named): ReadonlyArray<MetaNamed> => {
 		case "login":
 			return [n]
 		case "level":
+		case "retired":
 			return []
 	}
 }
@@ -218,6 +220,7 @@ const metaRenameOf = (rename: Rename): ReadonlyArray<MetaRename> => {
 		case "login":
 			return [rename]
 		case "level":
+		case "retired":
 			return []
 	}
 }

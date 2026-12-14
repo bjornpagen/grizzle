@@ -92,8 +92,9 @@ import { bindFormerRoles, type StatedFormerSpace } from "#adapter/migrate/former
 import {
 	type CommittedTarget,
 	filledTarget,
-	formerFaults,
+	movedRoles,
 	type ParsedFile,
+	stepFile,
 	type TargetFolder,
 	writtenStatement,
 	type ParsedFolder,
@@ -917,7 +918,7 @@ const formerRoot = (key: InstallationKey): string => key
 const driftFolderOf = (folder: TargetFolder): DriftFolder => {
 	switch (folder.fill) {
 		case "filled":
-			return folder
+			return { name: folder.name, files: Arr.map(folder.files, stepFile) }
 		case "former":
 			return {
 				name: folder.name,
@@ -943,13 +944,6 @@ const noFormers: Formers = new Map()
 const formerOf = (formers: Formers, key: InstallationKey): FormerSpace =>
 	Option.getOrElse(Option.fromUndefinedOr(formers.get(key)), (): FormerSpace => ({ kind: "unbound" }))
 
-/** The former roles a committed target's folders name (input.ts formerFaults), each once. */
-const formerStems = (target: CommittedTarget): ReadonlyArray<string> =>
-	Arr.dedupe(
-		Arr.flatMap(target.folders, (folder) =>
-			Arr.flatMap(formerFaults(folder), (f) => (f.kind === "variable" ? [f.fault.name] : []))
-		)
-	)
 
 /**
  * Each target's former roles bound on `session` (former-roles.ts bindFormerRoles) under the space `stated` adds to the
@@ -965,7 +959,7 @@ const boundFormers = (
 ): Effect.Effect<Formers, MigrateError<FormerRolesUnbound>> =>
 	Effect.map(
 		Effect.forEach(targets, (target) => {
-			const stems = formerStems(target)
+			const stems = movedRoles(target)
 			if (!Arr.isReadonlyArrayNonEmpty(stems)) {
 				return Effect.succeed([] as ReadonlyArray<readonly [InstallationKey, FormerSpace]>)
 			}
@@ -1795,16 +1789,18 @@ const segmentOf = (
 				switch (step.kind) {
 					case "advise":
 						return advise(step.advice)
-					case "statement":
-						return [
-							{
-								stage: { kind: "statement", index: step.index },
-								statement: oneShotStatement(
-									defined(file.statements[step.index], "a statement of the file"),
-									[]
-								)
-							}
-						]
+					case "statement": {
+						/** A move of a role onto the name it already holds sends nothing (input.ts FilledStatement). */
+						const filled = defined(file.statements[step.index], "a statement of the file")
+						return filled.kind === "same"
+							? []
+							: [
+									{
+										stage: { kind: "statement", index: step.index },
+										statement: oneShotStatement(filled.text, [])
+									}
+								]
+					}
 					case "checkpoint":
 						return sent([checkpoint], { kind: "statement", index: step.after })
 					case "bracket":
@@ -2067,7 +2063,11 @@ const runApart = (
 			of.levels,
 			of.lockWait
 		)
-		for (const [index, sql] of file.statements.entries()) {
+		for (const [index, filled] of file.statements.entries()) {
+			if (filled.kind === "same") {
+				continue
+			}
+			const sql = filled.text
 			const answers = yield* Effect.mapError(
 				session.apart([oneShotStatement(sql, [])]),
 				of.statementFailed(index)
@@ -2382,13 +2382,13 @@ const ledgerPlaces = (
 		found === "absent"
 			? first === undefined
 				? "internals"
-				: firstLedgerPlace(root, first.folder.files)
+				: firstLedgerPlace(root, Arr.map(first.folder.files, stepFile))
 			: found
 	const history = folderPlaces(
 		plan.key,
 		root,
 		start,
-		Arr.map(plan.runs, (r) => runFiles(r))
+		Arr.map(plan.runs, (r) => Arr.map(runFiles(r), stepFile))
 	)
 	const runs: Array<RunPlaces> = []
 	for (const [i, r] of plan.runs.entries()) {
@@ -2444,10 +2444,11 @@ const runPlan = Effect.fn("runPlan")(function* (
 	for (const [i, r] of plan.runs.entries()) {
 		const places = defined(history.runs[i], "the run's ledger places")
 		const statements = at(places.before)
-		const step = folderStep(r.folder.files)
+		const step = folderStep(Arr.map(r.folder.files, stepFile))
 		steps.push(step)
 		const run: RunRow = runStands ? { kind: "kept", step } : { kind: "unmade" }
-		runStands = runStands || createsRun(plan.key, formerRoot(plan.key), r.folder.files)
+		runStands =
+			runStands || createsRun(plan.key, formerRoot(plan.key), Arr.map(r.folder.files, stepFile))
 		/** This folder entered after the crossing before it, in that crossing's transaction: whole where it holds no
 		 * file, else its row and the head naming it unfinished. */
 		const entering = crossing
@@ -2926,7 +2927,9 @@ const verdictOf = (plan: ApplyPlan): SchemaVerdict => {
 					count: runs.length,
 					from: plan.before.latest,
 					to: plan.after,
-					step: runStep(Arr.map(runs, (r) => ({ name: r.folder.name, files: r.folder.files })))
+					step: runStep(
+						Arr.map(runs, (r) => ({ name: r.folder.name, files: Arr.map(r.folder.files, stepFile) }))
+					)
 				}
 			: { kind: "none", at: plan.after }
 	}

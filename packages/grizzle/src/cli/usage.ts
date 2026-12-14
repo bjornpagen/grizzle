@@ -69,9 +69,10 @@ Options of generate and draft-key, as --flag value or --flag=value, anywhere aft
                     Relation.field=Relation.field, Roster#handle=Roster#handle, @login=@login or
                     %Level=%Level; a handle keeps its code, a login its role, with its password and
                     grants, and a level its schema, with everything in it
-  --drop <old>      a drop the draft makes, once per name: Relation, Relation.field, Roster#handle or
-                    @login; every drop of a name the schema no longer holds is declared, by --rename
-                    or --drop
+  --drop <old>      a drop the draft makes, once per name: Relation, Relation.field, Roster#handle,
+                    @login, %Level or !<schema>.<table>, a table this grizzle installs no more, dropped
+                    only where it holds no row; every drop of a name the schema no longer holds is
+                    declared, by --rename or --drop
   --writes <Relation>(<field>, ...)
                     the fields of a relation the data steps written in the draft's Structure
                     rewrite in place, once per relation: the draft drops each foreign key whose

@@ -41,6 +41,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import {
 	Array as Arr,
@@ -429,5 +430,76 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 					why: "An installation's lock classes crossed unrecorded: the record holds no theory.locks, so the next draft numbers the classes afresh rather than by the ranks its installed ids hold."
 				}
 			]
+		}
+	)
+
+/**
+ * The cutover's judge log, a state table this grizzle no longer installs, holds the crossing: an installation the
+ * cutover installed and migrated, repinned, is refused by `generate` as CrossingRecreates naming its `__judge_log_`
+ * table, retired (no object of the target to carry it to), and generate commits nothing: the committed directory is
+ * the cutover's, file for file. The crossing never drops the table's rows unseen.
+ */
+export const theCutoversJudgeLogIsRefusedTypedByGenerateNamingItAndNothingIsCommitted =
+	property.exhaust(
+		finite(() => cutover),
+		{
+			needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
+			situations: ["the cutover's judge log refused"],
+			box: "one installation at 95f9bdfb holding its judge log, repinned",
+			check:
+				({ caseSubstrate }, c: Case<"the cutover's judge log refused">) =>
+				(pin: string) =>
+					Effect.provideServiceEffect(
+						Effect.gen(function* () {
+							c.note("the cutover's judge log refused")
+							const substrate = yield* Substrate
+							const fs = yield* FileSystem.FileSystem
+							const caFile = substrate.cluster.tls.caFile
+							const old = yield* treeAt(pin, cutoverMembers)
+							const crossed = yield* letterKey("judged")
+							const connection = ownerOn(substrate.cluster, substrate.database)
+							const spec = {
+								schemas: [
+									{ name: crossed, fixture: "crossing" as const, stage: "repinned" as const }
+								],
+								connection
+							}
+							const before = yield* treeWorkspace(old, "judged")
+							yield* writeTreeConfig(old, before, spec, cutoverText(crossed))
+							for (const command of ["generate", "migrate"]) {
+								const r = yield* treeBin(old.root, before, [command], caFile)
+								assert.equal(
+									r.status,
+									0,
+									`at the cutover: grizzle ${command}: ${r.stderr}${r.stdout}`
+								)
+							}
+							const after = yield* workspace("judged")
+							yield* writeConfig(after, spec)
+							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
+							const committed = yield* fs.readDirectory(`${after}/migrations/${crossed}`)
+							const refused = yield* treeBin(repoRoot, after, ["generate"], caFile)
+							const said = `${refused.stderr}${refused.stdout}`
+							assert.notEqual(refused.status, 0, `generate refuses the crossing: ${said}`)
+							assert.ok(
+								Str.includes("CrossingRecreates")(said) && Str.includes("__judge_log_")(said),
+								`the refusal is CrossingRecreates naming the judge log: ${said}`
+							)
+							assert.ok(
+								Str.includes("no longer installs")(said),
+								`the judge log is retired, no object of the target to carry it to: ${said}`
+							)
+							const left = yield* fs.readDirectory(`${after}/migrations/${crossed}`)
+							assertThat(left, multisetOf(committed), "generate commits nothing")
+						}).pipe(Effect.scoped),
+						Substrate,
+						Effect.map(caseSubstrate, (taken) => taken.substrate)
+					),
+			oracle: {
+				kind: "specification",
+				name: "a state table the target does not install is never dropped by the crossing: generate refuses it, typed, by name"
+			},
+			kept: [],
+			kills: []
 		}
 	)

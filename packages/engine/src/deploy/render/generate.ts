@@ -6,9 +6,20 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchRefusal, everyProperty, Refusal, unwrap } from "#compiler/core/canonical.ts"
-import { type CompileError, malformedArtifact, unsupportedMigration } from "#compiler/core/errors.ts"
+import {
+	type CompileError,
+	crossingRecreates,
+	malformedArtifact,
+	unsupportedMigration
+} from "#compiler/core/errors.ts"
 import { ownedDigest } from "#compiler/core/fingerprint.ts"
-import { identifierOf, identity, type InstallationKey, TemporaryCensus } from "#compiler/core/identity.ts"
+import {
+	identifierOf,
+	identity,
+	type InstallationKey,
+	roleNameForm,
+	TemporaryCensus
+} from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	type LawId,
@@ -88,7 +99,7 @@ import type { ConstraintEntry } from "#compiler/ir/products.ts"
 import { displaysOf } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { assertFolderCreatesHeld } from "#compiler/physical/obligations/created.ts"
-import { parseIdent } from "#compiler/physical/obligations/graph.ts"
+import { parseIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 
@@ -265,12 +276,30 @@ export interface Crossed {
  * the internals schema it creates, each object moved and renamed into it, the old-colour guard), every name of which is
  * the record's; then the renames, each level's schema, each schema of whole views, then each role; then the
  * relocation's restating (the founded tables, the restated functions and guards, the grants), which name the target's
- * schemas and roles, so each runs once the name it reads stands. The record it leaves is the renames'.
+ * schemas and roles, so each runs once the name it reads stands. Between them, where the record crosses at all (it
+ * relocates or renames), a move of every role the crossing keeps under its name onto itself (RoleCrossing `stays`),
+ * which carries it to the connection's role space where the crossing moves the installation to another, and sends
+ * nothing where it does not; a record of this grizzle's layout and names crosses nothing and moves no role. The record
+ * it leaves is the renames'.
  */
-export const crossedOf = (relocation: Relocated, renamed: RenamedInPlace): Crossed => ({
-	previous: renamed.previous,
-	statements: [...relocation.carried, ...renamed.statements, ...relocation.restated]
-})
+export const crossedOf = (
+	relocation: Relocated,
+	renamed: RenamedInPlace,
+	stays: ReadonlyArray<string>
+): Crossed => {
+	const crosses = [...relocation.carried, ...renamed.statements, ...relocation.restated].length > 0
+	return {
+		previous: renamed.previous,
+		statements: [
+			...relocation.carried,
+			...renamed.statements,
+			...(crosses
+				? stays.map((role): SqlStatement => ({ kind: "rename", object: "ROLE", name: role, to: role }))
+				: []),
+			...relocation.restated
+		]
+	}
+}
 
 /**
  * The crossing a draft opens with where its record relocates (diff/relocate.ts) or renames in place (diff/renamed.ts):
@@ -390,7 +419,7 @@ const inPlaceRenames = (
 	target: SnapshotContent,
 	key: InstallationKey,
 	declared: Declarations
-): InPlaceRenames => {
+): RoleCrossing => {
 	switch (prior.kind) {
 		case "empty":
 			return noRenames
@@ -399,8 +428,23 @@ const inPlaceRenames = (
 	}
 }
 
-/** The renames of a crossing from an empty snapshot: none, since it installs nothing to rename. */
-const noRenames: InPlaceRenames = { schemas: new Map(), wholeViews: new Map(), roles: new Map() }
+/**
+ * What a crossing does to the record's names (inPlaceRenames): the names it renames (diff/renamed.ts InPlaceRenames),
+ * and every role of the record it keeps under its name (`stays`), each stated as a move of the role onto itself, its
+ * `from` filled under the role space the database holds the record's roles in and its `to` under the connection's, so a
+ * crossing that also moves the installation to another role space moves every role, and one that does not sends none
+ * of them (adapter/migrate/input.ts filledTarget, a Same move).
+ */
+interface RoleCrossing {
+	readonly renames: InPlaceRenames
+	readonly stays: ReadonlyArray<string>
+}
+
+/** The renames of a crossing from an empty snapshot: none, since it installs nothing to rename or keep. */
+const noRenames: RoleCrossing = {
+	renames: { schemas: new Map(), wholeViews: new Map(), roles: new Map() },
+	stays: []
+}
 
 /** The renames of a crossing from an installed record (inPlaceRenames), whose levels are never none. */
 const installedRenames = (
@@ -408,7 +452,7 @@ const installedRenames = (
 	target: SnapshotContent,
 	key: InstallationKey,
 	declared: Declarations
-): InPlaceRenames => {
+): RoleCrossing => {
 	const levelRenamed = new Map<string, string>(
 		declared.renames.flatMap((r) => (r.kind === "level" ? [[r.from.level, r.to.level] as const] : []))
 	)
@@ -422,13 +466,13 @@ const installedRenames = (
 		const from = identifierOf(identity.wholeSchema(was.schema))
 		return schemas.has(from) ? [[from, identifierOf(identity.wholeSchema(now.schema))]] : []
 	})
-	const renamedLogins = new Set<string>(
-		declared.renames.flatMap((r) => (r.kind === "login" ? [r.from.login] : []))
+	const loginRenamed = new Map<string, string>(
+		declared.renames.flatMap((r) => (r.kind === "login" ? [[r.from.login, r.to.login] as const] : []))
 	)
 	const loginPairs = Object.entries(record.logins).flatMap(
 		([login, role]): ReadonlyArray<readonly [string, string]> => {
-			const now = target.logins[login]
-			return now === undefined || renamedLogins.has(login) ? [] : [[role, now]]
+			const now = target.logins[loginRenamed.get(login) ?? login]
+			return now === undefined ? [] : [[role, now]]
 		}
 	)
 	const roles = heldNames(record, "role")
@@ -446,15 +490,73 @@ const installedRenames = (
 			return roles.has(from) && !loginRoles.has(from) ? [[from, g.name]] : []
 		}
 	)
+	const hashedOf = (names: Iterable<string>, form: "liveSource" | "functionOwner"): ReadonlyArray<string> =>
+		[...names].filter((name) => roleNameForm(name, { kind: "keyed" }) === form)
+	const targetRoles = new Set(
+		target.manifest.objects.flatMap((o) => {
+			const g = parseIdent(o.ident)
+			return g.kind === "role" ? [g.name] : []
+		})
+	)
+	const hashedPairs = (["liveSource", "functionOwner"] as const).flatMap(
+		(form): ReadonlyArray<readonly [string, string]> => {
+			const [was, ...wasMore] = hashedOf(roles, form)
+			const [now, ...nowMore] = hashedOf(targetRoles, form)
+			return was !== undefined && now !== undefined && wasMore.length === 0 && nowMore.length === 0
+				? [[was, now]]
+				: []
+		}
+	)
+	const rolePairs = [...loginPairs, ...theoryPairs, ...hashedPairs]
+	const paired = new Set(rolePairs.map(([from]) => from))
 	return {
-		schemas: freedRenames(
-			moved(levelPairs.map(([was, now]) => [was.schema, now.schema] as const)),
-			schemas,
-			"schema"
-		),
-		wholeViews: freedRenames(moved(wholes), schemas, "schema"),
-		roles: freedRenames(moved([...loginPairs, ...theoryPairs]), roles, "role")
+		renames: {
+			schemas: freedRenames(
+				moved(levelPairs.map(([was, now]) => [was.schema, now.schema] as const)),
+				schemas,
+				"schema"
+			),
+			wholeViews: freedRenames(moved(wholes), schemas, "schema"),
+			roles: freedRenames(moved(rolePairs), roles, "role")
+		},
+		stays: [
+			...rolePairs.filter(([from, to]) => from === to).map(([from]) => from),
+			...[...roles].filter((role) => !paired.has(role))
+		].toSorted(compareStrings)
 	}
+}
+
+/**
+ * A crossing keeps every view it carries: the folder after a crossing drops no view the record the crossing leaves,
+ * `crossed`, holds, so a view the crossing renamed in place with its schema keeps its OID and grants; a drop of one,
+ * which a draft makes where the view's statement differs from the target's (a body that names a renamed object by an
+ * alias the rename left), is refused as the view's recreation (CrossingRecreates), and the change it would carry is a
+ * migration of its own after the crossing.
+ */
+const keptViews = (
+	crossed: InstallationState,
+	plan: MigrationPlan,
+	key: InstallationKey
+): Result.Result<void, CompileError> => {
+	const held = new Set(crossed.manifest.objects.map((o) => o.ident))
+	for (const step of plan.steps) {
+		for (const s of draftedStatements(step.draft)) {
+			if (s.kind === "drop" && s.object === "VIEW") {
+				const name = `${s.name.schema}.${s.name.name}`
+				if (held.has(qualifiedIdent("view", s.name.schema, s.name.name))) {
+					return Result.err(
+						crossingRecreates(
+							SourceLoc(`grizzle generate of installation ${key}`, []),
+							"view",
+							name,
+							"recreated"
+						)
+					)
+				}
+			}
+		}
+	}
+	return Result.ok(undefined)
 }
 
 /**
@@ -484,11 +586,11 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		 * once, on the record as the database holds it: the relocation grants the internals schema to each role under
 		 * the name it ends with, and the renames run after it, in the same crossing. */
 		const inPlace = inPlaceRenames(input.previous, state, installedKey, input.declared)
-		const relocation = relocated(original, state, installation.names.schema, inPlace.roles)
-		const renamed = renamedInPlace(relocation.previous, inPlace)
+		const relocation = relocated(original, state, installation.names.schema, inPlace.renames.roles)
+		const renamed = renamedInPlace(relocation.previous, inPlace.renames)
 		const crossing = crossingOf(
 			original,
-			crossedOf(relocation, renamed),
+			crossedOf(relocation, renamed, inPlace.stays),
 			installation,
 			state
 		)
@@ -561,10 +663,13 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		const plan = indexesBeforeReaders(diffed, bound)
 		/** No schema, table, view or role the record holds is dropped across the crossing and the folder after it but
 		 * where a declaration ends it: what PostgreSQL holds by its OID is renamed in place (diff/renamed.ts). */
+		if (crossing.kind === "crossing") {
+			unwrap(keptViews(crossing.target, plan, installedKey))
+		}
 		unwrap(
 			refuseRecreation(
 				SourceLoc(`grizzle generate of installation ${installedKey}`, []),
-				crossedOf(relocation, renamed).statements,
+				crossedOf(relocation, renamed, inPlace.stays).statements,
 				plan.steps.flatMap((step) => draftedStatements(step.draft)),
 				original,
 				previous,
