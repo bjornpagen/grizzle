@@ -367,11 +367,11 @@ data AllCols : (DenCol -> Type) -> List DenCol -> Type where
 ||| den's own parameters of the programs it lowers, each one spelling (an end's output and its app commit's parameters
 ||| are an author's names, beside these).
 public export
-data DenParam = PRoot | PTask | PAttempt | PHolder | PLease | PDelay | PHow | PRequests
+data DenParam = PRoot | PTask | PAttempt | PHolder | PLease | PDelay | PHow | PRequests | PLimit
 
 public export
 denParams : List DenParam
-denParams = [PRoot, PTask, PAttempt, PHolder, PLease, PDelay, PHow, PRequests]
+denParams = [PRoot, PTask, PAttempt, PHolder, PLease, PDelay, PHow, PRequests, PLimit]
 
 public export
 paramName : DenParam -> Name
@@ -383,6 +383,7 @@ paramName PLease = MkName "lease" Refl
 paramName PDelay = MkName "delay" Refl
 paramName PHow = MkName "how" Refl
 paramName PRequests = MkName "requests" Refl
+paramName PLimit = MkName "limit" Refl
 
 export
 inParams : (p : DenParam) -> Elem p Names.denParams
@@ -394,6 +395,7 @@ inParams PLease = There (There (There (There Here)))
 inParams PDelay = There (There (There (There (There Here))))
 inParams PHow = There (There (There (There (There (There Here)))))
 inParams PRequests = There (There (There (There (There (There (There Here))))))
+inParams PLimit = There (There (There (There (There (There (There (There (Here))))))))
 
 export
 paramWordsDistinct : Names.distinctWords (map (\p => (Names.paramName p).text) Names.denParams) = True
@@ -581,6 +583,10 @@ data ComposedName : (0 s : FlowSigs) -> Type where
   ArmDecl : KindIx s -> PayloadRole -> (field : Name) -> (tag : Name) -> ArmPart -> ComposedName s
   EndProgram : KindIx s -> End -> EndArm -> ComposedName s
   ReadQuery : Fin s.nTasks -> (read : Name) -> ComposedName s
+  ||| The tasks of a kind due and unclaimed, the earliest first, at most `limit` (`<stem>Due<Kind>`).
+  DueQuery : KindIx s -> ComposedName s
+  ||| The claims whose lease passed with no end, the earliest first, at most `limit` (`<stem>Expired`).
+  ExpiredQuery : ComposedName s
 
 ||| A camelCase field name with its first letter upper-cased, so it composes into a PascalCase name.
 capitalised : Name -> String
@@ -616,6 +622,8 @@ composedWord s (EndProgram k e a) =
   (case e of { Commits => "Commit"; Fails => "Fail" }) ++ (kindName s k).text
     ++ case a of { WholeValue => ""; ArmNamed t => t.text }
 composedWord s (ReadQuery i r) = "Read" ++ (taskAt s i).name.text ++ capitalised r
+composedWord s (DueQuery k) = "Due" ++ (kindName s k).text
+composedWord s ExpiredQuery = "Expired"
 
 ||| A name den composes for a flow, `<stem><word>`, refused past 63 bytes at the flow's node. Composition is not
 ||| injective (no separator, PascalCase boundaries shift), so injectivity is not claimed here: every name of a flow,

@@ -37,6 +37,7 @@ import Den.Lower.Admit
 import Den.Lower.Payload
 import Den.Lower.Spawn
 import Den.Lower.Reads
+import Den.Lower.Due
 import Den.Lower.Manifest
 
 %default total
@@ -661,7 +662,9 @@ flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
       programs = map snd (neToList (attemptPrograms m)) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
-  readsOf at f appQueries inputs `andThen` \reads =>
+  both (readsOf at f appQueries inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (expiredQuery at ns f))
+  `andThen` \(taskReads, (dues, expired)) =>
+  let reads = taskReads ++ dues ++ [expired] in
   -- Two censuses: relations, programs, queries and enumerations share one namespace (a relation's row type is a
   -- type beside every enumeration); constraints another (each fixed constraint word and every composed one).
   both (distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads))

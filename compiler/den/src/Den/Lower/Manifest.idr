@@ -27,13 +27,15 @@ data FailEnd : Type where
   Bare  : (failAttempt : Name) -> FailEnd
   Typed : EndPrograms -> FailEnd
 
-||| One kind a task runs as (a task kind, a group's or a root's finish): its name and its ends.
+||| One kind a task runs as (a task kind, a group's or a root's finish): its name, its ends, and the query of its due
+||| tasks (Den.Lower.Due).
 public export
 record KindManifest where
   constructor MkKindManifest
   kind   : Name
   done   : EndPrograms
   failed : FailEnd
+  due    : Name
 
 ||| A flow's manifest: its name and writer, its fixed attempt programs, and every kind's ends, in kind order.
 public export
@@ -47,6 +49,8 @@ record FlowManifest where
   lapse        : Name
   admit        : Name
   finishGroups : Name
+  ||| The query of claims whose lease passed with no end (Den.Lower.Due).
+  expired      : Name
   kinds        : List KindManifest
 
 ||| A kind's ends of one way (`end`) over its lowered value: its one program, or one an arm of its tagged field.
@@ -68,13 +72,13 @@ failEnd at _ f k (ErrorEnd v) = mapOutcome Typed (endPrograms at f k Fails v)
 export
 manifestOf : JsonPath -> FlowNames -> (f : Flow) -> FlowOutputs f.sigs -> Outcome FlowManifest
 manifestOf at ns f outputs =
-  gatherAll kindOf (kinds f.sigs) `andThen` \ks =>
+  both (gatherAll kindOf (kinds f.sigs)) (mintComposed at f.stem f.sigs ExpiredQuery) `andThen` \(ks, expired) =>
   Done (MkFlowManifest f.stem f.writer (ns.program PClaim) (ns.program PSpend) (ns.program PRequeue)
-          (ns.program PLapse) (ns.program PAdmit) (ns.program PFinish) ks)
+          (ns.program PLapse) (ns.program PAdmit) (ns.program PFinish) expired ks)
   where
     kindOf : KindIx f.sigs -> Outcome KindManifest
-    kindOf k = both (endPrograms at f k Commits (outputAt outputs k)) (failEnd at ns f k (failureAt outputs k))
-      `andThen` \(d, e) => Done (MkKindManifest (kindName f.sigs k) d e)
+    kindOf k = both (endPrograms at f k Commits (outputAt outputs k)) (both (failEnd at ns f k (failureAt outputs k)) (mintComposed at f.stem f.sigs (DueQuery k)))
+      `andThen` \(d, (e, due)) => Done (MkKindManifest (kindName f.sigs k) d e due)
 
 ||| A manifest as text, one line a program it names (what den's test holds as a golden).
 export
@@ -82,7 +86,7 @@ manifestLines : FlowManifest -> List String
 manifestLines m =
   [ "flow " ++ m.flow.text ++ " writer " ++ m.writer.text
   , "  claim " ++ m.claim.text, "  spend " ++ m.spend.text, "  requeue " ++ m.requeue.text, "  lapse " ++ m.lapse.text
-  , "  admit " ++ m.admit.text, "  finishGroups " ++ m.finishGroups.text ]
+  , "  admit " ++ m.admit.text, "  finishGroups " ++ m.finishGroups.text, "  expired " ++ m.expired.text ]
   ++ concatMap kindLines m.kinds
   where
     endLines : String -> EndPrograms -> List String
@@ -90,6 +94,6 @@ manifestLines m =
     endLines way (ByArm fld arms) =
       map (\(t, p) => "    " ++ way ++ " " ++ fld.text ++ "." ++ t.text ++ " " ++ p.text) (neToList arms)
     kindLines : KindManifest -> List String
-    kindLines k = ("  kind " ++ k.kind.text) :: endLines "done" k.done ++ case k.failed of
+    kindLines k = ("  kind " ++ k.kind.text) :: ("    due " ++ k.due.text) :: endLines "done" k.done ++ case k.failed of
       Bare p => ["    failed bare " ++ p.text]
       Typed e => endLines "failed" e
