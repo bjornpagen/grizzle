@@ -317,8 +317,9 @@ decodeInputBytes bs = case readCanonical bs of
 ||| value (Encode.encodeDescJson), else the first node that is not and why.
 export
 decodeDescription : Json -> Either (JsonPath, String) SemanticDesc
-decodeDescription j = case description (depth j) [] j of
-  Bad p m => Left (p, m)
-  Got d => case firstDifference [] j (encodeDescJson d) of
+decodeDescription j =
+  case bindC (fromReading (decode KnotArms knotShape (SObj descriptionObj) [] j)) (\d => bindC (layers d) (\_ => Holds d)) of
+  Fails p e => Left (p, faultMessage e)
+  Holds d => case firstDifference [] j (encodeDescJson d) of
     Found (p, _) => Left (p, "is not canonical")
     Missing => Right d
