@@ -530,6 +530,13 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
   Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
   Internal ice => ["internal: " ++ formatIce ice]
 
+-- The sums fixture's checks (Web, its Item holding a Shape sum, dot or square of a side): addItems writes Item's
+-- whole sum cells from its rows parameter, and squareSides reads the items whose shape is a square, by its tag.
+sumsChecks : Planned -> List String
+sumsChecks (MkPlannedReads rs _ ws) =
+  (if any (\r => r.name == "squareSides") rs then [] else ["squareSides was not planned"])
+  ++ (case lookup "addItems" ws of { Nothing => ["addItems was not planned"]; Just _ => [] })
+
 -- The counted-owner fixture's checks: refresh is planned, two inserts and no UPDATE of any relation.
 countedOwnerChecks : Planned -> List String
 countedOwnerChecks (MkPlannedReads _ _ ws) = case lookup "refresh" ws of
@@ -820,10 +827,12 @@ catalogueFailures = do
   -- the members and keyed by its group-by columns (course, cohort), so the write plans and is proved with no write grant on
   -- CourseCohort and no UPDATE statement at all, and cohortOf reads a cohort by that key
   co <- (fixtureFailures pg) "fixtures/counted-owner.desc" countedOwnerChecks
+  -- sum cells: written whole by a rows parameter, read back and selected by their tag
+  su <- (fixtureFailures pg) "fixtures/sums.desc" sumsChecks
   -- qti-history's owner filter, ordered by identifier: one prefix seek delivering its order, no sort
   zk <- (fixtureFailures pg) "fixtures/liveowner-keys.desc" (ownerReadChecks "filterOwnerKeysIdentifierAsc" ["OwnedKey"])
   z <- (fixtureFailures pg) "fixtures/liveowner.desc" (ownerReadChecks "filterOwnerIdentifierAsc" [])
   -- metis analytics' grade reads (v1 read class_current, learner_standing and enrollment_end whole): a match of a named
   -- query drives keyed probes from its rows, every relation read exactly as the same read written flat
   nq <- (fixtureFailures pg) "fixtures/nested-query.desc" nestedChecks
-  pure (r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ z ++ zk ++ nq)
+  pure (r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq)

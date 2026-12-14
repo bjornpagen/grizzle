@@ -296,6 +296,10 @@ mutual
   sliceTerm env ctx x@(ExprCond _ _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprCast _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@ExprTransactionTime = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
+  sliceTerm env ctx x@(ExprSumTag _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
+  sliceTerm env ctx x@(ExprSumAttribute _ _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
+  sliceTerm env ctx x@(ExprSumMake _ _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
+  sliceTerm env ctx x@(ExprCases _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
   sliceTerm env ctx (ExprCompare op l r) =
     andThen (both (sliceTerm (under env [AtKey "left"]) ctx l) (sliceTerm (under env [AtKey "right"]) ctx r)) (\lr =>
       case lr of
