@@ -15,7 +15,6 @@
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
-import { regex } from "arkregex"
 
 export const LearningCommons = g.schema("LearningCommons")
 
@@ -69,14 +68,14 @@ export const StaffRole = LearningCommons.unorderedEnumeration("StaffRole", ["edi
 /** metis standards src (schema module) line 47: a Knowledge Graph id, the graph's own uuid, the same across releases. */
 export const KgId = LearningCommons.refinement("KgId", g.uuid)
 /** metis standards src (schema module) line 53: any text of at least one character. */
-export const Text = LearningCommons.refinement("Text", g.str.matching(regex("^.+$", "su")))
+export const Text = LearningCommons.refinement("Text", g.str.matching(g.regex("^.+$", "su")))
 /**
  * metis standards src (schema module) line 59: a standard's code, within the bytes an index entry leaves beside (release, id): 2,662 by v1's
  * keyTextBytes for this key (evaluated at b9acaaff2); the export's longest is 77 bytes (v1.17.0).
  */
 export const Code = LearningCommons.refinement(
 	"Code",
-	g.str.matchingWithin(regex("^.+$", "su"), 2662)
+	g.str.matchingWithin(g.regex("^.+$", "su"), 2662)
 )
 
 const release = LearningCommonsRelease.one
@@ -458,7 +457,7 @@ export const ActivationsMoveOn = LearningCommons.tupleConstraint(
 /** metis schema/src/session.ts line 12: the signed-in person, the subject of the grant the request carries. */
 export const Session = LearningCommons.claims(
 	"Session",
-	{ sub: g.str.matching(regex("^user_[0-9A-Za-z]{1,32}$", "u")) },
+	{ sub: g.str.matching(g.regex("^user_[0-9A-Za-z]{1,32}$", "u")) },
 	g.claimsFrom.token
 )
 /**
