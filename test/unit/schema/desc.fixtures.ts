@@ -126,6 +126,8 @@ export type SpanCase =
 	| "a union of rules"
 	| "a union's arms projecting other attributes"
 	| "a union's parameter stated with other types"
+	| "a query read by an atom"
+	| "a query read binding a parameter it lacks"
 
 export const spanCases: Gen<SpanCase> = (s) =>
 	s.draw(
@@ -137,7 +139,9 @@ export const spanCases: Gen<SpanCase> = (s) =>
 			"a call missing an argument",
 			"a union of rules",
 			"a union's arms projecting other attributes",
-			"a union's parameter stated with other types"
+			"a union's parameter stated with other types",
+			"a query read by an atom",
+			"a query read binding a parameter it lacks"
 		] as const)
 	)
 
@@ -162,6 +166,11 @@ const LiveEntry = S.relation(
 	},
 	["identifier", "kind"]
 )
+const searchCountOfInner = S.query("searchCountOfInner", (q) => {
+	const e = q.atomOn(LiveEntry, (f) => f.on("kind", q.param("kind", DocumentRoot.one)))
+	q.select(g.eq(e.identifier, q.param("term", g.str.bytes(512))))
+	return { identifier: e.identifier, createdAt: e.createdAt }
+})
 
 const builds: Readonly<Record<SpanCase, () => unknown>> = {
 	"a relation": () => Thing,
@@ -222,6 +231,23 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 		]),
 	"a union's arms projecting other attributes": () =>
 		S.query("badUnion", [(q) => ({ id: q.atom(Thing).id }), (q) => ({ note: q.atom(Thing).note })]),
+	"a query read by an atom": () =>
+		S.query("searchCountOf", (q) => {
+			const found = q.atom(
+				searchCountOfInner.bind({
+					kind: q.param("kind", DocumentRoot.one),
+					term: q.param("term", g.str.bytes(512))
+				})
+			)
+			q.select(g.ge(found.createdAt, g.integer(0n)))
+			return { found: q.count() }
+		}),
+	"a query read binding a parameter it lacks": () =>
+		S.query("bad", (q) => ({
+			found: q.atom(
+				searchCountOfInner.bind({ kind: g.text("assessmentItem"), nope: g.integer(1n) })
+			).identifier
+		})),
 	"a union's parameter stated with other types": () =>
 		S.query("bad", [
 			(q) => ({ id: q.atomOn(Thing, (f) => f.on("id", q.param("p", g.int8))).id }),
@@ -238,7 +264,9 @@ const marks: Readonly<Record<SpanCase, string>> = {
 	"a call missing an argument": "q.callAtom(spread",
 	"a union of rules": 'S.query("filterIdentifiersCountOf"',
 	"a union's arms projecting other attributes": 'S.query("badUnion"',
-	"a union's parameter stated with other types": 'q.param("p", g.str.bytes(10))'
+	"a union's parameter stated with other types": 'q.param("p", g.str.bytes(10))',
+	"a query read by an atom": 'S.query("searchCountOf"',
+	"a query read binding a parameter it lacks": "searchCountOfInner.bind({ kind: g.text"
 }
 
 /** The code each refused case is refused with. */
@@ -247,7 +275,8 @@ const refusedWith = {
 	"a binding naming no field": "GZ0103",
 	"a call missing an argument": "GZ0103",
 	"a union's arms projecting other attributes": "GZ0103",
-	"a union's parameter stated with other types": "GZ0104"
+	"a union's parameter stated with other types": "GZ0104",
+	"a query read binding a parameter it lacks": "GZ0103"
 } as const
 
 const probes: ReadonlyArray<ModuleExport> = [
@@ -259,7 +288,8 @@ const probes: ReadonlyArray<ModuleExport> = [
 	{ module: here, export: "ListOp", value: ListOp },
 	{ module: here, export: "ListTimeField", value: ListTimeField },
 	{ module: here, export: "DocumentTime", value: DocumentTime },
-	{ module: here, export: "LiveEntry", value: LiveEntry }
+	{ module: here, export: "LiveEntry", value: LiveEntry },
+	{ module: here, export: "searchCountOfInner", value: searchCountOfInner }
 ]
 
 /** The query `name` of a compile input's description. */
@@ -280,7 +310,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 		switch (kind) {
 			case "a relation":
 			case "a query's atom":
-			case "a union of rules": {
+			case "a union of rules":
+			case "a query read by an atom": {
 				const input = inputOf(Arr.append(probes, { module: here, export: "probe", value: built }))
 				const spans = input.spans.spans
 				assert.equal(
@@ -315,13 +346,36 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 						"a parameter both arms state is one parameter"
 					)
 				}
+				if (kind === "a query read by an atom") {
+					const read = pipe(
+						queryOf(input, "searchCountOf").body,
+						Option.liftPredicate((b) => b.kind === "rules"),
+						Option.flatMap((b) => Arr.head(b.arms)),
+						Option.flatMap((rule) => Arr.head(rule.atoms)),
+						Option.map((atom) => atom.source),
+						Option.getOrElse(() => assert.fail("the read's atom"))
+					)
+					assert.equal(read.kind, "query", "the atom reads the query")
+					if (read.kind === "query") {
+						assert.equal(read.name, "searchCountOfInner", "by its name")
+						assert.equal(
+							Arr.join(
+								Arr.map(read.bind, (b) => b.name),
+								","
+							),
+							"kind,term",
+							"each parameter it takes bound"
+						)
+					}
+				}
 				return
 			}
 			case "a key naming no field":
 			case "a binding naming no field":
 			case "a call missing an argument":
 			case "a union's arms projecting other attributes":
-			case "a union's parameter stated with other types": {
+			case "a union's parameter stated with other types":
+			case "a query read binding a parameter it lacks": {
 				const described = descOf(
 					repoRoot,
 					Arr.append(probes, { module: here, export: "bad", value: built })

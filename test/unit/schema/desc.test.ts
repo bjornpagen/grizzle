@@ -6,7 +6,9 @@
  *   whatever order the modules list their exports in.
  * - Spans: a value's span is the file and line of the call that built it; a malformed value (a key or a binding naming
  *   no attribute, a union whose arms project other attributes or state one parameter with two types) is refused there
- *   with its code. A union of QTI's is one rules node of one rule per arm, a parameter both arms state one parameter.
+ *   with its code, as is a query read binding a parameter the query lacks. A union of QTI's is one rules node of one
+ *   rule per arm, a parameter both arms state one parameter; a query read by an atom is a query source binding each
+ *   parameter the query takes.
  * - Refusals: every text that is no canonical compile input (whitespace, members or sets out of order, a duplicate, an
  *   unknown kind, a member missing or extra, a string not NFC, a fraction, another version, a span past the last
  *   node) is refused with its code.
@@ -65,7 +67,9 @@ export const aValuesSpanIsTheLineOfTheCallThatBuiltItAndAMalformedValueIsRefused
 			"a call missing an argument",
 			"a union of rules",
 			"a union's arms projecting other attributes",
-			"a union's parameter stated with other types"
+			"a union's parameter stated with other types",
+			"a query read by an atom",
+			"a query read binding a parameter it lacks"
 		] satisfies ReadonlyArray<Reached<SpanCase>>,
 		check: (_, c) => (kind) => spansAreTheCallsLines(kind, c),
 		oracle: { kind: "specification", name: "the fixture's own source lines, read from the file" },
@@ -89,6 +93,12 @@ export const aValuesSpanIsTheLineOfTheCallThatBuiltItAndAMalformedValueIsRefused
 				original: "!sameAttributes(head.attributes, r.attributes)",
 				replacement: "false",
 				why: "A union whose arms project other attributes is described, not refused."
+			},
+			{
+				file: "packages/schema/src/query.ts",
+				original: "if (isBoundQuery(r)) {",
+				replacement: "if (false) {",
+				why: "An atom over a bound query reads it as a relation of no heading."
 			}
 		]
 	})

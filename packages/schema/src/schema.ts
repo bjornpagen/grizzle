@@ -8,6 +8,8 @@
 import type * as D from "#schema/desc.ts"
 import {
 	type Body,
+	type BoundQuery,
+	bindQuery,
 	bodyExpr,
 	type CallableOf,
 	type ClaimsOf,
@@ -145,6 +147,15 @@ export interface Program<S extends string> extends Decl {
 	readonly schema: S
 }
 
+/**
+ * A query: a program whose result is its (first) rule's projection, each attribute with its type tag. `bind` binds each
+ * parameter a caller binds to a term, giving the handle an atom reads the query's tuples through.
+ */
+export interface Query<S extends string, P extends Projection> extends Program<S> {
+	readonly result: P
+	readonly bind: (args: Readonly<Record<string, Expr<Ty> | Expr<Free>>>) => BoundQuery<S, P>
+}
+
 export interface Principal<S extends string> extends Decl {
 	readonly name: string
 	readonly schema: S
@@ -275,7 +286,7 @@ export interface SchemaToken<S extends string> extends Decl {
 		name: string,
 		heading: H,
 		key: ReadonlyArray<keyof H & string>,
-		body: Body<S>
+		body: Body<S, Projection>
 	) => Relation<S, H, "derived">
 	readonly constant: <H extends Heading>(
 		name: string,
@@ -343,8 +354,8 @@ export interface SchemaToken<S extends string> extends Decl {
 		source: D.ClaimsSource
 	) => Claims<S, C>
 
-	readonly query: (name: string, body: Body<S>) => Program<S>
-	readonly queryOne: (name: string, body: Body<S>) => Program<S>
+	readonly query: <P extends Projection>(name: string, body: Body<S, P>) => Query<S, P>
+	readonly queryOne: <P extends Projection>(name: string, body: Body<S, P>) => Query<S, P>
 	readonly updateProgram: (
 		name: string,
 		mode: "call" | "load",
@@ -515,29 +526,27 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 		kind: "lowers",
 		lower: () => node
 	})
-	const queryValue = (
+	const queryValue = <P extends Projection>(
 		span: SourceSpan,
 		n: string,
 		cardinality: "many" | "one",
-		body: Body<S>
-	): Program<S> => {
+		body: Body<S, P>
+	): Query<S, P> => {
 		const params = paramsOf("parameters")
-		const e = bodyExpr<S>(span, params, body)
-		return {
-			name: n,
-			schema: name,
-			decl: declInfo(
-				"query",
-				info,
-				n,
-				span,
-				[...e.refusals, ...params.refusals()],
-				thenLower(e.lowering, (l, lowered) => ({
-					kind: "query",
-					node: l.spanned({ name: n, cardinality, params: params.lower(l), body: lowered }, span)
-				}))
-			)
-		}
+		const e = bodyExpr<S, P>(span, params, body)
+		const decl = declInfo(
+			"query",
+			info,
+			n,
+			span,
+			[...e.refusals, ...params.refusals()],
+			thenLower(e.lowering, (l, lowered) => ({
+				kind: "query",
+				node: l.spanned({ name: n, cardinality, params: params.lower(l), body: lowered }, span)
+			}))
+		)
+		const query = { name: n, schema: name, decl }
+		return { ...query, result: e.result, bind: (args) => bindQuery(query, e.result, params, args) }
 	}
 	const self: SchemaToken<S> = {
 		name,
@@ -611,7 +620,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 		derived: (n, heading, key, body) => {
 			const span = here()
 			const params = paramsOf("none")
-			const e = bodyExpr<S>(span, params, body)
+			const e = bodyExpr<S, Projection>(span, params, body)
 			return relationValue(
 				span,
 				n,
@@ -740,7 +749,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 		denial: (n, disclosure, violations) => {
 			const span = here()
 			const params = paramsOf("none")
-			const e = ruleExpr<S>(span, params, violations)
+			const e = ruleExpr<S, Projection>(span, params, violations)
 			return constraintValue(
 				n,
 				disclosure,
@@ -1470,7 +1479,7 @@ const updateBuilder = <S extends string>(
 					)
 				},
 				fromQuery: (body) => {
-					const e = ruleExpr<S>(here(), params, body)
+					const e = ruleExpr<S, Projection>(here(), params, body)
 					return guarded(
 						thenLower(e.lowering, (_, b): D.Tuples => ({ kind: "expr", body: b })),
 						e.refusals,
@@ -1491,7 +1500,7 @@ const updateBuilder = <S extends string>(
 		},
 		readBack: (n, body) => {
 			const span = here()
-			return { schema: schemaName, name: n, span, readBack: ruleExpr<S>(span, params, body) }
+			return { schema: schemaName, name: n, span, readBack: ruleExpr<S, Projection>(span, params, body) }
 		}
 	}
 }

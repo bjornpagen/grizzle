@@ -60,6 +60,9 @@ export interface BaseField<T extends Ty> extends FieldType<T> {
 
 export type Heading = Readonly<Record<string, FieldType<Ty>>>
 
+/** Attributes by name, each with its type tag: what a rule needs of a relation's heading to read its tuples. */
+export type Tagged = Readonly<Record<string, { readonly ty: Ty }>>
+
 export const isBaseField = (spec: FieldType<Ty>): spec is BaseField<Ty> => "writing" in spec
 
 export const writingOf = (spec: FieldType<Ty>, l: Lower): D.Writing =>
@@ -95,10 +98,10 @@ export const leaf = <T extends Ty>(ty: T, node: D.Expr): Expr<T> => expr(ty, () 
 export const freeLeaf = (node: D.Expr): Expr<Free> => leaf(freeTy, node)
 
 /** A row of heading H: each attribute an expression of its type. */
-export type Row<H extends Heading> = { readonly [K in keyof H]: Expr<H[K]["ty"]> }
+export type Row<H extends Tagged> = { readonly [K in keyof H]: Expr<H[K]["ty"]> }
 
 /** A row of `heading` whose attributes are the leaves `leafOf` makes, each of its attribute's tag. */
-export const rowOfHeading = <H extends Heading>(
+export const rowOfHeading = <H extends Tagged>(
 	heading: H,
 	leafOf: (attribute: string) => D.Expr
 ): Row<H> =>

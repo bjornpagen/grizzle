@@ -7,9 +7,9 @@
  * heading's keys, each an expression of that attribute's tag.
  */
 
-import type { Heading, Row } from "#schema/value.ts"
+import type { Row, Tagged } from "#schema/value.ts"
 
-export const rowOf = <H extends Heading>(
+export const rowOf = <H extends Tagged>(
 	_heading: H,
 	record: Readonly<Record<string, unknown>>
 ): Row<H> => record as Row<H>
