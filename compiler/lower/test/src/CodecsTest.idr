@@ -54,3 +54,7 @@ numericAnyUnbounded = Refl
 failing "Can't solve constraint between: S (length (l .roles)) and length (l .roles)"
   claimsForAnExtraRole : (l : Login) -> Vect (length l.roles) (TotalMap String Claim) -> LoginSpec
   claimsForAnExtraRole l cs = MkLoginSpec l (emptyMap :: cs)
+
+-- Its control: claims for exactly the login's roles type-check.
+claimsForEachRole : (l : Login) -> Vect (length l.roles) (TotalMap String Claim) -> LoginSpec
+claimsForEachRole l cs = MkLoginSpec l cs

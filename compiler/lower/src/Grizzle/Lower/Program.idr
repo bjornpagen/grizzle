@@ -823,29 +823,39 @@ helperObjects cs render root authority =
   map (\d => DbFunction (mintHelper (spellIn (InternalsSchema root) (Fixed d.helper)) d (callers d.helper)))
     (helpersOf (concatMap fst rels))
 
--- The objects of an installation, in creation order: its roles and logins, its internals (Migrate.AdminFunctions'
--- internalsObjects: the internals schema, role, tables, functions and each login's USAGE), the helpers its computed terms call, its layers' objects (Ddl.Objects, over the
--- planner's index plan and the storage decided once), the enumerated types' domains, their authority
--- (Ddl.Access: row security, grants and policies, from the policy views the access proofs hold) and the write
--- functions: the roles and memberships, the internals, the schemas, the domains, the tables, the foreign keys, the
--- indexes, the authority, the functions.
+||| An installation's objects by layer, the layers in creation order: its roles and logins, its internals
+||| (Migrate.AdminFunctions' internalsObjects: the internals schema, role, tables, functions and each login's USAGE), the
+||| helpers its computed terms call, its layers' objects (Ddl.Objects, over the planner's index plan and the storage
+||| decided once: the schemas, the refinement and enumerated types' domains, the tables, the foreign keys, the indexes),
+||| their authority (Ddl.Access: row security, grants and policies, from the policy views the access proofs hold) and the
+||| write functions.
+public export
+record InstallationObjects (0 lockEv : DeclPath -> List LockKey -> Type) where
+  constructor MkInstallationObjects
+  roles : List (DbObject lockEv)
+  internals : List (DbObject lockEv)
+  helpers : List (DbObject lockEv)
+  schema : SchemaObjects
+  authority : List (DbObject lockEv)
+  functions : List (DbObject lockEv)
+
+||| An installation's objects, in creation order.
+export
+inCreationOrder : InstallationObjects lockEv -> List (DbObject lockEv)
+inCreationOrder o =
+  o.roles ++ o.internals ++ o.helpers ++ map DbSchema o.schema.schemas ++ map DbDomain o.schema.domains
+    ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
+    ++ o.authority ++ o.functions
+
 objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> CatalogRender -> IndexPlan -> Codebook
-         -> (ps : Parts) -> Outcome (List (DbObject (InstallationLocks ps.robust)))
+         -> (ps : Parts) -> Outcome (InstallationObjects (InstallationLocks ps.robust))
 objectsOf cs ls views sp render ip cb ps =
   andThen (tupleChecks render (relationsIR ls)) (\tc =>
   andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
   mapOutcome (\os =>
-      ps.roleObjects ++ internalsObjects ps.root ps.logins ++ helperObjects cs render ps.root authority ++ map DbSchema os.schemas
-        ++ map DbDomain os.domains ++ map DbTable os.tables
-        ++ map DbForeignKey os.foreignKeys ++ map DbIndex os.indexes ++ authority ++ ps.functions)
+      MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins) (helperObjects cs render ps.root authority)
+        os authority ps.functions)
     (schemaObjects cs cb render tc ip sp)))
-
-||| The domains among an installation's objects (each refinement type's and each enumerated type's), in creation order.
-export
-installationDomains : List (DbObject lockEv) -> List DomainObj
-installationDomains = concatMap (\o => case o of
-                                         DbDomain d => [d]
-                                         _ => [])
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation
@@ -859,7 +869,7 @@ record LoweredPrograms (0 i : CheckedInstallation) where
   logins : List LoginSpec
   catalogue : Catalogue
   robust : RobustPlan catalogue
-  objects : List (DbObject (InstallationLocks robust))
+  objects : InstallationObjects (InstallationLocks robust)
 
 ||| The codebook it lowered by: the previous one carried to this version, the one the next snapshot stores.
 export
@@ -895,7 +905,7 @@ loweredRobust = (.robust)
 ||| Every DDL object, in creation order.
 export
 loweredObjects : (lp : LoweredPrograms i) -> List (DbObject (InstallationLocks (loweredRobust lp)))
-loweredObjects = (.objects)
+loweredObjects lp = inCreationOrder lp.objects
 
 ||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
@@ -917,7 +927,7 @@ lower i =
   andThen (lowerParts ls cb spelling pc) (\ps =>
   andThen (objectsOf cs ls (proofViews proofs) sp spelling.catalogue (catalogueIndexes pc) cb ps) (\os =>
   mapOutcome (\logins => MkLoweredPrograms cb ps.programs logins ps.catalogue ps.robust os)
-    (loginSpecsOf cs (installationDomains os) ps.programs)))))))))
+    (loginSpecsOf cs os.schema.domains ps.programs)))))))))
 
 ||| The DDL of an installation, one statement per object, in its order.
 export
