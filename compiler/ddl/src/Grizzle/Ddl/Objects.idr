@@ -3,9 +3,12 @@ module Grizzle.Ddl.Objects
 -- The schema's DDL objects: a schema per layer, a NOT NULL domain per refinement type (the type of write-function
 -- parameters and composite fields), a heap table per base relation with its primary key, keys, the CHECKs of its
 -- columns' types (named from the column and the check, so a column or a refinement changes online), a native foreign
--- key per inclusion dependency onto a key, and an index per planned index. What it does not build yet it refuses at
--- its node (NotImplemented), never a partial object: inclusions onto non-key targets, text patterns, fixed-precision
--- numerics, computed attributes, stored derived relations, sum, enumeration, range, vector, search types, functions.
+-- key per inclusion dependency onto a key, and an index per planned index. A sha256 is a bytea of exactly 32 bytes, its
+-- width a CHECK; a text pattern every text matches (its search language holds every text, decided by Regex.Automata's
+-- includedIn from the empty pattern) constrains nothing and emits no CHECK. What it does not build yet it refuses at
+-- its node (NotImplemented), never a partial object: inclusions onto non-key targets, a text pattern some text fails,
+-- fixed-precision numerics, computed attributes, stored derived relations, sum, enumeration, range, vector, search
+-- types, functions.
 
 import Data.List
 import Data.List.Elem
@@ -24,6 +27,8 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Outcomes
+import Grizzle.Regex.Ir
+import Grizzle.Regex.Automata
 
 %default total
 
@@ -77,6 +82,23 @@ scalarType _ ScalarInet      = Done (TyBuiltin TInet)
 scalarType _ ScalarCidr      = Done (TyBuiltin TCidr)
 scalarType p k               = notYet p ("the scalar type " ++ scalarKindText k)
 
+-- A sha256 is its digest's 32 bytes, exactly: octet_length(VALUE) = 32.
+sha256Width : CheckPred
+sha256Width = PredCheck (EBinOp OpEq (EFnCall (Catalog FnOctetLength) [EDomainValue]) (ELit (LitInt 32)))
+
+-- A text type's patterns: each one every text matches states nothing and is no CHECK; one some text fails needs its
+-- ARE (Regex.Are, not built yet), refused at the pattern. A pattern reaching DDL unparsed is an internal error
+-- (Check.Schema refuses every pattern outside the grammar at its node).
+patternChecks : JsonPath -> List PatternDesc -> Outcome ()
+patternChecks p pats = mapOutcome (const ()) (gather (map one (indexed pats)))
+  where
+    one : (Nat, PatternDesc) -> Outcome (List ())
+    one (j, pat) = case parseRegex pat.flags pat.source of
+      RefusedPattern _ => ice ("a pattern Check.Schema refuses reached DDL: " ++ pat.source)
+      ParsedRegex r => case includedIn Eps r of
+        Included => Done []
+        _ => notYet (p ++ [AtKey "patterns", AtIndex j]) "a text pattern some text does not match"
+
 -- Text is NFC always; its byte bound, when it has one, is a CHECK too.
 textChecks : ByteBoundDesc -> List (String, CheckPred)
 textChecks BytesUnbounded  = [("nfc", NfcCheck)]
@@ -94,12 +116,13 @@ Refinements = TotalMap String (String, JsonPath, RefinementDesc)
 -- A base type and the checks it states. A refinement over a refinement is not built yet, so no chain (and no cycle)
 -- unfolds; a refinement's own unbuilt parts are refused once, at the refinement (domainOf).
 resolveBase : JsonPath -> TypeDesc -> Outcome Resolved
+resolveBase _ (TypeScalar ScalarSha256)      = Done (MkResolved (TyBuiltin TBytea) [("sha256", sha256Width)] FromAttributeType)
 resolveBase p (TypeScalar k)                 = mapOutcome (\t => MkResolved t [] FromAttributeType) (scalarType p k)
 resolveBase _ (TypeNumeric PrecisionAny)     = Done (MkResolved (TyBuiltin TNumeric) [] FromAttributeType)
 resolveBase _ (TypeNumeric PrecisionIntegral) = Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
 resolveBase p (TypeNumeric (PrecisionFixed _ _)) = notYet p "a fixed-precision numeric"
-resolveBase _ (TypeText [] b)                = Done (MkResolved (TyBuiltin TText) (textChecks b) FromAttributeType)
-resolveBase p (TypeText (_ :: _) _)          = notYet p "a text pattern"
+resolveBase p (TypeText pats b)              =
+  mapOutcome (const (MkResolved (TyBuiltin TText) (textChecks b) FromAttributeType)) (patternChecks p pats)
 resolveBase p (TypeRefinement _)             = notYet p "a refinement type over a refinement type"
 resolveBase p (TypeRange _)                  = notYet p "a range type"
 resolveBase p (TypeVector _)                 = notYet p "a vector type"
