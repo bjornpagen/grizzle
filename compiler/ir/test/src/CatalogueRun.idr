@@ -389,7 +389,11 @@ main = do
                         (webAt "principals" 0 ++ [AtKey "reads", AtIndex 0]) "GZ0090")
         , ("a publication of an imported relation is refused GZ1106 at its relation",
             refusedOnce (withPublication "Zone" "\"id\"" "Other" (withImport "Qti" "id" text))
-                        (webAt "publications" 0 ++ [AtKey "relation"]) "GZ1106") ]
+                        (webAt "publications" 0 ++ [AtKey "relation"]) "GZ1106")
+        , ("a publication of a derived relation is refused at its relation until its grants derive from its bases",
+            refusedOnce (withPublication "Drafts" "\"id\",\"mode\"" "Other"
+                           (replaceFirst "\"reads\":[\"Item\",\"Mode\"]" "\"reads\":[\"Item\"]" principalReadsEnum))
+                        [AtKey "schemas", AtIndex 0, AtKey "publications", AtIndex 0, AtKey "relation"] "GZ0090") ]
       results = fixture ++ edits
   traverse_ (\(l, ok) => putStrLn ((if ok then "ok   " else "FAIL ") ++ l)) results
   if all snd results then putStrLn (show (length results) ++ " catalogue checks hold") else exitFailure
