@@ -209,6 +209,7 @@ data Ev = Is Val | Unknown
 
 valOf : ValueDesc -> Ev
 valOf v@(ValueText _) = Is (VText v)
+valOf v@(ValueTyped (TypeEnum _ _) _) = Is (VText v)
 valOf (ValueInteger i) = Is (VInteger (cast i.text))
 valOf (ValueBoolean b) = Is (VBoolean b)
 valOf _ = Unknown

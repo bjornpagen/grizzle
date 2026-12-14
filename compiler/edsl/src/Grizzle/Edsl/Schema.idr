@@ -134,7 +134,7 @@ set e = FSet e
 ||| `value Kind "element"`: a value of the enumerated type, one of its values by proof (`Kind.value.element`).
 export
 value : Enumeration q st vs -> (v : String) -> {auto 0 _ : Elem v vs} -> Literal (EEnum q st)
-value _ v = MkLiteral (\_ => Done (ValueText v)) []
+value e v = typed (FEnum e EveryValue) v
 
 ||| One arm of a sum type: its tag and its attributes (a set, possibly none).
 public export

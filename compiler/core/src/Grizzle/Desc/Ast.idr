@@ -446,6 +446,14 @@ data ValueDesc : Type where
   ValueBoolean : (boolean : Bool) -> ValueDesc
   ValueTyped : (type : TypeDesc) -> (text : String) -> ValueDesc
 
+||| A literal as the text that names its enumeration value: an enumeration-typed literal (a member's value,
+||| `Kind.value.item`) as its handle's untyped text, which fits the enumeration by that handle; any other literal as
+||| itself. A reader that pins an attribute to a handle reads the text this leaves.
+public export
+untypedHandle : ValueDesc -> ValueDesc
+untypedHandle (ValueTyped (TypeEnum _ _) v) = ValueText v
+untypedHandle v = v
+
 public export
 data CompareOp = CompareEq | CompareNe | CompareLt | CompareLe | CompareGt | CompareGe
 

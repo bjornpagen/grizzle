@@ -3298,8 +3298,12 @@ sidesAlignRefusals refs rp f t =
   where
     -- The handle a child-side selection fixes an attribute to: a conjunct `attribute = 'handle'`, either way round.
     fixedHandle : String -> ExprDesc -> Lookup String
-    fixedHandle a (ExprCompare CompareEq (ExprField n) (ExprLiteral (ValueText h))) = if n.text == a then Found h else Missing
-    fixedHandle a (ExprCompare CompareEq (ExprLiteral (ValueText h)) (ExprField n)) = if n.text == a then Found h else Missing
+    fixedHandle a (ExprCompare CompareEq (ExprField n) (ExprLiteral v)) = case untypedHandle v of
+      ValueText h => if n.text == a then Found h else Missing
+      _ => Missing
+    fixedHandle a (ExprCompare CompareEq (ExprLiteral v) (ExprField n)) = case untypedHandle v of
+      ValueText h => if n.text == a then Found h else Missing
+      _ => Missing
     fixedHandle _ _ = Missing
 
     -- An enumeration attribute the child side's selection fixes to one handle stands, on that side, for that handle

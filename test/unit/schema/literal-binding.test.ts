@@ -93,7 +93,14 @@ export const aHostLiteralBindsAsItsTypesLiteral = property.exhaust(
 					literalBindings(query),
 					[
 						["blocking", { kind: "boolean", boolean: true }],
-						["kind", { kind: "text", text: "qti-extended-text-interaction" }],
+						[
+							"kind",
+							{
+								kind: "typed",
+								text: "qti-extended-text-interaction",
+								type: { kind: "enum", name: "Interaction", only: { kind: "every" } }
+							}
+						],
 						["weight", { kind: "integer", integer: "3" }]
 					],
 					"each literal as its type writes it"

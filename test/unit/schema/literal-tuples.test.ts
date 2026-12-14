@@ -101,11 +101,11 @@ export const literalTuplesAreValues = property.exhaust(
 							heading: ["level", "points"],
 							tuples: [
 								[
-									{ kind: "text", text: "a" },
+									{ kind: "typed", text: "a", type: { kind: "enum", name: "Level", only: { kind: "every" } } },
 									{ kind: "integer", integer: "4" }
 								],
 								[
-									{ kind: "text", text: "b" },
+									{ kind: "typed", text: "b", type: { kind: "enum", name: "Level", only: { kind: "every" } } },
 									{ kind: "integer", integer: "3" }
 								]
 							]

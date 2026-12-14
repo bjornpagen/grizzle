@@ -337,7 +337,7 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 	const member = (v: Vs): Valued<readonly ["enum", N, O]> =>
 		valued(
 			{ ty, type: (l) => ({ kind: "enum", name: l.ref(ref), only: { kind: "every" } }) },
-			() => ({ kind: "text", text: v }),
+			(l) => ({ kind: "typed", text: v, type: { kind: "enum", name: l.ref(ref), only: { kind: "every" } } }),
 			refusedWhen(
 				!values.includes(v),
 				"GZ0102",

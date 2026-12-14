@@ -73,12 +73,12 @@ rowAttributeOf _ = Missing
 mutual
   -- The text an equality conjunct pins the attribute to, either way round, or a conjunct of a conjunction does.
   pinnedBy : String -> ExprDesc -> Lookup String
-  pinnedBy a (ExprCompare CompareEq l (ExprLiteral (ValueText v))) = case rowAttributeOf l of
-    Found f => if f == a then Found v else Missing
-    Missing => Missing
-  pinnedBy a (ExprCompare CompareEq (ExprLiteral (ValueText v)) r) = case rowAttributeOf r of
-    Found f => if f == a then Found v else Missing
-    Missing => Missing
+  pinnedBy a (ExprCompare CompareEq l (ExprLiteral x)) = case (rowAttributeOf l, untypedHandle x) of
+    (Found f, ValueText v) => if f == a then Found v else Missing
+    _ => Missing
+  pinnedBy a (ExprCompare CompareEq (ExprLiteral x) r) = case (rowAttributeOf r, untypedHandle x) of
+    (Found f, ValueText v) => if f == a then Found v else Missing
+    _ => Missing
   pinnedBy a (ExprAnd (MkNonEmpty x xs)) = case pinnedBy a x of
     Found v => Found v
     Missing => pinnedAny a xs

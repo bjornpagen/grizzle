@@ -66,6 +66,7 @@ data LiteralsAre = SameValue | DistinctValues | Undecided
 export
 literalsAre : ValueDesc -> ValueDesc -> LiteralsAre
 literalsAre (ValueText a) (ValueText b) = if a == b then SameValue else DistinctValues
+literalsAre (ValueTyped (TypeEnum e _) a) (ValueTyped (TypeEnum f _) b) = if e == f then (if a == b then SameValue else DistinctValues) else Undecided
 literalsAre (ValueInteger a) (ValueInteger b) = if a.text == b.text then SameValue else DistinctValues
 literalsAre (ValueBoolean a) (ValueBoolean b) = if a == b then SameValue else DistinctValues
 literalsAre _ _ = Undecided
