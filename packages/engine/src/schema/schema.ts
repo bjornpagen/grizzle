@@ -33,10 +33,11 @@ import { fragmentName, fragmentReach } from "#compiler/schema/fragment.ts"
 import { functionDescOf } from "#compiler/schema/function.ts"
 import { declaredEntriesOf } from "#compiler/schema/law-entries.ts"
 import { levelsUnder } from "#compiler/schema/level-walk.ts"
-import { isLevelOver, type Level, levelOf } from "#compiler/schema/level.ts"
+import { isLevelOver, type Level, levelOf, refuseCrossing } from "#compiler/schema/level.ts"
 import {
 	type BuiltArguments,
 	type BuiltSchemaContent,
+	emptyLevelName,
 	levelContent,
 	type SchemaContent,
 	sameLevel
@@ -759,6 +760,11 @@ const derivedAt = (
 	const first = declaresFirst(declared, base.relations, item)
 	const over = levelOf(querySchemaOf(item.definition))
 	if (over !== undefined && !base.levels.some((level) => isLevelOver(over, level))) {
+		refuseCrossing(
+			[...base.levels, over],
+			builderLoc(`${label} derived ${draft.name}`, []),
+			"derived"
+		)
 		throw builderRefusal(
 			`${label} derived ${draft.name}`,
 			"a derived definition is a query over a level of the schema it extends"
@@ -1044,12 +1050,6 @@ const rootSchemaOver = <
 }
 
 /**
- * The empty level's name: no declared name (core/identity.ts DeclaredNamespace), so no schema(...) a caller builds is
- * named so, and its type's key (types/schema/schema.ts LevelKeyOf, EmptyLevel) is no root's.
- */
-const emptyLevelName = "(empty level)"
-
-/**
  * The bases a JavaScript caller's list holds: at least one schema built by schema(...) or schema.extend, an antichain,
  * each level once and none a level of another (ir/desc.ts basesApart, the decoder's rule): a level over a base is over
  * every level below it, so a base below another adds nothing, and is refused rather than read as nothing. A base that
@@ -1079,6 +1079,11 @@ const basesOf = (bases: unknown): NonEmptyReadonlyArray<OwnedEntries["schema"]> 
 			"schema.extend extends a schema: the empty level is below every root, the base of none"
 		)
 	}
+	refuseCrossing(
+		entries.map((e) => ({ kind: "schema", desc: e.desc }) as const),
+		builderLoc("schema.extend", []),
+		"base"
+	)
 	if (!basesApart(entries.map((e) => e.desc))) {
 		throw builderRefusal(
 			"schema.extend",

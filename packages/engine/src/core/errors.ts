@@ -858,6 +858,89 @@ const levelReachText = (reach: LevelReach, relation: string, below: string): str
 }
 
 /**
+ * The constructs by which one installation's program or level could read another's (CrossInstallation), the roster
+ * every refusal of a read across installations names one of: an installation is one independently migrated set of
+ * related schema levels over one root (cli/installations.ts), so a level's bases (`base`), a rule's match or negation of
+ * a query (`match`), an attachment's child (`attachment`), a relation parameter's binding (`binding`), a call's rows
+ * arguments (`rows`), a ChangeSet's member or read-back (`member`), ChangeSet.union and sequence (`union`),
+ * ChangeSet.over (`over`), a program served or compiled against a schema or a role (`workload`), a derived relation's definition (`derived`) and a login's
+ * roles (`login`) each read levels of one installation alone, whatever the levels of another hold.
+ */
+export const crossings = [
+	"base",
+	"match",
+	"attachment",
+	"binding",
+	"rows",
+	"member",
+	"union",
+	"over",
+	"workload",
+	"derived",
+	"login"
+] as const
+export type Crossing = (typeof crossings)[number]
+
+/**
+ * What a refused read across installations reads (CrossInstallation): a level of another installation, `installation`
+ * its root's name, through the construct `by`; a schema a declared function's body, of the function `fn`, qualifies a
+ * name by, `schema`, which is pg_catalog, no schema of its installation's levels and no name the body binds; or the
+ * spelling `by` by which the body of `fn` runs SQL its text does not state (EXECUTE, DO, CREATE) or moves the
+ * search_path its unqualified names resolve by (search_path, UESCAPE).
+ */
+export type CrossRead =
+	| { readonly kind: "installation"; readonly installation: string; readonly by: Crossing }
+	| { readonly kind: "schema"; readonly schema: string; readonly fn: string }
+	| { readonly kind: "dynamic"; readonly fn: string; readonly by: UnstatedSpelling }
+
+/**
+ * A spelling by which a declared function's body runs SQL its own text does not state (EXECUTE, DO, CREATE) or resolves
+ * names its pinned search_path does not (search_path, UESCAPE): schema/function-own.ts unstatedSql.
+ */
+export const unstatedSpellings = ["EXECUTE", "DO", "CREATE", "search_path", "UESCAPE"] as const
+export type UnstatedSpelling = (typeof unstatedSpellings)[number]
+
+/** A Crossing as its sentence names it. */
+const installationCrossingText = (by: Crossing): string => {
+	switch (by) {
+		case "base":
+			return "a level over bases of both"
+		case "match":
+			return "a rule matching or negating a query over a level of it"
+		case "attachment":
+			return "an attachment whose child is a query over a level of it"
+		case "binding":
+			return "a relation parameter bound to a query over a level of it"
+		case "rows":
+			return "a call whose rows arguments are queries over levels of both"
+		case "member":
+			return "a ChangeSet member or read-back reading a query over a level of it"
+		case "union":
+			return "a ChangeSet combining ChangeSets over levels of both"
+		case "over":
+			return "ChangeSet.over taking a ChangeSet over a level of it"
+		case "workload":
+			return "serving or compiling a program written over a level of it"
+		case "derived":
+			return "a derived relation whose definition is a query over a level of it"
+		case "login":
+			return "a login holding a role over a level of it"
+	}
+}
+
+/** A refused read across installations, as its sentence states it (CrossInstallation). */
+const crossText = (installation: string, read: CrossRead): string => {
+	switch (read.kind) {
+		case "installation":
+			return `installation ${installation} reads installation ${read.installation} by ${installationCrossingText(read.by)}: an installation reads no relation, view or program of another`
+		case "schema":
+			return `the body of function ${read.fn} of installation ${installation} qualifies a name by ${read.schema}, which is no schema of installation ${installation} and no name the body binds: a body qualifies a name by pg_catalog, a schema of its installation's levels, or a name it binds (an argument, an alias after AS, a loop variable, a label or a declared variable) alone`
+		case "dynamic":
+			return `the body of function ${read.fn} of installation ${installation} spells ${read.by}, by which it runs SQL its text does not state or resolves names its pinned search_path does not: a body states its SQL in its own text, under its own search_path`
+	}
+}
+
+/**
  * Why a compilation refused, as plain data: each variant carries where it refused (`at`, a location in the user's
  * description or program; a path inside the artifact for MalformedArtifact and ArtifactFormat) and exactly the facts it
  * states, and renders its own sentence (compileReasonText).
@@ -919,6 +1002,9 @@ const levelReachText = (reach: LevelReach, relation: string, below: string): str
  * - `ForeignLevel`: a rule over `over`, a schema or a role, matches a query or a bound import of one written over
  *   `written`, which is none of `over`'s levels: a query reads what its own schema declares, so a rule reads a query only
  *   over a level of its schema, whatever relations the two share.
+ * - `CrossInstallation`: a program or a level of the installation `installation`, its root's name, reads another
+ *   installation (CrossRead): a level of it through a construct (Crossing), or a schema a declared function's body names.
+ *   grizzle v1 reads no relation, view or program across installations, in one database or across configurations.
  * - `LevelRefused`: `statement`, stated at the level `level`, reaches `relation`, a relation of the level `below` under
  *   it, in a way a write compiled over `below` would have to know, by the rule `reach` (LevelReach): a process over a
  *   lower level holds none of the levels above it, so a law above reaches its relations only where every write of them
@@ -1114,6 +1200,12 @@ export type CompileReason =
 			readonly at: SourceLoc
 			readonly written: string
 			readonly over: string
+	  }
+	| {
+			readonly _tag: "CrossInstallation"
+			readonly at: SourceLoc
+			readonly installation: string
+			readonly read: CrossRead
 	  }
 	| {
 			readonly _tag: "LevelRefused"
@@ -1707,6 +1799,8 @@ export const compileReasonText = (reason: CompileReason): string => {
 			return derivedRefusalText(reason.cause)
 		case "ForeignLevel":
 			return `a query over a level of ${reason.over}; it is written over ${reason.written}, which is none of its levels`
+		case "CrossInstallation":
+			return crossText(reason.installation, reason.read)
 		case "LevelRefused":
 			return `${reason.statement}, stated at level ${reason.level}, reaches ${reason.relation}, a relation of ${reason.below}, a level below it, whose writes are compiled over ${reason.below} alone: ${levelReachText(reason.reach, reason.relation, reason.below)}`
 		case "FragmentRefused":
@@ -1892,6 +1986,13 @@ export const undeclaredRelation = (at: SourceLoc, name: string): CompileReason =
 /** The user's schema or program value, malformed at `at`: `what` is the rule it breaks. */
 export const malformedDescription = (at: SourceLoc, what: string): CompileError =>
 	new CompileError(prose("MalformedDescription", at, what))
+
+/** The refusal at `at` of a read by the installation `installation` of another (CrossInstallation), `read`. */
+export const crossInstallation = (
+	at: SourceLoc,
+	installation: string,
+	read: CrossRead
+): CompileError => new CompileError({ _tag: "CrossInstallation", at, installation, read })
 
 /** The user's schema or program value, malformed at `at`: `what` is the rule it breaks, by its facts. */
 export const malformedBy = (at: SourceLoc, what: Malformation): CompileError =>

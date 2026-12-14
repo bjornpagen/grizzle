@@ -1973,7 +1973,9 @@ export const Lexicon = g.schema("Lexicon", [folded, doubled, summary], [])
 - **It reads no table.** Every declared function is `SECURITY DEFINER`, owned by the installation's function owner,
   a role of no privilege on any table or view, under `SET search_path = pg_catalog, <its schema>, pg_temp`. So its
   body names the functions and row types of its own level unqualified, and a body that reads a relation, of its schema
-  or any other, fails where it is called, `42501` permission denied. PUBLIC executes none. It runs under no plan advice
+  or any other, fails where it is called, `42501` permission denied. PUBLIC executes none. A body that qualifies a
+  name by a schema none of its own levels install, or runs SQL its text does not state, is refused when the schema is owned
+  ([One installation reads no other](#one-installation-reads-no-other)). It runs under no plan advice
   (`SET pg_plan_advice.advice = ''`), its caller's included: grizzle proves no plan of its body, and an item of the
   calling statement's advice must never meet a relation the body reads, a system catalog among them, by its alias.
 - **`calls`** lists the declared functions of the function's own level its body calls. The installation creates them
@@ -2325,6 +2327,37 @@ over a role parameter waits on it as union's does, so build the program over its
 ChangeSets over sibling levels, neither a level of the other, are refused by `union`; taking one over a schema both
 are levels of names their common level, `ChangeSet.union(ChangeSet.over(Both, a), b)`. A workload over a schema already
 accepts a ChangeSet over any of its levels, so a program served there needs no lift.
+
+### One installation reads no other
+
+An installation is one independently migrated set of related levels over one root: the root's name is the
+installation's, and its PostgreSQL schema names its internals schema and its migrations directory. Its levels read one
+another wherever the rules above let them; no level, program, login or declared function of one installation reads a
+relation, a view or a program of another, whether the two share a database or a configuration or neither. Every way
+one could is refused where it is built, owned or compiled, as `CrossInstallation`, naming the installation that reads
+and what it reads ([Errors and outcomes](errors-and-concurrency.md#errors-and-outcomes)):
+
+- a level over bases of two installations, `schema.extend([qti, metis], …)`;
+- a rule matching or negating a query over another installation's level, an attachment whose child is one, a relation
+  parameter bound to one, a call whose rows arguments are queries of two installations, and a derived relation whose
+  definition is one;
+- a ChangeSet member or read-back reading one, `ChangeSet.union` or `sequence` of ChangeSets of two installations, and
+  `ChangeSet.over` taking one of another's;
+- a program served or compiled against another installation's schema or role, a workload's among them, and a login
+  holding a role over another installation's level;
+- a declared function's body that qualifies a name by a schema none of its own levels install, `qti.item` in a body of
+  metis's; or that runs SQL its text does not state, by `EXECUTE`, `DO` or `CREATE`, or moves where its unqualified names
+  resolve, by naming `search_path` (`SET`, `RESET`, `set_config`) or spelling an identifier by `UESCAPE`. A body qualifies a name by `pg_catalog`, a
+  schema of a level its own level is over, or a name it binds: an argument, an alias after `AS`, a loop variable after
+  `FOR` or `FOREACH`, a block label or a variable its `DECLARE` section declares.
+
+A relation is read by its name in its reader's schema, so a rule that matches, or a ChangeSet that writes, a relation
+its schema declares another relation under the same name, another installation's `Item` beside its own, is refused
+as no relation of its schema. PostgreSQL holds the same bound where a statement runs: every grant an installation makes
+is to its own roles, on its own objects; its declared functions run as its function owner, which holds no privilege on
+any table or view; and PUBLIC executes no installation's function and reads no installation's relation. A feature that
+needs another installation's facts reads them from outside the database (an outside system's API, its own ingestion),
+never through a grant, a view, raw SQL, a query import, a second reader or a copy job across installations.
 
 ## Fragments
 

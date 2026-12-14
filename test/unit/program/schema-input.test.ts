@@ -49,6 +49,14 @@ import {
 	subjects
 } from "#test/unit/program/schema-input.fixtures.ts"
 
+/** The installation each subject is of, by its root: Reports extends Work, Reporting extends Payroll. */
+const installationOf: ReadonlyMap<string, string> = new Map([
+	["Work", "Work"],
+	["Reports", "Work"],
+	["Payroll", "Payroll"],
+	["Reporting", "Payroll"]
+])
+
 /** The schema a query compiles against is the named schema, where the query's own is one of its levels, and nothing else. */
 export const theSchemaAQueryCompilesAgainstIsTheNamedSchemaWhereTheQuerysOwnIsOneOfItsLevelsAndNothingElse =
 	property.exhaust(
@@ -77,15 +85,19 @@ export const theSchemaAQueryCompilesAgainstIsTheNamedSchemaWhereTheQuerysOwnIsOn
 							}
 						} else {
 							c.note("no level")
-							assert.equal(refusal(chosen, what).reason._tag, "MalformedDescription")
-							assert.equal(refusal(compiled, what).reason._tag, "MalformedDescription")
+							/** Work and Reports are one installation, Payroll and Reporting another: a query of one compiled
+							 * against the other reads across installations. */
+							const apart = installationOf.get(built.label) !== installationOf.get(named.label)
+							const tag = apart ? "CrossInstallation" : "MalformedDescription"
+							assert.equal(refusal(chosen, what).reason._tag, tag)
+							assert.equal(refusal(compiled, what).reason._tag, tag)
 						}
 					}),
 			oracle: {
 				kind: "specification",
 				name: "the extensions the fixtures build (schema.extend): a query compiles exactly against a schema its own is a level of"
 			},
-			box: "every ordered pair of Work, Reports, Payroll and Reporting, a query over the first named against the second",
+			box: "every ordered pair of Work, Reports, Payroll and Reporting, a query over the first named against the second, refused across installations as CrossInstallation",
 			kept: [],
 			kills: []
 		}

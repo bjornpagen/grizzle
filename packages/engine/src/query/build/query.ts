@@ -71,9 +71,10 @@ import {
 import { predicateExpr, termExpr } from "#compiler/scalar/compute/term.ts"
 import { isPatternParam, patternParamTyping } from "#compiler/scalar/regex/pattern.ts"
 import type { ScalarEnv, SqlTag } from "#compiler/scalar/registry.ts"
-import { highestLevel, type Level, levelOf } from "#compiler/schema/level.ts"
+import { highestLevel, type Level, levelOf, refuseCrossing } from "#compiler/schema/level.ts"
 import { untypedLiteral } from "#compiler/schema/literal.ts"
 import {
+	builderLoc,
 	builderRefusal,
 	describedDesc,
 	malformed,
@@ -632,6 +633,7 @@ const bindQuery = <S, Head, SP, Hc extends Carriers, Cx, Ev, Rd, Rl>(
 	}
 	const over = highestLevel(levels)
 	if (over === undefined) {
+		refuseCrossing(levels, builderLoc(label, []), "binding")
 		throw builderRefusal(
 			label,
 			"a relation parameter binds a query over a level of the schema it is bound in, or over a schema that schema is a level of"

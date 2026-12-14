@@ -65,9 +65,9 @@ import { termExpr } from "#compiler/scalar/compute/term.ts"
 import { bareEnv } from "#compiler/scalar/registry.ts"
 import { type Bytes, checkBytes } from "#compiler/scalar/values/bytes.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
-import { highestLevel, isLevelOver, type Level } from "#compiler/schema/level.ts"
+import { highestLevel, isLevelOver, type Level, refuseCrossing } from "#compiler/schema/level.ts"
 import { untypedLiteral } from "#compiler/schema/literal.ts"
-import { builderRefusal, malformed, requireName } from "#compiler/schema/protocol.ts"
+import { builderLoc, builderRefusal, malformed, requireName } from "#compiler/schema/protocol.ts"
 import { recordOf } from "#compiler/schema/record.ts"
 import type {
 	ChangeSetConstructor,
@@ -1091,9 +1091,11 @@ const make = <S, P, W extends string, Rd, Done extends Strata, Last extends Stra
 	return value
 }
 
-/** What a query value was written over, which must be a level of the ChangeSet's. */
+/** What a query value was written over, which must be a level of the ChangeSet's: CrossInstallation where the two are of
+ * two installations (schema/level.ts refuseCrossing). */
 const requireLevel = (written: Level, over: BuiltOver, label: string): void => {
 	if (!isLevelOver(written, over)) {
+		refuseCrossing([over, written], builderLoc(label, []), "member")
 		throw malformed(
 			label,
 			`a query over a level of the ChangeSet's schema ${over.desc.name}; it is written over a schema that is none of its levels`
@@ -1644,6 +1646,7 @@ const bindParams = <S, P, W extends string, Rd, Done extends Strata, Last extend
 	}
 	const top = highestLevel(levels)
 	if (top === undefined) {
+		refuseCrossing(levels, builderLoc(label, []), "binding")
 		throw builderRefusal(
 			label,
 			"a relation parameter binds a query over a level of the schema it is bound in, or over a schema that schema is a level of"
@@ -1769,6 +1772,7 @@ const changeSetArgument = (value: unknown, label: string): ChangeSetValue => {
 const higher = (label: string, a: BuiltOver, b: BuiltOver): BuiltOver => {
 	const top = highestLevel([a, b])
 	if (top === undefined) {
+		refuseCrossing([a, b], builderLoc(label, []), "union")
 		throw malformed(
 			label,
 			"ChangeSets over levels of one schema; neither schema is a level of the other"
@@ -1873,7 +1877,9 @@ const overOf = <S, P, W extends string, Rd, Done extends Strata, Last extends St
 			"a schema built by schema(...) or schema.extend(...), a fragment built by fragment(...), or a role built by role(...)"
 		)
 	}
-	if (!isLevelOver(stateOf(cs, label).over, level)) {
+	const over = stateOf(cs, label).over
+	if (!isLevelOver(over, level)) {
+		refuseCrossing([level, over], builderLoc(label, []), "over")
 		throw builderRefusal(label, "ChangeSet.over takes a ChangeSet over one of its target's levels")
 	}
 	return unionOf(label, emptyOf(target, []), cs, extra)

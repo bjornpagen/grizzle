@@ -1,5 +1,6 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { sameContent } from "#compiler/core/canonical.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { Made } from "#compiler/core/phantom.ts"
 import { type DeleteStates, deleteHeading } from "#compiler/core/writings.ts"
@@ -10,7 +11,7 @@ import { relationHeading, sourceInfo, sourceValue } from "#compiler/query/build/
 import { writableEntry } from "#compiler/schema/entry.ts"
 import type { SchemaContent } from "#compiler/schema/levels.ts"
 import { malformed } from "#compiler/schema/protocol.ts"
-import { namedRelation } from "#compiler/schema/relation.ts"
+import { namedRelation, relationDescOf } from "#compiler/schema/relation.ts"
 import { worldDraftOf } from "#compiler/schema/world.ts"
 import type { Delta } from "#compiler/types/changeset/changeset.ts"
 import type { Carriers, Headed } from "#compiler/types/core/phantom.ts"
@@ -56,6 +57,14 @@ const writableRelation = (relation: unknown, over: BuiltOver, label: string): st
 		throw malformed(
 			label,
 			`an ordinary relation; ${named.name} is ${unwritable(named.kind)}, which no ChangeSet writes`
+		)
+	}
+	const desc = relationDescOf(relation, label)
+	const declared = over.relations.get(named.name)
+	if (declared !== undefined && declared !== desc && !sameContent(declared, desc)) {
+		throw malformed(
+			label,
+			`a relation of the ChangeSet's schema ${over.kind === "role" ? over.desc.base.name : over.desc.name}; ${named.name} is another relation of its name`
 		)
 	}
 	return declaredWritable(named.name, over, label)

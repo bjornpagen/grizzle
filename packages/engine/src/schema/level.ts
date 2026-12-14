@@ -1,12 +1,17 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { type Crossing, crossInstallation } from "#compiler/core/errors.ts"
+import type { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	heldRelation,
+	levelOrder,
 	levelRelations,
 	type RelationDesc,
+	type RoleDesc,
 	type SchemaDesc
 } from "#compiler/ir/desc.ts"
 import {
 	type BuiltSchemaContent,
+	emptyLevelName,
 	isLevelOf,
 	type SchemaContent,
 	sameRoleLevel
@@ -120,4 +125,63 @@ export const levelOf = (value: unknown): Level | undefined => {
 		}
 	}
 	return undefined
+}
+
+/**
+ * What places a value at a level of an installation: a schema's description (a built schema's, an owned one's, a
+ * decoded one's), a role's, over its base's, or a fragment, which no root places.
+ */
+export type Placed =
+	| { readonly kind: "role"; readonly desc: RoleDesc }
+	| { readonly kind: "fragment" }
+	| { readonly kind: "schema" | "built" | "owned" | "desc"; readonly desc: SchemaDesc }
+
+/**
+ * The installation a level is of (Installed): its root's name, the root every level of an installation is over (ir/desc.ts
+ * basesApart), whose PostgreSQL schema names the installation's internals schema and migrations directory
+ * (cli/installations.ts); a role's is its base's. A fragment and the empty level install nothing and are levels of every
+ * installation that lists or stands over them: `everywhere`.
+ */
+export type Installed =
+	| { readonly kind: "installation"; readonly root: string }
+	| { readonly kind: "everywhere" }
+
+const everywhere: Installed = { kind: "everywhere" }
+
+export const installationOf = (level: Placed): Installed => {
+	if (level.kind === "fragment") {
+		return everywhere
+	}
+	const root = levelOrder(level.kind === "role" ? level.desc.base : level.desc)[0]
+	return root.name === emptyLevelName ? everywhere : { kind: "installation", root: root.name }
+}
+
+/**
+ * The installations `levels` are of, each once, in the order they first stand (installationOf): two or more is a read
+ * across installations, which grizzle v1 refuses whatever the levels hold.
+ */
+export const installationsOf = (levels: ReadonlyArray<Placed>): ReadonlyArray<string> => [
+	...new Set(
+		levels.flatMap((level) => {
+			const installed = installationOf(level)
+			return installed.kind === "installation" ? [installed.root] : []
+		})
+	)
+]
+
+/**
+ * Refuses a construct `by` at `at` whose levels, the reader's first, are of two installations (installationsOf):
+ * CrossInstallation, naming the first installation as the reader and the second as the one it reads. Every builder and
+ * compile that places one value over another's level calls it before its own level check, so a read across
+ * installations is refused as one, never as a level the reader merely lacks.
+ */
+export const refuseCrossing = (
+	levels: ReadonlyArray<Placed>,
+	at: SourceLoc,
+	by: Crossing
+): void => {
+	const [reader, read] = installationsOf(levels)
+	if (reader !== undefined && read !== undefined) {
+		throw crossInstallation(at, reader, { kind: "installation", installation: read, by })
+	}
 }

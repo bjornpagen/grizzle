@@ -190,7 +190,7 @@ export const runAttach = <V>(
 			"a child that is a query or an ordered query built with query(S), over the parent's variables"
 		)
 	}
-	requireLevel(state.schema.over, over, label)
+	requireLevel(state.schema.over, over, label, "attachment")
 	for (const pending of state.pending) {
 		if (pending !== scope) {
 			throw malformed(

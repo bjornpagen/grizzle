@@ -44,6 +44,7 @@ import {
 } from "#compiler/ir/desc.ts"
 import { writableEntry } from "#compiler/schema/entry.ts"
 import { levelsOfContent, levelsUnder } from "#compiler/schema/level-walk.ts"
+import { refuseCrossing } from "#compiler/schema/level.ts"
 import { emptyLevel, isLevelOf, type SchemaContent, sameLevel } from "#compiler/schema/levels.ts"
 import { entryContextBreak, type OwnedRole, ownBuiltRole } from "#compiler/schema/own.ts"
 import {
@@ -1050,6 +1051,14 @@ const admitLogin = (
 				rule
 			})
 		if (desc.base.name !== baseDesc.name || !sameLevel(entry.content.base, baseEntry.content)) {
+			refuseCrossing(
+				[
+					{ kind: "schema", desc: baseDesc },
+					{ kind: "role", desc }
+				],
+				builderLoc(`${label} role ${desc.name}`, []),
+				"login"
+			)
 			throw loginRefused({ kind: "roleBase", role: desc.name, base: baseDesc.name })
 		}
 		if (desc.name === loginName) {

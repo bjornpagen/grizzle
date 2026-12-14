@@ -9,7 +9,7 @@ import {
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { builtMark, type Made, unstatedMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isPlainRecord } from "#compiler/core/record.ts"
-import type { FieldDesc, QueryDesc, QueryStageDesc } from "#compiler/ir/desc.ts"
+import type { FieldDesc, QueryDesc, QueryStageDesc, RelationDesc } from "#compiler/ir/desc.ts"
 import type { BuilderScope, OpenRows, OpenSource } from "#compiler/ir/open.ts"
 import {
 	carriersHeading,
@@ -33,8 +33,9 @@ import {
 } from "#compiler/query/build/scope.ts"
 import { untyped } from "#compiler/scalar/compute/term.ts"
 import { describeFieldOrThrow, type ScalarEnv } from "#compiler/scalar/registry.ts"
-import { highestLevel, type Level } from "#compiler/schema/level.ts"
+import { highestLevel, type Level, refuseCrossing } from "#compiler/schema/level.ts"
 import {
+	builderLoc,
 	describedDesc as fieldDesc,
 	type HeadingTyping,
 	malformed,
@@ -204,6 +205,7 @@ export const stageHeading = (stage: QueryStageDesc, env: ScalarEnv): Heading => 
  */
 type SourceScope =
 	| { readonly kind: "anywhere" }
+	| { readonly kind: "relation"; readonly desc: RelationDesc }
 	| { readonly kind: "interior"; readonly ctx: RuleContext }
 	| { readonly kind: "self"; readonly token: object }
 	| { readonly kind: "written"; readonly over: Level }
@@ -324,6 +326,7 @@ const callScope = (levels: ReadonlyArray<Level>, label: string): SourceScope => 
 	}
 	const over = highestLevel(levels)
 	if (over === undefined) {
+		refuseCrossing(levels, builderLoc(label, []), "rows")
 		throw malformed(
 			label,
 			"rows arguments over levels of one schema, each a level of the highest of them"
@@ -467,12 +470,13 @@ export const sourceInfo = (value: unknown, label: string, env: ScalarEnv): Sourc
 		}
 	}
 	if (isOrdinaryOrClosed(value)) {
-		const name = relationDescOf(value, label).name
+		const relation = relationDescOf(value, label)
+		const name = relation.name
 		return {
 			desc: { kind: "relation", name },
 			heading: relationHeading(value, env, label),
 			origin: relationOrigin(name),
-			scope: anywhere,
+			scope: { kind: "relation", desc: relation },
 			label: name
 		}
 	}
