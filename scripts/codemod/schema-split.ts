@@ -359,7 +359,6 @@ const IDENTIFIER_CHARACTER = regex("^[\\w$]$", "u")
 const SOURCE_SUFFIX = regex("\\.tsx?$", "u")
 const SCHEMA_SUFFIX = regex("\\.schema\\.ts$", "u")
 const TS_SUFFIX = regex("\\.ts$", "u")
-const IMPORT_LINE = regex("^import[^\\n]*$", "gmu")
 
 /** A JSON object's members, or none where the value is no object. */
 const membersOf = (v: unknown): Record<string, unknown> =>
@@ -380,39 +379,26 @@ type Lowering = { readonly effect: ReadonlySet<string> } & {
 	readonly text: (n: AstNode) => string | undefined
 }
 
-const LAST_ARITY: ReadonlyMap<string, number> = new Map([
-	["map", 1],
-	["flatMap", 1],
-	["filter", 1],
-	["some", 1],
-	["every", 1],
-	["dedupe", 0],
-	["appendAll", 1],
-	["drop", 1],
-	["findFirst", 1]
+/** Each Effect Array operation the lowering takes: its data-last arity, and its text over the array's and its argument's. */
+const OPS: ReadonlyMap<
+	string,
+	{ readonly arity: 0 | 1; readonly lower: (xs: string, a: string) => string }
+> = new Map([
+	["map", { arity: 1, lower: (xs, a) => `(${xs}).map(${a})` }],
+	["flatMap", { arity: 1, lower: (xs, a) => `(${xs}).flatMap(${a})` }],
+	["filter", { arity: 1, lower: (xs, a) => `(${xs}).filter(${a})` }],
+	["some", { arity: 1, lower: (xs, a) => `(${xs}).some(${a})` }],
+	["every", { arity: 1, lower: (xs, a) => `(${xs}).every(${a})` }],
+	["dedupe", { arity: 0, lower: (xs) => `[...new Set(${xs})]` }],
+	["appendAll", { arity: 1, lower: (xs, a) => `[...(${xs}), ...(${a})]` }],
+	["drop", { arity: 1, lower: (xs, a) => `(${xs}).slice(${a})` }],
+	["findFirst", { arity: 1, lower: (xs, a) => `(${xs}).find(${a})` }]
 ])
 
 /** The plain-JavaScript text of `op` over the array text `xs` with its further arguments' texts. */
 const loweredOp = (op: string, xs: string, args: ReadonlyArray<string>): string | undefined => {
-	const [a] = args
-	switch (op) {
-		case "map":
-		case "flatMap":
-		case "filter":
-		case "some":
-		case "every":
-			return a === undefined ? undefined : `(${xs}).${op}(${a})`
-		case "dedupe":
-			return `[...new Set(${xs})]`
-		case "appendAll":
-			return a === undefined ? undefined : `[...(${xs}), ...(${a})]`
-		case "drop":
-			return a === undefined ? undefined : `(${xs}).slice(${a})`
-		case "findFirst":
-			return a === undefined ? undefined : `(${xs}).find(${a})`
-		default:
-			return undefined
-	}
+	const o = OPS.get(op)
+	return o === undefined || args.length !== o.arity ? undefined : o.lower(xs, args[0] ?? "")
 }
 
 const lowering = (m: Module): Lowering => {
@@ -488,7 +474,7 @@ const lowering = (m: Module): Lowering => {
 				? undefined
 				: `((found) => (found === undefined ? (${noneText})() : (${someText})(found)))(${xs})`
 		}
-		return ns === arr && LAST_ARITY.get(op) === args.length
+		return ns === arr && OPS.get(op)?.arity === args.length
 			? loweredOp(
 					op,
 					xs,
@@ -518,7 +504,7 @@ const lowering = (m: Module): Lowering => {
 		const xs = first === undefined ? undefined : text(first)
 		const restTexts = rest.map(text)
 		return xs === undefined ||
-			LAST_ARITY.get(op) !== rest.length ||
+			OPS.get(op)?.arity !== rest.length ||
 			restTexts.some((t) => t === undefined)
 			? undefined
 			: loweredOp(
@@ -530,12 +516,23 @@ const lowering = (m: Module): Lowering => {
 	return { effect, text }
 }
 
+/**
+ * A Next module that stands for a v1 module (`--substitute`): a den flow's port, or the level a v1 flow level stood
+ * over (Next describes a flow with its layer, so a level that only added den's graph is its base); each v1 name read
+ * of it by the name it has there.
+ */
+export interface Substitute {
+	readonly file: string
+	readonly names: ReadonlyMap<string, string>
+}
+
 /** Splits the schema of every entry module, and of each module their schema reads, into its schema module. */
 export const splitSchema = (
 	trees: ReadonlyArray<ModuleTree>,
 	entries: ReadonlyArray<string>,
 	ported: (file: string) => boolean,
-	configDir: string
+	configDir: string,
+	substitutes: ReadonlyMap<string, Substitute>
 ): Split => {
 	const modules = new Map<string, Module>()
 	for (const t of trees) {
@@ -545,6 +542,9 @@ export const splitSchema = (
 		}
 	}
 	const gaps: Array<SplitGap> = []
+	/** Whether a module is a v1 module the split takes from (not a Next schema module already). */
+	const splits = (file: string): boolean =>
+		modules.has(file) && ported(file) && !file.endsWith(".schema.ts")
 	/** Each module's declarations moving to its schema module (by declaration), and why each impure one stays. */
 	const moving = new Map<string, Set<Declared>>()
 	const verdicts = new Map<Declared, string | true>()
@@ -570,6 +570,13 @@ export const splitSchema = (
 		}
 		if (i.typeOnly || SCHEMA_IMPORTS.has(i.specifier)) {
 			return true
+		}
+		const substitute = i.resolved === undefined ? undefined : substitutes.get(i.resolved)
+		if (substitute !== undefined) {
+			const target = modules.get(substitute.file)
+			return target === undefined || !splits(target.file)
+				? true
+				: takeExport(target, substitute.names.get(i.imported) ?? i.imported)
 		}
 		const from = i.resolved === undefined ? undefined : modules.get(i.resolved)
 		if (from === undefined) {
@@ -696,9 +703,12 @@ export const splitSchema = (
 		manifests.set(pkg.manifest, manifest)
 		const name = String(manifest["name"])
 		const sub = s.slice(name.length)
-		const subpath = sub.endsWith(".ts")
-			? `.${sub.slice(0, -".ts".length)}.schema.ts`
-			: `.${sub}.schema`
+		const subpath =
+			sub === ""
+				? "./schema"
+				: sub.endsWith(".ts")
+					? `.${sub.slice(0, -".ts".length)}.schema.ts`
+					: `.${sub}.schema`
 		const exportsOf = manifest["exports"]
 		const exported = membersOf(exportsOf)
 		const wildcard = Object.keys(exported).some((k) => {
@@ -754,9 +764,11 @@ export const splitSchema = (
 		const sub =
 			original === undefined
 				? `./${relative(join(pkg.root, "src"), file).replace(TS_SUFFIX, "")}`
-				: original[0].endsWith(".ts")
-					? `${original[0].slice(0, -".ts".length)}.schema.ts`
-					: `${original[0]}.schema`
+				: original[0] === "."
+					? "./schema"
+					: original[0].endsWith(".ts")
+						? `${original[0].slice(0, -".ts".length)}.schema.ts`
+						: `${original[0]}.schema`
 		manifest["exports"] = { ...exported, [sub]: target }
 		return `${name}${sub.slice(1)}`
 	}
@@ -830,16 +842,30 @@ export const splitSchema = (
 			}
 			const atRun = runtime.has(local) && !i.typeOnly
 			const from = i.resolved === undefined ? undefined : modules.get(i.resolved)
+			const substitute = i.resolved === undefined ? undefined : substitutes.get(i.resolved)
 			const def =
 				from === undefined || i.kind !== "named" ? undefined : declaredAt(from, i.imported)
 			const through = def !== undefined && from !== undefined && def.module.file !== from.file
+			const substituted =
+				substitute === undefined
+					? undefined
+					: splits(substitute.file)
+						? schemaFile(substitute.file)
+						: substitute.file
 			const specifier =
-				!atRun || SCHEMA_IMPORTS.has(i.specifier) || from === undefined
-					? i.specifier
-					: through
-						? specifierOfFile(file, schemaFile(def.module.file))
-						: schemaSpecifier(i, from.file)
-			const importedName = atRun && through ? def.name : i.imported
+				atRun && substituted !== undefined
+					? specifierOfFile(file, substituted)
+					: !atRun || SCHEMA_IMPORTS.has(i.specifier) || from === undefined
+						? i.specifier
+						: through
+							? specifierOfFile(file, schemaFile(def.module.file))
+							: schemaSpecifier(i, from.file)
+			const importedName =
+				atRun && substitute !== undefined
+					? (substitute.names.get(i.imported) ?? i.imported)
+					: atRun && through
+						? def.name
+						: i.imported
 			const entry = bySpecifier.get(specifier) ?? { named: [], types: [], ns: undefined }
 			bySpecifier.set(specifier, entry)
 			const spec = importedName === local ? local : `${importedName} as ${local}`
@@ -876,18 +902,59 @@ export const splitSchema = (
 			const doc: unknown = Reflect.get(s, "docStart")
 			ms.remove(typeof doc === "number" ? doc : s.start, s.end)
 		}
-		const rest = ms.toString()
-		const used = [...moved].filter((n) => WORD(n).test(rest.replace(IMPORT_LINE, "")))
-		const last = childList(m.tree, "body")
-			.filter((s) => s.type === "ImportDeclaration")
-			.at(-1)
-		ms.appendLeft(
-			last?.end ?? 0,
-			`${last === undefined ? "" : "\n"}${used.length > 0 ? `import { ${used.join(", ")} } from ${JSON.stringify(`./${basename(schemaFile(file))}`)}\n` : ""}export * from ${JSON.stringify(`./${basename(schemaFile(file))}`)}${last === undefined ? "\n" : ""}`
+		const kept = childList(m.tree, "body").filter(
+			(x) => x.type !== "ImportDeclaration" && !statements.includes(x)
 		)
+		const rest = kept.map((x) => m.text.slice(x.start, x.end)).join("\n")
+		const used = [...moved].filter((n) => WORD(n).test(rest))
+		for (const decl of childList(m.tree, "body").filter((x) => x.type === "ImportDeclaration")) {
+			const specifiers = childList(decl, "specifiers")
+			const live = specifiers.filter((x) => WORD(identName(child(x, "local")) ?? "").test(rest))
+			if (specifiers.length === 0 || live.length === specifiers.length) {
+				continue
+			}
+			const source = m.text.slice(
+				child(decl, "source")?.start ?? decl.end,
+				child(decl, "source")?.end ?? decl.end
+			)
+			const typeOnly = Reflect.get(decl, "typeOnly") === true
+			const local = (x: AstNode): string => identName(child(x, "local")) ?? ""
+			const named = live
+				.filter((x) => x.type === "ImportSpecifier")
+				.map((x) => {
+					const imported = identName(child(x, "imported")) ?? local(x)
+					return `${Reflect.get(x, "typeOnly") === true ? "type " : ""}${imported === local(x) ? imported : `${imported} as ${local(x)}`}`
+				})
+			const head = [
+				...live.filter((x) => x.type === "ImportDefaultSpecifier").map(local),
+				...live.filter((x) => x.type === "ImportNamespaceSpecifier").map((x) => `* as ${local(x)}`),
+				...(named.length > 0 ? [`{ ${named.join(", ")} }`] : [])
+			]
+			ms.overwrite(
+				decl.start,
+				decl.end,
+				head.length === 0
+					? ""
+					: `import ${typeOnly ? "type " : ""}${head.join(", ")} from ${source}`
+			)
+		}
+		const split = JSON.stringify(`./${basename(schemaFile(file))}`)
+		const lines0 = [
+			...(used.length > 0 ? [`import { ${used.join(", ")} } from ${split}`] : []),
+			`export * from ${split}`
+		]
+		const first = kept[0]
+		const doc: unknown = first === undefined ? undefined : Reflect.get(first, "docStart")
+		const at = first === undefined ? m.text.length : typeof doc === "number" ? doc : first.start
+		ms.appendLeft(at, first === undefined ? `\n${lines0.join("\n")}\n` : `${lines0.join("\n")}\n\n`)
 		texts.set(file, ms.toString())
 	}
-	const listed = [...moving.keys()].map((f) => listing(schemaFile(f))).toSorted()
+	const listed = [
+		...[...moving.keys()].map((f) => listing(schemaFile(f))),
+		...[...substitutes.values()].flatMap((s) => (splits(s.file) ? [] : [listing(s.file)]))
+	]
+		.filter((m, i, all) => all.indexOf(m) === i)
+		.toSorted()
 	for (const [path, manifest] of manifests) {
 		texts.set(path, `${JSON.stringify(manifest, null, "\t")}\n`)
 	}

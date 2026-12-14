@@ -12,13 +12,15 @@
  * start is written out at its calls, each level's relations a module destructures are imported by name, and each call of
  * qti-pie's ledger on a level is specialized (specialize.ts). After it, `--schema` splits the installation's schema modules
  * out of the entry modules and what they read (schema-split.ts) and writes the configuration's `grizzle.config.ts`.
+ * A module after `--drop` is one a port displaces (a v1 den flow's, its generated files): read, never rewritten, then
+ * deleted.
  */
 
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { noProject, projectOf } from "#scripts/codemod/project.ts"
 import { type Gap, rewrite } from "#scripts/codemod/rewrite.ts"
-import { splitSchema } from "#scripts/codemod/schema-split.ts"
+import { type Substitute, splitSchema } from "#scripts/codemod/schema-split.ts"
 import {
 	importRelationsByName,
 	inlineQueryStarts,
@@ -55,14 +57,25 @@ type Outcome =
 /** Whether the run splits an installation's schema modules out: its configuration's directory and the modules its levels stand in. */
 type SchemaSplit =
 	| { readonly kind: "none" }
-	| { readonly kind: "split"; readonly configDir: string; readonly entries: ReadonlyArray<string> }
+	| {
+			readonly kind: "split"
+			readonly configDir: string
+			readonly entries: ReadonlyArray<string>
+			/**
+			 * The v1 modules a Next module stands for (`--substitute <v1>[:<name>]=<module>[:<name>]`): a den flow's level,
+			 * by its port or by the level it stood over, a name renamed where both are given.
+			 */
+			readonly substitutes: ReadonlyMap<string, Substitute>
+	  }
 
 const run = (
 	paths: ReadonlyArray<string>,
 	readOnly: ReadonlyArray<string>,
+	drop: ReadonlyArray<string>,
 	schema: SchemaSplit
 ): void => {
-	const files = paths.flatMap((p) => modulesUnder(resolve(p)))
+	const dropped = new Set(drop.map((d) => resolve(d)))
+	const files = paths.flatMap((p) => modulesUnder(resolve(p))).filter((f) => !dropped.has(f))
 	const ported = new Set(files)
 	const read = readOnly.flatMap((p) => modulesUnder(resolve(p))).filter((f) => !ported.has(f))
 	const inlined = inlineQueryStarts(
@@ -134,7 +147,8 @@ const run = (
 					(file) =>
 						!file.includes("/generated/") &&
 						(rewritten.has(file) || !readFileSync(file, "utf8").includes('"@bjornpagen/grizzle"')),
-					schema.configDir
+					schema.configDir,
+					schema.substitutes
 				)
 	for (const [file, text] of split?.texts ?? []) {
 		writeFileSync(file, text)
@@ -144,6 +158,9 @@ const run = (
 			join(schema.configDir, "grizzle.config.ts"),
 			`export default {\n\tmodules: [\n${split.modules.map((m) => `\t\t${JSON.stringify(m)}`).join(",\n")}\n\t],\n\tplanAdvice: "off",\n\tinstaller: "bootstrapSuperuser"\n}\n`
 		)
+	}
+	for (const file of dropped) {
+		rmSync(file, { force: true })
 	}
 	const splitGaps = (split?.gaps ?? []).map((g) => ({
 		file: g.file,
@@ -174,6 +191,22 @@ const run = (
 	)
 }
 
+/** The substitutions `--substitute` names, by v1 module: `<v1>[:<name>]=<module>[:<name>]`, merged per module. */
+const substitutesOf = (pairs: ReadonlyArray<string>): ReadonlyMap<string, Substitute> => {
+	const out = new Map<string, { file: string; names: Map<string, string> }>()
+	for (const pair of pairs) {
+		const [from = "", to = ""] = pair.split("=")
+		const [v1 = "", oldName] = from.split(":")
+		const [next = "", newName] = to.split(":")
+		const entry = out.get(resolve(v1)) ?? { file: resolve(next), names: new Map<string, string>() }
+		if (oldName !== undefined && newName !== undefined) {
+			entry.names.set(oldName, newName)
+		}
+		out.set(resolve(v1), entry)
+	}
+	return out
+}
+
 /** The arguments of each section: the paths to rewrite, then `--read`'s, then `--schema`'s. */
 const argv = process.argv.slice(2)
 const section = (flag: string): ReadonlyArray<string> => {
@@ -189,7 +222,13 @@ const [configDir, ...entries] = section("--schema")
 run(
 	first < 0 ? argv : argv.slice(0, first),
 	section("--read"),
+	section("--drop"),
 	configDir === undefined
 		? { kind: "none" }
-		: { kind: "split", configDir: resolve(configDir), entries: entries.map((e) => resolve(e)) }
+		: {
+				kind: "split",
+				configDir: resolve(configDir),
+				entries: entries.map((e) => resolve(e)),
+				substitutes: substitutesOf(section("--substitute"))
+			}
 )
