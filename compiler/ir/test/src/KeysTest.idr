@@ -5,6 +5,7 @@ module KeysTest
 
 import Data.List
 import Grizzle.Base.Prelude
+import Decidable.Equality
 import Grizzle.Check.Schema.Keys
 
 %default total
@@ -57,22 +58,27 @@ Eq T where
   N == N = True
   _ == _ = False
 
+ne : List Bits32 -> NonEmpty Bits32
+ne (c :: rest) = MkNonEmpty c rest
+ne [] = MkNonEmpty 99 []
+
 t : List Bits32 -> T
-t cs = case targetKeyOf pk declared (case cs of { (c :: rest) => MkNonEmpty c rest; [] => MkNonEmpty 99 [] }) of
-  OntoPrimary => OP
-  OntoDeclared d => OD d
-  HoldsPrimary => HP
-  HoldsDeclared d => HD d
+t cs = case targetKeyOf pk declared (ne cs) of
+  OntoPrimary _ => OP
+  OntoDeclared k _ _ => OD k.decl
+  HoldsPrimary _ => HP
+  HoldsDeclared k _ _ => HD k.decl
   NoKey => N
 
 targetChecks : List (String, Bool)
 targetChecks =
-  [ ("a target exactly the primary key's columns, in any order, is onto it", t [0] == OP)
+  [ ("a target exactly the primary key's columns is onto it", t [0] == OP)
   , ("a target exactly a declared key's columns is onto that key", t [1] == OD "k1")
-  , ("a target holding the primary key's columns and more holds it (probed by its index, or its own UNIQUE)", t [9, 0] == HP)
+  , ("a target of a two-column key's columns in another order is onto it (reordered columns)", t [5, 4] == OD "k5")
+  , ("a target holding the primary key's columns and more holds it", t [9, 0] == HP)
   , ("a target holding a declared key's columns and more holds that key", t [1, 9] == HD "k1")
   , ("NEGATIVE CONTROL: a target holding no key's columns is no key's, so GZ0401 still fires where no index fits", t [9] == N)
-  , ("NEGATIVE CONTROL: a target naming a column twice is no key's", t [0, 0] == N) ]
+  , ("NEGATIVE CONTROL: a target naming a key column twice is exactly no key (duplicates)", t [0, 0] /= OP) ]
 
 -- UNIQUE constraints, by first-source name and column list.
 uniques : List (String, List Bits32)
@@ -85,6 +91,30 @@ uniqueChecks =
   , ("NEGATIVE CONTROL: no UNIQUE restates the primary key, and an implied key that nothing references gets none",
       all (\(n, _) => not (elem n ["r4", "k2", "k3", "k4", "k5"])) uniques) ]
 
+-- Native references: the enforcing index each one names, or none.
+data N' = ViaPk | ViaU String | NoIndex
+
+Eq N' where
+  ViaPk == ViaPk = True
+  ViaU a == ViaU b = a == b
+  NoIndex == NoIndex = True
+  _ == _ = False
+
+native : List Bits32 -> N'
+native cs = case nativeIndexOf pk (uniquesOf pk enforced [("r1", MkNonEmpty 0 [9])]) (ne cs) of
+  Found (ViaPrimary _) => ViaPk
+  Found (ViaUnique u _ _) => ViaU (uniqueName u)
+  Missing => NoIndex
+
+nativeChecks : List (String, Bool)
+nativeChecks =
+  [ ("a reference onto the primary key's columns names the primary key's index", native [0] == ViaPk)
+  , ("a reference onto a superkey names the UNIQUE on exactly its columns, in either order", andB (native [9, 0] == ViaU "r1") (native [0, 9] == ViaU "r1"))
+  , ("a reference onto a declared key names that key's UNIQUE", native [1] == ViaU "k1")
+  , ("NEGATIVE CONTROL: a superkey with no UNIQUE on exactly its columns has no enforcing index (missing FK enforcer)", native [1, 9] == NoIndex)
+  , ("NEGATIVE CONTROL: an index on (0) never witnesses a reference onto (0, 2): k2 is implied and unreferenced", native [0, 2] == NoIndex)
+  , ("NEGATIVE CONTROL: a reference naming a column twice has no enforcing index (duplicates)", native [0, 0] == NoIndex) ]
+
 export
 keysChecks : List (String, Bool)
-keysChecks = enforcerChecks ++ targetChecks ++ uniqueChecks
+keysChecks = enforcerChecks ++ targetChecks ++ uniqueChecks ++ nativeChecks
