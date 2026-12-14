@@ -92,8 +92,8 @@ record Lowered where
   extensions : List Extension
 
 export
-loweredOf : CheckedInstallation -> Outcome Lowered
-loweredOf c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) (objExtensions (loweredObjects lp))) (lower c)
+loweredOf : AdviceMode -> CheckedInstallation -> Outcome Lowered
+loweredOf advice c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) (objExtensions (loweredObjects lp))) (lower advice c)
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -248,7 +248,7 @@ checkedOf pg i = case historyOf i of
 -- the documents and every export's value, each decided on its own so every refusal is answered together.
 generatedOf : Checked -> Outcome Emitted
 generatedOf (MkChecked i _ c _) =
-  andThen (loweredOf c) (\lw =>
+  andThen (loweredOf i.advice c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
           (both (mapOutcome (\own => adminText (schemaRoot (envOf (installationSchema c))) own lw.extensions) (ownSchemas (installationSchema c))) (both (documentsOf i lw) (exportsComputed i c lw)))))
@@ -269,7 +269,7 @@ committedOf : (0 pg : Pg19Assumed) -> History Snapshot -> Outcome Committed
 committedOf _ Fresh = Done NothingCommitted
 committedOf pg (Installed s) =
   case expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (unspanned e.description (MkEmitMap []))) of
-    Done c => case lower c of
+    Done c => case lower (snapshotAdviceMode s) c of
       Done lp => Done (CommittedPlan (loweredCatalogue lp) (loweredRobust lp))
       Refused _ => unplanned
       Internal ice => Internal ice
@@ -321,7 +321,7 @@ crossInstallation b c =
 draftedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> CheckedBundle -> Checked -> Outcome Change
 draftedOf pg auth b (MkChecked i prev c _) =
   andThen (crossInstallation b c) (\() =>
-  andThen (lower c) (\lp =>
+  andThen (lower i.advice c) (\lp =>
   andThen (committedOf pg prev) (\committed =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] "migration without a login contract"
@@ -332,9 +332,7 @@ draftedOf pg auth b (MkChecked i prev c _) =
             target = MkTarget (schemaRoot (envOf (installationSchema c))) i.input.description i.advice
                       bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp) committed
                       (installationCodebook c) in
-        case i.installer of
-          BootstrapSuperuser => andThen (draft pg prev target auth) (windowChange retaining)
-          ManagedAdministrator => refuseNotYet [] "managed installer policy")))
+        andThen (draft pg prev target auth) (windowChange retaining))))
 
 -- A plan's verdict, after the one check: not computed yet, refused at the description, so its outcome holds no value.
 checkedThen : (0 pg : Pg19Assumed) -> String -> Installation -> Outcome Void

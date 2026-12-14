@@ -166,7 +166,7 @@ guardName root = spellIn (ReaderSchema root) (Fixed LargeObjectGuardFn)
 
 guardFunction : RootName -> CatalogRender -> FunctionObj
 guardFunction root cat =
-  let stored = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (trueItem ::: []) [FromLargeObjects (catAlias cat 0)]
+  let stored = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (trueItem ::: []) [FromLargeObjects (catAlias cat 0) (spell (Alias 1)) (spell (Alias 2))]
                                                          NoWhere [] NoHaving)) [] NoLimit NoOffset
       unbreached = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (trueItem ::: []) [] (WhereExpr (ENotExists stored))
                                                              [] NoHaving)) [] NoLimit NoOffset
@@ -243,8 +243,8 @@ entrySelect root cat e =
 
 -- An entry's function: its arguments (none for every row), its columns as RETURNS TABLE, its SELECT, callable by the
 -- declared psql logins whose principals it reads for.
-entryFunction : (0 ax : Holds AxNameDataLen) -> RootName -> CatalogRender -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome FunctionObj
-entryFunction _ root cat logins e =
+entryFunction : (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome FunctionObj
+entryFunction _ advice root cat logins e =
   andThen (user e.principal.declName.name) (\p =>
   andThen (user (relationName e.relation).name) (\r =>
   andThen (entrySelect root cat e) (\q =>
@@ -258,7 +258,7 @@ entryFunction _ root cat logins e =
               (DerivedNameTooLong (relationName e.relation).name (identText name.name))) [])
      else case decEq (length (entryParams (sqlNames cat) e.rows) + outColumns result <= 100) True of
        Yes fits => Done (mintReader name (entryParams (sqlNames cat) e.rows) result fits (roleRef (ownerObj root))
-                          (replace {p = SelectStmt} (sym (entryParamsLength (sqlNames cat) e.rows)) q) cs)
+                          (replace {p = SelectStmt} (sym (entryParamsLength (sqlNames cat) e.rows)) q) cs advice)
        No _ => Refused (MkNonEmpty (MkRefusal (InDescription (relationAt e.relation))
                  (NotImplemented ("a psql reader entry of more than 100 arguments and columns: " ++ identText name.name))) [])))))
   where
@@ -298,11 +298,11 @@ catalogRevokes installer = case catalogReach installer of
 ||| can make it take effect, each table's SELECT and FOR SELECT policy for the reader owner (with USAGE on its schema, and on
 ||| the reader schema, where its entries call the guard), the large-object guard, each entry's function, and USAGE on the
 ||| reader schema for each login.
-surfaceWith : (0 ax : Holds AxNameDataLen) -> InstallerPrivilege -> RootName -> CatalogRender -> NonEmpty PsqlReader
+surfaceWith : (0 ax : Holds AxNameDataLen) -> InstallerPrivilege -> AdviceMode -> RootName -> CatalogRender -> NonEmpty PsqlReader
            -> List (ReaderEntry sch)
            -> Outcome (List (DbObject ev))
-surfaceWith ax installer root cat logins entries =
-  andThen (gatherAll (entryFunction ax root cat logins) entries) (\fns =>
+surfaceWith ax installer advice root cat logins entries =
+  andThen (gatherAll (entryFunction ax advice root cat logins) entries) (\fns =>
   andThen (user "psql") (\pu =>
   andThen (user "reader") (\ru =>
   andThen (gatherAll (tableObjects pu ru) (readColumns cat entries)) (\perTable =>
@@ -337,19 +337,19 @@ surfaceWith ax installer root cat logins entries =
 ||| surface under the installer the installation states (a deployment fact). Only the entries of a declared login's
 ||| principals are made.
 export
-surfaceObjects : (0 ax : Holds AxNameDataLen) -> List PsqlReader -> InstallerPrivilege -> RootName -> CatalogRender -> List (ReaderEntry sch)
+surfaceObjects : (0 ax : Holds AxNameDataLen) -> List PsqlReader -> InstallerPrivilege -> AdviceMode -> RootName -> CatalogRender -> List (ReaderEntry sch)
               -> Outcome (List (DbObject ev))
-surfaceObjects _ [] _ _ _ _ = Done []
-surfaceObjects ax (l :: ls) installer root cat entries =
-  surfaceWith ax installer root cat (MkNonEmpty l ls)
+surfaceObjects _ [] _ _ _ _ _ = Done []
+surfaceObjects ax (l :: ls) installer advice root cat entries =
+  surfaceWith ax installer advice root cat (MkNonEmpty l ls)
     (filter (\e => any (\x => elem e.principal (neToList x.principals)) (l :: ls)) entries)
 
 ||| The read-only psql surface's objects, its entries read off the principals' typed views, by the psql logins the
 ||| checked catalogue holds and the installation's installer. A schema that declares no psql login has no surface, and its
 ||| entries are not derived.
 export
-readerObjects : (s : CheckedSchema) -> InstallerPrivilege -> CatalogRender -> List (RelationIR sch) -> PolicyViews
+readerObjects : (s : CheckedSchema) -> InstallerPrivilege -> AdviceMode -> CatalogRender -> List (RelationIR sch) -> PolicyViews
              -> Outcome (List (DbObject ev))
-readerObjects s installer cat rels views = andThen (psqlReaders s) (\logins => case logins of
+readerObjects s installer advice cat rels views = andThen (psqlReaders s) (\logins => case logins of
   [] => Done []
-  _ => andThen (readerEntries rels views) (surfaceObjects (schemaAxiom s AxNameDataLen) logins installer (schemaRoot s) cat))
+  _ => andThen (readerEntries rels views) (surfaceObjects (schemaAxiom s AxNameDataLen) logins installer advice (schemaRoot s) cat))

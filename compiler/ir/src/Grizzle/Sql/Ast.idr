@@ -636,8 +636,9 @@ mutual
     ||| every schema an extension is installed in, and every extension's members aside. One shared owner would bridge
     ||| two installations by ownership (QTI-service GRZ-2349).
     FromOwnedOutside : (own : List1 SqlIdent) -> (alias : SqlIdent) -> (column : SqlIdent) -> FromItem p
-    ||| `pg_catalog.pg_largeobject_metadata AS alias`: every large object the database stores, one row each.
-    FromLargeObjects : (alias : SqlIdent) -> FromItem p
+    ||| Every large object the database stores, one row each, as `alias(id, owner)`: its oid (int8) and its owner's
+    ||| name (text), read from pg_catalog.pg_largeobject_metadata.
+    FromLargeObjects : (alias : SqlIdent) -> (id : SqlIdent) -> (owner : SqlIdent) -> FromItem p
     ||| The extensions of `needed` the database's extensions schema does not hold, each once as `alias(name, schema)`,
     ||| two texts (the extension's name and that schema's): what `grizzle migrate` reads before a folder's transaction.
     FromExtensionsAbsent : (needed : List Extension) -> (alias : SqlIdent) -> (name : SqlIdent) -> (schema : SqlIdent)
@@ -887,7 +888,7 @@ mutual
     join (widths (S (length as)) (fnColumnCount cs)) (join (wExpr a) (wExprs as))
   wFrom (FromSnapshotXip s _ _) = join (widths 1 1) (wExpr s)
   wFrom (FromOwnedOutside _ _ _) = widths 0 1
-  wFrom (FromLargeObjects _) = none
+  wFrom (FromLargeObjects _ _ _) = widths 0 2
   wFrom (FromExtensionsAbsent _ _ _ _) = widths 0 2
   wFrom (FromInstalled fn as _ cs) = join (named fn) $ join (widths (length as) (fnColumnCount cs)) (wExprs as)
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))

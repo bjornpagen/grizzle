@@ -1,10 +1,11 @@
 /**
  * Gate one on stock PostgreSQL 19, through the public command line and the module it generates: gate one's QTI project
  * (test/fixtures/next-gate) drafted (`grizzle migrate new`), generated (`grizzle generate`), applied to a fresh database
- * (`grizzle migrate`, a repeat changing nothing) and checked (`grizzle check`); then Bjorn's golden of QTI's v1 media
- * write (test/fixtures/next-gate/golden.json, qti-pie's generated v1 at 565d1915): the loader's mediaVerdictsWrite of
- * its input accepted and replayed; modulePathsOf and mediaExtensionsOf of its request, as the reader and as the
- * writer, exactly its expected rows; each of its failures refused naming its constraint and key; and after them the
+ * (`grizzle migrate`, a repeat changing nothing) and checked (`grizzle check`), once by the bootstrap superuser
+ * and once by a managed administrator as PlanetScale gives its default role (no superuser, no parameter grant); then
+ * Bjorn's golden of QTI's v1 media write (test/fixtures/next-gate/golden.json, qti-pie's generated v1 at
+ * 565d1915): the loader's mediaVerdictsWrite of its input accepted and replayed; modulePathsOf and mediaExtensionsOf
+ * of its request, as the reader and as the writer, exactly its expected rows; each of its failures refused naming its constraint and key; and after them the
  * same reads unchanged and every input table holding the input's rows alone, no write partial.
  *
  * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile), a build output no
@@ -28,8 +29,16 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Option, Order } from "effect"
-import { dropRoles, gateProjectAt, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
+import {
+	asSuperuser,
+	dropRoles,
+	gateProjectAt,
+	grizzle,
+	node,
+	type Runner,
+	rows
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -144,14 +153,60 @@ const clientProgram = (golden: string) =>
 		"\n"
 	)
 
-const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
+/** Who installs: the config's `installer` and who runs the command line. */
+interface Installer {
+	readonly config: "bootstrapSuperuser" | "managedAdministrator"
+	readonly runner: Runner
+}
+
+/**
+ * A managed administrator as PlanetScale makes its default role (planetscale.com/docs/postgres/connecting/roles and
+ * its quickstart): NOSUPERUSER CREATEDB CREATEROLE INHERIT LOGIN REPLICATION BYPASSRLS, PostgreSQL's predefined roles it
+ * is given WITH ADMIN OPTION, and on the database what its owner holds (CREATE, and CONNECT with the grant option); no
+ * parameter grant, no membership of any role it does not create.
+ */
+const managedRole = (database: string): string => `${database}__installer`
+
+const managedSetup = (database: string): ReadonlyArray<string> => {
+	const role = `"${managedRole(database)}"`
+	return [
+		`CREATE ROLE ${role} LOGIN NOSUPERUSER CREATEDB CREATEROLE INHERIT REPLICATION BYPASSRLS PASSWORD 'installer'`,
+		`GRANT pg_read_all_data, pg_write_all_data, pg_read_all_settings, pg_read_all_stats, pg_stat_scan_tables, pg_monitor, pg_signal_backend, pg_checkpoint, pg_maintain, pg_use_reserved_connections, pg_create_subscription TO ${role} WITH ADMIN OPTION`,
+		`GRANT CREATE, CONNECT ON DATABASE "${database}" TO ${role} WITH GRANT OPTION`
+	]
+}
+
+/**
+ * The managed administrator taken away: first its database privileges with every CONNECT it gave a login (CASCADE)
+ * and what it owns handed to the superuser, so the installation's roles drop (dropRoles); then the role itself.
+ */
+const managedReleased = (database: string): ReadonlyArray<string> => [
+	`REVOKE ALL ON DATABASE "${database}" FROM "${managedRole(database)}" CASCADE`,
+	`REASSIGN OWNED BY "${managedRole(database)}" TO CURRENT_USER`
+]
+
+const managedDropped = (database: string): ReadonlyArray<string> => [
+	`DROP OWNED BY "${managedRole(database)}"`,
+	`DROP ROLE "${managedRole(database)}"`
+]
+
+const sequence = (checkoutRoot: string, member: PgMember, database: string, installer: Installer) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
 			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-gate-one-" })
 			yield* gateProjectAt(checkoutRoot, dir)
+			const config = `${dir}/grizzle.config.ts`
+			const configText = yield* fs.readFileString(config)
+			yield* fs.writeFileString(
+				config,
+				Str.replace(
+					'installer: "bootstrapSuperuser"',
+					`installer: "${installer.config}"`
+				)(configText)
+			)
 			const run = (argv: ReadonlyArray<string>) =>
-				grizzle(checkoutRoot, dir, argv, member, database)
+				grizzle(checkoutRoot, dir, argv, member, database, installer.runner)
 			const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
 			assert.deepEqual(
 				[drafted.status, ...drafted.lines],
@@ -177,7 +232,14 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const goldenFile = `${checkoutRoot}/test/fixtures/next-gate/golden.json`
 			const goldenText = yield* fs.readFileString(goldenFile)
 			const golden = jsonOf(goldenText, "the golden")
-			const answered = yield* node(dir, clientProgram(goldenFile), [], member, database)
+			const answered = yield* node(
+				dir,
+				clientProgram(goldenFile),
+				[],
+				member,
+				database,
+				asSuperuser
+			)
 			assert.equal(answered.status, 0, `the client: ${Arr.join(answered.lines, "; ")}`)
 			const answer = jsonOf(
 				Arr.last(answered.lines).pipe(Option.getOrElse(() => "")),
@@ -205,22 +267,55 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 		})
 	)
 
-/** Gate one: QTI's media write and reads, drafted, generated, applied and answered on stock PostgreSQL 19. */
+/**
+ * Gate one: QTI's media write and reads, drafted, generated, applied and answered on stock PostgreSQL 19, under each
+ * installer on a fresh database of its own: the bootstrap superuser, and a managed administrator holding only what
+ * PlanetScale gives its default role.
+ */
 export const gateOneServesTheGoldenOnPostgres = property.exhaust(
-	finite((source) => source.draw(element(["Bjorn's golden of QTI's v1 media write"]))),
+	finite((source) =>
+		source.draw(element(["Bjorn's golden of QTI's v1 media write, under each installer"]))
+	),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: {
+			bySuperuser: Database.fresh(empty),
+			byManaged: Database.fresh(empty),
+			checkout: Checkout.dir
+		},
 		situations: [],
 		check:
-			({ db, checkout }) =>
+			({ bySuperuser, byManaged, checkout }) =>
 			() =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
-						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name, root)
-						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(
-							Effect.ensuring(dropRoles(clone.member, clone.name, root))
+						const first = yield* bySuperuser
+						yield* dropRoles(first.member, first.name, root)
+						yield* sequence(checkoutRoot, first.member, first.name, {
+							config: "bootstrapSuperuser",
+							runner: asSuperuser
+						}).pipe(Effect.ensuring(dropRoles(first.member, first.name, root)))
+						const second = yield* byManaged
+						yield* dropRoles(second.member, second.name, root)
+						yield* Effect.forEach(managedSetup(second.name), (sql) =>
+							rows(second.member, second.name, sql)
+						)
+						yield* sequence(checkoutRoot, second.member, second.name, {
+							config: "managedAdministrator",
+							runner: { kind: "installer", role: managedRole(second.name), password: "installer" }
+						}).pipe(
+							Effect.ensuring(
+								Effect.forEach(managedReleased(second.name), (sql) =>
+									rows(second.member, second.name, sql)
+								).pipe(
+									Effect.andThen(dropRoles(second.member, second.name, root)),
+									Effect.andThen(
+										Effect.forEach(managedDropped(second.name), (sql) =>
+											rows(second.member, second.name, sql)
+										)
+									)
+								)
+							)
 						)
 					})
 				),
@@ -228,7 +323,7 @@ export const gateOneServesTheGoldenOnPostgres = property.exhaust(
 			kind: "second-implementation",
 			name: "Bjorn's golden: qti-pie's generated v1 over the same input"
 		},
-		box: "gate one's QTI project, drafted, generated, applied twice and checked, then the golden's write, reads, replay and failures",
+		box: "gate one's QTI project, drafted, generated, applied twice and checked, then the golden's write, reads, replay and failures, under the bootstrap superuser and a PlanetScale-like managed administrator",
 		kept: [],
 		kills: []
 	}

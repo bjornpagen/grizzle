@@ -29,7 +29,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
-import { copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { asSuperuser, copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -89,7 +89,14 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 
 /** `grizzle migrate grizzle.config.ts --lock-wait 2` in `dir`, against the database (cli.fixtures.ts grizzle). */
 const migrate = (checkoutRoot: string, dir: string, member: PgMember, database: string) =>
-	grizzle(checkoutRoot, dir, ["migrate", "grizzle.config.ts", "--lock-wait", "2"], member, database)
+	grizzle(
+		checkoutRoot,
+		dir,
+		["migrate", "grizzle.config.ts", "--lock-wait", "2"],
+		member,
+		database,
+		asSuperuser
+	)
 
 const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.scoped(

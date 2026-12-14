@@ -28,15 +28,11 @@ import Grizzle.Desc.Decode
 import Grizzle.Base.Bytes
 import Grizzle.Scalar.Registry
 import public Grizzle.Desc.History
+import public Grizzle.Ddl.Function
 import Grizzle.Check.Codebook
 import Data.List1
 
 %default total
-
-||| The plan-advice mode an installation's plans were made under: pg_plan_advice off (plans as PostgreSQL makes
-||| them, the verifier checking each) or on (each statement's advice set).
-public export
-data AdviceMode = AdviceOff | AdviceOn
 
 ||| Whether each element is below the next, by `lt`.
 public export

@@ -39,6 +39,13 @@ publicRevokeDrop : PublicRevoke -> Sql
 publicRevokeDrop r =
   kws [KGrant, KExecute, KOn, KFunction] <~> commaSep (map revokedSig (neToList (revokedFunctions r))) <~> kws [KTo, KPublic]
 
+||| A drop of what a SECURITY DEFINER function's owner owns, run acting for the owner (Ddl.Print.actingFor): only an
+||| owner, or a role with its privileges, drops it. One text, its statements joined, as a stored drop is one text.
+ownedDrop : FnSecurity -> Sql -> Sql
+ownedDrop Invoker drop = drop
+ownedDrop (DefinerOwnedBy o _) drop = case actingFor o [drop] of
+  MkNonEmpty s ss => foldl (\a, b => a <+> semi <~> b) s ss
+
 ||| The one statement dropping an object (no CASCADE).
 export
 dropSql : DbObject ev -> Sql
@@ -51,8 +58,9 @@ dropSql (DbTable t)         = kws [KDrop, KTable] <~> qual t.name
 dropSql (DbForeignKey fk)   = kws [KAlter, KTable] <~> qual fk.table <~> kws [KDrop, KConstraint] <~> ident fk.name
 dropSql (DbIndex i)         = kws [KDrop, KIndex, KConcurrently] <~> qual (MkQualIdent i.table.schema i.name)
 dropSql (DbView v)          = kws [KDrop, KView] <~> qual v.name
-dropSql (DbFunction f)      = kws [KDrop, KFunction] <~> signature (fnName f) (fnParams f)
-dropSql (DbWriteFunction w) = kws [KDrop, KFunction] <~> signature (writeSpec w).name (toList (writeSpec w).params)
+dropSql (DbFunction f)      = ownedDrop (fnSecurity f) (kws [KDrop, KFunction] <~> signature (fnName f) (fnParams f))
+dropSql (DbWriteFunction w) =
+  ownedDrop (DefinerOwnedBy (writeOwner w) (writeAdvice w)) (kws [KDrop, KFunction] <~> signature (writeSpec w).name (toList (writeSpec w).params))
 dropSql (DbGrant _ g)       = revokeGrant g
 dropSql (DbRlsEnable t)     = kws [KAlter, KTable] <~> qual t <~> kws [KDisable, KRow, KLevel, KSecurity]
 dropSql (DbRlsPolicy (MkRlsPolicyObj n t _ _ _ _ _)) = kws [KDrop, KPolicy] <~> ident n <~> kw KOn <~> qual t

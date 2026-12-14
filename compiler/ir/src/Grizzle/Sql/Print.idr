@@ -42,7 +42,8 @@ data Kw
   | KFormat | KFound | KFrom | KGet | KGreatest | KGroup | KHaving | KIf | KIn | KInsert | KInto | KIs | KIsolation
   | KJoin | KJson | KKey | KLateral | KLeast | KLevel | KLimit | KLocal | KLock | KLoop | KMaterialized | KMessage
   | KMode | KNew | KNfc | KNormalized | KNot | KNothing | KNowait | KNull | KOff | KOffset | KOld | KOn | KOnly
-  | KOperator | KOrder | KOrdinality | KPerform | KPgCatalog | KPgSnapshotXip | KPgLargeobjectMetadata | KPlanAdvice | KPrepare
+  | KOperator | KOrder | KOrdinality | KPerform | KPgCatalog | KPgSnapshotXip | KPgLargeobjectMetadata | KLomowner
+  | KPgGetUserbyid | KPlanAdvice | KPrepare
   | KQuery | KRaise | KRead
   | KRecord | KReturn | KReturning | KRollback | KRow | KRowCount | KSelect | KSessionUser | KSet | KSetConfig | KShare
   | KStacked | KStdin | KStrict | KTable | KThen | KTrue | KUnion | KUnnest | KUpdate | KUsing | KValue | KValues
@@ -94,6 +95,8 @@ data Plain
   | PlainDepAuto | PlainKindIndex | PlainKindPartitionedIndex | PlainKindToast
   -- a setting's value `on`
   | PlainOn
+  -- the large-object removal's: pg_has_role's USAGE and MEMBER WITH ADMIN OPTION
+  | PlainUsage | PlainMemberAdmin
 
 mutual
   ||| An escaped string constant, `E'…'`, by where its text comes from (a statement's own: a function's body).
@@ -238,6 +241,8 @@ kwText KPerform = "PERFORM"
 kwText KPgCatalog = "pg_catalog"
 kwText KPgSnapshotXip = "pg_snapshot_xip"
 kwText KPgLargeobjectMetadata = "pg_largeobject_metadata"
+kwText KLomowner = "lomowner"
+kwText KPgGetUserbyid = "pg_get_userbyid"
 kwText KPlanAdvice = "PLAN_ADVICE"
 kwText KPrepare = "PREPARE"
 kwText KQuery = "QUERY"
@@ -571,6 +576,8 @@ tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainConnect => "CONNECT"
   PlainConnectGrantOption => "CONNECT WITH GRANT OPTION"
   PlainMember => "MEMBER"
+  PlainUsage => "USAGE"
+  PlainMemberAdmin => "MEMBER WITH ADMIN OPTION"
   PlainPgPrefix => "pg_"
   PlainInformationSchema => "information_schema"
   PlainPublic => "public"
@@ -1219,7 +1226,11 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
       kw KPgCatalog <+> pu PDot <+> kw KPgSnapshotXip <+> parens (exprSql s) <~> kw KAs <~> ident a <+> parens (ident c)
     fromItem (FromOwnedOutside own a c) = ownedOutside own a c
     fromItem (FromExtensionsAbsent es a n s) = extensionsAbsent es a n s
-    fromItem (FromLargeObjects a) = kw KPgCatalog <+> pu PDot <+> kw KPgLargeobjectMetadata <~> kw KAs <~> ident a
+    fromItem (FromLargeObjects a i o) =
+      parens (kw KSelect <~> commaSep [ castTo (localCol LocalA KOid) (TyBuiltin TInt8)
+                                      , castTo (pgCatalog KPgGetUserbyid <+> parens (localCol LocalA KLomowner)) (TyBuiltin TText) ]
+              <~> kw KFrom <~> pgCatalog KPgLargeobjectMetadata <~> kw KAs <~> local LocalA)
+        <~> kw KAs <~> ident a <+> parens (commaSep [ident i, ident o])
     fromItem (FromInstalled f as a cs) =
       qual f <+> parens (commaSep (args as)) <+> ordinality cs <~> kw KAs <~> ident a
         <+> colAliases (fnAliases cs)
