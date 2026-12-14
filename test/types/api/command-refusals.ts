@@ -57,6 +57,7 @@ const raisedBy: { readonly [T in MigrateReason["_tag"]]: ReadonlyArray<Command> 
 	LockUnread: locks,
 	ApplyBusy: locks,
 	HistoryRefused: applies,
+	FormerRolesUnbound: applies,
 	NamespaceUnread: listings,
 	UninstallRefused: ["uninstall"],
 	SurveyFailed: applies,

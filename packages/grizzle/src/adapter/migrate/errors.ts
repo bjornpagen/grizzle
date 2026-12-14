@@ -34,7 +34,8 @@ import type {
 	InstallationKey,
 	LawId,
 	ObjectName,
-	RecordedFormat
+	RecordedFormat,
+	RoleSpace
 } from "#compiler/plan/common.ts"
 import {
 	catalogDeparted,
@@ -164,6 +165,7 @@ export type MigrateFix =
 	| "compile"
 	| "edited"
 	| "history"
+	| "formerRoles"
 	| "order"
 	| "marker"
 	| "locks"
@@ -1073,6 +1075,63 @@ export class HistoryRefused extends Data.TaggedError("HistoryRefused")<{
 	}
 }
 
+/** A former role a crossing renames, as the database holds it: the stem the crossing's record names, its role under
+ * the bound space (former-roles.ts BoundFormerRoles), and its OID, which the rename keeps. */
+export interface FormerRole {
+	readonly stem: string
+	readonly role: string
+	readonly oid: number
+}
+
+/**
+ * Why no role space binds a crossing's former roles (former-roles.ts decideFormerSpace), over the candidates: the
+ * connection's space and the one the operator stated for the crossing:
+ * - `absent`: under no candidate does pg_roles hold any of them;
+ * - `partial`: one candidate holds some of them and lacks the rest, the stems it holds and those it lacks;
+ * - `ambiguous`: more than one candidate holds some of them, so the database does not say which space is the former;
+ * - `unread`: pg_roles could not be read.
+ */
+export type FormerSpaceFault =
+	| { readonly kind: "absent"; readonly candidates: Arr.NonEmptyReadonlyArray<RoleSpace> }
+	| {
+			readonly kind: "partial"
+			readonly space: RoleSpace
+			readonly held: Arr.NonEmptyReadonlyArray<string>
+			readonly lacking: Arr.NonEmptyReadonlyArray<string>
+	  }
+	| { readonly kind: "ambiguous"; readonly spaces: Arr.NonEmptyReadonlyArray<RoleSpace> }
+	| { readonly kind: "unread"; readonly failure: ReadFailure }
+
+/** A role space as a refusal names it. */
+const roleSpaceText = (space: RoleSpace): string =>
+	space.kind === "stems" ? "no prefix" : `the prefix ${space.prefix}`
+
+/**
+ * The crossing of installation `key` refused before its transaction: no one role space binds the former roles its
+ * renames name (FormerSpaceFault). A folder names its roles by their stems, whatever the deployment; the space its
+ * former roles stand under is a fact of the database, read by exact name, never a setting and never guessed, so the
+ * crossing renames only roles it found whole under one space. Nothing ran.
+ */
+export class FormerRolesUnbound extends Data.TaggedError("FormerRolesUnbound")<{
+	readonly key: InstallationKey
+	readonly fault: FormerSpaceFault
+}> {
+	override get message(): string {
+		const fault = this.fault
+		const of = `the former roles of installation ${this.key}'s crossing`
+		switch (fault.kind) {
+			case "absent":
+				return `${of} stand under none of ${Arr.join(Arr.map(fault.candidates, roleSpaceText), " and ")}`
+			case "partial":
+				return `${of} stand only partly under ${roleSpaceText(fault.space)}: it holds ${Arr.join(fault.held, ", ")} and lacks ${Arr.join(fault.lacking, ", ")}`
+			case "ambiguous":
+				return `${of} stand under more than one role space, ${Arr.join(Arr.map(fault.spaces, roleSpaceText), " and ")}, so the database does not say which is theirs`
+			case "unread":
+				return `${of} could not be read from pg_roles: ${failureText(fault.failure)}`
+		}
+	}
+}
+
 /** `folder` of `schema` cannot continue the ledger's chain, for `refusal` (ledger/decide.ts decideFolder). */
 export class FolderRefused extends Data.TaggedError("FolderRefused")<{
 	readonly key: InstallationKey
@@ -1658,6 +1717,7 @@ export type ApplyReason =
 	| LedgerDamaged
 	| AppliedEdited
 	| HistoryRefused
+	| FormerRolesUnbound
 	| FolderRefused
 	| SnapshotUnreached
 	| StatementFailed
@@ -1737,6 +1797,7 @@ const stageOf = {
 	LedgerDamaged: "ledger",
 	AppliedEdited: "edited",
 	HistoryRefused: "order",
+	FormerRolesUnbound: "order",
 	FolderRefused: "order",
 	SnapshotUnreached: "order",
 	StatementFailed: "statement",
@@ -1889,6 +1950,10 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 			return "edited"
 		case "HistoryRefused":
 			return "history"
+		case "FormerRolesUnbound":
+			return reason.fault.kind === "unread"
+				? failureFix(reason.fault.failure, "read")
+				: "formerRoles"
 		case "FolderRefused":
 		case "SnapshotUnreached":
 			return "order"
@@ -2022,6 +2087,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "LedgerDamaged":
 			case "AppliedEdited":
 			case "HistoryRefused":
+			case "FormerRolesUnbound":
 			case "FolderRefused":
 			case "SnapshotUnreached":
 			case "StatementFailed":
@@ -2098,6 +2164,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "LedgerUnread":
 			case "LedgerDamaged":
 			case "HistoryRefused":
+			case "FormerRolesUnbound":
 			case "SnapshotUnreached":
 			case "Drifted":
 			case "DriftUnchecked":
@@ -2160,6 +2227,8 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 				return serverReport(reason.failure)
 			case "OrphansUnadopted":
 				return serverReport(reason.orphans.failure)
+			case "FormerRolesUnbound":
+				return reason.fault.kind === "unread" ? serverReport(reason.fault.failure) : noServerReport
 			case "ConnectRefused":
 			case "SignInUnconnected":
 				return startupReport(reason.refusal)
