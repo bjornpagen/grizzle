@@ -40,6 +40,7 @@ record Installation where
   ordinal : Nat
   inputAt : JsonPath
   input   : CompileInput
+  locateNodes : List JsonPath -> List (Lookup Nat)
 
 ||| An installation of `migrateNew`: its history and the folder its draft is written as (`<n>_<name>`).
 public export
@@ -225,7 +226,7 @@ rawRoot _ = Missing
 
 -- An input at its path: its root held against the installation before it, then decoded where it stands.
 readInput : After -> Nat -> JsonPath -> Json -> Reading Installation
-readInput after i at raw = do
+readInput after i at raw@(JObject ms) = do
   case rawRoot raw of
     Found r =>
       if follows after r then Ok ()
@@ -234,7 +235,10 @@ readInput after i at raw = do
     Missing => Ok ()
   case decodeDesc raw of
     NotDecoded (MkUnreadable code path message) => Stop (MkUnreadable code (at ++ path) message)
-    Decoded decoded => Ok (MkInstallation i at decoded)
+    Decoded decoded => do
+      src <- required at descriptionMember ms
+      Ok (MkInstallation i at decoded (sourceNodes src))
+readInput _ _ at _ = nonCanonical at "not a compile input: an object"
 
 -- The elements of a request's sequence of installations, each read by `one` (given the order so far, its ordinal and
 -- its path), each after the one before it by root.
