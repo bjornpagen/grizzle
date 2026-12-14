@@ -10,5 +10,6 @@ executable = grizzle-ddl-test
 modules = DdlTest
         , MigrateDemandTest
         , MigrateGateTest
+        , MigrateAdoptTest
         , MigrateProbes
         , InclusionTest

@@ -18,6 +18,9 @@ import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockPlanJson
 import System
 import MigrateProbes
+import MigrateGateTest
+import MigrateAdoptTest
+import Grizzle.PgAxiom
 import InclusionTest
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
@@ -112,7 +115,8 @@ loginChecks = case userName "probe" of
 
 runChecks : IO ()
 runChecks = do
-  let all = checks ++ inclusionChecks ++ loginChecks
+  pg <- assumePg19
+  let all = checks ++ inclusionChecks ++ loginChecks ++ validationCases ++ printCases pg ++ adoptCases ++ drainCases
   case filter (\c => not (snd c)) all of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do

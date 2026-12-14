@@ -24,6 +24,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.PgAxiom
+import Grizzle.Encoding.Sha256
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Name
@@ -351,10 +352,43 @@ data Unsafety : Type where
   WrongTxMode          : DdlOpKind -> Unsafety
   ||| The transaction keeps a lock stopping traffic on an existing table while a statement of it touches rows.
   StopsTrafficWhileTouchingRows : Unsafety
-  ||| A VALIDATE whose constraint no earlier transaction of the plan added NOT VALID.
+  ||| No unvalidated ADD of this name in an earlier transaction, including a repeated VALIDATE.
   ValidatesUnadded    : DdlOpKind -> Unsafety
+  ||| A VALIDATE names an open ADD but states another kind or locks other tables.
+  ValidationMismatch  : (added, validation : NotValidAdd) -> Unsafety
+  ||| Two open ADDs claim the same constraint of a table.
+  DuplicateNotValid   : NotValidAdd -> Unsafety
   ||| A constraint the plan adds NOT VALID and never validates: a later plan would read it as valid.
   LeftNotValid        : DdlOpKind -> Unsafety
+  ||| A change between an ADD NOT VALID and its VALIDATE drops, renames, moves or recreates the constraint, its table,
+  ||| its referenced table, a column of either or their schema: the VALIDATE would meet another constraint or none.
+  PendingInvalidated  : NotValidAdd -> (by : DdlOpKind) -> Unsafety
+  ||| A domain CHECK added NOT VALID while one of the same name is open or was validated by this plan.
+  DuplicateDomainCheck : (domain : QualIdent) -> (name : SqlIdent) -> Unsafety
+  ||| A change between a domain's ADD CHECK NOT VALID and its VALIDATE drops the check or the domain.
+  DomainCheckInvalidated : (domain : QualIdent) -> (name : SqlIdent) -> (by : DdlOpKind) -> Unsafety
+  ||| A destructive change in a transaction not drained of the previous image's writers.
+  DestroysUnderOldWriters : DdlOpKind -> Unsafety
+
+||| A failure's arm and the statement kind it names (`ddlOpNumber`; 0 where it names none, a validation mismatch the
+||| VALIDATE's): what a refusal reports and a test compares.
+public export
+unsafetyCode : Unsafety -> (Nat, Bits32)
+unsafetyCode (LockStopsTraffic _ k _)          = (0, ddlOpNumber k)
+unsafetyCode (PreconditionNotHeld k _)         = (1, ddlOpNumber k)
+unsafetyCode (SubjectNotNamed k _)             = (2, ddlOpNumber k)
+unsafetyCode (DomainHoldersUnknown k)          = (3, ddlOpNumber k)
+unsafetyCode (DropsForeignKeyAsConstraint _)   = (4, 0)
+unsafetyCode (WrongTxMode k)                   = (5, ddlOpNumber k)
+unsafetyCode StopsTrafficWhileTouchingRows     = (6, 0)
+unsafetyCode (ValidatesUnadded k)              = (7, ddlOpNumber k)
+unsafetyCode (ValidationMismatch _ v)          = (8, ddlOpNumber (validateKind v))
+unsafetyCode (DuplicateNotValid a)             = (9, ddlOpNumber (addKind a))
+unsafetyCode (LeftNotValid k)                  = (10, ddlOpNumber k)
+unsafetyCode (PendingInvalidated _ k)          = (11, ddlOpNumber k)
+unsafetyCode (DuplicateDomainCheck _ _)        = (12, ddlOpNumber (AddDomainCheck NotValid))
+unsafetyCode (DomainCheckInvalidated _ _ k)    = (13, ddlOpNumber k)
+unsafetyCode (DestroysUnderOldWriters k)       = (14, ddlOpNumber k)
 
 public export
 requiredSubject : DdlOpKind -> LockSubject -> Bool
@@ -418,16 +452,41 @@ mustRunAlone c = case (axiomOf (opKindOf c)).txMode of
 
 -- Transactions and the plan
 
-||| What the runner executes as one: changes in one transaction, or one change alone outside any transaction block.
+||| What the runner executes as one: changes in one transaction; one change alone outside any transaction block; or
+||| changes in one transaction the runner starts only once it holds proof that no writer admitted under the retired
+||| image `old` (its contract digest) remains (GENERATIONS' drain).
 public export
 data Transaction : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
-  InOne : (changes : NonEmpty (DdlChange lockEv)) -> Transaction lockEv
-  Alone : (change : DdlChange lockEv) -> Transaction lockEv
+  InOne   : (changes : NonEmpty (DdlChange lockEv)) -> Transaction lockEv
+  Alone   : (change : DdlChange lockEv) -> Transaction lockEv
+  Drained : (old : Digest) -> (changes : NonEmpty (DdlChange lockEv)) -> Transaction lockEv
 
 public export
 changesOf : Transaction lockEv -> List (DdlChange lockEv)
 changesOf (InOne cs) = neToList cs
 changesOf (Alone c) = [c]
+changesOf (Drained _ cs) = neToList cs
+
+||| Whether a change removes, renames or narrows what a writer of the previous image names, so that writer fails if it
+||| still runs: a stored object's drop (but an index's: a plan's cost, never a statement's meaning), a column's drop or a
+||| default a writer relies on, a rename or move, a revoked or replaced function, an altered policy, a publication that
+||| loses tables. A constraint's ADD is not one here: whether the old image's writes keep it is GENERATIONS' check of
+||| the two generations (AcrossOk), never the gate's.
+public export
+destructive : DdlChange lockEv -> Bool
+destructive (DropStored s) = case s.kind of
+  KIndex => False
+  _      => True
+destructive (DropColumn _ _)           = True
+destructive (DropDefault _ _)          = True
+destructive (RenameTable _ _)          = True
+destructive (RenameColumn _ _ _)       = True
+destructive (MoveToSchema _ _)         = True
+destructive (ReplaceFunction _)        = True
+destructive (RevokeExecute _ _)        = True
+destructive (AlterPolicy _)            = True
+destructive (PublicationTables _ gone) = not (null gone)
+destructive _ = False
 
 ||| A transaction's statements, each checked with the relations created before it in the transaction and the plan
 ||| before it; the result carries whether any keeps a traffic-stopping lock and whether any touches rows (PostgreSQL
@@ -452,6 +511,13 @@ public export
 txModeFailures : Transaction lockEv -> List Unsafety
 txModeFailures (Alone c) = if mustRunAlone c then [] else [WrongTxMode (opKindOf c)]
 txModeFailures (InOne cs) = map (WrongTxMode . opKindOf) (filter mustRunAlone (neToList cs))
+txModeFailures (Drained _ cs) = map (WrongTxMode . opKindOf) (filter mustRunAlone (neToList cs))
+
+||| A destructive change outside a drained transaction: a writer of the old image may still run against it.
+public export
+drainFailures : Transaction lockEv -> List Unsafety
+drainFailures (Drained _ _) = []
+drainFailures t = map (DestroysUnderOldWriters . opKindOf) (filter destructive (changesOf t))
 
 public export
 planWalk : Prefix -> List (Transaction lockEv) -> List Unsafety
@@ -459,7 +525,7 @@ planWalk _ [] = []
 planWalk p (t :: ts) =
   let w = walk [] p (changesOf t) in
   txModeFailures t ++ w.failures ++ (if w.stops && w.touches then [StopsTrafficWhileTouchingRows] else [])
-  ++ planWalk w.after ts
+  ++ drainFailures t ++ planWalk w.after ts
 
 ||| Every lock, precondition and transaction-mode failure of a plan's transactions, in order, given the previous snapshot's
 ||| stored foreign keys and the domains of the previous snapshot and the target.
@@ -474,23 +540,186 @@ public export
 addKey : NotValidAdd -> (ObjKey, String)
 addKey a = (typeRelKey (addedTable a), identText (addedName a))
 
+||| What a VALIDATE does to the open ADDs: it discharges exactly one, leaving the rest, or it fails, leaving them all.
+public export
+data Discharge : Type where
+  Discharged  : (remaining : List NotValidAdd) -> Discharge
+  Unsatisfied : Unsafety -> Discharge
+
+||| A VALIDATE names only the table and constraint in SQL. Its lock row and every subject of it must come
+||| from the ADD that installed that constraint, including a foreign key's referenced table. (The constraint's body
+||| is never printed or read by the VALIDATE; the gate's checks read its kind and subjects, which must be the ADD's.)
+public export
+consumeValidation : NotValidAdd -> List NotValidAdd -> Discharge
+consumeValidation v [] = Unsatisfied (ValidatesUnadded (validateKind v))
+consumeValidation v (a :: rest) =
+  if addKey a == addKey v
+    then if validateKind a == validateKind v && constraintSubjects a == constraintSubjects v
+           then Discharged rest
+           else Unsatisfied (ValidationMismatch a v)
+    else case consumeValidation v rest of
+           Discharged r  => Discharged (a :: r)
+           Unsatisfied f => Unsatisfied f
+
+||| The tables an ADD's constraint stands on: its own, and a foreign key's referenced table.
+public export
+addTables : NotValidAdd -> List ObjKey
+addTables a = map snd (constraintSubjects a)
+
+||| A constraint's own key, as a stored foreign key's.
+public export
+constraintKey : NotValidAdd -> ObjKey
+constraintKey a = MkObjKey KeyConstraint (qualParts (addedTable a) ++ [identText (addedName a)])
+
+||| Whether a column drop takes an ADD's constraint with it: a NOT NULL's own column, a foreign key's column on either
+||| side; a CHECK by its table (its columns are not read here: fail closed).
+public export
+dropsWith : QualIdent -> SqlIdent -> NotValidAdd -> Bool
+dropsWith t c (NotNullAdd u _ col)  = typeRelKey t == typeRelKey u && identText c == identText col
+dropsWith t c (ForeignKeyAdd fk)    = holdsColumn (typeRelKey t) (identText c) (addedFk fk)
+dropsWith t _ (CheckAdd u _ _)      = typeRelKey t == typeRelKey u
+
+||| Whether a key names a table a rename or move takes away, or one it brings in under that name.
+public export
+renames : QualIdent -> ObjKey -> ObjKey -> Bool
+renames t to k = k == typeRelKey t || k == to
+
+||| Whether a change leaves an open ADD's VALIDATE meeting another constraint or none (fail closed): the constraint's
+||| drop; its table's, referenced table's or schema's drop; a column drop that takes it; a rename or move of either
+||| table, from or onto its name; a relation created under either table's name. A column rename leaves it: PostgreSQL
+||| holds a constraint's columns by number, and the VALIDATE names only the table and the constraint.
+public export
+invalidates : DdlChange lockEv -> NotValidAdd -> Bool
+invalidates (DropConstraint t n) a = typeRelKey t == typeRelKey (addedTable a) && identText n == identText (addedName a)
+invalidates (DropStored s) a = case s.kind of
+  KTable      => any (== s.key) (addTables a)
+  KForeignKey => s.key == constraintKey a
+  KSchema     => any (\t => take 1 t.parts == s.key.parts) (addTables a)
+  _           => False
+invalidates (DropColumn t c) a     = dropsWith t c a
+invalidates (RenameTable t to) a   = any (renames t (renamedKey t to)) (addTables a)
+invalidates (MoveToSchema t s) a   = any (renames t (movedKey t s)) (addTables a)
+invalidates c@(Create _ _) a       = any (\k => any (== k) (creates c)) (addTables a)
+invalidates _ _ = False
+
+||| A domain check's identity: its domain and name.
+public export
+domainCheckKey : QualIdent -> SqlIdent -> (ObjKey, String)
+domainCheckKey d n = (typeRelKey d, identText n)
+
+||| Whether a change drops an open domain check: its own drop, or the domain's, or its schema's, or a domain created
+||| under its domain's name.
+public export
+invalidatesDomainCheck : DdlChange lockEv -> (QualIdent, SqlIdent) -> Bool
+invalidatesDomainCheck (AlterDomainDropCheck d n) (e, m) = domainCheckKey d n == domainCheckKey e m
+invalidatesDomainCheck (DropStored s) (e, _) = case s.kind of
+  KDomain => s.key.parts == qualParts e
+  KSchema => s.key.parts == [identText e.schema]
+  _       => False
+invalidatesDomainCheck (Create o@(DbDomain _) _) (e, _) = (objKey o).parts == qualParts e
+invalidatesDomainCheck _ _ = False
+
+||| The validation state between transactions: the table constraints and domain checks added NOT VALID by a committed
+||| transaction and not yet validated, and the table constraints and domain checks this plan has validated, each by its
+||| own key (a second ADD of one fails as a duplicate until a change drops it; a rename or move carries it along).
+public export
+record Open where
+  constructor MkOpen
+  tables           : List NotValidAdd
+  domains          : List (QualIdent, SqlIdent)
+  validatedTables  : List (ObjKey, String)
+  validatedDomains : List (ObjKey, String)
+
+||| What a change does to a validated table constraint's key: drops it,
+||| or carries it to the table's new name.
+public export
+carryValidated : DdlChange lockEv -> List (ObjKey, String) -> List (ObjKey, String)
+carryValidated (DropConstraint t n) vs = filter (/= (typeRelKey t, identText n)) vs
+carryValidated (DropStored s) vs = case s.kind of
+  KTable      => filter (\v => fst v /= s.key) vs
+  KForeignKey => filter (\v => MkObjKey KeyConstraint ((fst v).parts ++ [snd v]) /= s.key) vs
+  KSchema     => filter (\v => take 1 (fst v).parts /= s.key.parts) vs
+  _           => vs
+carryValidated (RenameTable t to) vs = map (\v => if fst v == typeRelKey t then (renamedKey t to, snd v) else v) vs
+carryValidated (MoveToSchema t s) vs = map (\v => if fst v == typeRelKey t then (movedKey t s, snd v) else v) vs
+carryValidated _ vs = vs
+
+||| What a change does to a validated domain check's key: its drop, or its domain's or schema's, drops it.
+public export
+carryValidatedDomains : DdlChange lockEv -> List (ObjKey, String) -> List (ObjKey, String)
+carryValidatedDomains (AlterDomainDropCheck d n) vs = filter (/= domainCheckKey d n) vs
+carryValidatedDomains (DropStored s) vs = case s.kind of
+  KDomain => filter (\v => (fst v).parts /= s.key.parts) vs
+  KSchema => filter (\v => take 1 (fst v).parts /= s.key.parts) vs
+  _       => vs
+carryValidatedDomains _ vs = vs
+
+||| What one transaction adds that opens at its COMMIT.
+public export
+record Opening where
+  constructor MkOpening
+  tableAdds  : List NotValidAdd
+  domainAdds : List (QualIdent, SqlIdent)
+
+||| A change drops an open ADD (failing it), and drops or carries a validated key.
+public export
+invalidated : DdlChange lockEv -> Open -> Opening -> (List Unsafety, Open, Opening)
+invalidated c o x =
+  let k = opKindOf c
+      hitT = \a => invalidates c a
+      hitD = \dn => invalidatesDomainCheck c dn
+      fails = map (\a => PendingInvalidated a k) (filter hitT o.tables ++ filter hitT x.tableAdds)
+              ++ map (\dn => DomainCheckInvalidated (fst dn) (snd dn) k) (filter hitD o.domains ++ filter hitD x.domainAdds) in
+  ( fails
+  , MkOpen (filter (not . hitT) o.tables) (filter (not . hitD) o.domains)
+      (carryValidated c o.validatedTables) (carryValidatedDomains c o.validatedDomains)
+  , MkOpening (filter (not . hitT) x.tableAdds) (filter (not . hitD) x.domainAdds) )
+
+||| An ADD opens for validation at commit. VALIDATE consumes an earlier ADD immediately, so a second
+||| VALIDATE in the transaction cannot use it again; a validated name cannot be added again until it is dropped.
+public export
+validationTx : Open -> Opening -> List (DdlChange lockEv) -> (List Unsafety, Open)
+validationTx o x [] =
+  ([], { tables := reverse x.tableAdds ++ o.tables, domains := reverse x.domainAdds ++ o.domains } o)
+validationTx o x (AddNotValid a :: cs) =
+  let same = \v => addKey v == addKey a in
+  if any same o.tables || any same x.tableAdds || any (== addKey a) o.validatedTables
+    then let (fs, later) = validationTx o x cs in (DuplicateNotValid a :: fs, later)
+    else validationTx o ({ tableAdds $= (a ::) } x) cs
+validationTx o x (ValidateConstraint v :: cs) =
+  case consumeValidation v o.tables of
+    Discharged rest => validationTx ({ tables := rest, validatedTables $= (addKey v ::) } o) x cs
+    Unsatisfied f   => let (fs, later) = validationTx o x cs in (f :: fs, later)
+validationTx o x (AlterDomainAddNotValid d c :: cs) =
+  let key = domainCheckKey d c.name
+      same = \dn => domainCheckKey (fst dn) (snd dn) == key in
+  if any same o.domains || any same x.domainAdds || any (== key) o.validatedDomains
+    then let (fs, later) = validationTx o x cs in (DuplicateDomainCheck d c.name :: fs, later)
+    else validationTx o ({ domainAdds $= ((d, c.name) ::) } x) cs
+validationTx o x (AlterDomainValidate d n :: cs) =
+  let key = domainCheckKey d n
+      same = \dn => domainCheckKey (fst dn) (snd dn) == key in
+  if any same o.domains
+    then validationTx ({ domains $= filter (not . same), validatedDomains $= (key ::) } o) x cs
+    else let (fs, later) = validationTx o x cs in (ValidatesUnadded ValidateDomainCheck :: fs, later)
+validationTx o x (c :: cs) =
+  let (here, o', x') = invalidated c o x
+      (fs, later) = validationTx o' x' cs in
+  (here ++ fs, later)
+
 ||| The constraints a plan adds NOT VALID validate in a later transaction of the same plan, and every one is validated
 ||| by its end, so new writes are enforced from the ADD's commit, the rows before are verified at the VALIDATE's, and
 ||| no plan leaves an installation holding a constraint a later plan would read as valid.
 public export
-validationWalk : (pending : List NotValidAdd) -> List (Transaction lockEv) -> List Unsafety
-validationWalk pending [] = map (LeftNotValid . addKind) pending
-validationWalk pending (t :: ts) =
-  let cs = changesOf t
-      validated = concatMap (\c => case c of { ValidateConstraint a => [a]; _ => [] }) cs
-      added = concatMap (\c => case c of { AddNotValid a => [a]; _ => [] }) cs
-      unadded = filter (\v => not (any (\a => addKey a == addKey v) pending)) validated in
-  map (ValidatesUnadded . validateKind) unadded
-  ++ validationWalk (added ++ filter (\a => not (any (\v => addKey a == addKey v) validated)) pending) ts
+validationWalk : Open -> List (Transaction lockEv) -> List Unsafety
+validationWalk o [] =
+  map (LeftNotValid . addKind) o.tables ++ map (const (LeftNotValid (AddDomainCheck NotValid))) o.domains
+validationWalk o (t :: ts) =
+  let (fs, later) = validationTx o (MkOpening [] []) (changesOf t) in fs ++ validationWalk later ts
 
 public export
 validationFailures : List (Transaction lockEv) -> List Unsafety
-validationFailures = validationWalk []
+validationFailures = validationWalk (MkOpen [] [] [] [])
 
 ||| The proof term that a plan passes the gate: no lock, precondition or placement failure given the previous
 ||| snapshot's foreign keys and the domains, and every NOT VALID constraint validated in a later transaction of it.

@@ -1,7 +1,8 @@
 module Grizzle.Ddl.Alter
 
--- The changes a migration makes to an installed catalogue, and their statements, printed by the same printer as a
--- fresh install (Ddl.Print), so a migrated catalogue and a fresh install print alike. Each form is the online one
+-- The changes a migration makes to an installed catalogue. Their statements are printed only by Migrate.Print, from a
+-- whole plan Migrate.Gate passed, with the fresh install's printer (Ddl.Print), so a migrated catalogue and a fresh
+-- install print alike. Each form is the online one
 -- PostgreSQL 19 offers: CHECKs and foreign keys added NOT VALID then validated (SHARE UPDATE EXCLUSIVE; a domain's
 -- VALIDATE takes SHARE on tables holding the domain, which no table column does: columns hold base types), keys
 -- over an index built CONCURRENTLY, supplied columns added with a constant default (a catalog change) and the
@@ -101,45 +102,3 @@ data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   AlterDomainAddNotValid   : (domain : QualIdent) -> NamedCheck -> DdlChange lockEv
   AlterDomainValidate      : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
   AlterDomainDropCheck     : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
-
-alterTable : QualIdent -> String -> String
-alterTable t rest = "ALTER TABLE " ++ printQual t ++ " " ++ rest
-
-
-||| A change's statements, in order, without terminators.
-export
-printChange : DdlChange lockEv -> NonEmpty String
-printChange (Create o _)                = printDdl o
-printChange (DropStored s)              = neSingleton s.drop
-printChange (AddNotValid (CheckAdd t c _)) = neSingleton (alterTable t ("ADD " ++ printTableConstraint c ++ " NOT VALID"))
-printChange (AddNotValid (ForeignKeyAdd fk)) = neSingleton (printForeignKey fk ++ " NOT VALID")
-printChange (AddNotValid (NotNullAdd t n c)) =
-  neSingleton (alterTable t ("ADD CONSTRAINT " ++ printIdent n ++ " NOT NULL " ++ printIdent c ++ " NOT VALID"))
-printChange (ValidateConstraint a)      =
-  neSingleton (alterTable (addedTable a) ("VALIDATE CONSTRAINT " ++ printIdent (addedName a)))
-printChange (DropConstraint t n)        = neSingleton (alterTable t ("DROP CONSTRAINT " ++ printIdent n))
-printChange (CreateKeyIndex t ix cs _)  =
-  neSingleton ("CREATE UNIQUE INDEX CONCURRENTLY " ++ printIdent ix ++ " ON " ++ printQual t ++ " ("
-    ++ joinBy ", " (map printIdent (neToList cs)) ++ ")")
-printChange (AddKeyUsingIndex t n k ix) =
-  neSingleton (alterTable t ("ADD CONSTRAINT " ++ printIdent n
-    ++ (case k of { PrimaryKeyKind => " PRIMARY KEY USING INDEX "; UniqueKeyKind => " UNIQUE USING INDEX " }) ++ printIdent ix))
-printChange (CreateIndexConcurrently i) = neSingleton (printIndexWith True i)
-printChange (AddColumn t n ty nn d)     =
-  neSingleton (alterTable t ("ADD COLUMN " ++ printColumnDef (StoredColumn n ty nn Supplied) ++ " DEFAULT " ++ printExpr (ELit d)))
-printChange (DropDefault t c)           = neSingleton (alterTable t ("ALTER COLUMN " ++ printIdent c ++ " DROP DEFAULT"))
-printChange (DropColumn t c)            = neSingleton (alterTable t ("DROP COLUMN " ++ printIdent c))
-printChange (RenameTable t to)          = neSingleton (alterTable t ("RENAME TO " ++ printIdent to))
-printChange (RenameColumn t from to)    = neSingleton (alterTable t ("RENAME COLUMN " ++ printIdent from ++ " TO " ++ printIdent to))
-printChange (MoveToSchema t s)             = neSingleton (alterTable t ("SET SCHEMA " ++ printIdent s))
-printChange (ReplaceView v)             = neSingleton (printViewWith True v)
-printChange (ReplaceFunction f)         = printFunctionWith True f
-printChange (RevokeExecute f r)         =
-  neSingleton ("REVOKE EXECUTE ON FUNCTION " ++ signatureOf (fnName f) (fnParams f) ++ " FROM " ++ printIdent r)
-printChange (AlterPolicy (MkRlsPolicyObj n t _ _ _ r cl)) =
-  neSingleton ("ALTER POLICY " ++ printIdent n ++ " ON " ++ printQual t ++ " TO " ++ printIdent (roleIdent r) ++ " " ++ clauseWords cl)
-printChange (PublicationTables p _)  =
-  neSingleton ("ALTER PUBLICATION " ++ printIdent p.name ++ " SET TABLE " ++ joinBy ", " (map printQual (neToList p.tables)))
-printChange (AlterDomainAddNotValid d c) = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " ADD " ++ printDomainCheck c ++ " NOT VALID")
-printChange (AlterDomainValidate d n)   = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " VALIDATE CONSTRAINT " ++ printIdent n)
-printChange (AlterDomainDropCheck d n)  = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " DROP CONSTRAINT " ++ printIdent n)

@@ -190,7 +190,7 @@ ddlProbe AddUniqueUsingIndex =
   onT AccessExclusive "ALTER TABLE probe_t ADD CONSTRAINT probe_t_ak_unique UNIQUE USING INDEX probe_t_ak"
 ddlProbe AddPrimaryKeyUsingIndex =
   sameTx "probe_t" AccessExclusive
-    [ "ALTER TABLE probe_t DROP CONSTRAINT probe_t_pkey CASCADE" ]
+    [ "ALTER TABLE probe_t DROP CONSTRAINT probe_t_pkey" ]
     "ALTER TABLE probe_t ADD CONSTRAINT probe_t_pk PRIMARY KEY USING INDEX probe_t_ak"
     RelfilenodeOnly
 ddlProbe AddKeyBuildingIndex =
@@ -210,7 +210,7 @@ ddlProbe DropIndexConcurrently =
   MkDdlProbe [] "DROP INDEX CONCURRENTLY probe_t_a"
     (WhileWaiting RowExclusive [(Target, "probe_t")]) RelfilenodeOnly
 ddlProbe RenameIndex =
-  MkDdlProbe [] "ALTER INDEX probe_t_a RENAME TO probe_t_a2" (SameTransaction []) RelfilenodeOnly
+  MkDdlProbe [] "ALTER INDEX probe_t_a RENAME TO probe_t_a2" (SameTransaction [(Target, "probe_t_a")]) RelfilenodeOnly
 ddlProbe CreateTrigger =
   onT ShareRowExclusive "CREATE TRIGGER probe_t_noop2 AFTER UPDATE ON probe_t FOR EACH STATEMENT EXECUTE FUNCTION probe_noop()"
 ddlProbe DropTrigger = onT AccessExclusive "DROP TRIGGER probe_t_noop ON probe_t"
@@ -339,7 +339,7 @@ rewrites kind subjects =
                       RewriteHeap => lookupName e.subject subjects
                       _ => []) (axiomOf kind).effects
 
-||| One probe: `op` the kind's number (Migrate.Kinds ddlOpNumber), `setup` the fixture then the probe's own setup,
+||| One probe: `op` the kind's number (Migrate.Kinds ddlOpNumber), `fixture` the shared tables, `setup` the probe's own,
 ||| `statement`, `observe` how its locks are read, `expected` the locks (`locktype` relation, `mode`, `relation`) and
 ||| the rewritten relations its row states, `cost` its cost observation and `teardown` what runs after it whatever it
 ||| did. A relation not named in `expected.locks` may hold at most ACCESS SHARE.
@@ -356,7 +356,8 @@ probeJson k =
         , ("rewrites", JArray (map JString (rewrites k subjects))) ])
     , ("observe", observationJson p.probeLocks)
     , ("op", JInt (cast (ddlOpNumber k)))
-    , ("setup", JArray (map JString (probeFixture ++ p.probeSetup)))
+    , ("fixture", JArray (map JString probeFixture))
+    , ("setup", JArray (map JString p.probeSetup))
     , ("statement", JString p.probeStatement)
     , ("teardown", JArray (map JString probeTeardown))
     ]

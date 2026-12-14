@@ -139,7 +139,7 @@ axiomOf DropIndexConcurrently =
   MkDdlAxiom [eff Target ShareUpdateExclusive CatalogOnly] OutsideTransaction []
     "commands/tablecmds.c RemoveRelations: concurrent ? ShareUpdateExclusiveLock; PreventInTransactionBlock"
 axiomOf RenameIndex =
-  inTx []
+  inTx [eff Target ShareUpdateExclusive CatalogOnly]
     "commands/tablecmds.c RenameRelation: ShareUpdateExclusiveLock on the index alone (is_index_stmt); its table is not locked"
 axiomOf CreateTrigger =
   inTx [eff Target ShareRowExclusive CatalogOnly]
