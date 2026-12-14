@@ -20,13 +20,21 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 		situations: [
 			"a first draft",
 			"a draft with nothing changed",
-			"a drop naming nothing"
+			"a drop naming nothing",
+			"a draft beside a misnamed folder",
+			"a draft beside a repeated ordinal"
 		] satisfies ReadonlyArray<
-			Reached<"a first draft" | "a draft with nothing changed" | "a drop naming nothing">
+			Reached<
+				| "a first draft"
+				| "a draft with nothing changed"
+				| "a drop naming nothing"
+				| "a draft beside a misnamed folder"
+				| "a draft beside a repeated ordinal"
+			>
 		>,
 		check: (_, c) => (d) => drafted(d, c),
 		oracle: { kind: "specification", name: "packages/cli/src/migrate.ts migrateNew" },
-		box: "a first draft, an unchanged second one, and a refused authorization entry",
+		box: "a first draft, an unchanged second one, a refused authorization entry, and a draft beside a misnamed or repeated folder",
 		kept: [],
 		kills: [
 			{
@@ -34,6 +42,18 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 				original: '\t\t\tif (m.change.kind === "unchanged") {\n',
 				replacement: "\t\t\tif (false) {\n",
 				why: "A draft that writes an unchanged installation's folder anyway."
+			},
+			{
+				file: "packages/cli/src/migrate.ts",
+				original: '\t\t!Str.startsWith("0")(digits) &&\n',
+				replacement: "\t\ttrue &&\n",
+				why: "01_a and 1_b both read as folder 1: a leading zero names an ordinal another folder holds."
+			},
+			{
+				file: "packages/cli/src/migrate.ts",
+				original: "\t\t\tif (held !== undefined) {\n",
+				replacement: "\t\t\tif (false) {\n",
+				why: "Two folders of one ordinal: the history applies one and never the other."
 			}
 		]
 	}

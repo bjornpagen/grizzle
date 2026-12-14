@@ -109,7 +109,7 @@ const splitAt = (text: string, sep: string): Split => {
 const isLowerWordChar = (c: string): boolean => (c >= "a" && c <= "z") || (c >= "0" && c <= "9")
 
 /** A migration's name: lowercase letters and digits in words joined by `_` or `-`. */
-const isMigrationName = (name: string): boolean => {
+export const isMigrationName = (name: string): boolean => {
 	let previous = "_"
 	for (const c of name) {
 		const separator = c === "_" || c === "-"

@@ -9,6 +9,7 @@ import { element } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
 import { parseCommand } from "#cli/command.ts"
+import { diagnosticOf } from "#cli/errors.ts"
 import { migrateNew, plan } from "#cli/migrate.ts"
 import type { Project } from "#cli/project.ts"
 import { joinPath } from "#test/support/files.ts"
@@ -22,12 +23,39 @@ const declaredOf = (args: ReadonlyArray<string>) => {
 		: assert.fail(`the arguments do not read: ${Arr.join(args, " ")}`)
 }
 
+/** The committed folders a draft beside a stray folder meets, the stray's name and the refusal's lines. */
+const strays: Readonly<
+	Record<
+		"a draft beside a misnamed folder" | "a draft beside a repeated ordinal",
+		{ readonly stray: string; readonly line: string }
+	>
+> = {
+	"a draft beside a misnamed folder": {
+		stray: "01_again",
+		line: "migrations/Shop/01_again GZ0923 a migration folder is named <ordinal>_<name>: an ordinal of no leading zero, at least 1, and the name migrate new took"
+	},
+	"a draft beside a repeated ordinal": {
+		stray: "1_again",
+		line: "migrations/Shop/1_init GZ0923 the folder's ordinal is migrations/Shop/1_again's too: each folder of an installation has its own"
+	}
+}
+
 /** What a migrate new is asked to do. */
-type Draft = "a first draft" | "a draft with nothing changed" | "a drop naming nothing"
+type Draft =
+	| "a first draft"
+	| "a draft with nothing changed"
+	| "a drop naming nothing"
+	| keyof typeof strays
 
 export const drafts: Gen<Draft> = (s) =>
 	s.draw(
-		element(["a first draft", "a draft with nothing changed", "a drop naming nothing"] as const)
+		element([
+			"a first draft",
+			"a draft with nothing changed",
+			"a drop naming nothing",
+			"a draft beside a misnamed folder",
+			"a draft beside a repeated ordinal"
+		] as const)
 	)
 
 const folder = (project: Project, path: string) => joinPath(project.root, "migrations/Shop", path)
@@ -35,7 +63,8 @@ const folder = (project: Project, path: string) => joinPath(project.root, "migra
 /**
  * A first draft writes migrations/Shop/1_init/ with the engine's files and the snapshot after it; a second draft of the
  * same schema writes nothing and leaves the first folder byte for byte; a refused authorization entry prints at the
- * argument that wrote it, and nothing is written.
+ * argument that wrote it, and nothing is written; a draft beside a committed folder of a non-canonical name or of an
+ * ordinal another folder holds is refused (GZ0923), naming it.
  */
 export const drafted = (d: Draft, c: Case<Draft>) =>
 	inScratch((project) =>
@@ -64,6 +93,19 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 			assert.equal(sql, "CREATE SCHEMA Shop;\n", "the folder holds the engine's file")
 			const snapshot = yield* fs.exists(folder(project, "snapshot.json"))
 			assert.equal(snapshot, true, "and the snapshot after it")
+			if (d === "a draft beside a misnamed folder" || d === "a draft beside a repeated ordinal") {
+				const { stray, line } = strays[d]
+				yield* fs.makeDirectory(folder(project, stray))
+				const { reason } = yield* Effect.flip(
+					migrateNew(project, engine("generate"), "again", declaredOf([]))
+				)
+				assert.deepEqual(
+					diagnosticOf(reason),
+					{ lines: [line], status: 1 },
+					"the stray folder is refused, by name"
+				)
+				return
+			}
 			if (d === "a draft with nothing changed") {
 				yield* migrateNew(project, engine("generate"), "again", declaredOf([]))
 				const entries = yield* fs.readDirectory(joinPath(project.root, "migrations/Shop"))

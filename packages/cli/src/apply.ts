@@ -50,7 +50,7 @@ import {
 	Leased
 } from "#cli/errors.ts"
 import { fileFault, installationsOf, textOrder } from "#cli/installations.ts"
-import { folderOrdinal } from "#cli/migrate.ts"
+import { committedFolders } from "#cli/migrate.ts"
 import type { Project } from "#cli/project.ts"
 
 /** One file of a committed folder, with its receipt's digest. */
@@ -104,19 +104,8 @@ const foldersOf = (
 		const path = yield* Path.Path
 		const at = `migrations/${root}`
 		const dir = path.join(project.root, at)
-		const present = yield* fs.exists(dir).pipe(Effect.mapError(fileFault(at)))
-		const entries = present ? yield* fs.readDirectory(dir).pipe(Effect.mapError(fileFault(at))) : []
-		const ordered: Array<{ readonly ordinal: bigint; readonly folder: string }> = []
-		for (const e of entries) {
-			const ordinal = folderOrdinal(e)
-			const info = yield* fs.stat(path.join(dir, e)).pipe(Effect.mapError(fileFault(`${at}/${e}`)))
-			if (ordinal !== undefined && info.type === "Directory") {
-				ordered.push({ ordinal, folder: e })
-			}
-		}
-		ordered.sort((a, b) => (a.ordinal < b.ordinal ? -1 : a.ordinal > b.ordinal ? 1 : 0))
 		const folders: Array<Folder> = []
-		for (const { folder } of ordered) {
+		for (const { folder } of yield* committedFolders(project, root)) {
 			const listed = yield* fs
 				.readDirectory(path.join(dir, folder))
 				.pipe(Effect.mapError(fileFault(`${at}/${folder}`)))

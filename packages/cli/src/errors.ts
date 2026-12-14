@@ -80,6 +80,16 @@ export class FolderExists extends Data.TaggedError("FolderExists")<{
 	readonly folder: string
 }> {}
 
+/** A committed folder's name begins with a digit but is no `<ordinal>_<name>` of a canonical ordinal (GZ0923). */
+export class FolderMisnamed extends Data.TaggedError("FolderMisnamed")<{
+	readonly folder: string
+}> {}
+
+/** Two committed folders of an installation carry one ordinal (GZ0923). */
+export class OrdinalRepeated extends Data.TaggedError("OrdinalRepeated")<{
+	readonly folders: readonly [string, string]
+}> {}
+
 /** The record of generated files is malformed, or names a path generate may not own (GZ0908). */
 export class ManifestMalformed extends Data.TaggedError("ManifestMalformed")<{
 	readonly file: string
@@ -173,6 +183,8 @@ export type CliReason =
 	| SnapshotMissing
 	| SnapshotMalformed
 	| FolderExists
+	| FolderMisnamed
+	| OrdinalRepeated
 	| ManifestMalformed
 	| NotOwned
 	| Symlinked
@@ -216,7 +228,8 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * binding uses (1); GZ0920 the
  * engine faulted: none for this target, a digest that does not hold, a crash, an unreadable request, an internal
  * compiler error, an answer not of the protocol (70); GZ0921 a file read or write failed (70). Engine and schema
- * refusals print at their TypeScript lines with their own codes (1).
+ * refusals print at their TypeScript lines with their own codes (1); GZ0010 a schema module imported outside its
+ * confinement (1); GZ0923 a committed migration folder is misnamed, or shares its ordinal with another (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -272,6 +285,20 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 		case "FolderExists":
 			return {
 				lines: [`${reason.folder} GZ0907 the folder exists: a draft never rewrites a folder`],
+				status: 1
+			}
+		case "FolderMisnamed":
+			return {
+				lines: [
+					`${reason.folder} GZ0923 a migration folder is named <ordinal>_<name>: an ordinal of no leading zero, at least 1, and the name migrate new took`
+				],
+				status: 1
+			}
+		case "OrdinalRepeated":
+			return {
+				lines: [
+					`${reason.folders[1]} GZ0923 the folder's ordinal is ${reason.folders[0]}'s too: each folder of an installation has its own`
+				],
 				status: 1
 			}
 		case "ManifestMalformed":

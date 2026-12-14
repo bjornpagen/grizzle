@@ -12,65 +12,117 @@ import {
 	type NonEmpty,
 	requestLine
 } from "@bjornpagen/grizzle-engine/protocol"
-import { Array as Arr, Console, Effect, FileSystem, Path, String as Str } from "effect"
+import { Array as Arr, Console, Effect, FileSystem, Order, Path, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
-import { argumentAt, type Declared } from "#cli/command.ts"
+import { argumentAt, type Declared, isMigrationName } from "#cli/command.ts"
 import { isOwnedSegment } from "#cli/config.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
-import { Breaking, type CliError, cliError, FolderExists } from "#cli/errors.ts"
+import {
+	Breaking,
+	type CliError,
+	cliError,
+	FolderExists,
+	FolderMisnamed,
+	OrdinalRepeated
+} from "#cli/errors.ts"
 import {
 	fileFault,
 	installedOf,
 	type Installation,
 	installationsOf,
 	internal,
-	refusedLines
+	refusedLines,
+	textOrder
 } from "#cli/installations.ts"
 import type { Project } from "#cli/project.ts"
 
 type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 
-/** A committed folder's ordinal: its name's leading digits before `_`, or none for any other name. */
-export const folderOrdinal = (folder: string): bigint | undefined => {
-	const [digits] = Str.split("_")(folder)
-	return digits !== "" &&
-		digits !== folder &&
-		Arr.every(Arr.fromIterable(digits), (c) => c >= "0" && c <= "9")
-		? BigInt(digits)
-		: undefined
+/** A committed migration folder of an installation: `<ordinal>_<name>`, its ordinal 1 or more. */
+export interface CommittedFolder {
+	readonly ordinal: bigint
+	readonly folder: string
+}
+
+/** What a directory of migrations/<root>/ names: a migration folder, a misnamed one, or no folder of the history. */
+type Entry =
+	| { readonly kind: "folder"; readonly folder: CommittedFolder }
+	| { readonly kind: "misnamed" }
+	| { readonly kind: "other" }
+
+const isDigit = (c: string): boolean => c >= "0" && c <= "9"
+
+/**
+ * A directory's entry: a name beginning with a digit is a migration folder's, a canonical ordinal (no leading zero, not
+ * 0) then `_` and a migration's name (command.ts isMigrationName), or misnamed; any other name is no folder of the
+ * history (the hidden names a draft is written under among them).
+ */
+const entryOf = (name: string): Entry => {
+	const first = Str.charAt(0)(name)
+	if (first._tag === "None" || !isDigit(first.value)) {
+		return { kind: "other" }
+	}
+	const split = Str.indexOf("_")(name)
+	if (split._tag === "None") {
+		return { kind: "misnamed" }
+	}
+	const digits = Str.slice(0, split.value)(name)
+	return Arr.every(Arr.fromIterable(digits), isDigit) &&
+		!Str.startsWith("0")(digits) &&
+		isMigrationName(Str.slice(split.value + 1)(name))
+		? { kind: "folder", folder: { ordinal: BigInt(digits), folder: name } }
+		: { kind: "misnamed" }
 }
 
 /**
- * The folder an installation's next draft is written as: one past the highest ordinal of a committed folder (a
- * directory, never a file), 1 on a fresh installation.
+ * An installation's committed migration folders, ascending by ordinal: the directories of migrations/<root>/ whose names
+ * begin with a digit, none on a fresh installation. A misnamed one, or two of one ordinal, is refused (GZ0923).
+ */
+export const committedFolders = (
+	project: Project,
+	root: string
+): Effect.Effect<ReadonlyArray<CommittedFolder>, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const at = `migrations/${root}`
+		const dir = path.join(project.root, at)
+		const present = yield* fs.exists(dir).pipe(Effect.mapError(fileFault(at)))
+		const entries = present ? yield* fs.readDirectory(dir).pipe(Effect.mapError(fileFault(at))) : []
+		const byOrdinal = new Map<bigint, string>()
+		for (const e of Arr.sort(entries, textOrder)) {
+			const info = yield* fs.stat(path.join(dir, e)).pipe(Effect.mapError(fileFault(`${at}/${e}`)))
+			const entry = entryOf(e)
+			if (info.type !== "Directory" || entry.kind === "other") {
+				continue
+			}
+			if (entry.kind === "misnamed") {
+				return yield* cliError(new FolderMisnamed({ folder: `${at}/${e}` }))
+			}
+			const held = byOrdinal.get(entry.folder.ordinal)
+			if (held !== undefined) {
+				return yield* cliError(new OrdinalRepeated({ folders: [`${at}/${held}`, `${at}/${e}`] }))
+			}
+			byOrdinal.set(entry.folder.ordinal, e)
+		}
+		return Arr.sort(
+			Arr.map(Arr.fromIterable(byOrdinal), ([ordinal, folder]) => ({ ordinal, folder })),
+			Order.mapInput(Order.BigInt, (f: CommittedFolder) => f.ordinal)
+		)
+	})
+
+/**
+ * The folder an installation's next draft is written as: one past the highest ordinal of a committed folder, 1 on a
+ * fresh installation.
  */
 const nextFolder = (
 	project: Project,
 	root: string,
 	name: string
 ): Effect.Effect<string, CliError, FileSystem.FileSystem | Path.Path> =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		const dir = path.join(project.root, "migrations", root)
-		const present = yield* fs.exists(dir).pipe(Effect.mapError(fileFault(`migrations/${root}`)))
-		const entries = present
-			? yield* fs.readDirectory(dir).pipe(Effect.mapError(fileFault(`migrations/${root}`)))
-			: []
-		let highest = 0n
-		for (const e of entries) {
-			const ordinal = folderOrdinal(e)
-			if (ordinal === undefined || ordinal <= highest) {
-				continue
-			}
-			const info = yield* fs
-				.stat(path.join(dir, e))
-				.pipe(Effect.mapError(fileFault(`migrations/${root}/${e}`)))
-			if (info.type === "Directory") {
-				highest = ordinal
-			}
-		}
-		return `${highest + 1n}_${name}`
+	Effect.map(committedFolders(project, root), (folders) => {
+		const last = Arr.last(folders)
+		return `${last._tag === "Some" ? last.value.ordinal + 1n : 1n}_${name}`
 	})
 
 /** Fails with what an answer other than the one asked for means: the author's refusals, or the engine's fault. */
