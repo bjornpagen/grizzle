@@ -18,6 +18,7 @@ import { templateNeedBudget } from "#test/support/budgets.ts"
 import {
 	appliedGenerated,
 	freshCatalog,
+	type Generated,
 	generatedDraft,
 	type Installed,
 	noPlaceholders,
@@ -118,6 +119,30 @@ const shapeDraft = (shape: Shape, name: string) =>
 		{ key: parsedKey(name), previous: fromEmpty, step: 0 },
 		noPlaceholders
 	)
+
+/**
+ * `shape` as `generated` installed and served it under a substrate a case provides itself (install-migrate.ts
+ * installGenerated, installGeneratedThrough), where no template's clone holds it: the installation, its names, each
+ * role's ChangeSets as its login's served file loads them, and a write's BEGIN.
+ */
+export const installedShapeOf = (shape: Shape, generated: Generated) =>
+	Effect.gen(function* () {
+		const file = yield* fromEngine(
+			servedFile(
+				defined(
+					generated.served.get(shape.login.name),
+					`the served file of login ${shape.login.name}`
+				)
+			)
+		)
+		const login = yield* Effect.fromResult(loadServed(file, shape.login.name, { kind: "stems" }))
+		return {
+			installed: generated.installed,
+			names: namesOf(generated.installed),
+			shape,
+			...servedOf(login)
+		} satisfies InstalledShape
+	})
 
 /** What a shape's plan (shapePlan) reads once its draft is installed as `installed`. */
 const shapeOf = (

@@ -67,7 +67,8 @@ export {
 	type StandingFault,
 	type StatementOrigin,
 	parseFolderName,
-	type ParsedFolderName
+	type ParsedFolderName,
+	crossingMigrationName
 } from "#compiler/deploy/render/folder.ts"
 export type { FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 export {
@@ -164,6 +165,7 @@ export { memberWire, roleWire } from "#compiler/live/member.ts"
 export { type UnservedMember, type UnservedReason } from "#compiler/served/unserved.ts"
 export { filledText } from "#compiler/sql/emit.ts"
 export { leadingTokens, lex, type Token } from "#compiler/sql/lexer.ts"
+export { databaseVariable } from "#compiler/sql/print.ts"
 export {
 	dataStepRecheckName,
 	identifierOf,
@@ -173,9 +175,11 @@ export {
 	liveSlotOf,
 	type InstalledRoleTooLong,
 	roleInSpace,
+	type RoleNaming,
 	type RoleSpace
 } from "#compiler/core/identity.ts"
 export {
+	type FormerSpace,
 	type InstallationNames,
 	resolveVariables,
 	type Variable,

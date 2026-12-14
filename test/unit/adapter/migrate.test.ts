@@ -44,7 +44,9 @@ import { failed, succeeded } from "#test/support/assert.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { draftFiles } from "#test/support/migrate/review.ts"
 import {
+	folderFiles,
 	holdsDatabaseWide,
+	textFiles,
 	type ControlFeature,
 	type FolderRecord,
 	gaps,
@@ -314,7 +316,8 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 								folders: Arr.map(sources, folderSource)
 							})
 						),
-						stemsInstallation
+						stemsInstallation,
+						{ kind: "unbound" }
 					)
 				).folders
 				const recordedFolders = [
@@ -367,7 +370,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 							}
 				/** The edit, resolved: the recorded file it edits, or the complete folder a file is added to. */
 				const recordedFiles = Arr.flatMap(recordedFolders, ({ folder, files }) =>
-					Arr.map(Arr.take(folder.files, files), (f) => ({
+					Arr.map(Arr.take(folderFiles(folder), files), (f) => ({
 						folder: folder.name,
 						file: f.name
 					}))
@@ -496,7 +499,8 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 				const parsed = succeeded(
 					filledTarget(
 						succeeded(committedTarget({ snapshot: known, folders: Arr.map(target, folderSource) })),
-						stemsInstallation
+						stemsInstallation,
+						{ kind: "unbound" }
 					)
 				)
 				const planned = planApply(parsed, state)
@@ -545,7 +549,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 						)
 						if (
 							partial !== undefined &&
-							holdsDatabaseWide(Arr.take(defined(ran[partial.index]).files, partial.recorded))
+							holdsDatabaseWide(Arr.take(textFiles(defined(ran[partial.index])), partial.recorded))
 						) {
 							k.note("a partial folder resumed under a redraft past a database-wide statement")
 						}

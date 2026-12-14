@@ -84,13 +84,18 @@ import {
 	stopped,
 	SurveyFailed,
 	type TargetReason,
-	TransactionFailed
+	TransactionFailed,
+	FormerRolesUnbound
 } from "#adapter/migrate/errors.ts"
 
+import { bindFormerRoles, type StatedFormerSpace } from "#adapter/migrate/former-roles.ts"
 import {
 	type CommittedTarget,
 	filledTarget,
+	formerFaults,
 	type ParsedFile,
+	type TargetFolder,
+	writtenStatement,
 	type ParsedFolder,
 	type ParsedTarget
 } from "#adapter/migrate/input.ts"
@@ -223,6 +228,7 @@ import {
 } from "#compiler/plan/migrate.ts"
 import type {
 	FolderLaws,
+	FormerSpace,
 	InstallationNames,
 	ProofStatements,
 	RecordedStanding
@@ -846,11 +852,22 @@ export interface Checked extends ParsedTarget {
 	readonly logins: ReadonlyArray<string>
 }
 
+/**
+ * A target bound with no former role bound (checkBoundTarget, FormerSpace `unbound`): what `grizzle drift` and a check
+ * that runs no folder read, a folder naming a former role kept as read (input.ts TargetFolder `former`).
+ */
 export const checkTarget = (
 	target: CommittedTarget,
 	installation: InstallationNames
 ): Result.Result<Checked, MigrateError<TargetReason>> =>
-	Result.flatMap(filledTarget(target, installation), (parsed) =>
+	checkBoundTarget(target, installation, { kind: "unbound" })
+
+const checkBoundTarget = (
+	target: CommittedTarget,
+	installation: InstallationNames,
+	former: FormerSpace
+): Result.Result<Checked, MigrateError<TargetReason>> =>
+	Result.flatMap(filledTarget(target, installation, former), (parsed) =>
 		Result.flatMap(statementsFor(parsed.key), (statements) =>
 			Result.flatMap(formerStatementsOf(parsed.key, formerRoot(parsed.key)), (former) =>
 				toResult(proofStatements(internalsSchema(parsed.key))).pipe(
@@ -893,13 +910,87 @@ const formerStatementsOf = (
 const formerRoot = (key: InstallationKey): string => key
 
 /**
+ * A committed folder as the drift check reads it (DriftFolder): a filled one's statements as they run; a former one's
+ * (input.ts TargetFolder `former`) as written, each variable spelled as the file spells it, since the check reads only
+ * the functions a statement defines, which no role variable names.
+ */
+const driftFolderOf = (folder: TargetFolder): DriftFolder => {
+	switch (folder.fill) {
+		case "filled":
+			return folder
+		case "former":
+			return {
+				name: folder.name,
+				files: Arr.map(folder.files, (file) => ({
+					name: file.name,
+					statements: Arr.map(file.statements, writtenStatement)
+				}))
+			}
+	}
+}
+
+/**
+ * The space each installation's former roles are bound under, by its key (FormerSpace): `bound` where its committed
+ * history's crossing renames roles the database holds (boundFormers), every other installation's `unbound`, which
+ * fills no former role and keeps a folder that names one as read (input.ts TargetFolder `former`).
+ */
+type Formers = ReadonlyMap<InstallationKey, FormerSpace>
+
+/** No installation's former roles bound: what a target is checked under before any session opens. */
+const noFormers: Formers = new Map()
+
+/** The space `formers` binds the former roles of the installation of key `key` under, `unbound` where none. */
+const formerOf = (formers: Formers, key: InstallationKey): FormerSpace =>
+	Option.getOrElse(Option.fromUndefinedOr(formers.get(key)), (): FormerSpace => ({ kind: "unbound" }))
+
+/** The former roles a committed target's folders name (input.ts formerFaults), each once. */
+const formerStems = (target: CommittedTarget): ReadonlyArray<string> =>
+	Arr.dedupe(
+		Arr.flatMap(target.folders, (folder) =>
+			Arr.flatMap(formerFaults(folder), (f) => (f.kind === "variable" ? [f.fault.name] : []))
+		)
+	)
+
+/**
+ * Each target's former roles bound on `session` (former-roles.ts bindFormerRoles) under the space `stated` adds to the
+ * connection's: a target whose folders name none binds nothing; one whose former roles the database holds under exactly
+ * one candidate is bound under it; one whose former roles it holds under none ran its crossing already, so they stay
+ * unbound, and a plan that would run a folder naming them is refused (plan.ts planApply); any other fault, a partial or
+ * an ambiguous holding, or a failed read, refuses the apply before any statement runs.
+ */
+const boundFormers = (
+	session: MigrationSession,
+	targets: ReadonlyArray<CommittedTarget>,
+	stated: StatedFormerSpace
+): Effect.Effect<Formers, MigrateError<FormerRolesUnbound>> =>
+	Effect.map(
+		Effect.forEach(targets, (target) => {
+			const stems = formerStems(target)
+			if (!Arr.isReadonlyArrayNonEmpty(stems)) {
+				return Effect.succeed([] as ReadonlyArray<readonly [InstallationKey, FormerSpace]>)
+			}
+			return bindFormerRoles(session, { key: target.key, stems, stated }).pipe(
+				Effect.map((bound): ReadonlyArray<readonly [InstallationKey, FormerSpace]> => [
+					[target.key, { kind: "bound", space: bound.space }]
+				]),
+				Effect.catchIf(
+					(e) => e.reason.fault.kind === "absent",
+					() => Effect.succeed([] as ReadonlyArray<readonly [InstallationKey, FormerSpace]>)
+				)
+			)
+		}),
+		(pairs) => new Map(Arr.flatten(pairs))
+	)
+
+/**
  * Every committed target bound to `installation` (checkTarget), in order: what migrate binds before it connects and
  * applies, and drift checks and judges by. Each was parsed once, offline (input.ts committedTarget), which no binding
  * repeats. A schema named twice is refused.
  */
 const checkTargets = (
 	targets: ReadonlyArray<CommittedTarget>,
-	installation: InstallationNames
+	installation: InstallationNames,
+	formers: Formers
 ): Result.Result<ReadonlyArray<Checked>, MigrateError<TargetReason>> =>
 	Result.gen(function* () {
 		const schemas = Arr.map(targets, (t) => t.key)
@@ -912,7 +1003,7 @@ const checkTargets = (
 		}
 		const checked: Array<Checked> = []
 		for (const t of targets) {
-			checked.push(yield* checkTarget(t, installation))
+			checked.push(yield* checkBoundTarget(t, installation, formerOf(formers, t.key)))
 		}
 		return checked
 	})
@@ -2570,7 +2661,7 @@ const readDrift = Effect.fn("readDrift")(function* (
 	const { verdict, alone } = yield* driftAlongside(
 		session,
 		snapshot,
-		folders,
+		Arr.map(folders, driftFolderOf),
 		[...ledgerRows, ...proofRows],
 		held
 	)
@@ -2724,6 +2815,13 @@ const recordProofs = (
 }
 
 /**
+ * The former space a session's own apply states: none beyond the session's connection (StatedFormerSpace `unstated`),
+ * whose space is then the one candidate its former roles are bound under: a session is one installation's, under the
+ * one role space its connection names, so a crossing it runs renames roles that stand under that space.
+ */
+const sessionFormerSpace: StatedFormerSpace = { kind: "unstated" }
+
+/**
  * Applies every committed target on a session: binds every target (checkTargets) to the session's installation before
  * a statement is sent, then applies them (applyChecked). A refusal of any schema's binding runs no statement of any
  * folder.
@@ -2733,7 +2831,8 @@ export const applyOnSession = Effect.fn("applyOnSession")(function* (
 	targets: ReadonlyArray<CommittedTarget>,
 	lockWait: LockWait
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
-	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation))
+	const formers = yield* boundFormers(session, targets, sessionFormerSpace)
+	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation, formers))
 	return yield* applyChecked(session, checked, lockWait)
 }, Effect.scoped)
 
@@ -2743,7 +2842,8 @@ export const planOnSession = Effect.fn("planOnSession")(function* (
 	session: MigrationSession,
 	targets: ReadonlyArray<CommittedTarget>
 ): Effect.fn.Return<ReadonlyArray<SchemaVerdict>, MigrateError<ApplyReason>> {
-	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation))
+	const formers = yield* boundFormers(session, targets, sessionFormerSpace)
+	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation, formers))
 	return yield* planChecked(session, checked)
 })
 
@@ -2755,7 +2855,7 @@ export const driftOnSession = Effect.fn("driftOnSession")(function* (
 	session: MigrationSession,
 	targets: ReadonlyArray<CommittedTarget>
 ): Effect.fn.Return<void, MigrateError<DriftReason>> {
-	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation))
+	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation, noFormers))
 	return yield* driftChecked(session, checked)
 })
 
@@ -2876,6 +2976,15 @@ export interface MigrationInput {
 }
 
 /**
+ * What `grizzle migrate` and `grizzle plan` take (MigrationInput), and the space the operator states a crossing's
+ * former roles stand under (`--former-role-prefix`, former-roles.ts StatedFormerSpace), which boundFormers adds to the
+ * connection's own.
+ */
+export interface ApplyInput extends MigrationInput {
+	readonly formerRoles: StatedFormerSpace
+}
+
+/**
  * Binds every target to the connection's installation (checkTargets), then connects as the migration identity and
  * runs `run` over the session and the bound targets: a target refused is refused before any connection is opened.
  */
@@ -2888,9 +2997,35 @@ const withCheckedSession = <A, R extends MigrateReason>(
 ): Effect.Effect<A, MigrateError<R | TargetReason | ConnectRefused>, Scope.Scope> =>
 	Effect.gen(function* () {
 		const checked = yield* Effect.fromResult(
-			checkTargets(input.targets, connectionInstallation(input.connection))
+			checkTargets(input.targets, connectionInstallation(input.connection), noFormers)
 		)
 		const session = yield* openMigrationSession(input.connection)
+		return yield* run(session, checked)
+	})
+
+/**
+ * As withCheckedSession, each target checked offline first, so a target refused is refused before any session opens;
+ * then, once the session is open, each target's former roles bound (boundFormers, under the space `stated` adds) and
+ * the targets checked again under them, which `run` takes: what `grizzle migrate` and `grizzle plan` run a crossing's
+ * folders by.
+ */
+const withBoundSession = <A, R extends MigrateReason>(
+	input: ApplyInput,
+	run: (
+		session: MigrationSession,
+		checked: ReadonlyArray<Checked>
+	) => Effect.Effect<A, MigrateError<R>, Scope.Scope>
+): Effect.Effect<
+	A,
+	MigrateError<R | TargetReason | ConnectRefused | FormerRolesUnbound>,
+	Scope.Scope
+> =>
+	Effect.gen(function* () {
+		const installation = connectionInstallation(input.connection)
+		yield* Effect.fromResult(checkTargets(input.targets, installation, noFormers))
+		const session = yield* openMigrationSession(input.connection)
+		const formers = yield* boundFormers(session, input.targets, input.formerRoles)
+		const checked = yield* Effect.fromResult(checkTargets(input.targets, installation, formers))
 		return yield* run(session, checked)
 	})
 
@@ -2907,17 +3042,17 @@ export const checkDriftOf = Effect.fn("checkDriftOf")(function* (
 /** `grizzle plan`: binds every target, then connects as the migration identity and states each one's apply before
  * anything runs (planChecked), applying nothing. */
 export const planMigrations = Effect.fn("planMigrations")(function* (
-	input: MigrationInput
+	input: ApplyInput
 ): Effect.fn.Return<ReadonlyArray<SchemaVerdict>, MigrateError<ApplyReason>, Scope.Scope> {
-	return yield* withCheckedSession(input, planChecked)
+	return yield* withBoundSession(input, planChecked)
 }, Effect.scoped)
 
 /** `grizzle migrate`: binds every target, then connects as the migration identity and applies every target. */
 export const applyMigrations = Effect.fn("applyMigrations")(function* (
-	input: MigrationInput,
+	input: ApplyInput,
 	lockWait: LockWait
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
-	return yield* withCheckedSession(input, (session, checked) =>
+	return yield* withBoundSession(input, (session, checked) =>
 		applyChecked(session, checked, lockWait)
 	)
 }, Effect.scoped)

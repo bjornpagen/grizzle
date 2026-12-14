@@ -210,18 +210,20 @@ const appliedMigration = (
 /**
  * `grizzle plan` over `deployment`'s installation of key `key`: its committed files checked (checkedMigration), then each
  * schema's apply stated before anything runs (adapter/migrate/apply.ts planMigrations), its ledger read and its folders
- * planned and classed, no apply lock taken and nothing written.
+ * planned and classed, a crossing's former roles bound under the space `formerRoles` states as migrate binds them, no
+ * apply lock taken and nothing written.
  */
 export const plan = (
 	deployment: Deployment,
-	key: InstallationKey
+	key: InstallationKey,
+	formerRoles: StatedFormerSpace
 ): Effect.Effect<
 	ReadonlyArray<SchemaVerdict>,
 	DeploymentError<ApplyReason>,
 	FileSystem.FileSystem | Path.Path
 > =>
 	Effect.flatMap(checkedMigration(deployment, key), (checked) =>
-		planMigrations({ connection: checked.connection, targets: checked.targets })
+		planMigrations({ connection: checked.connection, targets: checked.targets, formerRoles })
 	)
 
 /** Each schema's verdict line (deploy/ledger/compat.ts runVerdictText), one a schema, whatever its apply's shape. */
@@ -443,7 +445,7 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 			return ran(exitCodes.ok, names(chosen), [])
 		case "plan": {
 			const planned = yield* Effect.forEach(keys, (key) =>
-				Effect.catchTag(plan(config, key), "MigrateError", (error) =>
+				Effect.catchTag(plan(config, key, command.formerRoles), "MigrateError", (error) =>
 					refused(new PlanStopped({ error, outcome: "nothingApplied" }))
 				)
 			)

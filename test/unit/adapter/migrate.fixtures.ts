@@ -1242,7 +1242,7 @@ export const recordedOf = (
 	source: metaSource(folder.meta),
 	target: metaTarget(folder.meta),
 	meta: folder.metaDigest,
-	completed: Arr.map(Arr.take(folder.files, files), (f) => ({
+	completed: Arr.map(Arr.take(folderFiles(folder), files), (f) => ({
 		ordinal: f.ordinal,
 		file: f.name,
 		digest: f.digest
@@ -1338,3 +1338,14 @@ export type PlanFeature =
 	| "nothing to run"
 	| "a partial folder's completed file edited"
 	| `refused ${Extract<PlanVerdict, { readonly kind: "refused" }>["reason"]}`
+
+/** A committed folder's files as an edit or a ledger row reads them, its statements filled or as read alike: their names,
+ * ordinals and digests. */
+export const folderFiles = (folder: {
+	readonly files: ReadonlyArray<{ readonly name: string; readonly ordinal: number; readonly digest: string }>
+}): ReadonlyArray<{ readonly name: string; readonly ordinal: number; readonly digest: string }> => folder.files
+
+/** A committed folder's files by their texts, its statements filled or as read alike. */
+export const textFiles = (folder: {
+	readonly files: ReadonlyArray<{ readonly text: TextChunks }>
+}): ReadonlyArray<{ readonly text: TextChunks }> => folder.files

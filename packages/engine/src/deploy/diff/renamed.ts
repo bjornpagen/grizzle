@@ -220,30 +220,56 @@ export const renamedInPlace = (
 	}
 }
 
+/** An object a statement drops: its kind, its graph identity, its printed name, and its name in its schema (`bare`). */
+interface Dropped {
+	readonly object: CrossingObject
+	readonly ident: string
+	readonly name: string
+	readonly bare: string
+}
+
+/** The object of a kind a crossing carries by name that `s` creates, by its kind and its name in its schema. */
+const createdBy = (s: SqlStatement): { readonly object: CrossingObject; readonly bare: string } | undefined => {
+	switch (s.kind) {
+		case "createSchema":
+			return { object: "schema", bare: s.name }
+		case "createRole":
+			return { object: "role", bare: s.name }
+		case "createTable":
+			return { object: "table", bare: s.table.name }
+		case "createView":
+			return { object: "view", bare: s.name.name }
+		default:
+			return undefined
+	}
+}
+
 /** The object `s` drops, where it drops a schema, a table, a view or a role (CrossingObject): its kind, its graph
  * identity (physical/obligations/graph.ts) and its printed name. */
 const droppedBy = (
 	s: SqlStatement
-): { readonly object: CrossingObject; readonly ident: string; readonly name: string } | undefined => {
+): Dropped | undefined => {
 	if (s.kind !== "drop") {
 		return undefined
 	}
 	switch (s.object) {
 		case "SCHEMA":
-			return { object: "schema", ident: namedIdent("schema", s.name), name: s.name }
+			return { object: "schema", ident: namedIdent("schema", s.name), name: s.name, bare: s.name }
 		case "ROLE":
-			return { object: "role", ident: namedIdent("role", s.name), name: s.name }
+			return { object: "role", ident: namedIdent("role", s.name), name: s.name, bare: s.name }
 		case "TABLE":
 			return {
 				object: "table",
 				ident: qualifiedIdent("table", s.name.schema, s.name.name),
-				name: `${s.name.schema}.${s.name.name}`
+				name: `${s.name.schema}.${s.name.name}`,
+				bare: s.name.name
 			}
 		case "VIEW":
 			return {
 				object: "view",
 				ident: qualifiedIdent("view", s.name.schema, s.name.name),
-				name: `${s.name.schema}.${s.name.name}`
+				name: `${s.name.schema}.${s.name.name}`,
+				bare: s.name.name
 			}
 		case "DOMAIN":
 		case "TYPE":
@@ -291,19 +317,27 @@ export const refuseRecreation = (
 ): Result.Result<void, CompileError> => {
 	const first = (
 		statements: ReadonlyArray<SqlStatement>,
+		after: ReadonlyArray<SqlStatement>,
 		record: InstallationState,
 		allowed: ReadonlySet<string>
 	): Result.Result<void, CompileError> => {
 		const held = stateHolders(record)
-		for (const s of statements) {
+		for (const [i, s] of statements.entries()) {
 			const d = droppedBy(s)
 			if (d !== undefined && held.has(d.ident) && !allowed.has(d.ident)) {
-				return Result.err(crossingRecreates(at, d.object, d.name))
+				/** Recreated where a statement after the drop creates an object of its kind and name, in any schema (a
+				 * level's table moved as a drop and a create); retired where none does, the target holding nothing to
+				 * carry it to. */
+				const again = [...statements.slice(i + 1), ...after].some((later) => {
+					const c = createdBy(later)
+					return c !== undefined && c.object === d.object && c.bare === d.bare
+				})
+				return Result.err(crossingRecreates(at, d.object, d.name, again ? "recreated" : "retired"))
 			}
 		}
 		return Result.ok(undefined)
 	}
-	return Result.flatMap(first(crossing, original, new Set()), () =>
-		first(next, crossed, declaredDropIdents(crossed, declarations))
+	return Result.flatMap(first(crossing, next, original, new Set()), () =>
+		first(next, [], crossed, declaredDropIdents(crossed, declarations))
 	)
 }

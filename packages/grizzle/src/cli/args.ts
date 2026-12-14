@@ -102,7 +102,7 @@ export type CompileCommand =
  */
 export type DeployCommand =
 	| {
-			readonly kind: Exclude<CommandName, CompileCommand["kind"] | "migrate">
+			readonly kind: Exclude<CommandName, CompileCommand["kind"] | "migrate" | "plan">
 			/** `--installation`: the committed installation it names by its key, or every one (InstallationChoice). */
 			readonly installation: InstallationChoice
 	  }
@@ -114,6 +114,15 @@ export type DeployCommand =
 			/**
 			 * `--former-role-prefix <prefix>`: the role space the crossing's former roles stand under, stated, or
 			 * unstated where it is not given (adapter/migrate/former-roles.ts StatedFormerSpace), never a default.
+			 */
+			readonly formerRoles: StatedFormerSpace
+	  }
+	| {
+			readonly kind: "plan"
+			readonly installation: InstallationChoice
+			/**
+			 * `--former-role-prefix <prefix>`: the space the crossing's former roles stand under, as migrate takes it, so
+			 * plan binds exactly the roles the crossing migrate runs would bind.
 			 */
 			readonly formerRoles: StatedFormerSpace
 	  }
@@ -380,7 +389,7 @@ const parseCheck = (rest: ReadonlyArray<string>): Result.Result<CommandLine, Cli
 
 /** A command over the committed files alone, which takes `--installation` alone (errors.ts commandFlags). */
 const parseDeploy = (
-	command: Exclude<DeployCommand["kind"], "migrate">,
+	command: Exclude<DeployCommand["kind"], "migrate" | "plan">,
 	rest: ReadonlyArray<string>
 ): Result.Result<CommandLine, CliError> =>
 	Result.map(scan(command, rest), (scanned): CommandLine => ({
@@ -408,6 +417,16 @@ const formerRolesOf = (scanned: Scanned): Result.Result<StatedFormerSpace, CliEr
 				onFailure: (fault) => malformed({ kind: "badFormerRolePrefix", value, fault })
 			})
 	})
+
+/** `grizzle plan`'s arguments: a deploy command's, and its `--former-role-prefix` where given (formerRolesOf). */
+const parsePlan = (rest: ReadonlyArray<string>): Result.Result<CommandLine, CliError> =>
+	Result.flatMap(scan("plan", rest), (scanned) =>
+		Result.map(formerRolesOf(scanned), (formerRoles): CommandLine => ({
+			kind: "deploy",
+			config: scanned.config,
+			command: { kind: "plan", installation: installationChoice(scanned), formerRoles }
+		}))
+	)
 
 /**
  * `grizzle migrate`'s arguments: a deploy command's, its required `--lock-wait`, whole seconds (LockWait), and its
@@ -440,7 +459,7 @@ const parsers: {
 	generate: (rest) => parseDrafting("generate", rest),
 	"draft-key": (rest) => parseDrafting("draft-key", rest),
 	check: parseCheck,
-	plan: (rest) => parseDeploy("plan", rest),
+	plan: parsePlan,
 	migrate: parseMigrate,
 	drift: (rest) => parseDeploy("drift", rest),
 	"vacuum-analyze": (rest) => parseDeploy("vacuum-analyze", rest),

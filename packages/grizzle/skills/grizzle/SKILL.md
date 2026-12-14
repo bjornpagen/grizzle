@@ -317,8 +317,8 @@ Commands: `grizzle generate <config> [--name <name>] [--installation <key>] [--r
 [--writes <Relation>(<field>, ...)]...`,
 `grizzle generate <config> --custom --name <name> [--installation <key>]`, `grizzle draft-key <config> [generate's flags]`
 (the key of the draft generate makes with those flags: the SHA-256 of every input it reads, which a cache of its
-output keys by; CONTRIBUTING "Drafts and their key"), `grizzle check <config>`, `grizzle plan <config>` (one line a schema, COMPATIBLE or BREAKING, before
-anything is applied; exit 3 on BREAKING), `grizzle migrate
+output keys by; CONTRIBUTING "Drafts and their key"), `grizzle check <config>`, `grizzle plan <config> [--former-role-prefix <prefix>]` (one line a schema, COMPATIBLE or BREAKING,
+before anything is applied, a crossing's former roles bound as migrate binds them; exit 3 on BREAKING), `grizzle migrate
 <config> --lock-wait <seconds> [--former-role-prefix <prefix>]` (the prefix the roles a crossing renames stand under,
 where it is not the connection's), `grizzle drift <config>`, `grizzle vacuum-analyze <config>` (VACUUMs and ANALYZEs every table of the installation, an
 immutable relation's rows frozen, once a load's rows have committed), `grizzle reindex <config>` (rebuilds every index of

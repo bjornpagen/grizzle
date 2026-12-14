@@ -3,11 +3,19 @@ import {
 	type AppliedEdit,
 	AppliedEdited,
 	FolderRefused,
+	InputRefused,
 	type MigrateError,
 	SnapshotUnreached,
 	stopped
 } from "#adapter/migrate/errors.ts"
-import type { ParsedFile, ParsedFolder, ParsedTarget } from "#adapter/migrate/input.ts"
+import type {
+	FileOf,
+	FolderOf,
+	ParsedFile,
+	ParsedFolder,
+	ParsedTarget,
+	TargetFolder
+} from "#adapter/migrate/input.ts"
 import type { InstallationKey, SchemaFingerprint } from "#compiler/plan/common.ts"
 import { decideFolder, metaSource, metaTarget } from "#compiler/plan/migrate.ts"
 import type { CompleteFolder, LedgerState, PartialFolder } from "#compiler/plan/serve.ts"
@@ -46,7 +54,7 @@ export interface ApplyPlan {
  * The state once a folder that runs, new or the partial one resumed, completed: the folder decideFolder applies is
  * never a complete one.
  */
-const advance = (state: LedgerState, folder: ParsedFolder): LedgerState => {
+const advance = <S>(state: LedgerState, folder: FolderOf<S>): LedgerState => {
 	const done: CompleteFolder = {
 		kind: "complete",
 		folder: folder.name,
@@ -63,6 +71,9 @@ const advance = (state: LedgerState, folder: ParsedFolder): LedgerState => {
 	return { kind: "complete", latest: metaTarget(folder.meta), complete: [...state.complete, done] }
 }
 
+/** What the edit check reads of a committed file, whatever its statements are held as: its name, ordinal and digest. */
+type FolderFile = Pick<FileOf<unknown>, "name" | "ordinal" | "digest">
+
 /** The applied files of the recorded folders whose texts are no longer the ones that ran. */
 const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<AppliedEdit> => {
 	/**
@@ -71,15 +82,17 @@ const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<A
 	 */
 	const editsOf = (
 		recorded: CompleteFolder | PartialFolder,
-		beyond: (folder: ParsedFolder) => ReadonlyArray<AppliedEdit>
+		beyond: (folder: TargetFolder) => ReadonlyArray<AppliedEdit>
 	): ReadonlyArray<AppliedEdit> => {
 		const found = Arr.findFirst(target.folders, (f) => f.name === recorded.folder)
 		if (Option.isNone(found)) {
 			return [{ folder: recorded.folder, file: "meta.json", kind: "missing" }]
 		}
 		const folder = found.value
+		/** The folder's files by what an edit reads of them, its statements filled or as read alike. */
+		const files: ReadonlyArray<FolderFile> = folder.files
 		const rows = Arr.flatMap(recorded.completed, (row): ReadonlyArray<AppliedEdit> => {
-			const file = Arr.findFirst(folder.files, (f) => f.ordinal === row.ordinal)
+			const file = Arr.findFirst(files, (f) => f.ordinal === row.ordinal)
 			if (Option.isNone(file) || file.value.name !== row.file) {
 				return [{ folder: folder.name, file: row.file, kind: "missing" }]
 			}
@@ -95,14 +108,15 @@ const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<A
 	 */
 	const completeEdits =
 		(recorded: CompleteFolder) =>
-		(folder: ParsedFolder): ReadonlyArray<AppliedEdit> => {
+		(folder: TargetFolder): ReadonlyArray<AppliedEdit> => {
+			const files: ReadonlyArray<FolderFile> = folder.files
 			const meta: ReadonlyArray<AppliedEdit> =
 				recorded.meta === folder.metaDigest
 					? []
 					: [{ folder: folder.name, file: "meta.json", kind: "edited" }]
 			return [
 				...meta,
-				...Arr.flatMap(folder.files, (f): ReadonlyArray<AppliedEdit> =>
+				...Arr.flatMap(files, (f): ReadonlyArray<AppliedEdit> =>
 					Arr.some(recorded.completed, (r) => r.ordinal === f.ordinal && r.file === f.name)
 						? []
 						: [{ folder: folder.name, file: f.name, kind: "added" }]
@@ -145,7 +159,10 @@ const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<A
 export const planApply = (
 	target: ParsedTarget,
 	state: LedgerState
-): Result.Result<ApplyPlan, MigrateError<AppliedEdited | FolderRefused | SnapshotUnreached>> => {
+): Result.Result<
+	ApplyPlan,
+	MigrateError<AppliedEdited | FolderRefused | InputRefused | SnapshotUnreached>
+> => {
 	const key = target.key
 	const edits = appliedEdits(target, state)
 	if (Arr.isReadonlyArrayNonEmpty(edits)) {
@@ -153,8 +170,15 @@ export const planApply = (
 	}
 	const runs: Array<FolderRun> = []
 	let at = state
-	for (const folder of target.folders) {
-		const decision = decideFolder(at, folder)
+	for (const bound of target.folders) {
+		const decision = decideFolder(at, bound)
+		if (decision.kind === "applied") {
+			continue
+		}
+		if (bound.fill === "former") {
+			return new InputRefused({ key, faults: bound.faults }).pipe(stopped, Result.fail)
+		}
+		const folder: ParsedFolder = bound
 		/** The folder's files of the ordinals a resume runs. */
 		const filesOf = (run: ReadonlyArray<number>): ReadonlyArray<ParsedFile> => {
 			const ordinals = new Set(run)
@@ -166,8 +190,6 @@ export const planApply = (
 					stopped,
 					Result.fail
 				)
-			case "applied":
-				continue
 			case "start":
 				runs.push({ kind: "start", folder })
 				break

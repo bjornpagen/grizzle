@@ -44,7 +44,12 @@ import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { claimsEntryName, sessionSealName } from "#compiler/physical/ddl/session.ts"
 import { advisoryKey } from "#compiler/sql/catalog.ts"
-import { InitializedCluster, lentPlace, lentVariable } from "#test/support/cluster.ts"
+import {
+	InitializedCluster,
+	lentPlace,
+	lentVariable,
+	type TlsMember
+} from "#test/support/cluster.ts"
 import { pgCluster, pgPin } from "#test/support/env.ts"
 import {
 	type ClientBackend,
@@ -1995,6 +2000,15 @@ export class Substrate extends Context.Service<Substrate, SubstrateShape>()(
 	static readonly isolatedLayer = Layer.effect(Substrate, makeIsolatedSubstrate).pipe(
 		Layer.provide(Layer.mergeAll(nodeSpawner, InitializedCluster.layer))
 	)
+	/**
+	 * A fresh database of its own on `member`, a cluster no run's family holds (test/support/schedules/own-cluster.ts):
+	 * for a case whose server settings are its subject, such as the lock table a borrow's budget reads
+	 * (max_locks_per_transaction, a server-start setting no session sets).
+	 */
+	static readonly memberLayer = (member: TlsMember) =>
+		Layer.effect(Substrate, makeIsolatedSubstrate).pipe(
+			Layer.provide(Layer.mergeAll(nodeSpawner, Layer.succeed(InitializedCluster, member)))
+		)
 	/**
 	 * A child process's substrate in the place the case that runs it lent it (makeLentSubstrate, shared.ts lend): it draws
 	 * from the permits the case set aside of its worker's budget and works in the case's own database.

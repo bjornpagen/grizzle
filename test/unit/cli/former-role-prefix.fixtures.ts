@@ -1,18 +1,27 @@
 import { assert } from "@bjornpagen/testing/assert"
-import { characterOf, constant, type Gen, int, string, weighted } from "@bjornpagen/testing/gen"
+import {
+	characterOf,
+	constant,
+	element,
+	type Gen,
+	int,
+	string,
+	weighted
+} from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Effect, Option, Result, String as Str } from "effect"
 import { parseArgs } from "#cli/args.ts"
 import { maxRolePrefixBytes } from "#compiler/core/identity.ts"
 
-/** A drawn `grizzle migrate` line: the `--former-role-prefix` it gives, or none. */
+/** A drawn `grizzle migrate` or `grizzle plan` line: the command, and the `--former-role-prefix` it gives, or none. */
 export interface FormerLine {
+	readonly command: "migrate" | "plan"
 	readonly prefix: Option.Option<string>
 }
 
 /** What the line states the former roles' space as: unstated, stated, or refused at the flag. */
-export type FormerFeature = "unstated" | "stated" | "refused"
+export type FormerFeature = "unstated" | "stated" | "refused" | "a plan line stated"
 
 /**
  * A prefix's text: short, of lowercase letters, digits, `_`, an uppercase letter and the letters of `pg`; or one letter
@@ -23,11 +32,19 @@ const prefixGen: Gen<string> = weighted([
 	[1, (source) => Str.repeat(source.draw(int(maxRolePrefixBytes - 1, maxRolePrefixBytes + 1)))("a")]
 ])
 
-/** A migrate line with or without `--former-role-prefix`. */
-export const formerLineGen: Gen<FormerLine> = weighted([
-	[1, constant<FormerLine>({ prefix: Option.none() })],
-	[3, (source) => ({ prefix: Option.some(source.draw(prefixGen)) })]
-])
+/** The commands that take `--former-role-prefix`, each binding a crossing's former roles. */
+const commandGen = element(["migrate", "plan"] as const)
+
+/** A migrate or plan line with or without `--former-role-prefix`. */
+export const formerLineGen: Gen<FormerLine> = (source) => ({
+	command: source.draw(commandGen),
+	prefix: source.draw(
+		weighted<Option.Option<string>>([
+			[1, constant(Option.none())],
+			[3, (inner) => Option.some(inner.draw(prefixGen))]
+		])
+	)
+})
 
 /**
  * The role prefix rule as the specification states it, sharing no code with the parser: words of lowercase ASCII
@@ -48,10 +65,9 @@ const isRolePrefix = (text: string): boolean =>
 export const formerLineCase = (line: FormerLine, c: Case<FormerFeature>) =>
 	Effect.sync(() => {
 		const argv = [
-			"migrate",
+			line.command,
 			"grizzle.config.ts",
-			"--lock-wait",
-			"5",
+			...(line.command === "migrate" ? ["--lock-wait", "5"] : []),
 			...Option.match(line.prefix, {
 				onNone: () => [],
 				onSome: (p) => ["--former-role-prefix", p]
@@ -62,12 +78,13 @@ export const formerLineCase = (line: FormerLine, c: Case<FormerFeature>) =>
 		const stated: unknown =
 			Result.isSuccess(parsed) &&
 			parsed.success.kind === "deploy" &&
-			parsed.success.command.kind === "migrate"
+			parsed.success.command.kind === line.command &&
+			(parsed.success.command.kind === "migrate" || parsed.success.command.kind === "plan")
 				? parsed.success.command.formerRoles
 				: undefined
 		Option.match(line.prefix, {
 			onNone: () => {
-				assert.ok(Result.isSuccess(parsed), "a migrate line without the flag parses")
+				assert.ok(Result.isSuccess(parsed), `a ${line.command} line without the flag parses`)
 				assert.deepEqual(stated, { kind: "unstated" })
 				c.note("unstated")
 			},
@@ -76,6 +93,9 @@ export const formerLineCase = (line: FormerLine, c: Case<FormerFeature>) =>
 					assert.ok(Result.isSuccess(parsed), `--former-role-prefix ${prefix} parses`)
 					assert.deepEqual(stated, { kind: "stated", space: { kind: "prefixed", prefix } })
 					c.note("stated")
+					if (line.command === "plan") {
+						c.note("a plan line stated")
+					}
 				} else {
 					assert.ok(Result.isFailure(parsed), `--former-role-prefix ${prefix} is refused`)
 					const refusal = parsed.failure.reason
