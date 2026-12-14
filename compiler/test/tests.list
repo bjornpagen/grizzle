@@ -16,6 +16,7 @@ ddl/test/grizzle-ddl-acl.ipkg run
 ddl/test/grizzle-ddl-admin.ipkg run
 ddl/test/grizzle-ddl-test.ipkg run
 ddl/test/grizzle-ddl-tuple.ipkg built
+ir/test/grizzle-catalogue-test.ipkg run
 ir/test/grizzle-check-test.ipkg run
 ir/test/grizzle-ir-test.ipkg run
 ir/test/grizzle-logical-test.ipkg run
