@@ -1006,8 +1006,9 @@ refusalDoc (PublishedDomainChanged r p rel a) =
     <+> ", which the publication does not hold at that domain; repair the read, or the publication, in one plan"
 refusalDoc (PublishedDefinitionChanged r p rel old now) =
   qual rel <+> " pinned at " <+> quoted (digestHex old) <+> "; " <+> Quote (QSchema p) <+> " publishes " <+> quoted (digestHex now)
-    <+> ": re-pin " <+> Quote (QSchema r) <+> "'s import to it, as " <+> Quote (QSchema p)
-    <+> "'s publications file states it, once its heading and key read as the consumer needs"
+    <+> ": once its heading and key read as " <+> Quote (QSchema r) <+> " needs, set " <+> Quote (QSchema r)
+    <+> "'s import of it to definition: " <+> Shown (digestHex now) <+> ", then generate again, which writes it to "
+    <+> EngineText ("publications/" ++ p.schemaText ++ ".json")
 refusalDoc (PublishedKeyUnused r p rel) =
   "the installation " <+> quoted r <+> " binds attributes of " <+> qual rel <+> " published by " <+> quoted p
     <+> " that are no key of the publication; bind a key it publishes"

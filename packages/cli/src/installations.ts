@@ -290,6 +290,15 @@ const nodeLine = (project: Project, root: string, at: Location, r: EngineRefusal
 		: `${project.configFile} ${r.code} ${r.message} (at ${root}: ${at.path})`
 
 /**
+ * A refusal as this command line presents it: GZ1110's fix ends in the exact command that refreshes the publisher's
+ * pin file, `grizzle generate` of the configuration this run read (the engine never learns its path).
+ */
+const presented = (project: Project, r: EngineRefusal): EngineRefusal =>
+	r.code === "GZ1110"
+		? { ...r, message: `${r.message}: grizzle generate ${project.configFile}` }
+		: r
+
+/**
  * The diagnostic lines of a refused answer, each at its location; `argumentAt` names the argument an authorization path
  * came from (none for a request that carries no authorization). A refusal naming nothing of the request is the
  * engine's fault.
@@ -302,7 +311,8 @@ export const refusedLines = (
 ): Effect.Effect<never, CliError> =>
 	Effect.gen(function* () {
 		const locators = new Map(Arr.map(installations, (i) => [i.root, locator(i.input)] as const))
-		const lineOf = (r: EngineRefusal): Effect.Effect<string, CliError> => {
+		const lineOf = (refusal: EngineRefusal): Effect.Effect<string, CliError> => {
+			const r = presented(project, refusal)
 			const at = r.at
 			switch (at.kind) {
 				case "node": {

@@ -380,6 +380,17 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				`GZ1110 names the stale pin and the one definition Pbx publishes now: ${Arr.join(repinned.lines, "; ")}`
 			)
 			const current = named[0] ?? ""
+			assert.ok(
+				Arr.some(
+					repinned.lines,
+					(line) =>
+						Str.includes(`definition: "${current}"`)(line) &&
+						Str.includes("writes it to publications/Pbx.json: grizzle generate grizzle.config.ts")(
+							line
+						)
+				),
+				`GZ1110 states the definition to set and the exact command that refreshes the pin: ${Arr.join(repinned.lines, "; ")}`
+			)
 			yield* fs.writeFileString(
 				`${dir}/consumer.schema.ts`,
 				Str.replace(pinned, current)(yield* fs.readFileString(`${dir}/consumer.schema.ts`))

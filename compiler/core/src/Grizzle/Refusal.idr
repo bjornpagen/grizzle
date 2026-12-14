@@ -1201,8 +1201,9 @@ data RefusalKind : Type where
   PublishedDomainChanged : (reader : String) -> (publisher : String) -> (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| An import pinned to a publication definition its publisher no longer has: the reader's and the publisher's roots,
   ||| the publication, the pin the import states and the definition's digest now, so the message names its own fix (the
-  ||| author re-pins it; never rebound silently). The machine channel for the pin is the publisher's
-  ||| publications/<root>.json, which its own generate writes.
+  ||| author sets the import's definition to the current digest and runs grizzle generate again; never rebound
+  ||| silently). That generate, of the one project holding the publisher and every importer it names, writes the
+  ||| publisher's publications/<root>.json once it succeeds.
   PublishedDefinitionChanged : (reader : SchemaName) -> (publisher : SchemaName) -> (publication : QualName)
                             -> (pinned : Digest) -> (current : Digest) -> RefusalKind
   ||| A read binding attributes that are no key of the publication.
