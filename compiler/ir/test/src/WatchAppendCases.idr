@@ -16,8 +16,7 @@ import Grizzle.Watch.Append
 %default total
 
 namesOf : AppendNames
-namesOf = MkAppendNames (spell (SubplanName 90)) (spell (SubplanName 91)) (spell (LowerAlias 90)) (spell (LowerAlias 91))
-            (spell (LowerAlias 92)) (spell (LowerAlias 93)) (\n => spell (FenceColumn (cast n)))
+namesOf = appendNamesFrom 90
 
 src : SelectStmt
 src = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectExpr (EParam 0) DerivedLabel ::: [SelectExpr (EParam 1) DerivedLabel]) [] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock

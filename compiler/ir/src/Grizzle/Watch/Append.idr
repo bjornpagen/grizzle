@@ -36,6 +36,16 @@ record AppendNames where
   newRow : SqlIdent
   label : Nat -> SqlIdent
 
+||| The names an append takes from a statement's first free number `base` (Plan.Rel's nextFree past the write's own
+||| target alias): its two CTEs `q_base`, `q_(base+1)`, its four aliases `l_base`..`l_(base+3)` (the planner never
+||| spells that class) and its labels `c_i`, read only qualified by `rows`.
+export
+appendNamesFrom : Bits32 -> AppendNames
+appendNamesFrom base =
+  MkAppendNames (spell (SubplanName base)) (spell (SubplanName (base + 1))) (spell (LowerAlias base))
+    (spell (LowerAlias (base + 1))) (spell (LowerAlias (base + 2))) (spell (LowerAlias (base + 3)))
+    (\i => spell (FenceColumn (cast i)))
+
 ||| A write as its lowering builds it, before it returns anything: the statement's own CTEs and clauses, and what its
 ||| program reads back, each item an expression (an UPDATE's over `oldRow`/`newRow`, an INSERT's or DELETE's over
 ||| the target's alias). A write's RETURNING is these items alone: no `*`, so each keeps its position.

@@ -20,6 +20,9 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Check.Watch
+import Grizzle.Name
+import Grizzle.Sql.Print
+import Grizzle.Watch.Tables
 import WatchAppendCases
 
 %default total
@@ -196,6 +199,24 @@ bothWatched text = case decodeInputBytes (bytesFromUtf8 text) of
     Refused rs => "the installation refused: " ++ joinBy " " (map refusalCode (neToList rs))
     Internal (MkIce m) => "internal: " ++ m
 
+||| The change tables of the two watches, in the root `Web`: each named in the internals schema, its route columns
+||| and its index.
+tablesWatched : String -> String
+tablesWatched text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web") of
+  (Decoded i, IsUserName root) => case checkInstallation i of
+    Done c => let ps = logicalPrograms (installationLogical c) in
+      case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
+        (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
+                                    checkedWatch (installationSchema c) (volatilityOf i) "copies" b) of
+          (Done wa, Done wb) => case changeTablesOf root (watchedRelations [wa, wb]) of
+            Done ts => joinBy "; " (map (\t => printQual t.table ++ "(" ++ joinBy ", " (printIdent t.xidColumn :: map (\c => printIdent c.name) t.route)
+                                              ++ ") index " ++ printIdent t.xidIndex) ts)
+            _ => "a change table unnamed"
+          _ => "a watch refused"
+        _ => "a read missing"
+    _ => "the installation refused"
+  _ => "the description or the root name"
+
 covering
 main : IO ()
 main = do
@@ -221,7 +242,9 @@ main = do
         , ("a watch of a read calling an immutable function (built here: no description builds one yet) reads no relation",
             callWatched "immutable" text, "closed rows only | watched: ")
         , ("a watch of a read calling a stable function (built here) is refused GZ0224", callWatched "stable" text, "refused GZ0224")
-        , ("a watch of a read projecting the transaction time is refused GZ0223 (built here: no description builds one yet)", clockWatched text, "refused GZ0223") ] ++ appendCases
+        , ("a watch of a read projecting the transaction time is refused GZ0223 (built here: no description builds one yet)", clockWatched text, "refused GZ0223")
+        , ("each watched relation's change table is named in the internals schema, its route columns its own, its index on the transaction",
+            tablesWatched (withCopies text), "\"__grizzle__Web\".\"ch__Web__Tag\"(__xact, \"tag\") index \"ch__Web__Tag__xid\"; \"__grizzle__Web\".\"ch__Web__Item\"(__xact) index \"ch__Web__Item__xid\"") ] ++ appendCases
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))
