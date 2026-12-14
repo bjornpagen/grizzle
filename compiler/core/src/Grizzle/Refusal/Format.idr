@@ -69,7 +69,7 @@ preconditionText NonNegative = "the operand is at least zero"
 preconditionText Positive = "the operand is above zero"
 preconditionText Finite = "the operand is finite"
 preconditionText (Within lo hi) = "the operand is within " ++ lo ++ " and " ++ hi
-preconditionText (LexicalForm t) = "the text is of the lexical form of " ++ spellingText (spellTy t)
+preconditionText (LexicalForm t) = "the text is of the lexical form of " ++ spellingText t
 
 public export
 nearest : Nearest -> String
@@ -264,7 +264,7 @@ formatRefusalKind (AttributeNotCallerWritten r a) =
 formatRefusalKind (RelationNotMutable r) =
   qual r ++ " is not mutable, so its rows cannot be updated or deleted; declare it mutable, or write new rows"
 formatRefusalKind (TypeMismatch expected found) =
-  "expected a value of type " ++ quoted (spellingText (spellTy expected)) ++ ", found " ++ quoted (spellingText (spellTy found))
+  "expected a value of type " ++ quoted (spellingText expected) ++ ", found " ++ quoted (spellingText found)
 formatRefusalKind (LiteralOutsideRefinement r lit) = "the literal " ++ shown lit ++ " is not a value of " ++ qual r
 formatRefusalKind (LiteralNotNfc lit) =
   "the literal " ++ shown lit ++ " is not in Unicode Normalization Form C; write it normalized (grizzle never normalizes)"

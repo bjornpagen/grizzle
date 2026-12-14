@@ -454,17 +454,17 @@ export
 termAt : (t : ScalarTy) -> Term ctx -> Outcome (Expr ctx t)
 termAt t (Untyped v) =
   if litFits v t then Done (ELit t (untypedLiteral v))
-  else ice (Mistyping (LiteralKind t))
+  else ice (Mistyping (LiteralKind (spellTy t)))
 termAt t (Typed a) = case asTyped t a of
   IsTyped e => Done e
-  NotTyped found => ice (Mistyping (TermType t found))
+  NotTyped found => ice (Mistyping (TermType (spellTy t) (spellTy found)))
 
 ||| A term at a type its author's context demands: one of another type is refused at the environment's node.
 export
 termFor : TermEnv -> (t : ScalarTy) -> Term ctx -> Outcome (Expr ctx t)
 termFor env t x = let found = termTy (env.resolver) x in case x of
-  Untyped v => if litFits v t then termAt t x else refuse env (TypeMismatch t found)
-  Typed a => if anyTy a == t then termAt t x else refuse env (TypeMismatch t found)
+  Untyped v => if litFits v t then termAt t x else refuse env (TypeMismatch (spellTy t) (spellTy found))
+  Typed a => if anyTy a == t then termAt t x else refuse env (TypeMismatch (spellTy t) (spellTy found))
 
 export
 termAny : TypeResolver -> Term ctx -> AnyExpr ctx
@@ -509,7 +509,7 @@ compareAtTy op t l r =
   let f = FnCompare op t in
   andThen (argsAt (paramList (scalarSig f)) [l, r]) (\as => case asTyped TyBool (MkAnyExpr _ (EApply f as)) of
     IsTyped e => Done e
-    NotTyped found => ice (Mistyping (NotBool found)))
+    NotTyped found => ice (Mistyping (NotBool (spellTy found))))
 
 -- `op` applied to two terms at the type they meet at.
 export
@@ -552,17 +552,17 @@ comparedAt env op l r = case (l, r) of
       then (if eqIdentity (env.resolver) t then Done t else notYet env "an equality of this type")
       else (if fnDefined (FnCompare op t) then Done t else notYet env "an ordering of this type")
     fits : ScalarTy -> Term ctx -> Outcome ()
-    fits t (Untyped v) = if litFits v t then Done () else refuse env (TypeMismatch t (defaultTy (env.resolver) v))
+    fits t (Untyped v) = if litFits v t then Done () else refuse env (TypeMismatch (spellTy t) (spellTy (defaultTy (env.resolver) v)))
     fits _ (Typed _) = Done ()
 
 fitting : ScalarTy -> UntypedLit -> Outcome Literal
-fitting t v = if litFits v t then Done (untypedLiteral v) else ice (Mistyping (LiteralKind t))
+fitting t v = if litFits v t then Done (untypedLiteral v) else ice (Mistyping (LiteralKind (spellTy t)))
 
 -- A list element of `in` at the tested term's type: an untyped literal that fits it, or a typed one of that type.
 export
 valueAt : TypeResolver -> ScalarTy -> ValueDesc -> Outcome Literal
 valueAt r t (ValueTyped ty s) = andThen (r.scalarOf ty) (\u =>
-  if u == t then Done (LitTyped s) else ice (Mistyping (TermType t u)))
+  if u == t then Done (LitTyped s) else ice (Mistyping (TermType (spellTy t) (spellTy u))))
 valueAt _ t (ValueText x) = fitting t (UText x)
 valueAt _ t (ValueInteger (MkIntegerText x _)) = fitting t (UInteger (cast x))
 valueAt _ t (ValueDecimal (MkDecimalText x _)) = fitting t (UDecimal x)
@@ -599,7 +599,7 @@ sumArmAttrs r (TySum q) tag = case r.typeEntry (qualText q) of
     ((_, as) :: _) => Done as
     [] => ice (Missed (LookupMember MArm (SubjectDecl (MkDeclPath DeclSum q))))
   _ => ice (Missed (LookupDecl (MkDeclPath DeclSum q)))
-sumArmAttrs _ t _ = ice (Mistyping (NotSum t))
+sumArmAttrs _ t _ = ice (Mistyping (NotSum (spellTy t)))
 
 attrTyIn : TypeResolver -> List (String, ScalarTy) -> String -> Outcome ScalarTy
 attrTyIn _ as a = case lookupAssoc a as of
@@ -726,7 +726,7 @@ mutual
       _ => ice (Mistyping (ReturnKindDiffers (SubjectNode env.at))))
   inferRaw env ctx (ExprSumTag x) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' => case termTy (env.resolver) x' of
     TySum q => mapOutcome (\e => Typed (MkAnyExpr TyText (ESumTag TyText e))) (termAt (TySum q) x')
-    t => ice (Mistyping (NotSum t)))
+    t => ice (Mistyping (NotSum (spellTy t))))
   inferRaw env ctx (ExprSumAttribute x tag a) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
     let st = termTy (env.resolver) x' in
     andThen (sumArmAttrs (env.resolver) st (nameText tag)) (\as => andThen (attrTyIn (env.resolver) as (nameText a)) (\t =>
@@ -821,8 +821,8 @@ mutual
     else if integral ty && integral t && within (intervalUnder g e) (tyInterval t)
       then let f = FnCast ty t in
            andThen (argsAt (paramList (scalarSig f)) [x]) (\as => termAt t (Typed (MkAnyExpr _ (EApply f as))))
-      else refuse env (TypeMismatch t ty)
-  armAt env _ t x@(Untyped v) = if litFits v t then termAt t x else refuse env (TypeMismatch t (termTy env.resolver x))
+      else refuse env (TypeMismatch (spellTy t) (spellTy ty))
+  armAt env _ t x@(Untyped v) = if litFits v t then termAt t x else refuse env (TypeMismatch (spellTy t) (spellTy (termTy env.resolver x)))
 
   export
   boolTerm : TermEnv -> (ctx : List Heading) -> ExprDesc -> Outcome (Expr ctx TyBool)

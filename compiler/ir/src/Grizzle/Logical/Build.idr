@@ -385,7 +385,7 @@ projFrom [] _ = Done ProjNil
 projFrom (f :: fs) named = case filter (\(n, _) => n == attributeName f) named of
   ((_, a) :: _) => case asTyped (attributeTy f) a of
     IsTyped e => mapOutcome (ProjCons e) (projFrom fs named)
-    NotTyped t => ice (Mistyping (TermType (attributeTy f) t))
+    NotTyped t => ice (Mistyping (TermType (spellTy (attributeTy f)) (spellTy t)))
   [] => ice (Missed (LookupMember MTerm WholeInstallation))
 
 aggOf : AggregateFn -> AggFn
@@ -459,7 +459,7 @@ grouping _ [] _ = Done GroupNil
 grouping ctx (f :: fs) items = case filter (named (attributeName f)) items of
     (KeyItem n _ :: _) => andThen (colAt ctx 0 ("k:" ++ n)) (\a => case asTyped (attributeTy f) a of
       IsTyped e => mapOutcome (GroupKey e) (grouping ctx fs items)
-      NotTyped t => ice (Mistyping (TermType (attributeTy f) t)))
+      NotTyped t => ice (Mistyping (TermType (spellTy (attributeTy f)) (spellTy t))))
     (CountItem _ :: _) =>
       mapOutcome (GroupAgg AggCount (MkAnyExpr TyInt8 (ELit TyInt8 (LitInteger 1)))) (grouping ctx fs items)
     (AggItem n fn _ :: _) => andThen (colAt ctx 0 ("a:" ++ n)) (\a => mapOutcome (GroupAgg (aggOf fn) a) (grouping ctx fs items))
@@ -652,7 +652,7 @@ countOf : Env -> CountDesc -> Outcome (Expr cenv TyInt8)
 countOf _ (CountLiteral n) = Done (ELit TyInt8 (LitInteger (safeInteger n)))
 countOf env (CountParam p) = case lookupMap (nameText p) (envParams env) of
   Found TyInt8 => Done (EParam (nameText p) TyInt8)
-  Found t => ice (Mistyping (TermType TyInt8 t))
+  Found t => ice (Mistyping (TermType SpellInt8 (spellTy t)))
   Missing => ice (Missed (LookupMember MParameter (SubjectNode (envAt env))))
 
 -- A relation built at a declared heading, read at it (the decision C-CORE's Types gives).
@@ -912,7 +912,7 @@ assignmentOf op modes input (f :: fs) = andThen (assignmentOf op modes input fs)
       IsTyped e => case lookupMap (attributeName f) modes of
         Found FilledComputed => Done (AssignChecked e rest)
         _ => Done (AssignFrom e rest)
-      NotTyped found => ice (Mistyping (TermType (attributeTy f) found))
+      NotTyped found => ice (Mistyping (TermType (spellTy (attributeTy f)) (spellTy found)))
     ColMissing => case lookupMap (attributeName f) modes of
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (relation input))))
       Found FilledNow => case decEq (attributeTy f) TyTimestamp of

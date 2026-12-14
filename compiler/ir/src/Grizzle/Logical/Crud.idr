@@ -5,6 +5,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
@@ -110,8 +111,8 @@ keyEqualities hd (k :: ks) = andThen (keyEqualities hd ks) (\(es, ps) => case lo
     case applyFn (FnCompare CmpEq t) [MkAnyExpr t (ECol (MkRowIx Z Refl) c), MkAnyExpr t (EParam n t)] of
       Found eq => case asTyped TyBool eq of
         IsTyped b => Done (b :: es, ScalarParam n t :: ps)
-        NotTyped found => ice (Mistyping (NotBool found))
-      Missing => ice (Missed (LookupEquality t)))
+        NotTyped found => ice (Mistyping (NotBool (spellTy found)))
+      Missing => ice (Missed (LookupEquality (spellTy t))))
   where
     nameAt : Nat -> List Attribute -> String
     nameAt _ [] = ""

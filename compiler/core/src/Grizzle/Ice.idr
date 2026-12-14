@@ -133,7 +133,7 @@ data IceSought : Type where
   ||| A member of what the subject names.
   LookupMember : IceMember -> Subject -> IceSought
   ||| An equality operator at a type.
-  LookupEquality : ScalarTy -> IceSought
+  LookupEquality : TypeSpelling -> IceSought
 
 ||| What a value the checker admitted fails at its use.
 public export
@@ -220,17 +220,17 @@ data IceTwice : Type where
 public export
 data IceMistyped : Type where
   ||| A term of one type where the checker typed another.
-  TermType : (expected : ScalarTy) -> (found : ScalarTy) -> IceMistyped
+  TermType : (expected : TypeSpelling) -> (found : TypeSpelling) -> IceMistyped
   ||| A literal of another kind than its type's.
-  LiteralKind : (expected : ScalarTy) -> IceMistyped
+  LiteralKind : (expected : TypeSpelling) -> IceMistyped
   ||| A comparison or an equality not of bool type.
-  NotBool : (found : ScalarTy) -> IceMistyped
+  NotBool : (found : TypeSpelling) -> IceMistyped
   ||| A sum's operation on a term of no sum type.
-  NotSum : (found : ScalarTy) -> IceMistyped
+  NotSum : (found : TypeSpelling) -> IceMistyped
   ||| Two headings where the checker typed one.
   TwoHeadings : Subject -> IceMistyped
   ||| A COPY column of a type the runtime writes in no binary form.
-  NoBinaryForm : ScalarTy -> IceMistyped
+  NoBinaryForm : TypeSpelling -> IceMistyped
   ||| A pattern over a base that is no text.
   PatternNotText : Subject -> IceMistyped
   ||| A function read as rows where it returns a scalar, or back.
@@ -470,7 +470,7 @@ lookupText : IceSought -> String
 lookupText (LookupDecl p) = "no " ++ subjectText (SubjectDecl p) ++ " in the checked schema"
 lookupText (LookupKind k) = "no " ++ declKindWord k ++ " of the name in the checked schema"
 lookupText (LookupMember m s) = "no " ++ memberText m ++ " of " ++ subjectText s ++ " where the pass reads one"
-lookupText (LookupEquality t) = "no equality operator at " ++ spellingText (spellTy t)
+lookupText (LookupEquality t) = "no equality operator at " ++ spellingText t
 
 admittedText : IceAdmitted -> String
 admittedText (AdmittedName s) = "a name of " ++ subjectText s ++ " the name rule admitted is no author's name"
@@ -542,12 +542,12 @@ twiceText TwiceRank = "row lock rank"
 twiceText TwiceColumn = "column in one reference"
 
 mistypedText : IceMistyped -> String
-mistypedText (TermType e f) = "a term of " ++ spellingText (spellTy f) ++ " where the checker typed " ++ spellingText (spellTy e)
-mistypedText (LiteralKind e) = "a literal of another kind than " ++ spellingText (spellTy e)
-mistypedText (NotBool f) = "a comparison of " ++ spellingText (spellTy f) ++ ", not bool"
-mistypedText (NotSum f) = "a sum's operation on " ++ spellingText (spellTy f)
+mistypedText (TermType e f) = "a term of " ++ spellingText f ++ " where the checker typed " ++ spellingText e
+mistypedText (LiteralKind e) = "a literal of another kind than " ++ spellingText e
+mistypedText (NotBool f) = "a comparison of " ++ spellingText f ++ ", not bool"
+mistypedText (NotSum f) = "a sum's operation on " ++ spellingText f
 mistypedText (TwoHeadings s) = "two headings of " ++ subjectText s ++ " where the checker typed one"
-mistypedText (NoBinaryForm t) = "a COPY column of " ++ spellingText (spellTy t) ++ ", which the runtime writes in no binary form"
+mistypedText (NoBinaryForm t) = "a COPY column of " ++ spellingText t ++ ", which the runtime writes in no binary form"
 mistypedText (PatternNotText s) = "a pattern of " ++ subjectText s ++ " over a base that is no text"
 mistypedText (ReturnKindDiffers s) = "a function of " ++ subjectText s ++ " read as rows where it returns a scalar, or back"
 

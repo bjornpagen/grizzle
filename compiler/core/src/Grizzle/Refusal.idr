@@ -240,7 +240,7 @@ data PartialPrecondition : Type where
   ||| A value within the target's bounds, each as its literal (a narrowing cast).
   Within : (low : String) -> (high : String) -> PartialPrecondition
   ||| A text of the target's lexical form (a cast from text).
-  LexicalForm : (target : ScalarTy) -> PartialPrecondition
+  LexicalForm : (target : TypeSpelling) -> PartialPrecondition
 
 ||| A hard limit of PostgreSQL's a lowered statement can pass.
 public export
@@ -307,7 +307,7 @@ data RefusalKind : Type where
   ||| An update or delete of an insert-only or derived relation.
   RelationNotMutable : (relation : QualName) -> RefusalKind
   ||| An expression of one type where another is required.
-  TypeMismatch : (expected : ScalarTy) -> (found : ScalarTy) -> RefusalKind
+  TypeMismatch : (expected : TypeSpelling) -> (found : TypeSpelling) -> RefusalKind
   ||| A literal its refinement type's predicate or patterns refuse.
   LiteralOutsideRefinement : (refinement : QualName) -> (literal : String) -> RefusalKind
   ||| A literal text that is not in Unicode Normalization Form C (refused, never normalized).

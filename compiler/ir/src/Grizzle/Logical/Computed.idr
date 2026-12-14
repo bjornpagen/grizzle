@@ -9,6 +9,7 @@ import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Desc.Ast
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
@@ -255,10 +256,10 @@ partialOf (NoOverflow t) = case bounds (tyInterval t) of
   Missing => Found Finite
 partialOf (CastTotal _ to) = case bounds (tyInterval to) of
   Found (lo, hi) => Found (Within (show lo) (show hi))
-  Missing => Found (LexicalForm to)
-partialOf (ValidNumberText _ t) = Found (LexicalForm t)
-partialOf (ValidBase64Text _) = Found (LexicalForm TyBytea)
-partialOf (ValidNfcUtf8 _) = Found (LexicalForm TyText)
+  Missing => Found (LexicalForm (spellTy to))
+partialOf (ValidNumberText _ t) = Found (LexicalForm (spellTy t))
+partialOf (ValidBase64Text _) = Found (LexicalForm SpellBytea)
+partialOf (ValidNfcUtf8 _) = Found (LexicalForm SpellText)
 partialOf (FiniteNumeric _) = Found Finite
 partialOf NonZeroVectors = Found NonZero
 partialOf _ = Missing

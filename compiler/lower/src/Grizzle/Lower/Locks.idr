@@ -32,6 +32,7 @@ import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
@@ -196,7 +197,7 @@ termExpr ref sig term = case term of
     send : ScalarTy -> SqlExpr NotNull -> String -> Either Ice (SqlExpr NotNull)
     send ty e what = case keyFrame sig ty e of
       Found b => Right b
-      Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm ty)))
+      Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellTy ty))))
     fieldTerm : String -> List Attribute -> String -> Either Ice (SqlExpr NotNull)
     fieldTerm input fs field = case findFirst (\a => a.attributeName == field) fs of
       Found spec => do

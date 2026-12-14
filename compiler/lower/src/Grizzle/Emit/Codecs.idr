@@ -15,6 +15,7 @@ import Data.String
 import Data.Nat
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Desc.Ast
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Runtime
@@ -366,7 +367,7 @@ copyScalar w v p = case scalarCall {k = CopyKit} w of
   NumericCall pr sc => Done (EKit {k = CopyKit} MNumeric [v, EInteger (cast pr), EInteger (cast sc), pathExpr p])
   FixedCall t      => case binaryWriter t of
     Writes b     => Done (EKit (MScalar t (Binary b)) [v, pathExpr p])
-    NoBinaryOf _ => Internal (MkIce InEmitCodecs (Mistyping (NoBinaryForm (fixedTy t))))
+    NoBinaryOf _ => Internal (MkIce InEmitCodecs (Mistyping (NoBinaryForm (spellTy (fixedTy t)))))
   where
     -- The scalar type a fixed tag writes, for the ICE naming it.
     fixedTy : FixedTag -> ScalarTy
