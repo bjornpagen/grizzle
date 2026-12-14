@@ -1,4 +1,4 @@
-||| The catalogue planner over real QTI programs (fixtures/modulePathsOf.desc.json: TimebackStored's ModulePath and
+||| The catalogue planner over real QTI programs (fixtures/modulePathsOf.desc: TimebackStored's ModulePath and
 ||| MediaFile with the inclusion between them, the timeback reader's modulePathsOf and the loader's mediaVerdictsWrite as
 ||| the QTI request states them, and modulesOf, the reader's key set projected to its modules): the description runs
 ||| through every stage (schema, policies, programs, bindings, logical IR, constraints, storage, access proofs), and
@@ -6,7 +6,7 @@
 ||| its one principal's proof; it seeks ModulePath by its key's index, nested under the parameter's rows; a read whose
 ||| head drops ModulePath's key removes duplicates in its own SELECT (modulesOf); every statement states its ORDER BY.
 |||
-||| fixtures/semijoin.desc.json adds two real timeback readers whose rules carry an existence test over their key set
+||| fixtures/semijoin.desc adds two real timeback readers whose rules carry an existence test over their key set
 ||| (Logical.Build lowers each to a dependent semijoin over the rule's binding): filterIdentifiersIdentifierAsc P137
 ||| (EXISTS over the key set) and P136 (EXISTS over the key set's grade clauses). Each is planned as one region: its
 ||| atoms joined by the planned index nested under the parameter's rows, its test an EXISTS run once (no relation of the
@@ -183,6 +183,6 @@ fixtureFailures file laws = do
 export covering
 catalogueFailures : IO (List String)
 catalogueFailures = do
-  a <- fixtureFailures "fixtures/modulePathsOf.desc.json" checks
-  b <- fixtureFailures "fixtures/semijoin.desc.json" testedChecks
+  a <- fixtureFailures "fixtures/modulePathsOf.desc" checks
+  b <- fixtureFailures "fixtures/semijoin.desc" testedChecks
   pure (a ++ b)
