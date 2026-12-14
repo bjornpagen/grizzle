@@ -14,6 +14,7 @@ import Data.List
 import Data.List1
 import Data.List.Elem
 import Grizzle.Base.Prelude
+import Grizzle.Base.Ascii
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.TypeSpelling
@@ -102,7 +103,7 @@ textChecks t =
     pattern : (Nat, CheckedPattern) -> List (String, CheckPred)
     pattern (j, pat) = case includedIn Eps (patternRegex pat) of
       Included => []
-      _ => let (are ** noNul) = patternAre pat in [(tag j, PredCheck (EBinOp OpRegexMatch EDomainValue (ELit (LitText are noNul))))]
+      _ => [(tag j, PredCheck (EBinOp OpRegexMatch EDomainValue (ELit (LitAscii (patternAre pat)))))]
 
 -- A natural is an int8 of at least 0: VALUE >= 0.
 naturalFloor : CheckPred
@@ -122,7 +123,7 @@ parameterDomain root t =
     bound NoByteBound = JString "unbounded"
     bound (AtMostBytes n) = JInt (cast n)
     asText : CheckedPattern -> Json
-    asText p = let (are ** _) = patternAre p in JString are
+    asText p = JString (pack (map character (patternAre p)))
     named : String -> (String, CheckPred) -> NamedCheck
     named body (tag, pr) =
       MkNamedCheck (spell (Content ParameterCheck (contentOf ParameterCheck (bytesFromUtf8 (tag ++ "\n" ++ body))))) pr
@@ -172,12 +173,11 @@ utf8ByteBound p (BytesAtMost n) = if n.value < 1 then mapOutcome cast (utf8Bound
 -- A UTF-8 bytea's checks: one CHECK, its byte bound guarding the match (separate CHECKs have no evaluation order, and
 -- the bound is what keeps encode's text within the ARE engine's allocation).
 utf8Checks : JsonPath -> ByteBound -> Outcome (List (String, CheckPred))
-utf8Checks p b = andThen (utf8Bound p b) (\n =>
-  mapOutcome (\(are ** noNul) =>
+utf8Checks p b = mapOutcome (\n =>
     let fits = EBinOp OpLte (EFnCall (Catalog FnOctetLength) [EDomainValue]) (ELit (LitInt (natToInteger n)))
         hex = EFnCall (Catalog FnEncode) [EDomainValue, ELit (LitText "hex" Refl)]
-        valid = EBinOp OpRegexMatch hex (ELit (LitText are noNul))
-    in [("utf8", PredCheck (ECase ((fits, valid) ::: []) (ELit (LitBool False))))]) (printAre utf8Hex))
+        valid = EBinOp OpRegexMatch hex (ELit (LitAscii (printAre utf8Hex)))
+    in [("utf8", PredCheck (ECase ((fits, valid) ::: []) (ELit (LitBool False))))]) (utf8Bound p b)
 
 -- A bytea's checks from its checked facts: an opaque one its byte bound when it has one, a UTF-8 one its validity.
 byteaChecks : JsonPath -> CheckedBytea -> Outcome (List (String, CheckPred))

@@ -132,7 +132,6 @@ mutual
 -- A check's predicate over a subject: VALUE in a domain, the column in a table CHECK, so one check prints the same
 -- predicate in both. A pattern is Regex.Ir's ARE under PostgreSQL's ~ (a search, as a pattern means).
 checkExpr : SqlExpr NotNull -> CheckPred -> SqlExpr NotNull
-checkExpr v (PatternCheck are ok) = EBinOp OpRegexMatch v (ELit (LitText are ok))
 checkExpr v (ByteBoundCheck b)    = EBinOp OpLte (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))
 checkExpr v (ByteLengthCheck b)   = EBinOp OpEq (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))
 checkExpr v NfcCheck              = EIsNfc v

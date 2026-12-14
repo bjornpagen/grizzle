@@ -4,6 +4,7 @@ import Data.List
 import Data.List1
 import Data.String
 import Grizzle.Base.Prelude
+import Grizzle.Base.Ascii
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Name
@@ -91,6 +92,7 @@ printLit (LitNumeric False u Z) = show u ++ "::numeric"
 printLit (LitNumeric True u sc) = "(-" ++ decimalText u sc ++ ")"
 printLit (LitNumeric False u sc) = decimalText u sc
 printLit (LitText s _) = printTextLiteral s
+printLit (LitAscii t) = printTextLiteral (pack (map character t))
 printLit (LitBytes b) = printTextLiteral ("\\x" ++ concatMap hexByte (bytesToList b)) ++ "::bytea"
 printLit (LitTyped t s _) = printTextLiteral s ++ "::" ++ printType t
 printLit (LitEmptyArray t) = "'{}'::" ++ printType (TyArray t)

@@ -5,6 +5,7 @@ import Data.List.Elem
 import Data.List1
 import Decidable.Equality
 import Grizzle.Base.Prelude
+import Grizzle.Base.Ascii
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.PgAxiom
@@ -241,6 +242,8 @@ data SqlLit : Type where
   -- an exact decimal: its sign, its digits as one natural number, and how many of them follow the point
   LitNumeric : (negative : Bool) -> (unscaled : Nat) -> (scale : Nat) -> SqlLit
   LitText : (s : String) -> (0 noNul : hasNul s = False) -> SqlLit
+  -- a text the compiler prints of printable ASCII alone (a pattern's ARE): no U+0000 by its type
+  LitAscii : AsciiText -> SqlLit
   LitBytes : Bytes -> SqlLit
   -- PostgreSQL's input text of a type: 'text'::type
   LitTyped : SqlType -> (s : String) -> (0 noNul : hasNul s = False) -> SqlLit

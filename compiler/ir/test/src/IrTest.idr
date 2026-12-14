@@ -11,6 +11,9 @@ import Data.String
 import System
 import System.File
 import Grizzle.Base.Prelude
+import Grizzle.Base.Ascii
+import Grizzle.Regex.Ir
+import Grizzle.Regex.Are
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Refusal
@@ -227,6 +230,24 @@ adviceChecks =
   , ("an empty item is unreadable", case parseAdvice "SEQ_SCAN()" of { AdviceUnreadable _ => True; AdviceParsed _ => False })
   , ("a later occurrence is unreadable", case parseAdvice "SEQ_SCAN(g_0#2)" of { AdviceUnreadable _ => True; AdviceParsed _ => False }) ]
 
+-- A pattern's ARE as the printer writes it: each code point an escape, counts past DUPMAX nested, an alternation
+-- grouped inside a concatenation, the empty language the bracket of what no text holds.
+areChecks : List (String, Bool)
+areChecks =
+  let x = Chars (csSingle 0x78)
+      are = \r => pack (map character (printAre r)) in
+  [ ("ARE: a chain at the stack floor", are (Seq [Bol, Repeat x 1847 (UpTo 1847), Eol]) == "^(?:\\u0078{255}){7}\\u0078{62}$")
+  , ("ARE: the empty language", are Never == "[^\\u0001-\\uD7FF\\uE000-\\U0010FFFF]")
+  , ("ARE: the empty string", are Eps == "(?:)")
+  , ("ARE: an astral code point", are (Chars (csSingle 0x1F600)) == "\\U0001F600")
+  , ("ARE: a range", are (Chars (csRange 0x61 0x7A)) == "[\\u0061-\\u007A]")
+  , ("ARE: a star", are (Repeat x 0 NoLimit) == "\\u0078*")
+  , ("ARE: at least past DUPMAX", are (Repeat x 300 NoLimit) == "(?:\\u0078{255})\\u0078{45}\\u0078*")
+  , ("ARE: a bounded range", are (Repeat x 2 (UpTo 5)) == "\\u0078{2,5}")
+  , ("ARE: at most past DUPMAX", are (Repeat x 0 (UpTo 600)) == "(?:\\u0078{0,255}){2}\\u0078{0,90}")
+  , ("ARE: an alternation in a concatenation", are (Seq [Bol, Alt [Chars (csSingle 0x61), Seq [Chars (csSingle 0x62), Chars (csSingle 0x63)]]]) == "^(?:\\u0061|\\u0062\\u0063)")
+  , ("ARE: an anchor repeated", are (Repeat Bol 2 (UpTo 2)) == "(?:^){2}") ]
+
 isolationChecks : List (String, Bool)
 isolationChecks =
   [ ("no printed transaction names another isolation",
@@ -339,7 +360,7 @@ runChecks : IO ()
 runChecks = do
   n1 <- report nameChecks
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
-  n3 <- report (isolationChecks ++ adviceChecks ++ congruenceChecks ++ guardChecks)
+  n3 <- report (areChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ guardChecks)
   n4 <- checkSqlstatesGolden
   finish (n1 + n2 + n3 + n4)
 

@@ -4,6 +4,7 @@
 module Unwritable
 
 import Grizzle.Types
+import Grizzle.Base.Ascii
 
 %default total
 
@@ -39,3 +40,19 @@ failing "Mismatch between: True and False"
 failing "Mismatch between: True and False"
   pastPgvector : ScalarTy
   pastPgvector = TyVector 16001 Refl
+
+-- Control: a character an ARE prints (its escapes' backslash).
+backslash : AsciiChar
+backslash = MkAsciiChar '\\' Refl
+
+-- bug B14 (control backslash): a pattern's ARE was a String, so it could hold U+0000, which no PostgreSQL text holds;
+-- printAre decided it at run time and raised an internal error (N-SWEEP b17 1.3). The ARE is AsciiText, printable
+-- ASCII by each character's proof.
+failing "Can't find an implementation for False = True"
+  nulInAre : AsciiChar
+  nulInAre = ascii '\0'
+
+-- bug B14 (control backslash): the same character minted by its constructor.
+failing "Mismatch between: True and False"
+  nulMinted : AsciiChar
+  nulMinted = MkAsciiChar '\0' Refl

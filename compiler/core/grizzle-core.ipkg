@@ -6,7 +6,8 @@ package grizzle-core
 
 opts = "--total"
 sourcedir = "src"
-modules = Grizzle.Base.Bytes
+modules = Grizzle.Base.Ascii
+        , Grizzle.Base.Bytes
         , Grizzle.Base.Collections
         , Grizzle.Base.Prelude
         , Grizzle.Encoding.Nfc

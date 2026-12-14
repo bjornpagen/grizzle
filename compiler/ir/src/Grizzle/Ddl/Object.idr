@@ -24,10 +24,9 @@ import Grizzle.Ddl.Function
 -- Types -------------------------------------------------------------------------------------------------------------
 
 -- A check over VALUE (a domain's) or over one column (a table's refinement CHECK), unnamed: its name is where it
--- stands. A pattern is its ARE text, written only by Regex.Ir's printAre (`VALUE ~ '<ARE>'`, a search).
+-- stands. A pattern is a PredCheck over its ARE (Regex.Are's printAre, `VALUE ~ '<ARE>'`, a search).
 public export
 data CheckPred : Type where
-  PatternCheck   : (are : String) -> (0 noNul : hasNul are = False) -> CheckPred
   ByteBoundCheck : (bytes : Nat) -> CheckPred                  -- octet_length(VALUE) <= bytes
   ByteLengthCheck : (bytes : Nat) -> CheckPred                 -- octet_length(VALUE) = bytes (a digest's exact width)
   NfcCheck       : CheckPred                                   -- VALUE IS NFC NORMALIZED

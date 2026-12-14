@@ -24,6 +24,7 @@ module Grizzle.Regex.Are
 import Data.List
 import Data.String
 import Grizzle.Base.Prelude
+import Grizzle.Base.Ascii
 import Grizzle.Refusal
 import Grizzle.Sql.Ast
 import Grizzle.PgAxiom
@@ -33,131 +34,209 @@ import Grizzle.Desc.Ast
 
 %default total
 
--- The greatest count an ARE bound states (DUPMAX).
-dupMax : Count
-dupMax = 255
+--------------------------------------------------------------------------------
+-- The ARE as a tree: what PostgreSQL's parser reads, each bound within DUPMAX by its type
+--------------------------------------------------------------------------------
 
-hexDigit : Bits32 -> Char
-hexDigit d = if d < 10 then chr (cast d + ord '0') else chr (cast d - 10 + ord 'A')
+||| A quantifier as written after an atom. A bound is a `Bits8`, so it is at most DUPMAX (255) by its type: a bound
+||| regcomp.c refuses (REG_BADBR) is unwritable.
+public export
+data AreQuant : Type where
+  ||| `*`
+  QStar : AreQuant
+  ||| `+`
+  QPlus : AreQuant
+  ||| `?`
+  QOptional : AreQuant
+  ||| `{k}`
+  QExactly : Bits8 -> AreQuant
+  ||| `{m,}`
+  QAtLeast : Bits8 -> AreQuant
+  ||| `{m,n}`
+  QBetween : Bits8 -> Bits8 -> AreQuant
 
--- A code point's `width` hex digits, most significant first.
-hexOf : Nat -> Bits32 -> List Char
-hexOf w c = go w c []
-  where
-    go : Nat -> Bits32 -> List Char -> List Char
-    go Z _ acc = acc
-    go (S k) v acc = go k (v `div` 16) (hexDigit (v `mod` 16) :: acc)
+mutual
+  ||| What a quantifier may follow: an escape, a bracket expression or a group.
+  public export
+  data AreAtom : Type where
+    ||| One code point, as its character-entry escape.
+    AEscape : CodePoint -> AreAtom
+    ||| A bracket expression of intervals (never empty), `[...]`, or its complement, `[^...]`.
+    ABracket : (negated : Bool) -> NonEmpty Interval -> AreAtom
+    ||| The empty group `(?:)`: the empty string.
+    AEmpty : AreAtom
+    ||| A non-capturing group of alternatives, `(?:a|b)`.
+    AGroup : List AreBranch -> AreAtom
+
+  ||| One item of a branch: an anchor, an atom, or a quantified atom.
+  public export
+  data ArePiece : Type where
+    PBol : ArePiece
+    PEol : ArePiece
+    PAtom : AreAtom -> ArePiece
+    PQuantified : AreAtom -> AreQuant -> ArePiece
+
+  ||| A concatenation of pieces.
+  public export
+  AreBranch : Type
+  AreBranch = List ArePiece
+
+||| A node of the IR as the ARE writes it: an atom, a branch, or an alternation (only an `Alt` is one).
+data AreNode : Type where
+  NodeAtom : AreAtom -> AreNode
+  NodeBranch : AreBranch -> AreNode
+  NodeAlt : List AreBranch -> AreNode
+
+-- A node as a quantifier's operand: itself when it is an atom, else grouped.
+operand : AreNode -> AreAtom
+operand (NodeAtom a) = a
+operand (NodeBranch b) = AGroup [b]
+operand (NodeAlt bs) = AGroup bs
+
+-- A node as an item of a concatenation: an alternation grouped, anything else itself.
+item : AreNode -> AreBranch
+item (NodeAtom a) = [PAtom a]
+item (NodeBranch b) = b
+item (NodeAlt bs) = [PAtom (AGroup bs)]
+
+-- A node as arms of an alternation: an alternation's own arms, anything else one arm.
+armsOf : AreNode -> List AreBranch
+armsOf (NodeAtom a) = [[PAtom a]]
+armsOf (NodeBranch b) = [b]
+armsOf (NodeAlt bs) = bs
+
+-- A count within DUPMAX, as the bound it is, or past it.
+data Dup = WithinDup Bits8 | PastDup
+
+dupOf : Count -> Dup
+dupOf k = if k <= 255 then WithinDup (cast k) else PastDup
+
+-- `x{k}` and `x{0,j}` within DUPMAX.
+exactly : AreAtom -> Bits8 -> AreBranch
+exactly _ 0 = []
+exactly x 1 = [PAtom x]
+exactly x k = [PQuantified x (QExactly k)]
+
+atMostWithin : AreAtom -> Bits8 -> AreBranch
+atMostWithin _ 0 = []
+atMostWithin x 1 = [PQuantified x QOptional]
+atMostWithin x j = [PQuantified x (QBetween 0 j)]
+
+-- An operand repeated exactly k times, any count: k div 255 repetitions of `(?:x{255})` (nested the same way while
+-- past DUPMAX), then k mod 255. Each level divides k by 255, and 255^8 exceeds 2^64 / 2, so the 8 levels a Count has
+-- leave at most 1 at the last.
+repeatExactly : (levels : Nat) -> AreAtom -> Count -> AreBranch
+repeatExactly levels x k = case dupOf k of
+  WithinDup b => exactly x b
+  PastDup => case levels of
+    Z => exactly x (cast k)
+    S l => repeatExactly l (AGroup [[PQuantified x (QExactly 255)]]) (k `div` 255) ++ exactly x (cast (k `mod` 255))
+
+-- An operand repeated 0 to j times: j div 255 repetitions of `(?:x{0,255})`, then up to j mod 255.
+repeatAtMost : AreAtom -> Count -> AreBranch
+repeatAtMost x j = case dupOf j of
+  WithinDup b => atMostWithin x b
+  PastDup => repeatExactly 8 (AGroup [[PQuantified x (QBetween 0 255)]]) (j `div` 255) ++ atMostWithin x (cast (j `mod` 255))
+
+-- An operand repeated m to max times.
+quantified : AreAtom -> Count -> RepeatMax -> AreBranch
+quantified x 0 NoLimit = [PQuantified x QStar]
+quantified x 1 NoLimit = [PQuantified x QPlus]
+quantified x m NoLimit = case dupOf m of
+  WithinDup b => [PQuantified x (QAtLeast b)]
+  PastDup => repeatExactly 8 x m ++ [PQuantified x QStar]
+quantified x m (UpTo n) = case (dupOf m, dupOf n) of
+  (WithinDup a, WithinDup b) => if a == b then exactly x a else [PQuantified x (QBetween a b)]
+  _ => repeatExactly 8 x m ++ repeatAtMost x (n - m)
+
+-- The empty language: the bracket of every code point outside a text's universe (U+0000 and the surrogates).
+neverAtom : AreAtom
+neverAtom = ABracket True (MkNonEmpty (MkInterval 0x1 0xD7FF) [MkInterval 0xE000 0x10FFFF])
+
+-- neverAtom's intervals are textUniverse's.
+0 neverIsUniverse : intervalsOf Grizzle.Regex.Ir.textUniverse = [MkInterval 0x1 0xD7FF, MkInterval 0xE000 0x10FFFF]
+neverIsUniverse = Refl
+
+-- A set of code points: one escape, or a bracket expression of its intervals. The empty set, which matches no text,
+-- is the empty language's bracket (the IR holds none: its parser makes an empty set `Never`).
+charsAtom : CharSet -> AreAtom
+charsAtom cs = case intervalsOf cs of
+  [MkInterval lo hi] => if lo == hi then AEscape lo else ABracket False (MkNonEmpty (MkInterval lo hi) [])
+  (i :: is) => ABracket False (MkNonEmpty i is)
+  [] => neverAtom
+
+-- The ARE of a node.
+mutual
+  areNode : Regex -> AreNode
+  areNode Never = NodeAtom neverAtom
+  areNode Eps = NodeAtom AEmpty
+  areNode (Chars cs) = NodeAtom (charsAtom cs)
+  areNode Bol = NodeBranch [PBol]
+  areNode Eol = NodeBranch [PEol]
+  areNode (Seq xs) = NodeBranch (items xs)
+  areNode (Alt xs) = NodeAlt (arms xs)
+  areNode (Repeat b m mx) = NodeBranch (quantified (operand (areNode b)) m mx)
+
+  items : List Regex -> AreBranch
+  items [] = []
+  items (x :: xs) = item (areNode x) ++ items xs
+
+  arms : List Regex -> List AreBranch
+  arms [] = []
+  arms (x :: xs) = armsOf (areNode x) ++ arms xs
+
+||| A pattern's ARE as alternatives.
+export
+areOf : Regex -> List AreBranch
+areOf r = armsOf (areNode r)
+
+--------------------------------------------------------------------------------
+-- Printing the tree: printable ASCII alone, so no U+0000 by its type
+--------------------------------------------------------------------------------
 
 ||| A code point as a character-entry escape: `\uXXXX`, or `\UXXXXXXXX` past U+FFFF.
 export
-escapeOf : CodePoint -> String
-escapeOf c = if c <= 0xFFFF then pack ('\\' :: 'u' :: hexOf 4 c) else pack ('\\' :: 'U' :: hexOf 8 c)
+escapeOf : CodePoint -> AsciiText
+escapeOf c = if c <= 0xFFFF then ascii '\\' :: ascii 'u' :: hexWidth 4 c else ascii '\\' :: ascii 'U' :: hexWidth 8 c
 
-intervalText : Interval -> String
-intervalText (MkInterval lo hi) = if lo == hi then escapeOf lo else escapeOf lo ++ "-" ++ escapeOf hi
+intervalText : Interval -> AsciiText
+intervalText (MkInterval lo hi) = if lo == hi then escapeOf lo else escapeOf lo ++ ascii '-' :: escapeOf hi
 
-||| A set of code points: one escape, or a bracket expression of its intervals.
-export
-charsText : CharSet -> String
-charsText cs = case intervalsOf cs of
-  [MkInterval lo hi] => if lo == hi then escapeOf lo else "[" ++ intervalText (MkInterval lo hi) ++ "]"
-  is => "[" ++ concatMap intervalText is ++ "]"
+quantText : AreQuant -> AsciiText
+quantText QStar = [ascii '*']
+quantText QPlus = [ascii '+']
+quantText QOptional = [ascii '?']
+quantText (QExactly k) = ascii '{' :: decimalBits8 k ++ [ascii '}']
+quantText (QAtLeast m) = ascii '{' :: decimalBits8 m ++ [ascii ',', ascii '}']
+quantText (QBetween m n) = ascii '{' :: decimalBits8 m ++ ascii ',' :: decimalBits8 n ++ [ascii '}']
 
--- A printed node and whether it is one atom a quantifier may follow (an escape, a bracket or a group).
-record Printed where
-  constructor MkPrinted
-  text : String
-  atom : Bool
-
-group : String -> String
-group s = "(?:" ++ s ++ ")"
-
--- A node as a quantifier's operand: itself when it is an atom, else grouped.
-operand : Printed -> String
-operand p = if p.atom then p.text else group p.text
-
--- A node as an item of a concatenation: an alternation grouped, anything else itself.
-item : Regex -> Printed -> String
-item (Alt _) p = group p.text
-item _ p = p.text
-
--- `x{k}` and `x{m,n}` within DUPMAX.
-exactly : String -> Count -> String
-exactly x 0 = ""
-exactly x 1 = x
-exactly x k = x ++ "{" ++ show k ++ "}"
-
-atMostWithin : String -> Count -> String
-atMostWithin x 0 = ""
-atMostWithin x 1 = x ++ "?"
-atMostWithin x j = x ++ "{0," ++ show j ++ "}"
-
--- An operand repeated exactly k times, any k up to 2^53: k div 255 repetitions of `x{255}` (nested the same way
--- while past DUPMAX), then k mod 255. Each nesting divides k by 255, so 8 nestings reach 2^53's (255^7 > 2^53).
-repeatExactly : (fuel : Nat) -> String -> Count -> Lookup String
-repeatExactly fuel x k =
-  if k <= dupMax then Found (exactly x k)
-  else case fuel of
-    Z => Missing
-    S f => mapLookup (\q => q ++ exactly x (k `mod` dupMax)) (repeatExactly f (group (x ++ "{255}")) (k `div` dupMax))
-
--- An operand repeated 0 to j times: j div 255 repetitions of `x{0,255}`, then up to j mod 255.
-repeatAtMost : (fuel : Nat) -> String -> Count -> Lookup String
-repeatAtMost fuel x j =
-  if j <= dupMax then Found (atMostWithin x j)
-  else mapLookup (\q => q ++ atMostWithin x (j `mod` dupMax)) (repeatExactly fuel (group (x ++ "{0,255}")) (j `div` dupMax))
-
--- An operand repeated m to max times.
-quantified : String -> Count -> RepeatMax -> Lookup String
-quantified x 0 NoLimit = Found (x ++ "*")
-quantified x 1 NoLimit = Found (x ++ "+")
-quantified x m NoLimit =
-  if m <= dupMax then Found (x ++ "{" ++ show m ++ ",}") else mapLookup (++ (x ++ "*")) (repeatExactly 8 x m)
-quantified x m (UpTo n) =
-  if n <= dupMax then Found (if m == n then exactly x m else x ++ "{" ++ show m ++ "," ++ show n ++ "}")
-  else case (repeatExactly 8 x m, repeatAtMost 8 x (n - m)) of
-    (Found a, Found b) => Found (a ++ b)
-    _ => Missing
-
--- The ARE of a node, or Missing where a count passes 2^53 (no Count does: countOf holds counts at 2^53).
 mutual
-  printed : Regex -> Lookup Printed
-  printed Never = Found (MkPrinted ("[^" ++ concatMap intervalText (intervalsOf textUniverse) ++ "]") True)
-  printed Eps = Found (MkPrinted (group "") True)
-  printed (Chars cs) = Found (MkPrinted (charsText cs) True)
-  printed Bol = Found (MkPrinted "^" False)
-  printed Eol = Found (MkPrinted "$" False)
-  printed (Seq xs) = mapLookup (\ts => MkPrinted (concat ts) False) (items xs)
-  printed (Alt xs) = mapLookup (\ts => MkPrinted (joinBy "|" ts) False) (arms xs)
-  printed (Repeat b m mx) = case printed b of
-    Found p => mapLookup (\t => MkPrinted t False) (quantified (operand p) m mx)
-    Missing => Missing
+  atomText : AreAtom -> AsciiText
+  atomText (AEscape c) = escapeOf c
+  atomText (ABracket negated (MkNonEmpty i is)) =
+    ascii '[' :: (if negated then [ascii '^'] else []) ++ intervalText i ++ concatMap intervalText is ++ [ascii ']']
+  atomText AEmpty = [ascii '(', ascii '?', ascii ':', ascii ')']
+  atomText (AGroup bs) = ascii '(' :: ascii '?' :: ascii ':' :: altText bs ++ [ascii ')']
 
-  items : List Regex -> Lookup (List String)
-  items [] = Found []
-  items (x :: xs) = case (printed x, items xs) of
-    (Found p, Found ts) => Found (item x p :: ts)
-    _ => Missing
+  pieceText : ArePiece -> AsciiText
+  pieceText PBol = [ascii '^']
+  pieceText PEol = [ascii '$']
+  pieceText (PAtom a) = atomText a
+  pieceText (PQuantified a q) = atomText a ++ quantText q
 
-  arms : List Regex -> Lookup (List String)
-  arms [] = Found []
-  arms (x :: xs) = case (printed x, arms xs) of
-    (Found p, Found ts) => Found (p.text :: ts)
-    _ => Missing
+  branchText : AreBranch -> AsciiText
+  branchText [] = []
+  branchText (p :: ps) = pieceText p ++ branchText ps
 
-||| A pattern's ARE: the text `VALUE ~ '<ARE>'` searches by, with the proof it holds no U+0000 (it holds only ASCII
-||| printing characters: every code point is an escape). An internal error is unreachable: no count of the IR passes
-||| 2^53, and no printed character is U+0000.
+  altText : List AreBranch -> AsciiText
+  altText [] = []
+  altText [b] = branchText b
+  altText (b :: bs) = branchText b ++ ascii '|' :: altText bs
+
+||| A pattern's ARE: the text `VALUE ~ '<ARE>'` searches by, printable ASCII alone (every code point is an escape).
 export
-printAre : Regex -> Outcome (s : String ** hasNul s = False)
-printAre r = case printed r of
-  Missing => Internal (MkIce InRegexAre (Unadmitted (AdmittedRange WholeInstallation)))
-  Found p => checked p.text
-  where
-    checked : String -> Outcome (s : String ** hasNul s = False)
-    checked s with (hasNul s) proof noNul
-      _ | False = Done (s ** noNul)
-      _ | True = Internal (MkIce InRegexAre (Unadmitted (AdmittedNul WholeInstallation)))
+printAre : Regex -> AsciiText
+printAre r = altText (areOf r)
 
 --------------------------------------------------------------------------------
 -- What compiling the printed ARE costs PostgreSQL
@@ -291,13 +370,6 @@ chain k = Seq [Bol, Repeat ex k (UpTo k), Eol]
 optionals : Count -> Regex
 optionals k = Seq [Bol, Repeat (Alt [Eps, Chars (csSingle 0x61)]) k (UpTo k), Eol]
 
--- A code point is its escape, past U+FFFF the eight-digit one.
-0 escapeBmp : escapeOf 0x78 = "\\u0078"
-escapeBmp = Refl
-
-0 escapeAstral : escapeOf 0x10FFFF = "\\U0010FFFF"
-escapeAstral = Refl
-
 -- The chain family at the stack floor's edge: 1847 fits, 1848 is too deep.
 0 chainAtEdge : areFit (chain 1847) = AreFits
 chainAtEdge = Refl
@@ -326,8 +398,7 @@ record CheckedPattern where
   flags : PatternFlags
   regex : Regex
   0 fits : areFit regex = AreFits
-  are : String
-  noNul : hasNul are = False
+  are : AsciiText
 
 ||| The source as the author wrote it.
 export
@@ -339,10 +410,10 @@ export
 patternRegex : CheckedPattern -> Regex
 patternRegex p = p.regex
 
-||| The pattern's ARE as PostgreSQL's `~` reads it, with the proof it holds no U+0000.
+||| The pattern's ARE as PostgreSQL's `~` reads it: printable ASCII, so no U+0000.
 export
-patternAre : (p : CheckedPattern) -> (s : String ** hasNul s = False)
-patternAre p = (p.are ** p.noNul)
+patternAre : CheckedPattern -> AsciiText
+patternAre p = p.are
 
 ||| What the checker decides of a pattern: admitted, or refused as malformed or outside grizzle's grammar (at its
 ||| code point), past the stack floor, or past a write's compile budget.
@@ -353,16 +424,15 @@ data PatternVerdict : Type where
   PatternTooDeep : (depth : Integer) -> PatternVerdict
   PatternTooCostly : (compileNs : Integer) -> PatternVerdict
 
-||| Parses, fits and prints a pattern once. An internal error is unreachable: printAre fails only past 2^53 or on a
-||| U+0000 it cannot print (see printAre).
+||| Parses, fits and prints a pattern once.
 export
-checkPattern : PatternDesc -> Outcome PatternVerdict
+checkPattern : PatternDesc -> PatternVerdict
 checkPattern pat = case parseRegex pat.flags pat.source of
-  RefusedPattern f => Done (PatternMalformed f)
+  RefusedPattern f => PatternMalformed f
   ParsedRegex r => fitted r
   where
-    fitted : Regex -> Outcome PatternVerdict
+    fitted : Regex -> PatternVerdict
     fitted r with (areFit r) proof fit
-      _ | AreTooDeep d = Done (PatternTooDeep d)
-      _ | AreTooCostly n = Done (PatternTooCostly n)
-      _ | AreFits = mapOutcome (\(s ** ok) => PatternAdmitted (MkCheckedPattern pat.source pat.flags r fit s ok)) (printAre r)
+      _ | AreTooDeep d = PatternTooDeep d
+      _ | AreTooCostly n = PatternTooCostly n
+      _ | AreFits = PatternAdmitted (MkCheckedPattern pat.source pat.flags r fit (printAre r))
