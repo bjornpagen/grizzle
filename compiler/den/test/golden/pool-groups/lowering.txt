@@ -1,1 +1,1 @@
-GZ0307 $.schemas[0].flows[0] (raised at $.schemas[0].queries[3]) `Jobs.SweepsExpired` reads `Jobs.SweepsClaim` whole: it binds no key or index prefix of `Jobs.SweepsClaim`, so every row is read; bind one, or declare `Jobs.SweepsClaim` among the program's scans, which states that cost
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].queries[0]) this engine does not implement an order over a term other than one match region yet

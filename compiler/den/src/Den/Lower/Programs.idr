@@ -42,6 +42,8 @@ import Den.Lower.Reads
 import Den.Lower.Due
 import Den.Lower.Forms
 import Den.Lower.Manifest
+import Den.Lower.Endings
+import Den.Lower.Standing
 
 %default total
 
@@ -92,8 +94,8 @@ ofTheTask cs = MkNonEmpty (Out ColRoot (param PRoot)) (Out ColTask (param PTask)
 
 -- Claim -------------------------------------------------------------------------------------------------------------
 
-claimProgram : FlowNames -> Pausing -> Awaiting -> Bounding -> UpdateProgramDesc
-claimProgram ns pausing awaiting bounding =
+claimProgram : FlowNames -> Awaiting -> Bounding -> UpdateProgramDesc
+claimProgram ns awaiting bounding =
   oneStratumProgram (ns.program PClaim) ModeCall
     [typed sha256 PRoot, typed sha256 PTask, typed sha256 PHolder, typed natural PLease]
     (MkNonEmpty (insert ns RClaim (MkNonEmpty first [again])) holdChanges)
@@ -105,11 +107,9 @@ claimProgram ns pausing awaiting bounding =
   where
     until : ExprDesc
     until = plusMillis now (param PLease)
-    -- a kind using a paused target is not claimed (its claims already held run on)
+    -- a kind using a paused target is not claimed, nor a task of a root whose kind is paused (claims already held run on)
     unpaused : ExprDesc -> List ExprDesc
-    unpaused kind = (case pausing of
-        Unpausable => []
-        Pausable _ => [absent ns RPausedKind [Bind ColKind kind]])
+    unpaused kind = [absent ns RPausedKind [Bind ColKind kind], absent ns RPausedRoot [Bind ColRoot (param PRoot)]]
       -- nor a task whose awaited fact does not exist yet
       ++ (case awaiting of
         Unawaited => []
@@ -674,9 +674,8 @@ awaitingDecls ns f ins = case awaitingOf f of
 ||| An operator's pause and resume of a pause target (a resource or a pause handle), `<stem>Pause(target)` and
 ||| `<stem>Resume(target)`: a pause takes the target's first turn where it has none, else the turn its latest resumption
 ||| names (`next`); a resume ends the latest pausing. Each is a no-op where the target already is paused, or is not.
-pausePrograms : FlowNames -> Pausing -> List (DenProgram, UpdateProgramDesc)
-pausePrograms _ Unpausable = []
-pausePrograms ns (Pausable _) =
+pausePrograms : FlowNames -> List (DenProgram, UpdateProgramDesc)
+pausePrograms ns =
   [ (PPause, oneStratumProgram (ns.program PPause) ModeCall [targetParam]
       (one (insert ns RPausing (MkNonEmpty
         (into RPausing [] [absent ns RPausing [Bind ColTarget (param PTarget), Bind ColTurn firstTurn]]
@@ -696,11 +695,11 @@ pausePrograms ns (Pausable _) =
     tipTurn : ExprDesc
     tipTurn = attrOf (Fixed RPausingTip) (safeNat 0) ColTurn
 
-attemptPrograms : DenModule f -> Pausing -> Awaiting -> Bounding -> NonEmpty (DenProgram, UpdateProgramDesc)
-attemptPrograms m pausing awaiting bounding =
+attemptPrograms : DenModule f -> Awaiting -> Bounding -> NonEmpty (DenProgram, UpdateProgramDesc)
+attemptPrograms m awaiting bounding =
   let ns = moduleNames m in
-  MkNonEmpty (PClaim, claimProgram ns pausing awaiting bounding)
-    ([ (PSpend, spendProgram ns bounding), (PRequeue, requeueProgram ns bounding), (PLapse, lapseProgram ns bounding) ] ++ pausePrograms ns pausing)
+  MkNonEmpty (PClaim, claimProgram ns awaiting bounding)
+    ([ (PSpend, spendProgram ns bounding), (PRequeue, requeueProgram ns bounding), (PLapse, lapseProgram ns bounding) ] ++ pausePrograms ns)
 
 -- Expansion ---------------------------------------------------------------------------------------------------------
 
@@ -786,8 +785,9 @@ record FlowDecls where
   snapshots    : List SnapshotDesc
   policies     : List PolicyDesc
   manifest     : FlowManifest
-  ||| Each commanded root's requesters: (root, principal, request program), the principal granted the program.
-  requesters   : List (Name, Name, Name)
+  ||| Each request relation (a root kind's and its sequences'): a principal holding a program that writes one is its
+  ||| requester, granted inserting and reading it (requesterPolicies).
+  requestRelations : List RelationDesc
 
 ||| Every relation and program name den minted for a flow is distinct, as PostgreSQL compares an unquoted identifier
 ||| (relations and programs share a namespace): the fixed words are distinct by their census, and a name composed
@@ -820,12 +820,13 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
   let inputList = inputsList inputs
       outputList = outputsList outputs
       relations = moduleRelations m ++ awaitingDecls ns f inputs ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
-      programs = map snd (neToList (attemptPrograms m (pausingOf f) (awaitingOf f) (boundingOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
-      enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputList
+      programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
+      enumerations = moduleEnumerations m ++ standingEnumerations ns ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
   both (readsOf at f appQueries appSnapshots inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (expiredQuery at ns f))
   `andThen` \((taskReads, snapshotReads), (dues, expired)) =>
-  let reads = taskReads ++ dues ++ [expired] in
+  both (endingsOf at ns f outputs) (standingOf at ns f rs) `andThen` \((endingsReads, endingsQueries), (standingReads, standingQueries)) =>
+  let reads = taskReads ++ dues ++ [expired] ++ endingsQueries ++ standingQueries in
   -- Two censuses: relations, programs, queries and enumerations share one namespace (a relation's row type is a
   -- type beside every enumeration); constraints another (each fixed constraint word and every composed one).
   both (distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads
@@ -835,13 +836,8 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
                                 ++ map (\s => (DeclSnapshot, s.name)) snapshotReads)
   `andThen` \manifest =>
   Done (MkFlowDecls at f.stem f.writer enumerations relations constraints programs reads snapshotReads
-    (concatMap (grantsOf f.writer) relations) manifest (concatMap requestersOf rs))
+    (concatMap (grantsOf f.writer) relations) ({ endings := endingsReads, standings := standingReads } manifest) (concatMap (\q => q.relation :: map (.declared) q.sequences) rs))
   where
-    requestersOf : Request f.sigs -> List (Name, Name, Name)
-    requestersOf q = case q.rootKind.entry of
-      Commanded rq _ => map (\p => (q.rootKind.name, p, q.program.name)) (neToList rq)
-      -- a scheduled root is requested by den's tick, under the flow's writer
-      Scheduled _ _ => []
     -- every form of the flow the lowering does not lower yet, refused by name at the flow (Den.Lower.Forms), never dropped
     unlowerable : Outcome ()
     unlowerable = case formsOf c.flow of
@@ -876,21 +872,13 @@ expandLayer i s (f :: fs) =
   Done ({ enumerations := es, relations := rs, constraints := cs, updatePrograms := ps, policies := qs
         , lockGroups := ls, principals := pr, queries := qrs, snapshots := sns } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6 ++ o7 ++ o8)
   where
-    -- each requester of a commanded root granted its request program, a principal of the layer or refused by name
-    requested : List PrincipalDesc -> FlowDecls -> List (Name, Name, Name) -> Outcome (List PrincipalDesc)
-    requested prs _ [] = Done prs
-    requested prs d ((r, p, prog) :: more) =
-      if any (\x => x.name == p) prs
-        then requested (map (\x => if x.name == p && not (elem prog x.updates) then { updates := x.updates ++ [prog] } x else x) prs) d more
-        else Refused (one (denRefusal d.at d.stem (UnknownRequester r p)))
-
     grant : List PrincipalDesc -> List FlowDecls -> Outcome (List PrincipalDesc)
     grant prs [] = Done prs
     grant prs (d :: rest) =
       if any (\p => p.name == d.writer) prs
-        then requested (map (\p => if p.name == d.writer
+        then grant (map (\p => if p.name == d.writer
                                then { updates := p.updates ++ map (.name) d.programs, reads := p.reads ++ map (.name) d.queries ++ map (.name) d.snapshots } p
-                               else p) prs) d d.requesters `andThen` \prs' => grant prs' rest
+                               else p) prs) rest
         else Refused (one (MkRefusal (InDescription d.at)
                (NotImplemented (DenWriterOutsideLayer d.writer))))
 
@@ -926,6 +914,18 @@ insertionsOf d e perLayer =
         ++ appendedIn (length s.policies) (withPlaces _ (places (schemaPolicies xa))) (counts (\f => length f.policies))
         ++ appendedIn (length s.lockGroups) (withPlaces _ (places (schemaLockGroups xa))) lockCounts
 
+||| A flow's requesters: every principal of the layer (but its writer, granted every den relation) whose updates hold a
+||| program writing one of the flow's request relations (den's request program, or an app program writing the relation),
+||| granted inserting and reading that relation. Who requests a root is this fact, never a list the root states.
+requesterPolicies : List PrincipalDesc -> List UpdateProgramDesc -> FlowDecls -> List PolicyDesc
+requesterPolicies prs progs d =
+    concatMap (\p => if p.name == d.writer then [] else concatMap (grantsOf p.name) (filter (writtenBy p) d.requestRelations)) prs
+  where
+    writes : UpdateProgramDesc -> Name -> Bool
+    writes g n = any (\st => any (\c => c.relation == n) (neToList st.changes)) (neToList g.strata)
+    writtenBy : PrincipalDesc -> RelationDesc -> Bool
+    writtenBy p r = any (\pn => any (\g => g.name == pn && writes g r.name) progs) p.updates
+
 ||| Every flow of the description, checked (Den.Check) and lowered to its declarations, appended to its layer: each
 ||| layer's flows are checked with every other layer's (their stems prefix-free across the installation), then each
 ||| is lowered against its own layer's programs and queries (those its commits run through and its tasks read).
@@ -950,7 +950,10 @@ expandFlows d = case flowPaths d of
     layer (i, s) checked =
       let own = layerFlows i s in
       gatherAll (\((at, _), c) => flowDecls s.updatePrograms s.queries s.snapshots at c) (zip own (take (length own) checked))
-      `andThen` \fds => expandLayer i s fds `andThen` \x => Done ((x, fds), drop (length own) checked)
+      `andThen` \fds0 =>
+      let progs = s.updatePrograms ++ concatMap (.programs) fds0
+          fds = map (\d => { policies $= (++ requesterPolicies s.principals progs d) } d) fds0 in
+      expandLayer i s fds `andThen` \x => Done ((x, fds), drop (length own) checked)
 
     layers : List (Nat, SchemaDesc) -> List CheckedFlow
           -> Outcome (List SchemaDesc, List (JsonPath, JsonPath), List (List FlowDecls))

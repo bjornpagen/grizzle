@@ -310,7 +310,7 @@ OuterArms OFinish = finishObj.arms
 OuterArms OTaskGroup = taskGroupObj.arms
 OuterArms OCronField = cronFieldObj.arms
 OuterArms OCron = cronObj.arms
-OuterArms OTrigger = [[CronDesc, NonEmpty Name], [NonEmpty Name]]
+OuterArms OTrigger = [[CronDesc, NonEmpty Name], []]
 OuterArms ORootSource = [[], [NonEmpty FlowAttributeDesc, Name]]
 OuterArms OExclusive = [[], [Contended, ExprDesc]]
 OuterArms OWindow = [[], [SafeInt, SafeInt]]
@@ -926,7 +926,6 @@ outerSteps OCron FZ (FS (FS (FS FZ))) = \[dm, dw, h, mi, mo] => cronMinute {c = 
 outerSteps OCron FZ (FS (FS (FS (FS FZ)))) = \[dm, dw, h, mi, mo] => cronMonth {c = MkCron mi h dm mo dw}
 outerSteps OTrigger FZ FZ = \[c, m] => triggerScheduleCron {c} {m}
 outerSteps OTrigger FZ (FS FZ) = \[c, m] => triggerScheduleMembers {c} {m}
-outerSteps OTrigger (FS FZ) FZ = \[rs] => triggerCommandedRequesters {rs}
 outerSteps ORootSource (FS FZ) FZ = \[k, q] => rootDerivedKey {k} {q}
 outerSteps ORootSource (FS FZ) (FS FZ) = \[k, q] => rootDerivedQuery {k} {q}
 outerSteps OExclusive (FS FZ) FZ = \[c, k] => exclusiveContended {c} {k}
@@ -1048,6 +1047,7 @@ outerSteps ORetention FZ FZ impossible
 outerSteps ORootSource FZ FZ impossible
 outerSteps OSequenceWriting FZ FZ impossible
 outerSteps OTokenAt FZ FZ impossible
+outerSteps OTrigger (FS FZ) FZ impossible
 outerSteps OToolUi FZ FZ impossible
 outerSteps OWindow FZ FZ impossible
 outerSteps OWriting FZ FZ impossible
@@ -1142,7 +1142,7 @@ outerReach OFinish = ((OCommit ** Refl), ((OErrorPayload ** Refl), ((OPayload **
 outerReach OTaskGroup = ((OFinish ** Refl), ((OPayload ** Refl), ((), ((), ()))))
 outerReach OCronField = ((), ((), ()))
 outerReach OCron = ((OCronField ** Refl), ((OCronField ** Refl), ((OCronField ** Refl), ((OCronField ** Refl), ((OCronField ** Refl), ())))))
-outerReach OTrigger = (((OCron ** Refl), ((), ())), ((), ()))
+outerReach OTrigger = (((OCron ** Refl), ((), ())), ())
 outerReach ORootSource = ((), ((OFlowAttribute ** Refl), ((), ())))
 outerReach OExclusive = ((), ((), ((), ())))
 outerReach OWindow = ((), ((), ((), ())))

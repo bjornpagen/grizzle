@@ -1,1 +1,1 @@
-GZ0307 $.schemas[0].flows[0] (raised at $.schemas[0].queries[2]) `Jobs.LoadStandardsExpired` reads `Jobs.LoadStandardsClaim` whole: it binds no key or index prefix of `Jobs.LoadStandardsClaim`, so every row is read; bind one, or declare `Jobs.LoadStandardsClaim` among the program's scans, which states that cost
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].queries[0]) this engine does not implement an order over a term other than one match region yet

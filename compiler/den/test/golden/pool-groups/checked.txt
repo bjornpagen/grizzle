@@ -9,6 +9,14 @@ Jobs relation SweepsGroup
 Jobs relation SweepsMember
 Jobs relation SweepsPending
 Jobs relation SweepsSpent
+Jobs relation SweepsPausing
+Jobs relation SweepsResumption
+Jobs relation SweepsPausingTip
+Jobs relation SweepsPaused
+Jobs relation SweepsKindUses
+Jobs relation SweepsPausedKind
+Jobs relation SweepsRootTargets
+Jobs relation SweepsPausedRoot
 Jobs relation SweepsSweepRequest
 Jobs relation SweepsDrawInput
 Jobs relation SweepsRoundInput
@@ -17,6 +25,8 @@ Jobs updateProgram SweepsClaimAttempt
 Jobs updateProgram SweepsSpendAttempt
 Jobs updateProgram SweepsRequeueAttempt
 Jobs updateProgram SweepsLapseAttempt
+Jobs updateProgram SweepsPause
+Jobs updateProgram SweepsResume
 Jobs updateProgram SweepsFailAttempt
 Jobs updateProgram SweepsCommitDraw
 Jobs updateProgram SweepsCommitRoundFinishAgain
@@ -29,3 +39,6 @@ Jobs query SweepsDueDraw
 Jobs query SweepsDueRoundFinish
 Jobs query SweepsDueSweepFinish
 Jobs query SweepsExpired
+Jobs query SweepsEndingsRoundFinishDraw
+Jobs query SweepsStandingSweep
+Jobs query SweepsRootsSweep

@@ -227,7 +227,7 @@ requestsOf at ns f = gatherAll one (commanded (rootsIndexed f.sigs))
     commanded : List (Fin (S f.sigs.nExtraRoots), RootKind) -> List (Fin (S f.sigs.nExtraRoots), RootKind, Source)
     commanded [] = []
     commanded ((i, r) :: rs) = case r.entry of
-      Commanded _ src => (i, r, src) :: commanded rs
+      Commanded src => (i, r, src) :: commanded rs
       -- a scheduled root is requested by the runtime at each moment its cron matches, once a member: a root derived
       -- from its key (`at`, `member`) by its query
       Scheduled _ q => (i, r, Derived (MkNonEmpty (MkFlowAttr (MkName "at" Refl) (Typed timestamp))

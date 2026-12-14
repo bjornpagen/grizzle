@@ -62,11 +62,9 @@ dueQuery at ns f ins k = mintComposed at f.stem f.sigs (DueQuery k) `andThen` \n
       theTask : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> {auto 0 t : HasCol s ColTask} -> List (BindingOf s)
       theTask = [Bind ColRoot (task ColRoot), Bind ColTask (task ColTask)]
       ofKind = atom ns RTask [Bind ColKind (kindValue ns TaskKinds (kindName f.sigs k))]
-      -- a kind using a paused target is not due (ClaimAttempt would not claim it)
+      -- a kind using a paused target is not due (ClaimAttempt would not claim it), nor a task of a paused root kind
       unpaused : List ExprDesc
-      unpaused = (case pausingOf f of
-          Unpausable => []
-          Pausable _ => [absent ns RPausedKind [Bind ColKind (task ColKind)]])
+      unpaused = [absent ns RPausedKind [Bind ColKind (task ColKind)], absent ns RPausedRoot [Bind ColRoot (task ColRoot)]]
         -- nor a task awaiting a fact
         ++ (case awaitingOf f of
           Unawaited => []
@@ -97,4 +95,6 @@ expiredQuery at ns f = mintComposed at f.stem f.sigs ExpiredQuery `andThen` \nam
                , absent ns RAttemptEnd [Bind ColRoot (claim ColRoot), Bind ColTask (claim ColTask), Bind ColAttempt (claim ColAttempt)] ]
                (MkNonEmpty (den ColRoot (claim ColRoot))
                  [den ColTask (claim ColTask), den ColAttempt (claim ColAttempt), den ColUntil (claim ColUntil)]) in
-  Done (MkQuery name Many [limitParam] (bounded (MkNonEmpty rule []) ColUntil) [] [] PremiseNone)
+  -- `until < now` should range a seek on an index led by `until` (a walk from its head); Analysis.Index still counts
+  -- equalities alone as a bound read (GZ0307 without it), so the scan is declared until it counts the range
+  Done (MkQuery name Many [limitParam] (bounded (MkNonEmpty rule []) ColUntil) [] [ns.relation RClaim] PremiseNone)

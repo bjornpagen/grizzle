@@ -27,11 +27,11 @@ import Den.Flow
 public export
 data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RSpent | RAdmission | RPending | RGroup | RMember
   | RSeat | RSeatRelease | RSeatTip | RPausing | RResumption | RPausingTip | RPaused | RKindUses | RPausedKind | RAwaiting
-  | RSlot | RHold | RHoldRelease | RHoldTip | RFreeSlot | RFirstFree | RKindNeeds | RStarved
+  | RSlot | RHold | RHoldRelease | RHoldTip | RFreeSlot | RFirstFree | RKindNeeds | RStarved | RRootTargets | RPausedRoot
 
 public export
 denRelations : List DenRelation
-denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatTip, RPausing, RResumption, RPausingTip, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RHoldTip, RFreeSlot, RFirstFree, RKindNeeds, RStarved]
+denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatTip, RPausing, RResumption, RPausingTip, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RHoldTip, RFreeSlot, RFirstFree, RKindNeeds, RStarved, RRootTargets, RPausedRoot]
 
 public export
 relationWord : DenRelation -> String
@@ -64,14 +64,16 @@ relationWord RFreeSlot = "FreeSlot"
 relationWord RFirstFree = "FirstFreeSlot"
 relationWord RKindNeeds = "KindNeeds"
 relationWord RStarved = "Starved"
+relationWord RRootTargets = "RootTargets"
+relationWord RPausedRoot = "PausedRoot"
 
 ||| den's enumerated types of a flow: its task kinds, its root kinds, and how an attempt ended.
 public export
-data DenEnumeration = ETaskKind | ERootKind | EHow | EAdmission | EGroupKind | EPauseTarget | EResource
+data DenEnumeration = ETaskKind | ERootKind | EHow | EAdmission | EGroupKind | EPauseTarget | EResource | EStandingAdmission | EStandingFinish
 
 public export
 denEnumerations : List DenEnumeration
-denEnumerations = [ETaskKind, ERootKind, EHow, EAdmission, EGroupKind, EPauseTarget, EResource]
+denEnumerations = [ETaskKind, ERootKind, EHow, EAdmission, EGroupKind, EPauseTarget, EResource, EStandingAdmission, EStandingFinish]
 
 public export
 enumerationWord : DenEnumeration -> String
@@ -82,6 +84,8 @@ enumerationWord EAdmission = "AdmissionOutcome"
 enumerationWord EGroupKind = "GroupKind"
 enumerationWord EPauseTarget = "PauseTarget"
 enumerationWord EResource = "Resource"
+enumerationWord EStandingAdmission = "StandingAdmission"
+enumerationWord EStandingFinish = "StandingFinish"
 
 ||| den's named constraints of a flow's attempts. Each is named so a program can classify the one it raised by name
 ||| (Den.Lower.Schema's `conflicts`), never by the relation it stands on.
@@ -208,6 +212,8 @@ inRelations RFreeSlot = There (There (There (There (There (There (There (There (
 inRelations RFirstFree = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))
 inRelations RKindNeeds = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))
 inRelations RStarved = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))
+inRelations RRootTargets = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))
+inRelations RPausedRoot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))
 
 export
 inEnumerations : (e : DenEnumeration) -> Elem e Names.denEnumerations
@@ -218,6 +224,8 @@ inEnumerations EAdmission = There (There (There Here))
 inEnumerations EGroupKind = There (There (There (There Here)))
 inEnumerations EPauseTarget = There (There (There (There (There (Here)))))
 inEnumerations EResource = There (There (There (There (There (There (Here))))))
+inEnumerations EStandingAdmission = There (There (There (There (There (There (There (Here)))))))
+inEnumerations EStandingFinish = There (There (There (There (There (There (There (There (Here))))))))
 
 export
 inConstraints : (c : DenConstraint) -> Elem c Names.denConstraints
@@ -419,6 +427,8 @@ relCols (Fixed RFreeSlot) = MkNonEmpty ColResource [ColSlot, ColTurn]
 relCols (Fixed RFirstFree) = MkNonEmpty ColResource [ColSlot]
 relCols (Fixed RKindNeeds) = MkNonEmpty ColKind [ColResource]
 relCols (Fixed RStarved) = MkNonEmpty ColKind []
+relCols (Fixed RRootTargets) = MkNonEmpty ColKind [ColTarget]
+relCols (Fixed RPausedRoot) = MkNonEmpty ColRoot []
 relCols (Composed s) = composedCols s
 
 ||| No relation declares a column twice.
@@ -675,6 +685,13 @@ data ComposedName : (0 s : FlowSigs) -> Type where
   InputFounded : NodeIx s -> (relation : Name) -> ComposedName s
   ||| The declaration a node's input sequence field names (`<Node>Input<Field>`, then the part).
   InputSeqDecl : NodeIx s -> (field : Name) -> SeqPart -> ComposedName s
+  ||| The endings of a finish's children of one kind (`<stem>Endings<Finish><Child>`) and the outputs of its done
+  ||| children of that kind (`<stem>Outputs<Finish><Child>`).
+  EndingsQuery : KindIx s -> NodeIx s -> ComposedName s
+  ||| Where a root of a kind stands (`<stem>Standing<Root>`), and every root of the kind (`<stem>Roots<Root>`).
+  StandingQuery : Fin (S s.nExtraRoots) -> ComposedName s
+  RootsQuery : Fin (S s.nExtraRoots) -> ComposedName s
+  OutputsQuery : KindIx s -> NodeIx s -> ComposedName s
   ||| The declaration a given root's request sequence field names (`<Root>Request<Field>`, then the part).
   RequestSeqDecl : Fin (S s.nExtraRoots) -> (field : Name) -> SeqPart -> ComposedName s
   ||| The tasks of a kind due and unclaimed, the earliest first, at most `limit` (`<stem>Due<Kind>`).
@@ -716,6 +733,10 @@ composedWord s (EndProgram k e a) =
   (case e of { Commits => "Commit"; Fails => "Fail" }) ++ (kindName s k).text
     ++ case a of { WholeValue => ""; ArmNamed t => t.text }
 composedWord s (ReadQuery i r) = "Read" ++ (taskAt s i).name.text ++ capitalised r
+composedWord s (StandingQuery i) = "Standing" ++ (rootAt s i).name.text
+composedWord s (RootsQuery i) = "Roots" ++ (rootAt s i).name.text
+composedWord s (EndingsQuery k n) = "Endings" ++ (kindName s k).text ++ (nodeName s n).text
+composedWord s (OutputsQuery k n) = "Outputs" ++ (kindName s k).text ++ (nodeName s n).text
 composedWord s (InputFounded n r) = (nodeName s n).text ++ "InputFoundedOn" ++ capitalised r
 composedWord s (InputSeqDecl n fld p) =
   (nodeName s n).text ++ "Input" ++ capitalised fld

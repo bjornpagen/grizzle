@@ -384,8 +384,8 @@ data Source : Type where
 public export
 data Entry : Type where
   Scheduled : Schedule -> (query : Name) -> Entry
-  ||| Requested through its request program by each of `requesters`, principals of the flow's layer.
-  Commanded : (requesters : NonEmpty Name) -> Source -> Entry
+  ||| Requested by a write of its request relation (den's request program, or an app program writing it).
+  Commanded : Source -> Entry
 
 ||| Whether a root holds a seat for its whole life: shared (no), or one live root of its kind per key projected from
 ||| its input (or its derived key).

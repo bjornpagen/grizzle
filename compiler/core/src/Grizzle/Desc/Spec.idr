@@ -3285,22 +3285,22 @@ cronObj =
     (\[_, _, _, _, _] => Refl) (\(MkCron _ _ _ _ _) => Refl) Refl
 
 public export
-triggerArms : Arms Outer TriggerDesc [[CronDesc, NonEmpty Name], [NonEmpty Name]]
+triggerArms : Arms Outer TriggerDesc [[CronDesc, NonEmpty Name], []]
 triggerArms = ACons (arm "schedule" (member "cron" (obj cronObj) $ kind $ member "members" (set1 nameS) none) (\[c, m] => TriggerSchedule c m))
-            $ ALast (arm "commanded" (kind $ member "requesters" (set1 nameS) none) (\[rs] => TriggerCommanded rs))
+            $ ALast (arm "commanded" (kind none) (\[] => TriggerCommanded))
 
 public export
-triggerFrom : TriggerDesc -> Choice [[CronDesc, NonEmpty Name], [NonEmpty Name]]
+triggerFrom : TriggerDesc -> Choice [[CronDesc, NonEmpty Name], []]
 triggerFrom (TriggerSchedule c m) = Here [c, m]
-triggerFrom (TriggerCommanded rs) = There (Here [rs])
+triggerFrom TriggerCommanded = There (Here [])
 
-0 triggerInj : (c : Choice [[CronDesc, NonEmpty Name], [NonEmpty Name]]) -> triggerFrom (injectArms triggerArms c) = c
+0 triggerInj : (c : Choice [[CronDesc, NonEmpty Name], []]) -> triggerFrom (injectArms triggerArms c) = c
 triggerInj (Here [_, _]) = Refl
-triggerInj (There (Here [_])) = Refl
+triggerInj (There (Here [])) = Refl
 
 0 triggerCovers : (x : TriggerDesc) -> injectArms triggerArms (triggerFrom x) = x
 triggerCovers (TriggerSchedule _ _) = Refl
-triggerCovers (TriggerCommanded _) = Refl
+triggerCovers TriggerCommanded = Refl
 
 public export
 rootSourceArms : Arms Outer RootSourceDesc [[], [NonEmpty FlowAttributeDesc, Name]]

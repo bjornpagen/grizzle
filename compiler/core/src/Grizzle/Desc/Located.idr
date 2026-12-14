@@ -3080,10 +3080,6 @@ triggerScheduleMembers : {c : CronDesc} -> {m : NonEmpty Name} -> At (TriggerSch
 triggerScheduleMembers = shapeStep (Sum triggerArms) (Here [c, m]) (InArm (ArmHere (MThere (MKind MHere))))
 
 export
-triggerCommandedRequesters : {rs : NonEmpty Name} -> At (TriggerCommanded rs) -> At rs
-triggerCommandedRequesters = shapeStep (Sum triggerArms) (There (Here [rs])) (InArm (ArmThere (ArmLast (MKind MHere))))
-
-export
 rootDerivedKey : {k : NonEmpty FlowAttributeDesc} -> {q : Name} -> At (RootDerived k q) -> At k
 rootDerivedKey = shapeStep (Sum rootSourceArms) (There (Here [k, q])) (InArm (ArmThere (ArmLast MHere)))
 

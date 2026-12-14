@@ -26,3 +26,5 @@ flow BlueprintPool writer poolWriter
     due BlueprintPoolDuePoolFinish
     done BlueprintPoolCommitPoolFinish
     failed bare BlueprintPoolFailAttempt
+  endings RoundFinish Draw BlueprintPoolEndingsRoundFinishDraw outputs BlueprintPoolOutputsRoundFinishDraw
+  standing Pool BlueprintPoolStandingPool roots BlueprintPoolRootsPool

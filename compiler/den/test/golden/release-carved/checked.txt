@@ -10,6 +10,14 @@ Jobs relation LoadStandardsGroup
 Jobs relation LoadStandardsMember
 Jobs relation LoadStandardsPending
 Jobs relation LoadStandardsSpent
+Jobs relation LoadStandardsPausing
+Jobs relation LoadStandardsResumption
+Jobs relation LoadStandardsPausingTip
+Jobs relation LoadStandardsPaused
+Jobs relation LoadStandardsKindUses
+Jobs relation LoadStandardsPausedKind
+Jobs relation LoadStandardsRootTargets
+Jobs relation LoadStandardsPausedRoot
 Jobs relation LoadStandardsReleaseRequest
 Jobs relation LoadStandardsLoadInput
 Jobs relation LoadStandardsLoadOutput
@@ -21,6 +29,8 @@ Jobs updateProgram LoadStandardsClaimAttempt
 Jobs updateProgram LoadStandardsSpendAttempt
 Jobs updateProgram LoadStandardsRequeueAttempt
 Jobs updateProgram LoadStandardsLapseAttempt
+Jobs updateProgram LoadStandardsPause
+Jobs updateProgram LoadStandardsResume
 Jobs updateProgram LoadStandardsFailAttempt
 Jobs updateProgram LoadStandardsCommitLoadLoaded
 Jobs updateProgram LoadStandardsCommitLoadRefused
@@ -31,3 +41,5 @@ Jobs updateProgram LoadStandardsAdmitRoots
 Jobs query LoadStandardsDueLoad
 Jobs query LoadStandardsDueReleaseFinish
 Jobs query LoadStandardsExpired
+Jobs query LoadStandardsStandingRelease
+Jobs query LoadStandardsRootsRelease

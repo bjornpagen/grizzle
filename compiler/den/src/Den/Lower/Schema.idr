@@ -475,17 +475,13 @@ taskKinds f =
 groupKindNames : Flow -> NonEmpty Name
 groupKindNames f = neMap (groupKindName f.sigs) (groupKinds f.sigs)
 
-||| Whether a flow can be paused: it declares no pause target (no resource and no pause handle), or these, each a
-||| value of <P>PauseTarget an operator pauses by name.
-public export
-data Pausing = Unpausable | Pausable (NonEmpty Name)
-
-||| A flow's pausing, from its resources and pause handles (Den.Check holds the targets distinct).
+||| A flow's pause targets, each a value of <P>PauseTarget an operator pauses by name: its resources, its pause handles
+||| and its root kinds (at least one, so every flow can be paused; Den.Check holds the targets distinct).
 export
-pausingOf : Flow -> Pausing
-pausingOf f = case map (.name) f.resources ++ f.pauseHandles of
-  [] => Unpausable
-  (t :: ts) => Pausable (MkNonEmpty t ts)
+pauseTargets : Flow -> NonEmpty Name
+pauseTargets f = let MkNonEmpty r rs = rootsOf f.sigs in case map (.name) f.resources ++ f.pauseHandles of
+  [] => MkNonEmpty r.name (map (.name) rs)
+  (t :: ts) => MkNonEmpty t (ts ++ r.name :: map (.name) rs)
 
 enumerations : FlowNames -> Flow -> List EnumerationDesc
 enumerations ns f =
@@ -494,9 +490,7 @@ enumerations ns f =
   , MkEnumeration (ns.enumeration EHow) (ValuesUnordered (neMap howName hows))
   , MkEnumeration (ns.enumeration EAdmission) (ValuesUnordered (neMap admissionName admissions))
   , MkEnumeration (ns.enumeration EGroupKind) (ValuesUnordered (groupKindNames f)) ]
-  ++ case pausingOf f of
-       Unpausable => []
-       Pausable ts => [MkEnumeration (ns.enumeration EPauseTarget) (ValuesUnordered ts)]
+  ++ [MkEnumeration (ns.enumeration EPauseTarget) (ValuesUnordered (pauseTargets f))]
   ++ case map (.name) f.resources of
        [] => []
        (r :: rs) => [MkEnumeration (ns.enumeration EResource) (ValuesUnordered (MkNonEmpty r rs))]
@@ -707,6 +701,8 @@ targetValue ns t = ValueTyped (TypeEnum (ns.enumeration EPauseTarget) SubsetEver
 |||   <P>Paused(target)                       derived: a target whose latest pausing is not resumed
 |||   <P>KindUses(kind, target)               derived, constant: each kind and each target it uses
 |||   <P>PausedKind(kind)                     derived: a kind using a paused target, which no claim takes
+|||   <P>RootTargets(kind, target)            derived, constant: each root kind and the target that pauses it (its name)
+|||   <P>PausedRoot(root)                     derived: a root of a paused root kind, none of whose tasks a claim takes
 export
 pauseRelations : FlowNames -> Flow -> List RelationDesc
 pauseRelations ns f =
@@ -714,6 +710,8 @@ pauseRelations ns f =
       target = Caller (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery)
       targetTy = TypeEnum (ns.enumeration EPauseTarget) SubsetEvery
       kindTy = TypeEnum (ns.enumeration ETaskKind) SubsetEvery
+      rootTy = TypeEnum (ns.enumeration ERootKind) SubsetEvery
+      rootRows = pairs2 (map (\r => (ValueTyped rootTy r.name.text, ValueTyped targetTy r.name.text)) (neToList (rootsOf f.sigs)))
       uses = concatMap (\k => map (\t => (kindName f.sigs k, t)) (kindTargets f.sigs k)) (kinds f.sigs) in
   [ base ns RPausing (MkNonEmpty (MkCol ColTarget) [MkCol ColTurn]) (WriteInsertOnly ClockOwnRows)
       (MkHeading target (Caller turnType :+ Stamped :+ HNil))
@@ -735,7 +733,16 @@ pauseRelations ns f =
   , derived ns RPausedKind (MkNonEmpty (MkCol ColKind) []) (MkHeading kindTy HNil)
       (MkNonEmpty (rule [ MkAtom (SourceRelation (ns.relation RKindUses)) []
                         , atom ns RPaused [Bind ColTarget (attrOf (Fixed RKindUses) (safeNat 0) ColTarget)] ] []
-        (MkNonEmpty (Out ColKind (attrOf (Fixed RKindUses) (safeNat 0) ColKind)) [])) []) ]
+        (MkNonEmpty (Out ColKind (attrOf (Fixed RKindUses) (safeNat 0) ColKind)) [])) [])
+  , MkRelation (ns.relation RRootTargets) (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColKind) []))
+      (MkNonEmpty (MkAttribute (colName ColKind) rootTy) [MkAttribute (colName ColTarget) targetTy])
+      (RelValues (MkNonEmpty (MkAttribute (colName ColKind) rootTy) [MkAttribute (colName ColTarget) targetTy]) Refl
+        rootRows) [])
+  , derived ns RPausedRoot (MkNonEmpty (MkCol ColRoot) []) (MkHeading sha256 HNil)
+      (MkNonEmpty (rule [ MkAtom (SourceRelation (ns.relation RRoot)) []
+                        , atom ns RRootTargets [Bind ColKind (attrOf (Fixed RRoot) (safeNat 0) ColKind)]
+                        , atom ns RPaused [Bind ColTarget (attrOf (Fixed RRootTargets) (safeNat 1) ColTarget)] ] []
+        (MkNonEmpty (Out ColRoot (attrOf (Fixed RRoot) (safeNat 0) ColRoot)) [])) []) ]
 
 export
 pauseConstraints : FlowNames -> List ConstraintDesc
@@ -888,17 +895,13 @@ record DenModule (f : Flow) where
 export
 lowerAttempts : (at : JsonPath) -> (c : CheckedFlow) -> Outcome (DenModule c.flow)
 lowerAttempts at c = mintNames at c.flow.stem `andThen` \ns =>
-  Done (MkDenModule ns (enumerations ns c.flow) (relations ns ++ seated (seatRelations ns) ++ pausable (pauseRelations ns c.flow) ++ bounded (holdRelations ns c.flow))
-    (constraints ns ++ seated (seatConstraints ns) ++ pausable (pauseConstraints ns) ++ bounded (holdConstraints ns)))
+  Done (MkDenModule ns (enumerations ns c.flow) (relations ns ++ seated (seatRelations ns) ++ pauseRelations ns c.flow ++ bounded (holdRelations ns c.flow))
+    (constraints ns ++ seated (seatConstraints ns) ++ pauseConstraints ns ++ bounded (holdConstraints ns)))
   where
     bounded : List a -> List a
     bounded xs = case boundingOf c.flow of
       Unbounded => []
       Bounded => xs
-    pausable : List a -> List a
-    pausable xs = case pausingOf c.flow of
-      Unpausable => []
-      Pausable _ => xs
     seated : List a -> List a
     seated xs = case seatingOf c.flow of
       Unseated => []

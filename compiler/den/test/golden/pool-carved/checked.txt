@@ -11,6 +11,14 @@ Jobs relation BlueprintPoolGroup
 Jobs relation BlueprintPoolMember
 Jobs relation BlueprintPoolPending
 Jobs relation BlueprintPoolSpent
+Jobs relation BlueprintPoolPausing
+Jobs relation BlueprintPoolResumption
+Jobs relation BlueprintPoolPausingTip
+Jobs relation BlueprintPoolPaused
+Jobs relation BlueprintPoolKindUses
+Jobs relation BlueprintPoolPausedKind
+Jobs relation BlueprintPoolRootTargets
+Jobs relation BlueprintPoolPausedRoot
 Jobs relation BlueprintPoolPoolRequest
 Jobs relation BlueprintPoolDrawInput
 Jobs relation BlueprintPoolAdmitInput
@@ -28,6 +36,8 @@ Jobs updateProgram BlueprintPoolClaimAttempt
 Jobs updateProgram BlueprintPoolSpendAttempt
 Jobs updateProgram BlueprintPoolRequeueAttempt
 Jobs updateProgram BlueprintPoolLapseAttempt
+Jobs updateProgram BlueprintPoolPause
+Jobs updateProgram BlueprintPoolResume
 Jobs updateProgram BlueprintPoolFailAttempt
 Jobs updateProgram BlueprintPoolCommitDrawFull
 Jobs updateProgram BlueprintPoolCommitDrawDrafted
@@ -47,3 +57,7 @@ Jobs query BlueprintPoolDueAdmit
 Jobs query BlueprintPoolDueRoundFinish
 Jobs query BlueprintPoolDuePoolFinish
 Jobs query BlueprintPoolExpired
+Jobs query BlueprintPoolEndingsRoundFinishDraw
+Jobs query BlueprintPoolOutputsRoundFinishDraw
+Jobs query BlueprintPoolStandingPool
+Jobs query BlueprintPoolRootsPool

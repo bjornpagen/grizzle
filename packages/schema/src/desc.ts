@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 31
+export const descVersion = 32
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -1011,7 +1011,7 @@ export type RootSource =
 
 export type Trigger =
 	| { readonly kind: "schedule"; readonly cron: Cron; readonly members: NonEmpty<string> }
-	| { readonly kind: "commanded"; readonly requesters: NonEmpty<string> }
+	| { readonly kind: "commanded" }
 
 export interface Cron {
 	readonly dayOfMonth: CronField

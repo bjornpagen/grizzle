@@ -14,6 +14,8 @@ import Grizzle.Desc.Ast
 import Den.Flow
 import Den.Lower.Names
 import Den.Lower.Payload
+import Den.Lower.Endings
+import Den.Lower.Standing
 
 %default total
 
@@ -68,6 +70,10 @@ record FlowManifest where
   kinds        : List KindManifest
   ||| Every program and query den declared for the flow, each by its kind: what its generated module exports.
   declared     : List (DeclKind, Name)
+  ||| Each finish's reads of its children's endings and outputs (Den.Lower.Endings), finish by finish.
+  endings      : List EndingsReads
+  ||| Each root kind's standing reads (Den.Lower.Standing), root by root.
+  standings    : List StandingReads
 
 ||| A kind's ends of one way (`end`) over its lowered value: its one program, or one an arm of its tagged field.
 endPrograms : JsonPath -> (f : Flow) -> KindIx f.sigs -> End -> LoweredValue v -> Outcome EndPrograms
@@ -91,13 +97,13 @@ manifestOf at ns f outputs declared =
   both (gatherAll kindOf (kinds f.sigs)) (both (mintComposed at f.stem f.sigs ExpiredQuery) (gatherAll scheduleOf (scheduled (rootsIndexed f.sigs))))
   `andThen` \(ks, (expired, schedules)) =>
   Done (MkFlowManifest f.stem f.writer (ns.program PClaim) (ns.program PSpend) (ns.program PRequeue)
-          (ns.program PLapse) (ns.program PAdmit) (ns.program PFinish) expired schedules ks declared)
+          (ns.program PLapse) (ns.program PAdmit) (ns.program PFinish) expired schedules ks declared [] [])
   where
     scheduled : List (Fin (S f.sigs.nExtraRoots), RootKind) -> List (Fin (S f.sigs.nExtraRoots), Name, Schedule)
     scheduled [] = []
     scheduled ((i, r) :: rs) = case r.entry of
       Scheduled s _ => (i, r.name, s) :: scheduled rs
-      Commanded _ _ => scheduled rs
+      Commanded _ => scheduled rs
     scheduleOf : (Fin (S f.sigs.nExtraRoots), Name, Schedule) -> Outcome ScheduleManifest
     scheduleOf (i, r, s) = mapOutcome (\p => MkScheduleManifest r p s.cron s.members) (mintComposed at f.stem f.sigs (RequestProgram i))
     kindOf : KindIx f.sigs -> Outcome KindManifest
@@ -113,6 +119,8 @@ manifestLines m =
   , "  admit " ++ m.admit.text, "  finishGroups " ++ m.finishGroups.text, "  expired " ++ m.expired.text ]
   ++ map scheduleLine m.schedules
   ++ concatMap kindLines m.kinds
+  ++ map endingsLine m.endings
+  ++ map (\s => "  standing " ++ s.root.text ++ " " ++ s.standing.text ++ " roots " ++ s.roots.text) m.standings
   where
     mask : CronField v -> String
     mask c = show (cast {to = Integer} c.mask)
@@ -124,6 +132,10 @@ manifestLines m =
     endLines way (Whole p) = ["    " ++ way ++ " " ++ p.text]
     endLines way (ByArm fld arms) =
       map (\(t, p) => "    " ++ way ++ " " ++ fld.text ++ "." ++ t.text ++ " " ++ p.text) (neToList arms)
+    endingsLine : EndingsReads -> String
+    endingsLine e = "  endings " ++ e.finish.text ++ " " ++ e.child.text ++ " " ++ e.endings.text ++ case e.outputs of
+      NoOutputs => ""
+      OutputsRead o => " outputs " ++ o.text
     kindLines : KindManifest -> List String
     kindLines k = ("  kind " ++ k.kind.text) :: ("    due " ++ k.due.text) :: endLines "done" k.done ++ case k.failed of
       Bare p => ["    failed bare " ++ p.text]

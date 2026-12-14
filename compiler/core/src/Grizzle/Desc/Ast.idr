@@ -1592,8 +1592,9 @@ public export
 data TriggerDesc : Type where
   ||| `members` a set.
   TriggerSchedule : (cron : CronDesc) -> (members : NonEmpty Name) -> TriggerDesc
-  ||| Requested through its request program by the principals `requesters` (a set).
-  TriggerCommanded : (requesters : NonEmpty Name) -> TriggerDesc
+  ||| Requested by a write of its request relation: through den's request program, or an app program writing the
+  ||| relation, its principals those holding such a program.
+  TriggerCommanded : TriggerDesc
 
 public export
 data RootSourceDesc : Type where
@@ -1964,7 +1965,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 31
+formatVersion = 32
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

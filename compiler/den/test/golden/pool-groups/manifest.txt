@@ -19,3 +19,5 @@ flow Sweeps writer app
     due SweepsDueSweepFinish
     done SweepsCommitSweepFinish
     failed bare SweepsFailAttempt
+  endings RoundFinish Draw SweepsEndingsRoundFinishDraw
+  standing Sweep SweepsStandingSweep roots SweepsRootsSweep

@@ -1,1 +1,1 @@
-GZ0307 $.schemas[0].flows[0] (raised at $.schemas[0].queries[6]) `Jobs.BlueprintPoolExpired` reads `Jobs.BlueprintPoolClaim` whole: it binds no key or index prefix of `Jobs.BlueprintPoolClaim`, so every row is read; bind one, or declare `Jobs.BlueprintPoolClaim` among the program's scans, which states that cost
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].queries[2]) this engine does not implement an order over a term other than one match region yet

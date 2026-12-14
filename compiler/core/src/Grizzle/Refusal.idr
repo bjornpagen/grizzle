@@ -495,8 +495,6 @@ data FlowItemKind : Type where
   ItemRequestAttribute : FlowItemKind
   ||| A relation parameter a task read binds to rows of a sequence.
   ItemRowsParam : FlowItemKind
-  ||| A principal a commanded root names as a requester.
-  ItemRequester : FlowItemKind
   ||| A relation a task's input is founded on.
   ItemFounded : FlowItemKind
 
@@ -1021,8 +1019,6 @@ data FlowRefusal : Type where
   BadKeyedRow : (task : Name) -> (use : KeyedUse) -> (relation : Name) -> FlowRefusal
   ||| A read binding a relation parameter to the rows of `sequence`, which is no sequence field of the task's input.
   RowsOfNoSequence : (task : Name) -> (read : Name) -> (sequence : Name) -> FlowRefusal
-  ||| A commanded root naming as a requester a principal its flow's layer does not declare.
-  UnknownRequester : (root : Name) -> (principal : Name) -> FlowRefusal
   StemsMeet : (flow : Name) -> (other : Name) -> FlowRefusal
   BadPrecondition : (root : Name) -> (fault : PreconditionFault) -> FlowRefusal
 

@@ -235,7 +235,7 @@ const cronShape: Shape = rec({ dayOfMonth: cronFieldShape, dayOfWeek: cronFieldS
 
 const triggerShape: Shape = sum({
 	schedule: { cron: cronShape, members: set1(str) },
-	commanded: { requesters: set1(str) }
+	commanded: {}
 })
 
 const windowShape: Shape = sum({

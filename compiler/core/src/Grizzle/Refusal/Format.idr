@@ -195,7 +195,6 @@ flowItemDoc (ItemPayloadAttribute r p) = roleDoc r <+> " " <+> partDoc p
 flowItemDoc ItemDenName = "den name"
 flowItemDoc ItemRequestAttribute = "request attribute"
 flowItemDoc ItemRowsParam = "rows parameter"
-flowItemDoc ItemRequester = "requester"
 flowItemDoc ItemFounded = "founding relation"
 
 ||| Where in a flow a refusal stands, as a message names it.
@@ -298,7 +297,6 @@ flowDoc (BadBind site b) = flowSiteDoc site <+> bindDoc b
 flowDoc (BadKeyedRow t u rel) = named t <+> keyedUseDoc u <+> named rel <+> " by a key no flat input field binds once"
 flowDoc (RowsOfNoSequence t r sq) =
   "the read " <+> named r <+> " of " <+> named t <+> " binds rows of " <+> unresolved sq <+> ", no sequence field of its input"
-flowDoc (UnknownRequester r p) = "the root " <+> named r <+> " is requested by " <+> unresolved p <+> ", no principal of its layer"
 flowDoc (StemsMeet a b) = "the flows " <+> named a <+> " and " <+> named b <+> " would name one relation alike"
 flowDoc (BadPrecondition r p) = "the precondition of " <+> named r <+> " " <+> flowPreconditionDoc p
 

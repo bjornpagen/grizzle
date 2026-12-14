@@ -809,9 +809,9 @@ flow =
     [MkTaskGroup (nm "G") payload spawns finish]
     [ MkRoot (nm "R") (TriggerSchedule (MkCron CronEvery (CronAt (ne (si 3) [si 1])) CronEvery CronEvery CronEvery) (ne (nm "m") []))
              RootGiven payload spawns finish Shared WindowAlways PreconditionNone
-    , MkRoot (nm "R2") (TriggerCommanded (ne (nm "app") [nm "operator"])) (RootDerived (ne (MkFlowAttribute (nm "k") (FlowTypeOf text)) []) (nm "Q")) payload [] finish
+    , MkRoot (nm "R2") TriggerCommanded (RootDerived (ne (MkFlowAttribute (nm "k") (FlowTypeOf text)) []) (nm "Q")) payload [] finish
              (Exclusive (ExprInput (nm "k")) ContendedSkip) (WindowUtcHours (si 1) (si 5)) (PreconditionIdle (ne (nm "F") []))
-    , MkRoot (nm "R3") (TriggerCommanded (ne (nm "app") [])) RootGiven payload [] finish (Exclusive ExprValue ContendedWait) WindowAlways PreconditionNone ]
+    , MkRoot (nm "R3") TriggerCommanded RootGiven payload [] finish (Exclusive ExprValue ContendedWait) WindowAlways PreconditionNone ]
     [MkEdge (nm "e") (nm "T") (nm "G") spawns]
     [MkFlowResource (nm "seat") (si 2)] [nm "pause"]
 

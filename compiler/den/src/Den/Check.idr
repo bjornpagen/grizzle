@@ -528,12 +528,10 @@ readRoot f d = do
       distinct ItemScheduleMember (neToList members)
       Right (Scheduled (MkSchedule (MkCronMasks mi ho dm mo dw) members) q)
     readEntry r (TriggerSchedule _ _) _ = refuse (ScheduleNotDerived r)
-    readEntry _ (TriggerCommanded rs) s = do
-      distinct ItemRequester (neToList rs)
-      Right (Commanded rs (readSource s))
+    readEntry _ TriggerCommanded s = Right (Commanded (readSource s))
     keyFields : Value -> Entry -> List Name
-    keyFields v (Commanded _ Given) = fieldNames v
-    keyFields _ (Commanded _ (Derived key _)) = map (.name) (neToList key)
+    keyFields v (Commanded Given) = fieldNames v
+    keyFields _ (Commanded (Derived key _)) = map (.name) (neToList key)
     keyFields _ (Scheduled _ _) = [word "at", word "member"]
     readExclusive : Name -> Value -> Entry -> ExclusiveDesc -> Check Exclusivity
     readExclusive _ _ _ Shared = Right NotExclusive
@@ -727,7 +725,7 @@ checkNames f = do
         fieldNameOf (Sequence n _) = n
         fieldNameOf (Tagged n _) = n
     entryNames : Entry -> Check ()
-    entryNames (Commanded _ (Derived key _)) = attrNames (neToList key)
+    entryNames (Commanded (Derived key _)) = attrNames (neToList key)
     entryNames _ = Right ()
     failureNames : Failure -> Check ()
     failureNames NeverFails = Right ()

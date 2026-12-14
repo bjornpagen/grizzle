@@ -23,6 +23,8 @@ modules = Den.Flow
         , Den.Lower.Due
         , Den.Lower.Forms
         , Den.Lower.Admit
+        , Den.Lower.Endings
+        , Den.Lower.Standing
         , Den.Lower.Manifest
         , Den.Lower.Programs
         , Den.Emit

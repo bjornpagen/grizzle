@@ -122,7 +122,9 @@ admissionOf _ _ _ _ [] = Done []
 admissionOf at ns f inputs (q :: qs) = gatherAll (rowsOf at ns f inputs) (q :: qs) `andThen` \rss =>
   case changesOf (concat rss) of
     [] => Internal (MkIce InDenLower (WasEmpty (EmptyOf MWrite) (SubjectNode at)))
-    (c :: cs) => Done [oneStratumProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] (seatTaken (seatingOf f)) []]
+    -- admission reads every request with no Admission yet: a whole read of each request relation, its cost stated as
+    -- the program's scans (a pending request is the absence of a row; the index analysis counts equalities alone)
+    (c :: cs) => Done [{ scans := map (\x => x.relation.name) (q :: qs) } (oneStratumProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] (seatTaken (seatingOf f)) [])]
   where
     seatTaken : Seating -> List ExpectedDesc
     seatTaken Unseated = []
