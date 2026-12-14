@@ -23,6 +23,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Build
 import Grizzle.Check.Access
+import Grizzle.Check.Catalogue
 
 %default total
 
@@ -308,9 +309,10 @@ fileAll m (x :: xs) = andThen (file m x) (\m' => fileAll m' xs)
 ||| caller's lists), every policy refusal gathered. One pass over the policies, each filed under its principal:
 ||| O(P log R + R log R) for P policies over R principals and relations.
 export
-buildViews : CheckedPolicies -> LogicalSet -> Outcome PolicyViews
-buildViews cp ls =
+buildViews : LogicalSet -> Outcome PolicyViews
+buildViews ls =
   let derived = mapFromList (map (\r => (relName r, ())) (derivedRelations ls))
-      empty = mapFromList (map (\p => (p, MkPrincipalViews p emptyMap)) (policyRoles cp)) in
+      empty = mapFromList (map (\d => (declPath d, MkPrincipalViews (declPath d) emptyMap))
+                               (declarations (schemaOf ls) DeclPrincipal)) in
   andThen (gatherAll (resolvePolicy derived) (builtPolicies ls)) $ \arms =>
   mapOutcome MkPolicyViews (fileAll empty arms)
