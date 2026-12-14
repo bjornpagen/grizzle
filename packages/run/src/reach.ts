@@ -116,7 +116,7 @@ export const clientConfigOf = (
 
 /**
  * A deployment's instances can have no share of one of a login's pools: a count of instances that is no positive
- * integer, or more instances than the login's declared `declared` connections of `pool`.
+ * integer, or more instances than the login's declared `declared` connections of a pool it declares any of.
  */
 export class PoolRefused extends Data.TaggedError("PoolRefused")<{
 	readonly pool: "queries" | "loads"
@@ -125,7 +125,10 @@ export class PoolRefused extends Data.TaggedError("PoolRefused")<{
 	readonly reason: "instancesNotPositive" | "moreInstancesThanConnections"
 }> {}
 
-/** One instance's share of `declared` connections of `pool` when `instances` run at once, or why it has none. */
+/**
+ * One instance's share of `declared` connections of `pool` when `instances` run at once, or why it has none: a pool the
+ * login declares none of (a login with no load) is none of each instance's.
+ */
 const shareOf = (
 	pool: "queries" | "loads",
 	declared: number,
@@ -133,7 +136,7 @@ const shareOf = (
 ): Result.Result<number, PoolRefused> =>
 	!Number.isSafeInteger(instances) || instances < 1
 		? Result.fail(new PoolRefused({ pool, declared, instances, reason: "instancesNotPositive" }))
-		: instances > declared
+		: declared > 0 && instances > declared
 			? Result.fail(
 					new PoolRefused({ pool, declared, instances, reason: "moreInstancesThanConnections" })
 				)

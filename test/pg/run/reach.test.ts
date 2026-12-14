@@ -87,6 +87,11 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 								Result.isSuccess(split) && split.success.queries === 2 && split.success.loads === 2,
 								"two instances of four connections open two each"
 							)
+							const loadless = PoolShare.of({ connections: 4, loadConnections: 0 }, 2)
+							assert.ok(
+								Result.isSuccess(loadless) && loadless.success.loads === 0,
+								"a login that declares no load has no load connection in any instance"
+							)
 							const share = PoolShare.of(declared, 5)
 							assert.ok(
 								Result.isFailure(share) &&
@@ -163,8 +168,8 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 			},
 			{
 				file: "packages/run/src/reach.ts",
-				original: ": instances > declared",
-				replacement: ": instances > declared + 1",
+				original: ": declared > 0 && instances > declared",
+				replacement: ": declared > 0 && instances > declared + 1",
 				why: "A deployment's instances together could open more connections than the login allows."
 			}
 		]
