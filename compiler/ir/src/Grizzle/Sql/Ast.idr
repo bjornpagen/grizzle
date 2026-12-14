@@ -125,6 +125,7 @@ public export
 data SqlState
   = SqlForeignKeyViolation | SqlUniqueViolation | SqlCheckViolation | SqlExclusionViolation | SqlInvalidParameterValue
   | SqlReadCommittedRequired | SqlFenceRefused | SqlTransitionRefused | SqlNoDataFound | SqlCardinalityViolation
+  | SqlLargeObjectStored
 
 sqlstateTag : SqlState -> Nat
 sqlstateTag SqlForeignKeyViolation = 0
@@ -137,6 +138,7 @@ sqlstateTag SqlFenceRefused = 6
 sqlstateTag SqlTransitionRefused = 7
 sqlstateTag SqlNoDataFound = 8
 sqlstateTag SqlCardinalityViolation = 9
+sqlstateTag SqlLargeObjectStored = 10
 
 export
 Eq SqlState where
@@ -156,14 +158,16 @@ isRefusalState SqlFenceRefused = False
 isRefusalState SqlTransitionRefused = False
 isRefusalState SqlNoDataFound = True
 isRefusalState SqlCardinalityViolation = True
+isRefusalState SqlLargeObjectStored = False
 
 ||| Every SQLSTATE, by code (compiler/ir/test/golden/sqlstates.tsv prints them; packages/run's SqlStateCode is tested
-||| against it): ten entries, each constructor among them, so none twice.
+||| against it): eleven entries, each constructor among them, so none twice.
 public export
 allSqlStates : List SqlState
 allSqlStates =
   [ SqlCardinalityViolation, SqlInvalidParameterValue, SqlForeignKeyViolation, SqlUniqueViolation, SqlCheckViolation
-  , SqlExclusionViolation, SqlReadCommittedRequired, SqlFenceRefused, SqlTransitionRefused, SqlNoDataFound ]
+  , SqlExclusionViolation, SqlReadCommittedRequired, SqlFenceRefused, SqlTransitionRefused, SqlLargeObjectStored
+  , SqlNoDataFound ]
 
 0 everyStateListed : (s : SqlState) -> Elem s Grizzle.Sql.Ast.allSqlStates
 everyStateListed SqlCardinalityViolation = Here
@@ -175,10 +179,11 @@ everyStateListed SqlExclusionViolation = There (There (There (There (There Here)
 everyStateListed SqlReadCommittedRequired = There (There (There (There (There (There Here)))))
 everyStateListed SqlFenceRefused = There (There (There (There (There (There (There Here))))))
 everyStateListed SqlTransitionRefused = There (There (There (There (There (There (There (There Here)))))))
-everyStateListed SqlNoDataFound = There (There (There (There (There (There (There (There (There Here))))))))
+everyStateListed SqlLargeObjectStored = There (There (There (There (There (There (There (There (There Here))))))))
+everyStateListed SqlNoDataFound = There (There (There (There (There (There (There (There (There (There Here)))))))))
 
-0 tenStates : length Grizzle.Sql.Ast.allSqlStates = 10
-tenStates = Refl
+0 elevenStates : length Grizzle.Sql.Ast.allSqlStates = 11
+elevenStates = Refl
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Settings: the closed list of configuration parameters grizzle sets or reads. No isolation setting can be assigned,
@@ -189,7 +194,7 @@ data Setting
   = SetRole | StatementTimeout | LockTimeout | ClaimsRead | ClaimsWrite | PlanAdvice
   | AlwaysStoreAdviceDetails | FeedbackWarnings | SearchPath | RowSecurity | PlanCacheMode
   | ServerVersionNum | Jit | Geqo | GeqoThreshold | JoinCollapseLimit | FromCollapseLimit | StashName
-  | TransactionIsolation | TimeZone | DateStyle | IntervalStyle | ExtraFloatDigits
+  | TransactionIsolation | TimeZone | DateStyle | IntervalStyle | ExtraFloatDigits | DefaultTransactionReadOnly
 
 export
 settingName : Setting -> String
@@ -216,6 +221,7 @@ settingName TimeZone = "TimeZone"
 settingName DateStyle = "DateStyle"
 settingName IntervalStyle = "IntervalStyle"
 settingName ExtraFloatDigits = "extra_float_digits"
+settingName DefaultTransactionReadOnly = "default_transaction_read_only"
 
 ||| The settings a statement may assign (`set_config(…, true)`, `SET LOCAL`). The rest are read only.
 public export
@@ -590,6 +596,8 @@ mutual
     ||| every schema an extension is installed in, and every extension's members aside. One shared owner would bridge
     ||| two installations by ownership (QTI-service GRZ-2349).
     FromOwnedOutside : (own : List1 SqlIdent) -> (alias : SqlIdent) -> (column : SqlIdent) -> FromItem p
+    ||| `pg_catalog.pg_largeobject_metadata AS alias`: every large object the database stores, one row each.
+    FromLargeObjects : (alias : SqlIdent) -> FromItem p
     ||| An installed function returning rows.
     FromInstalled : (fn : QualIdent) -> (args : List (SqlExpr p NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns)
                  -> FromItem p
@@ -814,6 +822,7 @@ mutual
     join (MkWidths (S (length as)) (fnColumnCount cs)) (join (wExpr a) (wExprs as))
   wFrom (FromSnapshotXip s _ _) = join (MkWidths 1 1) (wExpr s)
   wFrom (FromOwnedOutside _ _ _) = MkWidths 0 1
+  wFrom (FromLargeObjects _) = none
   wFrom (FromInstalled _ as _ cs) = join (MkWidths (length as) (fnColumnCount cs)) (wExprs as)
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))
   wFrom (FromJoin CrossJoin a b) = join (wFrom a) (wFrom b)

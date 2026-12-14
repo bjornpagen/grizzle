@@ -1,13 +1,21 @@
 /**
- * The read-only psql surface (compiler/ddl Grizzle.Ddl.Reader), against PostgreSQL 19: the DDL the gate's build of
- * compiler/ddl/test/grizzle-ddl-reader prints for compiler/ddl/test/reader/web-reader.desc (its tables, then the
- * surface: the reader schema, the reader owner and the psql login, the owner's column grants and FOR SELECT policies,
- * the large-object revoke, an entry function per principal's read) installed by the bootstrap superuser, rows seeded,
- * row security enabled on every table; then each check as the psql login `p__Web__ops`. The login reads every claim-free
- * entry and a claim-bound entry's rows of the claim it names, and writes nothing: every INSERT, UPDATE, DELETE, row
- * lock and large-object write is refused, and it holds no path to a table and no membership.
+ * The read-only psql surface (compiler/ddl Grizzle.Ddl.Reader), against PostgreSQL 19, under both installers: the DDL
+ * the gate's build of compiler/ddl/test/grizzle-ddl-reader prints (its tables, then the surface: the reader schema, the
+ * reader owner and the psql login, its sessions read-only, the owner's column grants and FOR SELECT policies, the
+ * large-object guard and an entry function per principal's read) for compiler/ddl/test/reader/web-reader.desc
+ * installed by the bootstrap superuser (which also revokes PUBLIC's large-object writers), and for its copy rooted
+ * `Mall` (mall-reader.desc) installed by a managed administrator as PlanetScale gives one: NOSUPERUSER, CREATEROLE,
+ * CREATEDB, owner of the database, owning no pg_catalog function, so it revokes none. Rows seeded, row security enabled
+ * on every table; then each check's steps, each its own session of its role.
  *
- * Oracle: PostgreSQL's privilege checks against the surface's grants, and the seeded rows.
+ * The login reads every claim-free entry and a claim-bound entry's rows of the claim it names; every INSERT, UPDATE,
+ * DELETE, row lock and path around the surface is refused by its privileges even in a session that set its read-only
+ * default back. Large objects: under the superuser no psql session creates or writes one (EXECUTE revoked); under the
+ * managed administrator every writer refuses a session left read-only (25006), and one that sets the default back can
+ * write one, which PostgreSQL gives a non-superuser no way to stop on a primary (be-fsstubs.c, inv_api.c); from then on
+ * every entry refuses its call (GZ003) until the object is removed, and reads again after.
+ *
+ * Oracle: PostgreSQL's privilege and read-only checks against the surface's grants and settings, and the seeded rows.
  *
  * Features: each check.
  */
@@ -27,8 +35,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
 
 /**
- * The CPU a worker may spend opening the surface's template: one print of the driver, a few dozen statements and the
- * seeded rows.
+ * The CPU a worker may spend opening one of the surface's templates: one print of the driver, a few dozen statements
+ * and the seeded rows.
  *
  * @limitKind provisional
  * @owner the read-only psql surface's test (test/pg/reader)
@@ -39,24 +47,36 @@ import * as Pg from "pg"
 const templateBudgetMillis = 30_000
 
 /**
- * The driver the Idris gate builds (compiler/test/tests.list: built) and keeps among its tools, and the two descriptions
- * it prints the DDL of: one declaring the psql login `ops` over `visitor` (`Web.psqlLogin("ops", [visitor])`), one
- * declaring none, otherwise the same.
+ * The driver the Idris gate builds (compiler/test/tests.list: built) and keeps among its tools, and the descriptions
+ * it prints the DDL of: one declaring the psql login `ops` over `visitor` (`Web.psqlLogin("ops", [visitor])`), the same
+ * rooted `Mall` (its roles and schemas apart from Web's on a shared cluster), and one declaring none, otherwise the same.
  */
 const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-reader", import.meta.url)
 	.pathname
 const fixtures = {
 	psql: new URL("../../../compiler/ddl/test/reader/web-reader.desc", import.meta.url).pathname,
+	mall: new URL("../../../compiler/ddl/test/reader/mall-reader.desc", import.meta.url).pathname,
 	nopsql: new URL("../../../compiler/ddl/test/reader/web-reader-nopsql.desc", import.meta.url)
 		.pathname
 } as const
 
+type Installer = "superuser" | "managed"
+
+/** Each installer's installation: its root, the description it installs and, for the managed one, its own role. */
+const installations = {
+	superuser: { root: "Web", fixture: fixtures.psql },
+	managed: { root: "Mall", fixture: fixtures.mall }
+} as const
+
+/** The managed administrator, as PlanetScale's default role: no superuser, CREATEROLE and CREATEDB, owner of the database. */
+const managedInstaller = "Mall__installer"
+
 /**
- * The surface's two roles are cluster-wide, and a former build's template database may still hold objects they own,
+ * A surface's two roles are cluster-wide, and a former build's template database may still hold objects they own,
  * so a build keeps a role that already stands (its attributes are themselves a check) and creates the others: each
  * printed `CREATE ROLE` of a standing role is left out.
  */
-const surfaceRoles = ["p__Web__ops", "Web__reader"] as const
+const surfaceRoles = (root: string): ReadonlyArray<string> => [`p__${root}__ops`, `${root}__reader`]
 
 const withoutStanding = (sql: string, standing: ReadonlyArray<string>): string =>
 	Arr.join(
@@ -68,27 +88,60 @@ const withoutStanding = (sql: string, standing: ReadonlyArray<string>): string =
 	)
 
 /** The rows each check reads, and row security on every table (as an installation's authority enables it). */
-const seeded = `INSERT INTO "Web"."Item" (id, title) VALUES ('i1', 'First'), ('i2', 'Second');
-INSERT INTO "Web"."Tag" (item, tag) VALUES ('i1', 'red'), ('i2', 'blue');
-INSERT INTO "Web"."Note" (owner, body) VALUES ('alice', 'a-note-1'), ('alice', 'a-note-2'), ('bob', 'b-note-1');
-ALTER TABLE "Web"."Item" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "Web"."Tag" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "Web"."Note" ENABLE ROW LEVEL SECURITY;
-ALTER ROLE "p__Web__ops" PASSWORD 'psql';
+const seeded = (
+	root: string
+): string => `INSERT INTO "${root}"."Item" (id, title) VALUES ('i1', 'First'), ('i2', 'Second');
+INSERT INTO "${root}"."Tag" (item, tag) VALUES ('i1', 'red'), ('i2', 'blue');
+INSERT INTO "${root}"."Note" (owner, body) VALUES ('alice', 'a-note-1'), ('alice', 'a-note-2'), ('bob', 'b-note-1');
+ALTER TABLE "${root}"."Item" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "${root}"."Tag" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "${root}"."Note" ENABLE ROW LEVEL SECURITY;
+ALTER ROLE "p__${root}__ops" PASSWORD 'psql';
 DO $$ BEGIN CREATE ROLE "probe__principal" LOGIN NOINHERIT NOBYPASSRLS; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 ALTER ROLE "probe__principal" PASSWORD 'probe';
-GRANT USAGE ON SCHEMA "Web" TO "probe__principal";
-GRANT SELECT ON TABLE "Web"."Item", "Web"."Note" TO "probe__principal";
-CREATE POLICY "probe__principal__policy" ON "Web"."Item" AS PERMISSIVE FOR SELECT TO "probe__principal" USING (id = 'i1');
-CREATE POLICY "probe__principal__policy" ON "Web"."Note" AS PERMISSIVE FOR SELECT TO "probe__principal" USING (owner = 'alice')`
+GRANT USAGE ON SCHEMA "${root}" TO "probe__principal";
+GRANT SELECT ON TABLE "${root}"."Item", "${root}"."Note" TO "probe__principal";
+CREATE POLICY "probe__principal__policy" ON "${root}"."Item" AS PERMISSIVE FOR SELECT TO "probe__principal" USING (id = 'i1');
+CREATE POLICY "probe__principal__policy" ON "${root}"."Note" AS PERMISSIVE FOR SELECT TO "probe__principal" USING (owner = 'alice')`
 
 /**
- * What the driver prints under an installer for the description declaring the psql login `ops` (`psql`) or none
- * (`nopsql`), and the status it ends with.
+ * The managed administrator, made by the bootstrap superuser as the service makes its default role: CREATEROLE and
+ * CREATEDB, CREATE on the database, owning no pg_catalog function, so its REVOKE on one revokes nothing. One grant of
+ * the superuser's stands in for what grizzle's managed-installer policy will need and does not install yet
+ * (Compile.Pipeline refuses a managed installer's migration as not yet implemented), touching no large object: SET on
+ * grizzle's two custom settings, which a function's SET clauses name and PostgreSQL 19 lets only a superuser or a
+ * holder of SET on the parameter name (guc.c validate_option_array_item).
  */
+const managedAdministrator = (
+	database: string
+): string => `DO $$ BEGIN CREATE ROLE "${managedInstaller}" LOGIN NOSUPERUSER CREATEROLE CREATEDB NOBYPASSRLS; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+ALTER ROLE "${managedInstaller}" PASSWORD 'installer';
+GRANT SET ON PARAMETER grizzle_w.claims, pg_plan_advice.advice TO "${managedInstaller}";
+GRANT CREATE ON DATABASE "${database}" TO "${managedInstaller}"`
+
+/**
+ * The printed DDL as the managed administrator runs it, with the two steps of that policy it can take itself: its
+ * session grants itself SET on the roles it creates (`createrole_self_grant`, a setting every role may set), and before
+ * the first function it grants the reader owner CREATE on the reader schema it owns, both of which a non-superuser's
+ * ALTER FUNCTION ... OWNER TO the reader owner needs.
+ */
+const asManaged = (root: string, sql: string): ReadonlyArray<string> => {
+	const lines = Str.split(sql, "\n")
+	const firstFunction = Arr.findFirstIndex(lines, Str.startsWith("CREATE FUNCTION "))
+	assert.ok(firstFunction._tag === "Some", `the surface creates functions: ${sql}`)
+	const [roles, functions] = Arr.splitAt(lines, firstFunction.value)
+	return [
+		"SET createrole_self_grant = 'set'",
+		Arr.join(roles, "\n"),
+		`GRANT CREATE ON SCHEMA "${root}__read" TO "${root}__reader"`,
+		Arr.join(functions, "\n")
+	]
+}
+
+/** What the driver prints under an installer for a description, and the status it ends with. */
 const printed = (
-	installer: "superuser" | "managed",
-	login: "psql" | "nopsql"
+	installer: Installer,
+	fixture: string
 ): Effect.Effect<
 	{ readonly stdout: string; readonly status: number },
 	never,
@@ -98,7 +151,7 @@ const printed = (
 		Effect.gen(function* () {
 			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 			const handle = yield* Effect.orDie(
-				spawner.spawn(ChildProcess.make(driver, [installer, fixtures[login]], { env: {} }))
+				spawner.spawn(ChildProcess.make(driver, [installer, fixture], { env: {} }))
 			)
 			const [stdout, status] = yield* Effect.orDie(
 				Effect.all([handle.stdout.pipe(Stream.decodeText, Stream.mkString), handle.exitCode], {
@@ -109,46 +162,76 @@ const printed = (
 		})
 	)
 
-/** The DDL the driver prints for the description, installed by PostgreSQL's bootstrap superuser, the psql login declared. */
-const printedDdl: Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner> =
-	Effect.map(printed("superuser", "psql"), ({ stdout, status }) => {
-		assert.equal(status, 0, `${driver} ended with status ${String(status)}: ${stdout}`)
+/** The DDL the driver prints for an installer's installation, the psql login declared. */
+const printedDdl = (
+	installer: Installer
+): Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner> =>
+	Effect.map(printed(installer, installations[installer].fixture), ({ stdout, status }) => {
+		assert.equal(status, 0, `${driver} ${installer} ended with status ${String(status)}: ${stdout}`)
 		return stdout
 	})
 
-/** The surface installed and seeded, built once per member by the bootstrap superuser. */
-const installed = Template.database({
-	declaredIn: import.meta,
-	name: "psql-reader",
-	content: "compiler/ddl/test/reader/web-reader.desc, printed by grizzle-ddl-reader",
-	from: Template.cluster,
-	budget: templateBudgetMillis,
-	build: (target: TemplateDatabase) =>
-		Effect.gen(function* () {
-			const sql = yield* printedDdl
-			yield* Effect.acquireUseRelease(
-				Effect.promise(() => connected(superuser(target.member, target.name))),
-				(client) =>
-					Effect.promise(() =>
-						client
-							.query<{ readonly rolname: string }>(
-								"SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])",
-								[surfaceRoles]
-							)
-							.then((standing) =>
-								client.query(
-									withoutStanding(
-										sql,
-										Arr.map(standing.rows, (row) => row.rolname)
-									)
-								)
-							)
-							.then(() => client.query(seeded))
-					),
-				(client) => Effect.promise(() => client.end())
-			)
-		})
-})
+/** Runs `statements` as `config` in one session. */
+const ranAs = (config: Pg.ClientConfig, statements: ReadonlyArray<string>): Effect.Effect<void> =>
+	Effect.acquireUseRelease(
+		Effect.promise(() => connected(config)),
+		(client) =>
+			Effect.promise(() =>
+				Arr.reduce(statements, Promise.resolve(), (done, text) =>
+					done.then(() => client.query(text)).then(() => undefined)
+				)
+			),
+		(client) => Effect.promise(() => client.end())
+	)
+
+/** The roles of `roles` a cluster already holds. */
+const standingRoles = (
+	config: Pg.ClientConfig,
+	roles: ReadonlyArray<string>
+): Effect.Effect<ReadonlyArray<string>> =>
+	Effect.acquireUseRelease(
+		Effect.promise(() => connected(config)),
+		(client) =>
+			Effect.promise(() =>
+				client
+					.query<{ readonly rolname: string }>(
+						"SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])",
+						[roles]
+					)
+					.then((standing) => Arr.map(standing.rows, (row) => row.rolname))
+			),
+		(client) => Effect.promise(() => client.end())
+	)
+
+/** One installer's surface installed and seeded, built once per member: its DDL run as that installer. */
+const installedBy = (installer: Installer) =>
+	Template.database({
+		declaredIn: import.meta,
+		name: `psql-reader-${installer}`,
+		content: `${installations[installer].fixture}, printed by grizzle-ddl-reader ${installer}`,
+		from: Template.cluster,
+		budget: templateBudgetMillis,
+		build: (target: TemplateDatabase) =>
+			Effect.gen(function* () {
+				const root = installations[installer].root
+				const sql = yield* printedDdl(installer)
+				const owner = superuser(target.member, target.name)
+				const standing = yield* standingRoles(owner, surfaceRoles(root))
+				if (installer === "managed") {
+					yield* ranAs(owner, [managedAdministrator(target.name)])
+				}
+				const ddl = withoutStanding(sql, standing)
+				yield* installer === "managed"
+					? ranAs(
+							login(managedInstaller, "installer", target.member, target.name),
+							asManaged(root, ddl)
+						)
+					: ranAs(owner, [ddl])
+				yield* ranAs(owner, [seeded(root)])
+			})
+	})
+
+const installed = { superuser: installedBy("superuser"), managed: installedBy("managed") } as const
 
 /** The member's bootstrap superuser over its socket, in `database`. */
 const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
@@ -185,35 +268,52 @@ const codeOf = (error: unknown): string =>
 		? error.code
 		: `not a server error: ${String(error)}`
 
-/** What a statement answered: its rows, each row's cells joined by `|` and rows by a space, or `fails <SQLSTATE>`. */
-const answered = (config: Pg.ClientConfig, text: string): Effect.Effect<string> =>
+/**
+ * Who runs a step: the psql login as it connects (its sessions read-only by default), the psql login in a session
+ * that set that default back (`writing`, what any session of it may do), a principal's own role, or the superuser.
+ */
+type Role = "psql" | "writing" | "principal" | "superuser"
+
+/** What a step answered: its rows, each row's cells joined by `|` and rows by a space, or `fails <SQLSTATE>`. */
+const answered = (
+	config: Pg.ClientConfig,
+	setup: ReadonlyArray<string>,
+	text: string
+): Effect.Effect<string> =>
 	Effect.acquireUseRelease(
 		Effect.promise(() => connected(config)),
 		(client) =>
 			Effect.promise(() =>
-				client.query({ text, rowMode: "array" }).then(
-					(result) =>
-						Arr.join(
-							Arr.map(result.rows, (row: ReadonlyArray<unknown>) =>
-								Arr.join(
-									Arr.map(row, (cell) => String(cell)),
-									"|"
-								)
-							),
-							" "
-						),
-					(error: unknown) => `fails ${codeOf(error)}`
+				Arr.reduce(setup, Promise.resolve(), (done, s) =>
+					done.then(() => client.query(s)).then(() => undefined)
 				)
+					.then(() => client.query({ text, rowMode: "array" }))
+					.then(
+						(result) =>
+							Arr.join(
+								Arr.map(result.rows, (row: ReadonlyArray<unknown>) =>
+									Arr.join(
+										Arr.map(row, (cell) => String(cell)),
+										"|"
+									)
+								),
+								" "
+							),
+						(error: unknown) => `fails ${codeOf(error)}`
+					)
 			),
 		(client) => Effect.promise(() => client.end())
 	)
 
-/** One check: who runs it, its statement and what it must answer. */
-interface Check {
-	readonly as: "psql" | "principal" | "superuser"
+/** One step of a check: who runs it, its statement and what it must answer. */
+interface Step {
+	readonly as: Role
 	readonly sql: string
 	readonly answer: string
 }
+
+/** One check: its steps, in order, each its own session. */
+type Check = Arr.NonEmptyReadonlyArray<Step>
 
 const tables = [
 	{ table: "Item", column: "title" },
@@ -221,189 +321,334 @@ const tables = [
 	{ table: "Note", column: "body" }
 ] as const
 
-const checks: Readonly<Record<string, Check>> = {
-	"a claim-free entry reads every row": {
-		as: "psql",
-		sql: 'SELECT id, title FROM "Web__read"."visitor__Item"() ORDER BY id',
-		answer: "i1|First i2|Second"
-	},
-	"a second claim-free entry reads every row": {
-		as: "psql",
-		sql: 'SELECT item, tag FROM "Web__read"."visitor__Tag"() ORDER BY item',
-		answer: "i1|red i2|blue"
-	},
-	"a claim-bound entry reads the rows of the claim it names": {
-		as: "psql",
-		sql: `SELECT owner, body FROM "Web__read"."visitor__Note"('alice') ORDER BY body`,
-		answer: "alice|a-note-1 alice|a-note-2"
-	},
-	"the claim-bound entry reads another claim's rows by that claim": {
-		as: "psql",
-		sql: `SELECT owner, body FROM "Web__read"."visitor__Note"('bob') ORDER BY body`,
-		answer: "bob|b-note-1"
-	},
+/** A claim-free entry's read, as the psql login reads it. */
+const itemsRead = (root: string, answer: string): Step => ({
+	as: "psql",
+	sql: `SELECT id, title FROM "${root}__read"."visitor__Item"() ORDER BY id`,
+	answer
+})
+
+const everyItem = "i1|First i2|Second"
+
+/** The checks every installer's surface answers alike. */
+const commonChecks = (installer: Installer, root: string): Readonly<Record<string, Check>> => ({
+	"a claim-free entry reads every row": [itemsRead(root, everyItem)],
+	"a second claim-free entry reads every row": [
+		{
+			as: "psql",
+			sql: `SELECT item, tag FROM "${root}__read"."visitor__Tag"() ORDER BY item`,
+			answer: "i1|red i2|blue"
+		}
+	],
+	"a claim-bound entry reads the rows of the claim it names": [
+		{
+			as: "psql",
+			sql: `SELECT owner, body FROM "${root}__read"."visitor__Note"('alice') ORDER BY body`,
+			answer: "alice|a-note-1 alice|a-note-2"
+		}
+	],
+	"the claim-bound entry reads another claim's rows by that claim": [
+		{
+			as: "psql",
+			sql: `SELECT owner, body FROM "${root}__read"."visitor__Note"('bob') ORDER BY body`,
+			answer: "bob|b-note-1"
+		}
+	],
+	"an entry reads in a session that set its read-only default back": [
+		{ ...itemsRead(root, everyItem), as: "writing" }
+	],
+	"the psql login's sessions are read-only by default": [
+		{ as: "psql", sql: "SHOW default_transaction_read_only", answer: "on" }
+	],
 	...Rec.fromEntries(
 		Arr.flatMap(tables, ({ table, column }): ReadonlyArray<readonly [string, Check]> => [
 			[
-				`an INSERT into Web.${table} is refused`,
-				{
-					as: "psql",
-					sql: `INSERT INTO "Web"."${table}" SELECT * FROM "Web"."${table}" LIMIT 0`,
-					answer: "fails 42501"
-				}
+				`an INSERT into ${root}.${table} is refused`,
+				[
+					{
+						as: "writing",
+						sql: `INSERT INTO "${root}"."${table}" SELECT * FROM "${root}"."${table}" LIMIT 0`,
+						answer: "fails 42501"
+					}
+				]
 			],
 			[
-				`an UPDATE of Web.${table} is refused`,
-				{ as: "psql", sql: `UPDATE "Web"."${table}" SET "${column}" = 'x'`, answer: "fails 42501" }
+				`an UPDATE of ${root}.${table} is refused`,
+				[
+					{
+						as: "writing",
+						sql: `UPDATE "${root}"."${table}" SET "${column}" = 'x'`,
+						answer: "fails 42501"
+					}
+				]
 			],
 			[
-				`a DELETE from Web.${table} is refused`,
-				{ as: "psql", sql: `DELETE FROM "Web"."${table}"`, answer: "fails 42501" }
+				`a DELETE from ${root}.${table} is refused`,
+				[{ as: "writing", sql: `DELETE FROM "${root}"."${table}"`, answer: "fails 42501" }]
 			],
 			[
-				`a read of Web.${table} around the surface is refused`,
-				{ as: "psql", sql: `SELECT 1 FROM "Web"."${table}" LIMIT 1`, answer: "fails 42501" }
+				`a read of ${root}.${table} around the surface is refused`,
+				[
+					{
+						as: "writing",
+						sql: `SELECT 1 FROM "${root}"."${table}" LIMIT 1`,
+						answer: "fails 42501"
+					}
+				]
 			],
 			[
-				`a LOCK of Web.${table} is refused`,
-				{
-					as: "psql",
-					sql: `BEGIN; LOCK TABLE "Web"."${table}" IN ACCESS SHARE MODE; COMMIT`,
-					answer: "fails 42501"
-				}
+				`a LOCK of ${root}.${table} is refused`,
+				[
+					{
+						as: "writing",
+						sql: `BEGIN; LOCK TABLE "${root}"."${table}" IN ACCESS SHARE MODE; COMMIT`,
+						answer: "fails 42501"
+					}
+				]
 			]
 		])
 	),
-	"an INSERT through an entry is refused": {
-		as: "psql",
-		sql: `INSERT INTO "Web__read"."visitor__Item" VALUES ('i3', 'x')`,
-		answer: "fails 42P01"
-	},
-	"a CREATE in the reader schema is refused": {
-		as: "psql",
-		sql: 'CREATE TABLE "Web__read".t (x int)',
-		answer: "fails 42501"
-	},
-	"entering the reader owner is refused": {
-		as: "psql",
-		sql: 'SET ROLE "Web__reader"',
-		answer: "fails 42501"
-	},
-	"creating a large object is refused": {
-		as: "psql",
-		sql: "SELECT lo_create(0)",
-		answer: "fails 42501"
-	},
-	"writing a large object from bytea is refused": {
-		as: "psql",
-		sql: "SELECT lo_from_bytea(0, 'x'::bytea)",
-		answer: "fails 42501"
-	},
+	"an INSERT through an entry is refused": [
+		{
+			as: "writing",
+			sql: `INSERT INTO "${root}__read"."visitor__Item" VALUES ('i3', 'x')`,
+			answer: "fails 42P01"
+		}
+	],
+	"a CREATE in the reader schema is refused": [
+		{ as: "writing", sql: `CREATE TABLE "${root}__read".t (x int)`, answer: "fails 42501" }
+	],
+	"entering the reader owner is refused": [
+		{ as: "writing", sql: `SET ROLE "${root}__reader"`, answer: "fails 42501" }
+	],
+	"the psql login cannot call the guard itself": [
+		{ as: "psql", sql: `SELECT "${root}__read".no_large_object()`, answer: "fails 42501" }
+	],
+	"server-side lo_import is refused (PostgreSQL revokes it from PUBLIC itself)": [
+		{ as: "writing", sql: "SELECT lo_import('/etc/hostname')", answer: "fails 42501" }
+	],
+	"writing another role's large object is refused, and while it is stored every entry refuses, until it is removed":
+		[
+			{ as: "superuser", sql: "SELECT lo_create(4242)", answer: "4242" },
+			{
+				as: "psql",
+				sql: "SELECT lowrite(lo_open(4242, 131072), 'x')",
+				answer: installer === "superuser" ? "fails 42501" : "fails 25006"
+			},
+			{ as: "writing", sql: "SELECT lo_put(4242, 0, 'x')", answer: "fails 42501" },
+			itemsRead(root, "fails GZ003"),
+			{
+				as: "psql",
+				sql: `SELECT owner, body FROM "${root}__read"."visitor__Note"('alice') ORDER BY body`,
+				answer: "fails GZ003"
+			},
+			{ as: "superuser", sql: "SELECT lo_unlink(4242)", answer: "1" },
+			itemsRead(root, everyItem)
+		],
 	"a principal's role reads only its own policy's rows of a claim-free table after the reader install":
-		{
-			as: "principal",
-			sql: 'SELECT id FROM "Web"."Item" ORDER BY id',
-			answer: "i1"
-		},
+		[{ as: "principal", sql: `SELECT id FROM "${root}"."Item" ORDER BY id`, answer: "i1" }],
 	"a principal's role reads only its own claim's rows of a claim-bound table after the reader install":
+		[
+			{
+				as: "principal",
+				sql: `SELECT body FROM "${root}"."Note" ORDER BY body`,
+				answer: "a-note-1 a-note-2"
+			}
+		],
+	"the psql login is a member of no role": [
 		{
-			as: "principal",
-			sql: 'SELECT body FROM "Web"."Note" ORDER BY body',
-			answer: "a-note-1 a-note-2"
-		},
-	"the psql login is a member of no role": {
-		as: "superuser",
-		sql: "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = 'p__Web__ops'",
-		answer: "0"
-	},
-	"neither reader role holds a table-wide privilege": {
-		as: "superuser",
-		sql: "SELECT count(*) FROM information_schema.table_privileges WHERE grantee IN ('Web__reader', 'p__Web__ops')",
-		answer: "0"
-	},
-	"the reader owner holds SELECT alone, on columns": {
-		as: "superuser",
-		sql: "SELECT count(*) FROM information_schema.column_privileges WHERE grantee = 'Web__reader' AND privilege_type <> 'SELECT'",
-		answer: "0"
-	},
-	"the psql login logs in, the owner does not, and neither bypasses row security": {
-		as: "superuser",
-		sql: "SELECT string_agg(rolname || ':' || rolcanlogin || rolbypassrls || rolinherit, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('Web__reader', 'p__Web__ops')",
-		answer: "Web__reader:falsefalsefalse p__Web__ops:truefalsefalse"
-	}
-}
+			as: "superuser",
+			sql: `SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = 'p__${root}__ops'`,
+			answer: "0"
+		}
+	],
+	"neither reader role holds a table-wide privilege": [
+		{
+			as: "superuser",
+			sql: `SELECT count(*) FROM information_schema.table_privileges WHERE grantee IN ('${root}__reader', 'p__${root}__ops')`,
+			answer: "0"
+		}
+	],
+	"the reader owner holds SELECT alone, on columns": [
+		{
+			as: "superuser",
+			sql: `SELECT count(*) FROM information_schema.column_privileges WHERE grantee = '${root}__reader' AND privilege_type <> 'SELECT'`,
+			answer: "0"
+		}
+	],
+	"the psql login logs in, the owner does not, and neither bypasses row security": [
+		{
+			as: "superuser",
+			sql: `SELECT string_agg(rolname || ':' || rolcanlogin || rolbypassrls || rolinherit, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('${root}__reader', 'p__${root}__ops')`,
+			answer: `${root}__reader:falsefalsefalse p__${root}__ops:truefalsefalse`
+		}
+	]
+})
 
-/** Every check's name: the space the property exhausts. */
-const checkNames = Rec.keys(checks)
-assert.ok(Arr.isReadonlyArrayNonEmpty(checkNames), "the surface's test states its checks")
+/** Each large-object writer as SQL calls it (psql's client-side \lo_import calls lo_creat, lo_open and lowrite). */
+const writers = [
+	{ name: "lo_create", sql: "SELECT lo_create(0)" },
+	{ name: "lo_creat", sql: "SELECT lo_creat(-1)" },
+	{ name: "lo_from_bytea", sql: "SELECT lo_from_bytea(0, 'x'::bytea)" },
+	{ name: "lowrite", sql: "SELECT lowrite(lo_open(lo_creat(-1), 131072), 'x'::bytea)" }
+] as const
 
 /**
- * Each check as its role on a fresh clone of the installed surface: the psql login reads every claim-free entry and
- * the claim-bound entry's rows of the claim it names, and every write, row lock, large-object write and path around
- * the surface is refused; a principal's own role reads no row more than its own policy grants after the install.
+ * Under the bootstrap superuser PUBLIC's EXECUTE on every writer is revoked, so no session of the login writes one,
+ * read-only or not (42501). Under the managed administrator nothing revokes it: a session left read-only is refused by
+ * each writer (25006), and one that sets the default back writes one, after which every entry refuses (GZ003).
+ */
+const largeObjectChecks = (installer: Installer, root: string): Readonly<Record<string, Check>> =>
+	installer === "superuser"
+		? Rec.fromEntries(
+				Arr.flatMap(writers, ({ name, sql }): ReadonlyArray<readonly [string, Check]> => [
+					[`${name} is refused by the revoke`, [{ as: "psql", sql, answer: "fails 42501" }]],
+					[
+						`${name} is refused by the revoke in a session that set its read-only default back`,
+						[{ as: "writing", sql, answer: "fails 42501" }]
+					]
+				])
+			)
+		: {
+				...Rec.fromEntries(
+					Arr.map(writers, ({ name, sql }): readonly [string, Check] => [
+						`${name} is refused by the read-only default`,
+						[{ as: "psql", sql, answer: "fails 25006" }]
+					])
+				),
+				"a large object the login writes by setting its default back bans every entry until it is removed":
+					[
+						{ as: "writing", sql: "SELECT lo_from_bytea(4343, 'x'::bytea)", answer: "4343" },
+						itemsRead(root, "fails GZ003"),
+						{ ...itemsRead(root, "fails GZ003"), as: "writing" },
+						{ as: "superuser", sql: "SELECT lo_unlink(4343)", answer: "1" },
+						itemsRead(root, everyItem)
+					]
+			}
+
+const checksOf = (installer: Installer): Readonly<Record<string, Check>> => {
+	const root = installations[installer].root
+	return { ...commonChecks(installer, root), ...largeObjectChecks(installer, root) }
+}
+
+const checks = { superuser: checksOf("superuser"), managed: checksOf("managed") } as const
+
+/** Every (installer, check) pair: the space the property exhausts. */
+const cases = Arr.flatMap(["superuser", "managed"] as const, (installer) =>
+	Arr.map(Rec.keys(checks[installer]), (name) => ({ installer, name }))
+)
+assert.ok(Arr.isReadonlyArrayNonEmpty(cases), "the surface's test states its checks")
+
+/** One step on a clone of an installer's surface, as its role. */
+const stepOn = (
+	installer: Installer,
+	clone: { readonly member: PgMember; readonly name: string },
+	step: Step
+): Effect.Effect<string> => {
+	const root = installations[installer].root
+	const psql = login(`p__${root}__ops`, "psql", clone.member, clone.name)
+	const config = {
+		psql,
+		writing: psql,
+		principal: login("probe__principal", "probe", clone.member, clone.name),
+		superuser: superuser(clone.member, clone.name)
+	}[step.as]
+	return answered(
+		config,
+		step.as === "writing" ? ["SET default_transaction_read_only = off"] : [],
+		step.sql
+	)
+}
+
+/**
+ * Each check, step by step, on a fresh clone of its installer's surface: the psql login reads every claim-free entry
+ * and the claim-bound entry's rows of the claim it names; every write, row lock and path around the surface is refused
+ * by privileges; no large object is written but by a session of the managed installation's login that set its default
+ * back, after which every entry refuses until the object is removed; a principal's own role reads no row more than
+ * its own policy grants after the install.
  */
 export const thePsqlLoginReadsAndWritesNothing = property.exhaust(
-	finite((source) => source.draw(element(checkNames))),
+	finite((source) => source.draw(element(cases))),
 	{
-		needs: { db: Database.fresh(installed) },
+		needs: {
+			superuser: Database.fresh(installed.superuser),
+			managed: Database.fresh(installed.managed)
+		},
 		situations: [],
 		check:
-			({ db }) =>
-			(name) =>
+			(dbs) =>
+			({ installer, name }) =>
 				Effect.scoped(
 					Effect.gen(function* () {
-						const clone = yield* db
-						const check = checks[name]
+						const clone = yield* dbs[installer]
+						const check = checks[installer][name]
 						assert.ok(check !== undefined, `a check named ${name}`)
-						const config = {
-							psql: login("p__Web__ops", "psql", clone.member, clone.name),
-							principal: login("probe__principal", "probe", clone.member, clone.name),
-							superuser: superuser(clone.member, clone.name)
-						}[check.as]
-						const got = yield* answered(config, check.sql)
-						assert.equal(got, check.answer, name)
+						yield* Effect.forEach(
+							check,
+							(step, i) =>
+								Effect.map(stepOn(installer, clone, step), (got) =>
+									assert.equal(
+										got,
+										step.answer,
+										`${installer}: ${name}, step ${String(i + 1)}: ${step.sql}`
+									)
+								),
+							{ discard: true }
+						)
 					})
 				),
 		oracle: {
 			kind: "specification",
-			name: "PostgreSQL's privilege checks against the surface's grants, and the seeded rows"
+			name: "PostgreSQL's privilege and read-only checks against the surface's grants and settings, and the seeded rows"
 		},
-		box: "every claim-free and claim-bound entry read, every write, row lock, large-object write and path around the surface on each table of web-reader.desc",
+		box: "every claim-free and claim-bound entry read, every write, row lock, large-object writer and path around the surface on each table of web-reader.desc, under the bootstrap superuser and a managed administrator",
 		kept: [],
 		kills: []
 	}
 )
 
 /**
- * An installation installed by a managed administrator (RDS's rds_superuser, PlanetScale's default role: NOSUPERUSER,
- * whose REVOKE on a pg_catalog function revokes nothing) that declares the psql login is refused its psql surface
- * before any statement: the driver prints no DDL, only the refusal, and ends with status 2, so no migration runs a
- * surface it cannot close.
+ * Under a managed administrator (PlanetScale's default role: its REVOKE on a pg_catalog function revokes nothing) the
+ * surface is printed whole: the logins' read-only sessions and the guard, and no catalog revoke.
  */
-export const aManagedInstallerIsRefusedThePsqlSurfaceUpFront = property.exhaust(
+export const aManagedInstallerGetsTheSurfaceWithoutTheCatalogRevoke = property.exhaust(
 	finite((source) =>
-		source.draw(
-			element(["the fixture installed by a managed administrator, the psql login declared"])
-		)
+		source.draw(element(["the fixture under a managed administrator and the bootstrap superuser"]))
 	),
 	{
 		needs: {},
 		situations: [],
 		check: () => () =>
-			Effect.map(printed("managed", "psql"), ({ stdout, status }) => {
-				assert.equal(status, 2, `${driver} managed psql: ${stdout}`)
-				assert.ok(
-					Str.startsWith("GZ0229 $.schemas[0].psqlLogins[0] ")(stdout) &&
-						Str.includes("managedAdministrator")(stdout),
-					`the refusal is UnavailableUnderInstaller at the psql login, naming the installer: ${stdout}`
-				)
-				assert.ok(!Str.includes("CREATE ")(stdout), `no DDL is printed: ${stdout}`)
-			}),
+			Effect.map(
+				Effect.all([printed("managed", fixtures.psql), printed("superuser", fixtures.psql)]),
+				([managed, superuser]) => {
+					assert.equal(managed.status, 0, `${driver} managed psql: ${managed.stdout}`)
+					assert.equal(superuser.status, 0, `${driver} superuser psql: ${superuser.stdout}`)
+					for (const out of [managed.stdout, superuser.stdout]) {
+						assert.ok(
+							Str.includes('ALTER ROLE "p__Web__ops" SET default_transaction_read_only = on')(out),
+							`the login's sessions are read-only: ${out}`
+						)
+						assert.ok(
+							Str.includes('"Web__read".no_large_object()')(out),
+							`entries call the guard: ${out}`
+						)
+					}
+					assert.ok(
+						!Str.includes("pg_catalog.lo_")(managed.stdout),
+						"no catalog revoke under a managed administrator"
+					)
+					assert.ok(
+						Str.includes("pg_catalog.lo_create")(superuser.stdout),
+						"the superuser revokes the writers"
+					)
+				}
+			),
 		oracle: {
 			kind: "specification",
-			name: "Ddl.Reader's refusal of a surface out of the catalog's reach"
+			name: "Ddl.Reader's surface under each installer"
 		},
-		box: "the fixture under the one installer that cannot revoke PUBLIC's large-object writes, the psql login declared",
+		box: "the fixture under both installers, the psql login declared",
 		kept: [],
 		kills: []
 	}
@@ -412,8 +657,8 @@ export const aManagedInstallerIsRefusedThePsqlSurfaceUpFront = property.exhaust(
 /**
  * Without a psql login, the installer changes nothing: an installation that declares none generates every other object
  * as it would anyway (its schemas, domains, tables and foreign keys), byte for byte the same under a managed
- * administrator as under the bootstrap superuser, with no reader schema, role, grant, policy, revoke or entry, and no
- * refusal. A managed installation's generated clients are never blocked by the surface it does not declare.
+ * administrator as under the bootstrap superuser, with no reader schema, role, grant, policy, revoke, guard or entry. A
+ * managed installation's generated clients are never blocked by the surface it does not declare.
  */
 export const withoutAPsqlLoginTheInstallerChangesNothing = property.exhaust(
 	finite((source) =>
@@ -425,9 +670,9 @@ export const withoutAPsqlLoginTheInstallerChangesNothing = property.exhaust(
 		check: () => () =>
 			Effect.map(
 				Effect.all([
-					printed("managed", "nopsql"),
-					printed("superuser", "nopsql"),
-					printed("superuser", "psql")
+					printed("managed", fixtures.nopsql),
+					printed("superuser", fixtures.nopsql),
+					printed("superuser", fixtures.psql)
 				]),
 				([managed, superuser, withLogin]) => {
 					assert.equal(managed.status, 0, `${driver} managed nopsql: ${managed.stdout}`)

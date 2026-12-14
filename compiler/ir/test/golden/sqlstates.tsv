@@ -8,4 +8,5 @@ code	condition	refusal
 25Z01	read_committed_required	no
 GZ001	fence_refused	no
 GZ002	transition_refused	no
+GZ003	large_object_stored	no
 P0002	no_data_found	yes

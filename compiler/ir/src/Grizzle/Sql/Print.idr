@@ -42,7 +42,8 @@ data Kw
   | KFormat | KFound | KFrom | KGet | KGreatest | KGroup | KHaving | KIf | KIn | KInsert | KInto | KIs | KIsolation
   | KJoin | KJson | KKey | KLateral | KLeast | KLevel | KLimit | KLocal | KLock | KLoop | KMaterialized | KMessage
   | KMode | KNew | KNfc | KNormalized | KNot | KNothing | KNowait | KNull | KOff | KOffset | KOld | KOn | KOnly
-  | KOperator | KOrder | KOrdinality | KPerform | KPgCatalog | KPgSnapshotXip | KPlanAdvice | KPrepare | KQuery | KRaise | KRead
+  | KOperator | KOrder | KOrdinality | KPerform | KPgCatalog | KPgSnapshotXip | KPgLargeobjectMetadata | KPlanAdvice | KPrepare
+  | KQuery | KRaise | KRead
   | KRecord | KReturn | KReturning | KRollback | KRow | KRowCount | KSelect | KSessionUser | KSet | KSetConfig | KShare
   | KStacked | KStdin | KStrict | KTable | KThen | KTrue | KUnion | KUnnest | KUpdate | KUsing | KValue | KValues
   | KVector | KWhen | KWhere | KWith
@@ -228,6 +229,7 @@ kwText KOrdinality = "ORDINALITY"
 kwText KPerform = "PERFORM"
 kwText KPgCatalog = "pg_catalog"
 kwText KPgSnapshotXip = "pg_snapshot_xip"
+kwText KPgLargeobjectMetadata = "pg_largeobject_metadata"
 kwText KPlanAdvice = "PLAN_ADVICE"
 kwText KPrepare = "PREPARE"
 kwText KQuery = "QUERY"
@@ -422,6 +424,7 @@ sqlstateChars SqlFenceRefused = ['G', 'Z', '0', '0', '1']
 sqlstateChars SqlTransitionRefused = ['G', 'Z', '0', '0', '2']
 sqlstateChars SqlNoDataFound = ['P', '0', '0', '0', '2']
 sqlstateChars SqlCardinalityViolation = ['2', '1', '0', '0', '0']
+sqlstateChars SqlLargeObjectStored = ['G', 'Z', '0', '0', '3']
 
 ||| A SQLSTATE's condition name: PostgreSQL 19's (Appendix A; EXCEPTION WHEN names it), or, for grizzle's own, the one
 ||| packages/run names it by.
@@ -437,6 +440,7 @@ conditionChars SqlFenceRefused = unpack "fence_refused"
 conditionChars SqlTransitionRefused = unpack "transition_refused"
 conditionChars SqlNoDataFound = unpack "no_data_found"
 conditionChars SqlCardinalityViolation = unpack "cardinality_violation"
+conditionChars SqlLargeObjectStored = unpack "large_object_stored"
 
 -- The characters of statement text, before `acc` (declared here: a token of a body holds the body).
 chars : Sql -> List Char -> List Char
@@ -1131,6 +1135,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     fromItem (FromSnapshotXip s a c) =
       kw KPgCatalog <+> pu PDot <+> kw KPgSnapshotXip <+> parens (exprSql s) <~> kw KAs <~> ident a <+> parens (ident c)
     fromItem (FromOwnedOutside own a c) = ownedOutside own a c
+    fromItem (FromLargeObjects a) = kw KPgCatalog <+> pu PDot <+> kw KPgLargeobjectMetadata <~> kw KAs <~> ident a
     fromItem (FromInstalled f as a cs) =
       qual f <+> parens (commaSep (args as)) <+> ordinality cs <~> kw KAs <~> ident a
         <+> colAliases (fnAliases cs)

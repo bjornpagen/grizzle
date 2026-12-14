@@ -149,6 +149,15 @@ mintReader n ps r fits owner q logins =
   MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (SqlSource (BodySelect q) reflexive)
     (map roleIdent (neToList logins))
 
+||| The psql surface's large-object guard (Ddl.Reader): STABLE PL/pgSQL of no argument, SECURITY INVOKER (it runs as the
+||| entry calling it, the reader owner, and reads only pg_largeobject_metadata, which PUBLIC reads), true when the
+||| database stores no large object and else raising LargeObjectStored; callable by the reader owner alone.
+export
+mintReaderGuard : (n : QualIdent) -> SelectStmt 0 -> RoleRef ReaderOwnerRole -> FunctionObj
+mintReaderGuard n q owner =
+  MkFunctionObj n [] (ResultType (TyBuiltin TBool)) Refl Stable Invoker (RefusingSource LargeObjectStored (Fenced q))
+    [roleIdent owner]
+
 ||| A schema's declared function: its author's body, run as its caller (every read and writer role).
 export
 mintDeclared : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)

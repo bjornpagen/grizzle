@@ -626,9 +626,6 @@ data RefusalKind : Type where
   ShardCountOutOfRange : (count : Integer) -> RefusalKind
   ||| A `shard(count)` with nothing after its count to shard by.
   ShardNothingToShard : RefusalKind
-  ||| A construct the installation's stated installer cannot make take effect (`what`, under installer class
-  ||| `installer`), though the description admits it; e.g. a REVOKE on pg_catalog by a non-superuser revokes nothing.
-  UnavailableUnderInstaller : (what : String) -> (installer : String) -> RefusalKind
   ||| A watch whose freshness is no positive count of milliseconds.
   WatchFreshnessNotPositive : (watch : QualName) -> RefusalKind
   ||| A computed attribute's expression reading what its own row's stored attributes do not hold.
@@ -803,7 +800,6 @@ data RefusalTag : Type where
   TagShardCountNotLiteral : RefusalTag
   TagShardCountOutOfRange : RefusalTag
   TagShardNothingToShard : RefusalTag
-  TagUnavailableUnderInstaller : RefusalTag
   TagWatchFreshnessNotPositive : RefusalTag
   TagRefinementNotValueLocal : RefusalTag
   TagRangeOverNonInterval : RefusalTag
@@ -909,7 +905,6 @@ tagCode TagComputeAtTypes = MkBelow32 225 Refl
 tagCode TagShardCountNotLiteral = MkBelow32 226 Refl
 tagCode TagShardCountOutOfRange = MkBelow32 227 Refl
 tagCode TagShardNothingToShard = MkBelow32 228 Refl
-tagCode TagUnavailableUnderInstaller = MkBelow32 229 Refl
 tagCode TagWatchFreshnessNotPositive = MkBelow32 230 Refl
 tagCode TagRefinementNotValueLocal = MkBelow32 212 Refl
 tagCode TagRangeOverNonInterval = MkBelow32 231 Refl
@@ -1020,7 +1015,6 @@ codeOwner 225 = OwnedBy TagComputeAtTypes
 codeOwner 226 = OwnedBy TagShardCountNotLiteral
 codeOwner 227 = OwnedBy TagShardCountOutOfRange
 codeOwner 228 = OwnedBy TagShardNothingToShard
-codeOwner 229 = OwnedBy TagUnavailableUnderInstaller
 codeOwner 230 = OwnedBy TagWatchFreshnessNotPositive
 codeOwner 212 = OwnedBy TagRefinementNotValueLocal
 codeOwner 231 = OwnedBy TagRangeOverNonInterval
@@ -1127,7 +1121,6 @@ codesDistinct TagComputeAtTypes = Refl
 codesDistinct TagShardCountNotLiteral = Refl
 codesDistinct TagShardCountOutOfRange = Refl
 codesDistinct TagShardNothingToShard = Refl
-codesDistinct TagUnavailableUnderInstaller = Refl
 codesDistinct TagWatchFreshnessNotPositive = Refl
 codesDistinct TagRefinementNotValueLocal = Refl
 codesDistinct TagRangeOverNonInterval = Refl
@@ -1237,7 +1230,6 @@ outsideCliBand TagComputeAtTypes = Refl
 outsideCliBand TagShardCountNotLiteral = Refl
 outsideCliBand TagShardCountOutOfRange = Refl
 outsideCliBand TagShardNothingToShard = Refl
-outsideCliBand TagUnavailableUnderInstaller = Refl
 outsideCliBand TagWatchFreshnessNotPositive = Refl
 outsideCliBand TagRefinementNotValueLocal = Refl
 outsideCliBand TagRangeOverNonInterval = Refl
@@ -1343,7 +1335,6 @@ refusalTag (ComputeAtTypes _ _) = TagComputeAtTypes
 refusalTag ShardCountNotLiteral = TagShardCountNotLiteral
 refusalTag (ShardCountOutOfRange _) = TagShardCountOutOfRange
 refusalTag ShardNothingToShard = TagShardNothingToShard
-refusalTag (UnavailableUnderInstaller _ _) = TagUnavailableUnderInstaller
 refusalTag (WatchFreshnessNotPositive _) = TagWatchFreshnessNotPositive
 refusalTag (PositionRefused _ _ _) = TagPositionRefused
 refusalTag (RefinementNotValueLocal _ _) = TagRefinementNotValueLocal

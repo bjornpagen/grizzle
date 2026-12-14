@@ -117,7 +117,7 @@ roundTrips o = case leftInverse o of
   NoRoundTrip _ => False
 
 raises : List InternalRaise
-raises = [FenceRefused, TransitionRefused]
+raises = [FenceRefused, TransitionRefused, LargeObjectStored]
 
 nameChecks : (0 pg : Pg19Assumed) -> List (String, Bool)
 nameChecks pg =
@@ -134,10 +134,10 @@ nameChecks pg =
       andB (identText (spell (InternalConstraint TableInstallation (InternalCheck ColId))) == "installation__id__check")
            (identText (spell (InternalConstraint TableAcceptedContract (InternalForeignKey (MkNonEmpty ColContract []))))
               == "accepted_contract__contract__fkey"))
-  , ("the fence and the transition raise under their own SQLSTATE and constraint",
-      andB (map (pack . sqlstateChars . raiseSqlstate) raises == ["GZ001", "GZ002"])
+  , ("the fence, the transition and the psql surface's large-object guard raise under their own SQLSTATE and constraint",
+      andB (map (pack . sqlstateChars . raiseSqlstate) raises == ["GZ001", "GZ002", "GZ003"])
            (map (identText . spell . Fixed . raiseConstraint) raises
-              == ["grizzle__fence", "grizzle__transition"]))
+              == ["grizzle__fence", "grizzle__transition", "grizzle__large_object"]))
   , ("the handshake's result columns are its facts' settings names, in their own namespace beside plan_verdict's mode",
       andB (map (identText . spell . HandshakeColumn) (forget allHandshakeFacts)
               == [ "mode", "recorded", "server_version_num", "plan_cache_mode", "jit", "geqo", "geqo_threshold"

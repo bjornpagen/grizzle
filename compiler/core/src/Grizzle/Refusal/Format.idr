@@ -473,8 +473,6 @@ formatRefusalKind (ShardCountOutOfRange n) = "a shard's count is 1 to 2147483647
 formatRefusalKind ShardNothingToShard = "a shard has nothing to shard by; give it at least one argument after its count"
 formatRefusalKind (WatchFreshnessNotPositive w) =
   "the watch " ++ qual w ++ "'s freshnessMillis is not positive; a watch is re-read at most every positive count of milliseconds"
-formatRefusalKind (UnavailableUnderInstaller what installer) =
-  what ++ " is unavailable on an installation installed by " ++ installer ++ ", which cannot make it take effect"
 formatRefusalKind (VectorDimensionsOutOfRange d) = "vector(" ++ show d ++ ") is not a type: dimensions are 1 to 16000"
 formatRefusalKind (KeyTooWide r a bytes limit _) =
   "a key entry of " ++ qual r ++ " can take " ++ show bytes ++ " bytes, past the btree limit of " ++ show limit

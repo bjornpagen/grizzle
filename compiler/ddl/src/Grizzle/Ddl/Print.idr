@@ -71,10 +71,20 @@ setTo (s, v) = kw KSet <~> assign (settingTok s) v
 loginSettings : List (Setting, Sql)
 loginSettings = (PlanCacheMode, kw KForceGenericPlan) :: map wireSetting wireForms
 
+-- A psql login's sessions open every transaction read-only (Ddl.Reader): each of PostgreSQL 19's large-object writers
+-- (be-fsstubs.c: lo_creat, lo_create, lo_open INV_WRITE, lowrite, lo_import, lo_truncate, lo_truncate64, lo_unlink,
+-- lo_from_bytea, lo_put) calls PreventCommandIfReadOnly first, so none writes unless the session sets the default
+-- back, which a USERSET setting lets it; the surface's guard bans the psql surface once one did.
+psqlReadOnly : (Setting, Sql)
+psqlReadOnly = (DefaultTransactionReadOnly, kw KOnWord)
+
 roleSql : RoleObj -> NonEmpty Sql
 roleSql (MkRoleObj n LoginRole) =
   MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes LoginRole)
     (map (\s => kws [KAlter, KRole] <~> ident n <~> setTo s) loginSettings)
+roleSql (MkRoleObj n PsqlLoginRole) =
+  MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes PsqlLoginRole)
+    [kws [KAlter, KRole] <~> ident n <~> setTo psqlReadOnly]
 roleSql (MkRoleObj n k) = neSingleton (kws [KCreate, KRole] <~> ident n <~> roleAttributes k)
 
 membershipSql : MembershipObj -> Sql

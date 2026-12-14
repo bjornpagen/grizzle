@@ -421,6 +421,8 @@ data FixedObj
   -- the printers' own PL/pgSQL locals and their statements' aliases and columns, `__` led so no author's name is one
   | LocalKeys | LocalTwice | LocalDiscard | LocalConstraint | LocalLock | LocalC | LocalV | LocalK | LocalL | LocalE
   | LocalId | LocalX | LocalD | LocalA | LocalR | LocalN | LocalP | LocalT
+  -- the psql surface's large-object guard (Ddl.Reader), in its reader schema, and the constraint its refusal is raised under
+  | LargeObjectGuardFn | LargeObjectConstraint
 
 public export
 fixedText : FixedObj -> String
@@ -501,6 +503,8 @@ fixedText LocalR = "__r"
 fixedText LocalN = "__ns"
 fixedText LocalP = "__p"
 fixedText LocalT = "__t"
+fixedText LargeObjectGuardFn = "no_large_object"
+fixedText LargeObjectConstraint = "grizzle__large_object"
 
 ||| Every fixed object, each once.
 public export
@@ -517,7 +521,7 @@ allFixed =
   , GenerationTable, AcceptedContractTable, TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable
   , LoginColumn, GuardConstraint
   , LocalKeys, LocalTwice, LocalDiscard, LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId
-  , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT ]
+  , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint ]
 
 -- Whether no fixed name is `tag`, or begins with `tag` and `__`.
 public export
@@ -602,6 +606,8 @@ fixedTag LocalR = 72
 fixedTag LocalN = 73
 fixedTag LocalP = 74
 fixedTag LocalT = 75
+fixedTag LargeObjectGuardFn = 76
+fixedTag LargeObjectConstraint = 77
 
 export
 Eq FixedObj where
@@ -652,16 +658,18 @@ Eq TableConstraintName where
   _ == _ = False
 
 ||| A refusal an internals function raises itself, never a PostgreSQL error: the fence refusing a contract the
-||| installation does not serve, and the one state transition refusing a move from a state the installation is not in.
+||| installation does not serve, the one state transition refusing a move from a state the installation is not in, and
+||| the psql surface's guard refusing every read while the database stores a large object (Ddl.Reader).
 ||| Each is raised under its own SQLSTATE and constraint name, so a caller tells them apart by construction.
 public export
-data InternalRaise = FenceRefused | TransitionRefused
+data InternalRaise = FenceRefused | TransitionRefused | LargeObjectStored
 
 ||| The constraint name an internals refusal is raised under.
 export
 raiseConstraint : InternalRaise -> FixedObj
 raiseConstraint FenceRefused = FenceConstraint
 raiseConstraint TransitionRefused = TransitionConstraint
+raiseConstraint LargeObjectStored = LargeObjectConstraint
 
 ||| An internals table: only these hold constraints of their own (no function, schema or column is a table).
 public export
@@ -1019,6 +1027,8 @@ fixedSpace ContractMemberTable = InternalRelationSpace
 fixedSpace FenceConstraint = ConstraintSpace
 fixedSpace TransitionConstraint = ConstraintSpace
 fixedSpace GuardConstraint = ConstraintSpace
+fixedSpace LargeObjectGuardFn = InternalFunctionSpace
+fixedSpace LargeObjectConstraint = ConstraintSpace
 fixedSpace XactColumn = ColumnSpace
 fixedSpace MultiplicityColumn = ColumnSpace
 fixedSpace WeightColumn = ColumnSpace
@@ -1394,6 +1404,8 @@ fixedLead ContractMemberTable = ByFixed ContractMemberTable Refl
 fixedLead FenceConstraint = ByFixed FenceConstraint Refl
 fixedLead TransitionConstraint = ByFixed TransitionConstraint Refl
 fixedLead GuardConstraint = ByFixed GuardConstraint Refl
+fixedLead LargeObjectGuardFn = ByFixed LargeObjectGuardFn Refl
+fixedLead LargeObjectConstraint = ByFixed LargeObjectConstraint Refl
 fixedLead XactColumn = ByFixed XactColumn Refl
 fixedLead MultiplicityColumn = ByFixed MultiplicityColumn Refl
 fixedLead WeightColumn = ByFixed WeightColumn Refl
