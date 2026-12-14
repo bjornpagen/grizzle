@@ -17,7 +17,18 @@ import type { Answer } from "#run/pg.ts"
 import type { Lease, Session } from "#run/session.ts"
 
 /** The handshake's row: modes Off and Off, PostgreSQL 19, generic plans, JIT off, GEQO at 12, collapse limits 8. */
-const handshakeRow = ["Off", "Off", "190000", "force_generic_plan", "f", "t", "12", "8", "8", ""]
+const handshakeRow: ReadonlyArray<string> = Object.freeze([
+	"Off",
+	"Off",
+	"190000",
+	"force_generic_plan",
+	"f",
+	"t",
+	"12",
+	"8",
+	"8",
+	""
+])
 
 /** A course's id, by its position. */
 const courseId = (c: number): string => `c_${c}`
@@ -144,17 +155,15 @@ export const aNestedReadTakesOneRoundTripADepthAndAssemblesItsTree = property.ex
 		check: () => (units) =>
 			Effect.gen(function* () {
 				const { out, sent } = yield* runTree(units)
-				const begin = Arr.findFirst(sent, (s) => Str.startsWith("BEGIN")(s.text))
-				assert.ok(begin._tag === "Some", "the read opens its transaction")
-				const fromBegin = Arr.filter(
-					sent,
-					(s) => begin._tag === "Some" && s.round >= begin.value.round
-				)
+				const opened = Arr.findFirst(sent, (s) => Str.startsWith("BEGIN")(s.text))
+				assert.ok(opened._tag === "Some", "the read opens its transaction")
+				const begin = opened.value
+				const fromBegin = Arr.filter(sent, (s) => s.round >= begin.round)
 				const rounds = new Set(Arr.map(fromBegin, (s) => s.round)).size
 				assert.equal(rounds, 3, "one round trip for the courses and one for each depth of children")
-				assert.ok(
-					begin._tag === "Some" &&
-						begin.value.text === "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+				assert.equal(
+					begin.text,
+					"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
 					"a read of children reads every statement at one snapshot"
 				)
 				assert.equal(

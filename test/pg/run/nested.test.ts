@@ -78,7 +78,10 @@ const who = principal(author, { sub: "user_1" })
 
 const within = Deadline.within(Duration.seconds(20))
 
-/** A nested read answers its tree and probes each child's key once per parent row, whatever its rows. */
+/**
+ * A nested read answers its tree and probes each child's key once per parent row, whatever its rows. The large tree is
+ * measured first: a backend's per-transaction counters hold its earlier transactions' until it flushes them.
+ */
 export const aNestedReadAnswersItsTreeByOneKeyedProbeAParentRow = property.exhaust(
 	finite((source) => source.draw(element(["a small organisation's tree, a large one's measured"]))),
 	{
@@ -100,7 +103,6 @@ export const aNestedReadAnswersItsTreeByOneKeyedProbeAParentRow = property.exhau
 							})
 						)
 						const scenario = Effect.gen(function* () {
-							// Measured first: a backend's per-transaction counters hold its earlier transactions' until it flushes them.
 							const large = yield* measure(courseTree, { org: "o_large" }, who).pipe(within)
 							assert.equal(
 								large.output.length,
