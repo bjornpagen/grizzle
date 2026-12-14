@@ -63,7 +63,6 @@ data Pass : Type where
   InEmitJs : Pass
   InEmitDts : Pass
   InEmitHttp : Pass
-  InEmitMcp : Pass
   InEmitAdmin : Pass
   InDenLower : Pass
   InEdsl : Pass
@@ -204,8 +203,6 @@ public export
 data IceTwice : Type where
   TwicePolicy : IceTwice
   TwiceRefinementName : IceTwice
-  TwiceTool : IceTwice
-  TwiceResource : IceTwice
   TwicePosition : IceTwice
   TwiceArtifact : IceTwice
   TwiceContract : IceTwice
@@ -263,10 +260,6 @@ data IceVerdict : Type where
   ||| A committed snapshot of another installation, or two snapshots that do not diff.
   ForeignSnapshot : IceVerdict
   SnapshotsDoNotDiff : IceVerdict
-  ||| An MCP endpoint whose app tool writes under reads, a confirmation naming no field, an app resource missing.
-  AppToolWritesUnderReads : IceVerdict
-  ConfirmationField : IceVerdict
-  AppResourceMissing : IceVerdict
   ||| An endpoint not of its login, or a program not of its role.
   EndpointLogin : IceVerdict
   ProgramRole : IceVerdict
@@ -410,7 +403,6 @@ passText InEmitCodecs = "Emit.Codecs"
 passText InEmitJs = "Emit.Js"
 passText InEmitDts = "Emit.Dts"
 passText InEmitHttp = "Emit.Http"
-passText InEmitMcp = "Emit.Mcp"
 passText InEmitAdmin = "Emit.Admin"
 passText InDenLower = "Den.Lower"
 passText InEdsl = "Edsl"
@@ -529,8 +521,6 @@ pairingText PairStatementParameters = "a statement's parameters and what it stat
 twiceText : IceTwice -> String
 twiceText TwicePolicy = "policy of one principal, relation and operation"
 twiceText TwiceRefinementName = "refinement type of one name in one module"
-twiceText TwiceTool = "tool of one name"
-twiceText TwiceResource = "resource of one name"
 twiceText TwicePosition = "position"
 twiceText TwiceArtifact = "artifact emitted by two installations"
 twiceText TwiceContract = "installation contract"
@@ -569,9 +559,6 @@ verdictText ViewIdentityLost = "the drafted plan loses a retained view's identit
 verdictText RoleBroken = "the drafted plan breaks a role the catalogs hold"
 verdictText ForeignSnapshot = "the committed snapshot is another installation's"
 verdictText SnapshotsDoNotDiff = "the committed snapshot and the next one do not diff"
-verdictText AppToolWritesUnderReads = "an app-callable tool writes under apps: reads"
-verdictText ConfirmationField = "a confirmation names no message or a field its input lacks"
-verdictText AppResourceMissing = "an app tool names no app resource of its endpoint"
 verdictText EndpointLogin = "an endpoint of another login"
 verdictText ProgramRole = "a program run as a role that may not run it"
 verdictText PlanFailed = "the planner failed a read"

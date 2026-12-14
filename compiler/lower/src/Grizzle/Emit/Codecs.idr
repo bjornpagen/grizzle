@@ -932,7 +932,7 @@ loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims)
 
 ||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
 ||| Emit.Http's `RouteCase`).
-export
+public export
 caseWrites : CaseSpec k -> Bool
 caseWrites (WriteCase _)  = True
 caseWrites (LoadCase _ _) = True
