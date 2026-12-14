@@ -473,9 +473,19 @@ const installedRenames = (
 		return now === undefined ? [] : [[l, now] as const]
 	})
 	const schemas = heldNames(record, "schema")
+	const targetSchemas = new Set(
+		target.manifest.objects.flatMap((o) => {
+			const g = parseIdent(o.ident)
+			return g.kind === "schema" ? [g.name] : []
+		})
+	)
+	/** A level's schema of whole views the record holds, renamed to the target's only where the target holds one: a
+	 * schema of whole views the target lays none of is no object of the target's, so it stays as the record names it
+	 * and the diff after the crossing drops it with its views, never kept under a name the target does not give. */
 	const wholes = levelPairs.flatMap(([was, now]): ReadonlyArray<readonly [string, string]> => {
 		const from = identifierOf(identity.wholeSchema(was.schema))
-		return schemas.has(from) ? [[from, identifierOf(identity.wholeSchema(now.schema))]] : []
+		const to = identifierOf(identity.wholeSchema(now.schema))
+		return schemas.has(from) && targetSchemas.has(to) ? [[from, to]] : []
 	})
 	const loginRenamed = new Map<string, string>(
 		declared.renames.flatMap((r) => (r.kind === "login" ? [[r.from.login, r.to.login] as const] : []))
@@ -556,23 +566,28 @@ const installedRenames = (
 }
 
 /**
- * A crossing keeps every view it carries: the folder after a crossing drops no view the record the crossing leaves,
- * `crossed`, holds, so a view the crossing renamed in place with its schema keeps its OID and grants; a drop of one,
+ * A crossing keeps every view it carries that the target lays too: the folder after a crossing drops no view the record
+ * the crossing leaves, `crossed`, holds and the target `target` holds under the same name, so a view the crossing
+ * renamed in place with its schema keeps its OID and grants; a view the target lays none of is retired, dropped as the
+ * diff drops any object the target lacks; a drop of a kept one,
  * which a draft makes where the view's statement differs from the target's (a body that names a renamed object by an
  * alias the rename left), is refused as the view's recreation (CrossingRecreates), and the change it would carry is a
  * migration of its own after the crossing.
  */
 const keptViews = (
 	crossed: InstallationState,
+	target: SnapshotContent,
 	plan: MigrationPlan,
 	key: InstallationKey
 ): Result.Result<void, CompileError> => {
 	const held = new Set(crossed.manifest.objects.map((o) => o.ident))
+	const laid = new Set(target.manifest.objects.map((o) => o.ident))
 	for (const step of plan.steps) {
 		for (const s of draftedStatements(step.draft)) {
 			if (s.kind === "drop" && s.object === "VIEW") {
 				const name = `${s.name.schema}.${s.name.name}`
-				if (held.has(qualifiedIdent("view", s.name.schema, s.name.name))) {
+				const ident = qualifiedIdent("view", s.name.schema, s.name.name)
+				if (held.has(ident) && laid.has(ident)) {
 					return Result.err(
 						crossingRecreates(
 							SourceLoc(`grizzle generate of installation ${key}`, []),
@@ -736,7 +751,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		/** A crossing keeps every view it carries and drops no schema, table or role it holds but where a declaration
 		 * ends it (diff/renamed.ts refuseRecreation); a draft that crosses nothing rebuilds what its diff rebuilds. */
 		if (crossing.kind === "crossing") {
-			unwrap(keptViews(crossing.target, plan, installedKey))
+			unwrap(keptViews(crossing.target, state, plan, installedKey))
 			unwrap(
 				refuseRecreation(
 					SourceLoc(`grizzle generate of installation ${installedKey}`, []),
