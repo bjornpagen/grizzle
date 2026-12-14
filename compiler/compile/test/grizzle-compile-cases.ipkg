@@ -1,0 +1,12 @@
+package grizzle-compile-cases
+
+-- The checker's declaration facts the pipeline consumes (Check.Schema.declarationPath and its GZ0104 collisions):
+-- every declaration kind at its own path, a layer's included, a policy and the other kinds of a shared namespace never
+-- found, and every collision across and within layers citing the first (Bjorn's typed-program handoff).
+-- `idris2 --build grizzle-compile-cases.ipkg && build/exec/grizzle-compile-cases`.
+depends = grizzle-core, grizzle-ir
+opts = "--total"
+sourcedir = "src"
+main = Cases
+executable = grizzle-compile-cases
+modules = Cases

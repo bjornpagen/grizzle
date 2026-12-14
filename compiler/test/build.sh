@@ -2,7 +2,8 @@
 # grizzle's Idris gate: the structural rule (compiler/test/structure.sh: no package cycle),
 # then every package of compiler/ built and installed, in dependency order, into a scratch prefix
 # (`idris2 --install`, every manifest stating `opts = "--total"` and listing at least one module), the engine
-# (grizzle-compile) answering a request, and every test package built and each one with an executable run. Any error,
+# (grizzle-compile) answering a request, and every test package built and each one with an executable run, every line it
+# prints in the log after its name, so each check's own pass line stands there, not only the last. Any error,
 # any totality miss, any listed module left unbuilt, any test exiting other than 0, any test package tests.list names
 # missing, fails it. land-push runs it on every landing (turbo task //#idris), so
 # no landing, Idris or TypeScript, leaves next uncompilable.
@@ -140,11 +141,11 @@ for package in "${packages[@]}"; do
 	k=$(key "$dir" "$ipkg")
 	keys[grizzle-$package]=$k
 	report "$package" "$dir" "$ipkg" "$k"
+	# Every package is installed, so its test package can import its modules; an executable package (grizzle-compile)
+	# is built too, its executable from the same binaries.
+	(cd "$dir" && "$idris2" --install "$(basename "$ipkg")" < /dev/null)
 	if [ -n "$(executable_of "$ipkg")" ]; then
-		# An executable package (grizzle-compile) is built, not installed.
 		(cd "$dir" && "$idris2" --build "$(basename "$ipkg")" < /dev/null)
-	else
-		(cd "$dir" && "$idris2" --install "$(basename "$ipkg")" < /dev/null)
 	fi
 	# Every listed module built: idris2 0.8 exits 0 when an import is not found, so each module's binary is required.
 	for module in $(modules_of "$ipkg"); do
@@ -177,6 +178,8 @@ assert a["answer"]["kind"] == "unreadable" and a["answer"]["code"] == "GZ0001", 
 	exit 1
 fi
 echo "idris: the engine answers"
+# Its diagnostic contracts on protocol version 2 (compiler/compile/test/cli).
+"$compiler/compile/test/cli/check.sh" "$engine"
 # The list is read on its own descriptor, so no test reads it as its input; every test's input is empty.
 while read -r test how <&3 || [ -n "${test:-}" ]; do
 	test="$compiler/$test"
@@ -209,7 +212,8 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 				echo "idris: $(basename "$test") failed" >&2
 				exit 1
 			fi
-			echo "idris: $(basename "$test") ran: $(tail -1 "$prefix/test.out")"
+			sed "s|^|idris: $(basename "$test"): |" "$prefix/test.out"
+			echo "idris: $(basename "$test") ran: $(wc -l < "$prefix/test.out") lines"
 			;;
 		built)
 			# A tool beside the tests (it takes arguments a gate has none of): built, its executable required, not run.

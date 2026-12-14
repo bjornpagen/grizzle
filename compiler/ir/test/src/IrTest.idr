@@ -199,7 +199,7 @@ guardChecks =
   [ ("a relation parameter's arrays are checked one-dimensional",
       isInfixOf "IF coalesce(array_ndims(p__1), 1) <> 1 THEN" guardedBody)
   , ("a relation parameter's arrays are checked against the first's cardinality and for NULLs",
-      isInfixOf "IF cardinality(p__1) <> cardinality(p__0) OR array_position(p__1, NULL) IS NOT NULL THEN" guardedBody)
+      isInfixOf "IF cardinality(p__1) <> cardinality(p__0) OR EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e(__v) WHERE __e.__v IS NULL) THEN" guardedBody)
   , ("the guard raises 22023", isInfixOf "ERRCODE = '22023'" guardedBody) ]
 
 congruenceChecks : List (String, Bool)
