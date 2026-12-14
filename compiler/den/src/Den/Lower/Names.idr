@@ -237,3 +237,23 @@ export
 export
 (.program) : FlowNames -> DenProgram -> Name
 (.program) = programOf
+
+-- Requests ------------------------------------------------------------------------------------------------------------
+
+||| The word a root kind's request program begins with, after the stem: `<stem>Request<Root>`, one per commanded root.
+public export
+requestWord : String
+requestWord = "Request"
+
+||| No word of den's fixed relations and programs begins with the request word (ignoring case), so a request program's
+||| name (`<stem>Request<Root>`) is none of theirs, whatever its root kind is called: the census of the shared
+||| namespace extends to every root kind's request.
+export
+requestWordFresh : all (\w => not (isPrefixOf (unpack (Names.caseless Names.requestWord)) (unpack (Names.caseless w))))
+                       (map Names.relationWord Names.denRelations ++ map Names.programWord Names.denPrograms) = True
+requestWordFresh = Refl
+
+||| A commanded root kind's request program's name, `<stem>Request<Root>`, refused past 63 bytes at the flow's node.
+export
+mintRequest : (at : JsonPath) -> (stem : Name) -> (root : Name) -> Outcome Name
+mintRequest at stem root = mint at stem (requestWord ++ root.text)

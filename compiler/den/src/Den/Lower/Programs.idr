@@ -284,20 +284,139 @@ flowPaths d = schemaPaths 0 (neToList d.schemas)
     schemaPaths _ [] = []
     schemaPaths i (s :: ss) = flowsOf i 0 s.flows ++ schemaPaths (S i) ss
 
-||| The flows of an installation, checked (Den.Check) and each lowered to its attempts' module, then refused as a
-||| whole: slice 1 lowers attempts alone, and a flow is never compiled without the admission, spawns and payloads that
-||| reach its tasks (a typed NotImplemented at the flow's node, never a partial flow). A description holding no flow
-||| passes unchanged.
+-- Requests ------------------------------------------------------------------------------------------------------------
+
+pKey : Name
+pKey = word "key"
+
+aKind, aKey : Name
+aKind = word "kind"
+aKey = word "key"
+
+||| A commanded root kind's request, `<stem>Request<Root>(key)`: the root's row, its kind this one and its key the
+||| call's, its scope computed in the row (Den.Lower.Schema's Root: framedSha256(kind, key)), so no caller names a
+||| digest. A request of a key already requested with the same row is the planner's identical replay.
+requestProgram : FlowNames -> (name : Name) -> RootKind -> UpdateProgramDesc
+requestProgram ns n r =
+  let kind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ERootKind) SubsetEvery) r.name.text)
+      row = MkRule [] [] (MkNonEmpty (col aKind kind) [col aKey (param pKey)]) in
+  MkUpdateProgram n ModeCall [typed (TypeText [] BytesUnbounded) pKey] (one (insert ns RRoot (one row))) [] []
+
+||| Each commanded root kind's request program, by its name. A root kind given an input is refused until its input
+||| has a relation to land in; a derived root's request is the app's own change (N8), not a program of den's.
+requestPrograms : JsonPath -> FlowNames -> Flow -> Outcome (List UpdateProgramDesc)
+requestPrograms at ns f = go (neToList f.roots)
+  where
+    go : List RootKind -> Outcome (List UpdateProgramDesc)
+    go [] = Done []
+    go (r :: rs) = case (r.entry, r.input.fields) of
+      (Commanded _ Given, []) =>
+        both (mintRequest at f.stem r.name) (go rs) `andThen` \(n, ps) => Done (requestProgram ns n r :: ps)
+      (Commanded _ Given, _ :: _) => Refused (one (MkRefusal (InDescription at)
+        (NotImplemented ("den root " ++ r.name.text ++ "'s given input"))))
+      (Commanded _ (Derived _ _), _) => Refused (one (MkRefusal (InDescription at)
+        (NotImplemented ("den root " ++ r.name.text ++ "'s derived request"))))
+      (Scheduled _ _, _) => go rs
+
+-- Expansion -----------------------------------------------------------------------------------------------------------
+
+||| What one flow adds to its schema layer: its module's declarations, its request programs, and what its writer
+||| principal is granted: each request program, inserting roots, and reading them (so a request's key conflict
+||| discloses no row its principal cannot read).
+record FlowDecls where
+  constructor MkFlowDecls
+  at           : JsonPath
+  layer        : Nat
+  writer       : Name
+  enumerations : List EnumerationDesc
+  relations    : List RelationDesc
+  constraints  : List ConstraintDesc
+  programs     : List UpdateProgramDesc
+  policies     : List PolicyDesc
+
+||| The layer index of a flow's path `schemas[i].flows[j]`.
+layerOf : JsonPath -> Nat
+layerOf [AtKey _, AtIndex i, _, _] = i
+layerOf _ = 0
+
+flowDecls : JsonPath -> CheckedFlow -> Outcome FlowDecls
+flowDecls at c = lowerAttempts at c `andThen` \m =>
+  let ns = moduleNames m in
+  requestPrograms at ns c.flow `andThen` \rs =>
+  Done (MkFlowDecls at (layerOf at) c.flow.writer (moduleEnumerations m) (moduleRelations m) (moduleConstraints m) rs
+    [ MkPolicy c.flow.writer (ns.relation RRoot) (RuleInsert PolicyAll)
+    , MkPolicy c.flow.writer (ns.relation RRoot) (RuleRead (MkNonEmpty aRoot [aKind, aKey, word "at"]) PolicyAll) ])
+
+||| The `n` indices from `k`.
+rangeFrom : Nat -> Nat -> List Nat
+rangeFrom _ Z = []
+rangeFrom k (S n) = k :: rangeFrom (S k) n
+
+||| `xs` appended after `base` at `schemas[i].<set>`, each appended node's path paired with its flow's.
+appended : Nat -> String -> List a -> List (JsonPath, List b) -> (List a -> List b -> List a) -> (List a, List (JsonPath, JsonPath))
+appended i set base adds join = go (length base) base adds []
+  where
+    go : Nat -> List a -> List (JsonPath, List b) -> List (JsonPath, JsonPath) -> (List a, List (JsonPath, JsonPath))
+    go _ acc [] origin = (acc, origin)
+    go k acc ((at, ys) :: rest) origin =
+      let here = map (\d => ([AtKey "schemas", AtIndex i, AtKey set, AtIndex d], at)) (rangeFrom k (length ys)) in
+      go (k + length ys) (join acc ys) rest (origin ++ here)
+
+||| A schema layer with its flows' declarations appended (after the author's, so no author's node moves), the root
+||| lock group declared once if the layer holds a flow, and each flow's writer granted its requests.
+expandLayer : Nat -> SchemaDesc -> List FlowDecls -> Outcome (SchemaDesc, List (JsonPath, JsonPath))
+expandLayer _ s [] = Done (s, [])
+expandLayer i s (f :: fs) =
+  let ds = f :: fs
+      (es, o1) = appended i "enumerations" s.enumerations (map (\d => (d.at, d.enumerations)) ds) (++)
+      (rs, o2) = appended i "relations" s.relations (map (\d => (d.at, d.relations)) ds) (++)
+      (cs, o3) = appended i "constraints" s.constraints (map (\d => (d.at, d.constraints)) ds) (++)
+      (ps, o4) = appended i "updatePrograms" s.updatePrograms (map (\d => (d.at, d.programs)) ds) (++)
+      (qs, o5) = appended i "policies" s.policies (map (\d => (d.at, d.policies)) ds) (++)
+      (ls, o6) = appended i "lockGroups" s.lockGroups [(f.at, [rootLockGroupDesc])] (++) in
+  grant s.principals ds `andThen` \pr =>
+  Done ({ enumerations := es, relations := rs, constraints := cs, updatePrograms := ps, policies := qs
+        , lockGroups := ls, principals := pr } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6)
+  where
+    grant : List PrincipalDesc -> List FlowDecls -> Outcome (List PrincipalDesc)
+    grant prs [] = Done prs
+    grant prs (d :: rest) =
+      if any (\p => p.name == d.writer) prs
+        then grant (map (\p => if p.name == d.writer then { updates := p.updates ++ map (.name) d.programs } p else p) prs) rest
+        else Refused (one (MkRefusal (InDescription d.at)
+               (NotImplemented ("den flow writer " ++ d.writer.text ++ " outside its flow's schema layer"))))
+
+||| Every flow of the description, checked (Den.Check) and lowered to its declarations, appended to its layer.
+||| Its constructor is this module's: the expansion `lowerFlows` gates and the milestone harness drives.
+export
+expandFlows : SemanticDesc -> Outcome Expanded
+expandFlows d = case flowPaths d of
+  [] => Done (MkExpanded d (MkOrigin []) [])
+  (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
+    gatherAll (\(at, c) => flowDecls at c) (zip (map fst (p :: ps)) cs.flows) `andThen` \fds =>
+    layers 0 (neToList d.schemas) fds `andThen` \(ss, origin) => case ss of
+      [] => Internal (MkIce "den's expansion lost every schema layer")
+      (s :: rest) => Done (MkExpanded ({ schemas := MkNonEmpty s rest } d) (MkOrigin origin) [])
+  where
+    layers : Nat -> List SchemaDesc -> List FlowDecls -> Outcome (List SchemaDesc, List (JsonPath, JsonPath))
+    layers _ [] _ = Done ([], [])
+    layers i (s :: rest) fds =
+      both (expandLayer i s (filter (\f => f.layer == i) fds)) (layers (S i) rest fds)
+      `andThen` \((s', o), (rest', o')) => Done (s' :: rest', o ++ o')
+
+||| The flows of an installation, expanded (`expandFlows`), then refused as a whole: a flow is never compiled without
+||| the admission, spawns and payloads that reach its tasks (a typed NotImplemented at the flow's node, never a
+||| partial flow). A description holding no flow passes unchanged.
 export
 lowerFlows : SemanticDesc -> Outcome Expanded
 lowerFlows d = case flowPaths d of
   [] => Done (MkExpanded d (MkOrigin []) [])
-  (p :: ps) => checkFlows (p :: ps) `andThen` \cs => lowered (zip (map fst (p :: ps)) cs.flows)
+  ps => expandFlows d `andThen` \_ => refuseAll ps
   where
-    lowered : List (JsonPath, CheckedFlow) -> Outcome Expanded
-    lowered [] = Done (MkExpanded d (MkOrigin []) [])
-    lowered ((at, c) :: rest) = lowerAttempts at c `andThen` \_ =>
+    refuseAll : List (JsonPath, FlowDesc) -> Outcome Expanded
+    refuseAll [] = Done (MkExpanded d (MkOrigin []) [])
+    refuseAll ((at, f) :: rest) =
       both (Refused (one (MkRefusal (InDescription at)
-              (NotImplemented ("den flow " ++ c.flow.stem.text ++ "'s admission, spawns and payloads")))))
-           (lowered rest)
+              (NotImplemented ("den flow " ++ f.name.text ++ "'s admission, spawns and payloads")))))
+           (refuseAll rest)
       `andThen` \(e, _) => Done e
