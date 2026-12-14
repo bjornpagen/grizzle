@@ -1,11 +1,11 @@
-||| A bound query's arm read under its reader over the description: an arm a test reads under its reader's row
-||| (testedArm), an arm bound as a set (boundArm), a den task's read under its call (boundRule), and a rule's stated
-||| values read as their lets (letBoundRule). A bound atom its reader unfolds is no description rewrite: Check.Program
-||| places the callee's arms, typed at their own nodes, into the reader's typed region (mergeArm).
+||| A den task's read under its call over the description (boundRule), and the reads of a rule's description (which
+||| attributes of an atom it reads, a stated value's rows). A bound query's or a derived relation's arms are no
+||| description rewrite: Check.Program types them at their own nodes and places them into the reader's typed region
+||| (mergeArm), a test's or a set's alike.
 |||
 ||| Under set semantics the reader's head is unchanged: π(R ⋈ π(S)) = π(R ⋈ S). A rule that aggregates reads the bag of
 ||| its bindings, which unfolding would change (S's rows its projection merges count apart), and an arm that aggregates
-||| has no atoms to splice: such an atom is never unfolded but bound as a set (`boundArm`, Check.Program's boundSet),
+||| has no atoms to splice: such an atom is never unfolded but bound as a set (Check.Program's boundSet),
 ||| its rows each read once.
 |||
 ||| A reader's term reads the arm's attributes only through `attribute` leaves of the bound atom's index, and the arm's
@@ -83,6 +83,7 @@ letName v = "rows " ++ printJson (encodeRelation v)
 
 ||| The names of the attributes a relation expression's rows hold, as it states them: its first rule's projection, its
 ||| declared heading, or its input's.
+export
 valueNames : RelationExprDesc -> NonEmpty Name
 valueNames (RelRules (MkNonEmpty r _)) = neMap (\(MkProjected n _) => n) r.projection
 valueNames (RelValues h _ _) = neMap (\a => a.name) h
@@ -337,13 +338,6 @@ ruleReadsOfAtom k (MkRule atoms sel proj) =
     projReads (MkProjected _ (HeadAggregate _ v)) = atomReads k v
     projReads (MkProjected _ HeadCount) = []
 
-||| A projected attribute's term by its name, in a projection of terms.
-export
-termOf : List ProjectedDesc -> String -> Lookup ExprDesc
-termOf [] _ = Missing
-termOf (MkProjected n (HeadTerm v) :: rest) a = if n.text == a then Found v else termOf rest a
-termOf (_ :: rest) a = termOf rest a
-
 ||| A bound query's arguments, each by its parameter: its scalar arguments (terms of the reader's) and the reader's
 ||| relation parameters bound to its own.
 public export
@@ -365,37 +359,6 @@ armRenaming offset args reader =
                       Missing => SourceRelationParam p)
              RowsRenamed
 
-||| An attribute of the bound atom its query does not project: refused before the unfolding (UnknownAttribute), so
-||| reaching one is the unfolding's internal error.
-unprojected : Outcome ExprDesc
-unprojected = Internal (MkIce InCheckProgram (Missed (LookupMember MAttribute WholeInstallation)))
-
-outcomeAll : (BindingDesc -> Outcome ExprDesc) -> List BindingDesc -> Outcome (List ExprDesc)
-outcomeAll _ [] = Done []
-outcomeAll f (x :: xs) = lift2 (::) (f x) (outcomeAll f xs)
-
-||| One arm of a bound query a semijoin or antijoin of a reader's rule tests, as a rule of its own under the reader's
-||| row: its atoms where they stand, its parameters the reader's arguments and its relation parameters the reader's,
-||| and an equality of its projected term to each binding's value. A reader's term reads the reader's atom `i` as atom
-||| `m + i` (`m` the arm's atom count): past the arm's atoms, the leaf reads the scope beyond (Typing.AttrAt), the
-||| reader's binding row. The caller has refused a parameter the arguments lack, a binding naming an attribute the arm
-||| does not project and an arm that aggregates.
-export
-testedArm : (bindings : List BindingDesc) -> Arguments -> (arm : RuleDesc) -> Outcome RuleDesc
-testedArm bindings args (MkRule aatoms asel aproj) =
-  let m = length aatoms
-      outside = MkRenaming (\i, a => attributeAt (m + i) a) (\p => Done (ExprParam p)) SourceRelationParam RowsRenamed
-      armR = armRenaming Z args outside
-      projected = \a => case termOf (neToList aproj) a.text of
-                          Found v => renameExpr armR v
-                          Missing => unprojected
-      equality = \b => case b of
-                         MkBinding a v => lift2 (ExprCompare CompareEq) (projected a) (renameExpr outside v) in
-  lift3 (\atoms, sel, proj => MkRule atoms sel proj)
-    (renameAtoms armR aatoms)
-    (lift2 (++) (renameExprs armR asel) (outcomeAll equality bindings))
-    (renameProjection armR aproj)
-
 ||| The attributes a term reads of any atom.
 export
 anyAtomReads : ExprDesc -> List String
@@ -404,25 +367,6 @@ anyAtomReads = leafReads anyAtom
     anyAtom : ExprDesc -> List String
     anyAtom (ExprAttribute _ a) = [a.text]
     anyAtom _ = []
-
-||| One arm of a bound query a rule binds as a set (a rule that aggregates over it, or one over an arm that
-||| aggregates), as a rule of the reader's own: its atoms and selection where they stand, its parameters the reader's
-||| arguments and its relation parameters the reader's. The caller has refused a parameter the arguments lack and an
-||| argument reading any atom of the reader or a parent, so every argument reads the reader's parameters alone.
-export
-boundArm : Arguments -> (arm : RuleDesc) -> Outcome RuleDesc
-boundArm args (MkRule aatoms asel aproj) =
-  let armR = armRenaming Z args (MkRenaming attributeAt (\p => Done (ExprParam p)) SourceRelationParam RowsRenamed) in
-  lift3 (\atoms, sel, proj => MkRule atoms sel proj)
-    (renameAtoms armR aatoms) (renameExprs armR asel) (renameProjection armR aproj)
-
-||| A reader's rule with every value its relation arguments state (its atoms' and its tests', at any depth) read as the
-||| let that binds it (letRowsOf): its own atoms, parameters and relation parameters where they stand.
-export
-letBoundRule : RuleDesc -> Outcome RuleDesc
-letBoundRule (MkRule atoms sel proj) =
-  let own = MkRenaming (\i, a => attributeAt i a) (\p => Done (ExprParam p)) SourceRelationParam RowsLetBound in
-  lift3 MkRule (renameAtoms own atoms) (renameExprs own sel) (renameProjection own proj)
 
 ||| A rule read under its caller's bound inputs: the caller's `input` atoms first, the rule's atoms after them, its
 ||| parameters read as `args` binds them (armRenaming, the bound query's binder: each argument a term over the input
