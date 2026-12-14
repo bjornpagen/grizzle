@@ -56,13 +56,16 @@ data ChangeOp : Type where
   DeleteOp : ChangeOp
 
 ||| How each attribute of the changed relation is written from the input row (row 0): from a term over it, filled by
-||| the database (transaction time, a computed attribute, a position), or kept as stored (an update's unset
-||| attributes; a delete keeps every attribute but its key, which locates the row).
+||| the database (transaction time, a computed attribute, a position), a computed attribute the database fills whose
+||| value the input also gives (the write checks the given value equal to the computed one and stores the computed
+||| one, never the given), or kept as stored (an update's unset attributes; a delete keeps every attribute but its key,
+||| which locates the row).
 public export
 data Assignment : List Heading -> List Attribute -> Type where
   AssignNil : Assignment ctx []
   AssignFrom : Expr ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
   AssignFilled : Assignment ctx fs -> Assignment ctx (f :: fs)
+  AssignChecked : Expr ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
   AssignKept : Assignment ctx fs -> Assignment ctx (f :: fs)
 
 ||| The attribute names an assignment writes from the input.
@@ -71,6 +74,7 @@ assignedNames : (fs : List Attribute) -> Assignment ctx fs -> List String
 assignedNames [] AssignNil = []
 assignedNames (f :: fs) (AssignFrom _ rest) = attributeName f :: assignedNames fs rest
 assignedNames (_ :: fs) (AssignFilled rest) = assignedNames fs rest
+assignedNames (_ :: fs) (AssignChecked _ rest) = assignedNames fs rest
 assignedNames (_ :: fs) (AssignKept rest) = assignedNames fs rest
 
 ||| One change: an operation on one relation, its input relation (each row one operation), the guards every input
@@ -179,6 +183,7 @@ setNames fs asg key = go Z fs asg
     go _ [] AssignNil = []
     go i (f :: gs) (AssignFrom _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (f :: gs) (AssignFilled rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
+    go i (f :: gs) (AssignChecked _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (_ :: gs) (AssignKept rest) = go (S i) gs rest
 
 primaryPositions : RelRef h -> List Nat

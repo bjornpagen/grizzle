@@ -237,7 +237,9 @@ changeRefusals c params p ch =
           ParamRelation heading =>
             let given = map (\a => (a.name.text, a.type)) (neToList heading)
                 written = filter (\a => case a.writing of { WritingCaller => True; _ => False }) attrs
-            in concatMap (\(name, t) => case findFirst (\a => a.name.text == name) written of
+                -- a computed attribute the input may also give: the write checks the given value against the computed one
+                givable = filter (\a => case a.writing of { WritingCaller => True; WritingComputed _ => True; _ => False }) attrs
+            in concatMap (\(name, t) => case findFirst (\a => a.name.text == name) givable of
                             Found a => if typeEq a.type t then [] else notYet (p ++ [AtKey "tuples"]) "an insert of another type"
                             Missing => [refuseAt (p ++ [AtKey "tuples"]) (AttributeNotCallerWritten rel name)]) given
                ++ concatMap (\a => case lookupAssoc a.name.text given of

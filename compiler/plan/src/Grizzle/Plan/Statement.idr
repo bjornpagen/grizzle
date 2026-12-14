@@ -142,10 +142,22 @@ data ConflictRead : IndexPlan -> Type where
   IdenticalByKey : ConflictRead plan
   ReplayIdentical : NativeProbe UniqueViolation plan -> ConflictRead plan
 
-||| What a change's statement does to its relation.
+||| A computed attribute an insert's input also gives: the database stores the value it computes, never the given one,
+||| and the write refuses the whole call (23514, under the check's name, Ddl.ConstraintName.computedCheckIdent) where a
+||| given value is not the computed one. Its probe, run before the insert, is the submitted keys (as given) whose given
+||| value differs; it reads the caller's own input alone, so its counterexamples disclose nothing.
+public export
+record ComputedCheck (plan : IndexPlan) where
+  constructor MkComputedCheck
+  relation : QualName
+  attribute : String
+  name : SqlIdent
+  probe : Stmt plan
+
+||| What a change's statement does to its relation: an insert's computed checks each run before it.
 public export
 data WriteAccess : IndexPlan -> Type where
-  InsertRows : WriteArity -> Arbiter -> ConflictRead plan -> WriteAccess plan
+  InsertRows : WriteArity -> Arbiter -> ConflictRead plan -> List (ComputedCheck plan) -> WriteAccess plan
   UpdateByKey : WriteArity -> UpdateReach -> WriteAccess plan
   DeleteByKey : WriteArity -> WriteAccess plan
 

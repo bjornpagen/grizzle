@@ -1061,9 +1061,11 @@ assignedAt : Assignment ctx fs -> Nat -> TermSource
 assignedAt AssignNil _ = SourceOther
 assignedAt (AssignFrom e _) Z = sourceOf e
 assignedAt (AssignFilled _) Z = SourceOther
+assignedAt (AssignChecked _ _) Z = SourceOther
 assignedAt (AssignKept _) Z = SourceOther
 assignedAt (AssignFrom _ rest) (S n) = assignedAt rest n
 assignedAt (AssignFilled rest) (S n) = assignedAt rest n
+assignedAt (AssignChecked _ rest) (S n) = assignedAt rest n
 assignedAt (AssignKept rest) (S n) = assignedAt rest n
 
 -- How a change finds the input row a key term reads: by the input itself, or by its split read.
@@ -1122,6 +1124,7 @@ setPositions c = go Z c.assignment
     go _ AssignNil = []
     go i (AssignFrom _ rest) = (if elem i key then [] else [i]) ++ go (S i) rest
     go i (AssignFilled rest) = (if elem i key then [] else [i]) ++ go (S i) rest
+    go i (AssignChecked _ rest) = (if elem i key then [] else [i]) ++ go (S i) rest
     go i (AssignKept rest) = go (S i) rest
 
 -- The positions of a relation a unique index or a reference reads: its keys', and those an inclusion lands on.

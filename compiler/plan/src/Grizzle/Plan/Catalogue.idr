@@ -48,6 +48,7 @@ import Grizzle.Plan.Dml
 import Grizzle.Opt.Rules.Region
 import Grizzle.Opt.Rules.Existence
 import Grizzle.Logical.Tuple
+import Grizzle.Logical.Computed
 import Grizzle.Check.Access
 import Grizzle.Desc.Ast
 import Grizzle.Analysis.Catalogue as AC
@@ -71,6 +72,9 @@ record Spelling where
   ||| A declared constraint's name as the DDL spells it (Ddl.ConstraintName.constraintIdent), the name a refusal of
   ||| its violation carries.
   constraintIdent : DeclPath -> Outcome SqlIdent
+  ||| A computed attribute's check of a given value, by its relation and attribute
+  ||| (Ddl.ConstraintName.computedCheckIdent): the name a write raises 23514 under.
+  computedCheckIdent : QualName -> String -> Outcome SqlIdent
 
 ||| One read planned: the program it plans (its path and the digest its proofs are indexed by), the proofs of every
 ||| principal serving it (Access.Endpoint's ProvedRead: each at that same reference, by its type), its statement and its
@@ -406,13 +410,97 @@ everyFound f (x :: xs) = case f x of
   Found y => mapLookup (y ::) (everyFound f xs)
   Missing => Missing
 
--- The assignment's terms where it writes every attribute from its input; Missing where an attribute is filled (a
--- computed or position attribute, which PostgreSQL generates) or kept.
-writesEvery : Assignment ctx fs -> Lookup (Proj ctx fs)
-writesEvery AssignNil = Found ProjNil
-writesEvery (AssignFrom e rest) = mapLookup (ProjCons e) (writesEvery rest)
-writesEvery (AssignFilled _) = Missing
-writesEvery (AssignKept _) = Missing
+-- Each attribute of `fs` by its name's term, typed at the attribute's type; Missing where a name has none.
+projNamed : (fs : List Attribute) -> (String -> Lookup (AnyExpr ctx)) -> Lookup (Proj ctx fs)
+projNamed [] _ = Found ProjNil
+projNamed (f :: fs) at = case at (attributeName f) of
+  Found e => case asTyped (attributeTy f) e of
+    IsTyped t => mapLookup (ProjCons t) (projNamed fs at)
+    NotTyped _ => Missing
+  Missing => Missing
+
+-- What an insert's input gives for one attribute: its term, the term of a computed attribute the write checks, or
+-- nothing (the database fills it, or a change other than an insert keeps it).
+data Given : List Heading -> Type where
+  Written : AnyExpr ctx -> Given ctx
+  CheckedGiven : AnyExpr ctx -> Given ctx
+  NotGiven : Given ctx
+
+givenOf : (fs : List Attribute) -> Assignment ctx fs -> List (String, Given ctx)
+givenOf [] AssignNil = []
+givenOf (f :: fs) (AssignFrom e rest) = (attributeName f, Written (MkAnyExpr (attributeTy f) e)) :: givenOf fs rest
+givenOf (f :: fs) (AssignChecked e rest) = (attributeName f, CheckedGiven (MkAnyExpr (attributeTy f) e)) :: givenOf fs rest
+givenOf (f :: fs) (AssignFilled rest) = (attributeName f, NotGiven) :: givenOf fs rest
+givenOf (f :: fs) (AssignKept rest) = (attributeName f, NotGiven) :: givenOf fs rest
+
+||| A computed column's term spelled over a statement's row, each stored column given by the caller
+||| (Logical.Computed.computedColumnSqlOver).
+SpellOver : Type
+SpellOver = CatalogRender -> (SqlIdent -> SqlExpr NotNull) -> Outcome (SqlExpr NotNull)
+
+-- A relation's computed attributes, each its term over the stored row (Logical.Computed) and its spelling: none, the
+-- stored row its whole heading, or the stored row's heading and each.
+computedTerms : List RelationIR -> QualName -> (th : Heading) -> Lookup (sh ** List (String, AnyExpr [sh], SpellOver))
+computedTerms rels q th = case findFirst (\r => r.relName == q) rels of
+  Missing => Missing
+  Found r => case r.relDefinition of
+    Extensional _ NoComputed _ => Found (th ** [])
+    Extensional _ (WithComputed s cs) _ =>
+      Found (storedOf s ** map (\c => (computedAttribute c, MkAnyExpr (computedTy c) (computedTerm c),
+                                        \cat, col => computedColumnSqlOver cat col s c)) (neToList cs))
+    Intensional _ => Missing
+
+||| An insert's rows from its input row (row 0 of `[ih]`): the stored row it writes (each attribute the database does
+||| not compute, its input's term), each computed attribute's term over that stored row (the database's to fill), the
+||| relation's full row (a computed attribute by its term over the written terms: the value the database stores), the
+||| row as the caller gave it (a checked attribute as given), and each checked attribute's given value differing from
+||| its computed one.
+record InsertRow (ih : Heading) (th : Heading) where
+  constructor MkInsertRow
+  stored : Heading
+  written : Proj [ih] (attributes stored)
+  computed : List (String, AnyExpr [stored])
+  computedSql : List (String, SpellOver)
+  full : Proj [ih] (attributes th)
+  given : Proj [ih] (attributes th)
+  differs : List (String, Expr [ih] TyBool)
+
+-- An insert's rows, or Missing where an attribute is neither written nor computed (the transaction time, a position:
+-- not planned yet).
+insertRow : List RelationIR -> QualName -> (ih : Heading) -> (th : Heading) -> Assignment [ih] (attributes th)
+         -> Outcome (Lookup (InsertRow ih th))
+insertRow rels q ih th asg = case computedTerms rels q th of
+  Missing => Internal (MkIce ("Plan.Catalogue: an insert into a relation of no written rows: " ++ q.name))
+  Found (sh ** terms) =>
+    let gs = givenOf (attributes th) asg in
+    case projNamed (attributes sh) (\n => case lookupAssoc n gs of { Found (Written e) => Found e; _ => Missing }) of
+      Missing => Done Missing
+      Found written =>
+        let sigma : Subst [sh] [ih]
+            sigma = SubstRow written (SubstThin (Drop ThinId))
+            computedAt : String -> Lookup (AnyExpr [ih])
+            computedAt n = mapLookup (\(MkAnyExpr t e) => MkAnyExpr t (substExpr sigma e)) (lookupAssoc n (map (\(a, e, _) => (a, e)) terms))
+            fullAt : String -> Lookup (AnyExpr [ih])
+            fullAt n = case lookupAssoc n gs of { Found (Written e) => Found e; _ => computedAt n }
+            givenAt : String -> Lookup (AnyExpr [ih])
+            givenAt n = case lookupAssoc n gs of
+              Found (Written e) => Found e
+              Found (CheckedGiven e) => Found e
+              _ => computedAt n
+            checked = concatMap (\(n, g) => case g of { CheckedGiven e => [(n, e)]; _ => [] }) gs in
+        Done (case (projNamed (attributes th) fullAt, projNamed (attributes th) givenAt, everyFound (differ computedAt) checked) of
+          (Found full, Found given, Found ds) =>
+            Found (MkInsertRow sh written (map (\(a, e, _) => (a, e)) terms) (map (\(a, _, sp) => (a, sp)) terms) full given ds)
+          _ => Missing)
+  where
+    differ : (String -> Lookup (AnyExpr [ih])) -> (String, AnyExpr [ih]) -> Lookup (String, Expr [ih] TyBool)
+    differ computedAt (n, MkAnyExpr t e) = case computedAt n of
+      Found c => case applyFn (FnCompare CmpNe t) [MkAnyExpr t e, c] of
+        Found ne => case asTyped TyBool ne of
+          IsTyped b => Found (n, b)
+          NotTyped _ => Missing
+        Missing => Missing
+      Missing => Missing
 
 -- Each pair's comparison of a row of `ph` (row 0, a probed relation's) and a row of `ch` (row 1, the arrivals').
 pairedWith : CmpOp -> (ph : Heading) -> (ch : Heading) -> List (Nat, Nat) -> Lookup (List (Expr [ph, ch] TyBool))
@@ -482,15 +570,35 @@ record ForeignKeyReady where
 ||| submitted row), or the probe of the submitted keys whose stored row differs on some column.
 data ConflictReady = KeyAlone | ReplayProbe ProbeTerm
 
--- An insert's term: its input region with its head the columns the insert writes (its assignment's from-input
--- attributes, in the target's order), each read through the input region's head (Opt.Rules.Region.throughHead), so
--- the planned query yields exactly the INSERT's columns.
+||| One key column of a spelled order: a written column (its select-list term), or a computed one (its term over them).
+data KeySpelling = WrittenKey SqlIdent | ComputedKey SpellOver
+
+||| How a batch insert puts its rows in its key's order (the order its row locks are taken in, Analysis.Catalogue's
+||| KeyOrder): by its planned query's own ORDER BY (every key column one it writes), or by an ORDER BY its SELECT states
+||| over its select list, a key column the database computes spelled by its term over the written columns (the key's
+||| btree order is its value's, so the rows lock in the key index's order); one row needs none.
+data InsertOrder = QueryOrdered | SpelledOrder (List1 KeySpelling) | OneRowInsert
+
+||| A computed attribute an insert's input also gives, made ready: the attribute and its probe, the submitted keys
+||| (as given) whose given value is not the one the database computes.
+record ComputedCheckReady where
+  constructor MkComputedCheckReady
+  attribute : String
+  probe : ProbeTerm
+
+-- An insert's term: its input region with its head the columns the insert writes (the stored row: every attribute
+-- but a computed one, in the target's order), each read through the input region's head
+-- (Opt.Rules.Region.throughHead), so the planned query yields exactly the INSERT's columns and the database computes
+-- the rest.
 record InsertReady where
   constructor MkInsertReady
   change : Nat
   target : QualName
+  ||| The relation's heading (the arrivals' and the key's).
   head : Heading
-  term : Rel [] [] head
+  ||| The columns the INSERT names.
+  written : Heading
+  term : Rel [] [] written
   ||| The rows it inserts, unordered: the arrivals a commit-time probe of a set-wise check out of its relation reads.
   arrivals : Rel [] [] head
   ||| The target key's columns, the order a batch's rows are inserted (and locked) in.
@@ -501,6 +609,10 @@ record InsertReady where
   foreignKeys : List ForeignKeyReady
   ||| What its insert does with a stored row of a submitted key.
   conflict : ConflictReady
+  ||| Each computed attribute its input also gives, checked before it writes.
+  computedChecks : List ComputedCheckReady
+  ||| How its rows are put in its key's order.
+  order : InsertOrder
 
 -- A change made ready to plan as an insert of its input's rows, or its refusal: this slice plans an insert that
 -- refuses a key conflict, of one match region (a relation parameter's rows, its parameters, or a join), unguarded.
@@ -509,20 +621,21 @@ insertReady : Dependencies -> CheckedSchema -> List RelationIR -> JsonPath -> De
 insertReady deps cs rels at path i fact c = case (c.op, c.guards, c.input) of
   (InsertOp RefuseConflict, [], Join _ atoms sel proj sob _) =>
     let q = relRefName c.target in
-    case writesEvery c.assignment of
-      Missing => refuseAt at (NotImplemented "planning an insert into a relation with a generated attribute")
-      Found p =>
-        let projected = substProj (throughHead atoms proj) p
-            region = mkJoin c.targetHeading atoms sel projected sob
+    andThen (insertRow rels q c.inputHeading c.targetHeading c.assignment) $ \found => case found of
+      Missing => refuseAt at (NotImplemented "planning an insert into a relation with a filled attribute other than a computed one")
+      Found row =>
+        let through = throughHead atoms proj
+            region = mkJoin row.stored atoms sel (substProj through row.written) sob
             MkNonEmpty key _ = relRefKeys c.target
             checks = filter (\inc => inc.child == q && immediate inc.enforcement) (resolvedInclusions cs)
-            arrivals = mkJoin c.targetHeading atoms sel projected BagHead in
+            arrivals = mkJoin c.targetHeading atoms sel (substProj through row.full) BagHead in
         -- a batch inserts its rows in its key's order, the order its row locks are taken in (Analysis.Catalogue's
-        -- KeyOrder); one row needs none
-        andThen (if fact.oneRow then Done region else keyOrdered c.targetHeading (neToList key) region) $ \term =>
+        -- KeyOrder), a computed key column by its term over the written row; one row needs none
+        andThen (insertOrder row (neToList key) region) $ \(term, order) =>
         andThen (demandsOfRel deps path at term) $ \ds =>
         andThen (gatherAll (foreignKey arrivals) checks) $ \fks =>
-        mapOutcome (MkInsertReady i q c.targetHeading term arrivals (neToList key) ds fact fks)
+        andThen (gatherAll (computedCheck atoms sel through row (neToList key)) row.differs) $ \ccs =>
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact fks cf ccs order)
           (conflictOf arrivals (neToList key))
   (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented "planning a first-writer-wins insert")
   (InsertOp _, _ :: _, _) => refuseAt at (NotImplemented "planning a guarded insert")
@@ -531,12 +644,41 @@ insertReady deps cs rels at path i fact c = case (c.op, c.guards, c.input) of
   (UpdateOp, _, _) => refuseAt at (NotImplemented "planning an update")
   (DeleteOp, _, _) => refuseAt at (NotImplemented "planning a delete")
   where
-    keyOrdered : (h : Heading) -> List Nat -> Rel [] [] h -> Outcome (Rel [] [] h)
-    keyOrdered h cols r = case everyFound (\c => case lookupColAt h c of
-                                            ColFound t ix => Found (MkOrderKey (MkAnyExpr t (ECol (MkRowIx 0 Refl) ix)) Asc)
-                                            ColMissing => Missing) cols of
-      Found (k :: ks) => Done (mkOrderLimit ExactOrder r (MkOrderBy k ks) Unlimited)
-      _ => Internal (MkIce "Plan.Catalogue: a key column past its relation's heading")
+    -- a batch's key order: the planned query's ORDER BY where every key column is written, else its SELECT's ORDER BY
+    -- over the select list, a computed key column by its term (the planner orders by output columns alone)
+    insertOrder : (row : InsertRow c.inputHeading c.targetHeading) -> List Nat -> Rel [] [] row.stored
+               -> Outcome (Rel [] [] row.stored, InsertOrder)
+    insertOrder row cols r =
+      if fact.oneRow then Done (r, OneRowInsert)
+      else case everyFound (\p => indexList p (attributes c.targetHeading)) cols of
+        Missing => Internal (MkIce "Plan.Catalogue: a key column past its relation's heading")
+        Found as => case everyFound written as of
+          Found (k :: ks) => Done (mkOrderLimit ExactOrder r (MkOrderBy k ks) Unlimited, QueryOrdered)
+          _ => case everyFound spelled as of
+            Found (k :: ks) => Done (r, SpelledOrder (k ::: ks))
+            _ => Internal (MkIce ("Plan.Catalogue: a key column of " ++ (relRefName c.target).name ++ " neither written nor computed"))
+      where
+        written : Attribute -> Lookup (OrderKey [row.stored])
+        written a = case lookupColNamed row.stored (attributeName a) of
+          ColFound t ix => Found (MkOrderKey (MkAnyExpr t (ECol (MkRowIx 0 Refl) ix)) Asc)
+          ColMissing => Missing
+        spelled : Attribute -> Lookup KeySpelling
+        spelled a = case lookupColNamed row.stored (attributeName a) of
+          ColFound _ _ => case userName (attributeName a) of
+            IsUserName u => Found (WrittenKey (spell (UserColumn u)))
+            NotUserName _ _ => Missing
+          ColMissing => mapLookup ComputedKey (lookupAssoc (attributeName a) row.computedSql)
+
+    -- the submitted keys (as given) whose given value of a computed attribute is not the computed one
+    computedCheck : Atoms [] [] out -> List (Expr out TyBool) -> Subst [c.inputHeading] out
+                 -> InsertRow c.inputHeading c.targetHeading -> List Nat -> (String, Expr [c.inputHeading] TyBool)
+                 -> Outcome ComputedCheckReady
+    computedCheck atoms sel through row key (n, differs) = case keyHeadOf c.targetHeading key of
+      Missing => Internal (MkIce ("Plan.Catalogue: the key of " ++ (relRefName c.target).name ++ " past its heading"))
+      Found (kh ** keyProj) =>
+        let named = substProj (SubstRow row.given (SubstThin (Drop ThinId))) keyProj
+            term = mkJoin kh atoms (sel ++ [substExpr through differs]) (substProj through named) BagHead in
+        mapOutcome (\ds => MkComputedCheckReady n (MkProbeTerm kh term ds)) (demandsOfRel deps path at term)
     immediate : InclusionEnforcement -> Bool
     immediate Immediate = True
     immediate AtCommit = False
@@ -665,13 +807,17 @@ foreignKeyDemands : List ForeignKeyReady -> List SeekDemand -> List SeekDemand
 foreignKeyDemands [] ws = ws
 foreignKeyDemands (fk :: fks) ws = fk.probe.demands ++ foreignKeyDemands fks ws
 
+computedDemands : List ComputedCheckReady -> List SeekDemand -> List SeekDemand
+computedDemands [] ws = ws
+computedDemands (cc :: ccs) ws = cc.probe.demands ++ computedDemands ccs ws
+
 conflictDemands : ConflictReady -> List SeekDemand -> List SeekDemand
 conflictDemands KeyAlone ws = ws
 conflictDemands (ReplayProbe p) ws = p.demands ++ ws
 
 -- An insert's demands, in the order its plan splits them: its query's, each foreign key probe's, its conflict probe's.
 oneInsertDemands : InsertReady -> List SeekDemand -> List SeekDemand
-oneInsertDemands ir ws = ir.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict ws)
+oneInsertDemands ir ws = ir.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (computedDemands ir.computedChecks ws))
 
 insertDemands : List InsertReady -> List SeekDemand -> List SeekDemand
 insertDemands [] ws = ws
@@ -746,6 +892,18 @@ planConflict names sp cp sz w params target (ReplayProbe p) ss =
   andThen (planProbeStmt names sp sz w params p mine) $ \st =>
   Done (ReplayIdentical (MkNativeProbe (MkViolation (constraintRefFor key) name target (disclosureOf cp key)) st), rest)
 
+-- Each computed check's probe planned, in order.
+planComputed : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> List StmtParam -> QualName
+            -> (ccs : List ComputedCheckReady) -> {ws : List SeekDemand} -> Seeks ixp (computedDemands ccs ws)
+            -> Outcome (List (ComputedCheck ixp), Seeks ixp ws)
+planComputed _ _ _ _ _ _ [] ss = Done ([], ss)
+planComputed names sp sz w params target (cc :: ccs) ss =
+  let (mine, rest) = splitSeeks {xs = cc.probe.demands} ss in
+  andThen (sp.computedCheckIdent target cc.attribute) $ \name =>
+  andThen (planProbeStmt names sp sz w params cc.probe mine) $ \st =>
+  mapOutcome (\(cs, left) => (MkComputedCheck target cc.attribute name st :: cs, left))
+    (planComputed names sp sz w params target ccs rest)
+
 -- One insert planned: its query planned against the installation's index plan with its own seeks, projected as
 -- INSERT INTO <target> (<columns>) <query> ON CONFLICT (<key>) DO NOTHING (Plan.Dml); its facts the query's
 -- occurrences, the native foreign keys PostgreSQL checks as it writes (each with its probe), and how it meets a stored
@@ -759,21 +917,45 @@ planInsert names sp cp sz w params ir ss =
       inputs = MkPlanInputs w.path ir.demands (MkPlanned ixp seeks) (topSizes sz)
                  (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
   andThen (planned w.at (planRel inputs ir.term)) $ \pr =>
-  andThen (columnsOf ir.head.attributes) $ \cols =>
+  andThen (columnsOf ir.written.attributes) $ \cols =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (planForeignKeys names sp cp sz w params ir.foreignKeys afterQuery) $ \(checks, afterKeys) =>
-  andThen (planConflict names sp cp sz w params ir.target ir.conflict afterKeys) $ \(conflict, rest) =>
+  andThen (planConflict names sp cp sz w params ir.target ir.conflict afterKeys) $ \(conflict, afterConflict) =>
+  andThen (planComputed names sp sz w params ir.target ir.computedChecks afterConflict) $ \(computed, rest) =>
   andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
   case projectDml (DmlInsert (catTable sp.catalogue ir.target) pr.nextFree cols (SkipConflict keys) NoRowsReturned) pr.entry of
     DmlFailed _ => Internal (MkIce "Plan.Catalogue: an insert's planned query does not project")
     DmlProjected stmt advice =>
-      Done (ChangeStmt ir.change (InsertRows (if ir.fact.oneRow then OneRowWritten else InKeyOrder keys) OnPrimaryKey conflict)
-              (MkStmt stmt advice params occs ir.fact.binds) checks, rest)
+      andThen (ordered cols ir.order stmt) $ \stmt' =>
+      Done (ChangeStmt ir.change (InsertRows (if ir.fact.oneRow then OneRowWritten else InKeyOrder keys) OnPrimaryKey conflict computed)
+              (MkStmt stmt' advice params occs ir.fact.binds) checks, rest)
   where
     keyIdents : Heading -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
       Found (k :: more) => Done (k ::: more)
       _ => Internal (MkIce "Plan.Catalogue: an insert's key past its heading")
+    -- the SELECT's ORDER BY over its select list (each item labelled by the column it writes), where the order is
+    -- spelled; every written column is an item of that list (Plan.Rel.selectList labels each), checked first, so the
+    -- spelling's column lookup never misses
+    ordered : List1 SqlIdent -> InsertOrder -> SqlStmt -> Outcome SqlStmt
+    ordered cols (SpelledOrder ks) (StmtInsert (MkInsertStmt ctes t al cs (InsertSelect (MkSelectStmt rec qctes (BodySingle core) [] lim off lk)) oc ret)) =
+      let MkSelectCore _ items _ _ _ _ = core
+          labelled : List (SqlIdent, SqlExpr NotNull)
+          labelled = concatMap (\it => case it of { SelectExpr e (Labelled l) => [(l, e)]; _ => [] }) (forget items)
+          itemOf : SqlIdent -> SqlExpr NotNull
+          itemOf n = case lookupAssoc n labelled of
+            Found e => e
+            Missing => EUnqualCol n in
+      if not (all (\c => case lookupAssoc c labelled of { Found _ => True; Missing => False }) (forget cols))
+        then Internal (MkIce "Plan.Catalogue: an insert's select list lacks a column it writes")
+      else andThen (gatherAll (\k => case k of
+                             WrittenKey n => Done (itemOf n)
+                             ComputedKey sp' => sp' sp.catalogue itemOf) (forget ks)) $ \es =>
+      Done (StmtInsert (MkInsertStmt ctes t al cs (InsertSelect (MkSelectStmt rec qctes (BodySingle core)
+              (map (\e => MkOrderItem e SortAsc) es) lim off lk)) oc ret))
+    ordered _ (SpelledOrder _) _ = Internal (MkIce "Plan.Catalogue: an insert ordered by a computed key whose query is not one unordered block")
+    ordered _ _ stmt = Done stmt
+
     columnsOf : List Attribute -> Outcome (List1 SqlIdent)
     columnsOf [] = Internal (MkIce "Plan.Catalogue: an insert of no column")
     columnsOf (a :: as) = Done (catAttribute sp.catalogue a.attributeName ::: map (\b => catAttribute sp.catalogue b.attributeName) as)

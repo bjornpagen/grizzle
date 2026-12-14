@@ -18,6 +18,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Interval
+import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Sql
@@ -243,6 +244,14 @@ computedColumn rel attribute at t e =
 export
 computedColumnSql : CatalogRender -> (s : StoredRow h) -> ComputedColumn s -> Outcome (SqlExpr NotNull)
 computedColumnSql cat s c = rowTermSql cat (storedOf s) c.columnTerm c.columnLocal
+
+||| A computed column's term as SQL over a statement's row, each stored column spelled by `column` (given the
+||| catalogue's identifier for it): an INSERT's select-list term, where a batch insert orders its rows by a key the
+||| database computes.
+export
+computedColumnSqlOver : CatalogRender -> (column : SqlIdent -> SqlExpr NotNull) -> (s : StoredRow h) -> ComputedColumn s
+                     -> Outcome (SqlExpr NotNull)
+computedColumnSqlOver cat column s c = rowTermSqlOver cat (storedOf s) column c.columnTerm c.columnLocal
 
 ||| A base relation's computed columns: none (every attribute is stored as written), or at least one, each over the
 ||| stored row `storedRow` minted from the relation's heading and writing modes (the only StoredRow there is).

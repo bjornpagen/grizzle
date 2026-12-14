@@ -145,6 +145,9 @@ assignmentCalls s (AssignFrom e rest) = case effectsOf e of
   CallsFunction => notYet s callRefused
   _ => assignmentCalls s rest
 assignmentCalls s (AssignFilled rest) = assignmentCalls s rest
+assignmentCalls s (AssignChecked e rest) = case effectsOf e of
+  CallsFunction => notYet s callRefused
+  _ => assignmentCalls s rest
 assignmentCalls s (AssignKept rest) = assignmentCalls s rest
 
 ||| One change against its operation's grant, with its touches.

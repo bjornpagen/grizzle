@@ -14,6 +14,12 @@
 |||
 ||| fixtures/probe.desc (Shop, its review naming its product by a non-key superset of the product's key) holds the
 ||| commit-time probe: the inclusion dependency is checked at commit by one statement, the inserted rows no product holds.
+|||
+||| fixtures/media.desc (the real timeback description cut to the loader's mediaVerdictsWrite and the six relations it
+||| writes) holds the generated-attribute insert and the selected sides: MediaAddress's urlDigest, computed as
+||| sha256(url), is no column of its INSERT, which orders its batch by that term, and the digest its input gives is
+||| checked against it; each of the four set-wise inclusions is probed at commit with the child's selection before the
+||| antijoin and the parent's inside it.
 module CatalogueTest
 
 import Data.List
@@ -62,7 +68,7 @@ user s = case userName s of
 -- A read spelled as a prepared statement: a relation parameter's arrays are its parameters in heading order; no
 -- scalar parameter, claim or stamp is read by these programs.
 spellingOf : CheckedSchema -> CatalogRender -> Spelling
-spellingOf cs cat = MkSpelling cat stmt (indexName cs) (Grizzle.Ddl.ConstraintName.constraintIdent cs)
+spellingOf cs cat = MkSpelling cat stmt (indexName cs) (Grizzle.Ddl.ConstraintName.constraintIdent cs) Grizzle.Ddl.ConstraintName.computedCheckIdent
   where
     stmt : DeclPath -> StatementSpelling
     stmt _ = MkStatementSpelling (\_, _ => EVar (spell (Variable 0))) (\_, _ => EVar (spell (Variable 1)))
@@ -126,14 +132,17 @@ record Planned where
 stmtText : List (Index, QualIdent) -> PlannedStmt p -> String
 stmtText _ (SplitReadAt _ st) = "split " ++ printSql st.sql
 stmtText _ (ChangeStmt _ access st checks) =
-  "change " ++ printSql st.sql ++ conflictText access ++ concatMap (\nc => " fk-probe " ++ printSql nc.probe.probe.sql) checks
+  "change " ++ printSql st.sql ++ conflictText access ++ computedText access ++ concatMap (\nc => " fk-probe " ++ printSql nc.probe.probe.sql) checks
     ++ " checks " ++ show (length checks)
   where
     conflictText : WriteAccess p -> String
-    conflictText (InsertRows _ _ FirstWriterWins) = " conflict first-writer-wins"
-    conflictText (InsertRows _ _ IdenticalByKey) = " conflict by-key"
-    conflictText (InsertRows _ _ (ReplayIdentical np)) = " conflict replay-probe " ++ identText np.violation.name ++ " " ++ printSql np.probe.sql
+    conflictText (InsertRows _ _ FirstWriterWins _) = " conflict first-writer-wins"
+    conflictText (InsertRows _ _ IdenticalByKey _) = " conflict by-key"
+    conflictText (InsertRows _ _ (ReplayIdentical np) _) = " conflict replay-probe " ++ identText np.violation.name ++ " " ++ printSql np.probe.sql
     conflictText _ = ""
+    computedText : WriteAccess p -> String
+    computedText (InsertRows _ _ _ ccs) = concatMap (\cc => " computed-check " ++ identText cc.name ++ " " ++ printSql cc.probe.sql) ccs
+    computedText _ = ""
 stmtText _ (ReadBackStmt st) = "readback " ++ printSql st.sql
 stmtText names (CommitProbeOf v st) =
   "probe " ++ identText v.name ++ " " ++ printSql st.sql ++ " occurrences " ++ show (map (occurrenceText names) st.occurrences)
@@ -294,6 +303,42 @@ probeChecks (MkPlannedReads _ _ ws) = case ws of
         else ["addReviews' foreign key has no probe of the submitted keys no Product holds: " ++ ins])
   _ => ["the writes planned are " ++ show ws]
 
+-- Which side of an inclusion its selection stands on.
+data SelectedSide = ChildSide | ParentSide
+
+-- The media fixture's checks: MediaAddress's insert names url and verdict alone, orders its batch by sha256(url) and
+-- checks a given urlDigest against it; each set-wise inclusion's probe filters the arrivals by the child's selection
+-- (before NOT EXISTS) and the parent by its own (inside it), by constraint.
+mediaChecks : Planned -> List String
+mediaChecks (MkPlannedReads _ _ ws) = case ws of
+  [(name, sts)] =>
+    (if isSuffixOf "mediaVerdictsWrite" name then [] else ["the write planned is " ++ name])
+    ++ (case filter (isInfixOf "INSERT INTO \"TimebackStored\".\"MediaAddress\"") sts of
+          [addr] =>
+            (if isInfixOf "(\"url\", \"verdict\") SELECT " addr then [] else ["MediaAddress's insert names a column the database computes: " ++ addr])
+            ++ (if isInfixOf "ORDER BY pg_catalog.sha256(" addr then [] else ["MediaAddress's batch is not ordered by its computed key: " ++ addr])
+            ++ (if isInfixOf " computed-check urlDigest__derived__check SELECT " addr && isInfixOf "\"urlDigest\" <> pg_catalog.sha256(" addr then []
+                else ["MediaAddress's given urlDigest is not checked against sha256(url): " ++ addr])
+          _ => ["MediaAddress is not inserted once: " ++ show sts])
+    ++ selected sts "_109" ChildSide ++ selected sts "_114" ChildSide ++ selected sts "_113" ParentSide ++ selected sts "_108" ParentSide
+  _ => ["the writes planned are " ++ show (map fst ws)]
+  where
+    -- the probe's text before and after its NOT EXISTS: the child's rows, the parent's
+    split : String -> (String, String)
+    split st = go [] (unpack st)
+      where
+        go : List Char -> List Char -> (String, String)
+        go acc [] = (pack (reverse acc), "")
+        go acc (c :: cs) = if isPrefixOf (unpack "NOT EXISTS") (c :: cs) then (pack (reverse acc), pack (c :: cs)) else go (c :: acc) cs
+    selected : List String -> String -> SelectedSide -> List String
+    selected sts suffix side = case filter (\st => isPrefixOf "probe " st && isInfixOf (suffix ++ " ") st) sts of
+      [st] => let (pre, post) = split st
+                  filtered = \t => isInfixOf "\"verdict\" = " t in
+              case side of
+                ChildSide => if filtered pre && not (filtered post) then [] else ["probe" ++ suffix ++ ": the child's selection is not before its antijoin alone: " ++ st]
+                ParentSide => if filtered post && not (filtered pre) then [] else ["probe" ++ suffix ++ ": the parent's selection is not inside its antijoin alone: " ++ st]
+      _ => ["no one commit probe of the inclusion" ++ suffix ++ ": " ++ show sts]
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : String -> (Planned -> List String) -> IO (List String)
@@ -315,4 +360,5 @@ catalogueFailures = do
   b <- fixtureFailures "fixtures/semijoin.desc" testedChecks
   c <- fixtureFailures "fixtures/residual.desc" residualChecks
   d <- fixtureFailures "fixtures/probe.desc" probeChecks
-  pure (a ++ b ++ c ++ d)
+  e <- fixtureFailures "fixtures/media.desc" mediaChecks
+  pure (a ++ b ++ c ++ d ++ e)

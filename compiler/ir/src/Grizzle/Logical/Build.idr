@@ -1049,7 +1049,10 @@ assignmentOf _ _ _ [] = Done AssignNil
 assignmentOf op modes input (f :: fs) = andThen (assignmentOf op modes input fs) (\rest =>
   case lookupColNamed input (attributeName f) of
     ColFound t c => case asTyped (attributeTy f) (MkAnyExpr t (ECol (MkRowIx Z Refl) c)) of
-      IsTyped e => Done (AssignFrom e rest)
+      -- a computed attribute the input gives is the database's to fill, the given value checked against it
+      IsTyped e => case lookupMap (attributeName f) modes of
+        Found Computed => Done (AssignChecked e rest)
+        _ => Done (AssignFrom e rest)
       NotTyped _ => ice ("input attribute " ++ attributeName f ++ " at another type than its relation's")
     ColMissing => case lookupMap (attributeName f) modes of
       Missing => ice ("attribute " ++ attributeName f ++ " has no writing mode")
@@ -1653,6 +1656,7 @@ assignmentKey : Assignment ctx fs -> List String
 assignmentKey AssignNil = ["."]
 assignmentKey (AssignFrom e rest) = "f" :: tk (exprKey e) :: assignmentKey rest
 assignmentKey (AssignFilled rest) = "d" :: assignmentKey rest
+assignmentKey (AssignChecked e rest) = "c" :: tk (exprKey e) :: assignmentKey rest
 assignmentKey (AssignKept rest) = "k" :: assignmentKey rest
 
 opKey : Logical.Write.ChangeOp -> String
