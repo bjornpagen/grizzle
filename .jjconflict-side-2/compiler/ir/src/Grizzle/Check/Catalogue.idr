@@ -1353,6 +1353,37 @@ typeWithin rs f t =
       PatternsAtMost k => cast k <= m.value
       _ => False
 
+-- Attributes with their scalar types, in order; Missing where one's type does not resolve (refused at its node).
+typedAttrsWith : (TypeDesc -> Outcome ScalarTy) -> List AttributeDesc -> Lookup (List (String, ScalarTy))
+typedAttrsWith _ [] = Found []
+typedAttrsWith sc (a :: as) = case (sc a.type, typedAttrsWith sc as) of
+  (Done t, Found ts) => Found ((a.name.text, t) :: ts)
+  _ => Missing
+
+-- A sum's arms in their order, each tag with its typed fields: the one decision both the typer's resolver and the
+-- catalogue's sum table read.
+sumArmsWith : (TypeDesc -> Outcome ScalarTy) -> SumTypeDesc -> Lookup (NonEmpty (String, List (String, ScalarTy)))
+sumArmsWith sc d = case d.arms of
+  MkNonEmpty a0 as0 => case (arm a0, arms as0) of
+    (Found a, Found as) => Found (MkNonEmpty a as)
+    _ => Missing
+  where
+    arm : SumArmDesc -> Lookup (String, List (String, ScalarTy))
+    arm x = mapLookup (\fs => (x.tag.text, fs)) (typedAttrsWith sc x.attributes)
+    arms : List SumArmDesc -> Lookup (List (String, List (String, ScalarTy)))
+    arms [] = Found []
+    arms (x :: xs) = case (arm x, arms xs) of
+      (Found a, Found as) => Found (a :: as)
+      _ => Missing
+
+-- A claims declaration's typed fields in their order: the one decision both the typer's resolver and the catalogue's
+-- claims table read.
+claimFieldsWith : (TypeDesc -> Outcome ScalarTy) -> ClaimsDesc -> Lookup (NonEmpty (String, ScalarTy))
+claimFieldsWith sc d = case d.attributes of
+  MkNonEmpty a as => case (sc a.type, typedAttrsWith sc as) of
+    (Done t, Found ts) => Found (MkNonEmpty (a.name.text, t) ts)
+    _ => Missing
+
 -- The typer's resolver at check time, over the descriptions' types: every name it resolves is one the header declared.
 checkResolver : TypeNames -> List (Layered SumTypeDesc) -> List (Layered FnDesc) -> List (Layered ClaimsDesc) -> TypeResolver
 checkResolver tn sums fns claims = MkTypeResolver scalar entry function claimFieldsOf
@@ -1361,10 +1392,7 @@ checkResolver tn sums fns claims = MkTypeResolver scalar entry function claimFie
     scalar t = mapOutcome (.ty) (typeOf tn [] t)
 
     typedAttrs : List AttributeDesc -> Lookup (List (String, ScalarTy))
-    typedAttrs [] = Found []
-    typedAttrs (a :: as) = case (scalar a.type, typedAttrs as) of
-      (Done t, Found ts) => Found ((a.name.text, t) :: ts)
-      _ => Missing
+    typedAttrs = typedAttrsWith scalar
 
     entry : String -> Lookup TypeEntry
     entry n = case lookupKind DeclRefinement n tn.declared of
@@ -1376,10 +1404,7 @@ checkResolver tn sums fns claims = MkTypeResolver scalar entry function claimFie
           Found e => Found (EnumType d.dLayer (case e.lDesc.values of { ValuesOrdered _ => Ordered; ValuesUnordered _ => Unordered }))
           Missing => Missing
         Missing => case findFirst (\x => x.lDesc.name.text == n) sums of
-          Found x => mapLookup (SumType x.lLayer)
-                       (foldr (\arm, acc => case (typedAttrs arm.attributes, acc) of
-                                 (Found as, Found rest) => Found ((arm.tag.text, as) :: rest)
-                                 _ => Missing) (Found []) (neToList x.lDesc.arms))
+          Found x => mapLookup (SumType x.lLayer . neToList) (sumArmsWith scalar x.lDesc)
           Missing => Missing
 
     function : String -> Lookup FunctionSig
@@ -1399,7 +1424,7 @@ checkResolver tn sums fns claims = MkTypeResolver scalar entry function claimFie
 
     claimFieldsOf : String -> Lookup (List (String, ScalarTy))
     claimFieldsOf n = case findFirst (\x => x.lDesc.name.text == n) claims of
-      Found x => typedAttrs (neToList x.lDesc.attributes)
+      Found x => mapLookup neToList (claimFieldsWith scalar x.lDesc)
       Missing => Missing
 
 -- A relation's keys as heading positions, primary first: its primary key, then each key its layer declares on it.
@@ -2082,12 +2107,21 @@ relationsOf h decided drafts =
                                                  (declaredOf h decided n d)) drafts))
           (vectOfLength h.counts.nRelations)
 
+-- Every declaration typed by the resolver's own decision; one that does not type was refused at its node, so here it
+-- is an internal error.
+typedAll : (a -> Lookup b) -> String -> List a -> Outcome (List b)
+typedAll f what [] = Done []
+typedAll f what (x :: xs) = case f x of
+  Found y => mapOutcome (y ::) (typedAll f what xs)
+  Missing => ice (what ++ " do not type after the check admitted them")
+
 -- The rest of the catalogue over its relations, once they are built.
 assemble : RootName -> (h : Header) -> TypeResolver -> Declarations -> (rels : Vect h.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
-        -> (enums : List EnumEntry) -> (groups : List LockGroupEntry) -> (principals : List (PrincipalEntry h.counts))
+        -> (enums : List EnumEntry) -> (sums : List SumTypeDesc) -> (groups : List LockGroupEntry) -> (claims : List ClaimsDesc)
+        -> (principals : List (PrincipalEntry h.counts))
         -> (logins : List (NonEmpty (Fin h.counts.nPrincipals))) -> (exported : List (RawExport h.counts))
         -> Outcome CheckedSchema
-assemble root h res ds rels decided enums groups principals logins exported =
+assemble root h res ds rels decided enums sums groups claims principals logins exported =
   andThen (nativesOf h ds rels decided) (\natives =>
     withUniques natives (buildPer rels (\i => uniquesOf (index i rels).primary (index i rels).declared (referencesOnto rels natives i))))
   where
@@ -2095,9 +2129,9 @@ assemble root h res ds rels decided enums groups principals logins exported =
     withUniques natives us =
       andThen (andThen (constraintEntries h res rels us ds decided natives) (vectOfLength h.counts.nConstraints)) (\cs =>
       andThen (vectOfLength h.counts.nEnumerations enums) (\es =>
-      andThen (vectOfLength h.counts.nSums []) (\ss =>
+      andThen (andThen (typedAll (sumArmsWith res.scalarOf) "a sum's arms" sums) (vectOfLength h.counts.nSums)) (\ss =>
       andThen (vectOfLength h.counts.nLockGroups groups) (\gs =>
-      andThen (vectOfLength h.counts.nClaims []) (\cl =>
+      andThen (andThen (typedAll (claimFieldsWith res.scalarOf) "a claims declaration's fields" claims) (vectOfLength h.counts.nClaims)) (\cl =>
       andThen (vectOfLength h.counts.nPrincipals principals) (\ps =>
       andThen (vectOfLength h.counts.nLogins logins) (\ls =>
         Done (MkCheckedSchema root h rels us cs es ss gs cl ps ls exported (byNameOf ds) res))))))))
@@ -2202,7 +2236,8 @@ checkSchema input =
               andThen (outcomes principals) (\ps =>
               andThen (outcomes logins) (\ls =>
               andThen (outcomes exported) (\ex =>
-              andThen (assemble root h cx.resolver ds rels decidedAt (map (enumEntryOf . (.lDesc)) lEnums) gs ps ls ex) (\s =>
+              andThen (assemble root h cx.resolver ds rels decidedAt (map (enumEntryOf . (.lDesc)) lEnums) (map (.lDesc) lSums) gs
+                                (map (.lDesc) lClaims) ps ls ex) (\s =>
                 mapOutcome (\a => (s ** a)) (admissionOf s lQueries lUpdates lEndpoints lFns policies)))))))))))
   where
     mapV : Verdict a -> Verdict ()
