@@ -677,8 +677,7 @@ oneRow inp hd sel proj limit =
   let occOf = \i => MkOccId (inp.firstFree + toB32 i)
       conjs = concatMap conjuncts sel
       constants = zipWith (\k, c => MkPredRef k (termSpell inp.catalogue 0 occOf [] c)) (natsBelow (length conjs)) conjs in
-  map (\select => MkPlannedRel (MkPlanEntry (OneRow (MkRegionSql select) constants limit) (atMost 1)
-                                  (MkPlanCost OConst (atMost 1) 0 0 0 0 0 (ArmsKey [])) RowsMayRepeat) inp.firstFree)
+  map (\select => MkPlannedRel (MkPlanEntry (OneRow (MkRegionSql select) constants limit) RowsMayRepeat) inp.firstFree)
       (selectList inp.catalogue 0 occOf [] hd proj)
 
 ||| One arm or standalone rule, its rows wanted in `want` (Analysis.Closure's wanted order of its first region, the one

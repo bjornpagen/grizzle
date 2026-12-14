@@ -1264,12 +1264,6 @@ public export
 record PlanEntry (0 ip : IndexPlan) (h : Heading) where
   constructor MkPlanEntry
   node : PlanNode ip h
-  bound : CardBound
-  cost : PlanCost
   0 distinct : RowsDistinct (topRowsKind node)
-
-export
-planBound : PlanEntry ip h -> CardBound
-planBound e = e.bound
 
 

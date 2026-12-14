@@ -345,8 +345,7 @@ selectPlan p sql d =
     Left why => Left why
     Right pps =>
       let pp = leastOf (\x => x.planned.top.cost) pps
-          top = pp.planned.top
-       in Right (MkPlanEntry (OneProblem pp.planned) top.rows top.cost
+       in Right (MkPlanEntry (OneProblem pp.planned)
                    (rewrite pp.kindIs in d))
 
 ||| One arm of a union, as the region builder states it: its plan name, its problem (whose output is
@@ -414,7 +413,7 @@ selectArms h arms order rk d =
               names = concatMap (\np => fst np :: map (\t => t.item.fence.name) (teleItems (snd np).fences)) (forget planned)
            in case filter (\nm => length (filter (== nm) names) > 1) names of
                 (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
-                [] => Right (MkPlanEntry (UnionArms planned order rk) bound (finalCost best) d)
+                [] => Right (MkPlanEntry (UnionArms planned order rk) d)
   where
     labelsOf : ArmInput ip h -> List SqlIdent
     labelsOf a = map fst a.sql.select
@@ -459,67 +458,3 @@ selectArms h arms order rk d =
         keep fr x = if any (\y => costDominates (snd y) (snd x)) (forget fr) then fr
                     else x ::: filter (\y => not (costDominates (snd x) (snd y))) (forget fr)
 
--- ---------------------------------------------------------------------------------------------------------------
--- Narrow and wide plans.
-
-||| Where a statement may switch plans at the call: none, or at the length of array parameter `array` (its `ANY($n)`
-||| length, exact and O(1) at the call site): narrow while the length is at most `cap`, wide past it, `cap` (at least 1)
-||| from the schema's declared density bound.
-public export
-data SwitchPoint : Type where
-  NoSwitch : SwitchPoint
-  SwitchAt : (array : String) -> (cap : Nat) -> (0 positive : LeNat 1 cap) -> SwitchPoint
-
-||| A statement's plans: one, or a narrow plan for at most `cap` array elements and a wide one past it.
-public export
-data CallPlans : (0 ip : IndexPlan) -> Heading -> Type where
-  OnePlan : PlanEntry ip h -> CallPlans ip h
-  NarrowWide : (array : String) -> (cap : Nat) -> (narrow : PlanEntry ip h) -> (wide : PlanEntry ip h) -> CallPlans ip h
-
-||| A bound with array parameter `array`'s length counted as a table's size: the wide plan's view for choosing its
-||| joins, where the array may be as long as the relation it probes. Never a row bound of the result: the wide entry
-||| reports the narrow one's (the result's rows do not depend on the plan).
-widen : String -> CardBound -> CardBound
-widen a b =
-  let hits = length (filter (== a) b.arrays)
-   in { arrays := filter (\x => not (x == a)) b.arrays
-      , tables := { num := b.tables.num + hits * b.tables.den } b.tables } b
-
-||| A region seen wide. Built by its constructor, so its output heading and rows kind are the region's own by
-||| definition.
-widenRegion : String -> JoinRegion ip fv n -> JoinRegion ip fv n
-widenRegion a r =
-  MkJoinRegion r.output (\s, q => widen a (r.rowsOf s q)) r.rels r.edges r.locals r.constants r.want r.limit r.rowsKind
-
-widenProblem : String -> Problem ip -> Problem ip
-widenProblem a p = MkProblem (widenRegion a p.top) p.topFits (teleMap (\f => MkFence f.kind f.name (widenRegion a f.region) f.fits f.exposes) p.fences)
-
-||| An entry's plans' structural codes (each fence's and the top's, with what runs above each).
-codeOf : PlanEntry ip h -> List (PlanKey, Bool)
-codeOf e = concatMap (\ap => concatMap (\t => regionCode t.item.chosen) (teleItems (snd ap).fences) ++ regionCode (snd ap).top)
-                     (problemsOf e.node)
-  where
-    regionCode : {0 w : Nat} -> RegionPlan ip fv w -> List (PlanKey, Bool)
-    regionCode rp = [(planKey rp.plan, case rp.sort of
-                                         Unsorted _ => False
-                                         SortTo _ => True)]
-
-||| A statement's plans: at a switch point, the narrow plan (the array's length a parameter factor) and the wide plan
-||| (its length a table's size), split only when they differ; one plan otherwise, reporting the wide view's cost, the
-||| one it runs at for any length.
-export
-selectCallPlans :
-  (p : Problem ip) -> RegionSql -> (0 d : RowsDistinct p.top.rowsKind) -> SwitchPoint ->
-  Either PlanRefusal (CallPlans ip p.top.output)
-selectCallPlans p sql d NoSwitch =
-  map OnePlan (selectPlan p sql d)
-selectCallPlans p sql d (SwitchAt a cap _) =
-  case selectPlan p sql d of
-    Left why => Left why
-    Right narrow =>
-      case selectPlan (widenProblem a p) sql d of
-        Left why => Left why
-        Right wide =>
-          if codeOf narrow == codeOf wide
-            then Right (OnePlan ({ cost := wide.cost } narrow))
-            else Right (NarrowWide a cap narrow ({ bound := narrow.bound } wide))

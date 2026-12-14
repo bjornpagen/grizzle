@@ -37,7 +37,7 @@ Out = MkHeading [] Refl
 
 public export
 Delta : RegionRel NoIndexes 0 1
-Delta = MkRegionRel (DeltaRows 0 Column) (MkHeading [] Refl) []
+Delta = MkRegionRel (DeltaRows (MkOccId 0) Column) (MkHeading [] Refl) []
           (MkNonEmpty (MkAccess DeltaScan noRels (atMost 1) []) [])
 
 ||| A region of `n` relations, its output Out, no edge, predicate or wanted order.
@@ -50,9 +50,9 @@ Over rels = MkJoinRegion Out (\_, _ => atMost 1) rels [] [] [] [] AllRows BagRow
 
 ||| A region of one relation is a join problem.
 oneRelation : Either PlanRefusal (Prepared NoIndexes Out)
-oneRelation = finishRegion (Over [Delta]) (MkRegionSql []) 0 RowsMayRepeat
+oneRelation = finishRegion (Over [Delta]) (MkRegionSql []) (MkPlanName 0) RowsMayRepeat
 
 -- bug B23 (control oneRelation): a rule of no atom made a join problem of no relation, which the enumerator has no plan of, so the planner's internal error reached the author ("the planner failed a read")
 failing "Mismatch between: 0 and S ?w."
   noRelation : Either PlanRefusal (Prepared NoIndexes Out)
-  noRelation = finishRegion (Over {n = 0} Data.Vect.Nil) (MkRegionSql []) 0 RowsMayRepeat
+  noRelation = finishRegion (Over {n = 0} Data.Vect.Nil) (MkRegionSql []) (MkPlanName 0) RowsMayRepeat
