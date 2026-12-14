@@ -321,13 +321,13 @@ readingOf s v = readingWith s (readGrant v)
 -- ---------------------------------------------------------------------------------------------------------------
 -- What a change's new rows are pinned to
 
-||| An attribute of a change's new rows that equals a claim in every row the change writes.
+||| An attribute of a change's new rows that equals a claim in every row the change writes (an equality the typer admits
+||| only where `=` is identity, so the value is the claim's whatever type it was compared at).
 public export
 record Pin where
   constructor MkPin
   pinAttribute : String
   pinClaim : ClaimSpec
-  pinTy : ScalarTy
 
 -- A projected term, its type erased (only its shape is read).
 data Projected : List Heading -> Type where
@@ -379,9 +379,9 @@ newRowPins (MkChange _ th _ _ input guards asg) =
     fromInput = inputClaims input ++ concatMap guardClaims guards
 
     pinsOf : String -> Expr ctx t -> List Pin
-    pinsOf a (EClaim k) = [MkPin a k (claimType k)]
+    pinsOf a (EClaim k) = [MkPin a k]
     pinsOf a (ECol r c) = if rowPos r == 0
-      then map (\(_, (k, t)) => MkPin a k t) (filter (\(i, _) => i == colPos c) fromInput) else []
+      then map (\(_, (k, _)) => MkPin a k) (filter (\(i, _) => i == colPos c) fromInput) else []
     pinsOf _ _ = []
 
     go : Nat -> (fs : List Attribute) -> Assignment ctx fs -> List Pin
@@ -393,7 +393,8 @@ newRowPins (MkChange _ th _ _ input guards asg) =
     go n (_ :: fs) (AssignNow _ rest) = go (S n) fs rest
     go n (_ :: fs) (AssignKept rest) = go (S n) fs rest
 
-||| Whether the pins hold a binding (the same attribute equal to the same claim at the same type).
+||| Whether the pins hold a binding: the same attribute equal to the same claim (both equalities are identities, so
+||| the type each was compared at adds nothing: a pin at the claim's refinement holds a binding at its base).
 export
 pinned : List Pin -> ClaimBinding -> Bool
-pinned ps b = any (\p => andB (p.pinAttribute == b.attribute) (andB (p.pinClaim == b.claim) (p.pinTy == b.ty))) ps
+pinned ps b = any (\p => andB (p.pinAttribute == b.attribute) (p.pinClaim == b.claim)) ps

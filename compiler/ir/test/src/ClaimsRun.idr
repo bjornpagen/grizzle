@@ -137,7 +137,7 @@ fixtureChecks text = case decodeInputBytes (bytesFromUtf8 text) of
           is = \want, got => if got == want then Right () else Left ("got [" ++ got ++ "]") in
       [ ("an anonymous principal holds no claim (Anonymous, never an empty slice)", is "anonymous" (slice "visitor"))
       , ("a principal holds every field of every claims it names, each with its origin, edge path and type",
-          is "Org__id token.org org.id refinement(3:Web5:OrgId), Session__sub token sub refinement(3:Web6:UserId)" (slice "member"))
+          is "Org__id token.org org.id text, Session__sub token sub refinement(3:Web6:UserId)" (slice "member"))
       , ("each policy's rows hold exactly the claims its predicate reads, each its principal's",
           case checkPolicies s adm of
             Done cp => is "read Session__sub | insert Org__id, Session__sub" (joinBy " | " (policyClaims s cp "member"))
@@ -213,10 +213,12 @@ main = do
         , ("a principal naming claims twice is no description: the reader refuses its set as not canonical",
             let twice = replaceFirst "\"claims\":[\"Org\",\"Session\"]" "\"claims\":[\"Org\",\"Session\",\"Session\"]" text in
             if decodes twice == "not decoded at $.description.schemas[0].principals[0]" then Right () else Left (decodes twice))
-        , ("a claim of a type with no domain is refused GZ0090 at its type: a missing claim would read as NULL",
-            refusedOnce (replaceFirst "{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"OrgId\"}}"
-                                      "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}" text)
-                        "$.schemas[0].claims[0].attributes[0].type" "GZ0090")
+        , ("a claim's type changing changes its principal's contract, its policies the same",
+            case (contractOf "member" text, contractOf "member" (replaceFirst "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}"
+                                                                          "{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}" text)) of
+              (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
+              (Left e, _) => Left e
+              (_, Left e) => Left e)
         , ("a policy moved from Session.sub to Org.id changes its principal's contract, its claims held the same",
             case (contractOf "member" text, contractOf "member" (replaceFirst readsSub (readsClaim "Org" "id") text)) of
               (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"

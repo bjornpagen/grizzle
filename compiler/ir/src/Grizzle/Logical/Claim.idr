@@ -32,8 +32,9 @@ Eq ClaimOrigin where
   _ == _ = False
 
 ||| One field of one checked claims declaration: its declaration, its declaration's and its own checked names, its origin,
-||| its type (a refinement type: its accessor's NOT NULL domain) and that type's base (whose operators a comparison at the
-||| refinement prints to). Opaque; minted by Check.Claims alone (mintClaimSpec), from a field of claims a principal holds.
+||| its declared type (its accessor's NOT NULL domain is over it) and the type it compares by (a refinement type's base,
+||| whose operators a comparison at the refinement prints to; any other type itself). Opaque; minted by Check.Claims
+||| alone (mintClaimSpec), from a field of claims a principal holds.
 export
 record ClaimSpec where
   constructor MkClaimSpec
@@ -69,7 +70,7 @@ export
 claimType : ClaimSpec -> ScalarTy
 claimType = (.type)
 
-||| The claim's refinement type's base: the type whose operators a comparison at the claim's type prints to.
+||| The type a comparison at the claim's type prints its operator at: a refinement type's base, any other type itself.
 export
 claimBase : ClaimSpec -> ScalarTy
 claimBase = (.base)

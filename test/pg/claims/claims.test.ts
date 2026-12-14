@@ -277,6 +277,11 @@ const checks: Readonly<Record<string, Check>> = {
 		sql: insertNote("alice", "globex"),
 		answer: "fails 42501"
 	},
+	"a missing claim of a plain type raises in its derived domain": {
+		as: memberWrites('{"Session__sub":"alice"}'),
+		sql: insertNote("alice", "acme"),
+		answer: "fails 23502"
+	},
 	"a role holding no claims cannot call an accessor": {
 		as: { kind: "role", role: "r__Web__visitor", setting: "grizzle_r.claims", claims: alice },
 		sql: 'SELECT "__grizzle__Web"."cr__Session__sub"()',
