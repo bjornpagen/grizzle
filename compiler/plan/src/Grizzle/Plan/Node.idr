@@ -12,6 +12,7 @@ import Data.Bits
 import Data.List
 import Data.List1
 import Data.List.Elem
+import Data.List.Quantifiers
 import Data.Fin
 import Data.Vect
 import Grizzle.Base.Prelude
@@ -56,11 +57,11 @@ record SeekProof (0 ip : IndexPlan) (ix : Index) where
   0 isIndex : seekIndex seek = ix
   0 restricted : Restricted demand
 
-||| Analysis.Closure's proof that a result's rows are distinct (its output terms hold a key of the region).
+||| Analysis.Closure's proof that the rows of the query `q` are distinct (its output terms hold a key of its region),
+||| indexed by that query, so a plan planned from one term carries no other term's proof.
 public export
-record DistinctProof where
+record DistinctProof (0 q : SomeRel) where
   constructor MkDistinctProof
-  0 q : SomeRel
   0 sub : SomeRel
   0 at : RegionAt q sub
   0 outs : List (RegionTerm q at)
@@ -721,6 +722,14 @@ data RowLimit = AllRows | FirstRows Spell
 public export
 data RowsKind = SetRows | DedupedRows | BagRows
 
+||| Whether the rows of the query `q` are a set: by Analysis.Closure's proof that they are distinct, or a bag.
+public export
+data RowsDistinct : (0 q : SomeRel) -> RowsKind -> Type where
+  RowsAreDistinct : (0 p : DistinctProof q) -> RowsDistinct q SetRows
+  ||| The statement removes duplicates itself: distinct by its DISTINCT or its GROUP BY, no proof of the region's.
+  RowsDeduped : RowsDistinct q DedupedRows
+  RowsMayRepeat : RowsDistinct q BagRows
+
 ||| A disjoint split preserves its input's multiplicity. Rules may overlap, so their union removes duplicates.
 public export
 data ArmRows = ArmSet | ArmBag | RuleSet
@@ -1272,6 +1281,9 @@ record ProblemPlan (0 ip : IndexPlan) (h : Heading) where
   {width : Nat}
   top : RegionPlan ip fenceCount width
   0 heads : top.region.output = h
+  ||| The term this problem was planned from, and the proof its rows are a set where its region's are.
+  {0 query : SomeRel}
+  0 distinct : RowsDistinct query top.region.rowsKind
   sql : RegionSql
   fences : Tele (FencePlan ip) fenceCount
 
@@ -1304,6 +1316,19 @@ record SomeProblem (0 ip : IndexPlan) where
   {0 output : Heading}
   problem : ProblemPlan ip output
 
+||| An arm whose rows are a set, by its own problem.
+public export
+ArmIsSet : (PlanName, ProblemPlan ip h) -> Type
+ArmIsSet a = (snd a).top.region.rowsKind = SetRows
+
+||| What a union's rows are, by each arm's own proof: all distinct and disjoint (every arm's rows a set), duplicates
+||| removed by the union, or a bag.
+public export
+data ArmsRows : {0 ip : IndexPlan} -> {0 h : Heading} -> ArmRows -> List1 (PlanName, ProblemPlan ip h) -> Type where
+  ArmsSets : (0 sets : All ArmIsSet (forget arms)) -> ArmsRows ArmSet arms
+  ArmsDeduped : ArmsRows RuleSet arms
+  ArmsBag : ArmsRows ArmBag arms
+
 ||| A statement's plan with output heading h: one problem, a union of rules, or the disjoint arms of a semijoin (C-OPT's
 ||| split: `σ_p1 L; σ_¬p1∧p2 L; ...; σ_¬p.. (L ⋉ A); σ_¬p.. ((L ▷ A) ⋉ B); ...`, each left row in exactly one arm with
 ||| its multiplicity, so UNION ALL is exact for a bag), each arm printed `SELECT ... FROM (arm OFFSET 0) AS q_<name>`
@@ -1313,7 +1338,7 @@ public export
 data PlanNode : (0 ip : IndexPlan) -> Heading -> Type where
   OneProblem : ProblemPlan ip h -> PlanNode ip h
   UnionArms : (arms : List1 (PlanName, ProblemPlan ip h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : ArmRows)
-              -> PlanNode ip h
+              -> (0 rows : ArmsRows rowsKind arms) -> PlanNode ip h
   ||| A statement that reads no relation: the one row of its select list's terms (parameters, literals and functions
   ||| of them), kept where its constant conjuncts hold, up to its limit, printed with no FROM. A rule of no atom is
   ||| planned as this, never as a join problem: a problem of no relation has no plan (no Scan of a Fin 0 exists), and
@@ -1335,7 +1360,7 @@ data ArmName = NoArm | ArmNamed PlanName
 export
 problemsOf : PlanNode ip h -> List (ArmName, SomeProblem ip)
 problemsOf (OneProblem p) = [(NoArm, MkSomeProblem p)]
-problemsOf (UnionArms arms _ _) = map (\np => (ArmNamed (fst np), MkSomeProblem (snd np))) (forget arms)
+problemsOf (UnionArms arms _ _ _) = map (\np => (ArmNamed (fst np), MkSomeProblem (snd np))) (forget arms)
 problemsOf (OneRow _ _ _) = []
 problemsOf (Grouped p _ _ _) = [(NoArm, MkSomeProblem p)]
 
@@ -1343,24 +1368,15 @@ problemsOf (Grouped p _ _ _) = [(NoArm, MkSomeProblem p)]
 public export
 topRowsKind : PlanNode ip h -> RowsKind
 topRowsKind (OneProblem p) = p.top.region.rowsKind
-topRowsKind (UnionArms _ _ rk) = armRowsKind rk
+topRowsKind (UnionArms _ _ rk _) = armRowsKind rk
 topRowsKind (OneRow _ _ _) = BagRows
 topRowsKind (Grouped _ _ _ _) = DedupedRows
 
-||| Whether a plan's rows are a set: by Analysis.Closure's proof that they are distinct, or a bag.
-public export
-data RowsDistinct : RowsKind -> Type where
-  RowsAreDistinct : (0 p : DistinctProof) -> RowsDistinct SetRows
-  ||| The statement removes duplicates itself: distinct by its DISTINCT or its GROUP BY, no proof of the region's.
-  RowsDeduped : RowsDistinct DedupedRows
-  RowsMayRepeat : RowsDistinct BagRows
-
-||| A statement's plan entry: the plan, its worst-case rows, its cost and, at quantity 0, the proof its rows are a set
-||| where its region's are. Its index seeks are its scans' own (each an element of `ip`).
+||| A statement's plan entry: its plan, each problem holding the proof its own rows are a set where its region's are.
+||| Its index seeks are its scans' own (each an element of `ip`).
 public export
 record PlanEntry (0 ip : IndexPlan) (h : Heading) where
   constructor MkPlanEntry
   node : PlanNode ip h
-  0 distinct : RowsDistinct (topRowsKind node)
 
 

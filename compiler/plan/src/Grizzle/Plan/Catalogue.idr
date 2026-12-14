@@ -521,7 +521,7 @@ mutual
 occurrencesOf : (ixp : IndexPlan) -> PlanEntry ixp h -> Outcome (List (Occurrence ixp))
 occurrencesOf ixp e = case e.node of
   OneProblem pp => problemOccurrences pp
-  UnionArms arms _ _ => mapOutcome concat (gatherAll (\(_, pp) => problemOccurrences pp) (forget arms))
+  UnionArms arms _ _ _ => mapOutcome concat (gatherAll (\(_, pp) => problemOccurrences pp) (forget arms))
   OneRow _ _ _ => Done []
   Grouped pp _ _ _ => problemOccurrences pp
   where

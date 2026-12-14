@@ -572,7 +572,6 @@ public export
 record Prepared (0 ip : IndexPlan) (h : Heading) where
   constructor MkPrepared
   arm : ArmInput ip h
-  0 distinct : RowsDistinct arm.problem.top.rowsKind
 
 ||| A region of at least one relation (`S w`) as its join problem: partitioned into problems of at most eight relations
 ||| (Plan.Enumerate.partitionFences, its fences named from `next`), its plan selected later; the statement's SQL is bound
@@ -580,14 +579,14 @@ record Prepared (0 ip : IndexPlan) (h : Heading) where
 ||| spelled there. A region of no relation is no problem (the enumerator has no plan of it): a rule of no atom is
 ||| planned as OneRow instead.
 export
-finishRegion : {w : Nat} -> (region : JoinRegion ip 0 (S w)) -> RegionSql -> PlanName -> (0 d : RowsDistinct region.rowsKind)
+finishRegion : {w : Nat} -> (region : JoinRegion ip 0 (S w)) -> RegionSql -> PlanName -> (0 d : RowsDistinct q region.rowsKind)
             -> Either PlanRefusal (Prepared ip region.output)
 finishRegion region sqlParts next d =
   case partitionFences next region of
     FenceRefused why => Left (FenceUnbuilt why)
     Fenced p kind out =>
-      Right (MkPrepared (MkArmInput (MkPlanName (next.planNumber + toB32 p.fenceCount)) p out sqlParts)
-               (replace {p = RowsDistinct} (sym kind) d))
+      Right (MkPrepared (MkArmInput (MkPlanName (next.planNumber + toB32 p.fenceCount)) p out sqlParts
+                                    (replace {p = RowsDistinct q} (sym kind) d)))
 
 ||| Plan one match region: its atoms (tables and relation parameters), its conjuncts as local predicates, join edges
 ||| (an equality of two atoms' columns a hashable, mergeable key) and constant predicates, its accesses from the planned
@@ -628,21 +627,21 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
                               Left why => Left why
                               Right (_ ** pl) => case sob of
                                   BagHead =>
-                                    finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
+                                        finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
                                       sqlParts next RowsMayRepeat
                                   SetHead =>
                                     -- the region's own head (the closure's) when no test reads it through a binding
                                     case (if isNil tests then Found (headTerms facts) else headOf n proj) of
                                      Missing =>
-                                        finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
+                                        finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
                                           sqlParts next RowsDeduped
                                      Found terms => case uniqueOutput facts terms of
                                       NotUnique _ =>
-                                        finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
+                                        finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
                                           sqlParts next RowsDeduped
                                       IsUnique u =>
-                                        finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit SetRows)
-                                          sqlParts next (RowsAreDistinct (MkDistinctProof _ _ _ _ u))
+                                        finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit SetRows)
+                                          sqlParts next (RowsAreDistinct (MkDistinctProof _ _ _ u))
   where
     -- The head's terms among the region's: each output a plain column of an atom, read off the atom's columns (an
     -- existence test filters the region's rows and adds none, so the region's own facts decide whether they are a key).
@@ -987,11 +986,11 @@ expand = foldl step (MkArmSteps [] [] ::: [])
 data Shape : (0 ip : IndexPlan) -> Heading -> Type where
   OneRegion : Prepared ip h -> Shape ip h
   Split : (arms : List1 (ArmInput ip h)) -> (order : List (SqlIdent, SortDir)) -> (rk : ArmRows)
-          -> (0 d : RowsDistinct (armRowsKind rk)) -> Shape ip h
+          -> Shape ip h
 
 shapeArms : Shape ip h -> List1 (ArmInput ip h)
 shapeArms (OneRegion p) = p.arm ::: []
-shapeArms (Split as _ _ _) = as
+shapeArms (Split as _ _) = as
 
 lastArm : List1 a -> a
 lastArm (x ::: xs) = go x xs
@@ -1004,26 +1003,16 @@ lastArm (x ::: xs) = go x xs
 freeAfter : Shape ip h -> Bits32
 freeAfter sh = (lastArm (shapeArms sh)).name.planNumber + 1
 
-||| A region's proof its rows are distinct, where its rows kind is a set.
-data SetProof : Type where
-  MkSetProof : (0 d : RowsDistinct SetRows) -> SetProof
-
-asSet : (rk : RowsKind) -> (0 d : RowsDistinct rk) -> Lookup SetProof
-asSet SetRows d = Found (MkSetProof d)
-asSet _ _ = Missing
-
 ||| The union of a split's arms: of all rows for a bag head (each binding row in one arm, with its multiplicity); of all
 ||| rows for a set head whose every arm's head holds a key of the binding (disjoint bindings, distinct rows); else
 ||| removing the duplicates two arms' projections may share.
 splitOf : SetOrBag -> List1 (Prepared ip h) -> Shape ip h
-splitOf BagHead ps = Split (map (.arm) ps) [] ArmBag RowsMayRepeat
+splitOf BagHead ps = Split (map (.arm) ps) [] ArmBag
 splitOf SetHead ps@(p ::: _) =
   let arms = map (.arm) ps in
   if all (\q => isSet q.arm.problem.top.rowsKind) (forget ps)
-    then case asSet p.arm.problem.top.rowsKind p.distinct of
-      Found (MkSetProof d) => Split arms [] ArmSet d
-      Missing => Split arms [] RuleSet RowsDeduped
-    else Split arms [] RuleSet RowsDeduped
+    then Split arms [] ArmSet
+    else Split arms [] RuleSet
   where
     isSet : RowsKind -> Bool
     isSet SetRows = True
@@ -1094,8 +1083,8 @@ planOrdered _ _ _ _ _ _ _ = Left (FormNotPlanned OrderBeyondOneRegion)
 
 -- A split ordered by the order its term is wanted in, as its output labels; one region orders itself.
 orderedBy : Rel renv cenv h -> OrderBy (h :: cenv) -> Shape ip h -> Either PlanRefusal (Shape ip h)
-orderedBy r ob (Split as _ rk d) = case headingOfRel r of
-  MkHeadingOf hd => map (\o => Split as o rk d) (traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys))
+orderedBy r ob (Split as _ rk) = case headingOfRel r of
+  MkHeadingOf hd => map (\o => Split as o rk) (traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys))
 orderedBy _ _ sh = Right sh
 
 ||| A rule of no atom: the one row of its head's terms where its conjuncts (each constant: there is no atom to read)
@@ -1106,7 +1095,7 @@ oneRow inp hd sel proj limit =
   let occOf = \i => MkOccId (inp.firstFree + toB32 i)
       conjs = concatMap conjuncts sel
       constants = zipWith (\k, c => Holding (MkPredRef k (termSpell inp.catalogue 0 occOf [] c))) (natsBelow (length conjs)) conjs in
-  map (\select => MkPlannedRel (MkPlanEntry (OneRow (MkRegionSql select) constants limit) RowsMayRepeat) inp.firstFree)
+  map (\select => MkPlannedRel (MkPlanEntry (OneRow (MkRegionSql select) constants limit)) inp.firstFree)
       (selectList inp.catalogue 0 occOf [] hd proj)
 
 ||| The rows a statement of a read asks of its ordered root: all for its whole result, a page's rows (Logical.Sql's
@@ -1173,7 +1162,7 @@ planUnion inp a b rest keys = case headingOfRel a of
     order <- traverseE (unionOrder hd) keys
     (first, next) <- prepareRegion inp 0 a
     (others, free) <- moreArms ({ firstFree := freeAfter first } inp) next (b :: rest)
-    entry <- selectArms hd (case shapeArms first of { x ::: xs => x ::: (xs ++ others) }) order RuleSet RowsDeduped
+    entry <- selectArms hd (case shapeArms first of { x ::: xs => x ::: (xs ++ others) }) order RuleSet
     Right (MkPlannedRel entry free)
 
 -- The first row of a context is its first heading: a column of row 0 is a column of that heading.
@@ -1235,8 +1224,8 @@ planRel inp (OrderLimit (GroupBy hd input g _) (ExactOrder ob lim) _) = do
 planRel inp q = do
   (sh, _) <- prepareRegion inp 0 q
   case sh of
-    OneRegion (MkPrepared (MkArmInput next p out sql) d) => do
+    OneRegion (MkPrepared (MkArmInput next p out sql d)) => do
       entry <- selectPlan p sql d
       Right (MkPlannedRel (replace {p = PlanEntry ip} out entry) next.planNumber)
-    Split arms order rk d => case headingOfRel q of
-      MkHeadingOf hd => map (\e => MkPlannedRel e (freeAfter sh)) (selectArms hd arms order rk d)
+    Split arms order rk => case headingOfRel q of
+      MkHeadingOf hd => map (\e => MkPlannedRel e (freeAfter sh)) (selectArms hd arms order rk)

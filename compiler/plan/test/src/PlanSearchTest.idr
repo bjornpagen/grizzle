@@ -24,6 +24,8 @@ import Grizzle.Plan.Enumerate
 import Grizzle.Plan.Select
 import Grizzle.Plan.Project
 import Grizzle.Logical.Sql
+import Grizzle.Logical.Rel
+import Grizzle.Logical.Expr
 import Grizzle.Logical.Claim
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
@@ -455,6 +457,10 @@ unspelled : StatementSpelling 0
 unspelled = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, k => placeholderParam k)
                (\_ => Done (EVar (spell (Variable 3)))) (Done (EVar (spell (Variable 2))))
 
+||| The term the fixtures' problems stand for: a rule of no atom, whose rows are a bag.
+chainQuery : SomeRel
+chainQuery = MkSomeRel [] [] (MkHeading [] Refl) (mkJoin (MkHeading [] Refl) AtomsNil [] ProjNil BagHead)
+
 ||| The chain partitioned, planned and printed: its fence count and SQL with advice, or why not.
 printedChain : Nat -> Either String (Nat, String)
 printedChain n =
@@ -462,7 +468,7 @@ printedChain n =
     Missing => Left "no fixture"
     Found rels => case partitionFences (MkPlanName 100) (regionWith rels (chainEdges n)) of
       FenceRefused _ => Left "refused by the partitioner"
-      Fenced p kind _ => case selectPlan p (chainSql n) (replace {p = RowsDistinct} (sym kind) RowsMayRepeat) of
+      Fenced p kind _ => case selectPlan p (chainSql n) (replace {p = RowsDistinct chainQuery} (sym kind) RowsMayRepeat) of
         Left _ => Left "no plan"
         Right e => case projectPlan unspelled AsPlanned e of
           ProjectionFailed _ => Left "not printed"
@@ -493,7 +499,7 @@ importsSql = MkRegionSql [(spell (FenceColumn 0), MkSpell [(occOf 0, [spell (Fen
 
 printedImports : Bool -> Either String String
 printedImports anti =
-  case selectPlan (MkProblem (importsRegion anti) Refl Lin) importsSql RowsMayRepeat of
+  case selectPlan {q = chainQuery} (MkProblem (importsRegion anti) Refl Lin) importsSql RowsMayRepeat of
     Left _ => Left "no plan"
     Right e => case projectPlan unspelled AsPlanned e of
       ProjectionFailed _ => Left "not printed"

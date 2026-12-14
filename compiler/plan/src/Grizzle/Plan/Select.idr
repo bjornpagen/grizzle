@@ -10,6 +10,8 @@ module Grizzle.Plan.Select
 
 import Data.List
 import Data.List1
+import Data.List.Quantifiers
+import Grizzle.Logical.Rel
 import Data.Fin
 import Data.Vect
 import Grizzle.Base.Prelude
@@ -75,6 +77,7 @@ data PlanRefusal
   | SeekNotPlanned Nat
   | IndexColumnOutside QualName
   | PositionPastRegion Nat
+  | ArmNotSet
   | TermRefused (NonEmpty Refusal)
   | TermBroken Ice
 
@@ -300,13 +303,12 @@ public export
 record PlannedProblem {0 ip : IndexPlan} (p : Problem ip) where
   constructor MkPlannedProblem
   planned : ProblemPlan ip p.top.output
-  0 kindIs : planned.top.region.rowsKind = p.top.rowsKind
 
 ||| Plan one problem: its fences in order as frontiers, then its top region's frontier, each top alternative with the
 ||| fence plans it chose.
 export
-planProblem : (p : Problem ip) -> RegionSql -> Either PlanRefusal (List1 (PlannedProblem p))
-planProblem p sql =
+planProblem : (p : Problem ip) -> RegionSql -> (0 d : RowsDistinct q p.top.rowsKind) -> Either PlanRefusal (List1 (PlannedProblem p))
+planProblem p sql d =
   case problemFaults p sql of
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
     [] =>
@@ -320,7 +322,8 @@ planProblem p sql =
     one : Tele (FenceAlts ip) p.fenceCount -> Alternative p.top -> Either PlanRefusal (PlannedProblem p)
     one fas a = case resolveFences fas a.choice of
       Left why => Left why
-      Right fps => Right (MkPlannedProblem (MkProblemPlan a.chosen (cong (.output) a.isOf) sql fps) (cong (.rowsKind) a.isOf))
+      Right fps => Right (MkPlannedProblem (MkProblemPlan a.chosen (cong (.output) a.isOf)
+                                                  (replace {p = RowsDistinct q} (sym (cong (.rowsKind) a.isOf)) d) sql fps))
 
     withFences : Tele (FenceAlts ip) p.fenceCount -> List1 (Alternative p.top) -> Either PlanRefusal (List1 (PlannedProblem p))
     withFences fas (x ::: xs) = case (one fas x, rest xs) of
@@ -340,14 +343,13 @@ planProblem p sql =
 ||| frontier by the root comparison.
 export
 selectPlan :
-  (p : Problem ip) -> RegionSql -> (0 d : RowsDistinct p.top.rowsKind) -> Either PlanRefusal (PlanEntry ip p.top.output)
+  (p : Problem ip) -> RegionSql -> (0 d : RowsDistinct q p.top.rowsKind) -> Either PlanRefusal (PlanEntry ip p.top.output)
 selectPlan p sql d =
-  case planProblem p sql of
+  case planProblem p sql d of
     Left why => Left why
     Right pps =>
       let pp = leastOf (\x => x.planned.top.cost) pps
-       in Right (MkPlanEntry (OneProblem pp.planned)
-                   (rewrite pp.kindIs in d))
+       in Right (MkPlanEntry (OneProblem pp.planned))
 
 ||| One arm of a union, as the region builder states it: its plan name, its problem (whose output is
 ||| the statement's) and its SQL.
@@ -358,6 +360,29 @@ record ArmInput (0 ip : IndexPlan) (h : Heading) where
   problem : Problem ip
   0 outIs : problem.top.output = h
   sql : RegionSql
+  ||| The term the arm was planned from, and the proof its rows are a set where its region's are.
+  {0 query : SomeRel}
+  0 distinct : RowsDistinct query problem.top.rowsKind
+
+||| Whether a kind of rows is a set.
+isSetRows : (k : RowsKind) -> Lookup (k = SetRows)
+isSetRows SetRows = Found Refl
+isSetRows _ = Missing
+
+||| Every planned arm's rows a set, each by its own problem.
+allSets : (xs : List (PlanName, ProblemPlan ip h)) -> Lookup (All ArmIsSet xs)
+allSets [] = Found []
+allSets (x :: xs) = case (isSetRows (snd x).top.region.rowsKind, allSets xs) of
+  (Found p, Found ps) => Found (p :: ps)
+  _ => Missing
+
+||| What a union's rows are, by its arms' own problems: a disjoint union of sets only where every arm's rows are a set.
+armsRows : (rk : ArmRows) -> (arms : List1 (PlanName, ProblemPlan ip h)) -> Either PlanRefusal (ArmsRows rk arms)
+armsRows ArmBag _ = Right ArmsBag
+armsRows RuleSet _ = Right ArmsDeduped
+armsRows ArmSet arms = case allSets (forget arms) of
+  Found sets => Right (ArmsSets sets)
+  Missing => Left ArmNotSet
 
 ||| Two arms' costs side by side: the larger class and worst rows, the other counts summed, the structural codes in
 ||| order. Monotone in each argument under Plan.Enumerate.costDominates (maxima, sums, and a concatenation of
@@ -395,9 +420,8 @@ unionCost cs rows how =
 export
 selectArms :
   (h : Heading) -> (arms : List1 (ArmInput ip h)) -> (order : List (SqlIdent, SortDir)) ->
-  (rk : ArmRows) -> (0 d : RowsDistinct (armRowsKind rk)) ->
-  Either PlanRefusal (PlanEntry ip h)
-selectArms h arms order rk d =
+  (rk : ArmRows) -> Either PlanRefusal (PlanEntry ip h)
+selectArms h arms order rk =
   case armFaults of
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
     [] => case planArms arms of
@@ -414,7 +438,7 @@ selectArms h arms order rk d =
               names = concatMap (\np => fst np :: map (\t => t.item.fence.name) (teleItems (snd np).fences)) (forget planned)
            in case filter (\nm => length (filter (== nm) names) > 1) names of
                 (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
-                [] => Right (MkPlanEntry (UnionArms planned order rk) d)
+                [] => map (\rows => MkPlanEntry (UnionArms planned order rk rows)) (armsRows rk planned)
   where
     labelsOf : ArmInput ip h -> List SqlIdent
     labelsOf a = map fst a.sql.select
@@ -430,7 +454,7 @@ selectArms h arms order rk d =
 
     ||| One arm's frontier of plans.
     planArm : ArmInput ip h -> Either PlanRefusal (List1 (PlanName, ProblemPlan ip h))
-    planArm a = map (map (\pp => (a.name, replace {p = ProblemPlan ip} a.outIs pp.planned))) (planProblem a.problem a.sql)
+    planArm a = map (map (\pp => (a.name, replace {p = ProblemPlan ip} a.outIs pp.planned))) (planProblem a.problem a.sql a.distinct)
 
     ||| Each arm's frontier of plans, in the arms' order.
     planArms : List1 (ArmInput ip h) -> Either PlanRefusal (List1 (List1 (PlanName, ProblemPlan ip h)))

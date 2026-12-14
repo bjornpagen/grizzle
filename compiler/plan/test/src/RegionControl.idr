@@ -17,6 +17,8 @@ import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Select
 import Grizzle.Plan.Rel
+import Grizzle.Logical.Rel
+import Grizzle.Logical.Expr
 
 %default total
 
@@ -48,11 +50,15 @@ Over rels = MkJoinRegion Out (\_, _ => atMost 1) rels [] [] [] [] [] AllRows Bag
 -- ---------------------------------------------------------------------------------------------------------------
 -- A join problem is built only of a region of at least one relation.
 
+||| The term a region here stands for: a rule of no atom, whose rows are a bag.
+NoAtom : SomeRel
+NoAtom = MkSomeRel [] [] (MkHeading [] Refl) (mkJoin (MkHeading [] Refl) AtomsNil [] ProjNil BagHead)
+
 ||| A region of one relation is a join problem.
 oneRelation : Either PlanRefusal (Prepared NoIndexes Out)
-oneRelation = finishRegion (Over [Delta]) (MkRegionSql []) (MkPlanName 0) RowsMayRepeat
+oneRelation = finishRegion {q = NoAtom} (Over [Delta]) (MkRegionSql []) (MkPlanName 0) RowsMayRepeat
 
 -- bug B23 (control oneRelation): a rule of no atom made a join problem of no relation, which the enumerator has no plan of, so the planner's internal error reached the author ("the planner failed a read")
 failing "Mismatch between: 0 and S ?w."
   noRelation : Either PlanRefusal (Prepared NoIndexes Out)
-  noRelation = finishRegion (Over {n = 0} Data.Vect.Nil) (MkRegionSql []) (MkPlanName 0) RowsMayRepeat
+  noRelation = finishRegion {q = NoAtom} (Over {n = 0} Data.Vect.Nil) (MkRegionSql []) (MkPlanName 0) RowsMayRepeat

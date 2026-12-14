@@ -653,7 +653,7 @@ statementOf st shape offset e = case e.node of
   OneProblem pp => problemStatement st shape pp offset
   OneRow sql cs lim => oneRowStatement {ip = ip} st shape sql cs lim offset
   Grouped pp items order lim => groupedStatement st shape pp items order lim offset
-  UnionArms (a0 ::: as) order rk => case shape of
+  UnionArms (a0 ::: as) order rk _ => case shape of
    AsPlanned =>
     case (armCore st a0, traverseOut (armCore st) as) of
       (Right c0, Right cs) => case cs of
