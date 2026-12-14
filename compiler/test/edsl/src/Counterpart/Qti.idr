@@ -223,6 +223,7 @@ QtiMcp =
               [MkConfirmOption "assesses" "It assesses the standard"])])
         noView ]
     []
+    []
 
 ||| The installation: its layer, and every reader the TypeScript fixture exports.
 export

@@ -187,7 +187,7 @@ rUpdate u =
     change c = MkChange c.op c.relation (tuples c.tuples) (reverse (rExprs c.guards))
 
 rEndpoint : EndpointDesc -> EndpointDesc
-rEndpoint (EndpointMcp n t l p d a ts rs) = EndpointMcp n t l p d a (revNE ts) (reverse (map res rs))
+rEndpoint (EndpointMcp n t l p d a ts qs rs) = EndpointMcp n t l p d a (revNE ts) (reverse qs) (reverse (map res rs))
   where
     res : McpResourceDesc -> McpResourceDesc
     res (ResourceApp n' h c b) = ResourceApp n' h (MkCsp (reverse c.connect) (reverse c.resource) (reverse c.frame) (reverse c.baseUri)) b
@@ -651,8 +651,9 @@ schema n bases =
            , MkTool (nm "U") "u" (ConfirmElicit "sure?" [ FieldText (nm "why") "Why" "a reason", FieldBoolean (nm "ok") "OK" ""
                                                         , FieldChoice (nm "k") "Kind" "" (ne (MkConfirmOption "b" "B") [MkConfirmOption "a" "A"]) ])
                (UiViewless VisibleModel) ])
+        [MkSqlTool (nm "audit") (pos 40000), MkSqlTool (nm "ops") (pos 1)]
         [ResourceText (nm "doc") "hi", ResourceApp (nm "view") "<p>" csp BorderPrefers, ResourceApp (nm "v2") "<p>" csp BorderNone]
-    , EndpointMcp (nm "m2") "" (nm "web") (nm "P") "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) []
+    , EndpointMcp (nm "m2") "" (nm "web") (nm "P") "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) [] []
     , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost (ne (PathLiteral (nm "u")) []) (nm "U")) [MkRoute MethodGet (ne (PathLiteral (nm "q")) [PathParam (nm "x")]) (nm "Q0")]) ]
     [flow]
     [MkWatch (nm "w") (nm "Q1") (si 1000), MkWatch (nm "fresh") (nm "Q2") (si 50)]

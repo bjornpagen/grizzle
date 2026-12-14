@@ -959,12 +959,24 @@ export const tool = <Pr extends AnyProgram>(
 	view
 })
 
+/**
+ * A read-only SQL tool of an MCP endpoint (`g.sqlTool(Reviewers, 40_000)`), named by its psql login: an agent's
+ * statements, run under that login (which holds only its principals' reads), its answer cut at `budget` characters of
+ * rows.
+ */
+export interface SqlTool {
+	readonly login: PsqlLogin
+	readonly budget: number
+}
+
+export const sqlTool = (login: PsqlLogin, budget: number): SqlTool => ({ login, budget })
+
 /** A resource's name. */
 const resourceName = (r: D.McpResource): string => r.name
 
 /**
- * `g.mcp("qti", Qti, "QTI items", Web, Author, "...", g.appsReadAndWrite, tools, texts)`: its resources are its text
- * resources and the app views its tools show (each once, by value), so no tool names a view the endpoint lacks.
+ * `g.mcp("qti", Qti, "QTI items", Web, Author, "...", g.appsReadAndWrite, tools, sqlTools, texts)`: its resources are
+ * its text resources and the app views its tools show (each once, by value), so no tool names a view the endpoint lacks.
  */
 export const mcp = (
 	name: string,
@@ -975,6 +987,7 @@ export const mcp = (
 	description: string,
 	apps: Apps,
 	tools: readonly [Tool, ...Array<Tool>],
+	sqlTools: ReadonlyArray<SqlTool>,
 	texts: ReadonlyArray<TextResource>
 ): Endpoint => {
 	const span = here()
@@ -991,6 +1004,14 @@ export const mcp = (
 			"GZ0104",
 			span,
 			`endpoint ${name} holds two resources named ${JSON.stringify(n)}`
+		)
+	)
+	const budgetRefusals = sqlTools.flatMap((q) =>
+		refusedWhen(
+			!Number.isSafeInteger(q.budget) || q.budget < 1,
+			"GZ0102",
+			span,
+			`SQL tool ${q.login.name}'s budget is at least one character`
 		)
 	)
 	const confirmRefusals = tools.flatMap((t) => {
@@ -1030,7 +1051,7 @@ export const mcp = (
 			layer.info,
 			name,
 			span,
-			[...nameRefusals, ...confirmRefusals],
+			[...nameRefusals, ...budgetRefusals, ...confirmRefusals],
 			lowers((l) => {
 				const uiOf = (v: View): D.Tool["ui"] =>
 					v.kind === "none"
@@ -1056,6 +1077,7 @@ export const mcp = (
 							description,
 							apps: apps.apps,
 							tools: [toolOf(first), ...rest.map(toolOf)],
+							sqlTools: sqlTools.map((q) => ({ login: l.ref(q.login), budget: q.budget })),
 							resources
 						},
 						span

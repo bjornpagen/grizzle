@@ -209,14 +209,16 @@ loginRole _ ps connections slaMillis {pool} {latency} =
 public export
 record PsqlLogin (0 q : QualName) where
   constructor MkPsqlLoginDecl
+  psqlLoginName : Outcome Name
   psqlLoginDecl : Declared
 
 export
 psqlLogin : {q : QualName} -> Layer (schema q) -> Names -> PsqlLogin q
 psqlLogin _ ps =
-  let at = pathOf DeclPsqlLogin q in
-  MkPsqlLoginDecl
-    (MkDecl at (lift2 (\nm, pns => NodePsqlLogin (MkPsqlLogin nm pns)) (nameOf at "a psql login" (name q)) (principalNames at ps))
+  let at = pathOf DeclPsqlLogin q
+      n = nameOf at "a psql login" (name q) in
+  MkPsqlLoginDecl n
+    (MkDecl at (lift2 (\nm, pns => NodePsqlLogin (MkPsqlLogin nm pns)) n (principalNames at ps))
       neutral)
 
 ||| A watch (`g.watch`): a query its readers re-read at most every `freshnessMillis` milliseconds, in its query's layer.
@@ -311,6 +313,16 @@ export
 tool : IsProgram a => (prog : a) -> (title : String) -> Confirm (programOf prog) -> ToolUiDesc -> Tool
 tool prog = MkTool' (programOf prog)
 
+||| A read-only SQL tool of an MCP endpoint (`g.sqlTool`), named by the psql login its statements run under, and its
+||| answer's budget in characters, a positive safe integer by proof.
+public export
+data SqlTool : Type where
+  MkSqlTool' : {0 q : QualName} -> PsqlLogin q -> (budget : Integer) -> (0 positive : isPositiveSafe budget = True) -> SqlTool
+
+export
+sqlTool : {0 q : QualName} -> PsqlLogin q -> (budget : Integer) -> {auto 0 positive : isPositiveSafe budget = True} -> SqlTool
+sqlTool l b {positive} = MkSqlTool' l b positive
+
 ||| What an MCP endpoint's apps may call (`g.appsRead`, `g.appsReadAndWrite`).
 public export
 appsRead : Apps
@@ -326,21 +338,23 @@ record Endpoint (0 q : QualName) where
   constructor MkEndpointDecl
   endpointDecl : Declared
 
-||| `mcp "qti" Qti "QTI items" Web Author "..." appsReadAndWrite [tools] []` (`g.mcp`): at least one tool.
+||| `mcp "qti" Qti "QTI items" Web Author "..." appsReadAndWrite [tools] [sqlTools] []` (`g.mcp`): at least one tool.
 export
 mcp :
   {q : QualName} -> Layer (schema q) -> (title : String) -> LoginRole lr -> Principal ps ->
-  (description : String) -> Apps -> List Tool -> List McpResourceDesc -> Endpoint q
-mcp _ title lr p description apps tools resources =
+  (description : String) -> Apps -> List Tool -> List SqlTool -> List McpResourceDesc -> Endpoint q
+mcp _ title lr p description apps tools sqlTools resources =
   let at = pathOf DeclEndpoint q
+      sqlToolDesc = \(MkSqlTool' l b ok) => mapOutcome (\ln => MkSqlTool ln (MkPositiveInt b ok)) (psqlLoginName l)
       toolDesc = \(MkTool' prog ti c ui) => lift2 (\pn, cd => MkTool pn ti cd ui) (programNameOf prog) (confirmDesc at c)
       built = case tools of
                 [] => refuseAt at (NothingGiven "the tools of an MCP endpoint")
                 (t :: rest) => gatherNE toolDesc (MkNonEmpty t rest) in
   MkEndpointDecl
     (MkDecl at
-      (Done (\nm, l, pr, ts => NodeEndpoint (EndpointMcp nm title l pr description apps ts resources))
-        <**> nameOf at "an endpoint" (name q) <**> loginRoleName lr <**> principalName p <**> built)
+      (Done (\nm, l, pr, ts, qs => NodeEndpoint (EndpointMcp nm title l pr description apps ts qs resources))
+        <**> nameOf at "an endpoint" (name q) <**> loginRoleName lr <**> principalName p <**> built
+        <**> gatherAll sqlToolDesc sqlTools)
       neutral)
 
 ||| An HTTP route: its path (its segments, each a literal or a parameter of the program by name), a GET running a

@@ -270,6 +270,14 @@ data PathFault : Type where
   PathParamTwice : (param : Name) -> PathFault
   GetParamUnbound : (param : Name) -> PathFault
 
+||| Why an MCP endpoint's SQL tool is refused: its name is another tool's of the endpoint (a program's, or another SQL
+||| tool's); or its login reads a relation by a claim-bound read, whose claims an agent's statement would choose itself
+||| (an SQL tool's statement passes any argument, so a read bound to the caller's claims is no boundary under it).
+public export
+data SqlToolFault : Type where
+  SqlToolNamedTwice : SqlToolFault
+  SqlToolClaimBound : (principal : DeclPath) -> (relation : QualName) -> SqlToolFault
+
 ||| Why a literal is invalid: an integer outside the safe range [-(2^53 - 1), 2^53 - 1], or a text that is not the
 ||| description's decimal spelling.
 public export
@@ -693,6 +701,8 @@ data RefusalKind : Type where
   EndpointPrincipalNotInLogin : (endpoint : DeclPath) -> (principal : DeclPath) -> (login : DeclPath) -> RefusalKind
   ||| A route whose path does not bind its program's parameters as its method demands (Desc v7 RouteDesc.path).
   RoutePath : (endpoint : DeclPath) -> (program : DeclPath) -> (fault : PathFault) -> RefusalKind
+  ||| An MCP endpoint's SQL tool (Desc v9 SqlToolDesc) that cannot be served as declared.
+  SqlToolRefused : (endpoint : DeclPath) -> (tool : Name) -> (fault : SqlToolFault) -> RefusalKind
   -- GZ10xx: migrations
   ||| A relation or attribute the next snapshot loses that no `--drop` names.
   DropNotAuthorized : AnyTarget -> RefusalKind
@@ -835,6 +845,7 @@ data RefusalTag : Type where
   TagEndpointProgramOutsidePrincipal : RefusalTag
   TagEndpointPrincipalNotInLogin : RefusalTag
   TagRoutePath : RefusalTag
+  TagSqlToolRefused : RefusalTag
   TagFlowRefused : RefusalTag
   TagDropNotAuthorized : RefusalTag
   TagDropUnused : RefusalTag
@@ -939,6 +950,7 @@ tagCode TagClaimsNotHeld = MkBelow32 713 Refl
 tagCode TagEndpointProgramOutsidePrincipal = MkBelow32 802 Refl
 tagCode TagEndpointPrincipalNotInLogin = MkBelow32 803 Refl
 tagCode TagRoutePath = MkBelow32 804 Refl
+tagCode TagSqlToolRefused = MkBelow32 805 Refl
 tagCode TagFlowRefused = MkBelow32 810 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
@@ -1049,6 +1061,7 @@ codeOwner 713 = OwnedBy TagClaimsNotHeld
 codeOwner 802 = OwnedBy TagEndpointProgramOutsidePrincipal
 codeOwner 803 = OwnedBy TagEndpointPrincipalNotInLogin
 codeOwner 804 = OwnedBy TagRoutePath
+codeOwner 805 = OwnedBy TagSqlToolRefused
 codeOwner 810 = OwnedBy TagFlowRefused
 codeOwner 1001 = OwnedBy TagDropNotAuthorized
 codeOwner 1003 = OwnedBy TagDropUnused
@@ -1153,6 +1166,7 @@ codesDistinct TagClaimsNotHeld = Refl
 codesDistinct TagEndpointProgramOutsidePrincipal = Refl
 codesDistinct TagEndpointPrincipalNotInLogin = Refl
 codesDistinct TagRoutePath = Refl
+codesDistinct TagSqlToolRefused = Refl
 codesDistinct TagFlowRefused = Refl
 codesDistinct TagDropNotAuthorized = Refl
 codesDistinct TagDropUnused = Refl
@@ -1261,6 +1275,7 @@ outsideCliBand TagClaimsNotHeld = Refl
 outsideCliBand TagEndpointProgramOutsidePrincipal = Refl
 outsideCliBand TagEndpointPrincipalNotInLogin = Refl
 outsideCliBand TagRoutePath = Refl
+outsideCliBand TagSqlToolRefused = Refl
 outsideCliBand TagFlowRefused = Refl
 outsideCliBand TagDropNotAuthorized = Refl
 outsideCliBand TagDropUnused = Refl
@@ -1365,6 +1380,7 @@ refusalTag (ClaimsNotHeld _ _) = TagClaimsNotHeld
 refusalTag (EndpointProgramOutsidePrincipal _ _ _) = TagEndpointProgramOutsidePrincipal
 refusalTag (EndpointPrincipalNotInLogin _ _ _) = TagEndpointPrincipalNotInLogin
 refusalTag (RoutePath _ _ _) = TagRoutePath
+refusalTag (SqlToolRefused _ _ _) = TagSqlToolRefused
 refusalTag (FlowRefused _ _) = TagFlowRefused
 refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
 refusalTag (DropUnused _) = TagDropUnused

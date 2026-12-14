@@ -134,5 +134,6 @@ export const QtiMcp = g.mcp(
 			g.noView
 		)
 	],
+	[],
 	[]
 )

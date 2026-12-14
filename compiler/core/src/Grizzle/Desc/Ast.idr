@@ -1166,11 +1166,21 @@ record RouteDesc where
   path : NonEmpty PathSegmentDesc
   program : Name
 
+||| An MCP endpoint's read-only SQL tool, named by its psql login `login` (a login that is a member of no role, so SET
+||| ROLE and RESET ROLE reach no grant it lacks): an agent's statements, each opened as a NO SCROLL cursor in a READ ONLY
+||| transaction under that login, its answer the rows that fit `budget` characters of their JSON texts and a count of
+||| the rest. What it reads is its login's principals' reads, which its tool description lists, so nothing else is said.
+public export
+record SqlToolDesc where
+  constructor MkSqlTool
+  login : Name
+  budget : PositiveInt
+
 public export
 data EndpointDesc : Type where
-  ||| `tools` and `resources` sets.
+  ||| `tools`, `sqlTools` and `resources` sets.
   EndpointMcp : (name : Name) -> (title : String) -> (loginRole : Name) -> (principal : Name) -> (description : String) -> (apps : Apps)
-             -> (tools : NonEmpty ToolDesc) -> (resources : List McpResourceDesc) -> EndpointDesc
+             -> (tools : NonEmpty ToolDesc) -> (sqlTools : List SqlToolDesc) -> (resources : List McpResourceDesc) -> EndpointDesc
   ||| `routes` a set.
   EndpointHttp : (name : Name) -> (loginRole : Name) -> (principal : Name) -> (routes : NonEmpty RouteDesc)
               -> EndpointDesc
@@ -1464,7 +1474,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 8
+formatVersion = 9
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

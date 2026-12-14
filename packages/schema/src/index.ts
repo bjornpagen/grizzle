@@ -71,6 +71,7 @@ export {
 	queryOne,
 	readPolicy,
 	route,
+	sqlTool,
 	textField,
 	textResource,
 	tool,
@@ -103,6 +104,7 @@ export type {
 	Program,
 	PsqlLogin,
 	QueryBody,
+	SqlTool,
 	QueryProgram,
 	Watch
 } from "#schema/program.ts"

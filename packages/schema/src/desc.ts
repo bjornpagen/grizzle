@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 8
+export const descVersion = 9
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -942,6 +942,7 @@ export type Endpoint =
 			readonly description: string
 			readonly apps: "reads" | "readsAndWrites"
 			readonly tools: NonEmpty<Tool>
+			readonly sqlTools: ReadonlyArray<SqlTool>
 			readonly resources: ReadonlyArray<McpResource>
 	  }
 	| {
@@ -951,6 +952,17 @@ export type Endpoint =
 			readonly principal: string
 			readonly routes: NonEmpty<Route>
 	  }
+
+/**
+ * An MCP endpoint's read-only SQL tool, named by its psql login `login` (a login that is a member of no role, so SET
+ * ROLE and RESET ROLE reach no grant it lacks), which is no other tool's name of the endpoint: an agent's statements,
+ * each opened as a NO SCROLL cursor in a READ ONLY transaction under that login, its answer the rows that fit `budget`
+ * characters of their JSON texts (a positive safe integer) and a count of the rest. A set.
+ */
+export interface SqlTool {
+	readonly login: string
+	readonly budget: number
+}
 
 /** An MCP tool: a program of the endpoint's principal, and the view it shows (an MCP App resource), or none. A set. */
 export interface Tool {

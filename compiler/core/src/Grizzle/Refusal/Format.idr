@@ -531,7 +531,12 @@ formatRefusalKind (RoutePath e p (PathParamTwice n)) =
   decl e ++ "'s path binds " ++ shown n.text ++ " of " ++ decl p ++ " twice; bind each parameter once"
 formatRefusalKind (RoutePath e p (GetParamUnbound n)) =
   decl e ++ "'s GET leaves " ++ shown n.text ++ " of " ++ decl p ++ " unbound, and a GET has no body; bind it in the path, or use a POST"
-formatRefusalKind (FlowRefused flow r) = "the flow " ++ quoted flow.text ++ ": " ++ flowText r
+formatRefusalKind (SqlToolRefused e t SqlToolNamedTwice) =
+  decl e ++ "'s SQL tool " ++ shown t.text ++ " has another tool's name; name each tool of an endpoint once"
+formatRefusalKind (SqlToolRefused e t (SqlToolClaimBound p r)) =
+  decl e ++ "'s SQL tool " ++ shown t.text ++ " runs under a login whose principal " ++ decl p ++ " reads " ++ qual r
+    ++ " bound to its claims, which an agent's statement would choose itself; give the tool a login whose principals read whole relations"
+formatRefusalKind (FlowRefused flow r) ="the flow " ++ quoted flow.text ++ ": " ++ flowText r
 formatRefusalKind (DropNotAuthorized (MkTarget (RelTarget r))) =
   "the next snapshot loses " ++ qual r ++ "; name it with --drop to drop it"
 formatRefusalKind (DropNotAuthorized (MkTarget (AttrTarget r a))) =

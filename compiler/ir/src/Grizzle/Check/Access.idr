@@ -359,12 +359,20 @@ record CheckedRoute (s : CheckedSchema) (pol : CheckedPolicies s) (progs : Admit
   binding : Binding s pol progs
   path : CheckedPath (boundParams binding.program)
 
+||| An MCP endpoint's read-only SQL tool, checked: the declared psql login its statements run under, whose name is the
+||| tool's (no other tool's of its endpoint), and its answer's budget in characters (positive by its type).
+public export
+record CheckedSqlTool (s : CheckedSchema) where
+  constructor MkCheckedSqlTool
+  login : Decl s DeclPsqlLogin
+  budget : PositiveInt
+
 ||| What an endpoint serves: an HTTP endpoint its routes, an MCP endpoint its tools (each with how an app reaches it),
 ||| under what its apps may call.
 public export
 data EndpointBody : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs : AdmittedPrograms s) -> Type where
   HttpBody : NonEmpty (CheckedRoute s pol progs) -> EndpointBody s pol progs
-  McpBody  : Apps -> NonEmpty (Binding s pol progs, EndpointUse) -> EndpointBody s pol progs
+  McpBody  : Apps -> NonEmpty (Binding s pol progs, EndpointUse) -> List (CheckedSqlTool s) -> EndpointBody s pol progs
 
 ||| A checked endpoint: its declaration, its login (which holds its principal) and what it serves, each member one of
 ||| its principal's bindings.
@@ -387,22 +395,29 @@ export
 endpointKind : CheckedEndpoint s pol progs -> EndpointKind
 endpointKind e = case e.body of
   HttpBody _ => HttpEndpoint
-  McpBody AppsReads _ => McpReadsOnly
-  McpBody AppsReadsAndWrites _ => McpReadsAndWrites
+  McpBody AppsReads _ _ => McpReadsOnly
+  McpBody AppsReadsAndWrites _ _ => McpReadsAndWrites
 
 ||| Each member of an endpoint: a route's binding, or a tool's with how an app reaches it.
 export
 endpointMembers : CheckedEndpoint s pol progs -> NonEmpty (Binding s pol progs, EndpointUse)
 endpointMembers e = case e.body of
   HttpBody rs => neMap (\r => (r.binding, RouteUse)) rs
-  McpBody _ ms => ms
+  McpBody _ ms _ => ms
 
 ||| An HTTP endpoint's routes, each with its checked path; an MCP endpoint has none.
 export
 endpointRoutes : CheckedEndpoint s pol progs -> List (CheckedRoute s pol progs)
 endpointRoutes e = case e.body of
   HttpBody rs => neToList rs
-  McpBody _ _ => []
+  McpBody _ _ _ => []
+
+||| An MCP endpoint's SQL tools; an HTTP endpoint has none.
+export
+endpointSqlTools : CheckedEndpoint s pol progs -> List (CheckedSqlTool s)
+endpointSqlTools e = case e.body of
+  HttpBody _ => []
+  McpBody _ _ qs => qs
 
 ||| Every binding and endpoint checked against s, pol and progs.
 export
@@ -536,7 +551,7 @@ checkEndpoint s adm bs e =
     toolUse (UiViewless _) = AppTool
     heads : EndpointDesc -> (Name, Name)
     heads (EndpointHttp _ lr pr _) = (lr, pr)
-    heads (EndpointMcp _ _ lr pr _ _ _ _) = (lr, pr)
+    heads (EndpointMcp _ _ lr pr _ _ _ _ _) = (lr, pr)
     programPath : BoundProgram s progs -> DeclPath
     programPath (BoundQuery q) = MkDeclPath DeclQuery (declName (queryDecl q))
     programPath (BoundWrite w) = MkDeclPath DeclUpdateProgram (declName (writeDecl w))
@@ -590,10 +605,23 @@ checkEndpoint s adm bs e =
           (pathOf epath (programPath b.program) (rat ++ [AtKey "path"]) r.method (boundParams b.program) r.path)
     bodyOf : DeclPath -> DeclPath -> Decl s DeclPrincipal -> JsonPath -> EndpointDesc -> Outcome (EndpointBody s pol progs)
     bodyOf epath ppath p at (EndpointHttp _ _ _ routes) = mapOutcome HttpBody (gatherNE (route epath ppath p at) (numbered routes))
-    bodyOf epath ppath p at (EndpointMcp _ _ _ _ _ apps tools _) =
-      mapOutcome (McpBody apps)
-        (gatherNE (\(j, t) => member epath ppath p (at ++ [AtKey "tools", AtIndex j, AtKey "program"], t.program, toolUse t.ui))
-                  (numbered tools))
+    bodyOf epath ppath p at (EndpointMcp _ _ _ _ _ apps tools sqls _) =
+      andThen (both (gatherNE (\(j, t) => member epath ppath p (at ++ [AtKey "tools", AtIndex j, AtKey "program"], t.program, toolUse t.ui))
+                              (numbered tools))
+                    (gatherAll (sqlTool epath at (map (.program) (neToList tools)) (map (.login) sqls))
+                               (zip [0 .. length sqls] sqls))) $ \(ms, qs) =>
+        Done (McpBody apps ms qs)
+      where
+        -- An SQL tool: its name, its login's, no other tool's (a program tool's, or another SQL tool's), its login a
+        -- declared psql login.
+        sqlTool : DeclPath -> JsonPath -> List Name -> List Name -> (Nat, SqlToolDesc) -> Outcome (CheckedSqlTool s)
+        sqlTool epath at programs others (j, q) =
+          let qat = at ++ [AtKey "sqlTools", AtIndex j]
+              twice = elem q.login programs || count (== q.login) others > 1 in
+          if twice then Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (SqlToolRefused epath q.login SqlToolNamedTwice)))
+          else case lookupDecl s DeclPsqlLogin q.login.text of
+            Missing => Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (UnknownDeclaration DeclPsqlLogin q.login.text NoNearest)))
+            Found l => Done (MkCheckedSqlTool l q.budget)
 
 ||| Every principal bound to each admitted program it serves and every endpoint checked, or every refusal gathered
 ||| (Admission s: only checkInstallation runs this).

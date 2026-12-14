@@ -1858,6 +1858,12 @@ toolObj =
     (\[c, p, t, u] => MkTool p t c u) (\(MkTool p t c u) => [c, p, t, u]) (\[_, _, _, _] => Refl) (\(MkTool _ _ _ _) => Refl) Refl
 
 public export
+sqlToolObj : Obj SqlToolDesc
+sqlToolObj =
+  recordObj (member "budget" positiveS $ member "login" nameS none)
+    (\[b, l] => MkSqlTool l b) (\(MkSqlTool l b) => [b, l]) (\[_, _] => Refl) (\(MkSqlTool _ _) => Refl) Refl
+
+public export
 cspObj : Obj CspDesc
 cspObj =
   recordObj (member "baseUri" (setOf textS) $ member "connect" (setOf textS) $ member "frame" (setOf textS) $
@@ -1914,7 +1920,7 @@ routeObj =
 public export
 EndpointArms : List (List Type)
 EndpointArms =
-  [ [Apps, String, Name, Name, Name, List McpResourceDesc, String, NonEmpty ToolDesc]
+  [ [Apps, String, Name, Name, Name, List McpResourceDesc, List SqlToolDesc, String, NonEmpty ToolDesc]
   , [Name, Name, Name, NonEmpty RouteDesc] ]
 
 public export
@@ -1923,23 +1929,24 @@ endpointArms =
   ACons (arm "mcp" (member "apps" (word appsWords) $ member "description" textS $ kind $ member "loginRole" nameS $
                     member "name" nameS $ member "principal" nameS $
                     member "resources" (setOf (obj (sumObj resourceArms resourceFrom resourceInj resourceCovers Refl))) $
+                    member "sqlTools" (setOf (obj sqlToolObj)) $
                     member "title" textS $ member "tools" (set1 (obj toolObj)) none)
-          (\[a, d, l, n, p, rs, t, ts] => EndpointMcp n t l p d a ts rs))
+          (\[a, d, l, n, p, rs, qs, t, ts] => EndpointMcp n t l p d a ts qs rs))
   $ ALast (arm "http" (kind $ member "loginRole" nameS $ member "name" nameS $ member "principal" nameS $
                        member "routes" (set1 (obj routeObj)) none)
             (\[l, n, p, rs] => EndpointHttp n l p rs))
 
 public export
 endpointFrom : EndpointDesc -> Choice EndpointArms
-endpointFrom (EndpointMcp n t l p d a ts rs) = Here [a, d, l, n, p, rs, t, ts]
+endpointFrom (EndpointMcp n t l p d a ts qs rs) = Here [a, d, l, n, p, rs, qs, t, ts]
 endpointFrom (EndpointHttp n l p rs) = There (Here [l, n, p, rs])
 
 0 endpointInj : (c : Choice EndpointArms) -> endpointFrom (injectArms endpointArms c) = c
-endpointInj (Here [_, _, _, _, _, _, _, _]) = Refl
+endpointInj (Here [_, _, _, _, _, _, _, _, _]) = Refl
 endpointInj (There (Here [_, _, _, _])) = Refl
 
 0 endpointCovers : (x : EndpointDesc) -> injectArms endpointArms (endpointFrom x) = x
-endpointCovers (EndpointMcp _ _ _ _ _ _ _ _) = Refl
+endpointCovers (EndpointMcp _ _ _ _ _ _ _ _ _) = Refl
 endpointCovers (EndpointHttp _ _ _ _) = Refl
 
 public export
