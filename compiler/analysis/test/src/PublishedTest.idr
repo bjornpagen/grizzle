@@ -1,4 +1,4 @@
-||| The access half of a publication (Access.Published) over real QTI policies (fixtures/publication.desc.json, the
+||| The access half of a publication (Access.Published) over real QTI policies (fixtures/publication.desc, the
 ||| timeback slice: the reader's Read policy on ModulePath grants configDigest, module and path at every row). A
 ||| publication of granted columns is proved; one naming a column outside the grant is refused ReadOutsideView naming
 ||| it; one of a relation the principal holds no Read policy on is refused NoReadPolicy.
@@ -70,8 +70,8 @@ check vs (name, rel, names, want) = case mkHeading (layer rel) (map (\n => MkAtt
 export covering
 publishedFailures : IO (List String)
 publishedFailures = do
-  Right text <- readFile "fixtures/publication.desc.json"
-    | Left e => pure ["fixtures/publication.desc.json is unreadable: " ++ show e]
+  Right text <- readFile "fixtures/publication.desc"
+    | Left e => pure ["fixtures/publication.desc is unreadable: " ++ show e]
   pure (case decodeInputBytes (bytesFromUtf8 text) of
     NotDecoded u => ["the publication fixture does not decode at " ++ printJsonPath u.path]
     Decoded i => case viewsOfDesc i.description of
