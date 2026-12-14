@@ -71,6 +71,19 @@ pantry = do
       traverse_ (\r => putStrLn ("     " ++ printJsonPath (pathOf r))) (filter (inWhere . pathOf) rs)
       check "QTI pantry: no refusal inside a constraint side's selection" (not (any (inWhere . pathOf) rs))
 
+-- QTI Timeback's CurrentChange (CONSUMER-QTI's smallest case): a derived relation is no longer refused as one.
+covering
+derived : IO Bool
+derived = do
+  Right text <- readFile "cases/qti-derived-relation.desc"
+    | Left _ => check "cases/qti-derived-relation.desc reads" False
+  case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded _ => check "cases/qti-derived-relation.desc decodes" False
+    Decoded i => do
+      let rs = refusalsOf (checkSchema i.description)
+      check "QTI CurrentChange: a derived relation is admitted (its body is the elaborator's)"
+        (not (any (\r => case r.kind of { NotImplemented "a derived relation" => True; _ => False }) rs))
+
 person : QualName
 person = MkQualName (MkSchemaName "Qti") "Document"
 
@@ -103,5 +116,8 @@ main = do
   w3 <- check "a selection's semijoin is refused, naming the construct"
           (length (selectionRefusals person ["root"] [] (ExprSemijoin (SourceRelation (MkName "Document" Refl)) [])) == 1)
   q <- pantry
+  d <- derived
   el <- elabChecks
-  if all id [b, t1, t2, e1, e2, i1, i2, w1, w2, w3, q, el] then exitSuccess else exitWith (ExitFailure 1)
+  m1 <- check "two derived relations reading each other are a cycle" (inCycle [("A", ["B"]), ("B", ["A"]), ("C", ["A"])] "A")
+  m2 <- check "a derived relation reading a cycle is not in it" (not (inCycle [("A", ["B"]), ("B", ["A"]), ("C", ["A"])] "C"))
+  if all id [b, t1, t2, e1, e2, i1, i2, w1, w2, w3, q, el, d, m1, m2] then exitSuccess else exitWith (ExitFailure 1)
