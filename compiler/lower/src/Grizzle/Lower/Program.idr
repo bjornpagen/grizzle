@@ -963,9 +963,8 @@ loweredObjects lp = inCreationOrder lp.objects
 ||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
 ||| then its programs, objects and logins. The codebook is read once, before anything is spelled, so the plan's
-||| literals, the domains' CHECKs and the wire codecs read the same live codes. It is a fresh install's (nextCodebook
-||| over the empty one) until the checked installation holds the committed snapshot's codebook carried to this version
-||| (N-SCHEMA3's Installation), when it is read from the installation.
+||| literals, the domains' CHECKs and the wire codecs read the same live codes: the checked installation's
+||| (installationCodebook), its history's codes carried to this version, never recomputed here.
 export
 lower : (i : CheckedInstallation) -> Outcome (LoweredPrograms i)
 lower i =
@@ -974,13 +973,13 @@ lower i =
   andThen (entailConstraints cs ls) (\plans =>
   andThen (decideStorage cs plans ls) (\sp =>
   andThen (proveAccess cs plans sp ls) (\proofs =>
-  andThen (nextCodebook emptyCodebook cs) (\cb =>
+  let cb = installationCodebook i in
   andThen (spellingOf cs cb) (\spelling =>
   andThen (planCatalogue cs ls proofs spelling) (\pc =>
   andThen (lowerParts ls cb spelling pc) (\ps =>
   andThen (objectsOf cs ls (proofViews proofs) sp spelling.catalogue (catalogueIndexes pc) cb ps) (\os =>
   mapOutcome (\logins => MkLoweredPrograms cb ps.programs logins ps.catalogue ps.robust os)
-    (loginSpecsOf cs os.schema.domains ps.programs)))))))))
+    (loginSpecsOf cs os.schema.domains ps.programs))))))))
 
 ||| The DDL of an installation, one statement per object, in its order.
 export

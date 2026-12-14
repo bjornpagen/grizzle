@@ -2,7 +2,8 @@
 ||| Verdict: a fresh install of [x, y] codes them 0 and 1; [a, b, c, d] codes 0 to 3, and its next version [b, d] keeps
 ||| b at 1 and d at 3 (the gap left by a and c, never reused), its domain's CHECK admitting exactly 1 and 3 and a literal
 ||| of b printing as 1; the codebook read back from the snapshot's form is the one written, and the version after it,
-||| [b, d, e], keeps 1 and 3 and appends e at 4.
+||| [b, d, e], keeps 1 and 3 and appends e at 4. The installation lowered over [b, d] with [a, b, c, d] installed
+||| states that same domain: the lowering reads the checked installation's codes.
 module EnumCodesTest
 
 import Data.List
@@ -23,6 +24,9 @@ import Grizzle.Ddl.Print
 import Grizzle.Desc.History
 import Grizzle.Check.Codebook
 import Grizzle.Ddl.EnumCodes
+import Grizzle.Lower.Program
+import Grizzle.Analysis.LockId
+import Grizzle.Analysis.Robust
 
 %default total
 
@@ -71,6 +75,19 @@ enumJson n hs =
                                            else JObject [("handle", JString h), ("kind", JString "live")]) hs))
           , ("layer", JString "Shop"), ("name", JString n), ("order", JString "ordered") ]
 
+-- The Verdict domain of the installation lowered over these handles, checked against `h`'s codes: the DDL generate
+-- installs, so the lowering's codes are the installation's, never a fresh install's.
+loweredDomain : String -> History Codebook -> List String -> Either String String
+loweredDomain shop h hs = case decodeInputBytes (bytesFromUtf8 (trim (withVerdict shop hs))) of
+  NotDecoded u => Left ("not decoded: " ++ u.message)
+  Decoded i => case checkInstallation h i of
+    Done ci => case lower ci of
+      Done lp => case filter (isPrefixOf "CREATE DOMAIN \"Shop\".\"Verdict\"") (installationDdl (loweredObjects lp)) of
+        [d] => Right d
+        ds => Left ("the lowering states " ++ show (length ds) ++ " Verdict domains")
+      _ => Left "lower refused"
+    _ => Left "checkInstallation refused"
+
 refusedBy : Json -> String
 refusedBy j = case readCodebook j of
   Right _ => "read"
@@ -85,9 +102,11 @@ checksOf shop = do
                                           Right cb => Right cb
                                           Left u => Left ("readCodebook: " ++ u.expected))
   v3 <- codebookOf shop back ["b", "d", "e"]
+  installed <- loweredDomain shop (Installed v1) ["b", "d"]
   Right [ ("a fresh install codes x and y 0 and 1", showCodes (codes fresh ["x", "y"]), "x=0 y=1")
         , ("the next version keeps b at 1 and d at 3, a and c retired", showCodes (codes v2 ["a", "b", "c", "d"]), "a=- b=1 c=- d=3")
         , ("its domain admits exactly 1 and 3", domainText v2, "CREATE DOMAIN \"Shop\".\"Verdict\" AS int2 NOT NULL CONSTRAINT \"live__check\" CHECK (VALUE = ANY (ARRAY[1, 3]::int2[]))")
+        , ("the lowering over the installed codes admits exactly 1 and 3", installed, "CREATE DOMAIN \"Shop\".\"Verdict\" AS int2 NOT NULL CONSTRAINT \"live__check\" CHECK (VALUE = ANY (ARRAY[1, 3]::int2[]));")
         , ("the snapshot's form reads back as written", if back == v2 then "equal" else "different", "equal")
         , ("the version after the read-back keeps 1 and 3 and appends e at 4", showCodes (codes v3 ["b", "d", "e"]), "b=1 d=3 e=4")
         , ("a live handle twice is no codebook", refusedBy (JArray [enumJson "Verdict" ["a", "a"]]), "each live handle once")
