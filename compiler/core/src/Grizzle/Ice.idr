@@ -232,8 +232,13 @@ public export
 data IceVerdict : Type where
   ||| A pass changed its term without lowering its measure.
   MeasureNotLowered : IceVerdict
+  -- Deleted when R1's typed keys land: the closure's key facts typed, each atom-moving rule proves KeysKept by
+  -- construction (R4-OPT), and no rule decides it at run time.
   ||| A rule's contractum lost a key its redex's form states.
   KeysLost : IceVerdict
+  -- Deleted when each atom-moving rule proves LinksKept (R4-OPT): R2's digest lineage (Logical.Rel's mint, atomsLinks,
+  -- projCopies) made public and stated as lemmas over substitution, atom merging and fusion (a link copied through a
+  -- substitution is the substituted head's link), so `linked` decides nothing at run time.
   ||| A rule's contractum lost a digest link its redex's head carries.
   DigestLinkLost : IceVerdict
   ||| The closure refused a region Logical.Rel built.
