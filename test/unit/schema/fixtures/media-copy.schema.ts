@@ -77,6 +77,7 @@ const Referrer = den.values("audio", "video", "module", "file")
 const copying = {
 	error: den.never,
 	awaits: () => [],
+	founded: () => [],
 	waits: den.untilSettled,
 	due: () => den.dueWhenSpawned,
 	uses: [],
@@ -122,7 +123,7 @@ export const Each = den.edge("Each", List, Fetch, (_, output) => [
 
 /** A copy, requested by the app: its inventory's every source fetched once. */
 export const Copy = den.root("Copy", {
-	entry: den.commanded(den.byApp, den.given),
+	entry: den.commanded(den.by(MediaCopier), den.given),
 	input: den.payload({ inventory: den.flat(g.sha256) }),
 	start: (input) => [List.of({ inventory: input.inventory })],
 	finish: {

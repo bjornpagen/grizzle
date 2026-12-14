@@ -10,6 +10,7 @@ export const Page = den.task("ImportPage", {
 	error: den.never,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	uses: [],
 	retry: den.untilSettled,
 	waits: den.once,
@@ -36,7 +37,7 @@ export const Import = den.group("Import", {
 	}
 })
 export const Nightly = den.root("ImportNightly", {
-	entry: den.commanded(den.byOperator, den.given),
+	entry: den.commanded(den.by(author), den.given),
 	input: den.nothing,
 	start: () => [],
 	finish: {

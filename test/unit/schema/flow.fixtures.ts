@@ -117,6 +117,7 @@ export const leakRefused = (leak: Leak) =>
 			output: den.payload({ codes: den.sequenceOf(Code) }),
 			reads: () => [],
 			awaits: () => [],
+			founded: () => [],
 			due: () => den.dueWhenSpawned,
 			...settled
 		})
@@ -148,7 +149,7 @@ export const leakRefused = (leak: Leak) =>
 			return [each, Keep.of({ code })]
 		})
 		const Root = den.root("LeakRoot", {
-			entry: den.commanded(den.byOperator, den.given),
+			entry: den.commanded(den.by(writer), den.given),
 			input: den.payload({ code: den.flat(Code) }),
 			start: (input) => [Start.of({ code: input.code })],
 			finish: { reads: [Start], output: den.nothing, ...settled },

@@ -99,6 +99,7 @@ export const Draw = den.task("Draw", {
 	}),
 	reads: (input) => [den.read("gate", drawGate, { blueprint: input.blueprint, cell: input.cell })],
 	awaits: () => [],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	commit: den.commitsThrough(cannotTestOf, () => []),
 	...settled
@@ -117,6 +118,7 @@ export const Admit = den.task("Admit", {
 	}),
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	commit: den.commitsThrough(pooledOf, () => []),
 	...settled
@@ -157,7 +159,7 @@ export const Again = den.edge("Again", Round, Round, (input, output) => [
 ])
 
 export const Pool = den.root("Pool", {
-	entry: den.commanded(den.byApp, den.given),
+	entry: den.commanded(den.by(PoolWriter), den.given),
 	input: cell,
 	start: (input) => [
 		Round.of({ blueprint: input.blueprint, cell: input.cell, version: input.version })

@@ -39,6 +39,7 @@ export const Hand = den.task("Hand", {
 	error: den.never,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	uses: [],
 	retry: den.untilSettled,
 	waits: den.once,

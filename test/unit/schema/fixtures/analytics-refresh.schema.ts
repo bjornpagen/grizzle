@@ -58,6 +58,7 @@ const step = {
 	error: den.never,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	uses: [],
 	retry: den.untilSettled,
 	waits: den.untilSettled,
@@ -282,7 +283,7 @@ export const Refresh = den.root("Refresh", {
 /** An operator's run now, under the same seat. */
 export const RefreshNow = den.root("RefreshNow", {
 	entry: den.commanded(
-		den.byOperator,
+		den.by(DenWriter),
 		den.derivedFrom({ at: g.timestamp, member: g.str.any }, refreshKeyOf)
 	),
 	input: tick,

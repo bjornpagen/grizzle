@@ -18,6 +18,16 @@ const byCode = g
 		const { s } = r.vars({ s: Shelf })
 		return r.atom(Shelf, { code: p.code, at: s.at }).project({ at: s.at })
 	})
+const shelvesAmong = g
+	.query("flowShelvesAmong", Shelves)
+	.params({ codes: g.relationParam({ code: Code }) })
+	.rule((r, p) => {
+		const { c, s } = r.vars({ c: p.codes, s: Shelf })
+		return r
+			.atom(p.codes, { code: c.code })
+			.atom(Shelf, { code: c.code, at: s.at })
+			.project({ code: c.code, at: s.at })
+	})
 const stamp = g.updateProgram(
 	"flowStamp",
 	Shelves,
@@ -51,6 +61,7 @@ const Fetch = den.task("FlowFetch", {
 	}),
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	...settled
 })
@@ -59,6 +70,7 @@ const Keep = den.task("FlowKeep", {
 	output: den.nothing,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	...settled
 })
@@ -154,7 +166,8 @@ export const Read = den.task("FlowRead", {
 	input: den.payload({ code: den.flat(Code), at: den.flat(g.timestamp) }),
 	output: den.nothing,
 	reads: (input) => [den.read("shelf", byCode, { code: input.code })],
-	awaits: (input) => [den.awaits(Shelf, { code: input.code })],
+	awaits: (input) => [den.keyed(Shelf, { code: input.code })],
+	founded: () => [],
 	due: (input) => den.dueAt(input.at),
 	error: den.never,
 	uses: [],
@@ -169,6 +182,7 @@ export const readWrongParam = den.task("FlowRead", {
 	// @ts-expect-error bug B02 (control Read): a read binding a parameter its query does not declare
 	reads: (input) => [den.read("shelf", byCode, { kode: input.code })],
 	awaits: () => [],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	...settled
 })
@@ -178,7 +192,8 @@ export const awaitComputed = den.task("FlowRead", {
 	output: den.nothing,
 	reads: () => [],
 	// @ts-expect-error bug B38 (control Read): an await binding a key attribute to a computed term, not an input attribute
-	awaits: (input) => [den.awaits(Shelf, { at: g.plusMillis(input.at, 1n) })],
+	awaits: (input) => [den.keyed(Shelf, { at: g.plusMillis(input.at, 1n) })],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	...settled
 })
@@ -188,7 +203,8 @@ export const awaitWrongType = den.task("FlowRead", {
 	output: den.nothing,
 	reads: () => [],
 	// @ts-expect-error bug B38 (control Read): an await binding a key attribute to an input attribute of another type
-	awaits: (input) => [den.awaits(Shelf, { code: input.at })],
+	awaits: (input) => [den.keyed(Shelf, { code: input.at })],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	...settled
 })
@@ -198,6 +214,7 @@ export const dueAtText = den.task("FlowRead", {
 	output: den.nothing,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	// @ts-expect-error bug B38 (control Read): a task due at an input attribute that is no timestamp
 	due: (input) => den.dueAt(input.code),
 	...settled
@@ -208,6 +225,7 @@ export const clockOfText = den.task("FlowRead", {
 	output: den.nothing,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	error: den.never,
 	uses: [],
@@ -222,6 +240,7 @@ const Ping = den.task("FlowPing", {
 	output: den.payload({ verdict: den.tagged({ yes: {}, no: {} }) }),
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	...settled
 })
@@ -230,6 +249,7 @@ const Echo = den.task("FlowEcho", {
 	output: den.nothing,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	...settled
 })
@@ -238,6 +258,7 @@ const Echo3 = den.task("FlowEcho3", {
 	output: den.nothing,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	...settled
 })
@@ -267,7 +288,7 @@ export const spawnsNothing = den.edge("flowPingAgain", Ping, Ping, () =>
 
 const pool = den.resource("flowPool", 1)
 const reaper = den.pauseHandle("flowReaper")
-const writer = g.principal("flowWriter", Shelves, [], [byCode], [stamp], [], [])
+const writer = g.principal("flowWriter", Shelves, [], [byCode, shelvesAmong], [stamp], [], [])
 
 /** A task using a resource and a pause handle by value: the control of the use cases. */
 export const Uses = den.task("FlowUses", {
@@ -275,6 +296,7 @@ export const Uses = den.task("FlowUses", {
 	output: den.nothing,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	error: den.never,
 	uses: [pool, reaper],
@@ -288,6 +310,7 @@ export const usesAKind = den.task("FlowUses", {
 	output: den.nothing,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	due: () => den.dueWhenSpawned,
 	error: den.never,
 	// @ts-expect-error bug B02 (control Uses): a task using a task kind, which is no resource or pause handle
@@ -298,7 +321,7 @@ export const usesAKind = den.task("FlowUses", {
 })
 
 const Start = den.root("FlowStart", {
-	entry: den.commanded(den.byOperator, den.given),
+	entry: den.commanded(den.by(writer), den.given),
 	input: den.nothing,
 	start: () => [Uses.of({})],
 	finish: { reads: [Uses], output: den.nothing, ...settled },
@@ -318,7 +341,7 @@ export const First = den.flow("FlowFirst", Shelves, {
 	pauseHandles: [reaper]
 })
 export const Second = den.root("FlowSecond", {
-	entry: den.commanded(den.byOperator, den.given),
+	entry: den.commanded(den.by(writer), den.given),
 	input: den.nothing,
 	start: () => [Uses.of({})],
 	finish: { reads: [Uses], output: den.nothing, ...settled },
@@ -328,7 +351,7 @@ export const Second = den.root("FlowSecond", {
 })
 
 export const idleOnARelation = den.root("FlowSecond", {
-	entry: den.commanded(den.byOperator, den.given),
+	entry: den.commanded(den.by(writer), den.given),
 	input: den.nothing,
 	start: () => [Uses.of({})],
 	finish: { reads: [Uses], output: den.nothing, ...settled },
@@ -374,3 +397,72 @@ export const foreignClock = () => {
 		Arr.map(elsewhere, (p) => den.millis(p))
 	)
 }
+
+/** A task reading a relation parameter bound to its input sequence's rows, and founded on a keyed row: the control. */
+export const ReadRows = den.task("FlowReadRows", {
+	input: den.payload({ code: den.flat(Code), codes: den.sequenceOf(Code) }),
+	output: den.nothing,
+	reads: (input) => [
+		den.read("shelves", shelvesAmong, { codes: den.rowsOf(input.codes, (c) => ({ code: c })) })
+	],
+	awaits: () => [],
+	founded: (input) => [den.keyed(Shelf, { code: input.code })],
+	due: () => den.dueWhenSpawned,
+	...settled
+})
+
+export const rowsMissingAttribute = den.task("FlowReadRows", {
+	input: den.payload({ code: den.flat(Code), codes: den.sequenceOf(Code) }),
+	output: den.nothing,
+	reads: (input) => [
+		// @ts-expect-error bug B38 (control ReadRows): rows missing an attribute of the parameter's heading
+		den.read("shelves", shelvesAmong, { codes: den.rowsOf(input.codes, () => ({})) })
+	],
+	awaits: () => [],
+	founded: () => [],
+	due: () => den.dueWhenSpawned,
+	...settled
+})
+
+export const rowsExtraAttribute = den.task("FlowReadRows", {
+	input: den.payload({ code: den.flat(Code), codes: den.sequenceOf(Code) }),
+	output: den.nothing,
+	reads: (input) => [
+		den.read("shelves", shelvesAmong, {
+			// @ts-expect-error bug B38 (control ReadRows): rows with an attribute the parameter's heading does not declare
+			codes: den.rowsOf(input.codes, (c) => ({ code: c, also: c }))
+		})
+	],
+	awaits: () => [],
+	founded: () => [],
+	due: () => den.dueWhenSpawned,
+	...settled
+})
+
+export const rowsWrongType = den.task("FlowReadRows", {
+	input: den.payload({ code: den.flat(Code), codes: den.sequenceOf(Code) }),
+	output: den.nothing,
+	reads: (input) => [
+		den.read("shelves", shelvesAmong, {
+			// @ts-expect-error bug B38 (control ReadRows): rows whose attribute is of another type than the heading's
+			codes: den.rowsOf(input.codes, (c) => ({ code: g.sha256Of(c) }))
+		})
+	],
+	awaits: () => [],
+	founded: () => [],
+	due: () => den.dueWhenSpawned,
+	...settled
+})
+
+export const rowsOfFlat = den.task("FlowReadRows", {
+	input: den.payload({ code: den.flat(Code), codes: den.sequenceOf(Code) }),
+	output: den.nothing,
+	reads: (input) => [
+		// @ts-expect-error bug B38 (control ReadRows): rows of a flat attribute, no sequence
+		den.read("shelves", shelvesAmong, { codes: den.rowsOf(input.code, (c) => ({ code: c })) })
+	],
+	awaits: () => [],
+	founded: () => [],
+	due: () => den.dueWhenSpawned,
+	...settled
+})

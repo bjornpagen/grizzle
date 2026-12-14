@@ -83,6 +83,7 @@ const text = {
 	error: den.never,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	uses: [AnalyticsPause],
 	retry: den.untilSettled,
 	waits: den.untilSettled,
@@ -221,7 +222,7 @@ const page = (p: Pages) => ({
 })
 
 export const TimebackTextCapture = den.root("TimebackTextCapture", {
-	entry: den.commanded(den.byApp, den.given),
+	entry: den.commanded(den.by(TextWriter), den.given),
 	input: requested,
 	start: (input) => [
 		den.each(input.names, (p) => ApplyNames.of(page(p))),

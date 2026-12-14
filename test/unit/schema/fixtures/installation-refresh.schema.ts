@@ -82,6 +82,7 @@ const step = {
 	error: den.never,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	uses: [AnalyticsPause],
 	retry: den.untilSettled,
 	waits: den.untilSettled,

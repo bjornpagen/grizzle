@@ -20,7 +20,7 @@ import type {
 	Program,
 	QueryProgram
 } from "#schema/program.ts"
-import type { ReadLayer } from "#schema/query.ts"
+import type { ReadLayer, RelationParamType } from "#schema/query.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type Decl,
@@ -406,11 +406,6 @@ export type Args<A extends Specs> = [keyof A] extends [never]
 	? Readonly<Record<string, never>>
 	: { readonly [K in keyof A & string]: ArgOf<A[K]> }
 
-/** The arguments of a query's parameters: a term of each scalar parameter's type (a relation parameter takes none). */
-export type ParamArgs<P extends ParamSpecs> = {
-	readonly [K in keyof P & string]: P[K] extends FieldType<infer T> ? Expr<T, never> : never
-}
-
 const argumentsOf = (
 	args: Readonly<Record<string, Expr<Ty, never>>>,
 	span: SourceSpan,
@@ -462,37 +457,130 @@ export const dueAfter = (millis: number): DueOf => {
 export const dueAt = (at: Attr<Timestamp, string, "input">): DueOf =>
 	reading(at.origins, [], () => ({ kind: "at", attribute: at.attribute }))
 
+/** Each attribute's type of a heading. */
+type TysOfHeading<H extends Heading> = { readonly [K in keyof H]: H[K]["ty"] }
+
+/** Each attribute's type of a row of terms. */
+type TysOfRow<R> = { readonly [K in keyof R]: R[K] extends Expr<infer T, never> ? T : never }
+
+/**
+ * A read's relation parameter bound to rows: one row per element of a sequence attribute of the task's input, each
+ * attribute a term over the element. `row` is invariant in `Tys`, so a parameter takes rows of exactly its heading's
+ * attributes, each of its type: one missing, one more, or one of another type does not typecheck.
+ */
+export interface RowsOf<Tys> {
+	readonly row: (tys: Tys) => Tys
+	readonly rows: Reading<{ readonly sequence: string; readonly tuple: D.NonEmpty<D.Argument> }>
+}
+
+/** The rows of a sequence attribute of the task's input, each its element mapped by `row` to a tuple of terms. */
+export const rowsOf = <
+	S extends SequenceOf<Ty> | SequenceOfTuples<Attributes>,
+	const R extends Readonly<Record<string, Expr<Ty, never>>>
+>(
+	sequence: Whole<S, string, "input">,
+	row: (element: ElementOf<S>) => R
+): RowsOf<TysOfRow<R>> => {
+	const span = here()
+	const own = {}
+	const spec: SequenceOf<Ty> | SequenceOfTuples<Attributes> = sequence.spec
+	const element: unknown =
+		spec.kind === "sequence"
+			? attrOf(spec.ty, { kind: "element" }, "element", "element", own)
+			: leavesOf(
+					spec.attributes,
+					"element",
+					(attribute) => ({ kind: "elementAttribute", attribute }),
+					own
+				)
+	const tuple = row(element as ElementOf<S>)
+	const args = argumentsOf(tuple, span, `the rows of ${sequence.attribute}`)
+	return {
+		row: (tys) => tys,
+		rows: reading(
+			[...sequence.origins, ...without(args.reads, own)],
+			[
+				...args.refusals,
+				...refusedWhen(
+					Object.keys(tuple).length === 0,
+					"GZ0101",
+					span,
+					"a row binds at least one attribute"
+				)
+			],
+			(l) => {
+				const [first, ...rest] = args.lower(l)
+				return {
+					sequence: sequence.attribute,
+					tuple:
+						first === undefined ? [{ name: "refused", value: { kind: "value" } }] : [first, ...rest]
+				}
+			}
+		)
+	}
+}
+
+/**
+ * The bindings of a read's query: a term of each scalar parameter's type, and for each relation parameter rows of
+ * exactly its heading (`rowsOf`).
+ */
+export type ReadArgs<P extends ParamSpecs> = {
+	readonly [K in keyof P & string]: P[K] extends RelationParamType<infer H>
+		? RowsOf<TysOfHeading<H>>
+		: P[K] extends FieldType<infer T>
+			? Expr<T, never>
+			: never
+}
+
+/** Rows of any heading, as `read` lowers them: their tuples, whatever the parameter. */
+type AnyRows = Pick<RowsOf<never>, "rows">
+
+const isRows = (v: Expr<Ty, never> | AnyRows): v is AnyRows => "rows" in v
+
 /** A declared read of a task: a query, each of its parameters bound from the task's input. */
 export const read = <P extends ParamSpecs>(
 	name: string,
 	query: QueryProgram<P>,
-	bind: ParamArgs<P>
+	bind: ReadArgs<P>
 ): Reading<D.FlowRead> => {
-	const args = argumentsOf(bind, here(), `read ${name}`)
-	return reading(args.reads, args.refusals, (l) => ({
-		name,
-		query: l.ref(query),
-		bind: args.lower(l)
-	}))
+	// ReadArgs<P> maps each parameter to a term or rows, which TypeScript cannot read back from the deferred mapped type.
+	const entries = Object.entries(bind as Readonly<Record<string, Expr<Ty, never> | AnyRows>>)
+	const scalars = Object.fromEntries(
+		entries.flatMap(([k, v]) => (isRows(v) ? [] : [[k, v] as const]))
+	)
+	const rows = entries.flatMap(([k, v]) => (isRows(v) ? [[k, v.rows] as const] : []))
+	const args = argumentsOf(scalars, here(), `read ${name}`)
+	return reading(
+		[...args.reads, ...rows.flatMap(([, r]) => r.reads)],
+		[...args.refusals, ...rows.flatMap(([, r]) => r.refusals)],
+		(l) => ({
+			name,
+			query: l.ref(query),
+			bind: args.lower(l),
+			rows: rows.map(([param, r]) => ({ param, ...r.lower(l) }))
+		})
+	)
 }
-
 /** The flat input attributes binding a relation's key attributes, each of the key attribute's type. */
 export type KeyBinding<H extends Heading, M> = {
 	readonly [K in keyof M]: K extends keyof H ? Attr<H[K]["ty"], string, "input"> : never
 }
 
-/** A fact a task awaits: a relation's tuple at a key, each key attribute a flat attribute of the task's input. */
-export const awaits = <H extends Heading, const M extends KeyBinding<H, M>>(
+/**
+ * A relation's tuple at a key, each key attribute a flat attribute of the task's input: a fact a task awaits (its
+ * `awaits`), or a fact its founding states (its `founded`).
+ */
+export const keyed = <H extends Heading, const M extends KeyBinding<H, M>>(
 	relation: Decl & { readonly heading: H },
 	key: M
-): Reading<D.Await> => {
+): Reading<D.KeyedRow> => {
 	const span = here()
 	const entries: ReadonlyArray<readonly [string, Attr<Ty, string, "input">]> = Object.entries(key)
 	const ne = nonEmptyOf(entries)
 	if (ne.kind === "empty") {
 		return reading(
 			[],
-			refusedWhen(true, "GZ0101", span, "an await binds at least one key attribute"),
+			refusedWhen(true, "GZ0101", span, "a keyed row binds at least one key attribute"),
 			() => ({ relation: "refused", key: [{ attribute: "refused", value: { kind: "value" } }] })
 		)
 	}
@@ -765,7 +853,9 @@ export interface TaskDeclaration<I extends Specs, O extends Specs> {
 	readonly output: Payload<O>
 	readonly error: ErrorOf
 	readonly reads: (input: Handles<I, "input">) => ReadonlyArray<Reading<D.FlowRead>>
-	readonly awaits: (input: Handles<I, "input">) => ReadonlyArray<Reading<D.Await>>
+	readonly awaits: (input: Handles<I, "input">) => ReadonlyArray<Reading<D.KeyedRow>>
+	/** The facts the task's founding states: each a keyed row of an app relation the request writes with the task. */
+	readonly founded: (input: Handles<I, "input">) => ReadonlyArray<Reading<D.KeyedRow>>
 	readonly uses: ReadonlyArray<Usable>
 	readonly retry: D.Again
 	readonly waits: D.Again
@@ -785,6 +875,7 @@ export const task = <const N extends string, I extends Specs, O extends Specs>(
 	const input = handlesOf(t.input.attributes, "input", own)
 	const reads = t.reads(input)
 	const awaited = t.awaits(input)
+	const founded = t.founded(input)
 	const due = t.due(input)
 	return {
 		name,
@@ -798,9 +889,10 @@ export const task = <const N extends string, I extends Specs, O extends Specs>(
 				...t.error.refusals,
 				...all(reads),
 				...all(awaited),
+				...all(founded),
 				...due.refusals,
 				...t.commit.refusals,
-				...ownReads([...reads, ...awaited, due], [own], span, `task ${name}`)
+				...ownReads([...reads, ...awaited, ...founded, due], [own], span, `task ${name}`)
 			],
 			(l) =>
 				l.spanned(
@@ -811,6 +903,7 @@ export const task = <const N extends string, I extends Specs, O extends Specs>(
 						error: t.error.lower(l),
 						reads: reads.map((r) => r.lower(l)),
 						awaits: awaited.map((a) => a.lower(l)),
+						founded: founded.map((a) => a.lower(l)),
 						uses: t.uses.map((u) => u.name),
 						retry: t.retry,
 						waits: t.waits,
@@ -968,14 +1061,16 @@ export const derivedFrom = <const K extends Attributes>(
 	source: derivedSource(key, query, here())
 })
 
-/** Who commands a root. */
+/** Who may request a root: its requesters, each a principal of the flow's layer, granted the root's request program. */
 export interface Commander {
 	readonly trigger: D.Trigger
 }
-export const byOperator: Commander = { trigger: { kind: "operator" } }
-export const byApp: Commander = { trigger: { kind: "app" } }
+export const by = (...requesters: readonly [Principal, ...Array<Principal>]): Commander => {
+	const [first, ...rest] = requesters
+	return { trigger: { kind: "commanded", requesters: [first.name, ...rest.map((p) => p.name)] } }
+}
 
-/** A root its operator or its app commands. */
+/** A root its requesters command. */
 export const commanded = <K extends Given | Attributes>(
 	by: Commander,
 	source: SourceOf<K>

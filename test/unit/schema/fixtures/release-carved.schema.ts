@@ -49,6 +49,7 @@ export const Load = den.task("Load", {
 	error: den.never,
 	reads: () => [],
 	awaits: () => [],
+	founded: () => [],
 	uses: [],
 	retry: den.untilSettled,
 	waits: den.untilSettled,
@@ -57,7 +58,7 @@ export const Load = den.task("Load", {
 })
 
 export const Release = den.root("Release", {
-	entry: den.commanded(den.byApp, den.given),
+	entry: den.commanded(den.by(StandardsLoader), den.given),
 	input: release,
 	start: (input) => [Load.of({ release: input.release })],
 	finish: {

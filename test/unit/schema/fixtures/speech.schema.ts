@@ -10,10 +10,8 @@
  * - Check's verdict holds `Unvoiced` (missing, its batch refused) beside `Ready` (missing, admitted), so `Ready`
  *   spawns a Speak by arm alone, where v1 tested `verdict._tag === "Ready" && sentence.admitted`;
  * - a sentence's digest is `g.sha256Of(script)` in the projection, where v1's read computed `textOf(script)` in the host.
- *
- * Not yet expressible (den's lowering, or the projection language): Plan's read of every recorded sentence of its batch
- * binds a relation parameter from its input's sequence (v1 `recorded.asked`), which a read's scalar binding cannot; the
- * port reads nothing at Plan and leaves the credit estimate to Check's reads.
+ * - Plan reads every recorded sentence of its batch through a relation parameter bound to its input's scripts
+ *   (`den.rowsOf`), each by its digest (v1 `recorded.asked`).
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
@@ -47,6 +45,18 @@ export const recordedAs = g
 			.project({ recording: s.recording })
 	})
 
+/** The recordings among a batch's sentences, each by its digest: Plan's read. */
+export const recordedAmong = g
+	.query("recordedAmong", Spoken)
+	.params({ asked: g.relationParam({ text: g.sha256 }) })
+	.rule((r, p) => {
+		const { a, s } = r.vars({ a: p.asked, s: SpokenText })
+		return r
+			.atom(p.asked, { text: a.text })
+			.atom(SpokenText, { text: a.text, recording: s.recording })
+			.project({ text: a.text, recording: s.recording })
+	})
+
 /** The spoken text a Speak recorded, inserted beside its result. */
 export const spokenOf = g.updateProgram(
 	"spokenOf",
@@ -64,7 +74,7 @@ export const SpeechVoicer = g.principal(
 	"speechVoicer",
 	Spoken,
 	[],
-	[recordedAs],
+	[recordedAs, recordedAmong],
 	[spokenOf],
 	[],
 	[]
@@ -86,6 +96,7 @@ const Reason = den.values("unreachable", "status", "bytes", "container")
 const voicing = {
 	error: den.never,
 	awaits: () => [],
+	founded: () => [],
 	waits: den.untilSettled,
 	due: () => den.dueWhenSpawned,
 	uses: []
@@ -101,7 +112,11 @@ export const Plan = den.task("Plan", {
 		counter,
 		decision: den.tagged({ Admitted: {}, Refused: { needed: g.float8, remaining: g.float8 } })
 	}),
-	reads: () => [],
+	reads: (input) => [
+		den.read("recorded", recordedAmong, {
+			asked: den.rowsOf(input.scripts, (script) => ({ text: g.sha256Of(script) }))
+		})
+	],
 	retry: den.untilSettled,
 	commit: den.commitsNothing,
 	...voicing
@@ -142,6 +157,7 @@ export const Speak = den.task("Speak", {
 	error: den.never,
 	reads: (input) => [den.read("recorded", recordedAs, { text: g.sha256Of(input.script) })],
 	awaits: () => [],
+	founded: () => [],
 	uses: [ElevenLabsSeats],
 	retry: den.once,
 	waits: den.untilSettled,
@@ -198,7 +214,7 @@ export const Spoken_ = den.edge("Spoken", Speak, ReadBack, (input, output) => [
 
 /** A batch, requested by its operator: one at a time, every other batch waiting in den's seat queue. */
 export const Batch = den.root("Batch", {
-	entry: den.commanded(den.byOperator, den.given),
+	entry: den.commanded(den.by(SpeechVoicer), den.given),
 	input: den.payload({ cause: den.flat(g.str.any), scripts: den.sequenceOf(g.str.any) }),
 	start: (input) => [Plan.of({ cause: input.cause, scripts: input.scripts })],
 	finish: {
