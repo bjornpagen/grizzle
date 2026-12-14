@@ -675,7 +675,8 @@ export const anInstantIsAStampOnItsUnitsClock = property.exhaust(
 					unit === "unit"
 						? `[{"kind":"unit","name":"U","heading":[{"field":"k","type":{"kind":"pg","type":"int8"}}],"sealed":false,"borrows":"bulk"}]`
 						: "[]"
-				const dump = `{"roots":["L"],"logins":[],"layers":[{"name":"L","bases":[],"statements":${statements},"relations":[{"kind":"relation","name":"R","fields":{"k":${caller},"at":${instant}},"primaryKey":["k","at"]}]}]}`
+				const program = `{"kind":"changeSet","changeSet":{"strata":[{"members":[{"op":"insert","relation":"R","member":{"kind":"array","slot":"s"}}]}],"reads":[],"bindings":[],"boundRows":{}}}`
+				const dump = `{"roots":["L"],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":["R"],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${program}}}}]}],"layers":[{"name":"L","bases":[],"statements":${statements},"relations":[{"kind":"relation","name":"R","fields":{"k":${caller},"at":${instant}},"primaryKey":["k","at"]}]}]}`
 				const imported = importDesc(
 					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
 				)
@@ -708,6 +709,15 @@ export const anInstantIsAStampOnItsUnitsClock = property.exhaust(
 					],
 					"at is a stamp, on its unit's clock or its own"
 				)
+				assert.deepEqual(
+					Arr.flatMap(imported.input.description.schemas[0].updatePrograms, (u) =>
+						Arr.flatMap(u.params, (param) =>
+							param.type.kind === "relation" ? Arr.map(param.type.heading, (h) => h.name) : []
+						)
+					),
+					["k"],
+					"the caller's rows of R leave its stamp out, which the insert stamps"
+				)
 			}),
 		show: (unit) => unit,
 		oracle: {
@@ -724,10 +734,15 @@ export const anInstantIsAStampOnItsUnitsClock = property.exhaust(
 				why: "A v1 clock stamp is written by its caller, so nothing serializes it per key and DocumentChange's reads see stamps its callers made up."
 			},
 			{
+				file: "packages/oracle/src/import/logins.ts",
+				original: "\t\t\t\t\t\t\t\t\t\t\t\tengineFilled.has(attribute)",
+				replacement: "\t\t\t\t\t\t\t\t\t\t\t\tengineFilled.size < 0",
+				why: "A caller's rows of a stamped relation state its stamp, which the engine refuses as no caller's to give (GZ0202), so QTI's loadWrite of DocumentChange does not check."
+			},
+			{
 				file: "packages/oracle/src/import/desc.ts",
-				original:
-					'\t\t? { kind: "group", lockGroup: group.value.value.name }\n\t\t: { kind: "own" }',
-				replacement: '\t\t? { kind: "own" }\n\t\t: { kind: "own" }',
+				original: '? { kind: "group", lockGroup: unit.value.name }',
+				replacement: '? { kind: "own" }',
 				why: "A stamped relation under a unit takes its own clock, so its stamps no longer follow the unit's writes in commit order (DocumentChange under TimebackKey)."
 			}
 		]

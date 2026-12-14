@@ -29,7 +29,7 @@ import {
 	type Writing
 } from "@bjornpagen/grizzle-schema/desc"
 import { compareCodePoints } from "@bjornpagen/grizzle-schema/wire"
-import { Array as Arr, Option, Order, Record, String as Str } from "effect"
+import { Array as Arr, Option, Order, Record, Result, String as Str } from "effect"
 import {
 	canonicalText,
 	type Clock,
@@ -117,18 +117,6 @@ const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
  * any it holds wrong, so a stored state is the one v1 would hold; recorded as an approximation, since who computes the
  * positions moved.
  */
-/**
- * An insert-only relation's clock: a stamped relation whose key leads with a unit's key is stamped on that unit's
- * clock, as v1 serialized its stamps by the unit; every other is its own.
- */
-const clockOf = (
-	attributes: ReadonlyArray<BaseAttribute>,
-	group: Option.Option<Built<LockGroup>>
-): WriteClock =>
-	Option.isSome(group) && Arr.some(attributes, (a) => a.writing.kind === "stamp")
-		? { kind: "group", lockGroup: group.value.value.name }
-		: { kind: "own" }
-
 const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
 	switch (kindOf(writing)) {
 		case "caller":
@@ -859,6 +847,7 @@ export const importDesc = (shared: Json): Imported => {
 	const approximations: Array<Gap> = []
 	const named: Named = { refinements: new Map(), sums: new Map() }
 	const headings: Headings = new Map()
+	const filled = new Map<string, ReadonlySet<string>>()
 	const layers = listAt(dump, "layers")
 	const root = Option.getOrElse(Arr.head(textsAt(dump, "roots")), () => "")
 	const top: Gather = { declaration: "the description", gaps, approximations }
@@ -1013,6 +1002,14 @@ export const importDesc = (shared: Json): Imported => {
 					continue
 				}
 				headings.set(name, new Map(Arr.map(sorted, (a) => [a.name, a.type] as const)))
+				filled.set(
+					name,
+					new Set(
+						Arr.filterMap(sorted, (a) =>
+							a.writing.kind === "caller" ? Result.failVoid : Result.succeed(a.name)
+						)
+					)
+				)
 				built.push({
 					declaration: g.declaration,
 					value: {
@@ -1023,7 +1020,16 @@ export const importDesc = (shared: Json): Imported => {
 							writeMode:
 								mutable.has(name) && Option.isSome(group)
 									? { kind: "mutable", lockGroup: group.value.value.name }
-									: { kind: "insertOnly", clock: clockOf(attributes, group) },
+									: {
+											kind: "insertOnly",
+											clock: Option.match(group, {
+												onNone: (): WriteClock => ({ kind: "own" }),
+												onSome: (unit): WriteClock =>
+													Arr.some(attributes, (a) => a.writing.kind === "stamp")
+														? { kind: "group", lockGroup: unit.value.name }
+														: { kind: "own" }
+											})
+										},
 							attributes: sorted
 						}
 					},
@@ -1217,6 +1223,7 @@ export const importDesc = (shared: Json): Imported => {
 			top,
 			named,
 			headings,
+			filled,
 			enumerated: new Set(
 				Arr.flatMap(Arr.fromIterable(enumerations.values()), (built) =>
 					Arr.map(built, (e) => e.value.name)

@@ -13,7 +13,7 @@ import type {
 	Type,
 	UpdateProgram
 } from "@bjornpagen/grizzle-schema/desc"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, Result } from "effect"
 import { type Clock, canonicalText, type Named, typeOf } from "#oracle/import/expr.ts"
 import {
 	approximate,
@@ -53,6 +53,11 @@ interface SchemaImport {
 	readonly top: Gather
 	readonly named: Named
 	readonly headings: Headings
+	/**
+	 * Each base relation's attributes the engine fills, never its caller (a stamp, a computed attribute, a position,
+	 * transaction time): a caller's rows of the relation leave each out, as v1's host rows leave out every instant.
+	 */
+	readonly filled: ReadonlyMap<string, ReadonlySet<string>>
 	/** The v1 relations of kind "closed", each an enumerated type in v2, whose labels every reader's client holds. */
 	readonly enumerated: ReadonlySet<string>
 	/** The headings key of a relation parameter. */
@@ -605,12 +610,13 @@ export const importLogins = (
 											)
 											continue
 										}
-										const attributes = Arr.map(
+										const engineFilled = schema.filled.get(relation) ?? new Set<string>()
+										const attributes = Arr.filterMap(
 											Arr.fromIterable(headings.get(relation) ?? []),
-											([attribute, type]) => ({
-												name: attribute,
-												type
-											})
+											([attribute, type]) =>
+												engineFilled.has(attribute)
+													? Result.failVoid
+													: Result.succeed({ name: attribute, type })
 										)
 										if (!Arr.isReadonlyArrayNonEmpty(attributes)) {
 											gap(pg, `a change of ${relation}, a relation of no known heading`)
