@@ -42,7 +42,6 @@ import Grizzle.Check.Schema.Predecessor
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.Derived
 import Grizzle.Check.Schema.TupleConstraint
-import Grizzle.Check.Schema.Refinement
 
 %default total
 
@@ -272,6 +271,8 @@ record RelEntry (hd : Header) where
   stored : Heading
   cols : Cols hd (Arity heading) stored (attributes heading)
   inhabited : NonEmpty (Fin (Arity heading))
+  ||| Its columns in the order its description writes them, the order its table's columns are created in.
+  written : NonEmpty (Fin (Arity heading))
   primary : NonEmpty (Fin (Arity heading))
   ||| The declared keys, each with the index that enforces it (Keys.enforcersOf), in declaration order.
   declared : List (Keyed (Fin (Arity heading)) (Fin hd.counts.nConstraints), Enforcer (Fin hd.counts.nConstraints))
@@ -604,6 +605,12 @@ export
 columns : (r : Decl s DeclRelation) -> NonEmpty (Column s r)
 columns r = columnsFrom r (relEntry r).inhabited
 
+||| A relation's columns in the order its description writes them: the order its table's columns are created in, so
+||| generated DDL keeps the author's column order (the heading's own order is by name).
+export
+writtenColumns : (r : Decl s DeclRelation) -> NonEmpty (Column s r)
+writtenColumns r = columnsFrom r (relEntry r).written
+
 ||| A relation's column by name.
 export
 column : (r : Decl s DeclRelation) -> String -> Lookup (Column s r)
@@ -740,6 +747,19 @@ record ResolvedInclusion (s : CheckedSchema) where
   rawPairs : NonEmpty (Fin (Arity (relEntry child).heading), Fin (Arity (relEntry parent).heading))
   target : TargetKey (neToList (relEntry parent).primary) (keyeds (relEntry parent)) (parentSlots rawPairs)
   enforcement : RawEnforcement (neToList (relEntry parent).primary) (relUniques parent) (parentSlots rawPairs)
+
+||| What deleting a referenced parent row does to the rows referencing it: refused while they reference it
+||| (RestrictChildren; PostgreSQL's NO ACTION, checked at the statement's end), or deleted with it (CascadeChildren; ON
+||| DELETE CASCADE). The check decides it for each native inclusion.
+public export
+data InclusionAction = RestrictChildren | CascadeChildren
+
+||| A native inclusion's delete action, as the check decided it: no declaration of the description states a cascade,
+||| so every native inclusion restricts its children, exactly as next's check decides (RestrictChildren at every
+||| native inclusion); a cascade arrives with the declaration that states one.
+export
+nativeAction : ResolvedInclusion s -> InclusionAction
+nativeAction _ = RestrictChildren
 
 ||| An inclusion dependency: native or set-wise.
 public export
@@ -1254,12 +1274,14 @@ typeOf sc p (TypeSet n) = mapOutcome (\d => plainTyped (TySet (MkQualName d.dLay
 --------------------------------------------------------------------------------
 
 -- A scalar whose `=` is value identity: not a float, whose `=` holds -0 equal to 0 and so loses a value grizzle keeps.
+public export
 scalarIdentity : ScalarKind -> Bool
 scalarIdentity ScalarFloat4 = False
 scalarIdentity ScalarFloat8 = False
 scalarIdentity _ = True
 
 -- Whether a type's `=` is its btree equality and value identity, a refinement type by its base.
+public export
 baseIdentity : TypeDesc -> Bool
 baseIdentity (TypeScalar k) = scalarIdentity k
 baseIdentity (TypeNumeric _) = True
@@ -1272,6 +1294,14 @@ baseIdentity (TypeBytea _ _) = True
 baseIdentity (TypeSearch _) = False
 baseIdentity (TypeSum _) = False
 baseIdentity (TypeSet _) = False
+
+||| Whether a type's `=` is value identity, a refinement type by its base's.
+public export
+equalityIsIdentity : List RefinementDesc -> TypeDesc -> Bool
+equalityIsIdentity rs (TypeRefinement n) = case refinementNamed n.text rs of
+  Found r => baseIdentity r.base
+  Missing => False
+equalityIsIdentity _ t = baseIdentity t
 
 mutual
   typeEq : TypeDesc -> TypeDesc -> Bool
@@ -1475,6 +1505,7 @@ record RelDraft (h : Header) where
   stored : Heading
   cols : Cols h (Arity heading) stored (attributes heading)
   inhabited : NonEmpty (Fin (Arity heading))
+  written : NonEmpty (Fin (Arity heading))
   primary : NonEmpty (Fin (Arity heading))
   definition : RawDefinition h.counts (Arity heading)
 
@@ -1646,7 +1677,8 @@ checkRelation h cx (MkLayered layer p r) =
                           Found (_, t) => Done (t, RMaintained)
                           Missing => ice ("no attribute " ++ attributeName at ++ " of " ++ rel.name))) (\cols =>
                andThen (inhabitedOf hdg) (\inh =>
-               mapOutcome (\primary => MkRelDraft hdg hdg cols inh primary (RDerived dr)) (slotsOfNames hdg (neMap (.text) r.key))))))
+               andThen (slotsOfNames hdg (neMap (\a => a.name.text) hd)) (\written =>
+               mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary (RDerived dr)) (slotsOfNames hdg (neMap (.text) r.key)))))))
     DefinitionBase mode attrs =>
       let as = neToList attrs
           typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type) (indexed as)
@@ -1682,8 +1714,9 @@ checkRelation h cx (MkLayered layer p r) =
                       (x :: xs) => Refused (MkNonEmpty x (xs ++ groupRefusals))
                       [] => andThen (withRefusals cols groupRefusals) (\cs =>
                                andThen (inhabitedOf hdg) (\inh =>
+                               andThen (slotsOfNames hdg (neMap (\a => a.name.text) attrs)) (\written =>
                                andThen (slotsOfNames hdg (neMap (.text) r.key)) (\primary =>
-                               mapOutcome (MkRelDraft hdg st cs inh primary) (definitionOf hdg primary mode)))))))
+                               mapOutcome (MkRelDraft hdg st cs inh written primary) (definitionOf hdg primary mode))))))))
   where
     inhabitedOf : (hd : Heading) -> Outcome (NonEmpty (Fin (Arity hd)))
     inhabitedOf hd = case slotsOf (attributes hd) of
@@ -2117,7 +2150,7 @@ namedOf xs nm = map (\x => MkNamed (MkQualName x.lLayer (nm x.lDesc).text) x.lPa
 -- The relations as one vector over the header, each with its declared keys.
 relationsOf : (h : Header) -> List (DecidedAt h) -> List (String, RelDraft h) -> Outcome (Vect h.counts.nRelations (RelEntry h))
 relationsOf h decided drafts =
-  andThen (outcomes (map (\(n, d) => mapOutcome (\ks => MkRelEntry d.heading d.stored d.cols d.inhabited d.primary ks d.definition)
+  andThen (outcomes (map (\(n, d) => mapOutcome (\ks => MkRelEntry d.heading d.stored d.cols d.inhabited d.written d.primary ks d.definition)
                                                  (declaredOf h decided n d)) drafts))
           (vectOfLength h.counts.nRelations)
 
@@ -2208,7 +2241,7 @@ checkSchema input =
       refinementEntries = map (refinementOf sc) lRefs
       predicates = map (\r => case r.lDesc.check of
                      CheckNone => Done ()
-                     CheckPredicate e => verdictOutcome (mapV (checkRefinementPredicate (MkQualName r.lLayer r.lDesc.name.text) r.lDesc (r.lPath ++ [AtKey "check"]) e))) lRefs
+                     CheckPredicate _ => predicateRefused (r.lPath ++ [AtKey "check"])) lRefs
       sums = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a sum type")) []))) lSums
       claims = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a claims declaration")) []))) lClaims
       groups = map (lockGroupOf sc) lGroups
@@ -2254,6 +2287,12 @@ checkSchema input =
                                 (map (.lDesc) lClaims) ps ls ex) (\s =>
                 mapOutcome (\a => (s ** a)) (admissionOf s lQueries lUpdates lEndpoints lFns policies)))))))))))
   where
+    -- A refinement's predicate is refused NotImplemented at its check node, as next refuses it, until the catalogue
+    -- stores the typed predicate (Check.Schema.Refinement decides it) and the DDL emits its CHECK: admitting it before
+    -- then would drop the domain's constraint.
+    predicateRefused : JsonPath -> Outcome ()
+    predicateRefused at = Refused (MkNonEmpty (refuseAt at (NotImplemented "a refinement type's predicate")) [])
+
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()
     mapV (Declined rs) = Declined rs
