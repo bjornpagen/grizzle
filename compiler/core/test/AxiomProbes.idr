@@ -22,6 +22,7 @@ sqlStateCode InsufficientPrivilege = "42501"
 sqlStateCode UniqueViolation = "23505"
 sqlStateCode ExclusionViolation = "23P01"
 sqlStateCode CheckViolation = "23514"
+sqlStateCode NumericValueOutOfRange = "22003"
 sqlStateCode ProbeRaised = "GZ001"
 
 ||| The condition a SQLSTATE names.
@@ -36,6 +37,7 @@ sqlStateOf "42501" = Found InsufficientPrivilege
 sqlStateOf "23505" = Found UniqueViolation
 sqlStateOf "23P01" = Found ExclusionViolation
 sqlStateOf "23514" = Found CheckViolation
+sqlStateOf "22003" = Found NumericValueOutOfRange
 sqlStateOf "GZ001" = Found ProbeRaised
 sqlStateOf _ = Missing
 
@@ -51,6 +53,7 @@ sqlStateRoundTrip InsufficientPrivilege = Refl
 sqlStateRoundTrip UniqueViolation = Refl
 sqlStateRoundTrip ExclusionViolation = Refl
 sqlStateRoundTrip CheckViolation = Refl
+sqlStateRoundTrip NumericValueOutOfRange = Refl
 sqlStateRoundTrip ProbeRaised = Refl
 
 ||| A value as PostgreSQL's text output prints it.

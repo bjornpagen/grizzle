@@ -170,6 +170,25 @@ public export
 pgNumericMaxPrecision : Bits32
 pgNumericMaxPrecision = 1000
 
+||| The scale bounds of `numeric(p, s)` (NUMERIC_MIN_SCALE, NUMERIC_MAX_SCALE).
+public export
+pgNumericMinScale : Int32
+pgNumericMinScale = -1000
+
+public export
+pgNumericMaxScale : Int32
+pgNumericMaxScale = 1000
+
+||| The most display scale a numeric division answers (NUMERIC_MAX_DISPLAY_SCALE), and the significant digits it keeps
+||| at least (NUMERIC_MIN_SIG_DIGITS).
+public export
+pgNumericMaxDisplayScale : Int32
+pgNumericMaxDisplayScale = 1000
+
+public export
+pgNumericMinSigDigits : Int32
+pgNumericMinSigDigits = 16
+
 ||| The identifier keeps fewer bytes than NAMEDATALEN, by the one terminating byte.
 export
 0 identifierBelowNameDataLen : (Grizzle.PgAxiom.pgMaxIdentifierBytes < Grizzle.PgAxiom.pgNameDataLen) = True
@@ -276,11 +295,17 @@ data PgAxiomId : Type where
   ||| copies, and one more fails with 2201B; a chain of copies matching the empty string fails with 2201B past the
   ||| measured edges (374 of (?:a?), 311 of (?:a*)), each on the gate's cluster and its preloaded libraries.
   AxAreCompileLimits : PgAxiomId
+  ||| numeric(p, s) holds a value at display scale max(s, 0): it rounds a longer fraction half away from zero and refuses
+  ||| (22003) a value of 10^(p - s) or more in magnitude and an infinity; and on numerics + and - answer the larger
+  ||| display scale of their operands (add_var), * the sum of the two (mul_var, exact up to NUMERIC_DSCALE_MAX), unary
+  ||| - and abs and % keep it, ceil, floor and sign answer display scale 0, and / answers at least the larger and at most
+  ||| NUMERIC_MAX_DISPLAY_SCALE, decided by the operands' values (select_div_scale).
+  AxNumericResultScale : PgAxiomId
 
 ||| How many assumptions there are.
 public export
 pgAxiomCount : Nat
-pgAxiomCount = 35
+pgAxiomCount = 36
 
 ||| Each assumption's position in `allPgAxioms`.
 public export
@@ -320,6 +345,7 @@ pgAxiomIndex AxCanonicalLockBytes = 31
 pgAxiomIndex AxPartialIndexPredicate = 32
 pgAxiomIndex AxCheckPerRow = 33
 pgAxiomIndex AxAreCompileLimits = 34
+pgAxiomIndex AxNumericResultScale = 35
 
 ||| Every assumption, in index order.
 public export
@@ -332,7 +358,7 @@ allPgAxioms =
   , AxLockStatementOrder, AxFkImplicitLockMode, AxRlsSemantics, AxLeakproofCatalog, AxCompositeArrayText
   , AxRoleSettingsSurviveReset, AxPolicyBarrierOrder, AxDdlLockTable, AxSha256CollisionResistant
   , AxUniqueKey, AxExclusionArbitration, AxCanonicalLockBytes, AxPartialIndexPredicate
-  , AxCheckPerRow, AxAreCompileLimits
+  , AxCheckPerRow, AxAreCompileLimits, AxNumericResultScale
   ]
 
 export
@@ -383,6 +409,7 @@ allPgAxiomsAtIndex AxCanonicalLockBytes = Refl
 allPgAxiomsAtIndex AxPartialIndexPredicate = Refl
 allPgAxiomsAtIndex AxCheckPerRow = Refl
 allPgAxiomsAtIndex AxAreCompileLimits = Refl
+allPgAxiomsAtIndex AxNumericResultScale = Refl
 
 export
 0 pgAxiomIndexAtAll : all (\i => pgAxiomIndex (index i Grizzle.PgAxiom.allPgAxioms) == i) (Data.Vect.allFins Grizzle.PgAxiom.pgAxiomCount) = True
@@ -434,6 +461,7 @@ data PgSqlState : Type where
   UniqueViolation : PgSqlState
   ExclusionViolation : PgSqlState
   CheckViolation : PgSqlState
+  NumericValueOutOfRange : PgSqlState
   ProbeRaised : PgSqlState
 
 ||| The top node of a plan EXPLAIN prints, of a probe's own table and index.
@@ -920,6 +948,33 @@ axiomTest AxCheckPerRow = Probed
         ["CREATE TABLE t (a int4 NOT NULL, b int4 NOT NULL, CONSTRAINT c CHECK (b > a))", "INSERT INTO t VALUES (1, 2)", "UPDATE t SET b = b + 1"]
         "SELECT a::text || ',' || b::text FROM t"
         (ValueText "1,3")
+    ]))
+axiomTest AxNumericResultScale = Probed
+  "src/backend/utils/adt/numeric.c apply_typmod, add_var, sub_var, mul_var, mod_var, numeric_sign, numeric_ceil, numeric_floor, select_div_scale"
+  (AllProbes (MkNonEmpty
+    (LimitProbe []
+      "SELECT 9999999999.99::numeric(12, 2)"
+      "SELECT 10000000000::numeric(12, 2)"
+      NumericValueOutOfRange)
+    [ ErrorProbe [] "SELECT 'Infinity'::numeric(12, 2)" NumericValueOutOfRange
+    , ResultProbe []
+        "SELECT 1.005::numeric(12, 2)::text || ' ' || 250::numeric(5, -2)::text || ' ' || scale(250::numeric(5, -2))"
+        (ValueText "1.01 300 0")
+    , ResultProbe []
+        ("SELECT scale(a + b) = 3 AND scale(a - b) = 3 AND scale(a * b) = 5 AND scale(-a) = 2 AND scale(abs(a)) = 2"
+         ++ " AND scale(b % a) = 3 AND scale(ceil(a)) = 0 AND scale(floor(a)) = 0 AND scale(sign(a)) = 0"
+         ++ " AND scale(c * c) = 0 AND (c * c)::text = '250000'"
+         ++ " FROM (SELECT 99.99::numeric(4, 2) AS a, 2.125::numeric(12, 3) AS b, 500::numeric(5, -2) AS c) AS v")
+        (ValueBool True)
+    , ResultProbe []
+        ("SELECT (a + a)::text = '199.98' AND (a + a)::numeric(5, 2) = a + a AND (a * a)::text = '9998.0001'"
+         ++ " AND (a * a)::numeric(8, 4) = a * a AND floor(-a)::numeric(3, 0) = -100"
+         ++ " FROM (SELECT 99.99::numeric(4, 2) AS a) AS v")
+        (ValueBool True)
+    , ResultProbe []
+        ("SELECT scale(1.00::numeric(3, 2) / 3::numeric(1, 0)) = 20 AND scale(0.0001::numeric(5, 4) / 99999999::numeric(8, 0)) = 28"
+         ++ " AND scale(0.1::numeric / '1e999'::numeric) = " ++ show pgNumericMaxDisplayScale)
+        (ValueBool True)
     ]))
 
 ------------------------------------------------------------------------------

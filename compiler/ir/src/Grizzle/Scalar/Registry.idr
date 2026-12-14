@@ -323,14 +323,56 @@ fnArity (FnAtBase _ _) = 1
 fnArity (FnFramedSha256 args) = length (forget args)
 fnArity (FnShard _ _ args) = length (forget args)
 
-||| The type PostgreSQL answers: numeric arithmetic drops the typmod (no operation keeps a precision and scale), a
-||| natural's difference and negation are int8, money divided by money is float8.
+-- numeric(p, s) where PostgreSQL's typmod bounds hold, else numeric of no typmod.
+public export
+fixedOrAny : (p : Bits32) -> (s : Int32) -> (b : Bool) -> (0 _ : validTypmod p s = b) -> NumericPrecision
+fixedOrAny p s True ok = NumericFixed p s ok
+fixedOrAny _ _ False _ = NumericAny
+
+-- numeric(p, s) of integer precision and scale, where they are within PostgreSQL's bounds (checked before the casts,
+-- so neither wraps), else numeric of no typmod.
+public export
+fixedOf : Integer -> Integer -> NumericPrecision
+fixedOf p s = if 1 <= p && p <= 1000 && -1000 <= s && s <= 1000
+  then let p' = the Bits32 (cast p); s' = the Int32 (cast s) in fixedOrAny p' s' (validTypmod p' s') Refl
+  else NumericAny
+
+||| The numeric an operation answers on numeric(p, s) operands, by numeric.c's own result rules (AxNumericResultScale):
+||| a value of numeric(p, s) has fewer than 10^(p - s) in magnitude and display scale exactly max(s, 0), and
+||| + and - answer the larger display scale (add_var), * the sum of the two (mul_var, exact), - and abs and % keep it,
+||| ceil and floor answer display scale 0. So the result's value is exactly one of numeric(p', s'):
+||| + and -: numeric(p + 1, s) (one integer digit more); *: numeric(2p, 2s); unary -, abs, %, gcd: numeric(p, s);
+||| ceil and floor: numeric(p - s + 1, 0) where s > 0; sign: numeric(1, 0). Division, round and trunc to a scale given as
+||| a value, power and sqrt answer a display scale the operands' values decide (select_div_scale), so numeric of no
+||| typmod; a result past PostgreSQL's typmod bounds (numeric(1001, 0)) is numeric of no typmod too.
+public export
+fixedResult : ArithOp -> Bits32 -> Int32 -> NumericPrecision
+fixedResult op p s =
+  let pi = cast {to = Integer} p
+      si = cast {to = Integer} s in
+  case op of
+    Add => fixedOf (pi + 1) si
+    Sub => fixedOf (pi + 1) si
+    Mul => fixedOf (2 * pi) (2 * si)
+    Neg => fixedOf pi si
+    Abs => fixedOf pi si
+    Mod => fixedOf pi si
+    Gcd => fixedOf pi si
+    Ceil => if si <= 0 then fixedOf pi si else fixedOf (pi - si + 1) 0
+    Floor => if si <= 0 then fixedOf pi si else fixedOf (pi - si + 1) 0
+    Sign => fixedOf 1 0
+    _ => NumericAny
+
+||| The type PostgreSQL answers: numeric arithmetic answers numeric of no typmod, whose values on numeric(p, s)
+||| operands are exactly those of the numeric(p', s') `fixedResult` states; a natural's difference and negation are
+||| int8, money divided by money is float8.
 public export
 arithResult : ArithOp -> ScalarTy -> ScalarTy
 -- truncating division prints `(...)::int8` on every type (Scalar.Sql)
 arithResult Quot _ = TyInt8
 arithResult WidthBucket _ = TyInt4
 arithResult MinScale _ = TyInt4
+arithResult op (TyNumeric (NumericFixed p s _)) = TyNumeric (fixedResult op p s)
 arithResult _ (TyNumeric _) = TyNumeric NumericAny
 arithResult Sub TyNatural = TyInt8
 arithResult Neg TyNatural = TyInt8

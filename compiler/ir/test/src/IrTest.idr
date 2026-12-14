@@ -328,6 +328,26 @@ congruenceChecks =
   , ("numeric addition is congruent", not (observes (FnArith Add (TyNumeric NumericAny))))
   , ("integer division is congruent", not (observes (FnArith Div TyInt8))) ]
 
+-- numeric.c's result rules on numeric(p, s) operands (Scalar.Registry fixedResult, AxNumericResultScale's probes on
+-- PostgreSQL 19 hold the same facts): the result's values are exactly those of the numeric(p', s') it states.
+fixedResultChecks : List (String, Bool)
+fixedResultChecks =
+  [ ("numeric(4, 2) + numeric(4, 2) is numeric(5, 2)", at Add (NumericFixed 4 2 Refl) == TyNumeric (NumericFixed 5 2 Refl))
+  , ("numeric(4, 2) - numeric(4, 2) is numeric(5, 2)", at Sub (NumericFixed 4 2 Refl) == TyNumeric (NumericFixed 5 2 Refl))
+  , ("numeric(4, 2) * numeric(4, 2) is numeric(8, 4)", at Mul (NumericFixed 4 2 Refl) == TyNumeric (NumericFixed 8 4 Refl))
+  , ("numeric(5, -2) * numeric(5, -2) is numeric(10, -4)", at Mul (NumericFixed 5 (-2) Refl) == TyNumeric (NumericFixed 10 (-4) Refl))
+  , ("abs keeps numeric(4, 2)", at Abs (NumericFixed 4 2 Refl) == TyNumeric (NumericFixed 4 2 Refl))
+  , ("% keeps numeric(4, 2)", at Mod (NumericFixed 4 2 Refl) == TyNumeric (NumericFixed 4 2 Refl))
+  , ("floor of numeric(4, 2) is numeric(3, 0)", at Floor (NumericFixed 4 2 Refl) == TyNumeric (NumericFixed 3 0 Refl))
+  , ("ceil of numeric(5, -2) keeps it", at Ceil (NumericFixed 5 (-2) Refl) == TyNumeric (NumericFixed 5 (-2) Refl))
+  , ("a division's scale its operands' values decide: numeric of no typmod", at Div (NumericFixed 4 2 Refl) == TyNumeric NumericAny)
+  , ("past the typmod bounds: numeric(1000, 0) + numeric(1000, 0) is numeric of no typmod", at Add (NumericFixed 1000 0 Refl) == TyNumeric NumericAny)
+  , ("past the typmod bounds: numeric(600, 600) * numeric(600, 600) is numeric of no typmod", at Mul (NumericFixed 600 600 Refl) == TyNumeric NumericAny)
+  , ("numeric of no typmod stays so", at Add NumericAny == TyNumeric NumericAny) ]
+  where
+    at : ArithOp -> NumericPrecision -> ScalarTy
+    at op p = arithResult op (TyNumeric p)
+
 ------------------------------------------------------------------------------------------------------------------------
 -- The web fixture
 
@@ -399,7 +419,7 @@ runChecks = do
   pg <- assumePg19
   n1 <- report (nameChecks pg)
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
-  n3 <- report (areChecks ++ faultChecks ++ witnessChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ guardChecks)
+  n3 <- report (areChecks ++ faultChecks ++ witnessChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ fixedResultChecks ++ guardChecks)
   n4 <- checkSqlstatesGolden
   finish (n1 + n2 + n3 + n4)
 
