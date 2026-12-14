@@ -127,6 +127,17 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 					scale: Number(numberText(at(desc, "scale")))
 				}
 			}
+		case "computedNumeric": {
+			/** A bound of d integer digits and s fraction digits holds every value unrounded in numeric(d + s, s). */
+			const bound = at(desc, "bound")
+			const scale = Number(numberText(at(bound, "scale")))
+			const precision = Number(numberText(at(bound, "digits"))) + scale
+			if (!Number.isSafeInteger(precision) || precision < 1 || precision > 1000) {
+				gap(g, "a computedNumeric bound past numeric's precision (1 to 1000)")
+				return noType
+			}
+			return { kind: "numeric", precision: { kind: "fixed", precision, scale } }
+		}
 		case "exact":
 			switch (textAt(desc, "carrier")) {
 				case "exactInteger":
@@ -312,6 +323,10 @@ export const valueOf = (g: Gather, literal: Json): Value => {
 		}
 		if (literal.members.has("parts") && literal.members.has("text")) {
 			const text = textAt(literal, "text")
+			const special = kindOf(at(literal, "parts"))
+			if (special === "nan" || special === "infinity" || special === "-infinity") {
+				return { kind: "typed", type: { kind: "numeric", precision: { kind: "any" } }, text }
+			}
 			return Str.includes(".")(text)
 				? { kind: "decimal", decimal: text }
 				: { kind: "integer", integer: text }

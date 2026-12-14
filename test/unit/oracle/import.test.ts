@@ -17,6 +17,8 @@
  *
  * - Property: a v1 clock stamp (an instant) is a stamp, on its unit's clock where its relation's key leads with a unit's
  *   key, else on its own. Oracle: the specification, packages/schema/src/desc.ts Writing and Clock.
+ * - Property: a v1 NaN or infinite numeric literal is a numeric typed by its text, and a computed numeric's bound of d
+ *   integer and s fraction digits is numeric(d + s, s), a gap past 1000. Oracle: N-NUMERIC's ruling.
  * - Property: a refined byte string keeps its byte bound and the encoding it admits. A zero bound or an
  *   unknown refinement excludes the declaration.
  *
@@ -26,10 +28,11 @@
 import { importDesc } from "@bjornpagen/grizzle-oracle/import"
 import { parseJson } from "@bjornpagen/grizzle-oracle/json"
 import type { Expr, PathSegment, Route, Rule } from "@bjornpagen/grizzle-schema/desc"
+import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, finite, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, Record } from "effect"
+import { Array as Arr, Effect, Option, Order, Record, String as Str } from "effect"
 
 /** The relation every drawn rule reads: three attributes, each an int8. */
 const fields = ["a", "b", "c"] as const
@@ -512,6 +515,83 @@ export const byteRefinementsPreserveTheirBoundsAndContent = property.exhaust(
 	}
 )
 
+/** A v1 numeric whose parts are special: NaN, Infinity or -Infinity, each a literal of numeric's own text. */
+const specials = ["nan", "infinity", "-infinity"] as const
+
+/**
+ * A v1 numeric literal that is NaN or infinite is a numeric typed by its text (never an integer, which no reader
+ * admits), and a v1 computed numeric of d integer and s fraction digits is numeric(d + s, s), every value it bounds held
+ * unrounded; a precision past PostgreSQL's 1000 is a named gap.
+ */
+export const aSpecialNumericIsNumericAndABoundIsItsTypmod = property.exhaust(
+	finite((source) => ({
+		special: specials[source.draw(int(0, 2))] ?? "nan",
+		digits: source.draw(int(0, 2)) === 0 ? 1001 : source.draw(int(1, 40)),
+		scale: source.draw(int(0, 6))
+	})),
+	{
+		needs: {},
+		situations: [],
+		check: () => (drawn) =>
+			Effect.sync(() => {
+				const text =
+					drawn.special === "nan" ? "NaN" : drawn.special === "infinity" ? "Infinity" : "-Infinity"
+				const caller = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const domain = `{"kind":"domain","name":"D","base":{"kind":"numeric","precision":14,"scale":3},"facts":[],"predicate":{"kind":"compare","op":"ne","left":{"kind":"base","arg":{"kind":"value"}},"right":{"kind":"literal","value":{"parts":{"kind":"${drawn.special}"},"text":"${text}"}}}}`
+				const bound = `{"kind":"computedNumeric","bound":{"digits":${String(drawn.digits)},"scale":${String(drawn.scale)}}}`
+				const dump = `{"roots":["L"],"logins":[],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"k":${caller},"d":{"type":${domain},"writing":{"kind":"caller"}},"n":{"type":${bound},"writing":{"kind":"caller"}}},"primaryKey":["k"]}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				const encoded = encodeInput(imported.input)
+				const written = encoded.kind === "text" ? encoded.text : ""
+				assert.ok(
+					Str.includes(
+						`{"kind":"typed","text":"${text}","type":{"kind":"numeric","precision":{"kind":"any"}}}`
+					)(written),
+					"the special literal is a numeric typed by its text"
+				)
+				assert.ok(!Str.includes(`"integer":"${text}"`)(written), "no integer spells it")
+				const fits = drawn.digits + drawn.scale <= 1000
+				assert.deepEqual(
+					Arr.map(imported.gaps, (gap) => gap.construct),
+					fits ? [] : ["a computedNumeric bound past numeric's precision (1 to 1000)"],
+					"a bound past numeric's precision is the one gap"
+				)
+				if (fits) {
+					assert.ok(
+						Str.includes(
+							`{"kind":"numeric","precision":{"kind":"fixed","precision":${String(drawn.digits + drawn.scale)},"scale":${String(drawn.scale)}}}`
+						)(written),
+						"the bound is numeric(d + s, s)"
+					)
+				}
+			}),
+		show: (drawn) => `${drawn.special} ${String(drawn.digits)},${String(drawn.scale)}`,
+		oracle: {
+			kind: "specification",
+			name: "N-NUMERIC's ruling: a special numeric is typed numeric text; a computed bound is numeric(d + s, s)"
+		},
+		box: "each special literal, bounds within and past numeric's precision",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/expr.ts",
+				original:
+					'\t\t\tif (special === "nan" || special === "infinity" || special === "-infinity") {',
+				replacement: '\t\t\tif (special === "retired") {',
+				why: "A NaN or infinite numeric bound is written as an integer, which the engine refuses as an unreadable request (GZ0001), so every installation holding one (analytics' finite guards) compiles nothing."
+			},
+			{
+				file: "packages/oracle/src/import/expr.ts",
+				original: '\t\t\tconst precision = Number(numberText(at(bound, "digits"))) + scale',
+				replacement: '\t\t\tconst precision = Number(numberText(at(bound, "digits")))',
+				why: "A computed numeric's column is narrower than its bound by its scale, so a value at the bound overflows (22003) where v1 holds it."
+			}
+		]
+	}
+)
+
 /** A v1 attribute written by its caller or drawn is one its caller writes; a drawn one is one noted approximation. */
 export const aDrawnPositionIsWrittenByItsCaller = property.exhaust(
 	finite((source) => (source.draw(int(0, 1)) === 0 ? ("caller" as const) : ("drawn" as const))),
@@ -598,19 +678,24 @@ export const anInstantIsAStampOnItsUnitsClock = property.exhaust(
 					),
 					"R is imported"
 				)
-				assert.equal(r.definition.kind, "base", "R is a base relation")
-				if (r.definition.kind === "base") {
-					const at = Arr.findFirst(r.definition.attributes, (a) => a.name === "at")
-					assert.equal(Option.getOrUndefined(at)?.writing.kind, "stamp", "at is a stamp")
-					assert.deepEqual(
-						r.definition.writeMode,
+				const definition = r.definition
+				assert.deepEqual(
+					definition.kind === "base"
+						? [
+								Option.getOrUndefined(Arr.findFirst(definition.attributes, (a) => a.name === "at"))
+									?.writing,
+								definition.writeMode
+							]
+						: [],
+					[
+						{ kind: "stamp" },
 						{
 							kind: "insertOnly",
 							clock: unit === "unit" ? { kind: "group", lockGroup: "U" } : { kind: "own" }
-						},
-						"its clock is its unit's, or its own"
-					)
-				}
+						}
+					],
+					"at is a stamp, on its unit's clock or its own"
+				)
 			}),
 		show: (unit) => unit,
 		oracle: {
