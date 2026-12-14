@@ -382,6 +382,64 @@ residualChecks (MkPlannedReads rs names _) =
                      && any (\i => elem i r.items) (scans 0 (indexesOf names "A" isKey))
                     then [] else [r.name ++ ": does not probe A by its key from B: " ++ r.advice]))
 
+-- The nested-query fixture's checks (metis analytics' grade reads, R4-NEST; v1 read class_current, learner_standing
+-- and enrollment_end whole). gradeEnrolled matches the named query gradeCourses (SubjectSpelling by subject,
+-- CourseSubject by its subject key, CourseGrade by course and label), bound by its own subject and label, on its
+-- course, then ClassCurrent on that course, Enrollment on the class and EnrollmentBegin on the enrollment;
+-- gradeEnrollments matches gradeEnrolled, then the standings a relation parameter names and LearnerStanding by learner
+-- and standing; gradeEnrollmentEnds matches gradeEnrolled, then EnrollmentEnd by the enrollment's key. Each has a
+-- counterpart written flat, every atom in one rule (`...Flat`). The bound: one probe of each relation per row reaching
+-- it, by the equality that binds its key or an index's prefix, so each read is output-sensitive, O(log n) per row: the
+-- grade's courses, one seek of ClassCurrent's course index per course, O(the grade's classes) rows, then keyed probes
+-- per class and learner. Each read fails on a relation read other than by a key or prefix seek (a filtered seek, an
+-- index walk: every relation here has an equality binding a prefix), on ClassCurrent read by anything but a seek of an
+-- index whose first column is course on the inner side of a nested loop, on a class above output-sensitive; and each
+-- nested read fails unless it reads every relation exactly as its flat counterpart does. courseEnrollments binds a
+-- query to a row of its own rule (den's shape): classEnrollments, the enrollments of a class, read for each current class
+-- of a course, its parameter bound to the class's attribute; it reads as courseEnrollmentsFlat does.
+nestedChecks : Planned -> List String
+nestedChecks (MkPlannedReads rs names _) =
+  (if sort (map (\r => r.name) rs) == sort (map programNamed (["gradeCourses", "classEnrollments", "courseEnrollments", "courseEnrollmentsFlat"] ++ throughClasses))
+     then [] else ["the reads planned are " ++ show (map (\r => r.name) rs)])
+  ++ concatMap (\r => soughtAll r ++ (if elem r.name (map programNamed throughClasses) then check r else [])) rs
+  ++ same "gradeEnrollments" "gradeEnrollmentsFlat" ++ same "gradeEnrollmentEnds" "gradeEnrollmentEndsFlat"
+  ++ same "courseEnrollments" "courseEnrollmentsFlat"
+  where
+    programNamed : String -> String
+    programNamed n = "school_reader_app_reader_" ++ n
+    -- the reads that reach ClassCurrent through the grade's courses
+    throughClasses : List String
+    throughClasses = ["gradeEnrolled", "gradeEnrollments", "gradeEnrollmentsFlat", "gradeEnrollmentEnds", "gradeEnrollmentEndsFlat"]
+    -- ClassCurrent's indexes whose first column is course (its heading's second attribute: class, course, school).
+    byCourse : List QualIdent
+    byCourse = map snd (filter (\(ix, _) => ix.indexRel.name == "ClassCurrent" && ix.indexCols.neHead == 1) names)
+    -- An occurrence's class by its probe (Plan.Node.accessGrowth's rank: the relation parameter's rows O(1), a key seek
+    -- O(log n), a prefix seek output-sensitive, a filtered seek or a walk a full scan), the read's the greatest.
+    rank : String -> Nat
+    rank o = if isPrefixOf "rows scan" o then 0 else if isInfixOf " key at-scan" o then 1
+             else if isInfixOf " prefix at-scan" o then 2 else 3
+    sought : String -> Bool
+    sought o = isPrefixOf "rows scan" o || (isInfixOf " seek " o && (isInfixOf " key at-scan" o || isInfixOf " prefix at-scan" o))
+    soughtAll : Read -> List String
+    soughtAll r =
+      concatMap (\o => if sought o then [] else [r.name ++ ": a relation read other than by a key or prefix seek: " ++ o]) r.occurrences
+      ++ (if foldl max 0 (map rank r.occurrences) == 2 then [] else [r.name ++ ": its class is not output-sensitive: " ++ show r.occurrences])
+    -- whether a nested loop's inner side names an occurrence: its alias stands in the item followed by a space or `)`
+    inner : String -> String -> Bool
+    inner alias it = isInfixOf (alias ++ " ") it || isInfixOf (alias ++ ")") it
+    check : Read -> List String
+    check r =
+      (if any (\ix => elem ("own ClassCurrent seek " ++ identText ix.name ++ " prefix at-scan 0") r.occurrences) byCourse
+            then [] else [r.name ++ ": ClassCurrent is not sought by its course index: " ++ show r.occurrences])
+      ++ (if any (\k => any (\ix => elem (printItem (IndexScanItem (target k) ix)) r.items) byCourse
+                        && any (\it => isPrefixOf "NESTED_LOOP_PLAIN(" it && inner (identText (aliasIdent k)) it) r.items) [0 .. 8]
+            then [] else [r.name ++ ": ClassCurrent's course seek is not on the inner side of a nested loop: " ++ r.advice])
+    same : String -> String -> List String
+    same nested flat = case (filter (\r => r.name == programNamed nested) rs, filter (\r => r.name == programNamed flat) rs) of
+      ([n], [f]) => if sort n.occurrences == sort f.occurrences then []
+                    else [nested ++ " reads its relations otherwise than " ++ flat ++ ": " ++ show n.occurrences ++ " against " ++ show f.occurrences]
+      _ => [nested ++ " and " ++ flat ++ " are not each planned once"]
+
 -- The probe fixture's checks (shop-v3): Review's (sku, productName) is included in Product's (sku, name), a superkey of
 -- Product's key, so (Check.Schema.Inclusion, N-KEYS) it is a native foreign key onto a UNIQUE on exactly (sku, name):
 -- addReviews inserts its rows with that one native check and runs no commit probe (an inclusion onto a target holding
@@ -767,4 +825,7 @@ catalogueFailures = do
   -- qti-history's owner filter, ordered by identifier: one prefix seek delivering its order, no sort
   zk <- (fixtureFailures pg) "fixtures/liveowner-keys.desc" (ownerReadChecks "filterOwnerKeysIdentifierAsc" ["OwnedKey"])
   z <- (fixtureFailures pg) "fixtures/liveowner.desc" (ownerReadChecks "filterOwnerIdentifierAsc" [])
-  pure (r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ z ++ zk)
+  -- metis analytics' grade reads (v1 read class_current, learner_standing and enrollment_end whole): a match of a named
+  -- query drives keyed probes from its rows, every relation read exactly as the same read written flat
+  nq <- (fixtureFailures pg) "fixtures/nested-query.desc" nestedChecks
+  pure (r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ z ++ zk ++ nq)

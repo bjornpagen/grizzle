@@ -206,9 +206,16 @@ problemFaults p sql =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Regions.
 
+||| The class of a plan of class `g` whose unbounded rows (at most N, a power of the tables' sizes bounded by one) are
+||| sorted: sorting its k output rows costs O(k log k), and k <= N^p for a constant p, so O(log n) per row: an
+||| output-sensitive plan stays output-sensitive (a full scan sorted is n log n). Ranking the sort of a plan's own output
+||| with a full scan's n log n let a whole walk delivering the order tie, and win, against seeks whose output is sorted.
+sortedGrowth : Growth -> Growth
+sortedGrowth g = if growthRank g <= growthRank OOutputSeek then OOutputSeek else maxGrowth g ONLogN
+
 ||| A candidate's finished form: its top (Plan.Node.topSortOf: none where its plan delivers the wanted order, else a
-||| sort to it) and its cost, the sort's added (n log n over its rows, one more pass and one more materialization over
-||| unbounded rows, super-linear over rows above N).
+||| sort to it) and its cost, the sort's added (sortedGrowth over its rows, one more pass and one more materialization
+||| over unbounded rows, super-linear over rows above N).
 finish : (r : JoinRegion ip fv n) -> (c : Cand r) -> (TopSort r c.plan, PlanCost)
 finish r c =
   case topSortOf r c.plan of
@@ -223,7 +230,7 @@ finish r c =
     sortGrowth =
       if isBounded c.rows then c.cost.growth
       else if c.rows.tables.num > c.rows.tables.den then OSuperLinear
-      else maxGrowth c.cost.growth ONLogN
+      else sortedGrowth c.cost.growth
 
 ||| The frontier of a region's finished candidates: each complete plan's cost after `finish`, kept unless another's
 ||| dominates it (Plan.Enumerate.costDominates). Every complete plan of a region may stand for any other above it (a
@@ -399,13 +406,13 @@ unionSortOf UnionAll (_ :: _) = SortedUnion
 unionSortOf UnionAll [] = AppendedUnion
 
 ||| The cost of a union of planned arms: the arms' costs side by side over the union's rows; a sort to the union's
-||| wanted order above it (n log n over unbounded rows).
+||| wanted order above it (sortedGrowth over unbounded rows).
 unionCost : List PlanCost -> CardBound -> UnionSort -> PlanCost
 unionCost cs rows how =
   let base = foldl addArm (MkPlanCost OConst rows 0 0 0 0 0 (ArmsKey [])) cs
    in case (how, rowsClass rows) of
         (SortedUnion, UnboundedRows) =>
-          { growth := maxGrowth base.growth ONLogN, unboundedPasses := S base.unboundedPasses
+          { growth := sortedGrowth base.growth, unboundedPasses := S base.unboundedPasses
           , materializations := S base.materializations } base
         (SortedUnion, BoundedRows) => base
         (AppendedUnion, _) => base
