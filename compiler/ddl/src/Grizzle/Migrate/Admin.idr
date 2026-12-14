@@ -309,12 +309,18 @@ item a c = SelectExpr (ECol a (colOf c)) (Labelled (colOf c))
 select : {0 ar : Nat} -> List1 (SelectItem ar) -> List (FromItem ar) -> WhereClause ar -> List (OrderItem ar) -> SelectStmt ar
 select items from w order = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items from w [] NoHaving)) order NoLimit NoOffset
 
+-- A read of one table's given columns, in the given order.
+readBody : {0 ar : Nat} -> RootName -> InternalTable -> List1 (InternalColumn, SqlType) -> List (OrderItem ar) -> SqlBody ar
+readBody r t cols order = BodySelect (select (map (\(c, _) => item alias c) cols) [FromTable (tableRef r t) alias] NoWhere order)
+
 -- A read of one table's given columns, in the given order: its select items and its result columns from one list, so
--- they cannot differ.
-readOf : RootName -> InternalTable -> List1 (InternalColumn, SqlType) -> List (OrderItem 0) -> AdminStmt
+-- they cannot differ. That it names the internals alone is decided at each read, where its columns and order are
+-- stated (an abstract list of items or order keys could hold anything).
+readOf : (r : RootName) -> (t : InternalTable) -> (cols : List1 (InternalColumn, SqlType)) -> (order : List (OrderItem 0))
+      -> {auto 0 internalsOnly : relationsNamed (readBody r t cols order) = []} -> AdminStmt
 readOf r t cols order =
   MkAdminStmt []
-    (BodySelect (select (map (\(c, _) => item alias c) cols) [FromTable (tableRef r t) alias] NoWhere order))
+    (readBody r t cols order)
     (map (\(c, ty) => MkColumn (identText (colOf c)) ty) (forget cols))
 
 ascBy : {0 ar : Nat} -> InternalColumn -> OrderItem ar
@@ -352,21 +358,31 @@ historyReceipt r =
 
 ||| The first folder's installation row, ready, under the advice mode ($1), and the cache probe's one row at 0, in one
 ||| statement. A second meets either key (23505).
+-- The cache probe's one row at 0, a CTE of the installation's first insert.
+cacheProbeCte : RootName -> Cte 1
+cacheProbeCte r =
+  MkCte (spell (SubplanName 1)) [] CteDefault
+    (BodyInsert (insertOf r TableCacheProbe (ColId ::: [ColCount]) (ELit (LitBool True) ::: [ELit (LitInt 0)])))
+
 export
 historyInstall : RootName -> AdminStmt
 historyInstall r =
-  let probe = MkCte (spell (SubplanName 1)) [] CteDefault
-                (BodyInsert (insertOf r TableCacheProbe (ColId ::: [ColCount]) (ELit (LitBool True) ::: [ELit (LitInt 0)]))) in
-  MkAdminStmt [text] (BodyInsert (MkInsertStmt [probe] (tableRef r TableInstallation) alias (map colOf (ColId ::: [ColState, ColAdviceMode]))
+  MkAdminStmt [text] (BodyInsert (MkInsertStmt [cacheProbeCte r] (tableRef r TableInstallation) alias (map colOf (ColId ::: [ColState, ColAdviceMode]))
     (InsertValues ((ELit (LitBool True) ::: [stateLit Ready, EParam 0]) ::: [])) NoConflict NoRowsReturned))
     []
 
 -- `transition(from, to)` for one move: its states its type's, so no caller can state an edge the machine lacks.
-moveCall : {from, to : InstallationState} -> RootName -> Move from to -> AdminStmt
+moveBody : {0 ar : Nat} -> RootName -> InstallationState -> InstallationState -> SqlBody ar
+moveBody r from to =
+  BodySelect (select (SelectExpr (EFnCall (Installed (Internals r (Fixed TransitionFn))) [stateLit from, stateLit to]) DerivedLabel ::: [])
+                     [] NoWhere [])
+
+-- That it names the internals alone is decided at each move, where its states are known.
+moveCall : {from, to : InstallationState} -> (r : RootName) -> Move from to
+        -> {auto 0 internalsOnly : relationsNamed (moveBody {ar = 0} r from to) = []} -> AdminStmt
 moveCall r _ =
   MkAdminStmt []
-    (BodySelect (select (SelectExpr (EFnCall (Installed (Internals r (Fixed TransitionFn))) [stateLit from, stateLit to]) DerivedLabel ::: [])
-                        [] NoWhere []))
+    (moveBody r from to)
     [MkColumn (identText (spell (Fixed TransitionFn))) (TyBuiltin TBool)]
 
 export
