@@ -23,6 +23,7 @@ import Grizzle.Ddl.Snapshot
 import Grizzle.Ddl.Object
 import Grizzle.Migrate.Crossing
 import Grizzle.Migrate.Installation
+import Grizzle.Migrate.Auth
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
 import public Grizzle.Desc.History
@@ -50,6 +51,9 @@ record Installation where
   history : History Folders
   installer : InstallerPrivilege
   advice  : AdviceMode
+  ||| The installation's declared retirement of its committed generation (its entry's `retirePredecessor`, which
+  ||| `migrateNew` and `plan` entries state and a `generate` entry never does: none there).
+  retires : RetireDeclaration
 
 ||| An installation of `migrateNew`: the installation and the folder its draft is written as (`<n>_<name>`).
 public export
@@ -300,8 +304,9 @@ rawRoot (JObject ms) = case member descriptionMember ms of
 rawRoot _ = Missing
 
 -- An input at its path: its root held against the installation before it, then decoded where it stands.
-readInput : After -> Nat -> JsonPath -> History Folders -> InstallerPrivilege -> AdviceMode -> Json -> Reading Installation
-readInput after i at hist installer advice raw@(JObject ms) = do
+readInput : After -> Nat -> JsonPath -> History Folders -> InstallerPrivilege -> AdviceMode -> RetireDeclaration -> Json
+         -> Reading Installation
+readInput after i at hist installer advice retires raw@(JObject ms) = do
   case rawRoot raw of
     Found r =>
       if follows after r then Ok ()
@@ -312,8 +317,8 @@ readInput after i at hist installer advice raw@(JObject ms) = do
     NotDecoded (MkUnreadable code path message) => Stop (MkUnreadable code (at ++ path) message)
     Decoded decoded => do
       src <- required at descriptionMember ms
-      Ok (MkInstallation i at decoded (sourceNodes src) hist installer advice)
-readInput _ _ at _ _ _ _ = nonCanonical at "not a compile input: an object"
+      Ok (MkInstallation i at decoded (sourceNodes src) hist installer advice retires)
+readInput _ _ at _ _ _ _ _ = nonCanonical at "not a compile input: an object"
 
 -- The elements of a request's sequence of installations, each read by `one` (given the order so far, its ordinal and
 -- its path), each after the one before it by root.
@@ -345,26 +350,43 @@ readAdvice _ (JString "off") = Ok AdviceOff
 readAdvice _ (JString "on")  = Ok AdviceOn
 readAdvice at _ = nonCanonical at "not a plan-advice switch: \"off\" or \"on\""
 
+-- The installation's declared retirement: `{"kind":"none"}`, or `{"kind":"predecessor","ordinal":n}` naming the
+-- committed generation it retires (n a whole number, 0 or more).
+readRetires : JsonPath -> Json -> Reading RetireDeclaration
+readRetires _ (JObject [("kind", JString "none")]) = Ok NoRetirement
+readRetires at (JObject [("kind", JString "predecessor"), ("ordinal", JInt n)]) =
+  if n >= 0 then Ok (RetiresPredecessor (integerToNat n))
+    else nonCanonical (at ++ [AtKey "ordinal"]) "not a generation ordinal: a whole number, 0 or more"
+readRetires at _ = nonCanonical at "not a retirePredecessor: {kind: \"none\"} or {kind: \"predecessor\", ordinal}"
+
 -- An installation's members beside its input, each read at its path, then its input.
-installedWith : After -> Nat -> JsonPath -> Json -> Json -> Json -> Json -> Reading Installation
-installedWith after i at h raw ins p = do
+installedWith : After -> Nat -> JsonPath -> Json -> Json -> Json -> Json -> RetireDeclaration -> Reading Installation
+installedWith after i at h raw ins p retires = do
   hist <- readHistory (at ++ [AtKey "history"]) h
   installer <- readInstaller (at ++ [AtKey "installer"]) ins
   advice <- readAdvice (at ++ [AtKey "planAdvice"]) p
-  readInput after i (at ++ [AtKey "input"]) hist installer advice raw
+  readInput after i (at ++ [AtKey "input"]) hist installer advice retires raw
 
--- An installation as every request kind carries it: its history, input, installer and plan-advice switch.
+-- An installation as `generate` carries it: its history, input, installer and plan-advice switch, no retirement.
 installed : After -> Nat -> JsonPath -> Json -> Reading Installation
 installed after i at (JObject [("history", h), ("input", raw), ("installer", ins), ("planAdvice", p)]) =
-  installedWith after i at h raw ins p
+  installedWith after i at h raw ins p NoRetirement
 installed _ _ at _ = nonCanonical at "not an installation: {history, input, installer, planAdvice}"
 
+-- An installation as `plan` carries it: `generate`'s members and its declared retirement.
+planned : After -> Nat -> JsonPath -> Json -> Reading Installation
+planned after i at (JObject [("history", h), ("input", raw), ("installer", ins), ("planAdvice", p), ("retirePredecessor", r)]) = do
+  retires <- readRetires (at ++ [AtKey "retirePredecessor"]) r
+  installedWith after i at h raw ins p retires
+planned _ _ at _ = nonCanonical at "not an installation: {history, input, installer, planAdvice, retirePredecessor}"
+
 drafting : After -> Nat -> JsonPath -> Json -> Reading Drafting
-drafting after i at (JObject [("folder", f), ("history", h), ("input", raw), ("installer", ins), ("planAdvice", p)]) = do
+drafting after i at (JObject [("folder", f), ("history", h), ("input", raw), ("installer", ins), ("planAdvice", p), ("retirePredecessor", r)]) = do
   folder <- readText (at ++ [AtKey "folder"]) f
-  inst <- installedWith after i at h raw ins p
+  retires <- readRetires (at ++ [AtKey "retirePredecessor"]) r
+  inst <- installedWith after i at h raw ins p retires
   Ok (MkDrafting inst folder)
-drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, input, installer, planAdvice}"
+drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, input, installer, planAdvice, retirePredecessor}"
 
 -- The request's body, by its kind (read first: it decides the body's other members).
 body : Json -> Reading Request
@@ -385,7 +407,7 @@ body (JObject ms) = do
     JString "plan" => case ms of
       [("authorization", a), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
-        insts <- sequenceOf (at ++ [AtKey "installations"]) id installed is
+        insts <- sequenceOf (at ++ [AtKey "installations"]) id planned is
         Ok (Plan insts auth)
       _ => nonCanonical at "not a plan request: {authorization, installations, kind}"
     JString "cross" => case ms of

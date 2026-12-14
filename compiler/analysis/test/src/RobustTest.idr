@@ -438,7 +438,7 @@ newGeneration = MkCatalogue [writer "g" (stmt (upd "r2" "k") []) [stmt (upd "r1"
 
 acrossName : AcrossCheck -> String
 acrossName RunsTogether = "runs together"
-acrossName (Conflicts (MkNonEmpty r _)) = renderDoc (refusalDoc (NotImplemented (GenerationBesideCommitted (besideConflict r))))
+acrossName (Conflicts (MkNonEmpty r _)) = renderDoc (besideDoc (besideConflict r))
 
 expectAcross : String -> Catalogue -> Catalogue -> Bool -> List Outcome
 expectAcross name old new together = case (planLocks old, planLocks new) of

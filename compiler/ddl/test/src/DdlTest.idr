@@ -69,7 +69,7 @@ book : Codebook
 book = MkCodebook [MkEnumCodes (MkQualName (MkSchemaName "s") "Mode") Ordered [Live "draft", Retired, Live "live"]]
 
 built : UserName -> List StoredObject -> SnapshotBuild
-built r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") [installed "a"] os book
+built r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") (KeepsPrevious (installed "a")) os book
 
 -- The accepted contracts' JSON with the first one's members replaced.
 withMembers : Json -> Json -> Json
@@ -109,6 +109,7 @@ snapshotChecks : UserName -> StoredObject -> StoredObject -> List (String, Bool)
 snapshotChecks q z a = case built q [z, a] of
   DuplicateObject _ => [("two distinct objects build", False)]
   DuplicateContract _ => [("two distinct contract ids build", False)]
+  WindowUnheld _ _ => [("an adjacent window at generation 3 builds", False)]
   Built s =>
     let j = snapshotJson s in
     [ ("a snapshot reads back as itself", readsBack s)
@@ -131,7 +132,20 @@ snapshotChecks q z a = case built q [z, a] of
     , ("a version 2 snapshot is refused at its version, naming its regeneration", refusedAtVersion (asVersion2 j))
     , ("a version 1 snapshot is refused at its version, naming its regeneration", refusedAtVersion (withMember "version" (JInt 1) (asVersion2 j)))
     , ("a description that is no description is refused", refused (withMember "description" (JString "abcd") j))
-    , ("a repeated contract id is refused when built", case mkSnapshot q testDesc AdviceOff 0 (installed "a") [installed "a"] [z] emptyCodebook of
+    , ("a window alone over two accepted contracts is refused",
+        refused (withMember "window" (JObject [("kind", JString "alone"), ("why", JString "same")]) j))
+    , ("an initial window past generation 0 is refused",
+        refused (withMember "window" (JObject [("kind", JString "alone"), ("why", JString "initial")]) j))
+    , ("an adjacent window naming a contract the snapshot does not accept is refused",
+        refused (withMember "window" (JObject [("kind", JString "adjacent"), ("previous", JString (digestHex (contract "z")))]) j))
+    , ("a breaking window not right after the generation it retires is refused",
+        refused (withMember "window" (JObject [("kind", JString "alone"), ("retires", JInt 0), ("why", JString "breaking")]) j))
+    , ("a window of another shape is refused",
+        refused (withMember "window" (JObject [("kind", JString "alone"), ("why", JString "breaking")]) j))
+    , ("a window its ordinal cannot hold is refused when built", case mkSnapshot q testDesc AdviceOff 3 (installed "a") (KeepsAlone AloneInitial) [z] emptyCodebook of
+        WindowUnheld _ _ => True
+        _ => False)
+    , ("a repeated contract id is refused when built", case mkSnapshot q testDesc AdviceOff 1 (installed "a") (KeepsPrevious (installed "a")) [z] emptyCodebook of
         DuplicateContract _ => True
         _ => False)
     , ("another format is refused", refused (withMember "format" (JString "grizzle.snapshot.v0") j))

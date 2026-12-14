@@ -95,18 +95,26 @@ export
 fillTarget : FillEntry -> MigrationTarget ClassAttribute
 fillTarget f = AttrTarget f.relation f.column
 
-||| A migration's authorization. Every member present (empty when the author states none).
+||| An installation's declared retirement of its committed generation (its request entry's `retirePredecessor`): none,
+||| or the committed generation it retires by ordinal, so an advance whose write functions cannot serve beside the
+||| committed ones accepts its own contract alone (the snapshot's window `alone`, why `breaking`).
+public export
+data RetireDeclaration = NoRetirement | RetiresPredecessor Nat
+
+||| A migration's authorization. Every member present (empty when the author states none); `retires` is the drafted
+||| installation's own declaration (Compile.Cli reads it from that installation's entry).
 public export
 record MigrationAuth where
   constructor MkMigrationAuth
   renames : List RenameEntry
   drops   : List DropEntry
   fills   : List FillEntry
+  retires : RetireDeclaration
 
-||| An authorization stating nothing (every member empty).
+||| An authorization stating nothing (every member empty, no retirement).
 public export
 noAuthorization : MigrationAuth
-noAuthorization = MkMigrationAuth [] [] []
+noAuthorization = MkMigrationAuth [] [] [] NoRetirement
 
 -- Decoding the request's member
 
@@ -304,7 +312,7 @@ decodeAuthorization j =
       both (arrayAt (p ++ [AtKey (authKey KeyRenames)]) AuthRenames renames `andThen` gatherAll renameEntry)
            (both (arrayAt (p ++ [AtKey (authKey KeyDrops)]) AuthDrops drops `andThen` gatherAll dropEntry)
                  (arrayAt (p ++ [AtKey (authKey KeyFills)]) AuthFills fills `andThen` gatherAll fillEntry)) `andThen` \(rs, (ds, fs)) =>
-      let a = MkMigrationAuth rs ds fs
+      let a = MkMigrationAuth rs ds fs NoRetirement
           problems = twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "from"], fst (renameTargets e.target))) rs)
                      ++ twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "to"], snd (renameTargets e.target))) rs)
                      ++ twice AuthDrops (map (\d => (d.dropAt, d.name)) ds)

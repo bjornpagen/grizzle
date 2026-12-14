@@ -198,7 +198,9 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 							const a = yield* ask(
 								requestLine({
 									kind: "plan",
-									installations: [installed(consumer)],
+									installations: [
+										{ installed: installed(consumer), retirePredecessor: { kind: "none" } }
+									],
 									authorization: { renames: [], drops: [], fills: [] }
 								})
 							)
@@ -353,8 +355,16 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								requestLine({
 									kind: "migrateNew",
 									installations: [
-										{ installed: installed(qti), folder: "1_init" },
-										{ installed: installed(consumer), folder: "1_init" }
+										{
+											installed: installed(qti),
+											folder: "1_init",
+											retirePredecessor: { kind: "none" }
+										},
+										{
+											installed: installed(consumer),
+											folder: "1_init",
+											retirePredecessor: { kind: "none" }
+										}
 									],
 									authorization: { renames: [], drops: [], fills: [] }
 								})
@@ -409,8 +419,16 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								requestLine({
 									kind: "migrateNew",
 									installations: [
-										{ installed: committed("Qti", qti), folder: "2_again" },
-										{ installed: committed("Web", consumer), folder: "2_again" }
+										{
+											installed: committed("Qti", qti),
+											folder: "2_again",
+											retirePredecessor: { kind: "none" }
+										},
+										{
+											installed: committed("Web", consumer),
+											folder: "2_again",
+											retirePredecessor: { kind: "none" }
+										}
 									],
 									authorization: { renames: [], drops: [], fills: [] }
 								})
@@ -451,8 +469,16 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								requestLine({
 									kind: "migrateNew",
 									installations: [
-										{ installed: at(qti, q0), folder: "2_site2" },
-										{ installed: at(site2, w0), folder: "2_site2" }
+										{
+											installed: at(qti, q0),
+											folder: "2_site2",
+											retirePredecessor: { kind: "none" }
+										},
+										{
+											installed: at(site2, w0),
+											folder: "2_site2",
+											retirePredecessor: { kind: "none" }
+										}
 									],
 									authorization: auth
 								})
@@ -474,13 +500,29 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								Predicate.isObject(c) && Predicate.hasProperty(c, "id") && typeof c.id === "string"
 									? c.id
 									: assert.fail("a contract's id")
+							const servingOf = (text: string): string => {
+								const s = parsed(text)
+								return Predicate.hasProperty(s, "generation") &&
+									Predicate.isObject(s.generation) &&
+									Predicate.hasProperty(s.generation, "contract") &&
+									typeof s.generation.contract === "string"
+									? s.generation.contract
+									: assert.fail("a snapshot's generation serves a contract")
+							}
+							const ownOf = (text: string): unknown =>
+								Option.getOrElse(
+									Arr.findFirst(acceptedOf(text), (c) => idOf(c) === servingOf(text)),
+									() => assert.fail("a snapshot accepts the contract it serves")
+								)
+							// `current` restated adjacent to `prior`: accepting the contract each serves, its window naming prior's.
 							const windowed = (prior: string, current: string) =>
 								textOf({
 									...parsed(current),
 									accepted: Arr.sort(
-										[...acceptedOf(prior), ...acceptedOf(current)],
+										[ownOf(prior), ownOf(current)],
 										Order.mapInput(Order.String, idOf)
-									)
+									),
+									window: { kind: "adjacent", previous: servingOf(prior) }
 								})
 							const moved = served({
 								name: "Extra",
@@ -495,8 +537,16 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								requestLine({
 									kind: "migrateNew",
 									installations: [
-										{ installed: at(moved, q0), folder: "2_extra" },
-										{ installed: following(site2, w0, windowed(w0, w1)), folder: "3_held" }
+										{
+											installed: at(moved, q0),
+											folder: "2_extra",
+											retirePredecessor: { kind: "none" }
+										},
+										{
+											installed: following(site2, w0, windowed(w0, w1)),
+											folder: "3_held",
+											retirePredecessor: { kind: "none" }
+										}
 									],
 									authorization: auth
 								})
@@ -513,8 +563,16 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								requestLine({
 									kind: "migrateNew",
 									installations: [
-										{ installed: at(qti, q0), folder: "2_site3" },
-										{ installed: following(site3, w0, w1), folder: "3_site3" }
+										{
+											installed: at(qti, q0),
+											folder: "2_site3",
+											retirePredecessor: { kind: "none" }
+										},
+										{
+											installed: following(site3, w0, w1),
+											folder: "3_site3",
+											retirePredecessor: { kind: "none" }
+										}
 									],
 									authorization: auth
 								})
@@ -525,8 +583,16 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 									requestLine({
 										kind: "migrateNew",
 										installations: [
-											{ installed: at(qti, q0), folder: "2_again" },
-											{ installed: following(site3, previous, current), folder: "4_again" }
+											{
+												installed: at(qti, q0),
+												folder: "2_again",
+												retirePredecessor: { kind: "none" }
+											},
+											{
+												installed: following(site3, previous, current),
+												folder: "4_again",
+												retirePredecessor: { kind: "none" }
+											}
 										],
 										authorization: auth
 									})

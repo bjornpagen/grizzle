@@ -59,7 +59,8 @@ import Grizzle.Migrate.Sequencing
 -- The inputs --------------------------------------------------------------------------------------------------------
 
 ||| What the accepted schema compiles to: the installation's root, the digest of its description, the plan-advice mode,
-||| its installation contract (every login's member), the prior contracts it keeps accepting (the rollback-eligible ones),
+||| its installation contract (every login's member), the committed generation's contract when it serves another one (the
+||| predecessor its draft keeps adjacent or retires: Migrate.Draft.place; Migrate.Coordinated reads it as its window),
 ||| every object it installs, its program catalogue, the lock plan proved for it (Analysis.Robust), the committed
 ||| generation's lock plan (re-planned from the description its snapshot holds; none for a fresh installation) and its
 ||| codebook (the checked installation's).
@@ -188,6 +189,20 @@ RunsBeside : History Snapshot -> Target ev -> Type
 RunsBeside Fresh _ = ()
 RunsBeside (Installed _) t = Beside t.committed t.locks
 
+||| Whether a plan's write functions cannot serve beside the committed generation's: checkAcross found conflicts.
+public export
+ApartFrom : {cat : Catalogue} -> Committed -> RobustPlan cat -> Type
+ApartFrom NothingCommitted _ = Void
+ApartFrom (CommittedPlan _ op) np = (cs : NonEmpty ConflictReason ** checkAcross (recordGeneration op) np = Conflicts cs)
+
+||| Why a draft may activate its generation: its write functions serve beside the committed ones (or nothing is
+||| committed), or they cannot and the committed generation retires with this folder (the installation declared it,
+||| Migrate.Auth.RetiresPredecessor, and the snapshot's window is alone, why `breaking`).
+public export
+data Admitted : History Snapshot -> Target ev -> Type where
+  ServesBeside : (0 beside : RunsBeside prior goal) -> Admitted prior goal
+  RetiresCommitted : (0 apart : ApartFrom goal.committed goal.locks) -> Admitted (Installed s) goal
+
 ||| A migration drafted from a previous snapshot to a target: nothing to write (the next snapshot is the committed
 ||| one), the snapshot alone written (the description or the bound contracts changed and no installed object did, or a
 ||| fresh installation installs no object), or a folder: one transaction's changes, verified (locks, views, roles) as
@@ -201,10 +216,10 @@ data Draft : {0 ev : Evidence} -> History Snapshot -> Target ev -> Type where
   Unchanged : {0 prior : History Snapshot} -> {0 goal : Target ev}
            -> {0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects prior)) [] (storedCatalog (nextObjects prior goal))}
            -> Draft prior goal
-  Restamped : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {auto 0 beside : RunsBeside prior goal}
+  Restamped : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {0 admitted : Admitted prior goal}
            -> {0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects prior)) [] (storedCatalog (nextObjects prior goal))}
            -> (next : Snapshot) -> Draft prior goal
-  Drafted   : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {auto 0 beside : RunsBeside prior goal} -> (plan : NonEmpty (DdlChange ev))
+  Drafted   : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {0 admitted : Admitted prior goal} -> (plan : NonEmpty (DdlChange ev))
            -> {0 ordered : OrdLaws ObjKey Prelude.compare -> Ordered (storedCatalog (previousObjects prior)) (neToList plan) (storedCatalog (nextObjects prior goal))}
            -> (0 inTx : All RunsInTransaction (neToList plan))
            -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames [InOne plan inTx])
@@ -363,38 +378,48 @@ changes drops creates alters =
   let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops)) in
   map createChange creates ++ alters ++ map DropStored (filter (not . ofDroppedTable gone) drops)
 
--- The next snapshot at an ordinal, or the engine's own fault (a contract id or an object key given twice).
-snapshotAt : Nat -> History Snapshot -> Target ev -> Outcome Snapshot
-snapshotAt n prior t =
-  case mkSnapshot t.root t.description t.adviceMode n t.contract t.retained (nextObjects prior t) t.codebook of
+-- The next snapshot at an ordinal, keeping this window, or the engine's own fault (a contract id or an object key given
+-- twice, or a window the ordinal cannot hold).
+snapshotAt : Nat -> Keeps -> History Snapshot -> Target ev -> Outcome Snapshot
+snapshotAt n keeps prior t =
+  case mkSnapshot t.root t.description t.adviceMode n t.contract keeps (nextObjects prior t) t.codebook of
     Built s => Done s
     DuplicateContract _ => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceContract WholeInstallation))
     DuplicateObject k => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
+    WindowUnheld _ _ => Internal (MkIce InMigrateDraft (Rejected WindowMisplaced WholeInstallation))
 
 -- The committed snapshot's generation ordinal, kept when nothing changes: a fresh installation's first is 0.
 committedOrdinal : History Snapshot -> Nat
 committedOrdinal Fresh = 0
 committedOrdinal (Installed s) = (snapshotGeneration s).ordinal
 
--- The next snapshot: the committed one itself when the target changes nothing (no new generation), or the next
--- generation's, one ordinal past the committed one's (0 for a fresh installation's first folder).
+-- The committed snapshot's window as what it keeps: its previous contract is the one it accepts besides its own.
+committedKeeps : Snapshot -> Outcome Keeps
+committedKeeps s = case snapshotWindow s of
+  WindowAlone why => Done (KeepsAlone why)
+  WindowAdjacent d => case filter (\c => contractId c == d) (snapshotAccepted s) of
+    c :: _ => Done (KeepsPrevious c)
+    [] => Internal (MkIce InMigrateDraft (Rejected WindowMisplaced WholeInstallation))
+
+-- The next snapshot: the committed one itself when the target changes nothing (no new generation; it keeps its exact
+-- window), or the next generation's under the window this draft decided, one ordinal past the committed one's (0 for a
+-- fresh installation's first folder).
 data NextSnapshot = SnapshotUnchanged Snapshot | SnapshotAdvanced Snapshot
 
 nextOf : NextSnapshot -> Snapshot
 nextOf (SnapshotUnchanged s) = s
 nextOf (SnapshotAdvanced s) = s
 
--- The target's snapshot at the committed ordinal is the committed snapshot when its canonical text is the committed
--- one's (Snapshot holds no other equality).
-nextSnapshot : History Snapshot -> Target ev -> Outcome NextSnapshot
-nextSnapshot prior t =
-  andThen (snapshotAt (committedOrdinal prior) prior t) (\same =>
-    case prior of
-      Fresh => Done (SnapshotAdvanced same)
-      Installed s =>
-        if printJson (snapshotJson s) == printJson (snapshotJson same)
-          then Done (SnapshotUnchanged same)
-          else mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) prior t))
+-- The target's snapshot at the committed ordinal and window is the committed snapshot when its canonical text is the
+-- committed one's (Snapshot holds no other equality).
+nextSnapshot : History Snapshot -> Target ev -> Keeps -> Outcome NextSnapshot
+nextSnapshot Fresh t keeps = mapOutcome SnapshotAdvanced (snapshotAt 0 keeps Fresh t)
+nextSnapshot prior@(Installed s) t keeps =
+  andThen (committedKeeps s) (\kept =>
+  andThen (snapshotAt (committedOrdinal prior) kept prior t) (\same =>
+    if printJson (snapshotJson s) == printJson (snapshotJson same)
+      then Done (SnapshotUnchanged same)
+      else mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) keeps prior t)))
 
 refusedOr : List Refusal -> Outcome a -> Outcome a
 refusedOr [] o = o
@@ -411,15 +436,15 @@ aloneRefusal c = notYet (InDescription []) (StatementOutsideTransaction (OpInWro
 -- The plan in dependency order from the previous catalog to the next (Migrate.Sequencing), then verified as the one
 -- transaction it prints: the lock gate, the views' identity and the roles. A lock
 -- refusal is the author's change needing a non-transactional statement; a view or role refusal is the drafter's own fault.
-verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target ev) -> (0 _ : RunsBeside prior goal)
+verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target ev) -> (0 _ : Admitted prior goal)
         -> (plan : NonEmpty (DdlChange ev)) -> (0 inTx : All RunsInTransaction (neToList plan)) -> Snapshot
         -> Outcome (Draft prior goal)
-verified pg prior goal together plan inTx next =
+verified pg prior goal admitted plan inTx next =
   case sequenced (previousObjects prior) (nextObjects prior goal) (neToList plan) of
     EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
     EffectsInOrder ordered =>
       case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan inTx] of
-        MigrationPasses ok => Done (Drafted {beside = together} plan {ordered} inTx ok next)
+        MigrationPasses ok => Done (Drafted {admitted} plan {ordered} inTx ok next)
         LocksRejected (MkNonEmpty u us) => Refused (MkNonEmpty (lockRefusal u) (map lockRefusal us))
         ViewsRejected _ => Internal (MkIce InMigrateDraft (Rejected ViewIdentityLost WholeInstallation))
         RolesRejected _ => Internal (MkIce InMigrateDraft (Rejected RoleBroken WholeInstallation))
@@ -429,23 +454,46 @@ sameRoot : History Snapshot -> Target ev -> Bool
 sameRoot Fresh _ = True
 sameRoot (Installed s) t = snapshotRoot s == t.root
 
--- A conflict refused: the new generation's write functions cannot serve beside the committed one's until the old
--- bindings are drained, which no migration does yet.
-besideRefusal : ConflictReason -> Refusal
-besideRefusal c =
-  notYet (InDescription []) (GenerationBesideCommitted (besideConflict c))
+-- A refusal of the installation's declared retirement (its entry's retirePredecessor).
+retireRefusal : RefusalKind -> Outcome a
+retireRefusal k = Refused (MkNonEmpty (MkRefusal (InAuthorization [AtKey "retirePredecessor"]) k) [])
 
--- The decision of Beside over a committed plan.
-besideOf : {cat : Catalogue} -> (c : Committed) -> (np : RobustPlan cat) -> Outcome (Beside c np)
-besideOf NothingCommitted _ = Internal (MkIce InMigrateDraft (Unproduced ShapeUncommittedTarget WholeInstallation))
-besideOf (CommittedPlan _ op) np with (checkAcross (recordGeneration op) np) proof eq
-  _ | RunsTogether = Done Refl
-  _ | Conflicts (MkNonEmpty c cs) = Refused (MkNonEmpty (besideRefusal c) (map besideRefusal cs))
+-- What checkAcross decides over a committed plan: its proof either way.
+data Across : {cat : Catalogue} -> Committed -> RobustPlan cat -> Type where
+  Together : (0 ok : Beside c np) -> Across c np
+  Apart : (cs : NonEmpty ConflictReason) -> (0 ok : ApartFrom c np) -> Across c np
 
--- The decision of RunsBeside: its proof, or why the two generations cannot serve side by side.
-beside : (prior : History Snapshot) -> (t : Target ev) -> Outcome (RunsBeside prior t)
-beside Fresh _ = Done ()
-beside (Installed _) t = besideOf t.committed t.locks
+across : {cat : Catalogue} -> (c : Committed) -> (np : RobustPlan cat) -> Outcome (Across c np)
+across NothingCommitted _ = Internal (MkIce InMigrateDraft (Unproduced ShapeUncommittedTarget WholeInstallation))
+across (CommittedPlan _ op) np with (checkAcross (recordGeneration op) np) proof eq
+  _ | RunsTogether = Done (Together eq)
+  _ | Conflicts cs = Done (Apart cs (cs ** eq))
+
+-- The window a draft keeps and why it may activate its generation, under the installation's declared retirement: a
+-- fresh installation's first generation alone; one serving the committed contract again alone (the predecessor
+-- retires by itself); one serving beside the committed generation adjacent to it; one that cannot serve beside it
+-- alone, retiring the committed generation, only when the installation declares exactly that retirement. A declaration
+-- naming another generation is stale, and one this draft has no use for is unused; an undeclared one the conflicts
+-- need is refused with them, naming the fix.
+place : (prior : History Snapshot) -> (t : Target ev) -> RetireDeclaration -> Outcome (Keeps, Admitted prior t)
+place Fresh _ NoRetirement = Done (KeepsAlone AloneInitial, ServesBeside ())
+place Fresh _ (RetiresPredecessor d) = retireRefusal (RetireUnused d NoCommittedGeneration)
+place (Installed s) t retires =
+  let n = (snapshotGeneration s).ordinal
+      same = contractId t.contract == (snapshotGeneration s).contract in
+  case retires of
+    RetiresPredecessor d => if d /= n then retireRefusal (RetireStale d n) else declared n same
+    NoRetirement => undeclared n same
+  where
+    declared : Nat -> Bool -> Outcome (Keeps, Admitted (Installed s) t)
+    declared n True = retireRefusal (RetireUnused n ServesCommittedContract)
+    declared n False = andThen (across t.committed t.locks) (\a => case a of
+      Together _ => retireRefusal (RetireUnused n GenerationsRunTogether)
+      Apart _ ok => Done (KeepsAlone (AloneBreaking n), RetiresCommitted ok))
+    undeclared : Nat -> Bool -> Outcome (Keeps, Admitted (Installed s) t)
+    undeclared n same = andThen (across t.committed t.locks) (\a => case a of
+      Together ok => Done (if same then KeepsAlone AloneSame else KeepsPrevious (snapshotCurrent s), ServesBeside ok)
+      Apart cs _ => retireRefusal (RetireUndeclared n (neMap besideConflict cs)))
 
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
 ||| installs, under the author's authorization. O((n + m) log (n + m)) in the previous and next objects, plus the
@@ -458,8 +506,8 @@ draft pg previous target auth =
   if not (null (conflictingKeys target))
     then Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
     else
-  andThen (beside previous target) (\together =>
-  andThen (nextSnapshot previous target) (\decided =>
+  andThen (place previous target auth.retires) (\(keeps, admitted) =>
+  andThen (nextSnapshot previous target keeps) (\decided =>
   let next = nextOf decided
       olds = previousObjects previous
       news = snapshotObjects next in
@@ -488,7 +536,7 @@ draft pg previous target auth =
           EmptyList => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
             EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
             EffectsInOrder settled =>
-              Done (case decided of { SnapshotUnchanged _ => Unchanged {settled}; SnapshotAdvanced s => Restamped {beside = together} {settled} s })
+              Done (case decided of { SnapshotUnchanged _ => Unchanged {settled}; SnapshotAdvanced s => Restamped {admitted} {settled} s })
           HasElements (MkNonEmpty c cs) => let plan = MkNonEmpty (InstallExtensions (objExtensions (targetObjects target))) (c :: cs) in case placement (neToList plan) of
-            AllInTransaction inTx => verified pg previous target together plan inTx next
+            AllInTransaction inTx => verified pg previous target admitted plan inTx next
             SomeRunAlone (MkNonEmpty c cs) => Refused (MkNonEmpty (aloneRefusal c) (map aloneRefusal cs)))))))

@@ -324,21 +324,14 @@ changeOf d@(Drafted _ _ _ next) =
 recheck : (0 pg : Pg19Assumed) -> Snapshot -> Outcome CheckedInstallation
 recheck pg s = expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (unspanned e.description (MkEmitMap [])))
 
--- On a replay the target includes the exact prior rollback window. Only the
--- publication decision may change an existing overlap. No double retirement
--- can be inferred from compiling the latest source.
-others : History Snapshot -> InstallationContract -> List InstallationContract
-others Fresh _ = []
-others (Installed old) bundle =
-  case snapshotAccepted old of
-    [_] => []
-    accepted => filter (\c => contractId c /= contractId bundle) accepted
-
-windowChange : {0 prior : History Snapshot} -> {0 goal : Target ev} ->
-               List InstallationContract -> Draft prior goal -> Outcome Change
-windowChange [] d = Done (changeOf d)
-windowChange (_ :: _) Unchanged = Done Unchanged
-windowChange (_ :: _) _ = refuseNotYet [] LiveWindowChange
+-- The contract a generation may keep beside its own: the committed generation's, when it serves another one. Whether
+-- it does is the draft's (Migrate.Draft.place: adjacent, or alone when the generations cannot serve together and the
+-- installation declares the retirement); a generation serving the committed contract again keeps none.
+predecessorOf : History Snapshot -> InstallationContract -> List InstallationContract
+predecessorOf Fresh _ = []
+predecessorOf (Installed old) bundle =
+  let committed = snapshotCurrent old in
+  if contractId committed == contractId bundle then [] else [committed]
 
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's
@@ -519,7 +512,7 @@ preparedOf b k@(MkChecked i prev c _) =
     m :: ms => case mkContract (m ::: ms) of
       RepeatedLogin n => refuseNotYet [] (LoginRepeated (catalogText n))
       ContractIs bundle =>
-        let retaining = others (snapshotsOf prev) bundle
+        let retaining = predecessorOf (snapshotsOf prev) bundle
             objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
         Done (MkPrepared k root bundle retaining
                (\committed => MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
@@ -623,7 +616,7 @@ transitionRoot first (InstalledRootsDiffer _ _) = first
 transitionRoot first (TargetRootsDiffer _ _) = first
 
 -- Each installation's answer, in the request's order (ascending by root, as the protocol answers): its part's folder
--- (or none), under the rollback window it keeps (windowChange), each refusal at its node. Every installation has its
+-- (or none), under the window its draft keeps (Migrate.Draft.place), each refusal at its node. Every installation has its
 -- part (coordinate drafts every request), so one without is the engine's own fault.
 partChanges : NonEmpty Prepared -> List (Part Grizzle.Lower.Locks.bundleEvidence) -> Answer
 partChanges ps parts = case decideAll (.checked.installation) changed ps of
@@ -633,7 +626,7 @@ partChanges ps parts = case decideAll (.checked.installation) changed ps of
   where
     changed : Prepared -> Outcome (String, Change)
     changed p = case filter (\part => part.request.goal.root == p.root) parts of
-      part :: _ => mapOutcome (\c => (userNameText p.root, c)) (windowChange p.retaining part.draft)
+      part :: _ => Done (userNameText p.root, changeOf part.draft)
       [] => Internal (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))
 
 -- The bundle's one coordinated migration (Migrate.Coordinated): every installation's request (its target and the
@@ -649,7 +642,7 @@ coordinatedOf pg auth b ps =
                         (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all) in
   case heldOf pg all of
     Left a => a
-    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal (planOf held p.root)) auth) (successorOf b p)) all of
+    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal (planOf held p.root)) ({ retires := p.checked.installation.retires } auth)) (successorOf b p)) all of
      Left ice => AnswerIce ice
      Right rqs => case coordinate pg inv held.generations rqs of
       Right c => partChanges ps (coordinatedParts c)

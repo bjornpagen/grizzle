@@ -210,7 +210,7 @@ dropOf : Nat -> String -> Lookup DropEntry
 dropOf i t = mapLookup (MkDropEntry [AtKey "drops", AtIndex i]) (parseTarget t)
 
 authOf : List String -> Lookup MigrationAuth
-authOf ds = mapLookup (\es => MkMigrationAuth [] es []) (go 0 ds)
+authOf ds = mapLookup (\es => MkMigrationAuth [] es [] NoRetirement) (go 0 ds)
   where
     go : Nat -> List String -> Lookup (List DropEntry)
     go _ [] = Found []

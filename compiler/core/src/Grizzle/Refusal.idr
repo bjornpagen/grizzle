@@ -591,6 +591,12 @@ data BesideConflict : Type where
   BesideNotRobust : (relation : String) -> BesideConflict
   BesideRowCycle : (relations : NonEmpty String) -> BesideConflict
 
+||| Why a declared retirePredecessor retires nothing: the installation has no committed generation, the draft serves the
+||| committed contract again (the data-only arm retires the predecessor by its own rule), or the two generations' write
+||| functions run together (the window stays adjacent).
+public export
+data RetireNeedless = NoCommittedGeneration | ServesCommittedContract | GenerationsRunTogether
+
 ||| Which literal of the description is invalid.
 public export
 data LiteralSite : Type where
@@ -907,7 +913,6 @@ data Unimplemented : Type where
   WriteServedByGet : Unimplemented
   -- the pipeline and migrations
   LoweringExport : (exported : DeclPath) -> Unimplemented
-  LiveWindowChange : Unimplemented
   MigrationWithoutLoginContract : Unimplemented
   LoginRepeated : (login : String) -> Unimplemented
   ||| A bundle whose installations' next reads do not resolve against their publishers' next publications.
@@ -923,7 +928,6 @@ data Unimplemented : Type where
   ReplacingInstalled : (kind : ObjKind) -> (key : List String) -> Unimplemented
   DroppingRetainedDependency : (kind : ObjKind) -> (key : List String) -> (keptKind : ObjKind) -> (kept : List String) -> Unimplemented
   StatementOutsideTransaction : (why : UnsafeStatement) -> Unimplemented
-  GenerationBesideCommitted : (why : BesideConflict) -> Unimplemented
   -- den flows
   DenSeatFieldUnheld : (root : Name) -> (field : Name) -> Unimplemented
   DenIdleAtAdmission : (root : Name) -> Unimplemented
@@ -1403,6 +1407,13 @@ data RefusalKind : Type where
   SnapshotUnreadable : (expected : String) -> RefusalKind
   ||| A `--fill` whose value is an object or an array, where a fill is one scalar literal.
   FillNotScalar : MigrationTarget ClassAttribute -> RefusalKind
+  ||| An advance whose write functions cannot serve beside the committed generation's (Analysis.Robust.checkAcross
+  ||| Conflicts) while the installation declares no retirement: each conflict, and the committed ordinal the fix names.
+  RetireUndeclared : (committed : Nat) -> (conflicts : NonEmpty BesideConflict) -> RefusalKind
+  ||| A retirePredecessor naming another generation than the committed one.
+  RetireStale : (declared : Nat) -> (committed : Nat) -> RefusalKind
+  ||| A retirePredecessor the draft has no use for.
+  RetireUnused : (declared : Nat) -> (why : RetireNeedless) -> RefusalKind
   ||| A v1 installation the crossing into Next cannot carry as it stands (InSource, or InSnapshot for the Next side).
   CrossRefused : CrossFault -> RefusalKind
 
@@ -1558,6 +1569,9 @@ data RefusalTag : Type where
   TagRenameAcrossClasses : RefusalTag
   TagRenameAcrossRelations : RefusalTag
   TagSchemaModuleShared : RefusalTag
+  TagRetireUndeclared : RefusalTag
+  TagRetireStale : RefusalTag
+  TagRetireUnused : RefusalTag
   TagFillNotScalar : RefusalTag
   TagAuthorizationNameTwice : RefusalTag
   TagAuthorizationConflict : RefusalTag
@@ -1691,6 +1705,9 @@ tagCode TagFillUnused = MkBelow32 1004 Refl
 tagCode TagRenameAcrossClasses = MkBelow32 1006 Refl
 tagCode TagRenameAcrossRelations = MkBelow32 1014 Refl
 tagCode TagSchemaModuleShared = MkBelow32 1015 Refl
+tagCode TagRetireUndeclared = MkBelow32 1016 Refl
+tagCode TagRetireStale = MkBelow32 1017 Refl
+tagCode TagRetireUnused = MkBelow32 1018 Refl
 tagCode TagFillNotScalar = MkBelow32 1008 Refl
 tagCode TagAuthorizationNameTwice = MkBelow32 1009 Refl
 tagCode TagAuthorizationConflict = MkBelow32 1010 Refl
@@ -1836,6 +1853,9 @@ codeOwner 1012 = OwnedBy TagAuthorizationMalformed
 codeOwner 1013 = OwnedBy TagSnapshotUnreadable
 codeOwner 1014 = OwnedBy TagRenameAcrossRelations
 codeOwner 1015 = OwnedBy TagSchemaModuleShared
+codeOwner 1016 = OwnedBy TagRetireUndeclared
+codeOwner 1017 = OwnedBy TagRetireStale
+codeOwner 1018 = OwnedBy TagRetireUnused
 codeOwner 1201 = OwnedBy TagCrossSourceUndeclared
 codeOwner 1202 = OwnedBy TagCrossRenameUnheld
 codeOwner 1203 = OwnedBy TagCrossSourceTwice
@@ -1963,6 +1983,9 @@ codesDistinct TagFillUnused = Refl
 codesDistinct TagRenameAcrossClasses = Refl
 codesDistinct TagRenameAcrossRelations = Refl
 codesDistinct TagSchemaModuleShared = Refl
+codesDistinct TagRetireUndeclared = Refl
+codesDistinct TagRetireStale = Refl
+codesDistinct TagRetireUnused = Refl
 codesDistinct TagFillNotScalar = Refl
 codesDistinct TagAuthorizationNameTwice = Refl
 codesDistinct TagAuthorizationConflict = Refl
@@ -2100,6 +2123,9 @@ outsideCliBand TagFillUnused = Refl
 outsideCliBand TagRenameAcrossClasses = Refl
 outsideCliBand TagRenameAcrossRelations = Refl
 outsideCliBand TagSchemaModuleShared = Refl
+outsideCliBand TagRetireUndeclared = Refl
+outsideCliBand TagRetireStale = Refl
+outsideCliBand TagRetireUnused = Refl
 outsideCliBand TagFillNotScalar = Refl
 outsideCliBand TagAuthorizationNameTwice = Refl
 outsideCliBand TagAuthorizationConflict = Refl
@@ -2234,6 +2260,9 @@ refusalTag (FillUnused _) = TagFillUnused
 refusalTag (RenameAcrossClasses _ _ _) = TagRenameAcrossClasses
 refusalTag (RenameAcrossRelations _ _ _ _ _) = TagRenameAcrossRelations
 refusalTag (SchemaModuleShared _ _ _) = TagSchemaModuleShared
+refusalTag (RetireUndeclared _ _) = TagRetireUndeclared
+refusalTag (RetireStale _ _) = TagRetireStale
+refusalTag (RetireUnused _ _) = TagRetireUnused
 refusalTag (FillNotScalar _) = TagFillNotScalar
 refusalTag (AuthorizationNameTwice _ _) = TagAuthorizationNameTwice
 refusalTag (AuthorizationConflict _) = TagAuthorizationConflict

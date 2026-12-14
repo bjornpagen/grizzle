@@ -9,6 +9,7 @@ import {
 	type Answer,
 	type Change,
 	type NonEmpty,
+	type RetireDeclaration,
 	requestLine
 } from "@bjornpagen/grizzle-engine/protocol"
 import { Array as Arr, Console, Effect, FileSystem, Path, String as Str } from "effect"
@@ -129,6 +130,13 @@ export const commit = (
 			.pipe(Effect.mapError(fileFault(`migrations/${root}/${folder}`)))
 	}).pipe(Effect.scoped)
 
+/**
+ * The retirement each installation declares: none, until the configuration states one (the declaration and where the
+ * project states it are the CLI's side of MG-HANDOFF/WINDOW.md's retirePredecessor wire). With none, an advance whose
+ * write functions cannot serve beside the committed ones is refused GZ1016.
+ */
+const noRetirement: RetireDeclaration = { kind: "none" }
+
 /** `grizzle migrate new`: drafts each changed installation's next folder; an unchanged one writes nothing. */
 export const migrateNew = (
 	project: Project,
@@ -142,7 +150,8 @@ export const migrateNew = (
 		const drafted = Arr.map(Arr.zip(installations, installed), ([i, inst]) => ({
 			installed: inst,
 			ordinal: i.folders.length,
-			folder: nextFolder(i, name)
+			folder: nextFolder(i, name),
+			retirePredecessor: noRetirement
 		}))
 		const request = requestLine({
 			kind: "migrateNew",
@@ -189,7 +198,7 @@ export const plan = (
 		const planned = yield* installedOf(project, installations)
 		const request = requestLine({
 			kind: "plan",
-			installations: planned,
+			installations: Arr.map(planned, (p) => ({ installed: p, retirePredecessor: noRetirement })),
 			authorization: declared.authorization
 		})
 		const answer = yield* exchange(engine, request)

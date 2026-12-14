@@ -83,12 +83,19 @@ export type Request =
 	| { readonly kind: "generate"; readonly installations: NonEmpty<Installed> }
 	| {
 			readonly kind: "migrateNew"
-			readonly installations: NonEmpty<{ readonly installed: Installed; readonly folder: string }>
+			readonly installations: NonEmpty<{
+				readonly installed: Installed
+				readonly folder: string
+				readonly retirePredecessor: RetireDeclaration
+			}>
 			readonly authorization: Authorization
 	  }
 	| {
 			readonly kind: "plan"
-			readonly installations: NonEmpty<Installed>
+			readonly installations: NonEmpty<{
+				readonly installed: Installed
+				readonly retirePredecessor: RetireDeclaration
+			}>
 			readonly authorization: Authorization
 	  }
 	| {
@@ -97,6 +104,16 @@ export type Request =
 			readonly snapshot: string
 			readonly source: CrossSource
 	  }
+
+/**
+ * An installation's declared retirement of its committed generation (`retirePredecessor`, stated on every `migrateNew` and
+ * `plan` installation, never on `generate`): none, or the committed generation it retires by ordinal, which an advance
+ * whose write functions cannot serve beside the committed ones needs (the folder snapshot's window is then alone, why
+ * `breaking`, retiring that generation).
+ */
+export type RetireDeclaration =
+	| { readonly kind: "none" }
+	| { readonly kind: "predecessor"; readonly ordinal: number }
 
 /**
  * The project's plan-advice switch (its configuration's `planAdvice`, stated, never defaulted): whether the server's
@@ -819,6 +836,9 @@ export const readAnswer = (line: string): Read<Answer> => {
 const installedMembers = (i: Installed): string =>
 	`"history":${historyText(i.history)},"input":${i.input},"installer":${jsonString(i.installer)},"planAdvice":${jsonString(i.planAdvice)}`
 
+const retireText = (r: RetireDeclaration): string =>
+	r.kind === "none" ? `{"kind":"none"}` : `{"kind":"predecessor","ordinal":${String(r.ordinal)}}`
+
 const historyText = (h: HistoryText): string => {
 	switch (h.kind) {
 		case "fresh":
@@ -855,11 +875,17 @@ export const requestLine = (request: Request): string => {
 				return `{"installations":[${request.installations.map((i) => `{${installedMembers(i)}}`).join(",")}],"kind":"generate"}`
 			case "migrateNew":
 				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
-					.map((i) => `{"folder":${jsonString(i.folder)},${installedMembers(i.installed)}}`)
+					.map(
+						(i) =>
+							`{"folder":${jsonString(i.folder)},${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)}}`
+					)
 					.join(",")}],"kind":"migrateNew"}`
 			case "plan":
 				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
-					.map((i) => `{${installedMembers(i)}}`)
+					.map(
+						(i) =>
+							`{${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)}}`
+					)
 					.join(",")}],"kind":"plan"}`
 			case "cross":
 				return `{"kind":"cross","root":${jsonString(request.root)},"snapshot":${request.snapshot},"source":${crossSourceText(request.source)}}`

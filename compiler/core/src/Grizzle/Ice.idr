@@ -261,6 +261,9 @@ data IceVerdict : Type where
   ||| committed generation.
   GenerationsDisagree : IceVerdict
   SnapshotsDoNotDiff : IceVerdict
+  ||| A snapshot window its generation's ordinal cannot hold, or an adjacent window whose previous contract the
+  ||| snapshot does not accept.
+  WindowMisplaced : IceVerdict
   ||| A program run as a role that may not run it.
   ProgramRole : IceVerdict
   ||| The planner failed a read, or a selected plan does not project.
@@ -537,6 +540,7 @@ verdictDoc PlanOutOfOrder = "the drafted plan does not step the previous catalog
 verdictDoc ForeignSnapshot = "the committed snapshot is another installation's"
 verdictDoc GenerationsDisagree = "a coordinated part's draft is not the generation its request states"
 verdictDoc SnapshotsDoNotDiff = "the committed snapshot and the next one do not diff"
+verdictDoc WindowMisplaced = "a snapshot window its generation does not hold"
 verdictDoc ProgramRole = "a program run as a role that may not run it"
 verdictDoc PlanFailed = "the planner failed a read"
 verdictDoc PlanNotProjecting = "a selected plan does not project"

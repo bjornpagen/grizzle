@@ -829,7 +829,6 @@ unimplementedDoc LoadAuditingSqlTool = "a load auditing an SQL tool"
 unimplementedDoc PageServedByGet = "a page served by a GET route"
 unimplementedDoc WriteServedByGet = "a write served by a GET route"
 unimplementedDoc (LoweringExport d) = "lowering the " <+> KindWord d.declKind <+> " " <+> Quote (QName d.declName.name)
-unimplementedDoc LiveWindowChange = "changing a live rollback window without a coordinated plan"
 unimplementedDoc MigrationWithoutLoginContract = "migration without a login contract"
 unimplementedDoc (LoginRepeated n) = "repeated login " <+> Quote (QName n)
 unimplementedDoc BundleReadsUnresolved = "a coordinated migration whose installations' reads do not resolve against their publishers' next publications"
@@ -872,14 +871,6 @@ unimplementedDoc (StatementOutsideTransaction (OpValidatesUnadded k)) =
 unimplementedDoc (StatementOutsideTransaction (OpLeavesNotValid k)) =
   "a migration statement outside one transaction (op " <+> numBits k
     <+> " leaves a constraint NOT VALID)"
-unimplementedDoc (GenerationBesideCommitted (BesideNotRobust r)) =
-  "activating a generation whose write functions cannot serve beside the committed ones "
-    <+> "(drain the old bindings first): the old and the new write functions together are not robust under READ COMMITTED: "
-    <+> "a counterflow link on " <+> Quote (QName r) <+> " lies on a dangerous cycle"
-unimplementedDoc (GenerationBesideCommitted (BesideRowCycle rs)) =
-  "activating a generation whose write functions cannot serve beside the committed ones "
-    <+> "(drain the old bindings first): the old and the new write functions together take row locks of "
-    <+> joinDocs ", " (map (Quote . QName) (neToList rs)) <+> " in a cycle, so they can deadlock"
 unimplementedDoc (DenSeatFieldUnheld r n) =
   "den root " <+> Quote (QName r.text) <+> "'s exclusive seat over " <+> Quote (QName n.text)
     <+> ", a field its request does not hold (a derived root's seat reads its key fields)"
@@ -966,6 +957,14 @@ cardinalityFaultDoc (NotFixed r) =
   "the key of the row its call holds does not fix a row of " <+> qual r <+> "; bind its key, or declare it non-empty"
 cardinalityFaultDoc NoRowEver =
   "its equalities contradict each other, so it answers no row"
+
+||| One reason two generations' write functions cannot serve together.
+public export
+besideDoc : BesideConflict -> Doc
+besideDoc (BesideNotRobust r) =
+  "together they are not robust under READ COMMITTED: a counterflow link on " <+> Quote (QName r) <+> " lies on a dangerous cycle"
+besideDoc (BesideRowCycle rs) =
+  "together they take row locks of " <+> joinDocs ", " (map (Quote . QName) (neToList rs)) <+> " in a cycle, so they can deadlock"
 
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
@@ -1239,6 +1238,22 @@ refusalDoc (DropNotAuthorized (MkTarget (AttrTarget r a))) =
   "the next snapshot loses the attribute " <+> quoted a <+> " of " <+> qual r <+> "; name it with --drop to drop it"
 refusalDoc (DropUnused t) = "--drop " <+> anyTarget t <+> " names nothing this migration drops; drop the flag"
 refusalDoc (FillUnused c) = "--fill " <+> target c <+> " names no attribute this migration adds; drop the flag"
+refusalDoc (RetireUndeclared n cs) =
+  "this generation's write functions cannot serve beside the committed ones: "
+    <+> joinDocs "; " (map besideDoc (neToList cs))
+    <+> "; declare the retirement of the committed generation in this installation's entry, retirePredecessor {kind: predecessor, ordinal: "
+    <+> numNat n <+> "}, so its bindings drain before this folder serves"
+refusalDoc (RetireStale d n) =
+  "retirePredecessor names generation " <+> numNat d <+> ", but the committed generation is " <+> numNat n
+    <+> "; name " <+> numNat n <+> " or declare none"
+refusalDoc (RetireUnused d NoCommittedGeneration) =
+  "retirePredecessor names generation " <+> numNat d <+> ", but this installation has no committed generation; declare none"
+refusalDoc (RetireUnused d ServesCommittedContract) =
+  "retirePredecessor names generation " <+> numNat d
+    <+> ", but this folder serves the committed contract, which retires its predecessor by itself; declare none"
+refusalDoc (RetireUnused d GenerationsRunTogether) =
+  "retirePredecessor names generation " <+> numNat d
+    <+> ", but this generation's write functions serve beside the committed ones, so both stay accepted; declare none"
 refusalDoc (AuthorizationNameTwice m t) =
   anyTarget (memberTarget m t) <+> " is given twice among the " <+> keyDoc (memberKey m) <+> "; give it once"
 refusalDoc (AuthorizationConflict c) = conflictDoc c

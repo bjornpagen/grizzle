@@ -138,6 +138,22 @@ record FolderGeneration where
   ordinal  : Nat
   contract : Digest
 
+||| Why a generation is the only contract its snapshot accepts: the installation's first generation (ordinal 0), an
+||| advance serving the committed contract again (the data-only A->B->B arm: its predecessor retires), or an advance
+||| whose write functions cannot serve beside the committed ones, which retires the committed generation `n` its
+||| installation declared (Migrate.Auth.RetiresPredecessor n; the generation is n + 1).
+public export
+data AloneReason = AloneInitial | AloneSame | AloneBreaking Nat
+
+||| The contracts a snapshot accepts beside its own, as its folder decided them (Migrate.Draft): the preceding
+||| generation's contract (adjacent: its bindings still serve while this generation is installed), or none.
+public export
+data SnapshotWindow = WindowAdjacent Digest | WindowAlone AloneReason
+
+||| What a snapshot is built to keep beside its own contract: the preceding generation's contract, or none and why.
+public export
+data Keeps = KeepsPrevious InstallationContract | KeepsAlone AloneReason
+
 -- The selected contract travels with both facts established when the snapshot
 -- is read. Advancing the same contract needs neither a search nor a partial cast.
 record Selected (0 digest : Digest) (0 contracts : List InstallationContract) where
@@ -171,6 +187,8 @@ record Snapshot where
   accepted : List InstallationContract
   0 acceptedOrdered : ContractsIncreasing accepted
   selected : Selected generation.contract accepted
+  ||| The window its accepted contracts are: exactly its own and, adjacent, the preceding generation's.
+  window : SnapshotWindow
   objects : List StoredObject
   0 objectsOrdered : KeysIncreasing objects
   codebook : Codebook
@@ -209,6 +227,11 @@ export
 snapshotAccepted : Snapshot -> List InstallationContract
 snapshotAccepted = accepted
 
+||| The window the snapshot's folder decided: what it accepts beside its own contract.
+export
+snapshotWindow : Snapshot -> SnapshotWindow
+snapshotWindow = window
+
 ||| Every installed object, in increasing key order.
 export
 snapshotObjects : Snapshot -> List StoredObject
@@ -216,39 +239,59 @@ snapshotObjects = objects
 
 -- Building ----------------------------------------------------------------------------------------------------------
 
-||| A snapshot, or the contract id or object key given twice.
+||| A snapshot, or the contract id or object key given twice, or a window its ordinal cannot hold.
 public export
-data SnapshotBuild = Built Snapshot | DuplicateContract Digest | DuplicateObject ObjKey
+data SnapshotBuild = Built Snapshot | DuplicateContract Digest | DuplicateObject ObjKey | WindowUnheld Nat SnapshotWindow
 
 ||| The current binding, independent of its position in digest order.
 export
 snapshotCurrent : Snapshot -> InstallationContract
 snapshotCurrent s = s.selected.current
 
-||| A data-only folder advances the ordinal. The previous generation and this
-||| one use the same contract, so the previous generation's predecessor expires.
+||| A data-only folder advances the ordinal. The previous generation and this one use the same contract, so the previous
+||| generation's predecessor expires: the window is alone, why `same`.
 export
 nextOrdinal : Snapshot -> Snapshot
 nextOrdinal s =
   let Serving own _ eq = s.selected in
   MkSnapshot s.root s.description s.adviceMode (MkFolderGeneration (S s.generation.ordinal) s.generation.contract)
-             [own] Refl (Serving own Here eq) s.objects s.objectsOrdered s.codebook
+             [own] Refl (Serving own Here eq) (WindowAlone AloneSame) s.objects s.objectsOrdered s.codebook
 
-||| A snapshot of this generation (its ordinal, its own installation contract), the contracts it retains besides its own,
-||| and these objects, each put in order; a repeat (the generation's own contract among the retained ones included) is
-||| refused, never dropped.
+||| Whether a generation of this ordinal can hold this window: the first generation (0) alone as initial, every later
+||| one adjacent or alone as same, and a breaking one exactly the generation after the one it retires.
+public export
+windowFits : Nat -> SnapshotWindow -> Bool
+windowFits n (WindowAlone AloneInitial) = n == 0
+windowFits n (WindowAlone AloneSame) = n /= 0
+windowFits n (WindowAlone (AloneBreaking k)) = n == S k
+windowFits n (WindowAdjacent _) = n /= 0
+
+-- The contracts kept beside the generation's own.
+keptContracts : Keeps -> List InstallationContract
+keptContracts (KeepsPrevious c) = [c]
+keptContracts (KeepsAlone _) = []
+
+-- The window kept, as the snapshot states it.
+keptWindow : Keeps -> SnapshotWindow
+keptWindow (KeepsPrevious c) = WindowAdjacent (contractId c)
+keptWindow (KeepsAlone why) = WindowAlone why
+
+||| A snapshot of this generation (its ordinal, its own installation contract), what it keeps beside its own contract,
+||| and these objects, each put in order; a repeat (the preceding contract equal to its own included) is refused, never
+||| dropped.
 export
 mkSnapshot : RootName -> SemanticDesc -> AdviceMode -> (ordinal : Nat) -> (own : InstallationContract)
-          -> (retained : List InstallationContract) -> List StoredObject -> Codebook -> SnapshotBuild
-mkSnapshot r d m n own retained os cb =
-  let cs = sortBy (\a, b => compareDigest (contractId a) (contractId b)) (own :: retained) in
+          -> Keeps -> List StoredObject -> Codebook -> SnapshotBuild
+mkSnapshot r d m n own keeps os cb =
+  if not (windowFits n (keptWindow keeps)) then WindowUnheld n (keptWindow keeps) else
+  let cs = sortBy (\a, b => compareDigest (contractId a) (contractId b)) (own :: keptContracts keeps) in
   case orderOf contractBelow cs of
     NotBelowNext c => DuplicateContract (contractId c)
     InOrder cp => case selectCurrent (contractId own) cs of
       Missing => DuplicateContract (contractId own)
       Found ga => case orderOf keyBelow (sortBy (\a, b => compare a.key b.key) os) of
         NotBelowNext o => DuplicateObject o.key
-        InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga _ op cb)
+        InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga (keptWindow keeps) _ op cb)
 
 -- Writing -----------------------------------------------------------------------------------------------------------
 
@@ -265,7 +308,7 @@ contractJson c =
 
 ||| The snapshot's members, one table: the writer states each of them, the reader holds exactly them.
 public export
-data SnapshotField = FAccepted | FAdviceMode | FCodebook | FDescription | FFormat | FGeneration | FObjects | FRoot | FVersion
+data SnapshotField = FAccepted | FAdviceMode | FCodebook | FDescription | FFormat | FGeneration | FObjects | FRoot | FVersion | FWindow
 
 public export
 fieldText : SnapshotField -> String
@@ -278,11 +321,12 @@ fieldText FGeneration = "generation"
 fieldText FObjects = "objects"
 fieldText FRoot = "root"
 fieldText FVersion = "version"
+fieldText FWindow = "window"
 
 ||| Every member, in name order.
 public export
 snapshotFields : List SnapshotField
-snapshotFields = [FAccepted, FAdviceMode, FCodebook, FDescription, FFormat, FGeneration, FObjects, FRoot, FVersion]
+snapshotFields = [FAccepted, FAdviceMode, FCodebook, FDescription, FFormat, FGeneration, FObjects, FRoot, FVersion, FWindow]
 
 -- Every member is in the table, once each in name order (a member added to the sum and not the list fails to build).
 0 fieldListed : (f : SnapshotField) -> Elem f Grizzle.Ddl.Snapshot.snapshotFields
@@ -295,9 +339,10 @@ fieldListed FGeneration = There (There (There (There (There Here))))
 fieldListed FObjects = There (There (There (There (There (There Here)))))
 fieldListed FRoot = There (There (There (There (There (There (There Here))))))
 fieldListed FVersion = There (There (There (There (There (There (There (There Here)))))))
+fieldListed FWindow = There (There (There (There (There (There (There (There (There Here))))))))
 
 0 fieldsInNameOrder : map Grizzle.Ddl.Snapshot.fieldText Grizzle.Ddl.Snapshot.snapshotFields
-                      = ["accepted", "adviceMode", "codebook", "description", "format", "generation", "objects", "root", "version"]
+                      = ["accepted", "adviceMode", "codebook", "description", "format", "generation", "objects", "root", "version", "window"]
 fieldsInNameOrder = Refl
 
 ||| The snapshot's format and version, as written and as read.
@@ -320,6 +365,16 @@ adviceModeOf _ = Missing
 adviceModeRoundTrip AdviceOff = Refl
 adviceModeRoundTrip AdviceOn = Refl
 
+||| A window as the snapshot states it: `{"kind":"adjacent","previous":<64 hex>}`, or `{"kind":"alone","why":...}` with
+||| why `initial`, `same`, or `breaking` beside `"retires":<ordinal>` (members in name order).
+export
+windowJson : SnapshotWindow -> Json
+windowJson (WindowAdjacent d) = JObject [("kind", JString "adjacent"), ("previous", JString (digestHex d))]
+windowJson (WindowAlone AloneInitial) = JObject [("kind", JString "alone"), ("why", JString "initial")]
+windowJson (WindowAlone AloneSame) = JObject [("kind", JString "alone"), ("why", JString "same")]
+windowJson (WindowAlone (AloneBreaking n)) =
+  JObject [("kind", JString "alone"), ("retires", JInt (natToInteger n)), ("why", JString "breaking")]
+
 fieldJson : Snapshot -> SnapshotField -> Json
 fieldJson s FAccepted = JArray (map contractJson s.accepted)
 fieldJson s FAdviceMode = JString (adviceModeText s.adviceMode)
@@ -331,6 +386,7 @@ fieldJson s FGeneration =
 fieldJson s FObjects = JArray (map storedJson s.objects)
 fieldJson s FRoot = JString (userNameText s.root)
 fieldJson s FVersion = JInt snapshotVersion
+fieldJson s FWindow = windowJson s.window
 
 ||| The snapshot as canonical JSON: every member of the table (in name order, as printJson prints them).
 export
@@ -422,6 +478,30 @@ readObjects rp v = bind (elements (\p, j => readStored (reverse p) j) rp v) (\os
   InOrder p => StoredIs (Element os p)
   NotBelowNext _ => refuse rp "objects in strictly increasing key order")
 
+-- The window's own reader: exactly one of its arms, members in name order.
+readWindow : List JsonSegment -> Json -> StoredRead SnapshotWindow
+readWindow rp (JObject [("kind", JString "adjacent"), ("previous", p)]) =
+  bind (readDigest (AtKey "previous" :: rp) p) (\d => StoredIs (WindowAdjacent d))
+readWindow _ (JObject [("kind", JString "alone"), ("why", JString "initial")]) = StoredIs (WindowAlone AloneInitial)
+readWindow _ (JObject [("kind", JString "alone"), ("why", JString "same")]) = StoredIs (WindowAlone AloneSame)
+readWindow rp (JObject [("kind", JString "alone"), ("retires", r), ("why", JString "breaking")]) =
+  bind (readOrdinal (AtKey "retires" :: rp) r) (\n => StoredIs (WindowAlone (AloneBreaking n)))
+readWindow rp _ =
+  refuse rp "a window: {kind: adjacent, previous}, or {kind: alone, why: initial or same}, or {kind: alone, retires, why: breaking}"
+
+-- The window holds at the generation's ordinal and the accepted contracts are exactly the window's: the generation's
+-- own alone, or its own and the previous one.
+windowAccepted : FolderGeneration -> SnapshotWindow -> List InstallationContract -> StoredRead ()
+windowAccepted g w cs =
+  if not (windowFits g.ordinal w)
+    then refuse [AtKey "window"] "a window its generation's ordinal holds: alone initial at 0, adjacent or alone same after it, alone breaking right after the generation it retires"
+    else case w of
+      WindowAdjacent d =>
+        if length cs == 2 && d /= g.contract && any (\c => contractId c == d) cs then StoredIs ()
+          else refuse [AtKey "accepted"] "exactly the generation's contract and the window's previous one"
+      WindowAlone _ =>
+        if length cs == 1 then StoredIs () else refuse [AtKey "accepted"] "exactly the generation's contract: the window is alone"
+
 -- The generation's contract among the accepted ones, or the refusal at `generation`.
 generationAccepted : (g : FolderGeneration) -> (cs : List InstallationContract) -> StoredRead (Selected g.contract cs)
 generationAccepted g cs = case selectCurrent g.contract cs of
@@ -449,10 +529,12 @@ readSnapshot v =
         bind (field rp ms (fieldText FAccepted) readContracts) (\(Element cs cp) =>
         bind (field rp ms (fieldText FGeneration) readGeneration) (\g =>
         bind (generationAccepted g cs) (\ga =>
+        bind (field rp ms (fieldText FWindow) readWindow) (\w =>
+        bind (windowAccepted g w cs) (\_ =>
         bind (field rp ms (fieldText FDescription) readDesc) (\d =>
         bind (field rp ms (fieldText FObjects) readObjects) (\(Element os op) =>
         bind (field rp ms (fieldText FCodebook) readBook) (\cb =>
-        bind (field rp ms (fieldText FRoot) readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga os op cb))))))))))))) in
+        bind (field rp ms (fieldText FRoot) readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga w os op cb))))))))))))))) in
   case read of
     StoredIs s => SnapshotIs s
     StoredUnreadable p msg => SnapshotUnreadable p msg
