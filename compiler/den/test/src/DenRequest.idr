@@ -26,6 +26,7 @@ import Grizzle.Check.Installation
 
 import Den.Flow
 import Den.Lower.Programs
+import Den.Lower.Manifest
 import Grizzle.Desc.History
 
 %default total
@@ -127,7 +128,8 @@ filesOf pg i0 = case expandFlows i0.description of
   Internal m => Left ("ICE in den's expansion: " ++ (formatIce m))
   Done e =>
     let common = [ ("expanded.desc.json", encodeDesc e.description ++ "\n")
-                 , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin))) ] in
+                 , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin)))
+                 , ("manifest.txt", unlines (concatMap manifestLines e.den)) ] in
     case (checkInstallation pg) Fresh ({ description := e.description } i0) of
       Done _ => Right (("checked.txt", unlines (declared e.description)) :: common)
       Refused rs => Right (("refusals.txt", unlines (map (refusalLine e) (neToList rs))) :: common)

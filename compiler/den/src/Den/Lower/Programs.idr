@@ -37,6 +37,7 @@ import Den.Lower.Admit
 import Den.Lower.Payload
 import Den.Lower.Spawn
 import Den.Lower.Reads
+import Den.Lower.Manifest
 
 %default total
 
@@ -507,13 +508,6 @@ attemptPrograms m =
 
 -- lowerFlows ---------------------------------------------------------------------------------------------------------
 
-||| Each flow's programs, by the declaration each lowers to.
-public export
-record FlowPrograms where
-  constructor MkFlowPrograms
-  flow     : Name
-  programs : NonEmpty (DenProgram, DeclPath)
-
 ||| Where each node of an expanded description came from: each node lowering inserted, by its path, and the path of
 ||| the flow it stands for. Built only by `lowerFlows`.
 export
@@ -525,7 +519,7 @@ record Expanded where
   constructor MkExpanded
   description : SemanticDesc
   origin      : Origin
-  den         : List FlowPrograms
+  den         : List FlowManifest
 
 ||| The author's node an expanded description's node came from: the flow a node lowering inserted stands for, for the
 ||| node itself or any node inside it; every other node is its own. Lowering appends after the author's nodes of each
@@ -540,16 +534,6 @@ originOf : Origin -> JsonPath -> JsonPath
 originOf (MkOrigin inserted) p = case findFirst (\(x, _) => isPrefixOf x p) inserted of
   Found (_, q) => q
   Missing => p
-
-||| The set of every den program's path, built once.
-export
-denPaths : List FlowPrograms -> TotalMap DeclPath ()
-denPaths fps = mapFromList (concatMap (\fp => map (\pr => (snd pr, ())) (neToList fp.programs)) fps)
-
-||| Whether a declaration is one of den's programs, O(log n).
-export
-isDenProgram : TotalMap DeclPath () -> DeclPath -> Bool
-isDenProgram set d = memberMap d set
 
 -- Expansion -----------------------------------------------------------------------------------------------------------
 
@@ -596,6 +580,7 @@ record FlowDecls where
   programs     : List UpdateProgramDesc
   queries      : List QueryDesc
   policies     : List PolicyDesc
+  manifest     : FlowManifest
 
 ||| Every relation and program name den minted for a flow is distinct, as PostgreSQL compares an unquoted identifier
 ||| (relations and programs share a namespace): the fixed words are distinct by their census, and a name composed
@@ -623,7 +608,8 @@ flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
   let ns = moduleNames m
       f = c.flow in
   both (requestsOf at ns f) (both (taskInputsOf at ns f) (taskOutputsOf at ns f)) `andThen` \(rs, (inputs, outputs)) =>
-  both (admissionOf at ns f inputs rs) (commitPrograms at ns f appPrograms inputs outputs) `andThen` \(admit, commits) =>
+  both (admissionOf at ns f inputs rs) (both (commitPrograms at ns f appPrograms inputs outputs) (manifestOf at ns f outputs))
+  `andThen` \(admit, (commits, manifest)) =>
   let inputList = inputsList inputs
       outputList = outputsList outputs
       relations = moduleRelations m ++ map (.relation) rs ++ map (.declared) inputList ++ concatMap (.relations) outputList
@@ -636,7 +622,7 @@ flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
   both (distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads))
        (distinctNames at f.stem (map (.name) constraints)) `andThen` \_ =>
   Done (MkFlowDecls at f.writer enumerations relations constraints programs reads
-    (concatMap (grantsOf f.writer) relations))
+    (concatMap (grantsOf f.writer) relations) manifest)
 
 ||| `xs` appended after `base` at layer `i`'s set `sec`, each appended node's path paired with its flow's.
 appended : Nat -> Section -> List a -> List (JsonPath, List a) -> (List a, List (JsonPath, JsonPath))
@@ -685,24 +671,26 @@ expandFlows d = case flowPaths d of
   [] => Done (MkExpanded d (MkOrigin []) [])
   (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
     let MkNonEmpty l ls = indexedLayers d in
-    layer l cs.flows `andThen` \((s0, o0), remaining) =>
-    layers ls remaining `andThen` \(rest, origin) =>
+    layer l cs.flows `andThen` \(((s0, o0), m0), remaining) =>
+    layers ls remaining `andThen` \(rest, origin, ms) =>
     -- each layer keeps its name and bases, so the expanded layers stack as the description's did
     case stackLayers (MkNonEmpty s0 rest) of
-      Right expanded => Done (MkExpanded expanded (MkOrigin (o0 ++ origin)) [])
+      Right expanded => Done (MkExpanded expanded (MkOrigin (o0 ++ origin)) (m0 ++ ms))
       Left _ => Internal (MkIce InDenLower (Missed (LookupMember MLayer WholeInstallation)))
   where
-    -- Each layer expanded by its own flows, which `checked` holds in layer order.
-    layer : (Nat, SchemaDesc) -> List CheckedFlow -> Outcome ((SchemaDesc, List (JsonPath, JsonPath)), List CheckedFlow)
+    -- Each layer expanded by its own flows, which `checked` holds in layer order, with its flows' manifests.
+    layer : (Nat, SchemaDesc) -> List CheckedFlow
+         -> Outcome (((SchemaDesc, List (JsonPath, JsonPath)), List FlowManifest), List CheckedFlow)
     layer (i, s) checked =
       let own = layerFlows i s in
       gatherAll (\((at, _), c) => flowDecls s.updatePrograms s.queries at c) (zip own (take (length own) checked))
-      `andThen` \fds => expandLayer i s fds `andThen` \x => Done (x, drop (length own) checked)
+      `andThen` \fds => expandLayer i s fds `andThen` \x => Done ((x, map (.manifest) fds), drop (length own) checked)
 
-    layers : List (Nat, SchemaDesc) -> List CheckedFlow -> Outcome (List SchemaDesc, List (JsonPath, JsonPath))
-    layers [] _ = Done ([], [])
-    layers (l :: rest) checked = layer l checked `andThen` \((s', o), remaining) =>
-      layers rest remaining `andThen` \(rest', o') => Done (s' :: rest', o ++ o')
+    layers : List (Nat, SchemaDesc) -> List CheckedFlow
+          -> Outcome (List SchemaDesc, List (JsonPath, JsonPath), List FlowManifest)
+    layers [] _ = Done ([], [], [])
+    layers (l :: rest) checked = layer l checked `andThen` \(((s', o), m), remaining) =>
+      layers rest remaining `andThen` \(rest', o', m') => Done (s' :: rest', o ++ o', m ++ m')
 
 ||| The flows of an installation, expanded (`expandFlows`), then refused as a whole: a flow is never compiled without
 ||| the admission, spawns and payloads that reach its tasks (a typed NotImplemented at the flow's node, never a

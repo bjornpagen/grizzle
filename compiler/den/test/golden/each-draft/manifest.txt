@@ -1,0 +1,16 @@
+flow Sweeps writer app
+  claim SweepsClaimAttempt
+  spend SweepsSpendAttempt
+  requeue SweepsRequeueAttempt
+  lapse SweepsLapseAttempt
+  admit SweepsAdmitRoots
+  finishGroups SweepsFinishGroups
+  kind Admit
+    done SweepsCommitAdmit
+    failed bare SweepsFailAttempt
+  kind Scan
+    done SweepsCommitScan
+    failed bare SweepsFailAttempt
+  kind SweepFinish
+    done SweepsCommitSweepFinish
+    failed bare SweepsFailAttempt

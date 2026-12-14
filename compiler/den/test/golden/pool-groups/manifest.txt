@@ -1,0 +1,17 @@
+flow Sweeps writer app
+  claim SweepsClaimAttempt
+  spend SweepsSpendAttempt
+  requeue SweepsRequeueAttempt
+  lapse SweepsLapseAttempt
+  admit SweepsAdmitRoots
+  finishGroups SweepsFinishGroups
+  kind Draw
+    done SweepsCommitDraw
+    failed bare SweepsFailAttempt
+  kind RoundFinish
+    done next.Again SweepsCommitRoundFinishAgain
+    done next.Settled SweepsCommitRoundFinishSettled
+    failed bare SweepsFailAttempt
+  kind SweepFinish
+    done SweepsCommitSweepFinish
+    failed bare SweepsFailAttempt

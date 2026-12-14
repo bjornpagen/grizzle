@@ -59,6 +59,7 @@ import Grizzle.Compile.Cli
 import Grizzle.Compile.Answer
 import Grizzle.Desc.History
 import Den.Lower.Programs
+import Den.Lower.Manifest
 
 %default total
 
@@ -209,7 +210,7 @@ record Checked where
   checked : CheckedInstallation
   ||| Each den flow's programs, by the declarations its lowering added (Den.Lower.Programs.lowerFlows): what the
   ||| emitter writes each flow's manifest from.
-  den : List FlowPrograms
+  den : List FlowManifest
 
 -- A refusal of an expanded description where its author wrote it: a node den's lowering inserted stands at the flow it
 -- lowers (Den.Lower.Programs.originOf); every other node is its own.
@@ -227,7 +228,7 @@ fromOrigin _ other = other
 -- flows' programs are kept for the emitter. A lowering that refuses hides none of the description's own refusals: the
 -- author's description is checked beside it.
 expandedOf : (0 pg : Pg19Assumed) -> History Codebook -> Installation
-          -> Outcome (CheckedInstallation, List FlowPrograms)
+          -> Outcome (CheckedInstallation, List FlowManifest)
 expandedOf pg h i = case lowerFlows i.input.description of
   Done e => mapOutcome (\c => (c, e.den))
               (fromOrigin e.origin (checkInstallation pg h ({ description := e.description } i.input)))

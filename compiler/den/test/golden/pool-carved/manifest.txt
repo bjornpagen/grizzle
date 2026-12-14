@@ -1,0 +1,23 @@
+flow BlueprintPool writer poolWriter
+  claim BlueprintPoolClaimAttempt
+  spend BlueprintPoolSpendAttempt
+  requeue BlueprintPoolRequeueAttempt
+  lapse BlueprintPoolLapseAttempt
+  admit BlueprintPoolAdmitRoots
+  finishGroups BlueprintPoolFinishGroups
+  kind Draw
+    done drew.Full BlueprintPoolCommitDrawFull
+    done drew.Drafted BlueprintPoolCommitDrawDrafted
+    done drew.CannotTest BlueprintPoolCommitDrawCannotTest
+    failed bare BlueprintPoolFailAttempt
+  kind Admit
+    done admitted.Pooled BlueprintPoolCommitAdmitPooled
+    done admitted.Refused BlueprintPoolCommitAdmitRefused
+    failed bare BlueprintPoolFailAttempt
+  kind RoundFinish
+    done next.Again BlueprintPoolCommitRoundFinishAgain
+    done next.Settled BlueprintPoolCommitRoundFinishSettled
+    failed bare BlueprintPoolFailAttempt
+  kind PoolFinish
+    done BlueprintPoolCommitPoolFinish
+    failed bare BlueprintPoolFailAttempt
