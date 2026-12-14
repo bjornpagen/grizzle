@@ -21,6 +21,7 @@ import System
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Scalar.Registry
+import Grizzle.Scalar.Send
 import Grizzle.Desc.Ast
 import Grizzle.Logical.Typing
 import Grizzle.Logical.Expr
@@ -304,7 +305,7 @@ computeCases =
   [ ("plusMillis(timestamp, int8)", resolved (resolveCompute (\_ => Missing) Desc.Ast.FnPlusMillis [TyTimestamp, TyInt8]) (FnTime PlusMillis))
   , ("utcHour(timestamp)", resolved (resolveCompute (\_ => Missing) Desc.Ast.FnUtcHour [TyTimestamp]) (FnTime UtcHour))
   , ("framedSha256(text, sha256)", resolved (resolveCompute (\_ => Missing) Desc.Ast.FnFramedSha256 [TyText, TySha256])
-                                            (Scalar.Registry.FnFramedSha256 (TyText ::: [TySha256])))
+                                            (Scalar.Registry.FnFramedSha256 (SendText ::: [SendSha256])))
   , ("upper of a range of a refinement over int8 is a bound of the refinement", case resolveCompute moment Desc.Ast.FnUpper [TyRange momentTy] of
       Found f => fnKey f == fnKey (FnRange Upper (EndRefined momentQ EndInt8)) && sigReturn (scalarSig f) == momentTy
       Missing => False)

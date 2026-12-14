@@ -135,6 +135,12 @@ export
 howValue : FlowNames -> How -> ValueDesc
 howValue ns h = ValueTyped (TypeEnum (ns.enumeration EHow) SubsetEvery) (howName h).text
 
+||| A timestamp `ms` milliseconds after `t` (plusMillis takes its milliseconds as an int8; den's delays are naturals,
+||| each read as an int8, which every natural is).
+export
+plusMillis : ExprDesc -> ExprDesc -> ExprDesc
+plusMillis t ms = ExprCompute FnPlusMillis [t, ExprCast (TypeScalar ScalarInt8) ms]
+
 ||| An outcome (done or failed) as a literal of the type Result's `outcome` holds.
 export
 outcomeValue : FlowNames -> How -> ExprDesc
@@ -253,7 +259,7 @@ constraints ns =
       (side ns RRequeue (MkNonEmpty aRoot [aTask, aNext]) []))
   , c CClaimLease (RuleTuple (ns.relation RClaim) (ExprAnd (MkNonEmpty
       (ExprCompare CompareGt (ExprRow aUntil) (ExprRow aAt))
-      [ExprCompare CompareLe (ExprRow aUntil) (ExprCompute FnPlusMillis [ExprRow aAt, longestLease])])))
+      [ExprCompare CompareLe (ExprRow aUntil) (plusMillis (ExprRow aAt) longestLease)])))
   , c CEndOfClaim (RuleInclusion (side ns RAttemptEnd attemptKey []) (side ns RClaim attemptKey []))
   , c CResultOfEnd (RuleInclusion (side ns RResult (MkNonEmpty aRoot [aTask, aAttempt, aOutcome]) [])
       (side ns RAttemptEnd (MkNonEmpty aRoot [aTask, aAttempt, aHow]) []))

@@ -74,7 +74,7 @@ mutual
         let kindLit = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ETaskKind) SubsetEvery) t.name.text)
             due = case t.due of
               AtSpawn => Done ExprTransactionTime
-              AfterMillis ms _ => Done (ExprCompute FnPlusMillis [ExprTransactionTime, literalNatural (show ms)])
+              AfterMillis ms _ => Done (plusMillis ExprTransactionTime (literalNatural (show ms)))
               AtAttribute n => case bound n of
                 Found x => Done x
                 Missing => Internal (MkIce InDenLower (Missed (LookupMember MBinding (SubjectNode at)))) in

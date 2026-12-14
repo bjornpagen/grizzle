@@ -667,7 +667,7 @@ refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
 ||| a relation input its field arrays, each its `p__k`, in its heading's order. No claim and no read before the lock
 ||| point is lowered yet: a lock key reading one is an internal error at the lock statement, never a weaker lock.
 signatureOf : SqlNames -> List StmtParam -> Outcome Signature
-signatureOf ns ps = mapOutcome (\ins => MkSignature ins [] (\_ => Missing) (sqlTypeOf ns) []) (andThen (runsOf ps) (go 1))
+signatureOf ns ps = mapOutcome (\ins => MkSignature ins [] (\_ => Missing) ns []) (andThen (runsOf ps) (go 1))
   where
     upTo : Nat -> List Nat
     upTo Z = []

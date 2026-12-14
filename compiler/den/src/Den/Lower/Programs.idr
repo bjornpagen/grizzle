@@ -130,7 +130,7 @@ alreadyEnded = word "alreadyEnded"
 
 claimProgram : FlowNames -> UpdateProgramDesc
 claimProgram ns =
-  let until = ExprCompute FnPlusMillis [now, param pLease]
+  let until = plusMillis now (param pLease)
       first = MkRule [atom ns RTask theTask]
                 [cmp CompareLe (own aDue) now, absent ns RClaim theTask, unresulted ns]
                 (MkNonEmpty (col aRoot (param pRoot))
@@ -524,9 +524,9 @@ spendProgram ns =
                      [col aTask (param pTask), col aAttempt (param pAttempt), col aDue due]
       guards = [holds, absent ns RRequeue theAttempt, unresulted ns]
       counted = MkRule [atom ns RClaim heldAttempt, atom ns RSpent theTask] guards
-                  (requeueRow (ExprCompute FnPlusMillis [now, rungOf (ExprAttribute 1 aSpent)]))
+                  (requeueRow (plusMillis now (rungOf (ExprAttribute 1 aSpent))))
       first = MkRule [atom ns RClaim heldAttempt] (absent ns RSpent theTask :: guards)
-                (requeueRow (ExprCompute FnPlusMillis [now, rungOf (literalNatural "0")])) in
+                (requeueRow (plusMillis now (rungOf (literalNatural "0")))) in
   MkUpdateProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
     (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns Spent)))))
       [insert ns RRequeue (MkNonEmpty counted [first])])
@@ -537,7 +537,7 @@ requeueProgram : FlowNames -> UpdateProgramDesc
 requeueProgram ns =
   let howType = TypeEnum (ns.enumeration EHow) (SubsetSome (neMap howName asked)) in
   requeueing ns PRequeue ByHolder [typed howType pHow, typed natural pDelay] holds (param pHow)
-    (ExprCompute FnPlusMillis [now, param pDelay])
+    (plusMillis now (param pDelay))
 
 lapseProgram : FlowNames -> UpdateProgramDesc
 lapseProgram ns = requeueing ns PLapse ByAnyone [] passed (ExprLiteral (howValue ns Lapsed)) now

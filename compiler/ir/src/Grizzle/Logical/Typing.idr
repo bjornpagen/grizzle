@@ -13,6 +13,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
+import Grizzle.Scalar.Send
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Computed
@@ -255,9 +256,7 @@ candidate baseOf fn args =
       Missing => Missing
     FnPlusMillis => Found (FnTime PlusMillis)
     FnUtcHour => Found (FnTime UtcHour)
-    FnFramedSha256 => case args of
-      (t :: ts) => Found (Scalar.Registry.FnFramedSha256 (t ::: ts))
-      [] => Missing
+    FnFramedSha256 => mapLookup Scalar.Registry.FnFramedSha256 (sendTys args)
     -- shard's count is no argument type: inferRaw reads it (shardTerm), so no type list alone names a shard.
     FnShard => Missing
   where
@@ -786,8 +785,14 @@ mutual
   shardTerm env ctx (c :: rest) = andThen (shardCount (under env [AtIndex 0]) c) (\(n ** inRange) =>
     andThen (inferList env 1 ctx rest) (\ts => case argTypes (env.resolver) ts of
       [] => refuse env ShardNothingToShard
-      (t :: tys) => let f = Scalar.Registry.FnShard n inRange (t ::: tys) in
-        mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) ts)))
+      tys => case sendTys tys of
+        Found ss => let f = Scalar.Registry.FnShard n inRange ss in
+          mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) ts)
+        -- a refinement-typed argument shards at its base, as a compute resolves at its arguments' bases
+        Missing => andThen (gatherAll (atBase (env.resolver)) ts) (\bs => case sendTys (argTypes (env.resolver) bs) of
+          Found ss => let f = Scalar.Registry.FnShard n inRange ss in
+            mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) bs)
+          Missing => refuse env (ComputeAtTypes "shard" (map scalarTyKey tys)))))
 
   inferList : TermEnv -> Nat -> (ctx : List Heading) -> List ExprDesc -> Outcome (List (Term ctx))
   inferList _ _ _ [] = Done []

@@ -42,6 +42,8 @@ import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
+import Grizzle.Scalar.Sql
+import Grizzle.Scalar.Send
 
 %default total
 
@@ -69,9 +71,10 @@ record Signature where
   claims : List (String, (QualIdent, ScalarTy))
   ||| A refinement type's base type, from the checked schema.
   refinedBase : QualName -> Lookup ScalarTy
-  ||| A type's SQL spelling (Scalar.Sql's sqlTypeOf over the installation's names), for a key constant's typed literal,
-  ||| which goes through the same send form as a run-time value of the slot, so both lock one key.
-  sqlType : ScalarTy -> SqlType
+  ||| The installation's names: a type's SQL spelling (Scalar.Sql's sqlTypeOf) for a key constant's typed literal,
+  ||| which goes through the same frame as a run-time value of the slot, so both lock one key, and the helpers a frame
+  ||| calls (a text's utf8_bytes).
+  names : SqlNames
   ||| The read statements before the lock point, by their position: the array variable each one's rows are captured
   ||| into and its row's fields. A key term computed by a read (`KeyFromRead n col`) reads statement n's rows here.
   reads : List (Nat, (SqlIdent, List FieldSpec))
@@ -119,57 +122,15 @@ lockIce ref fault = MkIce InLowerLocks (fault (groupSubject ref))
     groupSubject (KeyedGroup (ConstraintKey _)) = WholeInstallation
     groupSubject (WholeRelation (MkRelRef q)) = SubjectRelation q
 
--- A key term's binary form: variable-width (text, numeric, bytes: length-framed at run time) or fixed-width (its
--- type's send form has one length for every value, so it needs no length frame: the group's key arity and types are
--- fixed, so the concatenation stays injective).
-data KeyBytes = VarWidth (SqlExpr NotNull) | FixedWidth (SqlExpr NotNull)
-
--- The send form of a type that is not a refinement (a refinement's base never is one). Every form is independent of
--- the session's settings and injective on values (equal values, equal bytes): text as its UTF-8 bytes
--- (`convert_to(t, 'UTF8')`; `textsend` converts to the session's client_encoding), numeric through trim_scale. float4
--- and float8 have none (`float8send` tells -0 from +0, which `=` equates), nor do money, inet, cidr, ranges, vectors,
--- searches, sums, enumerations and sets.
-sendBase : ScalarTy -> SqlExpr NotNull -> Lookup KeyBytes
-sendBase ty e = case ty of
-  TyBool => Found (FixedWidth (EFnCall (Catalog FnBoolSend) [e]))
-  TyInt2 => Found (FixedWidth (EFnCall (Catalog FnInt2Send) [e]))
-  TyInt4 => Found (FixedWidth (EFnCall (Catalog FnInt4Send) [e]))
-  TyInt8 => Found (FixedWidth (EFnCall (Catalog FnInt8Send) [e]))
-  TyNatural => Found (FixedWidth (EFnCall (Catalog FnInt8Send) [e]))
-  TyNumeric _ => Found (VarWidth (EFnCall (Catalog FnNumericSend) [EFnCall (Catalog FnTrimScale) [e]]))
-  TyText => Found (VarWidth (EFnCall (Catalog FnConvertTo) [e, ELit (LitText "UTF8" Refl)]))
-  TyBytea => Found (VarWidth e)
-  TySha256 => Found (FixedWidth e)
-  TyUuid => Found (FixedWidth (EFnCall (Catalog FnUuidSend) [e]))
-  TyDate => Found (FixedWidth (EFnCall (Catalog FnDateSend) [e]))
-  TyTimestamp => Found (FixedWidth (EFnCall (Catalog FnTimestamptzSend) [e]))
-  TyFloat4 => Missing
-  TyFloat8 => Missing
-  TyMoney => Missing
-  TyInet => Missing
-  TyCidr => Missing
-  TyRange _ => Missing
-  TyVector _ _ => Missing
-  TySearch _ => Missing
-  TyRefinement _ => Missing
-  TySum _ => Missing
-  TyEnum _ _ => Missing
-  TySet _ => Missing
-
-||| A value's binary key form: its type's send function. A refinement type keys by its base type (the signature's
-||| `refinedBase`); a type with no settings-independent injective send form (money, inet, ranges, vectors, searches,
-||| sums, enumerations, sets) has none, and a lock key over it is an ICE (Robust keys lock groups by keys, whose
-||| types the checker admits).
-sendBytes : (QualName -> Lookup ScalarTy) -> ScalarTy -> SqlExpr NotNull -> Lookup KeyBytes
-sendBytes base (TyRefinement q) e = case base q of
-  Found b => sendBase b e
+||| A value's frame as a lock key holds it: Scalar.Sql's frameSql, the one frame every digest of a value reads (its
+||| binary form, Scalar.Send, after its length as an 8-byte big-endian word), so a lock key and a framedSha256 of one
+||| value frame it alike. A refinement type keys by its base type (the signature's `refinedBase`); a type with no binary
+||| form has none, and a lock key over it is an ICE (Robust keys lock groups by keys, whose types the checker admits).
+keyFrame : Signature -> ScalarTy -> SqlExpr NotNull -> Lookup (SqlExpr NotNull)
+keyFrame sig (TyRefinement q) e = case sig.refinedBase q of
+  Found b => mapLookup (\s => frameSql sig.names s e) (sendTyOf b)
   Missing => Missing
-sendBytes _ ty e = sendBase ty e
-
--- `int4send(octet_length(b)) || b` for a variable-width form; a fixed-width form as itself.
-framedExpr : KeyBytes -> SqlExpr NotNull
-framedExpr (VarWidth b) = EBinOp OpConcat (EFnCall (Catalog FnInt4Send) [EFnCall (Catalog FnOctetLength) [b]]) b
-framedExpr (FixedWidth b) = b
+keyFrame sig ty e = mapLookup (\s => frameSql sig.names s e) (sendTyOf ty)
 
 -- `substr(sha256(tag || parts), 1, 8)::int8`, over a binding's terms, which are never empty.
 lockIdExpr : Digest -> NonEmpty (SqlExpr NotNull) -> SqlExpr NotNull
@@ -213,7 +174,7 @@ colIdent ref c = case userName c of
 -- A term's framed binary value.
 termExpr : LockGroupRef -> Signature -> KeyTerm -> Either Ice (SqlExpr NotNull)
 termExpr ref sig term = case term of
-  KeyConst ty text => case typedLit (sig.sqlType ty) text of
+  KeyConst ty text => case typedLit (sqlTypeOf sig.names ty) text of
     IsTextLit lit => send ty (ELit lit) ("constant " ++ text)
     TextHasNul => Left (lockIce ref (Unadmitted . AdmittedNul))
   KeyParam name => case lookupAssoc name sig.inputs of
@@ -233,8 +194,8 @@ termExpr ref sig term = case term of
     Missing => Left (lockIce ref (Missed . LookupMember MParameter))
   where
     send : ScalarTy -> SqlExpr NotNull -> String -> Either Ice (SqlExpr NotNull)
-    send ty e what = case sendBytes sig.refinedBase ty e of
-      Found b => Right (framedExpr b)
+    send ty e what = case keyFrame sig ty e of
+      Found b => Right b
       Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm ty)))
     fieldTerm : String -> List FieldSpec -> String -> Either Ice (SqlExpr NotNull)
     fieldTerm input fs field = case lookupAttribute field fs of

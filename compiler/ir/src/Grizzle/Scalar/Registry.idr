@@ -8,6 +8,7 @@ import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.Base.Bytes
 import Grizzle.Encoding.Sha256
+import Grizzle.Scalar.Send
 
 %default total
 
@@ -107,13 +108,16 @@ data ScalarFn : Type where
   ||| A refinement type's value at its base type: total, since a refinement only narrows its base. The typer applies
   ||| it to a function's refinement-typed argument when no function takes the refinement itself.
   FnAtBase : (refinement : QualName) -> (base : ScalarTy) -> ScalarFn
-  ||| The SHA-256 of its arguments in order, each its canonical text framed by its byte length: int8send(octet_length(t)), then its UTF-8 bytes.
-  FnFramedSha256 : (args : List1 ScalarTy) -> ScalarFn
+  ||| The SHA-256 of its arguments in order, each its binary form (Scalar.Send: its type's send output, text's UTF-8
+  ||| bytes, numeric trimmed) framed by its byte length as an 8-byte big-endian word, then the form: the framing of
+  ||| `framedSha256` over bytes and packages/text's `framed`. Its argument types are send types (Scalar.Send), so a
+  ||| digest over a type with no binary form cannot be written.
+  FnFramedSha256 : (args : List1 SendTy) -> ScalarFn
   ||| The int4 in [0, count) that is the first eight bytes of the arguments' framed SHA-256, big-endian and
   ||| unsigned, modulo count.
   ||| `shard(count, args)`: the count, 1..2147483647, is part of the function (never a parameter), so a count of 0 or
   ||| past int4 is unrepresentable.
-  FnShard : (count : Bits32) -> (0 inRange : (1 <= count && count <= 2147483647) = True) -> (args : List1 ScalarTy) -> ScalarFn
+  FnShard : (count : Bits32) -> (0 inRange : (1 <= count && count <= 2147483647) = True) -> (args : List1 SendTy) -> ScalarFn
 
 ||| FnFramedSha256's framing over bytes, its one definition: each part framed by its byte length as int8send writes it
 ||| (eight bytes, big-endian), then its bytes, and the SHA-256 of the frames in order. An installation contract's id is
@@ -455,8 +459,8 @@ scalarSig FnFloatBits = MkScalarSig [TyFloat8] TyBytea
 scalarSig (FnCosineDistance d ok) = MkScalarSig [TyVector d ok, TyVector d ok] TyFloat8
 scalarSig (FnCast from to) = MkScalarSig [from] to
 scalarSig (FnAtBase q base) = MkScalarSig [TyRefinement q] base
-scalarSig (FnFramedSha256 args) = MkScalarSig (fromList (forget args)) TySha256
-scalarSig (FnShard _ _ args) = MkScalarSig (fromList (forget args)) TyInt4
+scalarSig (FnFramedSha256 args) = MkScalarSig (map sendScalar (fromList (forget args))) TySha256
+scalarSig (FnShard _ _ args) = MkScalarSig (map sendScalar (fromList (forget args))) TyInt4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Preconditions: what an argument must satisfy for the function to answer a non-NULL value without an error
@@ -677,8 +681,8 @@ fnCongruence (FnArith Div t) = observesOn t
 fnCongruence (FnArith Power t) = observesOn t
 fnCongruence (FnArith Sqrt t) = observesOn t
 -- an argument's text is what the digest reads
-fnCongruence (FnFramedSha256 args) = if any coarseEq (forget args) then ObservesRepresentation else Congruent
-fnCongruence (FnShard _ _ args) = if any coarseEq (forget args) then ObservesRepresentation else Congruent
+fnCongruence (FnFramedSha256 args) = if any (coarseEq . sendScalar) (forget args) then ObservesRepresentation else Congruent
+fnCongruence (FnShard _ _ args) = if any (coarseEq . sendScalar) (forget args) then ObservesRepresentation else Congruent
 fnCongruence _ = Congruent
 
 public export
@@ -868,5 +872,5 @@ fnKey FnFloatBits = "float.bits"
 fnKey (FnCosineDistance d _) = "vector.cosineDistance(" ++ show d ++ ")"
 fnKey (FnCast from to) = "cast(" ++ tyKey from ++ tyKey to ++ ")"
 fnKey (FnAtBase q base) = "atBase(" ++ qualKey q ++ tyKey base ++ ")"
-fnKey (FnFramedSha256 args) = "framedSha256(" ++ concatMap tyKey (forget args) ++ ")"
-fnKey (FnShard n _ args) = "shard(" ++ show n ++ ":" ++ concatMap tyKey (forget args) ++ ")"
+fnKey (FnFramedSha256 args) = "framedSha256(" ++ concatMap (tyKey . sendScalar) (forget args) ++ ")"
+fnKey (FnShard n _ args) = "shard(" ++ show n ++ ":" ++ concatMap (tyKey . sendScalar) (forget args) ++ ")"

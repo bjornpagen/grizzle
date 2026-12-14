@@ -728,6 +728,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/text/sha256.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/text/sha256.test.ts", phrase: "place", why: placeWord },
 	{ file: "test/unit/substrate/postmasters.test.ts", phrase: "scoped", why: scopeWord },
+	{ file: "test/pg/frame/frame.test.ts", phrase: "scoped", why: scopeWord },
 	{ file: "toolchain.config.ts", phrase: "function scoping", why: lintRule },
 	{ file: "toolchain.config.ts", phrase: "level", why: levelWord },
 	{ file: "tsconfig.json", phrase: "promise race", why: effectDiagnostic },

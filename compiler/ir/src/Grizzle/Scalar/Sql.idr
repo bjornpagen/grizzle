@@ -1,12 +1,14 @@
 module Grizzle.Scalar.Sql
 
 import Data.Vect
+import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Scalar.Registry
 import Grizzle.Sql.Ast
+import Grizzle.Scalar.Send
 
 %default total
 
@@ -102,22 +104,32 @@ helpOver h as = MkRendered (h :: concatMap (.helpers) as) (\ns => EFnCall (Insta
 help : FixedObj -> List (SqlExpr NotNull) -> Rendered
 help h as = helpOver h (map done as)
 
--- sha256 of the arguments' frames in order (frame: the installed IMMUTABLE helper over one argument's canonical
--- text under the fixed DateStyle (ISO, YMD), IntervalStyle (postgres), TimeZone (UTC), extra_float_digits (1) and
--- bytea_output (hex) the helper pins, so a digest never depends on a session's settings
--- states: its byte length as int8send, then its UTF-8 bytes).
-framedDigest : SqlExpr NotNull -> List (SqlExpr NotNull) -> Rendered
-framedDigest a as = around (\e => cat FnSha256 [e]) (go (frame a) as)
+-- One argument's frame: its binary form's byte length as an 8-byte big-endian word, then the form (Scalar.Send), the
+-- framing packages/text's `framed` writes, so a digest computed by grizzle's SQL and one computed by TypeScript over
+-- the same values agree byte for byte. Every form is IMMUTABLE and independent of the session's settings, so a
+-- generated column or an index over a digest is honest; text reaches its UTF-8 bytes through the installed helper.
+frameOf : (SendTy, SqlExpr NotNull) -> Rendered
+frameOf (t, x) = around (\b => EBinOp OpConcat (cat FnInt8Send [ECast (cat FnOctetLength [b]) (TyBuiltin TInt8)]) b) (bytesOf (sendForm t x))
   where
-    frame : SqlExpr NotNull -> Rendered
-    frame x = help HelperFrame [x]
+    bytesOf : SendBytes -> Rendered
+    bytesOf (Plain b) = done b
+    bytesOf (Utf8Of e) = help HelperUtf8Bytes [e]
 
+||| A value's frame at its send type, under an installation's names (what a lock key frames each term by, Lower.Locks).
+export
+frameSql : SqlNames -> SendTy -> SqlExpr NotNull -> SqlExpr NotNull
+frameSql ns t x = (frameOf (t, x)).render ns
+
+-- sha256 of the arguments' frames in order.
+framedDigest : List1 SendTy -> SqlExpr NotNull -> List (SqlExpr NotNull) -> Rendered
+framedDigest (t ::: ts) a as = around (\e => cat FnSha256 [e]) (go (frameOf (t, a)) (zip ts as))
+  where
     concat2 : Rendered -> Rendered -> Rendered
     concat2 (MkRendered hs r) (MkRendered ks q) = MkRendered (hs ++ ks) (\ns => EBinOp OpConcat (r ns) (q ns))
 
-    go : Rendered -> List (SqlExpr NotNull) -> Rendered
+    go : Rendered -> List (SendTy, SqlExpr NotNull) -> Rendered
     go acc [] = acc
-    go acc (x :: xs) = go (concat2 acc (frame x)) xs
+    go acc (x :: xs) = go (concat2 acc (frameOf x)) xs
 
 text : (s : String) -> {auto 0 noNul : hasNul s = False} -> SqlExpr NotNull
 text s = ELit (LitText s noNul)
@@ -273,8 +285,8 @@ scalarRendered FnFloatBits [a] = done (cat FnFloat8Send [a])
 scalarRendered (FnCosineDistance _ _) [a, b] = done (EBinOp OpCosineDistance a b)
 scalarRendered (FnCast _ to) [a] = named (\ns => ECast a (sqlTypeOf ns to))
 scalarRendered (FnAtBase _ base) [a] = named (\ns => ECast a (sqlTypeOf ns base))
-scalarRendered (FnFramedSha256 (_ ::: _)) (a :: as) = framedDigest a (toList as)
-scalarRendered (FnShard n _ (_ ::: _)) (a :: as) = helpOver HelperShardOf [done (ELit (LitInt (cast n))), framedDigest a (toList as)]
+scalarRendered (FnFramedSha256 ts@(_ ::: _)) (a :: as) = framedDigest ts a (toList as)
+scalarRendered (FnShard n _ ts@(_ ::: _)) (a :: as) = helpOver HelperShardOf [done (ELit (LitInt (cast n))), framedDigest ts a (toList as)]
 
 ||| The SQL of a function applied to its arguments.
 export
