@@ -12,6 +12,8 @@ MediaCopied relation MediaCopyAdmission
 MediaCopied relation MediaCopyGroup
 MediaCopied relation MediaCopyMember
 MediaCopied relation MediaCopyPending
+MediaCopied relation MediaCopyReadyFirst
+MediaCopied relation MediaCopyReadyAgain
 MediaCopied relation MediaCopySpent
 MediaCopied relation MediaCopyPausing
 MediaCopied relation MediaCopyResumption

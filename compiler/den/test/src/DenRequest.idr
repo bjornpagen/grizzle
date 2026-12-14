@@ -171,12 +171,14 @@ filesOf pg i0 = case expandFlows i0.description of
       Refused rs => Right (("refusals.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
       Internal m => Left ("ICE in the check: " ++ (renderDoc (iceDoc m)))
   where
-    -- Every claim-cycle read of a flow that declares a scan: each kind's Expired, a walk of its live leases by key. A
-    -- declared scan there fails the case, so the analysis (GZ0307 on any undeclared whole read) holds the walk keyed.
+    -- Every claim-cycle read of a flow that declares a scan: each kind's Due and Expired, walks of ReadyFirst,
+    -- ReadyAgain and Lease by key. A declared scan there fails the case, so the analysis (GZ0307 on any undeclared whole
+    -- read) holds each walk keyed. (Admission joins when Unadmitted is stored: it reads the request relations whole.)
     scannedClaimReads : Expanded -> List Name
     scannedClaimReads e =
-      let qs = concatMap (.queries) (neToList (layerList e.description)) in
-      filter (\n => any (\q => q.name == n && not (isNil q.scans)) qs) (concatMap (\m => map (.expired) m.kinds) e.den)
+      let layers = neToList (layerList e.description)
+          qs = concatMap (.queries) layers in
+      filter (\n => any (\q => q.name == n && not (isNil q.scans)) qs) (concatMap (\m => concatMap (\k => [k.due, k.expired]) m.kinds) e.den)
 
     -- Each declaration the expanded description holds, by layer, kind and name: what the check admitted.
     declared : SemanticDesc -> List String

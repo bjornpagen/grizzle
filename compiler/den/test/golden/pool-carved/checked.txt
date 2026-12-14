@@ -11,6 +11,8 @@ Jobs relation BlueprintPoolAdmission
 Jobs relation BlueprintPoolGroup
 Jobs relation BlueprintPoolMember
 Jobs relation BlueprintPoolPending
+Jobs relation BlueprintPoolReadyFirst
+Jobs relation BlueprintPoolReadyAgain
 Jobs relation BlueprintPoolSpent
 Jobs relation BlueprintPoolPausing
 Jobs relation BlueprintPoolResumption

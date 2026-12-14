@@ -19,6 +19,12 @@
 |||   <P>Member(root, task, group)                key (root, task)          in DenRoot: the group a task was spawned in
 |||   <P>Pending(root, group)                     key (every attribute)     derived: a group with a member of no result,
 |||                                               or a child group whose finish has no result
+|||   <P>ReadyFirst(root, task, kind, due)    key (root, task)          derived: a task never claimed, of no result
+|||   <P>ReadyAgain(root, task, attempt,      key (root, task, attempt) derived: the attempt a requeue queued (its next),
+|||     kind, due)                                                      unclaimed, of a task with no result
+|||                                           Both stored and kept by their sources' writes, each unique by its source's
+|||                                           key (Task's; RequeueNext), so a Due poll walks each by (kind, due), never
+|||                                           the task history
 |||   <P>Admission(root, outcome, at)             key (root)                insert-only: what admission decided of a
 |||                                               requested root (Admission); every Root is admitted (RootAdmitted)
 |||   <P>Spent(root, task, spent)                 key (every attribute)     derived: the task's spent ends already
@@ -516,9 +522,19 @@ export
 rootKey : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> NonEmpty (ColOf s)
 rootKey = MkNonEmpty (MkCol ColRoot) []
 
+||| A task's first attempt: framedSha256(root, task), one framing of two values, so no attempt that follows another
+||| (framedSha256 of one value) is ever a first.
+export
+firstAttempt : ExprDesc -> ExprDesc -> ExprDesc
+firstAttempt root task = ExprCompute FnFramedSha256 [root, task]
+
 relations : FlowNames -> List RelationDesc
 relations ns =
-  let enum : {0 s : RelShape} -> DenEnumeration -> ColSpec s
+  let task0 : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RTask) c} -> ExprDesc
+      task0 = attrOf (Fixed RTask) (safeNat 0)
+      requeue0 : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RRequeue) c} -> ExprDesc
+      requeue0 = attrOf (Fixed RRequeue) (safeNat 0)
+      enum : {0 s : RelShape} -> DenEnumeration -> ColSpec s
       enum e = Caller (TypeEnum (ns.enumeration e) SubsetEvery)
       sha : {0 s : RelShape} -> ColSpec s
       sha = Caller sha256 in
@@ -542,6 +558,21 @@ relations ns =
           [ ExprCompare CompareNe (attrOf (Fixed RGroup) (safeNat 0) ColGroup) (attrOf (Fixed RGroup) (safeNat 0) ColParent)
           , absent ns RResult [Bind ColRoot (attrOf (Fixed RGroup) (safeNat 0) ColRoot), Bind ColTask (attrOf (Fixed RGroup) (safeNat 0) ColFinish)] ]
           (MkNonEmpty (Out ColRoot (attrOf (Fixed RGroup) (safeNat 0) ColRoot)) [Out ColGroup (attrOf (Fixed RGroup) (safeNat 0) ColParent)])])
+  , derived ns RReadyFirst taskKey (MkHeading sha256 (sha256 :+ TypeEnum (ns.enumeration ETaskKind) SubsetEvery :+ timestamp :+ HNil))
+      (MkNonEmpty
+        (rule [MkAtom (SourceRelation (ns.relation RTask)) []]
+          [ absent ns RClaim [Bind ColRoot (task0 ColRoot), Bind ColTask (task0 ColTask)]
+          , absent ns RResult [Bind ColRoot (task0 ColRoot), Bind ColTask (task0 ColTask)] ]
+          (MkNonEmpty (Out ColRoot (task0 ColRoot)) [Out ColTask (task0 ColTask), Out ColKind (task0 ColKind), Out ColDue (task0 ColDue)])) [])
+  , derived ns RReadyAgain attemptKey
+      (MkHeading sha256 (sha256 :+ sha256 :+ TypeEnum (ns.enumeration ETaskKind) SubsetEvery :+ timestamp :+ HNil))
+      (MkNonEmpty
+        (rule [ MkAtom (SourceRelation (ns.relation RRequeue)) []
+              , atom ns RTask [Bind ColRoot (requeue0 ColRoot), Bind ColTask (requeue0 ColTask)] ]
+          [ absent ns RClaim [Bind ColRoot (requeue0 ColRoot), Bind ColTask (requeue0 ColTask), Bind ColAttempt (requeue0 ColNext)]
+          , absent ns RResult [Bind ColRoot (requeue0 ColRoot), Bind ColTask (requeue0 ColTask)] ]
+          (MkNonEmpty (Out ColRoot (requeue0 ColRoot))
+            [Out ColTask (requeue0 ColTask), Out ColAttempt (requeue0 ColNext), Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind), Out ColDue (requeue0 ColDue)])) [])
   , derived ns RSpent (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColSpent]) (MkHeading sha256 (sha256 :+ TypeScalar ScalarInt8 :+ HNil))
       (MkNonEmpty (rule
         [ MkAtom (SourceRelation (ns.relation RAttemptEnd)) []
@@ -551,12 +582,6 @@ relations ns =
         [ExprCompare CompareEq (attrOf (Fixed RAttemptEnd) (safeNat 0) ColHow) (ExprLiteral (howValue ns (Requeued Spent)))]
         (MkNonEmpty (Out ColRoot (attrOf (Fixed RAttemptEnd) (safeNat 0) ColRoot))
           [Out ColTask (attrOf (Fixed RAttemptEnd) (safeNat 0) ColTask), OutCount ColSpent])) []) ]
-
-||| A task's first attempt: framedSha256(root, task), one framing of two values, so no attempt that follows another
-||| (framedSha256 of one value) is ever a first.
-export
-firstAttempt : ExprDesc -> ExprDesc -> ExprDesc
-firstAttempt root task = ExprCompute FnFramedSha256 [root, task]
 
 ||| den's longest lease, as a literal: a claim's `until` is at most this after its `at` (Den.Flow.longestLeaseMillis).
 longestLease : ExprDesc

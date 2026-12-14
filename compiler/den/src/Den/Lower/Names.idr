@@ -27,11 +27,11 @@ import Den.Flow
 public export
 data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RSpent | RAdmission | RPending | RGroup | RMember
   | RSeat | RSeatRelease | RSeatTip | RPausing | RResumption | RPausingTip | RPaused | RKindUses | RPausedKind | RAwaiting
-  | RSlot | RHold | RHoldRelease | RHoldTip | RFreeSlot | RFirstFree | RKindNeeds | RStarved | RRootTargets | RPausedRoot | RLease
+  | RSlot | RHold | RHoldRelease | RHoldTip | RFreeSlot | RFirstFree | RKindNeeds | RStarved | RRootTargets | RPausedRoot | RLease | RReadyFirst | RReadyAgain
 
 public export
 denRelations : List DenRelation
-denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatTip, RPausing, RResumption, RPausingTip, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RHoldTip, RFreeSlot, RFirstFree, RKindNeeds, RStarved, RRootTargets, RPausedRoot, RLease]
+denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatTip, RPausing, RResumption, RPausingTip, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RHoldTip, RFreeSlot, RFirstFree, RKindNeeds, RStarved, RRootTargets, RPausedRoot, RLease, RReadyFirst, RReadyAgain]
 
 public export
 relationWord : DenRelation -> String
@@ -67,6 +67,8 @@ relationWord RStarved = "Starved"
 relationWord RRootTargets = "RootTargets"
 relationWord RPausedRoot = "PausedRoot"
 relationWord RLease = "Lease"
+relationWord RReadyFirst = "ReadyFirst"
+relationWord RReadyAgain = "ReadyAgain"
 
 ||| den's enumerated types of a flow: its task kinds, its root kinds, and how an attempt ended.
 public export
@@ -219,6 +221,8 @@ inRelations RStarved = There (There (There (There (There (There (There (There (T
 inRelations RRootTargets = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))
 inRelations RPausedRoot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))
 inRelations RLease = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
+inRelations RReadyFirst = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
+inRelations RReadyAgain = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
 
 export
 inEnumerations : (e : DenEnumeration) -> Elem e Names.denEnumerations
@@ -438,6 +442,8 @@ relCols (Fixed RStarved) = MkNonEmpty ColKind []
 relCols (Fixed RRootTargets) = MkNonEmpty ColKind [ColTarget]
 relCols (Fixed RPausedRoot) = MkNonEmpty ColRoot []
 relCols (Fixed RLease) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColKind, ColHolder, ColUntil]
+relCols (Fixed RReadyFirst) = MkNonEmpty ColRoot [ColTask, ColKind, ColDue]
+relCols (Fixed RReadyAgain) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColKind, ColDue]
 relCols (Composed s) = composedCols s
 
 ||| No relation declares a column twice.

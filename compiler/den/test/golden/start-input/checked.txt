@@ -9,6 +9,8 @@ Jobs relation SweepsAdmission
 Jobs relation SweepsGroup
 Jobs relation SweepsMember
 Jobs relation SweepsPending
+Jobs relation SweepsReadyFirst
+Jobs relation SweepsReadyAgain
 Jobs relation SweepsSpent
 Jobs relation SweepsPausing
 Jobs relation SweepsResumption
