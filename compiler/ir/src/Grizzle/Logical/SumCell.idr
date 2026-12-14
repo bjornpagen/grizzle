@@ -149,12 +149,13 @@ export
 cellTag : {0 a : Nat} -> SqlExpr a NotNull -> SqlExpr a NotNull
 cellTag x = EFieldAccess x tagColumn
 
--- A field of an arm: `(((cell).c_k)[1]).c_i`.
-fieldSql : {0 a : Nat} -> SumCell -> ArmCell -> SqlExpr a NotNull -> (Name -> Bool) -> Outcome (SqlExpr a NotNull)
-fieldSql c (Slotted _ s) x named = case fieldIndex s.fields named of
+||| A field of an arm with fields, by its slot: `(((cell).c_k)[1]).c_i`. Only an arm that holds fields has a slot, so
+||| a field read from a fieldless arm (the absent arm v1's cell held as NULLs) is no term this can spell.
+export
+fieldSql : {0 a : Nat} -> SumCell -> ArmSlot -> SqlExpr a NotNull -> (Name -> Bool) -> Outcome (SqlExpr a NotNull)
+fieldSql c s x named = case fieldIndex s.fields named of
   Found i => Done (EFieldAccess (ESumArm x s.slot) (cellColumn i))
   Missing => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum))))
-fieldSql c (Fieldless _) _ _ = ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum))))
 
 -- A made arm: `ROW('<tag>', <its array of its one element, every other arm's '{}'>)::<sum>`, each field's term by
 -- `argOf`.
@@ -180,7 +181,9 @@ sumSpelling : SqlNames -> CheckedSchema -> SumSpelling
 sumSpelling ns cat =
   let cs = sumCells ns cat in
   MkSumSpelling cellTag
-    (\t, x, h, f => andThen (cellArm cs t (\n => n.text == h)) (\(c, arm) => fieldSql c arm x (\n => n.text == f)))
+    (\t, x, h, f => andThen (cellArm cs t (\n => n.text == h)) (\(c, arm) => case arm of
+       Slotted _ s => fieldSql c s x (\n => n.text == f)
+       Fieldless _ => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum))))))
     (\t, h, args => andThen (cellArm cs t (\n => n.text == h)) (\(c, arm) =>
        makeSql c arm (\n => case lookupAssoc n.text args of
          Found e => Done e

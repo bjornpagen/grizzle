@@ -435,3 +435,51 @@ if required "$g/shop.ddl.sql"; then
 	grep -q 'tagColour' <<<"$direct" || { printf 'pg19-qti: the CHECK did not refuse a direct write:\n%s\n' "$direct" >&2; exit 1; }
 	echo "pg19-qti: an inclusion into a VALUES list is the child's CHECK: valid tags accepted, others refused, no probe"
 fi
+
+# Sums (fixtures/sums.desc, N-SUMS): Person holds an ExtendedTime (fixedMinutes {minutes: Minutes}, none, multiplier
+# {factor}, unlimited) and a Validity (invalid {change, note}, valid), each one typed cell (Logical.SumCell). As the
+# login's principal, addPeople writes every arm of both sums from its relation parameter; people reads each cell back,
+# longExtra selects by arm (fixedMinutes = 30, multiplier >= 2, unlimited) and invalidPeople by tag. The sum's domain
+# refuses (23514) every cell that is not exactly one arm: another arm's field present, two arms, a tag disagreeing
+# with its present arm, a missing field, two elements, a NULL field, a field breaking its own type's check, a text
+# past its bound or not NFC, an unknown tag.
+g="$here/golden/sums"
+if required "$g/sums.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install sums "$g/sums.ddl.sql"
+	stmt() { # stmt <program>: its PREPARE line, by the statement name the generated module gives it
+		local s
+		s=$(grep -o "name: \"$1\", roles: \[[^]]*\], [a-z]*: { [a-z]*: { statement: { name: \"s__[a-z0-9]*\"\|name: \"$1\", roles: \[[^]]*\], prepared: { statement: { name: \"s__[a-z0-9]*\"" "$g/sums.schema.g.ts" | sed -n 's/.*name: "\(s__[a-z0-9]*\)"$/\1/p' | head -1)
+		grep "PREPARE $s" "$g/sums.statements.sql"
+	}
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Sums__till"' -c 'SET ROLE "r__Sums__clerk"' -c "SET grizzle_r.claims = '{}'")
+	add=$(stmt addPeople); an=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$add")
+	q() { local p n; p=$(stmt "$1"); n=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$p"); run "$d" "${as[@]}" -c "$p" -c "EXECUTE $n"; }
+	et='{"(fixedMinutes,\"{\"\"(30)\"\"}\",{})","(none,{},{})","(multiplier,{},\"{\"\"(2)\"\"}\")","(unlimited,{},{})","(fixedMinutes,\"{\"\"(10)\"\"}\",{})"}'
+	va='{"(valid,{})","(invalid,\"{\"\"(3,late)\"\"}\")","(valid,{})","(invalid,\"{\"\"(0,x)\"\"}\")","(valid,{})"}'
+	run "$d" "${as[@]}" -c "$add" -c "EXECUTE $an('$et', '{ada,bo,cy,di,ed}', '$va')" >/dev/null
+	got=$(q people)
+	want=$(printf '%s\n' '(fixedMinutes,"{(10)}",{})|ed|(valid,{})' '(fixedMinutes,"{(30)}",{})|ada|(valid,{})' \
+		'(multiplier,{},"{(2)}")|cy|(valid,{})' '(none,{},{})|bo|(invalid,"{""(3,late)""}")' '(unlimited,{},{})|di|(invalid,"{""(0,x)""}")')
+	[ "$got" = "$want" ] || { printf 'pg19-qti: people answered:\n%s\nexpected:\n%s\n' "$got" "$want" >&2; exit 1; }
+	[ "$(q longExtra | tr '\n' ' ')" = "ada cy di " ] || { echo "pg19-qti: longExtra did not select ada, cy, di by arm: $(q longExtra)" >&2; exit 1; }
+	[ "$(q invalidPeople | tr '\n' ' ')" = "bo di " ] || { echo "pg19-qti: invalidPeople did not select bo, di by tag: $(q invalidPeople)" >&2; exit 1; }
+	echo "pg19-qti: sums' addPeople writes every arm, people reads each cell back, longExtra and invalidPeople select by arm and tag"
+	refused() { # refused <what> <ExtendedTime cell> <Validity cell>
+		local out
+		out=$(run "$d" "${as[@]}" -c "$add" -c "EXECUTE $an('{\"$(sed 's/"/\\"/g' <<<"$2")\"}', '{zz}', '{\"$(sed 's/"/\\"/g' <<<"$3")\"}')" 2>&1 || true)
+		grep -q 'violates check constraint "arms__check"' <<<"$out" || { printf 'pg19-qti: %s was not refused by its domain:\n%s\n' "$1" "$out" >&2; exit 1; }
+	}
+	refused "a none cell holding fixedMinutes' field" '(none,"{""(5)""}",{})' '(valid,{})'
+	refused "a cell holding two arms" '(fixedMinutes,"{""(5)""}","{""(2)""}")' '(valid,{})'
+	refused "a tag disagreeing with its present arm" '(multiplier,"{""(5)""}",{})' '(valid,{})'
+	refused "an arm missing its field" '(fixedMinutes,{},{})' '(valid,{})'
+	refused "an arm of two elements" '(fixedMinutes,"{""(5)"",""(6)""}",{})' '(valid,{})'
+	refused "a NULL field" '(fixedMinutes,"{""()""}",{})' '(valid,{})'
+	refused "a field breaking its refinement" '(fixedMinutes,"{""(-1)""}",{})' '(valid,{})'
+	refused "an unknown tag" '(bogus,{},{})' '(valid,{})'
+	refused "a valid Validity holding invalid's fields" '(none,{},{})' '(valid,"{""(1,x)""}")'
+	refused "a note past 40 bytes" '(none,{},{})' "(invalid,\"{\"\"(1,$(printf 'x%.0s' $(seq 41)))\"\"}\")"
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Sums\".\"Person\"")" = "5" ] || { echo "pg19-qti: a refused cell left a row behind" >&2; exit 1; }
+	echo "pg19-qti: every cell that is not exactly one arm is refused by its sum's domain"
+fi

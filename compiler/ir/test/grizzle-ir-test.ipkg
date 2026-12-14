@@ -8,4 +8,5 @@ sourcedir = "src"
 main = IrTest
 executable = grizzle-ir-test
 modules = IrTest,
-          CheckTest
+          CheckTest,
+          SumCellUnwritable

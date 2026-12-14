@@ -48,7 +48,8 @@ const goldenCases = [
 	"lock-pair/shelves",
 	"erase/learning",
 	"qti-media/timeback",
-	"qti-media-whole/timeback"
+	"qti-media-whole/timeback",
+	"sums/sums"
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -61,7 +62,9 @@ const finalLines = [
 	"pg19-qti: two same-shape writes are two functions, each writing its own rows",
 	"pg19-qti: an orphan ModulePath is refused whole under TimebackStored_in_ModulePath_112",
 	"within its budgets, scanning no table",
-	"pg19-qti: a refusal's DETAIL keys read back exactly as PostgreSQL reads them"
+	"pg19-qti: a refusal's DETAIL keys read back exactly as PostgreSQL reads them",
+	"pg19-qti: sums' addPeople writes every arm, people reads each cell back, longExtra and invalidPeople select by arm and tag",
+	"pg19-qti: every cell that is not exactly one arm is refused by its sum's domain"
 ]
 
 /** pg19-qti.sh passes on a member of the test cluster: every golden it reads holds on PostgreSQL 19. */
