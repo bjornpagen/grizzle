@@ -118,7 +118,7 @@ fixtureRels : (n : Nat) -> Lookup (Vect n (RegionRel TestPlan 0 n))
 fixtureRels n = allFound (map (\i => relNeeding i noRels) (Data.Vect.allFins n))
 
 regionWith : {n : Nat} -> Vect n (RegionRel TestPlan 0 n) -> List (Edge n) -> JoinRegion TestPlan 0 n
-regionWith rels es = MkJoinRegion (headingOf 0) unbounded rels es [] [] [] AllRows BagRows
+regionWith rels es = MkJoinRegion (headingOf 0) unbounded rels es [] [] [] [] AllRows BagRows
 
 regionOf : (n : Nat) -> List (Edge n) -> Lookup (JoinRegion TestPlan 0 n)
 regionOf n es = mapLookup (\rels => regionWith rels es) (fixtureRels n)
@@ -421,7 +421,7 @@ memoOverInnerProbe =
   case allFound [relNeeding 0 noRels, relNeeding 1 (single 0), relNeeding 2 (single 1)] of
     Missing => False
     Found rels =>
-      let r = MkJoinRegion (headingOf 0) unbounded rels [equi 0 0 1, equi 1 1 2] [] [] [] AllRows BagRows
+      let r = MkJoinRegion (headingOf 0) unbounded rels [equi 0 0 1, equi 1 1 2] [] [] [] [] AllRows BagRows
           inner = Join NestedLoopPlain ShapeInner [MkPredRef 1 (equiSpell 1 2)] (Scan 1 (firstRef (relAt r 1).accesses)) (Scan 2 (firstRef (relAt r 2).accesses))
        in methodViable {n = 3} r NestedLoopMemoize ShapeInner (Scan 0 (firstRef (relAt r 0).accesses)) inner
 
@@ -491,7 +491,7 @@ importsRegion anti =
       p = MkPredRef 0 (equiSpell 0 1)
       k = HasEquiKeys ((colOf 0, colOf 1) ::: [])
       e = if anti then AntiEdge (side 0) (side 1) p k else InnerEdge (side 0) (side 1) p k
-   in MkJoinRegion (headingOf 0) unbounded [importRel 0 "a", importRel 1 "b"] [e] [] [] [] AllRows BagRows
+   in MkJoinRegion (headingOf 0) unbounded [importRel 0 "a", importRel 1 "b"] [e] [] [] [] [] AllRows BagRows
 
 importsSql : RegionSql
 importsSql = MkRegionSql [(spell (FenceColumn 0), MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0))]

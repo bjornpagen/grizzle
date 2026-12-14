@@ -40,7 +40,7 @@ Delta = MkRegionRel (DeltaRows (MkOccId 0) Column) (MkHeading [] Refl) []
 ||| The region over the delta, wanting `want`.
 public export
 Wanting : List (SortKey 1) -> JoinRegion NoIndexes 0 1
-Wanting want = MkJoinRegion (MkHeading [] Refl) (\_, _ => atMost 1) [Delta] [] [] []
+Wanting want = MkJoinRegion (MkHeading [] Refl) (\_, _ => atMost 1) [Delta] [] [] [] []
                  want AllRows BagRows
 
 ||| A key of order over the delta's column.

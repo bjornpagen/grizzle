@@ -695,7 +695,7 @@ buildFence r cl cs lift nm ms =
           let region = MkJoinRegion
                          heading
                          (\s, p => r.rowsOf (mapSet (\j => index j ms) s) (union (mapSet (\j => index j ms) p) providers))
-                         rels inner (own ++ probing) [] [] AllRows BagRows
+                         rels inner (own ++ probing) [] [] [] AllRows BagRows
               exposes = concatMap exposedOf (toList rels)
            in case checkBool (k <= joinProblemCap) of
                 IsFalse _ => Left (FenceTooWide k)
@@ -831,6 +831,7 @@ roundOver firstName r done cl cs =
                                    (landed ++ laid.lateral)
                                    (map (\l => MkLocalPred l.pred (index l.rel land)) (filter singletonLocal r.locals))
                                    r.constants
+                                   r.probes
                                    want r.limit r.rowsKind)
                                  Refl Refl laid.fences)
   where

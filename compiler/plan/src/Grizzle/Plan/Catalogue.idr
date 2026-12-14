@@ -476,15 +476,20 @@ mutual
     Earlier e => fenceOccurrences ixp t e
 
 -- The occurrences of a planned statement: its one problem's (a grouped statement's inner one), every arm's, or none (a
--- statement reading no relation).
+-- statement reading no relation); a problem's are its join plan's, then its constant probes' (each its relation's own
+-- key seek).
 occurrencesOf : (ixp : IndexPlan) -> PlanEntry ixp h -> Outcome (List (Occurrence ixp))
 occurrencesOf ixp e = case e.node of
-  OneProblem pp => occurrencesIn ixp pp.fences pp.top.region pp.top.plan
-  UnionArms arms _ _ =>
-    mapOutcome concat (gatherAll (\(_, pp) => occurrencesIn ixp pp.fences pp.top.region pp.top.plan)
-                                 (forget arms))
+  OneProblem pp => problemOccurrences pp
+  UnionArms arms _ _ => mapOutcome concat (gatherAll (\(_, pp) => problemOccurrences pp) (forget arms))
   OneRow _ _ _ => Done []
-  Grouped pp _ _ _ => occurrencesIn ixp pp.fences pp.top.region pp.top.plan
+  Grouped pp _ _ _ => problemOccurrences pp
+  where
+    probeOccurrence : ConstProbe ixp -> Occurrence ixp
+    probeOccurrence p = MkOccurrence p.occurrence (OwnRelation p.relation p.table)
+                          (IndexSeek p.seek.index p.seek.member p.seek.spelled p.seek.shape) Unlocked [MkScanPredicate p.pred.spell]
+    problemOccurrences : ProblemPlan ixp h' -> Outcome (List (Occurrence ixp))
+    problemOccurrences pp = mapOutcome (++ map probeOccurrence pp.top.region.probes) (occurrencesIn ixp pp.fences pp.top.region pp.top.plan)
 
 -- A keyset page's cursor: the result columns its root region's wanted order reads (Analysis.Closure's, each key
 -- the output column it orders by), in that order; the planner's anchor compares its parts with exactly these keys.

@@ -91,7 +91,7 @@ fenceReads r = concatMap (\i => case (index i r.rels).source of
 
 ||| Every predicate ordinal a region applies.
 ordinalsOf : JoinRegion ip fv n -> List Nat
-ordinalsOf r = map (.ord) (concatMap (\e => edgePreds e) r.edges ++ map (.pred) r.locals ++ r.constants)
+ordinalsOf r = map (.ord) (concatMap (\e => edgePreds e) r.edges ++ map (.pred) r.locals ++ r.constants ++ map (.pred) r.probes)
 
 ||| What a relation reads: an occurrence of its own, or fence `f`.
 data RelReads = OwnOccurrence OccId | ThroughFence Nat

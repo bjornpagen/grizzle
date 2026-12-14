@@ -43,7 +43,7 @@ Delta = MkRegionRel (DeltaRows (MkOccId 0) Column) (MkHeading [] Refl) []
 ||| A region of `n` relations, its output Out, no edge, predicate or wanted order.
 public export
 Over : Vect n (RegionRel NoIndexes 0 n) -> JoinRegion NoIndexes 0 n
-Over rels = MkJoinRegion Out (\_, _ => atMost 1) rels [] [] [] [] AllRows BagRows
+Over rels = MkJoinRegion Out (\_, _ => atMost 1) rels [] [] [] [] [] AllRows BagRows
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A join problem is built only of a region of at least one relation.

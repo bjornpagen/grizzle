@@ -266,6 +266,29 @@ existsBody item ws =
     (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [item] (whereOf ws) [] NoHaving))
     [] NoLimit NoOffset
 
+||| A constant probe: `[NOT] EXISTS (SELECT 1 FROM (SELECT 1 FROM t AS g_o WHERE pred OFFSET 0) AS q_o)`, its relation
+||| planned under q_<its occurrence> (ConstProbe).
+probeExpr : {0 ar : Nat} -> StatementSpelling ar -> ConstProbe ip -> Out (SqlExpr ar NotNull)
+probeExpr st p = case p.pred.spell.spelling st (\_, _ => Internal (MkIce InPlanRel (Missed (LookupMember MAtom WholeInstallation)))) of
+  Done w =>
+    let seek = MkSelectStmt []
+                 (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+                                [FromTable p.table (aliasIdent p.occurrence)] (whereOf [w]) [] NoHaving))
+                 [] NoLimit OffsetFence
+        body = existsBody (FromSubquery NonLateral seek (viewPlanName p.occurrence)) []
+     in Right (case p.probed of
+                 ProbeHolds => EExists body
+                 ProbeAbsent => ENotExists body)
+  Refused rs => Left (TermRefused rs)
+  Internal ice => Left (TermInternal ice)
+
+||| A region's constant predicates, spelled in `regions` (the region first), then its constant probes.
+constantsIn : {0 ar : Nat} -> StatementSpelling ar -> List (Enclosing ip) -> JoinRegion ip fv n -> Out (List (SqlExpr ar NotNull))
+constantsIn st regions r = case (traverseOut (predExpr st regions) r.constants, traverseOut (probeExpr st) r.probes) of
+  (Right cs, Right ps) => Right (cs ++ ps)
+  (Left why, _) => Left why
+  (_, Left why) => Left why
+
 mutual
   ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence,
   ||| then in `outer`, the regions enclosing a lateral fence; none for a materialized one), and OFFSET 0 when it is
@@ -274,7 +297,7 @@ mutual
                 -> Out (SelectStmt ar)
   fenceSelect st env sql outer fp =
     let r = fp.chosen.region
-     in case andThen (traverseOut (predExpr st (MkEnclosing r :: outer)) r.constants) (\cs =>
+     in case andThen (constantsIn st (MkEnclosing r :: outer) r) (\cs =>
                map (\iw => (fst iw, snd iw ++ cs)) (fromOf st env sql outer fp.chosen.region fp.chosen.plan)) of
           Left why => Left why
           Right (item, ws) =>
@@ -380,7 +403,7 @@ problemStatement st shape pp offset =
   let top = pp.top
       sql = pp.sql
    in case ( traverseOut (cteOf sql) (filter isMaterialized (teleItems pp.fences))
-           , andThen (traverseOut (predExpr st [MkEnclosing top.region]) top.region.constants) (\cs =>
+           , andThen (constantsIn st [MkEnclosing top.region] top.region) (\cs =>
                map (withConstants cs) (fromOf st pp.fences sql [] top.region top.plan))
            , traverseOut (\k => map (\x => MkOrderItem x k.dir) (colExpr top.region k.column)) top.region.want
            , limitOf (MkEnclosing top.region) top.region.limit ) of
@@ -662,13 +685,18 @@ importAdvice r = concatMap of1 r.rels
       ImportView o _ adv => NoGatherItem (MkAdviceTarget (viewPlanName o) (Subplan (aliasIdent o))) :: rerooted (viewPlanName o) adv.items
       _ => []
 
+||| A constant probe's advice: its relation's key seek, under its own plan name q_<its occurrence>.
+probeAdvice : ConstProbe ip -> List AdviceItem
+probeAdvice p = let t = MkAdviceTarget (aliasIdent p.occurrence) (Subplan (viewPlanName p.occurrence)) in
+  [IndexScanItem t p.seek.spelled, NoGatherItem t]
+
 ||| One join problem's advice.
 problemAdvice : {n : Nat} -> PlanOf -> RegionPlan ip fv n -> Out (List AdviceItem)
 problemAdvice po rp =
   let tgt = targetOf po rp.region
    in case (spine tgt rp.plan, nodeItems rp.region tgt rp.plan) of
         (Right s, Right items) =>
-          Right ((if n >= 2 then [JoinOrder s] else []) ++ items ++ importAdvice rp.region)
+          Right ((if n >= 2 then [JoinOrder s] else []) ++ items ++ importAdvice rp.region ++ concatMap probeAdvice rp.region.probes)
         (Left why, _) => Left why
         (_, Left why) => Left why
 

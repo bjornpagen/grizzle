@@ -725,9 +725,30 @@ unionKind RuleSet = UnionDistinct
 unionKind ArmSet = UnionAll
 unionKind ArmBag = UnionAll
 
+||| What an existence test keeps of its region's rows: those its inner side holds a row for, or those it holds none for.
+public export
+data Probed = ProbeHolds | ProbeAbsent
+
+||| An existence test over one relation that reads none of its region's relations, its seek bound by parameters alone
+||| (den's absence guards): a constant predicate PostgreSQL runs once, printed `[NOT] EXISTS (SELECT 1 FROM (SELECT 1 FROM
+||| t AS g_o WHERE pred OFFSET 0) AS q_o)` (Plan.Project), its relation read by its planned key seek `seek` under the
+||| plan name q_<its occurrence> (OFFSET 0 keeps the subquery its own plan, so its advice names it whatever sublinks the
+||| statement holds besides). `pred` is its conjuncts over its own row and the statement's parameters. A probe with no
+||| planned seek is not written: its region builder refuses it (SeekNotPlanned).
+public export
+record ConstProbe (0 ip : IndexPlan) where
+  constructor MkConstProbe
+  probed : Probed
+  occurrence : OccId
+  relation : QualName
+  table : QualIdent
+  seek : TableSeek ip relation
+  pred : PredRef
+
 ||| One join problem over `n` relations. `rels` holds at most eight relations once fenced (Plan.Enumerate.partitionFences); `want` is the
 ||| order the statement must deliver, empty for none; `constants` are the predicates over no relation (parameters
-||| alone), applied in the outermost WHERE. `rowsOf s p` is Analysis.Bounds' worst-case bound (AGM, over the region's
+||| alone), applied in the outermost WHERE. `probes` are its existence tests over a relation that reads none of its
+||| own (ConstProbe), applied there too. `rowsOf s p` is Analysis.Bounds' worst-case bound (AGM, over the region's
 ||| facts) of the rows of the relations `s` joined, per binding of the columns of the relations `p` (no relation of
 ||| `p` in `s`): the region builder fills it from `boundOf`, so every subset the enumeration forms takes the tightest
 ||| proved bound. Semijoin and antijoin inner sides are never in an `s` it is asked about: their rows are filters.
@@ -740,6 +761,7 @@ record JoinRegion (0 ip : IndexPlan) (fv : Nat) (n : Nat) where
   edges : List (Edge n)
   locals : List (LocalPred n)
   constants : List PredRef
+  probes : List (ConstProbe ip)
   want : List (SortKey n)
   limit : RowLimit
   rowsKind : RowsKind

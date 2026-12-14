@@ -356,6 +356,19 @@ selectList cat n occOf columnsOf hd p = go hd.attributes p
 paramColumns : Heading -> Either PlanRefusal (List SqlIdent)
 paramColumns h = Right (map (\a => columnIdent a.attributeName) h.attributes)
 
+||| Whether an existence test keeps the rows its inner side holds a row for or the rows it holds none for: a semijoin
+||| or an antijoin, never an inner join.
+public export
+data TestKind = MustExist | MustNotExist
+
+testJoin : TestKind -> JoinType
+testJoin MustExist = JoinSemi
+testJoin MustNotExist = JoinAnti
+
+negateTest : TestKind -> TestKind
+negateTest MustExist = MustNotExist
+negateTest MustNotExist = MustExist
+
 ||| An existence test's inner side: one relation parameter's rows, or one relation's (a set-wise check's probed parent).
 public export
 data TestSide = TestRows String | TestTable QualName
@@ -366,7 +379,7 @@ data TestSide = TestRows String | TestTable QualName
 public export
 record RowsTest (out : List Heading) where
   constructor MkRowsTest
-  kind : JoinType
+  kind : TestKind
   side : TestSide
   inner : Heading
   conj : List (Expr (inner :: out) TyBool)
@@ -374,13 +387,15 @@ record RowsTest (out : List Heading) where
   region : Nat
 
 ||| What a region's existence tests add to it: the inner relations a correlated test joins (after the region's own),
-||| one predicate each (after the region's conjuncts), its semijoin or antijoin edge, and the constant predicates of
-||| the tests that read no relation of the region (an uncorrelated EXISTS, which PostgreSQL runs once).
+||| one predicate each (after the region's conjuncts), its semijoin or antijoin edge, the constant predicates of
+||| the tests over a relation parameter that read no relation of the region (an uncorrelated EXISTS, which PostgreSQL
+||| runs once), and the constant probes of the tests over a relation that read none (ConstProbe).
 record TestsAdded (0 ip : IndexPlan) where
   constructor MkTestsAdded
   rels : List (DraftRel ip)
   edges : List DraftEdge
   constants : List PredRef
+  probes : List (ConstProbe ip)
 
 ||| The region's existence tests added: test j at occurrence `occOf (n + j)` and predicate ordinal `predBase + j`; a
 ||| correlated one a relation of the region (at `relBase` onward) under its semijoin or antijoin edge, the outer
@@ -393,7 +408,7 @@ addTests : PlanInputs ip -> (n : Nat) -> (Nat -> OccId) -> List (Nat, List SqlId
 addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
   where
     go : Nat -> Nat -> List (RowsTest out) -> Either PlanRefusal (TestsAdded ip)
-    go _ _ [] = Right (MkTestsAdded [] [] [])
+    go _ _ [] = Right (MkTestsAdded [] [] [] [])
     go j ri (t :: ts) =
       let occ = occOf (n + j)
           k = predBase + j
@@ -402,7 +417,21 @@ addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
           outer = filter (\i => i < n) (atomsReadBy (S n) (exprMask whole))
        in case t.side of
         TestTable rel => case outer of
-          [] => Left (FormNotPlanned "an existence test over a relation that reads none of its region's")
+          [] =>
+            -- its conjuncts read its own row (atom n, here as occurrence occ) and the statement's parameters alone: a
+            -- constant probe, its relation read by its planned key seek (none planned is SeekNotPlanned)
+            let cols = map (\a => catAttribute inp.catalogue a.attributeName) t.inner.attributes
+                filtered = any (\c => not (isEqualityConjunct c)) t.conj
+                spell = MkSpell [] (\st, _ =>
+                          let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
+                                             else Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)) in
+                          mapOutcome conj (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue st) (S n) occ' own)) t.conj)) in
+            case tableAccesses {tbl = catTable inp.catalogue rel} inp t.region 0 (const t.visits) [] ri rel t.inner occ filtered of
+              Left why => Left why
+              Right [] => Left (SeekNotPlanned (n + j))
+              Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
+                let probe = MkConstProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef k spell) in
+                map (\rest => { probes $= (probe ::) } rest) (go (S j) ri ts)
           (o :: os) =>
             let cols = map (\a => catAttribute inp.catalogue a.attributeName) t.inner.attributes
                 columns' = columnsOf ++ [(n, cols)]
@@ -415,8 +444,8 @@ addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
                            (MkNonEmpty a as)
                     keys = concatMap (keyOf ri occ cols) t.conj
                     keysOnly = length keys == length t.conj
-                    edge = MkDraftEdge t.kind (o ::: os) (ri ::: []) (MkPredRef k (termSpell inp.catalogue (S n) occ' columns' whole)) keys keysOnly in
-                map (\rest => MkTestsAdded (rr :: rest.rels) (edge :: rest.edges) rest.constants) (go (S j) (S ri) ts)
+                    edge = MkDraftEdge (testJoin t.kind) (o ::: os) (ri ::: []) (MkPredRef k (termSpell inp.catalogue (S n) occ' columns' whole)) keys keysOnly in
+                map (\rest => MkTestsAdded (rr :: rest.rels) (edge :: rest.edges) rest.constants rest.probes) (go (S j) (S ri) ts)
         TestRows param =>
           case paramColumns t.inner of
              Left why => Left why
@@ -435,17 +464,20 @@ addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
                              (MkNonEmpty (MkDraftAccess ValuesScan [] t.visits []) [])
                      keys = concatMap (keyOf ri occ cols) t.conj
                      keysOnly = length keys == length t.conj
-                     edge = MkDraftEdge t.kind (o ::: os) (ri ::: []) (MkPredRef k (termSpell inp.catalogue (S n) occ' columns' whole)) keys keysOnly in
-                 map (\rest => MkTestsAdded (rel :: rest.rels) (edge :: rest.edges) rest.constants) (go (S j) (S ri) ts)
+                     edge = MkDraftEdge (testJoin t.kind) (o ::: os) (ri ::: []) (MkPredRef k (termSpell inp.catalogue (S n) occ' columns' whole)) keys keysOnly in
+                 map (\rest => MkTestsAdded (rel :: rest.rels) (edge :: rest.edges) rest.constants rest.probes) (go (S j) (S ri) ts)
       where
         -- Column p of the test's own row; its terms are typed against its heading, so a p past it is a compiler bug.
         columnAt : List SqlIdent -> Nat -> Outcome SqlIdent
         columnAt cs p = case indexList p cs of
           Found c => Done c
           Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
-        testExpr : JoinType -> SelectStmt ar -> SqlExpr ar NotNull
-        testExpr JoinAnti q = ENotExists q
-        testExpr _ q = EExists q
+        testExpr : TestKind -> SelectStmt ar -> SqlExpr ar NotNull
+        testExpr MustNotExist q = ENotExists q
+        testExpr MustExist q = EExists q
+        probedBy : TestKind -> Probed
+        probedBy MustExist = ProbeHolds
+        probedBy MustNotExist = ProbeAbsent
         colRefOf : Nat -> Nat -> Lookup DraftCol
         colRefOf atom col = case indexList atom rels of
           Found rr => mapLookup (\(o, ident) => MkDraftCol atom o ident) (indexList col rr.columns)
@@ -523,20 +555,20 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
                               Left why => Left why
                               Right (_ ** pl) => case sob of
                                   BagHead =>
-                                    finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants pl.want limit BagRows)
+                                    finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
                                       sqlParts next RowsMayRepeat
                                   SetHead =>
                                     -- the region's own head (the closure's) when no test reads it through a binding
                                     case (if isNil tests then Found (headTerms facts) else headOf n proj) of
                                      Missing =>
-                                        finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants pl.want limit DedupedRows)
+                                        finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
                                           sqlParts next RowsDeduped
                                      Found terms => case uniqueOutput facts terms of
                                       NotUnique _ =>
-                                        finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants pl.want limit DedupedRows)
+                                        finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
                                           sqlParts next RowsDeduped
                                       IsUnique u =>
-                                        finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants pl.want limit SetRows)
+                                        finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit SetRows)
                                           sqlParts next (RowsAreDistinct (MkDistinctProof _ _ _ _ u))
   where
     -- The head's terms among the region's: each output a plain column of an atom, read off the atom's columns (an
@@ -688,18 +720,6 @@ record Base (renv : List Heading) (cenv : List Heading) (b : Heading) where
   atoms : Atoms renv cenv out
   sel : List (Expr out TyBool)
   proj : Proj out (attributes b)
-
-||| Whether an existence test keeps the rows its inner side holds a row for or the rows it holds none for: a semijoin
-||| or an antijoin, never an inner join.
-data TestKind = MustExist | MustNotExist
-
-testJoin : TestKind -> JoinType
-testJoin MustExist = JoinSemi
-testJoin MustNotExist = JoinAnti
-
-negateTest : TestKind -> TestKind
-negateTest MustExist = MustNotExist
-negateTest MustNotExist = MustExist
 
 ||| One existence test over the binding's row: its kind, its inner side, its conjuncts and its inner side's region,
 ||| counted from the binding region (region 0) in Analysis.Closure.decompose's walk.
@@ -906,7 +926,7 @@ planTested inp base facts visits bound hd selB projB sob want limit = case teste
     -- A test as its region's edge: its conjuncts through the binding's head, its visits its inner region's.
     rowsTest : Subst (b :: cenv) out -> RawTest cenv b -> Either PlanRefusal (RowsTest out)
     rowsTest s t = case indexList (pred t.region) visits of
-      Found v => Right (MkRowsTest (testJoin t.kind) t.side t.inner (map (substExpr (SubstKeep s)) t.conj) v (base + t.region))
+      Found v => Right (MkRowsTest t.kind t.side t.inner (map (substExpr (SubstKeep s)) t.conj) v (base + t.region))
       Missing => Left (TermBroken (MkIce InPlanRel (Unproduced ShapeExistsWithoutRegion WholeInstallation)))
 
     -- One arm's region: the binding's conjuncts, the body's and the arm's predicates, the arm's tests its edges.

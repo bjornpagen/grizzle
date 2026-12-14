@@ -233,7 +233,8 @@ probeText names pr =
 
 writesOf : List (Index, QualIdent) -> List (PlannedWrite v p c rp) -> List (String, List String)
 writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name,
-  map (\r => "split " ++ show r.change ++ " " ++ printSql r.stmt.sql) (writeSplitReads w)
+  map (\r => "split " ++ show r.change ++ " " ++ printSql r.stmt.sql ++ " advice " ++ printAdvice r.stmt.advice
+               ++ " occurrences " ++ show (map (occurrenceText names) r.stmt.occurrences)) (writeSplitReads w)
   ++ map (stmtText names) (writeStatements w) ++ map (probeText names) (writeProbes w)))
 
 -- Advice items as the planner spells and prints them (Plan.Project.aliasIdent: the Name rule's statement alias), never
@@ -821,6 +822,24 @@ ruledChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "addRev
         else ["addReviews' insert does not read its split read's rows alone: " ++ ins])
   _ => ["addReviews is not planned as a split read and an insert: " ++ show ws]
 
+-- The ruled case (den's absence guard, bound by parameters alone): addReviews over scalar sku, author and body inserts the
+-- Review the Product its sku names gives, unless a Review of that sku and author is stored, an absence that reads no
+-- relation of the split read. The bound: one Product seek per call and one Review key seek per call, run once. The
+-- split read states it as a constant probe, NOT EXISTS over Review's seek in a subquery of its own plan name, advised
+-- by Review's key index under that name, its occurrence Review's own key seek; the insert reads the split read's rows.
+ruledProbeChecks : Planned -> List String
+ruledProbeChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "addReviews" w) ws of
+  [(_, split :: ins :: _)] =>
+    (if isPrefixOf "split 0 SELECT " split && isInfixOf "FROM \"Shop\".\"Product\" AS g__0 WHERE g__0.\"sku\" = $3" split
+          && isInfixOf " AND NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Shop\".\"Review\" AS g__1 WHERE g__1.\"author\" = $1 AND g__1.\"sku\" = $3 OFFSET 0) AS q__1)" split then []
+        else ["addReviews' split read does not probe Review's absence once, in its own subquery: " ++ split])
+    ++ (if isInfixOf "INDEX_SCAN(g__1@q__1 \"Shop\".\"Review__pkey\") NO_GATHER(g__1@q__1)" split
+          && isInfixOf "\"own Review seek Review__pkey prefix at-scan 1\"" split then []
+        else ["addReviews' Review probe is not advised and read by Review's key seek under q__1: " ++ split])
+    ++ (if isPrefixOf "change INSERT INTO \"Shop\".\"Review\"" ins && not (isInfixOf "\"Shop\".\"Product\"" (beforeConflict ins)) then []
+        else ["addReviews' insert does not read its split read's rows alone: " ++ ins])
+  _ => ["addReviews is not planned as a split read and an insert: " ++ show ws]
+
 -- The guard case (QTI's recordFollow: an insert of Follow proposals each of which must match a stored ChangeRevision):
 -- the write's first statement is its one guard decision, the submitted keys no ChangeRevision matches (an antijoin over
 -- ChangeRevision's key seek), refused under grizzle__guard before any change; its insert then follows unguarded.
@@ -967,10 +986,9 @@ catalogueFailures = do
   o <- (fixtureFailures pg) "fixtures/clocked.desc" clockedChecks
   p <- (fixtureFailures pg) "fixtures/clocked-key.desc" clockedKeyChecks
   -- addReviews as a relation expression over scalar parameters (den's write shape): a Review from the Product its sku
-  -- names, guarded by the absence of its own key, admitted at the program level; its planning, a split read of
-  -- Product and Review taken before the change, is the next cut
+  -- names, guarded by the absence of its own key, which reads no relation of the split read: one constant probe
   r <- (fixtureFailures pg) "fixtures/ruled-correlated.desc" ruledChecks
-  q <- (refusalFailures pg) "fixtures/ruled.desc" ["an existence test over a relation that reads none of its region's"]
+  q <- (fixtureFailures pg) "fixtures/ruled.desc" ruledProbeChecks
   -- a Read policy on a derived relation (Reviewer, over Review) is implied by the clerk's Review grant, which reads all its
   -- body reads, so the clerk's reviewers query plans; without author in the Review grant the derived grant is refused,
   -- naming the column its body reads outside the base view
