@@ -150,6 +150,88 @@ emptyWalked =
     Done _ => [MkFailure "the empty region must ask exactly one walk of Item"]
     _ => [MkFailure "the empty region's walk must not be refused"]
 
+-- Kept case (metis W-TEXT-IDX, namedByLearners): learners(learner) joins LearnerNameWord(learner, word) and
+-- ComponentTitleWord(component, course, word) on the word, under EXISTS LearnerFactCourse(course, fact, learner) on
+-- (learner, course). The title side is reached by the name's word alone, so the plan must earn an index of
+-- ComponentTitleWord that leads with word: O(w log n) from the name's words, never a walk of the learner's facts.
+-- The EXISTS side is probed by (learner, course).
+lnw : QualName
+lnw = MkQualName (MkSchemaName "t") "LearnerNameWord"
+
+ctw : QualName
+ctw = MkQualName (MkSchemaName "t") "ComponentTitleWord"
+
+lfc : QualName
+lfc = MkQualName (MkSchemaName "t") "LearnerFactCourse"
+
+told : QualName
+told = MkQualName (MkSchemaName "t") "learners"
+
+textDeps : Dependencies
+textDeps = MkDependencies
+  (mapFromList [ (lnw, MkRelDeps ["learner", "word"] (MkNonEmpty (MkNonEmpty 0 [1]) []) [])
+               , (ctw, MkRelDeps ["component", "course", "word"] (MkNonEmpty (MkNonEmpty 1 [0, 2]) []) [])
+               , (lfc, MkRelDeps ["course", "fact", "learner"] (MkNonEmpty (MkNonEmpty 2 [1]) []) []) ])
+  []
+
+HeadTold : Heading
+HeadTold = MkHeading told [MkAttribute "learner" TyText] Refl
+
+HeadLnw : Heading
+HeadLnw = MkHeading lnw [MkAttribute "learner" TyText, MkAttribute "word" TyText] Refl
+
+HeadCtw : Heading
+HeadCtw = MkHeading ctw [MkAttribute "component" TyText, MkAttribute "course" TyText, MkAttribute "word" TyText] Refl
+
+HeadLfc : Heading
+HeadLfc = MkHeading lfc [MkAttribute "course" TyText, MkAttribute "fact" TyText, MkAttribute "learner" TyText] Refl
+
+HeadNamed : Heading
+HeadNamed = MkHeading told [MkAttribute "component" TyText, MkAttribute "course" TyText, MkAttribute "learner" TyText] Refl
+
+-- learners, LearnerNameWord, ComponentTitleWord: rows 2, 1, 0 of the region's context.
+namedRegion : Rel [] [] HeadNamed
+namedRegion =
+  mkJoin HeadNamed
+    (AtomsSnoc (AtomsSnoc (AtomsSnoc AtomsNil (AtomRows "learners" HeadTold))
+                          (AtomRel (MkRelRef lnw HeadLnw (MkNonEmpty (MkNonEmpty 0 [1]) []))))
+               (AtomRel (MkRelRef ctw HeadCtw (MkNonEmpty (MkNonEmpty 1 [0, 2]) []))))
+    [ eqOf TyText (ECol (MkRowIx 2 Refl) (MkColIx 0 TyText Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 0 TyText Refl))
+    , eqOf TyText (ECol (MkRowIx 1 Refl) (MkColIx 1 TyText Refl)) (ECol (MkRowIx 0 Refl) (MkColIx 2 TyText Refl)) ]
+    (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 0 TyText Refl))
+      (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 1 TyText Refl))
+        (ProjCons (ECol (MkRowIx 1 Refl) (MkColIx 0 TyText Refl)) ProjNil)))
+    SetHead
+
+-- EXISTS LearnerFactCourse at the left row's (learner, course).
+factExists : Rel [] [HeadNamed] HeadLfc
+factExists =
+  mkJoin HeadLfc (AtomsSnoc AtomsNil (AtomRel (MkRelRef lfc HeadLfc (MkNonEmpty (MkNonEmpty 2 [1]) []))))
+    [ eqOf TyText (ECol (MkRowIx 0 Refl) (MkColIx 2 TyText Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 2 TyText Refl))
+    , eqOf TyText (ECol (MkRowIx 0 Refl) (MkColIx 0 TyText Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 1 TyText Refl)) ]
+    (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 0 TyText Refl))
+      (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 1 TyText Refl))
+        (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 2 TyText Refl)) ProjNil)))
+    SetHead
+
+namedByLearners : Rel [] [] HeadNamed
+namedByLearners = mkDJoin DSemi namedRegion factExists SemiOut
+
+titleWordLeads : List Failure
+titleWordLeads =
+  case andThen (demandsOfRel textDeps origin nodeAt namedByLearners)
+                (\ds => mapOutcome (\p => p.plan.indexes) (planIndexes textDeps ds)) of
+    Done ixs =>
+      let
+          leadsWith : QualName -> List Bits32 -> Index -> Bool
+          leadsWith rel cols ix = ix.indexRel == rel
+                                  && sort (take (length cols) (neToList ix.indexCols)) == sort cols
+       in (if any (leadsWith ctw [2]) ixs then []
+             else [MkFailure "namedByLearners: no ComponentTitleWord index leads with word (the title side is walked)"])
+          ++ (if any (leadsWith lfc [0, 2]) ixs then []
+                else [MkFailure "namedByLearners: no LearnerFactCourse index leads with (learner, course)"])
+    _ => [MkFailure "namedByLearners must plan, not be refused"]
+
 -- A bounded column is never refused.
 boundedPlanned : List Failure
 boundedPlanned = case planIndexes deps [demand [0]] of
@@ -158,7 +240,7 @@ boundedPlanned = case planIndexes deps [demand [0]] of
 
 allChecks : List Failure
 allChecks = undigestedRefused ++ keyedTextPlanned ++ orderedTextRefused ++ regionUndigestedRefused ++ joinPlanned ++ emptyWalked
-         ++ boundedPlanned
+         ++ titleWordLeads ++ boundedPlanned
 
 main : IO ()
 main = case allChecks of
