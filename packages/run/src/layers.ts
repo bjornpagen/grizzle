@@ -145,7 +145,7 @@ export interface PoolOptions {
 }
 
 /** A session's state, learned nothing yet. */
-const freshState = (): SessionState => ({ facts: { tag: "Unknown" }, leaseRenewedAt: 0 })
+const freshState = (): SessionState => ({ facts: { tag: "Unknown" }, binding: { tag: "Unbound" } })
 
 const poolsLayer = (
 	options: PoolOptions,
@@ -158,7 +158,12 @@ const poolsLayer = (
 			const made = (max: number, pipelined: boolean): Effect.Effect<Pg.Pool, never, Scope.Scope> =>
 				Effect.acquireRelease(
 					Effect.sync(() => {
-						const pool = new Pg.Pool({ ...connection, max, pipeline: pipelined, types: rawTypes })
+						const pool = new Pg.Pool({
+							...connection,
+							max,
+							pipeline: pipelined,
+							types: rawTypes
+						})
 						attach(pool)
 						return pool
 					}),

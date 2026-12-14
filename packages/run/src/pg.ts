@@ -21,6 +21,8 @@ export type Failure =
 			readonly code: string
 			readonly constraint: string
 			readonly detail: string
+			/** The error's HINT field, `""` when it sent none. */
+			readonly hint: string
 			readonly message: string
 			/** Whether the server ended the session with it (severity FATAL or PANIC), not only the statement. */
 			readonly fatal: boolean
@@ -67,6 +69,7 @@ export const failureOf = (cause: unknown): Failure => {
 					code,
 					constraint: textField(cause, "constraint"),
 					detail: textField(cause, "detail"),
+					hint: textField(cause, "hint"),
 					message: cause.message,
 					fatal:
 						textField(cause, "severity") === "FATAL" || textField(cause, "severity") === "PANIC"

@@ -83,10 +83,40 @@ export class Unreadable extends Data.TaggedError("Unreadable")<{
 }> {}
 
 /**
+ * Why the installation refused this binding's lease (`lease_binding`'s GZ801, its HINT the kind): the contract is not
+ * recorded, or a relation the binding imports is pinned to an exporter generation or definition the installation does
+ * not serve as pinned (not live, a different definition, another owner, not released), or the login's plans have no
+ * `grizzle verify` record at the server's current plan-advice mode (unverified, ranked below the five).
+ */
+export type BindingRefusal =
+	| { readonly kind: "unrecorded"; readonly contract: string }
+	| { readonly kind: "unverified"; readonly fingerprint: string }
+	| {
+			readonly kind: "not-live" | "definition-differs" | "wrong-owner" | "not-released"
+			readonly owner: string
+			readonly relation: string
+	  }
+
+/**
+ * The installation refused this binding at its lease, before its first call or at a renewal: no call of the session
+ * runs until the deployment ships a binding the installation serves. Never retried.
+ */
+export class BindingRefused extends Data.TaggedError("BindingRefused")<{
+	readonly retry: "never"
+	readonly refusal: BindingRefusal
+}> {}
+
+/**
  * What a read, page or watch answers. Unreadable only for a 42501 answering the read's own statement; a 42501 from the
  * prologue (the login lost its role) is Unavailable, never Unreadable, so no read is mistaken for one of no grant.
  */
-export type ReadError = InputRefused | DomainRefused | Stale | Unavailable | Unreadable
+export type ReadError =
+	| InputRefused
+	| DomainRefused
+	| Stale
+	| Unavailable
+	| Unreadable
+	| BindingRefused
 
 /** Every error a write or load of constraints K can answer. */
 export type WriteError<K extends string> =
@@ -96,3 +126,4 @@ export type WriteError<K extends string> =
 	| Unavailable
 	| CommitUnknown
 	| RefusedFor<K>
+	| BindingRefused

@@ -4,7 +4,7 @@
  * last renewal). Deployment layers (node.ts, vercel.ts, cloudflare.ts) build them; nothing else does.
  */
 import { Context, type Deferred, type Effect } from "effect"
-import { Unavailable } from "#run/errors.ts"
+import { type BindingRefused, Unavailable } from "#run/errors.ts"
 import type { Connection } from "#run/pg.ts"
 import type { Login, PlanAdviceMode } from "#run/program.ts"
 import * as wire from "#run/wire.ts"
@@ -49,10 +49,24 @@ export type Learned<A, E> =
 	| { readonly tag: "Learning"; readonly answer: Deferred.Deferred<A, E> }
 	| { readonly tag: "Known"; readonly value: A }
 
+/**
+ * The binding's lease: not held (never taken, or expired); being taken by one call (every other awaits it, so a
+ * session's first calls take one lease); held, last granted at `grantedAt` (epoch milliseconds), with a background
+ * renewal running or not; or refused by the installation, for good.
+ */
+export type Binding =
+	| { readonly tag: "Unbound" }
+	| {
+			readonly tag: "Binding"
+			readonly answer: Deferred.Deferred<void, BindingRefused | Unavailable>
+	  }
+	| { readonly tag: "Bound"; readonly grantedAt: number; readonly renewal: "idle" | "running" }
+	| { readonly tag: "Refused"; readonly error: BindingRefused }
+
 /** What a session learned once and keeps: mutable cells, written only by run.ts. */
 export interface SessionState {
 	facts: Learned<ServerFacts, Unavailable>
-	leaseRenewedAt: number
+	binding: Binding
 }
 
 /** A login's session over a transport. */

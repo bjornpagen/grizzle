@@ -332,6 +332,8 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/run/handoff.test.ts", phrase: "unit", why: unitWord },
 	{ file: "packages/run/src/live/leader.ts", phrase: "level", why: isolationLevel },
 	{ file: "packages/run/src/run.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/run/refusals.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/run/refusals.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/pg/run/live.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/pg/run/live.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/run/live.test.ts", phrase: "scope", why: scopeWord },

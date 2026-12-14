@@ -216,6 +216,7 @@ const promised = (reply: Reply): Promise<Answer> => {
 						tag: "Server",
 						code: reply.code,
 						constraint: reply.constraint,
+						hint: "",
 						detail: reply.detail,
 						message: reply.code,
 						fatal: reply.fatal
@@ -270,7 +271,10 @@ const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
 			background: () => Effect.sync(() => record.background.push("task")),
 			deploymentId: "d_1"
 		},
-		state: { facts: { tag: "Unknown" }, leaseRenewedAt: Number.MAX_SAFE_INTEGER }
+		state: {
+			facts: { tag: "Unknown" },
+			binding: { tag: "Bound", grantedAt: Number.MAX_SAFE_INTEGER, renewal: "idle" }
+		}
 	}
 }
 
@@ -348,6 +352,8 @@ const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item"> | ReadEr
 			return `${error.constraint} ${violatingText(error.violating)}`
 		case "Unreadable":
 			return "privilege"
+		case "BindingRefused":
+			return error.refusal.kind
 		case "InputRefused":
 			return Arr.join(error.fault.path, ".")
 	}

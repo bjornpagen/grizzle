@@ -22,6 +22,8 @@ import {
 	CommitUnknown,
 	DomainRefused,
 	InputRefused,
+	BindingRefused,
+	type BindingRefusal,
 	type ReadError,
 	type RefusedFor,
 	refused,
@@ -57,6 +59,7 @@ import type {
 	Write
 } from "#run/program.ts"
 import {
+	type Binding,
 	CopyDb,
 	handshakeFacts,
 	type Lease,
@@ -436,28 +439,197 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 	).pipe(Effect.catchCause((cause) => Effect.logWarning("PlanAdviceVerifyFailed", cause)))
 }
 
-/** Renews the binding's lease in the background once a quarter of its lifetime passed since the last renewal. */
-const renewLease = (session: Session): Effect.Effect<void> =>
-	Effect.flatMap(Clock.currentTimeMillis, (now) => {
-		const { lease } = session.login
-		if (now - session.state.leaseRenewedAt < lease.ttlMillis / 4) {
-			return Effect.void
+/** The SQLSTATE `lease_binding` raises when the installation does not serve this binding as pinned. */
+const bindingRefusedCode = "GZ801"
+
+/**
+ * A GZ801's refusal: its HINT the kind, exactly one of the five; its DETAIL the contract id (unrecorded) or an array
+ * literal `{owner,relation}` (the rest). Any other shape breaks the installation's contract: a defect.
+ */
+const bindingRefusalOf = (hint: string, detail: string): BindingRefusal => {
+	switch (hint) {
+		case "unrecorded":
+			if (detail === "") {
+				throw wire.unreadable("a binding refusal of kind unrecorded names its contract")
+			}
+			return { kind: hint, contract: detail }
+		case "unverified":
+			if (detail === "") {
+				throw wire.unreadable("a binding refusal of kind unverified names its fingerprint")
+			}
+			return { kind: hint, fingerprint: detail }
+		case "not-live":
+		case "definition-differs":
+		case "wrong-owner":
+		case "not-released": {
+			const [owner, relation, ...rest] = wire.array(detail)
+			if (owner === undefined || relation === undefined || rest.length > 0) {
+				throw wire.unreadable(`a binding refusal names {owner,relation}, not ${detail}`)
+			}
+			return { kind: hint, owner, relation }
 		}
-		session.state.leaseRenewedAt = now
-		const renewal = leased(session, (l) =>
-			sent(() =>
-				l.connection.statement(lease.statement.name, lease.statement.text, [
-					session.transport.deploymentId,
-					session.login.fingerprint
-				])
-			)
-		).pipe(
-			Effect.asVoid,
-			Deadline.within(Duration.millis(session.login.slaMillis)),
-			Effect.catchCause((cause) => Effect.logWarning("BindingLeaseRenewalFailed", cause))
+		default:
+			throw wire.unreadable(`a binding refusal's hint is one of five kinds, not ${hint}`)
+	}
+}
+
+/** One lease of the binding (`lease_binding(deployment, fingerprint)`) on a client of its own, within the deadline. */
+const takeLease = (
+	session: Session
+): Effect.Effect<void, BindingRefused | Unavailable, Deadline> => {
+	const { lease } = session.login
+	return leased(session, (l) =>
+		Effect.flatMap(
+			waitAll(
+				[
+					l.connection.statement(lease.statement.name, lease.statement.text, [
+						session.transport.deploymentId,
+						session.login.fingerprint
+					])
+				],
+				Duration.zero
+			),
+			(ran): Effect.Effect<void, BindingRefused | Unavailable> => {
+				switch (ran.tag) {
+					case "Answered":
+						return Effect.void
+					case "Silent":
+						return Effect.fail(unavailable("deadline", "the lease did not answer by the deadline"))
+					case "Failed": {
+						const failure = ran.failure
+						if (failure.tag === "Server" && failure.code === bindingRefusedCode) {
+							return Effect.flatMap(
+								decoded(() => bindingRefusalOf(failure.hint, failure.detail)),
+								(refusal) => Effect.fail(new BindingRefused({ retry: "never", refusal }))
+							)
+						}
+						return Effect.fail(
+							unavailable(failure.tag === "Server" ? "server" : "connection", failure.message)
+						)
+					}
+				}
+			}
 		)
-		return session.transport.background(renewal)
-	})
+	)
+}
+
+/**
+ * The binding's lease before a call. With none held (the session's first call, or a lease past its lifetime) the call
+ * takes it, blocking, as the one taker: every other call awaits that one within its own deadline, so no statement runs
+ * on a binding the installation has not leased. Once held, it is renewed in the background, one renewal at a time,
+ * when a quarter of its lifetime has passed since it was granted; `grantedAt` moves only when the installation grants
+ * one. A GZ801, at the first lease or a renewal, refuses every later call of the session. The state changes and the
+ * finalizer that settles the first lease run uninterruptibly, so an interrupted call never leaves the session waiting
+ * on a lease no one takes.
+ */
+const bound = (session: Session): Effect.Effect<void, BindingRefused | Unavailable, Deadline> =>
+	Effect.uninterruptibleMask((restore) =>
+		Effect.flatMap(Clock.currentTimeMillis, (now) => {
+			const { ttlMillis } = session.login.lease
+			const binding = session.state.binding
+			switch (binding.tag) {
+				case "Refused":
+					return Effect.fail(binding.error)
+				case "Binding":
+					return restore(awaitLease(binding.answer))
+				case "Bound":
+					if (now - binding.grantedAt >= ttlMillis) {
+						return firstLease(session, restore)
+					}
+					if (now - binding.grantedAt < ttlMillis / 4 || binding.renewal === "running") {
+						return Effect.void
+					}
+					session.state.binding = { tag: "Bound", grantedAt: binding.grantedAt, renewal: "running" }
+					return session.transport.background(renewal(session, binding.grantedAt))
+				case "Unbound":
+					return firstLease(session, restore)
+			}
+		})
+	)
+
+/** Awaits the lease another call is taking, within this call's own deadline. */
+const awaitLease = (
+	answer: Deferred.Deferred<void, BindingRefused | Unavailable>
+): Effect.Effect<void, BindingRefused | Unavailable, Deadline> =>
+	Effect.flatMap(remaining, (left) =>
+		Deferred.await(answer).pipe(
+			Effect.timeoutOption(left),
+			Effect.flatMap(
+				Option.match({
+					onNone: () =>
+						Effect.fail(
+							unavailable("deadline", "the binding's lease did not settle by the deadline")
+						),
+					onSome: () => Effect.void
+				})
+			)
+		)
+	)
+
+/** The binding after a first lease ended: held from `grantedAt`, refused for good, or not held. */
+const settledBinding = (
+	exit: Exit.Exit<void, BindingRefused | Unavailable>,
+	grantedAt: number
+): Binding =>
+	Exit.isSuccess(exit)
+		? { tag: "Bound", grantedAt, renewal: "idle" }
+		: exit.cause.pipe(
+				Cause.findErrorOption,
+				Option.match({
+					onSome: (error): Binding =>
+						error._tag === "BindingRefused" ? { tag: "Refused", error } : { tag: "Unbound" },
+					onNone: (): Binding => ({ tag: "Unbound" })
+				})
+			)
+
+/** What every call awaiting a first lease answers: its outcome, an interruption of the taking call a retry-safe one. */
+const awaitedExit = (
+	exit: Exit.Exit<void, BindingRefused | Unavailable>
+): Exit.Exit<void, BindingRefused | Unavailable> =>
+	Exit.isSuccess(exit) ||
+	exit.cause.pipe(Cause.findErrorOption, Option.isSome) ||
+	!Cause.hasInterruptsOnly(exit.cause)
+		? exit
+		: Exit.fail(unavailable("connection", "the call taking the binding's lease was interrupted"))
+
+/** Takes the lease as the one call every other awaits, settling the session's binding however it ends. */
+const firstLease = (
+	session: Session,
+	restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+): Effect.Effect<void, BindingRefused | Unavailable, Deadline> => {
+	const answer = Deferred.makeUnsafe<void, BindingRefused | Unavailable>()
+	session.state.binding = { tag: "Binding", answer }
+	return restore(takeLease(session)).pipe(
+		Effect.onExit((exit) =>
+			Effect.flatMap(Clock.currentTimeMillis, (grantedAt) => {
+				session.state.binding = settledBinding(exit, grantedAt)
+				return Deferred.done(answer, awaitedExit(exit))
+			})
+		)
+	)
+}
+
+/** One background renewal of a held lease: a grant moves `grantedAt`, a GZ801 refuses the session, anything else waits. */
+const renewal = (session: Session, grantedAt: number): Effect.Effect<void> =>
+	takeLease(session).pipe(
+		Deadline.within(Duration.millis(session.login.slaMillis)),
+		Effect.andThen(Clock.currentTimeMillis),
+		Effect.flatMap((now) =>
+			Effect.sync(() => {
+				session.state.binding = { tag: "Bound", grantedAt: now, renewal: "idle" }
+			})
+		),
+		Effect.catchTag("BindingRefused", (error) =>
+			Effect.sync(() => {
+				session.state.binding = { tag: "Refused", error }
+			}).pipe(Effect.andThen(Effect.logError("BindingRefused", error)))
+		),
+		Effect.catchCause((cause) =>
+			Effect.sync(() => {
+				session.state.binding = { tag: "Bound", grantedAt, renewal: "idle" }
+			}).pipe(Effect.andThen(Effect.logWarning("BindingLeaseRenewalFailed", cause)))
+		)
+	)
 
 /** Fails a call whose deadline has passed before anything is sent: nothing ran, so a retry is safe. */
 const notPast: Effect.Effect<void, Unavailable, Deadline> = Effect.flatMap(remaining, (left) =>
@@ -494,6 +666,7 @@ const protocolViolation = (message: string): Failure => ({
 	tag: "Server",
 	code: "08P01",
 	constraint: "",
+	hint: "",
 	detail: "",
 	message,
 	fatal: false
@@ -614,10 +787,10 @@ export const read = <I, O, R extends string>(
 ): Effect.Effect<O, ReadError, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
+		yield* bound(session)
 		const params = yield* encoded(program.prepared.encode(input))
 		const rows = yield* readRows(session, who, program.prepared.statement, params)
 		const out = yield* decoded(() => program.decode(rows))
-		yield* renewLease(session)
 		return out
 	})
 
@@ -656,11 +829,11 @@ export const page = <I, Row, F extends PageFormTag, R extends string>(
 ): Effect.Effect<PageOf<Row>, ReadError, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
+		yield* bound(session)
 		const prepared = pagePrepared(program.form, call.from)
 		const params = yield* encoded(prepared.encode(call))
 		const rows = yield* readRows(session, who, prepared.statement, params)
 		const decodedRows = yield* decoded(() => Arr.map(rows, (row) => program.decode(row)))
-		yield* renewLease(session)
 		const backward = call.from.tag === "Last" || call.from.tag === "Before"
 		const kept = decodedRows.slice(0, call.size)
 		const inOrder = backward ? Arr.reverse(kept) : kept
@@ -749,6 +922,7 @@ export const write = <I, O, K extends string, R extends string>(
 ): Effect.Effect<O, WriteError<K>, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
+		yield* bound(session)
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
 		const ran = yield* transact(session, who, "BEGIN", call.statement, params)
@@ -756,7 +930,6 @@ export const write = <I, O, K extends string, R extends string>(
 			case "Answered": {
 				const rows = ran.answers[2]?.rows ?? []
 				const out = yield* decoded(() => program.outcome(rows))
-				yield* renewLease(session)
 				return out
 			}
 			case "Failed":
@@ -811,6 +984,7 @@ export const load = <I, O, K extends string, R extends string>(
 ): Effect.Effect<O, WriteError<K>, CopyDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* CopyDb
+		yield* bound(session)
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
 		const streams = yield* Effect.forEach(program.stagingTables, (stagingTable) =>
@@ -867,7 +1041,6 @@ export const load = <I, O, K extends string, R extends string>(
 				failedWrite(session, who, program.refusals, ended.failure, input, ended.atCommit)
 			)
 		)
-		yield* renewLease(session)
 		return out
 	})
 
@@ -906,6 +1079,7 @@ export const watch = <I, Row, R extends string>(
 				const session = yield* QueryDb
 				const live = yield* LiveDb
 				const within = Deadline.within(perRead)
+				yield* within(bound(session))
 				const held = new Set<string>()
 				const { relation, key, refresh } = program.live
 				const ended = (failed: LeaderFailed) =>

@@ -84,11 +84,23 @@ CREATE FUNCTION "__grizzle_qti".cache_probe_bump() RETURNS int8 LANGUAGE sql AS 
 	UPDATE "__grizzle_qti".cache_probe SET n = n + 1 RETURNING n
 $$ SECURITY DEFINER SET search_path = pg_catalog;
 
-CREATE FUNCTION "__grizzle_qti".lease_binding(deployment text, fingerprint text) RETURNS bool LANGUAGE sql AS $$
-	INSERT INTO "__grizzle_qti".binding_lease VALUES (deployment, fingerprint, localtimestamp)
-	ON CONFLICT (deployment, fingerprint) DO UPDATE SET renewed = excluded.renewed
-	RETURNING true
-$$ SECURITY DEFINER SET search_path = pg_catalog;
+-- The refusal the lease answers, when the test states one: GZ801, its HINT the kind and its DETAIL the contract id or
+-- the {owner,relation} array literal, as GENERATIONS's lease_binding raises it.
+CREATE TABLE "__grizzle_qti".binding_refusal (kind text NOT NULL, detail text NOT NULL);
+
+CREATE FUNCTION "__grizzle_qti".lease_binding(p_deployment text, p_fingerprint text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE
+	refusal record;
+BEGIN
+	SELECT * INTO refusal FROM "__grizzle_qti".binding_refusal LIMIT 1;
+	IF FOUND THEN
+		RAISE EXCEPTION USING ERRCODE = 'GZ801', MESSAGE = 'the installation does not serve this binding',
+			HINT = refusal.kind, DETAIL = refusal.detail;
+	END IF;
+	INSERT INTO "__grizzle_qti".binding_lease VALUES (p_deployment, p_fingerprint, localtimestamp)
+	ON CONFLICT (deployment, fingerprint) DO UPDATE SET renewed = excluded.renewed;
+	RETURN true;
+END $$ SECURITY DEFINER SET search_path = pg_catalog;
 
 CREATE FUNCTION "__grizzle_qti".record_plan_verdict(mode text, statement text, verdict text, notes text[]) RETURNS bool
 LANGUAGE sql AS $$
