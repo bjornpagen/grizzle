@@ -105,13 +105,13 @@ originText (FromToken (AtClaim k)) = "token." ++ k
 originText FromAttested = "attested"
 
 -- A held claim as the checks read it: member, origin, edge path and type.
-specText : ClaimSpec -> String
-specText c = claimMember c ++ " " ++ originText (claimOrigin c) ++ " " ++ joinBy "." (forget (claimJsonPath c))
-             ++ " " ++ spellingText (spellTy (claimType c))
+specText : (e : SchemaEnv) -> ClaimSpec (rosterOf e) -> String
+specText e c = claimMember c ++ " " ++ originText (claimOrigin c) ++ " " ++ joinBy "." (forget (claimJsonPath c))
+             ++ " " ++ spellingText (spellTy e (claimType c))
 
 sliceText : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> PrincipalClaims s p -> String
 sliceText _ Anonymous = "anonymous"
-sliceText s (Authenticated hs) = joinBy ", " (map (specText . heldSpec s) (neToList hs))
+sliceText s (Authenticated hs) = joinBy ", " (map (specText (envOf s) . heldSpec s) (neToList hs))
 
 -- Each policy of the principal named, as `<op> <its claims>`.
 policyClaims : (s : CheckedSchema) -> CheckedPolicies s -> String -> List String
