@@ -466,7 +466,9 @@ builtinOf env ctx (BuiltinSeries l h) =
 -- Every atom of a rule, each refused at its own `source` node, every refusal of an atom built on its own gathered; then
 -- the region folded in rule order, each builtin's arguments typed over the atoms before it (a term reading an atom at or
 -- after it names an atom that region does not hold, refused at its node), so no builtin reads itself or a later atom.
--- A builtin is read in a program's rule; a derived relation's or a row predicate's is refused (BuiltinRows).
+-- A builtin is read in a program's rule and in a derived relation's (a program reading the relation reads its body unfolded
+-- into its own rule, Check.Unfold, the builtin's atom with it); a row predicate's is refused (BuiltinRows): a row check
+-- reads its row alone.
 buildAtoms : Env -> (renv : List Heading) -> (cenv : List Heading) -> List AtomDesc -> Outcome (SomeAtoms renv cenv)
 buildAtoms env renv cenv ds =
   andThen (gatherAll (\(j, MkAtom src _) => atomAt (under env [AtKey "atoms", AtIndex j, AtKey "source"]) src) (indexed ds))
@@ -489,6 +491,7 @@ buildAtoms env renv cenv ds =
     atomAt : Env -> SourceDesc -> Outcome (AtomFrom renv cenv)
     atomAt at src = case (src, envSite at) of
       (SourceBuiltin c, ProgramRule _) => Done (BuiltinAt at c)
+      (SourceBuiltin c, DerivedRule _) => Done (BuiltinAt at c)
       _ => mapOutcome OwnAtom (atomOf at renv cenv src)
 
 -- A binding's value as an operand: a program's is a slice operand (a predicate there is refused at the binding's
