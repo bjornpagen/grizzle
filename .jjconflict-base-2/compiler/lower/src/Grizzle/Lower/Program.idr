@@ -258,23 +258,40 @@ compositeOf rt = MkCompositeObj rt.qual (MkNonEmpty (field (head rt.fields)) (ma
     field (n, t) = MkCompositeField n t
 
 -- ---------------------------------------------------------------------------------------------------------------
--- A read's parameters, from its logical IR, in declaration order: `$1` the first
+-- A read's parameters as its statement binds them, from its logical IR, in declaration order: `$1` the first
 
-||| A read's parameters: each the `$n` of its position.
-paramIndex : List ParamSpec -> String -> Lookup Nat
-paramIndex ps n = go 0 ps
+||| A read's parameter as its statement binds it at `$k`, k its position among the read's parameters: a scalar of its SQL
+||| type, or a relation parameter as one array of its heading's composite. The one derivation every reader of a binding
+||| reads: the planner's spelling (`$k` and the array's cast), the statement's types, the input's composite name and
+||| the DDL's composite types.
+data Binding : Type where
+  BindScalar : (name : String) -> SqlType -> Binding
+  BindRows : (name : String) -> Heading -> RowsType -> Binding
+
+bindingName : Binding -> String
+bindingName (BindScalar n _) = n
+bindingName (BindRows n _ _) = n
+
+||| A binding's SQL type: a scalar's, or the array of a relation parameter's composite.
+bindingType : Binding -> SqlType
+bindingType (BindScalar _ t) = t
+bindingType (BindRows _ _ rt) = TyArray (TyNamed rt.qual)
+
+||| A read's bindings, Missing where a relation parameter's attribute is no author's name.
+bindingsOf : RootName -> List ParamSpec -> Lookup (List Binding)
+bindingsOf root = lookups one
   where
-    nameOf : ParamSpec -> String
-    nameOf (ScalarParam m _) = m
-    nameOf (RowsParam m _) = m
-    go : Nat -> List ParamSpec -> Lookup Nat
-    go _ [] = Missing
-    go k (p :: rest) = if nameOf p == n then Found k else go (S k) rest
+    one : ParamSpec -> Lookup Binding
+    one (ScalarParam n t) = Found (BindScalar n (sqlTypeOf (sqlNamesOf root) t))
+    one (RowsParam n h) = mapLookup (BindRows n h) (rowsTypeOf root h)
 
-||| A parameter's SQL type: a scalar's, or the array of a relation parameter's composite.
-paramType : RootName -> ParamSpec -> Lookup SqlType
-paramType root (ScalarParam _ t) = Found (sqlTypeOf (sqlNamesOf root) t)
-paramType root (RowsParam _ h) = mapLookup (\rt => TyArray (TyNamed rt.qual)) (rowsTypeOf root h)
+||| A parameter's binding by name, with its `$k`.
+bindingAt : List Binding -> String -> Lookup (Nat, Binding)
+bindingAt bs n = go 0 bs
+  where
+    go : Nat -> List Binding -> Lookup (Nat, Binding)
+    go _ [] = Missing
+    go k (b :: rest) = if bindingName b == n then Found (k, b) else go (S k) rest
 
 ||| The reads of a logical set by path.
 readsByPath : LogicalSet -> List (DeclPath, ReadIR)
@@ -285,12 +302,12 @@ readsByPath ls = concatMap (\p => case p of
 ||| A read's statement half: its columns are its FROM items' (the planner's), each parameter the `$n` of its position;
 ||| a name no parameter has, a correlation row and a claim cannot occur in a flat read the checker admitted, and are
 ||| spelled so PostgreSQL refuses them (Lower never names another object instead).
-readSpelling : List ParamSpec -> StatementSpelling
-readSpelling ps =
+readSpelling : List Binding -> StatementSpelling
+readSpelling bs =
   MkStatementSpelling
     (\_, _ => ECol unspellable unspellable)
-    (\n, _ => case paramIndex ps n of
-                Found k => EParam k
+    (\n, _ => case bindingAt bs n of
+                Found (k, _) => EParam k
                 Missing => ECol unspellable unspellable)
     (\c, a, _ => Internal (MkIce ("Lower.Program: a read reads the claim " ++ c ++ "." ++ a ++ ", which no read spells yet")))
     (EFnCall (Catalog FnNow) [])
@@ -308,22 +325,25 @@ spellingOf cs ls =
     Found root =>
       andThen (catalogOf d) (\cat =>
       andThen (sumsOf cat) (\sums =>
-      mapOutcome (\render => MkSpelling render (statementOf reads) (arraysOf root reads) (indexName cs))
+      mapOutcome (\render => MkSpelling render (statementOf root reads) (arraysOf root reads) (indexName cs))
         (baseRender cat (sqlNamesOf root) sums)))
   where
     sumsOf : (cat : Catalog) -> Outcome (Sums cat)
     sumsOf cat = case sumFree cat of
       SumFree free => Done (NoSums free)
       HoldsSums => notYet [] "an installation declaring a sum type"
-    paramsAt : List (DeclPath, ReadIR) -> DeclPath -> List ParamSpec
-    paramsAt reads p = case readOfPath p reads of
-      Found r => r.readParams
+    -- A read whose bindings Lower cannot spell binds nothing here: its lowering refuses it (lowerRead).
+    bindingsAt : RootName -> List (DeclPath, ReadIR) -> DeclPath -> List Binding
+    bindingsAt root reads p = case readOfPath p reads of
+      Found r => case bindingsOf root r.readParams of
+        Found bs => bs
+        Missing => []
       Missing => []
-    statementOf : List (DeclPath, ReadIR) -> DeclPath -> StatementSpelling
-    statementOf reads p = readSpelling (paramsAt reads p)
+    statementOf : RootName -> List (DeclPath, ReadIR) -> DeclPath -> StatementSpelling
+    statementOf root reads p = readSpelling (bindingsAt root reads p)
     arraysOf : RootName -> List (DeclPath, ReadIR) -> DeclPath -> String -> Heading -> List1 (SqlExpr NotNull)
-    arraysOf root reads p n h = case (paramIndex (paramsAt reads p) n, rowsTypeOf root h) of
-      (Found k, Found rt) => ECast (EParam k) (TyArray (TyNamed rt.qual)) ::: []
+    arraysOf root reads p n _ = case bindingAt (bindingsAt root reads p) n of
+      Found (k, b@(BindRows _ _ _)) => ECast (EParam k) (bindingType b) ::: []
       _ => ECol unspellable unspellable ::: []
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -336,26 +356,29 @@ record LoweredRead where
   program : ProgramSpec
   composites : List CompositeObj
 
-||| A read's input, in its parameters' order (the IR's, the order its statement binds them): each parameter's member and
-||| wire, and where its `$n` reads it. A relation parameter's fields are its heading's, in the heading's order, the order
-||| of its composite's fields (rowsTypeOf), so the encoder and the type agree.
-inputOf : Codebook -> RootName -> JsonPath -> QueryDesc -> List ParamSpec -> Outcome (List (InputMember, List CompositeObj))
-inputOf cb root at q ps = traverseO one ps
+||| A read's input, in its bindings' order (the IR's parameters', the order its statement binds them): each parameter's
+||| member and wire. A relation parameter's fields are its heading's, in the heading's order, the order of its
+||| binding's composite (one RowsType: its name here is the name the statement casts to and the DDL creates).
+inputOf : Codebook -> JsonPath -> QueryDesc -> List Binding -> Outcome (List InputMember)
+inputOf cb at q bs = traverseO one bs
   where
     declared : String -> Lookup ParamTypeDesc
     declared n = mapLookup (.type) (findFirst (\x => x.name.text == n) (QueryDesc.params q))
-    one : ParamSpec -> Outcome (InputMember, List CompositeObj)
-    one (ScalarParam n _) = case declared n of
-      Found (ParamScalar t) => mapOutcome (\w => (FieldInput n w, [])) (wireOf cb at t)
+    one : Binding -> Outcome InputMember
+    one (BindScalar n _) = case declared n of
+      Found (ParamScalar t) => mapOutcome (FieldInput n) (wireOf cb at t)
       _ => ice ("the read's parameter " ++ n ++ " is no scalar parameter of its query")
-    one (RowsParam n h) = case (declared n, rowsTypeOf root h) of
-      (Found (ParamRelation as), Found rt) =>
-        mapOutcome (\fields =>
-          let ct = wireTypeText (TyNamed rt.qual) in
-          (RowsInput n ct fields, [compositeOf rt]))
+    one (BindRows n h rt) = case declared n of
+      Found (ParamRelation as) =>
+        mapOutcome (RowsInput n (wireTypeText (TyNamed rt.qual)))
           (headingWires cb at (map (\(MkAttribute an t) => (an.text, t)) (neToList as)) h)
-      (_, Missing) => ice ("the relation parameter " ++ n ++ " has an attribute that is no author's name")
       _ => ice ("the read's parameter " ++ n ++ " is no relation parameter of its query")
+
+||| The composite types a read's bindings take.
+compositesOf : List Binding -> List CompositeObj
+compositesOf = concatMap (\b => case b of
+                                  BindRows _ _ rt => [compositeOf rt]
+                                  BindScalar _ _ => [])
 
 ||| A planned read lowered: its parameters, result type and cardinality are the read the planner planned (its ReadIR,
 ||| carried by the PlannedRead), never looked up again.
@@ -364,23 +387,20 @@ lowerRead cs cb root pr =
   let d = checkedDesc cs
       path = (readRef pr).path
       r = readIR pr in
-  case (r.readTy, findFirst (\q => q.at == r.readAt) (queriesOf d)) of
-      (OutNode h _, Found q) =>
-        andThen (inputOf cb root r.readAt q.desc r.readParams) (\ins =>
+  case (r.readTy, findFirst (\q => q.at == r.readAt) (queriesOf d), bindingsOf root r.readParams) of
+      (_, _, Missing) => ice ("a relation parameter of " ++ path.declName.name ++ " has an attribute that is no author's name")
+      (OutNode h _, Found q, Found bs) =>
+        andThen (inputOf cb r.readAt q.desc bs) (\members =>
         andThen (andThen (outputTypes (baseAttributes d) r.readAt q.desc) (\ts => headingWires cb r.readAt ts h)) (\outs =>
-        case lookups (paramType root) r.readParams of
-          Missing => ice ("a parameter of " ++ path.declName.name ++ " has no SQL type")
-          Found types =>
             let ns = sqlNamesOf root
-                stmt = mkStmt (readStatement pr) (readAdvice pr) types (map (\a => MkColumn a.attributeName (sqlTypeOf ns a.attributeTy)) h.attributes)
-                roles = mapFromList (map (\p => (p.principal.declName.name, ())) (neToList (readProofs pr)))
-                members = map fst ins in
+                stmt = mkStmt (readStatement pr) (readAdvice pr) (map bindingType bs) (map (\a => MkColumn a.attributeName (sqlTypeOf ns a.attributeTy)) h.attributes)
+                roles = mapFromList (map (\p => (p.principal.declName.name, ())) (neToList (readProofs pr))) in
             mapOutcome (\prepared => MkLoweredRead
               (MkProgramSpec path (readRef pr).digest path.declName.name members outs
                  Columns varlenaMax (ReadCase r.readCardinality prepared) roles)
-              (concatMap snd ins))
+              (compositesOf bs))
               (preparedOf stmt (everyMember members))))
-      (_, Missing) => ice ("a read at " ++ printJsonPath r.readAt ++ " has no query declaration there")
+      (_, Missing, _) => ice ("a read at " ++ printJsonPath r.readAt ++ " has no query declaration there")
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- An installation
