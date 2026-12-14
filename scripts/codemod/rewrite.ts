@@ -337,6 +337,16 @@ const NAMED_TYPE_CALL: ReadonlySet<string> = new Set([
 	"variant"
 ])
 
+/**
+ * A type read off v1's `g.law` parameter (`Parameters<typeof g.law>[1]`, a helper that names a declaration's law):
+ * Next has no `g.law` (a law's name is its declaration's, its source a comment), so the declaration a law took is any
+ * declaration (`unknown`), and one of a type argument `S` is `S` itself.
+ */
+const LAW_PARAMETER = regex(
+	"Parameters<typeof ([A-Za-z_$][\\w$]*)\\.law(?:<string, ([A-Za-z_$][\\w$]*)>)?>\\[1\\]",
+	"gu"
+)
+
 /** v1 members of `g` read as values whose Next spelling differs (N-SURFACE, 14 Dec). */
 const MEMBER_RENAMES: ReadonlyMap<string, string> = new Map([
 	["exactInteger", "integral"],
@@ -3095,6 +3105,32 @@ export const rewrite = (
 			visitArgs()
 			return true
 		}
+		const [loginLayer, loginName, loginRoles, loginOptions] = args
+		const optionOf = (k: string): AstNode | undefined =>
+			(loginOptions === undefined ? [] : childList(loginOptions, "properties"))
+				.filter((p) => identName(child(p, "key")) === k)
+				.map((p) => child(p, "value"))[0]
+		const sla = optionOf("sla")
+		const connections = optionOf("connections")
+		if (
+			key === "login" &&
+			args.length === 4 &&
+			loginLayer !== undefined &&
+			loginName !== undefined &&
+			loginRoles !== undefined &&
+			loginOptions?.type === "ObjectExpression" &&
+			sla !== undefined &&
+			connections !== undefined
+		) {
+			args.forEach((a) => visit(a, scope))
+			const workload = optionOf("workload")
+			ms.overwrite(
+				call.start,
+				call.end,
+				`${G}.loginRole(${slice(loginName)}, ${slice(loginLayer)}, ${slice(loginRoles)}, ${slice(connections)}, (${slice(sla)}).millis${workload === undefined ? "" : ` /* v1 workload: ${original(workload).replaceAll("*/", "*\\/")} */`})`
+			)
+			return true
+		}
 		if (key === "range" && args.length === 1) {
 			visitArgs()
 			return true
@@ -3813,6 +3849,12 @@ export const rewrite = (
 			)
 		} else if (init !== undefined) {
 			gap(init, "g.param")
+		}
+	}
+	for (const m of source.matchAll(LAW_PARAMETER)) {
+		const [whole, namespace, declared] = m
+		if (namespace !== undefined && ns.has(namespace)) {
+			ms.overwrite(m.index, m.index + whole.length, declared ?? "unknown")
 		}
 	}
 	return { code: ms.toString(), gaps, changed: ms.hasChanged() }

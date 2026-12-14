@@ -898,6 +898,23 @@ export const splitSchema = (
 		texts.set(schemaFile(file), `${lines.join("\n")}\n\n${body}\n`)
 
 		const ms = editsOf(m.text)
+		for (const stmt of childList(m.tree, "body")) {
+			const first = childrenOf(stmt).find((c) => c.type === "Identifier")
+			const name = stmt.type === "ExportNamedDeclaration" ? undefined : identName(first)
+			const local =
+				stmt.type === "VariableDeclaration"
+					? childList(stmt, "declarations").flatMap((d) => patternNames(child(d, "id")))
+					: name === undefined
+						? []
+						: [name]
+			if (
+				local.some((n) => stays.includes(n)) &&
+				!statements.includes(stmt) &&
+				stmt.type !== "ImportDeclaration"
+			) {
+				ms.appendLeft(stmt.start, "export ")
+			}
+		}
 		for (const s of statements) {
 			const doc: unknown = Reflect.get(s, "docStart")
 			ms.remove(typeof doc === "number" ? doc : s.start, s.end)
