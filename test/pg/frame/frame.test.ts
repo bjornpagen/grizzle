@@ -19,16 +19,34 @@ import { framed } from "@bjornpagen/grizzle-text/framing"
 import { isArray, isObject, type Json, readJson } from "@bjornpagen/grizzle-text/json"
 import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { assert } from "@bjornpagen/testing/assert"
-import { array, bytes, constant, type Gen, int, string, unicodeScalar, weighted } from "@bjornpagen/testing/gen"
+import {
+	array,
+	bytes,
+	constant,
+	type Gen,
+	int,
+	string,
+	unicodeScalar,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, Stream } from "effect"
+import {
+	Array as Arr,
+	DateTime,
+	Effect,
+	Option,
+	Record as Rec,
+	Stream,
+	String as Str
+} from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
 
 /** The printer the Idris gate builds, run from the checkout under test. */
-const printer = new URL("../../../compiler/test/build/tools/grizzle-frame-probes", import.meta.url).pathname
+const printer = new URL("../../../compiler/test/build/tools/grizzle-frame-probes", import.meta.url)
+	.pathname
 
 /** One printed case: its argument types, in order, and the SELECT of their digest as hex over $1..$n. */
 interface FrameCase {
@@ -92,15 +110,20 @@ const bigEndian = (n: bigint, width: number): Uint8Array => {
 }
 
 /** A decimal's numeric_send form after trim_scale: ndigits, weight, sign and dscale as int2s, then its base-10000 digits. */
+const fours = (digits: string): ReadonlyArray<string> =>
+	Option.match(Str.match(/.{4}/g)(digits), { onNone: () => [], onSome: (m) => Arr.fromIterable(m) })
+
 const numericForm = (decimal: string): Uint8Array => {
-	const negative = decimal.startsWith("-")
-	const [whole = "0", fraction = ""] = (negative ? decimal.slice(1) : decimal).split(".")
-	const trimmed = fraction.replace(/0+$/, "")
+	const negative = Str.startsWith("-")(decimal)
+	const [whole = "0", fraction = ""] = Str.split(".")(negative ? Str.slice(1)(decimal) : decimal)
+	const trimmed = Str.replace(/0+$/, "")(fraction)
 	const dscale = trimmed.length
-	const intPart = whole.replace(/^0+/, "")
-	const intGroups = intPart === "" ? [] : intPart.padStart(Math.ceil(intPart.length / 4) * 4, "0").match(/.{4}/g) ?? []
-	const fracGroups = trimmed === "" ? [] : trimmed.padEnd(Math.ceil(trimmed.length / 4) * 4, "0").match(/.{4}/g) ?? []
-	let groups = [...intGroups, ...fracGroups].map(Number)
+	const intPart = Str.replace(/^0+/, "")(whole)
+	const intGroups =
+		intPart === "" ? [] : fours(Str.padStart(Math.ceil(intPart.length / 4) * 4, "0")(intPart))
+	const fracGroups =
+		trimmed === "" ? [] : fours(Str.padEnd(Math.ceil(trimmed.length / 4) * 4, "0")(trimmed))
+	let groups = Arr.map([...intGroups, ...fracGroups], Number)
 	let weight = intGroups.length - 1
 	while (groups.length > 0 && groups[0] === 0) {
 		groups = groups.slice(1)
@@ -116,7 +139,10 @@ const numericForm = (decimal: string): Uint8Array => {
 		bigEndian(zero || !negative ? 0n : 0x4000n, 2),
 		bigEndian(BigInt(dscale), 2)
 	]
-	return Uint8Array.from([...head.flatMap((b) => [...b]), ...groups.flatMap((g) => [...bigEndian(BigInt(g), 2)])])
+	return Uint8Array.from([
+		...Arr.flatMap(head, (b) => Arr.fromIterable(b)),
+		...Arr.flatMap(groups, (g) => Arr.fromIterable(bigEndian(BigInt(g), 2)))
+	])
 }
 
 /** A generated value of one type: its SQL parameter text and its form's bytes. */
@@ -125,27 +151,38 @@ interface Value {
 	readonly form: Uint8Array
 }
 
-const hex = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")
+const hex = (b: Uint8Array): string =>
+	Arr.join(
+		Arr.map(Arr.fromIterable(b), (x) => Str.padStart(2, "0")(x.toString(16))),
+		""
+	)
 
 const dayMillis = 86_400_000
-const epoch2000 = Date.UTC(2000, 0, 1)
+const epoch2000 = 946_684_800_000
+
+const isoAt = (millis: number): string => DateTime.formatIso(DateTime.makeUnsafe(millis))
 
 /** A date `days` after 2000-01-01, as PostgreSQL reads `YYYY-MM-DD`. */
-const dateText = (days: number): string => new Date(epoch2000 + days * dayMillis).toISOString().slice(0, 10)
+const dateText = (days: number): string => Str.slice(0, 10)(isoAt(epoch2000 + days * dayMillis))
 
 /** A timestamp `micros` after 2000-01-01 UTC, as PostgreSQL reads `YYYY-MM-DD HH:MM:SS.ffffff+00`. */
 const timestampText = (micros: bigint): string => {
 	const millis = micros / 1000n - (micros % 1000n < 0n ? 1n : 0n)
 	const sub = micros - millis * 1000n
-	const iso = new Date(epoch2000 + Number(millis)).toISOString()
-	return `${iso.slice(0, 10)} ${iso.slice(11, 23)}${sub.toString().padStart(3, "0")}+00`
+	const iso = isoAt(epoch2000 + Number(millis))
+	return `${Str.slice(0, 10)(iso)} ${Str.slice(11, 23)(iso)}${Str.padStart(3, "0")(sub.toString())}+00`
 }
 
 const int64 = (lo: bigint, hi: bigint): Gen<bigint> =>
 	weighted([
 		[1, constant(lo)],
 		[1, constant(hi)],
-		[6, (s) => BigInt(s.draw(int(-2_097_151, 2_097_151))) * 4_398_046_511_104n + BigInt(s.draw(int(0, 4_398_046_511_103)))]
+		[
+			6,
+			(s) =>
+				BigInt(s.draw(int(-2_097_151, 2_097_151))) * 4_398_046_511_104n +
+				BigInt(s.draw(int(0, 4_398_046_511_103)))
+		]
 	])
 
 /** One generated value of each type name the printer writes. */
@@ -153,7 +190,7 @@ const valueGen = (type: string): Gen<Value> => {
 	switch (type) {
 		case "text":
 			return (s) => {
-				const t = s.draw(string(unicodeScalar, { min: 0, max: 12 })).replaceAll("\u0000", "a")
+				const t = Str.replaceAll("\u0000", "a")(s.draw(string(unicodeScalar, { min: 0, max: 12 })))
 				return { param: t, form: new TextEncoder().encode(t) }
 			}
 		case "bytea":
@@ -202,7 +239,7 @@ const valueGen = (type: string): Gen<Value> => {
 				const sign = s.draw(int(0, 1)) === 1 ? "-" : ""
 				const whole = s.draw(string((t) => String(t.draw(int(0, 9))), { min: 1, max: 14 }))
 				const fraction = s.draw(string((t) => String(t.draw(int(0, 9))), { min: 0, max: 10 }))
-				const zeros = "0".repeat(s.draw(int(0, 3)))
+				const zeros = Str.repeat(s.draw(int(0, 3)))("0")
 				const text = `${sign}${whole}${fraction === "" && zeros === "" ? "" : `.${fraction}${zeros}`}`
 				return { param: text, form: numericForm(text) }
 			}
@@ -211,7 +248,7 @@ const valueGen = (type: string): Gen<Value> => {
 				const b = s.draw(bytes({ min: 16, max: 16 }))
 				const h = hex(b)
 				return {
-					param: `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`,
+					param: `${Str.slice(0, 8)(h)}-${Str.slice(8, 12)(h)}-${Str.slice(12, 16)(h)}-${Str.slice(16, 20)(h)}-${Str.slice(20)(h)}`,
 					form: b
 				}
 			}
@@ -223,7 +260,10 @@ const valueGen = (type: string): Gen<Value> => {
 		case "timestamptz":
 			return (s) => {
 				const days = BigInt(s.draw(int(-730_119, 2_921_938)))
-				const micros = days * 86_400_000_000n + BigInt(s.draw(int(0, 86_399_999))) * 1000n + BigInt(s.draw(int(0, 999)))
+				const micros =
+					days * 86_400_000_000n +
+					BigInt(s.draw(int(0, 86_399_999))) * 1000n +
+					BigInt(s.draw(int(0, 999)))
 				return { param: timestampText(micros), form: bigEndian(micros, 8) }
 			}
 		default:
@@ -253,7 +293,9 @@ const typeNames = [
 type Pool = Readonly<Record<string, ReadonlyArray<Value>>>
 
 const poolGen: Gen<Pool> = (s) =>
-	Object.fromEntries(Arr.map(typeNames, (t) => [t, s.draw(array(valueGen(t), { min: 8, max: 8 }))]))
+	Rec.fromEntries(
+		Arr.map(typeNames, (t) => [t, s.draw(array(valueGen(t), { min: 8, max: 8 }))] as const)
+	)
 
 const templateBudgetMillis = 30_000
 
@@ -305,14 +347,21 @@ export const aDigestGrizzlesSqlComputesIsTypeScriptsOverTheSameValues = property
 							return v
 						})
 						const result = yield* Effect.promise(() =>
-							client.query({ text: c.sql, values: Arr.map(values, (v) => v.param), rowMode: "array" })
+							client.query({
+								text: c.sql,
+								values: Arr.map(values, (v) => v.param),
+								rowMode: "array"
+							})
 						)
 						const row: ReadonlyArray<unknown> | undefined = result.rows[0]
 						const want = hex(sha256(framed(Arr.map(values, (v) => v.form))))
 						assert.equal(
 							row?.[0],
 							want,
-							`(${c.types.join(", ")}) over ${values.map((v) => JSON.stringify(v.param)).join(", ")}`
+							`(${Arr.join(c.types, ", ")}) over ${Arr.join(
+								Arr.map(values, (v) => `'${v.param}'`),
+								", "
+							)}`
 						)
 					}
 				})
