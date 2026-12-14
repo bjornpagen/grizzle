@@ -104,19 +104,59 @@ export
 Ord RelRef where
   compare (MkRelRef a) (MkRelRef b) = compare a b
 
-||| A constraint of the installation, by the identity the checker gives it.
+||| A constraint of the installation: a base relation's primary key, by its relation, or a declared constraint (a key,
+||| an exclusion, an inclusion dependency or a tuple constraint), by its declaration. No other constraint is the
+||| catalogue's: a write's guard and a computed attribute's check are its refusals' (Plan.Statement.Violated).
 public export
-record ConstraintRef where
-  constructor MkConstraintRef
-  constraintId : String
+data ConstraintRef : Type where
+  PrimaryKeyOf : (relation : QualName) -> ConstraintRef
+  ConstraintDecl : (constraint : QualName) -> ConstraintRef
+
+constraintRefTag : ConstraintRef -> Bits8
+constraintRefTag (ConstraintDecl _) = 0
+constraintRefTag (PrimaryKeyOf _) = 1
 
 export
 Eq ConstraintRef where
-  MkConstraintRef a == MkConstraintRef b = a == b
+  PrimaryKeyOf a == PrimaryKeyOf b = a == b
+  ConstraintDecl a == ConstraintDecl b = a == b
+  _ == _ = False
 
+||| By kind (a declared constraint first), then by name: the order of their identities' texts (`constraintId`), as
+||| a name's characters all follow the `.` between its schema and its name.
 export
 Ord ConstraintRef where
-  compare (MkConstraintRef a) (MkConstraintRef b) = compare a b
+  compare (PrimaryKeyOf a) (PrimaryKeyOf b) = compare a b
+  compare (ConstraintDecl a) (ConstraintDecl b) = compare a b
+  compare a b = compare (constraintRefTag a) (constraintRefTag b)
+
+||| A constraint's declaration path: a primary key's is its relation's.
+export
+constraintPath : ConstraintRef -> DeclPath
+constraintPath (PrimaryKeyOf q) = MkDeclPath DeclRelation q
+constraintPath (ConstraintDecl q) = MkDeclPath DeclConstraint q
+
+||| A constraint's identity text, its kind's word then its qualified name (`key s.r`, `constraint s.c`): the
+||| catalogue's wire form of it, and the frame a constraint key's lock tag hashes, so it never changes for a
+||| declaration that stays. `readConstraintId` reads it back.
+export
+constraintId : ConstraintRef -> String
+constraintId (PrimaryKeyOf q) = "key " ++ q.schema.schemaText ++ "." ++ q.name
+constraintId (ConstraintDecl q) = "constraint " ++ q.schema.schemaText ++ "." ++ q.name
+
+-- A qualified name's `s.n` text, split at its one `.` (no name holds one: Grizzle.Name's naming rule).
+readQualText : List Char -> Lookup QualName
+readQualText cs = case break (== '.') cs of
+  (s@(_ :: _), '.' :: n@(_ :: _)) => if elem '.' n then Missing else Found (MkQualName (MkSchemaName (pack s)) (pack n))
+  _ => Missing
+
+||| A constraint by its identity text (`constraintId`'s), or Missing for any other text.
+export
+readConstraintId : String -> Lookup ConstraintRef
+readConstraintId t = case break (== ' ') (unpack t) of
+  (['k', 'e', 'y'], ' ' :: q) => mapLookup PrimaryKeyOf (readQualText q)
+  (['c', 'o', 'n', 's', 't', 'r', 'a', 'i', 'n', 't'], ' ' :: q) => mapLookup ConstraintDecl (readQualText q)
+  _ => Missing
 
 ||| A lock group taken at a key: a declared one (the rows under one key prefix, taken as one), or a constraint's
 ||| own key (one lock per key value of a key or an inclusion dependency whose atoms lie in several declared
@@ -619,7 +659,10 @@ readKey : Json -> Lookup (NonEmpty KeyTerm)
 readKey = readNonEmpty readTerm
 
 constraintJson : ConstraintRef -> Json
-constraintJson c = JString c.constraintId
+constraintJson c = JString (constraintId c)
+
+readConstraint : Json -> Lookup ConstraintRef
+readConstraint j = readThen (readString j) readConstraintId
 
 export
 groupIdJson : GroupId -> Json
@@ -632,7 +675,7 @@ readGroupId j = readThen (kindOf j) pick
   where
     pick : String -> Lookup GroupId
     pick "declared" = mapLookup Declared (field "group" readQual j)
-    pick "constraintKey" = mapLookup (ConstraintKey . MkConstraintRef) (field "constraint" readString j)
+    pick "constraintKey" = mapLookup ConstraintKey (field "constraint" readConstraint j)
     pick _ = Missing
 
 export
@@ -734,8 +777,8 @@ readOrigin j = readThen (kindOf j) pick
     role _ = Missing
     pick : String -> Lookup AccessOrigin
     pick "program" = Found ProgramAccess
-    pick "check" = readThen (field "constraint" readString j) (\c =>
-                     mapLookup (CheckAccess (MkConstraintRef c)) (field "read" role j))
+    pick "check" = readThen (field "constraint" readConstraint j) (\c =>
+                     mapLookup (CheckAccess c) (field "read" role j))
     pick _ = Missing
 
 accessJson : Access -> Json
@@ -852,8 +895,8 @@ constraintFactsJson : ConstraintFacts -> Json
 constraintFactsJson c = JObject [("class", classJson c.cls), ("constraint", constraintJson c.ref)]
 
 readConstraintFacts : Json -> Lookup ConstraintFacts
-readConstraintFacts j = readThen (field "constraint" readString j) (\c =>
-  mapLookup (MkConstraintFacts (MkConstraintRef c)) (field "class" readClass j))
+readConstraintFacts j = readThen (field "constraint" readConstraint j) (\c =>
+  mapLookup (MkConstraintFacts c) (field "class" readClass j))
 
 ||| The catalogue as the snapshot holds it.
 export
@@ -965,15 +1008,10 @@ readAccesses at (ReadsCall fn) =
 
 -- Constraints ---------------------------------------------------------------------------------------------------
 
-||| A constraint's identity in the catalogue: its kind, then its qualified name (a relation's path names its primary
-||| key). The id is the lock tag of a constraint's own key, so it never changes for a declaration that stays.
+||| A declared constraint's identity in the catalogue (its declaration is a constraint's by its type).
 export
-constraintRefOf : DeclPath -> ConstraintRef
-constraintRefOf (MkDeclPath k (MkQualName (MkSchemaName s) n)) = MkConstraintRef (kindWord k ++ " " ++ s ++ "." ++ n)
-  where
-    kindWord : DeclKind -> String
-    kindWord DeclRelation = "key"
-    kindWord _ = "constraint"
+declaredRef : Decl s DeclConstraint -> ConstraintRef
+declaredRef d = ConstraintDecl (declName d)
 
 -- A relation's heading in the logical set.
 headingIn : List RelationIR -> QualName -> Lookup RelationIR
@@ -993,7 +1031,7 @@ sideRel r = MkRelRef (declName r)
 
 -- A set-wise check's identity in the catalogue: its constraint's checked path.
 setWiseRef : SetWiseCheck s -> ConstraintRef
-setWiseRef k = constraintRefOf (declPath (checkPath k))
+setWiseRef k = declaredRef (checkPath k)
 
 -- A side as the delta calculus reads it: its leaf fixed by the columns its selection reads.
 shapeRows : CheckRows s r -> SideSelection
@@ -1038,16 +1076,16 @@ constraintsOfSchema s rels checks =
   -- a base relation (every definition but a derived one's, whatever stored facts it carries) holds its key natively
   let keys = concatMap (\r => case r.relDefinition of
                Intensional _ => []
-               _ => [MkConstraintFacts (constraintRefOf (MkDeclPath DeclRelation r.relName)) NativeKey]) rels
+               _ => [MkConstraintFacts (PrimaryKeyOf r.relName) NativeKey]) rels
       decls = declarations s DeclConstraint
       declared = concatMap (\k => case constraintRole k of
-                   KeyOf _ _ => [MkConstraintFacts (constraintRefOf (declPath k)) NativeKey]
-                   OverlapKeyOf _ _ => [MkConstraintFacts (constraintRefOf (declPath k)) NativeExclusion]
+                   KeyOf _ _ => [MkConstraintFacts (declaredRef k) NativeKey]
+                   OverlapKeyOf _ _ => [MkConstraintFacts (declaredRef k) NativeExclusion]
                    InclusionOf _ _ => []
                    TupleOf _ _ => []) decls
       natives = concatMap (\k => case constraintRole k of
                   InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
-                    Immediate _ => [MkConstraintFacts (constraintRefOf (declPath k)) NativeInclusion]
+                    Immediate _ => [MkConstraintFacts (declaredRef k) NativeInclusion]
                     AtCommit => map setWiseFacts (filter (\c => declPath (checkPath c) == declPath k) checks)
                   InclusionOf _ (SetWise _) => []
                   KeyOf _ _ => []
@@ -1055,7 +1093,7 @@ constraintsOfSchema s rels checks =
                   TupleOf _ _ => []) decls
       setWise = map setWiseFacts (filter (not . nativeAtCommit) checks)
       tuples = concatMap (\k => case constraintRole k of
-                 TupleOf _ _ => [MkConstraintFacts (constraintRefOf (declPath k)) NativeTuple]
+                 TupleOf _ _ => [MkConstraintFacts (declaredRef k) NativeTuple]
                  KeyOf _ _ => []
                  OverlapKeyOf _ _ => []
                  InclusionOf _ _ => []) decls
@@ -1280,7 +1318,7 @@ foreignKeyChecks s c = concatMap check (declarations s DeclConstraint)
           rows = if oneRow c.input then OneRow else KeyOrder
       in if andB (declName (nativeChild i) == q) (writesPaired cps)
            then [MkAccess (sideRel (nativeParent i)) (KeyLock rows ForKeyShare (attrsOf pps)) []
-                          (CheckAccess (constraintRefOf (declPath (nativePath i))) ParentProbe)]
+                          (CheckAccess (declaredRef (nativePath i)) ParentProbe)]
            else []
     check : Decl s DeclConstraint -> List Access
     check k = case constraintRole k of

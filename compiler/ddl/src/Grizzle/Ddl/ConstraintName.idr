@@ -14,6 +14,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Check.Schema
+import Grizzle.Analysis.Catalogue
 
 %default total
 
@@ -119,3 +120,14 @@ constraintIdent d = case constraintRole d of
     enforcedBy r k = case uniqueHolding r k of
       Found u => uniqueOf r u
       Missing => Internal (MkIce InDdlConstraintName (Disagreed KeyIndexUnique (SubjectDecl (MkDeclPath DeclConstraint (declName k)))))
+
+||| A catalogue constraint's name as the DDL spells it, the name a refusal of its violation carries: a relation's
+||| primary key's by its relation (primaryKeyOf), a declared constraint's by its declaration (constraintIdent).
+export
+constraintRefIdent : (s : CheckedSchema) -> ConstraintRef -> Outcome SqlIdent
+constraintRefIdent s (PrimaryKeyOf q) = case lookupDecl s DeclRelation q.name of
+  Found r => primaryKeyOf r
+  Missing => Internal (MkIce InDdlConstraintName (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+constraintRefIdent s (ConstraintDecl q) = case lookupDecl s DeclConstraint q.name of
+  Found d => constraintIdent d
+  Missing => Internal (MkIce InDdlConstraintName (Missed (LookupDecl (MkDeclPath DeclConstraint q))))

@@ -98,13 +98,21 @@ data WriteArity = OneRowWritten | InKeyOrder (List1 SqlIdent)
 public export
 data Arbiter = OnPrimaryKey | OnUnique ConstraintRef (List1 SqlIdent)
 
-||| A constraint a probe enforces, as a refusal names it: its identity, its spelled name and the relation it belongs to.
-||| Whether its refusal may disclose a row its caller cannot read is the write's error channel, proved before planning
-||| (Access.ErrorChannel), never a fact a plan carries.
+||| What a probe's refusal says was violated: a constraint of the catalogue, a write's guard (by its write program),
+||| or a computed attribute's check of a submitted value (by its relation and attribute).
+public export
+data Violated : Type where
+  ViolatesConstraint : ConstraintRef -> Violated
+  ViolatesGuard : (write : QualName) -> Violated
+  ViolatesComputed : (relation : QualName) -> (attribute : UserName) -> Violated
+
+||| A constraint a probe enforces, as a refusal names it: what it violates, its spelled name and the relation it
+||| belongs to. Whether its refusal may disclose a row its caller cannot read is the write's error channel, proved
+||| before planning (Access.ErrorChannel), never a fact a plan carries.
 public export
 record Violation where
   constructor MkViolation
-  ref : ConstraintRef
+  ref : Violated
   name : SqlIdent
   owner : QualName
 

@@ -367,18 +367,9 @@ spellingOf cs cb =
   let root = schemaRoot cs in
   case sumFree cs of
     SumFree free =>
-      mapOutcome (\render => MkSpelling render (\p => statementSpelling root (sideOf p.declKind)) (indexName cs) constraintName computedCheckIdent)
+      mapOutcome (\render => MkSpelling render (\p => statementSpelling root (sideOf p.declKind)) (indexName cs) (constraintRefIdent cs) computedCheckIdent)
         (baseRender cs (sqlNamesOf root cb) (NoSums free))
     HoldsSums => notYet [] "an installation declaring a sum type"
-  where
-    -- A declared constraint's name by its slot (Ddl.ConstraintName), a relation's primary key by its relation's.
-    constraintName : DeclPath -> Outcome SqlIdent
-    constraintName (MkDeclPath DeclRelation q) = case lookupDecl cs DeclRelation q.name of
-      Found r => primaryKeyOf r
-      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
-    constraintName (MkDeclPath _ q) = case lookupDecl cs DeclConstraint q.name of
-      Found d => Grizzle.Ddl.ConstraintName.constraintIdent d
-      Missing => ice (Missed (LookupDecl (MkDeclPath DeclConstraint q)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A planned read's program
@@ -660,6 +651,13 @@ fnParamsOf ns ps = go 1 ps
     go _ [] = Done []
     go k (p :: rest) = andThen (stmtParamType ns p) (\t => mapOutcome (MkFnParam (spell (ParamName k)) t ::) (go (k + 1) rest))
 
+||| A violation's identity text, the id its refusal carries: a catalogue constraint's own (Analysis.Catalogue's
+||| constraintId), `guard s.w` for a write's guard, `computed s.r.a` for a computed attribute's check.
+violatedId : Violated -> String
+violatedId (ViolatesConstraint c) = constraintId c
+violatedId (ViolatesGuard q) = "guard " ++ q.schema.schemaText ++ "." ++ q.name
+violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++ q.name ++ "." ++ userNameText a
+
 ||| A write's refusals, one per constraint its call can raise, each its SQLSTATE, the constraint's name and identity, its
 ||| key (its probe's columns, each typed by its relation's attribute's wire) and its violating keys from DETAIL (its
 ||| probe's): each commit-time probe (23514), each native foreign key (23503) and each replayed insert's key (23505). A
@@ -677,7 +675,7 @@ refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
     entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt p -> Outcome Entry
     entry what s v st = andThen (probeKeys what st) (\(_, l ::: ls) => case lookupDecl cs DeclRelation v.owner.name of
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
-      Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, v.ref.constraintId, c ::: cs'))
+      Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
                    (traverseO (column r v.owner) ls)))
     keyCol : {r : Decl cs DeclRelation} -> Column cs r -> Outcome (String, Wire)
     keyCol c = mapOutcome (\w => (columnName c, w)) (wireOf env [] (columnWireType c))
@@ -688,8 +686,8 @@ refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation rs.missing.owner)))
       Found r => let MkNonEmpty k ks = primaryKey r in
         andThen (keyCol k) (\c => andThen (traverseO keyCol ks) (\cs' =>
-          Done [ (checkSqlstate KeyMissing, identText rs.missing.name, "missing " ++ rs.missing.ref.constraintId, c ::: cs')
-               , (checkSqlstate KeySubmittedTwice, identText rs.twice.name, "twice " ++ rs.twice.ref.constraintId, c ::: cs') ]))
+          Done [ (checkSqlstate KeyMissing, identText rs.missing.name, "missing " ++ violatedId rs.missing.ref, c ::: cs')
+               , (checkSqlstate KeySubmittedTwice, identText rs.twice.name, "twice " ++ violatedId rs.twice.ref, c ::: cs') ]))
     replay : WriteAccess p -> Outcome (List Entry)
     replay (InsertRows _ _ (ReplayIdentical pr) _) =
       mapOutcome (\e => [e]) (entry "a replayed insert's probe" (checkSqlstate KeyConflict) pr.violation pr.probe)

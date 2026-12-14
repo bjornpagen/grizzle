@@ -31,6 +31,9 @@ sch = MkSchemaName "t"
 rel : String -> RelRef
 rel n = MkRelRef (MkQualName sch n)
 
+con : String -> ConstraintRef
+con c = ConstraintDecl (MkQualName sch c)
+
 grp : String -> QualName
 grp n = MkQualName sch n
 
@@ -42,7 +45,7 @@ inGroup : String -> String -> Access -> Access
 inGroup g p a = { binds $= (MkGroupBinding (Declared (grp g)) (MkNonEmpty (KeyParam p) []) ::) } a
 
 checkRead : String -> CheckRead -> Access -> Access
-checkRead c r a = { origin := CheckAccess (MkConstraintRef c) r } a
+checkRead c r a = { origin := CheckAccess (con c) r } a
 
 stmt : Access -> List Access -> Statement
 stmt a as = MkStatement (MkNonEmpty a as)
@@ -69,7 +72,7 @@ record Outcome where
 
 groupName : GroupId -> String
 groupName (Declared q) = q.name
-groupName (ConstraintKey c) = c.constraintId
+groupName (ConstraintKey c) = (constraintPath c).declName.name
 
 showTarget : LockTarget -> String
 showTarget (GroupAt g (MkNonEmpty k ks)) = "group " ++ groupName g ++ "[" ++ show (length (k :: ks)) ++ "]"
@@ -148,7 +151,7 @@ expectNoReaderLock name cat readers = planned cat k name
 expectEnforcement : String -> Catalogue -> String -> String -> List Outcome
 expectEnforcement name cat c want =
   let co = decideCoordination cat
-      got = case enforcementOf co (MkConstraintRef c) of
+      got = case enforcementOf co (con c) of
         Found (NativePgLocked _) => "native"
         Found IConfluent => "confluent"
         Found (RowLockEPQ _ _) => "row lock"
@@ -159,7 +162,7 @@ expectEnforcement name cat c want =
 ||| The mode a RowLockEPQ constraint's probe takes.
 expectProbe : String -> Catalogue -> String -> String -> List Outcome
 expectProbe name cat c want =
-  let got = case enforcementOf (decideCoordination cat) (MkConstraintRef c) of
+  let got = case enforcementOf (decideCoordination cat) (con c) of
         Found (RowLockEPQ ForKeyShare _) => "for key share"
         Found (RowLockEPQ ForShare _) => "for share"
         _ => "no row lock"
@@ -206,7 +209,7 @@ inclusion = MkCatalogue
   , writer "dropParent" (stmt (acc "parent" (KeyDel OneRow)) [])
       [stmt (checkRead "fk" ViolationRead (acc "child" (PredSel key noAttrs))) []]
   ]
-  [MkConstraintFacts (MkConstraintRef "fk")
+  [MkConstraintFacts (con "fk")
      (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) key])
               (KeyedInclusion 0 1))]
 
@@ -220,7 +223,7 @@ inclusionOpen = MkCatalogue
   , writer "closeParent" (stmt (acc "parent" (KeyUpd OneRow NonKeyColumns noAttrs v)) [])
       [stmt (checkRead "fk" ViolationRead (acc "child" (PredSel key noAttrs))) []]
   ]
-  [MkConstraintFacts (MkConstraintRef "fk")
+  [MkConstraintFacts (con "fk")
      (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) (attrs [0, 1])])
               (KeyedInclusion 0 1))]
 
@@ -234,7 +237,7 @@ confluentReadOrders = MkCatalogue
   , writer "addChild" (stmt (acc "flag" (KeySel v)) [])
       [stmt (acc "child" (Ins OneRow KeySlotOnly)) [], stmt (checkRead "fk" ParentProbe (acc "parent" (KeySel key))) []]
   ]
-  [MkConstraintFacts (MkConstraintRef "fk")
+  [MkConstraintFacts (con "fk")
      (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) key])
               (KeyedInclusion 0 1))]
 
@@ -280,7 +283,7 @@ inclusionInsertOnly = MkCatalogue
       [stmt (checkRead "fk" ParentProbe (acc "parent" (KeySel key))) []]
   , writer "addParent" (stmt (acc "parent" (Ins OneRow KeySlotOnly)) []) []
   ]
-  [MkConstraintFacts (MkConstraintRef "fk")
+  [MkConstraintFacts (con "fk")
      (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) key])
               (KeyedInclusion 0 1))]
 
@@ -291,7 +294,7 @@ capacity = MkCatalogue
   [ writer "enrol" (stmt (inGroup "course" "course" (acc "enrolment" (Ins OneRow KeySlotOnly))) [])
       [stmt (checkRead "cap" ViolationRead (inGroup "course" "course" (acc "enrolment" (PredSel key noAttrs)))) []]
   ]
-  [MkConstraintFacts (MkConstraintRef "cap")
+  [MkConstraintFacts (con "cap")
      (SetWise (MkNonEmpty (MkAtom (rel "enrolment") AggregateGrows key) []) Denial)]
 
 ||| A transfer updates two accounts, `from` then `to`. Robust (key updates only), but two transfers in opposite
@@ -317,7 +320,7 @@ readOnlyAnomaly = MkCatalogue
 
 ||| The constraint's key binds the access at parameter `p` (a lock per key value).
 atKeyOf : String -> String -> Access -> Access
-atKeyOf c p a = { binds $= (MkGroupBinding (ConstraintKey (MkConstraintRef c)) (MkNonEmpty (KeyParam p) []) ::) } a
+atKeyOf c p a = { binds $= (MkGroupBinding (ConstraintKey (con c)) (MkNonEmpty (KeyParam p) []) ::) } a
 
 fact : Attrs
 fact = attrs [0]
@@ -337,7 +340,7 @@ factIdentity = MkCatalogue
       [stmt (checkRead "factIdentity" ViolationRead
                (atKeyOf "factIdentity" "fact" (acc "learnerFact" (PredSel fact noAttrs)))) []]
   ]
-  [MkConstraintFacts (MkConstraintRef "factIdentity")
+  [MkConstraintFacts (con "factIdentity")
      (SetWise (MkNonEmpty (MkAtom (rel "learnerFact") PositiveAtom fact) [MkAtom (rel "tailPlacement") PositiveAtom fact])
               Denial)]
 
@@ -349,7 +352,7 @@ lastGuardian = MkCatalogue
   [ writer "removeGuardian" (stmt (inGroup "student" "student" (acc "guardian" (KeyDel OneRow))) [])
       [stmt (checkRead "covered" ViolationRead (inGroup "student" "student" (acc "guardian" (PredSel key noAttrs)))) []]
   ]
-  [MkConstraintFacts (MkConstraintRef "covered")
+  [MkConstraintFacts (con "covered")
      (SetWise (MkNonEmpty (MkAtom (rel "enrolment") PositiveAtom key) [MkAtom (rel "guardian") (NegativeAtom ManyMatches) key])
               Denial)]
 
@@ -371,7 +374,7 @@ nativeForeignKey = MkCatalogue
             [checkRead "fk" ParentProbe (acc "parent" (KeyLock OneRow ForKeyShare key))]) []
   , writer "dropFamily" (stmt (acc "parent" (KeyDel OneRow)) []) [stmt (acc "child" (PredDel OneRow key)) []]
   ]
-  [MkConstraintFacts (MkConstraintRef "fk") NativeInclusion]
+  [MkConstraintFacts (con "fk") NativeInclusion]
 
 upd : String -> String -> Access
 upd r k = inGroup "g" k (acc r (KeyUpd OneRow NonKeyColumns v v))
@@ -413,12 +416,12 @@ factIdentityFromRead = MkCatalogue
       (stmt (atKeyOf "factIdentity" "fact" (acc "tailPlacement" (Ins OneRow KeySlotOnly))) [])
       [stmt (checkRead "factIdentity" ViolationRead (atKeyOf "factIdentity" "fact" (acc "learnerFact" (PredSel fact noAttrs)))) []]
   ]
-  [MkConstraintFacts (MkConstraintRef "factIdentity")
+  [MkConstraintFacts (con "factIdentity")
      (SetWise (MkNonEmpty (MkAtom (rel "learnerFact") PositiveAtom fact) [MkAtom (rel "tailPlacement") PositiveAtom fact])
               Denial)]
   where
     fromRead : Access -> Access
-    fromRead a = { binds $= (MkGroupBinding (ConstraintKey (MkConstraintRef "factIdentity")) (MkNonEmpty (KeyFromRead 0 "fact") []) ::) } a
+    fromRead a = { binds $= (MkGroupBinding (ConstraintKey (con "factIdentity")) (MkNonEmpty (KeyFromRead 0 "fact") []) ::) } a
 
 ||| The read-keyed writer's split read is Change 0 and its lock point is one statement in.
 splitReadsCase : List Outcome

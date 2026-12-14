@@ -56,7 +56,3 @@ writePartsOf cat path = case findFirst (\p => p.path == path) cat.programs of
     Found (MkWriteParts (length splits) (map changeFact changes) (backs > 0) (length probes))
   _ => Missing
 
-||| A constraint's identity as the catalogue names it.
-export
-constraintRefFor : DeclPath -> ConstraintRef
-constraintRefFor = constraintRefOf

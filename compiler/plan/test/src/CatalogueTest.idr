@@ -74,16 +74,8 @@ user s = case userName s of
 -- A read spelled as a prepared statement: a relation parameter's arrays are its parameters in heading order; no
 -- scalar parameter, claim or stamp is read by these programs.
 spellingOf : CheckedSchema -> CatalogRender -> Spelling
-spellingOf cs cat = MkSpelling cat stmt (indexName cs) constraintName Grizzle.Ddl.ConstraintName.computedCheckIdent
+spellingOf cs cat = MkSpelling cat stmt (indexName cs) (constraintRefIdent cs) Grizzle.Ddl.ConstraintName.computedCheckIdent
   where
-    -- A declared constraint's name by its slot (Ddl.ConstraintName), a relation's primary key by its relation's.
-    constraintName : DeclPath -> Outcome SqlIdent
-    constraintName (MkDeclPath DeclRelation q) = case lookupDecl cs DeclRelation q.name of
-      Found r => primaryKeyOf r
-      Missing => Internal (MkIce InTestDriver (Missed (LookupDecl (MkDeclPath DeclRelation q))))
-    constraintName (MkDeclPath _ q) = case lookupDecl cs DeclConstraint q.name of
-      Found d => Grizzle.Ddl.ConstraintName.constraintIdent d
-      Missing => Internal (MkIce InTestDriver (Missed (LookupDecl (MkDeclPath DeclConstraint q))))
     stmt : DeclPath -> StatementSpelling
     stmt _ = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, _ => Done (EVar (spell (Variable 1))))
                (\_ => Done (EVar (spell (Variable 3)))) (Done (EVar (spell (Variable 2))))
