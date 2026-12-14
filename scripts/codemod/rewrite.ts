@@ -123,6 +123,9 @@ const AWAITS: ReadonlyMap<string, string> = new Map([
 	["g.clocked", "program_served_clocked_and_unclocked"],
 	["series.over_a_refinement", "dense_sequence_over_a_refinement"],
 	["g.derived", "derivedRelation_by_name"],
+	["derived.union", "derivedRelation_of_a_union"],
+	["derived.read_elsewhere", "codemod_cross_module_read"],
+	["derived.parameters", "derivedRelation_with_parameters"],
 	["g.derivedRoster", "constant_relation"],
 	["g.domain", "refinement_by_name"],
 	["g.mintOf", "refinement_literal"],
@@ -1128,11 +1131,15 @@ export const rewrite = (
 		}
 	}
 
-	/** A relation's key attributes: an array literal of their names, or a module constant holding one. */
+	/** A relation's key attributes: an array literal of their names (spreads of constants laid out), or a constant holding one. */
 	const keyNames = (keys: AstNode | undefined): ReadonlyArray<string | undefined> => {
 		const id = identName(keys)
 		const list = id === undefined ? keys : constants.get(id)
-		return list?.type === "ArrayExpression" ? childList(list, "elements").map(stringValue) : []
+		return list?.type === "ArrayExpression"
+			? childList(list, "elements").flatMap((e) =>
+					e.type === "SpreadElement" ? keyNames(child(e, "argument")) : [stringValue(e)]
+				)
+			: []
 	}
 
 	/** Whether a source is a session's claims: a v1 context, declared here or imported. */
@@ -2211,7 +2218,30 @@ export const rewrite = (
 					return true
 				}
 			}
-			gap(call, "g.derived")
+			const read = identName(body)
+			const info = read === undefined ? undefined : baseReads.get(read)
+			if (read !== undefined && info?.params.size === 0 && info.head.length > 0) {
+				const heading = info.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
+				visit(name, scope)
+				renameCallee("derivedRelation")
+				ms.overwrite(
+					body.start,
+					body.end,
+					`(r) => { const source = ${read}.bind({}); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) }`
+				)
+				return true
+			}
+			const arms = (links ?? []).filter((l) => l.method === "rule").length
+			gap(
+				call,
+				arms > 1
+					? "derived.union"
+					: read === undefined
+						? "g.derived"
+						: info === undefined
+							? "derived.read_elsewhere"
+							: "derived.parameters"
+			)
 			return true
 		}
 		if (key === "query") {
@@ -2653,6 +2683,29 @@ export const rewrite = (
 			visit(arg, scope)
 			ms.overwrite(call.start, call.end, `${slice(arg)}.one`)
 			return true
+		}
+		if (key === "str.and" && args.length === 2) {
+			const byPath = (p: string): AstNode | undefined =>
+				args.find((a) => a.type === "CallExpression" && gPath(child(a, "callee"))?.join(".") === p)
+			const bytes = byPath("str.bytes")
+			const named = args.map((a) => bare(constants.get(identName(a) ?? "")) ?? a)
+			const pattern =
+				byPath("str.regex") ??
+				named.find(
+					(a) => a.type === "CallExpression" && gPath(child(a, "callee"))?.join(".") === "str.regex"
+				)
+			const [src, flags] = pattern === undefined ? [] : childList(pattern, "arguments")
+			const flag = stringValue(flags)
+			const n0 = bytes === undefined ? undefined : childList(bytes, "arguments")[0]
+			if (n0 !== undefined && src !== undefined && (flag === "u" || flag === "su")) {
+				visit(n0, scope)
+				ms.overwrite(
+					call.start,
+					call.end,
+					`${G}.str.matchingWithin(${G}.${flag === "u" ? "regex" : "regexDotAll"}(${original(src)}), ${slice(n0)})`
+				)
+				return true
+			}
 		}
 		if (key === "str.regex" && args.length === 2 && args[0] !== undefined) {
 			const flags = stringValue(args[1])

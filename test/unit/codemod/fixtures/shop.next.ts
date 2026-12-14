@@ -93,3 +93,14 @@ export const productOrders = g
 		return r.atom(Product, { sku, name }).project({ sku, name })
 	})
 	.nest({ orders: (q, o) => q.rule((r) => { const source = ordersOf.bind({ sku: o.sku }); const { row } = r.vars({ row: source }); return r.atom(source, { at: row.at }).project({ at: row.at }) }) }, g.many)
+
+/** A note: a bounded text of a pattern. */
+const Note = g.str.matchingWithin(g.regexDotAll("^.+$"), 200)
+export const ProductNote = g.relation("ProductNote", { sku: Sku, note: Note }, (r) => [r.sku])
+
+/** A derived relation over a read declared beside it. */
+const stocked = g.query("stocked", Shop).rule((r) => {
+	const { sku, count } = r.vars({ stock: Stock }).stock
+	return r.atom(Stock, { sku, count }).project({ sku, count })
+})
+export const Stocked = g.derivedRelation("Stocked", (r) => { const source = stocked.bind({}); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku, count: row.count }).project({ sku: row.sku, count: row.count }) })

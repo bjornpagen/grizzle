@@ -11,6 +11,7 @@ import { dirname, join } from "node:path"
 import { regex } from "arkregex"
 import {
 	type AstNode,
+	bare,
 	child,
 	childList,
 	childrenOf,
@@ -245,16 +246,7 @@ const moduleOf = (file: string, text: string, program: AstNode): Module => {
 			gPathOf(ns, child(init, "callee")) === "law" ? childList(init, "arguments")[1] : init
 		const path = call === undefined ? undefined : gPathOf(ns, child(call, "callee"))
 		const [, heading, keys] = call === undefined ? [] : childList(call, "arguments")
-		const keyName = identName(keys)
-		let list = keyName === undefined ? keys : bindings.get(keyName)
-		while (
-			list !== undefined &&
-			(list.type === "TSAsExpression" || list.type === "TSSatisfiesExpression")
-		) {
-			list = child(list, "expression")
-		}
-		const names =
-			list?.type === "ArrayExpression" ? childList(list, "elements").map(stringValue) : []
+		const names = keyNamesIn(keys, bindings)
 		const fields = heading === undefined ? undefined : objectFields(heading, (n) => bindings.get(n))
 		if (
 			(path === "relation" || path === "relation.generated") &&
@@ -340,6 +332,20 @@ const moduleOf = (file: string, text: string, program: AstNode): Module => {
 		entries,
 		loginWorkloads
 	}
+}
+
+/** A key's attribute names: an array literal's, spreads of the module's constants laid out. */
+const keyNamesIn = (
+	list: AstNode | undefined,
+	bindings: ReadonlyMap<string, AstNode>
+): ReadonlyArray<string | undefined> => {
+	const id = identName(list)
+	const at = bare(id === undefined ? list : bindings.get(id))
+	return at?.type === "ArrayExpression"
+		? childList(at, "elements").flatMap((e) =>
+				e.type === "SpreadElement" ? keyNamesIn(child(e, "argument"), bindings) : [stringValue(e)]
+			)
+		: []
 }
 
 const gPathOf = (ns: ReadonlySet<string>, n: AstNode | undefined): string | undefined => {

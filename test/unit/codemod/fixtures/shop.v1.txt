@@ -104,3 +104,14 @@ export const productOrders = g
 		return r.match(Product, { sku, name }).find({ sku, name })
 	})
 	.attach("orders", ordersOf, "array")
+
+/** A note: a bounded text of a pattern. */
+const Note = g.str.and(g.str.bytes(200), g.str.regex("^.+$", "su"))
+export const ProductNote = g.relation("ProductNote", { sku: Sku, note: Note }, ["sku"])
+
+/** A derived relation over a read declared beside it. */
+const stocked = g.query(Shop).rule((r) => {
+	const { sku, count } = g.v(Stock, "stock")
+	return r.match(Stock, { sku, count }).find({ sku, count })
+})
+export const Stocked = g.derived("Stocked", stocked)
