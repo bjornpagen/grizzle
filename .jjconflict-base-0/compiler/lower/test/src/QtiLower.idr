@@ -23,6 +23,7 @@ import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
 import Grizzle.Check.Access
+import Grizzle.Check.Installation
 import Grizzle.Logical.Build
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Codecs
@@ -96,34 +97,20 @@ prepares ps = nub (concatMap prepare ps)
 
 ||| Every golden file of a case, or why it has none.
 filesOf : Case -> CompileInput -> Either (List String) (List (String, String))
-filesOf c i =
-  let lowered = andThen (checkSchema i.description) (\cs =>
-                andThen (checkPolicies cs) (\cp =>
-                andThen (admitPrograms cs) (\ap =>
-                andThen (checkBindings cp ap) (\cb =>
-                andThen (buildLogical cs cp ap cb) (\ls =>
-                andThen (entailConstraints cs ls) (\plans =>
-                andThen (decideStorage cs plans ls) (\sp =>
-                andThen (proveAccess cs cp plans sp ls) (\proofs =>
-                andThen (spellingOf cs ls) (\spelling =>
-                andThen (planCatalogue cs cp ls proofs spelling) (\pc =>
-                andThen (nextCodebook emptyCodebook cs) (\cb =>
-                mapOutcome (\lp => (cs, ls, proofViews proofs, lp)) (lowerPrograms cs ls cb spelling pc)))))))))))) in
-  case lowered of
-    Done (cs, ls, views, lp) =>
-      let objectsO = installationObjects cs ls views lp
-          moduleO = andThen objectsO (\os =>
-                    andThen (loginSpecsOf lp.root (checkedDesc cs) (installationDomains os) lp.programs) (\logins =>
-                    andThen (moduleTypes lp.programs logins) (\types =>
-                    andThen (moduleValues lp.programs logins) (\values => mergeDecls [types, values])))) in
-      case (moduleO, objectsO) of
-        (Done decls, Done os) =>
+filesOf c i = case checkInstallation i of
+  Done ci => case lower ci of
+    Done lp =>
+      let moduleO = andThen (moduleTypes (loweredPrograms lp) (loweredLogins lp)) (\types =>
+                    andThen (moduleValues (loweredPrograms lp) (loweredLogins lp)) (\values => mergeDecls [types, values])) in
+      case moduleO of
+        Done decls =>
           let m = MkTsModule decls in
           Right [ (c.moduleName ++ ".schema.g.ts", printTs Ts m)
-                , (c.moduleName ++ ".ddl.sql", unlines (installationDdl os))
-                , (c.moduleName ++ ".statements.sql", unlines (prepares lp.programs)) ]
-        _ => Left (failure moduleO ++ failure objectsO)
+                , (c.moduleName ++ ".ddl.sql", unlines (installationDdl (loweredObjects lp)))
+                , (c.moduleName ++ ".statements.sql", unlines (prepares (loweredPrograms lp))) ]
+        other => Left (failure other)
     other => Left (failure other)
+  other => Left (failure other)
 
 covering
 runCase : Bool -> Case -> IO Nat
