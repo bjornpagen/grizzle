@@ -664,6 +664,9 @@ data Edge : {0 r : Roster} -> Nat -> Type where
   SemiEdge : (outer : Side n) -> (inner : Side n) -> (PredRef r) -> EquiKeys n -> Edge {r} n
   AntiEdge : (outer : Side n) -> (inner : Side n) -> (PredRef r) -> EquiKeys n -> Edge {r} n
   LateralEdge : (providers : Side n) -> (fence : Side n) -> Edge {r} n
+  ||| A cross product between two parts of a region no predicate connects (Plan.Rel joins its components so): an
+  ||| inner join applying no predicate, `ON true`.
+  CrossEdge : (left : Side n) -> (right : Side n) -> Edge {r} n
 
 ||| The join an edge makes: a lateral reference joins as an inner join.
 public export
@@ -672,6 +675,7 @@ public export
 (.kind) (SemiEdge _ _ _ _) = JoinSemi
 (.kind) (AntiEdge _ _ _ _) = JoinAnti
 (.kind) (LateralEdge _ _) = JoinInner
+(.kind) (CrossEdge _ _) = JoinInner
 
 ||| An edge's first side (an inner edge's left, a semijoin's or antijoin's outer side, a lateral fence's providers).
 export
@@ -680,6 +684,7 @@ export
 (.left) (SemiEdge l _ _ _) = sideSet l
 (.left) (AntiEdge l _ _ _) = sideSet l
 (.left) (LateralEdge l _) = sideSet l
+(.left) (CrossEdge l _) = sideSet l
 
 ||| An edge's second side (a semijoin's or antijoin's inner side, the lateral fence).
 export
@@ -688,6 +693,7 @@ export
 (.right) (SemiEdge _ rg _ _) = sideSet rg
 (.right) (AntiEdge _ rg _ _) = sideSet rg
 (.right) (LateralEdge _ rg) = sideSet rg
+(.right) (CrossEdge _ rg) = sideSet rg
 
 export
 (.equi) : Edge {r} n -> EquiKeys n
@@ -695,6 +701,7 @@ export
 (.equi) (SemiEdge _ _ _ k) = k
 (.equi) (AntiEdge _ _ _ k) = k
 (.equi) (LateralEdge _ _) = NoEquiKeys
+(.equi) (CrossEdge _ _) = NoEquiKeys
 
 export
 hasEquiKeys : Edge {r} n -> Bool
@@ -709,6 +716,7 @@ edgePreds (InnerEdge _ _ p _) = [p]
 edgePreds (SemiEdge _ _ p _) = [p]
 edgePreds (AntiEdge _ _ p _) = [p]
 edgePreds (LateralEdge _ _) = []
+edgePreds (CrossEdge _ _) = []
 
 ||| A predicate over one relation, applied at its scan: `pred` is its ordinal.
 public export

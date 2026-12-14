@@ -1367,6 +1367,10 @@ catalogueFailures = do
   rq <- (refusalFailures pg) "fixtures/released-query.desc" ["query `Shop.reviewers` of principal `Shop.clerk` reads `Shop.Review`, which no policy of the role lets it read"]
   -- a released relation keeps its gates: the reader entry is built only with them, and a principal lacking a gate's
   -- claim (the clerk, no Org) is refused at its release (GZ0713), before any entry exists
+  -- a derived relation no predicate connects (Product crossed with Review) plans as one join problem, the two crossed
+  -- (metis's pseudonym, Learner crossed with ReviewKey: review.desc's ReviewLearner, released to its reviewer)
+  xr <- (releaseFailures pg) "fixtures/cross.desc" ["clerk releases Pairing reading Product(sku); Review(author)"]
+  xp <- (releaseFailures pg) "../../ddl/test/sqltool/review.desc" ["reviewer releases ReviewLearner reading Learner(id); ReviewKey(key)"]
   rgd <- (refusalFailures pg) "fixtures/released-gated.desc" ["principal `Shop.clerk` reads the claims `Shop.Org`, which it does not hold"]
   -- the same read of Reviewer with no Read policy declared on it: the clerk's Review grant reads all its body reads, so the
   -- read is proved as the declared one is (QTI's itemTraitsOf over ItemTrait, CheckPulls' lifted subqueries); without
@@ -1431,4 +1435,4 @@ catalogueFailures = do
   -- QTI's firstVisible arm by representation: EntryOwner carries kind, so the owner's first k of a kind are one
   -- prefix seek of EntryOwner cut to k, every row read output
   ok <- (fixtureFailures pg) "fixtures/owned-kind.desc" ownedKindChecks
-  pure (ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')
+  pure (ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')

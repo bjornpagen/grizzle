@@ -584,6 +584,7 @@ reEdge f fs (InnerEdge l rg p k) = [| InnerEdge (reSide f fs l) (reSide f fs rg)
 reEdge f fs (SemiEdge l rg p k) = [| SemiEdge (reSide f fs l) (reSide f fs rg) (pure p) (reKeys f k) |]
 reEdge f fs (AntiEdge l rg p k) = [| AntiEdge (reSide f fs l) (reSide f fs rg) (pure p) (reKeys f k) |]
 reEdge f fs (LateralEdge l rg) = [| LateralEdge (reSide f fs l) (reSide f fs rg) |]
+reEdge f fs (CrossEdge l rg) = [| CrossEdge (reSide f fs l) (reSide f fs rg) |]
 
 reAccess : (g : Fin a -> Fin b) -> Renumber n m -> (RelSet n -> RelSet m) -> Access {r} ip n source
            -> Either FenceRefusal (Access {r} ip m (liftSource g source))
@@ -857,7 +858,8 @@ roundOver {r} firstName rg done cl cs =
         InnerEdge _ rg p k => InnerEdge l rg p k
         SemiEdge _ rg p k => SemiEdge l rg p k
         AntiEdge _ rg p k => AntiEdge l rg p k
-        LateralEdge _ rg => LateralEdge l rg)
+        LateralEdge _ rg => LateralEdge l rg
+        CrossEdge _ rg => CrossEdge l rg)
 
     singletonLocal : LocalPred {r} n -> Bool
     singletonLocal l = any (\c => case c of

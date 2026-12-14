@@ -350,9 +350,33 @@ atWidth {r} {fv} ds es ls ks =
         traverseE (\p => [| (\x, y => LateralEdge (MkSide x noRels) (MkSide y noRels)) (at p) (at i) |]) d.accesses.neHead.needs
       _ => Right []
 
+    -- The region's components: its relations, merged along every edge (each edge's sides one component), in the order
+    -- of their least members.
+    components : List (Edge {r} (length ds)) -> List (List (Fin (length ds)))
+    components xs =
+      let start = map (\i => [i]) (Data.Fin.List.allFins (length ds))
+          merged = foldl (\cs, e => let touched = union e.left e.right
+                                        (inside, outside) = partition (\c => any (\i => elem i (members touched)) c) cs in
+                                    case inside of
+                                      [] => cs
+                                      _ => outside ++ [sort (concat inside)]) start xs in
+      sortBy (\a, b => compare (map finToNat a) (map finToNat b)) merged
+
+    -- A cross edge between each component and the next, so a region no predicate connects is still one join problem:
+    -- each component joined first, then the components crossed (an inner join `ON true`).
+    crossEdges : List (List (Fin (length ds))) -> List (Edge {r} (length ds))
+    crossEdges [] = []
+    crossEdges (a :: rest) = go a rest
+      where
+        go : List (Fin (length ds)) -> List (List (Fin (length ds))) -> List (Edge {r} (length ds))
+        go _ [] = []
+        go prev (b :: bs) = case (prev, b) of
+          (x :: xs, y :: ys) => CrossEdge (MkSide x (fromMembers xs)) (MkSide y (fromMembers ys)) :: go b bs
+          _ => go b bs
+
     allEdges : Either PlanRefusal (List (Edge {r} (length ds)))
     allEdges = case (traverseE edge es, traverseE lateral (zip (natsBelow (length ds)) ds)) of
-      (Right xs, Right ls) => Right (xs ++ concat ls)
+      (Right xs, Right ls) => let found = xs ++ concat ls in Right (found ++ crossEdges (components found))
       (Left why, _) => Left why
       (_, Left why) => Left why
 
