@@ -12,3 +12,6 @@ modules = DdlTest
         , MigrateGateTest
         , MigrateProbes
         , InclusionTest
+        , InstallationTest
+        , PublishedTest
+        , PublicationNameTest

@@ -5,7 +5,7 @@
 ||| A nominal object (a schema, role, table, domain, view, key, foreign key, index, policy, grant, publication, a
 ||| schema's own function) is named by its author: between two snapshots it is created, dropped, or changed under its
 ||| key, and an object whose kind changes under one key is dropped and created. A content-addressed object (a table,
-||| composite type or function in the installation's internals schema whose name is a content name, SHA-256 of its
+||| view, composite type or function in the installation's internals schema whose name is a content name, SHA-256 of its
 ||| whole definition, and every object attached to one: its grants, indexes, policies) is never changed: a new one is
 ||| installed beside the old, and an old one no longer in the next snapshot is left to `grizzle gc`, which drops it
 ||| once no live binding leases it; so the diff never drops one.
@@ -95,7 +95,7 @@ contentIn sp n =
     Found o => isContentAddressed o
     Missing => False
 
-||| An object named by content itself: a table, composite type or function of the internals schema whose own name is a
+||| An object named by content itself: a table, view, composite type or function of the internals schema whose own name is a
 ||| content name in that kind's space.
 ownContent : StoredObject -> Bool
 ownContent o =
@@ -103,6 +103,7 @@ ownContent o =
     [s, n] => isInternalsSchema s
                 && (case o.kind of
                       KTable         => contentIn InternalRelationSpace n
+                      KView          => contentIn InternalRelationSpace n
                       KComposite     => contentIn InternalRelationSpace n
                       KFunction      => contentIn InternalFunctionSpace n
                       KWriteFunction => contentIn InternalFunctionSpace n

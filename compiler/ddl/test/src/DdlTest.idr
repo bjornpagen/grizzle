@@ -19,6 +19,9 @@ import Grizzle.Analysis.LockPlanJson
 import System
 import MigrateProbes
 import InclusionTest
+import InstallationTest
+import PublishedTest
+import PublicationNameTest
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
 import Grizzle.Types
@@ -141,4 +144,8 @@ main = do
       _ => do
         putStrLn "FAILED: the keyed install does not build"
         exitFailure
-    _ => runChecks
+    _ => do
+      runChecks
+      checkInstallations
+      checkPublished
+      checkPublicationNames

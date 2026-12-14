@@ -69,12 +69,14 @@ withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : User
 withReadEdge (Matched c p (Publish _ who d (MkRelRef _ h _))) f = f c p who h d
 
 ||| Both installations can use this name in their own schemas. Reader generations which need the very same view
-||| share a dependency until the last reader retires. The publisher's version qualifies every named scalar type.
+||| share a dependency until the last reader retires. The name is the exact projection and nothing else: the provider,
+||| the consumer, the principal, the transitive definition digest (domain semantics and policy included), the heading
+||| and the keys. A publisher redeploy that changes none of them keeps the name; a change to any one renames it.
 export
 publicationName : ReadEdge -> ContentName
 publicationName (Matched c p (Publish _ who d (MkRelRef q h keys))) =
-  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v1" Refl) $
-    JArray [ JString (userNameText p.root), JInt (cast p.ordinal), JString (digestHex p.contract)
+  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v2" Refl) $
+    JArray [ JString (userNameText p.root)
            , JString (userNameText c.root), JString (userNameText who), JString (digestHex d)
            , JString (qualNameKey q), JArray (map column h.attributes), JArray (map key (neToList keys)) ]
   where
