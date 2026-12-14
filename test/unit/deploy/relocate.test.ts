@@ -20,6 +20,7 @@ import { element, finite, int, type Space } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
+import { catchRefusal } from "#compiler/core/canonical.ts"
 import { formerInternalName } from "#compiler/core/identity.ts"
 import { manifestUnderRoles } from "#compiler/deploy/diff/declared.ts"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
@@ -47,6 +48,8 @@ import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { type AstHooks, identityHooks, transformStatements } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { col as sqlColumn, provedSelect, table as sqlTable, target as sqlTarget } from "#compiler/sql/build.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { servedOver } from "#test/support/compiled-served.ts"
@@ -138,8 +141,23 @@ const inFormerLayout = (
 			: qualifiedIdent(g.kind, schema, former({ schema: internals, name: g.name }).name)
 	}
 	const internalsIdent = namedIdent("schema", internals)
+	/** Each stored derived relation whose table stands in the internals schema, identified by its former name. */
+	const internalTables = new Set(
+		Arr.flatMap(state.manifest.objects, (o) => {
+			const g = parseIdent(o.ident)
+			return g.kind === "table" && "schema" in g && g.schema === internals ? [g.name] : []
+		})
+	)
 	return {
 		...state,
+		theory: {
+			...state.theory,
+			relations: Rec.map(state.theory.relations, (r) =>
+				r.kind === "derived" && internalTables.has(r.ident)
+					? { ...r, ident: former({ schema: internals, name: r.ident }).name as typeof r.ident }
+					: r
+			)
+		},
 		manifest: {
 			...state.manifest,
 			objects: Arr.flatMap(state.manifest.objects, (o) =>
@@ -231,6 +249,11 @@ export const aRecordOfAFormerLayoutRelocatesToTheTargetsOwnRecordMovingAndRenami
 					for (const [o, w] of Arr.zip(got, want)) {
 						assert.deepEqual(o.ddl, w.ddl, `${o.ident} holds the target's statements`)
 					}
+					assert.deepEqual(
+						carried.previous.theory.relations,
+						state.theory.relations,
+						"each stored derived relation whose table the crossing renames is the target's, identified by its table's new name"
+					)
 					const internal = Arr.filter(
 						Arr.map(state.manifest.objects, (o) => o.ident),
 						carriedIn(internals)
@@ -262,6 +285,13 @@ export const aRecordOfAFormerLayoutRelocatesToTheTargetsOwnRecordMovingAndRenami
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/relocate.ts",
+				original:
+					"\t\t\ttheory: { ...previous.theory, relations: carriedRelations(previous, target, tableNames) },\n",
+				replacement: "",
+				why: "A stored derived relation whose table the crossing renames keeps its former identity: the diff after the crossing reads its meaning gone, drops its table and every whole view over it, and builds them again (QTI's ten views, live_owner's OID lost)."
+			},
 			{
 				file: "packages/engine/src/deploy/diff/relocate.ts",
 				original:
@@ -356,8 +386,19 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 				}
 				const viewIdent = qualifiedIdent("view", itemView.name.schema, stored.name)
 				const tableIdent = qualifiedIdent("table", internals, stored.name)
+				/** Steep, the stored derived relation the stand-in table stores, identified by its table's name: the record's
+				 * relation is the target's, its meaning one digest whatever the layout. */
+				const steep = {
+					kind: "derived",
+					ident: stored.name,
+					meaning: "steep"
+				} as unknown as (typeof compiled.theory.relations)[string]
 				const content = {
 					...compiled,
+					theory: {
+						...compiled.theory,
+						relations: { ...compiled.theory.relations, SteepStored: steep }
+					},
 					manifest: {
 						...compiled.manifest,
 						objects: [
@@ -378,6 +419,10 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 				}
 				const state: InstallationState = {
 					...compiledState,
+					theory: {
+						...compiledState.theory,
+						relations: { ...compiledState.theory.relations, SteepStored: steep }
+					},
 					manifest: {
 						...compiledState.manifest,
 						objects: [
@@ -418,6 +463,11 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 						),
 					"the crossing drops the marker's trigger by its former name and no table or view"
 				)
+				assert.deepEqual(
+					carried.previous.theory.relations["SteepStored"],
+					content.theory.relations["SteepStored"],
+					"the stored derived relation whose table the crossing renames is the target's, so the diff after it keeps its table and every view over it"
+				)
 				for (const view of overInternals) {
 					const got = Arr.findFirst(carried.previous.manifest.objects, (o) => o.ident === view.ident).pipe(
 						Option.getOrUndefined
@@ -442,6 +492,168 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 				original: "\t\t\t\t\taliases.set(wholeViewAlias(from), wholeViewAlias(to))\n",
 				replacement: "",
 				why: "A whole view over a carried table keeps the alias its former name gave (`__STORED_…`): the diff after the crossing drops it and creates it again, its OID lost (QTI's live_owner among ten)."
+			}
+		]
+	}
+)
+
+/** How the target types a stored derived relation's table a record of a format before typed stored columns holds by its
+ * definition alone: by builtins CREATE TABLE AS gives, or with a domain it never gives. */
+type StoredTyping = "builtins alone" | "a domain"
+
+/**
+ * A stored derived relation's table recorded by its definition alone (deploy/snapshot/recorded.ts CrossedStoredTable),
+ * as a format before typed stored columns (e40af629) recorded it: where the target's columns are each a type CREATE
+ * TABLE AS gives a column (a builtin, no typmod, its default collation), the relocated record holds it as the target
+ * does, its typed columns, so the folder after the crossing drafts no statement of it or of a view over it; where one is
+ * a domain, the crossing is refused CrossingRecreates `untyped`, naming the table, since PostgreSQL retypes no column
+ * under a view.
+ */
+export const aStoredTableCreatedByItsDefinitionIsCarriedWhereItsColumnsAreProvablyTheTargets = property.exhaust(
+	finite((source): StoredTyping => source.draw(element(["builtins alone", "a domain"] as const))),
+	{
+		box: "Item(id, weight, step); a stored table `steep` of Item's columns, its record its definition alone, the target typing it by int4 alone or its id by a domain",
+		needs: {},
+		situations: ["builtins alone", "a domain"],
+		check:
+			(_, c: Case<StoredTyping>) =>
+			(typing: StoredTyping) =>
+				Effect.sync(() => {
+					c.note(typing)
+					const Item = relation("Item", { id: int4, weight: int4, step: int4 }, ["id"])
+					const installation = compile(schema("Stored", [Item], []), {
+						...asDrafted,
+						schema: atKey("relocate")
+					})
+					const compiled = succeeded(
+						targetState({ installation, checks: lawChecks(installation) }),
+						"the installation's content"
+					)
+					const state = installedState(succeeded(finishSnapshot(compiled), "the snapshot"))
+					const item = Arr.findFirst(compiled.manifest.objects, (o) => o.kind === "table").pipe(
+						Option.getOrUndefined
+					)
+					const [create] = item?.ddl ?? []
+					if (item === undefined || create?.kind !== "createTable") {
+						return assert.fail("the installation holds Item's table")
+					}
+					const name: ObjectName = { schema: create.table.schema, name: "steep" }
+					const query = provedSelect(
+						"keyed",
+						Arr.map(create.columns, (col) => sqlTarget(sqlColumn("ITEM", col.name))),
+						[sqlTable(create.table.schema, create.table.name, "ITEM")],
+						[]
+					)
+					const keyed = {
+						kind: "alterTable" as const,
+						table: name,
+						actions: [
+							{
+								kind: "addConstraint" as const,
+								constraint: { ...create.primaryKey, name: "steep_pk" },
+								notValid: false
+							}
+						] as const
+					}
+					const columnType = (col: string): TypeRef =>
+						typing === "a domain" && col === "id"
+							? {
+									kind: "named",
+									schema: installedTypes(installation.names.schema),
+									name: "item_id",
+									typmod: [],
+									array: false
+								}
+							: { kind: "builtin", name: "integer", array: false }
+					const ident = qualifiedIdent("table", name.schema, name.name)
+					const target = {
+						...compiled,
+						manifest: {
+							...compiled.manifest,
+							objects: [
+								...compiled.manifest.objects,
+								{
+									...item,
+									kind: "storedTable" as const,
+									ident,
+									ddl: [
+										{
+											kind: "createStoredTable" as const,
+											name,
+											columns: Arr.map(create.columns, (col) => ({
+												name: col.name,
+												type: columnType(col.name),
+												collation: "default" as const
+											})),
+											query
+										},
+										keyed
+									]
+								}
+							]
+						}
+					}
+					const previous: InstallationState = {
+						...state,
+						manifest: {
+							...state.manifest,
+							objects: [
+								...state.manifest.objects,
+								{
+									kind: "storedTable",
+									ident,
+									ddl: [{ kind: "crossedStoredTable", name, query }, keyed] as const,
+									unnamed: []
+								} satisfies InstallationState["manifest"]["objects"][number]
+							]
+						}
+					}
+					const carried = catchRefusal(() =>
+						relocated(previous, target, installation.names.schema, new Map())
+					)
+					if (typing === "a domain") {
+						assert.deepEqual(
+							carried.ok
+								? ["carried"]
+								: carried.error.reason._tag === "CrossingRecreates"
+									? [carried.error.reason.object, carried.error.reason.name, carried.error.reason.arm]
+									: [carried.error.reason._tag],
+							["table", `${name.schema}.${name.name}`, "untyped"],
+							"a stored table the target types by a domain is refused CrossingRecreates `untyped`, naming it"
+						)
+						return
+					}
+					assert.ok(carried.ok, "a stored table of builtin columns is carried")
+					if (carried.ok) {
+						const got = Arr.findFirst(carried.value.previous.manifest.objects, (o) => o.ident === ident).pipe(
+							Option.getOrUndefined
+						)
+						assert.deepEqual<unknown>(
+							got?.ddl[0],
+							{
+								kind: "storedTableShape",
+								name,
+								columns: Arr.map(create.columns, (col) => ({
+									name: col.name,
+									type: columnType(col.name),
+									collation: "default" as const
+								}))
+							},
+							"the stored table recorded by its typed columns, as the target records it"
+						)
+					}
+				}),
+		oracle: {
+			kind: "specification",
+			name: "CREATE TABLE AS types a column by its builtin alone; PostgreSQL retypes no column under a view"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/relocate.ts",
+				original: "\tconst previous = typedStoredTables(original, target)\n",
+				replacement: "\tconst previous = original\n",
+				why: "A stored table recorded by its definition alone stays so: the folder after the crossing drops it and creates it again, and every view over it (95f9bdfb's Steep)."
 			}
 		]
 	}

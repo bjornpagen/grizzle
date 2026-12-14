@@ -26,6 +26,9 @@
  * function. A record whose every such object stands where and as the target names it carries nothing.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { Refusal } from "#compiler/core/canonical.ts"
+import { crossingRecreates } from "#compiler/core/errors.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { identifierOf, identity, internalNameOfFormer } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -55,7 +58,8 @@ import {
 	type RenameObject,
 	type Select,
 	type SetSchema,
-	type SqlStatement
+	type SqlStatement,
+	type StoredTableColumn
 } from "#compiler/sql/ast.ts"
 import {
 	type AstHooks,
@@ -182,11 +186,12 @@ const functionArgs = (o: RecordedObject): ReadonlyArray<TypeRef> => {
  * the header): none for a record whose objects stand where the target places them.
  */
 export const relocated = (
-	previous: InstallationState,
+	original: InstallationState,
 	target: SnapshotContent,
 	internals: string,
 	roles: ReadonlyMap<string, string>
 ): Relocated => {
+	const previous = typedStoredTables(original, target)
 	const targetIdents = new Set(target.manifest.objects.map((o) => o.ident))
 	/** Each carried object's name before it is carried, by the namespaces a statement names it in, to its name after. */
 	const moved: Record<"relation" | "type" | "function", Map<NameKey, ObjectName>> = {
@@ -205,6 +210,8 @@ export const relocated = (
 	 * the target does, so the diff after the crossing reads the view unchanged and drafts no statement of it.
 	 */
 	const aliases = new Map<string, string>()
+	/** Each carried table the relocation renames, by its name before to its name after. */
+	const tableNames = new Map<string, string>()
 	for (const o of previous.manifest.objects) {
 		const g = parseIdent(o.ident)
 		if (!("schema" in g) || "relation" in g || !isMovable(g.kind) || targetIdents.has(o.ident)) {
@@ -230,6 +237,7 @@ export const relocated = (
 			case "table":
 				if (name !== g.name) {
 					aliases.set(wholeViewAlias(from), wholeViewAlias(to))
+					tableNames.set(g.name, name)
 				}
 				movedTables.set(nameKey(from), to)
 				moved.relation.set(nameKey(from), to)
@@ -505,6 +513,7 @@ export const relocated = (
 	return {
 		previous: {
 			...previous,
+			theory: { ...previous.theory, relations: carriedRelations(previous, target, tableNames) },
 			manifest: {
 				...previous.manifest,
 				objects: [...schema.map((c) => c.object), ...objects, ...founded.map((c) => c.object)],
@@ -583,6 +592,105 @@ const internalsUsage = (
 		)
 	)
 	return new Set([...held].filter((role) => granted.has(roles.get(role) ?? role)))
+}
+
+/**
+ * A stored derived relation's table whose type PostgreSQL gave it from its definition: one of `column`, the first of the
+ * target's columns of a type CREATE TABLE AS never gives a column (typedStoredTables).
+ */
+const untypedColumn = (columns: ReadonlyArray<StoredTableColumn>): StoredTableColumn | undefined =>
+	columns.find(
+		(c) =>
+			c.collation !== "default" ||
+			c.type.kind !== "builtin" ||
+			c.type.name === "numeric" ||
+			c.type.name === "bit"
+	)
+
+/**
+ * `previous` with each stored derived relation's table a format before typed stored columns recorded by its definition
+ * alone (deploy/snapshot/recorded.ts CrossedStoredTable) recorded as the target records it, its typed columns
+ * (StoredTableShape), where they are provably the columns CREATE TABLE AS made of its definition: each the type of a
+ * builtin with no typmod, numeric(p, s) and bit(n) apart, under its default collation, which CREATE TABLE AS gives a
+ * column of that type, a domain reduced to its base and a typmod or a collation dropped. So the table stands, with its
+ * rows and every view over it, and the diff after the crossing reads it unchanged. A table one of whose target columns
+ * is a type CREATE TABLE AS gives none (a domain, a typmod, a collation) is refused (CrossingRecreates `untyped`),
+ * naming it: PostgreSQL changes no column's type under a view over it (ALTER TABLE ... ALTER COLUMN TYPE refuses "a
+ * column used by a view or rule"), so the crossing could carry it only by dropping its views; it is carried once migrated
+ * at a pin after e40af629, which created it of its typed columns. Each is matched to the target's by its table's name,
+ * which no rename of a schema moves.
+ */
+const typedStoredTables = (previous: InstallationState, target: SnapshotContent): InstallationState => {
+	const crossed = previous.manifest.objects.filter((o) => o.ddl[0]?.kind === "crossedStoredTable")
+	if (crossed.length === 0) {
+		return previous
+	}
+	const targetStored = new Map(
+		target.manifest.objects.flatMap((o) => {
+			const [s] = o.ddl
+			return s?.kind === "createStoredTable" ? [[s.name.name, o] as const] : []
+		})
+	)
+	const typed = new Map(
+		crossed.map((o) => {
+			const [was, ...rest] = o.ddl
+			if (was?.kind !== "crossedStoredTable") {
+				return defect(`the record's stored table ${o.ident} leads with its crossed statement`)
+			}
+			const now = targetStored.get(was.name.name)
+			const [create] = now?.ddl ?? []
+			const name = `${was.name.schema}.${was.name.name}`
+			if (now === undefined || create?.kind !== "createStoredTable" || untypedColumn(create.columns) !== undefined) {
+				throw new Refusal(
+					crossingRecreates(
+						SourceLoc(`grizzle generate of installation ${previous.key}`, [name]),
+						"table",
+						name,
+						"untyped"
+					)
+				)
+			}
+			const [shape] = recordedDdl(now)
+			return [
+				o.ident,
+				{ ...o, ddl: [defined(shape, `the target's record of ${name}`), ...rest] }
+			] as const
+		})
+	)
+	return {
+		...previous,
+		manifest: {
+			...previous.manifest,
+			objects: previous.manifest.objects.map((o) => typed.get(o.ident) ?? o)
+		}
+	}
+}
+
+/**
+ * The record's relations, each stored derived relation whose table the relocation renames (`renamed`, by the table's
+ * name before to its name after) under the target's identity of it, its table's name after: a stored derived relation is
+ * identified by its table's name (snapshot/types.ts SnapshotRelation `derived`), which the diff reads its meaning by
+ * (diff.ts viewMeanings), so the relation the relocation carries is the one the target holds, never one whose table
+ * is gone and another's built in its place, which would drop its table and every view over it.
+ */
+const carriedRelations = (
+	previous: InstallationState,
+	target: SnapshotContent,
+	renamed: ReadonlyMap<string, string>
+): InstallationState["theory"]["relations"] => {
+	const byName = renamed
+	return Object.fromEntries(
+		Object.entries(previous.theory.relations).map(([name, r]) => {
+			const to = r.kind === "derived" ? byName.get(r.ident) : undefined
+			if (r.kind !== "derived" || to === undefined) {
+				return [name, r] as const
+			}
+			const now = target.theory.relations[name]
+			return now?.kind === "derived" && now.ident === to
+				? ([name, { ...r, ident: now.ident }] as const)
+				: defect(`the target's derived relation ${name}, stored in the carried table ${to}`)
+		})
+	)
 }
 
 /** The functions a Db's session calls before the snapshot guard admits it: the seal of its session, then the guard. */
