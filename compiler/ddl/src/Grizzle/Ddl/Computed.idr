@@ -28,8 +28,8 @@ ComputedSqls = TotalMap String (SqlExpr NotNull)
 -- One base relation's computed columns' terms.
 relationSqls : CatalogRender -> RelationIR -> Outcome (List (String, SqlExpr NotNull))
 relationSqls render r = case r.relDefinition of
-  Extensional _ NoComputed => Done []
-  Extensional _ (WithComputed s cs) =>
+  Extensional _ NoComputed _ => Done []
+  Extensional _ (WithComputed s cs) _ =>
     gatherAll (\c => mapOutcome (\e => (computedKey r.relName (computedAttribute c), e)) (computedColumnSql render s c)) (neToList cs)
   Intensional _ => Done []
 
