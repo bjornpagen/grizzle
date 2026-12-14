@@ -1793,6 +1793,17 @@ claimsSourceTs = descTs "ClaimsSource"
   , "server's attestation." ]
 
 public export
+claimArmTs : DescTsDecl
+claimArmTs = descTs "ClaimArm" ["One arm of a claims sum: its name and the attributes it carries, each one of the declaration's (a set)."]
+
+public export
+claimsShapeTs : DescTsDecl
+claimsShapeTs = descTs "ClaimsShape"
+  [ "How a token's claims hold the declaration's attributes: every one (`product`), or exactly one arm's (`sum`): the"
+  , "first arm in the sequence whose every attribute decodes, decided once per call. An attribute of some arms only is"
+  , "read only as one side of an `=` conjunct, false outside its arms." ]
+
+public export
 claimsTs : DescTsDecl
 claimsTs = descTs "Claims" ["A principal's typed claims: one tuple, its attributes typed. `claim` leaves read them."]
 
@@ -2680,11 +2691,35 @@ claimsSourceCovers (SourceToken _) = Refl
 claimsSourceCovers SourceAttested = Refl
 
 public export
+claimArmObj : Obj ClaimArmDesc
+claimArmObj = recordObj claimArmTs (member "attributes" (set1 nameS) $ member "name" nameS none)
+  (\[a, n] => MkClaimArm n a) (\(MkClaimArm n a) => [a, n]) (\[_, _] => Refl) (\(MkClaimArm _ _) => Refl) Refl
+
+public export
+claimsShapeArms : Arms Outer ClaimsShapeDesc [[], [NonEmpty ClaimArmDesc]]
+claimsShapeArms = ACons (arm "product" (kind none) (\[] => ClaimsProduct))
+                $ ALast (arm "sum" (member "arms" (seq1 (obj claimArmObj)) $ kind none) (\[xs] => ClaimsSum xs))
+
+public export
+claimsShapeFrom : ClaimsShapeDesc -> Choice [[], [NonEmpty ClaimArmDesc]]
+claimsShapeFrom ClaimsProduct = Here []
+claimsShapeFrom (ClaimsSum xs) = There (Here [xs])
+
+0 claimsShapeInj : (c : Choice [[], [NonEmpty ClaimArmDesc]]) -> claimsShapeFrom (injectArms claimsShapeArms c) = c
+claimsShapeInj (Here []) = Refl
+claimsShapeInj (There (Here [_])) = Refl
+
+0 claimsShapeCovers : (x : ClaimsShapeDesc) -> injectArms claimsShapeArms (claimsShapeFrom x) = x
+claimsShapeCovers ClaimsProduct = Refl
+claimsShapeCovers (ClaimsSum _) = Refl
+
+public export
 claimsObj : Obj ClaimsDesc
 claimsObj =
   recordObj claimsTs (member "attributes" (set1 (knot KAttribute)) $ member "name" nameS $
+             member "shape" (obj (sumObj claimsShapeTs claimsShapeArms claimsShapeFrom claimsShapeInj claimsShapeCovers Refl)) $
              member "source" (obj (sumObj claimsSourceTs claimsSourceArms claimsSourceFrom claimsSourceInj claimsSourceCovers Refl)) none)
-    (\[a, n, s] => MkClaims n a s) (\(MkClaims n a s) => [a, n, s]) (\[_, _, _] => Refl) (\(MkClaims _ _ _) => Refl) Refl
+    (\[a, n, h, s] => MkClaims n a h s) (\(MkClaims n a h s) => [a, n, h, s]) (\[_, _, _, _] => Refl) (\(MkClaims _ _ _ _) => Refl) Refl
 
 public export
 policyTuplesArms : Arms Outer PolicyTuplesDesc [[], [ExprDesc]]

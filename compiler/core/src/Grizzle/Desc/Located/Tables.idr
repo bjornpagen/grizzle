@@ -63,6 +63,8 @@ data Outer
   | OUpdateProgram
   | OTokenAt
   | OClaimsSource
+  | OClaimArm
+  | OClaimsShape
   | OClaims
   | OPolicyTuples
   | OPolicyRule
@@ -163,6 +165,8 @@ OuterTy OOutcomeArm = OutcomeArmDesc
 OuterTy OUpdateProgram = UpdateProgramDesc
 OuterTy OTokenAt = TokenAtDesc
 OuterTy OClaimsSource = ClaimsSourceDesc
+OuterTy OClaimArm = ClaimArmDesc
+OuterTy OClaimsShape = ClaimsShapeDesc
 OuterTy OClaims = ClaimsDesc
 OuterTy OPolicyTuples = PolicyTuplesDesc
 OuterTy OPolicyRule = PolicyRuleDesc
@@ -263,6 +267,8 @@ OuterArms OOutcomeArm = outcomeArmObj.arms
 OuterArms OUpdateProgram = updateProgramObj.arms
 OuterArms OTokenAt = [[], [Name]]
 OuterArms OClaimsSource = [[TokenAtDesc], []]
+OuterArms OClaimArm = claimArmObj.arms
+OuterArms OClaimsShape = [[], [NonEmpty ClaimArmDesc]]
 OuterArms OClaims = claimsObj.arms
 OuterArms OPolicyTuples = policyTuplesObj.arms
 OuterArms OPolicyRule = PolicyRuleArms
@@ -363,6 +369,8 @@ outerShape OOutcomeArm = outcomeArmObj.shape
 outerShape OUpdateProgram = updateProgramObj.shape
 outerShape OTokenAt = Sum tokenAtArms
 outerShape OClaimsSource = Sum claimsSourceArms
+outerShape OClaimArm = claimArmObj.shape
+outerShape OClaimsShape = Sum claimsShapeArms
 outerShape OClaims = claimsObj.shape
 outerShape OPolicyTuples = policyTuplesObj.shape
 outerShape OPolicyRule = Sum policyRuleArms
@@ -764,9 +772,13 @@ outerSteps OUpdateProgram FZ (FS (FS (FS (FS (FS (FS (FS FZ))))))) = \[e, g, m, 
 outerSteps OUpdateProgram FZ (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))) = \[e, g, m, n, o, p, r, sc, c] => updateProgramStrata {u = MkUpdateProgram n m p c r e g sc o}
 outerSteps OTokenAt (FS FZ) FZ = \[c] => tokenAtClaim {c}
 outerSteps OClaimsSource FZ FZ = \[a] => sourceTokenAt {a}
-outerSteps OClaims FZ FZ = \[a, n, s] => claimsAttributes {c = MkClaims n a s}
-outerSteps OClaims FZ (FS FZ) = \[a, n, s] => claimsName {c = MkClaims n a s}
-outerSteps OClaims FZ (FS (FS FZ)) = \[a, n, s] => claimsSource {c = MkClaims n a s}
+outerSteps OClaimArm FZ FZ = \[as, n] => claimArmAttributes {a = MkClaimArm n as}
+outerSteps OClaimArm FZ (FS FZ) = \[as, n] => claimArmName {a = MkClaimArm n as}
+outerSteps OClaimsShape (FS FZ) FZ = \[xs] => claimsShapeArmsAt {xs}
+outerSteps OClaims FZ FZ = \[a, n, h, s] => claimsAttributes {c = MkClaims n a h s}
+outerSteps OClaims FZ (FS FZ) = \[a, n, h, s] => claimsName {c = MkClaims n a h s}
+outerSteps OClaims FZ (FS (FS FZ)) = \[a, n, h, s] => claimsShape {c = MkClaims n a h s}
+outerSteps OClaims FZ (FS (FS (FS FZ))) = \[a, n, h, s] => claimsSource {c = MkClaims n a h s}
 outerSteps OPolicyTuples (FS FZ) FZ = \[p] => policyWherePredicate {p}
 outerSteps OPolicyRule FZ FZ = \[a, u] => ruleReadAttributes {a} {u}
 outerSteps OPolicyRule FZ (FS FZ) = \[a, u] => ruleReadUsing {a} {u}
@@ -1019,6 +1031,7 @@ outerSteps OAgain FZ FZ impossible
 outerSteps OAgain (FS FZ) FZ impossible
 outerSteps OCheck FZ FZ impossible
 outerSteps OClaimsSource (FS FZ) FZ impossible
+outerSteps OClaimsShape FZ FZ impossible
 outerSteps OClocking FZ FZ impossible
 outerSteps OCommit FZ FZ impossible
 outerSteps OConfirm FZ FZ impossible
@@ -1086,7 +1099,9 @@ outerReach OOutcomeArm = ((), ((), ()))
 outerReach OUpdateProgram = ((OExpected ** Refl), ((), ((), ((), ((OOutcomeArm ** Refl), ((OParam ** Refl), ((OReadBack ** Refl), ((), ((OStratum ** Refl), ())))))))))
 outerReach OTokenAt = ((), ((), ()))
 outerReach OClaimsSource = (((OTokenAt ** Refl), ()), ())
-outerReach OClaims = ((), ((), ((OClaimsSource ** Refl), ())))
+outerReach OClaimArm = ((), ((), ()))
+outerReach OClaimsShape = ((), ((OClaimArm ** Refl), ()))
+outerReach OClaims = ((), ((), ((OClaimsShape ** Refl), ((OClaimsSource ** Refl), ()))))
 outerReach OPolicyTuples = ((), ((), ()))
 outerReach OPolicyRule = (((), ((OPolicyTuples ** Refl), ())), (((OPolicyTuples ** Refl), ()), (((), ((OPolicyTuples ** Refl), ((OPolicyTuples ** Refl), ()))), ((OPolicyTuples ** Refl), ()))))
 outerReach OPolicy = ((), ((), ((OPolicyRule ** Refl), ())))

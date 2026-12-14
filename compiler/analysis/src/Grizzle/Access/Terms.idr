@@ -170,13 +170,15 @@ joinAll = foldl joinReading nothingRead
 ||| A binding's condition as the refusal names it.
 export
 bindingText : (ClaimBinding r) -> String
-bindingText b = attrNameText b.attribute ++ " = " ++ claimsText b.claim ++ "." ++ fieldText b.claim
+bindingText b = attrNameText b.attribute ++ " = "
+  ++ foldr (\f, inner => (case f of { FoldLowerAscii => "lowerAscii("; FoldLowercase => "lowercase(" }) ++ inner ++ ")")
+           (claimsText b.claim ++ "." ++ fieldText b.claim) b.folds
 
 ||| Whether a selection states the binding of the atom at row `i` (heading `hd`): the column is named by the
 ||| occurrence's own heading, so the binding and the occurrence agree by attribute name, never by a position.
 statesBinding : List (Attribute r) -> List (ClaimEq r) -> Nat -> (ClaimBinding r) -> Bool
 statesBinding hd eqs i b = any (\q => andB (q.eqRow == i) (andB (nameAt q.eqCol == Found (attrNameText b.attribute))
-                                    (andB (q.eqClaim == b.claim) (q.eqTy == b.ty)))) eqs
+                                    (andB (q.eqClaim == b.claim) (andB (q.eqFolds == b.folds) (q.eqTy == b.ty))))) eqs
   where
     nameAt : Nat -> Lookup String
     nameAt n = mapLookup (attrNameText . attributeName) (indexList n hd)
@@ -381,7 +383,7 @@ projTerms i (ProjCons e rest) = (i, MkProjected e) :: projTerms (S i) rest
 ||| The claim a term equals in every row, given the claim equalities its region's selection states.
 claimOfTerm : List (ClaimEq r) -> Expr {r} ctx t -> List ((ClaimSpec r), (ScalarTy r))
 claimOfTerm _ (EClaim k) = [(k, claimType k)]
-claimOfTerm eqs (ECol r c) = map (\q => (q.eqClaim, q.eqTy)) (filter (\q => andB (q.eqRow == rowPos r) (q.eqCol == colPos c)) eqs)
+claimOfTerm eqs (ECol r c) = map (\q => (q.eqClaim, q.eqTy)) (filter (\q => andB (q.eqRow == rowPos r) (andB (q.eqCol == colPos c) (null q.eqFolds))) eqs)
 claimOfTerm _ _ = []
 
 mutual
@@ -410,7 +412,7 @@ mutual
 guardClaims : RowPred {r} h -> List (Nat, ((ClaimSpec r), (ScalarTy r)))
 guardClaims (MkRowPred _ (Join _ atoms sel _ _ _)) =
   let row = atomsCount atoms in
-  map (\q => (q.eqCol, (q.eqClaim, q.eqTy))) (filter (\q => q.eqRow == row) (claimEqs sel))
+  map (\q => (q.eqCol, (q.eqClaim, q.eqTy))) (filter (\q => andB (q.eqRow == row) (null q.eqFolds)) (claimEqs sel))
 guardClaims (MkRowPred _ (GroupBy _ _ _ _)) = []
 guardClaims (MkRowPred _ (OrderLimit _ _ _)) = []
 guardClaims (MkRowPred _ (FacetUnion _ _ _ _)) = []
@@ -447,4 +449,4 @@ newRowPins (MkChange _ th _ _ input guards asg) =
 ||| the type each was compared at adds nothing: a pin at the claim's refinement holds a binding at its base).
 export
 pinned : List (Pin r) -> (ClaimBinding r) -> Bool
-pinned ps b = any (\p => andB (p.pinAttribute == attrNameText b.attribute) (p.pinClaim == b.claim)) ps
+pinned ps b = null b.folds && any (\p => andB (p.pinAttribute == attrNameText b.attribute) (p.pinClaim == b.claim)) ps

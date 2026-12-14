@@ -157,6 +157,7 @@ export {
 	attested,
 	bulk,
 	checkedRefinement,
+	arms,
 	claims,
 	constant,
 	denialConstraint,
@@ -212,8 +213,10 @@ export {
 	writeOnce
 } from "#schema/schema.ts"
 export type {
+	Arms,
 	ArmTerms,
 	Claims,
+	ClaimsHeading,
 	ReadOf,
 	Constant,
 	Constraint,

@@ -36,8 +36,13 @@ rowsCondition : (CatalogRender r) -> ClaimSide -> (ViewRows r) -> Outcome (SqlEx
 rowsCondition _ _ EveryRow = Done (ELit (LitBool True))
 rowsCondition cat side (ClaimBound (MkNonEmpty b bs)) = Done (foldl (\acc, x => EBinOp OpAnd acc (bound x)) (bound b) bs)
   where
+    -- the claim's folds, outermost first, spelled as every statement spells them (Scalar.Sql)
+    folded : List ClaimFold -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
+    folded [] e = e
+    folded (FoldLowerAscii :: fs) e = lowerAsciiSql (folded fs e)
+    folded (FoldLowercase :: fs) e = lowercaseSql (folded fs e)
     bound : (ClaimBinding r) -> SqlExpr 0 NotNull
-    bound x = EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) (accessorCall (cat.sqlNames.root) side x.claim)
+    bound x = EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) (folded x.folds (accessorCall (cat.sqlNames.root) side x.claim))
 
 user : String -> Outcome UserName
 user s = case userName s of

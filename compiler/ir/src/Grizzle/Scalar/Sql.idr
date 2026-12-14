@@ -224,6 +224,16 @@ lowerAsciiFrom = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 lowerAsciiTo : String
 lowerAsciiTo = "abcdefghijklmnopqrstuvwxyz"
 
+||| lowerAscii's SQL, `translate(x, 'A..Z', 'a..z')`: the one spelling every statement and policy prints it by.
+export
+lowerAsciiSql : {0 ar : Nat} -> SqlExpr ar NotNull -> SqlExpr ar NotNull
+lowerAsciiSql a = cat FnTranslate [a, text lowerAsciiFrom, text lowerAsciiTo]
+
+||| lowercase's SQL, `lower(x)`.
+export
+lowercaseSql : {0 ar : Nat} -> SqlExpr ar NotNull -> SqlExpr ar NotNull
+lowercaseSql a = cat FnLower [a]
+
 textSql : {0 r : Roster} -> {0 ar : Nat} -> (op : TextOp) -> Vect (textArity op) (SqlExpr ar NotNull) -> Rendered r ar
 textSql CharLength [a] = done (cat FnCharLength [a])
 textSql OctetLength [a] = done (cat FnOctetLength [a])
@@ -233,8 +243,8 @@ textSql StartsWith [a, b] = done (cat FnStartsWith [a, b])
 textSql EndsWith [a, b] = done (EBinOp OpEq (cat FnRight [a, cat FnCharLength [b]]) b)
 textSql Contains [a, b] = done (EBinOp OpGt (cat FnStrpos [a, b]) (int 0))
 textSql Translate [a, f, t] = done (cat FnTranslate [a, f, t])
-textSql LowerAscii [a] = done (cat FnTranslate [a, text lowerAsciiFrom, text lowerAsciiTo])
-textSql Lowercase [a] = done (cat FnLower [a])
+textSql LowerAscii [a] = done (lowerAsciiSql a)
+textSql Lowercase [a] = done (lowercaseSql a)
 textSql Collapse [a] = help HelperCollapse [a]
 textSql ResolveReference [a, b] = help HelperResolveReference [a, b]
 textSql CutBefore [a, b] = help HelperCutBefore [a, b]

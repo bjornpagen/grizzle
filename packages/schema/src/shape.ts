@@ -71,7 +71,14 @@ const claimsSourceShape: Shape = sum({
 	attested: {}
 })
 
-const claimsShape: Shape = rec({ attributes: set1(ref("attribute")), name: str, source: claimsSourceShape })
+const claimArmShape: Shape = rec({ attributes: set1(str), name: str })
+
+const claimsShapeShape: Shape = sum({
+	product: {},
+	sum: { arms: seq1(claimArmShape) }
+})
+
+const claimsShape: Shape = rec({ attributes: set1(ref("attribute")), name: str, shape: claimsShapeShape, source: claimsSourceShape })
 
 const termShape: Shape = sum({
 	attribute: { attribute: str },

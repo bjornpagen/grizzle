@@ -54,6 +54,11 @@ rType (TypeRange e) = TypeRange (rType e)
 rType (TypeEnum n (SubsetSome vs)) = TypeEnum n (SubsetSome (revNE vs))
 rType t = t
 
+-- A claims shape with each arm's attribute set reversed (the arms a sequence, kept).
+rShape : ClaimsShapeDesc -> ClaimsShapeDesc
+rShape ClaimsProduct = ClaimsProduct
+rShape (ClaimsSum xs) = ClaimsSum (mapNE (\a => MkClaimArm a.name (revNE a.attributes)) xs)
+
 rAttr : AttributeDesc -> AttributeDesc
 rAttr a = MkAttribute a.name (rType a.type)
 
@@ -269,7 +274,7 @@ rSchema s =
     (reverse (map enum s.enumerations))
     (reverse (map (\x => MkSumType x.name x.tags (revNE (mapNE (\a => MkSumArm a.tag (reverse (map rAttr a.attributes)) (rCheck a.check)) x.arms))) s.sums))
     (reverse (map rRelation s.relations)) (reverse (map rConstraint s.constraints)) (reverse s.lockGroups)
-    (reverse s.functions) (reverse (map (\c => MkClaims c.name (revNE (mapNE rAttr c.attributes)) c.source) s.claims))
+    (reverse s.functions) (reverse (map (\c => MkClaims c.name (revNE (mapNE rAttr c.attributes)) (rShape c.shape) c.source) s.claims))
     (reverse (map rPolicy s.policies))
     (reverse (map (\q => MkQuery q.name q.cardinality (reverse (map rParam q.params)) (rRel q.body) (reverse q.gates) (reverse q.scans) q.premise) s.queries))
     (reverse (map (\q => MkSnapshot q.name (reverse (map rParam q.params)) (revNE (mapNE (\b => MkSnapshotBody b.name b.cardinality (rRel b.body)) q.bodies))) s.snapshots))
@@ -824,8 +829,8 @@ schema n bases =
     [ MkFn (nm "fn") (neToList heading) (ReturnsScalar text) LanguageSql VolatilityImmutable "select 1"
     , MkFn (nm "fn2") [] (ReturnsRelation heading (pos 7)) LanguagePlpgsql VolatilityStable "begin end"
     , MkFn (nm "fn3") [] (ReturnsScalar text) LanguageSql VolatilityVolatile "select 1" ]
-    [ MkClaims (nm "C") heading (SourceToken AtPayload), MkClaims (nm "C2") heading (SourceToken (AtClaim (nm "org")))
-    , MkClaims (nm "C3") heading SourceAttested ]
+    [ MkClaims (nm "C") heading ClaimsProduct (SourceToken AtPayload), MkClaims (nm "C2") heading (ClaimsSum (ne (MkClaimArm (nm "Both") (ne (nm "a") [nm "b"])) [MkClaimArm (nm "A") (ne (nm "a") [])])) (SourceToken (AtClaim (nm "org")))
+    , MkClaims (nm "C3") heading ClaimsProduct SourceAttested ]
     [ MkPolicy (nm "P") (nm "B") (RuleRead (ne (nm "b") [nm "a"]) PolicyAll)
     , MkPolicy (nm "P") (nm "B") (RuleInsert (PolicyWhere pred))
     , MkPolicy (nm "P") (nm "B") (RuleUpdate (ne (nm "a") []) PolicyAll (PolicyWhere ExprValue))

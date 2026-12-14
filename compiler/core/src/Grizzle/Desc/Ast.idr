@@ -1188,12 +1188,25 @@ data TokenAtDesc = AtPayload | AtClaim Name
 public export
 data ClaimsSourceDesc = SourceToken TokenAtDesc | SourceAttested
 
+||| One arm of a claims sum: its name and the attributes it carries (a set, each one of the declaration's).
+public export
+record ClaimArmDesc where
+  constructor MkClaimArm
+  name : Name
+  attributes : NonEmpty Name
+
+||| How a token's claims hold the declaration's attributes: every one (a product), or exactly one arm's, the first in
+||| the sequence whose every attribute decodes (a closed sum the decoder decides once per call).
+public export
+data ClaimsShapeDesc = ClaimsProduct | ClaimsSum (NonEmpty ClaimArmDesc)
+
 public export
 record ClaimsDesc where
   constructor MkClaims
   name : Name
   ||| A set.
   attributes : NonEmpty AttributeDesc
+  shape : ClaimsShapeDesc
   source : ClaimsSourceDesc
 
 ||| The tuples a policy admits: every one, or those meeting a predicate (leaves: `field`, `claim`; joins by semijoins).
@@ -1951,7 +1964,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 30
+formatVersion = 31
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

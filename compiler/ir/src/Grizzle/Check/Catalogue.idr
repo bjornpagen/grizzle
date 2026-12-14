@@ -2212,24 +2212,72 @@ sumEntryOf sc res x =
 -- holds canonical (strictly ascending), so no field is named twice.
 claimsEntryOf : TypeNames r -> Layered ClaimsDesc -> Outcome (ClaimsEntry r)
 claimsEntryOf tn (MkLayered layer p d) =
-  case (outcomes (map field (neIndexed d.attributes)), asUser d.name.text) of
-    (Done (f :: fs), Found u) => Done (MkClaimsEntry u (MkNonEmpty f fs) (originOf d.source))
+  andThen (armsOf d.shape) $ \arms =>
+  case (outcomes (map (field arms) (neIndexed d.attributes)), asUser d.name.text) of
+    (Done (f :: fs), Found u) => Done (MkClaimsEntry u (MkNonEmpty f fs) arms (originOf d.source))
     (Done (_ :: _), Missing) => ice (Unadmitted (AdmittedName (SubjectNode p)))
     (Done [], _) => ice (WasEmpty (EmptyOf MField) (SubjectNode p))
     (Refused rs, _) => Refused rs
     (Internal e, _) => Internal e
   where
-    field : (Nat, AttributeDesc) -> Outcome (ClaimFieldEntry r)
-    field (k, a) =
-      let at = p ++ [AtKey "attributes", AtIndex k, AtKey "type"] in
+    declared : List String
+    declared = map (\a => a.name.text) (neToList d.attributes)
+    armFields : ClaimArmDesc -> List String
+    armFields x = map (.text) (neToList x.attributes)
+    -- each arm after the first, with the arms before it
+    withEarlier : List ClaimArmDesc -> List ClaimArmDesc -> List (ClaimArmDesc, List ClaimArmDesc)
+    withEarlier _ [] = []
+    withEarlier seen (x :: xs) = (x, seen) :: withEarlier (seen ++ [x]) xs
+    armFault : ClaimArmFault -> Refusal
+    armFault f = MkRefusal (InDescription (p ++ [AtKey "shape"])) (ClaimArmRefused d.name.text f)
+    -- a sum's arms, each fault refused: an arm naming an undeclared attribute, an attribute no arm carries, an arm named
+    -- twice, an arm an earlier arm shadows (its attributes a subset, so it decodes first whenever this one would)
+    armsOf : ClaimsShapeDesc -> Outcome ClaimsArms
+    armsOf ClaimsProduct = Done ProductClaims
+    armsOf (ClaimsSum (MkNonEmpty a0 as)) =
+      let arms0 = a0 :: as
+          placed = withEarlier [] arms0
+          faults = concatMap (\x => map (\n => armFault (ArmUnknownAttribute x.name.text n)) (filter (\n => not (elem n declared)) (armFields x))) arms0
+                ++ map (\n => armFault (AttributeInNoArm n)) (filter (\n => not (any (\x => elem n (armFields x)) arms0)) declared)
+                ++ concatMap (\(x, earlier) => if any (\e => e.name.text == x.name.text) earlier then [armFault (ArmNamedTwice x.name.text)] else []) placed
+                ++ concatMap (\(x, earlier) => case findFirst (\e => all (\n => elem n (armFields x)) (armFields e)) earlier of
+                                                 Found e => [armFault (ArmUnreachable x.name.text e.name.text)]
+                                                 Missing => []) placed in
+      case faults of
+        (f :: fs) => Refused (MkNonEmpty f fs)
+        [] => andThen (outcomes (map armOf arms0)) (\l => case l of
+          (y :: ys) => Done (SumClaims (y ::: ys))
+          [] => ice (WasEmpty (EmptyOf MField) (SubjectNode p)))
+      where
+        user : String -> Outcome UserName
+        user n = case asUser n of
+          Found u => Done u
+          Missing => ice (Unadmitted (AdmittedName (SubjectNode p)))
+        armOf : ClaimArmDesc -> Outcome ClaimArm
+        armOf x = case filter (\n => elem n (armFields x)) declared of
+          (f :: fs) => andThen (user x.name.text) (\u => andThen (outcomes (map user (f :: fs))) (\l => case l of
+            (g :: gs) => Done (MkClaimArm u (g ::: gs))
+            [] => ice (WasEmpty (EmptyOf MField) (SubjectNode p))))
+          [] => ice (WasEmpty (EmptyOf MField) (SubjectNode p))
+    presenceOf : ClaimsArms -> String -> ClaimPresence
+    presenceOf ProductClaims _ = InEveryArm
+    presenceOf (SumClaims xs) n =
+      if all (\x => any (\f => userNameText f == n) (forget x.fields)) (forget xs) then InEveryArm
+        else case filter (\x => any (\f => userNameText f == n) (forget x.fields)) (forget xs) of
+          (y :: ys) => InArms (map (.name) (y ::: ys))
+          [] => InEveryArm
+    field : ClaimsArms -> (Nat, AttributeDesc) -> Outcome (ClaimFieldEntry r)
+    field arms (k, a) =
+      let at = p ++ [AtKey "attributes", AtIndex k, AtKey "type"]
+          pr = presenceOf arms a.name.text in
       andThen (typeOf tn at a.type) (\t => case asUser a.name.text of
         Missing => ice (Unadmitted (AdmittedName (SubjectNode at)))
         -- a claim of a refinement type compares by its base's operator; any other by its own
         Found u => case t.ty of
           TyRefinement q => case refinementNamed (tn.spell.slotName q).name tn.refinements of
-            Found rd => mapOutcome (\b => MkClaimFieldEntry u t.ty b.ty) (typeOf tn at rd.base)
+            Found rd => mapOutcome (\b => MkClaimFieldEntry u t.ty b.ty pr) (typeOf tn at rd.base)
             Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement (tn.spell.slotName q))))
-          other => Done (MkClaimFieldEntry u other other))
+          other => Done (MkClaimFieldEntry u other other pr))
     originOf : ClaimsSourceDesc -> ClaimOrigin
     originOf (SourceToken AtPayload) = FromToken AtPayload
     originOf (SourceToken (AtClaim n)) = FromToken (AtClaim n.text)

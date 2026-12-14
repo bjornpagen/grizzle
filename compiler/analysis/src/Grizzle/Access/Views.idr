@@ -33,6 +33,17 @@ import Grizzle.Logical.Definitions
 -- ---------------------------------------------------------------------------------------------------------------
 -- Claim equalities, the one shape this cut decides (shared by the views, the read checks and the write pins)
 
+||| A text fold a claim-bound equality applies to its claim (the claim's side only, so no row's value reaches it):
+||| lowerAscii or lowercase, the folds a stored folded key is compared by.
+public export
+data ClaimFold = FoldLowerAscii | FoldLowercase
+
+export
+Eq ClaimFold where
+  FoldLowerAscii == FoldLowerAscii = True
+  FoldLowercase == FoldLowercase = True
+  _ == _ = False
+
 ||| One conjunct `row.attribute = claims.field`: the attribute's row and position in a term's context, the claim (the
 ||| ClaimSpec the check minted from the principal's holding), and the type compared (its equality leakproof).
 public export
@@ -41,6 +52,8 @@ record ClaimEq (0 r : Roster) where
   eqRow : Nat
   eqCol : Nat
   eqClaim : (ClaimSpec r)
+  ||| The folds applied to the claim, outermost first (none: the claim itself).
+  eqFolds : List ClaimFold
   eqTy : (ScalarTy r)
 
 mutual
@@ -60,7 +73,7 @@ isLeakproof f = case fnLeakproof f of
   NotLeakproof => False
 
 ||| The claim equality a conjunct states, if it is one: `=` at a leakproof type between a column and a claim (either
-||| side). Any other conjunct states none.
+||| side), the claim itself or folded by lowerAscii or lowercase (Access.Views.ClaimFold). Any other conjunct states none.
 public export
 data ClaimEqOf : (0 r : Roster) -> Type where
   StatesClaimEq : (ClaimEq r) -> (ClaimEqOf r)
@@ -70,19 +83,35 @@ data ClaimEqOf : (0 r : Roster) -> Type where
 data ArgTerm : List (Heading r) -> Type where
   MkArgTerm : {0 t : (ScalarTy r)} -> Expr {r} ctx t -> ArgTerm ctx
 
+mutual
+  -- A claim side of an equality: the claim, or a fold of one (its folds outermost first).
+  claimSideOf : Expr {r} ctx u -> Lookup (List ClaimFold, ClaimSpec r)
+  claimSideOf (EClaim k) = Found ([], k)
+  claimSideOf (EApply (FnText LowerAscii) args) = foldingOf FoldLowerAscii args
+  claimSideOf (EApply (FnText Lowercase) args) = foldingOf FoldLowercase args
+  claimSideOf _ = Missing
+
+  foldingOf : ClaimFold -> Args {r} ctx ts -> Lookup (List ClaimFold, ClaimSpec r)
+  foldingOf f (ArgCons x ArgNil) = mapLookup (\(fs, k) => (f :: fs, k)) (claimSideOf x)
+  foldingOf _ _ = Missing
+
 export
 claimEqOf : Expr {r} ctx TyBool -> (ClaimEqOf r)
 claimEqOf (EApply (FnCompare CmpEq t) args) = case argTerms args of
-    [MkArgTerm (ECol r c), MkArgTerm (EClaim k)] => stated (rowPos r) (colPos c) k
-    [MkArgTerm (EClaim k), MkArgTerm (ECol r c)] => stated (rowPos r) (colPos c) k
+    [MkArgTerm (ECol r c), MkArgTerm x] => side (rowPos r) (colPos c) x
+    [MkArgTerm x, MkArgTerm (ECol r c)] => side (rowPos r) (colPos c) x
     _ => NotClaimEq
   where
     -- `=` at the claim's own type prints to its refinement's base operator (PostgreSQL compares a domain by its base
     -- type's), so its leakproofness is the base's; at any other type, that type's.
     leakproof : (ClaimSpec r) -> Bool
     leakproof k = isLeakproof (FnCompare CmpEq (if t == claimType k then claimBase k else t))
-    stated : Nat -> Nat -> (ClaimSpec r) -> (ClaimEqOf r)
-    stated r c k = if leakproof k then StatesClaimEq (MkClaimEq r c k t) else NotClaimEq
+    stated : Nat -> Nat -> List ClaimFold -> (ClaimSpec r) -> (ClaimEqOf r)
+    stated r c fs k = if leakproof k then StatesClaimEq (MkClaimEq r c k fs t) else NotClaimEq
+    side : Nat -> Nat -> Expr {r} ctx u -> (ClaimEqOf r)
+    side r c x = case claimSideOf x of
+      Found (fs, k) => stated r c fs k
+      Missing => NotClaimEq
     argTerms : Args {r} ctx ts -> List (ArgTerm ctx)
     argTerms ArgNil = []
     argTerms (ArgCons x xs) = MkArgTerm x :: argTerms xs
@@ -108,6 +137,8 @@ record ClaimBinding (0 r : Roster) where
   attribute : AttrName
   ty : (ScalarTy r)
   claim : (ClaimSpec r)
+  ||| The folds applied to the claim, outermost first (none: the claim itself).
+  folds : List ClaimFold
 
 ||| The rows a view holds: every row, or those whose bound attributes equal the caller's claims.
 public export
@@ -323,7 +354,7 @@ resolveRows {h = row} at (RowsWhere (MkRowPred _ body)) = case body of
       NotClaimEq => notYet at PolicyOutsideClaimEqualities
       StatesClaimEq q => if q.eqRow /= 0 then notYet at PolicyOutsideClaimEqualities else
         case attributeAt (attributes row) q.eqCol of
-          Found a => Done (MkClaimBinding (attributeName a) q.eqTy q.eqClaim)
+          Found a => Done (MkClaimBinding (attributeName a) q.eqTy q.eqClaim q.eqFolds)
           Missing => Internal (MkIce InAccessViews (PastItsEnd MColumn (SubjectNode at)))
 
 ||| One policy's arm resolved into the grant it adds.

@@ -578,7 +578,7 @@ claims ch types source =
       n = nameOf at BearsClaimsDeclaration s in
   MkClaimsDecl n
     (MkDecl at
-      (lift3 (\nm, as, src => NodeClaims (MkClaims nm as src)) n (headingDescs at ClaimsAttributes types)
+      (lift3 (\nm, as, src => NodeClaims (MkClaims nm as ClaimsProduct src)) n (headingDescs at ClaimsAttributes types)
         (claimsSourceDesc at source))
       (typesUsed (specsTypes types)))
 

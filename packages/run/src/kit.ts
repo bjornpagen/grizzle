@@ -284,6 +284,9 @@ export const composite = <A>(cell: string, read: (fields: Cells) => A): A => rea
 /** An encoder's refusal, thrown inside `encode` and answered as InputRefused. */
 class Refusal extends Data.TaggedError("Refusal")<{ readonly fault: InputFault }> {}
 
+/** Whether a thrown value is a reader's refusal (one `refuse` threw), which an arm reader catches to try the next arm. */
+export const isRefusal = (thrown: unknown): boolean => thrown instanceof Refusal
+
 export const refuse = (path: ReadonlyArray<string>, fault: string): never => {
 	throw new Refusal({ fault: { path, fault } })
 }

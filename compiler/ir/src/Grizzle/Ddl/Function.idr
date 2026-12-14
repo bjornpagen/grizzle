@@ -94,14 +94,15 @@ export fnCallers : FunctionObj -> List SqlIdent
 fnCallers (MkFunctionObj _ _ _ _ _ _ _ cs) = cs
 
 ||| A claims accessor: a STABLE SQL function of no arguments, SECURITY INVOKER with no proconfig (so PostgreSQL
-||| inlines it into policy quals), its result the claim's NOT NULL domain, callable by its claims side's roles only.
+||| inlines it into policy quals), its result the claim's NOT NULL domain (a claim some arms carry only: its base type,
+||| holding no value outside them), callable by its claims side's roles only.
 export
-mintReadAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt 0 -> List (RoleRef ReadRole) -> FunctionObj
-mintReadAccessor n d q rs = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q) LTEZero) (map roleIdent rs)
+mintReadAccessor : (name : QualIdent) -> (result : SqlType) -> SelectStmt 0 -> List (RoleRef ReadRole) -> FunctionObj
+mintReadAccessor n d q rs = MkFunctionObj n [] (ResultType d) Refl Stable Invoker (SqlSource (BodySelect q) LTEZero) (map roleIdent rs)
 
 export
-mintWriteAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt 0 -> List (RoleRef WriterRole) -> FunctionObj
-mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q) LTEZero) (map roleIdent ws)
+mintWriteAccessor : (name : QualIdent) -> (result : SqlType) -> SelectStmt 0 -> List (RoleRef WriterRole) -> FunctionObj
+mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType d) Refl Stable Invoker (SqlSource (BodySelect q) LTEZero) (map roleIdent ws)
 
 -- An internals body's volatility and source: an Answer is STABLE SQL; a Writes VOLATILE SQL; a Fenced refusal STABLE
 -- PL/pgSQL; a WriteFenced or Moved one VOLATILE PL/pgSQL (PostgreSQL refuses DML in a non-volatile function).

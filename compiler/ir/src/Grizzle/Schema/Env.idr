@@ -83,6 +83,8 @@ record ClaimFieldEntry (0 r : Roster) where
   name : UserName
   type : ScalarTy r
   base : ScalarTy r
+  ||| Where it stands among the declaration's arms (every arm's, or some only).
+  presence : ClaimPresence
 
 ||| A claims declaration as the check decided it: its checked name, its fields, each by its checked name with its type,
 ||| no name twice, in their declared order, and who states them (a token's payload or one of its claims, or the
@@ -92,6 +94,8 @@ record ClaimsEntry (0 r : Roster) where
   constructor MkClaimsEntry
   name : UserName
   fields : NonEmpty (ClaimFieldEntry r)
+  ||| A product, or its arms in decode order.
+  arms : ClaimsArms
   origin : ClaimOrigin
 
 ||| A sum's arm: its tag and its fields, each by name with its type, in their declared order.

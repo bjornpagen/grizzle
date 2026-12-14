@@ -161,3 +161,93 @@ export const anInputWrittenAsJsonReadsBackAsItselfAMemberOfTheWrongTypeIsRefused
 		kept: [],
 		kills: []
 	})
+
+type ArmFeature = "a verified arm" | "an unverified arm" | "no arm" | "a refused arm's bytes uncharged"
+
+type ArmCase =
+	| { readonly tag: "Verified"; readonly sub: string; readonly email: string }
+	| { readonly tag: "Unverified"; readonly sub: string }
+	| { readonly tag: "None" }
+
+type Claimed =
+	| { readonly arm: "Verified"; readonly sub: string; readonly email: string }
+	| { readonly arm: "Unverified"; readonly sub: string }
+
+const armGen: Gen<ArmCase> = (source) => {
+	const sub = source.draw(element(["u1", "user_2abc"] as const))
+	return source.draw(
+		element([
+			{ tag: "Verified", sub, email: source.draw(element(["a@b.c", "verified.person@example.org"] as const)) },
+			{ tag: "Unverified", sub },
+			{ tag: "None" }
+		] as const)
+	)
+}
+
+const armPayload = (a: ArmCase): Json =>
+	a.tag === "Verified"
+		? json.object([
+				["email", a.email],
+				["sub", a.sub]
+			])
+		: a.tag === "Unverified"
+			? json.object([["sub", a.sub]])
+			: json.object([["org", "o"]])
+
+// Verified first: a payload with both members is the Verified arm, one with `sub` alone the Unverified arm.
+const readArms = (payload: Json, maxBytes: number) =>
+	json.decode(maxBytes, (c) =>
+		c.record(payload, [], (o, k) =>
+			k.firstArm<Claimed>([
+				[
+					"Verified",
+					(kk) => ({
+						arm: "Verified",
+						sub: kk.text(kk.member(o, "sub", []), 64, ["sub"]),
+						email: kk.text(kk.member(o, "email", []), 64, ["email"])
+					})
+				],
+				["Unverified", (kk) => ({ arm: "Unverified", sub: kk.text(kk.member(o, "sub", []), 64, ["sub"]) })]
+			])
+		)
+	)
+
+/** A claims sum reads its first arm whose every member reads, charges no refused arm's bytes, and refuses no arm. */
+export const aClaimsSumReadsItsFirstArmWhoseEveryMemberReads = property.explore(armGen, {
+	needs: {},
+	situations: [
+		"a verified arm",
+		"an unverified arm",
+		"no arm",
+		"a refused arm's bytes uncharged"
+	] satisfies ReadonlyArray<Reached<ArmFeature>>,
+	check: (_, c: Case<ArmFeature>) => (a) =>
+		Effect.sync(() => {
+			const decoded = readArms(armPayload(a), 10_000)
+			if (a.tag === "None") {
+				c.note("no arm")
+				assert.deepEqual(decoded, {
+					tag: "InputRefused",
+					fault: { path: [], fault: "the claims of one of its arms (Verified, Unverified)" }
+				})
+				return
+			}
+			if (a.tag === "Verified") {
+				c.note("a verified arm")
+				assert.deepEqual(decoded, { tag: "Encoded", value: { arm: "Verified", email: a.email, sub: a.sub } })
+				return
+			}
+			c.note("an unverified arm")
+			assert.deepEqual(decoded, { tag: "Encoded", value: { arm: "Unverified", sub: a.sub } })
+			// the Verified arm read `sub` before it was refused at `email`: under a budget of `sub`'s bytes alone the
+			// Unverified arm still reads, so the refused arm's bytes were not charged
+			c.note("a refused arm's bytes uncharged")
+			assert.deepEqual(readArms(armPayload(a), new TextEncoder().encode(a.sub).length), {
+				tag: "Encoded",
+				value: { arm: "Unverified", sub: a.sub }
+			})
+		}),
+	oracle: { kind: "second-implementation", name: "each arm's members, written by hand per case" },
+	kept: [],
+	kills: []
+})

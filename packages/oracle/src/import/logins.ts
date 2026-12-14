@@ -248,6 +248,7 @@ const claimsOf = (g: Gather, named: Named, context: Json): Option.Option<Claims>
 			return Option.some({
 				name: textAt(context, "name"),
 				attributes,
+				shape: { kind: "product" },
 				source:
 					kindOf(where) === "topLevel"
 						? { kind: "token", at: { kind: "payload" } }
@@ -257,6 +258,7 @@ const claimsOf = (g: Gather, named: Named, context: Json): Option.Option<Claims>
 			return Option.some({
 				name: textAt(context, "name"),
 				attributes,
+				shape: { kind: "product" },
 				source: { kind: "attested" }
 			})
 		default:

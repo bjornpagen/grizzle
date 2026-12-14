@@ -56,12 +56,16 @@ claimDomain : RosterSpell r -> SqlNames -> ClaimSpec r -> DomainObj
 claimDomain sp names c = MkDomainObj (domainName names.root c) (sqlTypeOf sp names (claimType c)) []
 
 -- An accessor's spec: `SELECT (jsonb_extract_path_text(current_setting('<setting>')::jsonb, '<member>'))::<domain>`.
-accessorSpec : SqlNames -> ClaimSide -> (ClaimSpec r) -> Outcome AccessorSpec
-accessorSpec names side c = case textLit (claimMember c) of
+-- A claim some arms carry only casts to its base type instead: outside its arms the member is absent and the accessor
+-- holds no value, so the `=` conjunct reading it (the only place one may stand, Check.Claims.armSafeLeaves) is false.
+accessorSpec : RosterSpell r -> SqlNames -> ClaimSide -> (ClaimSpec r) -> Outcome AccessorSpec
+accessorSpec sp names side c = case textLit (claimMember c) of
   IsTextLit member =>
-    let domain = domainName names.root c
+    let domain = case claimPresence c of
+          InEveryArm => TyNamed (domainName names.root c)
+          InArms _ => sqlTypeOf sp names (claimBase c)
         value = ECast (EFnCall (Catalog FnJsonbExtractPathText)
-                         [ECast (ECurrentSetting (settingOf side)) (TyBuiltin TJsonb), ELit member]) (TyNamed domain)
+                         [ECast (ECurrentSetting (settingOf side)) (TyBuiltin TJsonb), ELit member]) domain
         body = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr value DerivedLabel)) [] NoWhere [] NoHaving))
                  [] NoLimit NoOffset in
     Done (MkAccessorSpec (accessorName names.root side c) domain body)
@@ -120,5 +124,5 @@ claimAccessors s names roles gated =
     one : (ClaimSpec (rosterOf (envOf s)), List DeclPath) -> Outcome (List (DbObject ev))
     one (c, ps) =
       andThen (holderRoles ps) $ \rs =>
-      andThen (accessorSpec names ReaderClaims c) $ \r =>
-      mapOutcome (\w => [readAccessor r (map fst rs), writeAccessor w (map snd rs)]) (accessorSpec names WriterClaims c)
+      andThen (accessorSpec (spellerOf (rosterNames (envOf s))) names ReaderClaims c) $ \r =>
+      mapOutcome (\w => [readAccessor r (map fst rs), writeAccessor w (map snd rs)]) (accessorSpec (spellerOf (rosterNames (envOf s))) names WriterClaims c)

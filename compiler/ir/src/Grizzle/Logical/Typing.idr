@@ -142,6 +142,9 @@ record TermEnv (0 r : Roster) where
   params : TotalMap String (ScalarTy r)
   rowsParams : TotalMap String (Heading r)
   at : JsonPath
+  ||| The nodes where a claim some arms carry only may stand: one side of an `=` conjunct of the conjunction being typed
+  ||| (Check.Claims.armSafeLeaves), none outside one. Any other such claim is refused at its node.
+  armSafe : List JsonPath
 
 
 nameText : Name -> String
@@ -879,7 +882,10 @@ mutual
    OnRow _ _ _ => foreign env ReadsClaim
    InProgram ReadsNoClaim => notYet env ClaimReadByProgram
    InProgram (HeldClaims held) => case held (nameText c) (nameText a) of
-    ClaimHeld spec => Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
+    ClaimHeld spec => case claimPresence spec of
+      InEveryArm => Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
+      InArms _ => if elem env.at env.armSafe then Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
+                    else refuse env (ArmClaimOutsideConjunct (nameText c) (nameText a))
     ClaimRefused k => refuse env k
   inferRaw env ctx (ExprField a) = rowAttr env ctx (nameText a)
   inferRaw env ctx (ExprRow a) = rowAttr env ctx (nameText a)
@@ -1202,7 +1208,7 @@ inferTerm env ctx x = mapOutcome (termAny env.resolver) (inferRaw env ctx x)
 
 -- A term over one row (position 0 of [h]) of relation `rel` at scope `s`: nothing else is read.
 rowEnv : (TypeResolver r) -> (s : LocalScope) -> TermFaults s -> QualName -> JsonPath -> (TermEnv r)
-rowEnv res s f rel at = MkTermEnv (OnRow rel s f) res (schemaText rel.schema) NoAtoms Missing (Found 0) Missing emptyMap emptyMap at
+rowEnv res s f rel at = MkTermEnv (OnRow rel s f) res (schemaText rel.schema) NoAtoms Missing (Found 0) Missing emptyMap emptyMap at []
 
 -- What a term that is not local reads, refused at `at` as its construct says. A call of a declared function is
 -- refused at its node by the typer on a row (ExprCall), so a typed row term holding one is no shape the typer makes.

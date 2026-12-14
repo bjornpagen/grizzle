@@ -1190,6 +1190,17 @@ refusalDoc (NotRobust ws) =
     <+> "; put their relations in one lock group"
 refusalDoc (AccessRefused role program reason) = declDoc program <+> " of " <+> declDoc role <+> " " <+> accessDoc reason
 refusalDoc (ClaimNotDeclared c claim) = "the claims " <+> quoted c <+> " hold no claim " <+> quoted claim <+> "; declare it in " <+> quoted c
+refusalDoc (ClaimArmRefused c (ArmUnknownAttribute a x)) =
+  "the arm " <+> quoted a <+> " of the claims " <+> quoted c <+> " names " <+> quoted x <+> ", which the claims do not declare; declare it among their attributes"
+refusalDoc (ClaimArmRefused c (AttributeInNoArm x)) =
+  "no arm of the claims " <+> quoted c <+> " carries " <+> quoted x <+> ", so no token decodes it; name it in an arm or drop it"
+refusalDoc (ClaimArmRefused c (ArmNamedTwice a)) =
+  "the claims " <+> quoted c <+> " name the arm " <+> quoted a <+> " twice; name each arm once"
+refusalDoc (ClaimArmRefused c (ArmUnreachable a b)) =
+  "the arm " <+> quoted a <+> " of the claims " <+> quoted c <+> " is never decoded: every token it would decode decodes the earlier arm " <+> quoted b
+    <+> " first; put the arm carrying more attributes first"
+refusalDoc (ArmClaimOutsideConjunct c x) =
+  "the claim " <+> quoted (c ++ "." ++ x) <+> " is carried by some arms only, so it is read only as one side of an equality conjunct (directly, or through lowerAscii or lowercase), false outside its arms; compare it there, or read a claim every arm carries"
 refusalDoc (ClaimsNotHeld holder c) =
   declDoc holder <+> " reads the claims " <+> qual c <+> ", which it does not hold; name them in its principal's claims, or read claims it holds"
 refusalDoc (EndpointProgramOutsidePrincipal e pr p) =

@@ -174,6 +174,20 @@ readsClaim c a = "\"using\":{\"kind\":\"where\",\"predicate\":{\"kind\":\"compar
 readsSub : String
 readsSub = readsClaim "Session" "sub"
 
+-- claims-arms.desc's read policy's claim side, folded, and the same claim under concat (which may make a value of none).
+armFold : String
+armFold = "{\"args\":[{\"attribute\":\"email\",\"claims\":\"Session\",\"kind\":\"claim\"}],\"fn\":\"lowerAscii\",\"kind\":\"compute\"}"
+
+armConcat : String
+armConcat = "{\"args\":[{\"attribute\":\"email\",\"claims\":\"Session\",\"kind\":\"claim\"},{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"x\"}}],\"fn\":\"concat\",\"kind\":\"compute\"}"
+
+-- claims-arms.desc's arms in decode order, and reversed (Unverified first: Verified never decodes).
+armsVerifiedFirst : String
+armsVerifiedFirst = "[{\"attributes\":[\"email\",\"sub\"],\"name\":\"Verified\"},{\"attributes\":[\"sub\"],\"name\":\"Unverified\"}]"
+
+armsUnverifiedFirst : String
+armsUnverifiedFirst = "[{\"attributes\":[\"sub\"],\"name\":\"Unverified\"},{\"attributes\":[\"email\",\"sub\"],\"name\":\"Verified\"}]"
+
 -- The Session claims' one field.
 sessionFields : String
 sessionFields = "[{\"name\":\"sub\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}]"
@@ -208,6 +222,8 @@ main = do
     | Left e => do putStrLn ("FAIL the gated derived fixture is unreadable: " ++ show e); exitFailure
   Right released <- readFile "claims/claims-released-gated.desc"
     | Left e => do putStrLn ("FAIL the released gated fixture is unreadable: " ++ show e); exitFailure
+  Right arms <- readFile "claims/claims-arms.desc"
+    | Left e => do putStrLn ("FAIL the claims-arms fixture is unreadable: " ++ show e); exitFailure
   let edits =
         [ ("claims a principal does not hold are refused GZ0713 at the claim, never read as no restriction",
             (refusedOnce pg) (replaceFirst readsSub (readsClaim "Attest" "member") text) claimNode "GZ0713")
@@ -236,7 +252,7 @@ main = do
               (Left e, _) => Left e
               (_, Left e) => Left e)
         , ("a claim's origin moving from the payload to a token claim changes the contract, its policies the same",
-            case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst "\"name\":\"Session\",\"source\":{\"at\":{\"kind\":\"payload\"}" "\"name\":\"Session\",\"source\":{\"at\":{\"claim\":\"sess\",\"kind\":\"claim\"}" text)) of
+            case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst "\"name\":\"Session\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"}" "\"name\":\"Session\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"claim\":\"sess\",\"kind\":\"claim\"}" text)) of
               (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
               (Left e, _) => Left e
               (_, Left e) => Left e)
@@ -248,6 +264,17 @@ main = do
                (refusedOnce pg) gated "$.schemas[0].principals[1]" "GZ0713")
            , ("a release of a gated derived relation reads its gates: the anonymous visitor releasing GatedTag, gated on Org.id, is refused GZ0713 at its principal",
                (refusedOnce pg) released "$.schemas[0].principals[1]" "GZ0713") ]
+        ++ [ ("a claims sum admits a policy reading a claim of one arm as one side of its equality, folded (Session.email, Verified's alone)",
+               case (refusedAt pg) arms of
+                 Left "admitted" => Right ()
+                 Left e => Left e
+                 Right rs => Left ("refused " ++ joinBy ", " (map (\(q, c) => c ++ " at " ++ q) rs)))
+           , ("a claim of one arm read under a function that may make a value of no value (concat) is refused GZ0717 at the claim",
+               (refusedOnce pg) (replaceFirst armFold armConcat arms) "$.schemas[0].policies[0].rule.using.predicate.right.args[0]" "GZ0717")
+           , ("an arm no token can reach (Unverified first, its attributes a subset of Verified's) is refused GZ0716 at the claims. shape",
+               (refusedOnce pg) (replaceFirst armsVerifiedFirst armsUnverifiedFirst arms) "$.schemas[0].claims[0].shape" "GZ0716")
+           , ("an arm naming an attribute the claims do not declare is refused GZ0716",
+               (refusedOnce pg) (replaceFirst "\"attributes\":[\"sub\"],\"name\":\"Unverified\"" "\"attributes\":[\"nope\",\"sub\"],\"name\":\"Unverified\"" arms) "$.schemas[0].claims[0].shape" "GZ0716") ]
       results = (fixtureChecks pg) text ++ edits
   traverse_ (\(l, r) => putStrLn (case r of { Right () => "ok   " ++ l; Left e => "FAIL " ++ l ++ ": " ++ e })) results
   if all (\(_, r) => case r of { Right () => True; Left _ => False }) results

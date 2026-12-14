@@ -413,6 +413,16 @@ data SqlToolFault : Type where
   SqlToolNamedTwice : SqlToolFault
   SqlToolAuditUnshaped : (program : DeclPath) -> SqlToolFault
 
+||| Why a claims sum's arms cannot be decoded as declared: an arm naming an attribute the claims do not declare, an
+||| attribute no arm carries (never decoded), two arms of one name, or an arm no token can reach (an earlier arm's
+||| attributes are a subset of its own, so the earlier one decodes first whenever it would).
+public export
+data ClaimArmFault : Type where
+  ArmUnknownAttribute : (arm : String) -> (attribute : String) -> ClaimArmFault
+  AttributeInNoArm : (attribute : String) -> ClaimArmFault
+  ArmNamedTwice : (arm : String) -> ClaimArmFault
+  ArmUnreachable : (arm : String) -> (after : String) -> ClaimArmFault
+
 ||| Why a principal's release of a relation is refused: it names a base relation (a base relation is read through a
 ||| policy, never released); or a relation the principal's Read policy already reads (one read, one grant); or it is guarded and the principal writes a relation the released body reads, so its
 ||| writes could probe rows the release hides (the architecture's WriteProbeGuard: declare it interactive instead); or it
@@ -1358,6 +1368,11 @@ data RefusalKind : Type where
   ClaimNotDeclared : (claims : String) -> (claim : String) -> RefusalKind
   ||| A policy or program reading claims its principal does not hold.
   ClaimsNotHeld : (holder : DeclPath) -> (claims : QualName) -> RefusalKind
+  ||| A claims sum whose arms cannot be decoded as declared.
+  ClaimArmRefused : (claims : String) -> (fault : ClaimArmFault) -> RefusalKind
+  ||| A claim of some arms only, read other than as one side of an `=` conjunct (directly, or through lowerAscii or
+  ||| lowercase): outside its arms it holds no value, so only a conjunct that is false there may read it.
+  ArmClaimOutsideConjunct : (claims : String) -> (claim : String) -> RefusalKind
   -- GZ08xx: endpoints and flows
   ||| A den flow refused.
   FlowRefused : (flow : Name) -> (refusal : FlowRefusal) -> RefusalKind
@@ -1562,6 +1577,8 @@ data RefusalTag : Type where
   TagFlowRefused : RefusalTag
   TagReleaseRefused : RefusalTag
   TagPsqlReadClaimBound : RefusalTag
+  TagClaimArmRefused : RefusalTag
+  TagArmClaimOutsideConjunct : RefusalTag
   TagBoundQueryRefused : RefusalTag
   TagDropNotAuthorized : RefusalTag
   TagDropUnused : RefusalTag
@@ -1698,6 +1715,8 @@ tagCode TagSqlToolRefused = MkBelow32 805 Refl
 tagCode TagFlowRefused = MkBelow32 810 Refl
 tagCode TagReleaseRefused = MkBelow32 714 Refl
 tagCode TagPsqlReadClaimBound = MkBelow32 715 Refl
+tagCode TagClaimArmRefused = MkBelow32 716 Refl
+tagCode TagArmClaimOutsideConjunct = MkBelow32 717 Refl
 tagCode TagBoundQueryRefused = MkBelow32 501 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
@@ -1835,6 +1854,8 @@ codeOwner 712 = OwnedBy TagClaimNotDeclared
 codeOwner 713 = OwnedBy TagClaimsNotHeld
 codeOwner 714 = OwnedBy TagReleaseRefused
 codeOwner 715 = OwnedBy TagPsqlReadClaimBound
+codeOwner 716 = OwnedBy TagClaimArmRefused
+codeOwner 717 = OwnedBy TagArmClaimOutsideConjunct
 codeOwner 802 = OwnedBy TagEndpointProgramOutsidePrincipal
 codeOwner 803 = OwnedBy TagEndpointPrincipalNotInLogin
 codeOwner 804 = OwnedBy TagRoutePath
@@ -1976,6 +1997,8 @@ codesDistinct TagSqlToolRefused = Refl
 codesDistinct TagFlowRefused = Refl
 codesDistinct TagReleaseRefused = Refl
 codesDistinct TagPsqlReadClaimBound = Refl
+codesDistinct TagClaimArmRefused = Refl
+codesDistinct TagArmClaimOutsideConjunct = Refl
 codesDistinct TagBoundQueryRefused = Refl
 codesDistinct TagDropNotAuthorized = Refl
 codesDistinct TagDropUnused = Refl
@@ -2116,6 +2139,8 @@ outsideCliBand TagSqlToolRefused = Refl
 outsideCliBand TagFlowRefused = Refl
 outsideCliBand TagReleaseRefused = Refl
 outsideCliBand TagPsqlReadClaimBound = Refl
+outsideCliBand TagClaimArmRefused = Refl
+outsideCliBand TagArmClaimOutsideConjunct = Refl
 outsideCliBand TagBoundQueryRefused = Refl
 outsideCliBand TagDropNotAuthorized = Refl
 outsideCliBand TagDropUnused = Refl
@@ -2253,6 +2278,8 @@ refusalTag (SqlToolRefused _ _ _) = TagSqlToolRefused
 refusalTag (FlowRefused _ _) = TagFlowRefused
 refusalTag (ReleaseRefused _ _ _) = TagReleaseRefused
 refusalTag (PsqlReadClaimBound _ _ _ _) = TagPsqlReadClaimBound
+refusalTag (ClaimArmRefused _ _) = TagClaimArmRefused
+refusalTag (ArmClaimOutsideConjunct _ _) = TagArmClaimOutsideConjunct
 refusalTag (BoundQueryRefused _ _) = TagBoundQueryRefused
 refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
 refusalTag (DropUnused _) = TagDropUnused

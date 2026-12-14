@@ -1361,9 +1361,10 @@ catalogueFailures = do
   -- naming the column its body reads outside the base view
   dr <- (fixtureFailures pg) "fixtures/derived-read.desc" (\_ => [])
   -- a release of Reviewer plans the reader owner's entry, reading as the owner the columns of Review its body reads;
-  -- a query of the clerk's reading the released relation is refused: it runs as the clerk's role
+  -- a query of the clerk's reading the released relation unfolds into the base relations its body reads, which the clerk
+  -- (holding no Review grant) may not read: the release grants nothing to its programs
   rl <- (releaseFailures pg) "fixtures/released.desc" ["clerk releases Reviewer reading Review(author, sku)"]
-  rq <- (refusalFailures pg) "fixtures/released-query.desc" ["query `Shop.reviewers` of principal `Shop.clerk` reads `Shop.Reviewer`, which no policy of the role lets it read"]
+  rq <- (refusalFailures pg) "fixtures/released-query.desc" ["query `Shop.reviewers` of principal `Shop.clerk` reads `Shop.Review`, which no policy of the role lets it read"]
   -- a released relation keeps its gates: the reader entry is built only with them, and a principal lacking a gate's
   -- claim (the clerk, no Org) is refused at its release (GZ0713), before any entry exists
   rgd <- (refusalFailures pg) "fixtures/released-gated.desc" ["principal `Shop.clerk` reads the claims `Shop.Org`, which it does not hold"]
@@ -1372,7 +1373,7 @@ catalogueFailures = do
   -- author in the Review grant it is no grant, and the query reading it is refused. The read is held at its proofs: the
   -- planner refuses every derived relation read by its name (derived-read.desc above alike)
   du <- (channelFailures pg) "fixtures/derived-undeclared.desc" []
-  dv <- (refusalFailures pg) "fixtures/derived-undeclared-hidden.desc" ["reads `Shop.Reviewer`, which no policy of the role lets it read"]
+  dv <- (refusalFailures pg) "fixtures/derived-undeclared-hidden.desc" ["query `Shop.reviewers` of principal `Shop.clerk` reads `Shop.Review` outside every view"]
   -- read through its body, a derived relation still holds its own gates: Reviewer gated on the Org claim, which the clerk
   -- does not hold, so the clerk's query reading it is refused before any statement (GZ0713)
   dg <- (refusalFailures pg) "fixtures/derived-undeclared-gated.desc" ["principal `Shop.clerk` reads the claims `Shop.Org`, which it does not hold"]

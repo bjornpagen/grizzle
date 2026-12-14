@@ -63,7 +63,7 @@ heldSpec : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> HeldClaim
 heldSpec s h =
   let e = claimsSig (envOf s) h.claims
       f = h.field.entry in
-  mintClaimSpec (declName (envOf s) h.claims) e.name f.name e.origin f.type f.base
+  mintClaimSpec (declName (envOf s) h.claims) e.name f.name e.origin f.type f.base f.presence
 
 ||| Where a claims declaration stands in a list, or Missing.
 export
@@ -238,7 +238,7 @@ programClaim s nt c f = case lookupName nt KClaims c of
     Found fd =>
       let e = claimsSig (envOf s) d
           fe = fd.entry in
-      Right (d, mintClaimSpec (declName (envOf s) d) e.name fe.name e.origin fe.type fe.base)
+      Right (d, mintClaimSpec (declName (envOf s) d) e.name fe.name e.origin fe.type fe.base fe.presence)
 
 ||| The claims a program's terms read: every field of every declared claims (programClaim's), held or not by a caller
 ||| as each binding decides.
@@ -258,3 +258,22 @@ programClaimsRead s nt es =
                       Right (d, _) => case elemOfClaims d acc of
                         Found _ => acc
                         Missing => d :: acc) [] (concatMap (claimLeaves []) es))
+
+||| The paths of `e`'s claim leaves that stand as one side of an `=` conjunct of it: the top-level conjunction's (its
+||| `and`s flattened) equalities, each side a claim leaf, or one under lowerAscii or lowercase (strict builtins: a side
+||| holding no value compares as no value, never as another).
+export
+armSafeLeaves : JsonPath -> ExprDesc -> List JsonPath
+armSafeLeaves p (ExprAnd (MkNonEmpty x xs)) = armSafeLeaves (p ++ [AtKey "args", AtIndex 0]) x ++ go 1 xs
+  where
+    go : Nat -> List ExprDesc -> List JsonPath
+    go _ [] = []
+    go i (y :: ys) = armSafeLeaves (p ++ [AtKey "args", AtIndex i]) y ++ go (S i) ys
+armSafeLeaves p (ExprCompare CompareEq l r) = side (p ++ [AtKey "left"]) l ++ side (p ++ [AtKey "right"]) r
+  where
+    side : JsonPath -> ExprDesc -> List JsonPath
+    side q (ExprClaim _ _) = [q]
+    side q (ExprCompute FnLowerAscii [a]) = side (q ++ [AtKey "args", AtIndex 0]) a
+    side q (ExprCompute FnLowercase [a]) = side (q ++ [AtKey "args", AtIndex 0]) a
+    side _ _ = []
+armSafeLeaves _ _ = []

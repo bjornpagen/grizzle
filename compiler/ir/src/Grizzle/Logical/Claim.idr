@@ -31,6 +31,30 @@ Eq ClaimOrigin where
   FromAttested == FromAttested = True
   _ == _ = False
 
+||| Where a claim stands among its declaration's arms: in every arm (a product's, or one every arm of a sum carries),
+||| read anywhere; or in some arms only, named, read only as one side of an `=` conjunct, which is false outside them
+||| (its accessor holds no value there, so the comparison never matches).
+public export
+data ClaimPresence = InEveryArm | InArms (List1 UserName)
+
+export
+Eq ClaimPresence where
+  InEveryArm == InEveryArm = True
+  InArms a == InArms b = a == b
+  _ == _ = False
+
+||| One arm of a checked claims sum: its name and the fields it carries, in the declaration's field order.
+public export
+record ClaimArm where
+  constructor MkClaimArm
+  name : UserName
+  fields : List1 UserName
+
+||| How a token holds a checked claims declaration: every field (a product), or exactly one arm's, the first in order
+||| whose every field decodes (decided once per call by the edge's decoder).
+public export
+data ClaimsArms = ProductClaims | SumClaims (List1 ClaimArm)
+
 ||| One field of one checked claims declaration: its declaration, its declaration's and its own checked names, its origin,
 ||| its declared type (its accessor's NOT NULL domain is over it) and the type it compares by (a refinement type's base,
 ||| whose operators a comparison at the refinement prints to; any other type itself). Opaque; minted by Check.Claims
@@ -44,11 +68,17 @@ record ClaimSpec (0 r : Roster) where
   origin : ClaimOrigin
   type : ScalarTy r
   base : ScalarTy r
+  presence : ClaimPresence
 
 ||| The one mint. Check.Claims calls it from a HeldClaim and from nowhere else.
 export
-mintClaimSpec : QualName -> UserName -> UserName -> ClaimOrigin -> ScalarTy r -> ScalarTy r -> ClaimSpec r
+mintClaimSpec : QualName -> UserName -> UserName -> ClaimOrigin -> ScalarTy r -> ScalarTy r -> ClaimPresence -> ClaimSpec r
 mintClaimSpec = MkClaimSpec
+
+||| Where the claim stands among its declaration's arms.
+export
+claimPresence : ClaimSpec r -> ClaimPresence
+claimPresence = (.presence)
 
 export
 claimDeclaration : ClaimSpec r -> QualName

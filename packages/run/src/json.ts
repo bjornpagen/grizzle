@@ -19,13 +19,13 @@ import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import * as calendar from "#run/calendar.ts"
 import {
 	type ByteContent,
-	type Checked,
 	checkedWithin,
+	isRefusal,
 	keyPart,
 	refuse,
 	refusing
 } from "#run/kit.ts"
-import type { BidirectionalFrom, Edge, Encoded, PageOf, PageRequest } from "#run/program.ts"
+import type { BidirectionalFrom, Edge, Encoded, NonEmpty, PageOf, PageRequest } from "#run/program.ts"
 import * as wire from "#run/wire.ts"
 
 type Path = ReadonlyArray<string>
@@ -75,6 +75,11 @@ export interface JsonCheck {
 	) => A
 	/** A keyset or positioned page's request: `{ input, size, from: First | After cursor }`. */
 	readonly page: <I>(json: Json, read: (e: Json, c: JsonCheck) => I) => PageRequest<I, "Keyset">
+	/**
+	 * A claims sum's value: each arm read in order (its name and its reader), the first whose every member reads is the
+	 * value, decided once; the input bytes a refused arm read are not charged. No arm reading is refused, naming them.
+	 */
+	readonly firstArm: <A>(arms: NonEmpty<readonly [string, (c: JsonCheck) => A]>) => A
 	/** A bidirectional page's request: its start also `Last` or `Before cursor`. */
 	readonly pageBidirectional: <I>(
 		json: Json,
@@ -122,7 +127,8 @@ const isHandleOf = <H extends string>(
 	text: string
 ): text is H => Arr.some(Rec.keys(codes), (key) => key === text)
 
-const readerOf = (v: Checked): JsonCheck => {
+const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck => {
+	const v = checkedWithin(budget)
 	const c: JsonCheck = {
 		at: (payload, path) =>
 			Arr.reduce(path, payload, (json: Json, key, i) => memberOf(json, key, Arr.take(path, i))),
@@ -177,6 +183,23 @@ const readerOf = (v: Checked): JsonCheck => {
 				onSome: (arm) => arm(object, c)
 			})
 		},
+		firstArm: <A>(arms: NonEmpty<readonly [string, (c: JsonCheck) => A]>): A => {
+			const tried = (rest: ReadonlyArray<readonly [string, (c: JsonCheck) => A]>): A => {
+				const [arm, ...later] = rest
+				if (arm === undefined) {
+					return refuse([], `the claims of one of its arms (${Arr.join(Arr.map(arms, ([name]) => name), ", ")})`)
+				}
+				const spent = budget.spent
+				try {
+					return arm[1](c)
+				} catch (thrown) {
+					if (!isRefusal(thrown)) throw thrown
+					budget.spent = spent
+					return tried(later)
+				}
+			}
+			return tried(arms)
+		},
 		page: (json, read) => {
 			const start = startOf(json)
 			return {
@@ -225,7 +248,7 @@ const startOf = (json: Json): { readonly tag: string; readonly cursor: () => str
 
 /** Reads `build`'s value from JSON under a budget of `maxBytes` input bytes; the first refusal answers InputRefused. */
 export const decode = <A>(maxBytes: number, build: (c: JsonCheck) => A): Encoded<A> =>
-	refusing(maxBytes, (budget) => readerOf(checkedWithin(budget)), build)
+	refusing(maxBytes, readerOf, build)
 
 /** The JSON of each scalar of an output. */
 export const of = Object.freeze({

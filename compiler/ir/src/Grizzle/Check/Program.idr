@@ -220,7 +220,7 @@ envRowsParams e = e.term.rowsParams
 
 mkEnv : (s : CheckedSchema) -> NameTable (envOf s) -> RuleSite -> SchemaName -> TotalMap String (ScalarTy (rosterOf (envOf s))) -> TotalMap String (Heading (rosterOf (envOf s))) -> JsonPath -> Env s
 mkEnv s nt site layer ps rps at =
-  MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver s) (schemaText layer) NoAtoms Missing Missing Missing ps rps at)
+  MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver s) (schemaText layer) NoAtoms Missing Missing Missing ps rps at [])
         nt site []
 
 ||| The environment of a declaration's rules outside any program (a derived relation's body, a policy's rows): its
@@ -733,8 +733,14 @@ predicate at out e = case envSite at of
 
 -- A plain conjunct as a predicate at its own node, under its polarity.
 plainPredicate : {s : CheckedSchema} -> (Env s) -> (out : List (Heading (rosterOf (envOf s)))) -> PlainConjunct -> Outcome (Expr {r = rosterOf (envOf s)} out TyBool)
-plainPredicate env out c = mapOutcome polar (predicate (under env c.plainAt) out c.plainTerm)
+plainPredicate env out c = mapOutcome polar (predicate armed out c.plainTerm)
   where
+    -- a conjunct as written may read a claim some arms carry only as one side of its `=` (false outside them); a negated
+    -- one may not (its negation would be true there)
+    armed : Env s
+    armed = let here = under env c.plainAt in case c.plainPolarity of
+      AsWritten => { term.armSafe := armSafeLeaves here.term.at c.plainTerm } here
+      Negated => { term.armSafe := [] } here
     polar : Expr {r = rosterOf (envOf s)} out TyBool -> Expr out TyBool
     polar x = case c.plainPolarity of
       AsWritten => x

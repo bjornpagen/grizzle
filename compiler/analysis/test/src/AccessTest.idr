@@ -97,7 +97,7 @@ divide a b = applied (FnArith Div TyInt8) TyInt8 [MkAnyExpr TyInt8 a, MkAnyExpr 
 -- The claim C.org, an int8 field of a token's payload (a fixture spec: the checker mints real ones from HeldClaims).
 claimOf : String -> String -> Lookup ClaimSpec
 claimOf c f = case (userName c, userName f) of
-  (IsUserName cu, IsUserName fu) => Found (mintClaimSpec (MkQualName (MkSchemaName "S") c) cu fu (FromToken AtPayload) TyInt8 TyInt8)
+  (IsUserName cu, IsUserName fu) => Found (mintClaimSpec (MkQualName (MkSchemaName "S") c) cu fu (FromToken AtPayload) TyInt8 TyInt8 InEveryArm)
   _ => Missing
 
 orgClaim : Lookup ClaimSpec

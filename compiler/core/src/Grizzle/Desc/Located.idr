@@ -2321,16 +2321,32 @@ sourceTokenAt : {a : TokenAtDesc} -> At (SourceToken a) -> At a
 sourceTokenAt = shapeStep (Sum claimsSourceArms) (Here [a]) (InArm (ArmHere MHere))
 
 export
+claimArmAttributes : {a : ClaimArmDesc} -> At a -> At a.attributes
+claimArmAttributes {a = MkClaimArm n as} = shapeStep claimArmObj.shape (Here [as, n]) (InRecord MHere)
+
+export
+claimArmName : {a : ClaimArmDesc} -> At a -> At a.name
+claimArmName {a = MkClaimArm n as} = shapeStep claimArmObj.shape (Here [as, n]) (InRecord (MThere MHere))
+
+export
+claimsShapeArmsAt : {xs : NonEmpty ClaimArmDesc} -> At (ClaimsSum xs) -> At xs
+claimsShapeArmsAt = shapeStep (Sum claimsShapeArms) (There (Here [xs])) (InArm (ArmThere (ArmLast MHere)))
+
+export
 claimsAttributes : {c : ClaimsDesc} -> At c -> At c.attributes
-claimsAttributes {c = MkClaims n a s} = shapeStep claimsObj.shape (Here [a, n, s]) (InRecord MHere)
+claimsAttributes {c = MkClaims n a h s} = shapeStep claimsObj.shape (Here [a, n, h, s]) (InRecord MHere)
 
 export
 claimsName : {c : ClaimsDesc} -> At c -> At c.name
-claimsName {c = MkClaims n a s} = shapeStep claimsObj.shape (Here [a, n, s]) (InRecord (MThere MHere))
+claimsName {c = MkClaims n a h s} = shapeStep claimsObj.shape (Here [a, n, h, s]) (InRecord (MThere MHere))
+
+export
+claimsShape : {c : ClaimsDesc} -> At c -> At c.shape
+claimsShape {c = MkClaims n a h s} = shapeStep claimsObj.shape (Here [a, n, h, s]) (InRecord (MThere (MThere MHere)))
 
 export
 claimsSource : {c : ClaimsDesc} -> At c -> At c.source
-claimsSource {c = MkClaims n a s} = shapeStep claimsObj.shape (Here [a, n, s]) (InRecord (MThere (MThere MHere)))
+claimsSource {c = MkClaims n a h s} = shapeStep claimsObj.shape (Here [a, n, h, s]) (InRecord (MThere (MThere (MThere MHere))))
 
 export
 policyWherePredicate : {p : ExprDesc} -> At (PolicyWhere p) -> At p

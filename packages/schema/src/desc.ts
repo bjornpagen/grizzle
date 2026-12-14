@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 30
+export const descVersion = 31
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -178,8 +178,22 @@ export interface Schema {
 export interface Claims {
 	readonly attributes: NonEmpty<Attribute>
 	readonly name: string
+	readonly shape: ClaimsShape
 	readonly source: ClaimsSource
 }
+
+/** One arm of a claims sum: its name and the attributes it carries, each one of the declaration's (a set). */
+export interface ClaimArm {
+	readonly name: string
+	readonly attributes: NonEmpty<string>
+}
+
+/**
+ * How a token's claims hold the declaration's attributes: every one (`product`), or exactly one arm's (`sum`): the
+ * first arm in the sequence whose every attribute decodes, decided once per call. An attribute of some arms only is
+ * read only as one side of an `=` conjunct, false outside its arms.
+ */
+export type ClaimsShape = { readonly kind: "product" } | { readonly kind: "sum"; readonly arms: NonEmpty<ClaimArm> }
 
 /** An attribute of a heading: its name and type. */
 export interface Attribute {

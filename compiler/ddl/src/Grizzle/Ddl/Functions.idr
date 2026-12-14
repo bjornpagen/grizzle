@@ -34,18 +34,18 @@ public export
 record AccessorSpec where
   constructor MkAccessorSpec
   name   : QualIdent
-  domain : QualIdent
+  result : SqlType
   body   : SelectStmt 0
 
 ||| A read role's accessor (over grizzle_r.claims), callable by the read roles of the claims' grizzle roles.
 export
 readAccessor : AccessorSpec -> List (RoleRef ReadRole) -> DbObject ev
-readAccessor a rs = DbFunction (mintReadAccessor a.name a.domain a.body rs)
+readAccessor a rs = DbFunction (mintReadAccessor a.name a.result a.body rs)
 
 ||| A writer role's accessor (over grizzle_w.claims), callable by the writer roles of the claims' grizzle roles.
 export
 writeAccessor : AccessorSpec -> List (RoleRef WriterRole) -> DbObject ev
-writeAccessor a ws = DbFunction (mintWriteAccessor a.name a.domain a.body ws)
+writeAccessor a ws = DbFunction (mintWriteAccessor a.name a.result a.body ws)
 
 -- Declared functions -------------------------------------------------------------------------------------------------
 
