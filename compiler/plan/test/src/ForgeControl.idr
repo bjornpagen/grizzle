@@ -20,10 +20,10 @@ import OptTest
 %default total
 
 -- The pair, OptTest's fixtures over t: every row of t, and no row.
-q : Rel {r = R0} [] [] HeadT
+q : Rel {r = EmptyRoster} [] [] HeadT
 q = bagOverT
 
-q' : Rel {r = R0} [] [] HeadT
+q' : Rel {r = EmptyRoster} [] [] HeadT
 q' = falseOverT
 
 -- RESEARCH-A's forgery (RA-6-1, research/RESEARCH-A/forge/Forge.idr), verbatim: it compiled and ran at next 04b5a6cf13.
@@ -38,16 +38,16 @@ failing "MkOptimizing"
 
 -- So is a program's record of one.
 failing "MkOptimizedRel"
-  forgedRel : OptimizedRel R0 OptTest.noCalls
+  forgedRel : OptimizedRel EmptyRoster OptTest.noCalls
   forgedRel = MkOptimizedRel _ _ q q' NoPass
 
 -- An instance of a replay holds its contraction, so one is no free pairing of a rule with a result either.
 ||| The control: the instance of a contraction someone holds.
 public export
-heldInstance : Contraction OptTest.env0 SelectFalse ForgeControl.q ForgeControl.q' -> Instance R0
+heldInstance : Contraction OptTest.env0 SelectFalse ForgeControl.q ForgeControl.q' -> Instance EmptyRoster
 heldInstance c = MkInstance SelectFalse q q' c
 
 -- bug B11 (control heldInstance): an instance naming a rule and a result no contraction holds (Instance was forgeable).
 failing "Contraction"
-  forgedInstance : Instance R0
+  forgedInstance : Instance EmptyRoster
   forgedInstance = MkInstance SelectFalse q q'

@@ -27,6 +27,7 @@
 ||| order, each joined row probed by its key, with no sort above them.
 module CatalogueTest
 
+import Grizzle.Roster
 import Grizzle.PgAxiom
 import Data.List
 import Data.List1
@@ -99,7 +100,7 @@ spellingOf cs cat = MkSpelling cat stmt (constraintRefIdent cs) Grizzle.Ddl.Cons
     stmt _ = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, k => placeholderParam k)
                (\_ => Done (EVar (spell (Variable 3)))) (Done (EVar (spell (Variable 2))))
 
-renderOf : CheckedSchema -> Outcome (CatalogRender r)
+renderOf : (cs : CheckedSchema) -> Outcome (CatalogRender (rosterOf (envOf cs)))
 renderOf cs = andThen (user "timeback") (\root =>
   andThen (nextCodebook emptyCodebook cs) (\book =>
       baseRender cs (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root)) (enumCodeOf book))))
@@ -206,10 +207,12 @@ record IndexFacts where
   rel : String
   cols : List Bits32
   key : Bool
+  ||| Whether it stores a column descending (an order mixing directions read as one walk).
+  descending : Bool
   ident : QualIdent
 
 factsOf : (cs : CheckedSchema) -> List (Index cs, QualIdent) -> List IndexFacts
-factsOf cs = map (\(ix, n) => MkIndexFacts (declName (envOf cs) ix.indexRel).name (map columnAt (neToList ix.indexCols)) (isKeyIndex ix) n)
+factsOf cs = map (\(ix, n) => MkIndexFacts (declName (envOf cs) ix.indexRel).name (map columnAt (neToList ix.indexCols)) (isKeyIndex ix) (not (isNil (descendingOf ix))) n)
 
 -- An occurrence's facts as text: its owner and its probe (a seek names its index by the plan's name, in its shape).
 occurrenceText : List IndexFacts -> (Occurrence {r}) p -> String
@@ -325,9 +328,9 @@ planned pg d =
   andThen (buildLogical cs adm cp ap cb) $ \ls =>
   andThen (entailConstraints cs ls) $ \cpl =>
   andThen (decideStorage cs cpl ls) $ \sp =>
-  andThen (proveAccess cs cpl sp ls) $ \proofs =>
-  andThen (renderOf cs) $ \cat =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (factsOf cs (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf cs (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf cs (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (planCatalogue cs ls proofs (spellingOf cs cat) (indexName cs) (noImports (userNameText (schemaRoot (envOf cs)))))
+  andThen (proveAccess cpl sp ls) $ \proofs =>
+  andThen (renderOf (schemaOf ls)) $ \cat =>
+  mapOutcome (\pc => MkPlannedReads (readsOf (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))))
 
 constraintName : DeclPath -> String
 constraintName (MkDeclPath _ q) = q.name
@@ -343,7 +346,7 @@ channelsOf pg d =
   andThen (entailConstraints cs ls) $ \cpl =>
   andThen (decideStorage cs cpl ls) $ \sp =>
   mapOutcome (\proofs => concatMap (\w => concatMap (\wp => map (\e => constraintName (entryConstraint e)) (writeChannels wp)) (neToList (provedWriteProofs w))) (provedWrites proofs))
-    (proveAccess cs cpl sp ls)
+    (proveAccess cpl sp ls)
 
 -- Each endpoint's proved parts: its name, the login and principal of each, and the programs each serves there.
 doorsOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List String)
@@ -359,7 +362,7 @@ doorsOf pg d =
                                       ++ " as " ++ constraintName (provedEndpointPrincipal pe) ++ ": "
                                       ++ joinBy ", " (map (\rg => constraintName rg.path) (provedEndpointPrograms pe)))
                              (provedEndpoints proofs))
-    (proveAccess cs cpl sp ls)
+    (proveAccess cpl sp ls)
 
 -- The fixture's endpoint parts are exactly `expected`, in order.
 covering
@@ -691,14 +694,14 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
             [_] => []
             _ => ["Review's one native foreign key is not found"])
           Missing => ["probe.desc declares no Review"])
-    ++ (case paramAt [RowsField "rows" (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
+    ++ (case paramAt {r = EmptyRoster} [RowsField "rows" (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
           Internal _ => []
           Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
           Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
-    ++ (case paramAt [RowsField "rows" (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyInt4) of
+    ++ (case paramAt {r = EmptyRoster} [RowsField "rows" (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyInt4) of
           Done e => if printExpr e == "$2" then [] else ["the scalar parameter n spells " ++ printExpr e ++ ", not $2"]
           _ => ["the bound scalar parameter n is not spelled"])
-    ++ (case paramAt [ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyText) of
+    ++ (case paramAt {r = EmptyRoster} [ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyText) of
           Internal _ => []
           _ => ["a scalar parameter read at another type than its slot's is spelled, not an internal error"])
     ++ (case relationNamed cs (MkQualName shop "Review") of
@@ -882,12 +885,12 @@ mixedChecks : Planned -> List String
 mixedChecks (MkPlannedReads rs names _) = case filter (\rg => isSuffixOf "recentOwnerKeys" rg.name) rs of
   [rg] =>
     (if isSuffixOf " ORDER BY g__0.\"updatedAt\" DESC, g__0.\"identifier\"" rg.sql then [] else [rg.name ++ ": does not order by updatedAt DESC, identifier: " ++ rg.sql])
-    ++ (case filter (\(ix, _) => andB (ix.indexRel.name == "LiveOwner") (not (isNil (descendingOf ix)))) names of
-          [(_, n)] =>
-            (if length (identText n.name) <= 63 && isPrefixOf "i__" (identText n.name) then [] else [rg.name ++ ": its index's name " ++ identText n.name ++ " is not a content name within 63 bytes"])
-            ++ (if isInfixOf (identText n.name) rg.advice then [] else [rg.name ++ ": does not scan its index storing identifier descending: " ++ rg.advice])
+    ++ (case filter (\ix => andB (ix.rel == "LiveOwner") ix.descending) names of
+          [n] =>
+            (if length (identText n.ident.name) <= 63 && isPrefixOf "i__" (identText n.ident.name) then [] else [rg.name ++ ": its index's name " ++ identText n.ident.name ++ " is not a content name within 63 bytes"])
+            ++ (if isInfixOf (identText n.ident.name) rg.advice then [] else [rg.name ++ ": does not scan its index storing identifier descending: " ++ rg.advice])
           ixs => [rg.name ++ ": plans " ++ show (length ixs) ++ " indexes storing a column descending, not 1"])
-    ++ concatMap (\(_, n) => if length (identText n.name) <= 63 then [] else ["an index name past 63 bytes: " ++ identText n.name]) names
+    ++ concatMap (\n => if length (identText n.ident.name) <= 63 then [] else ["an index name past 63 bytes: " ++ identText n.ident.name]) names
     ++ (case rg.plan of
           [p] =>
             (if p.sorted then [rg.name ++ ": sorts its rows"] else [])
@@ -918,7 +921,7 @@ fixtureFailures pg file checksOf = do
 -- builds no index beyond the keys' (one position space: the heading's, Analysis.Cover's and the checker's alike).
 writtenOrderChecks : Planned -> List String
 writtenOrderChecks (MkPlannedReads _ names ws) =
-  concatMap (\(_, ix) => if isInfixOf "__idx" (identText ix.name) then ["an index beyond the keys: " ++ identText ix.name] else []) names
+  concatMap (\ix => if isInfixOf "__idx" (identText ix.ident.name) then ["an index beyond the keys: " ++ identText ix.ident.name] else []) names
   ++ concatMap (\(w, sts) => concatMap (check w) sts) ws
   where
     -- after each tag, up to the next part: some seek, and every seek of the key's own index

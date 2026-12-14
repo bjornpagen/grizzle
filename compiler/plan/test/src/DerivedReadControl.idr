@@ -15,10 +15,10 @@ import Grizzle.Plan.Rel
 %default total
 
 ||| A table's reference read as a table.
-tableAsTable : RelRef h -> AtomRead
+tableAsTable : RelRef {r} h -> AtomRead r
 tableAsTable ref = TableRead ref
 
 -- bug B40 (control tableAsTable): a derived relation's reference read as a table's, so the statement reads a table no DDL creates
 failing "Mismatch between: DerivedRef h and RelRef ?hd."
-  derivedAsTable : DerivedRef h -> AtomRead
+  derivedAsTable : DerivedRef {r} h -> AtomRead r
   derivedAsTable ref = TableRead ref

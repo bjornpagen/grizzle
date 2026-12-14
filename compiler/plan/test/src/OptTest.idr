@@ -34,110 +34,105 @@ public export
 qn : String -> QualName
 qn n = MkQualName (MkSchemaName "t") n
 
-||| The roster of a schema declaring no type, relation or other slot: the fixtures' headings hold built-in types only.
 public export
-R0 : Roster
-R0 = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] []
-
-public export
-keyF : Attribute R0
+keyF : Attribute EmptyRoster
 keyF = MkAttribute (Authored (userNameLit "k")) TyInt8
 
 public export
-flagF : Attribute R0
+flagF : Attribute EmptyRoster
 flagF = MkAttribute (Authored (userNameLit "flag")) TyBool
 
 public export
-HeadT : Heading R0
+HeadT : Heading EmptyRoster
 HeadT = MkHeading [flagF, keyF] Refl
 
 ||| The heading of t grouped by k with one aggregate m.
 public export
-HeadG : Heading R0
+HeadG : Heading EmptyRoster
 HeadG = MkHeading [MkAttribute (Authored (userNameLit "k")) TyInt8, MkAttribute (Authored (userNameLit "m")) TyInt8] Refl
 
 ||| The heading of t grouped by k with its mean m (a mean of int8 is a numeric).
 public export
-HeadM : Heading R0
+HeadM : Heading EmptyRoster
 HeadM = MkHeading [MkAttribute (Authored (userNameLit "k")) TyInt8, MkAttribute (Authored (userNameLit "m")) (TyNumeric NumericAny)] Refl
 
 public export
-RefT : RelRef {r = R0} HeadT
+RefT : RelRef {r = EmptyRoster} HeadT
 RefT = MkRelRef (qn "t") HeadT (MkNonEmpty (MkNonEmpty 1 []) []) []
 
 ||| The key column of t at row 0.
 public export
-key0 : Expr {r = R0} (HeadT :: ctx) TyInt8
+key0 : Expr {r = EmptyRoster} (HeadT :: ctx) TyInt8
 key0 = ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)
 
 ||| The flag column of t at row 0, and of the left row (row 0) under a dependent join's right side of no atom.
 public export
-flag0 : Expr {r = R0} (HeadT :: ctx) TyBool
+flag0 : Expr {r = EmptyRoster} (HeadT :: ctx) TyBool
 flag0 = ECol (MkRowIx 0 Refl) (MkColIx 0 TyBool Refl)
 
 public export
-idT : Proj {r = R0} (HeadT :: ctx) (attributes HeadT)
+idT : Proj {r = EmptyRoster} (HeadT :: ctx) (attributes HeadT)
 idT = ProjCons flag0 (ProjCons key0 ProjNil)
 
 public export
-lit : Bool -> Expr {r = R0} ctx TyBool
+lit : Bool -> Expr {r = EmptyRoster} ctx TyBool
 lit b = ELit TyBool (LitBool b)
 
 ||| A region over one atom of t.
-regionT : List (Expr {r = R0} (HeadT :: cenv) TyBool) -> SetOrBag -> Rel renv cenv HeadT
+regionT : List (Expr {r = EmptyRoster} (HeadT :: cenv) TyBool) -> SetOrBag -> Rel renv cenv HeadT
 regionT sel sb = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) sel idT sb
 
 ||| A region of no atom under the left row t (a right side that reads only the left row).
-rowTest : List (Expr {r = R0} (HeadT :: cenv) TyBool) -> Rel renv (HeadT :: cenv) (MkHeading [] Refl)
+rowTest : List (Expr {r = EmptyRoster} (HeadT :: cenv) TyBool) -> Rel renv (HeadT :: cenv) (MkHeading [] Refl)
 rowTest sel = mkJoin (MkHeading [] Refl) AtomsNil sel ProjNil SetHead
 
-selectionOf : Rel {r = R0} renv cenv h -> Nat
+selectionOf : Rel {r = EmptyRoster} renv cenv h -> Nat
 selectionOf (Join _ _ sel _ _ _) = length sel
 selectionOf _                    = 0
 
-isRegion : Rel {r = R0} renv cenv h -> Bool
+isRegion : Rel {r = EmptyRoster} renv cenv h -> Bool
 isRegion (Join _ _ _ _ _ _) = True
 isRegion _                  = False
 
-atomsOf : Rel {r = R0} renv cenv h -> Nat
+atomsOf : Rel {r = EmptyRoster} renv cenv h -> Nat
 atomsOf (Join _ atoms _ _ _ _) = atomsCount atoms
 atomsOf _                      = 0
 
-isLet : Rel {r = R0} renv cenv h -> Bool
+isLet : Rel {r = EmptyRoster} renv cenv h -> Bool
 isLet (Let _ _ _) = True
 isLet _           = False
 
 ||| A let whose body is a region of `n` atoms.
-letOfRegion : Nat -> Rel {r = R0} renv cenv h -> Bool
+letOfRegion : Nat -> Rel {r = EmptyRoster} renv cenv h -> Bool
 letOfRegion n (Let _ body _) = isRegion body && atomsOf body == n
 letOfRegion _ _              = False
 
 ||| A semijoin whose left side selects `l` conjuncts and whose right side selects `n`.
-semiSelecting : Nat -> Nat -> Rel {r = R0} renv cenv h -> Bool
+semiSelecting : Nat -> Nat -> Rel {r = EmptyRoster} renv cenv h -> Bool
 semiSelecting l n (DJoin DSemi left right SemiOut _) = selectionOf left == l && selectionOf right == n
 semiSelecting _ _ _                                  = False
 
 ||| Two nested lets whose body is a region of two atoms (the independent pair).
-pairOfLets : Rel {r = R0} renv cenv h -> Bool
+pairOfLets : Rel {r = EmptyRoster} renv cenv h -> Bool
 pairOfLets (Let _ inner _) = letOfRegion 2 inner
 pairOfLets _               = False
 
-setHeaded : Rel {r = R0} renv cenv h -> Bool
+setHeaded : Rel {r = EmptyRoster} renv cenv h -> Bool
 setHeaded (Join _ _ _ _ SetHead _) = True
 setHeaded _                        = False
 
 ||| The flag of correlation row 0 read from a region of one atom (row 1 of its row context).
-outerFlag : Expr {r = R0} (x :: HeadT :: ctx) TyBool
+outerFlag : Expr {r = EmptyRoster} (x :: HeadT :: ctx) TyBool
 outerFlag = ECol (MkRowIx 1 Refl) (MkColIx 0 TyBool Refl)
 
 ||| A region over t and one constant row of t.
-withConstant : Rel {r = R0} renv cenv HeadT
+withConstant : Rel {r = EmptyRoster} renv cenv HeadT
 withConstant =
   mkJoin HeadT (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefT)) (AtomValues HeadT [LitCons (LitBool True) (LitCons (LitInteger 1) LitNil)]))
     [flag0] idT BagHead
 
 ||| Two int8 terms equal.
-eqInt8 : Expr {r = R0} ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyBool
+eqInt8 : Expr {r = EmptyRoster} ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyBool
 eqInt8 a b = case applyFn (FnCompare CmpEq TyInt8) [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b] of
   Found x => case asTyped TyBool x of
     IsTyped e  => e
@@ -145,7 +140,7 @@ eqInt8 a b = case applyFn (FnCompare CmpEq TyInt8) [MkAnyExpr TyInt8 a, MkAnyExp
   Missing => lit False
 
 ||| t, a constant row of t's heading, then t again, the two reads of t equal on their key (or not), read at the last.
-selfJoin : Bool -> Rel {r = R0} [] [] HeadT
+selfJoin : Bool -> Rel {r = EmptyRoster} [] [] HeadT
 selfJoin keyed =
   mkJoin HeadT
     (AtomsSnoc (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefT))
@@ -171,12 +166,12 @@ expect ok name = if ok then [] else [MkFailure name]
 
 ||| The environment the contraction checks below read: Simplify's, no let enclosing a fixture.
 public export
-env0 : PassEnv {r = R0} Simplify []
+env0 : PassEnv {r = EmptyRoster} Simplify []
 env0 = SimplifyEnv noCalls NoBindings
 
 ||| A rule fired at its instance under its pass's environment: its term's masks correct, its pass measure lowered, and a
 ||| predicate of its shape.
-fires : String -> (p : PassId) -> RuleOf p -> (q : Rel {r = R0} [] [] h) -> (Rel [] [] h -> Bool) -> List Failure
+fires : String -> (p : PassId) -> RuleOf p -> (q : Rel {r = EmptyRoster} [] [] h) -> (Rel [] [] h -> Bool) -> List Failure
 fires name p rl q shape = case fire (passEnv noCalls p) rl q of
   Declined         => [MkFailure (name ++ ": did not fire")]
   Broke _ why      => [MkFailure (name ++ ": inconsistent: " ++ renderDoc (iceDoc why))]
@@ -185,18 +180,18 @@ fires name p rl q shape = case fire (passEnv noCalls p) rl q of
     expect (shape q') (name ++ ": shape")
 
 ||| A rule left alone at its near miss.
-leaves : String -> {p : PassId} -> RuleOf p -> (q : Rel {r = R0} [] [] h) -> List Failure
+leaves : String -> {p : PassId} -> RuleOf p -> (q : Rel {r = EmptyRoster} [] [] h) -> List Failure
 leaves name rl q = case fire (passEnv noCalls p) rl q of
   Declined       => []
   Rewrote _ _ _  => [MkFailure (name ++ ": fired on its near miss")]
   Broke _ why    => [MkFailure (name ++ ": inconsistent on its near miss: " ++ renderDoc (iceDoc why))]
 
 ||| A region over one call f() of t's heading, under a selection.
-callRegion : List (Expr {r = R0} (HeadT :: cenv) TyBool) -> Rel renv cenv HeadT
+callRegion : List (Expr {r = EmptyRoster} (HeadT :: cenv) TyBool) -> Rel renv cenv HeadT
 callRegion sel = mkJoin HeadT (AtomsSnoc AtomsNil (AtomCall "f" HeadT NamedNil)) sel idT SetHead
 
 ||| A region over an empty constant atom and a call f(): empty by its form, its call still evaluated by the term.
-emptyWithCall : Rel {r = R0} renv cenv HeadT
+emptyWithCall : Rel {r = EmptyRoster} renv cenv HeadT
 emptyWithCall = mkJoin HeadT (AtomsSnoc (AtomsSnoc AtomsNil (AtomValues HeadT [])) (AtomCall "f" HeadT NamedNil)) []
                   (thinProj (Drop ThinId) idT) BagHead
 
@@ -228,25 +223,25 @@ simplifyChecks =
   ++ leaves "OrderOfOneRow over many rows" OrderOfOneRow (byKey (regionT [flag0] BagHead) Unlimited)
   ++ leaves "OrderOfOneRow under a limit" OrderOfOneRow (byKey (regionT [eqInt8 key0 one] BagHead) (LimitTo (ELit TyInt8 (LitInteger 1))))
   where
-    one : Expr {r = R0} ctx TyInt8
+    one : Expr {r = EmptyRoster} ctx TyInt8
     one = ELit TyInt8 (LitInteger 1)
     ||| t ordered by its key, under a limit or none.
-    byKey : Rel {r = R0} [] [] HeadT -> Limit {r = R0} [] -> Rel [] [] HeadT
+    byKey : Rel {r = EmptyRoster} [] [] HeadT -> Limit {r = EmptyRoster} [] -> Rel [] [] HeadT
     byKey q0 lim = mkOrderLimit q0 (ExactOrder (MkOrderBy (MkOrderKey key0 Asc) []) lim)
-    isOrder : Rel {r = R0} [] [] HeadT -> Bool
+    isOrder : Rel {r = EmptyRoster} [] [] HeadT -> Bool
     isOrder (OrderLimit _ _ _) = True
     isOrder _ = False
-    innerEmpty : Rel {r = R0} [] [] HeadT
+    innerEmpty : Rel {r = EmptyRoster} [] [] HeadT
     innerEmpty = mkDJoin DInner (regionT [] BagHead) (emptyOf HeadT) (InnerOut HeadT idT)
     ||| t grouped by k, with the max of k as m.
-    groupedMax : Rel {r = R0} [] [] HeadG
+    groupedMax : Rel {r = EmptyRoster} [] [] HeadG
     groupedMax = mkGroupBy HeadG (regionT [] BagHead) (GroupKey key0 (GroupAgg AggMax key0 (MaxOf {sp = slotSpeller} Refl) GroupNil))
     ||| t grouped by k, with the mean of k as m.
-    groupedMean : Rel {r = R0} [] [] HeadM
+    groupedMean : Rel {r = EmptyRoster} [] [] HeadM
     groupedMean = mkGroupBy HeadM (regionT [] BagHead) (GroupKey key0 (GroupAgg AggMean key0 MeanInt8 GroupNil))
-    bagAndEmpty : Rel {r = R0} [] [] HeadT
+    bagAndEmpty : Rel {r = EmptyRoster} [] [] HeadT
     bagAndEmpty = mkFacetUnion (regionT [] BagHead) (emptyOf HeadT) []
-    productAndEmpty : Rel {r = R0} [] [] HeadT
+    productAndEmpty : Rel {r = EmptyRoster} [] [] HeadT
     productAndEmpty = mkFacetUnion (mkDJoin DInner (regionT [] BagHead) (regionT [] BagHead) (InnerOut HeadT idT))
                                    (emptyOf HeadT) []
 
@@ -272,17 +267,17 @@ existenceChecks =
   ++ fires "SemijoinOneRow false" Existence SemijoinOneRow plainFalse isEmpty
   where
     -- f() semijoin (a region of no atom selecting false): emptying the left side would drop f's error.
-    callFalse : Rel {r = R0} [] [] HeadT
+    callFalse : Rel {r = EmptyRoster} [] [] HeadT
     callFalse = mkDJoin DSemi (mkJoin HeadT (AtomsSnoc AtomsNil (AtomCall "f" HeadT NamedNil)) [] idT SetHead)
                   (rowTest [lit False]) SemiOut
-    plainFalse : Rel {r = R0} [] [] HeadT
+    plainFalse : Rel {r = EmptyRoster} [] [] HeadT
     plainFalse = mkDJoin DSemi (regionT [] SetHead) (rowTest [lit False]) SemiOut
     -- t semijoin (t' where t'.flag and the left row's flag): the left row's flag is a gate.
-    gatedRight : Rel {r = R0} [] [HeadT] HeadT
+    gatedRight : Rel {r = EmptyRoster} [] [HeadT] HeadT
     gatedRight = regionT [flag0, outerFlag] SetHead
-    gated : Rel {r = R0} [] [] HeadT
+    gated : Rel {r = EmptyRoster} [] [] HeadT
     gated = mkDJoin DSemi (regionT [] SetHead) gatedRight SemiOut
-    gatedAnti : Rel {r = R0} [] [] HeadT
+    gatedAnti : Rel {r = EmptyRoster} [] [] HeadT
     gatedAnti = mkDJoin DAnti (regionT [] SetHead) gatedRight AntiOut
 
 --------------------------------------------------------------------------------------------------------------------
@@ -300,7 +295,7 @@ letChecks =
   ++ leaves "RegionFusion bag reader over a set" RegionFusion (fusable BagHead SetHead)
   where
     ||| let x = t where flag in (x where x.flag), the reader's head the identity.
-    fusable : SetOrBag -> SetOrBag -> Rel {r = R0} [] [] HeadT
+    fusable : SetOrBag -> SetOrBag -> Rel {r = EmptyRoster} [] [] HeadT
     fusable reader bound =
       mkLet (regionT [flag0] bound)
         (mkJoin HeadT (AtomsSnoc AtomsNil (AtomLet HeadT (MkLetIx 0 Refl))) [flag0] idT reader)
@@ -309,7 +304,7 @@ letChecks =
 decorrelationChecks : List Failure
 decorrelationChecks =
   let right = regionT {renv = []} {cenv = [HeadT]} [] BagHead
-      pairHead : Proj {r = R0} (HeadT :: HeadT :: []) (attributes HeadT)
+      pairHead : Proj {r = EmptyRoster} (HeadT :: HeadT :: []) (attributes HeadT)
       pairHead = idT
       dj = mkDJoin DInner (regionT {renv = []} {cenv = []} [] BagHead) right (InnerOut HeadT pairHead)
       correlated = mkDJoin DInner (regionT {renv = []} {cenv = []} [] BagHead)
@@ -392,15 +387,15 @@ callChecks =
           (mkJoin HeadT (AtomsSnoc AtomsNil (AtomLet HeadT (MkLetIx 0 Refl))) [] (ProjCons (lit True) (ProjCons key0 ProjNil)) BagHead))
   where
     ||| A declared scalar function h() of no argument, at int8.
-    intCall : Expr {r = R0} ctx TyInt8
+    intCall : Expr {r = EmptyRoster} ctx TyInt8
     intCall = ECall "h" TyInt8 NamedNil
     ||| A declared scalar function g() of no argument.
-    scalarCall : Expr {r = R0} ctx TyBool
+    scalarCall : Expr {r = EmptyRoster} ctx TyBool
     scalarCall = ECall "g" TyBool NamedNil
-    byKey : OrderBy {r = R0} (HeadT :: [])
+    byKey : OrderBy {r = EmptyRoster} (HeadT :: [])
     byKey = MkOrderBy (MkOrderKey key0 Asc) []
     ||| The empty relation of t's heading ordered by k, at most n rows.
-    limited : Integer -> Rel {r = R0} [] [] HeadT
+    limited : Integer -> Rel {r = EmptyRoster} [] [] HeadT
     limited n = mkOrderLimit (emptyOf HeadT) (ExactOrder byKey (LimitTo (ELit TyInt8 (LitInteger n))))
 
 --------------------------------------------------------------------------------------------------------------------
@@ -440,11 +435,11 @@ failing "Mismatch between: Decorrelation and Simplify"
 -- the region is total (`RedexTotal`), and a region over a declared call f() is not.
 ||| A region of t's heading under the literal false, over t (total), and over a call f() (which may raise).
 public export
-falseOverT : Rel {r = R0} [] [] HeadT
+falseOverT : Rel {r = EmptyRoster} [] [] HeadT
 falseOverT = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [lit False] idT BagHead
 
 public export
-falseOverCall : Rel {r = R0} [] [] HeadT
+falseOverCall : Rel {r = EmptyRoster} [] [] HeadT
 falseOverCall = mkJoin HeadT (AtomsSnoc AtomsNil (AtomCall "f" HeadT NamedNil)) [lit False] idT BagHead
 
 ||| The control: emptying the total region is a contractum of SelectFalse.
@@ -463,19 +458,19 @@ failing "Mismatch between: Total and MayRaise"
 -- `keyedHead`: one relation whose key the head reads).
 ||| Regions over t (its key k in the head), set- and bag-headed, and over t twice, read through the first t.
 public export
-setOverT : Rel {r = R0} [] [] HeadT
+setOverT : Rel {r = EmptyRoster} [] [] HeadT
 setOverT = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [] idT SetHead
 
 public export
-bagOverT : Rel {r = R0} [] [] HeadT
+bagOverT : Rel {r = EmptyRoster} [] [] HeadT
 bagOverT = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [] idT BagHead
 
 public export
-setOverTT : Rel {r = R0} [] [] HeadT
+setOverTT : Rel {r = EmptyRoster} [] [] HeadT
 setOverTT = mkJoin HeadT (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefT)) (AtomRel RefT)) [] idT SetHead
 
 public export
-bagOverTT : Rel {r = R0} [] [] HeadT
+bagOverTT : Rel {r = EmptyRoster} [] [] HeadT
 bagOverTT = mkJoin HeadT (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefT)) (AtomRel RefT)) [] idT BagHead
 
 ||| The control: a set's DISTINCT dropped where the head reads t's key.
@@ -517,24 +512,24 @@ failing "Mismatch between: True and False"
 ||| d's heading (attributes in name order): the digest h and the text s; d declaring the link, and the same relation read
 ||| as declaring none.
 public export
-HeadD : Heading R0
+HeadD : Heading EmptyRoster
 HeadD = MkHeading [MkAttribute (Authored (userNameLit "h")) TySha256, MkAttribute (Authored (userNameLit "s")) TyText] Refl
 
 public export
-RefD : RelRef {r = R0} HeadD
+RefD : RelRef {r = EmptyRoster} HeadD
 RefD = MkRelRef (qn "d") HeadD (MkNonEmpty (MkNonEmpty 1 []) [])
          [MkDigestOf DigestsText (MkColIx 0 TySha256 Refl) (MkColIx 1 TyText Refl)]
 
 public export
-RefDUnlinked : RelRef {r = R0} HeadD
+RefDUnlinked : RelRef {r = EmptyRoster} HeadD
 RefDUnlinked = MkRelRef (qn "d") HeadD (MkNonEmpty (MkNonEmpty 1 []) []) []
 
 public export
-overD : Rel {r = R0} [] [] HeadD
+overD : Rel {r = EmptyRoster} [] [] HeadD
 overD = mkJoin HeadD (AtomsSnoc AtomsNil (AtomRel RefD)) [] (identityProj HeadD) BagHead
 
 public export
-overDUnlinked : Rel {r = R0} [] [] HeadD
+overDUnlinked : Rel {r = EmptyRoster} [] [] HeadD
 overDUnlinked = mkJoin HeadD (AtomsSnoc AtomsNil (AtomRel RefDUnlinked)) [] (identityProj HeadD) BagHead
 
 ||| The control: a region over d keeps d's link.
