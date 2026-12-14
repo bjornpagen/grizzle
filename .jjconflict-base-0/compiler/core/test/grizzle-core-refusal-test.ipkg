@@ -1,8 +1,0 @@
-package grizzle-core-refusal-test
-
--- Grizzle.Refusal's closed bug classes, each a program asserted not to type-check (`failing` blocks): building it
--- is the check.
-depends = grizzle-core
-opts = "--total"
-sourcedir = "src"
-modules = RefusalTest
