@@ -289,23 +289,39 @@ claimWireOf env c = andThen (wireOf env [] (MkWireType (claimType c) NoByteBound
 -- ---------------------------------------------------------------------------------------------------------------
 -- One read's result wires, from the attributes its projection names
 
-||| A read's declared result types, by result attribute name: each projected attribute's (a base relation's column,
-||| from the catalogue, or a relation parameter's field, from its type node). The result's names and order are its
-||| heading's (the IR's); only the byte bounds a wire carries are read here, until the IR's attributes carry them. A
-||| union of rules (each arm a rule of the one head) answers one wire per attribute, so every arm's must be the first's
-||| exactly: the heading's equality compares names and scalar types, not the byte bound or content a wire checks, and an
-||| arm whose wire differs is refused at its projection.
-outputTypes : CheckedSchema -> JsonPath -> QueryDesc -> Outcome (List (String, WireType))
-outputTypes cs p q = case q.body of
-  RelRules (MkNonEmpty r rs) => andThen (arm 0 r) (\first => agree first 1 rs)
-  _ => notYet (p ++ [AtKey "body"]) "a result other than a rule head"
+||| What a result column's wire is read off: a declared wire type (a base relation's column's, from the catalogue, a
+||| relation parameter's field's, from its type node, or a values or recursive body's declared heading's), or none, for
+||| a column whose value the read computes (a term, a literal, a parameter, a count or an aggregate, or an attribute of
+||| a source no declaration types here), whose wire is its IR type's at no byte bound (a computed text is bounded by
+||| varlena alone).
+public export
+data ResultWire = StatedWire WireType | ComputedWire
+
+-- Two arms' wires for one column: the first's where both state it alike; otherwise the computed wire, which decodes
+-- either arm's values (no byte bound narrower than varlena's).
+joinWire : ResultWire -> ResultWire -> ResultWire
+joinWire (StatedWire a) (StatedWire b) =
+  if a.ty == b.ty && sameBytes a.bytes b.bytes && sameContent a.content b.content then StatedWire a else ComputedWire
   where
-    indices : List a -> List Nat
-    indices xs = go 0 xs
-      where
-        go : Nat -> List a -> List Nat
-        go _ [] = []
-        go k (_ :: ys) = k :: go (S k) ys
+    sameBytes : ByteBound -> ByteBound -> Bool
+    sameBytes NoByteBound NoByteBound = True
+    sameBytes (AtMostBytes m) (AtMostBytes n) = m == n
+    sameBytes _ _ = False
+    sameContent : ByteContent -> ByteContent -> Bool
+    sameContent ContentOpaque ContentOpaque = True
+    sameContent ContentUtf8 ContentUtf8 = True
+    sameContent _ _ = False
+joinWire _ _ = ComputedWire
+
+||| A read's result wires, by result attribute name, read off its whole relation expression: an order, a take, a
+||| nearest, a page and a nest answer their input's columns; a union of rules answers one wire per attribute, the arms'
+||| joined (joinWire); a values or recursive body its declared heading's. The result's names and order are its heading's
+||| (the IR's); only the byte bounds a wire carries are read here, until the IR's attributes carry them.
+outputTypes : CheckedSchema -> JsonPath -> QueryDesc -> Outcome (List (String, ResultWire))
+outputTypes cs p q = bodyWires (p ++ [AtKey "body"]) q.body
+  where
+    stated : JsonPath -> NonEmpty AttributeDesc -> Outcome (List (String, ResultWire))
+    stated at h = traverseO (\(MkAttribute an t) => mapOutcome (\w => (an.text, StatedWire w)) (descType cs at t)) (neToList h)
 
     atomTypes : AtomDesc -> Outcome (List (String, WireType))
     atomTypes a = case a.source of
@@ -318,55 +334,44 @@ outputTypes cs p q = case q.body of
         _ => Done []
       _ => Done []
 
-    column : RuleDesc -> JsonPath -> (Nat, ProjectedDesc) -> Outcome (String, WireType)
-    column r at (j, pr) =
-      let here = at ++ [AtIndex j, AtKey "head"] in
-      case pr.head of
-        HeadTerm (ExprAttribute i a) => case indexList i.value r.atoms of
-          Found atom => andThen (atomTypes atom) (\ts => case lookup a.text ts of
-            Just t => Done (pr.name.text, t)
-            Nothing => notYet here "a result column of an atom this slice does not type")
-          Missing => ice (PastItsEnd MAtom (SubjectNode at))
-        _ => notYet here "a result column that is no attribute of an atom"
+    column : RuleDesc -> JsonPath -> ProjectedDesc -> Outcome (String, ResultWire)
+    column r at pr = case pr.head of
+      HeadTerm (ExprAttribute i a) => case indexList i.value r.atoms of
+        Found atom => mapOutcome (\ts => (pr.name.text, case lookup a.text ts of
+            Just t => StatedWire t
+            Nothing => ComputedWire)) (atomTypes atom)
+        Missing => ice (PastItsEnd MAtom (SubjectNode at))
+      _ => Done (pr.name.text, ComputedWire)
 
-    projectionAt : Nat -> JsonPath
-    projectionAt j = p ++ [AtKey "body", AtKey "arms", AtIndex j, AtKey "projection"]
+    arm : JsonPath -> RuleDesc -> Outcome (List (String, ResultWire))
+    arm at r = traverseO (column r at) (neToList r.projection)
 
-    arm : Nat -> RuleDesc -> Outcome (List (String, WireType))
-    arm j r = let ps = neToList r.projection in traverseO (column r (projectionAt j)) (zip (indices ps) ps)
+    joined : List (String, ResultWire) -> List (String, ResultWire) -> List (String, ResultWire)
+    joined first ts = map (\(n, w) => (n, case lookup n ts of { Just v => joinWire w v; Nothing => ComputedWire })) first
 
-    sameBytes : ByteBound -> ByteBound -> Bool
-    sameBytes NoByteBound NoByteBound = True
-    sameBytes (AtMostBytes m) (AtMostBytes n) = m == n
-    sameBytes _ _ = False
+    arms : JsonPath -> Nat -> List (String, ResultWire) -> List RuleDesc -> Outcome (List (String, ResultWire))
+    arms _ _ acc [] = Done acc
+    arms at j acc (r :: rs) = andThen (arm (at ++ [AtKey "arms", AtIndex j]) r) (\ts => arms at (S j) (joined acc ts) rs)
 
-    sameContent : ByteContent -> ByteContent -> Bool
-    sameContent ContentOpaque ContentOpaque = True
-    sameContent ContentUtf8 ContentUtf8 = True
-    sameContent _ _ = False
+    bodyWires : JsonPath -> RelationExprDesc -> Outcome (List (String, ResultWire))
+    bodyWires at (RelRules (MkNonEmpty r rs)) = andThen (arm (at ++ [AtKey "arms", AtIndex 0]) r) (\first => arms at 1 first rs)
+    bodyWires at (RelValues h _) = stated (at ++ [AtKey "heading"]) h
+    bodyWires at (RelRecursive h _ _) = stated (at ++ [AtKey "heading"]) h
+    bodyWires at (RelNest input _ _ _) = bodyWires (at ++ [AtKey "input"]) input
+    bodyWires at (RelOrder input _) = bodyWires (at ++ [AtKey "input"]) input
+    bodyWires at (RelTake input _) = bodyWires (at ++ [AtKey "input"]) input
+    bodyWires at (RelNearest input _ _) = bodyWires (at ++ [AtKey "input"]) input
+    bodyWires at (RelPage input _ _) = bodyWires (at ++ [AtKey "input"]) input
 
-    sameWire : WireType -> WireType -> Bool
-    sameWire a b = a.ty == b.ty && sameBytes a.bytes b.bytes && sameContent a.content b.content
-
-    sameAs : List (String, WireType) -> (String, WireType) -> Bool
-    sameAs first (n, w) = case lookup n first of
-      Just f => sameWire f w
-      Nothing => False
-
-    agree : List (String, WireType) -> Nat -> List RuleDesc -> Outcome (List (String, WireType))
-    agree first _ [] = Done first
-    agree first j (r :: more) = andThen (arm j r) (\ts =>
-      if length ts == length first && all (sameAs first) ts
-        then agree first (S j) more
-        else notYet (projectionAt j) "an arm whose result wires differ from the first arm's")
-
-||| A heading's wires, in the heading's order (the IR's), each attribute's from its declared wire type (by its name).
-headingWires : WireEnv -> JsonPath -> List (String, WireType) -> Heading -> Outcome (List (PropKey, Wire))
+||| A heading's wires, in the heading's order (the IR's), each attribute's from its result wire (by its name): a stated
+||| wire type's, or a computed column's IR type at no byte bound.
+headingWires : WireEnv -> JsonPath -> List (String, ResultWire) -> Heading -> Outcome (List (PropKey, Wire))
 headingWires env at declared h = traverseO one h.attributes
   where
     one : Attribute -> Outcome (PropKey, Wire)
     one a = case lookup (userNameText a.attributeName) declared of
-      Just t => mapOutcome (\w => (propKey (userNameText a.attributeName), w)) (wireOf env at t)
+      Just (StatedWire t) => mapOutcome (\w => (propKey (userNameText a.attributeName), w)) (wireOf env at t)
+      Just ComputedWire => mapOutcome (\w => (propKey (userNameText a.attributeName), w)) (wireOf env at (MkWireType a.attributeTy NoByteBound ContentOpaque))
       Nothing => ice (Missed (LookupMember MAttribute WholeInstallation))
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -415,7 +420,7 @@ inputOf cs env at params ps = traverseO one ps
     one (RowsParam n h) = case declared n of
       Found (ParamRelation as) =>
         andThen (traverseO (\(MkAttribute an t) => mapOutcome (\w => (an.text, w)) (descType cs at t)) (neToList as)) (\ts =>
-          mapOutcome (RowsInput (propKey n)) (headingWires env at ts h))
+          mapOutcome (RowsInput (propKey n)) (headingWires env at (map (\(an, t) => (an, StatedWire t)) ts) h))
       _ => ice (Missed (LookupMember MParameter (SubjectNode at)))
 
 ||| A statement parameter's SQL type: a scalar's, or a relation parameter's field as the array of the field's type.
