@@ -49,8 +49,23 @@ withDuring check endpoint text =
     ("{\"name\":\"during\",\"type\":{\"endpoint\":" ++ endpoint ++ ",\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\"")
     (withMicros check text)
 
+-- The e2e fixture with Item's column `at` of `type` (first: it sorts before `id`).
+withAt : String -> String -> String
+withAt type text =
+  replaceFirst "\"definition\":{\"attributes\":[{\"name\":\"id\""
+    ("\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":" ++ type ++ ",\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\"")
+    text
+
+-- numeric(p, s), its typmod as the description writes it.
+fixedNumeric : String -> String -> String
+fixedNumeric p s = "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":" ++ p ++ ",\"scale\":" ++ s ++ "}}"
+
+-- withMicros, its refinement Micros over `base` instead of int8.
+withMicrosOver : String -> String -> String -> String
+withMicrosOver base check text = replaceFirst "{\"base\":{\"kind\":\"int8\"},\"check\":" ("{\"base\":" ++ base ++ ",\"check\":") (withMicros check text)
+
 micros : String
-micros = "{\"kind\":\"refinement\",\"name\":\"Micros\"}"
+micros ="{\"kind\":\"refinement\",\"name\":\"Micros\"}"
 
 -- A predicate that is no interval: value % 2 = 0.
 even : String
@@ -108,7 +123,22 @@ main = do
             "GZ0233")
         , ("a range over a refinement whose predicate is no interval is refused GZ0231",
             (linesFrom pg) "CREATE DOMAIN" (withDuring even micros text),
-            "GZ0231") ]
+            "GZ0231")
+        , ("a fixed-precision numeric column is numeric(p, s), its typmod PostgreSQL's own",
+            (itemColumn pg) "at" (withAt (fixedNumeric "12" "2") text),
+            "\"at\" numeric(12, 2) CONSTRAINT \"at__not_null\" NOT NULL")
+        , ("a negative scale is PostgreSQL's too (numeric(5, -2): hundreds)",
+            (itemColumn pg) "at" (withAt (fixedNumeric "5" "-2") text),
+            "\"at\" numeric(5, -2) CONSTRAINT \"at__not_null\" NOT NULL")
+        , ("negative control: a numeric of no typmod stays numeric",
+            (itemColumn pg) "at" (withAt "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"any\"}}" text),
+            "\"at\" numeric CONSTRAINT \"at__not_null\" NOT NULL")
+        , ("a refinement over numeric(14, 3) is a domain over numeric(14, 3)",
+            (linesFrom pg) "CREATE DOMAIN \"Web\".\"Micros\"" (withMicrosOver (fixedNumeric "14" "3") "{\"kind\":\"none\"}" text),
+            "CREATE DOMAIN \"Web\".\"Micros\" AS numeric(14, 3) NOT NULL;")
+        , ("numeric(1001, 0) is refused GZ0209 at its type, never a column",
+            (linesFrom pg) "CREATE TABLE" (withAt (fixedNumeric "1001" "0") text),
+            "GZ0209") ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

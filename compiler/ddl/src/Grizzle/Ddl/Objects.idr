@@ -8,7 +8,7 @@ module Grizzle.Ddl.Objects
 -- text pattern some text fails its column's CHECK `VALUE ~ '<ARE>'`, and a column admitting only some of an
 -- enumeration's handles is of its domain and carries a CHECK `only` admitting exactly those handles' codes. What it
 -- does not build yet it refuses at its node (NotImplemented), never a partial object: inclusions onto non-key targets,
--- fixed-precision numerics, stored derived relations, sum, set, range, vector, search types, functions.
+-- stored derived relations, sum, set, range, vector, search types, functions.
 
 import Data.List
 import Data.List1
@@ -212,7 +212,9 @@ resolveBase p ty facts = case ty of
   TySha256 => Done (MkResolved (TyBuiltin TBytea) [("sha256", ByteLengthCheck 32)] FromAttributeType)
   TyNumeric NumericAny => plain TNumeric
   TyNumeric NumericIntegral => Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
-  TyNumeric (NumericFixed _ _ _) => notYet p "a fixed-precision numeric"
+  -- numeric(p, s): PostgreSQL rounds an input to s digits and refuses (22003) one of more than p - s integer digits;
+  -- the codecs admit only values that fit unrounded (kit `numeric`), so no write rounds
+  TyNumeric (NumericFixed pr sc _) => Done (MkResolved (Sql.Ast.TyNumeric pr sc) [] FromAttributeType)
   TyRefinement _ => notYet p "a refinement type over a refinement type"
   -- a range is its base's built-in range, Scalar.Sql's one rangeBuiltin (PostgreSQL's canonical ranges: int4range,
   -- int8range and daterange are discrete, so [1,5] and [1,6) are one value); a refinement's is checked in resolve
