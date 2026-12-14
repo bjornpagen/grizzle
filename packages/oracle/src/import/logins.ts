@@ -211,6 +211,38 @@ const claimsOf = (g: Gather, named: Named, context: Json): Option.Option<Claims>
 	}
 }
 
+/** A login role's principal name: its login's and its role's v1 names, joined. */
+const principalName = (loginName: string, roleName: string): string => `${loginName}_${roleName}`
+
+/** A program's name: its principal's and its v1 name, joined. */
+const programNameOf = (principal: string, programName: string): string =>
+	`${principal}_${programName}`
+
+/**
+ * Every name the logins declare (each principal and each of its programs), as importLogins names them, so a name the
+ * import mints (a lifted query's) is chosen outside them before the logins are imported.
+ */
+export const declaredNames = (logins: ReadonlyArray<Json>): ReadonlySet<string> => {
+	const names = new Set<string>()
+	for (const entry of logins) {
+		const loginName = textAt(entry, "name")
+		const workloads = listAt(entry, "workloads")
+		for (const role of listAt(at(entry, "login"), "roles")) {
+			const roleName = textAt(role, "name")
+			const principal = principalName(loginName, roleName)
+			names.add(principal)
+			for (const workload of workloads) {
+				if (textAt(workload, "over") === roleName) {
+					for (const [programName] of entriesAt(at(workload, "desc"), "programs")) {
+						names.add(programNameOf(principal, programName))
+					}
+				}
+			}
+		}
+	}
+	return names
+}
+
 /** The import of every login of a dump: its roles as principals, policies and claims, its workloads as programs. */
 export const importLogins = (schema: SchemaImport, logins: ReadonlyArray<Json>): Logins => {
 	const { top, named, headings } = schema
@@ -248,7 +280,7 @@ export const importLogins = (schema: SchemaImport, logins: ReadonlyArray<Json>):
 		const roleNames: Array<string> = []
 		for (const role of listAt(login, "roles")) {
 			const roleName = textAt(role, "name")
-			const principal = `${loginName}_${roleName}`
+			const principal = principalName(loginName, roleName)
 			const g = within(top, `principal ${principal}`)
 			if (!giveName(g, principal)) {
 				continue
@@ -345,7 +377,7 @@ export const importLogins = (schema: SchemaImport, logins: ReadonlyArray<Json>):
 					continue
 				}
 				for (const [programName, program] of entriesAt(at(workload, "desc"), "programs")) {
-					const name = `${principal}_${programName}`
+					const name = programNameOf(principal, programName)
 					if (!giveName(within(top, `program ${name}`), name)) {
 						continue
 					}

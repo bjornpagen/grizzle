@@ -40,7 +40,13 @@ import {
 	typeOf,
 	valueOf
 } from "#oracle/import/expr.ts"
-import { type Built, type Headings, importLogins, paramsOf } from "#oracle/import/logins.ts"
+import {
+	type Built,
+	type Headings,
+	declaredNames,
+	importLogins,
+	paramsOf
+} from "#oracle/import/logins.ts"
 import {
 	approximate,
 	at,
@@ -291,6 +297,29 @@ interface AtomSource {
 	readonly heading: string
 }
 
+/**
+ * What a v1 match reads: an atom of the v2 rule; a source the import cannot carry, its gap already noted, which still
+ * holds its atom's place so every later atom keeps its index; or the login's context, which v2 states as no atom: each
+ * of its attributes is a claim expression (`{kind: "claim"}`, a q.claim), so a variable it binds first stands for that
+ * claim and every other binding of it is an equality in the selection.
+ */
+type Reading =
+	| { readonly kind: "atom"; readonly source: AtomSource }
+	| { readonly kind: "gapped" }
+	| { readonly kind: "claims"; readonly context: Json }
+
+/** A gapped match's atom: a relation of no name, which no import that noted the gap carries. */
+const gappedAtom: AtomSource = { source: { kind: "relation", name: "" }, heading: "" }
+
+/** Whether a match takes an atom of the v2 rule (a gapped one holds its place). */
+const takesAtom = (r: Reading): boolean => r.kind !== "claims"
+
+/** Each match's atom in the v2 rule, the matches over the context taking none; their index past the atoms otherwise. */
+const atomIndexes = (reading: ReadonlyArray<Reading>): ReadonlyArray<number> => {
+	let next = 0
+	return Arr.map(reading, (r) => (takesAtom(r) ? next++ : -1))
+}
+
 /** The headings key of a relation parameter, apart from every relation's name. */
 export const paramHeadingKey = (name: string): string => `$param ${name}`
 
@@ -312,46 +341,88 @@ const ruleOf = (
 	const reads: Array<string> = []
 	const typing: Gather = { declaration: g.declaration, gaps: [], approximations: [] }
 	const matches = listAt(rule, "matches")
-	const sources = Arr.map(matches, (m): Option.Option<AtomSource> => {
+	const reading = Arr.map(matches, (m): Reading => {
 		const source = at(m, "source")
 		switch (kindOf(source)) {
 			case "relation":
-				return Option.some({
-					source: { kind: "relation", name: textAt(source, "name") },
-					heading: textAt(source, "name")
-				})
+				return {
+					kind: "atom",
+					source: {
+						source: { kind: "relation", name: textAt(source, "name") },
+						heading: textAt(source, "name")
+					}
+				}
 			case "param":
-				return Option.some({
-					source: { kind: "relationParam", name: textAt(source, "name") },
-					heading: paramHeadingKey(textAt(source, "name"))
-				})
+				return {
+					kind: "atom",
+					source: {
+						source: { kind: "relationParam", name: textAt(source, "name") },
+						heading: paramHeadingKey(textAt(source, "name"))
+					}
+				}
 			case "query":
 				return Arr.isReadonlyArrayNonEmpty(entriesAt(source, "bind"))
-					? Option.map(lift.query(at(source, "query")), (name) => ({
-							source: { kind: "query", name, bind: [] },
-							heading: ""
-						}))
-					: Option.map(lift.relation(at(source, "query")), (name) => ({
-							source: { kind: "relation", name },
-							heading: name
-						}))
+					? Option.match(lift.query(at(source, "query")), {
+							onNone: (): Reading => ({ kind: "gapped" }),
+							onSome: (name): Reading => ({
+								kind: "atom",
+								source: { source: { kind: "query", name, bind: [] }, heading: "" }
+							})
+						})
+					: Option.match(lift.relation(at(source, "query")), {
+							onNone: (): Reading => ({ kind: "gapped" }),
+							onSome: (name): Reading => ({
+								kind: "atom",
+								source: { source: { kind: "relation", name }, heading: name }
+							})
+						})
+			case "context":
+				return { kind: "claims", context: at(source, "context") }
 			default:
 				gap(g, `a ${kindOf(source)} source`)
-				return Option.none()
+				return { kind: "gapped" }
 		}
 	})
-	for (const [atom, match] of Arr.map(matches, (m, i) => [i, m] as const)) {
-		const heading = Option.match(sources[atom] ?? Option.none(), {
-			onNone: () => undefined,
-			onSome: (s) => headings.get(s.heading)
-		})
+	const atomIndex = atomIndexes(reading)
+	const sources = Arr.flatMap(reading, (r): ReadonlyArray<AtomSource> => {
+		switch (r.kind) {
+			case "atom":
+				return [r.source]
+			case "gapped":
+				return [gappedAtom]
+			case "claims":
+				return []
+		}
+	})
+	const atomMatches = Arr.flatMap(matches, (m, i) => {
+		const r = reading[i]
+		return r !== undefined && takesAtom(r) ? [m] : []
+	})
+	for (const [i, match] of matches.entries()) {
+		const r = reading[i]
+		const atom = atomIndex[i]
+		const claimTypes =
+			r?.kind === "claims"
+				? new Map(
+						Arr.map(
+							entriesAt(r.context, "fields"),
+							([name, desc]) => [name, typeOf(g, named, desc)] as const
+						)
+					)
+				: undefined
+		const heading = r?.kind === "atom" ? headings.get(r.source.heading) : claimTypes
 		for (const [attribute, term] of entriesAt(match, "bindings")) {
 			if (kindOf(term) !== "var") {
 				continue
 			}
 			const id = textAt(term, "var")
 			if (!vars.has(id)) {
-				vars.set(id, { kind: "attribute", atom, attribute })
+				vars.set(
+					id,
+					r?.kind === "claims"
+						? { kind: "claim", claims: textAt(r.context, "name"), attribute }
+						: { kind: "attribute", atom: atom ?? 0, attribute }
+				)
 			}
 			const type = heading?.get(attribute)
 			if (type !== undefined && !varTypes.has(id)) {
@@ -361,11 +432,26 @@ const ruleOf = (
 	}
 	const leaves: Leaves = { named, vars, clock, lifts: lift }
 	const equalities: Array<Expr> = []
-	const atoms = Arr.map(matches, (m, i) => {
-		const atomSource = Option.getOrElse(sources[i] ?? Option.none(), (): AtomSource => ({
-			source: { kind: "relation", name: "" },
-			heading: ""
-		}))
+	for (const [i, match] of matches.entries()) {
+		const r = reading[i]
+		if (r?.kind !== "claims") {
+			continue
+		}
+		for (const [attribute, term] of entriesAt(match, "bindings")) {
+			const claim: Expr = { kind: "claim", claims: textAt(r.context, "name"), attribute }
+			const value = exprOf(g, leaves, term)
+			if (
+				value.kind === "claim" &&
+				value.claims === claim.claims &&
+				value.attribute === attribute
+			) {
+				continue
+			}
+			equalities.push({ kind: "compare", op: "eq", left: claim, right: value })
+		}
+	}
+	const atoms = Arr.map(atomMatches, (m, i) => {
+		const atomSource = sources[i] ?? gappedAtom
 		if (atomSource.source.kind === "relation" && atomSource.source.name !== "") {
 			reads.push(atomSource.source.name)
 		}
@@ -846,12 +932,27 @@ export const importDesc = (shared: Json): Imported => {
 		visiting.delete(name)
 	}
 	const liftedQueries: Array<Built<Query>> = []
-	const fresh = (owner: string, mark: string): string => {
+	/** Each lifted name's declaration, the program or relation whose inline query it was lifted from, at any depth. */
+	const liftedFrom = new Map<string, string>()
+	/**
+	 * A lifted query's or relation's name: its declaration's name and the lift's ordinal among the installation's lifts,
+	 * `<declaration>_<n>`, never the path of lifts between them (a lift inside a lift is named by the same declaration),
+	 * so every SQL name derived from it stays as short as its declaration's.
+	 */
+	const declared = declaredNames(listAt(dump, "logins"))
+	const fresh = (owner: string): string => {
+		const declaration = liftedFrom.get(owner) ?? owner
 		let liftedName = ""
 		do {
 			lifted += 1
-			liftedName = `${owner}${mark}${String(lifted)}`
-		} while (headings.has(liftedName) || derivedNodes.has(liftedName) || visiting.has(liftedName))
+			liftedName = `${declaration}_${String(lifted)}`
+		} while (
+			headings.has(liftedName) ||
+			derivedNodes.has(liftedName) ||
+			visiting.has(liftedName) ||
+			declared.has(liftedName)
+		)
+		liftedFrom.set(liftedName, declaration)
 		return liftedName
 	}
 	/** Whether the import noted a gap of `declaration` since the gaps numbered `before`. */
@@ -859,7 +960,7 @@ export const importDesc = (shared: Json): Imported => {
 		Arr.some(Arr.drop(gaps, before), (x) => x.declaration === declaration)
 	const liftsFor = (owner: string, layerName: string, g: Gather): Lifts => ({
 		relation: (inner) => {
-			const liftedName = fresh(owner, "Q")
+			const liftedName = fresh(owner)
 			const before = gaps.length
 			derive(liftedName, layerName, inner)
 			if (gappedSince(before, `relation ${liftedName}`)) {
@@ -869,7 +970,7 @@ export const importDesc = (shared: Json): Imported => {
 			return Option.some(liftedName)
 		},
 		query: (inner) => {
-			const liftedName = fresh(owner, "P")
+			const liftedName = fresh(owner)
 			const qg = within(top, `query ${liftedName}`)
 			const before = gaps.length
 			const params = paramsOf(qg, named, new Set(), inner)
