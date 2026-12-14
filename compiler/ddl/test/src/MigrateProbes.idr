@@ -1,8 +1,8 @@
 ||| The probes that hold every row of the lock and rewrite table (Migrate.Axioms) on stock PostgreSQL 19.0: per
 ||| statement kind, the SQL a harness runs against a fixed fixture, the locks it must observe in `pg_locks`, and the
 ||| cost observation (`relfilenode`, and a counterexample row the statement refuses exactly when it reads the rows).
-||| `grizzle-ddl-test probes` prints them as one JSON array (`probesJson`), which the oracle's PostgreSQL 19 axiom
-||| runner executes in release.sh's database tier, failing on any mismatch.
+||| `grizzle-ddl-test probes` prints them as one JSON array (`probesJson`), held equal to golden/migrate.probes.json by
+||| grizzle-ddl-test's run; test/pg/migrate/probes.test.ts runs every one of them on PostgreSQL 19.
 module MigrateProbes
 
 import Grizzle.Base.Prelude
@@ -340,10 +340,10 @@ rewrites kind subjects =
                       RewriteHeap => lookupName e.subject subjects
                       _ => []) (axiomOf kind).effects
 
-||| One probe: `op` the kind's number (Migrate.Kinds ddlOpNumber), `setup` the fixture then the probe's own setup,
-||| `statement`, `observe` how its locks are read, `expected` the locks (`locktype` relation, `mode`, `relation`) and
-||| the rewritten relations its row states, `cost` its cost observation and `teardown` what runs after it whatever it
-||| did. A relation not named in `expected.locks` may hold at most ACCESS SHARE.
+||| One probe: `op` the kind's number (Migrate.Kinds ddlOpNumber), `fixture` the tables every probe starts from,
+||| `setup` the probe's own, `statement`, `observe` how its locks are read, `expected` the locks (`locktype` relation,
+||| `mode`, `relation`) and the rewritten relations its row states, `cost` its cost observation and `teardown` what runs
+||| after it whatever it did. A relation not named in `expected.locks` may hold at most ACCESS SHARE.
 export
 probeJson : DdlOpKind -> Json
 probeJson k =
@@ -355,9 +355,10 @@ probeJson k =
         [ ("locks", JArray (map (\tm => JObject [ ("locktype", JString "relation"), ("mode", JString (pgLocksMode (snd tm)))
                                                  , ("relation", JString (fst tm)) ]) (expectedLocks k subjects)))
         , ("rewrites", JArray (map JString (rewrites k subjects))) ])
+    , ("fixture", JArray (map JString probeFixture))
     , ("observe", observationJson p.probeLocks)
     , ("op", JInt (cast (ddlOpNumber k)))
-    , ("setup", JArray (map JString (probeFixture ++ p.probeSetup)))
+    , ("setup", JArray (map JString p.probeSetup))
     , ("statement", JString p.probeStatement)
     , ("teardown", JArray (map JString probeTeardown))
     ]

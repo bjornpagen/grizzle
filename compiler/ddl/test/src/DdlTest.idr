@@ -17,6 +17,7 @@ import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockPlanJson
 import System
+import System.File
 import MigrateProbes
 import InclusionTest
 import InstallationTest
@@ -134,8 +135,21 @@ runChecks = do
       traverse_ (\e => putStrLn ("  case: " ++ e)) explainCases
       exitFailure
 
+||| The probes as test/pg/migrate/probes.test.ts reads them: golden/migrate.probes.json, exactly what `probes` prints.
+covering
+checkProbesGolden : IO ()
+checkProbesGolden = do
+  Right golden <- readFile "golden/migrate.probes.json"
+    | Left _ => do putStrLn "FAILED: golden/migrate.probes.json is unreadable (run from compiler/ddl/test)"; exitFailure
+  if golden == probesJson ++ "\n"
+    then putStrLn "grizzle-ddl: golden/migrate.probes.json is what `probes` prints"
+    else do
+      putStrLn "FAILED: golden/migrate.probes.json is not what `probes` prints (regenerate: build/exec/grizzle-ddl-test probes > golden/migrate.probes.json)"
+      exitFailure
+
 ||| `grizzle-ddl-test` runs the checks; `probes` prints Migrate's PostgreSQL 19 probes (MigrateProbes); `sql` prints the
 ||| metis inclusion case's install and its refused native key, for compiler/ddl/test/pg19-inclusion.sh.
+covering
 main : IO ()
 main = do
   args <- getArgs
@@ -151,6 +165,7 @@ main = do
         exitFailure
     _ => do
       checkConditionalKeys
+      checkProbesGolden
       runChecks
       checkInstallations
       checkPublished
