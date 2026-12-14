@@ -26,6 +26,7 @@ export {
 	readAtSnapshot,
 	write
 } from "#run/run.ts"
+export { watch, type WatchEvent, type WatchPosition, type WatchToken } from "#run/watch.ts"
 export * as kit from "#run/kit.ts"
 export { frozen, type Pattern } from "#run/kit.ts"
 export type { Admin, AdminHistory, UtilityStatement } from "#run/admin.ts"
