@@ -156,4 +156,4 @@ export
 answer : (0 pg : Pg19Assumed) -> Request -> Answer
 answer _ (Generate is)     = checkAll Outputs is
 answer _ (MigrateNew ds _) = checkAll Drafting (neMap (.installation) ds)
-answer _ (Plan ps _)       = checkAll Planning (neMap (.installation) ps)
+answer _ (Plan ps _)       = checkAll Planning ps

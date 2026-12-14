@@ -113,7 +113,7 @@ const answerTo = (requestText: string, mode: string): string => {
 	if (kind === "migrateNew" || kind === "plan") {
 		return line(draftAnswer(kind, request))
 	}
-	const inputs = items(field(request, "inputs"))
+	const inputs = Arr.map(items(field(request, "installations")), (i) => field(i, "input"))
 	if (mode === "ice") {
 		return line(`{"kind":"ice","message":"the stand-in's internal compiler error"}`)
 	}

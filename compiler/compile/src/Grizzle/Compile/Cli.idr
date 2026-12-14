@@ -32,29 +32,34 @@ data History : Type where
   Fresh     : History
   Installed : (snapshot : Json) -> History
 
+||| Who installs the project's databases, as its configuration states it: a bootstrap superuser (a local or self-hosted
+||| PostgreSQL 19) or a managed service's administrator, which cannot revoke large-object writes from PUBLIC.
+public export
+data Installer = BootstrapSuperuser | ManagedAdministrator
+
+||| The project's plan-advice switch, as its configuration states it: whether pg_plan_advice holds every plan.
+public export
+data PlanAdvice = PlanAdviceOff | PlanAdviceOn
+
 ||| One installation of a request, at its position in the request's sequence: its CompileInput as
-||| Grizzle.Desc.Decode read it, and the path of that input in the request line.
+||| Grizzle.Desc.Decode read it, the path of that input in the request line, its history, the project's installer and
+||| its plan-advice switch, every request kind carrying all of them.
 public export
 record Installation where
   constructor MkInstallation
   ordinal : Nat
   inputAt : JsonPath
   input   : CompileInput
+  history : History
+  installer : Installer
+  advice  : PlanAdvice
 
-||| An installation of `migrateNew`: its history and the folder its draft is written as (`<n>_<name>`).
+||| An installation of `migrateNew`: the installation and the folder its draft is written as (`<n>_<name>`).
 public export
 record Drafting where
   constructor MkDrafting
   installation : Installation
-  history      : History
   folder       : String
-
-||| An installation of `plan`: its history.
-public export
-record Planning where
-  constructor MkPlanning
-  installation : Installation
-  history      : History
 
 ||| What the author declares that no schema can state, request-wide, for `migrateNew` and `plan`: renames, drops and
 ||| fills (an attribute's value for the tuples a relation already holds; the value a Desc Value's canonical value).
@@ -73,7 +78,7 @@ public export
 data Request : Type where
   Generate   : NonEmpty Installation -> Request
   MigrateNew : NonEmpty Drafting -> Authorization -> Request
-  Plan       : NonEmpty Planning -> Authorization -> Request
+  Plan       : NonEmpty Installation -> Authorization -> Request
 
 ||| A request line read: the request, or the first reason it is no request of this version.
 public export
@@ -224,8 +229,8 @@ rawRoot (JObject ms) = case member descriptionMember ms of
 rawRoot _ = Missing
 
 -- An input at its path: its root held against the installation before it, then decoded where it stands.
-readInput : After -> Nat -> JsonPath -> Json -> Reading Installation
-readInput after i at raw = do
+readInput : After -> Nat -> JsonPath -> History -> Installer -> PlanAdvice -> Json -> Reading Installation
+readInput after i at hist installer advice raw = do
   case rawRoot raw of
     Found r =>
       if follows after r then Ok ()
@@ -234,7 +239,7 @@ readInput after i at raw = do
     Missing => Ok ()
   case decodeDesc raw of
     NotDecoded (MkUnreadable code path message) => Stop (MkUnreadable code (at ++ path) message)
-    Decoded decoded => Ok (MkInstallation i at decoded)
+    Decoded decoded => Ok (MkInstallation i at decoded hist installer advice)
 
 -- The elements of a request's sequence of installations, each read by `one` (given the order so far, its ordinal and
 -- its path), each after the one before it by root.
@@ -254,20 +259,38 @@ sequenceOf at installationOf one (JArray (x :: xs)) = do
 sequenceOf at _ _ (JArray []) = nonCanonical at "no installation"
 sequenceOf at _ _ _           = nonCanonical at "not an array"
 
-drafting : After -> Nat -> JsonPath -> Json -> Reading Drafting
-drafting after i at (JObject [("folder", f), ("history", h), ("input", raw)]) = do
-  folder <- readText (at ++ [AtKey "folder"]) f
-  hist <- readHistory (at ++ [AtKey "history"]) h
-  inst <- readInput after i (at ++ [AtKey "input"]) raw
-  Ok (MkDrafting inst hist folder)
-drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, input}"
+-- The installer, as the configuration states it.
+readInstaller : JsonPath -> Json -> Reading Installer
+readInstaller _ (JString "bootstrapSuperuser")   = Ok BootstrapSuperuser
+readInstaller _ (JString "managedAdministrator") = Ok ManagedAdministrator
+readInstaller at _ = nonCanonical at "not an installer: \"bootstrapSuperuser\" or \"managedAdministrator\""
 
-planning : After -> Nat -> JsonPath -> Json -> Reading Planning
-planning after i at (JObject [("history", h), ("input", raw)]) = do
+-- The plan-advice switch: "off" or "on".
+readAdvice : JsonPath -> Json -> Reading PlanAdvice
+readAdvice _ (JString "off") = Ok PlanAdviceOff
+readAdvice _ (JString "on")  = Ok PlanAdviceOn
+readAdvice at _ = nonCanonical at "not a plan-advice switch: \"off\" or \"on\""
+
+-- An installation's members beside its input, each read at its path, then its input.
+installedWith : After -> Nat -> JsonPath -> Json -> Json -> Json -> Json -> Reading Installation
+installedWith after i at h raw ins p = do
   hist <- readHistory (at ++ [AtKey "history"]) h
-  inst <- readInput after i (at ++ [AtKey "input"]) raw
-  Ok (MkPlanning inst hist)
-planning _ _ at _ = nonCanonical at "not an installation: {history, input}"
+  installer <- readInstaller (at ++ [AtKey "installer"]) ins
+  advice <- readAdvice (at ++ [AtKey "planAdvice"]) p
+  readInput after i (at ++ [AtKey "input"]) hist installer advice raw
+
+-- An installation as every request kind carries it: its history, input, installer and plan-advice switch.
+installed : After -> Nat -> JsonPath -> Json -> Reading Installation
+installed after i at (JObject [("history", h), ("input", raw), ("installer", ins), ("planAdvice", p)]) =
+  installedWith after i at h raw ins p
+installed _ _ at _ = nonCanonical at "not an installation: {history, input, installer, planAdvice}"
+
+drafting : After -> Nat -> JsonPath -> Json -> Reading Drafting
+drafting after i at (JObject [("folder", f), ("history", h), ("input", raw), ("installer", ins), ("planAdvice", p)]) = do
+  folder <- readText (at ++ [AtKey "folder"]) f
+  inst <- installedWith after i at h raw ins p
+  Ok (MkDrafting inst folder)
+drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, input, installer, planAdvice}"
 
 -- The request's body, by its kind (read first: it decides the body's other members).
 body : Json -> Reading Request
@@ -276,9 +299,9 @@ body (JObject ms) = do
   kind <- required at "kind" ms
   case kind of
     JString "generate" => case ms of
-      [("inputs", is), ("kind", _)] =>
-        map Generate (sequenceOf (at ++ [AtKey "inputs"]) id readInput is)
-      _ => nonCanonical at "not a generate request: {inputs, kind}"
+      [("installations", is), ("kind", _)] =>
+        map Generate (sequenceOf (at ++ [AtKey "installations"]) id installed is)
+      _ => nonCanonical at "not a generate request: {installations, kind}"
     JString "migrateNew" => case ms of
       [("authorization", a), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
@@ -288,7 +311,7 @@ body (JObject ms) = do
     JString "plan" => case ms of
       [("authorization", a), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
-        insts <- sequenceOf (at ++ [AtKey "installations"]) (.installation) planning is
+        insts <- sequenceOf (at ++ [AtKey "installations"]) id installed is
         Ok (Plan insts auth)
       _ => nonCanonical at "not a plan request: {authorization, installations, kind}"
     _ => nonCanonical (at ++ [AtKey "kind"]) "not a request kind (generate, migrateNew or plan)"

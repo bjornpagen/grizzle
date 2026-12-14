@@ -54,31 +54,49 @@ export interface Authorization {
 
 /**
  * A request, one of three kinds, every installation of the project in one request, ascending by root, each once:
- * - generate: every installation's compile input (its canonical text; packages/schema's CompileInput, carrying the
- *   imported installations' interface record verbatim, each in `interfaces`). Generated names are content-addressed, so it
- *   reads no history and its Turbo key holds no migration. Answered by `generated`.
- * - migrateNew: each installation's input, history and the folder its draft is written as, `<n>_<name>` (n one more
- *   than the highest committed ordinal, 1 on a fresh history), with the authorization. Answered by `migrations`.
- * - plan: each installation's input and history, with the authorization: whether applying the drafts keeps every
- *   object a running binding still uses. Answered by `plans`.
+ * - generate: every installation (Installed): its compile input (its canonical text; packages/schema's CompileInput,
+ *   carrying the imported installations' interface record verbatim, each in `interfaces`), its history, whose committed
+ *   snapshot holds the codebook every generated codec prints, the project's installer and its plan-advice switch. Answered by
+ *   `generated`.
+ * - migrateNew: each installation and the folder its draft is written as, `<n>_<name>` (n one more than the highest
+ *   committed ordinal, 1 on a fresh history), with the authorization. Answered by `migrations`.
+ * - plan: each installation, with the authorization: whether applying the drafts keeps every object a running binding
+ *   still uses. Answered by `plans`.
  * Any kind may instead be answered `refused`, `unreadable` or `ice`.
  */
 export type Request =
-	| { readonly kind: "generate"; readonly inputs: NonEmpty<string> }
+	| { readonly kind: "generate"; readonly installations: NonEmpty<Installed> }
 	| {
 			readonly kind: "migrateNew"
-			readonly installations: NonEmpty<{
-				readonly input: string
-				readonly history: HistoryText
-				readonly folder: string
-			}>
+			readonly installations: NonEmpty<{ readonly installed: Installed; readonly folder: string }>
 			readonly authorization: Authorization
 	  }
 	| {
 			readonly kind: "plan"
-			readonly installations: NonEmpty<{ readonly input: string; readonly history: HistoryText }>
+			readonly installations: NonEmpty<Installed>
 			readonly authorization: Authorization
 	  }
+
+/**
+ * The project's plan-advice switch (its configuration's `planAdvice`, stated, never defaulted): whether the server's
+ * pg_plan_advice holds every generated statement's plan (`on`), or not (`off`).
+ */
+export type PlanAdvice = "off" | "on"
+
+/** One installation as every request carries it: its compile input's text, its history, the installer and the plan-advice switch. */
+export interface Installed {
+	readonly input: string
+	readonly history: HistoryText
+	readonly planAdvice: PlanAdvice
+	readonly installer: Installer
+}
+
+/**
+ * Who installs the project's databases (its configuration's `installer`, stated, never defaulted): a bootstrap
+ * superuser, as on a local or self-hosted PostgreSQL 19, or a managed service's administrator, which cannot revoke
+ * large-object writes from PUBLIC (PostgreSQL 19 accepts the REVOKE and changes nothing).
+ */
+export type Installer = "bootstrapSuperuser" | "managedAdministrator"
 
 /** A schema module's generated pair, one member so half a pair cannot be answered: `<m>.g.js` and `<m>.g.d.ts`. */
 export interface ModuleOutput {
@@ -738,6 +756,9 @@ export const readAnswer = (line: string): Read<Answer> => {
 	}
 }
 
+const installedMembers = (i: Installed): string =>
+	`"history":${historyText(i.history)},"input":${i.input},"installer":${jsonString(i.installer)},"planAdvice":${jsonString(i.planAdvice)}`
+
 const historyText = (h: HistoryText): string =>
 	h.kind === "fresh" ? `{"kind":"fresh"}` : `{"kind":"installed","snapshot":${h.snapshot}}`
 
@@ -763,17 +784,14 @@ export const requestLine = (request: Request): string => {
 	const body = ((): string => {
 		switch (request.kind) {
 			case "generate":
-				return `{"inputs":[${request.inputs.join(",")}],"kind":"generate"}`
+				return `{"installations":[${request.installations.map((i) => `{${installedMembers(i)}}`).join(",")}],"kind":"generate"}`
 			case "migrateNew":
 				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
-					.map(
-						(i) =>
-							`{"folder":${jsonString(i.folder)},"history":${historyText(i.history)},"input":${i.input}}`
-					)
+					.map((i) => `{"folder":${jsonString(i.folder)},${installedMembers(i.installed)}}`)
 					.join(",")}],"kind":"migrateNew"}`
 			case "plan":
 				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
-					.map((i) => `{"history":${historyText(i.history)},"input":${i.input}}`)
+					.map((i) => `{${installedMembers(i)}}`)
 					.join(",")}],"kind":"plan"}`
 		}
 	})()

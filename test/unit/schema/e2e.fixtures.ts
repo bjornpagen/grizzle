@@ -28,7 +28,17 @@ const requestText = (): string => {
 	const input = Option.getOrElse(Arr.head(described.inputs), () => assert.fail("one installation"))
 	const written = canonical(compileInputShape, input, "$")
 	return written.kind === "text"
-		? requestLine({ kind: "generate", inputs: [written.text] })
+		? requestLine({
+				kind: "generate",
+				installations: [
+					{
+						input: written.text,
+						history: { kind: "fresh" },
+						planAdvice: "off",
+						installer: "bootstrapSuperuser"
+					}
+				]
+			})
 		: assert.fail(written.refusal.message)
 }
 

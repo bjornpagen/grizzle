@@ -2,4 +2,8 @@
 
 import type * as g from "@bjornpagen/grizzle"
 
-export default { modules: ["wide.schema.ts"] } satisfies g.Config
+export default {
+	modules: ["wide.schema.ts"],
+	planAdvice: "off",
+	installer: "bootstrapSuperuser"
+} satisfies g.Config

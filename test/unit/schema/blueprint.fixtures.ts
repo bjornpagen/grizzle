@@ -95,7 +95,17 @@ export const committedReleaseRequestIsCurrent = Effect.gen(function* () {
 	const committed = yield* fileText(joinPath(repoRoot, releaseRequestPath))
 	assert.equal(
 		committed,
-		`${requestLine({ kind: "generate", inputs: [written.text] })}\n`,
+		`${requestLine({
+			kind: "generate",
+			installations: [
+				{
+					input: written.text,
+					history: { kind: "fresh" },
+					planAdvice: "off",
+					installer: "bootstrapSuperuser"
+				}
+			]
+		})}\n`,
 		`${releaseRequestPath} is the command line's request`
 	)
 })
