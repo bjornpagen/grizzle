@@ -14,6 +14,7 @@
 ||| its DDL is built: admitted, nothing would enforce it. So every admitted key holds over every row.
 module Grizzle.Check.Schema.Keys
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.List.Elem
 import Decidable.Equality
@@ -242,13 +243,13 @@ nativeIndexOf pk us side = case exactTarget (neToList pk) (neToList side) of
 ||| the key rule's node (the side's terms at `rule ++ [side, terms]`); `derivedKey` is the derived relation's own key's
 ||| attributes (Found), or Missing for a base relation.
 export
-declaredKey : (refinements : List RefinementDesc) -> (rule : JsonPath) -> (derivedKey : Lookup (NonEmpty String))
+declaredKey : (0 kl : KeyLimits) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (derivedKey : Lookup (NonEmpty String))
            -> ResolvedSide -> Verdict (NonEmpty SideColumn)
-declaredKey rs rule derivedKey side =
+declaredKey kl rs rule derivedKey side =
   let sideAt = rule ++ [AtKey "side"]
       termsAt = sideAt ++ [AtKey "terms"]
       names = map (.attribute) (neToList side.columns)
-      sizing = (keyCheck rs side.relation termsAt (neMap (\c => (c.attribute, Found c.type)) side.columns)).refusals
+      sizing = (keyCheck kl rs side.relation termsAt (neMap (\c => (c.attribute, Found c.type)) side.columns)).refusals
       rowsAndTerms = case (side.rows, side.terms) of
         (AllRows, AttributesOnly) => []
         (SelectedRows _, _) => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented "a key over selected rows (a partial unique index)")]

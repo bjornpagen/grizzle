@@ -19,6 +19,7 @@ import Grizzle.Desc.Decode
 import Grizzle.Check.Catalogue
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Are
+import Grizzle.Check.Schema.KeySize
 import Grizzle.Check.Codebook
 import Grizzle.Check.Installation
 import Grizzle.Desc.History
@@ -51,6 +52,16 @@ fittedUnderAssumption pg = areFit (axiomHolds pg AxAreCompileLimits) Eps
 failing "MkHolds"
   fittedUnassumed : AreFit
   fittedUnassumed = areFit MkHolds Eps
+
+-- Control: a probe index judged under the entry's btree limits.
+probeUnderAssumption : (0 pg : Pg19Assumed) -> Bool
+probeUnderAssumption pg = probeIndexFits (keyLimits pg) [] []
+
+-- bug B28 (control probeUnderAssumption): a key or probe index sized against PostgreSQL's btree limits without their
+-- axioms (KeySize read pgBtreeMaxItemBytes and pgIndexMaxKeys with no witness that PostgreSQL holds them).
+failing "MkHolds"
+  probeUnassumed : Bool
+  probeUnassumed = probeIndexFits (MkKeyLimits MkHolds MkHolds) [] []
 
 -- A column of another relation is another type.
 failing "Mismatch between: r1 and r2"

@@ -3,6 +3,7 @@
 ||| an enumeration subset inside its full enumeration, and an index probing a non-key target. Exits 1 on any failure.
 module CheckRun
 
+import Grizzle.PgAxiom
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
@@ -183,6 +184,7 @@ check what ok = do
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   b <- check "ReadingAttempt key text: two patterns, unbounded alone, bound 245 together" (case patternsBound attemptPatterns of
          PatternsAtMost n => n == 245
          _ => False)
@@ -198,8 +200,8 @@ main = do
           (typeWithin [] (TypeEnum partKind (SubsetSome (MkNonEmpty testKind []))) (TypeEnum partKind SubsetEvery))
   e2 <- check "a full enumeration not within a subset of it"
           (not (typeWithin [] (TypeEnum partKind SubsetEvery) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind [])))))
-  i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits [] [TypeText [pat "^.{1,255}$"] BytesUnbounded])
-  i2 <- check "no index can probe an unbounded text" (not (probeIndexFits [] [TypeText [] BytesUnbounded]))
+  i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits (keyLimits pg) [] [TypeText [pat "^.{1,255}$"] BytesUnbounded])
+  i2 <- check "no index can probe an unbounded text" (not (probeIndexFits (keyLimits pg) [] [TypeText [] BytesUnbounded]))
   sw <- traverse (\(what, ok) => check what ok) setWiseAlignChecks
   pb <- traverse (\(what, ok) => check what ok) publishedChecks
   el <- elabChecks

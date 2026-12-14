@@ -2191,7 +2191,7 @@ checkRelation h cx (MkLayered layer p r) =
           kp = p ++ [AtKey "definition", AtKey "key"]
           layerConstraints = filter (\c => c.lLayer == layer) cx.constraints
           typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type) (indexed as)
-          keyed = keyCheck rs rel kp
+          keyed = keyCheck (keyLimits cx.typeNames.assumed) rs rel kp
                     (neMap (\k => (k.text, case findFirst (\a => a.name.text == k.text) as of
                                              Found a => Found a.type
                                              Missing => Missing)) key)
@@ -2372,12 +2372,12 @@ ownKey r = case r.definition of
   DefinitionBase _ _ _ => Missing
 
 -- A declared key's check: its side, then Keys.
-checkKeyConstraint : List (Nat, SchemaDesc) -> List RefinementDesc -> QualName -> JsonPath -> SideDesc -> Outcome Decided
-checkKeyConstraint layers refs c p s =
+checkKeyConstraint : (0 kl : KeyLimits) -> List (Nat, SchemaDesc) -> List RefinementDesc -> QualName -> JsonPath -> SideDesc -> Outcome Decided
+checkKeyConstraint kl layers refs c p s =
   let rp = p ++ [AtKey "rule"] in
   case sideCheck layers c (rp ++ [AtKey "side"]) s of
     SideRefused rs => Refused rs
-    SideOk side => case declaredKey refs rp (ownKey side.desc) side of
+    SideOk side => case declaredKey kl refs rp (ownKey side.desc) side of
       Accepted cols => case side.terms of
         WithOverlap _ => case splitLast (neMap (.attribute) cols) of
           SplitAt eq p => Done (DOverlapKey side.relation.name eq p)
@@ -2434,11 +2434,11 @@ keyedOf ds rel = concatMap (\d => case d of
 -- is a key (Keys.targetKeyOf), or holds one where the UNIQUE on exactly its columns can be built (at most
 -- pgIndexMaxKeys columns, 54011 past them, whose btree entry fits), else checked at commit by probing an index leading
 -- with its target attributes; no key and no such index, refused GZ0401.
-nativeInclusion : List RefinementDesc -> List Decided -> JsonPath -> ResolvedSide -> ResolvedSide -> (aligned : List Refusal)
+nativeInclusion : (0 kl : KeyLimits) -> List RefinementDesc -> List Decided -> JsonPath -> ResolvedSide -> ResolvedSide -> (aligned : List Refusal)
                -> Outcome Decided
-nativeInclusion refs keyed rp f t aligned =
+nativeInclusion kl refs keyed rp f t aligned =
   let tts = map (.type) (neToList t.columns)
-      fits = probeIndexFits refs tts
+      fits = probeIndexFits kl refs tts
       unique = andB (cast (neLength t.columns) <= pgIndexMaxKeys) fits
       onKey = case targetKeyOf (neMap (.text) (definedKey t.desc)) (keyedOf keyed t.relation.name) (neMap (.attribute) t.columns) of
                 NoKey => False
@@ -2454,22 +2454,22 @@ nativeInclusion refs keyed rp f t aligned =
        (x :: xs) => Refused (MkNonEmpty x xs)
 
 -- Every constraint but a declared key, given every admitted declared key.
-checkConstraint : List (Nat, SchemaDesc) -> List RefinementDesc -> List Decided -> SchemaName -> JsonPath -> ConstraintDesc
+checkConstraint : (0 kl : KeyLimits) -> List (Nat, SchemaDesc) -> List RefinementDesc -> List Decided -> SchemaName -> JsonPath -> ConstraintDesc
                -> Outcome Decided
-checkConstraint layers refs keyed l p k =
+checkConstraint kl layers refs keyed l p k =
   let rp = p ++ [AtKey "rule"]
       refuse : List Refusal -> Outcome Decided
       refuse rs = case rs of { (x :: xs) => Refused (MkNonEmpty x xs); [] => ice (WasEmpty NoRefusal (SubjectNode p)) }
   in case k.rule of
-    RuleKey s => checkKeyConstraint layers refs (MkQualName l k.name.text) p s
+    RuleKey s => checkKeyConstraint kl layers refs (MkQualName l k.name.text) p s
     RuleInclusion f t => case (sideCheck layers (MkQualName l k.name.text) (rp ++ [AtKey "from"]) f,
                                sideCheck layers (MkQualName l k.name.text) (rp ++ [AtKey "to"]) t) of
       (SideOk fs, SideOk ts) =>
         let aligned = sidesAlignRefusals refs rp fs ts in
         if andB (andB (plainSide fs) (insertOnlyBase fs.desc)) (andB (plainSide ts) (insertOnlyBase ts.desc))
-          then nativeInclusion refs keyed rp fs ts aligned
+          then nativeInclusion kl refs keyed rp fs ts aligned
           else case aligned of
-            [] => case checkSetWise (MkDeclPath DeclConstraint (MkQualName l k.name.text)) refs rp fs ts of
+            [] => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l k.name.text)) refs rp fs ts of
               Accepted sw => Done (DSetWise fs.relation.name ts.relation.name sw)
               Declined rs => Refused rs
             rs => refuse rs
@@ -2527,17 +2527,17 @@ importSideRefusals layers p rule = concatMap one (ruleRelations rule)
 
 -- Every constraint, in declaration order: one over an imported relation refused at its sides, its declared keys first
 -- decided (Keys), then every other constraint given the admitted ones.
-checkConstraints : List (Nat, SchemaDesc) -> List RefinementDesc -> List (Layered ConstraintDesc) -> List (Outcome Decided)
-checkConstraints layers refs cs =
+checkConstraints : (0 kl : KeyLimits) -> List (Nat, SchemaDesc) -> List RefinementDesc -> List (Layered ConstraintDesc) -> List (Outcome Decided)
+checkConstraints kl layers refs cs =
   let firstPass = map (\c => case importSideRefusals layers c.lPath c.lDesc.rule of
                          (x :: xs) => Left (Refused (MkNonEmpty x xs))
                          [] => case c.lDesc.rule of
-                           RuleKey side => Left (checkKeyConstraint layers refs (MkQualName c.lLayer c.lDesc.name.text) c.lPath side)
+                           RuleKey side => Left (checkKeyConstraint kl layers refs (MkQualName c.lLayer c.lDesc.name.text) c.lPath side)
                            _ => Right c) cs
       keyed = concatMap (\x => case x of { Left (Done d) => [d]; _ => [] }) firstPass
   in map (\x => case x of
              Left o => o
-             Right c => checkConstraint layers refs keyed c.lLayer c.lPath c.lDesc) firstPass
+             Right c => checkConstraint kl layers refs keyed c.lLayer c.lPath c.lDesc) firstPass
 
 --------------------------------------------------------------------------------
 -- Assembly: the header, then the relations over it, then their keys, uniques and inclusions over the relations
@@ -2997,7 +2997,7 @@ checkSchema pg input =
       sums = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a sum type")) []))) lSums
       claims = map (claimsEntryOf sc) lClaims
       groups = map (lockGroupOf sc) lGroups
-      constraints = checkConstraints layers refs lCons
+      constraints = checkConstraints (keyLimits pg) layers refs lCons
       rootName = asUser d.root.text
       first = reverse idx.refusals ++ nameRefusals d layers
               ++ (case rootName of { Found _ => []; Missing => userNameAt [AtKey "root"] d.root.text })

@@ -51,6 +51,7 @@
 ||| (Check.Schema.Derived); its probes are then the violation query's delta over the definition, read inline.
 module Grizzle.Check.Schema.SetWise
 
+import Grizzle.PgAxiom
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -189,10 +190,10 @@ indexDemandOf : QualName -> NonEmpty Bits32 -> IndexDemand
 indexDemandOf rel ps = MkIndexDemand rel (positionSet ps)
 
 -- A side's demand: its columns lead an index, refused at the side where their btree entry cannot fit.
-demandOf : List RefinementDesc -> JsonPath -> (child : QualName) -> (parent : QualName) -> ResolvedSide
+demandOf : (0 kl : KeyLimits) -> List RefinementDesc -> JsonPath -> (child : QualName) -> (parent : QualName) -> ResolvedSide
         -> Verdict IndexDemand
-demandOf refs at c p s =
-  if probeIndexFits refs (map (.type) (neToList s.columns))
+demandOf kl refs at c p s =
+  if probeIndexFits kl refs (map (.type) (neToList s.columns))
     then Accepted (indexDemandOf s.relation (neMap (.position) s.columns))
     else declinedAt at (InclusionDependencyUnindexed c p)
 
@@ -261,9 +262,9 @@ parentLock p = case p.rows of
 ||| An inclusion dependency no native FOREIGN KEY checks unplanned, decided into its commit-time probes, or refused.
 ||| The child's demand is refused only where a probe makes it: where the parent may lose rows.
 export
-checkSetWise : (constraint : DeclPath) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (from : ResolvedSide)
+checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (from : ResolvedSide)
             -> (to : ResolvedSide) -> Verdict SetWiseInclusion
-checkSetWise k refs rule c p =
+checkSetWise kl k refs rule c p =
   case both (rowChange rule c.desc) (rowChange rule p.desc) of
     Declined (MkNonEmpty r _) => Declined (MkNonEmpty r [])
     Accepted (cc, pc) => case (c.terms, p.terms) of
@@ -277,10 +278,10 @@ checkSetWise k refs rule c p =
       (WithPredecessor _, WithPredecessor _) => predecessorAt "from"
       (AttributesOnly, WithPredecessor _) => predecessorAt "to"
       (AttributesOnly, AttributesOnly) =>
-        let parentDemand = demandOf refs (rule ++ [AtKey "to"]) c.relation p.relation p
+        let parentDemand = demandOf kl refs (rule ++ [AtKey "to"]) c.relation p.relation p
             childDemand = case pc of
               OnlyArrive => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
-              ArriveAndLeave => demandOf refs (rule ++ [AtKey "from"]) c.relation p.relation c
+              ArriveAndLeave => demandOf kl refs (rule ++ [AtKey "from"]) c.relation p.relation c
             filters = both (sideFilter (rule ++ [AtKey "from"]) c) (sideFilter (rule ++ [AtKey "to"]) p)
         in case both filters (both parentDemand childDemand) of
              Accepted ((cf, pf), (pd, cd)) =>

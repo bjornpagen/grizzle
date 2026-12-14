@@ -200,8 +200,8 @@ record KeyCheck where
 ||| A key of the relation, `at` its node: each column by name with its type, Missing when the relation holds no such
 ||| attribute; each column's refusals at `at ++ [AtIndex j]`.
 export
-keyCheck : List RefinementDesc -> QualName -> (at : JsonPath) -> NonEmpty (String, Lookup TypeDesc) -> KeyCheck
-keyCheck rs rel at key =
+keyCheck : (0 _ : KeyLimits) -> List RefinementDesc -> QualName -> (at : JsonPath) -> NonEmpty (String, Lookup TypeDesc) -> KeyCheck
+keyCheck _ rs rel at key =
   let found = indexed (neToList key)
       unknown = concatMap (\(j, k, l) => case l of
                   Found _ => []
@@ -235,14 +235,14 @@ keyCheck rs rel at key =
 
 ||| A key's refusals (keyCheck's).
 export
-keyRefusals : List RefinementDesc -> QualName -> (at : JsonPath) -> NonEmpty (String, Lookup TypeDesc) -> List Refusal
-keyRefusals rs rel at key = (keyCheck rs rel at key).refusals
+keyRefusals : (0 kl : KeyLimits) -> List RefinementDesc -> QualName -> (at : JsonPath) -> NonEmpty (String, Lookup TypeDesc) -> List Refusal
+keyRefusals kl rs rel at key = (keyCheck kl rs rel at key).refusals
 
 ||| Whether an index leading with the target's attributes can exist: their btree entry fits, so the inclusion is checked
 ||| by probing it (FK option 1).
 export
-probeIndexFits : List RefinementDesc -> List TypeDesc -> Bool
-probeIndexFits rs ts =
+probeIndexFits : (0 _ : KeyLimits) -> List RefinementDesc -> List TypeDesc -> Bool
+probeIndexFits _ rs ts =
   let datums = map (keyDatum rs) ts
       sized = concatMap (\d => case d of { Datum b a => [(b, a)]; _ => [] }) datums
   in andB (length sized == length datums) (entryBytes sized <= cast pgBtreeMaxItemBytes)

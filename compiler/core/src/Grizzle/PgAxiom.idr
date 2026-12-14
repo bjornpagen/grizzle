@@ -921,3 +921,20 @@ axiomTest AxCheckPerRow = Probed
         "SELECT a::text || ',' || b::text FROM t"
         (ValueText "1,3")
     ]))
+
+------------------------------------------------------------------------------
+-- Bundles of assumptions a check relies on together
+------------------------------------------------------------------------------
+
+||| What a btree key relies on: an entry of at most `pgBtreeMaxItemBytes` inserts (AxBtreeEntryLimit) and an index holds
+||| at most `pgIndexMaxKeys` columns (AxIndexMaxKeys). Erased: it costs nothing at run time.
+public export
+record KeyLimits where
+  constructor MkKeyLimits
+  0 entry : Holds AxBtreeEntryLimit
+  0 columns : Holds AxIndexMaxKeys
+
+||| The key limits, from the entry's token.
+export
+0 keyLimits : (0 _ : Pg19Assumed) -> KeyLimits
+keyLimits pg = MkKeyLimits (axiomHolds pg AxBtreeEntryLimit) (axiomHolds pg AxIndexMaxKeys)
