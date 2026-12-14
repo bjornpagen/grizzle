@@ -11,6 +11,8 @@ import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.SetWise
+import Grizzle.Check.Schema.Side
+import Grizzle.Check.Schema.TupleConstraint
 import Grizzle.Check.Program
 import Grizzle.Check.Access
 import Grizzle.Logical.Expr
@@ -1275,6 +1277,45 @@ buildRelation cat tuples computed positions (MkRelEntry h modes ks md def at) = 
       Found r => Done (MkRelationIR (relation h) h ks (Intensional r) at [])
       Missing => ice ("derived relation " ++ qualText (relation h) ++ " computes another heading")))
 
+||| Which rows of a relation of heading `h` an inclusion's side names: every one, or those its selection picks, the
+||| selection typed once as a TupleCheck over one row of `h` (a row-local Boolean term, its proof carried, as a tuple
+||| constraint's).
+public export
+data SideRowsIR : Heading -> Type where
+  EveryRowIR : SideRowsIR h
+  SelectedIR : TupleCheck h -> SideRowsIR h
+
+||| A set-wise inclusion's two sides as the IR holds them: each relation's heading and the rows of it the side names.
+public export
+record InclusionSidesIR where
+  constructor MkInclusionSidesIR
+  childHeading : Heading
+  childRows : SideRowsIR childHeading
+  parentHeading : Heading
+  parentRows : SideRowsIR parentHeading
+
+-- One side's rows: its admitted selection's conjuncts typed by Logical.Typing over one row of `h` at the selection's
+-- own node, each refusal at its leaf, the conjunction's RowLocal proof decided once.
+buildSideRows : Catalog -> DeclPath -> (h : Heading) -> SideFilter -> Outcome (SideRowsIR h)
+buildSideRows _ _ _ EveryRowOf = Done EveryRowIR
+buildSideRows cat c h (Filtered sel _) =
+  mapOutcome SelectedIR
+    (typeRowPredicate (catalogResolver cat) faults h c sel.at (neMap rowTerm sel.conjuncts))
+  where
+    faults : TermFaults
+    faults = MkTermFaults (\a => UnknownAttribute (relation h) a NoNearest) (TupleNotRowLocal c.declName)
+
+-- Every set-wise inclusion's typed sides, by its constraint's path: both sides typed, every refusal of either kept.
+buildInclusionSides : Catalog -> List SetWiseInclusion -> Outcome (TotalMap DeclPath InclusionSidesIR)
+buildInclusionSides cat incs = mapOutcome mapFromList (gatherAll one incs)
+  where
+    one : SetWiseInclusion -> Outcome (DeclPath, InclusionSidesIR)
+    one i = case (catalogRelation cat (qualText i.child), catalogRelation cat (qualText i.parent)) of
+      (Found ce, Found pe) =>
+        mapOutcome (\(cr, pr) => (i.path, MkInclusionSidesIR (entryHeading ce) cr (entryHeading pe) pr))
+          (both (buildSideRows cat i.path (entryHeading ce) i.childRows) (buildSideRows cat i.path (entryHeading pe) i.parentRows))
+      _ => ice ("a set-wise inclusion over a relation the catalogue lacks: " ++ i.path.declName.name)
+
 ------------------------------------------------------------------------------------------------------------------------
 -- The logical set
 ------------------------------------------------------------------------------------------------------------------------
@@ -1290,6 +1331,14 @@ record LogicalSet where
   ||| Each program's serving principals (those whose reads or updates name it), by the program's name.
   setPrincipals : TotalMap String (List DeclPath)
   setBindings : CheckedBindings
+  ||| Each set-wise inclusion's two sides, typed once, by its constraint's path (Check.Schema's setWiseInclusions).
+  setInclusionSides : TotalMap DeclPath InclusionSidesIR
+
+||| A set-wise inclusion's typed sides, by its constraint's path. Missing for a path of a set-wise inclusion is the
+||| pipeline's own bug: every one Check.Schema admitted is built here.
+export
+inclusionSides : LogicalSet -> DeclPath -> Lookup InclusionSidesIR
+inclusionSides s p = lookupMap p (setInclusionSides s)
 
 export
 relationsIR : LogicalSet -> List RelationIR
@@ -1408,7 +1457,8 @@ buildLogical cs _ ap cb =
       andThen (gatherAll (query cat nodes) (admittedQueries ap)) (\qs =>
         andThen (gatherAll (write cat order nodes) (admittedWrites ap)) (\ws =>
           andThen (gatherAll (\(layer, at, p) => buildPolicy cat layer at p) (policyNodes desc)) (\ps =>
-            Done (MkLogicalSet rels (map ReadLogical qs ++ map WriteLogical ws) ps (principalsOf desc) cb))))))
+            mapOutcome (MkLogicalSet rels (map ReadLogical qs ++ map WriteLogical ws) ps (principalsOf desc) cb)
+              (buildInclusionSides cat (setWiseInclusions cs)))))))
   where
     nodeOf : TotalMap String JsonPath -> String -> JsonPath
     nodeOf nodes k = lookupMapOr [] k nodes

@@ -17,6 +17,8 @@ import Grizzle.Logical.Build
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
+import Grizzle.Check.Program
+import Grizzle.Check.Access
 
 %default total
 
@@ -277,5 +279,38 @@ sideChecks = do
           (case checkSchema (describe []) of
              Done c => isNil (waitsFor (inclusionOrderOf c))
              _ => False)
+  s14 <- check "a set-wise inclusion's sides are typed once, by its path: the child's selection, every parent row"
+          (case logicalOf [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] of
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) of
+               Found sides => case (sides.childRows, sides.parentRows) of
+                 (SelectedIR _, EveryRowIR) => True
+                 _ => False
+               Missing => False
+             _ => False)
+  s15 <- check "negative control: a selection comparing an enumeration with a Boolean is refused at its conjunct, once checked"
+          (let cs = [inclusion (MkName "BadWhere" Refl) (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprLiteral (ValueBoolean True))]) (side parent [key] [])] in
+           case (checkSchema (describe cs), logicalOf cs) of
+             (Done _, Refused (MkNonEmpty q [])) => case q.at of
+               InDescription pth => pth == [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule", AtKey "from", AtKey "where", AtIndex 0]
+               _ => False
+             _ => False)
+  s16 <- check "a parent selection of two conjuncts is typed over the parent's heading, its child every row"
+          (case logicalOf [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind a])] of
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) of
+               Found sides => case (sides.childRows, sides.parentRows) of
+                 (EveryRowIR, SelectedIR _) => (relation sides.parentHeading).name == "Parent" && (relation sides.childHeading).name == "Child"
+                 _ => False
+               Missing => False
+             _ => False)
+  s17 <- check "both sides refused together: each side's typing refusal is kept"
+          (let bad = ExprCompare CompareEq (ExprField kind) (ExprLiteral (ValueBoolean True)) in
+           case logicalOf [inclusion (MkName "BothBad" Refl) (side child [pid] [bad]) (side parent [key] [isTrue flag, bad])] of
+             Refused rs => length (neToList rs) == 2
+             _ => False)
   ty <- traverse (\(what, ok) => check what ok) typingChecks
-  pure (all id ([s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13] ++ ty))
+  pure (all id ([s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17] ++ ty))
+  where
+    logicalOf : List ConstraintDesc -> Outcome LogicalSet
+    logicalOf cs = andThen (checkSchema (describe cs)) (\c =>
+                     andThen (checkPolicies c) (\cp => andThen (admitPrograms c) (\ap =>
+                       andThen (checkBindings cp ap) (\cb => buildLogical c cp ap cb))))
