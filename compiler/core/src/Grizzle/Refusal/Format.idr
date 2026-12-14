@@ -211,6 +211,7 @@ rowForeign ReadsForeignContext = "a term of another context (a refinement's valu
 rowForeign (CallsFunction f) = "the declared function " ++ quoted f
 rowForeign (ReadsRelation r) = "the rows of " ++ quoted r
 rowForeign (CallsStable f) = "the stable function " ++ quoted f
+rowForeign (ReadsComputed a) = "the computed attribute " ++ quoted a
 
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
@@ -292,6 +293,9 @@ formatRefusalKind (ConstraintCheckScans c program rels) =
     ++ " at no attribute of its changed rows; give them an index from the changed rows, or store the relation the check reads"
 formatRefusalKind (ConstraintCheckNotIncremental c program) =
   decl program ++ " cannot check " ++ qual c ++ " incrementally: its violation query has no delta in this program; restate the constraint"
+formatRefusalKind (ComputedNotRowLocal r a reads) =
+  "the computed attribute " ++ quoted a ++ " of " ++ qual r ++ " reads " ++ rowForeign reads
+    ++ ", which its row's stored attributes do not hold; a computed attribute is an immutable term over its own row's other attributes"
 formatRefusalKind (TupleNotRowLocal c reads) =
   "the tuple constraint " ++ qual c ++ " reads " ++ rowForeign reads
     ++ ", which its row does not hold; a tuple constraint is an immutable predicate over its own row's attributes"
