@@ -32,7 +32,7 @@ record FunctionSig where
 ||| order state), or a sum (each arm's tag and typed attributes), each with its declaring layer.
 public export
 data TypeEntry : Type where
-  RefinementType : SchemaName -> (identity : Bool) -> TypeEntry
+  RefinementType : SchemaName -> (identity : Bool) -> (base : ScalarTy) -> TypeEntry
   EnumType : SchemaName -> OrderState -> TypeEntry
   SumType : SchemaName -> List (String, List (String, ScalarTy)) -> TypeEntry
 
@@ -366,6 +366,7 @@ litRowOf [] [] = Done LitNil
 litRowOf (_ :: fs) (v :: vs) = mapOutcome (LitCons (literalOf v)) (litRowOf fs vs)
 litRowOf _ _ = ice "a constant row of another arity than its heading"
 
+
 -- A literal's type where nothing in its context gives one.
 export
 defaultTy : TypeResolver -> UntypedLit -> ScalarTy
@@ -449,6 +450,15 @@ argsAt [] [] = Done ArgNil
 argsAt (t :: ts) (a :: as) = andThen (termAt t a) (\x => mapOutcome (ArgCons x) (argsAt ts as))
 argsAt _ _ = ice "a function applied to the wrong number of arguments"
 
+||| A term at its refinement's base, when it is of a refinement type (FnAtBase); any other term as it is.
+export
+atBase : TypeResolver -> Term ctx -> Outcome (Term ctx)
+atBase r t@(Typed (MkAnyExpr (TyRefinement q) _)) = case r.typeEntry q.name of
+  Found (RefinementType _ _ b) => let f = FnAtBase q b in
+    mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [t])
+  _ => Done t
+atBase _ t = Done t
+
 export
 cmpOf : CompareOp -> CmpOp
 cmpOf CompareEq = CmpEq
@@ -485,7 +495,7 @@ eqIdentity _ (TySearch _) = False
 eqIdentity _ (TySum _) = False
 eqIdentity _ (TySet _) = False
 eqIdentity r (TyRefinement q) = case r.typeEntry (qualText q) of
-  Found (RefinementType _ identity) => identity
+  Found (RefinementType _ identity _) => identity
   _ => False
 eqIdentity _ _ = True
 
@@ -633,10 +643,19 @@ mutual
     OnRow _ => foreign env ReadsTransactionTime
     InProgram => Done (Typed (MkAnyExpr TyTimestamp ETransactionTime))
   inferRaw env ctx (ExprCompute Desc.Ast.FnShard args) = shardTerm (under env [AtKey "args"]) ctx args
+  -- A compute resolves at its arguments' own types; failing that, at their bases (each refinement-typed argument at
+  -- its refinement's base, FnAtBase), sound since a refinement only narrows its base. A function over the refinement
+  -- itself (greatest of two Moments is a Moment) keeps it.
   inferRaw env ctx (ExprCompute fn args) = andThen (inferList (under env [AtKey "args"]) 0 ctx args) (\ts =>
     case resolveCompute fn (argTypes (env.resolver) ts) of
-      Missing => refuse env (ComputeAtTypes (computeFnText fn) (map scalarTyKey (argTypes (env.resolver) ts)))
-      Found f => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) ts))
+      Found f => applied f ts
+      Missing => andThen (gatherAll (atBase (env.resolver)) ts) (\bs =>
+        case resolveCompute fn (argTypes (env.resolver) bs) of
+          Found f => applied f bs
+          Missing => refuse env (ComputeAtTypes (computeFnText fn) (map scalarTyKey (argTypes (env.resolver) ts)))))
+    where
+      applied : ScalarFn -> List (Term ctx) -> Outcome (Term ctx)
+      applied f xs = mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) xs)
   inferRaw env ctx (ExprCompare op l r) =
     andThen (both (inferRaw (under env [AtKey "left"]) ctx l) (inferRaw (under env [AtKey "right"]) ctx r)) (\(l', r') =>
       andThen (comparedAt env (cmpOf op) l' r') (\t => mapOutcome (Typed . MkAnyExpr TyBool) (compareAtTy (cmpOf op) t l' r')))

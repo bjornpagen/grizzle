@@ -1455,9 +1455,11 @@ checkResolver tn sums fns claims = MkTypeResolver scalar entry function claimFie
 
     entry : String -> Lookup TypeEntry
     entry n = case lookupKind DeclRefinement n tn.declared of
-      Found d => Found (RefinementType d.dLayer (case refinementNamed n tn.refinements of
-                                                   Found r => baseIdentity r.base
-                                                   Missing => False))
+      Found d => case refinementNamed n tn.refinements of
+        Found r => case scalar r.base of
+          Done b => Found (RefinementType d.dLayer (baseIdentity r.base) b)
+          _ => Missing
+        Missing => Missing
       Missing => case lookupKind DeclEnumeration n tn.declared of
         Found d => case indexList d.dSlot tn.enumerations of
           Found e => Found (EnumType d.dLayer (case e.lDesc.values of { ValuesOrdered _ => Ordered; ValuesUnordered _ => Unordered }))

@@ -317,6 +317,10 @@ mutual
     if scalarTyKey (n a) == scalarTyKey (n b)
       then soleArgKey n as acc
       else "a" :: tok (fnKey (FnCast (n a) (n b))) :: argsKey n as acc
+  keyParts n (EApply (FnAtBase q b) as) acc =
+    if scalarTyKey (n (TyRefinement q)) == scalarTyKey (n b)
+      then soleArgKey n as acc
+      else "a" :: tok (fnKey (FnAtBase q b)) :: argsKey n as acc
   keyParts n (EApply f as) acc = "a" :: tok (fnKey f) :: argsKey n as acc
   keyParts n (ECall nm t as) acc = "f" :: tok nm :: tyTok n t :: namedKey n as acc
   keyParts n (EAnd x xs) acc = "&" :: natTok (length xs) :: keyParts n x (listKey n xs acc)

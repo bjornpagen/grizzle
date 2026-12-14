@@ -147,6 +147,11 @@ shardHead : JsonPath
 shardHead = [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0,
              AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"]
 
+-- A derived relation Lowered projecting lowerAscii(slug), slug of the refinement Slug over text: lowerAscii takes a
+-- text, and a refinement only narrows its base, so it applies at the base.
+refinedTextFn : String
+refinedTextFn = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"queries\":[],\"refinements\":[{\"base\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"check\":{\"kind\":\"none\"},\"name\":\"Slug\"}],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"slug\",\"type\":{\"kind\":\"refinement\",\"name\":\"Slug\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"atom\":0,\"attribute\":\"slug\",\"kind\":\"attribute\"}],\"fn\":\"lowerAscii\",\"kind\":\"compute\"}},\"name\":\"low\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"low\",\"type\":{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}}],\"kind\":\"derived\"},\"key\":[\"id\",\"low\"],\"name\":\"Lowered\"}],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":4}"
+
 wholeCases : List (String, String, Lookup (JsonPath, String))
 wholeCases =
   [ ("a derived head's text literal at its heading's enumeration is that enumeration's handle", derivedEnumHead, Missing)
@@ -155,6 +160,7 @@ wholeCases =
               AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"], "no plusMillis takes (int4, int4)"))
   , ("a principal reading an enumeration is refused at that read", principalReadsEnum,
       Found ([AtKey "schemas", AtIndex 0, AtKey "principals", AtIndex 0, AtKey "reads", AtIndex 1], "no query is named `Mode`"))
+  , ("a text function over a refinement over text applies at the refinement's base", refinedTextFn, Missing)
   , ("shard over a typed int4 count is admitted, its count the function's own", shardTyped, Missing)
   , ("shard over a bare integer count is admitted", shardBare, Missing)
   , ("a shard count of 0 is refused at the count", shardZero, Found (shardHead ++ [AtKey "args", AtIndex 0], "not 0"))
