@@ -124,6 +124,10 @@ export default toolchain({
 		{
 			rule: "root-files",
 			files: [
+				"test/e2e/consumer/analytics-gate3/analytics-gate3-staff.schema.ts",
+				"test/e2e/consumer/analytics-gate3/grizzle.config.ts",
+				"test/e2e/consumer/analytics-gate3/main.ts",
+				"test/e2e/consumer/analytics-gate3/staff.config.ts",
 				"test/e2e/consumer/analytics-metis/grizzle.config.ts",
 				"test/e2e/consumer/analytics-metis/main.ts",
 				"test/e2e/consumer/analytics-metis/metis.schema.ts",

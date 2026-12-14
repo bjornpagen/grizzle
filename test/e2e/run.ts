@@ -37,6 +37,7 @@ import {
 } from "effect"
 import { analyticsPhases } from "#test/e2e/analytics.ts"
 import { blueprintPhases } from "#test/e2e/blueprint.ts"
+import { gate3Phases } from "#test/e2e/gate3.ts"
 import {
 	basePhases,
 	exec,
@@ -59,7 +60,8 @@ const phasesOf = (run: Run, target: string): ReadonlyArray<Phase> => [
 	...basePhases(run, target),
 	...shopPhases(run),
 	...blueprintPhases(run),
-	...analyticsPhases(run)
+	...analyticsPhases(run),
+	...gate3Phases(run)
 ]
 
 /**

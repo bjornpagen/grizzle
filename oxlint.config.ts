@@ -292,7 +292,9 @@ export default defineConfig(
 			"test/e2e/consumer/analytics-metis/metis.schema.ts",
 			"test/e2e/consumer/analytics-metis/grizzle.config.ts",
 			"test/e2e/consumer/analytics/*.schema.ts",
-			"test/e2e/consumer/analytics/*.config.ts"
+			"test/e2e/consumer/analytics/*.config.ts",
+			"test/e2e/consumer/analytics-gate3/*.config.ts",
+			"test/e2e/consumer/analytics-gate3/analytics-gate3-staff.schema.ts"
 		],
 		restrictedImports: { paths: [], patterns: [] },
 		restrictedGlobals: [],

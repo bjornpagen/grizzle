@@ -252,6 +252,11 @@
 		"test/e2e/consumer/analytics-metis/metis.schema.ts",
 		"test/e2e/consumer/analytics-metis/grizzle.config.ts",
 		"test/e2e/consumer/analytics/*.schema.ts",
-		"test/e2e/consumer/analytics/*.config.ts"
+		"test/e2e/consumer/analytics/*.config.ts",
+		// Until the config's `imports` (NEXT-TOOLS) and a sum value's constructor (NEXT-API) are on next, the GATE3
+		// consumer's configurations and its staff review module cannot type against next; test/e2e/gate3.ts holds them
+		// in their consumer, its reds naming those owners. Deleted when they land.
+		"test/e2e/consumer/analytics-gate3/*.config.ts",
+		"test/e2e/consumer/analytics-gate3/analytics-gate3-staff.schema.ts"
 	]
 }
