@@ -39,6 +39,7 @@ import {
 	type Levels,
 	type Load,
 	type Nest,
+	type NonEmpty,
 	type Page,
 	type BidirectionalFrom,
 	type PageCall,
@@ -827,14 +828,177 @@ interface ReadTree {
 	readonly tail: ReadonlyArray<Answer>
 }
 
+/** A root of a call's statements: its name (a snapshot's body's, or the read's own), its statement and its children. */
+interface Root<I> {
+	readonly name: string
+	readonly prepared: Prepared<I>
+	readonly children: ReadonlyArray<Child<I>>
+}
+
+/** Each root's rows with its children's, by the root's name, and the answers after the last statement. */
+interface Forest {
+	readonly levels: Levels
+	readonly tail: ReadonlyArray<Answer>
+}
+
+/** A statement as a round trip sent it: what it is for, and its answer, read once the round trip answered. */
+interface Sent<A> {
+	readonly of: A
+	readonly answer: Promise<Answer>
+}
+
 /**
- * Runs a read's statements as `who` in one READ ONLY transaction: in its first round trip `BEGIN`, the prologue and
- * the read's statement; then one round trip per depth of its children, each child of that depth bound to its parents'
+ * Runs a call's read statements as `who` in one READ ONLY transaction: in its first round trip `BEGIN`, the prologue
+ * (the first root's advice), the gate's statement where it has one and each root's statement (each later root's after
+ * its own advice); then one round trip per depth of the roots' children, each child of that depth bound to its parents'
  * rows (the depth before's) after its advice; the last round trip ends with the snapshot (`snapshot`), the counters
- * (`Measure`) and COMMIT (or ROLLBACK). A read of no children is that one pipeline; a read of children reads every
- * statement at one snapshot (REPEATABLE READ), so a child never reads rows its parents' snapshot did not hold. The
- * round trips are 1 + its depth, whatever the rows; each child's rows are grouped under its parents in O(rows).
+ * (`Measure`) and COMMIT (or ROLLBACK). A read of one root and no children is that one pipeline; a read of children or
+ * of several roots (a snapshot's bodies) reads every statement at one snapshot (REPEATABLE READ), so no statement reads
+ * rows another's snapshot did not hold. The round trips are 1 + its depth, whatever the rows; each child's rows are
+ * grouped under its parents in O(rows). Every answer is read from its own statement's promise.
  */
+const readForest = <I>(
+	session: Session,
+	who: Principal<string>,
+	roots: NonEmpty<Root<I>>,
+	gate: Gate,
+	input: I,
+	snapshot: boolean,
+	end: "Commit" | "Measure"
+): Effect.Effect<Forest, ReadError, Deadline> =>
+	Effect.gen(function* () {
+		const bound = yield* Effect.forEach(roots, (root) =>
+			Effect.map(encoded(root.prepared.encode(input)), (values) => ({ root, values }))
+		)
+		const [, prologue] = yield* Effect.zip(
+			factsOf(session),
+			prologueParams(session, who, roots[0].prepared.statement.advice)
+		)
+		yield* notPast
+		const depth = Arr.reduce(roots, 0, (d, r) => Math.max(d, depthOf(r.children)))
+		const last = end === "Commit" ? "COMMIT" : "ROLLBACK"
+		const ran = yield* leased(session, (lease) =>
+			Effect.gen(function* () {
+				const c = lease.connection
+				const closing = (): ReadonlyArray<Promise<Answer>> => [
+					...(snapshot ? [c.utility(currentSnapshot)] : []),
+					...(end === "Measure" ? [c.utility(tableCounters)] : []),
+					c.utility(last)
+				]
+				const round = (messages: ReadonlyArray<Promise<Answer>>) =>
+					Effect.flatMap(exchanged(session, c, messages), answered)
+				const answerOf = (m: Promise<Answer>) => Effect.promise(() => m)
+				const p = session.login.prologue
+				const begin = c.utility(
+					depth > 0 || snapshot || roots.length > 1 ? beginOf.snapshot : beginOf.read
+				)
+				const opened = c.statement(p.name, p.text, prologue)
+				const gated =
+					gate.tag === "Gated" ? [c.statement(gate.statement.name, gate.statement.text, [])] : []
+				const sentRoots = Arr.map(bound, ({ root, values }, k) => {
+					const s = root.prepared.statement
+					return {
+						advised: k === 0 ? [] : [c.statement("", childAdvice, [s.advice])],
+						sent: { of: root, answer: c.statement(s.name, s.text, values) } satisfies Sent<Root<I>>
+					}
+				})
+				let closed = depth === 0 ? closing() : []
+				yield* round([
+					begin,
+					opened,
+					...gated,
+					...Arr.flatMap(sentRoots, (x) => [...x.advised, x.sent.answer]),
+					...closed
+				])
+				if ((yield* answerOf(begin)).command !== "BEGIN") {
+					return yield* new NotAnswered({
+						ran: {
+							tag: "Failed",
+							failure: protocolViolation("BEGIN answered another command"),
+							at: 0
+						}
+					})
+				}
+				const filled = yield* Effect.forEach(sentRoots, ({ sent }) =>
+					Effect.map(answerOf(sent.answer), (a) => ({
+						root: sent.of,
+						filling: { rows: a.rows, kids: [] } satisfies Filling
+					}))
+				)
+				let pending: ReadonlyArray<Pending<I>> = Arr.flatMap(filled, ({ root, filling }) =>
+					Arr.map(root.children, (child, at) => ({ child, parent: filling, at }))
+				)
+				for (let d = 1; d <= depth; d++) {
+					const kids = yield* Effect.forEach(pending, (q) =>
+						Effect.map(
+							encoded(q.child.prepared.encode({ input, parents: q.parent.rows })),
+							(values): Sent<Pending<I>> & { readonly advised: Promise<Answer> } => {
+								const s = q.child.prepared.statement
+								return {
+									advised: c.statement("", childAdvice, [s.advice]),
+									of: q,
+									answer: c.statement(s.name, s.text, values)
+								}
+							}
+						)
+					)
+					closed = d === depth ? closing() : []
+					yield* round([...Arr.flatMap(kids, (x) => [x.advised, x.answer]), ...closed])
+					const next: Array<Pending<I>> = []
+					for (const { of: q, answer } of kids) {
+						const rows = (yield* answerOf(answer)).rows
+						const g = yield* decoded(() => kit.grouped(q.parent.rows.length, rows))
+						const level: Filling = { rows: g.rows, kids: [] }
+						q.parent.kids[q.at] = { starts: g.starts, level }
+						for (const [at, child] of q.child.children.entries()) {
+							next.push({ child, parent: level, at })
+						}
+					}
+					pending = next
+				}
+				const tail = yield* Effect.forEach(closed, answerOf)
+				if (
+					Arr.last(tail).pipe(
+						Option.map((a) => a.command),
+						Option.getOrElse(() => "")
+					) !== last
+				) {
+					return yield* new NotAnswered({
+						ran: {
+							tag: "Failed",
+							failure: protocolViolation(`${last} answered another command`),
+							at: 0
+						}
+					})
+				}
+				const levels: Levels = new Map(
+					Arr.map(filled, ({ root, filling }) => [root.name, filling] as const)
+				)
+				return { levels, tail }
+			})
+		).pipe(
+			Effect.map((forest): Ran | { readonly tag: "Forest"; readonly forest: Forest } => ({
+				tag: "Forest",
+				forest
+			})),
+			Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
+		)
+		switch (ran.tag) {
+			case "Forest":
+				return ran.forest
+			case "Answered":
+				return yield* Effect.die(wire.unreadable("a read's round trips answered no rows"))
+			case "Failed":
+				return yield* unclaimed(session, ran.failure)
+			case "Silent":
+				return yield* unavailable(
+					"deadline",
+					`${roots[0].prepared.statement.name} did not answer by the deadline`
+				)
+		}
+	})
+
+/** A read of one root (its own statement and its children) as readForest runs it: its rows and the tail. */
 const readTree = <I>(
 	session: Session,
 	who: Principal<string>,
@@ -847,117 +1011,18 @@ const readTree = <I>(
 	snapshot: boolean,
 	end: "Commit" | "Measure"
 ): Effect.Effect<ReadTree, ReadError, Deadline> =>
-	Effect.gen(function* () {
-		const params = yield* encoded(program.prepared.encode(input))
-		const [, prologue] = yield* Effect.zip(
-			factsOf(session),
-			prologueParams(session, who, program.prepared.statement.advice)
-		)
-		yield* notPast
-		const depth = depthOf(program.children)
-		const last = end === "Commit" ? "COMMIT" : "ROLLBACK"
-		const ran = yield* leased(session, (lease) =>
-			Effect.gen(function* () {
-				const c = lease.connection
-				const closing = (): ReadonlyArray<Promise<Answer>> => [
-					...(snapshot ? [c.utility(currentSnapshot)] : []),
-					...(end === "Measure" ? [c.utility(tableCounters)] : []),
-					c.utility(last)
-				]
-				const round = (messages: ReadonlyArray<Promise<Answer>>) =>
-					Effect.flatMap(exchanged(session, c, messages), answered)
-				const st = program.prepared.statement
-				const p = session.login.prologue
-				const gate = program.gate
-				const gated = gate.tag === "Gated" ? 1 : 0
-				const first = yield* round([
-					c.utility(depth > 0 || snapshot ? beginOf.snapshot : beginOf.read),
-					c.statement(p.name, p.text, prologue),
-					...(gate.tag === "Gated"
-						? [c.statement(gate.statement.name, gate.statement.text, [])]
-						: []),
-					c.statement(st.name, st.text, params),
-					...(depth === 0 ? closing() : [])
-				])
-				if (first.answers[0]?.command !== "BEGIN") {
-					return yield* new NotAnswered({
-						ran: {
-							tag: "Failed",
-							failure: protocolViolation("BEGIN answered another command"),
-							at: 0
-						}
-					})
-				}
-				const root: Filling = { rows: first.answers[2 + gated]?.rows ?? [], kids: [] }
-				let pending: ReadonlyArray<Pending<I>> = Arr.map(program.children, (child, at) => ({
-					child,
-					parent: root,
-					at
-				}))
-				let answers = first.answers
-				let after = 3 + gated
-				for (let d = 1; d <= depth; d++) {
-					const bound = yield* Effect.forEach(pending, (q) =>
-						Effect.map(
-							encoded(q.child.prepared.encode({ input, parents: q.parent.rows })),
-							(values) => ({ q, values })
-						)
-					)
-					const ranDepth = yield* round([
-						...Arr.flatMap(bound, ({ q, values }) => {
-							const s = q.child.prepared.statement
-							return [c.statement("", childAdvice, [s.advice]), c.statement(s.name, s.text, values)]
-						}),
-						...(d === depth ? closing() : [])
-					])
-					const next: Array<Pending<I>> = []
-					for (const [k, { q }] of bound.entries()) {
-						const g = yield* decoded(() =>
-							kit.grouped(q.parent.rows.length, ranDepth.answers[2 * k + 1]?.rows ?? [])
-						)
-						const level: Filling = { rows: g.rows, kids: [] }
-						q.parent.kids[q.at] = { starts: g.starts, level }
-						for (const [at, child] of q.child.children.entries()) {
-							next.push({ child, parent: level, at })
-						}
-					}
-					pending = next
-					answers = ranDepth.answers
-					after = 2 * bound.length
-				}
-				const tail = answers.slice(after)
-				if (tail[tail.length - 1]?.command !== last) {
-					return yield* new NotAnswered({
-						ran: {
-							tag: "Failed",
-							failure: protocolViolation(`${last} answered another command`),
-							at: 0
-						}
-					})
-				}
-				return { level: root, tail }
-			})
-		).pipe(
-			Effect.map((tree): Ran | { readonly tag: "Tree"; readonly tree: ReadTree } => ({
-				tag: "Tree",
-				tree
-			})),
-			Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
-		)
-		switch (ran.tag) {
-			case "Tree":
-				return ran.tree
-			case "Answered":
-				return yield* Effect.die(wire.unreadable("a read's round trips answered no rows"))
-			case "Failed":
-				return yield* unclaimed(session, ran.failure)
-			case "Silent":
-				return yield* unavailable(
-					"deadline",
-					`${program.prepared.statement.name} did not answer by the deadline`
-				)
-		}
-	})
+	Effect.map(
+		readForest(
+			session,
+			who,
+			[{ name: "", prepared: program.prepared, children: program.children }],
+			program.gate,
+			input,
+			snapshot,
+			end
+		),
+		(forest) => ({ level: kit.body(forest.levels, "", (level) => level), tail: forest.tail })
+	)
 
 /** A read's statements as role `role` runs them: its own, or a read of an import's statement for that role (no child). */
 const statementsAs = <I, O, R extends string>(
@@ -1024,18 +1089,12 @@ export const readMeasured = <I, O, R extends string>(
 ): Effect.Effect<ReadTree, ReadError, Deadline> =>
 	readTree(session, who, program, input, false, "Measure")
 
-/** A body as a snapshot's pipeline sent it: the body, and the answer of its statement. */
-interface SentBody {
-	readonly name: string
-	readonly answer: Promise<Answer>
-}
-
 /**
- * Runs a snapshot as `who`: one pipeline, one round trip, on one connection: `BEGIN ISOLATION LEVEL REPEATABLE READ
- * READ ONLY`, the prologue, then each body's statement after its own plan advice (a transaction-local `set_config`, as
- * a nested read's child's), then COMMIT. Every body reads the transaction's one snapshot, so a transaction committing
- * while the bodies run is seen by none of them (a read-only REPEATABLE READ transaction takes no serialization
- * failure); the call answers every body, by its name, or fails whole.
+ * Runs a snapshot as `who`: its bodies as one call's roots (readForest), in one READ ONLY REPEATABLE READ transaction on
+ * one connection: its first round trip `BEGIN`, the prologue and each body's statement after its own plan advice, then
+ * one round trip per depth of the bodies' children, then COMMIT. Every body reads the transaction's one snapshot, so a
+ * transaction committing while the bodies run is seen by none of them (a read-only REPEATABLE READ transaction takes
+ * no serialization failure); the call answers every body, by its name, or fails whole.
  */
 export const snapshot = <I, O, R extends string>(
 	program: Snapshot<I, O, R>,
@@ -1044,72 +1103,8 @@ export const snapshot = <I, O, R extends string>(
 ): Effect.Effect<O, ReadError, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
-		const bound = yield* Effect.forEach(program.bodies, (body) =>
-			Effect.map(encoded(body.prepared.encode(input)), (values) => ({ body, values }))
-		)
-		const [, prologue] = yield* Effect.zip(
-			factsOf(session),
-			prologueParams(session, who, program.bodies[0].prepared.statement.advice)
-		)
-		yield* notPast
-		const ran = yield* leased(session, (lease) =>
-			Effect.gen(function* () {
-				const c = lease.connection
-				const p = session.login.prologue
-				const begin = c.utility(beginOf.snapshot)
-				const opened = c.statement(p.name, p.text, prologue)
-				const pipelined = Arr.map(bound, ({ body, values }) => {
-					const s = body.prepared.statement
-					const advised = c.statement("", childAdvice, [s.advice])
-					return { advised, body: { name: body.name, answer: c.statement(s.name, s.text, values) } }
-				})
-				const commit = c.utility("COMMIT")
-				yield* exchanged(session, c, [
-					begin,
-					opened,
-					...Arr.flatMap(pipelined, (x) => [x.advised, x.body.answer]),
-					commit
-				]).pipe(Effect.flatMap(answered))
-				const ends = yield* Effect.promise(() => Promise.all([begin, commit]))
-				if (ends[0].command !== "BEGIN" || ends[1].command !== "COMMIT") {
-					return yield* new NotAnswered({
-						ran: {
-							tag: "Failed",
-							failure: protocolViolation("BEGIN or COMMIT answered another command"),
-							at: 0
-						}
-					})
-				}
-				const levels = yield* Effect.forEach(
-					Arr.map(pipelined, (x): SentBody => x.body),
-					(b) =>
-						Effect.map(
-							Effect.promise(() => b.answer),
-							(a): readonly [string, Level] => [b.name, { rows: a.rows, kids: [] }]
-						)
-				)
-				return new Map(levels)
-			})
-		).pipe(
-			Effect.map((levels): Ran | { readonly tag: "Levels"; readonly levels: Levels } => ({
-				tag: "Levels",
-				levels
-			})),
-			Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
-		)
-		switch (ran.tag) {
-			case "Levels":
-				return yield* decoded(() => program.decode(ran.levels))
-			case "Answered":
-				return yield* Effect.die(wire.unreadable("a snapshot's pipeline answered no bodies"))
-			case "Failed":
-				return yield* unclaimed(session, ran.failure)
-			case "Silent":
-				return yield* unavailable(
-					"deadline",
-					`snapshot ${program.name} did not answer by the deadline`
-				)
-		}
+		const forest = yield* readForest(session, who, program.bodies, ungated, input, false, "Commit")
+		return yield* decoded(() => program.decode(forest.levels))
 	})
 
 /** The edge at the first or last row of a page: the cursor of that row, or `End` for a page of none. */

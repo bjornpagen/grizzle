@@ -256,9 +256,10 @@ export const courseTree = Object.freeze({
 })
 
 /**
- * A snapshot of an organisation: its courses (Many) and its course count (One), both bodies in one READ ONLY
- * REPEATABLE READ transaction. `held` first waits for a shared hold of the advisory lock 7 (the snapshot test's
- * gate), so a test can commit a write while the snapshot is open between its prologue and its bodies.
+ * A snapshot of an organisation: its courses (Many), its course count (One) and its courses each with its units (a
+ * nested body), every body in one READ ONLY REPEATABLE READ transaction. `held` first waits for a shared hold of the
+ * advisory lock 7 (the snapshot test's gate), so a test can commit a write while the snapshot is open between its
+ * prologue and its bodies.
  */
 export const courseSnapshot = Object.freeze({
 	tag: "Snapshot",
@@ -277,7 +278,8 @@ export const courseSnapshot = Object.freeze({
 				}),
 				encode: (input) => encoded([input.org])
 			}),
-			cardinality: "Many"
+			cardinality: "Many",
+			children: Object.freeze([])
 		}),
 		Object.freeze({
 			name: "counted",
@@ -291,12 +293,53 @@ export const courseSnapshot = Object.freeze({
 				}),
 				encode: (input) => encoded([input.org])
 			}),
-			cardinality: "One"
+			cardinality: "One",
+			children: Object.freeze([])
+		}),
+		Object.freeze({
+			name: "tree",
+			prepared: Object.freeze({
+				statement: Object.freeze({
+					name: "s_coursesnapshot_tree",
+					text: 'SELECT g_0."id" FROM "qti"."Course" AS g_0 WHERE g_0."org" = $1::text ORDER BY g_0."id"',
+					advice: "",
+					params: ["text"],
+					columns: [{ name: "id", type: "text" }]
+				}),
+				encode: (input) => encoded([input.org])
+			}),
+			cardinality: "Many",
+			children: Object.freeze([
+				Object.freeze({
+					name: "units",
+					prepared: Object.freeze({
+						statement: Object.freeze({
+							name: "s_coursesnapshot_units",
+							text: 'SELECT p."#ordinal", g_1."id" FROM unnest($2::text[]) WITH ORDINALITY AS p("id", "#ordinal") JOIN "qti"."Unit" AS g_1 ON g_1."org" = $1::text AND g_1."course" = p."id" ORDER BY p."#ordinal", g_1."id"',
+							advice: "",
+							params: ["text", "text[]"],
+							columns: [
+								{ name: "#ordinal", type: "int8" },
+								{ name: "id", type: "text" }
+							]
+						}),
+						encode: (call) =>
+							kit.encode(4096, (c) => [
+								c.text(call.input.org, 64, ["org"]),
+								...c.parents(call.parents, [0])
+							])
+					}),
+					children: Object.freeze([])
+				})
+			])
 		})
 	]),
 	decode: (levels) => ({
-		held: kit.body(levels, "held").rows.map((r) => text(r[0])),
-		counted: kit.one(kit.body(levels, "counted").rows, (r) => ({ courses: text(r[0]) }))
+		held: kit.body(levels, "held", (l) => l.rows.map((r) => text(r[0]))),
+		counted: kit.body(levels, "counted", (l) => kit.one(l.rows, (r) => ({ courses: text(r[0]) }))),
+		tree: kit.body(levels, "tree", (l) =>
+			l.rows.map((r, n) => ({ id: text(r[0]), units: kit.many(l, 0, n, (r) => text(r[0])) }))
+		)
 	})
 })
 

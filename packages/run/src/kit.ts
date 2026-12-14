@@ -189,10 +189,15 @@ export const back = (backs: ReadonlyArray<ReadonlyArray<Cells>>, i: number): Rea
 		wire.unreadable(`a write answered ${backs.length} read-backs, none at ${i}`)
 	)
 
-/** The rows of a snapshot's body `name`, answered in the snapshot's pipeline; a body it did not answer is a defect. */
-export const body = (levels: Levels, name: string): Level =>
-	Option.getOrThrowWith(Option.fromNullishOr(levels.get(name)), () =>
-		wire.unreadable(`a snapshot answered no body ${name}`)
+/**
+ * The rows of a snapshot's body `name` (a read's own, by its empty name), answered in its call's pipeline, decoded by
+ * `decode`; a body the pipeline did not answer is a defect.
+ */
+export const body = <A>(levels: Levels, name: string, decode: (level: Level) => A): A =>
+	decode(
+		Option.getOrThrowWith(Option.fromNullishOr(levels.get(name)), () =>
+			wire.unreadable(`a call answered no body ${name}`)
+		)
 	)
 
 /**
@@ -689,11 +694,7 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 					[]
 				)
 			)
-			return literal(
-				wire.recordLiteral,
-				Arr.prepend(held, c.handle(value.tag, codes, [])),
-				[]
-			)
+			return literal(wire.recordLiteral, Arr.prepend(held, c.handle(value.tag, codes, [])), [])
 		},
 		columns: (rows, path, width, fields) => {
 			const cells = Arr.map(rows, (row, i) => fields(row, c, Arr.append(path, String(i))))

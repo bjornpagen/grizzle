@@ -40,7 +40,9 @@ export interface Statement {
  * What a read's or page's call runs after its prologue and before its own statements: nothing, or its gate statement,
  * which raises GZ004 (NotPermitted) when the caller's claims do not meet the read's gates, so its statements never run.
  */
-export type Gate = { readonly tag: "Ungated" } | { readonly tag: "Gated"; readonly statement: Statement }
+export type Gate =
+	| { readonly tag: "Ungated" }
+	| { readonly tag: "Gated"; readonly statement: Statement }
 
 /** The gate of a call that states none: a write's gates run inside its function. */
 export const ungated: Gate = { tag: "Ungated" }
@@ -204,11 +206,15 @@ export interface RoleRead<I, O, R extends string> {
 	readonly decode: (level: Level) => O
 }
 
-/** A snapshot's body: its field of the snapshot's output, its statement over the snapshot's input, its cardinality. */
+/**
+ * A snapshot's body: its field of the snapshot's output, its statement over the snapshot's input, its cardinality and its
+ * children (a nested read's, each run after its parents' rows in the snapshot's transaction).
+ */
 export interface Body<I> {
 	readonly name: string
 	readonly prepared: Prepared<I>
 	readonly cardinality: Cardinality
+	readonly children: ReadonlyArray<Child<I>>
 }
 
 /** A snapshot's answered bodies, each body's rows by its name. */

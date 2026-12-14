@@ -1,11 +1,12 @@
 /**
- * A snapshot on PostgreSQL 19, over the web fixture's courseSnapshot (an organisation's courses, Many, and its course
- * count, One): the runtime runs both bodies in one READ ONLY REPEATABLE READ transaction, so a course committed while
- * the snapshot is open (after its prologue, before its bodies run) is seen by neither body, and the call after it sees
- * it in both. The first body waits on a shared hold of the advisory lock 7, which the test holds exclusively until it
- * has committed its course, so the commit falls between the snapshot's start and its bodies' rows by construction.
+ * A snapshot on PostgreSQL 19, over the web fixture's courseSnapshot (an organisation's courses, Many, its course count,
+ * One, and its courses each with its units, a nested body): the runtime runs every body and child in one READ ONLY
+ * REPEATABLE READ transaction, so a course and a unit committed while the snapshot is open (after its prologue, before
+ * its bodies run) are seen by no body or child, and the call after it sees them in every one. The first body waits on a
+ * shared hold of the advisory lock 7, which the test holds exclusively until it has committed, so the commit falls
+ * between the snapshot's start and its bodies' rows by construction.
  *
- * @unit the runtime's snapshot (packages/run/src/run.ts snapshot, kit.body)
+ * @unit the runtime's snapshot (packages/run/src/run.ts snapshot over readForest, kit.body)
  * @scope one database of the test cluster, the web login's author
  */
 import { Deadline, NodeDb, principal, snapshot } from "@bjornpagen/grizzle-run"
@@ -33,7 +34,8 @@ const templateBudgetMillis = 30_000
 const installFile = new URL("../../../packages/run/test/fixtures/web.install.sql", import.meta.url)
 	.pathname
 
-const rowsSql = `INSERT INTO qti."Course" VALUES ('o_small', 'c_a', 'Algebra'), ('o_small', 'c_b', 'Biology');`
+const rowsSql = `INSERT INTO qti."Course" VALUES ('o_small', 'c_a', 'Algebra'), ('o_small', 'c_b', 'Biology');
+INSERT INTO qti."Unit" VALUES ('o_small', 'c_a', 'u_1', 'Lines');`
 
 const installed = Template.database({
 	declaredIn: import.meta,
@@ -117,20 +119,37 @@ export const aSnapshotsBodiesReadOneSnapshot = property.exhaust(
 								Effect.timeout(Duration.seconds(10))
 							)
 							yield* Effect.promise(() =>
-								writer.query(`INSERT INTO qti."Course" VALUES ('o_small', 'c_c', 'Chemistry')`)
+								writer.query(
+									`INSERT INTO qti."Course" VALUES ('o_small', 'c_c', 'Chemistry'); INSERT INTO qti."Unit" VALUES ('o_small', 'c_a', 'u_2', 'Planes')`
+								)
 							)
 							yield* Effect.promise(() => gate.query("SELECT pg_catalog.pg_advisory_unlock(7)"))
 							const during = yield* Fiber.join(open)
 							assert.deepEqual(
 								during,
-								{ held: ["c_a", "c_b"], counted: { courses: "2" } },
-								"both bodies read the snapshot the call opened: the course committed after it is in neither"
+								{
+									held: ["c_a", "c_b"],
+									counted: { courses: "2" },
+									tree: [
+										{ id: "c_a", units: ["u_1"] },
+										{ id: "c_b", units: [] }
+									]
+								},
+								"every body and every child reads the snapshot the call opened: the course and the unit committed after it are in none"
 							)
 							const after = yield* snapshot(courseSnapshot, { org: "o_small" }, who).pipe(within)
 							assert.deepEqual(
 								after,
-								{ held: ["c_a", "c_b", "c_c"], counted: { courses: "3" } },
-								"the next call's snapshot holds the committed course in both bodies"
+								{
+									held: ["c_a", "c_b", "c_c"],
+									counted: { courses: "3" },
+									tree: [
+										{ id: "c_a", units: ["u_1", "u_2"] },
+										{ id: "c_b", units: [] },
+										{ id: "c_c", units: [] }
+									]
+								},
+								"the next call's snapshot holds the committed course and unit in every body"
 							)
 						})
 						yield* scenario.pipe(Effect.orDie, Effect.provideContext(services))
@@ -145,8 +164,8 @@ export const aSnapshotsBodiesReadOneSnapshot = property.exhaust(
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
-				original: "const begin = c.utility(beginOf.snapshot)",
-				replacement: "const begin = c.utility(beginOf.read)",
+				original: "depth > 0 || snapshot || roots.length > 1 ? beginOf.snapshot : beginOf.read",
+				replacement: "beginOf.read",
 				why: "The bodies run READ COMMITTED: each body's statement takes its own snapshot and sees the course committed between them."
 			}
 		]
