@@ -677,21 +677,33 @@ export const formerFaults = (folder: FolderOf<VariableStatement>): ReadonlyArray
 		)
 	)
 
-/** The former roles a crossing moves: each move's `from` (roleMoveOf), what bindFormerRoles binds. */
-export const movedRoles = (target: CommittedTarget): ReadonlyArray<string> =>
-	Arr.dedupe(
-		Arr.flatMap(target.folders, (folder) =>
-			target.crossing.kind === "at" && placeOf(target.crossing, folder.ordinal) === "crossing"
-				? Arr.flatMap(folder.files, (file) =>
-						Arr.flatMap(file.statements, (statement) =>
-							Arr.flatMap(roleMoveOf(statement), ({ from }) =>
-								from.kind === "variable" && from.variable.kind === "role" ? [from.variable.name] : []
-							)
+/**
+ * The former roles a crossing's moves read the database's role space by (roleMoveOf), what bindFormerRoles binds: the
+ * `from` of each move that renames its role, whose name stands only where the crossing has not run; or, where every move
+ * keeps its role's name (a crossing that only moves the installation to another role space), every move's `from`. A
+ * move that keeps its name names a role that stands under the connection's space once the crossing ran, so binding by it
+ * beside a renamed one would read a partial holding of an installation the crossing already carried.
+ */
+export const movedRoles = (target: CommittedTarget): ReadonlyArray<string> => {
+	const moves = Arr.flatMap(target.folders, (folder) =>
+		target.crossing.kind === "at" && placeOf(target.crossing, folder.ordinal) === "crossing"
+			? Arr.flatMap(folder.files, (file) =>
+					Arr.flatMap(file.statements, (statement) =>
+						Arr.flatMap(roleMoveOf(statement), ({ from, to }) =>
+							from.kind === "variable" &&
+							from.variable.kind === "role" &&
+							to.kind === "variable" &&
+							to.variable.kind === "role"
+								? [{ from: from.variable.name, to: to.variable.name }]
+								: []
 						)
 					)
-				: []
-		)
+				)
+			: []
 	)
+	const renaming = Arr.filter(moves, (m) => m.from !== m.to)
+	return Arr.dedupe(Arr.map(Arr.isReadonlyArrayNonEmpty(renaming) ? renaming : moves, (m) => m.from))
+}
 
 /**
  * The statement `read` of a folder at `place` filled: a folder after the crossing under the connection's names; one

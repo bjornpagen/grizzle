@@ -249,6 +249,14 @@ const createdBy = (s: SqlStatement): { readonly object: CrossingObject; readonly
 const droppedBy = (
 	s: SqlStatement
 ): Dropped | undefined => {
+	if (s.kind === "dropRetiredTable") {
+		return {
+			object: "table",
+			ident: qualifiedIdent("table", s.table.schema, s.table.name),
+			name: `${s.table.schema}.${s.table.name}`,
+			bare: s.table.name
+		}
+	}
 	if (s.kind !== "drop") {
 		return undefined
 	}

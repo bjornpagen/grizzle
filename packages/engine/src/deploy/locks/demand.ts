@@ -1368,6 +1368,7 @@ const learn = (
 		case "createRole":
 		case "createSchema":
 		case "drop":
+		case "dropRetiredTable":
 		case "dropFunction":
 		case "dropIndex":
 		case "dropPolicy":
@@ -2779,6 +2780,9 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		case "dropPolicy":
 			locks.add([relation(s.table), ...deletedDatum("pg_policy")])
 			locks.dropped([target("policy", named(s.table), s.name)])
+			return
+		case "dropRetiredTable":
+			locks.dropTable(s.table)
 			return
 		case "drop":
 			switch (s.object) {

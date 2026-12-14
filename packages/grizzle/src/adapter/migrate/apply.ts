@@ -948,9 +948,11 @@ const formerOf = (formers: Formers, key: InstallationKey): FormerSpace =>
 /**
  * Each target's former roles bound on `session` (former-roles.ts bindFormerRoles) under the space `stated` adds to the
  * connection's: a target whose folders name none binds nothing; one whose former roles the database holds under exactly
- * one candidate is bound under it; one whose former roles it holds under none ran its crossing already, so they stay
- * unbound, and a plan that would run a folder naming them is refused (plan.ts planApply); any other fault, a partial or
- * an ambiguous holding, or a failed read, refuses the apply before any statement runs.
+ * one candidate is bound under it; one whose former roles it holds under none is bound under the connection's own space:
+ * either the history's folders that create them have not run (a fresh install through a history before keys, whose
+ * folders create them where the connection names them) or its crossing has run and moved them (every folder that
+ * names them is applied, never run again); any other fault, a partial or an ambiguous holding, or a failed read,
+ * refuses the apply before any statement runs.
  */
 const boundFormers = (
 	session: MigrationSession,
@@ -969,7 +971,8 @@ const boundFormers = (
 				]),
 				Effect.catchIf(
 					(e) => e.reason.fault.kind === "absent",
-					() => Effect.succeed([] as ReadonlyArray<readonly [InstallationKey, FormerSpace]>)
+					(): Effect.Effect<ReadonlyArray<readonly [InstallationKey, FormerSpace]>> =>
+						Effect.succeed([[target.key, { kind: "bound", space: session.installation.roles }]])
 				)
 			)
 		}),
@@ -3025,10 +3028,14 @@ const withBoundSession = <A, R extends MigrateReason>(
 > =>
 	Effect.gen(function* () {
 		const installation = connectionInstallation(input.connection)
-		yield* Effect.fromResult(checkTargets(input.targets, installation, noFormers))
+		const offline = yield* Effect.fromResult(checkTargets(input.targets, installation, noFormers))
 		const session = yield* openMigrationSession(input.connection)
 		const formers = yield* boundFormers(session, input.targets, input.formerRoles)
-		const checked = yield* Effect.fromResult(checkTargets(input.targets, installation, formers))
+		/** Bound nothing, the targets stand as checked offline: each is filled once. */
+		const checked =
+			formers.size === 0
+				? offline
+				: yield* Effect.fromResult(checkTargets(input.targets, installation, formers))
 		return yield* run(session, checked)
 	})
 

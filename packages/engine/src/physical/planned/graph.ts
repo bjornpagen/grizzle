@@ -1518,6 +1518,7 @@ class Indexed {
 			case "dropIndex":
 			case "dropPolicy":
 			case "drop":
+			case "dropRetiredTable":
 			case "dropFunction":
 			case "dropTrigger":
 			case "handOverFunction":

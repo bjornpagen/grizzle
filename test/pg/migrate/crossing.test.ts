@@ -75,6 +75,7 @@ import {
 	rowFunctionPinText,
 	storedGrantPin,
 	storedGrantPinText,
+	generatedRetiringJudgeLogs,
 	writtenAtCutover
 } from "#test/pg/migrate/crossing.fixtures.ts"
 import { letterKey } from "#test/pg/migrate/v1-adoption.fixtures.ts"
@@ -231,7 +232,12 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 
 							const after = yield* configured(crossed, "repinned")
 							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
-							yield* ran(repoRoot, after, "generate", "repinned")
+							yield* generatedRetiringJudgeLogs(
+								after,
+								crossed,
+								path === "a fresh installation through the crossing" ? "drafted only" : "migrated",
+								caFile
+							)
 							const repinnedManifest = yield* fs.readFileString(
 								`${after}/migrations/${crossed}/manifest.json`
 							)
@@ -387,7 +393,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 				},
 				{
 					file: "packages/grizzle/src/adapter/migrate/apply.ts",
-					original: "\t\t\t\t: firstLedgerPlace(root, first.folder.files)\n",
+					original: "\t\t\t\t: firstLedgerPlace(root, Arr.map(first.folder.files, stepFile))\n",
 					replacement: '\t\t\t\t: "internals"\n',
 					why: "A fresh installation records every folder in the internals schema: the cutover's folder creates its ledger in the root schema under its former name, so its first file's rows find no ledger (42P01) and migrate refuses at stage record."
 				},

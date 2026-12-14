@@ -1665,6 +1665,7 @@ class ScopeWalk {
 			case "renameConstraint":
 			case "dropIndex":
 			case "drop":
+			case "dropRetiredTable":
 			case "dropPolicy":
 			case "grantRole":
 			case "revokeRole":
@@ -1805,6 +1806,7 @@ const headOf = (subject: Walked): string => {
 		case "renameConstraint":
 		case "dropIndex":
 		case "drop":
+		case "dropRetiredTable":
 		case "dropPolicy":
 		case "grantRole":
 		case "revokeRole":

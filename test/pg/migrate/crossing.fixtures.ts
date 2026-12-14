@@ -15,13 +15,23 @@
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { assert } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Option, Predicate, Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Option,
+	Predicate,
+	Record as Rec,
+	String as Str
+} from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
+import { repoRoot } from "#test/support/files.ts"
 import { generatedDrafting } from "#test/support/install-migrate.ts"
 import { parsedKey } from "#test/support/kernel/key.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { crossing } from "#test/support/pg/cli/fixture.ts"
+import { treeBin } from "#test/support/pg/migrate/previous.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -420,3 +430,54 @@ export const plConstantNames = (manifest: string): ReadonlySet<string> =>
 /** Whether a committed manifest (`manifest`, its text) holds a crossed constant. */
 export const holdsCrossedConstant = (manifest: string): boolean =>
 	Arr.some(nodesOf(manifest), (node) => node["kind"] === "crossedConstant")
+
+/** The lead of a judge log's table, which a cutover's record holds in its root's schema and this grizzle no longer installs. */
+const judgeLogLead = "__judge_log_"
+
+/**
+ * The judge logs a cutover's committed manifest (`manifest`, its text) records: each `__judge_log_<digest>` table, its
+ * digest ten letters and digits, the form every name the cutover derived takes.
+ */
+export const judgeLogsOf = (manifest: string): ReadonlyArray<string> =>
+	Arr.dedupe(
+		Arr.map(
+			Arr.drop(Str.split(manifest, judgeLogLead), 1),
+			(rest) => `${judgeLogLead}${Str.slice(0, 10)(rest)}`
+		)
+	)
+
+/** Whether the cutover's installation stands in the database (migrated there) or was drafted only. */
+export type CutoverStands = "migrated" | "drafted only"
+
+/**
+ * `grizzle generate` of this tree over the workspace `ws` holding the cutover's committed history of the installation
+ * `key`, retiring each judge log the cutover's record holds as the crossing's refusal says (CrossingRecreates,
+ * `retired`): emptied at the old pin where the installation stands (`stands`), then its drop declared, `--drop
+ * !<key>_<root>.<table>` (the root's schema under the key), so the crossing drops a table it holds no rows of. It
+ * succeeds; its output on a failure.
+ */
+export const generatedRetiringJudgeLogs = (
+	ws: string,
+	key: string,
+	stands: CutoverStands,
+	caFile: string
+) =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const fs = yield* FileSystem.FileSystem
+		const manifest = yield* fs.readFileString(`${ws}/migrations/${key}/manifest.json`)
+		const logs = judgeLogsOf(manifest)
+		assert.ok(Arr.isReadonlyArrayNonEmpty(logs), `the cutover's record holds a judge log: ${key}`)
+		if (stands === "migrated") {
+			for (const log of logs) {
+				yield* substrate.admin.query(`DELETE FROM ${quoteIdent(key)}.${quoteIdent(log)}`, [])
+			}
+		}
+		const drops = Arr.flatMap(logs, (log) => ["--drop", `!${key}_${key}.${log}`])
+		const r = yield* treeBin(repoRoot, ws, ["generate", ...drops], caFile)
+		assert.equal(
+			r.status,
+			0,
+			`repinned: grizzle generate ${Arr.join(drops, " ")}: ${r.stderr}${r.stdout}`
+		)
+	})

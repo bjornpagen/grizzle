@@ -178,6 +178,12 @@ export const sqlstates = {
 	 */
 	grizzleOldColourSessions: brand("55Z06"),
 	/**
+	 * grizzle's own, of class 55, which a retired table's declared drop raises (sql/catalog.ts retiredDropBlock): the table
+	 * still holds rows, which no drop may lose. Its DETAIL the row count; the migration run again once the table is
+	 * emptied at the old pin passes.
+	 */
+	grizzleRetiredRows: brand("55Z07"),
+	/**
 	 * grizzle's own, of class 28 (invalid authorization specification), which the claims entry raises
 	 * (physical/ddl/session.ts): no seal of the installation's sealed the session, or the key is not its secret, so
 	 * whoever states the claims is not who sealed the session.

@@ -13,6 +13,7 @@ import { jsonText } from "#compiler/core/trusted.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
+import { cutoverSchemaOf } from "#test/pg/migrate/crossing.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { generatedDrafting } from "#test/support/install-migrate.ts"
 import { parsedKey } from "#test/support/kernel/key.ts"
@@ -78,11 +79,14 @@ type RecheckPlan = Effect.Success<ReturnType<typeof recheckPlanOf>>
 /** The family's relations, by their declared names. */
 type FamilyRelation = "Parent" | "Child"
 
-/** `relation`'s table in `plan`, printed, and its column of each field, quoted. */
-export const tableIn = (plan: RecheckPlan, relation: FamilyRelation) => {
+/**
+ * `relation`'s table in `plan`, the installation of `key`, printed as the cutover's folders name it, in its level's
+ * schema as the cutover named it (crossing.fixtures.ts cutoverSchemaOf), and its column of each field, quoted.
+ */
+export const tableIn = (plan: RecheckPlan, key: string, relation: FamilyRelation) => {
 	const table = defined(plan.tables[relation], `the plan's table of ${relation}`)
 	return {
-		name: `${quoteIdent(table.name.schema)}.${quoteIdent(table.name.name)}`,
+		name: `${quoteIdent(cutoverSchemaOf(key, table.name.schema))}.${quoteIdent(table.name.name)}`,
 		column: (field: string) =>
 			quoteIdent(
 				defined(

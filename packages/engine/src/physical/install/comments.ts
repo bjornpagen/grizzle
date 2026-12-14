@@ -182,6 +182,7 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 		case "dropPolicy":
 		case "alterRowType":
 		case "drop":
+		case "dropRetiredTable":
 		case "dropFunction":
 		case "dropTrigger":
 		case "handOverFunction":

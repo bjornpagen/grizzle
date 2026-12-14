@@ -2262,6 +2262,7 @@ class StatementAuditor {
 			case "createStoredTable":
 			case "storedTableShape":
 			case "drop":
+			case "dropRetiredTable":
 			case "createView":
 			case "createPolicy":
 			case "dropPolicy":
@@ -2558,6 +2559,9 @@ class StatementAuditor {
 			case "storedTableShape":
 				this.objectName(statement.name, "table", "name")
 				this.storedColumns(statement.columns)
+				return
+			case "dropRetiredTable":
+				this.objectName(statement.table, "table", "table")
 				return
 			case "drop":
 				if (statement.object === "ROLE") {
@@ -3995,6 +3999,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "createStoredTable":
 		case "storedTableShape":
 		case "drop":
+		case "dropRetiredTable":
 		case "createView":
 		case "createPolicy":
 		case "dropPolicy":
