@@ -1558,16 +1558,16 @@ record LoadInsert {0 r : Roster} (h : Heading r) where
   inclusions : List (LoadFk r)
 
 ||| A load's change as Lower.LoadLaws judges it: an insert refusing a key conflict, unguarded, of one match region over
-||| its relation input's rows alone, into a relation no family appends to, holding no key beside its primary key (a
-||| UNIQUE, a key WITHOUT OVERLAPS: their per-call refusal is PostgreSQL's own) and no set-wise inclusion out. Any other
+||| its relation input's rows alone, into a relation no family appends to, holding no key WITHOUT OVERLAPS and no
+||| set-wise inclusion out. Any other
 ||| change of a load is refused NotImplemented (LoadWrite) at the program's node, never judged otherwise.
 export
 loadInsertOf : (cs : CheckedSchema) -> JsonPath -> Nat -> Change (rosterOf (envOf cs)) -> Outcome (h ** LoadInsert {r = rosterOf (envOf cs)} h)
 loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
   (InsertOp RefuseConflict, [], Join _ atoms@(AtomsSnoc AtomsNil (AtomRows (RowsOfParam p) h)) sel proj _ _) =>
     let through = throughHead atoms proj in
-    andThen (relationAt cs (relRefName c.target)) $ \rg => case (sequenceOf cs rg, relationUniques cs rg, overlapKeys cs rg) of
-      (Missing, [], []) =>
+    andThen (relationAt cs (relRefName c.target)) $ \rg => case (sequenceOf cs rg, overlapKeys cs rg) of
+      (Missing, []) =>
         andThen (insertRow cs rg c.inputHeading c.targetHeading c.assignment through) $ \found => case found of
           Missing => refuseAt at (NotImplemented LoadWrite)
           Found row =>
