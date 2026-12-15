@@ -102,21 +102,19 @@ contractText (Left e) = e
 -- The bundle's one contract's barrier views, as text: each view's schema and name.
 viewsText : Either String BundleCheck -> String
 viewsText (Right (Bundled b)) = case bundleContracts b of
-  [k] => case barrierViews k of
-    Right vs => joinBy "," (map (\(_ ** v) => identText (barrierViewName v).schema ++ "." ++ identText (barrierViewName v).name) vs)
-    Left ice => renderDoc (iceDoc ice)
+  [k] => joinBy "," (map (\(_ ** v) => identText (barrierViewName v).schema ++ "." ++ identText (barrierViewName v).name) (barrierViews k))
   _ => "not one contract"
 viewsText _ = "not bundled"
 
 -- The barrier views of an import, minted by the checker's contract alone.
-offeredViews : (imp : ImportContract) -> Either Ice (List (u ** BarrierViewRef u imp))
+offeredViews : (imp : ImportContract) -> List (u ** BarrierViewRef u imp)
 offeredViews = barrierViews
 
 -- The publisher has an extra column before the key. Reading Zone(title) must demand title at position zero.
 narrowRead : Either String BundleCheck -> Bool
 narrowRead (Right (Bundled b)) = case bundleContracts b of
   [k] => case barrierViews k of
-    Right [(u ** v)] =>
+    [(u ** v)] =>
       let Reads owner p = barrierRead k u v in
       owner == contractPublisher k && publishedTo p == (contractConsumer k, u) &&
       publishedName p == contractPublication k && publishedDefinition p == contractDefinition k &&
@@ -282,7 +280,7 @@ bundleChecks = do
         [ ("an import of a publication offered to its principal is one contract, keyed by the publication's key",
             contractText ((bundle pg) [publisher "Web", web]) == "Web Web.Zone <- Qti Qti.items to visitor by id")
         , ("an import's barrier views are one per principal it is offered to, in the consumer's imports schema",
-            viewsText ((bundle pg) [publisher "Web", web]) == "__grizzle__Web__imports.visitor__Zone")
+            isPrefixOf "__grizzle__Web__imports.pb__" (viewsText ((bundle pg) [publisher "Web", web])) && not (isInfixOf "," (viewsText ((bundle pg) [publisher "Web", web]))))
         , ("a publisher cannot create an import for a principal the consumer does not declare",
             refusedOnce ((bundle pg) [replaceFirst "\"visitor\"" "\"auditor\"" (publisher "Web"), web])
                         "Web" (zoneAt [AtKey "definition", AtKey "source", AtKey "publication"]) "GZ0105")

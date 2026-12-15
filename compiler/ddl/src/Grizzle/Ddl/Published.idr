@@ -127,12 +127,12 @@ sourceOf root s derived p =
 
 -- One import's offer and barrier views: its import role's USAGE and SELECT on the imported columns of its publisher's
 -- source view (the reach every barrier view's creation reads through), and one barrier view per principal it is
--- offered to, each read by that principal's read role alone. Each view's body reads the source view aliased by the
+-- offered to, named by its read edge (Check.Published.readViewName: never the import's local name), each read by that principal's read role alone. Each view's body reads the source view aliased by the
 -- barrier view's own name, so the subplan PostgreSQL plans the publisher's relation in is named by it (Plan.Project
 -- advises that scan as g__0 there).
 bindingsOf : ImportContract -> Outcome (List (DbObject ev))
 bindingsOf k =
-  andThen (either Internal Done (barrierViews k)) (\views =>
+  let views = barrierViews k in
   andThen (admitted (NameOf (contractPublication k))) (\pub =>
   andThen (traverseO (admitted . AttributeOf (contractRelation k)) (contractHeading k)) (\cols =>
   case cols of
@@ -146,7 +146,7 @@ bindingsOf k =
             ++ concatMap (\(u ** v) =>
                  DbView (MkViewObj (barrierViewName v) ConsumerBarrierView (ImporterOwns owner offer) (projecting (barrierViewName v).name source columns))
                  :: granted (reading (barrierViewName v) columns (principalRole (principalRead (contractConsumer k) u))))
-               views))))
+               views)))
 
 ||| An installation's cross-installation objects: its publications' source views (with its publisher role and published
 ||| schema), and for the bundle's contracts it consumes (`contracts`, every contract of the bundle; this installation's

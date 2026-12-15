@@ -1983,9 +1983,7 @@ mutual
                         (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
                       Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
       one : ImportContract -> Outcome (QualName, ImportBarriers)
-      one k = case barrierViews k of
-        Left ice => Internal ice
-        Right vs =>
+      one k = let vs = barrierViews k in
           mapOutcome (\plan => (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
                     (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)) plan)) (planOf k)
 
