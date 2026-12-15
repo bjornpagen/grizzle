@@ -752,12 +752,17 @@ plains : {s : CheckedSchema} -> (Env s) -> (out : List (Heading (rosterOf (envOf
 plains env out cs = gatherAll (plainPredicate env out) cs
 
 projFrom : (fs : List (Attribute r)) -> List (AttrName, AnyExpr {r} ctx) -> Outcome (Proj ctx fs)
-projFrom [] _ = Done ProjNil
-projFrom (f :: fs) named = case filter (\(n, _) => n == attributeName f) named of
-  ((_, a) :: _) => case asTyped (attributeTy f) a of
-    IsTyped e => mapOutcome (ProjCons e) (projFrom fs named)
-    NotTyped t => ice (Mistyping (TermType (icedTy (attributeTy f)) (icedTy t)))
-  [] => ice (Missed (LookupMember MTerm WholeInstallation))
+projFrom fs named = projFromTable fs (foldl (\m, (n, a) => insertWithMap (\_, old => old) n a m) emptyMap named)
+  where
+    -- Each attribute's term read off the table of the named terms, built once (the first term a name names): a lookup,
+    -- O(log n), never a filter of every named term per attribute.
+    projFromTable : (gs : List (Attribute r)) -> TotalMap AttrName (AnyExpr {r} ctx) -> Outcome (Proj ctx gs)
+    projFromTable [] _ = Done ProjNil
+    projFromTable (g :: gs) table = case lookupMap (attributeName g) table of
+      Found a => case asTyped (attributeTy g) a of
+        IsTyped e => mapOutcome (ProjCons e) (projFromTable gs table)
+        NotTyped t => ice (Mistyping (TermType (icedTy (attributeTy g)) (icedTy t)))
+      Missing => ice (Missed (LookupMember MTerm WholeInstallation))
 
 aggOf : AggregateFn -> AggFn
 aggOf AggregateSum = AggSum
@@ -2762,23 +2767,24 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
 ||| The gated derived relations reachable from `decls` (each, and every relation a derived one's body reads,
 ||| transitively): each once, with its gates (Desc's) and its `definition` node.
 gatedFrom : (c : CheckedSchema) -> List (Decl (envOf c) KRelation) -> List (JsonPath, List ExprDesc)
-gatedFrom c decls = go (declarationCount (envOf c) KRelation) [] decls
+gatedFrom c decls = go (declarationCount (envOf c) KRelation) emptyMap decls
   where
-    seen : List (Decl (envOf c) KRelation) -> Decl (envOf c) KRelation -> Bool
-    seen vs d = any (\v => case decEqDecl v d of { Yes _ => True; No _ => False }) vs
+    -- A relation's slot number, the visited set's key: one lookup a visit, O(log R), never a scan of the visited ones.
+    slotNumber : Decl (envOf c) KRelation -> Nat
+    slotNumber (MkDecl (MkSlot i)) = finToNat i
     reads : Decl (envOf c) KRelation -> List (Decl (envOf c) KRelation)
     reads d = concatMap (\b => case b of { ReadsRelationOf r => [r]; _ => [] }) (derivedReadsOf c d)
     -- fuel: the schema's relation count, since each relation is visited once
-    go : Nat -> List (Decl (envOf c) KRelation) -> List (Decl (envOf c) KRelation) -> List (JsonPath, List ExprDesc)
+    go : Nat -> TotalMap Nat () -> List (Decl (envOf c) KRelation) -> List (JsonPath, List ExprDesc)
     go Z _ _ = []
     go _ _ [] = []
-    go (S k) vs (d :: ds) =
-      if seen vs d then go (S k) vs ds
-      else case definition c d of
+    go (S k) vs (d :: ds) = case lookupMap (slotNumber d) vs of
+      Found () => go (S k) vs ds
+      Missing => case definition c d of
         DerivedBody dr =>
           (case dr.gates of { [] => []; gs@(_ :: _) => [(declAt (envOf c) d ++ [AtKey "definition"], gs)] })
-            ++ go k (d :: vs) (reads d ++ ds)
-        _ => go k (d :: vs) ds
+            ++ go k (insertMap (slotNumber d) () vs) (reads d ++ ds)
+        _ => go k (insertMap (slotNumber d) () vs) ds
 
 -- Every source a relational expression's rules read, at any depth (atoms and tests).
 exprSources : RelationExprDesc -> List SourceDesc
