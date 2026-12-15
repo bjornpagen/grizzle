@@ -512,20 +512,26 @@ isKeyEdge rg e =
     one b = andB (isConstantBound b) (b.factor <= 1)
 
 ||| The clusters of a wide region, ordered by their least relations: each semijoin's and antijoin's inner side kept
-||| whole, then key edges, then the other inner edges, each merging the clusters it touches while they fit; if no edge
-||| merges (a disconnected region), the first `cap` relations are merged, so every round shrinks the region.
+||| whole, then key edges, then the other inner edges, each merging the clusters it touches while they fit, and only
+||| while the region is still wider than `cap` clusters: a relation the parent can hold as itself stays one, so no fence
+||| is laid that the width does not need (a fenced join is one more pass over its rows, a CTE written and read). If no
+||| edge merges (a disconnected region), the first `cap` relations are merged, so every round shrinks the region.
 clusters : {n : Nat} -> Nat -> JoinRegion {r} ip fv n -> List (Cluster n)
 clusters cap rg =
   let es = rg.edges
       start = map Alone (everyRel n)
-      sides = foldl (\cs, e => if e.kind == JoinInner then cs else mergeTouching cap e.right cs) start es
-      keyed = foldl (\cs, e => mergeTouching cap (union e.left e.right) cs) sides (filter (isKeyEdge rg) es)
-      joined = foldl (\cs, e => if e.kind == JoinInner then mergeTouching cap (union e.left e.right) cs else cs)
+      sides = foldl (\cs, e => if e.kind == JoinInner then cs else narrow e.right cs) start es
+      keyed = foldl (\cs, e => narrow (union e.left e.right) cs) sides (filter (isKeyEdge rg) es)
+      joined = foldl (\cs, e => if e.kind == JoinInner then narrow (union e.left e.right) cs else cs)
                      keyed es
       -- Disjoint clusters order by their least members exactly as by their member lists.
       ordered = sortBy (\a, b => compare (members (clusterSet a)) (members (clusterSet b))) joined
    in if length ordered < n then ordered
       else Together (fromMembers (take cap (everyRel n))) :: map Alone (drop cap (everyRel n))
+  where
+    -- the clusters `touch` meets merged, while the region is wider than the cap
+    narrow : RelSet n -> List (Cluster n) -> List (Cluster n)
+    narrow touch cs = if length cs <= cap then cs else mergeTouching cap touch cs
 
 ||| The position of the first element satisfying `p`.
 findFin : (a -> Bool) -> Vect m a -> Lookup (Fin m)
