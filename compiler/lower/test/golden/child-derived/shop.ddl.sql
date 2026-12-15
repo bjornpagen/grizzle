@@ -109,8 +109,6 @@ CREATE TABLE "Shop"."Review" ("at" timestamptz CONSTRAINT "at__not_null" NOT NUL
 CREATE TABLE "Shop"."Product" ("name" text CONSTRAINT "name__not_null" NOT NULL, "sku" text CONSTRAINT "sku__not_null" NOT NULL, CONSTRAINT "Product__pkey" PRIMARY KEY ("sku"), CONSTRAINT "name__bytes__check" CHECK (pg_catalog.octet_length("name") <= 120), CONSTRAINT "name__nfc__check" CHECK ("name" IS NFC NORMALIZED), CONSTRAINT "sku__bytes__check" CHECK (pg_catalog.octet_length("sku") <= 32), CONSTRAINT "sku__nfc__check" CHECK ("sku" IS NFC NORMALIZED)) USING heap;
 ALTER TABLE "Shop"."Product" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Shop"."Review" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
-GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
 GRANT SELECT ("name") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 GRANT SELECT ("sku") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 CREATE POLICY "clerk__select__policy" ON "Shop"."Product" AS PERMISSIVE FOR SELECT TO "r__Shop__clerk" USING (true);
@@ -136,6 +134,8 @@ GRANT INSERT ("body") ON TABLE "Shop"."Review" TO "w__Shop__clerk";
 GRANT INSERT ("productName") ON TABLE "Shop"."Review" TO "w__Shop__clerk";
 GRANT INSERT ("sku") ON TABLE "Shop"."Review" TO "w__Shop__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shop"."Review" AS PERMISSIVE FOR INSERT TO "w__Shop__clerk" WITH CHECK (true);
+GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
+GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";

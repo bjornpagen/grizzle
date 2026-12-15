@@ -110,7 +110,6 @@ CREATE TABLE "Shop"."Product" ("featured" bool CONSTRAINT "featured__not_null" N
 CREATE UNIQUE INDEX "Product__featuredName__key" ON "Shop"."Product" USING btree ("name") WHERE "featured" = true;
 ALTER TABLE "Shop"."Product" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Shop"."Review" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
 GRANT SELECT ("name") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 GRANT SELECT ("sku") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 CREATE POLICY "clerk__select__policy" ON "Shop"."Product" AS PERMISSIVE FOR SELECT TO "r__Shop__clerk" USING (true);
@@ -118,3 +117,5 @@ GRANT SELECT ("author") ON TABLE "Shop"."Review" TO "r__Shop__clerk";
 GRANT SELECT ("body") ON TABLE "Shop"."Review" TO "r__Shop__clerk";
 GRANT SELECT ("sku") ON TABLE "Shop"."Review" TO "r__Shop__clerk";
 CREATE POLICY "clerk__select__policy" ON "Shop"."Review" AS PERMISSIVE FOR SELECT TO "r__Shop__clerk" USING (true);
+GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
+GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";

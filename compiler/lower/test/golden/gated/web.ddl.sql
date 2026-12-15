@@ -158,10 +158,6 @@ REVOKE ALL ON FUNCTION "__grizzle__NGates".gate(bool) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__NGates".gate(bool) TO "r__NGates__member";
 ALTER TABLE "NGates"."Item" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "NGates"."Tag" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "NGates" TO "r__NGates__member";
-GRANT USAGE ON SCHEMA "NGates" TO "w__NGates__member";
-GRANT USAGE ON SCHEMA "NGates" TO "r__NGates__visitor";
-GRANT USAGE ON SCHEMA "NGates" TO "w__NGates__visitor";
 GRANT SELECT ("id") ON TABLE "NGates"."Item" TO "r__NGates__member";
 GRANT SELECT ("title") ON TABLE "NGates"."Item" TO "r__NGates__member";
 CREATE POLICY "member__select__policy" ON "NGates"."Item" AS PERMISSIVE FOR SELECT TO "r__NGates__member" USING (true);
@@ -171,6 +167,8 @@ CREATE POLICY "member__writer_select__policy" ON "NGates"."Item" AS PERMISSIVE F
 GRANT INSERT ("id") ON TABLE "NGates"."Item" TO "w__NGates__member";
 GRANT INSERT ("title") ON TABLE "NGates"."Item" TO "w__NGates__member";
 CREATE POLICY "member__insert__policy" ON "NGates"."Item" AS PERMISSIVE FOR INSERT TO "w__NGates__member" WITH CHECK (true);
+GRANT USAGE ON SCHEMA "NGates" TO "r__NGates__member";
+GRANT USAGE ON SCHEMA "NGates" TO "w__NGates__member";
 GRANT SELECT ("id") ON TABLE "NGates"."Item" TO "r__NGates__visitor";
 GRANT SELECT ("title") ON TABLE "NGates"."Item" TO "r__NGates__visitor";
 CREATE POLICY "visitor__select__policy" ON "NGates"."Item" AS PERMISSIVE FOR SELECT TO "r__NGates__visitor" USING (true);
@@ -185,6 +183,8 @@ CREATE POLICY "visitor__writer_select__policy" ON "NGates"."Tag" AS PERMISSIVE F
 GRANT INSERT ("item") ON TABLE "NGates"."Tag" TO "w__NGates__visitor";
 GRANT INSERT ("tag") ON TABLE "NGates"."Tag" TO "w__NGates__visitor";
 CREATE POLICY "visitor__insert__policy" ON "NGates"."Tag" AS PERMISSIVE FOR INSERT TO "w__NGates__visitor" WITH CHECK (true);
+GRANT USAGE ON SCHEMA "NGates" TO "r__NGates__visitor";
+GRANT USAGE ON SCHEMA "NGates" TO "w__NGates__visitor";
 GRANT USAGE ON SCHEMA "__grizzle__NGates" TO "r__NGates__visitor";
 GRANT USAGE ON SCHEMA "__grizzle__NGates" TO "r__NGates__member";
 GRANT "w__NGates__visitor" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;

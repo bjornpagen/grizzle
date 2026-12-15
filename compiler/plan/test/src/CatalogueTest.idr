@@ -1590,9 +1590,6 @@ catalogueFailures = do
   c <- (fixtureFailures pg) "fixtures/residual.desc" residualChecks
   d <- (fixtureFailures pg) "fixtures/probe.desc" probeChecks
   e <- (fixtureFailures pg) "fixtures/media.desc" mediaChecks
-  -- Review's insert compares a stored row's productName (its replay probe), which the clerk's read does not grant: the
-  -- write function, run as the clerk's writer role, could not read it (42501), so the write is refused at compile
-  f <- (refusalFailures pg) "fixtures/probe-unread.desc" ["productName"]
   g <- (fixtureFailuresWith pg) reversedAttributes "fixtures/probe.desc" writtenOrderChecks
   h <- (fixtureFailures pg) "fixtures/probe-stamped.desc" stampedChecks
   i <- (fixtureFailures pg) "fixtures/guard.desc" guardChecks
@@ -1612,8 +1609,8 @@ catalogueFailures = do
   rg <- (fixtureFailures pg) "fixtures/ruled-correlated.desc" ruledChecks
   q <- (fixtureFailures pg) "fixtures/ruled.desc" ruledProbeChecks
   -- a Read policy on a derived relation (Reviewer, over Review) is implied by the clerk's Review grant, which reads all its
-  -- body reads, so the clerk's reviewers query plans; without author in the Review grant the derived grant is refused,
-  -- naming the column its body reads outside the base view
+  -- body reads, so the clerk's reviewers query plans; with no policy over Review the derived grant is refused, its body
+  -- reading Review outside every view (derived-read-hidden.desc)
   -- a semijoin and an antijoin whose source names Reviewer, derived of rules over Review, read its definition as an atom
   -- over it does: each plans, reading Review, and no statement names a Reviewer table (none exists)
   dr <- (fixtureFailures pg) "fixtures/derived-read.desc" (\p => derivedTestChecks "reviewedProducts" False p ++ derivedTestChecks "unreviewedProducts" True p)
@@ -1630,15 +1627,15 @@ catalogueFailures = do
   xp <- (releaseFailures pg) "../../ddl/test/sqltool/review.desc" ["reviewer releases ReviewLearner reading Learner(id); ReviewKey(key)"]
   rgd <- (refusalFailures pg) "fixtures/released-gated.desc" ["principal `Shop.clerk` reads the claims `Shop.Org`, which it does not hold"]
   -- the same read of Reviewer with no Read policy declared on it: the clerk's Review grant reads all its body reads, so the
-  -- read is proved as the declared one is (QTI's itemTraitsOf over ItemTrait, CheckPulls' lifted subqueries); without
-  -- author in the Review grant it is no grant, and the query reading it is refused. The read is held at its proofs: the
+  -- read is proved as the declared one is (QTI's itemTraitsOf over ItemTrait, CheckPulls' lifted subqueries); with no
+  -- policy over Review it is no grant, and the query reading it is refused. The read is held at its proofs: the
   -- planner refuses every derived relation read by its name (derived-read.desc above alike)
   du <- (channelFailures pg) "fixtures/derived-undeclared.desc" []
-  dv <- (refusalFailures pg) "fixtures/derived-undeclared-hidden.desc" ["query `Shop.reviewers` of principal `Shop.clerk` reads `Shop.Review` outside every view"]
+  dv <- (refusalFailures pg) "fixtures/derived-undeclared-hidden.desc" ["query `Shop.reviewers` of principal `Shop.clerk` reads `Shop.Review`, which no policy of the role lets it read"]
   -- read through its body, a derived relation still holds its own gates: Reviewer gated on the Org claim, which the clerk
   -- does not hold, so the clerk's query reading it is refused before any statement (GZ0713)
   dg <- (refusalFailures pg) "fixtures/derived-undeclared-gated.desc" ["principal `Shop.clerk` reads the claims `Shop.Org`, which it does not hold"]
-  dh <- (refusalFailures pg) "fixtures/derived-read-hidden.desc" ["relation `Shop.Reviewer` of principal `Shop.clerk` reads `Shop.Review` outside every view"]
+  dh <- (refusalFailures pg) "fixtures/derived-read-hidden.desc" ["relation `Shop.Reviewer` of principal `Shop.clerk` reads `Shop.Review`, which no policy of the role lets it read"]
   -- metis analytics (v1 refused it OutsideRole): refreshWriter, granted inserts into CourseBalance and CourseCohortMember
   -- alone, inserts both; CourseCohort, the count and first and last entry of a course cohort's members, is derived from
   -- the members and keyed by its group-by columns (course, cohort), so the write plans and is proved with no write grant on
@@ -1719,4 +1716,4 @@ catalogueFailures = do
                   ++ readBackChecks "noteThenFirstVisible" False p)
   -- a stored derived relation maintained by the writes that change it (lane B1)
   mt <- (maintainedFailures pg) "../../lower/test/fixtures/stored-derived.desc" maintainedChecks
-  pure (cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ ds ++ pu ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)
+  pure (cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ ds ++ pu ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)

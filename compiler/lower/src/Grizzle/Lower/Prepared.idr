@@ -14,12 +14,26 @@ import Grizzle.Program
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
 import Grizzle.Emit.Codecs
+import Grizzle.Json
 
 %default total
 
+||| A program's prepared statements, in the order a proof prepares them: a read's gate, then its statement; a write's
+||| call under each role, then its read-backs'.
+export
+statementsOf : (ProgramSpec ev) -> List (Stmt ev)
+statementsOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp _) _ g) = gated g ++ [sp.statement]
+  where
+    gated : CallGate ev -> List (Stmt ev)
+    gated Ungated = []
+    gated (GatedBy s) = [s]
+statementsOf (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _ backs _) roles _) =
+  map (\(_, sp) => sp.statement) (mapToList roles) ++ map (\b => b.prepared.statement) backs
+statementsOf _ = []
+
 export
 prepares : List (ProgramSpec ev) -> List String
-prepares ps = nub (concatMap prepare ps)
+prepares ps = nub (concatMap (map line . statementsOf) ps)
   where
     -- PostgreSQL refuses an empty parameter list: a statement of none prepares without one.
     types : List SqlType -> String
@@ -28,12 +42,10 @@ prepares ps = nub (concatMap prepare ps)
     line : Stmt ev -> String
     line st = "SET pg_plan_advice.advice = " ++ printTextLiteral (printAdvice (stmtAdvice st)) ++ "; PREPARE "
               ++ identText (stmtName st) ++ types (stmtParams st) ++ " AS " ++ stmtText st ++ ";"
-    prepare : (ProgramSpec ev) -> List String
-    prepare (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp _) _ g) = gated g ++ [line sp.statement]
-      where
-        gated : CallGate ev -> List String
-        gated Ungated = []
-        gated (GatedBy s) = [line s]
-    prepare (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _ backs _) roles _) =
-      map (\(_, sp) => line sp.statement) (mapToList roles) ++ map (\b => line b.prepared.statement) backs
-    prepare _ = []
+
+||| `<m>.programs.json`: each program's export name to its prepared statements' names, in statementsOf's order, so a
+||| PG19 proof finds a program's statement by name in the compiler's own record, never by reading the generated module.
+export
+programsJson : List (ProgramSpec ev) -> Json
+programsJson ps = JObject (sortBy (\a, b => compare (fst a) (fst b))
+  (map (\p => (p.exportName, JArray (map (JString . identText . stmtName) (statementsOf p)))) ps))

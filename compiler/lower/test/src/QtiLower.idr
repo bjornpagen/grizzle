@@ -138,7 +138,8 @@ filesOf pg c i = case (checkInstallation pg) Fresh authorsOnly i of
           let m = MkTsModule decls in
           Right ([ (c.moduleName ++ ".schema.g.ts", printTs Ts m)
                  , (c.moduleName ++ ".ddl.sql", unlines (installationDdl (loweredObjects lp)))
-                 , (c.moduleName ++ ".statements.sql", unlines (prepares (loweredPrograms lp))) ] ++ docs)
+                 , (c.moduleName ++ ".statements.sql", unlines (prepares (loweredPrograms lp)))
+                 , (c.moduleName ++ ".programs.json", printJson (programsJson (loweredPrograms lp)) ++ "\n") ] ++ docs)
         Refused rs => Left (failure (the (Outcome ()) (Refused rs)))
         Internal m => Left (failure (the (Outcome ()) (Internal m)))
     other => Left (failure other)

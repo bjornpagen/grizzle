@@ -159,8 +159,6 @@ ALTER TABLE "TimebackStored"."MediaContentName" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "TimebackStored"."MediaFile" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "TimebackStored"."MediaUrl" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "TimebackStored"."ModulePath" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "TimebackStored" TO "w__TimebackLists__timeback_loader_app_loader";
-GRANT USAGE ON SCHEMA "TimebackStored" TO "r__TimebackLists__timeback_loader_app_loader";
 GRANT USAGE ON SCHEMA "TimebackStored" TO "r__TimebackLists__timeback_reader_app_reader";
 GRANT USAGE ON SCHEMA "TimebackStored" TO "r__TimebackLists__timeback_writer_app_writer";
 GRANT SELECT ("status") ON TABLE "TimebackStored"."MediaAbsent" TO "w__TimebackLists__timeback_loader_app_loader";
@@ -208,6 +206,8 @@ GRANT INSERT ("configDigest") ON TABLE "TimebackStored"."ModulePath" TO "w__Time
 GRANT INSERT ("module") ON TABLE "TimebackStored"."ModulePath" TO "w__TimebackLists__timeback_loader_app_loader";
 GRANT INSERT ("path") ON TABLE "TimebackStored"."ModulePath" TO "w__TimebackLists__timeback_loader_app_loader";
 CREATE POLICY "timeback_loader_app_loader__insert__policy" ON "TimebackStored"."ModulePath" AS PERMISSIVE FOR INSERT TO "w__TimebackLists__timeback_loader_app_loader" WITH CHECK (true);
+GRANT USAGE ON SCHEMA "TimebackStored" TO "r__TimebackLists__timeback_loader_app_loader";
+GRANT USAGE ON SCHEMA "TimebackStored" TO "w__TimebackLists__timeback_loader_app_loader";
 GRANT SELECT ("extension") ON TABLE "TimebackStored"."MediaFile" TO "r__TimebackLists__timeback_reader_app_reader";
 GRANT SELECT ("mediaDigest") ON TABLE "TimebackStored"."MediaFile" TO "r__TimebackLists__timeback_reader_app_reader";
 CREATE POLICY "timeback_reader_app_reader__select__policy" ON "TimebackStored"."MediaFile" AS PERMISSIVE FOR SELECT TO "r__TimebackLists__timeback_reader_app_reader" USING (true);

@@ -108,8 +108,6 @@ CREATE DOMAIN "Timeback"."DocumentRoot" AS int2 NOT NULL CONSTRAINT "live__check
 CREATE DOMAIN "Timeback"."DocumentIdentifier" AS text NOT NULL CONSTRAINT "bytes__check" CHECK (pg_catalog.octet_length(VALUE) <= 512) CONSTRAINT "pattern__check" CHECK (VALUE ~ E'^[\\u0021-\\u007E]+$');
 CREATE TABLE "Timeback"."CurrentDocument" ("digest" bytea CONSTRAINT "digest__not_null" NOT NULL, "identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "kind" "Timeback"."DocumentRoot" CONSTRAINT "kind__not_null" NOT NULL, "previous" int8 CONSTRAINT "previous__not_null" NOT NULL, "revision" int8 CONSTRAINT "revision__not_null" NOT NULL, CONSTRAINT "CurrentDocument__pkey" PRIMARY KEY ("identifier", "kind"), CONSTRAINT "RevisionStep" CHECK ("previous"::int8 = "revision" - 1::int8), CONSTRAINT "digest__sha256__check" CHECK (pg_catalog.octet_length("digest") = 32), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 512), CONSTRAINT "identifier__pattern__check" CHECK ("identifier" ~ E'^[\\u0021-\\u007E]+$'), CONSTRAINT "previous__natural__check" CHECK ("previous" >= 0), CONSTRAINT "revision__natural__check" CHECK ("revision" >= 0)) USING heap;
 ALTER TABLE "Timeback"."CurrentDocument" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Timeback" TO "r__Timeback__client";
-GRANT USAGE ON SCHEMA "Timeback" TO "w__Timeback__client";
 GRANT SELECT ("digest") ON TABLE "Timeback"."CurrentDocument" TO "r__Timeback__client";
 GRANT SELECT ("identifier") ON TABLE "Timeback"."CurrentDocument" TO "r__Timeback__client";
 GRANT SELECT ("kind") ON TABLE "Timeback"."CurrentDocument" TO "r__Timeback__client";
@@ -132,6 +130,8 @@ GRANT UPDATE ("digest") ON TABLE "Timeback"."CurrentDocument" TO "w__Timeback__c
 GRANT UPDATE ("previous") ON TABLE "Timeback"."CurrentDocument" TO "w__Timeback__client";
 GRANT UPDATE ("revision") ON TABLE "Timeback"."CurrentDocument" TO "w__Timeback__client";
 CREATE POLICY "client__update__policy" ON "Timeback"."CurrentDocument" AS PERMISSIVE FOR UPDATE TO "w__Timeback__client" USING (true) WITH CHECK (true);
+GRANT USAGE ON SCHEMA "Timeback" TO "r__Timeback__client";
+GRANT USAGE ON SCHEMA "Timeback" TO "w__Timeback__client";
 GRANT USAGE ON SCHEMA "__grizzle__Timeback" TO "r__Timeback__client";
 GRANT "w__Timeback__client" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Timeback" TO "w__Timeback__client";

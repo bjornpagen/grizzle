@@ -115,8 +115,6 @@ ALTER TABLE "Load"."Edge" ADD CONSTRAINT "edgeDst" FOREIGN KEY ("dst") REFERENCE
 ALTER TABLE "Load"."Edge" ADD CONSTRAINT "edgeSrc" FOREIGN KEY ("src") REFERENCES "Load"."Node" ("id");
 ALTER TABLE "Load"."Edge" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Load"."Node" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Load" TO "r__Load__clerk";
-GRANT USAGE ON SCHEMA "Load" TO "w__Load__clerk";
 GRANT SELECT ("dst") ON TABLE "Load"."Edge" TO "r__Load__clerk";
 GRANT SELECT ("src") ON TABLE "Load"."Edge" TO "r__Load__clerk";
 CREATE POLICY "clerk__select__policy" ON "Load"."Edge" AS PERMISSIVE FOR SELECT TO "r__Load__clerk" USING (true);
@@ -144,6 +142,8 @@ GRANT INSERT ("label") ON TABLE "Load"."Node" TO "w__Load__clerk";
 GRANT INSERT ("slug") ON TABLE "Load"."Node" TO "w__Load__clerk";
 GRANT INSERT ("validity") ON TABLE "Load"."Node" TO "w__Load__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Load"."Node" AS PERMISSIVE FOR INSERT TO "w__Load__clerk" WITH CHECK (true);
+GRANT USAGE ON SCHEMA "Load" TO "r__Load__clerk";
+GRANT USAGE ON SCHEMA "Load" TO "w__Load__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Load" TO "r__Load__clerk";
 GRANT "w__Load__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Load" TO "w__Load__clerk";

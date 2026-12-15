@@ -112,8 +112,6 @@ ALTER TABLE "Shop"."Review" ADD CONSTRAINT "reviewedProduct" FOREIGN KEY ("sku",
 ALTER TABLE "Shop"."Product" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Shop"."Review" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Shop"."Tag" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
-GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
 GRANT SELECT ("name") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 GRANT SELECT ("sku") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 CREATE POLICY "clerk__select__policy" ON "Shop"."Product" AS PERMISSIVE FOR SELECT TO "r__Shop__clerk" USING (true);
@@ -147,6 +145,8 @@ GRANT INSERT ("colour") ON TABLE "Shop"."Tag" TO "w__Shop__clerk";
 GRANT INSERT ("kind") ON TABLE "Shop"."Tag" TO "w__Shop__clerk";
 GRANT INSERT ("sku") ON TABLE "Shop"."Tag" TO "w__Shop__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shop"."Tag" AS PERMISSIVE FOR INSERT TO "w__Shop__clerk" WITH CHECK (true);
+GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
+GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";

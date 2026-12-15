@@ -111,8 +111,6 @@ CREATE TABLE "Documents"."DocumentTotal" ("kind" "Documents"."DocumentRoot" CONS
 ALTER TABLE "Documents"."CurrentDocument" ADD CONSTRAINT "liveDocuments" FOREIGN KEY ("kind") REFERENCES "Documents"."DocumentTotal" ("kind");
 ALTER TABLE "Documents"."CurrentDocument" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Documents"."DocumentTotal" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Documents" TO "w__Documents__librarian";
-GRANT USAGE ON SCHEMA "Documents" TO "r__Documents__librarian";
 GRANT SELECT ("digest") ON TABLE "Documents"."CurrentDocument" TO "w__Documents__librarian";
 GRANT SELECT ("identifier") ON TABLE "Documents"."CurrentDocument" TO "w__Documents__librarian";
 GRANT SELECT ("kind") ON TABLE "Documents"."CurrentDocument" TO "w__Documents__librarian";
@@ -142,6 +140,8 @@ GRANT SELECT ("kind") ON TABLE "Documents"."CurrentDocument" TO "w__Documents__l
 CREATE POLICY "librarian__append_select__policy" ON "Documents"."DocumentTotal" AS PERMISSIVE FOR SELECT TO "w__Documents__librarian" USING (true);
 CREATE POLICY "librarian__append__policy" ON "Documents"."DocumentTotal" AS PERMISSIVE FOR UPDATE TO "w__Documents__librarian" USING (true) WITH CHECK (true);
 CREATE POLICY "librarian__append_select__policy" ON "Documents"."CurrentDocument" AS PERMISSIVE FOR SELECT TO "w__Documents__librarian" USING (true);
+GRANT USAGE ON SCHEMA "Documents" TO "r__Documents__librarian";
+GRANT USAGE ON SCHEMA "Documents" TO "w__Documents__librarian";
 GRANT USAGE ON SCHEMA "__grizzle__Documents" TO "r__Documents__librarian";
 GRANT "w__Documents__librarian" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Documents" TO "w__Documents__librarian";

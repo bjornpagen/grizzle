@@ -112,7 +112,6 @@ ALTER TABLE "Learning"."Note" ADD CONSTRAINT "noteLearner" FOREIGN KEY ("learner
 ALTER TABLE "Learning"."Course" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Learning"."Learner" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Learning"."Note" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Learning" TO "w__Learning__clerk";
 GRANT SELECT ("course") ON TABLE "Learning"."Course" TO "w__Learning__clerk";
 CREATE POLICY "clerk__writer_select__policy" ON "Learning"."Course" AS PERMISSIVE FOR SELECT TO "w__Learning__clerk" USING (true);
 GRANT INSERT ("course") ON TABLE "Learning"."Course" TO "w__Learning__clerk";
@@ -133,6 +132,8 @@ GRANT INSERT ("note") ON TABLE "Learning"."Note" TO "w__Learning__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Learning"."Note" AS PERMISSIVE FOR INSERT TO "w__Learning__clerk" WITH CHECK (true);
 GRANT DELETE ON TABLE "Learning"."Note" TO "w__Learning__clerk";
 CREATE POLICY "clerk__delete__policy" ON "Learning"."Note" AS PERMISSIVE FOR DELETE TO "w__Learning__clerk" USING (true);
+GRANT USAGE ON SCHEMA "Learning" TO "r__Learning__clerk";
+GRANT USAGE ON SCHEMA "Learning" TO "w__Learning__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Learning" TO "r__Learning__clerk";
 GRANT "w__Learning__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Learning" TO "w__Learning__clerk";

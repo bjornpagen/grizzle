@@ -114,7 +114,6 @@ CREATE TABLE "Timeback"."ChangeRevision" ("identifier" text CONSTRAINT "identifi
 CREATE TABLE "Timeback"."Follow" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "kind" "Timeback"."DocumentRoot" CONSTRAINT "kind__not_null" NOT NULL, "revision" int8 CONSTRAINT "revision__not_null" NOT NULL, "seq" int8 CONSTRAINT "seq__not_null" NOT NULL, CONSTRAINT "Follow__pkey" PRIMARY KEY ("identifier", "kind", "seq"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 512), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED), CONSTRAINT "identifier__pattern__check" CHECK ("identifier" ~ E'^[\\u0020-\\u007E\\u0080-\\uD7FF\\uE000-\\U0010FFFF]+$'), CONSTRAINT "revision__natural__check" CHECK ("revision" >= 0), CONSTRAINT "seq__natural__check" CHECK ("seq" >= 0)) USING heap;
 ALTER TABLE "Timeback"."ChangeRevision" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Timeback"."Follow" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Timeback" TO "w__Timeback__writer";
 GRANT SELECT ("identifier") ON TABLE "Timeback"."ChangeRevision" TO "w__Timeback__writer";
 GRANT SELECT ("kind") ON TABLE "Timeback"."ChangeRevision" TO "w__Timeback__writer";
 GRANT SELECT ("revision") ON TABLE "Timeback"."ChangeRevision" TO "w__Timeback__writer";
@@ -130,6 +129,8 @@ GRANT INSERT ("kind") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer";
 GRANT INSERT ("revision") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer";
 GRANT INSERT ("seq") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer";
 CREATE POLICY "writer__insert__policy" ON "Timeback"."Follow" AS PERMISSIVE FOR INSERT TO "w__Timeback__writer" WITH CHECK (true);
+GRANT USAGE ON SCHEMA "Timeback" TO "r__Timeback__writer";
+GRANT USAGE ON SCHEMA "Timeback" TO "w__Timeback__writer";
 GRANT USAGE ON SCHEMA "__grizzle__Timeback" TO "r__Timeback__writer";
 GRANT "w__Timeback__writer" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Timeback" TO "w__Timeback__writer";

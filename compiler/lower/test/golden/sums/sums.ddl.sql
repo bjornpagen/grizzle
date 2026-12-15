@@ -122,8 +122,6 @@ CREATE TABLE "Sums"."Grant" ("allowance" "Sums"."Allowance" CONSTRAINT "allowanc
 CREATE TABLE "Sums"."Person" ("extendedTime" "Sums"."ExtendedTime" CONSTRAINT "extendedTime__not_null" NOT NULL, "person" text CONSTRAINT "person__not_null" NOT NULL, "validity" "Sums"."Validity" CONSTRAINT "validity__not_null" NOT NULL, CONSTRAINT "Person__pkey" PRIMARY KEY ("person"), CONSTRAINT "person__bytes__check" CHECK (pg_catalog.octet_length("person") <= 32), CONSTRAINT "person__nfc__check" CHECK ("person" IS NFC NORMALIZED)) USING heap;
 ALTER TABLE "Sums"."Grant" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Sums"."Person" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Sums" TO "r__Sums__clerk";
-GRANT USAGE ON SCHEMA "Sums" TO "w__Sums__clerk";
 GRANT SELECT ("allowance") ON TABLE "Sums"."Grant" TO "r__Sums__clerk";
 GRANT SELECT ("person") ON TABLE "Sums"."Grant" TO "r__Sums__clerk";
 CREATE POLICY "clerk__select__policy" ON "Sums"."Grant" AS PERMISSIVE FOR SELECT TO "r__Sums__clerk" USING (true);
@@ -145,6 +143,8 @@ GRANT INSERT ("extendedTime") ON TABLE "Sums"."Person" TO "w__Sums__clerk";
 GRANT INSERT ("person") ON TABLE "Sums"."Person" TO "w__Sums__clerk";
 GRANT INSERT ("validity") ON TABLE "Sums"."Person" TO "w__Sums__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Sums"."Person" AS PERMISSIVE FOR INSERT TO "w__Sums__clerk" WITH CHECK (true);
+GRANT USAGE ON SCHEMA "Sums" TO "r__Sums__clerk";
+GRANT USAGE ON SCHEMA "Sums" TO "w__Sums__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Sums" TO "r__Sums__clerk";
 GRANT "w__Sums__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Sums" TO "w__Sums__clerk";
