@@ -372,12 +372,14 @@ public export
 record ItemSpell (0 r : Roster) where
   constructor MkItemSpell
   reads : List (OccId, List SqlIdent)
-  spelling : {0 a : Nat} -> (StatementSpelling r) a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> Outcome (ItemExpr a)
+  ||| Its spelling, its occurrences' columns bound, and each sublink fence it marks by (its body, by the fence's plan name).
+  spelling : {0 a : Nat} -> (StatementSpelling r) a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> (PlanName -> Outcome (SelectStmt a))
+          -> Outcome (ItemExpr a)
 
 ||| A term's spelling as a select item that prints no mark.
 public export
 itemOf : Spell r -> ItemSpell r
-itemOf sp = MkItemSpell sp.reads (\st, cols => mapOutcome ItemPlain (sp.spelling st cols))
+itemOf sp = MkItemSpell sp.reads (\st, cols, _ => mapOutcome ItemPlain (sp.spelling st cols))
 
 ||| A set-returning builtin's call as its FROM item reads it (Logical.Rel's Builtin), each argument a term of its region
 ||| (a (Spell r), bound where Plan.Project prints the item, so it reads its providers' columns there).
@@ -1126,13 +1128,13 @@ largerBound a b = case compareBound a b of
   LT => b
   _ => a
 
-||| A mark its select list prints (Plan.Rel's mark sublinks): PostgreSQL's SubPlan exists_<n>, its relation read under its
-||| occurrence by the index seek `index`.
+||| A mark its select list prints (Plan.Rel's mark sublinks), PostgreSQL's SubPlan or InitPlan exists_<n>: one relation
+||| read under its occurrence by the index seek `index` (a keyed probe per row), or a closed side, a statement of its own
+||| read through its sublink fence by the fence's plan name (once per statement).
 public export
-record MarkSql where
-  constructor MkMarkSql
-  occurrence : OccId
-  index : QualIdent
+data MarkSql : Type where
+  MarkBySeek : (occurrence : OccId) -> (index : QualIdent) -> MarkSql
+  MarkByFence : (fence : PlanName) -> MarkSql
 
 ||| The output columns a statement prints, each a (Spell r) (its predicates are held where they are applied, (PredRef r)),
 ||| and the marks they print, in the order they print them (the select list's, each term's in its own: a term reading a

@@ -545,18 +545,25 @@ callOf cat k occOf earlier (BTokens t) = CallTokens (termSpell cat k occOf earli
 callOf cat k occOf earlier (BSeries l h) = CallSeries (termSpell cat k occOf earlier l) (termSpell cat k occOf earlier h)
 callOf cat k occOf earlier (BSumArm ty c g _) = CallSumArm (termSpell cat k occOf earlier c) (sumArmUnnest cat.catSums ty g)
 
-||| A mark of a region's head as its select list prints it (a mark sublink): its relation's occurrence, its table, its
-||| columns' names in its heading's order, the index its planned seek reads, and its conjuncts over its own row (row 0)
-||| and the region's.
+||| A keyed mark of a region's head as its select list prints it (a mark sublink): its relation's occurrence, its table,
+||| its columns' names in its heading's order, the index its planned seek reads, and its conjuncts over its own row (row
+||| 0) and the region's.
 public export
-record MarkPrint {0 r : Roster} (out : List (Heading r)) where
-  constructor MkMarkPrint
+record SeekMark {0 r : Roster} (out : List (Heading r)) where
+  constructor MkSeekMark
   {0 own : Heading r}
   occurrence : OccId
   table : QualIdent
   names : List SqlIdent
   index : QualIdent
   conj : List (Expr {r} (own :: out) TyBool)
+
+||| A mark as its select list prints it: a keyed probe of one relation (per row), or a closed side, a statement of its own
+||| read through its sublink fence by the fence's plan name (once per statement).
+public export
+data MarkPrint : List (Heading r) -> Type where
+  Seeks : SeekMark {r} out -> MarkPrint out
+  Fenced : PlanName -> MarkPrint {r} out
 
 ||| A head term over the marks' rows (`k` of them above the region's, mark j row j) as its select item prints it: a term
 ||| reading no mark as itself; a mark; negation, conjunction, disjunction and a conditional over them, as Sql.Ast's
@@ -641,8 +648,8 @@ selectList {r} cat n occOf columnsOf hd mctx marks p = go hd.attributes p
 
     markReads : Nat -> List (OccId, List SqlIdent)
     markReads j = case markAt j of
-      Found m => readsAt (S n) (exprMask (conjoin m.conj))
-      Missing => []
+      Found (Seeks m) => readsAt (S n) (exprMask (conjoin m.conj))
+      _ => []
 
     -- a term's columns: a region row its occurrence's column, a row past them the statement's (a plain term reads no
     -- mark's row: its tree took every read of one)
@@ -655,10 +662,12 @@ selectList {r} cat n occOf columnsOf hd mctx marks p = go hd.attributes p
                   else stmtColumn st (minus (minus j k) n) q
 
     -- mark j's query: its one relation under its occurrence, its conjuncts over that row (row 0) and the region's
-    markStmt : {0 ar : Nat} -> (StatementSpelling r) ar -> (OccId -> Nat -> Outcome (SqlExpr ar NotNull)) -> Nat -> Outcome (SelectStmt ar)
-    markStmt st cols j = case markAt j of
+    markStmt : {0 ar : Nat} -> (StatementSpelling r) ar -> (OccId -> Nat -> Outcome (SqlExpr ar NotNull)) -> (PlanName -> Outcome (SelectStmt ar))
+            -> Nat -> Outcome (SelectStmt ar)
+    markStmt st cols fenced j = case markAt j of
       Missing => Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation))
-      Found m =>
+      Found (Fenced name) => fenced name
+      Found (Seeks m) =>
         let own = \i, q => if i == Z
                              then (case indexList q m.names of
                                      Found c => Done (ECol (aliasIdent m.occurrence) c)
@@ -678,8 +687,8 @@ selectList {r} cat n occOf columnsOf hd mctx marks p = go hd.attributes p
       Right tree =>
         let order = treeMarks tree
             reads = nubBy (\x, y => fst x == fst y) (readsAt (k + n) (exprMask e) ++ concatMap markReads order)
-            printed = concatMap (\j => case markAt j of { Found m => [MkMarkSql m.occurrence m.index]; Missing => [] }) order in
-        Right (MkItemSpell reads (\st, cols => treeSql (rendered st cols) (markStmt st cols) tree), printed)
+            printed = concatMap (\j => case markAt j of { Found (Seeks m) => [MarkBySeek m.occurrence m.index]; Found (Fenced name) => [MarkByFence name]; Missing => [] }) order in
+        Right (MkItemSpell reads (\st, cols, fenced => treeSql (rendered st cols) (markStmt st cols fenced) tree), printed)
 
     go : List (Attribute r) -> Proj {r} (mctx ++ out) gs -> Either PlanRefusal (List (SqlIdent, ItemSpell r), List MarkSql)
     go (a :: as) (ProjCons e rest) = case (itemOf' e, go as rest) of
@@ -1199,11 +1208,23 @@ finishRegion region sqlParts next d laid =
 
 ||| A region's head over its rows and its marks': the marks' rows `mctx` above the region's (mark j row j), each mark's
 ||| test over the region's rows, and the head's terms. A head of no mark is its terms over the region's rows.
+||| A mark's test over a region's rows: a test its select list reads by a keyed probe, or a closed side (reading no row
+||| of the region) at its inner region, a statement of its own (planRel's closedSides) read by its sublink fence.
+public export
+data MarkTest : List (Heading r) -> Type where
+  MarkSeeks : RawTest {r} out -> MarkTest out
+  MarkClosed : (region : Nat) -> MarkTest {r} out
+
+||| A mark's test read through a substitution of its region's rows.
+substMark : Subst {r} xs ys -> MarkTest {r} xs -> MarkTest ys
+substMark s (MarkSeeks t) = MarkSeeks (substTest s t)
+substMark _ (MarkClosed g) = MarkClosed g
+
 public export
 record MarkedProj {0 r : Roster} (out : List (Heading r)) (hd : Heading r) where
   constructor MkMarkedProj
   mctx : List (Heading r)
-  marks : List (RawTest {r} out)
+  marks : List (MarkTest {r} out)
   proj : Proj {r} (mctx ++ out) (attributes hd)
 
 ||| A head of no mark.
@@ -1214,7 +1235,7 @@ plainProj p = MkMarkedProj [] [] p
 ||| table, nesting no test), its relation read by its planned key seek in its region (RawTest.region), bound by the
 ||| region's row alone (inside its SubPlan the region's columns are parameters), as a constant probe's is: one keyed
 ||| probe per row its select list prints it for, O(log n). A test of any other inner side is not planned yet.
-markPrintOf : PlanInputs {r} ip -> (base : Nat) -> List RegionSize -> (n : Nat) -> (i : Nat) -> OccId -> RawTest {r} out -> Either PlanRefusal (MarkPrint {r} out)
+markPrintOf : PlanInputs {r} ip -> (base : Nat) -> List RegionSize -> (n : Nat) -> (i : Nat) -> OccId -> RawTest {r} out -> Either PlanRefusal (SeekMark {r} out)
 markPrintOf inp base sizes n i occ (MkRawTest _ [h] (InnerLast (InnerTable rel _) InnerNone) _ conj [] reg) =
   case indexList (pred reg) sizes of
     Missing => Left (TermBroken (MkIce InPlanRel (Unproduced ShapeExistsWithoutRegion WholeInstallation)))
@@ -1226,8 +1247,8 @@ markPrintOf inp base sizes n i occ (MkRawTest _ [h] (InnerLast (InnerTable rel _
             in
         case tableAccesses {fv = 0} {tbl = tbl} inp (base + reg) 0 visits [] id 0 rel occ (filtersSeek (S n) n 1 conj 0) [] SortAsc of
           Left why => Left why
-          Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (MkMarkPrint {own = h} occ tbl names seek.spelled conj)
-          Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (MkMarkPrint {own = h} occ tbl names seek.spelled conj)
+          Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (MkSeekMark {own = h} occ tbl names seek.spelled conj)
+          Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (MkSeekMark {own = h} occ tbl names seek.spelled conj)
           Right _ => Left (SeekNotPlanned i)
 markPrintOf _ _ _ _ _ _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
 
@@ -1254,7 +1275,8 @@ planRegionOf {r} inp base facts hd atoms sel mp sob want limit sizes tests close
               letReaders = concatMap (\ir => case ir of { (i, LetRead pos h) => [(i, pos, h)]; _ => [] }) (zip (natsBelow n) reads)
                            ++ letReadersOf n tests
               -- the closed tests among the region's (each its sublink fence, by its inner region)
-              closedReaders = concatMap (\(_, g) => case closedAt g inp.closed of { Found b => [(g, b)]; Missing => [] }) closedTests
+              closedReaders = concatMap (\g => case closedAt g inp.closed of { Found b => [(g, b)]; Missing => [] })
+                                (map snd closedTests ++ concatMap (\m => case m of { MarkClosed g => [g]; MarkSeeks _ => [] }) mp.marks)
            in case letFences inp next occOf letReaders closedReaders of
              Left why => Left why
              Right lf => case traverseE (relOf facts lf n reads locals crossing occOf) (zip (natsBelow n) reads) of
@@ -1271,7 +1293,7 @@ planRegionOf {r} inp base facts hd atoms sel mp sob want limit sizes tests close
                        case (addTests inp lf base sizes n occOf columnsOf (length conjs) (length rels) tests, traverseE (closedProbe lf) closedTests) of
                         (Left why, _) => Left why
                         (_, Left why) => Left why
-                        (Right (added0, took), Right shut) => let added = { probes $= (++ shut) } added0 in case traverseE (\(j, t) => markPrintOf inp base sizes n (markBase + j) (occOf (markBase + j)) t) (zip (natsBelow (length mp.marks)) mp.marks) >>= (\prints => selectList inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
+                        (Right (added0, took), Right shut) => let added = { probes $= (++ shut) } added0 in case traverseE (\(j, m) => case m of { MarkSeeks t => map Seeks (markPrintOf inp base sizes n (markBase + j) (occOf (markBase + j)) t); MarkClosed g => case fenceReadBy g lf.testedBy of { Found f => Right (Fenced (teleAt lf.fences f).item.name); Missing => Left (FormNotPlanned ExistenceOverOtherTerm) } }) (zip (natsBelow (length mp.marks)) mp.marks) >>= (\prints => selectList inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
                          Left why => Left why
                          Right (select, marked) =>
                             let sqlParts = MkRegionSql select marked
@@ -1281,9 +1303,9 @@ planRegionOf {r} inp base facts hd atoms sel mp sob want limit sizes tests close
                              in case map (predLocals ++) (anchorLocal took.pred occOf columnsOf) of
                               Left why => Left why
                               Right ls => case allRels of
-                               -- a row has no fence: a test over a closed side of several relations (a sublink
-                               -- fence) beside a rule of no relation is a form not planned yet
-                               [] => map (\ps => MkPrepared (MkArmInput next (RowBody (MkConstRow sqlParts allConstants ps limit))))
+                               -- a row has no fence: a test or a mark over a closed side of several relations (a
+                               -- sublink fence) beside a rule of no relation is a form not planned yet
+                               [] => if any (\m => case m of { MarkByFence _ => True; MarkBySeek _ _ => False }) marked then Left (FormNotPlanned ExistenceOverOtherTerm) else map (\ps => MkPrepared (MkArmInput next (RowBody (MkConstRow sqlParts allConstants ps limit))))
                                          (traverseE (\p => case p of { BySeek sp => Right (BySeek sp); ByFence _ _ => Left (FormNotPlanned ExistenceOverOtherTerm) }) added.probes)
                                (d :: ds) => case regionAtWidth d ds allEdges ls want of
                                 Left why => Left why
@@ -1961,18 +1983,22 @@ planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit =
       Left why => Left why
       Right applied =>
         let s = throughHead atoms proj
-            marked = MkMarkedProj mctx (map (substTest s) (reverse applied)) (substProj (keepAll mctx s) projB) in
+            marked = MkMarkedProj mctx (map (substMark s) (reverse applied)) (substProj (keepAll mctx s) projB) in
         case live (expand steps) of
           a ::: [] => map OneRegion (region atoms sel s marked inp a want limit)
           a ::: (a' :: as) => map (splitOf limit sob) (planArms atoms sel s marked inp (a ::: a' :: as))
   where
     -- Each mark's test over the binding row, in the order its chain applies them (the first innermost), its inner side
     -- the region after the ones before it (as Analysis.Closure's walk numbers a dependent join's right side).
-    markTests : Nat -> List (MarkSide {r} renv cenv b) -> Either PlanRefusal (List (RawTest {r} (b :: cenv)))
+    -- A closed one (reading no row of the binding, more than one relation or a union: closedSide) is its sublink
+    -- fence's, its statement planned by planRel (closedSides, chainSides' DMark).
+    markTests : Nat -> List (MarkSide {r} renv cenv b) -> Either PlanRefusal (List (MarkTest {r} (b :: cenv)))
     markTests _ [] = Right []
-    markTests reg (MkMarkSide inner :: rest) = case innerSide MustExist reg inner of
-      Left why => Left why
-      Right t => map (t ::) (markTests (reg + regionCount inner) rest)
+    markTests reg (MkMarkSide inner :: rest) =
+      if closedSide inner then map (MarkClosed reg ::) (markTests (reg + regionCount inner) rest)
+      else case innerSide MustExist reg inner of
+        Left why => Left why
+        Right t => map (MarkSeeks t ::) (markTests (reg + regionCount inner) rest)
 
     -- The arms that can hold a row, each with its implied tests dropped (pruneTests); every arm empty is one arm
     -- planned as written, which holds none.
@@ -2313,6 +2339,8 @@ mutual
   chainSides : PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv cenv b -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
   chainSides inp free start (DJoin DSemi l rg SemiOut _) = sideUnder inp free start l rg
   chainSides inp free start (DJoin DAnti l rg AntiOut _) = sideUnder inp free start l rg
+  -- a mark's inner side, numbered as planPeeled's markTests number it (after the chain, in its order)
+  chainSides inp free start (DJoin DMark l rg (MarkOut _ _) _) = sideUnder inp free start l rg
   chainSides _ free start _ = Right ([], S start, free)
 
   sideUnder : PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv cenv b -> Rel {r} renv (b :: cenv) h
@@ -2439,11 +2467,11 @@ planRel inp (OrderLimit (Let bound gb@(GroupBy hd input g _) _) (ExactOrder ob l
 planRel inp q@(Let (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = planRegions inp q
 planRel inp q@(Let (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen inp q
 planRel inp q@(Let (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen inp q
-planRel inp q@(Let (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = planRegions inp q
+planRel inp q@(Let (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen inp q
 planRel inp q@(OrderLimit (Let (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = planRegions inp q
 planRel inp q@(OrderLimit (Let (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = closedThen inp q
 planRel inp q@(OrderLimit (Let (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = closedThen inp q
-planRel inp q@(OrderLimit (Let (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = planRegions inp q
+planRel inp q@(OrderLimit (Let (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = closedThen inp q
 planRel inp (Let bound body _) = do
   set <- planRel inp bound
   planRel (underLet inp bound set) body

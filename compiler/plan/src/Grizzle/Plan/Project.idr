@@ -401,8 +401,18 @@ spellIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) ->
 spellIn st regions sp = spellAt regions sp.reads (sp.spelling st)
 
 ||| A select item's term (an ItemSpell) bound in `regions` as spellIn binds a term.
-itemSpellIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> ItemSpell r -> Out (ItemExpr ar)
-itemSpellIn st regions sp = spellAt regions sp.reads (sp.spelling st)
+itemSpellIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (PlanName -> Outcome (SelectStmt ar)) -> ItemSpell r -> Out (ItemExpr ar)
+itemSpellIn st regions fenced sp = spellAt regions sp.reads (\cols => sp.spelling st cols fenced)
+
+-- A sublink fence's body among the fenced marks' bodies a statement resolved first (fencedBodies); a mark naming none is
+-- a fence the region did not lay.
+bodyOf : {0 ar : Nat} -> List (PlanName, SelectStmt ar) -> PlanName -> Outcome (SelectStmt ar)
+bodyOf [] _ = Internal (MkIce InPlanRel (Missed (LookupMember MAtom WholeInstallation)))
+bodyOf ((n, q) :: rest) name = if n == name then Done q else bodyOf rest name
+
+-- A row lays no fence (Plan.Rel refuses a fenced mark there), so its items name none.
+noFence : {0 ar : Nat} -> PlanName -> Outcome (SelectStmt ar)
+noFence = bodyOf []
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- SQL.
@@ -593,7 +603,7 @@ oneRowStatement : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 ar : Nat} 
                -> Out (SelectStmt ar)
 oneRowStatement {r} st shape row offset =
   case ( constantConjuncts {ip = ip} st [] absurd row.rowConstants row.rowProbes
-       , traverseOut (\lc => map (\e => (e, fst lc)) (itemSpellIn {ip = ip} st [] (snd lc))) row.rowSql.select
+       , traverseOut (\lc => map (\e => (e, fst lc)) (itemSpellIn {ip = ip} st [] noFence (snd lc))) row.rowSql.select
        , limitOf row.rowLimit ) of
     (Right ws, Right (t :: ts), Right limit) =>
       map (\(gb, hv, order) => MkSelectStmt []
@@ -655,14 +665,14 @@ mutual
   ||| the plan avoids is still stated), the shape its caller states over its items, and OFFSET 0 when it is an arm of a
   ||| split semijoin.
   problemStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> ProblemPlan {r} ip h -> OffsetClause -> Out (SelectStmt ar)
-  problemStatement {r} st shape (MkProblemPlan top heads distinct sql fences) offset =
+  problemStatement {r} st shape (MkProblemPlan {fenceCount} top heads distinct sql fences) offset =
        case ( fenceCtes st sql fences
              , andThen (constantsIn st [MkEnclosing top.region] (sublinkSelect st fences) top.region) (\cs =>
                  map (withConstants cs) (fromOf st fences sql [] top.region top.plan))
              , traverseOut (\k => map (\x => MkOrderItem x k.dir) (sortExpr top.region k.term)) top.region.want
              , limitOf (MkEnclosing top.region) top.region.limit ) of
           (Right ctes, Right (item, ws), Right order, Right limit) =>
-            case traverseOut (\lc => map (\e => (e, fst lc)) (itemSpellIn st [MkEnclosing top.region] (snd lc))) sql.select of
+            case fencedBodies st fences sql.marks >>= (\bodies => traverseOut (\lc => map (\e => (e, fst lc)) (itemSpellIn st [MkEnclosing top.region] (bodyOf bodies) (snd lc))) sql.select) of
               Left why => Left why
               Right [] => Left NoOutputColumns
               Right (t :: ts) => andThen (numbered shape top.region (t ::: ts) order) (\(items, order0, shape0) =>
@@ -676,6 +686,15 @@ mutual
           (_, _, Left why, _) => Left why
           (_, _, _, Left why) => Left why
     where
+      -- each fenced mark's body, its sublink fence's by name among the problem's fences, resolved once
+      fencedBodies : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> List MarkSql -> Out (List (PlanName, SelectStmt ar))
+      fencedBodies _ _ [] = Right []
+      fencedBodies st0 fs (MarkBySeek _ _ :: rest) = fencedBodies st0 fs rest
+      fencedBodies st0 fs (MarkByFence name :: rest) = case (sublinkNamed st0 fs name, fencedBodies st0 fs rest) of
+        (Right q, Right more) => Right ((name, q) :: more)
+        (Left why, _) => Left why
+        (_, Left why) => Left why
+
       -- A child statement's items led by its parent-row number and its order by it first (the top region's parent-rows
       -- occurrence's; none there is a form not planned yet), then shaped as planned; any other shape's items as they are.
       numbered : {w : Nat} -> SelectShape ar -> JoinRegion ip fv w -> List1 (ItemExpr ar, SqlIdent) -> List (OrderItem ar)
@@ -1086,11 +1105,13 @@ testAdvice : Bits32 -> ConstTest r -> List AdviceItem
 testAdvice k t = [NoGatherItem (MkAdviceTarget (aliasIdent t.occurrence) (sublinkPlan k))]
 
 ||| A mark's advice, its sublink the `k`th PostgreSQL plans in the statement (its SubPlan exists_<k>, run per row, or its
-||| InitPlan where it reads no outer row): its relation's key seek and NO_GATHER, under exists_<k>.
+||| InitPlan where it reads no outer row): its relation's key seek and NO_GATHER, under exists_<k>; a closed side's, its
+||| sublink fence's (the fence's own statement advised once, as every statement fence's is).
 markAdvice : Bits32 -> MarkSql -> List AdviceItem
-markAdvice k m =
-  let t = MkAdviceTarget (aliasIdent m.occurrence) (sublinkPlan k) in
-  [IndexScanItem t m.index, NoGatherItem t]
+markAdvice k (MarkBySeek occ index) =
+  let t = MkAdviceTarget (aliasIdent occ) (sublinkPlan k) in
+  [IndexScanItem t index, NoGatherItem t]
+markAdvice k (MarkByFence name) = sublinkNamedAdvice k name
 
 ||| A select list's marks' advice, numbered on from `k` in the order it prints them, and the next number.
 marksAdvice : Bits32 -> List MarkSql -> (List AdviceItem, Bits32)
