@@ -1,0 +1,3 @@
+SET pg_plan_advice.advice = E'SEQ_SCAN(g__0) NO_GATHER(g__0)'; PREPARE s__cwnchrpciyluldukg32f3ojhw4ivn6sq4r72lmhofgnv2zxlsoqq AS SELECT g__0."dst" AS "dst", g__0."src" AS "src" FROM "Load"."Edge" AS g__0 ORDER BY g__0."dst", g__0."src";
+SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Load"."Node__pkey") NO_GATHER(g__0)'; PREPARE s__z6ucceiuu7etbwbkayrn5lzpfsdedzblu4cvxu2wrexdropqqi2a AS SELECT g__0."id" AS "id", g__0."validity" AS "validity" FROM "Load"."Node" AS g__0 ORDER BY g__0."id";
+SET pg_plan_advice.advice = E''; PREPARE s__ajd27io6xz2jl3t7nu6yzaw4bq7vk5ixnsokaqkc5yvcffltpywq(text[], text[], text[], "Load"."Validity"[]) AS SELECT "__grizzle__Load".w__hwoyvpgbhekulviior75pkb3bsk3v3ywxj56vh6cmdhdhaefyexa($1::text[], $2::text[], $3::text[], $4::"Load"."Validity"[]);
