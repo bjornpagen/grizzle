@@ -1358,15 +1358,14 @@ if required "$g/shop.ddl.sql"; then
 	echo "pg19-qti: featuredName is a partial unique index: a second featured Tea is refused under its name, unfeatured Teas are stored"
 fi
 
-# den's Due (golden/den-due, lane R4-WIDTH2: den's sweeps flow carved to its one Due read): a limited union of two
-# ordered arms, each its tests' keyed probes stacked above the relation they seek by (Plan.Node paramsReachable), each
-# arm walked in due order by its kind's (kind, due) index (Task's for ReadyFirst, Requeue's for ReadyAgain) under its
-# LIMIT. Under its advice, over 200k tasks, 20k requeues and 50k pausings, no table is read by a Seq Scan, every
-# Requeue, Claim, Result, Root and Resumption read is a seek (an Index Cond on its key per row), never the whole
-# relation per task, and nothing is sorted whole: an arm's only sort is an Incremental Sort of its rows of one due.
-# Open, owned by DEN-LIVE-CLAIMS, so this tightens when it lands: Pausing is walked over every pausing of the flow's one
-# pause target (Paused = Pausing ▷ Resumption reads the target's whole history until the paused fact is stored or
-# keyed by its tip).
+# den's Due (golden/den-due, lane R4-WIDTH2: den's sweeps flow carved to its Due read and the writes keeping its stored
+# ReadyFirst and ReadyAgain): a limited union of two ordered arms, each walked in due order by its stored relation's
+# (kind, due) index under its LIMIT, each walked row's pause test one probe of Root's key and one of Paused's (the
+# paused target as a row, keyed by it). Under its advice, over 200k tasks and 20k requeues, no table is read by a Seq
+# Scan, every Ready, Root and Paused read is a seek, nothing is sorted whole (an arm's only sort is an Incremental Sort
+# of its rows of one due), and the read is held to its bound, run under a statement_timeout so a regression fails
+# fast: each arm reads at most its limit plus the rows of the due it stops in (the ties its Incremental Sort orders),
+# and every index search is that walk's or one of its two probes per row read.
 g="$here/golden/den-due"
 if required "$g/jobs.ddl.sql"; then
 	cleanup; dbs=(); roles=()
@@ -1375,7 +1374,7 @@ if required "$g/jobs.ddl.sql"; then
 		-c "INSERT INTO \"Jobs\".\"SweepsTask\" SELECT now() - (i % 1000) * interval '1 second' + (i % 7) * interval '1 hour', 0, sha256(int8send(i % 1000 + 1)), sha256(int8send(-i)) FROM generate_series(1, 200000) i" \
 		-c "INSERT INTO \"Jobs\".\"SweepsRequeue\" (attempt, due, kind, root, task) SELECT sha256(int8send(i * 3)), now() - (i % 500) * interval '1 second', 0, sha256(int8send(i % 1000 + 1)), sha256(int8send(-i)) FROM generate_series(1, 200000, 10) i" \
 		-c "INSERT INTO \"Jobs\".\"SweepsPausing\" SELECT now(), 0, t FROM generate_series(0, 50000) t" \
-		-c "INSERT INTO \"Jobs\".\"SweepsResumption\" SELECT now(), t + 1, 0, t FROM generate_series(0, 49999) t"
+		-c "INSERT INTO \"Jobs\".\"SweepsResumption\" SELECT now(), t + 1, 0, t FROM generate_series(0, 50000) t"
 	# the stored ReadyFirst and ReadyAgain filled from their definitions, as their migration fills them (a direct load
 	# runs no maintenance)
 	ready_first=$(grep '^INSERT INTO "Jobs"."SweepsReadyFirst"' "$g/jobs.ddl.sql"); ready_again=$(grep '^INSERT INTO "Jobs"."SweepsReadyAgain"' "$g/jobs.ddl.sql")
@@ -1383,27 +1382,49 @@ if required "$g/jobs.ddl.sql"; then
 	run "$d" -c "$ready_first" -c "$ready_again" -c "ANALYZE"
 	prepare=$(sed -n 1p "$g/jobs.statements.sql")
 	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$prepare")
-	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXPLAIN (COSTS OFF) EXECUTE $name(10)")
-	if grep -q "Seq Scan" <<<"$plan"; then
-		printf 'pg19-qti: Due reads a table by a Seq Scan:\n%s\n' "$plan" >&2
-		exit 1
-	fi
-	if grep -qE '^[[:space:]]*(->[[:space:]]+)?Sort$' <<<"$plan" \
-		|| { grep -q 'Incremental Sort' <<<"$plan" && grep 'Presorted Key:' <<<"$plan" | grep -qv '\.due$'; }; then
-		printf 'pg19-qti: Due sorts more than one due'"'"'s rows:\n%s\n' "$plan" >&2
-		exit 1
-	fi
-	for rel in SweepsReadyAgain SweepsReadyFirst SweepsRoot SweepsResumption; do
-		unsought=$(awk -v rel="$rel" '/Scan .* on "'"$rel"'"/ { scan = 1; next } scan && /Index Cond:/ { scan = 0; next } scan { print "unsought"; scan = 0 } END { if (scan) print "unsought" }' <<<"$plan")
-		if [ -n "$unsought" ] || ! grep -q "on \"$rel\"" <<<"$plan"; then
-			printf 'pg19-qti: Due reads %s without a seek on its key:\n%s\n' "$rel" "$plan" >&2
+	limit=10
+	# due_bound <what>: Due under its advice and a statement_timeout, its EXPLAIN (ANALYZE, BUFFERS) held to the bound
+	due_bound() {
+		local plan arm ties walked searches bound
+		plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "SET statement_timeout = '5s'" -c "$prepare" \
+			-c "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF) EXECUTE $name($limit)" 2>&1 || true)
+		if grep -q 'canceling statement due to statement timeout' <<<"$plan"; then
+			printf 'pg19-qti: Due %s ran past its 5 s statement_timeout%s\n' "$1" "$2" >&2
 			exit 1
 		fi
-	done
-	byreader=$(run "$d" -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Jobs__worker"' -c 'SET ROLE "r__Jobs__app"' -c "SET grizzle_r.claims = '{}'" -c "$prepare" -c "EXECUTE $name(10)" 2>&1 || true)
-	asowner=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "$prepare" -c "EXECUTE $name(10)")
+		if grep -q "Seq Scan" <<<"$plan"; then
+			printf 'pg19-qti: Due %s reads a table by a Seq Scan:\n%s\n' "$1" "$plan" >&2
+			exit 1
+		fi
+		if grep -qE '^[[:space:]]*(->[[:space:]]+)?Sort \(actual' <<<"$plan" \
+			|| { grep -q 'Incremental Sort' <<<"$plan" && grep 'Presorted Key:' <<<"$plan" | grep -qv '\.due$'; }; then
+			printf 'pg19-qti: Due %s sorts more than one due'"'"'s rows:\n%s\n' "$1" "$plan" >&2
+			exit 1
+		fi
+		searches=0
+		for arm in SweepsReadyAgain SweepsReadyFirst; do
+			# the most rows one due holds among the ready rows: the ties an arm reads past its limit
+			ties=$(run "$d" -c "SELECT coalesce(max(n), 0) FROM (SELECT count(*) AS n FROM \"Jobs\".\"$arm\" WHERE due <= now() GROUP BY due) x")
+			walked=$(awk '/Index Scan using "'"$arm"'__kind__due__idx"/ { match($0, /actual rows=[0-9.]+/); print substr($0, RSTART + 12, RLENGTH - 12); exit }' <<<"$plan")
+			bound=$((limit + ties))
+			if [ -z "$walked" ] || [ "${walked%.*}" -gt "$bound" ]; then
+				printf 'pg19-qti: Due %s walks %s rows of %s, over its limit %d plus one due'"'"'s %d rows%s:\n%s\n' "$1" "${walked:-no}" "$arm" "$limit" "$ties" "$2" "$plan" >&2
+				exit 1
+			fi
+			searches=$((searches + 1 + 2 * bound))
+		done
+		total=$(grep -o 'Index Searches: [0-9]*' <<<"$plan" | awk '{ s += $3 } END { print s + 0 }')
+		if [ "$total" -gt "$searches" ]; then
+			printf 'pg19-qti: Due %s makes %d index searches, over its %d (a walk and two probes per row read, per arm)%s:\n%s\n' "$1" "$total" "$searches" "$2" "$plan" >&2
+			exit 1
+		fi
+	}
+	due_bound "over unpaused roots" ""
+	byreader=$(run "$d" -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Jobs__worker"' -c 'SET ROLE "r__Jobs__app"' -c "SET grizzle_r.claims = '{}'" -c "$prepare" -c "EXECUTE $name($limit)" 2>&1 || true)
+	asowner=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "$prepare" -c "EXECUTE $name($limit)")
 	if grep -q ERROR <<<"$byreader" || [ "$byreader" != "$asowner" ]; then printf 'pg19-qti: Due as its reader role answered:\n%s\nnot, as the owner reads it:\n%s\n' "$byreader" "$asowner" >&2; exit 1; fi
-	echo "pg19-qti: den's Due seeks the stored ReadyAgain and ReadyFirst and Root and Resumption by their keys, scanning no table and sorting nothing whole"
+	[ "$(wc -l <<<"$asowner")" = "$limit" ] || { printf 'pg19-qti: Due over unpaused roots answered not its %d rows:\n%s\n' "$limit" "$asowner" >&2; exit 1; }
+	echo "pg19-qti: den's Due walks each stored Ready relation for its limit's rows, two key probes a row, scanning no table and sorting nothing whole"
 	# den's writes keep the stored ReadyFirst (Task ▷ Claim ▷ Result) and ReadyAgain (Requeue ▷ Claim on the requeue's
 	# next ▷ Result) equal to their definitions: a task arrives in ReadyFirst; its first claim takes it out; a lapsed
 	# attempt's requeue arrives in ReadyAgain at the requeue's next (a column the database computes); that attempt's

@@ -82,7 +82,8 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: featuredName is a partial unique index: a second featured Tea is refused under its name, unfeatured Teas are stored",
 	"pg19-qti: every owned statement parses with no parameter type, each $n one its text reads",
 	"pg19-qti: gapless versions: a family in one call, an append onto its predecessor and 64 versions at once are accepted",
-	"pg19-qti: den's Due seeks Requeue, Claim, Result, Root and Resumption by their keys, scanning no table and sorting nothing whole",
+	"pg19-qti: den's Due walks each stored Ready relation for its limit's rows, two key probes a row, scanning no table and sorting nothing whole",
+	"pg19-qti: den's writes keep the stored ReadyFirst and ReadyAgain equal to their definitions, every maintenance statement a seek",
 	"pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted",
 	"pg19-qti: nextVersion adds one version above the greatest, read through a bound ordered take",
 	"pg19-qti: locking probes over a mutable parent: a review and its product's delete serialize on the product's row in either order",
@@ -161,6 +162,12 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 		box: "the lowering's QTI goldens (pantry, qti-modulepaths, shop, lock-pair, qti-media, founded) installed and called on one member",
 		kept: [],
 		kills: [
+			{
+				file: "compiler/lower/test/golden/den-due/jobs.statements.sql",
+				original: 'INDEX_SCAN(g__0@q__3 "Jobs"."SweepsReadyAgain__kind__due__idx")',
+				replacement: 'INDEX_SCAN(g__0@q__3 "Jobs"."SweepsReadyAgain__pkey")',
+				why: "Due's ReadyAgain arm is walked by an index that does not serve its (kind, due) order: it reads every ready row and sorts them whole, past its limit plus one due's ties."
+			},
 			{
 				file: "compiler/lower/test/golden/qti-media/timeback.ddl.sql",
 				original:
