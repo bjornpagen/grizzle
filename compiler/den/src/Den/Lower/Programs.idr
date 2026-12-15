@@ -898,6 +898,9 @@ record FlowDecls where
   ||| Each request relation (a root kind's and its sequences'): a principal holding a program that writes one is its
   ||| requester, granted inserting and reading it (requesterPolicies).
   requestRelations : List RelationDesc
+  ||| What marking a request pending reads and writes (Request.withPending): Unadmitted (inserted and read) and
+  ||| Admission (read), granted to every requester beside its request relations (requesterPolicies).
+  pendingRelations : List RelationDesc
   ||| Each root kind of the flow with its request program: a principal of the layer naming the root among its
   ||| `requests` is granted that program (resolvedPrincipals).
   rootRequests : List (Name, Name)
@@ -958,6 +961,7 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
   `andThen` \manifest =>
   Done (MkFlowDecls at f.stem f.writer enumerations relations constraints programs reads snapshotReads
     (concatMap (grantsOf f.writer) relations) ({ endings := endingsReads, standings := standingReads } manifest) (concatMap (\q => q.relation :: map (.declared) q.sequences) rs)
+    (case rs of { [] => []; _ => unadmittedRelation ns :: filter (\r => r.name == ns.relation RAdmission) (moduleRelations m) })
     (map (\q => (q.rootKind.name, q.program.name)) rs)
     (\p => foldr (\q, acc => withPending ns q.relation.name q.rootKind q.heading acc) p rs) (moduleLockGroups m))
   where
@@ -1077,7 +1081,7 @@ resolvedPrincipals i prs roots = gatherAll principal (zip (rangeFrom 0 (length p
 ||| granted inserting and reading that relation. Who requests a root is this fact, never a list the root states.
 requesterPolicies : List PrincipalDesc -> List UpdateProgramDesc -> FlowDecls -> List PolicyDesc
 requesterPolicies prs progs d =
-    concatMap (\p => if p.name == d.writer then [] else concatMap (grantsOf p.name) (filter (writtenBy p) d.requestRelations)) prs
+    concatMap (\p => if p.name == d.writer then [] else requested p (filter (writtenBy p) d.requestRelations)) prs
   where
     writesTo : ChangeTarget -> Name -> Bool
     writesTo (TargetRelation m) n = m == n
@@ -1086,6 +1090,10 @@ requesterPolicies prs progs d =
     writes g n = any (\st => any (\c => writesTo c.target n) (neToList st.changes)) (neToList g.strata)
     writtenBy : PrincipalDesc -> RelationDesc -> Bool
     writtenBy p r = any (\pn => any (\g => g.name == pn && writes g r.name) progs) p.updates
+    -- a requester's grants: each request relation it writes, and what marking those requests pending touches
+    requested : PrincipalDesc -> List RelationDesc -> List PolicyDesc
+    requested _ [] = []
+    requested p rs = concatMap (grantsOf p.name) (rs ++ d.pendingRelations)
 
 ||| Every flow of the description, checked (Den.Check) and lowered to its declarations, appended to its layer: each
 ||| layer's flows are checked with every other layer's (their stems prefix-free across the installation), then each
