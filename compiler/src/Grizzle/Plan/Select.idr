@@ -164,9 +164,28 @@ regionFaults {r} statementFence spot rg =
              (all (\e => orB (e.kind == JoinInner) (orB (not (member rel e.right)) (orB (e.right == single rel) (subsetOf ps e.right)))) rg.edges)
         then [] else [LateralEscapesExists spot (finToNat rel)]
 
+||| Whether the statement built from a problem has output columns: a standalone statement or union arm requires a
+||| non-empty `RegionSql.select`, whereas a grouped statement supplies its outputs through `GroupItems` (bare
+||| `COUNT(*)` reads no inner column, so its inner `RegionSql.select` is empty).
+data OutputPresence = HasOutputs | LacksOutputs
+
+||| Whether a grouped statement has at least one output item, and has inner select items whenever any item reads an
+||| inner column.
+itemsOutput : {0 inner : Heading r} -> {0 fs : List (Attribute r)} -> GroupItems {r} inner fs -> RegionSql r -> OutputPresence
+itemsOutput NoGroupItems _ = LacksOutputs
+itemsOutput (GroupKeyItem _ _ _) sql = if isNil sql.select then LacksOutputs else HasOutputs
+itemsOutput (GroupAggItem _ _ _ _ _) sql = if isNil sql.select then LacksOutputs else HasOutputs
+itemsOutput (GroupCountItem _ _ rest) sql = if andB (readsInner rest) (isNil sql.select) then LacksOutputs else HasOutputs
+  where
+    readsInner : {0 gs : List (Attribute r)} -> GroupItems {r} inner gs -> Bool
+    readsInner NoGroupItems = False
+    readsInner (GroupKeyItem _ _ _) = True
+    readsInner (GroupAggItem _ _ _ _ _) = True
+    readsInner (GroupCountItem _ _ more) = readsInner more
+
 ||| Every fault of a problem: each region's own, each fence read by exactly one region, plan names distinct, an output.
-problemFaults : Problem {r} ip -> (RegionSql r) -> List ProblemFault
-problemFaults {r} p sql =
+problemFaults : OutputPresence -> Problem {r} ip -> List ProblemFault
+problemFaults {r} out p =
   let fences = teleItems p.fences
       statementFence = \k => any (\kf => andB (fst kf == k) (case regionOf (snd kf).item of { Found _ => False; Missing => True }))
                                  (zip (natsBelow p.fenceCount) fences)
@@ -183,7 +202,9 @@ problemFaults {r} p sql =
       twice = map PlanNameTwice (nub (filter (\nm => length (filter (== nm) names) > 1) names))
       occs = occurrencesOf p.top ++ concatMap (\f => case regionOf f.item of { Found (_ ** rg) => occurrencesOf rg; Missing => [] }) fences
       occTwice = map OccurrenceTwice (nub (filter (\o => length (filter (== o) occs) > 1) occs))
-      output = if isNil sql.select then [NoOutputColumns TopRegion] else []
+      output = case out of
+        HasOutputs => []
+        LacksOutputs => [NoOutputColumns TopRegion]
    in fenceFaults ++ topFaults ++ counts ++ twice ++ occTwice ++ output
   where
     occurrencesOf : {0 lv, w : Nat} -> JoinRegion {r} ip lv w -> List OccId
@@ -369,12 +390,11 @@ record PlannedProblem {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} 
   constructor MkPlannedProblem
   planned : ProblemPlan {r} ip p.top.output
 
-||| Plan one problem: its fences in order as frontiers, then its top region's frontier, each top alternative with the
-||| fence plans it chose.
-export
-planProblem : (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (List1 (PlannedProblem {r} p))
-planProblem {r} p sql d =
-  case problemFaults p sql of
+||| Plan one problem with its output presence already decided: its fences in order as frontiers, then its top region's
+||| frontier, each top alternative with the fence plans it chose.
+planProblemWith : OutputPresence -> (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (List1 (PlannedProblem {r} p))
+planProblemWith {r} out p sql d =
+  case problemFaults out p of
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
     [] =>
       case planFences p.fences of
@@ -403,6 +423,12 @@ planProblem {r} p sql d =
           (Left why, _) => Left why
           (_, Left why) => Left why
 
+||| Plan one problem: its fences in order as frontiers, then its top region's frontier, each top alternative with the
+||| fence plans it chose.
+export
+planProblem : (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (List1 (PlannedProblem {r} p))
+planProblem p sql d = planProblemWith (if isNil sql.select then LacksOutputs else HasOutputs) p sql d
+
 ||| Choose the plan of a statement: its fenced problem, its SQL (one for the top region and every fence), and,
 ||| at quantity 0, the proof that its rows are a set where its top region's rows are one. The least of the top's
 ||| frontier by the root comparison.
@@ -415,6 +441,22 @@ selectPlan p sql d =
     Right pps =>
       let pp = leastOf (\x => x.planned.top.cost) pps
        in Right (MkPlanEntry (OneProblem pp.planned) [])
+
+||| Choose the plan of a grouped statement over its inner problem: its fences and top region planned as `selectPlan`
+||| does, with its output columns supplied by `items` rather than `sql.select` (so an empty inner heading for bare
+||| `COUNT(*)` is accepted whenever `items` is non-empty).
+export
+selectGrouped :
+  {inner : Heading r} -> {0 hd : Heading r} ->
+  (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> (0 out : p.top.output = inner)
+  -> GroupItems {r} inner hd.attributes -> List (SqlIdent, SortDir) -> RowLimit r
+  -> Either PlanRefusal (PlanEntry {r} ip hd)
+selectGrouped p sql d out items order limit =
+  case planProblemWith (itemsOutput items sql) p sql d of
+    Left why => Left why
+    Right pps =>
+      let pp = leastOf (\x => x.planned.top.cost) pps
+       in Right (MkPlanEntry (Grouped (replace {p = ProblemPlan ip} out pp.planned) items order limit) [])
 
 ||| A join problem as the region builder states it: its problem (whose output is the statement's) and its SQL.
 public export

@@ -382,6 +382,7 @@ predecessorOf Fresh _ = []
 predecessorOf (Installed old) bundle =
   let committed = snapshotCurrent old in
   if contractId committed == contractId bundle then [] else [committed]
+
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's
 -- refusals. A path naming nothing of the description, or a count of answers other than the paths', is an ICE.
@@ -471,11 +472,12 @@ inRequestOrder is ls = concatMap (\i => map snd (filter (\(j, _) => j.ordinal ==
 -- Each installation lowered once, in the bundle's apply order (publishers before their importers), under the bundle's
 -- contracts and the installations lowered before it as their own lowerings left them (Lower.Publisher): no lowering
 -- plans another installation, so each refusal stands in the answer of the installation that made it, at that
--- installation's node. An importer of an installation whose lowering refused is not lowered (its lowering reads its
--- publisher's, of which there is none); every other installation is lowered beside the one refused.
-lowerEach : CheckedBundle -> (x -> Installation) -> (x -> RootName) -> (BundleImports -> x -> Outcome (Publisher, a))
-         -> List x -> Either Ice (Sorted (x, a))
-lowerEach b inst rootOf f xs =
+-- installation's node. When a publisher refuses on an unrelated read or write, `pubOf` still plans its publications
+-- alone so every importer of it is planned and reports every refusal of its own in the same run (never silently
+-- skipped behind the publisher's refusal); an importer is skipped only when its publisher's own publications failed.
+lowerEach : CheckedBundle -> (x -> Installation) -> (x -> RootName) -> (x -> Outcome Publisher)
+         -> (BundleImports -> x -> Outcome (Publisher, a)) -> List x -> Either Ice (Sorted (x, a))
+lowerEach b inst rootOf pubOf f xs =
   case applyOrder (map rootOf xs) (map (\k => (contractPublisher k, contractConsumer k)) (bundleContracts b)) of
     Cyclic _ => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
     Grizzle.Base.Collections.Ordered order => do
@@ -497,7 +499,10 @@ lowerEach b inst rootOf f xs =
           Done (pub, a) => walk rs ((r, pub) :: lowered) refused (insertMap r a done)
           Refused rs' => do
             MkNonEmpty l ls <- locatedIn (inst x) rs'
-            walk rs lowered (refused ++ map (MkPair (inst x)) (l :: ls)) done
+            let lowered' = case pubOf x of
+                             Done pub => (r, pub) :: lowered
+                             _ => lowered
+            walk rs lowered' (refused ++ map (MkPair (inst x)) (l :: ls)) done
           Internal ice => Left ice
 
 -- An installation's root, as its check declared it.
@@ -582,7 +587,7 @@ throughAll pg is f = do
   (checkRefusals, stage) <- checkedStage pg is
   MkSorted lowerRefusals lowered <- case stage of
     NoneBundled => Right (MkSorted [] [])
-    BundledOf ks b => lowerEach b (.installation) checkedRoot (f b) (neToList ks)
+    BundledOf ks b => lowerEach b (.installation) checkedRoot (publisherOnly . (.checked)) (f b) (neToList ks)
   case (inRequestOrder (neToList is) (checkRefusals ++ lowerRefusals), stage, lowered) of
     (l :: ls, _, _) => Right (RefusedThrough (MkNonEmpty l ls))
     ([], BundledOf _ b, (k, a) :: more) => Right (AllThrough b (MkNonEmpty (k.installation, a) (map (\(k', a') => (k'.installation, a')) more)))
@@ -739,7 +744,7 @@ heldOf pg ps = case concatMap installed ps of
      case checkBundle (neMap (\(_, (_, _, c)) => c) cs) of
       BundleIce ice => Left (AnswerIce ice)
       BundleRefused rs => Left (either AnswerIce AnswerRefused (unresolvedAt cs rs))
-      Bundled b0 => case lowerEach b0 fst (\(_, (r, _, _)) => r) (planned b0 readBy) (neToList cs) of
+      Bundled b0 => case lowerEach b0 fst (\(_, (r, _, _)) => r) (\(_, (_, _, c)) => publisherOnly c) (planned b0 readBy) (neToList cs) of
         Left ice => Left (AnswerIce ice)
         Right (MkSorted ((_, l) :: ls) _) => Left (AnswerRefused (MkNonEmpty l (map snd ls)))
         Right (MkSorted [] plans) =>

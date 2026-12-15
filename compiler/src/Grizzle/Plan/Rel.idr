@@ -2720,11 +2720,8 @@ planGrouped inp hd whole input items order limit = case headingOfRel input of
   (sh, _) <- prepareRegionIn inp inp.regionBase whole input
   case sh of
     OneRegion (MkPrepared (MkArmInput next (ProblemBody (MkProblemInput p out sql d)))) => do
-      entry <- selectPlan p sql d
-      let entry' = replace {p = PlanEntry ip} out entry
-      case entry'.node of
-        OneProblem pp => Right (MkPlannedRel (MkPlanEntry (Grouped pp items order limit) entry'.shared) next.planNumber)
-        _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
+      entry <- selectGrouped p sql d out items order limit
+      Right (MkPlannedRel entry next.planNumber)
     OneRegion (MkPrepared (MkArmInput _ (RowBody _))) => Left (FormNotPlanned AggregationOverNoRelation)
     Split _ _ _ _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
 
