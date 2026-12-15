@@ -3,8 +3,10 @@
 ||| match region is a `Join` of one `Leaf` per atom (a table, a derived relation by its name, or a constant relation),
 ||| its column equalities its classes, a column equal to a literal or a parameter fixed; an existence test over one
 ||| relation is a `Semi` or an `Anti`, its correlation equalities its classes; a union is a `Union` under a `Distinct`
-||| (its arms may share a row). A form the calculus does not read here (a head that is no column, a grouping, an order,
-||| a recursion, a let, a test over several relations) has no shape: Missing, and the relation is computed on read.
+||| (its arms may share a row); a let read at one atom is its bound's shape at that atom, each of its columns the
+||| bound's lineage (a selection's existence test binds its rows so: `Let (Anti ..) (π over the let)`). A form the
+||| calculus does not read here (a head that is no column, a grouping, an order, a recursion, a let read at several atoms
+||| or with a column fixed, a test over several relations) has no shape: Missing, and the relation is computed on read.
 module Grizzle.Analysis.Storage.Shape
 
 import Data.List
@@ -35,10 +37,11 @@ record Shaped where
   outputs : Lineage
   next : NodeId
 
--- Every leaf of a region, numbered from `from`, with the columns a literal or a parameter fixes; Missing for an atom
--- that is no relation (a let, a rows parameter, a call, a builtin).
-leaves : NodeId -> List (ViewAtom r) -> List (ViewTerm r, ViewTerm r) -> Lookup (List OpShape)
-leaves from atoms eqs = everyFound one (zip [from .. from + length atoms] (zip [0 .. length atoms] atoms))
+-- Every input of a region, numbered from `from`, with the columns a literal or a parameter fixes: a relation's leaf, or
+-- a let's bound shape (`lets` the shapes of the lets in scope, innermost first), none of its columns fixed; Missing for
+-- any other atom (a rows parameter, a call, a builtin).
+leaves : NodeId -> List Shaped -> List (ViewAtom r) -> List (ViewTerm r, ViewTerm r) -> Lookup (List OpShape)
+leaves from lets atoms eqs = everyFound one (zip [from .. from + length atoms] (zip [0 .. length atoms] atoms))
   where
     fixedOf : Nat -> List Col
     fixedOf i = concatMap (\(a, b) => case (a, b) of
@@ -58,41 +61,49 @@ leaves from atoms eqs = everyFound one (zip [from .. from + length atoms] (zip [
       OfRelation q => mapLookup (\ks => Leaf n (Table q ks) (everyCol v.arity) (fixedOf i)) (keysOf v)
       OfDerived q => mapLookup (\ks => Leaf n (Table q ks) (everyCol v.arity) (fixedOf i)) (keysOf v)
       OfValues _ => Found (Leaf n Constant (everyCol v.arity) (fixedOf i))
+      OfLet k => case (fixedOf i, drop k lets) of
+        ([], (b :: _)) => Found b.shape
+        _ => Missing
       _ => Missing
 
--- A region's view as a Join of its leaves (numbered from `from`, the Join itself the next number): its classes the
--- equalities of two of its atoms' columns, its lineage each head a column of one of its atoms. `outer` reads a
--- correlation row's column as the position the reader's lineage gives it.
-regionShape : NodeId -> (outer : Nat -> Nat -> Lookup (List ColRef)) -> RegionView r -> Lookup Shaped
-regionShape from outer v =
+-- A region's view as a Join of its inputs (numbered from `from`, the Join itself the next number): its classes the
+-- equalities of two of its atoms' columns, its lineage each head a column of one of its atoms (a let's column its
+-- bound's sources). `outer` reads a correlation row's column as the position the reader's lineage gives it.
+regionShape : NodeId -> List Shaped -> (outer : Nat -> Nat -> Lookup (List ColRef)) -> RegionView r -> Lookup Shaped
+regionShape from lets outer v =
   let n = length v.viewAtoms in
-  case leaves from v.viewAtoms v.equalities of
+  case leaves from lets v.viewAtoms v.equalities of
     Missing => Missing
     Found ls =>
-      let ref = \i, c => MkColRef (from + i) c
+      let refs = \i, c => case drop i v.viewAtoms of
+                   (MkViewAtom (OfLet k) _ _ :: _) => case drop k lets of
+                     (b :: _) => case lookupAssoc c b.outputs of { Found rs => rs; Missing => [] }
+                     [] => []
+                   _ => [MkColRef (from + i) c]
           classes = concatMap (\(a, b) => case (a, b) of
-                       (ViewSlot i c, ViewSlot j d) => [[ref i c, ref j d]]
-                       (ViewSlot i c, ViewOuter row d) => case outer row d of { Found rs => [ref i c :: rs]; Missing => [] }
-                       (ViewOuter row d, ViewSlot i c) => case outer row d of { Found rs => [ref i c :: rs]; Missing => [] }
+                       (ViewSlot i c, ViewSlot j d) => [refs i c ++ refs j d]
+                       (ViewSlot i c, ViewOuter row d) => case outer row d of { Found rs => [refs i c ++ rs]; Missing => [] }
+                       (ViewOuter row d, ViewSlot i c) => case outer row d of { Found rs => [refs i c ++ rs]; Missing => [] }
                        _ => []) v.equalities
           joinId = from + n in
-      case everyFound (\(k, t) => case t of { ViewSlot i c => Found (k, [ref i c]); _ => Missing }) (numbered v.mentioned) of
+      case everyFound (\(k, t) => case t of { ViewSlot i c => Found (k, refs i c); _ => Missing }) (numbered v.mentioned) of
         Found outs => Found (MkShaped (Join joinId classes ls) outs (S joinId))
         Missing => Missing
 
 mutual
-  ||| A definition's shape from node number `from`, read under correlation rows whose columns `outer` names.
+  ||| A definition's shape from node number `from`, under the lets in scope (`lets`, their bound shapes innermost
+  ||| first), read under correlation rows whose columns `outer` names.
   export
-  shapeFrom : NodeId -> (outer : Nat -> Nat -> Lookup (List ColRef)) -> Rel {r} renv cenv h -> Lookup Shaped
-  shapeFrom from outer (Join _ atoms sel p _ _) = regionShape from outer (regionView atoms sel p)
-  shapeFrom from outer (DJoin DSemi left right SemiOut _) = tested Semi from outer left right
-  shapeFrom from outer (DJoin DAnti left right AntiOut _) = tested Anti from outer left right
-  shapeFrom from outer (FacetUnion a b rest _) =
-    case (shapeFrom from outer a) of
+  shapeFrom : NodeId -> List Shaped -> (outer : Nat -> Nat -> Lookup (List ColRef)) -> Rel {r} renv cenv h -> Lookup Shaped
+  shapeFrom from lets outer (Join _ atoms sel p _ _) = regionShape from lets outer (regionView atoms sel p)
+  shapeFrom from lets outer (DJoin DSemi left right SemiOut _) = tested Semi from lets outer left right
+  shapeFrom from lets outer (DJoin DAnti left right AntiOut _) = tested Anti from lets outer left right
+  shapeFrom from lets outer (FacetUnion a b rest _) =
+    case (shapeFrom from lets outer a) of
      Missing => Missing
-     Found sa => case shapeFrom sa.next outer b of
+     Found sa => case shapeFrom sa.next lets outer b of
       Missing => Missing
-      Found sb => case armsFrom sb.next outer rest of
+      Found sb => case armsFrom sb.next lets outer rest of
        Missing => Missing
        Found (shapes0, outs0, next) =>
         let shapes = sa.shape :: sb.shape :: shapes0
@@ -100,29 +111,37 @@ mutual
         let u = Union next shapes
             cols = zip [0 .. length outs] (map concat (transposed outs)) in
         Found (MkShaped (Distinct (S next) cols u) cols (S (S next)))
-  shapeFrom _ _ _ = Missing
+  -- The bound shaped first, the body after it reading the let as that shape: its nodes stand once in the body's shape,
+  -- at the one atom reading the let (read at several, its delta would be shared: no shape here).
+  shapeFrom from lets outer (Let bound body _) =
+    case shapeFrom from lets outer bound of
+      Missing => Missing
+      Found b => case shapeFrom b.next (b :: lets) outer body of
+        Found sh => if length (nodeOf (shapeId b.shape) sh.shape) == 1 then Found sh else Missing
+        Missing => Missing
+  shapeFrom _ _ _ _ = Missing
 
   -- An existence test over one relation: its left side's shape, its right side's leaf, the right side's equalities with
   -- the left row (correlation row 0, its columns the left side's lineage) its classes.
-  tested : (Nat -> List (List ColRef) -> OpShape -> OpShape -> OpShape) -> NodeId -> (outer : Nat -> Nat -> Lookup (List ColRef))
-        -> Rel {r} renv cenv l -> Rel {r} renv (l :: cenv) rh -> Lookup Shaped
-  tested mk from outer left (Join _ atoms@(AtomsSnoc AtomsNil _) sel p _ _) =
-    case shapeFrom from outer left of
+  tested : (Nat -> List (List ColRef) -> OpShape -> OpShape -> OpShape) -> NodeId -> List Shaped
+        -> (outer : Nat -> Nat -> Lookup (List ColRef)) -> Rel {r} renv cenv l -> Rel {r} renv (l :: cenv) rh -> Lookup Shaped
+  tested mk from lets outer left (Join _ atoms@(AtomsSnoc AtomsNil _) sel p _ _) =
+    case shapeFrom from lets outer left of
       Found ls =>
         let v = regionView atoms sel p
             leftRow = \row, c => if row == 0 then lookupAssoc c ls.outputs else outer (minus row 1) c in
-        case regionShape ls.next leftRow v of
-          Found (MkShaped (Join _ classes [leaf] ) _ next) =>
+        case regionShape ls.next lets leftRow v of
+          Found (MkShaped (Join _ classes [leaf@(Leaf _ _ _ _)]) _ next) =>
             Found (MkShaped (mk next classes ls.shape leaf) ls.outputs (S next))
           _ => Missing
       Missing => Missing
-  tested _ _ _ _ _ = Missing
+  tested _ _ _ _ _ _ = Missing
 
-  armsFrom : NodeId -> (outer : Nat -> Nat -> Lookup (List ColRef)) -> List (Rel {r} renv cenv h)
+  armsFrom : NodeId -> List Shaped -> (outer : Nat -> Nat -> Lookup (List ColRef)) -> List (Rel {r} renv cenv h)
           -> Lookup (List OpShape, List (List (List ColRef)), NodeId)
-  armsFrom from _ [] = Found ([], [], from)
-  armsFrom from outer (x :: xs) = case shapeFrom from outer x of
-    Found s => case armsFrom s.next outer xs of
+  armsFrom from _ _ [] = Found ([], [], from)
+  armsFrom from lets outer (x :: xs) = case shapeFrom from lets outer x of
+    Found s => case armsFrom s.next lets outer xs of
       Found (ss, os, n) => Found (s.shape :: ss, map snd s.outputs :: os, n)
       Missing => Missing
     Missing => Missing
@@ -140,4 +159,4 @@ mutual
 ||| A closed definition's shape and its output lineage, its nodes numbered from 0.
 export
 definitionShape : Rel {r} [] [] h -> Lookup Shaped
-definitionShape = shapeFrom 0 (\_, _ => Missing)
+definitionShape = shapeFrom 0 [] (\_, _ => Missing)

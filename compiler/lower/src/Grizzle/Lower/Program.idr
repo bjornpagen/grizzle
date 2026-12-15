@@ -1529,6 +1529,9 @@ record MaintainedFn where
   function : FunctionObj
   ||| The writer roles whose write functions call it (its EXECUTE grantees), each reaching it through the internals schema.
   writers : List (RoleRef WriterRole)
+  ||| The writer roles whose calls read the stored relation's own rows to reach its keys (a change naming only some key
+  ||| columns, Plan.Catalogue's reachedKeys): each reads its key columns, every row.
+  keyReaders : List (RoleRef WriterRole)
   reads : List QualName
   stored : QualName
 
@@ -1548,10 +1551,16 @@ keyTypes cr h = map (\a => TyArray (sqlTypeOf cr.catSpell cr.sqlNames a.attribut
 keyTypesLength : (cr : CatalogRender r) -> (h : Heading r) -> length (keyTypes cr h) = length (attributes h)
 keyTypesLength cr h = lengthMap {f = \a => TyArray (sqlTypeOf cr.catSpell cr.sqlNames a.attributeTy)} (attributes h)
 
--- Whether a write's statement calls the maintenance of `rel`.
-callsMaintenanceOf : QualName -> PlannedStmt {r} p ar -> Bool
-callsMaintenanceOf rel (MaintainCall q _) = q == rel
-callsMaintenanceOf _ _ = False
+-- Which calls of a maintenance a write's statement is asked for: any, or one over keys it reads off the stored
+-- relation's own rows.
+data CallOf = AnyCall | ReadingStored
+
+-- Whether a write's statement calls the maintenance of `rel`, as `k` asks.
+callsMaintenanceOf : CallOf -> QualName -> PlannedStmt {r} p ar -> Bool
+callsMaintenanceOf AnyCall rel (MaintainCall q _) = q == rel
+callsMaintenanceOf ReadingStored rel (MaintainCall q st) =
+  andB (q == rel) (any (\o => case o.owner of { OwnRelation q' _ => q' == rel; _ => False }) st.occurrences)
+callsMaintenanceOf _ _ _ = False
 
 ||| A stored relation's planned maintenance lowered: its function (Ddl.Function.mintMaintenance) in the internals schema,
 ||| its parameters the reached keys' arrays of the key attributes' types, its statements each under its plan's advice,
@@ -1562,12 +1571,14 @@ lowerMaintenance : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf c
                 -> Outcome MaintainedFn
 lowerMaintenance cs root cr rs advice writes m =
   let owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ()))
-      callers = nubBy (\a, b => roleIdent a == roleIdent b)
-                  (concatMap (\w => if any (callsMaintenanceOf m.relation) (writeStatements w)
+      writersWhere = \k => nubBy (\a, b => roleIdent a == roleIdent b)
+                  (concatMap (\w => if any (callsMaintenanceOf k m.relation) (writeStatements w)
                                       then concatMap (\wp => case rolesOf rs (writePrincipal wp) of
                                                                Found (_, writer) => [writer]
                                                                Missing => []) (neToList (writeProofs w))
                                       else []) writes)
+      callers = writersWhere AnyCall
+      keyReaders = writersWhere ReadingStored
       reads = nub (concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.statements) in
   let bodies = map (\(_, st) => (st.sql, st.advice)) m.statements in
   -- the reached keys' locks first (they name no relation: no advice), then the kernel's statements
@@ -1577,7 +1588,7 @@ lowerMaintenance cs root cr rs advice writes m =
       let stmts = replace {p = \n => List1 (SqlBody n, Advice)} (sym (trans (keyParamsLength 0 (keyTypes cr m.keys)) (keyTypesLength cr m.keys)))
                     ((BodySelect m.lock, noAdvice) ::: bodies) in
       Done (MkMaintainedFn (mintMaintenance (spellIn (InternalsSchema root) m.name) (keyParams 0 (keyTypes cr m.keys)) fits owner stmts callers advice)
-              callers reads m.relation)
+              callers keyReaders reads m.relation)
   where
     ownRelation : Occurrence {r = rosterOf (envOf cs)} ip -> List QualName
     ownRelation o = case o.owner of
@@ -1657,8 +1668,21 @@ maintenanceObjects cs root cr authority prior fns judges =
     -- each caller reaches the function through the internals schema
     calling : MaintainedFn -> List (DbObject ev)
     calling f = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w)) f.writers
+    -- a caller reaching the keys from the stored relation's own rows reads its key columns, every row
+    keyReading : QualName -> (Nat, RoleRef WriterRole) -> Outcome (List (DbObject ev))
+    keyReading q (i, w) =
+      let t = cr.catTable q in
+      andThen (columnsOf q) $ \(d, _) =>
+      andThen (case (userName q.name, userName "writer", userName ("reach_" ++ show i)) of
+                 (IsUserName tn, IsUserName p, IsUserName o) => Done (spell (TableConstraint tn (PolicyOf p o)))
+                 _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))) $ \n =>
+      Done (map (\c => DbGrant WriterRole (GrantSelect t (cr.catAttribute (Authored (columnName cs c))) w)) (neToList (primaryKey cs d))
+            ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect WriterRole WriterCommand w (SelectUsing yes))] else []))
     objectsOf : MaintainedFn -> Outcome (List (DbObject ev))
-    objectsOf f = andThen (traverseO reading (nub (f.stored :: f.reads))) (\rs => mapOutcome (\ws => calling f ++ concat rs ++ ws) (writing f.stored))
+    objectsOf f =
+      andThen (traverseO reading (nub (f.stored :: f.reads))) $ \rs =>
+      andThen (traverseO (keyReading f.stored) (indexed f.keyReaders)) $ \ks =>
+      mapOutcome (\ws => calling f ++ concat rs ++ ws ++ concat ks) (writing f.stored)
     -- an object by its statements
     keyOf : DbObject ev -> List String
     keyOf o = map render (neToList (ddlSql o))

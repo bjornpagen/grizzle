@@ -307,10 +307,20 @@ equalityAt hd p ch ri (o, cc) = case (lookupColAt hd o, lookupColAt ch cc) of
     Missing => Missing
   _ => Missing
 
+||| The column of the one relation a region reads that an output column of it projects, where it projects one plainly.
+plainColumn : (hd : Heading r) -> Proj {r} (th :: ctx) (attributes hd) -> Nat -> Lookup Nat
+plainColumn hd p o = case lookupColAt hd o of
+  ColFound _ c => case projOf p c of
+    ECol (MkRowIx Z _) (MkColIx pos _ _) => Found pos
+    _ => Missing
+  ColMissing => Missing
+
 ||| A term's rows restricted to those whose output columns equal columns of the correlation row `r` (of heading `ch`):
 ||| each pair (output column, correlation column) an equality pushed into every region projecting the output column
-||| (each arm of a union, the left side of a semijoin or antijoin). A term with another operator on that path (an
-||| aggregation, an order and limit, a recursion, a let, a lateral join) has no such form: Missing.
+||| (each arm of a union, the left side of a semijoin or antijoin, the bound of a let its body reads as one region
+||| projecting each such column plainly from the let's row, there at that column). A term with another operator on
+||| that path (an aggregation, an order and limit, a recursion, any other let, a lateral join) has no such form:
+||| Missing.
 export
 restrictTo : (ch : (Heading r)) -> RowIx {r} c ch -> List (Nat, Nat) -> Rel {r} renv c h -> Lookup (Rel renv c h)
 restrictTo ch ri pairs (Join hd atoms sel p sb _) =
@@ -327,6 +337,10 @@ restrictTo ch ri pairs (FacetUnion a b rest _) =
       _ => Missing
 restrictTo ch ri pairs (DJoin DSemi left right SemiOut _) = mapLookup (\l => mkDJoin DSemi l right SemiOut) (restrictTo ch ri pairs left)
 restrictTo ch ri pairs (DJoin DAnti left right AntiOut _) = mapLookup (\l => mkDJoin DAnti l right AntiOut) (restrictTo ch ri pairs left)
+restrictTo ch ri pairs (Let bound body@(Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ p _ _) _) =
+  case allFound (\(o, c) => mapLookup (\b => (b, c)) (plainColumn hd p o)) pairs of
+    Found through => mapLookup (\b' => mkLet b' body) (restrictTo ch ri through bound)
+    Missing => Missing
 restrictTo _ _ _ _ = Missing
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -368,21 +382,13 @@ bindDerivedReads {r} d t0 = rounds (depthOf d) t0
   where
     bindOne : Rel {r} [] [] h' -> (QualName, DefinitionOf r) -> Rel {r} [] [] h'
     bindOne t (q, def) =
-      if elem q (relationsRead t)
+      if elem q (derivedReadsByName t)
         then mkLet def.defBody (readFromLet q def.defHeading (MkLetIx 0 Refl) (thinLets (Drop ThinId) t))
         else t
 
     rounds : Nat -> Rel {r} [] [] h' -> Rel {r} [] [] h'
     rounds Z t = t
     rounds (S f) t = rounds f (foldl bindOne t (mapToList d))
-
-||| The column of the one relation a region reads that an output column of it projects, where it projects one plainly.
-plainColumn : (hd : Heading r) -> Proj {r} [th] (attributes hd) -> Nat -> Lookup Nat
-plainColumn hd p o = case lookupColAt hd o of
-  ColFound _ c => case projOf p c of
-    ECol (MkRowIx Z _) (MkColIx pos _ _) => Found pos
-    _ => Missing
-  ColMissing => Missing
 
 ||| Where a definition's arms take some of its output columns from: for a definition whose every arm is one region over
 ||| one relation (one such region, or a union of them, the parent forms Plan.Catalogue's probes seek arm by arm), each

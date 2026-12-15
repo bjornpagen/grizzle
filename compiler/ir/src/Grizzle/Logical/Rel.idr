@@ -1863,33 +1863,45 @@ mutual
 -- Relations read
 ------------------------------------------------------------------------------------------------------------------------
 
+||| Which reads a walk of a term collects: every catalogue relation it reads (a table, a stored derived relation's
+||| included, or a derived relation by its name), or only the derived relations it reads by their names (through their
+||| definitions: no table holds their rows).
+public export
+data ReadsKept = EveryRead | ByDefinition
+
 -- Each function puts its relations before an accumulator, in reading order (linear in the term's size).
-atomsRead : Atoms renv cenv out -> List QualName -> List QualName
-atomsRead AtomsNil acc = acc
-atomsRead (AtomsSnoc rest (AtomRel ref)) acc = atomsRead rest (relRefName ref :: acc)
-atomsRead (AtomsSnoc rest (AtomDerived ref)) acc = atomsRead rest (derivedRefName ref :: acc)
-atomsRead (AtomsSnoc rest _) acc = atomsRead rest acc
-atomsRead (AtomsBuiltin rest _ hd) acc = atomsRead rest acc
+atomsRead : ReadsKept -> Atoms renv cenv out -> List QualName -> List QualName
+atomsRead _ AtomsNil acc = acc
+atomsRead EveryRead (AtomsSnoc rest (AtomRel ref)) acc = atomsRead EveryRead rest (relRefName ref :: acc)
+atomsRead k (AtomsSnoc rest (AtomDerived ref)) acc = atomsRead k rest (derivedRefName ref :: acc)
+atomsRead k (AtomsSnoc rest _) acc = atomsRead k rest acc
+atomsRead k (AtomsBuiltin rest _ hd) acc = atomsRead k rest acc
 
 mutual
-  relationsReadOnto : Rel renv cenv h -> List QualName -> List QualName
-  relationsReadOnto (Join _ atoms _ _ _ _) acc = atomsRead atoms acc
-  relationsReadOnto (GroupBy _ input _ _) acc = relationsReadOnto input acc
-  relationsReadOnto (OrderLimit input _ _) acc = relationsReadOnto input acc
-  relationsReadOnto (FacetUnion a b rest _) acc = relationsReadOnto a (relationsReadOnto b (armsRead rest acc))
-  relationsReadOnto (Fix base arm _) acc = relationsReadOnto base (relationsReadOnto arm acc)
-  relationsReadOnto (Let bound body _) acc = relationsReadOnto bound (relationsReadOnto body acc)
-  relationsReadOnto (DJoin _ left right _ _) acc = relationsReadOnto left (relationsReadOnto right acc)
+  relationsReadOnto : ReadsKept -> Rel renv cenv h -> List QualName -> List QualName
+  relationsReadOnto k (Join _ atoms _ _ _ _) acc = atomsRead k atoms acc
+  relationsReadOnto k (GroupBy _ input _ _) acc = relationsReadOnto k input acc
+  relationsReadOnto k (OrderLimit input _ _) acc = relationsReadOnto k input acc
+  relationsReadOnto k (FacetUnion a b rest _) acc = relationsReadOnto k a (relationsReadOnto k b (armsRead k rest acc))
+  relationsReadOnto k (Fix base arm _) acc = relationsReadOnto k base (relationsReadOnto k arm acc)
+  relationsReadOnto k (Let bound body _) acc = relationsReadOnto k bound (relationsReadOnto k body acc)
+  relationsReadOnto k (DJoin _ left right _ _) acc = relationsReadOnto k left (relationsReadOnto k right acc)
 
-  armsRead : List (Rel renv cenv h) -> List QualName -> List QualName
-  armsRead [] acc = acc
-  armsRead (a :: as) acc = relationsReadOnto a (armsRead as acc)
+  armsRead : ReadsKept -> List (Rel renv cenv h) -> List QualName -> List QualName
+  armsRead _ [] acc = acc
+  armsRead k (a :: as) acc = relationsReadOnto k a (armsRead k as acc)
 
 ||| Every catalogue relation a term reads (base or derived), let-bound relations included, in reading order, repeats
 ||| kept.
 export
 relationsRead : Rel renv cenv h -> List QualName
-relationsRead r = relationsReadOnto r []
+relationsRead r = relationsReadOnto EveryRead r []
+
+||| The derived relations a term reads by their names, through their definitions (a stored one is read as its table,
+||| no such read), in reading order, repeats kept.
+export
+derivedReadsByName : Rel renv cenv h -> List QualName
+derivedReadsByName r = relationsReadOnto ByDefinition r []
 
 ||| A term with its environments and heading, for lists of terms of different shapes.
 public export

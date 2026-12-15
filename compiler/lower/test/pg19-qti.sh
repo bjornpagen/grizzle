@@ -1184,19 +1184,21 @@ if required "$g/strata.ddl.sql"; then
 fi
 
 # Join elimination by a commit-checked inclusion (lane R4-SNAP, fixture owned-setwise.desc, QTI's firstVisible over
-# LiveOwner_in_DocumentKey): EntryOwner is mutable, so its inclusion (identifier, kind) in Entry is set-wise, checked at
-# commit by probes of Entry, whose rows only arrive. firstVisible states `Entry{kind} ⋉ EntryOwner{identifier, owner}`
-# take 3; a read call is a READ ONLY transaction, where the inclusion holds, so its statement reads EntryOwner alone.
-# The contract, on the generated statement under its generic plan: its rows are the semijoin's, its plan holds no join
-# and no Entry node, and EntryOwner is read by one Index (Only) Scan of (kind, owner, identifier) with Index Searches: 1,
-# at most 3 rows. The same read as a write's read-back after a call that wrote EntryOwner keeps the join (the call's own
-# rows are no committed state). Flip to the stored LiveOwner once stored derived relations install (B1 step 4).
+# LiveOwner_in_DocumentKey): LiveOwner is QTI's shape, a stored derived relation (OwnerClaim ▷ OwnerReleased, stored
+# because firstOwnedOfKind takes it in order), so its inclusion (identifier, kind) in Entry is set-wise, checked at commit
+# by probes of Entry, whose rows only arrive. firstVisible states `Entry{kind} ⋉ LiveOwner{identifier, owner}` take 3; a
+# read call is a READ ONLY transaction, where the inclusion holds, so its statement reads LiveOwner's table alone. The
+# contract, on the generated statement under its generic plan: its rows are the semijoin's, its plan holds no join and no
+# Entry node, and LiveOwner is read by one Index (Only) Scan of (kind, owner, identifier) with Index Searches: 1, at most
+# 3 rows. The same read as a write's read-back after a call that wrote OwnerClaim keeps the join (the call's own rows are
+# no committed state). The rows are inserted into OwnerClaim and LiveOwner alike (a direct insert runs no maintenance).
 g="$here/golden/owned-setwise"
 if required "$g/owned.ddl.sql"; then
 	install owned "$g/owned.ddl.sql"
 	# 2,000 entries over 10 kinds; every fifth owned, by 20 owners, each at its entry's (identifier, kind)
 	run "$d" -c "INSERT INTO \"Owned\".\"Entry\" SELECT i % 7 = 0, 'e' || lpad(i::text, 5, '0'), i % 10 FROM generate_series(1, 2000) i" \
-		-c "INSERT INTO \"Owned\".\"EntryOwner\" SELECT \"identifier\", \"kind\", 'o' || (substr(\"identifier\", 2)::int % 20) FROM \"Owned\".\"Entry\" WHERE substr(\"identifier\", 2)::int % 5 = 0" \
+		-c "INSERT INTO \"Owned\".\"OwnerClaim\" SELECT \"identifier\", \"kind\", 'o' || (substr(\"identifier\", 2)::int % 20) FROM \"Owned\".\"Entry\" WHERE substr(\"identifier\", 2)::int % 5 = 0" \
+		-c "INSERT INTO \"Owned\".\"LiveOwner\" SELECT \"identifier\", \"kind\", \"owner\" FROM \"Owned\".\"OwnerClaim\"" \
 		-c "ANALYZE"
 	# stmt_of <program>: the PREPARE line of the statement a generated read or write-back names
 	stmt_of() {
@@ -1206,7 +1208,7 @@ if required "$g/owned.ddl.sql"; then
 	}
 	visible=$(stmt_of firstVisible)
 	vname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$visible")
-	want=$(run "$d" -c "SELECT e.\"identifier\" FROM \"Owned\".\"Entry\" e WHERE e.\"kind\" = 5 AND EXISTS (SELECT 1 FROM \"Owned\".\"EntryOwner\" o WHERE o.\"identifier\" = e.\"identifier\" AND o.\"owner\" = 'o5') ORDER BY 1 LIMIT 3")
+	want=$(run "$d" -c "SELECT e.\"identifier\" FROM \"Owned\".\"Entry\" e WHERE e.\"kind\" = 5 AND EXISTS (SELECT 1 FROM \"Owned\".\"LiveOwner\" o WHERE o.\"identifier\" = e.\"identifier\" AND o.\"owner\" = 'o5') ORDER BY 1 LIMIT 3")
 	gen=(-c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$visible")
 	got=$(run "$d" "${gen[@]}" -c "EXECUTE $vname(5, 'o5')")
 	if [ -z "$want" ] || [ "$got" != "$want" ]; then
@@ -1214,23 +1216,26 @@ if required "$g/owned.ddl.sql"; then
 		exit 1
 	fi
 	plan=$(run "$d" "${gen[@]}" -c "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF) EXECUTE $vname(5, 'o5')")
-	scans=$(grep -cE 'Index (Only )?Scan using "?EntryOwner__kind__owner__identifier__idx"? on "?EntryOwner"?' <<<"$plan" || true)
+	scans=$(grep -cE 'Index (Only )?Scan using "?LiveOwner__kind__owner__identifier__idx"? on "?LiveOwner"?' <<<"$plan" || true)
 	if grep -qE 'Join|Nested Loop|Hash|Merge|SubPlan|InitPlan|Seq Scan|on "?Entry"? ' <<<"$plan" || [ "$scans" != "1" ] \
 		|| [ "$(grep -c 'Index Searches: 1$' <<<"$plan")" != "1" ] || grep -qE 'Index Searches: ([02-9]|[1-9][0-9])' <<<"$plan"; then
-		printf 'pg19-qti: firstVisible is not one seek of EntryOwner (kind, owner, identifier):\n%s\n%s\n' "$visible" "$plan" >&2
+		printf 'pg19-qti: firstVisible is not one seek of LiveOwner (kind, owner, identifier):\n%s\n%s\n' "$visible" "$plan" >&2
 		exit 1
 	fi
-	echo "pg19-qti: firstVisible reads EntryOwner alone, one index search, no join; its plan:"
+	# read as its caller reads it: the reader role holds what it needs of the stored table
+	byreader=$(run "$d" -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Owned__owned_reader_app"' -c 'SET ROLE "r__Owned__owned_reader_app_reader"' -c "SET grizzle_r.claims = '{}'" -c "SET plan_cache_mode = force_generic_plan" -c "$visible" -c "EXECUTE $vname(5, 'o5')" 2>&1 || true)
+	[ "$byreader" = "$want" ] || { printf 'pg19-qti: firstVisible as its reader role answered:\n%s\n' "$byreader" >&2; exit 1; }
+	echo "pg19-qti: firstVisible reads LiveOwner's table alone, one index search, no join; its plan:"
 	echo "$plan"
 	# the read-back runs in the write's function, after its insert: its statement there
 	call=$(stmt_of claimThenFirstVisible)
 	fn=$(sed -n 's/.*"__grizzle__Owned"\.\(w__[a-z0-9]*\)(.*/\1/p' <<<"$call")
 	back=$(grep "^CREATE FUNCTION \"__grizzle__Owned\".$fn(" "$g/owned.ddl.sql")
 	if [ -z "$fn" ] || ! grep -q '"Owned"."Entry" AS ' <<<"$back"; then
-		printf 'pg19-qti: claimThenFirstVisible'"'"'s read-back read EntryOwner alone after its call wrote EntryOwner:\n%s\n' "$back" >&2
+		printf 'pg19-qti: claimThenFirstVisible'"'"'s read-back read LiveOwner alone after its call wrote OwnerClaim:\n%s\n' "$back" >&2
 		exit 1
 	fi
-	echo "pg19-qti: claimThenFirstVisible's read-back, after its call wrote EntryOwner, keeps the semijoin"
+	echo "pg19-qti: claimThenFirstVisible's read-back, after its call wrote OwnerClaim, keeps the semijoin"
 	# Every statement parses as the runtime sends it, by the extended protocol's Parse with no parameter type
 	# (packages/run): each `$n` it binds is one its text reads, cast to its type. claimThenFirstVisible's and
 	# noteThenFirstVisible's read-backs bind only the call's parameters they read; bound to every one (the relation
@@ -1244,6 +1249,35 @@ if required "$g/owned.ddl.sql"; then
 		fi
 	done < "$g/owned.statements.sql"
 	echo "pg19-qti: every owned statement parses with no parameter type, each \$n one its text reads"
+	# LiveOwner kept by the write: claimThenFirstVisible's call inserts OwnerClaim rows, and LiveOwner's maintenance
+	# (OwnerClaim ▷ OwnerReleased, reached by the claimed identifiers) leaves it exactly its definition, every nested
+	# statement a seek (LiveOwner by its key), none a Seq Scan
+	cname=$(grep -o '"owned_reader_app_reader_claimThenFirstVisible"[^}]*calls: { owned_reader_app_reader: { statement: { name: "s__[a-z0-9]*"' "$g/owned.schema.g.ts" | sed -n 's/.*name: "\(s__[a-z0-9]*\)"$/\1/p')
+	claim=$(grep "PREPARE $cname(" "$g/owned.statements.sql")
+	[ -n "$claim" ] || { echo "pg19-qti: claimThenFirstVisible's call is missing from the goldens" >&2; exit 1; }
+	run "$d" -c "INSERT INTO \"Owned\".\"OwnerReleased\" VALUES ('e00010')"
+	run "$d" -c "DELETE FROM \"Owned\".\"LiveOwner\" WHERE identifier = 'e00010'"
+	live_equal() { # live_equal <after what>: LiveOwner is exactly OwnerClaim ▷ OwnerReleased
+		local diff
+		diff=$(run "$d" -c "SELECT 'stored', * FROM (SELECT identifier, kind, owner FROM \"Owned\".\"LiveOwner\" EXCEPT SELECT identifier, kind, owner FROM \"Owned\".\"OwnerClaim\" c WHERE NOT EXISTS (SELECT 1 FROM \"Owned\".\"OwnerReleased\" r WHERE r.identifier = c.identifier)) x
+		                    UNION ALL SELECT 'defined', * FROM (SELECT identifier, kind, owner FROM \"Owned\".\"OwnerClaim\" c WHERE NOT EXISTS (SELECT 1 FROM \"Owned\".\"OwnerReleased\" r WHERE r.identifier = c.identifier) EXCEPT SELECT identifier, kind, owner FROM \"Owned\".\"LiveOwner\") y")
+		[ -z "$diff" ] || { printf 'pg19-qti: after %s LiveOwner differs from its definition:\n%s\n' "$1" "$diff" >&2; exit 1; }
+	}
+	live_equal "the fill"
+	cn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$claim")
+	out=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+		-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+		-c 'SET ROLE "l__Owned__owned_reader_app"' -c 'SET ROLE "r__Owned__owned_reader_app_reader"' -c "SET grizzle_r.claims = '{}'" \
+		-c "$claim" -c "EXECUTE $cn(1, 'o9', '{\"e00001\",\"e00011\"}', '{1,1}', '{\"o9\",\"o9\"}')" 2>&1)
+	if grep -q "ERROR" <<<"$out" || grep -q "Seq Scan" <<<"$out" \
+		|| ! grep -q 'Index.*Scan using "\{0,1\}LiveOwner__pkey"\{0,1\} on "\{0,1\}LiveOwner"\{0,1\} ' <<<"$out"; then
+		printf 'pg19-qti: claimThenFirstVisible did not keep LiveOwner by its key:\n%s\n' "$out" >&2
+		exit 1
+	fi
+	live_equal "claimThenFirstVisible's claims of e00001 and e00011"
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Owned\".\"LiveOwner\" WHERE identifier IN ('e00001', 'e00011') AND owner = 'o9'")" = 2 ] \
+		|| { echo "pg19-qti: LiveOwner lacks the claimed rows" >&2; exit 1; }
+	echo "pg19-qti: LiveOwner, stored, equals OwnerClaim ▷ OwnerReleased after claimThenFirstVisible, its maintenance seeking every table"
 fi
 
 # The marks (golden/marks, lane MARK: QTI's putAdvanced heads `g.cond(r.semijoin(..), ..)`, here keyed by the outer
@@ -1341,8 +1375,12 @@ if required "$g/jobs.ddl.sql"; then
 		-c "INSERT INTO \"Jobs\".\"SweepsTask\" SELECT now() - (i % 1000) * interval '1 second' + (i % 7) * interval '1 hour', 0, sha256(int8send(i % 1000 + 1)), sha256(int8send(-i)) FROM generate_series(1, 200000) i" \
 		-c "INSERT INTO \"Jobs\".\"SweepsRequeue\" (attempt, due, kind, root, task) SELECT sha256(int8send(i * 3)), now() - (i % 500) * interval '1 second', 0, sha256(int8send(i % 1000 + 1)), sha256(int8send(-i)) FROM generate_series(1, 200000, 10) i" \
 		-c "INSERT INTO \"Jobs\".\"SweepsPausing\" SELECT now(), 0, t FROM generate_series(0, 50000) t" \
-		-c "INSERT INTO \"Jobs\".\"SweepsResumption\" SELECT now(), t + 1, 0, t FROM generate_series(0, 49999) t" \
-		-c "ANALYZE"
+		-c "INSERT INTO \"Jobs\".\"SweepsResumption\" SELECT now(), t + 1, 0, t FROM generate_series(0, 49999) t"
+	# the stored ReadyFirst and ReadyAgain filled from their definitions, as their migration fills them (a direct load
+	# runs no maintenance)
+	ready_first=$(grep '^INSERT INTO "Jobs"."SweepsReadyFirst"' "$g/jobs.ddl.sql"); ready_again=$(grep '^INSERT INTO "Jobs"."SweepsReadyAgain"' "$g/jobs.ddl.sql")
+	[ -n "$ready_first" ] && [ -n "$ready_again" ] || { echo "pg19-qti: den-due's stored relations are not filled by its DDL" >&2; exit 1; }
+	run "$d" -c "$ready_first" -c "$ready_again" -c "ANALYZE"
 	prepare=$(sed -n 1p "$g/jobs.statements.sql")
 	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$prepare")
 	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXPLAIN (COSTS OFF) EXECUTE $name(10)")
@@ -1355,14 +1393,74 @@ if required "$g/jobs.ddl.sql"; then
 		printf 'pg19-qti: Due sorts more than one due'"'"'s rows:\n%s\n' "$plan" >&2
 		exit 1
 	fi
-	for rel in SweepsRequeue SweepsClaim SweepsResult SweepsRoot SweepsResumption; do
+	for rel in SweepsReadyAgain SweepsReadyFirst SweepsRoot SweepsResumption; do
 		unsought=$(awk -v rel="$rel" '/Scan .* on "'"$rel"'"/ { scan = 1; next } scan && /Index Cond:/ { scan = 0; next } scan { print "unsought"; scan = 0 } END { if (scan) print "unsought" }' <<<"$plan")
 		if [ -n "$unsought" ] || ! grep -q "on \"$rel\"" <<<"$plan"; then
 			printf 'pg19-qti: Due reads %s without a seek on its key:\n%s\n' "$rel" "$plan" >&2
 			exit 1
 		fi
 	done
-	echo "pg19-qti: den's Due seeks Requeue, Claim, Result, Root and Resumption by their keys, scanning no table and sorting nothing whole"
+	byreader=$(run "$d" -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Jobs__worker"' -c 'SET ROLE "r__Jobs__app"' -c "SET grizzle_r.claims = '{}'" -c "$prepare" -c "EXECUTE $name(10)" 2>&1 || true)
+	asowner=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "$prepare" -c "EXECUTE $name(10)")
+	if grep -q ERROR <<<"$byreader" || [ "$byreader" != "$asowner" ]; then printf 'pg19-qti: Due as its reader role answered:\n%s\nnot, as the owner reads it:\n%s\n' "$byreader" "$asowner" >&2; exit 1; fi
+	echo "pg19-qti: den's Due seeks the stored ReadyAgain and ReadyFirst and Root and Resumption by their keys, scanning no table and sorting nothing whole"
+	# den's writes keep the stored ReadyFirst (Task ▷ Claim ▷ Result) and ReadyAgain (Requeue ▷ Claim on the requeue's
+	# next ▷ Result) equal to their definitions: a task arrives in ReadyFirst; its first claim takes it out; a lapsed
+	# attempt's requeue arrives in ReadyAgain at the requeue's next (a column the database computes); that attempt's
+	# claim takes it out; and a result, naming the task alone, reaches every ready attempt of the task (sought in
+	# ReadyAgain by its key's prefix). Every nested statement of each call is a seek, none a Seq Scan.
+	jobs_name() { grep -o "\"$1\"[^}]*calls: { app: { statement: { name: \"s__[a-z0-9]*\"" "$g/jobs.schema.g.ts" | sed -n 's/.*name: "\(s__[a-z0-9]*\)"$/\1/p'; }
+	jobs_prepare() { grep "PREPARE $(jobs_name "$1")(" "$g/jobs.statements.sql"; }
+	tasks=$(jobs_prepare SweepsAddTasks); claims=$(jobs_prepare SweepsAddClaims); requeues=$(jobs_prepare SweepsAddRequeues); results=$(jobs_prepare SweepsAddResults)
+	[ -n "$tasks" ] && [ -n "$claims" ] && [ -n "$requeues" ] && [ -n "$results" ] || { echo "pg19-qti: den-due's writes are missing from the goldens" >&2; exit 1; }
+	def_of() { sed -n 's/^INSERT INTO "Jobs"."[A-Za-z]*" ([^)]*) \(SELECT .*\);$/\1/p' <<<"$1"; }
+	ready_equal() { # ready_equal <after what>: each stored relation is exactly its definition
+		local rel fill def diff
+		for rel in SweepsReadyFirst SweepsReadyAgain; do
+			fill=$(grep "^INSERT INTO \"Jobs\".\"$rel\"" "$g/jobs.ddl.sql"); def=$(def_of "$fill")
+			cols=$(sed -n 's/^INSERT INTO "Jobs"."[A-Za-z]*" (\([^)]*\)).*/\1/p' <<<"$fill")
+			diff=$(run "$d" -c "SELECT count(*) FROM ((SELECT $cols FROM \"Jobs\".\"$rel\" EXCEPT $def) UNION ALL ($def EXCEPT SELECT $cols FROM \"Jobs\".\"$rel\")) x")
+			[ "$diff" = 0 ] || { printf 'pg19-qti: after %s %s differs from its definition in %s rows\n' "$1" "$rel" "$diff" >&2; exit 1; }
+		done
+	}
+	jobs_call() { # jobs_call <what> <write PREPARE line> <args>: the call succeeds, seeks every table, and both stored relations equal their definitions
+		local name out
+		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$2")
+		out=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+			-c 'SET ROLE "l__Jobs__worker"' -c 'SET ROLE "r__Jobs__app"' -c "SET grizzle_r.claims = '{}'" -c "$2" -c "EXECUTE $name($3)" 2>&1 || true)
+		if grep -q "ERROR" <<<"$out" || grep -q "Seq Scan" <<<"$out"; then
+			printf 'pg19-qti: %s failed or scanned a table:\n%s\n' "$1" "$out" >&2
+			exit 1
+		fi
+		ready_equal "$1"
+		seen=$seen$out
+	}
+	framed() { echo "sha256(int8send(octet_length($1)::int8) || $1 || (int8send(octet_length($2)::int8) || $2))"; }
+	r="sha256(int8send(1::int8))"
+	ids=$(run "$d" -c "SELECT encode(sha256('b1-task-a'), 'hex'), encode(sha256('b1-task-b'), 'hex'), encode($r, 'hex'), encode(sha256('holder'), 'hex')")
+	IFS='|' read -r ta tb rh hh <<<"$ids"
+	hex() { echo "decode('$1', 'hex')"; }
+	a1=$(run "$d" -c "SELECT encode($(framed "$(hex "$rh")" "$(hex "$ta")"), 'hex')"); b1=$(run "$d" -c "SELECT encode($(framed "$(hex "$rh")" "$(hex "$tb")"), 'hex')")
+	a2=$(run "$d" -c "SELECT encode(sha256(int8send(octet_length($(hex "$a1"))::int8) || $(hex "$a1")), 'hex')"); b2=$(run "$d" -c "SELECT encode(sha256(int8send(octet_length($(hex "$b1"))::int8) || $(hex "$b1")), 'hex')")
+	arr() { echo "ARRAY[$(hex "$1")]"; }
+	seen=
+	ready_equal "the fill"
+	jobs_call "two tasks arriving" "$tasks" "ARRAY[now() - interval '1 hour', now() - interval '1 hour'], '{0,0}', ARRAY[$(hex "$rh"), $(hex "$rh")], ARRAY[$(hex "$ta"), $(hex "$tb")]"
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Jobs\".\"SweepsReadyFirst\" WHERE task IN ($(hex "$ta"), $(hex "$tb"))")" = 2 ] || { echo "pg19-qti: the new tasks are not ready" >&2; exit 1; }
+	jobs_call "their first claims" "$claims" "ARRAY[$(hex "$a1"), $(hex "$b1")], ARRAY[$(hex "$hh"), $(hex "$hh")], ARRAY[$(hex "$rh"), $(hex "$rh")], ARRAY[$(hex "$ta"), $(hex "$tb")], ARRAY[now() + interval '1 minute', now() + interval '1 minute']"
+	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsAttemptEnd\" VALUES (now(), $(hex "$a1"), 3, $(hex "$rh"), $(hex "$ta")), (now(), $(hex "$b1"), 3, $(hex "$rh"), $(hex "$tb"))"
+	jobs_call "both lapsed attempts requeued" "$requeues" "ARRAY[$(hex "$a1"), $(hex "$b1")], ARRAY[now() - interval '1 hour', now() - interval '1 hour'], '{0,0}', ARRAY[$(hex "$rh"), $(hex "$rh")], ARRAY[$(hex "$ta"), $(hex "$tb")]"
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Jobs\".\"SweepsReadyAgain\" WHERE attempt IN ($(hex "$a2"), $(hex "$b2"))")" = 2 ] || { echo "pg19-qti: the requeues are not ready at their next attempts" >&2; exit 1; }
+	jobs_call "a's requeued attempt claimed" "$claims" "$(arr "$a2"), $(arr "$hh"), $(arr "$rh"), $(arr "$ta"), ARRAY[now() + interval '1 minute']"
+	jobs_call "b's requeued attempt claimed" "$claims" "$(arr "$b2"), $(arr "$hh"), $(arr "$rh"), $(arr "$tb"), ARRAY[now() + interval '1 minute']"
+	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsAttemptEnd\" VALUES (now(), $(hex "$b2"), 0, $(hex "$rh"), $(hex "$tb"))"
+	jobs_call "b's result, naming its task alone" "$results" "$(arr "$b2"), '{0}', '{0}', $(arr "$rh"), $(arr "$tb")"
+	[ -z "$(run "$d" -c "SELECT 1 FROM \"Jobs\".\"SweepsReadyAgain\" WHERE task IN ($(hex "$ta"), $(hex "$tb"))")" ] || { echo "pg19-qti: a claimed or finished attempt is still ready" >&2; exit 1; }
+	for rel in SweepsReadyFirst SweepsReadyAgain; do
+		grep -q "Index.*Scan using \"\{0,1\}${rel}__pkey\"\{0,1\} on \"\{0,1\}$rel\"\{0,1\} " <<<"$seen" || { printf 'pg19-qti: no maintenance statement sought %s by its key:\n%s\n' "$rel" "$seen" >&2; exit 1; }
+	done
+	echo "pg19-qti: den's writes keep the stored ReadyFirst and ReadyAgain equal to their definitions, every maintenance statement a seek"
 fi
 
 # A stored derived relation and its fill (fixture stored-fill.desc, B1 Half A): Listed, the products not named 'hidden',

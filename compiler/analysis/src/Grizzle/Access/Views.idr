@@ -27,6 +27,7 @@ import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Logical.Definitions
+import Grizzle.Analysis.Storage
 
 %default total
 
@@ -193,6 +194,9 @@ export
 data RelationPolicy : (0 r : Roster) -> Type where
   BaseRows : ViewRows r -> RelationPolicy r
   ThroughBody : RelationPolicy r
+  ||| A stored derived relation's table (Analysis.Storage), read as its own: every row, which the principal's grants of
+  ||| everything its definition reads already reach (storedRowsOf).
+  StoredRows : ViewRows r -> RelationPolicy r
   ReleasedTo : ReleaseKind -> RelationPolicy r
 
 ||| A relation policy's grants, read (the installation's authority DDL prints them: Ddl.Access).
@@ -200,6 +204,7 @@ export
 policyRead : (RelationPolicy r) -> (ReadGrant r)
 policyRead (BaseRows rows) = ReadGranted rows
 policyRead ThroughBody = ReadThroughBody
+policyRead (StoredRows rows) = ReadGranted rows
 policyRead (ReleasedTo k) = ReadReleased k
 
 ||| A base relation's rows, the one condition every operation's policy prints (none for a derived relation's read).
@@ -207,6 +212,7 @@ export
 policyRows : (RelationPolicy r) -> Lookup (ViewRows r)
 policyRows (BaseRows rows) = Found rows
 policyRows ThroughBody = Missing
+policyRows (StoredRows rows) = Found rows
 policyRows (ReleasedTo _) = Missing
 
 ||| One principal's views: what it reaches by relation (only relations it reaches).
@@ -470,6 +476,18 @@ buildViews ls implied =
       Missing => NoRead
     releasedBy : DeclPath -> QualName -> Bool
     releasedBy p q = any (\(p', _, q', _) => p' == p && q' == q) releases
+    -- A stored relation's rows for a principal: every row, where its grant of each relation the definition reads (readsOf
+    -- reads a derived one through its own definition) is every row; any other (an import's barrier view included: a
+    -- derived relation's read of an import is refused at compile first, Check.Program's ReadOfImported) is the derived-read proof's bug (`implied` admits a body only within the principal's grants,
+    -- and a body states no claim), so the table is never read whole beyond a view.
+    storedRowsOf : TotalMap DeclPath (PrincipalViews (SetRoster ls)) -> DeclPath -> RelationIR (schemaOf ls) -> JsonPath
+                -> Outcome (ViewRows (SetRoster ls))
+    storedRowsOf vs p r at = case relDefinition r of
+      Intensional body =>
+        if all (\(b, _) => case grantsOf vs p b of { ReadGranted EveryRow => True; _ => False }) (readsOf (definitionsOf ls) body)
+          then Done EveryRow
+          else Internal (MkIce InAccessViews (Disagreed StoredBeyondGrants (SubjectNode at)))
+      Extensional _ _ => Internal (MkIce InAccessViews (Missed (LookupDecl (MkDeclPath DeclRelation (relationName r)))))
     -- One derived relation's reads, for every principal, under the grants filed so far (its body's derived reads are
     -- filed first, by `ordered`): a declared read is filed where its body reads within the principal's grants and
     -- refused otherwise; an undeclared one is the same read, proved the same way, so it is filed (through the body,
@@ -479,11 +497,15 @@ buildViews ls implied =
               -> RelationIR (schemaOf ls) -> Outcome (List (DeclPath, QualName, RelationPolicy (SetRoster ls)))
     throughOne declared vs r =
       let q = relationName r
-          at = declAt (envOf (schemaOf ls)) r.relDecl in
+          at = declAt (envOf (schemaOf ls)) r.relDecl
+          stored = isStored (storagePlanOf ls) q in
       mapOutcome concat (gatherAll (\p => case findFirst (\(p', q', _) => p' == p && q' == q) declared of
-        Found (_, _, dat) => mapOutcome (const [(p, q, ThroughBody)]) (implied p (grantsOf vs p) q dat)
+        Found (_, _, dat) => andThen (implied p (grantsOf vs p) q dat) (\_ =>
+          if stored then mapOutcome (\rows => [(p, q, StoredRows rows)]) (storedRowsOf vs p r dat)
+                    else Done [(p, q, ThroughBody)])
         Missing => if releasedBy p q then Done [] else case implied p (grantsOf vs p) q at of
-          Done () => Done [(p, q, ThroughBody)]
+          Done () => if stored then mapOutcome (\rows => [(p, q, StoredRows rows)]) (storedRowsOf vs p r at)
+                     else Done [(p, q, ThroughBody)]
           Refused _ => Done []
           Internal ice => Internal ice) (map fst (mapToList vs)))
     throughBodies : List (DeclPath, QualName, JsonPath) -> TotalMap DeclPath (PrincipalViews (SetRoster ls))

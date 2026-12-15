@@ -308,6 +308,8 @@ data IceContract : Type where
   DefinitionReadTwice : IceContract
   ||| A derived relation read before its storage was decided.
   StorageUndecided : IceContract
+  ||| A stored relation admitted to a principal whose grants of what its definition reads are not every row.
+  StoredBeyondGrants : IceContract
   ||| Keys gave a key its own index, but the catalogue holds no UNIQUE of it.
   KeyIndexUnique : IceContract
   ||| One constraint raised under two SQLSTATEs, identities or keys.
@@ -569,6 +571,7 @@ contractDoc PrincipalViewless = "a principal serving a program has no views"
 contractDoc GroupKeyNotLeading = "a lock group's key does not lead the primary key"
 contractDoc DefinitionReadTwice = "a definition read twice disagreed"
 contractDoc StorageUndecided = "a derived relation read before its storage was decided"
+contractDoc StoredBeyondGrants = "a stored relation admitted to a principal whose grants of what it reads are not every row"
 contractDoc KeyIndexUnique = "a key given its own index has no UNIQUE in the catalogue"
 contractDoc RefusalSpecsDisagree = "one constraint is raised under two SQLSTATEs, identities or keys"
 

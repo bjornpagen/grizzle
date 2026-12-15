@@ -1481,6 +1481,36 @@ maintainedOf pg d =
                      ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements)) (plannedMaintenance pc))
     (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
 
+-- Each derived relation's storage decision as the pipeline decides it, by name: stored, computed (with its reason) or
+-- elided.
+decisionsOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List (String, String))
+decisionsOf pg d =
+  mapOutcome (\ci => map (\x => (x.name.name, said x.storage)) (storagePlanOf (installationLogical ci)).decisions)
+    (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap [])))
+  where
+    said : Storage -> String
+    said (Stored _) = "stored"
+    said (Elided NothingReads) = "elided: nothing reads it"
+    said (Elided (EqualsRelation _)) = "elided: equals a relation"
+    said (Computed NoBenefit) = "computed: no benefit"
+    said (Computed NoDeltaForm) = "computed: no delta form"
+    said (Computed RowTooWideForMultiplicity) = "computed: row too wide for multiplicity"
+    said (Computed (NotIncrementalIn p _)) = "computed: not incremental in " ++ p.declName.name
+
+covering
+decisionFailures : (0 pg : Pg19Assumed) -> String -> List (String, String) -> IO (List String)
+decisionFailures pg file want = do
+  Right text <- readFile file
+    | Left e => pure [file ++ " is unreadable: " ++ show e]
+  pure (case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case decisionsOf pg i.description of
+      Done got => concatMap (\(n, w) => case lookupAssoc n got of
+                    Found g => if g == w then [] else [file ++ ": " ++ n ++ " is " ++ g ++ ", not " ++ w]
+                    Missing => [file ++ ": no decision for " ++ n ++ " among " ++ show got]) want
+      Refused (MkNonEmpty rg rs) => map (renderDoc . refusalMessage) (rg :: rs)
+      Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
+
 -- stored-derived.desc with listedPage declaring Listed among its scans: its keyset page's walk of the stored Listed is
 -- the read side's to plan (B1's Half A), so this test reads its writes' maintenance alone.
 listedScanned : SemanticDesc -> SemanticDesc
@@ -2003,10 +2033,23 @@ catalogueFailures = do
                   ++ readBackChecks "noteThenFirstVisible" False p)
   -- a stored derived relation maintained by the writes that change it (lane B1)
   mt <- (maintainedFailures pg) "../../lower/test/fixtures/stored-derived.desc" maintainedChecks
+  -- QTI's LiveOwner (OwnerClaim ▷ OwnerReleased, keyed by identifier), which firstOwnedOfKind takes in order: stored
+  lo <- (decisionFailures pg) "../../lower/test/fixtures/owned-setwise.desc" [("LiveOwner", "stored")]
+  lp <- (fixtureFailures pg) "../../lower/test/fixtures/owned-setwise.desc" (\_ => [])
+  -- a stored relation over a seller-scoped base: its table holds every seller's rows, so a reader scoped to one seller
+  -- (its read stating the claim) is refused the read, never served the whole table (Access.Views: storedRowsOf)
+  sv <- (refusalFailures pg) "fixtures/stored-scoped.desc" ["reads `Shop.Listed`, which no policy of the role lets it read"]
+  -- a stored relation over a derived one (Listed over Visible): its definition's reads are Visible's own (Product), whose
+  -- every-row grant reaches every row of it, so it plans whole, its readers granted its table
+  sd2 <- (decisionFailures pg) "fixtures/stored-over-derived.desc" [("Listed", "stored")]
+  sd3 <- (fixtureFailures pg) "fixtures/stored-over-derived.desc" (\_ => [])
+  -- a derived relation over an imported one (Listed over the imported Product, which a page would store): refused at
+  -- compile, its read of the import not yet planned, before any storage or grant is decided
+  si <- (refusalFailures pg) "fixtures/stored-over-import.desc" ["this engine does not implement a read of an imported relation yet"]
   -- claim-bound puts under a scope (qti-pie's learner puts keyed by `child`): a learner's own (child its session's
   -- subject) and a grader's through ClerkAccount (child its clerk's person) plan, each proved by its key's pins, the
   -- grader's through the mapping (Access.Terms pinVia); a program taking the learner as a parameter is refused there
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)

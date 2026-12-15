@@ -157,14 +157,13 @@ authorityObjects cat roles views privileges =
             ++ map (\(t, c) => DbGrant WriterRole (GrantUpdate WriterWrites t c w)) updates
             ++ selPolicies ++ updPolicies)
     -- one relation's objects: its view's rows (a relation a proof admitted is one the principal reaches; one it reaches
-    -- through a body, a release or an import holds no privilege, Access.Privileges standing its base relations for it)
+    -- through a body, a release or an import holds no privilege, Access.Privileges standing its base relations for it;
+    -- a stored derived relation is read as its table, under the rows Access.Views resolves for it, StoredRows).
     oneRelation : DeclPath -> (RoleRef ReadRole, RoleRef WriterRole) -> List (QualName, RelationPolicy (rosterOf (envOf sch)))
                -> (QualName, Privileges) -> Outcome (List (DbObject ev))
-    oneRelation p rs pols (rel, pv) = case lookupAssoc rel pols of
-      Found rp => case policyRows rp of
-        Found rows => relationObjects cat p rs rows (rel, pv)
-        Missing => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
-      Missing => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
+    oneRelation p rs pols (rel, pv) = case mapLookup policyRows (lookupAssoc rel pols) of
+      Found (Found rows) => relationObjects cat p rs rows (rel, pv)
+      _ => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
     principalObjects : (DeclPath, List (QualName, (RelationPolicy (rosterOf (envOf sch))))) -> Outcome (List (DbObject ev))
     principalObjects (p, pols) = case rolesOf roles p of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupMember MPrincipal (SubjectDecl p))))
