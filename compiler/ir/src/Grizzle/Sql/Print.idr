@@ -1676,6 +1676,19 @@ keysInto pr ks v a =
 raise : List Sql -> Sql
 raise opts = kws [KRaise, KException, KUsing] <~> commaSep opts <+> semi
 
+||| `DO 'BEGIN IF <cond> THEN RAISE EXCEPTION USING ...; END IF; END'`: one statement refusing under `state`, naming the
+||| constraint `c`, when `cond` (one boolean SELECT) holds. A migration holds the rows its tables already hold to a law
+||| by it (Ddl.Alter CheckLaw), refusing by the name a write's own probe of that law refuses by.
+export
+refuseWhen : Sql -> SqlState -> SqlIdent -> Sql
+refuseWhen cond state c =
+  kw KDo <~> esc (EscSql (kw KBegin <+> nl
+    <+> block (line (kw KIf <~> parens cond <~> kw KThen)
+      ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState state)), assign (kw KConstraint) (esc (EscIdent c))
+                             , assign (kw KMessage) (esc (EscIdent c)) ]))
+      ++ endIf)
+    <+> kw KEnd))
+
 -- The call's refusal: the SQLSTATE, the constraint by name, and the keys gathered in `keys` in DETAIL as one array
 -- literal of their texts (packages/run's kit.detailKeys reads exactly that).
 raiseKeys : SqlState -> SqlIdent -> FixedObj -> List Line

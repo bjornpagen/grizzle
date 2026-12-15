@@ -21,6 +21,7 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.Snapshot
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Draft
+import Grizzle.Ddl.Law
 import Grizzle.Json
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.CodecRead
@@ -55,7 +56,7 @@ target root rel user key title projection =
        ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole ()),
         DbGrant ReadRole (GrantUsage schema ref)] ++
         map (\c => DbGrant ReadRole (GrantSelect table c ref)) (neToList selection))
-       cat (plannedOf cat) (committedOwn cat) emptyCodebook
+       cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
 
 covering
 draftText : (0 pg : Pg19Assumed) -> History Snapshot -> Target NoLocks -> Either String (String, History Snapshot)

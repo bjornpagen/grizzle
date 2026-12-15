@@ -33,6 +33,7 @@ import Grizzle.Migrate.RoleCatalog
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Migrate.Draft
+import Grizzle.Ddl.Law
 import Grizzle.Migrate.Auth
 import TestDesc
 
@@ -44,7 +45,7 @@ Ev = NoBodies
 target : RootName -> String -> List (DbObject Ev) -> Target Ev
 target r tag objs =
   let cat = MkCatalogue [] [] in
-  MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs cat (plannedOf cat) (committedOwn cat) emptyCodebook
+  MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
 
 required : Outcome a -> IO a
 required (Done x) = pure x

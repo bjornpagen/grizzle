@@ -261,3 +261,6 @@ axiomOf UpdateRows =
 axiomOf InsertSelect =
   inTx [eff Target RowExclusive WriteRows, eff Source AccessShare ScanRows]
     "executor: an INSERT's target takes RowExclusiveLock, a table it reads AccessShareLock"
+axiomOf SelectRows =
+  inTx [eff Target AccessShare ScanRows, eff Source AccessShare ScanRows]
+    "executor: a SELECT takes AccessShareLock on every table it reads"

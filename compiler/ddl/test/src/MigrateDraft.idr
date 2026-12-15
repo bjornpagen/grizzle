@@ -59,6 +59,7 @@ import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Snapshot
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Draft
+import Grizzle.Ddl.Law
 import Grizzle.Ddl.Alter
 import System
 import System.File
@@ -97,7 +98,7 @@ schemaOf pg prior i =
 targetOf : (0 pg : Pg19Assumed) -> Codebook -> CompileInput -> Outcome (Target NoLocks)
 targetOf pg prior i = mapOutcome (\(r, book, os) =>
   let cat = MkCatalogue [] [] in
-  MkTarget r i.description AdviceOff (singleContract (MkMember (testLogin "l__test__app") (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat) (committedOwn cat) book) ((schemaOf pg) prior i)
+  MkTarget r i.description AdviceOff (singleContract (MkMember (testLogin "l__test__app") (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat) (committedOwn cat) book [] []) ((schemaOf pg) prior i)
 
 -- Whether a JSON value holds a string of `ns`.
 mutual

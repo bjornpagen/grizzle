@@ -584,7 +584,14 @@ record Prepared where
   root : RootName
   contract : InstallationContract
   retaining : List InstallationContract
-  goal : Committed -> Target Grizzle.Lower.Locks.bundleEvidence
+  goal : Committed -> List LawCheck -> Target Grizzle.Lower.Locks.bundleEvidence
+
+-- The laws no FOREIGN KEY checks that a checked installation holds, each as its check (Lower.LawCheck), its tables
+-- spelled as the installation spells them under its codebook.
+lawsOf : RootName -> Codebook -> CheckedInstallation -> Outcome (List LawCheck)
+lawsOf root book c =
+  let cs = installationSchema c in
+  andThen (baseRender cs (sqlNamesOf root book)) (\render => lawChecks cs render)
 
 -- An installation's part prepared, from its one check and its one lowering under the current bundle: its target is the
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
@@ -594,6 +601,7 @@ preparedOf : CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Pr
 preparedOf b ks k@(MkChecked i prev c _ _) =
   let root = schemaRoot (envOf (installationSchema c)) in
   andThen (lower i.installer i.advice c ks) (\lp =>
+  andThen (lawsOf root (installationCodebook c) c) (\laws =>
   andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b)) (\crossing =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] MigrationWithoutLoginContract
@@ -603,8 +611,8 @@ preparedOf b ks k@(MkChecked i prev c _ _) =
         let retaining = predecessorOf (snapshotsOf prev) bundle
             objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
         Done (publisherOf c lp, MkPrepared k root bundle retaining
-               (\committed => MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
-                                (loweredRobust lp) committed (installationCodebook c)))))
+               (\committed, held => MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
+                                (loweredRobust lp) committed (installationCodebook c) laws held)))))
 
 -- The generation an installation advances to when its draft writes, sealed from the current checked bundle
 -- (Migrate.Installation.sealedGeneration: its publications and reads are that bundle's grants of it): its first (a
@@ -619,17 +627,19 @@ successorOf b p =
 -- What the database holds before this request, read from the committed snapshots alone, never from the current
 -- bundle: each installed installation's lock plan (its re-checked description lowered under the COMMITTED bundle's
 -- imports, so its write functions are the ones still serving, Migrate.Draft.RunsBeside) and its generation (sealed from
--- the committed bundle: its committed publications and reads). A fresh installation holds neither.
+-- the committed bundle: its committed publications and reads), with the laws no FOREIGN KEY checks that its committed
+-- description holds (Lower.LawCheck). A fresh installation holds none of them.
 record Held where
   constructor MkHeld
-  plans : List (RootName, Committed)
+  plans : List (RootName, (Committed, List LawCheck))
   generations : List Generation
 
--- The plan an installation's draft runs beside: its committed one, or none for a fresh installation.
-planOf : Held -> RootName -> Committed
+-- The plan an installation's draft runs beside and the laws its committed generation holds: its committed ones, or
+-- none for a fresh installation.
+planOf : Held -> RootName -> (Committed, List LawCheck)
 planOf h root = case filter (\(r, _) => r == root) h.plans of
   (_, p) :: _ => p
-  [] => NothingCommitted
+  [] => (NothingCommitted, [])
 
 -- A committed bundle's refusals, each at the committed snapshot of the installation it names: the database's committed
 -- descriptions no longer resolve against each other.
@@ -671,9 +681,9 @@ heldOf pg ps = case concatMap installed ps of
     installed p = case p.checked.history of
       Fresh => []
       Installed h => [(p, h)]
-    planned : BundleImports -> (Installation, (RootName, Chain, CheckedInstallation)) -> Outcome (Publisher, (RootName, Committed))
+    planned : BundleImports -> (Installation, (RootName, Chain, CheckedInstallation)) -> Outcome (Publisher, (RootName, (Committed, List LawCheck)))
     planned ks (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c ks of
-      Done lp => Done (publisherOf c lp, (r, CommittedPlan (loweredCatalogue lp) (loweredRobust lp)))
+      Done lp => mapOutcome (\laws => (publisherOf c lp, (r, (CommittedPlan (loweredCatalogue lp) (loweredRobust lp), laws)))) (lawsOf r (snapshotCodebook s) c)
       Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
                      (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
       Internal ice => Internal ice
@@ -730,7 +740,7 @@ coordinatedOf pg auth b ps =
                         (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all) in
   case heldOf pg all of
     Left a => a
-    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal (planOf held p.root)) ({ retires := p.checked.installation.retires, steps := p.checked.installation.steps } auth)) (successorOf b p)) all of
+    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (uncurry p.goal (planOf held p.root)) ({ retires := p.checked.installation.retires, steps := p.checked.installation.steps } auth)) (successorOf b p)) all of
      Left ice => AnswerIce ice
      Right rqs => case coordinate pg inv held.generations rqs of
       Right c => partChanges ps (coordinatedParts c)

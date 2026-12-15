@@ -20,6 +20,7 @@ import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Check.Codebook
 import Grizzle.Migrate.Draft
+import Grizzle.Ddl.Law
 import Grizzle.Migrate.Sequence
 import Grizzle.Base.Collections
 import Grizzle.Ddl.Key
@@ -85,7 +86,7 @@ contractOf m = singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 m
 -- it serves another one).
 targetUnder : RootName -> InstallationContract -> List InstallationContract -> Catalogue -> Committed -> Target Ev
 targetUnder r k kept cat c =
-  MkTarget r testDesc AdviceOff k kept [DbSchema (spell (UserSchema r))] cat (plannedOf cat) c emptyCodebook
+  MkTarget r testDesc AdviceOff k kept [DbSchema (spell (UserSchema r))] cat (plannedOf cat) c emptyCodebook [] []
 
 targetOf : RootName -> Catalogue -> Committed -> Target Ev
 targetOf r = targetUnder r (contractOf "beside") []
