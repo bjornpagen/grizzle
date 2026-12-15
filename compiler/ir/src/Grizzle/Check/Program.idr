@@ -2162,10 +2162,10 @@ queryEnv at c =
 ||| term reading no atom `readsItsAtom` names, each relation one to a relation parameter of the reader, or a let it
 ||| binds, of its heading exactly), the attributes `reads` read of it among those it projects, and none of its rules
 ||| stating a let or rows reading its scalar parameters. A query in `visited` reads itself.
-calleeChecked : {s : CheckedSchema} -> (Env s) -> (visited : List String) -> (query : Name) -> List ArgumentDesc
-             -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String) -> Outcome (Checked s)
+calleeChecked : {s : CheckedSchema} -> (Env s) -> (visited : List Name) -> (query : Name) -> List ArgumentDesc
+             -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List Name) -> Outcome (Checked s)
 calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = nameText qn in
-  if elem q visited then no ReadsItself
+  if elem qn visited then no ReadsItself
   else case queryIn at qn of
     Missing => refuse at (UnknownDeclaration DeclQuery q NoNearest)
     Found callee => case shapedRules callee.desc.body of
@@ -2178,13 +2178,13 @@ calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = nameTe
             lacking = filter (\p => not (elem p given)) scalarNames ++ filter (\p => not (elem p givenRows)) rowNames
             stray = filter (\p => not (elem p scalarNames)) given ++ filter (\p => not (elem p rowNames)) givenRows
             itsAtom = map (\(MkArgument n _) => n) (filter (\(MkArgument _ v) => readsItsAtom v) scalars)
-            projected = map (\(MkProjected n _) => n.text) (neToList arms.neHead.projection)
+            projected = map (\(MkProjected n _) => n) (neToList arms.neHead.projection)
             unknown = filter (\a => not (elem a projected)) reads in
         case (lacking, stray, itsAtom, unknown) of
           (p :: _, _, _, _) => no (LacksParam p)
           (_, p :: _, _, _) => no (StrayParam p)
           (_, _, p :: _, _) => no (ArgumentReadsItsAtom p)
-          (_, _, _, a :: _) => refuse at (UnknownAttribute (MkQualName callee.layer q) a NoNearest)
+          (_, _, _, a :: _) => refuse at (UnknownAttribute (MkQualName callee.layer q) a.text NoNearest)
           ([], [], [], []) =>
             andThen (calleeParamsOf s at.envNames callee) (\(scalarTys, rowTys) =>
               let calleeEnv = mkEnv s at.envNames at.envSite callee.layer emptyMap (mapFromList rowTys)
@@ -2216,12 +2216,12 @@ calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = nameTe
       let valueAt = under at [AtKey "rows", AtIndex m, AtKey "value"] in
       andThen (sourceOf valueAt v) (\(ref, h, names) =>
         case lookupAssoc (nameText n) calleeRows of
-          Found h' => if attributes h == attributes h' && sort names == attributeTexts h'
+          Found h' => if attributes h == attributes h' && sort (map (.text) names) == attributeTexts h'
                         then Done (nameText n, ref)
                         else no (RowsOfAnotherHeading n)
           Missing => no (StrayParam n))
       where
-        sourceOf : Env s -> RelationExprDesc -> Outcome (RowsRef, Heading (rosterOf (envOf s)), List String)
+        sourceOf : Env s -> RelationExprDesc -> Outcome (RowsRef, Heading (rosterOf (envOf s)), List Name)
         sourceOf valueAt v' = case rowsOwn v' of
           Found (SourceRelationParam p, names) => case lookupMap (nameText p) (envRowsParams at) of
             Found h => Done (RefParam (nameText p), h, names)
@@ -2232,7 +2232,7 @@ calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = nameTe
             Missing => ice (Missed (LookupMember MRow (SubjectNode valueAt.term.at)))
           Found (_, _) => notYet valueAt RowsNotLetBound
           Missing => case lookupAssoc (valueLetName at.envRowsKey v') at.envLets of
-            Found (_, h) => Done (RefLet (valueLetName at.envRowsKey v'), h, map (.text) (neToList (valueNames v')))
+            Found (_, h) => Done (RefLet (valueLetName at.envRowsKey v'), h, neToList (valueNames v'))
             Missing => notYet valueAt RowsNotLetBound
 
 ||| A checked callee's relation arguments as the reader's rows, each at the reader's heading: its relation parameter's,
@@ -2399,7 +2399,7 @@ mutual
   testedThrough Z at _ _ _ t _ = refuse (under at [AtKey "source"]) (BoundQueryRefused (testedName t) ReadsItself)
   testedThrough (S fuel) at renv cenv b t bindings =
     let src = under at [AtKey "source"]
-        reads = map (\(MkBinding a _) => a.text) bindings in
+        reads = map (\(MkBinding a _) => a) bindings in
     if testedAggregates t && not (emptinessOnly t)
       then andThen (testedSet src t reads) (\(MkSetOut l bound) =>
              mapOutcome (\(MkRelOut h inner) => MkRelOut h (mkSetLet bound inner))
@@ -2433,13 +2433,13 @@ mutual
         _ => False
       emptinessOnly _ = False
       -- the arms' rows as a set: a query's bound to its arguments, a derived relation's its rules' union
-      testedSet : (Env s) -> Tested s -> List String -> Outcome (SetOut renv (b :: cenv))
+      testedSet : (Env s) -> Tested s -> List Name -> Outcome (SetOut renv (b :: cenv))
       testedSet src (TestsQuery q bs rs) reads =
         boundSet fuel src renv (b :: cenv) q bs rs (\v => not (null (anyAtomReads v) && null (outerReads v))) reads
       testedSet src (TestsDerived _ d arms) _ = derivedSet fuel src renv (b :: cenv) d arms []
       -- the callee typed at its own nodes: a query checked against the test's binding, a derived relation projecting
       -- every attribute the bindings name
-      testedCallee : (Env s) -> Tested s -> List String -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
+      testedCallee : (Env s) -> Tested s -> List Name -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
       testedCallee src t@(TestsQuery q bs rs) reads =
         if emptinessOnly t
           then andThen (calleeChecked src [] q bs rs (\v => not (null (outerReads v))) reads) (\c => checkedCallee fuel [] src renv q bs c c.checkedArms)
@@ -2493,7 +2493,7 @@ mutual
 
   ||| A rule as sets, one per combination of the arms its slots place (one where it places none): its region typed
   ||| (typeRegion), each callee's arms placed in it, then each built (finishRegion).
-  buildRule : {s : CheckedSchema} -> (fuel : Nat) -> Mode -> (visited : List String) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s))))
+  buildRule : {s : CheckedSchema} -> (fuel : Nat) -> Mode -> (visited : List Name) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s))))
            -> (Target (rosterOf (envOf s))) -> RuleDesc -> Outcome (NonEmpty (SetOut renv cenv))
   buildRule fuel mode visited env renv cenv target rule =
     andThen (typeRegion fuel mode visited env renv cenv target rule) (neGather (finishRegion env renv cenv target))
@@ -2558,7 +2558,7 @@ mutual
   ||| rows (its parameters the reader's arguments, typed at the argument's nodes over those rows). Its arguments read
   ||| none of what `readsItsAtom` names, so its rows, ordered and taken once, are every reading row's.
   boundSet : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> Name
-          -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
+          -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List Name)
           -> Outcome (SetOut renv cenv)
   boundSet fuel at renv cenv q bs rs readsItsAtom reads =
     andThen (calleeChecked at [] q bs rs readsItsAtom reads) (\c =>
@@ -2613,7 +2613,7 @@ mutual
   ||| places a slot of the callee's typed arms, each it binds as a set its set), its bindings, its plain conjuncts and its
   ||| head; with correlated conjuncts, its head over the binding row they are joined over. Then each slot filled by
   ||| each arm of its callee (expandAll): a region per combination.
-  typeRegion : {s : CheckedSchema} -> (fuel : Nat) -> Mode -> (visited : List String) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s))))
+  typeRegion : {s : CheckedSchema} -> (fuel : Nat) -> Mode -> (visited : List Name) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s))))
             -> (Target (rosterOf (envOf s))) -> RuleDesc -> Outcome (NonEmpty (TypedRegion {r = rosterOf (envOf s)} renv cenv Z))
   typeRegion fuel mode visited env renv cenv target rule@(MkRule ads selection projection) =
     andThen (both (regionAtomsOf fuel mode visited env renv cenv rule) (partitionSelection env (selectionAt selection)))
@@ -2651,7 +2651,7 @@ mutual
   ||| (a term reading an atom at or after it names an atom that region does not hold, refused at its node), so none reads
   ||| itself or a later atom. A builtin is read in a program's rule and in a derived relation's; a row predicate's is
   ||| refused (BuiltinRows): a row check reads its row alone.
-  regionAtomsOf : {s : CheckedSchema} -> (fuel : Nat) -> Mode -> (visited : List String) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
+  regionAtomsOf : {s : CheckedSchema} -> (fuel : Nat) -> Mode -> (visited : List Name) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
                -> (cenv : List (Heading (rosterOf (envOf s)))) -> RuleDesc -> Outcome (SomeRegion {r = rosterOf (envOf s)} renv cenv)
   regionAtomsOf fuel mode visited env renv cenv rule@(MkRule ds _ _) =
     let binds = bindsOf env mode rule in
@@ -2710,7 +2710,7 @@ mutual
   ||| binding and typed in its own environment (queryCallee); a derived relation's arms at its definition's node and
   ||| declared heading. Every attribute the rule reads of the atom is one the callee projects. A callee in `visited`
   ||| (the chain being placed) reads itself; `fuel` bounds the chain by the installation's queries and relations.
-  calleeOf : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List String) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
+  calleeOf : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List Name) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
           -> RuleDesc -> Unfolded s -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
   calleeOf Z _ at _ _ (ByQuery b) = refuse at (BoundQueryRefused b.query ReadsItself)
   calleeOf Z _ at _ _ (ByDerived d) = refuse at (BoundQueryRefused d.relation ReadsItself)
@@ -2722,25 +2722,25 @@ mutual
   ||| A derived relation's definition at the source reading it, typed at its own node (derivedEnv) at its declared
   ||| heading, every attribute `reads` names one it projects. A relation in `visited` (the chain being placed) reads
   ||| itself; its arms are typed with `fuel`, its caller's less one.
-  derivedCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List String) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
-               -> Name -> Decl (envOf s) KRelation -> NonEmpty RuleDesc -> (reads : List String) -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
+  derivedCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List Name) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
+               -> Name -> Decl (envOf s) KRelation -> NonEmpty RuleDesc -> (reads : List Name) -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
   derivedCallee fuel visited at renv n d arms reads =
     let q = nameText n
-        projected = map (\(MkProjected p _) => p.text) (neToList arms.neHead.projection)
+        projected = map (\(MkProjected p _) => p) (neToList arms.neHead.projection)
         name = declName (envOf s) d
         hq = heading (envOf s) d in
-    if elem q visited then refuse at (BoundQueryRefused n ReadsItself)
+    if elem n visited then refuse at (BoundQueryRefused n ReadsItself)
     else case filter (\a => not (elem a projected)) reads of
-      (a :: _) => refuse at (UnknownAttribute (MkQualName (MkSchemaName (envLayer at)) q) a NoNearest)
+      (a :: _) => refuse at (UnknownAttribute (MkQualName (MkSchemaName (envLayer at)) q) a.text NoNearest)
       [] => mapOutcome (\regions => MkCalleeRegions hq (neConcat regions) [] [] n name)
-              (neGather (\(j, x) => typeRegion fuel Unfolds (q :: visited) (under (derivedEnv at d) [AtIndex j]) renv [] (Declared name hq) x)
+              (neGather (\(j, x) => typeRegion fuel Unfolds (n :: visited) (under (derivedEnv at d) [AtIndex j]) renv [] (Declared name hq) x)
                         (numberedArms arms))
 
   ||| A bound query at its source's node: checked against its binding (calleeChecked), its arms typed at their own
   ||| nodes in its own environment (its layer, its parameters at their declared types, its relation parameters their own
   ||| rows), the first at its own heads' types, which fix the query's heading, every later one at that heading.
-  queryCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List String) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
-             -> Name -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
+  queryCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List Name) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
+             -> Name -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List Name)
              -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
   queryCallee fuel visited at renv qn scalars rowsArgs readsItsAtom reads =
     andThen (calleeChecked at visited qn scalars rowsArgs readsItsAtom reads) (\c =>
@@ -2748,7 +2748,7 @@ mutual
 
   ||| A checked query's arms `arms` typed at their own nodes in its own environment (queryEnv), the first at its own
   ||| heads' types, which fix the query's heading, every later one at that heading.
-  checkedCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List String) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
+  checkedCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List Name) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
                -> Name -> List ArgumentDesc -> Checked s -> NonEmpty RuleDesc -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
   checkedCallee fuel visited at renv qn scalars c arms0@(MkNonEmpty a as) =
       let q = nameText qn
@@ -2759,13 +2759,13 @@ mutual
           firstTarget : Outcome (Target (rosterOf (envOf s)))
           firstTarget = if not (bareLiteralHead a) then Done (Inferred subject) else case headingFirst snd (numberedArms arms0) of
             MkNonEmpty (k, x) _ => if bareLiteralHead x then Done (Inferred subject)
-              else andThen (typeRegion fuel Unfolds (q :: visited) (under qenv [AtIndex k]) renv [] (Inferred subject) x) (\xs =>
+              else andThen (typeRegion fuel Unfolds (qn :: visited) (under qenv [AtIndex k]) renv [] (Inferred subject) x) (\xs =>
                      mapOutcome (Declared subject) (regionHeading (Inferred subject) xs.neHead)) in
       andThen firstTarget (\t0 =>
-      andThen (both (rowsArgsOf at renv c.checkedSources) (typeRegion fuel Unfolds (q :: visited) (under qenv [AtIndex Z]) renv [] t0 a)) (\(rows, first) =>
+      andThen (both (rowsArgsOf at renv c.checkedSources) (typeRegion fuel Unfolds (qn :: visited) (under qenv [AtIndex Z]) renv [] t0 a)) (\(rows, first) =>
         andThen (regionHeading t0 first.neHead) (\hq =>
           mapOutcome (\rest => MkCalleeRegions hq (neConcat (MkNonEmpty first rest)) (scalarArgs c.checkedScalars scalars) rows qn subject)
-            (gatherAll (\(j, x) => typeRegion fuel Unfolds (q :: visited) (under qenv [AtIndex (S j)]) renv [] (Declared subject hq) x) (indexed as)))))
+            (gatherAll (\(j, x) => typeRegion fuel Unfolds (qn :: visited) (under qenv [AtIndex (S j)]) renv [] (Declared subject hq) x) (indexed as)))))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Relation expressions: nested-relational normal form
