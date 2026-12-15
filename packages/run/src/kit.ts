@@ -226,12 +226,20 @@ export const grouped = (
  * commit mark, then each read-back's columns in the program's order): row j is every array's element j. A call answering
  * no row, too few columns or arrays of unequal lengths is a defect of the module.
  */
-export const back = (rows: ReadonlyArray<Cells>, at: number, width: number): ReadonlyArray<Cells> => {
+export const back = (
+	rows: ReadonlyArray<Cells>,
+	at: number,
+	width: number
+): ReadonlyArray<Cells> => {
 	const cell = (row: Cells, k: number): string =>
 		Arr.get(row, k).pipe(
-			Option.getOrThrowWith(() => wire.unreadable(`a write answered ${row.length} columns, none at ${k}`))
+			Option.getOrThrowWith(() =>
+				wire.unreadable(`a write answered ${row.length} columns, none at ${k}`)
+			)
 		)
-	const row = Arr.get(rows, 0).pipe(Option.getOrThrowWith(() => wire.unreadable("a write answered no row")))
+	const row = Arr.get(rows, 0).pipe(
+		Option.getOrThrowWith(() => wire.unreadable("a write answered no row"))
+	)
 	const columns = Arr.map(Arr.range(at, at + width - 1), (k) => wire.array(cell(row, k)))
 	const count = Arr.head(columns).pipe(Option.match({ onNone: () => 0, onSome: (c) => c.length }))
 	if (!Arr.every(columns, (c) => c.length === count)) {
@@ -591,16 +599,16 @@ export interface Check {
 		}
 	) => string
 	/**
-	 * A relation input as its field arrays: one array literal a field, in the order `fields` gives them, each element
-	 * the field's text in a row; a row equal to an earlier one refused (a relation input is a set). The statement
-	 * unnests the arrays together, so every array holds one element a row.
+	 * A relation input as its one parameter: an array literal of its rows, each a record literal of its fields' texts in
+	 * the order `fields` gives them (the input's row type's columns); a row equal to an earlier one refused (a relation
+	 * input is a set). The parameter is the row type's array, so a row is one element and its fields cannot disagree in
+	 * number, and a write of any number of fields takes one parameter a relation input.
 	 */
-	readonly columns: <A>(
+	readonly rows: <A>(
 		rows: ReadonlyArray<A>,
 		path: ReadonlyArray<string>,
-		width: number,
 		fields: (row: A, c: Check, path: ReadonlyArray<string>) => ReadonlyArray<string>
-	) => ReadonlyArray<string>
+	) => string
 	/**
 	 * A child statement's parent columns: for each of `columns` (a position in the parent's rows), one array literal of
 	 * that column's cells over every parent row, in order. The cells are the server's own texts, so each element reads
@@ -751,20 +759,12 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 			)
 			return literal(wire.recordLiteral, Arr.prepend(held, c.handle(value.tag, codes, [])), [])
 		},
-		columns: (rows, path, width, fields) => {
-			const cells = Arr.map(rows, (row, i) => fields(row, c, Arr.append(path, String(i))))
-			refuseRepeated(Arr.map(cells, wire.recordLiteral), textOrder, path)
-			return Array.from({ length: width }, (_, j) =>
-				literal(
-					wire.arrayLiteral,
-					Arr.map(cells, (row) =>
-						Option.getOrThrowWith(Arr.get(row, j), () =>
-							wire.unreadable(`a relation input's row holds no field ${j}`)
-						)
-					),
-					path
-				)
+		rows: (rows, path, fields) => {
+			const records = Arr.map(rows, (row, i) =>
+				literal(wire.recordLiteral, fields(row, c, Arr.append(path, String(i))), path)
 			)
+			refuseRepeated(records, textOrder, path)
+			return literal(wire.arrayLiteral, records, path)
 		},
 		parents: (rows, columns) =>
 			Arr.map(columns, (j) => wire.arrayLiteral(Arr.map(rows, (row) => at(row, j)))),

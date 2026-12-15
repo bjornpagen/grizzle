@@ -131,7 +131,7 @@ export const aRelationInputRefusesItsFirstRepeatedRowAndEncodesDistinctRows = pr
 					return true
 				})
 				const encoded = kit.encode(4096, (k) =>
-					k.columns(rows, ["xs"], 1, (row, kk, p) => [kk.textNfc(row, 64, p)])
+					k.rows(rows, ["xs"], (row, kk, p) => [kk.textNfc(row, 64, p)])
 				)
 				const copied = kit.copy(
 					[rows, rows],
