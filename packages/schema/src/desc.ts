@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 41
+export const descVersion = 42
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -1393,15 +1393,20 @@ export type DerivedKey =
 
 /** Where an imported relation's rows come from: the publication of the installation whose root is `installation`. */
 export interface ImportSource {
-	/**
-	 * The digest of the publication's definition the consumer was written against: 64 lowercase hexadecimal digits. A
-	 * publisher whose publication now digests otherwise is refused, never rebound.
-	 */
-	readonly definition: string
+	readonly definition: ImportPin
 	readonly installation: string
 	readonly publication: string
 	readonly publicationSchema: string
 }
+
+/**
+ * The definition an import binds: the one its publisher's publication resolves to in this build (the publisher is an
+ * installation of the same request), or a digest the author pinned, 64 lowercase hexadecimal digits (a released
+ * definition: a publisher whose publication now digests otherwise is refused, never rebound).
+ */
+export type ImportPin =
+	| { readonly kind: "sameBundle" }
+	| { readonly kind: "pinnedDigest"; readonly digest: string }
 
 /**
  * A snapshot: named bodies over shared parameters, every body read at one snapshot of the database (one READ ONLY

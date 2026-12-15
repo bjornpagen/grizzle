@@ -379,15 +379,22 @@ contractWith catalogs e r src wanted key =
           let badColumn : String -> Either (NonEmpty Refusal) ImportContract
               badColumn name = refused (at ++ [AtKey "heading", AtIndex (positionOf name wanted)])
                                  (PublishedDomainChanged readerText publisherText src.publication name)
-          in case grants (\u => requirement consumer u src.definition src.publication wanted key) (p :: ps) of
+              -- The definition bound: the one the publisher's publication resolves to in this build (every offer of one
+              -- publication carries its one definition), or the author's pin, which an offer of another definition
+              -- refuses (GZ1110).
+              bound : Digest
+              bound = case src.definition of
+                SameBundle => publishedDefinition p
+                PinnedDigest d => d
+          in case grants (\u => requirement consumer u bound src.publication wanted key) (p :: ps) of
             Fits prf => Right (MkImportContract consumer (declName e r) src.installation
                                    src.publication wanted
-                                   src.definition (MkNonEmpty (beneficiary p) (map beneficiary ps)) key (p :: ps) prf)
+                                   bound (MkNonEmpty (beneficiary p) (map beneficiary ps)) key (p :: ps) prf)
             Differs (_, MissingColumn name) => badColumn name
             Differs (_, ChangedType name _ _) => badColumn name
             Differs (_, ChangedKeys) => refused (at ++ [AtKey "key"]) (PublishedKeyUnused readerText publisherText src.publication)
             Differs (offer, ChangedDefinition) => refused (at ++ [AtKey "source", AtKey "definition"])
-                                          (PublishedDefinitionChanged reader publisher src.publication src.definition (publishedDefinition offer))
+                                          (PublishedDefinitionChanged reader publisher src.publication bound (publishedDefinition offer))
             Differs (offer, WrongRecipient) => refused (at ++ [AtKey "source", AtKey "publication"])
                                         (NotARecipient readerText (userNameText (beneficiary offer)) publisherText src.publication)
   where

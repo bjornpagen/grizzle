@@ -1393,6 +1393,7 @@ export Encoded PositionOrderDesc where encoding x = encodeChoice encodeKnot (Sum
 export Encoded WritingDesc where encoding x = encodeChoice encodeKnot (Sum writingArms) (writingFrom x)
 export Encoded SequenceWritingDesc where encoding x = encodeChoice encodeKnot (Sum sequenceWritingArms) (sequenceWritingFrom x)
 export Encoded BaseAttributeDesc where encoding = encodeOut encodeKnot (SObj baseAttributeObj)
+export Encoded ImportPinDesc where encoding x = encodeChoice encodeKnot (Sum importPinArms) (importPinFrom x)
 export Encoded ImportSourceDesc where encoding = encodeOut encodeKnot (SObj importSourceObj)
 export Encoded DerivedKeyDesc where encoding x = encodeChoice encodeKnot (Sum derivedKeyArms) (derivedKeyFrom x)
 export Encoded DefinitionDesc where encoding x = encodeChoice encodeKnot (Sum definitionArms) (definitionFrom x)
@@ -1863,6 +1864,10 @@ importSourcePublicationSchema : {s : ImportSourceDesc} -> At s -> At s.publicati
 importSourcePublicationSchema {s = MkImportSource i s0 p d} = shapeStep importSourceObj.shape
   (Here [d, i, p, s0])
   (InRecord $ MThere $ MThere $ MThere MHere)
+
+export
+importPinPinnedDigest : {d : Digest} -> At (PinnedDigest d) -> At d
+importPinPinnedDigest = shapeStep (Sum importPinArms) (There (Here [d])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 derivedKeyDeclaredAttributes : {as : NonEmpty Name} -> At (DerivedKeyDeclared as) -> At as

@@ -767,7 +767,7 @@ relations =
   , MkRelation (nm "D") (DefinitionDerived DerivedKeyInferred heading body [])
   , MkRelation (nm "K") (DefinitionDerived (DerivedKeyDeclared (ne (nm "b") [nm "a"])) heading body
       [ExprIn (ExprClaim (nm "C") (nm "a")) (MkNonEmpty (ValueText "x") [ValueText "y"])])
-  , MkRelation (nm "X") (DefinitionImported (ne (nm "a") []) (MkImportSource (nm "Qti") (nm "Qti") (nm "items") (sha256Utf8 "Qti.items")) heading) ]
+  , MkRelation (nm "X") (DefinitionImported (ne (nm "a") []) (MkImportSource (nm "Qti") (nm "Qti") (nm "items") (PinnedDigest (sha256Utf8 "Qti.items"))) heading) ]
 
 params : List ParamDesc
 params =

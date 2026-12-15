@@ -47,7 +47,7 @@ const belowExports = (): Readonly<Record<string, unknown>> => {
 	const Qti = g.layer("Qti", [QtiBase], [], [])
 	const Zone = g.import(
 		"Zone",
-		{ installation: Qti, publication: items, definition: pinned },
+		{ installation: Qti, publication: items, definition: g.pinnedDigest(pinned) },
 		(p) => [p.id],
 		(z) => [z.id]
 	)
@@ -114,7 +114,7 @@ export const publicationsAndImportsWriteTheBundleText = property.exhaust(
 									installation: "Qti",
 									publicationSchema: "QtiBase",
 									publication: "items",
-									definition: pinned
+									definition: { kind: "pinnedDigest", digest: pinned }
 								}
 							],
 							"the import names the installation's root and the base layer listing the publication"
@@ -180,7 +180,7 @@ const refusedCase = (
 			const Other = g.schema("Other", [], [])
 			const Zone = g.import(
 				"Zone",
-				{ installation: Other, publication: items, definition: pinned },
+				{ installation: Other, publication: items, definition: g.pinnedDigest(pinned) },
 				(p) => [p.id],
 				(z) => [z.id]
 			)
@@ -196,7 +196,11 @@ const refusedCase = (
 			const Qti = g.schema("Qti", [Item], [items])
 			const Zone = g.import(
 				"Zone",
-				{ installation: Qti, publication: items, definition: Str.toUpperCase(pinned) },
+				{
+					installation: Qti,
+					publication: items,
+					definition: g.pinnedDigest(Str.toUpperCase(pinned))
+				},
 				(p) => [p.id],
 				(z) => [z.id]
 			)
@@ -204,7 +208,7 @@ const refusedCase = (
 			return {
 				exports: { Qti, Base, Web, visitor },
 				code: "GZ0102",
-				says: "import Zone's definition is 64 lowercase hexadecimal digits"
+				says: "import Zone's pinned digest is 64 lowercase hexadecimal digits"
 			}
 		}
 	}
@@ -246,7 +250,7 @@ export const aCrossInstallationReadNamesWhatItReaches = property.exhaust(
 			},
 			{
 				file: "packages/schema/src/publish.ts",
-				original: "!isDigest(source.definition),",
+				original: "!isDigest(pin.digest),",
 				replacement: "false,",
 				why: "A pin of the wrong form reaches the engine's wire reader, refused there without the import's span."
 			}

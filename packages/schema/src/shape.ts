@@ -355,7 +355,12 @@ const derivedKeyShape: Shape = sum({
 	declared: { attributes: seq1(str) }
 })
 
-const importSourceShape: Shape = rec({ definition: str, installation: str, publication: str, publicationSchema: str })
+const importPinShape: Shape = sum({
+	sameBundle: {},
+	pinnedDigest: { digest: str }
+})
+
+const importSourceShape: Shape = rec({ definition: importPinShape, installation: str, publication: str, publicationSchema: str })
 
 const definitionShape: Shape = sum({
 	base: { attributes: set1(baseAttributeShape), key: seq1(str), writeMode: writeModeShape },

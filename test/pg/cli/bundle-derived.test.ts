@@ -101,13 +101,13 @@ import { bookAuthors, bookEditions, Pdb } from "./publisher.schema.ts"
 
 export const Shelf = g.import(
 	"Shelf",
-	{ installation: Pdb, publication: bookAuthors, definition: "${pinned}" },
+	{ installation: Pdb, publication: bookAuthors, definition: g.pinnedDigest("${pinned}") },
 	(p) => [p.book, p.name],
 	(s) => [s.book]
 )
 export const Printing = g.import(
 	"Printing",
-	{ installation: Pdb, publication: bookEditions, definition: "${pinnedEditions}" },
+	{ installation: Pdb, publication: bookEditions, definition: g.pinnedDigest("${pinnedEditions}") },
 	(p) => [p.book, p.year, p.author],
 	(s) => [s.book, s.year]
 )

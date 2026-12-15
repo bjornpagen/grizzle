@@ -388,8 +388,9 @@ record ImportSource where
   constructor MkImportSource
   installation : RootName
   publication : QualName
-  ||| The publication's definition digest the consumer pinned (Desc's import source `definition`).
-  definition : Digest
+  ||| The definition the import binds (Desc's import source `definition`): this build's resolution of the publication,
+  ||| or the digest the author pinned.
+  definition : ImportPinDesc
 
 -- A relation's checked definition, over its arity.
 -- What a derived relation's body reads, resolved at the check: a relation by its slot, a function by its name, the

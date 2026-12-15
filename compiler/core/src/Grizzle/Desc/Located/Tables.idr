@@ -40,6 +40,7 @@ data Outer
   | OSequenceWriting
   | OBaseAttribute
   | OImportSource
+  | OImportPin
   | ODerivedKey
   | ODefinition
   | ORelation
@@ -145,6 +146,7 @@ OuterTy OWriting = WritingDesc
 OuterTy OSequenceWriting = SequenceWritingDesc
 OuterTy OBaseAttribute = BaseAttributeDesc
 OuterTy OImportSource = ImportSourceDesc
+OuterTy OImportPin = ImportPinDesc
 OuterTy ODerivedKey = DerivedKeyDesc
 OuterTy ODefinition = DefinitionDesc
 OuterTy ORelation = RelationDesc
@@ -250,6 +252,7 @@ OuterArms OWriting = [[], [], [], [ExprDesc], [], [ValueDesc]]
 OuterArms OSequenceWriting = [[], [PositionOrderDesc]]
 OuterArms OBaseAttribute = baseAttributeObj.arms
 OuterArms OImportSource = importSourceObj.arms
+OuterArms OImportPin = [[], [Digest]]
 OuterArms ODerivedKey = [[], [NonEmpty Name]]
 OuterArms ODefinition = DefinitionArms
 OuterArms ORelation = relationObj.arms
@@ -355,6 +358,7 @@ outerShape OWriting = Sum writingArms
 outerShape OSequenceWriting = Sum sequenceWritingArms
 outerShape OBaseAttribute = baseAttributeObj.shape
 outerShape OImportSource = importSourceObj.shape
+outerShape OImportPin = Sum importPinArms
 outerShape ODerivedKey = Sum derivedKeyArms
 outerShape ODefinition = Sum definitionArms
 outerShape ORelation = relationObj.shape
@@ -700,6 +704,7 @@ outerSteps OImportSource FZ FZ = \[d, i, p, s0] => importSourceDefinition {s = M
 outerSteps OImportSource FZ (FS FZ) = \[d, i, p, s0] => importSourceInstallation {s = MkImportSource i s0 p d}
 outerSteps OImportSource FZ (FS (FS FZ)) = \[d, i, p, s0] => importSourcePublication {s = MkImportSource i s0 p d}
 outerSteps OImportSource FZ (FS (FS (FS FZ))) = \[d, i, p, s0] => importSourcePublicationSchema {s = MkImportSource i s0 p d}
+outerSteps OImportPin (FS FZ) FZ = \[d] => importPinPinnedDigest {d}
 outerSteps ODerivedKey (FS FZ) FZ = \[as] => derivedKeyDeclaredAttributes {as}
 outerSteps ODefinition FZ FZ = \[as, k, m] => definitionBaseAttributes {as} {k} {m}
 outerSteps ODefinition FZ (FS FZ) = \[as, k, m] => definitionBaseKey {as} {k} {m}
@@ -1063,6 +1068,7 @@ outerSteps OClocking FZ FZ impossible
 outerSteps OCommit FZ FZ impossible
 outerSteps OConfirm FZ FZ impossible
 outerSteps OCronField FZ FZ impossible
+outerSteps OImportPin FZ FZ impossible
 outerSteps ODerivedKey FZ FZ impossible
 outerSteps ODue FZ FZ impossible
 outerSteps OErrorPayload FZ FZ impossible
@@ -1105,7 +1111,8 @@ outerReach OPositionOrder = ((), ((), ()))
 outerReach OWriting = ((), ((), ((), (((), ()), ((), ((), ()))))))
 outerReach OSequenceWriting = ((), ((OPositionOrder ** Refl), ()))
 outerReach OBaseAttribute = ((), ((), ((OWriting ** Refl), ())))
-outerReach OImportSource = ((), ((), ((), ((), ()))))
+outerReach OImportSource = ((OImportPin ** Refl), ((), ((), ((), ()))))
+outerReach OImportPin = ((), ((), ()))
 outerReach ODerivedKey = ((), ((), ()))
 outerReach ODefinition = (((OBaseAttribute ** Refl), ((), ((OWriteMode ** Refl), ()))), (((), ((), ((), ((ODerivedKey ** Refl), ())))), ((), ((), ((OImportSource ** Refl), ())))))
 outerReach ORelation = ((ODefinition ** Refl), ((), ()))

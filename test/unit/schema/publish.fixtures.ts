@@ -24,7 +24,7 @@ export const publisherText =
 
 /** The relation Zone(id int4) keyed by id, imported from Qti's Qti.items pinned to `definition`. */
 export const zoneText = (definition: string): string =>
-	`{"definition":{"heading":[{"name":"id","type":{"kind":"int4"}}],"key":["id"],"kind":"imported","source":{"definition":"${definition}","installation":"Qti","publication":"items","publicationSchema":"Qti"}},"name":"Zone"}`
+	`{"definition":{"heading":[{"name":"id","type":{"kind":"int4"}}],"key":["id"],"kind":"imported","source":{"definition":{"digest":"${definition}","kind":"pinnedDigest"},"installation":"Qti","publication":"items","publicationSchema":"Qti"}},"name":"Zone"}`
 
 /** The two installations' exports, by name. */
 export const bundleExports = () => {
@@ -35,7 +35,7 @@ export const bundleExports = () => {
 	const Qti = g.schema("Qti", [Item], [items])
 	const Zone = g.import(
 		"Zone",
-		{ installation: Qti, publication: items, definition: pinned },
+		{ installation: Qti, publication: items, definition: g.pinnedDigest(pinned) },
 		(p) => [p.id],
 		(z) => [z.id]
 	)
@@ -81,7 +81,7 @@ export const derivedBundleExports = (definition: string) => {
 	const Pdb = g.schema("Pdb", [Author, Book, BookAuthor], [bookAuthors])
 	const Shelf = g.import(
 		"Shelf",
-		{ installation: Pdb, publication: bookAuthors, definition },
+		{ installation: Pdb, publication: bookAuthors, definition: g.pinnedDigest(definition) },
 		(p) => [p.book, p.name],
 		(s) => [s.book]
 	)

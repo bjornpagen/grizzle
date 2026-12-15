@@ -134,7 +134,7 @@ const importExports = (c: Case): Readonly<Record<string, unknown>> => {
 	const key = (z: object): ReadonlyArray<unknown> => [Reflect.get(z, "start")]
 	const Zone = untypedImport(g.import)(
 		"Zone",
-		{ installation: Qti, publication: items, definition: Str.repeat(64)("0") },
+		{ installation: Qti, publication: items, definition: g.pinnedDigest(Str.repeat(64)("0")) },
 		attributes,
 		c === "import of an omitted attribute"
 			? (z: object): ReadonlyArray<unknown> => [Reflect.get(z, "id")]

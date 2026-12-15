@@ -245,7 +245,13 @@ export type {
 	Relation,
 	Sum
 } from "#schema/schema.ts"
-export { importRelation as import, publish, recipient } from "#schema/publish.ts"
+export {
+	importRelation as import,
+	pinnedDigest,
+	publish,
+	recipient,
+	sameBundle
+} from "#schema/publish.ts"
 export type { FieldsOf, ImportSource, Publication, Publishing, Recipient } from "#schema/publish.ts"
 export type {
 	Expr,

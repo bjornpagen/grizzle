@@ -22,7 +22,7 @@ export const Qti = g.schema("Qti", [Item, Other], [items])
 
 export const Zone = g.import(
 	"Zone",
-	{ installation: Qti, publication: items, definition: zeros },
+	{ installation: Qti, publication: items, definition: g.pinnedDigest(zeros) },
 	(p) => [p.id, p.title],
 	(z) => [z.id]
 )
@@ -68,7 +68,7 @@ export const noRecipient = () =>
 export const unpublishedAttribute = () =>
 	g.import(
 		"Body",
-		{ installation: Qti, publication: items, definition: zeros },
+		{ installation: Qti, publication: items, definition: g.pinnedDigest(zeros) },
 		// @ts-expect-error `body` is Item's but not published by items: an import reads only the publication's heading
 		(p) => [p.body],
 		(z) => [z.id]
@@ -77,7 +77,7 @@ export const unpublishedAttribute = () =>
 export const keyOutsideImport = () =>
 	g.import(
 		"Narrow",
-		{ installation: Qti, publication: items, definition: zeros },
+		{ installation: Qti, publication: items, definition: g.pinnedDigest(zeros) },
 		(p) => [p.id],
 		// @ts-expect-error `title` is published but not imported: the key names the import's own attributes
 		(z) => [z.title]
@@ -87,7 +87,7 @@ export const relationNotPublication: g.ImportSource<"Item", typeof Item.heading>
 	installation: Qti,
 	// @ts-expect-error an import reads a publication, never another installation's relation itself
 	publication: Item,
-	definition: zeros
+	definition: g.pinnedDigest(zeros)
 }
 
 /** An import is no base relation: no program writes it. */

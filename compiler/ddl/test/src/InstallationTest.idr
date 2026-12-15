@@ -221,7 +221,7 @@ checkedPair pg owner reader = do
   source <- checked owner base [] [offer]
   Done (Publishes (MkNonEmpty p [])) <- pure (installationPublishes source)
     | _ => Left "publisher did not make exactly one offer"
-  let fromOwner = MkImportSource owner owner items (publishedDefinition p)
+  let fromOwner = MkImportSource owner owner items (PinnedDigest (publishedDefinition p))
       imported = MkRelation (MkName "Zone" Refl)
                     (DefinitionImported (neSingleton field) fromOwner (neSingleton (MkAttribute field ty)))
   target <- checked reader imported [MkPrincipal visitor [] [] [] [] [] [] [] []] []

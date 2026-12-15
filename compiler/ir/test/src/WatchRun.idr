@@ -139,7 +139,7 @@ importedScans pg text = case decodeInputBytes (bytesFromUtf8 text) of
     imported : Name -> RelationDesc -> RelationDesc
     imported n r@(MkRelation name (DefinitionBase key _ attrs)) =
       let publisher = MkName "Qti" Refl
-          src = MkImportSource publisher publisher name (sha256 emptyBytes) in
+          src = MkImportSource publisher publisher name (PinnedDigest (sha256 emptyBytes)) in
       if n.text == name.text
         then MkRelation name (DefinitionImported key src (neMap (\a => MkAttribute a.name a.type) attrs))
         else r

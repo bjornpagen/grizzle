@@ -1670,6 +1670,13 @@ derivedKeyTs = descTs "DerivedKey"
   [ "A derived relation's key: the one minimal key the engine proves of its body, or the author's, a sequence." ]
 
 public export
+importPinTs : DescTsDecl
+importPinTs = descTs "ImportPin"
+  [ "The definition an import binds: the one its publisher's publication resolves to in this build (the publisher is an"
+  , "installation of the same request), or a digest the author pinned, 64 lowercase hexadecimal digits (a released"
+  , "definition: a publisher whose publication now digests otherwise is refused, never rebound)." ]
+
+public export
 importSourceTs : DescTsDecl
 importSourceTs = descTs "ImportSource"
   [ "Where an imported relation's rows come from: the publication of the installation whose root is `installation`." ]
@@ -2391,9 +2398,27 @@ baseAttributeObj =
     (\(MkBaseAttribute _ _ _) => Refl) Refl
 
 public export
+importPinArms : Arms Outer ImportPinDesc [[], [Digest]]
+importPinArms = ACons (arm "sameBundle" (kind none) (\[] => SameBundle))
+              $ ALast (arm "pinnedDigest" (member "digest" (SLeaf LDigest) $ kind none) (\[d] => PinnedDigest d))
+
+public export
+importPinFrom : ImportPinDesc -> Choice [[], [Digest]]
+importPinFrom SameBundle = Here []
+importPinFrom (PinnedDigest d) = There (Here [d])
+
+0 importPinInj : (c : Choice [[], [Digest]]) -> importPinFrom (injectArms importPinArms c) = c
+importPinInj (Here []) = Refl
+importPinInj (There (Here [_])) = Refl
+
+0 importPinCovers : (x : ImportPinDesc) -> injectArms importPinArms (importPinFrom x) = x
+importPinCovers SameBundle = Refl
+importPinCovers (PinnedDigest _) = Refl
+
+public export
 importSourceObj : Obj ImportSourceDesc
 importSourceObj =
-  recordObj importSourceTs (memberDoc "definition" ["The digest of the publication's definition the consumer was written against: 64 lowercase hexadecimal digits. A", "publisher whose publication now digests otherwise is refused, never rebound."] (SLeaf LDigest) $ member "installation" nameS $ member "publication" nameS $
+  recordObj importSourceTs (member "definition" (obj (sumObj importPinTs importPinArms importPinFrom importPinInj importPinCovers Refl)) $ member "installation" nameS $ member "publication" nameS $
              member "publicationSchema" nameS none)
     (\[d, i, p, s] => MkImportSource i s p d) (\(MkImportSource i s p d) => [d, i, p, s]) (\[_, _, _, _] => Refl)
     (\(MkImportSource _ _ _ _) => Refl) Refl

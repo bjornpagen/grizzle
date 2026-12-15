@@ -80,7 +80,7 @@ const consumerOf = (e2e: string, definition: string, column: "id" | "title"): st
 						installation: "Qti",
 						publicationSchema: "Qti",
 						publication: "items",
-						definition
+						definition: { kind: "pinnedDigest", digest: definition }
 					},
 					heading: [{ name: column, type: { kind: "int4" } }],
 					key: [column]

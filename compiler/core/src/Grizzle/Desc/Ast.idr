@@ -929,6 +929,16 @@ record BaseAttributeDesc where
   type : TypeDesc
   writing : WritingDesc
 
+||| The definition an import binds: the one its publisher's publication resolves to in this build (the publisher is
+||| an installation of the same request, so the importer and publisher bootstrap together and the bound digest is
+||| recorded in the import's contract and the publisher's publications file), or a digest the author pinned (a later
+||| build importing a released definition, refused when its publisher's publication now digests otherwise, never
+||| rebound).
+public export
+data ImportPinDesc : Type where
+  SameBundle : ImportPinDesc
+  PinnedDigest : (digest : Digest) -> ImportPinDesc
+
 ||| Where an imported relation's rows come from: the publication `publication` (a layer's name and the publication's
 ||| name in it) of the installation whose root is `installation`.
 public export
@@ -937,9 +947,8 @@ record ImportSourceDesc where
   installation : Name
   publicationSchema : Name
   publication : Name
-  ||| The digest of the publication's definition the consumer was written against (Check.Schema.Publication's
-  ||| publicationDigest): a publisher whose publication now digests otherwise is refused, never rebound.
-  definition : Digest
+  ||| The definition the import binds (Check.Schema.Publication's publicationDigest): this build's, or a pinned one.
+  definition : ImportPinDesc
 
 ||| A derived relation's key: the one minimal key the checker proves of its body, or the author's (a sequence), which
 ||| the checker checks the body proves.
@@ -2021,7 +2030,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 41
+formatVersion = 42
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

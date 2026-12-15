@@ -6,9 +6,11 @@
  * recipients principals with the installation (its root layer) they belong to, and an import names the publication
  * value itself, so its attributes and key are handles of the publication's own heading and a wrong attribute is a type
  * error. A publisher names its recipients through a thunk, so the consumer's module may import the publisher's (a
- * consumer's principal and the publisher's publication reach each other). An import pins the digest of the
- * publication's definition it was written against, which its author writes (`grizzle generate` names the current one
- * when it refuses a stale pin); it is never computed.
+ * consumer's principal and the publisher's publication reach each other). An import binds its publication's definition
+ * in one of two named states: `g.sameBundle`, the definition the publisher's publication resolves to in this very build
+ * (the publisher is an installation of the same request, so both bootstrap from empty in one generate, which writes the
+ * resolved digest to the publisher's publications file), or `g.pinnedDigest("62bf...")`, a released definition the
+ * author pins (a later build importing it; `grizzle generate` refuses a stale pin, GZ1110, naming the current one).
  */
 
 import { regex } from "arkregex"
@@ -26,6 +28,7 @@ import {
 	type Relation,
 	relationValue
 } from "#schema/schema.ts"
+import type { SourceSpan } from "#schema/span.ts"
 import {
 	attributesOf,
 	declInfo,
@@ -39,6 +42,7 @@ import {
 	type Member,
 	memberLocus,
 	nonEmptyOf,
+	type Refusal,
 	refusedWhen,
 	type Row,
 	type Ty
@@ -153,20 +157,36 @@ export const publish = <
 	}
 }
 
-/** The publication an import reads: the installation it is published by (its root layer), and the pinned definition. */
+/** `definition: g.sameBundle`: the definition the publisher's publication resolves to in this build. */
+export const sameBundle: D.ImportPin = { kind: "sameBundle" }
+
+/** `definition: g.pinnedDigest("62bf...")`: a released definition, 64 lowercase hexadecimal digits. */
+export const pinnedDigest = (digest: string): D.ImportPin => ({ kind: "pinnedDigest", digest })
+
+/** The publication an import reads: the installation it is published by (its root layer), and the definition it binds. */
 export interface ImportSource<PN extends string, PH extends Heading> {
 	readonly installation: ReadLayer<string>
 	readonly publication: Publication<PN, PH>
-	/** The digest of the publication's definition the import was written against: 64 lowercase hexadecimal digits. */
-	readonly definition: string
+	readonly definition: D.ImportPin
 }
 
 const digestText = regex("^[0-9a-f]{64}$")
 
 const isDigest = (text: string): boolean => digestText.test(text)
 
+/** A pinned digest that is not 64 lowercase hexadecimal digits, refused at the import's line; this build's binds none. */
+const pinRefusals = (name: string, pin: D.ImportPin, span: SourceSpan): ReadonlyArray<Refusal> =>
+	pin.kind === "pinnedDigest"
+		? refusedWhen(
+				!isDigest(pin.digest),
+				"GZ0102",
+				span,
+				`import ${name}'s pinned digest is 64 lowercase hexadecimal digits, not ${JSON.stringify(pin.digest)}`
+			)
+		: []
+
 /**
- * `g.import("Zone", { installation: Qti, publication: items, definition: "62bf..." }, (p) => [p.id], (z) => [z.id])`:
+ * `g.import("Zone", { installation: Qti, publication: items, definition: g.sameBundle }, (p) => [p.id], (z) => [z.id])`:
  * a relation of this installation whose tuples are the publication's, on the attributes it reads (each at the
  * publication's type), keyed by `key` (a key of the publication, which the engine checks). No program writes it.
  */
@@ -192,16 +212,7 @@ export const importRelation = <
 		heading,
 		"imported",
 		{ kind: "declared", key },
-		[
-			...named.refusals,
-			...h.refusals,
-			...refusedWhen(
-				!isDigest(source.definition),
-				"GZ0102",
-				span,
-				`import ${name}'s definition is 64 lowercase hexadecimal digits, not ${JSON.stringify(source.definition)}`
-			)
-		],
+		[...named.refusals, ...h.refusals, ...pinRefusals(name, source.definition, span)],
 		h.entries.kind === "nonEmpty"
 			? ((entries: HeadingOf) => ({
 					kind: "lowers" as const,

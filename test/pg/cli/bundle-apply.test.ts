@@ -83,7 +83,7 @@ import { items, Pbx } from "./publisher.schema.ts"
 
 export const Zone = g.import(
 	"Zone",
-	{ installation: Pbx, publication: items, definition: "${pinned}" },
+	{ installation: Pbx, publication: items, definition: g.pinnedDigest("${pinned}") },
 	(p) => [p.id],
 	(z) => [z.id]
 )
@@ -387,7 +387,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				Arr.some(
 					repinned.lines,
 					(line) =>
-						Str.includes(`definition: "${current}"`)(line) &&
+						Str.includes(`pinnedDigest "${current}"`)(line) &&
 						Str.includes("writes it to publications/Pbx.json: grizzle generate grizzle.config.ts")(
 							line
 						)
