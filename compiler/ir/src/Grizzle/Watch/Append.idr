@@ -60,37 +60,51 @@ appendNamesFrom base =
 
 ||| A write as its lowering builds it, before it returns anything: the statement's own CTEs and clauses, and what its
 ||| program reads back, each item an expression (an UPDATE's over `oldRow`/`newRow`, an INSERT's or DELETE's over
-||| the target's alias). A write's RETURNING is these items alone: no `*`, so each keeps its position.
+||| the target's alias) with the label its reader reads it by. A write's RETURNING is these items alone: no `*`, so
+||| each keeps its position.
+||| What an UPDATE returns: nothing, or items over its rows before and after the change, by the names its RETURNING
+||| WITH gives them (`olds`, where it stands alone; the append's own where it is the CTE `written`).
+public export
+data UpdateItems : (ar : Nat) -> Type where
+  NoItems : UpdateItems ar
+  OldNew : (olds : (SqlIdent, SqlIdent)) -> (items : SqlIdent -> SqlIdent -> List1 (SqlExpr ar NotNull, ItemLabel)) -> UpdateItems ar
+
+-- An UPDATE's items over the old and new names `o` and `n`.
+itemsOver : {0 ar : Nat} -> UpdateItems ar -> SqlIdent -> SqlIdent -> List (SqlExpr ar NotNull, ItemLabel)
+itemsOver NoItems _ _ = []
+itemsOver (OldNew _ f) o n = forget (f o n)
+
 public export
 data Write : (ar : Nat) -> Type where
   WriteInsert : (ctes : List (Cte ar)) -> (table : QualIdent) -> (alias : SqlIdent) -> (cols : List1 SqlIdent)
-             -> (source : (InsertSource ar)) -> (onConflict : (OnConflict ar)) -> (returned : List (SqlExpr ar NotNull)) -> Write ar
+             -> (source : (InsertSource ar)) -> (onConflict : (OnConflict ar)) -> (returned : List (SqlExpr ar NotNull, ItemLabel)) -> Write ar
   WriteUpdate : (ctes : List (Cte ar)) -> (table : QualIdent) -> (alias : SqlIdent) -> (sets : List1 (SetAssign ar))
-             -> (from : List (FromItem ar)) -> (whereClause : (DmlWhere ar)) -> (returned : List (SqlExpr ar NotNull)) -> Write ar
+             -> (from : List (FromItem ar)) -> (whereClause : (DmlWhere ar)) -> (returned : UpdateItems ar) -> Write ar
   WriteDelete : (ctes : List (Cte ar)) -> (table : QualIdent) -> (alias : SqlIdent) -> (usingItems : List (FromItem ar))
-             -> (whereClause : (DmlWhere ar)) -> (returned : List (SqlExpr ar NotNull)) -> Write ar
+             -> (whereClause : (DmlWhere ar)) -> (returned : List (SqlExpr ar NotNull, ItemLabel)) -> Write ar
+
+||| The table a write changes.
+export
+writeTable : Write ar -> QualIdent
+writeTable (WriteInsert _ t _ _ _ _ _) = t
+writeTable (WriteUpdate _ t _ _ _ _ _) = t
+writeTable (WriteDelete _ t _ _ _ _) = t
+
+-- Its items as a RETURNING's select list.
+returningItems : {0 ar : Nat} -> List (SqlExpr ar NotNull, ItemLabel) -> List (SelectItem ar)
+returningItems = map (\(x, l) => SelectExpr x l)
 
 ||| The write without appends: its own statement, returning its program's items.
 export
-plainWrite : {0 ar : Nat} -> Write ar -> SqlStmt ar
+plainWrite : {0 ar : Nat} -> Write ar -> SqlBody ar
 plainWrite (WriteInsert cs t a cols src oc ret) =
-  StmtInsert (MkInsertStmt cs (Named t) a cols src oc (rowsReturning ret))
-  where
-    rowsReturning : List (SqlExpr ar NotNull) -> RowsReturning ar
-    rowsReturning [] = NoRowsReturned
-    rowsReturning (e :: es) = ReturningRows (map (\x => SelectExpr x DerivedLabel) (e ::: es))
-plainWrite (WriteUpdate cs t a sets from wh ret) =
-  StmtUpdate (MkUpdateStmt cs (Named t) a sets from wh (updateReturning ret))
-  where
-    updateReturning : List (SqlExpr ar NotNull) -> ReturningClause ar
-    updateReturning [] = NoReturning
-    updateReturning (e :: es) = ReturningItems DefaultReturningAliases (map (\x => SelectExpr x DerivedLabel) (e ::: es))
+  BodyInsert (MkInsertStmt cs (Named t) a cols src oc (case returningItems ret of { [] => NoRowsReturned; (i :: is) => ReturningRows (i ::: is) }))
+plainWrite (WriteUpdate cs t a sets from wh NoItems) = BodyUpdate (MkUpdateStmt cs (Named t) a sets from wh NoReturning)
+plainWrite (WriteUpdate cs t a sets from wh (OldNew (o, n) f)) =
+  BodyUpdate (MkUpdateStmt cs (Named t) a sets from wh
+    (ReturningItems (CustomReturningAliases o n) (map (\(x, l) => SelectExpr x l) (f o n))))
 plainWrite (WriteDelete cs t a us wh ret) =
-  StmtDelete (MkDeleteStmt cs (Named t) a us wh (rowsReturning ret))
-  where
-    rowsReturning : List (SqlExpr ar NotNull) -> RowsReturning ar
-    rowsReturning [] = NoRowsReturned
-    rowsReturning (e :: es) = ReturningRows (map (\x => SelectExpr x DerivedLabel) (e ::: es))
+  BodyDelete (MkDeleteStmt cs (Named t) a us wh (case returningItems ret of { [] => NoRowsReturned; (i :: is) => ReturningRows (i ::: is) }))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Advice: the write's plan moves under the CTE `written`
@@ -233,15 +247,15 @@ writtenBody names ct w =
            in (BodyDelete (MkDeleteStmt [] (Named t) a us wh (rowsReturning (programItems ret ++ forget route))), cs, routed)
         WriteUpdate cs t a sets from wh ret =>
           let (route, routed) = routeItems names ct (OldAndNew (oldRow names) (newRow names)) p
-           in (BodyUpdate (MkUpdateStmt [] (Named t) a sets from wh (updateReturning (programItems ret ++ forget route))), cs, routed)
+           in (BodyUpdate (MkUpdateStmt [] (Named t) a sets from wh (updateReturning (programItems (itemsOver ret (oldRow names) (newRow names)) ++ forget route))), cs, routed)
   where
     programCount : Write ar -> Nat
     programCount (WriteInsert _ _ _ _ _ _ ret) = length ret
-    programCount (WriteUpdate _ _ _ _ _ _ ret) = length ret
+    programCount (WriteUpdate _ _ _ _ _ _ ret) = length (itemsOver ret (oldRow names) (newRow names))
     programCount (WriteDelete _ _ _ _ _ ret) = length ret
 
-    programItems : List (SqlExpr ar NotNull) -> List (SelectItem ar)
-    programItems ret = map (\(i, e) => labelled names i e) (numbered 0 ret)
+    programItems : List (SqlExpr ar NotNull, ItemLabel) -> List (SelectItem ar)
+    programItems ret = map (\(i, (e, _)) => labelled names i e) (numbered 0 ret)
 
     rowsReturning : List (SelectItem ar) -> RowsReturning ar
     rowsReturning [] = NoRowsReturned
@@ -253,26 +267,27 @@ writtenBody names ct w =
 
 ||| The write with its changes appended to `ct`'s change table, and its advice under the CTE `written`.
 ||| With items to return, the statement is `WITH <the write's CTEs>, written AS (<write> RETURNING …), appended AS
-||| (INSERT INTO <change table> SELECT DISTINCT pg_current_xact_id(), <route> FROM written) SELECT <its items> FROM
-||| written`; without, it is the append itself, `WITH …, written AS (…) INSERT INTO <change table> SELECT …`.
+||| (INSERT INTO <change table> SELECT DISTINCT pg_current_xact_id(), <route> FROM written) SELECT <its items, each
+||| under its own label> FROM written`; without, it is the append itself, `WITH …, written AS (…) INSERT INTO <change table> SELECT …`.
 ||| PostgreSQL runs every data-changing CTE to completion whether or not it is read (queries/with.sgml).
 export
-appendChanges : {0 ar : Nat} -> AppendNames -> ChangeTarget -> Write ar -> Advice -> ((SqlStmt ar), Advice)
+appendChanges : {0 ar : Nat} -> AppendNames -> ChangeTarget -> Write ar -> Advice -> ((SqlBody ar), Advice)
 appendChanges names ct w advice =
   let (body, hoisted, routed) = writtenBody names ct w
       writtenCte = MkCte (written names) [] CteDefault body
       append = appendInsert names ct (FromCte (written names) (rows names)) routed
       adv = adviceUnderWritten names advice
    in case returnedOf w of
-        [] => (StmtInsert ({ ctes := hoisted ++ [writtenCte] } append), adv)
+        [] => (BodyInsert ({ ctes := hoisted ++ [writtenCte] } append), adv)
         (e :: es) =>
           let appendedCte = MkCte (appended names) [] CteDefault (BodyInsert append)
-              items = map (\(i, _) => SelectExpr (ECol (rows names) (label names i)) DerivedLabel) (numbered1 (e ::: es))
-           in (StmtSelect (MkSelectStmt (hoisted ++ [writtenCte, appendedCte])
-                (BodySingle (selectCore SelectAll items [FromCte (written names) (rows names)])) [] NoLimit NoOffset),
+              returned = map (\(i, (_, l)) => SelectExpr (ECol (rows names) (label names i)) l) (numbered1 (e ::: es))
+           in (BodySelect (MkSelectStmt (hoisted ++ [writtenCte, appendedCte])
+                (BodySingle (selectCore SelectAll returned [FromCte (written names) (rows names)])) [] NoLimit NoOffset),
                adv)
   where
-    returnedOf : Write ar -> List (SqlExpr ar NotNull)
+    returnedOf : Write ar -> List (SqlExpr ar NotNull, ItemLabel)
     returnedOf (WriteInsert _ _ _ _ _ _ ret) = ret
-    returnedOf (WriteUpdate _ _ _ _ _ _ ret) = ret
+    -- an UPDATE's items over the append's old and new names, as its RETURNING inside `written` states them
+    returnedOf (WriteUpdate _ _ _ _ _ _ ret) = itemsOver ret (oldRow names) (newRow names)
     returnedOf (WriteDelete _ _ _ _ _ ret) = ret

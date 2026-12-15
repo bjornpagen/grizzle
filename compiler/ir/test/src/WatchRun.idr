@@ -44,6 +44,12 @@ failing "MkWatchProgram is private"
   forged : Decl (envOf s) KWatch -> ReadIR (rosterOf (envOf s)) -> Footprint s -> WatchProgram s
   forged w r f = MkWatchProgram w r f
 
+-- A planner told no table is watched, so its writes print without their appends: the watched set is only
+-- Watch.Tables.watchedOf's, from an installation's checked watches.
+failing "MkWatched is private"
+  unwatched : Watched
+  unwatched = MkWatched []
+
 replaceFirst : String -> String -> String -> String
 replaceFirst old new s = pack (go (unpack s))
   where

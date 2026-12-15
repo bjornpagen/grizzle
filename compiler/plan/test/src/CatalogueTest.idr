@@ -62,6 +62,7 @@ import Grizzle.Check.Program
 import Grizzle.Logical.Arm
 import Grizzle.Check.Access
 import Grizzle.Check.Installation
+import Grizzle.Watch.Tables
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
@@ -98,8 +99,8 @@ placeholderParam (ParamPage _) = Done (EVar (spell (Variable 1)))
 
 -- A read spelled as a prepared statement: a relation parameter's arrays are its parameters in heading order; no
 -- scalar parameter, claim or stamp is read by these programs.
-spellingOf : CheckedSchema -> (CatalogRender r) -> (Spelling r)
-spellingOf cs cat = MkSpelling cat stmt (constraintRefIdent cs) Grizzle.Ddl.ConstraintName.computedCheckIdent
+spellingOf : CheckedSchema -> (CatalogRender r) -> Watched -> (Spelling r)
+spellingOf cs cat w = MkSpelling cat stmt (constraintRefIdent cs) Grizzle.Ddl.ConstraintName.computedCheckIdent w
   where
     stmt : {0 a : Nat} -> ClaimSide -> (StatementSpelling r) a
     stmt _ = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, k => placeholderParam k)
@@ -284,13 +285,13 @@ stmtText names (ChangeStmt _ access st checks) =
     ++ " checks " ++ show (length checks)
   where
     conflictText : WriteAccess {r} p ar -> String
-    conflictText (InsertRows _ _ FirstWriterWins _) = " conflict first-writer-wins"
-    conflictText (InsertRows _ _ IdenticalByKey _) = " conflict by-key"
-    conflictText (InsertRows _ _ (ReplayIdentical np) _) = " conflict replay-probe " ++ identText np.violation.name ++ " " ++ printBody np.probe.sql
+    conflictText (InsertRows _ _ FirstWriterWins _ _) = " conflict first-writer-wins"
+    conflictText (InsertRows _ _ IdenticalByKey _ _) = " conflict by-key"
+    conflictText (InsertRows _ _ (ReplayIdentical np) _ _) = " conflict replay-probe " ++ identText np.violation.name ++ " " ++ printBody np.probe.sql
                                                             ++ " replay-occ " ++ show (map (occurrenceText names) np.probe.occurrences)
     conflictText _ = ""
     computedText : WriteAccess {r} p ar -> String
-    computedText (InsertRows _ _ _ ccs) = concatMap (\cc => " computed-check " ++ identText cc.violation.name ++ " " ++ printBody cc.probe.sql) ccs
+    computedText (InsertRows _ _ _ ccs _) = concatMap (\cc => " computed-check " ++ identText cc.violation.name ++ " " ++ printBody cc.probe.sql) ccs
     computedText _ = ""
 stmtText _ (AppendRun _ st) = "append " ++ printBody st.sql
 stmtText _ (AppendCheck _ _ st) = "append check " ++ printBody st.sql
@@ -344,7 +345,8 @@ planned pg d =
   andThen (entailConstraints cs ls) $ \cpl =>
   andThen (proveAccess cpl sp ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
+  andThen (watchedOf ci cat.catTable) $ \watched =>
+  mapOutcome (\pc => MkPlannedReads (readsOf (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
 
 constraintName : DeclPath -> String
 constraintName (MkDeclPath _ q) = q.name
@@ -384,7 +386,8 @@ releasesOf pg d =
   andThen (entailConstraints cs ls) $ \cpl =>
   andThen (proveAccess cpl sp ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
-  mapOutcome (\pc => map one (plannedDerivedReads pc)) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
+  andThen (watchedOf ci cat.catTable) $ \watched =>
+  mapOutcome (\pc => map one (plannedDerivedReads pc)) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
   where
     one : PlannedDerivedRead {r} ForRelease v p -> String
     one d = let rel = derivedReadReleased d in
@@ -1530,9 +1533,10 @@ maintainedOf pg d =
   andThen (entailConstraints (schemaOf ls) ls) $ \cpl =>
   andThen (proveAccess cpl (storagePlanOf ls) ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
+  andThen (watchedOf ci cat.catTable) $ \watched =>
   mapOutcome (\pc => writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc)
                      ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements)) (plannedMaintenance pc))
-    (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
+    (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
 
 -- Each derived relation's storage decision as the pipeline decides it, by name: stored, computed (with its reason) or
 -- elided.

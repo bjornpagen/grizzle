@@ -16,6 +16,8 @@ import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Check.Watch
 import Grizzle.Watch.Append
+import Grizzle.Check.Installation
+import Grizzle.Logical.Build
 
 %default total
 
@@ -70,3 +72,32 @@ export
 changeTargetOf : (s : CheckedSchema) -> RootName -> ChangeRelation s -> Outcome ChangeTarget
 changeTargetOf s root cr =
   mapOutcome (\t => MkChangeTarget t.table t.xidColumn (map (\c => (c.name, c.name)) t.route)) (changeTableOf s root cr)
+
+||| Where a write of a table appends its changes: its relation's change table, or nowhere (no watch scans it).
+public export
+data Sink = AppendsTo ChangeTarget | Unwatched
+
+||| Every watched relation's change target, by the table its writes name (the catalogue's table of the relation):
+||| minted only by watchedOf, from an installation's checked watches, so no planner states one of its own; every
+||| statement printing a change of a table asks it (Plan.Dml.projectDml), so no change of a watched table is printed
+||| without its appends.
+export
+record Watched where
+  constructor MkWatched
+  targets : List (QualIdent, ChangeTarget)
+
+||| The installation's watched tables, `table` the catalogue's table of a relation (CatalogRender's catTable, the name
+||| every change statement writes it by).
+export
+watchedOf : (c : CheckedInstallation) -> (table : QualName -> QualIdent) -> Outcome Watched
+watchedOf c table = mapOutcome MkWatched (targetsOf (schemaOf (installationLogical c)) (watchedRelations (installationWatches c)))
+  where
+    targetsOf : (s : CheckedSchema) -> List (ChangeRelation s) -> Outcome (List (QualIdent, ChangeTarget))
+    targetsOf s = each (\cr => mapOutcome (\t => (table (declName (envOf s) cr.changed), t)) (changeTargetOf s (schemaRoot (envOf s)) cr))
+
+||| Where a change of `table` appends.
+export
+sinkOf : Watched -> QualIdent -> Sink
+sinkOf w q = case findFirst (\(t, _) => t == q) w.targets of
+  Found (_, ct) => AppendsTo ct
+  Missing => Unwatched

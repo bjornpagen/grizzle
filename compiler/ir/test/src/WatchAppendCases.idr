@@ -37,13 +37,13 @@ build app tagRel tagCol itemCol =
       insert : Write 2
       insert = WriteInsert [] table a (itemC ::: [tagC]) (InsertSelect src) (ConflictNothing (ConflictCols (itemC ::: []))) []
       insertBack : Write 2
-      insertBack = WriteInsert [] table a (itemC ::: [tagC]) (InsertSelect src) (ConflictNothing (ConflictCols (itemC ::: []))) [ECol a itemC]
+      insertBack = WriteInsert [] table a (itemC ::: [tagC]) (InsertSelect src) (ConflictNothing (ConflictCols (itemC ::: []))) [(ECol a itemC, DerivedLabel)]
       update : Write 2
-      update = WriteUpdate [] table a (MkSetAssign tagC (EParam 1) ::: []) [] (dmlHolds (EBinOp OpEq (ECol a tagC) (EParam 0))) []
+      update = WriteUpdate [] table a (MkSetAssign tagC (EParam 1) ::: []) [] (dmlHolds (EBinOp OpEq (ECol a tagC) (EParam 0))) NoItems
       delete : Write 2
       delete = WriteDelete [] table a [] (dmlHolds (EBinOp OpEq (ECol a tagC) (EParam 0))) []
       printed : ChangeTarget -> Write 2 -> String
-      printed = \ct, w => printSql (fst (appendChanges namesOf ct w noAdvice))
+      printed = \ct, w => printBody (fst (appendChanges namesOf ct w noAdvice))
       -- A keyed write as N-PLANAUTH plans it (planKeyed): its input as the CTE q_s (q__1), the write as the CTE q_t
       -- (q__2) returning its key and the route, and the append reading q_t, its names from appendNamesFrom 4.
       keyedNames = appendNamesFrom 4

@@ -65,6 +65,8 @@ import Grizzle.Plan.Statement
 import Grizzle.Sql.PlPgSql
 import Grizzle.Plan.WriteFacts
 import Grizzle.Plan.Dml
+import Grizzle.Watch.Tables
+import Grizzle.Watch.Append
 import Grizzle.Opt.Rules.Region
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules.Existence
@@ -113,6 +115,9 @@ record Spelling (0 r : Roster) where
   ||| A computed attribute's check of a given value, by its relation and attribute
   ||| (Ddl.ConstraintName.computedCheckIdent): the name a write raises 23514 under.
   computedCheckIdent : QualName -> UserName -> Outcome SqlIdent
+  ||| Where each watched table's changes append (Watch.Tables.watchedOf, from the installation's checked watches): every
+  ||| change statement the planner prints asks it (Plan.Dml.projectDml).
+  watched : Watched
 
 ||| One child of a nested read planned as its own statement, driven by its parent's rows: its name and cardinality (the
 ||| OutChild's), the parent's result columns it reads (`parent`, in heading order) and their positions in the parent's
@@ -3535,14 +3540,14 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
       andThen (occurrencesOf ixp fp.entry) $ \fOccs =>
       andThen (sp.constraintIdent (ConstraintDecl fa.sequence)) $ \seqName =>
       let violation = MkViolation (ViolatesConstraint (ConstraintDecl fa.sequence)) seqName fa.member in
-      andThen (projected (projectDml statement (DmlLockOwners owner (MkOccId gp.nextFree) ix ixName member group count) gp.entry) gOccs) $ \lock =>
+      andThen (projected (projectDml sp.watched statement (DmlLockOwners owner ix ixName member group count) gp) gOccs) $ \lock =>
       andThen (case fa.positions of
                  CheckPositions p =>
                    mapOutcome (\st => [AppendCheck change violation st])
-                     (projected (projectDml statement (DmlAppendCheck owner (MkOccId fp.nextFree) ix ixName member group (col p) count) fp.entry) fOccs)
+                     (projected (projectDml sp.watched statement (DmlAppendCheck owner (MkOccId fp.nextFree) ix ixName member group (col p) count) fp) fOccs)
                  UnpositionedMembers => Done []) $ \checks =>
       mapOutcome (\advance => (AppendRun change lock :: checks ++ [AppendRun change advance], rest))
-        (projected (projectDml statement (DmlAdvance owner (MkOccId fp.nextFree) ix ixName member group (map endOf fa.ends) direction) fp.entry) fOccs)
+        (projected (projectDml sp.watched statement (DmlAdvance owner ix ixName member group (map endOf fa.ends) direction) fp) fOccs)
   where
     projected : DmlProjection (length params) -> List ((Occurrence {r = rosterOf (envOf cs)}) ixp) -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
     projected (DmlProjected s a adv) occs = Done (MkStmt s a adv occs [])
@@ -3574,24 +3579,22 @@ planInsert names sp sz w params ir ss =
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
         _ => SkipConflict keys in
-  case projectDml statement (DmlInsert (catTable sp.catalogue ir.target) (MkOccId pr.nextFree) cols onKey (returned (MkOccId pr.nextFree)) (shapeOf cols ir.arity)) pr.entry of
+  case projectDml sp.watched statement (DmlInsert (catTable sp.catalogue ir.target) cols onKey (map (\c => (c, c)) returned) (shapeOf cols ir.arity)) pr of
     DmlFailed (TermRefused rs) => Refused rs
     DmlFailed (TermInternal ice) => Internal ice
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice adv =>
-      Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks)
+      Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks returned)
                          (MkStmt stmt advice adv occs ir.fact.binds) checks], rest)
   where
     -- the rows it adds, returned where a read-back reads them (`added R`: the write binds AddedColumn parameters of
     -- its relation): every column of the relation's heading, in its order, as the function captures them (a skipped
     -- conflict's row, and a put's identical replay, are no row it adds, and no row RETURNING answers)
-    returned : OccId -> RowsReturning (length params)
-    returned occ =
+    returned : List SqlIdent
+    returned =
       if any (\p => case p of { AddedColumn q _ => q == ir.target; _ => False }) params
-        then case map (\a => let c = catAttribute sp.catalogue a.attributeName in SelectExpr (ECol (aliasIdent occ) c) (Labelled c)) ir.head.attributes of
-               (i :: is) => ReturningRows (i ::: is)
-               [] => NoRowsReturned
-        else NoRowsReturned
+        then map (\a => catAttribute sp.catalogue a.attributeName) ir.head.attributes
+        else []
     keyIdents : (Heading (rosterOf (envOf cs))) -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
       Found (k :: more) => Done (k ::: more)
@@ -3668,8 +3671,8 @@ planKeyed names sp sz w params kr ss =
             SetColumns _ => UpdateByKey arity NonKeyColumns refusals
             DeleteRows => DeleteByKey arity refusals
             DeleteUnderRows => DeleteByKey arity refusals in
-      case projectDml statement (DmlKeyed (catTable sp.catalogue kr.target) (MkOccId pr.nextFree) ix (nameAt names ix member)
-                                          member (map col kr.key) change) pr.entry of
+      case projectDml sp.watched statement (DmlKeyed (catTable sp.catalogue kr.target) ix (nameAt names ix member)
+                                          member (map col kr.key) change) pr of
         DmlProjected stmt advice adv => Done (removes ++ [ChangeStmt kr.change access (MkStmt stmt advice adv occs kr.fact.binds) []], rest)
         DmlFailed (TermRefused rs) => Refused rs
         DmlFailed (TermInternal ice) => Internal ice
@@ -3731,7 +3734,7 @@ lockingStmt names sp sz w params p mine parent pairs share psk answers =
   andThen (gather1 (spelledAt sp.catalogue w.path ph) (primaryKeyOf cs parent)) $ \parentKey =>
   let occ = MkOccId pr.nextFree in
   andThen (answers occ) $ \(ans, answerOccs) =>
-  case projectDml statement (DmlLockingProbe table occ (seekIndex psk) pname (seekMember psk) pairIdents parentKey (rowShareOf share) ans) pr.entry of
+  case projectDml sp.watched statement (DmlLockingProbe table occ (seekIndex psk) pname (seekMember psk) pairIdents parentKey (rowShareOf share) ans) pr of
     DmlProjected st advice adv =>
       Done (MkStmt st advice adv (occs ++ MkOccurrence occ (OwnRelation parentName table) (IndexSeek (seekIndex psk) (seekMember psk) pname (seekShapeOf psk)) (lockModeOf share) [] :: answerOccs) [])
     DmlFailed (TermRefused rs) => Refused rs
@@ -3835,10 +3838,10 @@ rowsPlanned names sp sz site ds seeks rows =
   mapOutcome (\occs => (pr, occs)) (occurrencesOf ixp pr.entry)
 
 -- The data-changing statement a statement's rows' plan feeds, with that plan's advice.
-dmlStmt : {0 cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 ar : Nat} -> {0 h : Heading (rosterOf (envOf cs))} -> DeclPath -> StatementSpelling (rosterOf (envOf cs)) ar
-       -> List (Occurrence {r = rosterOf (envOf cs)} ixp) -> PlanEntry {r = rosterOf (envOf cs)} ixp h -> DmlShape ixp ar
+dmlStmt : {0 cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 ar : Nat} -> {0 h : Heading (rosterOf (envOf cs))} -> DeclPath -> Watched -> StatementSpelling (rosterOf (envOf cs)) ar
+       -> List (Occurrence {r = rosterOf (envOf cs)} ixp) -> PlannedRel {r = rosterOf (envOf cs)} ixp h -> DmlShape ixp ar
        -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp ar)
-dmlStmt path statement occs entry shape = case projectDml statement shape entry of
+dmlStmt path watched statement occs planned shape = case projectDml watched statement shape planned of
   DmlProjected stmt advice adv => Done (MkStmt stmt advice adv occs [])
   DmlFailed (TermRefused rs) => Refused rs
   DmlFailed (TermInternal ice) => Internal ice
@@ -3861,20 +3864,20 @@ hookOld = spell (LowerAlias 0)
 hookNew : SqlIdent
 hookNew = spell (LowerAlias 1)
 
--- A DELETE's or INSERT's RETURNING of the hooked columns of its row (alias `g`), labelled from `from`; none without hooks.
-hookRows : SqlIdent -> Nat -> List SqlIdent -> RowsReturning ar
-hookRows _ _ [] = NoRowsReturned
-hookRows g from (c :: cs) = ReturningRows (map (\(j, x) => SelectExpr (ECol g x) (Labelled (hookLabel (from + j)))) (zip (0 ::: [1 .. length cs]) (c ::: cs)))
+-- A DELETE's or INSERT's RETURNING of the hooked columns of its row, each with its label, numbered from `from`; none
+-- without hooks (Plan.Dml returns each over the target's alias).
+hookColumns : Nat -> List SqlIdent -> List (SqlIdent, SqlIdent)
+hookColumns from cs = map (\(j, x) => (x, hookLabel (from + j))) (zip [0 .. length cs] cs)
 
 -- An UPDATE's RETURNING of the hooked columns before (`c_<j>`) and after (`c_<n + j>`) its change; none without hooks.
-hookOldNew : List SqlIdent -> ReturningClause ar
-hookOldNew [] = NoReturning
+hookOldNew : List SqlIdent -> UpdateItems ar
+hookOldNew [] = NoItems
 hookOldNew (c :: cs) =
   let n = length (c :: cs)
       ix = zip (0 ::: [1 .. length cs]) (c ::: cs) in
-  ReturningItems (CustomReturningAliases hookOld hookNew)
-    (map (\(j, x) => SelectExpr (ECol hookOld x) (Labelled (hookLabel j))) ix
-       ++ map (\(j, x) => SelectExpr (ECol hookNew x) (Labelled (hookLabel (n + j)))) ix)
+  OldNew (hookOld, hookNew) (\o, nw =>
+    map (\(j, x) => (ECol o x, Labelled (hookLabel j))) ix
+      ++ map (\(j, x) => (ECol nw x, Labelled (hookLabel (n + j)))) ix)
 
 planKernel : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> PlanSite
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (hooked : List SqlIdent) -> (k : KernelReady {r = rosterOf (envOf cs)} cs) -> {ws : List (SeekDemand cs)}
@@ -3882,27 +3885,22 @@ planKernel : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.inde
 planKernel names sp sz site params hooked (RemovedReady rel t kh key rows ds) (sk :: ss) =
   let (mine, rest) = splitSeeks {xs = ds} ss in
   andThen (rowsPlanned names sp sz site ds mine rows) $ \(pr, occs) =>
-  let occ = MkOccId pr.nextFree
-      cols = map (catAttribute sp.catalogue) key in
+  let cols = map (catAttribute sp.catalogue) key in
   mapOutcome (\st => ((DeleteRemoved, st), rest))
-    (dmlStmt site.path (paramSpelling sp WriterClaims params) occs pr.entry
-       (DmlDelete (catTable sp.catalogue rel) occ (seekIndex sk) (nameAt names (seekIndex sk) (seekMember sk))
-          (MkSeekProof _ sk Refl (BindsColumn Refl)) (map (\c => (c, c)) cols) [] (MkPlanName (occ.occNumber + 1)) (hookRows (aliasIdent occ) 0 hooked)))
+    (dmlStmt site.path sp.watched (paramSpelling sp WriterClaims params) occs pr
+       (DmlDelete (catTable sp.catalogue rel) (seekIndex sk) (nameAt names (seekIndex sk) (seekMember sk))
+          (MkSeekProof _ sk Refl (BindsColumn Refl)) (map (\c => (c, c)) cols) (\_, _ => []) (hookColumns 0 hooked)))
 planKernel names sp sz site params hooked (ChangedReady rel t hd key others rows ds) (sk :: ss) =
   let (mine, rest) = splitSeeks {xs = ds} ss in
   andThen (rowsPlanned names sp sz site ds mine rows) $ \(pr, occs) =>
-  let occ = MkOccId pr.nextFree
-      src = MkPlanName (occ.occNumber + 1)
-      g = aliasIdent occ
-      q = fenceIdent src
-      cols = map (catAttribute sp.catalogue) key
+  let cols = map (catAttribute sp.catalogue) key
       sets = map (catAttribute sp.catalogue) others
-      differs = EFnCall (Catalog FnRecordImageNe) [ERow (map (ECol g) sets), ERow (map (ECol q) sets)] in
+      differs = \g, q => EFnCall (Catalog FnRecordImageNe) [ERow (map (ECol g) sets), ERow (map (ECol q) sets)] in
   mapOutcome (\st => ((UpdateChanged, st), rest))
-    (dmlStmt site.path (paramSpelling sp WriterClaims params) occs pr.entry
-       (DmlUpdate (catTable sp.catalogue rel) occ (seekIndex sk) (nameAt names (seekIndex sk) (seekMember sk))
-          (MkSeekProof _ sk Refl (BindsColumn Refl)) (map (\c => (c, c)) cols) (map (\c => MkSetAssign c (ECol q c)) sets)
-          [differs] src (hookOldNew hooked)))
+    (dmlStmt site.path sp.watched (paramSpelling sp WriterClaims params) occs pr
+       (DmlUpdate (catTable sp.catalogue rel) (seekIndex sk) (nameAt names (seekIndex sk) (seekMember sk))
+          (MkSeekProof _ sk Refl (BindsColumn Refl)) (map (\c => (c, c)) cols) (\q => map (\c => MkSetAssign c (ECol q c)) sets)
+          (\g, q => [differs g q]) (hookOldNew hooked)))
 planKernel names sp sz site params hooked (AddedReady rel hd rows ds) ss =
   let (mine, rest) = splitSeeks {xs = ds} ss in
   andThen (rowsPlanned names sp sz site ds mine rows) $ \(pr, occs) =>
@@ -3910,8 +3908,8 @@ planKernel names sp sz site params hooked (AddedReady rel hd rows ds) ss =
     [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MColumn) (SubjectRelation rel)))
     (c :: more) =>
       mapOutcome (\st => ((InsertAdded, st), rest))
-        (dmlStmt site.path (paramSpelling sp WriterClaims params) occs pr.entry
-           (DmlInsert (catTable sp.catalogue rel) (MkOccId pr.nextFree) (c ::: more) RefuseConflict (hookRows (aliasIdent (MkOccId pr.nextFree)) 0 hooked) AsPlanned))
+        (dmlStmt site.path sp.watched (paramSpelling sp WriterClaims params) occs pr
+           (DmlInsert (catTable sp.catalogue rel) (c ::: more) RefuseConflict (hookColumns 0 hooked) AsPlanned))
 
 planKernels : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> PlanSite
            -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (hooked : List SqlIdent) -> (ks : List (KernelReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
@@ -3963,7 +3961,7 @@ planCalls names sp sz w params fns (c :: more) ss =
   andThen (rowsPlanned names sp sz (MkPlanSite w.path noScans w.at) c.demands mine c.reached) $ \(pr, occs) =>
   andThen (case (lookupAssoc c.relation fns, map typed (attributes c.keys)) of
              (Found fn, k :: ks) =>
-               dmlStmt w.path (paramSpelling sp WriterClaims params) occs pr.entry
+               dmlStmt w.path sp.watched (paramSpelling sp WriterClaims params) occs pr
                  (DmlMaintainCall (Internals sp.catalogue.sqlNames.root fn) (MkOccId pr.nextFree) (k ::: ks))
              (Missing, _) => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation c.relation))))
              (_, []) => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation c.relation)))) $ \st =>
