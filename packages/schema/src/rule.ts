@@ -113,9 +113,30 @@ type HostOf<F> = F extends { readonly of: (value: infer V) => unknown } ? V : ne
 /** What an atom may bind a column of type F to: a term of its type (a variable among them), or a host literal. */
 type Slot<F extends FieldType<Ty>> = Expr<F["ty"], string> | HostOf<F>
 
+/** The tag of a term given where a column goes; none for a host literal. */
+type GivenTag<X> = X extends { readonly ty: infer T } ? T : never
+
+/**
+ * A refinement's brand, held where its column's type is a type parameter: a term of a refinement binds a column only
+ * of that same refinement. Slot alone relates a term to a generic column through its constraint (`Learner["ty"]`
+ * read as `["refinement", string, Scalar]`), so any refinement would bind a generic learner's column; here the
+ * given tag and the column's must each be the other's.
+ */
+type SameBrand<A, B> = [B] extends [never]
+	? unknown
+	: [B] extends [A]
+		? [A] extends [B]
+			? unknown
+			: [B] extends [readonly ["refinement", string, Ty]]
+				? { readonly "a refinement binds a column of that refinement alone": never }
+				: unknown
+		: unknown
+
 /** An atom's bindings: exactly the columns it names, each to a slot of its type; a name of no column is never. */
 export type BindingMap<H extends Heading, M> = {
-	readonly [K in keyof M]: K extends keyof H ? Slot<H[K]> : never
+	readonly [K in keyof M]: K extends keyof H
+		? Slot<H[K]> & SameBrand<H[K]["ty"], GivenTag<M[K]>>
+		: never
 }
 
 type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never

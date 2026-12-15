@@ -758,11 +758,6 @@ export const computed = <T extends Ty>(
 	value: Expr<NoInfer<T>, never>
 ): ComputedAttribute<T> => ({ computed: value, type })
 
-/** A heading's attributes none of which is computed: what a computed attribute reads. */
-type StoredOnly<H extends Heading> = {
-	readonly [K in keyof H]: H[K] extends { readonly writeKind: "computed" } ? never : H[K]
-}
-
 /** At least one computed attribute. */
 type NonEmptyRecord<C> = [keyof C] extends [never]
 	? { readonly "g.withComputed states at least one computed attribute": never }
@@ -788,7 +783,7 @@ export const withComputed = <
 	const Stored extends Heading,
 	const C extends Readonly<Record<string, ComputedAttribute<Ty>>>
 >(
-	stored: Stored & StoredOnly<Stored>,
+	stored: Stored,
 	extra: (row: Row<Stored>) => C & NoOverlap<Stored, NoInfer<C>> & NonEmptyRecord<NoInfer<C>>
 ): Stored & ComputedHeading<C> => {
 	const span = here()
