@@ -209,21 +209,7 @@
 						}
 					},
 					{
-						"include": [
-							"compiler/lower/test/golden/boundary/boundary.schema.g.ts",
-							"compiler/lower/test/golden/lock-pair/shelves.schema.g.ts",
-							"compiler/lower/test/golden/pantry-packageof/pantry.schema.g.ts",
-							"compiler/lower/test/golden/qti-media/timeback.schema.g.ts",
-							"compiler/lower/test/golden/qti-modulepaths/timeback.schema.g.ts",
-							"compiler/lower/test/golden/qti-media-whole/timeback.schema.g.ts",
-							"compiler/lower/test/golden/qti-media-given/timeback.schema.g.ts",
-							"compiler/lower/test/golden/shop/shop.schema.g.ts",
-							"compiler/lower/test/golden/guard/guard.schema.g.ts",
-							"compiler/lower/test/golden/put/guard.schema.g.ts",
-							"compiler/lower/test/golden/helper/timeback.schema.g.ts",
-							"compiler/lower/test/golden/keyed/shop.schema.g.ts",
-							"compiler/lower/test/golden/ruled-correlated/shop.schema.g.ts"
-						],
+						"include": ["**/*.g.ts"],
 						"options": {
 							"diagnosticSeverity": {
 								"preferEffectArray": "off"
