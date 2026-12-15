@@ -421,19 +421,13 @@ export interface LockFootprint<I> {
 export type RoleCalls<I, R extends string> = { readonly [Name in R]: Prepared<I> }
 
 /**
- * A load's apply call: `SELECT * FROM a__…()`, which binds nothing (its input is the transaction's staged rows) and
- * answers one row per refused document (kit.settled).
+ * A load: one call binding its scalars `S` once and staging its documents `D` (each one document's relation inputs),
+ * COPYed into each staging table, then one call of its apply function (`a__…($1, …)`, its parameters the scalars), in
+ * one transaction, which applies every document the per-call write (over the scalars and that document) would apply
+ * in document order and settles the rest, each with its own refusal or expected arm. A scalar is the call's, never a
+ * document's, so no two documents of one call can state it differently.
  */
-export interface ApplyCall {
-	readonly statement: Statement
-}
-
-/**
- * A load: its documents (each one call's input) COPYed into each staging table, then one call of its apply function
- * (`a__…`), in one transaction, which applies every document the per-call write would apply in document order and
- * refuses the rest, each with its own refusal.
- */
-export interface Load<I, Ks extends RefusalKeys, L extends string, R extends string> {
+export interface Load<S, D, A, Ks extends RefusalKeys, L extends string, R extends string> {
 	readonly tag: "Load"
 	readonly name: string
 	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
@@ -441,12 +435,23 @@ export interface Load<I, Ks extends RefusalKeys, L extends string, R extends str
 	readonly roles: ReadonlyArray<R>
 	/** Its caller patterns, in input order: a refusal of one names its input (InputRefused). */
 	readonly patterns: ReadonlyArray<PatternInput>
-	readonly stagingTables: NonEmpty<StagingTable<I>>
-	/** Each role's apply call: each role's writer role owns its own function. */
-	readonly calls: { readonly [Name in R]: ApplyCall }
-	/** Each refusal a document can meet, the per-call write's: a refused document's witness is one of them, or a domain's. */
-	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
-	readonly footprint: LockFootprint<I>
+	readonly stagingTables: NonEmpty<StagingTable<D>>
+	/**
+	 * Each role's apply call, which binds the load's scalars (its rows are the transaction's stages) and answers one row
+	 * per settled document (kit.settled): each role's writer role owns its own function.
+	 */
+	readonly calls: RoleCalls<S, R>
+	/**
+	 * Each expected conflict the load answers itself: a unique violation (23505) of `constraint` settles the document
+	 * that met it in its pass with `answer`, or, raised by the apply call, rolls the load back and answers `answer`.
+	 */
+	readonly expected: ReadonlyArray<ExpectedArm<A>>
+	/**
+	 * Each refusal a document can meet, the per-call write's over the scalars and that document: a refused document's
+	 * witness is one of them, or a domain's.
+	 */
+	readonly refusals: ReadonlyArray<RefusalOf<S & D, Ks>>
+	readonly footprint: LockFootprint<D>
 }
 
 /**

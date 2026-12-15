@@ -88,7 +88,7 @@ programsOfPrincipals principals = filter (\p => any (\r => elem r principals) (m
 -- Whether a program is a load (its staging tables stream on the login's load connections).
 isLoad : (ProgramSpec ev) -> Bool
 isLoad p = case p.shape of
-  LoadCase _ _ _ => True
+  LoadCase _ _ _ _ => True
   _ => False
 
 ||| A claim as a login role's claims record holds it: under its member (`<claims>__<field>`, the key its accessor reads

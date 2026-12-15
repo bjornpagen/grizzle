@@ -375,7 +375,7 @@ data RType : Nat -> Type where
   TyRoleRead  : RType 4
   TyPage      : RType 5
   TyWrite     : RType 5
-  TyLoad      : RType 4
+  TyLoad      : RType 6
   TySnapshot  : RType 4
   TyLogin     : RType 2
   TyRole      : RType 3
