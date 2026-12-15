@@ -322,7 +322,7 @@ sideChecks = do
              _ => False)
   s12 <- check "an admitted inclusion's child waits for its parent in the write order, read off the checked schema"
           (case (checkSchema pg) (inputOf (describe [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])])) of
-             Done (c ** _) => waitsFor (inclusionOrderOf c) == [("Child", "Parent")]
+             Done (c ** _) => map (\(a, b) => (a.name, b.name)) (waitsFor (inclusionOrderOf c)) == [("Child", "Parent")]
              _ => False)
   s13 <- check "negative control: no inclusion, no order"
           (case (checkSchema pg) (inputOf (describe [])) of

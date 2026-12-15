@@ -3970,11 +3970,11 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
 export
 record InclusionOrder where
   constructor MkInclusionOrder
-  waitsForOf : List (String, String)
+  waitsForOf : List (QualName, QualName)
 
 ||| Each (child, parent) of the order: the child's changes wait for the parent's.
 export
-waitsFor : InclusionOrder -> List (String, String)
+waitsFor : InclusionOrder -> List (QualName, QualName)
 waitsFor = (.waitsForOf)
 
 ||| Every inclusion dependency of the catalogue, native or set-wise, each once (by its child).
@@ -4003,9 +4003,9 @@ export
 inclusionOrderOf : (s : CheckedSchema) -> InclusionOrder
 inclusionOrderOf s = MkInclusionOrder (map pair (allInclusionsOf s))
   where
-    pair : CheckedInclusion s -> (String, String)
-    pair (NativeInclusion i) = ((declName (envOf s) (nativeChild i)).name, (declName (envOf s) (nativeParent i)).name)
-    pair (SetWise {child} {parent} _) = ((declName (envOf s) child).name, (declName (envOf s) parent).name)
+    pair : CheckedInclusion s -> (QualName, QualName)
+    pair (NativeInclusion i) = (declName (envOf s) (nativeChild i), declName (envOf s) (nativeParent i))
+    pair (SetWise {child} {parent} _) = (declName (envOf s) child, declName (envOf s) parent)
 
 orderChanges : InclusionOrder -> List (Change r ls) -> List (Change r ls)
 orderChanges (MkInclusionOrder incl) cs =
@@ -4014,8 +4014,8 @@ orderChanges (MkInclusionOrder incl) cs =
       deletes = filter isDelete cs in
   topo (length writes) writes ++ updates ++ reverse (topo (length deletes) deletes)
   where
-    relOf : (Change r ls) -> String
-    relOf c = (relRefName (target c)).name
+    relOf : (Change r ls) -> QualName
+    relOf c = relRefName (target c)
     isWrite : (Change r ls) -> Bool
     isWrite c = case op c of
       InsertOp _ => True
