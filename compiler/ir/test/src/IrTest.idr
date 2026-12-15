@@ -381,19 +381,19 @@ observes f = case fnCongruence f of
   Congruent => False
 
 -- 1.0 = 1.00 but their texts differ; -0 = 0 but 1 / -0 and 1 / 0 differ; integers' `=` is their value.
--- A body with one relation parameter of two attribute arrays: its guard comes before any statement.
+-- A body with one relation parameter, one array of its row type: its guard comes before any statement.
 guardedBody : String
 guardedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
-    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
+    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0))] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
       (ReturnsOut [])))
 
 guardChecks : List (String, Bool)
 guardChecks =
-  [ ("a relation parameter's arrays are checked one-dimensional",
-      isInfixOf "IF coalesce(array_ndims(p__1), 1) <> 1 THEN" guardedBody)
-  , ("a relation parameter's arrays are checked against the first's cardinality and for NULLs",
-      isInfixOf "IF cardinality(p__1) <> cardinality(p__0) OR EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e(__v) WHERE __e.__v IS NULL) THEN" guardedBody)
+  [ ("a relation parameter's row array is checked one-dimensional",
+      isInfixOf "IF coalesce(array_ndims(p__0), 1) <> 1 THEN" guardedBody)
+  , ("a relation parameter's row array holds no NULL row nor a row with a NULL column",
+      isInfixOf "IF EXISTS (SELECT FROM pg_catalog.unnest(p__0) AS __e WHERE NOT (__e IS NOT NULL)) THEN" guardedBody)
   , ("the guard raises 22023", isInfixOf "ERRCODE = '22023'" guardedBody) ]
 
 -- A body checking a scalar pattern (case-insensitive) and a relation parameter's pattern column (dot-all) before its lock.
@@ -401,7 +401,7 @@ patternedBody : String
 patternedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "filter")) 0)
     (MkFnBody [] [] [] [ MkPatternGuard (spell (ParamName 0)) OneSource (MkMatchMode True False) (pgText "pattern like")
-                       , MkPatternGuard (spell (ParamName 1)) EachSource (MkMatchMode False True) (pgText "pattern clauses.title") ]
+                       , MkPatternGuard (spell (ParamName 1)) (EachSource (spell (attrColumn (Authored (userNameLit "title"))))) (MkMatchMode False True) (pgText "pattern clauses.title") ]
       [] (MkLockStatement [] 3 noAdvice ()) [] [] (ReturnsOut [])))
 
 patternChecks : List (String, Bool)
@@ -410,7 +410,7 @@ patternChecks =
       isInfixOf "IF starts_with(p__0, E'***') OR starts_with(p__0, E'(?') THEN" patternedBody)
   , ("a pattern is compiled once under its mode, ARE's refusal caught", isInfixOf "PERFORM E'' ~ (E'(?ip)' || p__0);" patternedBody
       && isInfixOf "EXCEPTION WHEN invalid_regular_expression THEN" patternedBody)
-  , ("a pattern column checks each source", isInfixOf "FOREACH __x IN ARRAY p__1 LOOP" patternedBody
+  , ("a pattern column checks each source", isInfixOf "FOR __x IN SELECT __e.\"title\" FROM pg_catalog.unnest(p__1) AS __e LOOP" patternedBody
       && isInfixOf "PERFORM E'' ~ (E'(?cs)' || __x);" patternedBody)
   , ("the refusal names the parameter and the column", isInfixOf "CONSTRAINT = E'pattern like'" patternedBody
       && isInfixOf "CONSTRAINT = E'pattern clauses.title'" patternedBody && isInfixOf "ERRCODE = '23514'" patternedBody) ]

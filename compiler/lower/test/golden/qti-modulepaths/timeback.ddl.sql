@@ -149,3 +149,6 @@ GRANT SELECT ("configDigest") ON TABLE "TimebackStored"."ModulePath" TO "r__Time
 GRANT SELECT ("module") ON TABLE "TimebackStored"."ModulePath" TO "r__TimebackLists__timeback_writer_app_writer";
 GRANT SELECT ("path") ON TABLE "TimebackStored"."ModulePath" TO "r__TimebackLists__timeback_writer_app_writer";
 CREATE POLICY "timeback_writer_app_writer__select__policy" ON "TimebackStored"."ModulePath" AS PERMISSIVE FOR SELECT TO "r__TimebackLists__timeback_writer_app_writer" USING (true);
+CREATE TYPE "__grizzle__TimebackLists".t__qrvknja4itpcuacvpevbbwfgcrxyxq5k6h7rpdlle5hgmrbe4ajq AS ("configDigest" bytea);
+GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "r__TimebackLists__timeback_reader_app_reader";
+GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "r__TimebackLists__timeback_writer_app_writer";

@@ -308,9 +308,9 @@ data Method : Kit -> Nat -> Type where
   MArray      : Method EncodeKit 3
   ||| `c.sumOf(value, arms)`.
   MSumOf      : Method EncodeKit 4
-  ||| `c.columns(rows, path, width, fields)`: a relation input's `width` field arrays, one array literal a field in its
-  ||| heading's order, a row equal to an earlier one refused (a relation input is a set).
-  MColumns    : Method EncodeKit 4
+  ||| `c.rows(rows, path, fields)`: a relation input's one array of its row type (ROW-ABI), each row a record literal of
+  ||| its fields in its heading's order, a row equal to an earlier one refused (a relation input is a set).
+  MRows       : Method EncodeKit 3
   ||| `c.parents(rows, columns)`: a child statement's parent columns, one array literal a column of its parent rows.
   MParents    : Method EncodeKit 2
   ||| `c.limit(size)`: a page's size plus one.
@@ -351,7 +351,7 @@ methodName MSha256Text        = "sha256Text"
 methodName MRecord            = "record"
 methodName MArray             = "array"
 methodName MSumOf             = "sumOf"
-methodName MColumns           = "columns"
+methodName MRows              = "rows"
 methodName MParents           = "parents"
 methodName MLimit             = "limit"
 methodName MAfter             = "after"
@@ -476,7 +476,7 @@ allMembers =
   ++ bounded JsonKit ++ map (\t => method JsonKit (MScalar t (EveryScalar JsonNotCopy))) allFixed
   ++ bounded CopyKit ++ copyScalars
   ++ [ method EncodeKit MByteaText, method EncodeKit MSha256Text, method EncodeKit MRecord, method EncodeKit MArray
-     , method EncodeKit MSumOf, method EncodeKit MColumns, method EncodeKit MParents, method EncodeKit MLimit, method EncodeKit MAfter
+     , method EncodeKit MSumOf, method EncodeKit MRows, method EncodeKit MParents, method EncodeKit MLimit, method EncodeKit MAfter
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional, method JsonKit JFirstArm ]
   ++ [ type TyRead, type TyRoleRead, type TyPage, type TyWrite, type TyLoad, type TySnapshot, type TyLogin, type TyRole, type TyPattern, type TyNonEmpty

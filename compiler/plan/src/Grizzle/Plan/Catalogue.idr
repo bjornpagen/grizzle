@@ -775,11 +775,11 @@ ready deps cs defs facts pr =
     boundPlan : NestedPlan {r = rosterOf (envOf cs)} [] [] t -> NestedPlan {r = rosterOf (envOf cs)} [] [] t
     boundPlan (MkNestedPlan root order kids) = MkNestedPlan (bindDerivedReads defs root) order kids
 
--- A read's parameters in $n order: each scalar parameter one, each field of a relation parameter one array.
+-- A read's parameters in $n order: each scalar parameter one, each relation parameter one array of its row type.
 stmtParamsOf : List (ParamSpec r) -> List (StmtParam r)
 stmtParamsOf = concatMap (\p => case p of
   ScalarParam n t => [ScalarArg n t]
-  RowsParam n h => map (RowsField n) h.attributes)
+  RowsParam n h => [RowsArg n h])
 
 -- The program parameters of `ps` a statement's term reads (Logical.Rel's relParams), in their order, its own ones (a
 -- page's, a child's parent rows) kept: a statement binds exactly what it reads, so no `$n` of it is one no term of it
@@ -791,7 +791,7 @@ readBy term ps = filter bound ps
     reads = relParams term
     bound : StmtParam r -> Bool
     bound (ScalarArg n t) = elem (ReadsScalar (KParam n t)) reads
-    bound (RowsField n _) = elem (ReadsRows (RowsOfParam n)) reads
+    bound (RowsArg n _) = elem (ReadsRows (RowsOfParam n)) reads
     bound _ = True
 
 ||| The rows split read n feeds its change: its columns (`SplitColumn n`), named by a rows name no author's parameter
@@ -838,6 +838,23 @@ export
 closeChange : (ls : List (Heading r)) -> Vect (length ls) Nat -> Change r ls -> Change r []
 closeChange ls ns (MkChange op th tref ih input gs asg) = MkChange op th tref ih (closeLets ls ns input) gs asg
 
+||| The name of a stored relation's maintenance function's keys parameter: the reached keys, one array per key attribute
+||| (ColumnOf).
+export
+reachedParam : String
+reachedParam = "reached"
+
+||| The rows a stored relation's maintenance captured, as a dependent's maintenance reads them: the rows its kernels
+||| removed (an update's rows before it), and those they added (after it), each one array a captured column, each a rows
+||| parameter of a name no author's parameter can spell (`#` is no name character).
+public export
+data CapturedRows = RemovedRows | AddedRows
+
+export
+Show CapturedRows where
+  show RemovedRows = "#removed"
+  show AddedRows = "#added"
+
 -- The $n of each binding, by its position in the statement's parameters: a scalar parameter's one slot, of the type
 -- its term states; a relation parameter's one array per field, exactly its heading's fields in its heading's order.
 -- A name the statement does not bind, or binds at another type or heading, is an internal error: its terms are its
@@ -859,18 +876,27 @@ paramAt {r} ps _ (ParamPage pp) = mapOutcome EParam (go ps)
     go [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
     go (PageArg pp' :: rest) = if pp' == pp then Done FZ else mapOutcome FS (go rest)
     go (_ :: rest) = mapOutcome FS (go rest)
-paramAt {r} ps key (ParamRows h) = case go ps of
-  (f :: fs) => if map fst (f :: fs) == h.attributes
-                 then Done (map (EParam . snd) (f ::: fs))
-                 else Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings WholeInstallation)))
-  [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
+paramAt {r} ps key (ParamRows h) = case rowArg ps of
+  Found (h', k) => if h'.attributes == h.attributes then Done (RowArray (EParam k))
+                   else Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings WholeInstallation)))
+  Missing => case go ps of
+    (f :: fs) => if map fst (f :: fs) == h.attributes
+                   then Done (ColumnArrays (map (EParam . snd) (f ::: fs)))
+                   else Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings WholeInstallation)))
+    [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
   where
+    -- a relation parameter of the key's name: its one row-typed array
+    rowArg : (qs : List (StmtParam r)) -> Lookup (Heading r, Fin (length qs))
+    rowArg [] = Missing
+    rowArg (RowsArg m h' :: rest) = if ByName m == key then Found (h', FZ) else mapLookup (map FS) (rowArg rest)
+    rowArg (_ :: rest) = mapLookup (map FS) (rowArg rest)
+    -- the function's filled columns of the key: one array a column
     go : (qs : List (StmtParam r)) -> List ((Attribute r), Fin (length qs))
     go [] = []
-    go (RowsField m a :: rest) = if ByName m == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (SplitColumn rg a :: rest) = if ByName (show (MkSplitRows rg)) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (AddedColumn q a :: rest) = if AddedKey q == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (ParentField a :: rest) = if ParentKey == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+    go (ColumnOf m a :: rest) = if ByName (case m of { ReachedKeys => reachedParam; RemovedCaptured => show RemovedRows; AddedCaptured => show AddedRows }) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (_ :: rest) = map (map FS) (go rest)
 
 -- A statement's spelling over its parameters: the program's claims and stamp (the lowering's), each parameter the
@@ -3273,10 +3299,6 @@ reachedKeys ls st ch =
           Done (probeOn ch.rows (mkJoin st.kh (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet ch.head (MkLetIx 0 Refl))) (AtomRel st.table))
                                   eqs (substProj (SubstThin (Keep (Drop ThinId))) st.keyProj) SetHead))
 
-||| The name of a stored relation's maintenance function's keys parameter: the reached keys, one array per key attribute.
-export
-reachedParam : String
-reachedParam = "reached"
 
 
 ||| A write's call of a stored relation's maintenance made ready: the keys one of its changes reaches, and its demands.
@@ -3291,24 +3313,13 @@ callDemands : List (CallReady {r} cs) -> List (SeekDemand cs) -> List (SeekDeman
 callDemands [] ws = ws
 callDemands (c :: cs') ws = c.reached.demands ++ callDemands cs' ws
 
-||| The rows a stored relation's maintenance captured, as a dependent's maintenance reads them: the rows its kernels
-||| removed (an update's rows before it), and those they added (after it), each one array a captured column, each a rows
-||| parameter of a name no author's parameter can spell (`#` is no name character).
-public export
-data CapturedRows = RemovedRows | AddedRows
-
-export
-Show CapturedRows where
-  show RemovedRows = "#removed"
-  show AddedRows = "#added"
-
 ||| A maintenance function's statement parameters: the reached keys' arrays, then the captured rows' (each captured
 ||| column's removed array, then its added one, in `hooked`'s order: the function's locals).
 maintenanceParams : (kh : Heading r) -> (hd : Heading r) -> (hooked : List Nat) -> List (StmtParam r)
 maintenanceParams kh hd hooked =
-  map (RowsField reachedParam) (attributes kh)
+  map (ColumnOf ReachedKeys) (attributes kh)
     ++ concatMap (\pos => case indexList pos (attributes hd) of
-                            Found a => [RowsField (show RemovedRows) a, RowsField (show AddedRows) a]
+                            Found a => [ColumnOf RemovedCaptured a, ColumnOf AddedCaptured a]
                             Missing => []) hooked
 
 -- The reached keys of one relation, each once: none, one term, or the union of several read once.
@@ -4295,7 +4306,11 @@ planMaintenances names sp sz fns (m :: ms) ss =
       params = maintenanceParams m.keys m.stored captured in
   andThen (planKernels names sp sz site params hookedIdents m.kernels ss) $ \(sts, afterKernels) =>
   andThen (planCallStmts names sp sz site params fns m.cascades afterKernels) $ \(cascades, rest) =>
-  andThen (paramAt params (ByName reachedParam) (ParamRows m.keys)) $ \arrays =>
+  andThen (paramAt params (ByName reachedParam) (ParamRows m.keys)) $ \bound =>
+  -- the reached keys are the function's own column arrays (ColumnOf), never a caller's row array
+  andThen (case bound of
+             ColumnArrays as => Done as
+             RowArray _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation m.relation))))) $ \arrays =>
   case map (\a => catAttribute sp.catalogue a.attributeName) (attributes m.keys) of
    [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation m.relation)))
    (k :: ks) => case maintenanceLock m.relation (k ::: ks) arrays of

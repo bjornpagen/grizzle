@@ -745,7 +745,7 @@ selectList {r} cat n occOf columnsOf hd mctx marks p = go hd.attributes p
 ||| Rows read as column arrays as a region relation: a relation parameter's, spelled under the statement that binds
 ||| them, or a values list's constants, written in the statement; its one access reads them all, `visits` rows.
 arraysRel : CatalogRender r -> OccId -> (h : Heading r) -> RowsOrigin
-         -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (List1 (SqlExpr a NotNull))) -> CardBound -> DraftRel {r} ip fv
+         -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (RowsBound a)) -> CardBound -> DraftRel {r} ip fv
 arraysRel cat occ h src arraysOf visits =
   MkDraftRel (ArrayRows occ (MkRowsSpell src (\st, al, cs => andThen (arraysOf st) (\arrays => arraysItem cat src h arrays al cs))))
              h (map (\a => (occ, columnIdent a.attributeName)) h.attributes) (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) [])
@@ -1181,7 +1181,7 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
         where
           -- an EXISTS (or NOT EXISTS) over rows read as column arrays (a relation parameter's, or a values list's
           -- constants) under the test's own conjuncts, reading none of the region's relations: PostgreSQL runs it once
-          constRows : (h : Heading r) -> RowsOrigin -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (List1 (SqlExpr a NotNull)))
+          constRows : (h : Heading r) -> RowsOrigin -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (RowsBound a))
                    -> Either PlanRefusal (TestsAdded {r} ip lf.count, Next)
           constRows h src arraysOf =
             let occ = occOf nx.occ

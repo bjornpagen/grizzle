@@ -77,18 +77,27 @@ Eq (PageParam r) where
   _ == _ = False
 
 ||| What a parameter of a statement is: a scalar of its type, bound as one `$n`; a relation parameter of its heading,
-||| bound as one array per attribute of the heading, in order; or a page statement's own parameter, one `$n`.
+||| bound as its rows (RowsBound); or a page statement's own parameter, one `$n`.
 public export
 data ParamKind : (0 r : Roster) -> Type where
   ParamScalar : ScalarTy r -> ParamKind r
   ParamRows : Heading r -> ParamKind r
   ParamPage : PageParam r -> ParamKind r
 
+||| Rows a statement reads as arrays: one array per attribute of the heading, in order (a split read's, an added
+||| change's or a parent's columns, filled by the function, or a values list's constants), or one array of the
+||| heading's row type (a relation parameter the caller sends, ROW-ABI: one parameter per relation input), each
+||| unnested into the heading's columns.
+public export
+data RowsBound : Nat -> Type where
+  ColumnArrays : List1 (SqlExpr ar NotNull) -> RowsBound ar
+  RowArray : SqlExpr ar NotNull -> RowsBound ar
+
 ||| The SQL a parameter of its kind is bound as.
 public export
 ParamSql : Nat -> ParamKind r -> Type
 ParamSql ar (ParamScalar _) = SqlExpr ar NotNull
-ParamSql ar (ParamRows _) = List1 (SqlExpr ar NotNull)
+ParamSql ar (ParamRows _) = RowsBound ar
 ParamSql ar (ParamPage _) = SqlExpr ar NotNull
 
 ||| What a statement's parameter is looked up by: a program's parameter (or a split read's rows) by its name, a nested
