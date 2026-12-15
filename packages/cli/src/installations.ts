@@ -299,9 +299,29 @@ const presented = (project: Project, r: EngineRefusal): EngineRefusal =>
 		: r
 
 /**
- * The diagnostic lines of a refused answer, each at its location; `argumentAt` names the argument an authorization path
- * came from (none for a request that carries no authorization). A refusal naming nothing of the request is the
- * engine's fault.
+ * Where a diagnostic line stands in the canonical order every refused run answers in: its installation (the request's
+ * order, which is by root; a request-wide line, an authorization entry or a v1 source, before every installation), then
+ * its file, then its position there.
+ */
+interface Placed {
+	readonly installation: number
+	readonly file: string
+	readonly line: number
+	readonly column: number
+	readonly text: string
+}
+
+const placedOrder: Order.Order<Placed> = Order.combineAll([
+	Order.mapInput(Order.Number, (p: Placed) => p.installation),
+	Order.mapInput(textOrder, (p: Placed) => p.file),
+	Order.mapInput(Order.Number, (p: Placed) => p.line),
+	Order.mapInput(Order.Number, (p: Placed) => p.column)
+])
+
+/**
+ * The diagnostic lines of a refused answer, every one the engine found, each at its location and all in the canonical
+ * order (installation, file, position: Placed); `argumentAt` names the argument an authorization path came from (none
+ * for a request that carries no authorization). A refusal naming nothing of the request is the engine's fault.
  */
 export const refusedLines = (
 	project: Project,
@@ -311,7 +331,9 @@ export const refusedLines = (
 ): Effect.Effect<never, CliError> =>
 	Effect.gen(function* () {
 		const locators = new Map(Arr.map(installations, (i) => [i.root, locator(i.input)] as const))
-		const lineOf = (refusal: EngineRefusal): Effect.Effect<string, CliError> => {
+		const positions = new Map(Arr.map(installations, (i, n) => [i.root, n] as const))
+		const indexOf = (root: string): number => positions.get(root) ?? installations.length
+		const lineOf = (refusal: EngineRefusal): Effect.Effect<Placed, CliError> => {
 			const r = presented(project, refusal)
 			const at = r.at
 			switch (at.kind) {
@@ -320,14 +342,26 @@ export const refusedLines = (
 					const located = locate === undefined ? undefined : locate(at.node)
 					return located === undefined
 						? Effect.fail(internal(`a refusal names no node of the installation ${at.root}`))
-						: Effect.succeed(nodeLine(project, at.root, located, r))
+						: Effect.succeed({
+								installation: indexOf(at.root),
+								file: located.kind === "spanned" ? located.file : project.configFile,
+								line: located.kind === "spanned" ? located.line : 0,
+								column: located.kind === "spanned" ? located.column : 0,
+								text: nodeLine(project, at.root, located, r)
+							})
 				}
 				case "snapshot": {
 					const head = Arr.findFirst(installations, (i) => i.root === at.root).pipe(
 						Option.flatMap((i) => Arr.last(i.folders))
 					)
 					return Option.isSome(head)
-						? Effect.succeed(`${head.value.snapshot} ${at.path} ${r.code} ${r.message}`)
+						? Effect.succeed({
+								installation: indexOf(at.root),
+								file: head.value.snapshot,
+								line: 0,
+								column: 0,
+								text: `${head.value.snapshot} ${at.path} ${r.code} ${r.message}`
+							})
 						: Effect.fail(internal(`a refusal names the snapshot of no installation, ${at.root}`))
 				}
 				case "authorization": {
@@ -336,18 +370,29 @@ export const refusedLines = (
 						? Effect.fail(
 								internal(`a refusal names no entry of the request's authorization, ${at.path}`)
 							)
-						: Effect.succeed(`grizzle ${argument} ${r.code} ${r.message}`)
+						: Effect.succeed({
+								installation: -1,
+								file: "",
+								line: 0,
+								column: 0,
+								text: `grizzle ${argument} ${r.code} ${r.message}`
+							})
 				}
 				case "source":
-					return Effect.succeed(
-						`grizzle migrate cross: the v1 source ${at.path} ${r.code} ${r.message}`
-					)
+					return Effect.succeed({
+						installation: -1,
+						file: "",
+						line: 0,
+						column: 0,
+						text: `grizzle migrate cross: the v1 source ${at.path} ${r.code} ${r.message}`
+					})
 			}
 		}
 		const [first, ...rest] = refusals
 		const head = yield* lineOf(first)
 		const tail = yield* Effect.forEach(rest, lineOf)
-		return yield* cliError(new Refused({ diagnostics: [head, ...tail] }))
+		const [h, ...t] = Arr.sort([head, ...tail], placedOrder)
+		return yield* cliError(new Refused({ diagnostics: [h.text, ...Arr.map(t, (p) => p.text)] }))
 	})
 
 /** Each installation as every request carries it (Installed): its input's text, its history and the plan-advice switch. */

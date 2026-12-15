@@ -3227,3 +3227,45 @@ gatherAll f xs = done xs []
       Done z => done ys (z :: acc)
       Refused (MkNonEmpty r rs) => refused ys r (reverse rs)
       Internal i => Internal i
+
+||| What a pass over independent subjects decided: the refusals of the subjects it refused (or its internal error),
+||| and what the subjects it decided gave, which alone a later pass reads. A subject this pass refused has nothing here,
+||| so a later pass cannot read it: its refusal stops its own later passes and no other subject's.
+public export
+record Sifted a where
+  constructor MkSifted
+  refusedSoFar : Gathered
+  kept : a
+
+||| Every subject decided on its own: each runs (until an internal error, which wins), every refusal is gathered in
+||| order, and the results of the subjects it decided are kept, in order.
+export
+sifted : (a -> Outcome b) -> List a -> Sifted (List b)
+sifted f xs = go xs Clear []
+  where
+    go : List a -> Gathered -> List b -> Sifted (List b)
+    go [] g acc = MkSifted g (reverse acc)
+    go _ (GatheredIce i) acc = MkSifted (GatheredIce i) (reverse acc)
+    go (y :: ys) g acc = case f y of
+      Done z => go ys g (z :: acc)
+      o => go ys (g <+> gathered o) acc
+
+||| A sifted pass carried on: the later pass runs over what it kept, and every refusal of both is answered, the earlier
+||| pass's first; an internal error of either wins.
+export
+carryOn : Sifted a -> (a -> Outcome b) -> Outcome b
+carryOn (MkSifted (GatheredIce i) _) _ = Internal i
+carryOn (MkSifted g x) k = let o = k x in closeWith (g <+> gathered o) o
+
+||| A pass over independent subjects whose later pass reads only what this one decided (sifted, then carryOn): a
+||| subject this pass refused reaches `k` as nothing at all, so its refusal hides no other subject's.
+export
+siftAll : (a -> Outcome b) -> List a -> (List b -> Outcome c) -> Outcome c
+siftAll f xs k = carryOn (sifted f xs) k
+
+||| One more subject's outcome before a sifted rest: its value kept in front of the rest's when decided, else its
+||| refusals gathered before the rest's.
+export
+siftCons : Outcome b -> Sifted (List b, s) -> Sifted (List b, s)
+siftCons (Done x) (MkSifted g (xs, s)) = MkSifted g (x :: xs, s)
+siftCons o (MkSifted g v) = MkSifted (gathered o <+> g) v

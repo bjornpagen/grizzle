@@ -472,112 +472,163 @@ locatedIn i (MkNonEmpty r rs) = do
       (more, rest) <- many ys after
       Right (l :: more, rest)
 
--- One installation's outcome: its value, or its refusals each at its node.
-data Decided : Type -> Type where
-  Computed : a -> Decided a
-  Refusing : NonEmpty Located -> Decided a
+-- What a pass over the request's installations decided: the refusals of those it refused, each where it stands with
+-- the installation that made it, and what the others gave, which alone a later pass reads. An installation a pass
+-- refused is in no later pass, so its refusals stop its own later passes and no other installation's.
+record Sorted a where
+  constructor MkSorted
+  refusals : List (Installation, Located)
+  kept : List a
 
-decide : (x -> Installation) -> (x -> Outcome a) -> x -> Either Ice (Decided a)
-decide inst f x = case f x of
-  Done v => Right (Computed v)
-  Internal ice => Left ice
-  Refused rs => map Refusing (locatedIn (inst x) rs)
+-- Every subject's outcome, in order: each refusal located in its installation, each value kept.
+sortAll : (x -> Installation) -> (x -> Outcome a) -> List x -> Either Ice (Sorted (x, a))
+sortAll _ _ [] = Right (MkSorted [] [])
+sortAll inst f (x :: xs) = do
+  MkSorted ls ks <- sortAll inst f xs
+  case f x of
+    Done a => Right (MkSorted ls ((x, a) :: ks))
+    Refused rs => map (\(MkNonEmpty l more) => MkSorted (map (MkPair (inst x)) (l :: more) ++ ls) ks) (locatedIn (inst x) rs)
+    Internal ice => Left ice
 
 -- Every installation's outcome, in the request's order: every refusal of every installation when any refuses, else each
 -- one's value.
 decideAll : (x -> Installation) -> (x -> Outcome a) -> NonEmpty x -> Either Ice (Either (NonEmpty Located) (NonEmpty (Installation, a)))
-decideAll inst f (MkNonEmpty i is) = do
-  d <- decide inst f i
-  ds <- traverse (\j => map (\x => (inst j, x)) (decide inst f j)) is
-  Right (collect (MkNonEmpty (inst i, d) ds))
-  where
-    refusals : List (Installation, Decided a) -> List Located
-    refusals = concatMap (\(_, d) => case d of
-                                         Refusing (MkNonEmpty l ls) => l :: ls
-                                         Computed _ => [])
-    computed : List (Installation, Decided a) -> List (Installation, a)
-    computed = concatMap (\(j, d) => case d of
-                                        Computed x => [(j, x)]
-                                        Refusing _ => [])
-    collect : NonEmpty (Installation, Decided a) -> Either (NonEmpty Located) (NonEmpty (Installation, a))
-    collect (MkNonEmpty (j, d) rest) = case (d, refusals rest) of
-      (Refusing ls, more) => Left (appendNE ls more)
-      (Computed _, l :: ls) => Left (MkNonEmpty l ls)
-      (Computed x, []) => Right (MkNonEmpty (j, x) (computed rest))
-      where
-        appendNE : NonEmpty Located -> List Located -> NonEmpty Located
-        appendNE (MkNonEmpty l ls) more = MkNonEmpty l (ls ++ more)
+decideAll inst f xs = do
+  MkSorted ls ks <- sortAll inst f (neToList xs)
+  case (map snd ls, ks) of
+    (l :: more, _) => Right (Left (MkNonEmpty l more))
+    ([], (x, a) :: rest) => Right (Right (MkNonEmpty (inst x, a) (map (\(y, b) => (inst y, b)) rest)))
+    ([], []) => Left (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
+
+-- Every refusal in the request's installation order (each installation's in the order its passes found them).
+inRequestOrder : List Installation -> List (Installation, Located) -> List Located
+inRequestOrder is ls = concatMap (\i => map snd (filter (\(j, _) => j.ordinal == i.ordinal) ls)) is
 
 -- Each installation lowered once, in the bundle's apply order (publishers before their importers), under the bundle's
 -- contracts and the installations lowered before it as their own lowerings left them (Lower.Publisher): no lowering
 -- plans another installation, so each refusal stands in the answer of the installation that made it, at that
--- installation's node. An importer of an installation that refused is not lowered (its publisher's refusals refuse
--- the request); its outcomes in the request's order otherwise.
-lowerAll : CheckedBundle -> (x -> Installation) -> (x -> RootName) -> (BundleImports -> x -> Outcome (Publisher, a))
-        -> NonEmpty x -> Either Ice (Either (NonEmpty Located) (NonEmpty (Installation, a)))
-lowerAll b inst rootOf f xs =
-  case applyOrder (map rootOf (neToList xs)) (map (\k => (contractPublisher k, contractConsumer k)) (bundleContracts b)) of
+-- installation's node. An importer of an installation whose lowering refused is not lowered (its lowering reads its
+-- publisher's, of which there is none); every other installation is lowered beside the one refused.
+lowerEach : CheckedBundle -> (x -> Installation) -> (x -> RootName) -> (BundleImports -> x -> Outcome (Publisher, a))
+         -> List x -> Either Ice (Sorted (x, a))
+lowerEach b inst rootOf f xs =
+  case applyOrder (map rootOf xs) (map (\k => (contractPublisher k, contractConsumer k)) (bundleContracts b)) of
     Cyclic _ => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
     Grizzle.Base.Collections.Ordered order => do
-      done <- walk order [] emptyMap
-      let refusals = concatMap (\x => case lookupMap (rootOf x) done of
-                                         Found (Refusing (MkNonEmpty l ls)) => l :: ls
-                                         _ => []) (neToList xs)
-      case refusals of
-        (l :: ls) => Right (Left (MkNonEmpty l ls))
-        [] => map Right (traverseNE (\x => case lookupMap (rootOf x) done of
-                                              Found (Computed a) => Right (inst x, a)
-                                              _ => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))) xs)
+      (refusals, done) <- walk order [] [] emptyMap
+      Right (MkSorted refusals (concatMap (\x => case lookupMap (rootOf x) done of
+                                                   Found a => [(x, a)]
+                                                   Missing => []) xs))
   where
     publishers : RootName -> List RootName
     publishers r = map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b))
-    walk : List RootName -> List (RootName, Publisher) -> TotalMap RootName (Decided a)
-        -> Either Ice (TotalMap RootName (Decided a))
-    walk [] _ done = Right done
-    walk (r :: rs) lowered done = case findFirst (\x => rootOf x == r) (neToList xs) of
-      Missing => walk rs lowered done
+    walk : List RootName -> List (RootName, Publisher) -> List (Installation, Located) -> TotalMap RootName a
+        -> Either Ice (List (Installation, Located), TotalMap RootName a)
+    walk [] _ refused done = Right (refused, done)
+    walk (r :: rs) lowered refused done = case findFirst (\x => rootOf x == r) xs of
+      Missing => walk rs lowered refused done
       Found x =>
-        if any (\p => not (any (\(q, _) => q == p) lowered)) (publishers r) then walk rs lowered done
+        if any (\p => not (any (\(q, _) => q == p) lowered)) (publishers r) then walk rs lowered refused done
         else case f (MkBundleImports (bundleContracts b) lowered) x of
-          Done (pub, a) => walk rs ((r, pub) :: lowered) (insertMap r (Computed a) done)
+          Done (pub, a) => walk rs ((r, pub) :: lowered) refused (insertMap r a done)
           Refused rs' => do
-            ls <- locatedIn (inst x) rs'
-            walk rs lowered (insertMap r (Refusing ls) done)
+            MkNonEmpty l ls <- locatedIn (inst x) rs'
+            walk rs lowered (refused ++ map (MkPair (inst x)) (l :: ls)) done
           Internal ice => Left ice
-    traverseNE : (x -> Either Ice y) -> NonEmpty x -> Either Ice (NonEmpty y)
-    traverseNE g (MkNonEmpty a as) = do
-      y <- g a
-      ys <- traverse g as
-      Right (MkNonEmpty y ys)
+
+-- An installation's root, as its check declared it.
+checkedRoot : Checked -> RootName
+checkedRoot k = schemaRoot (envOf (installationSchema k.checked))
+
+-- The installations each of an installation's imports reads, by their roots.
+publishersOf : Checked -> List RootName
+publishersOf k =
+  let s = installationSchema k.checked in
+  concatMap (\r => case definition s r of
+                     ImportedFrom src => [src.installation]
+                     _ => []) (declarations (envOf s) KRelation)
+
+-- The installations left once every one importing, at any depth, an installation `gone` holds is dropped: an import's
+-- contract reads its publisher's checked catalogue and an importer's lowering its publisher's lowering, which an
+-- installation refused before them has none of. Each round drops one installation or ends, so as many rounds as
+-- installations reach them all.
+importersDropped : (RootName -> Bool) -> List Checked -> List Checked
+importersDropped gone ks = go (length ks) gone ks
+  where
+    go : Nat -> (RootName -> Bool) -> List Checked -> List Checked
+    go Z _ left = left
+    go (S n) g left = case partition (\k => any g (publishersOf k)) left of
+      ([], kept) => kept
+      (dropped, kept) => go n (\p => g p || any (\k => checkedRoot k == p) dropped) kept
 
 -- Each bundle refusal at the installation it names: a root the request does not hold is an internal error.
-bundleLocated : NonEmpty Checked -> NonEmpty BundleRefusal -> Either Ice (NonEmpty Located)
-bundleLocated ks (MkNonEmpty r rs) = do
-  MkNonEmpty l ls <- at r
-  more <- traverse at rs
-  Right (MkNonEmpty l (ls ++ concatMap neToList more))
+bundleLocated : List Checked -> List BundleRefusal -> Either Ice (List (Installation, Located))
+bundleLocated ks rs = map concat (traverse at rs)
   where
+<<<<<<< 0488ba82f22ec93d3f209d0f583c394e1d3a5276:compiler/src/Grizzle/Compile/Pipeline.idr
     at : BundleRefusal -> Either Ice (NonEmpty Located)
     at x = case filter (\k => (installationRoot k.installation).text == identNameText x.installation) (neToList ks) of
       k :: _ => locatedIn k.installation (MkNonEmpty x.refusal [])
+=======
+    at : BundleRefusal -> Either Ice (List (Installation, Located))
+    at x = case filter (\k => checkedRoot k == x.installation) ks of
+      k :: _ => map (\(MkNonEmpty l ls) => map (MkPair k.installation) (l :: ls)) (locatedIn k.installation (MkNonEmpty x.refusal []))
+>>>>>>> 99d9a734012958e7cd380ed6590516dffeae0787:compiler/compile/src/Grizzle/Compile/Pipeline.idr
       [] => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
 
--- Every installation checked once, under the codebook its own history holds (checkedOf), then the request's
--- installations checked together (Check.Published.checkBundle: each import against its publisher's publication,
--- GZ1101-GZ1110). The bundle check reads checked installations, so it runs only once every installation's own check
--- passes: an installation's own refusals are answered beside the others' outcomes, never with a bundle refusal invented
--- for it.
-checkedAll : (0 pg : Pg19Assumed) -> NonEmpty Installation
-          -> Either Ice (Either (NonEmpty Located) (NonEmpty Checked, CheckedBundle))
-checkedAll pg is = case decideAll id (checkedOf pg) is of
-  Left ice => Left ice
-  Right (Left rs) => Right (Left rs)
-  Right (Right cs) =>
-    let ks = neMap snd cs in
-    case checkBundle (neMap (.checked) ks) of
-      Bundled b => Right (Right (ks, b))
-      BundleIce ice => Left ice
-      BundleRefused rs => map Left (bundleLocated ks rs)
+-- The installations the bundle check admits, checked together, or none.
+data BundleStage : Type where
+  NoneBundled : BundleStage
+  BundledOf : NonEmpty Checked -> CheckedBundle -> BundleStage
+
+-- The checked installations checked together (Check.Published.checkBundle: each import against its publisher's
+-- publication, GZ1101-GZ1110): each installation a bundle refusal names is dropped with its importers, every refusal
+-- kept, and the rest checked together again (their imports resolved against publishers still there, so they bundle).
+-- Each round drops one installation or ends, so one more round than installations reaches the end.
+bundleStage : Nat -> List Checked -> Either Ice (List (Installation, Located), BundleStage)
+bundleStage _ [] = Right ([], NoneBundled)
+bundleStage Z (_ :: _) = Left (MkIce InCompilePipeline (FuelRanOut FuelDerivedDepth))
+bundleStage (S n) (k :: ks) = case checkBundle (neMap (.checked) (MkNonEmpty k ks)) of
+  Bundled b => Right ([], BundledOf (MkNonEmpty k ks) b)
+  BundleIce ice => Left ice
+  BundleRefused rs => do
+    here <- bundleLocated (k :: ks) (neToList rs)
+    let named = map (.installation) (neToList rs)
+    (more, stage) <- bundleStage n (importersDropped (\p => elem p named) (filter (\c => not (elem (checkedRoot c) named)) (k :: ks)))
+    Right (here ++ more, stage)
+
+-- Every installation checked once, under the codebook its own history holds (checkedOf), and the installations whose
+-- own checks pass checked together (bundleStage), less every importer of one that refused: the refusals of both passes,
+-- and the installations the bundle admits.
+checkedStage : (0 pg : Pg19Assumed) -> NonEmpty Installation -> Either Ice (List (Installation, Located), BundleStage)
+checkedStage pg is = do
+  MkSorted checkRefusals checks <- sortAll id (checkedOf pg) (neToList is)
+  let refused = filter (\i => not (any (\(j, _) => j.ordinal == i.ordinal) checks)) (neToList is)
+      gone = \p => any (\i => (installationRoot i).text == userNameText p) refused
+  (bundleRefusals, stage) <- bundleStage (S (length (neToList is))) (importersDropped gone (map snd checks))
+  Right (checkRefusals ++ bundleRefusals, stage)
+
+-- What a request decides through its lowering: every refusal of every installation and every pass, or, none refused,
+-- every installation's lowering under the request's whole bundle.
+data Through : Type -> Type where
+  RefusedThrough : NonEmpty Located -> Through a
+  AllThrough : CheckedBundle -> NonEmpty (Installation, a) -> Through a
+
+-- Every installation checked, the installations whose own checks pass checked together (checkedStage), and each
+-- installation the bundle admits lowered by `f` (lowerEach). A refusal of one installation or one pass hides no other
+-- installation's: only an installation's own later passes (and its importers') read what a refused pass would have
+-- given, so only they are skipped. Every refusal is answered in the request's installation order.
+throughAll : (0 pg : Pg19Assumed) -> NonEmpty Installation -> (CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, a))
+          -> Either Ice (Through a)
+throughAll pg is f = do
+  (checkRefusals, stage) <- checkedStage pg is
+  MkSorted lowerRefusals lowered <- case stage of
+    NoneBundled => Right (MkSorted [] [])
+    BundledOf ks b => lowerEach b (.installation) checkedRoot (f b) (neToList ks)
+  case (inRequestOrder (neToList is) (checkRefusals ++ lowerRefusals), stage, lowered) of
+    (l :: ls, _, _) => Right (RefusedThrough (MkNonEmpty l ls))
+    ([], BundledOf _ b, (k, a) :: more) => Right (AllThrough b (MkNonEmpty (k.installation, a) (map (\(k', a') => (k'.installation, a')) more)))
+    ([], _, _) => Left (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
 
 -- Every installation's outputs, merged into the run's. A schema module two installations export is refused at the
 -- second's description (SchemaModuleShared, GZ1015): a generated module is one installation's. Every other output is
@@ -777,6 +828,7 @@ heldOf pg ps = case concatMap installed ps of
      case checkBundle (neMap (\(_, (_, _, c)) => c) cs) of
       BundleIce ice => Left (AnswerIce ice)
       BundleRefused rs => Left (either AnswerIce AnswerRefused (unresolvedAt cs rs))
+<<<<<<< 0488ba82f22ec93d3f209d0f583c394e1d3a5276:compiler/src/Grizzle/Compile/Pipeline.idr
 <<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 <<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
       Bundled b0 => case lowerAll b0 fst (\(_, (r, _, _)) => r) planned cs of
@@ -788,6 +840,13 @@ heldOf pg ps = case concatMap installed ps of
         Right (Right plans) =>
           either (Left . AnswerIce) (\gs => Right (MkHeld (map (\(r, c, _) => (r, c)) (map snd (neToList plans))) gs
                                                          (map (\(r, _, x) => (r, x)) (map snd (neToList plans)))))
+=======
+      Bundled b0 => case lowerEach b0 fst (\(_, (r, _, _)) => r) planned (neToList cs) of
+        Left ice => Left (AnswerIce ice)
+        Right (MkSorted ((_, l) :: ls) _) => Left (AnswerRefused (MkNonEmpty l (map snd ls)))
+        Right (MkSorted [] plans) =>
+          either (Left . AnswerIce) (\gs => Right (MkHeld (map snd plans) gs))
+>>>>>>> 99d9a734012958e7cd380ed6590516dffeae0787:compiler/compile/src/Grizzle/Compile/Pipeline.idr
             (traverse (\(_, (_, h, _)) => map generationOfBundle (sealedGeneration b0 (chainPredecessor h) (snapshotGeneration (chainCurrent h)).contract))
 =======
       Bundled b0 =>
@@ -978,48 +1037,54 @@ crossed pg x = case readSnapshot x.snapshot of
               Left rs => Left rs
               Right seeds => crossingOf s seeds laws x.source)))))
 
-||| The answer to one request: each installation is checked once (Check.Installation.checkInstallation), then the
-||| request's installations together (checkedAll: Check.Published.checkBundle, once every installation checks), and its
-||| CheckedInstallation carried to what the request computes: a generate lowers and emits it and answers every
-||| installation's outputs; what is not computed yet, and every request a migrateNew or a plan makes, is refused at its
-||| declaration or description.
+||| The answer to one request: every installation checked once (Check.Installation.checkInstallation), the request's
+||| installations checked together (Check.Published.checkBundle), and each installation's CheckedInstallation carried
+||| to what the request computes (throughAll): a generate lowers and emits it and answers every installation's outputs;
+||| what is not computed yet, and every request a migrateNew or a plan makes, is refused at its declaration or
+||| description. A refusal of one installation, pass or statement hides no other's: a refused request answers every
+||| refusal of every installation and pass; outputs are answered only when none refused.
 export
 answer : (0 pg : Pg19Assumed) -> Request -> Answer
-answer pg (Generate is) = case checkedAll pg is of
+answer pg (Generate is) = case throughAll pg is generatedOf of
   Left ice => AnswerIce ice
-  Right (Left rs) => AnswerRefused rs
-  Right (Right (ks, b)) => case lowerAll b (.installation) (\k => schemaRoot (envOf (installationSchema k.checked))) (generatedOf b) ks of
+  Right (RefusedThrough rs) => AnswerRefused rs
+  Right (AllThrough _ es) => case outputsOf es of
     Left ice => AnswerIce ice
     Right (Left rs) => AnswerRefused rs
-    Right (Right es) => case outputsOf es of
-      Left ice => AnswerIce ice
-      Right (Left rs) => AnswerRefused rs
-      Right (Right o) => AnswerGenerated o
-answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
-  Internal ice => AnswerIce ice
-  Refused rs   => case traverse (\x => case x.at of
-                                        InAuthorization p => Right (MkLocated (AtAuthorization p) x)
-                                        _ => Left (MkIce InCompilePipeline (Unproduced ShapeRefusalOutside WholeInstallation))) (neToList rs) of
-    Left ice        => AnswerIce ice
-    Right []        => AnswerIce (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
-    Right (l :: ls) => AnswerRefused (MkNonEmpty l ls)
-  Done ma      => case checkedAll pg (neMap (.installation) ds) of
-    Left ice => AnswerIce ice
-    Right (Left rs) => AnswerRefused rs
-    Right (Right (ks, b)) => case lowerAll b (.installation) (\k => schemaRoot (envOf (installationSchema k.checked))) (preparedOf b) ks of
-      Left ice => AnswerIce ice
-      Right (Left rs) => AnswerRefused rs
-      Right (Right prepared) => coordinatedOf pg ma b (neMap snd prepared)
-
-answer pg (Plan ps _) = case checkedAll pg ps of
-  Left ice => AnswerIce ice
-  Right (Left rs) => AnswerRefused rs
-  Right (Right (ks, _)) => case decideAll (.installation) planned ks of
-    Left ice => AnswerIce ice
-    Right (Left rs) => AnswerRefused rs
-    Right (Right (MkNonEmpty (_, v) _)) => absurd v
+    Right (Right o) => AnswerGenerated o
+answer pg (MigrateNew ds auth) =
+  -- the authorization is decided beside the installations: a refusal of either hides none of the other's
+  case (authorized, throughAll pg (neMap (.installation) ds) preparedOf) of
+    (Left ice, _) => AnswerIce ice
+    (_, Left ice) => AnswerIce ice
+    (Right (Left (MkNonEmpty l ls)), Right (RefusedThrough (MkNonEmpty r rs))) => AnswerRefused (MkNonEmpty l (ls ++ r :: rs))
+    (Right (Left ls), Right (AllThrough _ _)) => AnswerRefused ls
+    (Right (Right _), Right (RefusedThrough rs)) => AnswerRefused rs
+    (Right (Right ma), Right (AllThrough b prepared)) => coordinatedOf pg ma b (neMap snd prepared)
   where
-    planned : Checked -> Outcome Void
-    planned _ = refuseNotYet [] PlanCommand
+    -- the request's authorization decoded, each refusal at its path there
+    authorized : Either Ice (Either (NonEmpty Located) MigrationAuth)
+    authorized = case decodeAuthorization auth.value of
+      Internal ice => Left ice
+      Done ma => Right (Right ma)
+      Refused rs => case traverse (\x => case x.at of
+                                           InAuthorization p => Right (MkLocated (AtAuthorization p) x)
+                                           _ => Left (MkIce InCompilePipeline (Unproduced ShapeRefusalOutside WholeInstallation))) (neToList rs) of
+        Left ice        => Left ice
+        Right []        => Left (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
+        Right (l :: ls) => Right (Left (MkNonEmpty l ls))
+answer pg (Plan ps _) =
+  -- every installation the bundle admits is refused PlanCommand beside every refusal of the checks
+  case checkedStage pg ps of
+    Left ice => AnswerIce ice
+    Right (checkRefusals, stage) => case sortAll (.installation) (\_ => the (Outcome Void) (refuseNotYet [] PlanCommand)) (bundled stage) of
+      Left ice => AnswerIce ice
+      Right (MkSorted planRefusals _) => case inRequestOrder (neToList ps) (checkRefusals ++ planRefusals) of
+        l :: ls => AnswerRefused (MkNonEmpty l ls)
+        [] => AnswerIce (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
+  where
+    bundled : BundleStage -> List Checked
+    bundled NoneBundled = []
+    bundled (BundledOf ks _) = neToList ks
 
 answer pg (Cross x) = crossed pg x

@@ -1265,11 +1265,14 @@ allDemands [] ws = ws
 allDemands (rd :: rds) ws = readyDemands rd ++ allDemands rds ws
 
 planAll : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> ImportViews -> (rds : List ((Ready {r = rosterOf (envOf cs)} cs) v)) -> {ws : List (SeekDemand cs)}
-       -> Seeks ixp (allDemands rds ws) -> Outcome (List (PlannedRead {r = rosterOf (envOf cs)} v ixp), Seeks ixp ws)
-planAll _ _ _ [] ss = Done ([], ss)
+       -> Seeks ixp (allDemands rds ws) -> Sifted (List (PlannedRead {r = rosterOf (envOf cs)} v ixp), Seeks ixp ws)
+planAll _ _ _ [] ss = MkSifted Clear ([], ss)
 planAll names sp iv (rd :: rds) ss =
   let (mine, rest) = splitSeeks {xs = readyDemands rd} ss in
-  andThen (planReady names sp iv rd mine) (\p => mapOutcome (\(ps, left) => (p ++ ps, left)) (planAll names sp iv rds rest))
+  case planAll names sp iv rds rest of
+    MkSifted g (ps, left) => case planReady names sp iv rd mine of
+      Done p => MkSifted g (p ++ ps, left)
+      o => MkSifted (gathered o <+> g) (ps, left)
 
 -- A native foreign key PostgreSQL checks as an insert writes its child: the inclusion's declaration, its child and
 -- parent, projected once from the catalogue's native Immediate inclusion out of the child.
@@ -4417,10 +4420,11 @@ writeReady deps ls inst cat checks pw =
           andThen (gatherAll (\(i, (f, c)) => changeReady deps noScans (schemaOf ls) (writeFacts inst w) w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (callsReady deps ls (writeFacts inst w) (storagePlanOf ls) w irs) $ \calls =>
-          andThen (mapOutcome concat (gatherAll (probeReady deps ls (writeFacts inst w) w (insertsOf irs) (map (closeChange w.letEnv ns) (writeChanges w))) (commitProbesOf (definitionsOf ls) checks (foundedBy (schemaOf ls) w) w))) $ \prs =>
-          andThen (gatherAll (readBackReady deps (schemaOf ls) (writeFacts inst w) w ns) w.readBacks) $ \rbs =>
-          mapOutcome (MkWriteReady pw admission ordered irs calls prs rbs)
-            (gatherAll (armReady deps (schemaOf ls) (writeFacts inst w) w) (indexed (answerArms w.outcome)))
+          -- its probes, read-backs and arms read only its changes, each decided beside the others
+          mapOutcome (\(prs, (rbs, arms)) => MkWriteReady pw admission ordered irs calls prs rbs arms)
+            (both (mapOutcome concat (gatherAll (probeReady deps ls (writeFacts inst w) w (insertsOf irs) (map (closeChange w.letEnv ns) (writeChanges w))) (commitProbesOf (definitionsOf ls) checks (foundedBy (schemaOf ls) w) w)))
+              (both (gatherAll (readBackReady deps (schemaOf ls) (writeFacts inst w) w ns) w.readBacks)
+                    (gatherAll (armReady deps (schemaOf ls) (writeFacts inst w) w) (indexed (answerArms w.outcome)))))
   where
     -- each let read once, by its own split read (Lower fills its columns' locals before any statement reading it), its
     -- body reading the lets before it as their split reads' rows
@@ -4496,11 +4500,16 @@ guardSources : (GuardReady {r} cs) -> List AC.RelRef
 guardSources Unguarded = []
 guardSources (MatchRequired src _ _) = [src]
 
+-- One write's own demands, in its statements' order: its seeks are its own, split off before any of them is planned, so
+-- a write the planner refuses leaves every other write its seeks.
+ownDemands : (WriteReady {r} cs) v -> List (SeekDemand cs)
+ownDemands wr =
+  guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (callDemands wr.maintenance (probeDemands wr.probes
+    (readBackDemands wr.readBacks (readBackDemands wr.arms []))))))
+
 writesDemands : List ((WriteReady {r} cs) v) -> List (SeekDemand cs) -> List (SeekDemand cs)
 writesDemands [] ws = ws
-writesDemands (wr :: wrs) ws =
-  guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (callDemands wr.maintenance (probeDemands wr.probes
-    (readBackDemands wr.readBacks (readBackDemands wr.arms (writesDemands wrs ws)))))))
+writesDemands (wr :: wrs) ws = ownDemands wr ++ writesDemands wrs ws
 
 -- The plan's own key index of a relation, with its position: a native foreign key's parent seek.
 keyIndexIn : (cs : CheckedSchema) -> QualName -> (xs : List (Index cs)) -> Lookup (y ** Elem y xs)
@@ -5276,11 +5285,11 @@ planGuard rp ix names sp sz w params (MatchRequired src v p) ss with (lockedAtEn
     let (mine, rest) = splitSeeks {xs = p.query.demands} ss in
     mapOutcome (\st => (Require src ok v st, rest)) (planProbeStmt names sp sz w params AsPlanned p mine)
 
-planWrites : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
-          -> SizeEnv -> List (QualName, Obj) -> (wrs : List ((WriteReady {r = rosterOf (envOf cs)} cs) v)) -> {ws : List (SeekDemand cs)}
-          -> Seeks ixp (writesDemands wrs ws) -> Outcome (List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp), Seeks ixp ws)
-planWrites _ _ _ _ _ [] ss = Done ([], ss)
-planWrites rp names sp sz fns (wr :: wrs) ss =
+-- One write planned against the installation's index plan with its own seeks (ownDemands).
+planWrite : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
+         -> SizeEnv -> List (QualName, Obj) -> (wr : (WriteReady {r = rosterOf (envOf cs)} cs) v)
+         -> Seeks ixp (ownDemands wr) -> Outcome (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp)
+planWrite rp names sp sz fns wr ss =
   let w = provedWriteIR wr.proved
       params = stmtParamsOf w.params
                  ++ concatMap (\(n, s) => map (SplitColumn n) s.read.head.attributes) (zip [0 .. length wr.splits] wr.splits)
@@ -5299,9 +5308,8 @@ planWrites rp names sp sz fns (wr :: wrs) ss =
                  (planCallStmts names sp sz (MkPlanSite w.path noScans w.at) params fns wr.maintenance afterInserts)) $ \(maintained, afterMaintenance) =>
       andThen (planProbes names sp sz w params wr.probes afterMaintenance) $ \(probes, afterProbes) =>
       andThen (planReadBacks names sp w params wr.readBacks afterProbes) $ \(backs, afterBacks) =>
-      andThen (planReadBacks names sp w params wr.arms afterBacks) $ \(arms, rest) =>
-      mapOutcome (\(ws, left) => (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits (sts ++ maintained) probes backs arms :: ws, left))
-        (planWrites rp names sp sz fns wrs rest)
+      mapOutcome (\(arms, _) => MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits (sts ++ maintained) probes backs arms)
+        (planReadBacks names sp w params wr.arms afterBacks)
   where
     -- the lead attributes of a change into a write-once group's member (Analysis.Catalogue.foundingOf), in the group
     -- key's order: its statement returns them, and Lower.Founding founds the keys of the rows it added alone
@@ -5312,6 +5320,16 @@ planWrites rp names sp sz fns (wr :: wrs) ss =
                              (neToList lead)
         FoundsNone => []
       Missing => []
+
+-- Every write planned, each with its own seeks: a write the planner refuses is kept from the catalogue, and every other
+-- write is planned beside it.
+planWrites : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
+          -> SizeEnv -> List (QualName, Obj) -> (wrs : List ((WriteReady {r = rosterOf (envOf cs)} cs) v)) -> {ws : List (SeekDemand cs)}
+          -> Seeks ixp (writesDemands wrs ws) -> Sifted (List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp), Seeks ixp ws)
+planWrites _ _ _ _ _ [] ss = MkSifted Clear ([], ss)
+planWrites rp names sp sz fns (wr :: wrs) ss =
+  let (mine, rest) = splitSeeks {xs = ownDemands wr} ss in
+  siftCons (planWrite rp names sp sz fns wr mine) (planWrites rp names sp sz fns wrs rest)
 
 -- A release made ready: its derived relation's body as a read of every row (no parameter, its result key's order),
 -- optimized as any read is, its demands read off the term that runs, every relation the body reads declared scanned
@@ -5387,12 +5405,11 @@ planRelease names sp rr seeks =
 planReleases : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> IndexNames ixp.indexes
             -> Spelling (rosterOf (envOf cs)) -> (rs : List (ReleaseReady {r = rosterOf (envOf cs)} k cs v))
             -> {ws : List (SeekDemand cs)} -> Seeks ixp (releaseDemands rs ws)
-            -> Outcome (List (PlannedDerivedRead {r = rosterOf (envOf cs)} k v ixp), Seeks ixp ws)
-planReleases _ _ [] ss = Done ([], ss)
+            -> Sifted (List (PlannedDerivedRead {r = rosterOf (envOf cs)} k v ixp), Seeks ixp ws)
+planReleases _ _ [] ss = MkSifted Clear ([], ss)
 planReleases names sp (x :: xs) ss =
   let (mine, rest) = splitSeeks {xs = x.demands} ss in
-  andThen (planRelease names sp x mine) $ \p =>
-  mapOutcome (\(ps, left) => (p :: ps, left)) (planReleases names sp xs rest)
+  siftCons (planRelease names sp x mine) (planReleases names sp xs rest)
 
 -- A publication of a derived relation read at one key: the relation's rows binding each column of its declared key to
 -- a parameter of its type (`k<position>`), σ_{k_i = $k_i}(relation), the read an importer binding the import's key
@@ -5468,12 +5485,20 @@ planPubKey names sp kr seeks =
 
 planPubKeys : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> Spelling (rosterOf (envOf cs))
           -> (ks : List (PubKeyReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (pubKeyDemands ks ws)
+<<<<<<< 0488ba82f22ec93d3f209d0f583c394e1d3a5276:compiler/src/Grizzle/Plan/Catalogue.idr
           -> Outcome (List KeyPrefixAdvice, List ((Occurrence {r = rosterOf (envOf cs)}) ixp), Seeks ixp ws)
 planPubKeys _ _ [] ss = Done ([], [], ss)
 planPubKeys names sp (x :: xs) ss =
   let (mine, rest) = splitSeeks {xs = x.demands} ss in
   andThen (planPubKey names sp x mine) $ \(p, occs) =>
   mapOutcome (\(ps, more, left) => (p :: ps, occs ++ more, left)) (planPubKeys names sp xs rest)
+=======
+          -> Sifted (List KeyPrefixAdvice, Seeks ixp ws)
+planPubKeys _ _ [] ss = MkSifted Clear ([], ss)
+planPubKeys names sp (x :: xs) ss =
+  let (mine, rest) = splitSeeks {xs = x.demands} ss in
+  siftCons (planPubKey names sp x mine) (planPubKeys names sp xs rest)
+>>>>>>> 99d9a734012958e7cd380ed6590516dffeae0787:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 
 -- The derived relations the storage plan stores, each filled at its table's creation.
 storedRelations : LogicalSet -> List QualName
@@ -5484,8 +5509,10 @@ storedRelations ls = map (.name) (filter (\d => case d.storage of { Stored _ => 
 ||| counts its pages read. The hooks are the reads': a relation keeps a rank exactly where a page reads one, once however
 ||| many pages read it.
 rankHooksOf : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> Spelling (rosterOf (envOf cs))
-           -> List ((Ready {r = rosterOf (envOf cs)} cs) v) -> Outcome (List (QualName, RowHook))
-rankHooksOf cs sp rds = mapOutcome (nubBy (\(a, h), (b, g) => andB (a == b) (h.function == g.function)) . concat) (gatherAll hookOf rds)
+           -> List ((Ready {r = rosterOf (envOf cs)} cs) v)
+           -> Sifted (List ((Ready {r = rosterOf (envOf cs)} cs) v), List (QualName, RowHook))
+rankHooksOf cs sp rds = case sifted (\rd => mapOutcome (\h => (rd, h)) (hookOf rd)) rds of
+  MkSifted refused kept => MkSifted refused (map fst kept, nubBy (\(a, h), (b, g) => andB (a == b) (h.function == g.function)) (concatMap snd kept))
   where
     hookOf : (Ready {r = rosterOf (envOf cs)} cs) v -> Outcome (List (QualName, RowHook))
     hookOf rd = case rd.paged of
@@ -5502,6 +5529,7 @@ rankHooksOf cs sp rds = mapOutcome (nubBy (\(a, h), (b, g) => andB (a == b) (h.f
 hooksOn : List (QualName, RowHook) -> QualName -> List RowHook
 hooksOn hs rel = map snd (filter (\(q, _) => q == rel) hs)
 
+<<<<<<< 0488ba82f22ec93d3f209d0f583c394e1d3a5276:compiler/src/Grizzle/Plan/Catalogue.idr
 -- The catalogue's statements planned against one index plan, each demand with its seek on it: its reads, releases,
 -- publications, fills, publications' keyed reads, maintenance functions and writes, in the demands' order; the law
 -- probes' seeks, last, returned beside it.
@@ -5529,6 +5557,12 @@ statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws 
 
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
 ||| run (the reads' ready terms, the writes' inserted queries, the writes' own target reads), then each read and each||| write planned against it with the seeks that plan made for it.
+=======
+||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each
+||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
+||| run (the reads' ready terms, the writes' inserted queries, the writes' own target reads), then each read and each
+||| write planned against it with the seeks that plan made for it.
+>>>>>>> 99d9a734012958e7cd380ed6590516dffeae0787:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 ||| Each stored relation some write maintains (the logical set's storage plan, storagePlanOf) has its maintenance function
 ||| planned beside them, each write calling it over the keys its changes reach.
 ||| A load program's law probes (Lower.LoadLaws' lawDemands, every load's, `laws`) are demands of the same plan, last:
@@ -5551,14 +5585,19 @@ planCatalogue ls ap sp indexName iv laws =
   let inst = MkInstallationFacts sz incs
       -- a release or a publication is read in a session of its own, under whatever that transaction wrote
       anyTx = atStatement inst AnyTransaction in
-  andThen (gatherAll (ready deps (schemaOf ls) (definitionsOf ls) (atStatement inst ReadCall)) (provedReads ap)) $ \rds =>
-  andThen (rankHooksOf (schemaOf ls) sp rds) $ \rowHooks =>
-  andThen (gatherAll (writeReady deps ls inst cat checks) (provedWrites ap)) $ \wrs =>
-  andThen (andThen (provedReleases (proofViews ap)) (gatherAll (\rl => releaseReady deps ls anyTx ForRelease rl (releasedPrincipal rl) (releasedRelation rl)))) $ \rels =>
-  andThen (gatherAll (\(p, q) => releaseReady deps ls anyTx ForPublication (MkPublishedDerived p q) (MkDeclPath DeclPublication p) q) derivedPublications) $ \pubs =>
+  -- each program, release, publication and fill is made ready on its own: one refused is kept from
+  -- every later pass (it reaches none of them), and every other is planned beside it, so its refusal hides none of theirs
+  siftAll (ready deps (schemaOf ls) (definitionsOf ls) (atStatement inst ReadCall)) (provedReads ap) $ \readied =>
+  carryOn (rankHooksOf (schemaOf ls) sp readied) $ \(rds, rowHooks) =>
+  siftAll (writeReady deps ls inst cat checks) (provedWrites ap) $ \wrs =>
+  andThen (provedReleases (proofViews ap)) $ \releases =>
+  siftAll (\rl => releaseReady deps ls anyTx ForRelease rl (releasedPrincipal rl) (releasedRelation rl)) releases $ \rels =>
+  siftAll (\(p, q) => releaseReady deps ls anyTx ForPublication (MkPublishedDerived p q) (MkDeclPath DeclPublication p) q) derivedPublications $ \pubs =>
   -- a fill runs in the migration's transaction, under whatever it wrote before: read as in any transaction
-  andThen (gatherAll (\q => releaseReady deps ls anyTx ForFill q (MkDeclPath DeclRelation q) q) (storedRelations ls)) $ \fls =>
-  andThen (mapOutcome concat (gatherAll (pubKeyReady deps ls anyTx) derivedPublications)) $ \keyeds =>
+  siftAll (\q => releaseReady deps ls anyTx ForFill q (MkDeclPath DeclRelation q) q) (storedRelations ls) $ \fls =>
+  siftAll (pubKeyReady deps ls anyTx) derivedPublications $ \keyed =>
+  let keyeds = concat keyed in
+  -- a stored relation's maintenance calls its dependents', so they are made ready together, every refusal gathered
   andThen (gatherAll (\(rel, at) => mapOutcome (\st => { hooks := hooksOn rowHooks rel } st) (storedRel ls rel at)) (maintainedRelations storage)) $ \sts =>
 <<<<<<< d3278432a690083642d463489923da74387f5268:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Plan/Catalogue.idr
@@ -5571,8 +5610,10 @@ planCatalogue ls ap sp indexName iv laws =
 >>>>>>> 699f8eeef1b016f7e9152333eeb8a0a16f6e768e:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   andThen (calleesFirst unordered) $ \mrs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
-  andThen (mapOutcome concat (gatherAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)))) $ \ws =>
+  siftAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)) $ \targets =>
+  let ws = concat targets in
   andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))) $ \(MkPlanned ixp seeks) =>
+<<<<<<< 0488ba82f22ec93d3f209d0f583c394e1d3a5276:compiler/src/Grizzle/Plan/Catalogue.idr
   andThen (statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks) $ \first =>
   -- the plan planned every probe an atom could make; the statements chose one each. A planned index none of them seeks
   -- would cost every write its upkeep: the plan is cut to the sought ones (its keys kept) and the statements planned
@@ -5585,6 +5626,19 @@ planCatalogue ls ap sp indexName iv laws =
       andThen (statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws pruned
                  (reseek pruned (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws)))))))))) $ \second =>
       mapOutcome (const second) (everyIndexSought (schemaOf ls) pruned (usedBy second))
+=======
+  andThen (namesOf indexName ixp.indexes) $ \names =>
+  -- each read, release, publication, fill and publication key planned with its own seeks, every one beside the others
+  carryOn (planAll names sp iv rds seeks) $ \(reads, afterReads) =>
+  carryOn (planReleases names sp rels afterReads) $ \(released, afterReleases) =>
+  carryOn (planReleases names sp pubs afterReleases) $ \(published, afterPublished) =>
+  carryOn (planReleases names sp fls afterPublished) $ \(filled, afterFilled) =>
+  carryOn (planPubKeys names sp keyeds afterFilled) $ \(keyedAdvice, afterKeyed) =>
+  -- a maintenance function calls the ones planned before it, so one refused is every caller's refusal
+  andThen (planMaintenances names sp sz [] mrs afterKeyed) $ \(maintained, rest) =>
+  carryOn (planWrites rp names sp sz (map (\m => (m.relation, m.name)) maintained) wrs rest) $ \(planned, left) =>
+  Done (MkPlannedCatalogue ixp names reads released published keyedAdvice filled cat rp maintained planned ** snd (splitSeeks {xs = ws} left))
+>>>>>>> 99d9a734012958e7cd380ed6590516dffeae0787:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   where
     -- the indexes a planned catalogue's statements and its law probes seek (every law seek: each is a law statement's
     -- table probe, Lower.LoadLaws.bindNeeds)
