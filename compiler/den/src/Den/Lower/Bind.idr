@@ -91,6 +91,8 @@ mutual
   renameSource r (SourceCall f args) = mapOutcome (SourceCall f) (renameArguments r args)
   renameSource r (SourceBuiltin b) = mapOutcome SourceBuiltin (renameBuiltin r b)
   renameSource r (SourceSumArm c t) = mapOutcome (\c' => SourceSumArm c' t) (renameExpr r c)
+  renameSource _ (SourceRequest r) = Done (SourceRequest r)
+  renameSource _ (SourceRequestSequence r f) = Done (SourceRequestSequence r f)
   renameSource _ (SourceRelation n) = Done (SourceRelation n)
   renameSource _ (SourceLet n) = Done (SourceLet n)
   renameSource _ (SourceAdded n) = Done (SourceAdded n)

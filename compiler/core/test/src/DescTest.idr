@@ -201,7 +201,7 @@ rUpdate u =
     branch : BranchDesc -> BranchDesc
     branch b = MkBranchDesc (tuples b.tuples) (reverse (rExprs b.guards))
     change : ChangeDesc -> ChangeDesc
-    change c = MkChange c.op c.relation (revNE (mapNE branch c.branches))
+    change c = MkChange c.op c.target (revNE (mapNE branch c.branches))
     stratum : StratumDesc -> StratumDesc
     stratum s = MkStratumDesc (map (\l => MkLetDesc l.name (rRel l.body)) s.lets) (revNE (mapNE change s.changes))
 
@@ -702,7 +702,7 @@ builtinAtoms =
             (separatorOf "," ++ separatorOf "\x1F600")
 rule : RuleDesc
 rule =
-  MkRule ([MkAtom (SourceRelation (nm "T")) [MkBinding (nm "k") ExprValue], MkAtom SourceSelf []] ++ builtinAtoms) (drop 3 exprs)
+  MkRule ([MkAtom (SourceRelation (nm "T")) [MkBinding (nm "k") ExprValue], MkAtom SourceSelf [], MkAtom (SourceRequest (nm "R3")) [], MkAtom (SourceRequestSequence (nm "R3") (nm "items")) []] ++ builtinAtoms) (drop 3 exprs)
          (ne (MkProjected (nm "c") HeadCount)
              [ MkProjected (nm "t") (HeadTerm ExprValue)
              , MkProjected (nm "s") (HeadAggregate AggregateSum ExprValue), MkProjected (nm "m") (HeadAggregate AggregateMean ExprValue)
@@ -831,10 +831,10 @@ schema n bases =
     [MkSnapshot (nm "S") params (ne (MkSnapshotBody (nm "y") One body [nm "A", nm "B"]) [MkSnapshotBody (nm "x") Many body []])]
     [ MkUpdateProgram (nm "U") ModeCall params
         (ne (MkStratumDesc [MkLetDesc (nm "rows__1") body, MkLetDesc (nm "rows__2") body]
-               (ne (MkChange ChangeInsert (nm "B") (ne (MkBranchDesc (TuplesParam (nm "rows")) [ExprRow (nm "a")])
+               (ne (MkChange ChangeInsert (TargetRequest (nm "R3")) (ne (MkBranchDesc (TuplesParam (nm "rows")) [ExprRow (nm "a")])
                                                       [MkBranchDesc (TuplesLet (nm "rows__1")) []]))
                    [ oneBranch ChangePut (nm "B") (TuplesExpr body) [], oneBranch ChangeUpdate (nm "B") (TuplesParam (nm "rows")) []
-                   , oneBranch ChangeDelete (nm "B") (TuplesParam (nm "rows")) [] ]))
+                   , MkChange ChangeDelete (TargetRequestSequence (nm "R3") (nm "items")) (ne (MkBranchDesc (TuplesParam (nm "rows")) []) []) ]))
             [MkStratumDesc [] (ne (oneBranch ChangeInsert (nm "B") (TuplesLet (nm "rows__2")) []) [])])
         [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken"), MkExpected (nm "c0") (nm "missing")]
         [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))] [nm "B"]

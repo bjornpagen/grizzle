@@ -536,3 +536,105 @@ export const requestedRoot: typeof Start = Start.request.root
 
 // @ts-expect-error bug B38 (control requester): den.by is deleted; a root's requesters are derived from who writes its request
 export const byDeleted = den.by
+
+/** A given root whose input holds flat attributes, a sequence of values and a sequence of tuples. */
+const Requested = den.root("FlowRequested", {
+	entry: den.commanded(den.given),
+	input: den.payload({
+		code: den.flat(Code),
+		page: den.flat(g.natural),
+		speed: den.flat(den.values("fast", "slow")),
+		codes: den.sequenceOf(Code),
+		marks: den.sequenceOfTuples({ code: Code, at: g.timestamp })
+	}),
+	start: () => [Uses.of({})],
+	finish: { reads: [Uses], output: den.nothing, ...settled },
+	exclusive: () => den.shared,
+	window: den.always,
+	precondition: den.noPrecondition
+})
+
+/**
+ * An app's own program inserting a given root's requests and one of its sequences', each in rows of exactly its
+ * request heading, and reading them back in a rule, listed by a principal: the control of the request cases.
+ */
+export const enqueue = g.updateProgram(
+	"flowEnqueue",
+	Shelves,
+	g.call,
+	g
+		.transition(Shelves)
+		.params({
+			rows: g.tuplesOf(Requested.requests),
+			marks: g.tuplesOf(Requested.requestsOf.marks)
+		})
+		.changes((u, p) => [
+			u.insert(Requested.requests, p.rows),
+			u.insert(Requested.requestsOf.marks, p.marks),
+			u.insert(
+				Requested.requests,
+				g.tuples(Requested.requests, [{ key: "r", code: "c", page: 1n, speed: "fast" }])
+			),
+			u.insert(
+				Requested.requestsOf.codes,
+				g.tuples(Requested.requestsOf.codes, [{ key: "r", position: 1n, prior: 0n, value: "c" }])
+			),
+			u.insert(Shelf, (r) => {
+				const { m } = r.vars({ m: Requested.requestsOf.marks })
+				return r
+					.atom(Requested.requestsOf.marks, { key: m.key, code: m.code, at: m.at })
+					.project({ code: m.code, at: m.at })
+			})
+		]),
+	[],
+	[],
+	() => []
+)
+export const enqueuer = g.principal("flowEnqueuer", Shelves, [], [], [enqueue], [], [], [], [], [])
+
+export const requestMissingKey = g.transition(Shelves).changes((u) => [
+	u.insert(
+		Requested.requests,
+		// @ts-expect-error bug B38 (control enqueue): request rows missing the request's key
+		g.tuples(Requested.requests, [{ code: "c", page: 1n, speed: "fast" }])
+	)
+])
+
+export const requestExtraAttribute = g.transition(Shelves).changes((u) => [
+	u.insert(
+		Requested.requests,
+		g.tuples(Requested.requests, [
+			// @ts-expect-error bug B38 (control enqueue): request rows with an attribute its heading does not declare
+			{ key: "r", code: "c", page: 1n, speed: "fast", also: 1n }
+		])
+	)
+])
+
+export const requestSequenceWrongType = g.transition(Shelves).changes((u) => [
+	u.insert(
+		Requested.requestsOf.codes,
+		g.tuples(Requested.requestsOf.codes, [
+			// @ts-expect-error bug B38 (control enqueue): a sequence row whose element is of another type than the sequence's
+			{ key: "r", position: 1n, prior: 0n, value: 1n }
+		])
+	)
+])
+
+/** A request relation is den's, no layer's: no principal reads it by name. */
+export const requestsRead = g.principal(
+	"flowRequestsReader",
+	Shelves,
+	[],
+	// @ts-expect-error bug B38 (control enqueuer): a principal reading a root's request relation, which no layer declares
+	[Requested.requests],
+	[],
+	[],
+	[],
+	[],
+	[],
+	[]
+)
+
+/** A request relation is den's, no layer's: no layer lists it. */
+// @ts-expect-error bug B38 (control enqueue): a layer listing a root's request relation, which den declares
+export const requestsListed = g.schema("FlowRequests", [Requested.requests], [])

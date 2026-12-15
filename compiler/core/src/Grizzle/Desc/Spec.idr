@@ -1034,6 +1034,20 @@ sourceSumArmA = armDoc "sumArm"
   , "the arm `tag`, none where it is in another." ]
   (member "cell" (knot KExpr) $ kind $ member "tag" nameS none) (\[c, t] => SourceSumArm c t)
 
+public export
+sourceRequestA : ArmSpec Inner SourceDesc [Name]
+sourceRequestA = armDoc "request"
+  [ "A den root's request relation, by the root itself: den's expansion resolves it, in the reader's layer, to the"
+  , "relation of the one flow declaring the root." ]
+  (kind $ member "root" nameS none) (\[r] => SourceRequest r)
+
+public export
+sourceRequestSequenceA : ArmSpec Inner SourceDesc [Name, Name]
+sourceRequestSequenceA = armDoc "requestSequence"
+  [ "A den root's request sequence relation of its input sequence field `field`, by the root itself (den's expansion"
+  , "resolves it)." ]
+  (member "field" nameS $ kind $ member "root" nameS none) (\[f, r] => SourceRequestSequence r f)
+
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.6 Relation expressions (knots)
 ------------------------------------------------------------------------------------------------------------------------
@@ -1176,7 +1190,7 @@ KnotArms KRowsArgument = [[Name, RelationExprDesc]]
 KnotArms KCaseArm = [[Name, ExprDesc]]
 KnotArms KSource =
   [ [Name], [List ArgumentDesc, Name, List RowsArgumentDesc], [Name], [Name], [], [List ArgumentDesc, Name], [ExprDesc, ExprDesc], [ExprDesc, ExprDesc]
-  , [Separator, ExprDesc], [Separator, ExprDesc], [ExprDesc], [Name], [ExprDesc, Name] ]
+  , [Separator, ExprDesc], [Separator, ExprDesc], [ExprDesc], [Name], [ExprDesc, Name], [Name], [Name, Name] ]
 KnotArms KRelation =
   [ [NonEmpty RuleDesc], [ValuesBody]
   , [NonEmpty RuleDesc, NonEmpty AttributeDesc, NonEmpty RuleDesc], [Cardinality, RelationExprDesc, RelationExprDesc, Name]
@@ -1220,7 +1234,7 @@ knotShape KRowsArgument = Record rowsArgumentF (\[n, v] => MkRowsArgument n v)
 knotShape KCaseArm = Record caseArmF (\[t, v] => MkCaseArm t v)
 knotShape KSource = Sum $
   ACons sourceRelationA $ ACons sourceQueryA $ ACons sourceRelationParamA $ ACons sourceLetA $ ACons sourceSelfA $ ACons sourceCallA $
-  ACons sourceRestA $ ACons sourceSeriesA $ ACons sourceSplitA $ ACons sourceSplitLastA $ ACons sourceTokensA $ ACons sourceAddedA $ ALast sourceSumArmA
+  ACons sourceRestA $ ACons sourceSeriesA $ ACons sourceSplitA $ ACons sourceSplitLastA $ ACons sourceTokensA $ ACons sourceAddedA $ ACons sourceSumArmA $ ACons sourceRequestA $ ALast sourceRequestSequenceA
 knotShape KRelation = Sum $
   ACons relRulesA $ ACons relValuesA $ ACons relRecursiveA $ ACons relNestA $ ACons relOrderA $ ACons relTakeA $
   ACons relNearestA $ ALast relPageA
@@ -1507,6 +1521,8 @@ mutual
   encodeSource (SourceLet n) = armNode sourceLetA [encodeIn nameS n]
   encodeSource (SourceAdded r) = armNode sourceAddedA [encodeIn nameS r]
   encodeSource (SourceSumArm c t) = armNode sourceSumArmA [encodeExpr c, encodeIn nameS t]
+  encodeSource (SourceRequest r) = armNode sourceRequestA [encodeIn nameS r]
+  encodeSource (SourceRequestSequence r f) = armNode sourceRequestSequenceA [encodeIn nameS f, encodeIn nameS r]
   encodeSource SourceSelf = armNode sourceSelfA []
   encodeSource (SourceCall f as) = armNode sourceCallA [encodeIn (setOf (knot KArgument)) as, encodeIn nameS f]
   encodeSource (SourceBuiltin (BuiltinRest t p)) = armNode sourceRestA [encodeExpr p, encodeExpr t]
@@ -1774,6 +1790,12 @@ branchTs : DescTsDecl
 branchTs = descTs "Branch"
   [ "One branch of a change: its tuples and its guards over each `row` (the call is refused unless every guard holds of"
   , "every tuple of the branch). A set." ]
+
+public export
+changeTargetTs : DescTsDecl
+changeTargetTs = descTs "ChangeTarget"
+  [ "What a change writes: a relation, or a den root's request relation or one of its request sequences, each by the root"
+  , "itself (den's expansion resolves it to the relation)." ]
 
 public export
 changeTs : DescTsDecl
@@ -2637,10 +2659,39 @@ branchObj =
     (\[g, t] => MkBranchDesc t g) (\(MkBranchDesc t g) => [g, t]) (\[_, _] => Refl) (\(MkBranchDesc _ _) => Refl) Refl
 
 public export
+ChangeTargetArms : List (List Type)
+ChangeTargetArms = [[Name], [Name], [Name, Name]]
+
+||| A change's target: a relation, or a den root's request or request sequence, by the root itself.
+public export
+changeTargetArms : Arms Outer ChangeTarget ChangeTargetArms
+changeTargetArms =
+  ACons (arm "relation" (kind $ member "name" nameS none) (\[n] => TargetRelation n))
+  $ ACons (arm "request" (kind $ member "root" nameS none) (\[r] => TargetRequest r))
+  $ ALast (arm "requestSequence" (member "field" nameS $ kind $ member "root" nameS none) (\[f, r] => TargetRequestSequence r f))
+
+public export
+changeTargetFrom : ChangeTarget -> Choice ChangeTargetArms
+changeTargetFrom (TargetRelation n) = Here [n]
+changeTargetFrom (TargetRequest r) = There (Here [r])
+changeTargetFrom (TargetRequestSequence r f) = There (There (Here [f, r]))
+
+0 changeTargetInj : (c : Choice ChangeTargetArms) -> changeTargetFrom (injectArms changeTargetArms c) = c
+changeTargetInj (Here [_]) = Refl
+changeTargetInj (There (Here [_])) = Refl
+changeTargetInj (There (There (Here [_, _]))) = Refl
+
+0 changeTargetCovers : (x : ChangeTarget) -> injectArms changeTargetArms (changeTargetFrom x) = x
+changeTargetCovers (TargetRelation _) = Refl
+changeTargetCovers (TargetRequest _) = Refl
+changeTargetCovers (TargetRequestSequence _ _) = Refl
+
+public export
 changeObj : Obj ChangeDesc
 changeObj =
-  recordObj changeTs (member "branches" (set1 (obj branchObj)) $ member "op" (word changeOpWords) $ member "relation" nameS none)
-    (\[b, o, r] => MkChange o r b) (\(MkChange o r b) => [b, o, r]) (\[_, _, _] => Refl)
+  recordObj changeTs (member "branches" (set1 (obj branchObj)) $ member "op" (word changeOpWords) $
+             member "target" (obj (sumObj changeTargetTs changeTargetArms changeTargetFrom changeTargetInj changeTargetCovers Refl)) none)
+    (\[b, o, t] => MkChange o t b) (\(MkChange o t b) => [b, o, t]) (\[_, _, _] => Refl)
     (\(MkChange _ _ _) => Refl) Refl
 
 public export
@@ -3637,7 +3688,7 @@ agree KBinding = AgreeRecord (\[x1, x2] => Refl)
 agree KArgument = AgreeRecord (\[x1, x2] => Refl)
 agree KRowsArgument = AgreeRecord (\[x1, x2] => Refl)
 agree KCaseArm = AgreeRecord (\[x1, x2] => Refl)
-agree KSource = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1, x2] => Refl)
+agree KSource = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1, x2] => Refl)
 agree KRelation = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[MkValuesBody (MkNonEmpty a as) _ ts] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3, x4] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeLast (\[x1, x2, x3] => Refl)
 agree KRule = AgreeRecord (\[x1, x2, x3] => Refl)
 agree KAtom = AgreeRecord (\[x1, x2] => Refl)

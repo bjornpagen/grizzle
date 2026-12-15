@@ -111,6 +111,8 @@ mutual
   sourceLeavesAt f p (SourceCall _ args) = argumentLeavesAt f (p ++ [AtKey "args"]) 0 args
   sourceLeavesAt f p (SourceBuiltin b) = builtinLeavesAt f p b
   sourceLeavesAt f p (SourceSumArm c _) = f (p ++ [AtKey "cell"]) c
+  sourceLeavesAt _ _ (SourceRequest _) = []
+  sourceLeavesAt _ _ (SourceRequestSequence _ _) = []
   sourceLeavesAt _ _ (SourceRelation _) = []
   sourceLeavesAt _ _ (SourceRelationParam _) = []
   sourceLeavesAt _ _ (SourceLet _) = []

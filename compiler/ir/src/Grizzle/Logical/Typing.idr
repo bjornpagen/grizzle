@@ -411,6 +411,9 @@ sourceRead env rel SourceSelf = foreign env (ReadsRelation rel)
 sourceRead env _ (SourceCall n _) = foreignNamed env DeclFunction n (\q => CallsFunction q)
 sourceRead env _ (SourceBuiltin _) = notYet env ExistenceOverBuiltin
 sourceRead env _ (SourceSumArm _ _) = notYet env SumArmRows
+-- den's expansion resolves every request source to its relation first
+sourceRead env _ (SourceRequest _) = Internal (MkIce InLogicalTyping (Missed (LookupKind DeclFlow)))
+sourceRead env _ (SourceRequestSequence _ _) = Internal (MkIce InLogicalTyping (Missed (LookupKind DeclFlow)))
 
 ||| A sum type's qualified name.
 sumQual : TypeResolver r -> String -> Outcome (Slot r KSum)

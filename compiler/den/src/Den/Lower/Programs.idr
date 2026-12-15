@@ -42,6 +42,7 @@ import Den.Lower.Request
 import Den.Lower.Admit
 import Den.Lower.Payload
 import Den.Lower.Spawn
+import Den.Lower.Requests
 import Den.Lower.Reads
 import Den.Lower.Due
 import Den.Lower.Forms
@@ -419,7 +420,7 @@ commitProgram at ns f app inputs end output ix arms =
     -- was lost writes none of the app's rows either. A change of the call's rows (a relation parameter) becomes one
     -- rule over them; a change of another form, which no claim can guard, is refused by name.
     guardApp : Name -> List ParamDesc -> ChangeDesc -> Outcome ChangeDesc
-    guardApp u ps (MkChange ChangeInsert rel (MkNonEmpty (MkBranchDesc (TuplesExpr (RelRules rules)) gs) [])) =
+    guardApp u ps (MkChange ChangeInsert (TargetRelation rel) (MkNonEmpty (MkBranchDesc (TuplesExpr (RelRules rules)) gs) [])) =
       Done (oneBranch ChangeInsert rel (TuplesExpr (RelRules (neMap guardRule rules))) gs)
       where
         guardRule : RuleDesc -> RuleDesc
@@ -428,7 +429,7 @@ commitProgram at ns f app inputs end output ix arms =
             (sel ++ [ cmp CompareGe (attrOf (Fixed RClaim) i ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ])
             proj
           TooLarge => MkRule as sel proj
-    guardApp u ps (MkChange ChangeInsert rel (MkNonEmpty (MkBranchDesc (TuplesParam q) gs) [])) =
+    guardApp u ps (MkChange ChangeInsert (TargetRelation rel) (MkNonEmpty (MkBranchDesc (TuplesParam q) gs) [])) =
       case findFirst (\p => p.name == q) ps of
         Found (MkParam _ (ParamRelation h)) =>
           Done (oneBranch ChangeInsert rel (TuplesExpr (RelRules (one (MkRule
@@ -436,8 +437,10 @@ commitProgram at ns f app inputs end output ix arms =
             [ cmp CompareGe (attrOf (Fixed RClaim) (safeNat 1) ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ]
             (neMap (\a => MkProjected a.name (HeadTerm (ExprAttribute (safeNat 0) a.name))) h))))) gs)
         _ => refuseAt (DenCommitChangeReadsNoParameter k u rel q)
-    guardApp u _ (MkChange _ rel _) =
+    guardApp u _ (MkChange _ (TargetRelation rel) _) =
       refuseAt (DenCommitChangeUnguarded k u rel)
+    -- the layer's request targets are resolved to their relations before any flow lowers (Den.Lower.Requests)
+    guardApp _ _ (MkChange _ _ _) = Internal (MkIce InDenLower (Missed (LookupKind DeclFlow)))
 
     -- What a kind's done end writes beside den's facts, through the app's update program of the flow's writer in the
     -- same call: that program's parameters, changes, read-backs and expected conflicts, joined to the end's (Commits
@@ -1055,8 +1058,11 @@ requesterPolicies : List PrincipalDesc -> List UpdateProgramDesc -> FlowDecls ->
 requesterPolicies prs progs d =
     concatMap (\p => if p.name == d.writer then [] else concatMap (grantsOf p.name) (filter (writtenBy p) d.requestRelations)) prs
   where
+    writesTo : ChangeTarget -> Name -> Bool
+    writesTo (TargetRelation m) n = m == n
+    writesTo _ _ = False
     writes : UpdateProgramDesc -> Name -> Bool
-    writes g n = any (\st => any (\c => c.relation == n) (neToList st.changes)) (neToList g.strata)
+    writes g n = any (\st => any (\c => writesTo c.target n) (neToList st.changes)) (neToList g.strata)
     writtenBy : PrincipalDesc -> RelationDesc -> Bool
     writtenBy p r = any (\pn => any (\g => g.name == pn && writes g r.name) progs) p.updates
 
@@ -1068,7 +1074,7 @@ export
 expandFlows : SemanticDesc -> Outcome Expanded
 expandFlows d = case flowPaths d of
   -- no flow declares a root, so a principal requesting one is refused at its entry
-  [] => gatherAll (\(i, s) => resolvedPrincipals i s.principals []) (neToList (indexedLayers d)) `andThen` \_ =>
+  [] => gatherAll (\(i, s) => both (resolvedPrincipals i s.principals []) (resolveLayer i [] s)) (neToList (indexedLayers d)) `andThen` \_ =>
     Done (MkExpanded d (MkOrigin [] []) [])
   (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
     let MkNonEmpty l ls = indexedLayers d in
@@ -1083,9 +1089,13 @@ expandFlows d = case flowPaths d of
     -- Each layer expanded by its own flows, which `checked` holds in layer order, with its flows' manifests.
     layer : (Nat, SchemaDesc) -> List CheckedFlow
          -> Outcome (((SchemaDesc, List (JsonPath, JsonPath)), List FlowDecls), List CheckedFlow)
-    layer (i, s) checked =
-      let own = layerFlows i s in
-      gatherAll (\((at, _), c) => flowDecls s.updatePrograms s.queries s.snapshots at c) (zip own (take (length own) checked))
+    layer (i, s0) checked =
+      let own = layerFlows i s0
+          mine = zip own (take (length own) checked) in
+      -- every request the layer names resolved to its relation first, so the flows lower against the app's relations
+      gatherAll (\((at, _), c) => rootRelationsOf at c.flow) mine `andThen` \roots =>
+      resolveLayer i (concat roots) s0 `andThen` \s =>
+      gatherAll (\((at, _), c) => flowDecls s.updatePrograms s.queries s.snapshots at c) mine
       `andThen` \fds0 =>
       rootsMeet fds0 `andThen` \() =>
       resolvedPrincipals i s.principals (concatMap (.rootRequests) fds0) `andThen` \prs =>

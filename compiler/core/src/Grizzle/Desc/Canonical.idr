@@ -1622,6 +1622,8 @@ mutual
   acceptSource lw (SourceLet n) = armAccept lw sourceLetA [n] (acceptIn lw (nameS) n, ())
   acceptSource lw (SourceAdded r) = armAccept lw sourceAddedA [r] (acceptIn lw (nameS) r, ())
   acceptSource lw (SourceSumArm c t) = armAccept lw sourceSumArmA [c, t] (acceptExpr lw c, (acceptIn lw (nameS) t, ()))
+  acceptSource lw (SourceRequest r) = armAccept lw sourceRequestA [r] (acceptIn lw (nameS) r, ())
+  acceptSource lw (SourceRequestSequence r f) = armAccept lw sourceRequestSequenceA [f, r] (acceptIn lw (nameS) f, (acceptIn lw (nameS) r, ()))
   acceptSource lw SourceSelf = armAccept lw sourceSelfA [] ()
   acceptSource lw (SourceCall f as) = armAccept lw sourceCallA [as, f] (acceptIn lw ((setOf (knot KArgument))) as, (acceptIn lw (nameS) f, ()))
   acceptSource lw (SourceBuiltin (BuiltinRest t p)) = armAccept lw sourceRestA [p, t] (acceptExpr lw p, (acceptExpr lw t, ()))

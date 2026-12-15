@@ -383,7 +383,13 @@ const tuplesShape: Shape = sum({
 
 const branchShape: Shape = rec({ guards: set(ref("expr")), tuples: tuplesShape })
 
-const changeShape: Shape = rec({ branches: set1(branchShape), op: oneOf(changeOps), relation: str })
+const changeTargetShape: Shape = sum({
+	relation: { name: str },
+	request: { root: str },
+	requestSequence: { field: str, root: str }
+})
+
+const changeShape: Shape = rec({ branches: set1(branchShape), op: oneOf(changeOps), target: changeTargetShape })
 
 const letShape: Shape = rec({ body: ref("relationExpr"), name: str })
 
@@ -526,7 +532,9 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 		splitLast: { separator: str, text: ref("expr") },
 		tokens: { text: ref("expr") },
 		added: { relation: str },
-		sumArm: { cell: ref("expr"), tag: str }
+		sumArm: { cell: ref("expr"), tag: str },
+		request: { root: str },
+		requestSequence: { field: str, root: str }
 	}),
 	relationExpr: sum({
 		rules: { arms: set1(ref("rule")) },

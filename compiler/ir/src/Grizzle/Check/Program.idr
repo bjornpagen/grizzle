@@ -486,6 +486,9 @@ atomOf env renv cenv src = case envSite env of
     wider _ (SourceLet _) = notYet env LetRead
     wider _ (SourceAdded _) = notYet env AddedRead
     wider _ (SourceSumArm _ _) = notYet env SumArmRows
+    -- den's expansion resolves every request source to its relation before the checker reads it
+    wider _ (SourceRequest _) = ice (Missed (LookupKind DeclFlow))
+    wider _ (SourceRequestSequence _ _) = ice (Missed (LookupKind DeclFlow))
 
 ||| A builtin with its function, which fixes its heading.
 record SomeBuiltin (0 r : Roster) (ctx : List (Heading r)) where
@@ -3302,9 +3305,12 @@ buildChange : (c : CheckedSchema) -> NameTable (envOf c) -> (Env c) -> (erasing 
            -> Outcome (Decl (envOf c) KRelation, (Change (rosterOf (envOf c))))
 buildChange c nt env erasing at (MkChange _ _ (MkNonEmpty _ (_ :: _))) =
   Refused (MkNonEmpty (notYetAt (at ++ [AtKey "branches", AtIndex 1]) ChangeBranches) [])
-buildChange c nt env erasing at (MkChange op rel (MkNonEmpty (MkBranchDesc tuples guards) [])) =
+-- den's expansion resolves every request target to its relation before the checker reads it
+buildChange c nt env erasing at (MkChange _ (TargetRequest _) _) = ice (Missed (LookupKind DeclFlow))
+buildChange c nt env erasing at (MkChange _ (TargetRequestSequence _ _) _) = ice (Missed (LookupKind DeclFlow))
+buildChange c nt env erasing at (MkChange op (TargetRelation rel) (MkNonEmpty (MkBranchDesc tuples guards) [])) =
   case lookupName nt KRelation (nameText rel) of
-    Missing => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation (nameText rel) NoNearest)) [])
+    Missing => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "target", AtKey "name"]) (UnknownDeclaration DeclRelation (nameText rel) NoNearest)) [])
     Found d => mapOutcome (\ch => (d, ch)) (change d)
   where
     branchAt : JsonPath
@@ -3314,7 +3320,7 @@ buildChange c nt env erasing at (MkChange op rel (MkNonEmpty (MkBranchDesc tuple
     tuplesAt = branchAt ++ [AtKey "tuples"]
 
     notMutable : Decl (envOf c) KRelation -> Outcome a
-    notMutable d = Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (RelationNotMutable (declName (envOf c) d))) [])
+    notMutable d = Refused (MkNonEmpty (refuseAt (at ++ [AtKey "target", AtKey "name"]) (RelationNotMutable (declName (envOf c) d))) [])
 
     mutable : Decl (envOf c) KRelation -> Bool
     mutable d = case definition c d of
@@ -3341,7 +3347,7 @@ buildChange c nt env erasing at (MkChange op rel (MkNonEmpty (MkBranchDesc tuple
 
     gates : Decl (envOf c) KRelation -> Outcome ChangeKind
     gates d = case definition c d of
-     ImportedFrom _ => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (ImportNotHeld (declName (envOf c) d) WrittenTo)) [])
+     ImportedFrom _ => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "target", AtKey "name"]) (ImportNotHeld (declName (envOf c) d) WrittenTo)) [])
      _ => case op of
       ChangeInsert => Done InsertingChange
       ChangeUpdate => if mutable d then Done UpdatingChange else notMutable d

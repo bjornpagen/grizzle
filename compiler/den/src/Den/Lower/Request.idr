@@ -179,10 +179,15 @@ rootOfRequest ns r (DerivedHeading identity _) col =
 ||| request now stands and whose root has no Admission (a replay of an admitted root marks nothing), read from the same
 ||| tuples (a relation parameter, a let, or the rules, each request column its projected term). A program inserting no
 ||| row of `rel` is unchanged.
+||| Whether a change's target is the relation `rel` (an app's request targets are resolved to their relations first).
+targetIs : Name -> ChangeTarget -> Bool
+targetIs rel (TargetRelation n) = n == rel
+targetIs _ _ = False
+
 export
 withPending : FlowNames -> (rel : Name) -> RootKind -> RequestHeading -> UpdateProgramDesc -> UpdateProgramDesc
 withPending ns rel r h p =
-  case concatMap (\c => if andB (isInsert c.op) (c.relation == rel) then neToList c.branches else []) (concatMap (\st => neToList st.changes) (neToList p.strata)) of
+  case concatMap (\c => if andB (isInsert c.op) (targetIs rel c.target) then neToList c.branches else []) (concatMap (\st => neToList st.changes) (neToList p.strata)) of
     [] => p
     (b :: bs) =>
       let parts = zipWith branchRules (rangeFrom 0 (length (b :: bs))) (b :: bs)

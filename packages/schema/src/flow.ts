@@ -24,6 +24,7 @@ import type {
 	SnapshotProgram
 } from "#schema/program.ts"
 import type { ReadLayer, RelationParamType } from "#schema/query.ts"
+import type { Target } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type Decl,
@@ -153,17 +154,21 @@ const flowAttributes = (attributes: Attributes): ReadonlyArray<Part<D.FlowAttrib
 /** How a payload attribute lowers, given the name its payload gives it. */
 type AttributeLowering = (name: string, span: SourceSpan) => Part<D.PayloadAttribute>
 
-/** A flat attribute of type `T`. */
-export interface Flat<T extends Ty> {
+/** A flat attribute of the den type `F`. */
+export interface Flat<F extends FlowTypeOf> {
 	readonly kind: "flat"
-	readonly ty: T
+	readonly ty: TyOf<F>
+	/** Its declared type, a root's request relation's attribute (FieldOf). */
+	readonly declared: F
 	readonly lowering: AttributeLowering
 }
 
-/** An ordered sequence of values of type `T`. */
-export interface SequenceOf<T extends Ty> {
+/** An ordered sequence of values of the den type `F`. */
+export interface SequenceOf<F extends FlowTypeOf> {
 	readonly kind: "sequence"
-	readonly ty: T
+	readonly ty: TyOf<F>
+	/** Its elements' declared type, a request sequence's `value` (FieldOf). */
+	readonly declared: F
 	readonly lowering: AttributeLowering
 }
 
@@ -183,8 +188,8 @@ export interface Tagged<Arms extends Readonly<Record<string, Attributes>>> {
 
 /** A payload attribute's declaration. */
 export type AttributeSpec =
-	| Flat<Ty>
-	| SequenceOf<Ty>
+	| Flat<FlowTypeOf>
+	| SequenceOf<FlowTypeOf>
 	| SequenceOfTuples<Attributes>
 	| Tagged<Readonly<Record<string, Attributes>>>
 
@@ -192,9 +197,10 @@ export type AttributeSpec =
 export type Specs = Readonly<Record<string, AttributeSpec>>
 
 /** A flat attribute. */
-export const flat = <F extends FlowTypeOf>(t: F): Flat<TyOf<F>> => ({
+export const flat = <F extends FlowTypeOf>(t: F): Flat<F> => ({
 	kind: "flat",
 	ty: t.ty,
+	declared: t,
 	lowering: (name) => {
 		const ft = flowType(t)
 		return part(ft.refusals, (l) => ({ kind: "flat", name, type: ft.lower(l) }))
@@ -202,9 +208,10 @@ export const flat = <F extends FlowTypeOf>(t: F): Flat<TyOf<F>> => ({
 })
 
 /** An ordered sequence of values. */
-export const sequenceOf = <F extends FlowTypeOf>(t: F): SequenceOf<TyOf<F>> => ({
+export const sequenceOf = <F extends FlowTypeOf>(t: F): SequenceOf<F> => ({
 	kind: "sequence",
 	ty: t.ty,
+	declared: t,
 	lowering: (name) => {
 		const ft = flowType(t)
 		return part(ft.refusals, (l) => ({
@@ -331,7 +338,7 @@ export interface Whole<S extends AttributeSpec, K extends string, O extends Side
 
 /** The handle of an attribute declared `S`, named `K`, read on side `O`. */
 export type HandleOf<S extends AttributeSpec, K extends string, O extends Side> =
-	S extends Flat<infer T> ? Attr<T, K, O> : Whole<S, K, O>
+	S extends Flat<infer F extends FlowTypeOf> ? Attr<TyOf<F>, K, O> : Whole<S, K, O>
 
 /** A payload's handles on one side. */
 export type Handles<A extends Specs, O extends Side> = {
@@ -402,7 +409,7 @@ const recordOf = <R>(entries: ReadonlyArray<readonly [string, unknown]>): R => {
 
 /** The argument binding an attribute declared `S`: a term of its type, or a whole attribute of the same declaration. */
 export type ArgOf<S extends AttributeSpec> =
-	S extends Flat<infer T> ? Expr<T, never> : Whole<S, string, Side>
+	S extends Flat<infer F extends FlowTypeOf> ? Expr<TyOf<F>, never> : Whole<S, string, Side>
 
 /**
  * Every attribute of a payload, bound. The empty payload's is the record of no member (TypeScript checks no excess
@@ -481,7 +488,7 @@ export interface RowsOf<Tys> {
 
 /** The rows of a sequence attribute of the task's input, each its element mapped by `row` to a tuple of terms. */
 export const rowsOf = <
-	S extends SequenceOf<Ty> | SequenceOfTuples<Attributes>,
+	S extends SequenceOf<FlowTypeOf> | SequenceOfTuples<Attributes>,
 	const R extends Readonly<Record<string, Expr<Ty, never>>>
 >(
 	sequence: Whole<S, string, "input">,
@@ -489,7 +496,7 @@ export const rowsOf = <
 ): RowsOf<TysOfRow<R>> => {
 	const span = here()
 	const own = {}
-	const spec: SequenceOf<Ty> | SequenceOfTuples<Attributes> = sequence.spec
+	const spec: SequenceOf<FlowTypeOf> | SequenceOfTuples<Attributes> = sequence.spec
 	const element: unknown =
 		spec.kind === "sequence"
 			? attrOf(spec.ty, { kind: "element" }, "element", "element", own)
@@ -742,8 +749,8 @@ const spawnable =
 
 /** The handle of a sequence's element: a term of a value sequence, a tuple's attributes of a tuple sequence. */
 export type ElementOf<S extends AttributeSpec> =
-	S extends SequenceOf<infer T>
-		? Attr<T, "element", "element">
+	S extends SequenceOf<infer F extends FlowTypeOf>
+		? Attr<TyOf<F>, "element", "element">
 		: S extends SequenceOfTuples<infer A>
 			? Leaves<A, "element">
 			: never
@@ -752,12 +759,15 @@ export type ElementOf<S extends AttributeSpec> =
  * One spawn per element of the sequence attribute `sequence` (the context's input, or an edge's output): `spawn` is
  * the spawn of one element, its arguments read from the element and the context.
  */
-export const each = <S extends SequenceOf<Ty> | SequenceOfTuples<Attributes>, T extends string>(
+export const each = <
+	S extends SequenceOf<FlowTypeOf> | SequenceOfTuples<Attributes>,
+	T extends string
+>(
 	sequence: Whole<S, string, Side>,
 	spawn: (element: ElementOf<S>) => OneSpawn<T>
 ): Spawn<T, "each"> => {
 	const own = {}
-	const spec: SequenceOf<Ty> | SequenceOfTuples<Attributes> = sequence.spec
+	const spec: SequenceOf<FlowTypeOf> | SequenceOfTuples<Attributes> = sequence.spec
 	const element: unknown =
 		spec.kind === "sequence"
 			? attrOf(spec.ty, { kind: "element" }, "element", "element", own)
@@ -1152,13 +1162,160 @@ export interface RootDeclaration<I extends Specs, K extends Given | Attributes, 
 	readonly precondition: PreconditionOf
 }
 
-export interface RootKind<N extends string> extends Part<D.Root> {
+/**
+ * A den attribute type as a request relation's attribute: a field type is itself; a values union is stored as its text,
+ * its literals its own values.
+ */
+export type FieldOf<F extends FlowTypeOf> =
+	F extends FieldType<Ty> ? F : FieldType<TyOf<F>> & Omit<F, "values">
+
+const fieldOf = (t: FlowTypeOf): FieldType<Ty> =>
+	"values" in t ? { ...t, type: () => anyText, refusals: [] } : t
+
+/** A request's key: the text its caller names the request by. */
+type RequestKey = { readonly key: typeof g.str.any }
+
+/** A request sequence row's place: its position, and the position before it. */
+type SequencePlace = { readonly position: typeof g.natural; readonly prior: typeof g.natural }
+
+type FlatNames<I extends Specs> = {
+	[A in keyof I & string]: I[A] extends Flat<FlowTypeOf> ? A : never
+}[keyof I & string]
+
+type SequenceNames<I extends Specs> = {
+	[A in keyof I & string]: I[A] extends SequenceOf<FlowTypeOf> | SequenceOfTuples<Attributes>
+		? A
+		: never
+}[keyof I & string]
+
+/** Each flat attribute of a payload, at its declared type. */
+type FlatFields<I extends Specs> = {
+	readonly [A in FlatNames<I>]: I[A] extends Flat<infer F extends FlowTypeOf> ? FieldOf<F> : never
+}
+
+/** A sequence's element as a row's attributes: a value sequence's `value`, a tuple sequence's attributes. */
+type ElementFields<S> =
+	S extends SequenceOf<infer F extends FlowTypeOf>
+		? { readonly value: FieldOf<F> }
+		: S extends SequenceOfTuples<infer A extends Attributes>
+			? { readonly [X in keyof A & string]: FieldOf<A[X]> }
+			: never
+
+/** The heading a request row is written in, beside what den computes of it (its root, its kind). */
+export type RequestHeading<I extends Specs, K extends Given | Attributes> = K extends Given
+	? RequestKey & FlatFields<I>
+	: K extends Attributes
+		? { readonly [X in keyof K & string]: FieldOf<K[X]> }
+		: never
+
+/** The heading a request sequence row is written in: its request's key, its place, then its element. */
+export type SequenceHeading<S> = RequestKey & SequencePlace & ElementFields<S>
+
+/**
+ * A request relation: what an update program inserts a root's requests into (`u.insert(Root.requests, p.rows)`), and
+ * what a rule reads them from, its heading the request row. den declares it, never a layer: it is no member, so no
+ * layer lists it, no policy or principal reads it and nothing resolves it to a layer's name; a change lowers it to its
+ * target and an atom to its source, each naming its root.
+ */
+export type Requests<H extends Heading> = Target<never, H, "insertOnly">
+
+/** Each sequence attribute of a given root's input, by name, its request sequence relation; a derived root's none. */
+export type RequestsOf<I extends Specs, K extends Given | Attributes> = K extends Given
+	? { readonly [X in SequenceNames<I>]: Requests<SequenceHeading<I[X]>> }
+	: Readonly<Record<never, never>>
+
+/** The one builder of a request relation: its heading, and the target it is written and read as. */
+const requestRelation = <H extends Heading>(
+	what: string,
+	heading: H,
+	target: Extract<D.Change["target"], { readonly kind: "request" | "requestSequence" }>
+): Requests<H> => ({
+	name: what,
+	heading,
+	mode: "insertOnly",
+	relations: [],
+	reads: [],
+	origins: [],
+	refusals: [],
+	source: () => ({ ...target }),
+	target: () => ({ ...target })
+})
+
+type Entries = ReadonlyArray<readonly [string, FieldType<Ty>]>
+
+const requestKey: Entries = [["key", g.str.any]]
+const sequencePlace: Entries = [
+	["position", g.natural],
+	["prior", g.natural]
+]
+
+/** A root's request relation, from its input's flat attributes (a given root's) or its derived key's. */
+const requestsOfRoot = <I extends Specs, K extends Given | Attributes>(
+	root: string,
+	input: I,
+	key: Entry<K>["key"]
+): Requests<RequestHeading<I, K>> =>
+	requestRelation(
+		`root ${root}'s requests`,
+		recordOf<RequestHeading<I, K>>(
+			key.kind === "given"
+				? [
+						...Object.entries(input).flatMap(([a, s]): Entries =>
+							s.kind === "flat" ? [[a, fieldOf(s.declared)]] : []
+						),
+						...requestKey
+					]
+				: Object.entries(key.attributes).map(([a, t]) => [a, fieldOf(t)])
+		),
+		{ kind: "request", root }
+	)
+
+/** A given root's request sequence relations, one per sequence attribute of its input; a derived root's none. */
+const requestSequencesOf = <I extends Specs, K extends Given | Attributes>(
+	root: string,
+	input: I,
+	key: Entry<K>["key"]
+): RequestsOf<I, K> =>
+	recordOf<RequestsOf<I, K>>(
+		key.kind === "given"
+			? Object.entries(input).flatMap(([field, s]) =>
+					s.kind === "sequence" || s.kind === "tuples"
+						? [
+								[
+									field,
+									requestRelation(
+										`root ${root}'s requests of ${field}`,
+										recordOf<Heading>([...requestKey, ...sequencePlace, ...elementOf(s)]),
+										{ kind: "requestSequence", root, field }
+									)
+								] as const
+							]
+						: []
+				)
+			: []
+	)
+
+/** A sequence's element as a request sequence row's attributes. */
+const elementOf = (s: SequenceOf<FlowTypeOf> | SequenceOfTuples<Attributes>): Entries =>
+	s.kind === "sequence"
+		? [["value", fieldOf(s.declared)]]
+		: Object.entries(s.attributes).map(([a, t]) => [a, fieldOf(t)])
+
+export interface RootKind<
+	N extends string,
+	I extends Specs,
+	K extends Given | Attributes
+> extends Part<D.Root> {
 	readonly name: N
 	/**
 	 * Its request, which a principal lists among its updates to call den's generated request program of the one flow
 	 * declaring this root: the root itself, resolved to that flow by the checked schema.
 	 */
-	readonly request: RequestOf & { readonly root: RootKind<N> }
+	readonly request: RequestOf & { readonly root: RootKind<N, I, K> }
+	/** Its request relation, which an app's own update program inserts its requests into. */
+	readonly requests: Requests<RequestHeading<I, K>>
+	/** Each sequence attribute of its input, by name, its request sequence relation (a given root's alone). */
+	readonly requestsOf: RequestsOf<I, K>
 }
 
 export const root = <
@@ -1169,7 +1326,7 @@ export const root = <
 >(
 	name: N,
 	r: RootDeclaration<I, K, O>
-): RootKind<N> => {
+): RootKind<N, I, K> => {
 	const span = here()
 	const start = startOf(r.input, r.start, span, `root ${name}'s start`)
 	const finish = finishOf(r.finish)
@@ -1184,14 +1341,16 @@ export const root = <
 					own
 				)
 	const exclusive = r.exclusive(keyHandles as KeyOf<K, I>)
-	const self: RootKind<N> = {
+	const self: RootKind<N, I, K> = {
 		name,
 		request: {
 			request: true,
-			get root(): RootKind<N> {
+			get root(): RootKind<N, I, K> {
 				return self
 			}
 		},
+		requests: requestsOfRoot<I, K>(name, r.input.attributes, r.entry.key),
+		requestsOf: requestSequencesOf<I, K>(name, r.input.attributes, r.entry.key),
 		...part(
 			[
 				...r.entry.source.refusals,

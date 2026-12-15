@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 39
+export const descVersion = 40
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -570,6 +570,12 @@ export interface Binding {
  *
  * `sumArm`: One arm of a sum cell read as rows: the arm's fields, one row where `cell` (a term over the atoms before it) is in
  * the arm `tag`, none where it is in another.
+ *
+ * `request`: A den root's request relation, by the root itself: den's expansion resolves it, in the reader's layer, to the
+ * relation of the one flow declaring the root.
+ *
+ * `requestSequence`: A den root's request sequence relation of its input sequence field `field`, by the root itself (den's expansion
+ * resolves it).
  */
 export type Source =
 	| { readonly kind: "relation"; readonly name: string }
@@ -586,6 +592,8 @@ export type Source =
 	| BuiltinSource
 	| { readonly kind: "added"; readonly relation: string }
 	| { readonly kind: "sumArm"; readonly cell: Expr; readonly tag: string }
+	| { readonly kind: "request"; readonly root: string }
+	| { readonly kind: "requestSequence"; readonly field: string; readonly root: string }
 
 /** A named argument of a call, or an attribute of a made value. A set, by name. */
 export interface Argument {
@@ -1494,7 +1502,7 @@ export interface Stratum {
 export interface Change {
 	readonly branches: NonEmpty<Branch>
 	readonly op: ChangeOp
-	readonly relation: string
+	readonly target: ChangeTarget
 }
 
 /**
@@ -1514,6 +1522,15 @@ export type Tuples =
 
 export const changeOps = ["insert", "put", "update", "delete"] as const
 export type ChangeOp = (typeof changeOps)[number]
+
+/**
+ * What a change writes: a relation, or a den root's request relation or one of its request sequences, each by the root
+ * itself (den's expansion resolves it to the relation).
+ */
+export type ChangeTarget =
+	| { readonly kind: "relation"; readonly name: string }
+	| { readonly kind: "request"; readonly root: string }
+	| { readonly kind: "requestSequence"; readonly field: string; readonly root: string }
 
 /**
  * A let: a relation, named, evaluated once at its stratum's start (after every earlier stratum's changes), which the

@@ -200,9 +200,13 @@ everyCol : (s : CheckedSchema) -> Decl (envOf s) KRelation -> List Col
 everyCol s d = map fst (numbered (attributes (heading (envOf s) d)))
 
 changeEffects : (s : CheckedSchema) -> NameTable (envOf s) -> ChangeDesc -> List (QualName, List WriteEffect)
-changeEffects s nt ch = case lookupName nt KRelation ch.relation.text of
-  Found d => [(declName (envOf s) d, effectsOf (everyCol s d) ch.op)]
-  Missing => []
+changeEffects s nt ch = case ch.target of
+  TargetRelation rel => case lookupName nt KRelation rel.text of
+    Found d => [(declName (envOf s) d, effectsOf (everyCol s d) ch.op)]
+    Missing => []
+  -- den's expansion resolves every request target to its relation before the schema is checked
+  TargetRequest _ => []
+  TargetRequestSequence _ _ => []
   where
     updates : List Col -> List WriteEffect
     updates [] = []

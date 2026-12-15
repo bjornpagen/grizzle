@@ -40,11 +40,19 @@ export const theModulePathsRequestMatchesTheQtiProject = property.exhaust(
 				unorderedEqual(
 					Arr.map(
 						Arr.flatMap(load.strata, (s) => s.changes),
-						({ op, relation, branches }) => ({ op, relation, tuples: branches[0].tuples })
+						({ op, target, branches }) => ({ op, target, tuples: branches[0].tuples })
 					),
 					[
-						{ op: "insert", relation: "MediaFile", tuples: { kind: "param", name: "mediaFiles" } },
-						{ op: "insert", relation: "ModulePath", tuples: { kind: "param", name: "modulePaths" } }
+						{
+							op: "insert",
+							target: { kind: "relation", name: "MediaFile" },
+							tuples: { kind: "param", name: "mediaFiles" }
+						},
+						{
+							op: "insert",
+							target: { kind: "relation", name: "ModulePath" },
+							tuples: { kind: "param", name: "modulePaths" }
+						}
 					]
 				)
 				const reader = named(schema.principals, "reader")

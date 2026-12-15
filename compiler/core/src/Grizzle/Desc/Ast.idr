@@ -584,6 +584,10 @@ mutual
     ||| One arm of a sum cell read as rows: the arm's fields, one row where `cell` (a term over the atoms before it) is in
     ||| the arm `tag`, none where it is in another (v1's Variant.arm).
     SourceSumArm : (cell : ExprDesc) -> (tag : Name) -> SourceDesc
+    ||| A den root's request relation, by the root itself (den's expansion resolves it to the relation).
+    SourceRequest : (root : Name) -> SourceDesc
+    ||| A den root's request sequence relation of its input sequence field `field` (den's expansion resolves it).
+    SourceRequestSequence : (root : Name) -> (field : Name) -> SourceDesc
 
   ||| A set-returning builtin's call. Each heading is its PostgreSQL function's row type: a place `at` int8 (WITH
   ||| ORDINALITY's bigint less 1, generate_series(int8, int8)'s element), a piece of text text.
@@ -1105,20 +1109,29 @@ record BranchDesc where
   ||| A set.
   guards : List ExprDesc
 
-||| One change of a stratum: one statement of `op` on `relation` over the union of its branches' tuples, each branch
+||| What a change writes: a relation, or a den root's request (its request relation) or one of its request sequences,
+||| each named by the root itself; den's expansion resolves every request target to its relation, so the engine
+||| reads only TargetRelation.
+public export
+data ChangeTarget : Type where
+  TargetRelation : (name : Name) -> ChangeTarget
+  TargetRequest : (root : Name) -> ChangeTarget
+  TargetRequestSequence : (root : Name) -> (field : Name) -> ChangeTarget
+
+||| One change of a stratum: one statement of `op` on `target` over the union of its branches' tuples, each branch
 ||| guarded by its own guards.
 public export
 record ChangeDesc where
   constructor MkChange
   op : ChangeOp
-  relation : Name
+  target : ChangeTarget
   ||| A set.
   branches : NonEmpty BranchDesc
 
-||| A change of one branch.
+||| A change of one branch of a relation.
 public export
 oneBranch : ChangeOp -> Name -> TuplesDesc -> List ExprDesc -> ChangeDesc
-oneBranch o r t gs = MkChange o r (MkNonEmpty (MkBranchDesc t gs) [])
+oneBranch o r t gs = MkChange o (TargetRelation r) (MkNonEmpty (MkBranchDesc t gs) [])
 
 ||| A let: a relation, named, evaluated once at its stratum's start, read by name after it.
 public export
@@ -1995,7 +2008,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 39
+formatVersion = 40
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

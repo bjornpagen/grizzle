@@ -1068,14 +1068,32 @@ sourceSumArmCell : {c : ExprDesc} -> {t : Name} -> At (SourceSumArm c t) -> At c
 sourceSumArmCell = shapeStep (knotShape KSource)
   (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [c, t])
   (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
-   ArmThere $ ArmThere $ ArmLast MHere)
+   ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 sourceSumArmTag : {c : ExprDesc} -> {t : Name} -> At (SourceSumArm c t) -> At t
 sourceSumArmTag = shapeStep (knotShape KSource)
   (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [c, t])
   (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
-   ArmThere $ ArmThere $ ArmLast $ MThere $ MKind MHere)
+   ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
+
+export
+sourceRequestRoot : {r : Name} -> At (SourceRequest r) -> At r
+sourceRequestRoot = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind MHere)
+
+export
+sourceRequestSequenceField : {r : Name} -> {f : Name} -> At (SourceRequestSequence r f) -> At f
+sourceRequestSequenceField = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [f, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast MHere)
+
+export
+sourceRequestSequenceRoot : {r : Name} -> {f : Name} -> At (SourceRequestSequence r f) -> At r
+sourceRequestSequenceRoot = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [f, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
 sourceLetName : {n : Name} -> At (SourceLet n) -> At n
@@ -2246,8 +2264,24 @@ changeOpAt : {c : ChangeDesc} -> At c -> At c.op
 changeOpAt {c = MkChange o r b} = shapeStep changeObj.shape (Here [b, o, r]) (InRecord (MThere MHere))
 
 export
-changeRelation : {c : ChangeDesc} -> At c -> At c.relation
-changeRelation {c = MkChange o r b} = shapeStep changeObj.shape (Here [b, o, r]) (InRecord (MThere (MThere MHere)))
+changeTarget : {c : ChangeDesc} -> At c -> At c.target
+changeTarget {c = MkChange o r b} = shapeStep changeObj.shape (Here [b, o, r]) (InRecord (MThere (MThere MHere)))
+
+export
+targetRelationName : {n : Name} -> At (TargetRelation n) -> At n
+targetRelationName = shapeStep (Sum changeTargetArms) (Here [n]) (InArm (ArmHere (MKind MHere)))
+
+export
+targetRequestRoot : {r : Name} -> At (TargetRequest r) -> At r
+targetRequestRoot = shapeStep (Sum changeTargetArms) (There (Here [r])) (InArm (ArmThere (ArmHere (MKind MHere))))
+
+export
+targetRequestSequenceField : {r, f : Name} -> At (TargetRequestSequence r f) -> At f
+targetRequestSequenceField = shapeStep (Sum changeTargetArms) (There (There (Here [f, r]))) (InArm (ArmThere (ArmThere (ArmLast MHere))))
+
+export
+targetRequestSequenceRoot : {r, f : Name} -> At (TargetRequestSequence r f) -> At r
+targetRequestSequenceRoot = shapeStep (Sum changeTargetArms) (There (There (Here [f, r]))) (InArm (ArmThere (ArmThere (ArmLast (MThere (MKind MHere))))))
 
 export
 readBackBody : {r : ReadBackDesc} -> At r -> At r.body

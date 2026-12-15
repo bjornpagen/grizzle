@@ -1442,8 +1442,11 @@ data RefusalKind : Type where
   -- GZ08xx: endpoints and flows
   ||| A den flow refused.
   FlowRefused : (flow : Name) -> (refusal : FlowRefusal) -> RefusalKind
-  ||| A principal requesting a root kind no flow of its layer declares: its `requests` entry names no root.
-  RequestOfNoRoot : (principal : Name) -> (root : Name) -> RefusalKind
+  ||| A declaration naming a root kind's request (a principal's `requests` entry, an atom's request source, a change's
+  ||| request target) that no flow of its layer declares.
+  RequestOfNoRoot : (holder : Name) -> (root : Name) -> RefusalKind
+  ||| A declaration naming a root's request sequence of `field`, which is no sequence field of the root's given input.
+  RequestSequenceOfNoField : (holder : Name) -> (root : Name) -> (field : Name) -> RefusalKind
   ||| A principal's policy or scope rule over a relation that cannot stand as declared.
   PolicyRefused : (principal : DeclPath) -> (relation : QualName) -> (fault : PolicyFault) -> RefusalKind
   ||| A principal's release of a relation that cannot be granted as declared.
@@ -1649,6 +1652,7 @@ data RefusalTag : Type where
   TagSqlToolRefused : RefusalTag
   TagFlowRefused : RefusalTag
   TagRequestOfNoRoot : RefusalTag
+  TagRequestSequenceOfNoField : RefusalTag
   TagReleaseRefused : RefusalTag
   TagPolicyRefused : RefusalTag
   TagPsqlReadClaimBound : RefusalTag
@@ -1792,6 +1796,7 @@ tagCode TagMcpRefused = MkBelow32 806 Refl
 tagCode TagSqlToolRefused = MkBelow32 805 Refl
 tagCode TagFlowRefused = MkBelow32 810 Refl
 tagCode TagRequestOfNoRoot = MkBelow32 811 Refl
+tagCode TagRequestSequenceOfNoField = MkBelow32 812 Refl
 tagCode TagReleaseRefused = MkBelow32 714 Refl
 tagCode TagPsqlReadClaimBound = MkBelow32 715 Refl
 tagCode TagClaimArmRefused = MkBelow32 716 Refl
@@ -1949,6 +1954,7 @@ codeOwner 805 = OwnedBy TagSqlToolRefused
 codeOwner 806 = OwnedBy TagMcpRefused
 codeOwner 810 = OwnedBy TagFlowRefused
 codeOwner 811 = OwnedBy TagRequestOfNoRoot
+codeOwner 812 = OwnedBy TagRequestSequenceOfNoField
 codeOwner 1001 = OwnedBy TagDropNotAuthorized
 codeOwner 1003 = OwnedBy TagDropUnused
 codeOwner 1004 = OwnedBy TagFillUnused
@@ -2086,6 +2092,7 @@ codesDistinct TagMcpRefused = Refl
 codesDistinct TagSqlToolRefused = Refl
 codesDistinct TagFlowRefused = Refl
 codesDistinct TagRequestOfNoRoot = Refl
+codesDistinct TagRequestSequenceOfNoField = Refl
 codesDistinct TagReleaseRefused = Refl
 codesDistinct TagPsqlReadClaimBound = Refl
 codesDistinct TagClaimArmRefused = Refl
@@ -2234,6 +2241,7 @@ outsideCliBand TagMcpRefused = Refl
 outsideCliBand TagSqlToolRefused = Refl
 outsideCliBand TagFlowRefused = Refl
 outsideCliBand TagRequestOfNoRoot = Refl
+outsideCliBand TagRequestSequenceOfNoField = Refl
 outsideCliBand TagReleaseRefused = Refl
 outsideCliBand TagPsqlReadClaimBound = Refl
 outsideCliBand TagClaimArmRefused = Refl
@@ -2380,6 +2388,7 @@ refusalTag (McpRefused _ _) = TagMcpRefused
 refusalTag (SqlToolRefused _ _ _) = TagSqlToolRefused
 refusalTag (FlowRefused _ _) = TagFlowRefused
 refusalTag (RequestOfNoRoot _ _) = TagRequestOfNoRoot
+refusalTag (RequestSequenceOfNoField _ _ _) = TagRequestSequenceOfNoField
 refusalTag (ReleaseRefused _ _ _) = TagReleaseRefused
 refusalTag (PsqlReadClaimBound _ _ _ _) = TagPsqlReadClaimBound
 refusalTag (ClaimArmRefused _ _) = TagClaimArmRefused

@@ -1256,8 +1256,11 @@ refusalDoc (ReleaseRefused p r (GatedUnderPsql cs)) =
     gatedBy [] = " under a gate"
     gatedBy (c :: cs') = " under a gate reading the claims " <+> foldl (\d, q => d <+> ", " <+> qual q) (qual c) cs'
 refusalDoc (FlowRefused flow r) = "the flow " <+> quoted flow.text <+> ": " <+> flowDoc r
-refusalDoc (RequestOfNoRoot p r) =
-  "the principal " <+> quoted p.text <+> " requests the root " <+> quoted r.text <+> ", which no flow of its layer declares"
+refusalDoc (RequestOfNoRoot h r) =
+  quoted h.text <+> " names the root " <+> quoted r.text <+> "'s request, which no flow of its layer declares"
+refusalDoc (RequestSequenceOfNoField h r fld) =
+  quoted h.text <+> " names the request sequence " <+> quoted fld.text <+> " of the root " <+> quoted r.text
+    <+> ", which is no sequence field of its given input"
 refusalDoc (DropNotAuthorized (MkTarget (RelTarget r))) =
   "the next snapshot loses " <+> qual r <+> "; name it with --drop to drop it"
 refusalDoc (DropNotAuthorized (MkTarget (AttrTarget r a))) =

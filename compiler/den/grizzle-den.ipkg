@@ -25,6 +25,7 @@ modules = Den.Flow
         , Den.Lower.Forms
         , Den.Lower.Admit
         , Den.Lower.Endings
+        , Den.Lower.Requests
         , Den.Lower.Standing
         , Den.Lower.Manifest
         , Den.Lower.Programs

@@ -54,6 +54,7 @@ data Outer
   | OFn
   | OTuples
   | OBranch
+  | OChangeTarget
   | OChange
   | OLet
   | OStratum
@@ -157,6 +158,7 @@ OuterTy OFnReturns = FnReturnsDesc
 OuterTy OFn = FnDesc
 OuterTy OTuples = TuplesDesc
 OuterTy OBranch = BranchDesc
+OuterTy OChangeTarget = ChangeTarget
 OuterTy OChange = ChangeDesc
 OuterTy OLet = LetDesc
 OuterTy OStratum = StratumDesc
@@ -260,6 +262,7 @@ OuterArms OFnReturns = [[TypeDesc], [NonEmpty AttributeDesc, PositiveInt]]
 OuterArms OFn = fnObj.arms
 OuterArms OTuples = [[Name], [Name], [RelationExprDesc]]
 OuterArms OBranch = branchObj.arms
+OuterArms OChangeTarget = ChangeTargetArms
 OuterArms OChange = changeObj.arms
 OuterArms OLet = letObj.arms
 OuterArms OStratum = stratumObj.arms
@@ -363,6 +366,7 @@ outerShape OFnReturns = Sum returnsArms
 outerShape OFn = fnObj.shape
 outerShape OTuples = Sum tuplesArms
 outerShape OBranch = branchObj.shape
+outerShape OChangeTarget = Sum changeTargetArms
 outerShape OChange = changeObj.shape
 outerShape OLet = letObj.shape
 outerShape OStratum = stratumObj.shape
@@ -586,6 +590,9 @@ knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))) FZ = \[t]
 knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))) FZ = \[r] => sourceAddedRelation {r}
 knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) FZ = \[c, t] => sourceSumArmCell {c} {t}
 knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) (FS FZ) = \[c, t] => sourceSumArmTag {c} {t}
+knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))))) FZ = \[r] => sourceRequestRoot {r}
+knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))) FZ = \[f, r] => sourceRequestSequenceField {r} {f}
+knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))) (FS FZ) = \[f, r] => sourceRequestSequenceRoot {r} {f}
 knotSteps KSpawn FZ FZ = \[i, t] => spawnOneInput {i} {t}
 knotSteps KSpawn FZ (FS FZ) = \[i, t] => spawnOneTarget {i} {t}
 knotSteps KSpawn (FS FZ) FZ = \[i, o, s, t] => spawnEachInput {i} {o} {s} {t}
@@ -759,7 +766,11 @@ outerSteps OBranch FZ FZ = \[g, t] => branchGuards {b = MkBranchDesc t g}
 outerSteps OBranch FZ (FS FZ) = \[g, t] => branchTuples {b = MkBranchDesc t g}
 outerSteps OChange FZ FZ = \[b, o, r] => changeBranches {c = MkChange o r b}
 outerSteps OChange FZ (FS FZ) = \[b, o, r] => changeOpAt {c = MkChange o r b}
-outerSteps OChange FZ (FS (FS FZ)) = \[b, o, r] => changeRelation {c = MkChange o r b}
+outerSteps OChange FZ (FS (FS FZ)) = \[b, o, r] => changeTarget {c = MkChange o r b}
+outerSteps OChangeTarget FZ FZ = \[n] => targetRelationName {n}
+outerSteps OChangeTarget (FS FZ) FZ = \[r] => targetRequestRoot {r}
+outerSteps OChangeTarget (FS (FS FZ)) FZ = \[f, r] => targetRequestSequenceField {r} {f}
+outerSteps OChangeTarget (FS (FS FZ)) (FS FZ) = \[f, r] => targetRequestSequenceRoot {r} {f}
 outerSteps OLet FZ FZ = \[b, n] => letBody {l = MkLetDesc n b}
 outerSteps OLet FZ (FS FZ) = \[b, n] => letName {l = MkLetDesc n b}
 outerSteps OStratum FZ FZ = \[c, l] => stratumChanges {s = MkStratumDesc l c}
@@ -1103,7 +1114,8 @@ outerReach OFnReturns = (((), ()), ((), ((), ())))
 outerReach OFn = ((), ((), ((), ((), ((OFnReturns ** Refl), ((), ()))))))
 outerReach OTuples = (((), ()), (((), ()), ((), ())))
 outerReach OBranch = ((), ((OTuples ** Refl), ()))
-outerReach OChange = ((OBranch ** Refl), ((), ((), ())))
+outerReach OChangeTarget = (((), ()), (((), ()), ((), ((), ()))))
+outerReach OChange = ((OBranch ** Refl), ((), ((OChangeTarget ** Refl), ())))
 outerReach OLet = ((), ((), ()))
 outerReach OStratum = ((OChange ** Refl), ((OLet ** Refl), ()))
 outerReach OReadBack = ((), ((), ()))
