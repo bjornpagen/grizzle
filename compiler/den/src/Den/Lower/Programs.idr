@@ -644,9 +644,16 @@ kindRetry s (TaskKindIx i) = (taskAt s i).retry
 kindRetry s (GroupFinishIx i) = (groupAt s i).finish.retry
 kindRetry s (RootFinishIx i) = (rootAt s i).finish.retry
 
-||| A flow's retries, by its kinds' `retry`.
-retriesOf : Flow -> Retries
-retriesOf f = case filter (onceKind . snd) ks of
+kindWaits : (s : FlowSigs) -> KindIx s -> Again
+kindWaits s (TaskKindIx i) = (taskAt s i).waits
+kindWaits s (GroupFinishIx i) = (groupAt s i).finish.waits
+kindWaits s (RootFinishIx i) = (rootAt s i).finish.waits
+
+||| A flow's retries, by its kinds' `retry` (what a spent or lapsed end, an attempt's failure, does), or its waits, by
+||| their `waits` (what an end the attempt asked for itself, transient, later or fenced, does): every kind goes again,
+||| or the once kinds' such end fails the task.
+againOf : ((s : FlowSigs) -> KindIx s -> Again) -> Flow -> Retries
+againOf again f = case filter (onceKind . snd) ks of
     [] => EveryKindRetries
     ((o, _) :: os) => SomeOnce (MkNonEmpty o (map fst os)) (map fst (filter (not . onceKind . snd) ks))
   where
@@ -654,7 +661,15 @@ retriesOf f = case filter (onceKind . snd) ks of
     onceKind Once = True
     onceKind UntilSettled = False
     ks : List (Name, Again)
-    ks = map (\k => (kindName f.sigs k, kindRetry f.sigs k)) (kinds f.sigs)
+    ks = map (\k => (kindName f.sigs k, again f.sigs k)) (kinds f.sigs)
+
+||| A flow's retries: its spent and lapsed ends' (kindRetry).
+retriesOf : Flow -> Retries
+retriesOf = againOf kindRetry
+
+||| A flow's waits: its asked ends' (kindWaits).
+waitsOf : Flow -> Retries
+waitsOf = againOf kindWaits
 
 ||| A requeueing end's changes over the claim `e` names under `lease`: AttemptEnd(how) and the Requeue rows
 ||| `requeues` gives for the kinds it requeues; for the once kinds AttemptEnd and Result failed; the lease's end and the
@@ -677,10 +692,12 @@ retryEnds ns b (SomeOnce os rest) e lease how requeues =
       MkNonEmpty (insert ns RAttemptEnd (MkNonEmpty (endRule ns e lease how again) [onceEnd]))
         (insert ns RRequeue (requeues again) :: common)
 
-||| A requeueing end's expected conflicts: its end's (RequeueOfEnd), and a once kind's result's (ResultOfEnd).
+||| A requeueing end's expected conflicts: its end's (RequeueOfEnd) where a kind goes again, and a once kind's result's
+||| (ResultOfEnd); an end every kind of which goes once writes no Requeue, so it expects no RequeueOfEnd.
 retryExpected : FlowNames -> Retries -> List ExpectedDesc
 retryExpected ns EveryKindRetries = [expected ns CRequeueOfEnd]
-retryExpected ns (SomeOnce _ _) = [expected ns CRequeueOfEnd, expected ns CResultOfEnd]
+retryExpected ns (SomeOnce _ []) = [expected ns CResultOfEnd]
+retryExpected ns (SomeOnce _ (_ :: _)) = [expected ns CRequeueOfEnd, expected ns CResultOfEnd]
 
 ||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names (a once
 ||| kind's end fails it instead, retryEnds).
@@ -804,11 +821,13 @@ pausePrograms ns =
            -> (List AtomDesc, List ExprDesc, ExprDesc) -> RuleOf (Fixed rel)
     opening rel (as, gs, turn) = into rel as gs (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn turn])
 
-attemptPrograms : DenModule f -> Awaiting -> Bounding -> Retries -> NonEmpty (DenProgram, UpdateProgramDesc)
-attemptPrograms m awaiting bounding retries =
+||| The attempt programs: a spent or lapsed end goes again by the kinds' retries, an end the attempt asked for itself
+||| (RequeueAttempt) by their waits.
+attemptPrograms : DenModule f -> Awaiting -> Bounding -> (retries : Retries) -> (waits : Retries) -> NonEmpty (DenProgram, UpdateProgramDesc)
+attemptPrograms m awaiting bounding retries waits =
   let ns = moduleNames m in
   MkNonEmpty (PClaim, claimProgram ns awaiting bounding)
-    ([ (PSpend, spendProgram ns bounding retries), (PRequeue, requeueProgram ns bounding retries), (PLapse, lapseProgram ns bounding retries) ] ++ pausePrograms ns)
+    ([ (PSpend, spendProgram ns bounding retries), (PRequeue, requeueProgram ns bounding waits), (PLapse, lapseProgram ns bounding retries) ] ++ pausePrograms ns)
 
 -- Expansion ---------------------------------------------------------------------------------------------------------
 
@@ -944,7 +963,7 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
   let inputList = inputsList inputs
       outputList = outputsList outputs
       relations = moduleRelations m ++ awaitingDecls ns f inputs ++ map (.relation) rs ++ (case rs of { [] => []; _ => [unadmittedRelation ns] }) ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
-      programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f) (retriesOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
+      programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f) (retriesOf f) (waitsOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ standingEnumerations ns ++ vs.enumerations ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
   both (readsOf at f appQueries appSnapshots inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (gatherAll (expiredQuery at ns f) (kinds f.sigs)))

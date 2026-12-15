@@ -20,7 +20,8 @@ data Form : Type where
   ||| A kind retried once (Programs' retryEnds fails it at its first requeueing end) that fails with a value, or
   ||| finishes an exclusive root: its once end would owe a typed failure, or a seat's release.
   RetryOnce : (kind : Name) -> Form
-  ||| A kind waiting once.
+  ||| A kind waiting once (Programs' waitsOf fails it at its first asked requeue) that fails with a value, or finishes
+  ||| an exclusive root: its once end would owe a typed failure, or a seat's release.
   WaitsOnce : (kind : Name) -> Form
   ||| A root admitted only when named flows are idle.
   IdleRoot : (root : Name) -> Form
@@ -32,30 +33,27 @@ refusalOf (RetryOnce k) = DenRetryOnce k
 refusalOf (WaitsOnce k) = DenWaitsOnce k
 refusalOf (IdleRoot r) = DenIdleAtAdmission r
 
-againForms : (() -> Form) -> Again -> List Form
-againForms _ UntilSettled = []
-againForms once Once = [once ()]
-
 ||| Whether a kind finishes an exclusive root: its once end would owe the root's seat a release.
 data Seating = NotSeated | SeatedFinish
 
-||| A kind retried once is lowered (Programs' retryEnds) unless it fails with a value or finishes an exclusive root.
-onceForms : Name -> Failure -> Seating -> Again -> List Form
-onceForms _ _ _ UntilSettled = []
-onceForms k (FailsWith _) _ Once = [RetryOnce k]
-onceForms k NeverFails SeatedFinish Once = [RetryOnce k]
-onceForms _ NeverFails NotSeated Once = []
+||| A kind retried or waiting once is lowered (Programs' retryEnds, over retriesOf or waitsOf) unless it fails with a
+||| value or finishes an exclusive root; `form` names which of the two it is.
+onceForms : (Name -> Form) -> Name -> Failure -> Seating -> Again -> List Form
+onceForms _ _ _ _ UntilSettled = []
+onceForms form k (FailsWith _) _ Once = [form k]
+onceForms form k NeverFails SeatedFinish Once = [form k]
+onceForms _ _ NeverFails NotSeated Once = []
 
 ||| A task kind's forms. Lowered: input (Payload), output and failure (Payload, Programs' ends), retry, reads and their rows
 ||| (Reads), awaits (Programs' <P>Awaiting), founded (Payload's inclusion constraints), uses (Schema's pausing and resource holds), due (Spawn), commit (Programs' commitProgram).
 taskForms : TaskKind -> List Form
 taskForms (MkTaskKind n input0 output0 failure reads0 awaits0 founded0 uses retry waits due0 commit0) =
-  onceForms n failure NotSeated retry ++ againForms (const (WaitsOnce n)) waits
+  onceForms RetryOnce n failure NotSeated retry ++ onceForms WaitsOnce n failure NotSeated waits
 
 ||| A finish's forms (`seat`: whether it finishes an exclusive root). Lowered: output and failure, uses, commit, retry.
 finishForms : Seating -> Finish -> List Form
 finishForms seat (MkFinishKind k output0 failure uses retry waits commit0) =
-  onceForms k failure seat retry ++ againForms (const (WaitsOnce k)) waits
+  onceForms RetryOnce k failure seat retry ++ onceForms WaitsOnce k failure seat waits
 
 ||| A group kind's forms. Lowered: input (Payload); its finish's own.
 groupForms : GroupKind -> List Form

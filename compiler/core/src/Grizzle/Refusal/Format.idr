@@ -891,7 +891,7 @@ unimplementedDoc (DenIdleAtAdmission r) =
 unimplementedDoc (DenRetryOnce k) =
   "den kind " <+> Quote (QName k.text) <+> "'s retry once while it fails with a value or finishes an exclusive root (its once end would owe a typed failure or a seat's release)"
 unimplementedDoc (DenWaitsOnce k) =
-  "den kind " <+> Quote (QName k.text) <+> "'s waits once"
+  "den kind " <+> Quote (QName k.text) <+> "'s waits once while it fails with a value or finishes an exclusive root (its once end would owe a typed failure or a seat's release)"
 unimplementedDoc (DenReadOfNonUnion t q) =
   "den task " <+> Quote (QName t.text) <+> "'s read of the query " <+> Quote (QName q.text) <+> ", whose body is no union of rules"
 unimplementedDoc (DenSnapshotParameterUnbound t n p) =

@@ -114,7 +114,8 @@ cases =
   , MkCase "fixtures/request-read-no-field.desc" "golden/request-read-no-field/"
   , MkCase "fixtures/request-read-no-root.desc" "golden/request-read-no-root/"
   , MkCase "fixtures/load-release.desc" "golden/load-release/"
-  , MkCase "fixtures/request-captured.desc" "golden/request-captured/" ]
+  , MkCase "fixtures/request-captured.desc" "golden/request-captured/"
+  , MkCase "fixtures/waits-once.desc" "golden/waits-once/" ]
 
 -- Control: a claim-cycle read, its name, parameters and body.
 keyedControl : KeyedRead
