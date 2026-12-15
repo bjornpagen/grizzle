@@ -3543,7 +3543,9 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
   let layer = layerOf p
       byStratum = indexed (neToList strata)
       changes = concatMap (\st => neToList st.changes) (neToList strata)
-      modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => False }) LoadWrite
+      -- a load stages its relation parameters' rows (Lower.LoadStage): one with none has nothing to stage
+      modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => any (\x => case x.type of { ParamRelation _ => True; _ => False }) params }) LoadWrite
+      irMode = case mode of { ModeCall => CallMode; ModeLoad => LoadMode }
       unread = concatMap (\(j, x) => case x.type of
                  ParamRelation _ => if any (\d => elem x.name (paramsRead d)) changes then []
                                     else [notYetAt (at ++ [AtKey "params", AtIndex j]) ParameterNoChangeReads]
@@ -3561,10 +3563,10 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
                   (gatesOf c nt env at gates)) (\(((built, backs), (ans, armWires)), gs) =>
       let strata' = map (\(MkNonEmpty x xs) => orderStratum order (MkNonEmpty (snd x) (map snd xs))) built
           ordered = concatMap stratumChanges strata'
-          w0 = MkWriteIR p at CallMode params'.specs strata' (map fst backs) gs scans' wr [] ans in
+          w0 = MkWriteIR p at irMode params'.specs strata' (map fst backs) gs scans' wr [] ans in
       andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads ++ concatMap (\a => exprSources a.body) arms)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
       closeWith (refusing (concatMap (\(k, b) => twice k (indexed (neToList b))) (indexed built)))
-        (Done (MkWriteIR p at CallMode params'.specs strata' (map fst backs) (gs ++ igs) scans' wr es ans
+        (Done (MkWriteIR p at irMode params'.specs strata' (map fst backs) (gs ++ igs) scans' wr es ans
                  ** MkWriteFacts params'.facts (map snd backs) armWires))))))
   where
     strataAt : Nat -> JsonPath
