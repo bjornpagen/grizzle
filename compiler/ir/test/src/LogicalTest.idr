@@ -551,6 +551,7 @@ builtinSig (BSplit a s) = "Bs" ++ es a ++ s.text
 builtinSig (BSplitLast a s) = "Bl" ++ es a ++ s.text
 builtinSig (BTokens a) = "Bt" ++ es a
 builtinSig (BSeries a b) = "Bn" ++ es a ++ es b
+builtinSig (BSumArm _ cell tag _) = "Ba" ++ es cell ++ tag
 
 atomSig : Atom {r = R} renv cenv h -> String
 atomSig (AtomRel ref) = "R" ++ (relRefName ref).name
