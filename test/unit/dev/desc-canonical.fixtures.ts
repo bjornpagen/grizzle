@@ -11,6 +11,7 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import {
 	embeddedDescriptions,
 	formatVersionOf,
+	isBareDescription,
 	isSearched,
 	searchedRoots
 } from "#scripts/dev/shared/desc-embeds.ts"
@@ -42,9 +43,10 @@ export const refusedFixtures: ReadonlyMap<string, string> = new Map([
 ])
 
 /**
- * Every file of the repository that embeds a description stating its own version, whatever its type (a .desc fixture,
- * a request fixture, an Idris test's escaped string), by its path from the repository's root, sorted: the finder every
- * Desc bump's crossing reads (scripts/dev/shared/desc-embeds.ts, by the description's format marker).
+ * Every file of the repository that embeds a description, stating its own version or written bare (isBareDescription,
+ * which the test refuses), whatever its type (a .desc fixture, a request fixture, an Idris test's escaped string), by
+ * its path from the repository's root, sorted: the finder every Desc bump's crossing reads
+ * (scripts/dev/shared/desc-embeds.ts, by the description's format marker).
  */
 export const embeddingItems: ReadonlyArray<string> = await Effect.flatMap(
 	Effect.forEach(searchedRoots, (root) =>
@@ -57,8 +59,9 @@ export const embeddingItems: ReadonlyArray<string> = await Effect.flatMap(
 	),
 	(roots) =>
 		Effect.filter(Arr.sort(Arr.flatten(roots), Str.Order), (file) =>
-			Effect.map(fileText(`${repoRoot}${file}`), (text) =>
-				Arr.isReadonlyArrayNonEmpty(embeddedDescriptions(text))
+			Effect.map(
+				fileText(`${repoRoot}${file}`),
+				(text) => Arr.isReadonlyArrayNonEmpty(embeddedDescriptions(text)) || isBareDescription(text)
 			)
 		)
 ).pipe(Effect.runPromise)

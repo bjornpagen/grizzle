@@ -1,7 +1,7 @@
 #!/bin/bash
 # The Idris API's acceptance: each counterpart schema (compiler/test/edsl/src/Counterpart) describes itself with the
 # text the TypeScript API writes for the same declarations, committed beside it (counterparts/<name>.desc.json, the
-# TypeScript writer's canonical text of the description, with no trailing newline).
+# TypeScript writer's canonical text of the description beside its format and version, with no trailing newline).
 #
 # Usage: IDRIS2_PACKAGE_PATH=<packages> compiler/test/edsl/counterparts.sh <idris2>
 #   IDRIS2_PACKAGE_PATH  where grizzle-core, grizzle-ir and grizzle-edsl are built (this directory's src is the one

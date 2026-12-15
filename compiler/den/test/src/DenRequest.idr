@@ -147,10 +147,11 @@ plainLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ re
     at (InDeclaration d) = "declaration " ++ declPathKey d
 
 ||| A case's golden files, or the internal error that fails it outright (never a golden). Den's expansion refused:
-||| `refusals.txt` alone. Expanded: the expanded description (`expanded.desc.json`, canonical), every node den inserted
-||| with the author's node it stands for (`origin.txt`), and the check's verdict, its refusals (`refusals.txt`, each at
-||| the author's node, with the inserted node it was raised at) or the declarations it admitted (`checked.txt`), and then
-||| the one lowering's verdict on them: its refusals (`lowering.txt`) or the installation's DDL (`installation.sql`).
+||| `refusals.txt` alone. Expanded: the expanded description (`expanded.desc.json`, canonical, beside its format and
+||| version), every node den inserted with the author's node it stands for (`origin.txt`), and the check's verdict, its
+||| refusals (`refusals.txt`, each at the author's node, with the inserted node it was raised at) or the declarations it
+||| admitted (`checked.txt`), and then the one lowering's verdict on them: its refusals (`lowering.txt`) or the
+||| installation's DDL (`installation.sql`).
 filesOf : (0 pg : Pg19Assumed) -> CompileInput -> Either String (List (String, String))
 filesOf pg i0 = case expandFlows i0.description of
   Refused rs => Right [("refusals.txt", unlines (map plainLine (neToList rs)))]
@@ -159,7 +160,7 @@ filesOf pg i0 = case expandFlows i0.description of
    ((n :: ns), _) => Left ("a claim-cycle read declares a scan (it must walk its relation by key): " ++ concat (intersperse ", " (map (.text) (n :: ns))))
    ([], (n :: ns)) => Left ("a den read aggregates a relation it does not bind by its group (a MAX, MIN or count over a whole relation): " ++ concat (intersperse ", " (map (\(r, a) => r.text ++ " reads " ++ a.text) (n :: ns))))
    ([], []) =>
-    let common = [ ("expanded.desc.json", encodeDesc e.description ++ "\n")
+    let common = [ ("expanded.desc.json", encodeVersionedDesc e.description ++ "\n")
                  , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin)))
                  , ("manifest.txt", unlines (concatMap manifestLines e.den)) ] in
     case (checkInstallation pg) Fresh (unspanned e.description i0.emit) of

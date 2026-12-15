@@ -11,7 +11,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { embeddedDescriptions } from "#scripts/dev/shared/desc-embeds.ts"
+import { embeddedDescriptions, isBareDescription } from "#scripts/dev/shared/desc-embeds.ts"
 import { fileText, joinPath } from "#test/support/files.ts"
 import { descFixtures, embeddingFiles } from "#test/unit/dev/desc-canonical.dictionary.ts"
 import { formatVersion, refusedFixtures } from "#test/unit/dev/desc-canonical.fixtures.ts"
@@ -76,6 +76,10 @@ export const everyEmbeddedDescStatesTheCurrentVersion = property.exhaust(embeddi
 		Effect.gen(function* () {
 			const checkout = yield* resources.checkout
 			const text = yield* fileText(joinPath(checkout, file))
+			assert.ok(
+				!isBareDescription(text),
+				`${file} holds a description stating no format version: write it beside its format and version (encodeVersionedDesc), so a Desc bump finds it`
+			)
 			const stale = Arr.filter(embeddedDescriptions(text), (e) => e.version !== formatVersion)
 			assert.ok(
 				stale.length === 0,

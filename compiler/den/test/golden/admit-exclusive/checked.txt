@@ -14,10 +14,10 @@ Jobs relation SweepsReadyAgain
 Jobs relation SweepsSpent
 Jobs relation SweepsSeat
 Jobs relation SweepsSeatRelease
-Jobs relation SweepsSeatTip
+Jobs relation SweepsSeatOpen
+Jobs relation SweepsSeatFreed
 Jobs relation SweepsPausing
 Jobs relation SweepsResumption
-Jobs relation SweepsPausingTip
 Jobs relation SweepsPaused
 Jobs relation SweepsKindUses
 Jobs relation SweepsPausedKind

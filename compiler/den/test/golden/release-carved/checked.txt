@@ -15,7 +15,6 @@ Jobs relation LoadStandardsReadyAgain
 Jobs relation LoadStandardsSpent
 Jobs relation LoadStandardsPausing
 Jobs relation LoadStandardsResumption
-Jobs relation LoadStandardsPausingTip
 Jobs relation LoadStandardsPaused
 Jobs relation LoadStandardsKindUses
 Jobs relation LoadStandardsPausedKind

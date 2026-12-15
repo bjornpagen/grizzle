@@ -56,6 +56,13 @@ export
 encodeDesc : SemanticDesc -> String
 encodeDesc d = printJson (encodeDescJson d)
 
+||| A description as a committed file states it: beside its format and version
+||| (`{"description":...,"format":"grizzle.desc","version":N}`, canonical), so every Desc bump's crossing finds it by
+||| its version (scripts/dev/desc-embeds.ts).
+export
+encodeVersionedDesc : SemanticDesc -> String
+encodeVersionedDesc d = printJson (JObject [("description", encodeDescJson d), ("format", JString formatName), ("version", JInt formatVersion)])
+
 ||| The domain of the digest: the format and its version (NUL-free, as a domain must be). The version it names is the
 ||| format's own: domainVersion proves formatVersion is 37, so a format change that does not move this domain does not
 ||| compile (format 4 had left it at v3, so the TypeScript writer's digest and this one disagreed).
