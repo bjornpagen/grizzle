@@ -524,13 +524,18 @@ noOwn : Outcome (RootParam k root)
 noOwn = ice (Missed (LookupMember MParameter WholeInstallation))
 
 ||| A page's own parameters as a page statement binds them (Codecs' RootParam): its rows the page's size + 1, an
-||| anchor part the cursor's part of its position, a position the first (0) or the cursor's; no parent rows.
-pageRoot : OwnParams r k PageInput
-pageRoot = MkOwnParams own noOwn
+||| anchor part the cursor's part of its position (validated against its key column's ScalarWire), a position the first
+||| (0) or the cursor's; no parent rows.
+pageRoot : List ScalarWire -> OwnParams r k PageInput
+pageRoot wires = MkOwnParams own noOwn
   where
+    totalParts : Nat
+    totalParts = length wires
     own : PageParam r -> Outcome (RootParam k PageInput)
     own PageRows = Done LimitPlusOne
-    own (AnchorPart j _) = Done (CursorPart j)
+    own (AnchorPart j _) = case indexList j wires of
+      Found w => Done (CursorPart j totalParts w)
+      Missing => ice (PastItsEnd MColumn WholeInstallation)
     own PagePosition = Done (PositionFrom 0)
 
 ||| A child statement's parent rows, bound at the parent columns' positions in its parent's result (PlannedChild's
@@ -651,14 +656,15 @@ lowerRead cs admitted env root cr pr =
                                       (ReadCase r.readCardinality prepared kids) roles gate adm, imports))
                 (childrenOf members (readChildren pr)))
             KeysetPage after cursor =>
-              andThen (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)) (\first =>
-              andThen (preparedFor members cols pageRoot (afterParams after) (afterPrinted after)) (\next =>
               andThen (cursorWires outs cursor) (\wires =>
+              let rootOf = pageRoot (map snd (forget wires)) in
+              andThen (preparedFor members cols rootOf (readParams pr) (readPrinted pr)) (\first =>
+              andThen (preparedFor members cols rootOf (afterParams after) (afterPrinted after)) (\next =>
               mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name.userNameText members outs Columns varlenaMax
                                       (PageCase (KeysetSpec first next wires) kids) roles gate adm, imports))
                 (childrenOf members (readChildren pr)))))
             PositionedPage _ _ =>
-              andThen (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)) (\at =>
+              andThen (preparedFor members cols (pageRoot []) (readParams pr) (readPrinted pr)) (\at =>
               mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name.userNameText members outs Columns varlenaMax
                                       (PageCase (PositionedSpec at) kids) roles gate adm, imports))
                 (childrenOf members (readChildren pr))))))

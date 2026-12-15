@@ -560,7 +560,7 @@ public export
 data RootParam : Nat -> InputRoot -> Type where
   FromInput    : Fin k -> RootParam k root
   LimitPlusOne : RootParam k PageInput
-  CursorPart   : Nat -> RootParam k PageInput
+  CursorPart   : (index : Nat) -> (totalParts : Nat) -> ScalarWire -> RootParam k PageInput
   PositionFrom : Int64 -> RootParam k PageInput
   ||| A child statement's parent columns: one array a column, each the column (by its position in the parent's rows)
   ||| over every parent row, in order.
@@ -571,7 +571,7 @@ export
 paramWidth : Vect k Nat -> RootParam k root -> Nat
 paramWidth ws (FromInput i) = index i ws
 paramWidth _ LimitPlusOne = 1
-paramWidth _ (CursorPart _) = 1
+paramWidth _ (CursorPart _ _ _) = 1
 paramWidth _ (PositionFrom _) = 1
 paramWidth _ (FromParents cs) = length (forget cs)
 
@@ -601,6 +601,12 @@ fieldMembers ms = map FromInput (fieldsOf ms)
     fieldsOf (FieldInput _ _ :: xs) = FZ :: map FS (fieldsOf xs)
     fieldsOf (RowsInput _ _ :: xs) = map FS (fieldsOf xs)
 
+wireOfScalar : ScalarWire -> Wire
+wireOfScalar (ScalarOf s)   = Scalar s
+wireOfScalar (TextOf f)     = Text f
+wireOfScalar (ByteaOf b c)  = Bytea b c
+wireOfScalar (DomainOf _ w) = wireOfScalar w
+
 ||| A parameter's writers (`c.rows`, a relation input's one array of its row type; `c.limit`,
 ||| `c.after`, `c.position`): the server resolves each one's type from the statement's or function's signature.
 export
@@ -611,10 +617,16 @@ paramExpr ms (FromInput i) = case index' ms i of
     OneParam (EKit MRows
       [ pathOf (rootExpr root) [n], keyStrings [n]
       , EKitArrow [paramFor fs PElem] (kitUseFor fs) [paramFor fs PPath] (EArray (writeFields (Under (param PPath) []) fs (local PElem))) ])
-paramExpr _ LimitPlusOne     = OneParam (EKit MLimit [EProp (local PInput) "size"])
-paramExpr _ (CursorPart k)   = OneParam (EKit MAfter [EProp (local PInput) "from", natExpr k])
-paramExpr _ (PositionFrom f) = OneParam (EKit MPosition [EProp (local PInput) "from", EBigint (cast f)])
-paramExpr _ (FromParents cs) = SpreadParams (EKit MParents [EProp (local PInput) "parents", EArray (map natExpr (forget cs))])
+paramExpr _ LimitPlusOne             = OneParam (EKit MLimit [EProp (local PInput) "size"])
+paramExpr _ (CursorPart k totalParts w) =
+  OneParam (EKit MAfter
+    [ EProp (local PInput) "from"
+    , natExpr k
+    , natExpr totalParts
+    , EKitArrow [param PText] UsesKit [param PPath]
+        (writeParam InLiteral (wireOfScalar w) (ERun (WireRead (readTagOf w)) [local PText]) (Under (param PPath) [])) ])
+paramExpr _ (PositionFrom f)         = OneParam (EKit MPosition [EProp (local PInput) "from", EBigint (cast f)])
+paramExpr _ (FromParents cs)         = SpreadParams (EKit MParents [EProp (local PInput) "parents", EArray (map natExpr (forget cs))])
 
 ||| A prepared statement's encoder: `(i) => R.kit.encode(max, (c) => [$1, $2, ...])`, refusing with the member's
 ||| path, the input's byte budget held across every writer. A statement with no parameters takes `R.kit.noParams`
