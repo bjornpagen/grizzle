@@ -471,7 +471,7 @@ expectAcross name old new together = case (planLocks old, planLocks new) of
 factIdentityFromRead : Catalogue
 factIdentityFromRead = MkCatalogue
   [ MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch "addLearnerFact"))
-      (WriteBody (MkNonEmpty (MkStratumBody [MkSplitRead 0 (MkNonEmpty (MkReadAccess (rel "incoming") (KeyRead fact)) [])]
+      (WriteBody (MkNonEmpty (MkStratumBody [MkSplitRead (FeedsChange 0) (MkNonEmpty (MkReadAccess (rel "incoming") (KeyRead fact)) [])]
         (MkNonEmpty (stmt (fromRead (acc "learnerFact" (Ins OneRow KeySlotOnly))) []) [])) [])
           [stmt (checkRead "factIdentity" ViolationRead (fromRead (acc "tailPlacement" (PredSel fact noAttrs)))) []])
   , writer "addTailPlacement"
@@ -489,7 +489,7 @@ factIdentityFromRead = MkCatalogue
 splitReadsCase : List Outcome
 splitReadsCase = case planLocks factIdentityFromRead of
   Done rp => case programIx rp (MkDeclPath DeclUpdateProgram (MkQualName sch "addLearnerFact")) of
-    Found ix => [ MkOutcome "split reads: named Changes and lock point" (andB (splitReadsOf rp ix == [0]) (lockPointOf rp ix == 1))
+    Found ix => [ MkOutcome "split reads: named Changes and lock point" (andB (splitReadsOf rp ix == [FeedsChange 0]) (lockPointOf rp ix == 1))
                     (show (splitReadsOf rp ix) ++ " at " ++ show (lockPointOf rp ix)) ]
     Missing => [MkOutcome "split reads: named Changes and lock point" False "no program"]
   _ => [MkOutcome "split reads: named Changes and lock point" False "not planned"]

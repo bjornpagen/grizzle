@@ -546,6 +546,17 @@ readAccess (MkReadAccess r (PredRead p a)) = MkAccess r (PredSel p a) [] Program
 public export
 data SplitFeeds = FeedsChange Nat | FillsLet Nat
 
+export
+Eq SplitFeeds where
+  FeedsChange a == FeedsChange b = a == b
+  FillsLet a == FillsLet b = a == b
+  _ == _ = False
+
+export
+Show SplitFeeds where
+  show (FeedsChange i) = "change " ++ show i
+  show (FillsLet k) = "let " ++ show k
+
 ||| A program of the catalogue. A read (a query, a page, a live start) is one statement at one snapshot in a
 ||| READ ONLY transaction. A write function (a write, or a load's apply function) is its statements in order,
 ||| each with its own snapshot (READ COMMITTED inside a volatile PL/pgSQL function), the lock statement not among
