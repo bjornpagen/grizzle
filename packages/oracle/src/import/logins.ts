@@ -317,7 +317,6 @@ export const nameLogins = (
 		return true
 	}
 	for (const [li, entry] of logins.entries()) {
-		const loginName = textAt(entry, "name")
 		const workloads = listAt(entry, "workloads")
 		for (const [ri, role] of listAt(at(entry, "login"), "roles").entries()) {
 			const roleName = textAt(role, "name")
