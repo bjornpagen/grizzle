@@ -252,26 +252,61 @@ RootName = UserName
 ||| (`tagsNotFixed`), and each class states its tag against this table (a NameTag), so a class whose tag another class
 ||| or a fixed name already spells does not compile: no two classes can spell one identifier. (An internals table's
 ||| keys lead with the table's own fixed word, which no tag is.)
+||| The classes of generated name a tag leads, one arm per class.
 public export
-nameTags : List (String, String)
+data TagClass = TagWriteFn | TagApplyFn | TagCompositeType | TagStagingTable | TagStoredTable | TagStatement
+              | TagVerifyPrepared | TagClaimReader | TagClaimWriter | TagClaimDomain | TagChangeTable
+              | TagParameterDomain | TagParameterCheck | TagClockHead | TagClockStamp | TagFounding | TagIndexContent
+              | TagJudgeFn | TagBarrierContent | TagRankTable | TagRankFunction
+
+||| A class's rank: its place in the table, so two classes are one exactly when their ranks are (decided by the type
+||| checker on the table, as `tagListed` is).
+public export
+tagClassRank : TagClass -> Nat
+tagClassRank TagWriteFn = 0
+tagClassRank TagApplyFn = 1
+tagClassRank TagCompositeType = 2
+tagClassRank TagStagingTable = 3
+tagClassRank TagStoredTable = 4
+tagClassRank TagStatement = 5
+tagClassRank TagVerifyPrepared = 6
+tagClassRank TagClaimReader = 7
+tagClassRank TagClaimWriter = 8
+tagClassRank TagClaimDomain = 9
+tagClassRank TagChangeTable = 10
+tagClassRank TagParameterDomain = 11
+tagClassRank TagParameterCheck = 12
+tagClassRank TagClockHead = 13
+tagClassRank TagClockStamp = 14
+tagClassRank TagFounding = 15
+tagClassRank TagIndexContent = 16
+tagClassRank TagJudgeFn = 17
+tagClassRank TagBarrierContent = 18
+tagClassRank TagRankTable = 19
+tagClassRank TagRankFunction = 20
+
+||| Each class's tag: its word, and the class it leads.
+public export
+nameTags : List (String, TagClass)
 nameTags =
-  [ ("w", "WriteFn"), ("a", "ApplyFn"), ("t", "CompositeType"), ("st", "StagingTable"), ("d", "StoredTable")
-  , ("s", "Statement"), ("v", "VerifyPrepared"), ("cr", "ClaimReader"), ("cw", "ClaimWriter"), ("cd", "ClaimDomain")
-  , ("ch", "ChangeTable"), ("pd", "ParameterDomain"), ("pc", "ParameterCheck"), ("kh", "ClockHead")
-  , ("ks", "ClockStamp"), ("fd", "Founding"), ("i", "IndexContent"), ("j", "JudgeFn"), ("pb", "BarrierContent"), ("rk", "RankTable"), ("rf", "RankFunction") ]
+  [ ("w", TagWriteFn), ("a", TagApplyFn), ("t", TagCompositeType), ("st", TagStagingTable), ("d", TagStoredTable)
+  , ("s", TagStatement), ("v", TagVerifyPrepared), ("cr", TagClaimReader), ("cw", TagClaimWriter), ("cd", TagClaimDomain)
+  , ("ch", TagChangeTable), ("pd", TagParameterDomain), ("pc", TagParameterCheck), ("kh", TagClockHead)
+  , ("ks", TagClockStamp), ("fd", TagFounding), ("i", TagIndexContent), ("j", TagJudgeFn), ("pb", TagBarrierContent)
+  , ("rk", TagRankTable), ("rf", TagRankFunction) ]
 
 public export
-tagListed : String -> String -> List (String, String) -> Bool
+tagListed : String -> TagClass -> List (String, TagClass) -> Bool
 tagListed _ _ [] = False
-tagListed t c ((u, d) :: rest) = if andB (u == t) (d == c) then True else tagListed t c rest
+tagListed t c ((u, d) :: rest) = if andB (u == t) (tagClassRank d == tagClassRank c) then True else tagListed t c rest
 
 public export
-tagFree : String -> List (String, String) -> Bool
+tagFree : String -> List (String, TagClass) -> Bool
 tagFree _ [] = True
 tagFree t ((u, _) :: rest) = andB (u /= t) (tagFree t rest)
 
 public export
-distinctTags : List (String, String) -> Bool
+distinctTags : List (String, TagClass) -> Bool
 distinctTags [] = True
 distinctTags ((t, _) :: rest) = andB (tagFree t rest) (distinctTags rest)
 
@@ -284,7 +319,7 @@ public export
 record NameTag where
   constructor MkNameTag
   word : String
-  cls : String
+  cls : TagClass
   0 listed : tagListed word cls Grizzle.Name.nameTags = True
 
 ||| The kinds of content-addressed objects, by prefix: write functions `w_`, apply functions `a_`, composite types
@@ -302,20 +337,20 @@ data ContentKind = WriteFn | ApplyFn | CompositeType | StagingTable | StoredTabl
 ||| A content kind's leading tag.
 export
 contentNameTag : ContentKind -> NameTag
-contentNameTag WriteFn = MkNameTag "w" "WriteFn" Refl
-contentNameTag ApplyFn = MkNameTag "a" "ApplyFn" Refl
-contentNameTag CompositeType = MkNameTag "t" "CompositeType" Refl
-contentNameTag StagingTable = MkNameTag "st" "StagingTable" Refl
-contentNameTag StoredTable = MkNameTag "d" "StoredTable" Refl
-contentNameTag Statement = MkNameTag "s" "Statement" Refl
-contentNameTag VerifyPrepared = MkNameTag "v" "VerifyPrepared" Refl
-contentNameTag ParameterDomain = MkNameTag "pd" "ParameterDomain" Refl
-contentNameTag ParameterCheck = MkNameTag "pc" "ParameterCheck" Refl
-contentNameTag IndexContent = MkNameTag "i" "IndexContent" Refl
-contentNameTag JudgeFn = MkNameTag "j" "JudgeFn" Refl
-contentNameTag BarrierContent = MkNameTag "pb" "BarrierContent" Refl
-contentNameTag RankTable = MkNameTag "rk" "RankTable" Refl
-contentNameTag RankFunction = MkNameTag "rf" "RankFunction" Refl
+contentNameTag WriteFn = MkNameTag "w" TagWriteFn Refl
+contentNameTag ApplyFn = MkNameTag "a" TagApplyFn Refl
+contentNameTag CompositeType = MkNameTag "t" TagCompositeType Refl
+contentNameTag StagingTable = MkNameTag "st" TagStagingTable Refl
+contentNameTag StoredTable = MkNameTag "d" TagStoredTable Refl
+contentNameTag Statement = MkNameTag "s" TagStatement Refl
+contentNameTag VerifyPrepared = MkNameTag "v" TagVerifyPrepared Refl
+contentNameTag ParameterDomain = MkNameTag "pd" TagParameterDomain Refl
+contentNameTag ParameterCheck = MkNameTag "pc" TagParameterCheck Refl
+contentNameTag IndexContent = MkNameTag "i" TagIndexContent Refl
+contentNameTag JudgeFn = MkNameTag "j" TagJudgeFn Refl
+contentNameTag BarrierContent = MkNameTag "pb" TagBarrierContent Refl
+contentNameTag RankTable = MkNameTag "rk" TagRankTable Refl
+contentNameTag RankFunction = MkNameTag "rf" TagRankFunction Refl
 
 export
 contentPrefix : ContentKind -> String
@@ -327,19 +362,19 @@ allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, S
 
 ||| The leading tags of the classes of author-named internals objects.
 claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : NameTag
-claimReaderTag = MkNameTag "cr" "ClaimReader" Refl
-claimWriterTag = MkNameTag "cw" "ClaimWriter" Refl
-claimDomainTag = MkNameTag "cd" "ClaimDomain" Refl
-changeTableTag = MkNameTag "ch" "ChangeTable" Refl
+claimReaderTag = MkNameTag "cr" TagClaimReader Refl
+claimWriterTag = MkNameTag "cw" TagClaimWriter Refl
+claimDomainTag = MkNameTag "cd" TagClaimDomain Refl
+changeTableTag = MkNameTag "ch" TagChangeTable Refl
 
 ||| The leading tags of a clock's head table and of its stamp function.
 clockHeadTag, clockStampTag : NameTag
-clockHeadTag = MkNameTag "kh" "ClockHead" Refl
-clockStampTag = MkNameTag "ks" "ClockStamp" Refl
+clockHeadTag = MkNameTag "kh" TagClockHead Refl
+clockStampTag = MkNameTag "ks" TagClockStamp Refl
 
 ||| The leading tag of a write-once lock group's founding table and of its key and NOT NULLs.
 foundingTag : NameTag
-foundingTag = MkNameTag "fd" "Founding" Refl
+foundingTag = MkNameTag "fd" TagFounding Refl
 
 contentTag : ContentKind -> Nat
 contentTag WriteFn = 0
