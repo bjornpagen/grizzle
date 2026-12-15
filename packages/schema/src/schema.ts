@@ -642,11 +642,24 @@ const member = (
  */
 export type Mode = "insertOnly" | "mutable" | "derived" | "imported"
 
+/**
+ * What a change writes, and a source a rule's atom reads: a relation, or one of a den root's request relations
+ * (flow.ts `requests`, `requestsOf`), which no layer declares. `target` is the change's target it lowers to.
+ */
+export interface Target<N extends string, H extends Heading, M extends Mode> extends Source<
+	N,
+	H,
+	never
+> {
+	readonly name: string
+	readonly mode: M
+	readonly target: (l: Lower) => D.Change["target"]
+}
+
 /** A relation, base, derived or constant: a member, and a source a rule's atom reads. */
 export interface Relation<N extends string, H extends Heading, M extends Mode>
-	extends Source<N, H, never>, Member {
+	extends Target<N, H, M>, Member {
 	readonly name: N
-	readonly mode: M
 	/** Its row: each attribute's field, for predicates and handles over it. */
 	readonly row: Row<H>
 	/** Its key's attributes, in order. */
@@ -740,6 +753,7 @@ export const relationValue = <
 		origins: [],
 		refusals: [],
 		source: (l) => ({ kind: "relation", name: l.ref(self) }),
+		target: (l) => ({ kind: "relation", name: l.ref(self) }),
 		decl: declInfo(
 			"relation",
 			memberLocus,

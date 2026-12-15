@@ -4,7 +4,7 @@
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
-import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
+import type { Change, CompileInput, Source } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import * as den from "@bjornpagen/grizzle-schema/flow"
 import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
@@ -207,4 +207,120 @@ export const thePortedFlowIsDescribed = (c: Carved) =>
 			return assert.fail(`${c.module}'s text reads back`)
 		}
 		assert.equal(textOf(decoded.input), text, `${c.module} writes the same bytes again`)
+	})
+
+const RequestCode = g.refinement("RequestCode", g.str.bytes(32))
+const RequestShelf = g.relation("RequestShelf", { code: RequestCode }, (s) => [s.code])
+const Requesting = g.schema("Requesting", [RequestShelf], [])
+const RequestKeep = den.task("RequestKeep", {
+	input: den.nothing,
+	output: den.nothing,
+	reads: () => [],
+	awaits: () => [],
+	founded: () => [],
+	due: () => den.dueWhenSpawned,
+	error: den.never,
+	uses: [],
+	retry: den.untilSettled,
+	waits: den.once,
+	commit: den.commitsNothing
+})
+
+/** A given root whose input holds a flat attribute, a sequence of values and a sequence of tuples. */
+const Requested = den.root("RequestedRoot", {
+	entry: den.commanded(den.given),
+	input: den.payload({
+		code: den.flat(RequestCode),
+		codes: den.sequenceOf(RequestCode),
+		marks: den.sequenceOfTuples({ code: RequestCode, at: g.timestamp })
+	}),
+	start: () => [RequestKeep.of({})],
+	finish: {
+		reads: [RequestKeep],
+		output: den.nothing,
+		error: den.never,
+		uses: [],
+		retry: den.untilSettled,
+		waits: den.once,
+		commit: den.commitsNothing
+	},
+	exclusive: () => den.shared,
+	window: den.always,
+	precondition: den.noPrecondition
+})
+
+/** One request relation of a root, and the target den names it by. */
+export interface RequestWrite {
+	readonly handle: den.Requests<{ readonly key: typeof g.str.any }>
+	readonly target: Change["target"]
+}
+
+/** The root's request relations, as it declares them: its own, and one per sequence attribute of its input. */
+export const requestWrites: readonly [RequestWrite, ...Array<RequestWrite>] = [
+	{ handle: Requested.requests, target: { kind: "request", root: Requested.name } },
+	...Arr.map(Rec.toEntries(Requested.requestsOf), ([field, handle]): RequestWrite => ({
+		handle,
+		target: { kind: "requestSequence", root: Requested.name, field }
+	}))
+]
+
+/**
+ * An update program inserting into a request relation and reading it back lowers the insert to a change whose target,
+ * and the read's atom to a source, is the relation's root (and sequence field), never a name a layer declares.
+ */
+export const theRequestIsLoweredByItsRoot = (w: RequestWrite) =>
+	Effect.sync(() => {
+		const program = g.updateProgram(
+			"enqueueRequests",
+			Requesting,
+			g.call,
+			g
+				.transition(Requesting)
+				.params({ rows: g.tuplesOf(w.handle) })
+				.changes((u, p) => [
+					u.insert(w.handle, p.rows),
+					u.readBack("requested", (q) =>
+						q.rule((r) => {
+							const { key } = r.vars({ request: w.handle }).request
+							return r.atom(w.handle, { key }).project({ key })
+						})
+					)
+				]),
+			[],
+			[],
+			() => []
+		)
+		const described = descOf(repoRoot, [
+			{ module: "requests.schema.ts", export: "Requesting", value: Requesting },
+			{ module: "requests.schema.ts", export: "program", value: program }
+		])
+		if (described.kind === "refused") {
+			return assert.fail(
+				`refused: ${Arr.join(
+					Arr.map(described.refusals, (r) => `${r.code} ${r.message}`),
+					"; "
+				)}`
+			)
+		}
+		const lowered = Arr.flatMap(described.inputs, (i) =>
+			Arr.flatMap(i.description.schemas, (s) => s.updatePrograms)
+		)
+		assert.deepEqual(
+			Arr.flatMap(lowered, (p) =>
+				Arr.flatMap(p.strata, (s) => Arr.map(s.changes, (c) => c.target))
+			),
+			[w.target],
+			"the insert's target"
+		)
+		assert.deepEqual(
+			Arr.flatMap(lowered, (p) =>
+				Arr.flatMap(p.reads, (r) =>
+					r.body.kind === "rules"
+						? Arr.flatMap(r.body.arms, (arm) => Arr.map(arm.atoms, (a): Source => a.source))
+						: []
+				)
+			),
+			[w.target],
+			"the read's atom source"
+		)
 	})

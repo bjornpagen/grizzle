@@ -80,12 +80,12 @@ const programs: Readonly<Record<Case, () => unknown>> = {
 		g.updateProgram("enterBoth", Ledger, g.call, g.parallel(enter, extra), [], [], () => [])
 }
 
-/** A stratum with its spans dropped: its lets' names and its changes' operations, relations and branches' tuples. */
+/** A stratum with its spans dropped: its lets' names and its changes' operations, targets and branches' tuples. */
 const shapeOf = (s: D.Stratum) => ({
 	lets: Arr.map(s.lets, (l) => l.name),
 	changes: Arr.map(s.changes, (c) => ({
 		op: c.op,
-		relation: c.relation,
+		target: c.target,
 		tuples: Arr.map(c.branches, (b): Read =>
 			b.tuples.kind === "expr" && b.tuples.body.kind === "rules"
 				? {
@@ -107,7 +107,7 @@ interface Shape {
 		readonly lets: ReadonlyArray<string>
 		readonly changes: ReadonlyArray<{
 			readonly op: D.ChangeOp
-			readonly relation: string
+			readonly target: D.Change["target"]
 			readonly tuples: ReadonlyArray<Read>
 		}>
 	}>
@@ -119,12 +119,22 @@ const expected: Readonly<Record<Case, Shape>> = {
 		strata: [
 			{
 				lets: [],
-				changes: [{ op: "insert", relation: "Sitting", tuples: [{ kind: "param", name: "rows" }] }]
+				changes: [
+					{
+						op: "insert",
+						target: { kind: "relation", name: "Sitting" },
+						tuples: [{ kind: "param", name: "rows" }]
+					}
+				]
 			},
 			{
 				lets: ["sittings__1"],
 				changes: [
-					{ op: "insert", relation: "Entry", tuples: [{ kind: "let", name: "sittings__1" }] }
+					{
+						op: "insert",
+						target: { kind: "relation", name: "Entry" },
+						tuples: [{ kind: "let", name: "sittings__1" }]
+					}
 				]
 			}
 		]
@@ -135,7 +145,11 @@ const expected: Readonly<Record<Case, Shape>> = {
 			{
 				lets: [],
 				changes: [
-					{ op: "insert", relation: "Entry", tuples: [{ kind: "param", name: "sittings" }] }
+					{
+						op: "insert",
+						target: { kind: "relation", name: "Entry" },
+						tuples: [{ kind: "param", name: "sittings" }]
+					}
 				]
 			},
 			{
@@ -143,7 +157,7 @@ const expected: Readonly<Record<Case, Shape>> = {
 				changes: [
 					{
 						op: "insert",
-						relation: "Visit",
+						target: { kind: "relation", name: "Visit" },
 						tuples: [{ kind: "rules", sources: [{ kind: "added", relation: "Entry" }] }]
 					}
 				]
@@ -158,7 +172,7 @@ const expected: Readonly<Record<Case, Shape>> = {
 				changes: [
 					{
 						op: "insert",
-						relation: "Entry",
+						target: { kind: "relation", name: "Entry" },
 						tuples: [
 							{ kind: "param", name: "more" },
 							{ kind: "param", name: "sittings" }

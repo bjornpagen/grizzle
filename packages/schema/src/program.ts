@@ -43,7 +43,8 @@ import type {
 	Constraint,
 	HoldsRelations,
 	Relation,
-	TagTy
+	TagTy,
+	Target
 } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
@@ -617,7 +618,7 @@ export interface LiteralTuples<H extends Heading> {
  * literal), at least one; a relation parameter is the caller's tuples, a rule's the database's.
  */
 export const tuples = <H extends Heading>(
-	relation: Relation<string, H, Writable>,
+	relation: Target<string, H, Writable>,
 	rows: readonly [LiteralTuple<H>, ...ReadonlyArray<LiteralTuple<H>>]
 ): LiteralTuples<H> => {
 	const span = here()
@@ -693,19 +694,19 @@ type Writable = "insertOnly" | "mutable"
 /** The changes and read-backs an update program's body states. */
 export interface Update<N extends string, P> {
 	readonly insert: <H extends Heading>(
-		r: Relation<N, H, Writable>,
+		r: Target<N, H, Writable>,
 		tuples: Tuples<N, P, H>
 	) => GuardedChange<N, H>
 	readonly put: <H extends Heading>(
-		r: Relation<N, H, Writable>,
+		r: Target<N, H, Writable>,
 		tuples: Tuples<N, P, H>
 	) => GuardedChange<N, H>
 	readonly update: <H extends Heading>(
-		r: Relation<N, H, "mutable">,
+		r: Target<N, H, "mutable">,
 		tuples: Tuples<N, P, H>
 	) => GuardedChange<N, H>
 	readonly delete: <H extends Heading>(
-		r: Relation<N, H, "mutable">,
+		r: Target<N, H, "mutable">,
 		tuples: Tuples<N, P, H>
 	) => GuardedChange<N, H>
 	readonly readBack: (name: string, read: (q: Read<N, P>) => RelExpr<object>) => ReadBack
@@ -721,7 +722,7 @@ export type CallerHeading<H extends Heading> = {
  * attributes `r`'s caller writes.
  */
 export const tuplesOf = <H extends Heading>(
-	r: Relation<string, H, Writable>
+	r: Target<string, H, Writable>
 ): RelationParamType<CallerHeading<H>> =>
 	relationParam(
 		recordAs<CallerHeading<H>>(
@@ -762,7 +763,7 @@ const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
 	const changeOf =
 		(op: D.ChangeOp) =>
 		<H extends Heading>(
-			r: Relation<N, H, Writable>,
+			r: Target<N, H, Writable>,
 			tuples: Tuples<N, P, H>
 		): GuardedChange<N, H> => {
 			const span = here()
@@ -794,7 +795,7 @@ const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
 					l.spanned(
 						{
 							op,
-							relation: l.ref(r),
+							target: r.target(l),
 							branches: [{ tuples: ts, guards: guards.map((g) => g.expr(l)) }]
 						},
 						span
@@ -1275,14 +1276,26 @@ export const sequential = <const Ts extends Transitions>(
 		return { strata: [first ?? ls[0].strata[0], ...rest], reads: ls.flatMap((x) => x.reads) }
 	})
 
+/** Whether two changes write one target: one relation, one root's requests, or one sequence field's of one root. */
+const sameTarget = (a: D.Change["target"], b: D.Change["target"]): boolean => {
+	switch (a.kind) {
+		case "relation":
+			return b.kind === "relation" && b.name === a.name
+		case "request":
+			return b.kind === "request" && b.root === a.root
+		case "requestSequence":
+			return b.kind === "requestSequence" && b.root === a.root && b.field === a.field
+	}
+}
+
 /**
- * A lowered stratum's changes as the program states them: the changes of one operation on one relation one change, of
+ * A lowered stratum's changes as the program states them: the changes of one operation on one target one change, of
  * every branch they hold.
  */
 const mergedChanges = (changes: D.NonEmpty<D.Change>): D.NonEmpty<D.Change> => {
 	const merged: Array<D.Change> = []
 	for (const c of changes) {
-		const i = merged.findIndex((m) => m.op === c.op && m.relation === c.relation)
+		const i = merged.findIndex((m) => m.op === c.op && sameTarget(m.target, c.target))
 		const held = merged[i]
 		if (held === undefined) {
 			merged.push(c)

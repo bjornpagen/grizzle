@@ -483,7 +483,7 @@ export const aDeltaSourceIsTheAddedSource = property.exhaust(
 				}
 				assert.deepEqual(
 					Arr.map(program0.strata, (stratum) => [
-						Arr.map(stratum.changes, (c) => c.relation),
+						Arr.map(stratum.changes, (c) => c.target),
 						Arr.flatMap(stratum.changes, (c) =>
 							Arr.flatMap(c.branches, (b) =>
 								b.tuples.kind === "expr" && b.tuples.body.kind === "rules"
@@ -493,9 +493,9 @@ export const aDeltaSourceIsTheAddedSource = property.exhaust(
 						)
 					]),
 					[
-						[["R"], []],
+						[[{ kind: "relation", name: "R" }], []],
 						[
-							["S"],
+							[{ kind: "relation", name: "S" }],
 							[
 								read === "delta"
 									? { kind: "added", relation: "R" }
@@ -1780,9 +1780,9 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 					assert.deepEqual(
 						Arr.map(
 							Arr.flatMap(program.strata, (s) => s.changes),
-							(c) => [c.op, c.relation, c.branches[0].tuples.kind]
+							(c) => [c.op, c.target, c.branches[0].tuples.kind]
 						),
-						[["insert", "R", "param"]]
+						[["insert", { kind: "relation", name: "R" }, "param"]]
 					)
 				} else {
 					const query = defined(layer.queries[0], "the read is a query")

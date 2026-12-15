@@ -573,6 +573,8 @@ export type Source =
 	| BuiltinSource
 	| { readonly kind: "added"; readonly relation: string }
 	| { readonly kind: "sumArm"; readonly cell: Expr; readonly tag: string }
+	| { readonly kind: "request"; readonly root: string }
+	| { readonly kind: "requestSequence"; readonly field: string; readonly root: string }
 
 /** A named argument of a call, or an attribute of a made value. A set, by name. */
 export interface Argument {
@@ -1470,7 +1472,10 @@ export interface Stratum {
 export interface Change {
 	readonly branches: NonEmpty<Branch>
 	readonly op: ChangeOp
-	readonly relation: string
+	readonly target:
+		| { readonly kind: "relation"; readonly name: string }
+		| { readonly kind: "request"; readonly root: string }
+		| { readonly kind: "requestSequence"; readonly field: string; readonly root: string }
 }
 
 /**

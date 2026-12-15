@@ -652,7 +652,7 @@ export const importLogins = (
 										params.push({ name: slot, type: { kind: "relation", heading: attributes } })
 										changes.push({
 											op,
-											relation,
+											target: { kind: "relation", name: relation },
 											branches: [{ tuples: { kind: "param", name: slot }, guards: [] }]
 										})
 										break
@@ -671,7 +671,7 @@ export const importLogins = (
 										changeGates.push(translated.gates)
 										changes.push({
 											op,
-											relation,
+											target: { kind: "relation", name: relation },
 											branches: [{ tuples: { kind: "expr", body: translated.body }, guards: [] }]
 										})
 										break
