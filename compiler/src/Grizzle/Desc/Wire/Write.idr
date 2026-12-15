@@ -8,6 +8,7 @@ import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Json
 import Grizzle.Desc.Ast
+import Grizzle.PgText
 import Grizzle.Desc.Wire.Knot
 import Grizzle.Desc.Wire.Order
 import Grizzle.Desc.Wire.Spec
@@ -34,6 +35,9 @@ encodeLeaf LDigest d = JString (digestHex d)
 encodeLeaf LDocument d = JString (pack (asciiChars (base64 d.bytes)))
 encodeLeaf LPatternFlags f = JArray (map JString (patternFlagTexts f))
 encodeLeaf LSeparator s = JString s.text
+encodeLeaf LPgText t = JString t.raw
+encodeLeaf LWording w = JString w.text
+encodeLeaf LPatternSource p = JString p.text
 encodeLeaf LNameSet s = JArray (map (\n => JString n.text) s.names)
 
 ||| A set's elements, ascending by their canonical texts, an element equal to an earlier one dropped: as they are when

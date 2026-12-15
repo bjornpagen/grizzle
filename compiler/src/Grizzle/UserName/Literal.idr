@@ -8,7 +8,9 @@ import Grizzle.UserName
 
 %default total
 
-||| A literal author's name.
+||| A literal identifier, decided by the type checker on the literal.
 public export
-fromString : (s : String) -> {auto 0 ok : isIdentName s = True} -> IdentName
-fromString s = MkIdentName s ok
+fromString : (s : String) -> {auto 0 ok : IsIdent (identName s)} -> IdentName
+fromString s with (identName s)
+  fromString s | IsIdentName i = i
+  fromString s | NotIdentName _ = void ok

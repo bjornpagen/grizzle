@@ -10,6 +10,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Desc.Ast
+import Grizzle.PgText
 import Grizzle.Desc.Wire.Knot
 import Grizzle.Desc.Wire.Spec
 import Grizzle.Encoding.Sha256
@@ -25,7 +26,7 @@ import Grizzle.Base.Ascii
 
 ||| A text of the format refined by a check: an integer's digits, a decimal's, a path from the project root.
 public export
-data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText | DigestHexText | SeparatorText | DocumentBase64 | DocumentUtf8
+data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText | DigestHexText | SeparatorText | DocumentBase64 | DocumentUtf8 | NulFreeText | WordingText
 
 ||| Why a node is no node of its spec. Every fault is the writer's bug, never the author's (the author's mistakes are
 ||| refused by the checker, at their span).
@@ -51,6 +52,8 @@ data WireFault : Type where
   Malformed : RefinedText -> WireFault
   ||| A pattern's flags other than `["u"]` or `["s","u"]`.
   InvalidPatternFlags : WireFault
+  ||| A pattern's source grizzle's regex grammar refuses: its first construct outside it.
+  NotPatternSource : PatternFault -> WireFault
   ||| An array that holds at least one element, empty.
   EmptyNonEmpty : WireFault
   ||| A set's element not after the one before it in canonical order.
@@ -105,6 +108,9 @@ data Refined : Type -> Type where
   ADigest : Refined Digest
   ASeparator : Refined Separator
   ADocument : Refined Document
+  APgText : Refined PgText
+  AWording : Refined Wording
+  APatternSource : Refined PatternSource
 
 ||| A document's bytes as a document: well-formed UTF-8, or refused.
 public export
@@ -141,6 +147,15 @@ refineText ASeparator s = case checkBool (isSeparator s) of
 refineText ADocument s = case fromBase64 (unpack s) of
   Found b => if pack (asciiChars (base64 b)) == s then documentOf b else Left (Malformed DocumentBase64)
   Missing => Left (Malformed DocumentBase64)
+refineText APgText s = case checkBool (hasNul s) of
+  IsFalse prf => Right (MkPgText s prf)
+  IsTrue _ => Left (Malformed NulFreeText)
+refineText AWording s = case checkBool (isWording s) of
+  IsTrue prf => Right (MkWording s prf)
+  IsFalse _ => Left (Malformed WordingText)
+refineText APatternSource s = case checkBool (isSourceText s) of
+  IsTrue prf => Right (MkPatternSource s prf)
+  IsFalse no => Left (NotPatternSource (sourceFault s no))
 
 ||| A string node read as its refinement.
 public export
@@ -233,6 +248,9 @@ decodeLeaf LDigest h j = decodeText ADigest h j
 decodeLeaf LDocument h j = decodeText ADocument h j
 decodeLeaf LPatternFlags h j = decodeFlags h j
 decodeLeaf LSeparator h j = decodeText ASeparator h j
+decodeLeaf LPgText h j = decodeText APgText h j
+decodeLeaf LWording h j = decodeText AWording h j
+decodeLeaf LPatternSource h j = decodeText APatternSource h j
 decodeLeaf LNameSet h j = decodeNameSet h j
 
 ------------------------------------------------------------------------------------------------------------------------

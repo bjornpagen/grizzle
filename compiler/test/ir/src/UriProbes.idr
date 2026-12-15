@@ -16,15 +16,15 @@ import Grizzle.Scalar.Helpers.Uri
 
 %default total
 
-rootName : UserName
-rootName = case userName "uris" of
-  IsUserName u => u
-  NotUserName _ _ => assert_total (idris_crash "uris is a user name")
+rootName : IdentName
+rootName = case identName "uris" of
+  IsIdentName u => u
+  NotIdentName _ => assert_total (idris_crash "uris is a user name")
 
-fnName : UserName
-fnName = case userName "resolve_reference" of
-  IsUserName u => u
-  NotUserName _ _ => assert_total (idris_crash "resolve_reference is a user name")
+fnName : IdentName
+fnName = case identName "resolve_reference" of
+  IsIdentName u => u
+  NotIdentName _ => assert_total (idris_crash "resolve_reference is a user name")
 
 schema : SqlIdent
 schema = spell (UserSchema rootName)

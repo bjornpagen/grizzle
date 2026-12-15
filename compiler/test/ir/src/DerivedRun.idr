@@ -15,6 +15,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.PgText
 import Grizzle.Desc.Encode
 import Grizzle.Check.Schema
 import Grizzle.Logical.DerivedCheck
@@ -197,7 +198,7 @@ derivedChecks = do
              (RelTake (RelOrder (RelRules (MkNonEmpty rule [])) (MkNonEmpty (MkOrdering x Descending) [])) (CountLiteral (MkSafeInt 1 Refl)))]))
   d4 <- check "a key naming an attribute the heading lacks is refused as unknown, never as narrower"
           (case (kinds pg) [derived (MkNonEmpty x [z]) (RelRules (MkNonEmpty rule []))] of
-             [UnknownAttribute _ "z" _] => True
+             [UnknownAttribute (OfDecl _) "z" _] => True
              _ => False)
   d5 <- check "a key naming an attribute twice is refused as repeated"
           (any (\k => case k of { KeyRepeatsAttribute _ "x" => True; _ => False })
@@ -251,7 +252,7 @@ derivedChecks = do
                          derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) []))] (yIs True))
   t7 <- check "a tuple constraint whose `or` holds a refused term is refused at a node of the description, never at a path naming none (B23)"
           (let d = describeWith [] [MkConstraint (MkName "BaseOr" Refl) Hidden
-                     (RuleTuple base (ExprOr (MkNonEmpty (ExprCompare CompareEq (ExprField x) (ExprLiteral (ValueText "timeback"))) [yIs True])))] in
+                     (RuleTuple base (ExprOr (MkNonEmpty (ExprCompare CompareEq (ExprField x) (ExprLiteral (ValueText (pgText "timeback")))) [yIs True])))] in
            case (checkSchema pg) (inputOf d) of
              Refused rs => all (\q => case q.at of
                                        InDescription p => case nodeIndex d p of { Found _ => True; Missing => False }

@@ -33,7 +33,7 @@ denArms = [ResourceBusy]
 ||| A den arm's name: the tag its outcome carries on the wire.
 public export
 denArmName : DenArm -> IdentName
-denArmName ResourceBusy = identNameLit "resourceBusy"
+denArmName ResourceBusy = identLit (userNameLit "resourceBusy")
 
 ||| Den's arm of a name, if den names one so.
 export
@@ -44,7 +44,7 @@ denArmNamed n = findFirst (\d => denArmName d == n) denArms
 ||| takes it.
 public export
 committedTag : IdentName
-committedTag = identNameLit "committed"
+committedTag = identLit (userNameLit "committed")
 
 ||| An arm's name, indexed by who wrote its program: an author names arms with its own names, den with its vocabulary
 ||| alone, so a den arm in an author's program, or an author's name in den's, is no term; and no author's arm is named

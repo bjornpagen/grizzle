@@ -1736,10 +1736,10 @@ lowerMaintenance cs root cr rs advice writes m =
 data MaintainCommand = MaintainSelect | MaintainInsert | MaintainUpdate | MaintainDelete
 
 maintainName : MaintainCommand -> IdentName
-maintainName MaintainSelect = identNameLit "maintain_select"
-maintainName MaintainInsert = identNameLit "maintain_insert"
-maintainName MaintainUpdate = identNameLit "maintain_update"
-maintainName MaintainDelete = identNameLit "maintain_delete"
+maintainName MaintainSelect = identLit (userNameLit "maintain_select")
+maintainName MaintainInsert = identLit (userNameLit "maintain_insert")
+maintainName MaintainUpdate = identLit (userNameLit "maintain_update")
+maintainName MaintainDelete = identLit (userNameLit "maintain_delete")
 
 ||| Each maintenance function's objects: the function, then the internals role's privileges it runs with (USAGE on each
 ||| schema it reads or writes, SELECT on every column of each relation it reads and of the stored relation, INSERT of
@@ -1787,7 +1787,7 @@ maintenanceObjects cs root cr authority prior fns judges =
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
     policyName : QualName -> MaintainCommand -> Outcome SqlIdent
     policyName q op = case identName q.name.userNameText of
-      IsIdentName t => Done (spell (TableConstraint t (PolicyOf (identNameLit "internals") (maintainName op))))
+      IsIdentName t => Done (spell (TableConstraint t (PolicyOf (identLit (userNameLit "internals")) (maintainName op))))
       NotIdentName _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))
     reading : QualName -> Outcome (List (DbObject ev))
     reading q =

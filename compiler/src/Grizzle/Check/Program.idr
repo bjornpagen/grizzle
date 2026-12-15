@@ -44,6 +44,7 @@ import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Reads
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Logical.KeyedGroups
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
 import Grizzle.Logical.Scan
@@ -330,7 +331,7 @@ under env segs = { term := Typing.under env.term segs } env
 data OperandKind = LeafOperand | LiteralOperand | ComputedOperand
 
 ||| A program's term, typed in the one walk: an operand, or a predicate (a comparison of two operands, a range of one
-||| between two (both its bounds' comparisons), or a
+||| between two (both its bounds' comparisons), a membership of one in a list of literals of its type, or a
 ||| conjunction, disjunction or negation of predicates). Its constructors are the slice: nothing else a program writes
 ||| as a term is typed, so the slice is the type, not a second walk over the term.
 data SliceTerm : List (Heading r) -> Type where
@@ -356,16 +357,14 @@ mutual
     andThen (both (sliceTerm (under env [AtKey "left"]) ctx l) (sliceTerm (under env [AtKey "right"]) ctx r)) (\lr =>
       case lr of
         (SliceOperand _ a, SliceOperand _ b) =>
-          andThen (comparedAt env (cmpOf op) a b) (\t => mapOutcome SlicePredicate (compareAtTy (cmpOf op) t a b))
+          mapOutcome SlicePredicate (compared env (cmpOf op) a b)
         _ => Typing.notYet env ComparisonOfPredicates)
   sliceTerm env ctx (ExprBetween x lo hi) =
     andThen (both (sliceTerm (under env [AtKey "arg"]) ctx x)
                   (both (sliceTerm (under env [AtKey "low"]) ctx lo) (sliceTerm (under env [AtKey "high"]) ctx hi))) (\xlh =>
       case xlh of
         (SliceOperand _ a, SliceOperand _ l, SliceOperand _ h) =>
-          andThen (both (comparedAt (under env [AtKey "low"]) CmpGe a l) (comparedAt (under env [AtKey "high"]) CmpLe a h)) (\(tl, th) =>
-          andThen (compareAtTy CmpGe tl a l) (\ge =>
-          mapOutcome (\le => SlicePredicate (conjoin [ge, le])) (compareAtTy CmpLe th a h)))
+          mapOutcome (\(ge, le) => SlicePredicate (conjoin [ge, le])) (both (compared (under env [AtKey "low"]) CmpGe a l) (compared (under env [AtKey "high"]) CmpLe a h))
         _ => Typing.notYet env ComparisonOfPredicates)
   sliceTerm env ctx (ExprAnd (MkNonEmpty x xs)) =
     let at = under env [AtKey "args"] in
@@ -377,9 +376,23 @@ mutual
     SlicePredicate p => Done (SlicePredicate (ENot p))
     -- an operand of Boolean type (a leaf, a literal or a computed term) is a predicate
     SliceOperand _ t => mapOutcome (SlicePredicate . ENot) (termFor (under env [AtKey "arg"]) TyBool t))
+  -- a membership test: its operand (an attribute, a parameter, a claim as the statement binds it, or a computed term)
+  -- at its own type, each listed literal at that type (Typing's EIn), a predicate
+  sliceTerm env ctx x@(ExprIn _ _) = andThen (inferRaw env ctx x) (\t => mapOutcome SlicePredicate (termFor env TyBool t))
   sliceTerm env _ (ExprSemijoin _ _) = Typing.notYet env SemijoinInPredicate
   sliceTerm env _ (ExprAntijoin _ _) = Typing.notYet env AntijoinInPredicate
-  sliceTerm env _ _ = Typing.notYet env ExpressionUnchecked
+  -- Not in the slice, each named so a construct the description gains is decided here, never passed by a wildcard: a
+  -- user function's call, a constant's lookup, and the row, value and flow terms no program's rule holds.
+  sliceTerm env _ (ExprCall _ _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprConstantAt _ _ _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprConstantHas _ _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ ExprValue = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprField _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprRow _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprInput _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprOutput _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ ExprElement = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprElementAttribute _) = Typing.notYet env ExpressionUnchecked
 
   -- A conjunct of a conjunction or disjunction: a predicate; an operand there is refused at its node.
   conjunct : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Expr {r} ctx TyBool)
@@ -624,14 +637,13 @@ bindingValue at out v = case envSite at of
   _ => inferRaw (under at [AtKey "value"]).term out v
 
 -- A binding as an equality of an attribute and a term (two numerics of two typmods at numeric of no typmod): one of two types, at a type whose `=` is not identity, or to a
--- literal that does not fit, is refused at the binding's node (`comparedAt`, as a selection's equality).
+-- literal that does not fit, is refused at the binding's node (`compared`, as a selection's equality).
 bindingEquality : {s : CheckedSchema} -> {0 out : List (Heading (rosterOf (envOf s)))} -> Env s -> AnyExpr out -> Term out -> Outcome (Expr out TyBool)
 bindingEquality at lhs rhs =
-  let bound = case rhs of
-                Typed b => if isFound (comparisonMeet (anyTy lhs) (anyTy b)) then comparedAt at.term CmpEq (Typed lhs) rhs
-                           else notYet at BindingOfTwoTypes
-                Untyped _ => comparedAt at.term CmpEq (Typed lhs) rhs in
-  andThen bound (\t => compareAtTy CmpEq t (Typed lhs) rhs)
+  case rhs of
+    Typed b => if isFound (comparisonMeet (anyTy lhs) (anyTy b)) then compared at.term CmpEq (Typed lhs) rhs
+               else notYet at BindingOfTwoTypes
+    Untyped _ => compared at.term CmpEq (Typed lhs) rhs
 
 -- Each atom's bindings as equality conjuncts over the region (the environment reads the rule's atoms), each at its
 -- node: one list per atom, in the rule's order (an instantiated bound atom's place takes its arm's atoms' lists).
@@ -1751,10 +1763,17 @@ finishRegion env renv cenv target (MkTypedRegion out ratoms bs cs th) = case low
          OverRegion items => buildHead env renv' cenv out atoms (concat bs ++ cs) target items
          OverRow b pb djs marks items => case markedOf b marks of
            MkHeadingOf bm =>
-             let cur = foldl applyCorrelation (mkJoin b atoms (concat bs ++ cs) pb BagHead) (map (letsCorrelation t) djs) in
-             andThen (markChain env b cur (letsMarks t marks)) (\curM =>
-               mapOutcome (\(MkSetOut hd body) => MkSetOut hd (MkSetRel (mkLet curM body.setRel) body.isSet))
-                 (buildHead env (bm :: renv') cenv (bm :: cenv) (AtomsSnoc AtomsNil (AtomLet bm (MkLetIx 0 Refl))) [] target items)))
+             -- each test over an aggregation's value its conjuncts key, its aggregation bound around the region at
+             -- those keys alone (KeyedGroups.keyedTests)
+             case keyedTests (mkJoin b atoms (concat bs ++ cs) pb BagHead)
+                    (map (\(MkCorrelation k h inner) => (k, MkInner h inner)) (map (letsCorrelation t) djs)) of
+               GroupedByOuterRow => refuse env (NotImplemented ExistenceOverOuterKeyedGroups)
+               TestsKeyed (MkKeyed renv2 hs binding tests) =>
+                 let cur = foldl applyCorrelation binding (map (\(k, MkInner h inner) => MkCorrelation k h inner) tests) in
+                 andThen (markChain env b cur (letsMarks (thinTrans t (hoistThin hs)) marks)) (\curM =>
+                   mapOutcome (\(MkSetOut hd body) =>
+                                 MkSetOut hd (MkSetRel (wrapHoist hs (mkLet curM body.setRel)) (trans (wrapHoistRows hs (mkLet curM body.setRel)) body.isSet)))
+                     (buildHead env (bm :: renv2) cenv (bm :: cenv) (AtomsSnoc AtomsNil (AtomLet bm (MkLetIx 0 Refl))) [] target items)))
 
 ||| A callee's typed arm as its reader reads it: its head's terms at the callee's heading `hq`. A callee whose head states
 ||| a mark is bound as a set, never placed (bindsOf), so no arm holds one.
@@ -1914,12 +1933,20 @@ groupKeyed {s} d reads (MkNonEmpty a as) = case (keyed a, keyedAll as) of
     -- the declared heading's attributes the keys name, each key one of them
     keyHeading : List String -> Lookup (Heading (rosterOf (envOf s)))
     keyHeading names =
-      let kept = filter (\f => case attributeName f of { Authored u => elem (userNameText u) names; Positional _ _ => False })
+      let kept = filter (\f => case attributeName f of { Authored u => elem (identNameText u) names; Positional _ _ => False })
                         (attributes (heading (envOf s) d)) in
       if length kept /= length names then Missing
       else case mkHeading kept of
         HeadingOk h _ => Found h
         AttributeTwice _ => Missing
+
+||| The group keys of an aggregating relation's rules a test's bindings (`reads`) do not bind, each once: a rule of no
+||| key binds none (one group, over every row).
+unboundKeys : NonEmpty RuleDesc -> List String -> List String
+unboundKeys arms reads =
+  nub (concatMap (\rule => case groupKeys rule of
+                    Found ks => filter (\k => not (elem k reads)) (map (\(MkProjected n _) => nameText n) (neToList ks))
+                    Missing => []) (neToList arms))
 
 unfoldedIndex : Unfolded s -> Nat
 unfoldedIndex (ByQuery b) = b.index
@@ -2472,6 +2499,12 @@ mutual
       -- an aggregating relation read by its group keys alone is its rules' bodies under those keys (groupKeyed)
       Found (d, arms) => case (aggregatingArms arms, groupKeyed d (map (\(MkBinding a _) => a.text) bindings) arms) of
         (True, Found (hk, keyArms)) => testedThrough fuel at renv cenv b (TestsDerived n d hk keyArms) bindings
+        -- one that reads an aggregate's value is read at its keys alone (KeyedGroups), each bound by the test
+        (True, Missing) => case unboundKeys arms (map (\(MkBinding a _) => a.text) bindings) of
+          (u :: us) => andThen (gatherAll attrName (u :: us)) (\ns => case ns of
+            (x :: xs) => refuse at (NotImplemented (ProbeGroupKeyUnbound (declName (envOf s) d) (MkNonEmpty (Authored x) (map Authored xs))))
+            [] => testedThrough fuel at renv cenv b (TestsDerived n d (heading (envOf s) d) arms) bindings)
+          [] => testedThrough fuel at renv cenv b (TestsDerived n d (heading (envOf s) d) arms) bindings
         _ => testedThrough fuel at renv cenv b (TestsDerived n d (heading (envOf s) d) arms) bindings
       Missing => innerAtom at renv cenv b src bindings
     _ => innerAtom at renv cenv b src bindings

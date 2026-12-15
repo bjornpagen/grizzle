@@ -131,10 +131,10 @@ parameters (fx : Fixture)
 parameters {0 r : Roster}
   -- Regions as Logical.Rel builds them, over the fixture's Item and Tag.
   HeadItem : (Heading r)
-  HeadItem = MkHeading [MkAttribute (Authored (identNameLit "id")) TyInt8, MkAttribute (Authored (identNameLit "sku")) TyText, MkAttribute (Authored (identNameLit "title")) TyText] Refl
+  HeadItem = MkHeading [MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "sku"))) TyText, MkAttribute (Authored (identLit (userNameLit "title"))) TyText] Refl
 
   HeadTag : (Heading r)
-  HeadTag = MkHeading [MkAttribute (Authored (identNameLit "item")) TyInt8, MkAttribute (Authored (identNameLit "tid")) TyInt8] Refl
+  HeadTag = MkHeading [MkAttribute (Authored (identLit (userNameLit "item"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "tid"))) TyInt8] Refl
 
   RefItem : RelRef {r} HeadItem
   RefItem = MkRelRef item HeadItem (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 1 []]) []

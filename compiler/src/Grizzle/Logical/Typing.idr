@@ -444,7 +444,7 @@ sumQual res n = case textUserName n.text of
 ||| The name of a refinement's checked value.
 public export
 valueName : IdentName
-valueName = MkIdentName "value" Refl
+valueName = identLit (userNameLit "value")
 
 ||| The heading of a refinement's checked value: one attribute, `value`, at its base type.
 public export
@@ -632,18 +632,12 @@ carriedTo t x@(Typed (MkAnyExpr ty _)) =
 carriedTo _ x = Done x
 
 -- `op` applied to two terms at one type (a numeric of a typmod carried to numeric of no typmod, where that is it).
-export
 compareAtTy : CmpOp -> (t : (ScalarTy r)) -> Term {r} ctx -> Term ctx -> Outcome (Expr ctx TyBool)
 compareAtTy op t l rt =
   let f = FnCompare op t in
   andThen (both (carriedTo t l) (carriedTo t rt)) (\(l', r') => andThen (argsAt (paramList (scalarSig f)) [l', r']) (\as => case asTyped TyBool (MkAnyExpr _ (EApply f as)) of
     IsTyped e => Done e
     NotTyped found => ice (Mistyping (NotBool (icedTy found)))))
-
--- `op` applied to two terms at the type they meet at.
-export
-compareAt : (TypeResolver r) -> CmpOp -> Term {r} ctx -> Term ctx -> Outcome (Expr ctx TyBool)
-compareAt cat op l rt = compareAtTy op (unifyTy cat [l, rt]) l rt
 
 ||| Whether PostgreSQL's `=` at a type is value identity (what an equality fact needs): never a float's (-0 = 0), a
 ||| refinement type's by its base (Check.Schema's `baseIdentity`, recorded in the catalogue), a sum's where every field
@@ -675,29 +669,36 @@ isEquality CmpEq = True
 isEquality CmpNe = True
 isEquality _ = False
 
-||| The type two operands are compared at: one type (two typed operands of two types are refused, but two numerics of
-||| two typmods meet at numeric of no typmod: PostgreSQL has one numeric `=` and `<`), where `=` is identity for an equality, and where PostgreSQL defines the ordering (Scalar.Registry's `fnDefined`, the one rule);
-||| a literal operand must fit it.
+||| Two operands compared by `op`, at the type they are compared at: one type (two typed operands of two types are
+||| refused, but two numerics of two typmods meet at numeric of no typmod: PostgreSQL has one numeric `=` and `<`), where
+||| `=` is identity for an equality, and where PostgreSQL defines the ordering (Scalar.Registry's `fnDefined`, the one
+||| rule: a refinement is ordered as its base is); a literal operand must fit it. A refinement orders against its own
+||| base too, read at its base (FnAtBase), and against no other type: two refinements of one base stay two types, and an
+||| equality of a refinement and its base stays refused, so a refinement's identity is nominal.
 export
-comparedAt : (TermEnv r) -> CmpOp -> Term {r} ctx -> Term ctx -> Outcome (ScalarTy r)
-comparedAt env op l rt = case (l, rt) of
+compared : (TermEnv r) -> CmpOp -> Term {r} ctx -> Term ctx -> Outcome (Expr ctx TyBool)
+compared env op l rt = case (l, rt) of
     (Typed a, Typed b) => case comparisonMeet (anyTy a) (anyTy b) of
-      Found t => decide t
-      Missing => notYet env ComparisonOfTwoTypes
-    _ => let t = unifyTy (env.resolver) [l, rt] in andThen (fits t l) (\_ => andThen (fits t rt) (\_ => decide t))
+      Found t => decide t l rt
+      Missing => case (againstBase (anyTy a) (anyTy b), againstBase (anyTy b) (anyTy a)) of
+        (Found t, _) => andThen (atBase env l) (\l' => decide t l' rt)
+        (_, Found t) => andThen (atBase env rt) (\r' => decide t l r')
+        _ => notYet env ComparisonOfTwoTypes
+    _ => let t = unifyTy (env.resolver) [l, rt] in andThen (fits t l) (\_ => andThen (fits t rt) (\_ => decide t l rt))
   where
-    -- A refinement is ordered as its base is: its domain keeps its base's operators (a stamp's time, an int8 under its
-    -- refinement, orders as an int8).
-    ordered : (ScalarTy r) -> Bool
-    ordered (TyRefinement q) = case (env.resolver).typeEntry ((env.resolver).spell.slotName q).name of
-      Found (RefinementType _ _ base _ _) => fnDefined env.resolver.spell (FnCompare op base)
-      _ => False
-    ordered t = fnDefined env.resolver.spell (FnCompare op t)
+    -- The type an ordering meets a refinement and an operand of its base at (the base's meet with it); none for an
+    -- equality, or where the other operand is not of the refinement's base.
+    againstBase : (ScalarTy r) -> (ScalarTy r) -> Lookup (ScalarTy r)
+    againstBase (TyRefinement q) other = if isEquality op then Missing
+      else case (env.resolver).typeEntry ((env.resolver).spell.slotName q).name of
+        Found (RefinementType _ _ base _ _) => comparisonMeet base other
+        _ => Missing
+    againstBase _ _ = Missing
 
-    decide : (ScalarTy r) -> Outcome (ScalarTy r)
-    decide t = if isEquality op
-      then (if eqIdentity (env.resolver) t then Done t else notYet env EqualityOfType)
-      else (if ordered t then Done t else notYet env OrderingOfType)
+    decide : (ScalarTy r) -> Term {r} ctx -> Term ctx -> Outcome (Expr ctx TyBool)
+    decide t x y = if isEquality op
+      then (if eqIdentity (env.resolver) t then compareAtTy op t x y else notYet env EqualityOfType)
+      else (if fnDefined env.resolver.spell (FnCompare op t) then compareAtTy op t x y else notYet env OrderingOfType)
     fits : (ScalarTy r) -> Term {r} ctx -> Outcome ()
     fits t (Untyped v) = if litFits v t then Done () else refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell (defaultTy (env.resolver) v)))
     fits _ (Typed _) = Done ()
@@ -1078,40 +1079,22 @@ mutual
         Missing => Missing
       joined _ = Missing
 
-      -- greatest or least of one refinement is that refinement's (its result is one of its arguments), where its base
-      -- orders: QTI's later of two DocumentTimes is a DocumentTime
-      atRefinement : List (ScalarTy r) -> Lookup (ScalarFn r)
-      atRefinement (TyRefinement q :: rest) =
-        if all (== TyRefinement q) rest
-          then case (env.resolver).typeEntry ((env.resolver).spell.slotName q).name of
-            Found (RefinementType _ _ base _ _) => if fnDefined env.resolver.spell (FnGreatest base)
-              then (case fn of
-                      Desc.Ast.FnGreatest => Found (Scalar.Registry.FnGreatest (TyRefinement q))
-                      Desc.Ast.FnLeast => Found (Scalar.Registry.FnLeast (TyRefinement q))
-                      _ => Missing)
-              else Missing
-            _ => Missing
-          else Missing
-      atRefinement _ = Missing
-
       computeOf : List (Term {r} ctx) -> Outcome (Term ctx)
-      computeOf ts = case atRefinement (argTypes (env.resolver) ts) of
-       Found f => applied f ts
-       Missing => case resolveCompute env.resolver.spell env.resolver.sumLayout fn (argTypes (env.resolver) ts) of
-          Found f => applied f ts
-          Missing => andThen (gatherAll (atBase env) ts) (\bs =>
-            case resolveCompute env.resolver.spell env.resolver.sumLayout fn (argTypes (env.resolver) bs) of
-              Found f => applied f bs
-              Missing => case joined bs of
-                Found (f, oxs) => andThen oxs (applied f)
-                Missing => refuse env (ComputeAtTypes (wireWord computeWords fn) (map (spellIn env.resolver.spell) (argTypes (env.resolver) ts))))
+      computeOf ts = case resolveCompute env.resolver.spell env.resolver.sumLayout fn (argTypes (env.resolver) ts) of
+        Found f => applied f ts
+        Missing => andThen (gatherAll (atBase env) ts) (\bs =>
+          case resolveCompute env.resolver.spell env.resolver.sumLayout fn (argTypes (env.resolver) bs) of
+            Found f => applied f bs
+            Missing => case joined bs of
+              Found (f, oxs) => andThen oxs (applied f)
+              Missing => refuse env (ComputeAtTypes (wireWord computeWords fn) (map (spellIn env.resolver.spell) (argTypes (env.resolver) ts))))
 
       folded : Term {r} ctx -> List (Term ctx) -> Outcome (Term ctx)
       folded acc [] = Done acc
       folded acc (x :: more) = andThen (computeOf [acc, x]) (\next => folded next more)
   inferRaw env ctx (ExprCompare op l r) =
     andThen (both (inferRaw (under env [AtKey "left"]) ctx l) (inferRaw (under env [AtKey "right"]) ctx r)) (\(l', r') =>
-      andThen (comparedAt env (cmpOf op) l' r') (\t => mapOutcome (Typed . MkAnyExpr TyBool) (compareAtTy (cmpOf op) t l' r')))
+      mapOutcome (Typed . MkAnyExpr TyBool) (compared env (cmpOf op) l' r'))
   inferRaw env ctx (ExprAnd (MkNonEmpty x xs)) =
     let at = under env [AtKey "args"] in
     mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (conjoin (x' :: xs')))) (both (boolTerm (under at [AtIndex 0]) ctx x) (boolList at 1 ctx xs))
@@ -1135,9 +1118,7 @@ mutual
   inferRaw env ctx (ExprBetween x lo hi) =
     andThen (both (inferRaw (under env [AtKey "arg"]) ctx x)
                   (both (inferRaw (under env [AtKey "low"]) ctx lo) (inferRaw (under env [AtKey "high"]) ctx hi))) (\(x', lo', hi') =>
-      andThen (both (comparedAt (under env [AtKey "low"]) CmpGe x' lo') (comparedAt (under env [AtKey "high"]) CmpLe x' hi')) (\(tl, th) =>
-      andThen (compareAtTy CmpGe tl x' lo') (\a =>
-        mapOutcome (\b => Typed (MkAnyExpr TyBool (EAnd a b []))) (compareAtTy CmpLe th x' hi'))))
+      mapOutcome (\(a, b) => Typed (MkAnyExpr TyBool (EAnd a b []))) (both (compared (under env [AtKey "low"]) CmpGe x' lo') (compared (under env [AtKey "high"]) CmpLe x' hi')))
   inferRaw env ctx (ExprIn x (MkNonEmpty v vs)) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
     let t = termTy (env.resolver) x' in
     andThen (termAt t x') (\e => andThen (valueAt (env.resolver) t v) (\l =>

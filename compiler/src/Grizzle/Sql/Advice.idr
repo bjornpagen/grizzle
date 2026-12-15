@@ -15,10 +15,11 @@ import Grizzle.Sql.Ast
 -- advice and the SQL are two projections of one plan (Plan.Project), and the advice is part of the statement's
 -- content address.
 
-||| Where a target sits: the outermost query, or the named subplan (a fenced sub-problem: a MATERIALIZED CTE or a
-||| LATERAL subquery under OFFSET 0).
+||| Where a target sits: the outermost query, the named subplan (a fenced sub-problem: a MATERIALIZED CTE or a LATERAL
+||| subquery under OFFSET 0, or a barrier view's first body subplan), or PostgreSQL's `n`th duplicate (`n >= 1`) of a
+||| subplan name (`<plan>_<n>`, as `choose_plan_name` names a barrier view's second and later expansions in one statement).
 public export
-data PlanOf = Outermost | Subplan SqlIdent
+data PlanOf = Outermost | Subplan SqlIdent | SubplanNth SqlIdent Bits32
 
 ||| An advice target: a relation's statement-unique alias, and its plan.
 public export
@@ -68,38 +69,43 @@ noAdvice = MkAdvice []
 ------------------------------------------------------------------------------------------------------------------------
 -- Re-rooting: a statement planned as a subplan of another
 
--- An outermost advice target re-rooted under plan name `p`. A target under another plan keeps it: PostgreSQL's plan
+-- An outermost advice target re-rooted under plan `p`. A target under another plan keeps it: PostgreSQL's plan
 -- names are unique in the whole statement, never nested (pgpa_identifier.c, `alias@plan_name`).
-rerootTarget : SqlIdent -> AdviceTarget -> AdviceTarget
-rerootTarget p (MkAdviceTarget a Outermost) = MkAdviceTarget a (Subplan p)
+rerootTarget : PlanOf -> AdviceTarget -> AdviceTarget
+rerootTarget p (MkAdviceTarget a Outermost) = MkAdviceTarget a p
 rerootTarget _ t = t
 
-rerootSide : SqlIdent -> InnerSide -> InnerSide
+rerootSide : PlanOf -> InnerSide -> InnerSide
 rerootSide p (InnerRel t) = InnerRel (rerootTarget p t)
 rerootSide p (InnerSet ts) = InnerSet (map (rerootTarget p) ts)
 
 mutual
-  rerootOrder : SqlIdent -> JoinOrderItem -> JoinOrderItem
+  rerootOrder : PlanOf -> JoinOrderItem -> JoinOrderItem
   rerootOrder p (OrderRel t) = OrderRel (rerootTarget p t)
   rerootOrder p (OrderFixed (x ::: xs)) = OrderFixed (rerootOrder p x ::: rerootOrders p xs)
   rerootOrder p (OrderFree ts) = OrderFree (map (rerootTarget p) ts)
 
-  rerootOrders : SqlIdent -> List JoinOrderItem -> List JoinOrderItem
+  rerootOrders : PlanOf -> List JoinOrderItem -> List JoinOrderItem
   rerootOrders _ [] = []
   rerootOrders p (x :: xs) = rerootOrder p x :: rerootOrders p xs
+
+||| An advice item of a statement re-rooted under plan `p`.
+export
+rerootItemPlan : PlanOf -> AdviceItem -> AdviceItem
+rerootItemPlan p (JoinOrder (x ::: xs)) = JoinOrder (rerootOrder p x ::: rerootOrders p xs)
+rerootItemPlan p (JoinMethodItem m s) = JoinMethodItem m (rerootSide p s)
+rerootItemPlan p (IndexScanItem t q) = IndexScanItem (rerootTarget p t) q
+rerootItemPlan p (IndexOnlyScanItem t q) = IndexOnlyScanItem (rerootTarget p t) q
+rerootItemPlan p (SeqScanItem t) = SeqScanItem (rerootTarget p t)
+rerootItemPlan p (TidScanItem t) = TidScanItem (rerootTarget p t)
+rerootItemPlan p (SemijoinUniqueItem s) = SemijoinUniqueItem (rerootSide p s)
+rerootItemPlan p (SemijoinNonUniqueItem s) = SemijoinNonUniqueItem (rerootSide p s)
+rerootItemPlan p (NoGatherItem t) = NoGatherItem (rerootTarget p t)
 
 ||| An advice item of a statement re-rooted under plan name `p`, where that statement is planned as subplan `p`.
 export
 rerootItem : SqlIdent -> AdviceItem -> AdviceItem
-rerootItem p (JoinOrder (x ::: xs)) = JoinOrder (rerootOrder p x ::: rerootOrders p xs)
-rerootItem p (JoinMethodItem m s) = JoinMethodItem m (rerootSide p s)
-rerootItem p (IndexScanItem t q) = IndexScanItem (rerootTarget p t) q
-rerootItem p (IndexOnlyScanItem t q) = IndexOnlyScanItem (rerootTarget p t) q
-rerootItem p (SeqScanItem t) = SeqScanItem (rerootTarget p t)
-rerootItem p (TidScanItem t) = TidScanItem (rerootTarget p t)
-rerootItem p (SemijoinUniqueItem s) = SemijoinUniqueItem (rerootSide p s)
-rerootItem p (SemijoinNonUniqueItem s) = SemijoinNonUniqueItem (rerootSide p s)
-rerootItem p (NoGatherItem t) = NoGatherItem (rerootTarget p t)
+rerootItem p = rerootItemPlan (Subplan p)
 
 ||| A statement's advice where a statement wrapping it reads it as the fenced subquery (or WITH entry) `w`, which
 ||| PostgreSQL plans as the subplan named `w`: its outermost items under `w`, and `w`'s own scan in the wrapping
@@ -119,9 +125,15 @@ quoteIdent i = case identQuoting i of
   Bare => identText i
   Quoted => "\"" ++ pack (concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack (identText i))) ++ "\""
 
+quoteIdentSuffixed : SqlIdent -> String -> String
+quoteIdentSuffixed i suffix = case identQuoting i of
+  Bare => identText i ++ suffix
+  Quoted => "\"" ++ pack (concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack (identText i))) ++ suffix ++ "\""
+
 printTarget : AdviceTarget -> String
 printTarget (MkAdviceTarget a Outermost) = quoteIdent a
 printTarget (MkAdviceTarget a (Subplan p)) = quoteIdent a ++ "@" ++ quoteIdent p
+printTarget (MkAdviceTarget a (SubplanNth p n)) = quoteIdent a ++ "@" ++ quoteIdentSuffixed p ("_" ++ show n)
 
 printQual : QualIdent -> String
 printQual (MkQualIdent s n) = quoteIdent s ++ "." ++ quoteIdent n

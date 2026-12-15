@@ -34,6 +34,7 @@ import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Send
 import Grizzle.Scalar.Image
 import Grizzle.Desc.Ast
+import Grizzle.PgText
 import Grizzle.Logical.Typing
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -106,10 +107,10 @@ spellR = MkRosterSpell slotQ (enumOrderOf R) (refinementOrderOf R)
 
 -- Two headings: P (a int8, b int8) and Q (c int8).
 hP : Heading R
-hP = MkHeading [MkAttribute (Authored (identNameLit "a")) TyInt8, MkAttribute (Authored (identNameLit "b")) TyInt8] Refl
+hP = MkHeading [MkAttribute (Authored (identLit (userNameLit "a"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "b"))) TyInt8] Refl
 
 hQ : Heading R
-hQ = MkHeading [MkAttribute (Authored (identNameLit "c")) TyInt8] Refl
+hQ = MkHeading [MkAttribute (Authored (identLit (userNameLit "c"))) TyInt8] Refl
 
 hT : Heading R
 hT = MkHeading [] Refl
@@ -415,7 +416,7 @@ ratesQ : QualName
 ratesQ = qual "Rates"
 
 ratesOver : QualName -> Heading R
-ratesOver q = MkHeading [MkAttribute (Authored "code") TyText, MkAttribute (Authored "rate") TyInt8] Refl
+ratesOver q = MkHeading [MkAttribute (Authored (identLit (userNameLit "code"))) TyText, MkAttribute (Authored (identLit (userNameLit "rate"))) TyInt8] Refl
 
 constantResolver : TypeResolver R
 constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constant (\_, _ => Missing) spellR layoutR (\_ => Missing)
@@ -433,16 +434,8 @@ constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constan
 -- types to (a literal's text, a column, or another term), or the internal error.
 inProgram : QualName -> ExprDesc -> String
 inProgram atom x =
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/ir/src/LogicalTest.idr
-  let env = MkTermEnv (InProgram ReadsNoClaim) constantResolver "Test" (RegionAtoms 1 0 [(atom, ratesOver atom)] NoAtoms)
-              Missing Missing Missing (singletonMap "p" TyText) emptyMap [] [] [] in
-<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/test/ir/src/LogicalTest.idr
-=======
   let env = MkTermEnv (InProgram ReadsNoClaim) constantResolver "Test" (RegionAtoms 1 0 [(OfDecl atom, ratesOver atom)] NoAtoms)
-              Missing Missing Missing (singletonMap (MkName "p" Refl) TyText) emptyMap [] [] in
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/LogicalTest.idr
-=======
->>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ir/test/src/LogicalTest.idr
+              Missing Missing Missing (singletonMap (MkName "p" Refl) TyText) emptyMap [] [] [] in
   case inferRaw env [ratesOver atom] x of
     Done (Typed (MkAnyExpr _ (ELit _ (LitTyped t)))) => "literal " ++ t
     Done (Typed (MkAnyExpr _ (ECol _ _))) => "column"
@@ -451,8 +444,8 @@ inProgram atom x =
     Refused rs => joinBy " " (map refusalCode (neToList rs))
     Internal e => "internal: " ++ renderDoc (iceDoc e)
 
-lit : String -> ExprDesc
-lit = ExprLiteral . ValueText
+lit : (s : String) -> {auto 0 ok : hasNul s = False} -> ExprDesc
+lit s = ExprLiteral (ValueText (pgText s))
 
 -- constantAt yields the attribute of its key's tuple only where the key is proved held (a literal key a tuple holds,
 -- or the key attributes of an atom over the constant itself), refused GZ0235 otherwise; constantHas needs no proof.

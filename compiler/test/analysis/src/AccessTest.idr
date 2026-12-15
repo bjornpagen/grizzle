@@ -89,13 +89,13 @@ qual : String -> QualName
 qual n = MkQualName (MkSchemaName "T") (testName n)
 
 hDoc : (Heading EmptyRoster)
-hDoc = MkHeading [MkAttribute (Authored (identNameLit "id")) TyInt8, MkAttribute (Authored (identNameLit "org")) TyInt8, MkAttribute (Authored (identNameLit "v")) TyInt8] Refl
+hDoc = MkHeading [MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "org"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "v"))) TyInt8] Refl
 
 hOne : (Heading EmptyRoster)
-hOne = MkHeading [MkAttribute (Authored (identNameLit "x")) TyInt8] Refl
+hOne = MkHeading [MkAttribute (Authored (identLit (userNameLit "x"))) TyInt8] Refl
 
 hTwo : (Heading EmptyRoster)
-hTwo = MkHeading [MkAttribute (Authored (identNameLit "x")) TyInt8, MkAttribute (Authored (identNameLit "y")) TyInt8] Refl
+hTwo = MkHeading [MkAttribute (Authored (identLit (userNameLit "x"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "y"))) TyInt8] Refl
 
 doc : RelRef {r = EmptyRoster} AccessTest.hDoc
 doc = MkRelRef (qual "Doc") hDoc (MkNonEmpty (MkNonEmpty 1 [0]) []) []

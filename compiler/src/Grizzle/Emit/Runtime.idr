@@ -173,9 +173,9 @@ data RMember : Nat -> Type where
   DenKindTyped    : RMember 1
   ||| `R.den.bind(program, input)`: one end program's call with its input, bound where the module states its types.
   DenBind         : RMember 2
-  ||| `R.den.bindLoad(program, input, ended)`: one end program that is a load, bound with its input, its end read after
-  ||| it by the flow's Ended query.
-  DenBindLoad     : RMember 3
+  ||| `R.den.bindLoad(program, params, document, ended)`: one end program that is a load, bound with its scalars and its
+  ||| one document, its end read after it by the flow's Ended query.
+  DenBindLoad     : RMember 4
 
 ||| A function of `R` passed as a value, never called by the module (its arity is the runtime's call of it).
 public export

@@ -93,11 +93,16 @@ outputOf cs s =
 ||| which reads the end the load wrote.
 callOf : List (Served ev) -> Name -> List (Name, Name) -> Served ev -> Outcome TsExpr
 callOf ps ended cs s = exportedName (exportName s.spec) `andThen` \p =>
-  let input' = EObject (map member (input s.spec)) in
   case shape s.spec of
-    LoadCase _ _ _ => mapOutcome (\(q, _) => ERun DenBindLoad [EName p, input', q]) (programIn ps ended)
-    _ => Done (ERun DenBind [EName p, input'])
+    LoadCase _ _ _ _ =>
+      let params' = EObject (map member (filter isField (input s.spec)))
+          doc' = EObject (map member (filter (not . isField) (input s.spec))) in
+      mapOutcome (\(q, _) => ERun DenBindLoad [EName p, params', doc', q]) (programIn ps ended)
+    _ => Done (ERun DenBind [EName p, EObject (map member (input s.spec))])
   where
+    isField : InputMember -> Bool
+    isField (FieldInput _ _) = True
+    isField (RowsInput _ _) = False
     member : InputMember -> (PropKey, TsExpr)
     member m = (memberName m, case sourceOf cs (memberName m) of
       FromKeys => EProp (EName (tsNameLit "k")) (memberName m)

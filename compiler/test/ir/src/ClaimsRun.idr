@@ -122,7 +122,7 @@ policyClaims s cp who = concatMap one (policies cp)
       AllOf => "every row"
       Restricted _ _ hs => joinBy ", " (map (claimMember . heldSpec s) hs)
     one : SomePolicy s -> List String
-    one (MkSomePolicy p _ pol) = if (declName (envOf s) p).name /= who then [] else [rowsText (policyRows pol)]
+    one (MkSomePolicy p _ pol) = if (declName (envOf s) p).name.userNameText /= who then [] else [rowsText (policyRows pol)]
 
 -- The fixture's checks: its principals' slices and its policies' held claims, and the whole installation admitted.
 fixtureChecks : (0 pg : Pg19Assumed) -> String -> List (String, Either String ())
@@ -132,9 +132,11 @@ fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Refused rs => [("the fixture is admitted", Left (shownRefusals rs))]
     Internal m => [("the fixture is admitted", Left (renderDoc (iceDoc m)))]
     Done (s ** adm) =>
-      let slice = \n => case lookupName (admissionNames adm) KPrincipal n of
-                          Found p => sliceText s (principalSlice s p)
-                          Missing => "no principal " ++ n
+      let slice = \n => case mkName n of
+                          IsName nm => case lookupName (admissionNames adm) KPrincipal nm of
+                            Found p => sliceText s (principalSlice s p)
+                            Missing => "no principal " ++ n
+                          EmptyName => "no principal " ++ n
           is = \want, got => if got == want then Right () else Left ("got [" ++ got ++ "]") in
       [ ("an anonymous principal holds no claim (Anonymous, never an empty slice)", is "anonymous" (slice "visitor"))
       , ("a principal holds every field of every claims it names, each with its origin, edge path and type",
@@ -154,7 +156,7 @@ contractOf : (0 pg : Pg19Assumed) -> String -> String -> Either String String
 contractOf pg who text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
   Decoded i => case (checkSchema pg) i of
-    Done (s ** adm) => case (checkPolicies s adm, lookupName (admissionNames adm) KPrincipal who) of
+    Done (s ** adm) => case (checkPolicies s adm, case mkName who of { IsName nm => lookupName (admissionNames adm) KPrincipal nm; EmptyName => Missing }) of
       (Done cp, Found p) => Right (printJson (principalContract cp p))
       (Done _, Missing) => Left ("no principal " ++ who)
       (Refused rs, _) => Left (shownRefusals rs)

@@ -494,6 +494,13 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
   RKey : (r : Fin h.roster.counts.nRelations) -> (k : Fin (length (index r rels).declared)) -> KeyHold -> RawConstraint h rels us
   ROverlapKey : (r : Fin h.roster.counts.nRelations) -> (k : Fin (length (index r rels).overlapKeys)) -> RawConstraint h rels us
   RInclusion : RawInclusion h rels us -> RawConstraint h rels us
+  ||| An inclusion of a base relation's columns into an imported relation's key, its publisher's closed relation: a
+  ||| native foreign key across the installations onto the publisher's key, which the bundle lays (Check.Published's
+  ||| references, Ddl.Published), so PostgreSQL itself refuses a child row naming no published row and a removal of a
+  ||| published row a child names.
+  RImportReference : (child : Fin h.roster.counts.nRelations) -> (parent : Fin h.roster.counts.nRelations)
+                  -> (pairs : NonEmpty (Fin (Arity (index child rels).heading), Fin (Arity (index parent rels).heading)))
+                  -> RawConstraint h rels us
   ||| A tuple constraint over a base relation, its predicate typed once over the relation's heading.
   RTuple : (r : Fin h.roster.counts.nRelations) -> TupleCheck (index r rels).heading -> RawConstraint h rels us
   ||| A dense sequence owning a position column: held by the column's stamp, so no write can break it.
@@ -1394,6 +1401,10 @@ data ConstraintRole : CheckedSchema -> Type where
   ||| A key whose last term is an overlap: violated as 23P01, an exclusion, under its own name.
   OverlapKeyOf : (r : Decl (envOf s) KRelation) -> OverlapKeyEntry s r -> ConstraintRole s
   InclusionOf : (child : Decl (envOf s) KRelation) -> CheckedInclusion s -> ConstraintRole s
+  ||| An inclusion of a base relation into an imported one's key: its publisher's closed relation, a foreign key the
+  ||| bundle lays across the installations, violated as 23503 under its own name (a child row naming no published row).
+  ImportReferenceOf : (child : Decl (envOf s) KRelation) -> (parent : Decl (envOf s) KRelation) -> NonEmpty (ColumnPair s child parent)
+                   -> ConstraintRole s
   TupleOf : (r : Decl (envOf s) KRelation) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
   ||| A dense sequence owning a position column, held by its stamp: no write breaks it, so nothing checks it.
   DenseSequenceOf : (r : Decl (envOf s) KRelation) -> Column s r -> ConstraintRole s
@@ -1413,6 +1424,16 @@ data ConstraintRole : CheckedSchema -> Type where
   ||| A fold, written by the program appending its family's members.
   FoldOf : CheckedFold s -> ConstraintRole s
 
+||| An inclusion into an imported relation's key as its constraint declares it: the constraint, its child, its import
+||| and each child column with the key column it names (the bundle lays it as a foreign key onto the publisher's key).
+public export
+record ImportReference (s : CheckedSchema) where
+  constructor MkImportReference
+  constraint : Decl (envOf s) KConstraint
+  child : Decl (envOf s) KRelation
+  parent : Decl (envOf s) KRelation
+  pairs : NonEmpty (ColumnPair s child parent)
+
 export
 constraintRole : (s : CheckedSchema) -> Decl (envOf s) KConstraint -> ConstraintRole s
 constraintRole s d = case (index (slotIn d) s.constraints).role of
@@ -1421,6 +1442,7 @@ constraintRole s d = case (index (slotIn d) s.constraints).role of
   ROverlapKey r k => OverlapKeyOf (slotDecl r) (overlapEntry s (slotDecl r) (atSlot (index r s.relations).overlapKeys k))
   RInclusion inc@(RNative c _ _ _ _) => InclusionOf (slotDecl c) (inclusionOf s (slotIn d) inc)
   RInclusion inc@(RSetWise c _ _) => InclusionOf (slotDecl c) (inclusionOf s (slotIn d) inc)
+  RImportReference c p ps => ImportReferenceOf (slotDecl c) (slotDecl p) (pairsOf (slotDecl c) (slotDecl p) ps)
   RTuple r t => TupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
   RDenseSequence r c => DenseSequenceOf (slotDecl r) (MkColumn (slotDecl r) c)
   RProvedTuple r => ProvedTupleOf (slotDecl r)
@@ -1506,6 +1528,71 @@ hierarchyOf s r = firstFound one (checkedHierarchies s)
     one q = case decEq q.relation r of
       Yes prf => Found (q ** prf)
       No _ => Missing
+
+||| Which rows of its relation a unique index holds: every row, or the rows its selection picks (a partial unique index).
+public export
+data UniqueRows : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
+  UniqueOverEvery : UniqueRows s r
+  UniqueOverSelected : TupleCheck (heading (envOf s) r) -> UniqueRows s r
+
+||| Why a unique index of a relation exists (Keys.uniquesOf names a UNIQUE beside the primary key by its first source,
+||| a declared key before a reference): its primary key; a declared key's own UNIQUE; a UNIQUE only a native reference's
+||| target needs, over columns holding a key of the relation, so a row meeting it meets that key's index first and it is
+||| implied, never a write's refusal of its own; or a constraint's partial unique index (a key over selected rows, a
+||| hierarchy's slots).
+public export
+data UniqueOrigin : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
+  UniquePrimary : UniqueOrigin s r
+  UniqueDeclared : Decl (envOf s) KConstraint -> UniqueEntry (Column s r) (Decl (envOf s) KConstraint) -> UniqueOrigin s r
+  UniqueImplied : UniqueEntry (Column s r) (Decl (envOf s) KConstraint) -> UniqueOrigin s r
+  UniqueSelected : Decl (envOf s) KConstraint -> UniqueOrigin s r
+
+||| A unique index the installation creates on a relation: why, its columns in order, and the rows it holds. A write
+||| meeting one is refused 23505 under its name.
+public export
+record UniqueIndex (s : CheckedSchema) (r : Decl (envOf s) KRelation) where
+  constructor MkUniqueIndex
+  origin : UniqueOrigin s r
+  columns : NonEmpty (Column s r)
+  rows : UniqueRows s r
+
+||| Every unique index of a relation, the one enumeration the DDL creates them by and a write's refusals name them by:
+||| its primary key's, each UNIQUE beside it, then each constraint's partial one in declaration order. Read off every
+||| constraint's role by an exhaustive case, so a role that holds a unique index is a compile error here until it is
+||| listed, never an index a write's refusal table misses.
+export
+uniqueIndexesOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (UniqueIndex s r)
+uniqueIndexesOf s r =
+  MkUniqueIndex UniquePrimary (primaryKey s r) UniqueOverEvery
+    :: map (\u => MkUniqueIndex (beside u) u.columns UniqueOverEvery) (relationUniques s r)
+    ++ concatMap selected (declarations (envOf s) KConstraint)
+  where
+    beside : UniqueEntry (Column s r) (Decl (envOf s) KConstraint) -> UniqueOrigin s r
+    beside u = case u.sources.neHead of
+      DeclaredUnique d => UniqueDeclared d u
+      ReferencedUnique _ => UniqueImplied u
+    selected : Decl (envOf s) KConstraint -> List (UniqueIndex s r)
+    selected d = case constraintRole s d of
+      PartialKeyOf r' cols sel => case decEq r' r of
+        Yes Refl => [MkUniqueIndex (UniqueSelected d) cols (UniqueOverSelected sel)]
+        No _ => []
+      HierarchyOf q => case decEq q.relation r of
+        Yes Refl => [MkUniqueIndex (UniqueSelected d) q.slots (UniqueOverSelected q.members)]
+        No _ => []
+      -- held by the primary key or a UNIQUE beside it (relationUniques)
+      KeyOf _ _ => []
+      -- a derived relation's key, probed at commit: no index
+      ProbedKeyOf _ _ => []
+      -- an exclusion (23P01), its GiST index no unique one
+      OverlapKeyOf _ _ => []
+      InclusionOf _ _ => []
+      ImportReferenceOf _ _ _ => []
+      TupleOf _ _ => []
+      DenseSequenceOf _ _ => []
+      ProvedTupleOf _ => []
+      ProbedTupleOf _ _ => []
+      SequenceOf _ => []
+      FoldOf _ => []
 
 ||| Where an accumulated column stands: an owner's (a sequence's count or a fold's end), which an insert of the owner
 ||| writes as its monoid's identity, the value over no member; or a member's running value (a fold's before or after),
@@ -3432,6 +3519,9 @@ data Decided : (0 r : Roster) -> Type where
   DNative : (child : QualName) -> (parent : QualName) -> (pairs : NonEmpty (String, String)) -> (unique : Bool) -> (Decided r)
   ||| A set-wise inclusion, as Check.Schema.SetWise admitted it.
   DSetWise : (child : QualName) -> (parent : QualName) -> SetWiseInclusion -> (Decided r)
+  ||| An inclusion of a base relation's columns into an imported relation's key, each child attribute with the key
+  ||| attribute it names.
+  DImportReference : (child : QualName) -> (parent : QualName) -> (pairs : NonEmpty (String, String)) -> (Decided r)
   ||| A tuple constraint over a base relation, its predicate row-local, typed over the relation's heading once its
   ||| slots exist.
   DTuple : (relation : QualName) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> (Decided r)
@@ -3729,6 +3819,49 @@ checkHierarchy kl declared layers refs c p m slots root w =
            Accepted ((_, sel), (pl, gl)) =>
              Done (DHierarchy (MkHierarchyAt rel c rp rowLaw slotNames sel.at (neMap rowTerm sel.conjuncts) group pos slots.count pl gl))
 
+-- An inclusion into an imported relation, decided here (Found) where its parent is one, every other inclusion left to
+-- the local checks (Missing): a base relation's plain columns, each at a type within the one it names, naming exactly
+-- the import's key, all of it (ReferencedOffKey otherwise), as a foreign key onto its publisher's key can; any other
+-- shape is ImportNotHeld Constrained. Whether the publisher's relation is closed is the bundle's to decide
+-- (Check.Published's references), where the publisher is known.
+importReference : KeyTypes -> List (Nat, SchemaDesc) -> JsonPath -> SideDesc -> SideDesc -> Lookup (Outcome (Decided r))
+importReference refs layers rp f t = case relationIn layers t.relation.text of
+  Found (parent, pd) => case pd.definition of
+    DefinitionImported key _ hd => Found (decide parent key hd)
+    _ => Missing
+  Missing => Missing
+  where
+    refuseOne : JsonPath -> RefusalKind -> Outcome (Decided r)
+    refuseOne at k = Refused (neSingleton (refuseAt at k))
+
+    plainNames : List TermDesc -> Lookup (List String)
+    plainNames [] = Found []
+    plainNames (TermAttribute n :: rest) = mapLookup (n.text ::) (plainNames rest)
+    plainNames (_ :: _) = Missing
+
+    decide : QualName -> NonEmpty Name -> NonEmpty AttributeDesc -> Outcome (Decided r)
+    decide parent key hd = case relationIn layers f.relation.text of
+      Missing => refuseOne (rp ++ [AtKey "from", AtKey "relation"]) (UnknownDeclaration DeclRelation f.relation.text NoNearest)
+      Found (child, cd) => case (cd.definition, plainNames (neToList f.terms), plainNames (neToList t.terms), f.whereConjuncts, t.whereConjuncts) of
+        (DefinitionBase _ _ attrs, Found (c0 :: cs), Found (p0 :: ps), [], []) =>
+          let keyNames = map (.text) (neToList key)
+              named = p0 :: ps
+              childNames = c0 :: cs
+              typeOfChild = \a => mapLookup (.type) (findFirst (\b => b.name.text == a) (neToList attrs))
+              typeOfParent = \a => mapLookup (.type) (findFirst (\b => b.name.text == a) (neToList hd))
+              mistyped = concatMap (\(c, k) => case (typeOfChild c, typeOfParent k) of
+                           (Found ct, Found kt) => if typeWithin refs ct kt then [] else [refuseAt rp (InclusionDependencyTypes child parent c)]
+                           (Missing, _) => [refuseAt (rp ++ [AtKey "from"]) (UnknownAttribute (OfDecl child) c NoNearest)]
+                           (_, Missing) => [refuseAt (rp ++ [AtKey "to"]) (UnknownAttribute (OfDecl parent) k NoNearest)]) (zip childNames named) in
+          if not (andB (length named == length keyNames) (andB (all (\k => elem k named) keyNames) (length (nub named) == length named)))
+            then refuseOne (rp ++ [AtKey "to"]) (ImportNotHeld parent ReferencedOffKey)
+          else if length childNames /= length named
+            then refuseOne rp (InclusionDependencyArity (length childNames) (length named))
+          else case mistyped of
+            [] => Done (DImportReference child parent (zipNe (MkNonEmpty c0 cs) (MkNonEmpty p0 ps)))
+            (x :: xs) => Refused (MkNonEmpty x xs)
+        _ => refuseOne rp (ImportNotHeld parent Constrained)
+
 -- Every constraint but a declared key, given every admitted declared key.
 checkConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> List (Decided r)
                -> (sequences : SchemaName -> List (String, Lookup SequenceAt)) -> SchemaName -> UserName -> JsonPath -> ConstraintDesc
@@ -3739,7 +3872,9 @@ checkConstraint kl keys declared layers refs keyed sequences l cn p k =
       refuse rs = case rs of { (x :: xs) => Refused (MkNonEmpty x xs); [] => ice (WasEmpty NoRefusal (SubjectNode p)) }
   in case k.rule of
     RuleKey s => checkKeyConstraint kl keys declared layers refs (MkQualName l cn) p s
-    RuleInclusion f t => case (sideCheck declared layers (MkQualName l cn) (rp ++ [AtKey "from"]) f,
+    RuleInclusion f t => case importReference refs layers rp f t of
+     Found decided => decided
+     Missing => case (sideCheck declared layers (MkQualName l cn) (rp ++ [AtKey "from"]) f,
                                sideCheck declared layers (MkQualName l cn) (rp ++ [AtKey "to"]) t) of
       (SideOk fs, SideOk ts) =>
         let aligned = sidesAlignRefusals refs rp fs ts in
@@ -3834,17 +3969,21 @@ ruleRelations (RuleHierarchy m _ _ _) = [([AtKey "member", AtKey "relation"], m.
 ruleRelations (RuleFold _ _ s e) = [([AtKey "step", AtKey "relation"], s.relation), ([AtKey "end", AtKey "relation"], e.relation)]
 ruleRelations (RuleCounted m _) = [([AtKey "member", AtKey "relation"], m.relation)]
 
+-- One side of a constraint naming an imported relation, refused there.
+importSide : List (Nat, SchemaDesc) -> JsonPath -> (JsonPath, Name) -> List Refusal
+importSide layers p (at, n) = case relationIn layers n.text of
+  Found (q, rd) => case rd.definition of
+    DefinitionImported _ _ _ => [refuseAt (p ++ [AtKey "rule"] ++ at) (ImportNotHeld q Constrained)]
+    _ => []
+  Missing => []
+
 -- A constraint over an imported relation, refused at each side naming one (ImportNotHeld Constrained): its rows are
--- its publisher's, so no constraint of this installation holds over them.
+-- its publisher's, so no constraint of this installation holds over them, but an inclusion into one (importReference).
 importSideRefusals : List (Nat, SchemaDesc) -> JsonPath -> ConstraintRuleDesc -> List Refusal
-importSideRefusals layers p rule = concatMap one (ruleRelations rule)
-  where
-    one : (JsonPath, Name) -> List Refusal
-    one (at, n) = case relationIn layers n.text of
-      Found (q, rd) => case rd.definition of
-        DefinitionImported _ _ _ => [refuseAt (p ++ [AtKey "rule"] ++ at) (ImportNotHeld q Constrained)]
-        _ => []
-      Missing => []
+importSideRefusals layers p (RuleInclusion f _) =
+  -- an inclusion into an import is the reference importReference decides; one out of an import is refused at its child
+  importSide layers p ([AtKey "from", AtKey "relation"], f.relation)
+importSideRefusals layers p rule = concatMap (importSide layers p) (ruleRelations rule)
 
 -- Every constraint, in declaration order: one over an imported relation refused at its sides, its declared keys first
 -- decided (Keys), then every other constraint given the admitted ones.
@@ -4041,6 +4180,7 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DKey _ _ _ => []
       DOverlapKey _ _ _ => []
       DSetWise _ _ _ => []
+      DImportReference _ _ _ => []
       DTuple _ _ _ _ => []
       DDenseSequence _ _ => []
       DProvedTuple _ => []
@@ -4102,6 +4242,10 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
         Missing => ice (Missed (LookupMember MInclusion WholeInstallation))
       DSetWise c p sw => andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
         Done (MkConstraintEntry (RInclusion (RSetWise ci pi sw)) x.disclosure)))
+      DImportReference c p pairs => andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
+        let pairSlot = \(a, b) => andThen (slotOf (index ci rels).heading a) (\fa => mapOutcome (\tb => (fa, tb)) (slotOf (index pi rels).heading b)) in
+        andThen (pairSlot pairs.neHead) (\p0 =>
+        mapOutcome (\ps => MkConstraintEntry (RImportReference ci pi (MkNonEmpty p0 ps)) x.disclosure) (outcomes (map pairSlot pairs.neTail)))))
       DTuple r c at pr => tupleEntry RTuple x.disclosure r c at pr
       DDenseSequence r a => andThen (relationSlot h ds r) (\ri =>
         mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
@@ -4122,7 +4266,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
                               x.disclosure)
             (planeSlot (index n.parent rels) TyNatural sq.count))
       DHierarchy hy => andThen (relationSlot h ds hy.relation) (\ri =>
-        let faults = MkTermFaults (\a => UnknownAttribute (relQ ri) a NoNearest) (TupleNotRowLocal hy.constraint)
+        let faults = MkTermFaults (\a => UnknownAttribute (OfDecl (relQ ri)) a NoNearest) (TupleNotRowLocal hy.constraint)
             path = MkDeclPath DeclConstraint hy.constraint
             pairSlots : (Name, Name) -> Outcome (Fin (Arity (index ri rels).heading), Fin (Arity (index ri rels).heading))
             pairSlots = \(m, o) => andThen (slotOf (index ri rels).heading m.text) (\a => mapOutcome (\b => (a, b)) (slotOf (index ri rels).heading o.text))
@@ -4769,3 +4913,10 @@ paramScalarTy : (s : CheckedSchema) -> NameTable (envOf s) -> TypeDesc -> Lookup
 paramScalarTy s nt t = case typeIn s nt [] t of
   Done ty => Found ty
   _ => Missing
+
+||| Every inclusion into an imported relation's key, in declaration order.
+export
+importReferences : (s : CheckedSchema) -> List (ImportReference s)
+importReferences s = concatMap (\d => case constraintRole s d of
+  ImportReferenceOf c p ps => [MkImportReference d c p ps]
+  _ => []) (declarations (envOf s) KConstraint)

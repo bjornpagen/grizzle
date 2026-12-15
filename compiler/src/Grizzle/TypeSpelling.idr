@@ -153,13 +153,15 @@ record SpellingLaws where
 
 ||| A qualified name's text: its layer's, then its name's, each length-prefixed.
 qualOnto : QualName -> List Char -> List Char
-qualOnto (MkQualName (MkSchemaName s) n) rest = partOnto s (partOnto n rest)
+qualOnto (MkQualName (MkSchemaName s) n) rest = partOnto s (partOnto n.userNameText rest)
 
 ||| A qualified name at the front of a text.
 readQual : List Char -> Lookup (QualName, List Char)
 readQual cs = case readPart cs of
   Found (s, r1) => case readPart r1 of
-    Found (n, r2) => Found (MkQualName (MkSchemaName s) n, r2)
+    Found (n, r2) => case textUserName n of
+      Found u => Found (MkQualName (MkSchemaName s) u, r2)
+      Missing => Missing
     Missing => Missing
   Missing => Missing
 
@@ -373,7 +375,7 @@ data Follows : List Char -> Type where
 
 0 qualRoundTrip : SpellingLaws -> (q : QualName) -> (r : List Char) -> readQual (qualOnto q r) = Found (q, r)
 qualRoundTrip laws (MkQualName (MkSchemaName s) n) r =
-  rewrite partLaw laws s (partOnto n r) in rewrite partLaw laws n r in Refl
+  rewrite partLaw laws s (partOnto n.userNameText r) in rewrite partLaw laws n.userNameText r in rewrite textUserNameOk n in Refl
 
 0 closedRoundTrip : SpellingLaws -> (f : QualName -> TypeSpelling) -> (q : QualName) -> (r : List Char)
                  -> closedQual f (qualOnto q (')' :: r)) = Found (f q, r)

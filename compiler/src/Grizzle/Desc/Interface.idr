@@ -71,7 +71,7 @@ data PublishedRelation : Type where
 ||| statements stand (a pinned import still states the whole definition it was released against, Check.Published).
 public export
 data PublishedRead : Type where
-  ReadOf : (recipient : RootName) -> (principal : UserName) -> PublishedRef -> PublishedRead
+  ReadOf : (recipient : RootName) -> (principal : IdentName) -> PublishedRef -> PublishedRead
 
 public export
 record ReadDependency where
