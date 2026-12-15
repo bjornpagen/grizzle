@@ -1707,10 +1707,10 @@ kindAt l (FKind fs) tag xs = Refl
 
 ||| The tag of the arm a choice picks.
 public export
-chosenTag : Arms v a tss -> Choice tss -> String
-chosenTag (ALast arm) (Here _) = arm.tag.text
+chosenTag : Arms v a tss -> Choice tss -> WireName
+chosenTag (ALast arm) (Here _) = arm.tag
 chosenTag (ALast _) (There c) = absurd c
-chosenTag (ACons arm _) (Here _) = arm.tag.text
+chosenTag (ACons arm _) (Here _) = arm.tag
 chosenTag (ACons _ rest) (There c) = chosenTag rest c
 
 ||| The members of the arm a choice picks, written.
@@ -1733,7 +1733,7 @@ chosenIn (ALast _) (There c) = absurd c
 chosenIn (ACons arm _) (Here _) = Here
 chosenIn (ACons _ rest) (There c) = There (chosenIn rest c)
 
-0 chosenKind : PrimLaws -> (as : Arms Outer a tss) -> (c : Choice tss) -> memberNamed "kind" (armMembers as c) = Found (JString (chosenTag as c))
+0 chosenKind : PrimLaws -> (as : Arms Outer a tss) -> (c : Choice tss) -> memberNamed "kind" (armMembers as c) = Found (JString (chosenTag as c).text)
 chosenKind l (ALast (MkArm t fs _ _)) (Here hs) = kindAt l fs t.text hs
 chosenKind l (ALast _) (There c) = absurd c
 chosenKind l (ACons (MkArm t fs _ _) _) (Here hs) = kindAt l fs t.text hs
@@ -1743,9 +1743,9 @@ chosenKind l (ACons (MkArm _ _ _ _) rest) (There c) = chosenKind l rest c
 notTrue False _ = Refl
 notTrue True prf = absurd prf
 
-0 notInElem : PrimLaws -> (t : String) -> (us : List String) -> notIn t us = True -> Elem u us -> (t == u) = False
+0 notInElem : PrimLaws -> (t : WireName) -> (us : List WireName) -> notIn t us = True -> Elem u us -> (t.text == u.text) = False
 notInElem l t [] _ e = absurd e
-notInElem l t (u :: us) p Here = trans (l.textSym t u) (notTrue _ (andBLeft p))
+notInElem l t (u :: us) p Here = trans (l.textSym t.text u.text) (notTrue _ (andBLeft p))
 notInElem l t (_ :: us) p (There e) = notInElem l t us (andBRight p) e
 
 0 justInjective : Found x = Found y -> x = y
@@ -1790,7 +1790,7 @@ mutual
     (r.fst :: q.fst ** memberGot l n dc s fs h tag _ _ r.fst q.fst r.snd q.snd)
   fieldsOut l (FKind fs) tag xs h = let q = fieldsOut l fs tag xs h in (q.fst ** kindGot l fs h tag _ q.fst q.snd)
 
-  0 sumOut : PrimLaws -> (as : Arms Outer a tss) -> (c : Choice tss) -> distinctTexts (armTags as) = True -> (h : Here)
+  0 sumOut : PrimLaws -> (as : Arms Outer a tss) -> (c : Choice tss) -> distinctTags (armTags as) = True -> (h : Here)
           -> IsGot (decodeShape KnotArms Grizzle.Desc.Spec.knotShape (Sum as) h (armMembers as c))
   sumOut l as c dist h with (memberNamed "kind" (armMembers as c)) proof e
     sumOut l as c dist h | Found (JString t) with (stringInjective (justInjective (trans (sym e) (chosenKind l as c))))
@@ -1801,8 +1801,8 @@ mutual
     sumOut l as c dist h | Found (JBool _) = case trans (sym e) (chosenKind l as c) of Refl impossible
     sumOut l as c dist h | Missing = case trans (sym e) (chosenKind l as c) of Refl impossible
 
-  0 armOut : PrimLaws -> (every : Arms Outer a uss) -> (as : Arms Outer a tss) -> (c : Choice tss) -> distinctTexts (armTags as) = True
-          -> (h : Here) -> IsGot (decodeArm KnotArms Grizzle.Desc.Spec.knotShape every as (chosenTag as c) h (armMembers as c))
+  0 armOut : PrimLaws -> (every : Arms Outer a uss) -> (as : Arms Outer a tss) -> (c : Choice tss) -> distinctTags (armTags as) = True
+          -> (h : Here) -> IsGot (decodeArm KnotArms Grizzle.Desc.Spec.knotShape every as (chosenTag as c).text h (armMembers as c))
   armOut l every (ALast (MkArm t fs inj _)) (Here hs) dist h with (t.text == t.text) proof e
     armOut l every (ALast (MkArm t fs inj _)) (Here hs) dist h | True =
       let q = fieldsOut l fs t.text hs h in (inj q.fst ** mapGotEq _ q.snd inj)
@@ -1812,10 +1812,10 @@ mutual
     armOut l every (ACons (MkArm t fs inj _) rest) (Here hs) dist h | True =
       let q = fieldsOut l fs t.text hs h in (inj q.fst ** mapGotEq _ q.snd inj)
     armOut l every (ACons (MkArm t fs inj _) rest) (Here hs) dist h | False = absurd (trans (sym e) (l.textRefl t.text))
-  armOut l every (ACons (MkArm t fs inj _) rest) (There c) dist h with (t.text == chosenTag rest c) proof e
+  armOut l every (ACons (MkArm t fs inj _) rest) (There c) dist h with (t.text == (chosenTag rest c).text) proof e
     armOut l every (ACons (MkArm t fs inj _) rest) (There c) dist h | False = armOut l every rest c (andBRight dist) h
     armOut l every (ACons (MkArm t fs inj _) rest) (There c) dist h | True =
-      absurd (trans (sym e) (notInElem l t.text (armTags rest) (andBLeft dist) (chosenIn rest c)))
+      absurd (trans (sym e) (notInElem l t (armTags rest) (andBLeft dist) (chosenIn rest c)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Acceptance: the layer stack

@@ -147,17 +147,17 @@ stands (SKnot _) = OwnNode
 stands (SObj _) = OwnNode
 
 -- A member's name, where it stands, and the objects of the members before it.
-facts : {v : Stratum} -> {fs : Fields v h ts} -> Member fs t -> All ts -> (String, Stands, Nat)
-facts {fs = FMember n _ s _} MHere _ = (n.text, stands s, 0)
+facts : {v : Stratum} -> {fs : Fields v h ts} -> Member fs t -> All ts -> (WireName, Stands, Nat)
+facts {fs = FMember n _ s _} MHere _ = (n, stands s, 0)
 facts {fs = FMember _ _ s _} (MThere m) (x :: xs) = let (k, d, c) = facts m xs in (k, d, objectCount (encodeAt s x) + c)
 facts {fs = FKind _} (MKind m) xs = facts m xs
 
 -- The facts of a member of the arm a choice picks.
-shapeFacts : {v : Stratum} -> {sh : Shape v a tss} -> {c : Choice tss} -> ShapeMember sh c t -> (String, Stands, Nat)
+shapeFacts : {v : Stratum} -> {sh : Shape v a tss} -> {c : Choice tss} -> ShapeMember sh c t -> (WireName, Stands, Nat)
 shapeFacts {sh = Record fs _} {c = Here hs} (InRecord m) = facts m hs
 shapeFacts {sh = Sum as} (InArm m) = go m
   where
-    go : {as' : Arms v a uss} -> {c' : Choice uss} -> ArmMember as' c' t -> (String, Stands, Nat)
+    go : {as' : Arms v a uss} -> {c' : Choice uss} -> ArmMember as' c' t -> (WireName, Stands, Nat)
     go {as' = ALast arm} {c' = Here hs} (ArmLast m') = facts m' hs
     go {as' = ACons arm _} {c' = Here hs} (ArmHere m') = facts m' hs
     go {as' = ACons _ rest} {c' = There c''} (ArmThere m') = go m'
@@ -170,7 +170,7 @@ shapeStep : {v : Stratum} -> (sh : Shape v a tss) -> (c : Choice tss) -> (m : Sh
          -> At (injectOf sh c) -> At (memberValue m)
 shapeStep sh c m (MkAt tr ns) =
   let (k, d, n) = shapeFacts m in
-  MkAt (AtKey k :: tr) (let o = fst (Force ns) in case d of
+  MkAt (AtKey k.text :: tr) (let o = fst (Force ns) in case d of
     OwnNode => (S o + n, S (S o + n))
     AtParent => (o, S o + n))
 
@@ -196,20 +196,6 @@ StepInto sh a i = (hs : All (ArmAt tss a)) -> At (injectOf sh (pick a hs)) -> At
 public export
 Exhaustive : {tss : List (List Type)} -> Shape v x tss -> Type
 Exhaustive sh = (a : Fin (length tss)) -> (i : Fin (length (ArmAt tss a))) -> StepInto sh a i
-
--- The objects of the members of an object before member `m`, in the canonical order of names.
-before : String -> Json -> Nat
-before m (JObject ms) = go ms
-  where
-    go : List (String, Json) -> Nat
-    go [] = Z
-    go ((k, j) :: rest) = if compareNames k m == LT then objectCount j + go rest else Z
-before _ _ = Z
-
--- A list member named by its wire name, for the members no `Member` reaches: a constant relation's `heading` and
--- `tuples` (FValues, read as one value), their names held to the spec by `valuesStep`.
-namedStep : Encoded p => {parent : p} -> String -> At parent -> At child
-namedStep m (MkAt t ns) = MkAt (AtKey m :: t) (let o = fst (Force ns) in (o, S o + before m (encoding parent)))
 
 -- The place a value takes at preorder index `here`, inside the object at `owner`: its own when it is an object.
 placeAt : (owner : Nat) -> (here : Nat) -> Json -> (Nat, Nat)
@@ -1193,26 +1179,35 @@ relValuesBody : {h : NonEmpty AttributeDesc} -> {0 o : keysAscend (attributeKeys
              -> {ts : List (Vect (neLength h) ValueDesc)} -> At (RelValues h o ts) -> At (MkValuesBody h o ts)
 relValuesBody (MkAt t ns) = MkAt t ns
 
--- A constant relation's body, encoded as its arm.
-Encoded ValuesBody where
-  encoding (MkValuesBody h o ts) = encodeKnot KRelation (RelValues h o ts)
+-- The members of FValues that hold a list, which no `Member` reaches (FValues reads the body as one value).
+data ValuesMember = ValuesHeading | ValuesTuples
 
--- FValues' members are the heading, the kind and the tuples: a spec change to them breaks this.
-0 valuesNames : fieldNames FValues = ["heading", "kind", "tuples"]
+valuesName : ValuesMember -> WireName
+valuesName ValuesHeading = wire "heading"
+valuesName ValuesTuples = wire "tuples"
+
+-- FValues' members are the heading, the kind and the tuples, in this (canonical) order: a spec change to them breaks
+-- this, and with it `valuesBefore`.
+0 valuesNames : fieldNames FValues = [Named (valuesName ValuesHeading), KindKey, Named (valuesName ValuesTuples)]
 valuesNames = Refl
 
--- A member of FValues by its name, which no `Member` reaches (FValues reads the body as one value): only a name FValues
--- holds is accepted.
-valuesStep : {parent : ValuesBody} -> (m : String) -> {auto 0 _ : elem m (fieldNames FValues) = True} -> At parent -> At child
-valuesStep m = namedStep m
+-- The objects of the body's members before member `m` (valuesNames' order): none before the heading; the heading's
+-- attributes before the tuples (the kind, a text, holds none).
+valuesBefore : ValuesMember -> ValuesBody -> Nat
+valuesBefore ValuesHeading _ = Z
+valuesBefore ValuesTuples (MkValuesBody (MkNonEmpty a as) _ _) = objectCount (JArray (encodeAttribute a :: encodeHeading as))
+
+-- A list member of a constant relation's body, at the body's object: its path segment is the member's name.
+valuesStep : {parent : ValuesBody} -> ValuesMember -> At parent -> At child
+valuesStep m (MkAt t ns) = MkAt (AtKey (valuesName m).text :: t) (let o = fst (Force ns) in (o, S o + valuesBefore m parent))
 
 export
 relValuesHeading : {b : ValuesBody} -> At b -> At b.heading
-relValuesHeading = valuesStep "heading"
+relValuesHeading = valuesStep ValuesHeading
 
 export
 relValuesTuples : {b : ValuesBody} -> At b -> At b.tuples
-relValuesTuples = valuesStep "tuples"
+relValuesTuples = valuesStep ValuesTuples
 
 
 export

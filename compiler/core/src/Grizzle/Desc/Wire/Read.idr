@@ -304,7 +304,7 @@ parameters (armsOf : Knot -> List (List Type)) (shapeOf : (k : Knot) -> Shape In
     public export
     decodeArm : Arms v a tss -> Arms v a uss -> String -> Here -> List (String, Json) -> Reading a
     decodeArm every (ALast a) t h ms =
-      if a.tag.text == t then mapR a.inject (decodeFields a.fields h t ms) else refuse (AtKey "kind" :: h) (UnknownKind t (armTags every))
+      if a.tag.text == t then mapR a.inject (decodeFields a.fields h t ms) else refuse (AtKey "kind" :: h) (UnknownKind t (map (.text) (armTags every)))
     decodeArm every (ACons a rest) t h ms =
       if a.tag.text == t then mapR a.inject (decodeFields a.fields h t ms) else decodeArm every rest t h ms
 
