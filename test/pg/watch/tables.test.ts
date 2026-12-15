@@ -194,7 +194,7 @@ export const aWatchedRelationsChangeTableIsInstalled = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						yield* dropRoles(clone.member, clone.name, "Web")
-						yield* run(checkoutRoot, clone.member, clone.name).pipe(
+						yield* Effect.scoped(run(checkoutRoot, clone.member, clone.name)).pipe(
 							Effect.ensuring(dropRoles(clone.member, clone.name, "Web"))
 						)
 					})

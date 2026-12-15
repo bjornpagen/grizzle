@@ -285,7 +285,9 @@ export const aWatchedWritesAdviceMatchesItsTwins = property.exhaust(
 							dropRoles(clone.member, clone.name, "Plain")
 						)
 						yield* dropBoth
-						yield* run(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(dropBoth))
+						yield* Effect.scoped(run(checkoutRoot, clone.member, clone.name)).pipe(
+							Effect.ensuring(dropBoth)
+						)
 					})
 				),
 		oracle: {

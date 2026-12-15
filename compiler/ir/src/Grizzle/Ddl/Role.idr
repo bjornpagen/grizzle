@@ -93,6 +93,11 @@ export
 loginRoleRef : RootName -> UserName -> RoleRef LoginRole
 loginRoleRef root u = MkRoleRef (spell (Grizzle.Name.LoginRole root u))
 
+||| The watch hub's login of the installation `root` (Ddl.Objects.hubObjects), a login as a declared one is.
+export
+hubRoleRef : RootName -> RoleRef LoginRole
+hubRoleRef root = MkRoleRef (spell (Grizzle.Name.HubRole root))
+
 export
 psqlLoginRef : RootName -> UserName -> RoleRef PsqlLoginRole
 psqlLoginRef root u = MkRoleRef (spell (Grizzle.Name.PsqlLoginRole root u))

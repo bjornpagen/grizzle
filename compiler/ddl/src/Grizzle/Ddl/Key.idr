@@ -268,12 +268,23 @@ readNames (t :: ts) = case (readCatalogName t, readNames ts) of
   (Found n, Found ns) => Found (n :: ns)
   _ => Missing
 
+-- The roles that log in, which alone are granted CONNECT and the call gate's lock: a declared login's, and the
+-- watch hub's.
+isLogin : Obj -> Bool
+isLogin (Name.LoginRole _ _) = True
+isLogin (Name.HubRole _) = True
+isLogin _ = False
+
+loginNamed : Lookup Obj -> Bool
+loginNamed (Found o) = isLogin o
+loginNamed Missing = False
+
 -- One of GrantKey's shapes exactly, its literals as keyParts writes them (a grouped or table-wide SELECT, INSERT or
 -- UPDATE key, whose REVOKE would cascade over the table's column grants, is none of them); a CONNECT grantee a login
 -- role's name.
 grantFromParts : List String -> Lookup GrantKey
-grantFromParts [r, "CONNECT"] = case (parse RoleSpace r, readCatalogName r) of
-  (Found (Name.LoginRole _ _), Found l) => Found (ConnectKey l)
+grantFromParts [r, "CONNECT"] = case (loginNamed (parse RoleSpace r), readCatalogName r) of
+  (True, Found l) => Found (ConnectKey l)
   _ => Missing
 grantFromParts ["PUBLIC", "REVOKE EXECUTE", "largeObjectWrites"] = Found (PublicRevokeKey LargeObjectWrites)
 grantFromParts [r, "USAGE", "0", s] = case readNames [r, s] of
@@ -282,8 +293,8 @@ grantFromParts [r, "USAGE", "0", s] = case readNames [r, s] of
 grantFromParts [r, "DELETE", "3", s, t] = case readNames [r, s, t] of
   Found [r', s', t'] => Found (DeleteKey r' (MkQualCatalog s' t'))
   _ => Missing
-grantFromParts [r, "SELECT TABLE", "3", s, t] = case (parse RoleSpace r, readNames [r, s, t]) of
-  (Found (Name.LoginRole _ _), Found [r', s', t']) => Found (LockShareKey r' (MkQualCatalog s' t'))
+grantFromParts [r, "SELECT TABLE", "3", s, t] = case (loginNamed (parse RoleSpace r), readNames [r, s, t]) of
+  (True, Found [r', s', t']) => Found (LockShareKey r' (MkQualCatalog s' t'))
   _ => Missing
 grantFromParts [r, p, "3", s, t, c] = case (p, readNames [r, s, t, c]) of
   ("SELECT", Found [r', s', t', c']) => Found (ColumnKey r' PrivSelect (MkQualCatalog s' t') c')

@@ -367,7 +367,7 @@ Eq ContentKind where
 public export
 data ShapeWord
   = WLogin | WReadRole | WWriterRole | WPsqlLogin | WMaintainer | WPolicyReader | WInternals | WReaderOwner
-  | WGeneratedLead | WGrizzle | WReadSchema | WShared | WExtensions | WPublisher | WImporter | WPublished | WImports
+  | WGeneratedLead | WGrizzle | WReadSchema | WShared | WExtensions | WPublisher | WImporter | WPublished | WImports | WHub
 
 ||| A shape word's text: the one place it is spelled.
 public export
@@ -389,6 +389,7 @@ wordText WPublisher = "publisher"
 wordText WImporter = "importer"
 wordText WPublished = "published"
 wordText WImports = "imports"
+wordText WHub = "hub"
 
 ||| A shaped name's spelling, its parts joined by `__`, indexed by how many authors' names it holds.
 public export
@@ -403,7 +404,7 @@ public export
 data ShapeClass
   = LoginRoleShape | ReadRoleShape | WriterRoleShape | PsqlLoginRoleShape | MaintainerRoleShape | PolicyReaderRoleShape
   | InternalsRoleShape | ReaderOwnerRoleShape | UserSchemaShape | InternalsSchemaShape | ReaderSchemaShape
-  | ExtensionsSchemaShape | PublisherRoleShape | ImportRoleShape | PublishedSchemaShape | ImportsSchemaShape
+  | ExtensionsSchemaShape | PublisherRoleShape | ImportRoleShape | PublishedSchemaShape | ImportsSchemaShape | HubRoleShape
 
 public export
 shapeCode : ShapeClass -> Nat
@@ -423,6 +424,7 @@ shapeCode PublisherRoleShape = 12
 shapeCode ImportRoleShape = 13
 shapeCode PublishedSchemaShape = 14
 shapeCode ImportsSchemaShape = 15
+shapeCode HubRoleShape = 16
 
 ||| How many authors' names a class's spelling holds.
 public export
@@ -441,6 +443,7 @@ authorsOf ReaderSchemaShape = 1
 authorsOf ExtensionsSchemaShape = 0
 authorsOf PublisherRoleShape = 1
 authorsOf ImportRoleShape = 1
+authorsOf HubRoleShape = 1
 authorsOf PublishedSchemaShape = 1
 authorsOf ImportsSchemaShape = 1
 
@@ -471,6 +474,7 @@ shapeOf ReaderSchemaShape = rootSchema (SWord WReadSchema SEnd)
 shapeOf ExtensionsSchemaShape = generatedSchema (SWord WShared (SWord WExtensions SEnd))
 shapeOf PublisherRoleShape = SAuthor (SWord WPublisher SEnd)
 shapeOf ImportRoleShape = SAuthor (SWord WImporter SEnd)
+shapeOf HubRoleShape = SAuthor (SWord WHub SEnd)
 shapeOf PublishedSchemaShape = rootSchema (SWord WPublished SEnd)
 shapeOf ImportsSchemaShape = rootSchema (SWord WImports SEnd)
 
@@ -570,6 +574,8 @@ data FixedObj
   | LoadDocument | LoadOrdinal | LoadSettled
   -- a rank index's node table's own columns (Ddl.Rank): a node's level, and how many rows of its table its range holds
   | RankLevel | RankCount
+  -- the watch hub's (Watch.Hub): its floor's one-row table, its column, key and NOT NULL, and its two functions
+  | WatchFloorTable | WatchFloorColumn | WatchFloorKey | WatchFloorNotNull | WatchPollFn | WatchGcFn
 
 public export
 fixedText : FixedObj -> String
@@ -647,6 +653,12 @@ fixedText LoadOrdinal = "__o"
 fixedText LoadSettled = "__settled"
 fixedText RankLevel = "__level"
 fixedText RankCount = "__count"
+fixedText WatchFloorTable = "watch_floor"
+fixedText WatchFloorColumn = "floor"
+fixedText WatchFloorKey = "watch_floor__pkey"
+fixedText WatchFloorNotNull = "watch_floor__floor__not_null"
+fixedText WatchPollFn = "watch_poll"
+fixedText WatchGcFn = "watch_gc"
 
 ||| Every fixed object, each once.
 public export
@@ -661,7 +673,8 @@ allFixed =
   , LoginColumn, GuardConstraint
   , LocalKeys, LocalTwice, LocalDiscard, LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId
   , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal, GateFn, GateConstraint, CallGateView
-  , LoadDocument, LoadOrdinal, LoadSettled, RankLevel, RankCount ]
+  , LoadDocument, LoadOrdinal, LoadSettled, RankLevel, RankCount
+  , WatchFloorTable, WatchFloorColumn, WatchFloorKey, WatchFloorNotNull, WatchPollFn, WatchGcFn ]
   ++ map FixedHelper allHelpers
 
 -- Whether no fixed name is `tag`, or begins with `tag` and `__`.
@@ -744,6 +757,12 @@ fixedTag LoadOrdinal = 84
 fixedTag LoadSettled = 85
 fixedTag RankLevel = 86
 fixedTag RankCount = 87
+fixedTag WatchFloorTable = 88
+fixedTag WatchFloorColumn = 89
+fixedTag WatchFloorKey = 90
+fixedTag WatchFloorNotNull = 91
+fixedTag WatchPollFn = 92
+fixedTag WatchGcFn = 93
 
 export
 Eq FixedObj where
@@ -1069,6 +1088,8 @@ data Obj : Type where
   PolicyReaderRole : RootName -> Obj
   ||| The owner of the installation's functions and tables: `<root>_internals`.
   InternalsRole : RootName -> Obj
+  ||| The installation's watch hub's login, which executes its two hub functions and reads nothing: `<root>__hub`.
+  HubRole : RootName -> Obj
   ||| A read-only psql login the schema declares: `p_<root>_<login>`.
   PsqlLoginRole : RootName -> UserName -> Obj
   ||| The NOLOGIN, SELECT-only owner of the installation's reader views and functions: `<root>__reader_owner`.
@@ -1181,6 +1202,7 @@ Eq Obj where
   MaintainerRole a == MaintainerRole b = a == b
   PolicyReaderRole a == PolicyReaderRole b = a == b
   InternalsRole a == InternalsRole b = a == b
+  HubRole a == HubRole b = a == b
   PsqlLoginRole r a == PsqlLoginRole q b = andB (r == q) (a == b)
   ReaderOwnerRole a == ReaderOwnerRole b = a == b
   ReaderSchema a == ReaderSchema b = a == b
@@ -1305,6 +1327,12 @@ fixedSpace LoadOrdinal = ColumnSpace
 fixedSpace LoadSettled = ColumnSpace
 fixedSpace RankLevel = ColumnSpace
 fixedSpace RankCount = ColumnSpace
+fixedSpace WatchFloorTable = InternalRelationSpace
+fixedSpace WatchFloorColumn = InternalColumnSpace
+fixedSpace WatchFloorKey = InternalRelationSpace
+fixedSpace WatchFloorNotNull = ConstraintSpace
+fixedSpace WatchPollFn = InternalFunctionSpace
+fixedSpace WatchGcFn = InternalFunctionSpace
 fixedSpace MultiplicityColumn = ColumnSpace
 fixedSpace ClockHeadColumn = ColumnSpace
 fixedSpace WeightColumn = ColumnSpace
@@ -1382,6 +1410,7 @@ spaceOf (WriterRole _ _) = RoleSpace
 spaceOf (MaintainerRole _) = RoleSpace
 spaceOf (PolicyReaderRole _) = RoleSpace
 spaceOf (InternalsRole _) = RoleSpace
+spaceOf (HubRole _) = RoleSpace
 spaceOf (PsqlLoginRole _ _) = RoleSpace
 spaceOf (ReaderOwnerRole _) = RoleSpace
 spaceOf (ReaderSchema _) = SchemaSpace
@@ -1490,7 +1519,7 @@ public export
 roleShapes : List ShapeClass
 roleShapes =
   [ LoginRoleShape, ReadRoleShape, WriterRoleShape, PsqlLoginRoleShape, MaintainerRoleShape, PolicyReaderRoleShape
-  , InternalsRoleShape, ReaderOwnerRoleShape, PublisherRoleShape, ImportRoleShape ]
+  , InternalsRoleShape, ReaderOwnerRoleShape, PublisherRoleShape, ImportRoleShape, HubRoleShape ]
 
 ||| Every class of the database's schema namespace.
 public export
@@ -1591,6 +1620,12 @@ fixedLead LoadOrdinal = ByFixed LoadOrdinal Refl
 fixedLead LoadSettled = ByFixed LoadSettled Refl
 fixedLead RankLevel = ByFixed RankLevel Refl
 fixedLead RankCount = ByFixed RankCount Refl
+fixedLead WatchFloorTable = ByFixed WatchFloorTable Refl
+fixedLead WatchFloorColumn = ByFixed WatchFloorColumn Refl
+fixedLead WatchFloorKey = ByFixed WatchFloorKey Refl
+fixedLead WatchFloorNotNull = ByFixed WatchFloorNotNull Refl
+fixedLead WatchPollFn = ByFixed WatchPollFn Refl
+fixedLead WatchGcFn = ByFixed WatchGcFn Refl
 fixedLead MultiplicityColumn = ByFixed MultiplicityColumn Refl
 fixedLead ClockHeadColumn = ByFixed ClockHeadColumn Refl
 fixedLead WeightColumn = ByFixed WeightColumn Refl
@@ -1652,6 +1687,7 @@ leadOf (WriterRole _ _) = ByShape WriterRoleShape Refl
 leadOf (MaintainerRole _) = ByShape MaintainerRoleShape Refl
 leadOf (PolicyReaderRole _) = ByShape PolicyReaderRoleShape Refl
 leadOf (InternalsRole _) = ByShape InternalsRoleShape Refl
+leadOf (HubRole _) = ByShape HubRoleShape Refl
 leadOf (PsqlLoginRole _ _) = ByShape PsqlLoginRoleShape Refl
 leadOf (ReaderOwnerRole _) = ByShape ReaderOwnerRoleShape Refl
 leadOf (ReaderSchema _) = ByShape ReaderSchemaShape Refl
@@ -1726,6 +1762,7 @@ spelling (WriterRole r u) = (Quoted, underscored (render (shapeOf WriterRoleShap
 spelling (MaintainerRole r) = (Quoted, underscored (render (shapeOf MaintainerRoleShape) [r]))
 spelling (PolicyReaderRole r) = (Quoted, underscored (render (shapeOf PolicyReaderRoleShape) [r]))
 spelling (InternalsRole r) = (Quoted, underscored (render (shapeOf InternalsRoleShape) [r]))
+spelling (HubRole r) = (Quoted, underscored (render (shapeOf HubRoleShape) [r]))
 spelling (PsqlLoginRole r u) = (Quoted, underscored (render (shapeOf PsqlLoginRoleShape) [r, u]))
 spelling (ReaderOwnerRole r) = (Quoted, underscored (render (shapeOf ReaderOwnerRoleShape) [r]))
 spelling (ReaderSchema r) = (Quoted, underscored (render (shapeOf ReaderSchemaShape) [r]))
@@ -2054,7 +2091,8 @@ parse RoleSpace t = firstFound id
     , mapLookup (\[r] => InternalsRole r) (matchShape (shapeOf InternalsRoleShape) segs)
     , mapLookup (\[r] => ReaderOwnerRole r) (matchShape (shapeOf ReaderOwnerRoleShape) segs)
     , mapLookup (\[r] => PublisherRole r) (matchShape (shapeOf PublisherRoleShape) segs)
-    , mapLookup (\[r] => ImportRole r) (matchShape (shapeOf ImportRoleShape) segs) ]
+    , mapLookup (\[r] => ImportRole r) (matchShape (shapeOf ImportRoleShape) segs)
+    , mapLookup (\[r] => HubRole r) (matchShape (shapeOf HubRoleShape) segs) ]
   where
     segs : List String
     segs = segments t

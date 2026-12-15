@@ -1995,8 +1995,8 @@ record InstallationObjects (0 ev : Evidence) where
   ||| Every clock's head table, its privileges and its stamp function (Ddl.Objects.clockObjects), then every write-once
   ||| lock group's founding table and its privileges (Ddl.Objects.foundingObjects).
   clocks : List (DbObject ev)
-  ||| Every watched relation's change table and its privileges (Ddl.Objects.changeObjects), after the authority's grants
-  ||| that name its writers are decided and before the write functions that append to it.
+  ||| Every watched relation's change table and its privileges (Ddl.Objects.changeObjects), then the watch hub (its
+  ||| floor, watch_poll and watch_gc, and its login: Ddl.Objects.hubObjects), before the write functions that append.
   changes : List (DbObject ev)
   ||| Every claim a principal holds: its NOT NULL domain and its reader and writer accessors (Ddl.Claims.claimAccessors),
   ||| after the types they cast to and before the policies and write functions that call them.
@@ -2035,7 +2035,9 @@ objectsOf ls watches views privileges schema render installer advice released ps
   andThen (clockObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority advice) (\heads =>
   andThen (foundingObjects (schemaOf ls) render.sqlNames render authority) (\foundings =>
   let clocks = heads ++ foundings in
-  andThen (changeObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority watches) (\changes =>
+  andThen (changeObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority watches) (\changeTables =>
+  andThen (hubObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) watches advice) (\hub =>
+  let changes = changeTables ++ hub in
   andThen (claimAccessors (schemaOf ls) render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
   andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
@@ -2043,7 +2045,7 @@ objectsOf ls watches views privileges schema render installer advice released ps
   andThen (rankObjects ps.root advice schema.tables authority ps.functions ps.ranks) (\ranked =>
   let maintenance = maintained ++ ranked in
   Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions) (map DbTable schema.tables))
-          schema clocks changes claims authority maintenance (surface ++ tools) ps.functions))))))))))
+          schema clocks changes claims authority maintenance (surface ++ tools) ps.functions)))))))))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation

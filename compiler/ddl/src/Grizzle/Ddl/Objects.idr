@@ -59,6 +59,9 @@ import Grizzle.Logical.Write
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Check.Watch
 import Grizzle.Watch.Tables
+import Grizzle.Watch.Hub
+import Grizzle.Migrate.AdminFunctions
+import Grizzle.PgAxiom
 
 %default total
 
@@ -947,3 +950,64 @@ changeObjects cs names render owner authority ws =
                   ++ [DbGrant InternalsRole (GrantDelete InternalsWrites t.table owner)] in
       mapOutcome (\shape => DbTable (MkTableObj t.table Logged cols (t.key, shape) [] Written FullPages) :: appends ++ reads)
         (keyShape (MkNonEmpty t.xidColumn (map (.name) t.route)))
+
+||| The installation's watch hub, where its watches scan any relation (none: no object): its floor, one row in the
+||| internals schema, the window watch_gc last raised it to, keyed by itself and filled by the installing transaction;
+||| watch_poll and watch_gc over the change tables (Watch.Hub, minted as internals functions: SECURITY DEFINER of the
+||| internals role, which alone reads the floor and the change tables and moves the floor); and the hub's login
+||| `<root>__hub`, which executes the two, reaches them through USAGE on the internals schema, locks the call gate every
+||| round takes right after BEGIN, connects, and reads no table. Its CONNECTION LIMIT is the sum of the installation's
+||| logins' (a hub runs one round at a time in each runtime, and every runtime holds a session of some login), the most
+||| a limit holds where the sum passes it.
+export
+hubObjects : (cs : CheckedSchema) -> SqlNames -> (CatalogRender (rosterOf (envOf cs))) -> RoleRef InternalsRole
+          -> List (WatchProgram cs) -> AdviceMode -> Outcome (List (DbObject ev))
+hubObjects cs names render owner ws advice =
+  andThen (changeTablesOf cs names.root (watchedRelations ws)) $ \tables =>
+  case tables of
+    [] => Done []
+    (_ :: _) => case polledScans tables ws of
+      Missing => ice (Missed (LookupMember MRead WholeInstallation))
+      Found scans =>
+        let floor = MkFloor (spellIn (InternalsSchema root) (Fixed WatchFloorTable)) (spell (Fixed WatchFloorColumn))
+            ty = \_, c => sqlTypeOf render.catSpell names (columnType cs c)
+            fill = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (EFnCall (Catalog FnPgCurrentXactId) []) DerivedLabel ::: [])
+                     [] NoWhere [] NoHaving)) [] NoLimit NoOffset
+            floorTable = \shape => MkTableObj floor.table Logged (MkNonEmpty (XactColumn floor.column (spell (Fixed WatchFloorNotNull))) [])
+                                     (spell (Fixed WatchFloorKey), shape) [] (FilledBy [] fill) FullPages
+            internals = spell (InternalsSchema root)
+            moves = [ DbGrant InternalsRole (GrantSelect floor.table floor.column owner)
+                    , DbGrant InternalsRole (GrantUpdate InternalsWrites floor.table floor.column owner) ]
+            login = [ DbRole hubRole, DbGrant LoginRole (GrantConnect hub), DbGrant LoginRole (GrantUsage internals hub)
+                    , DbGrant LoginRole (GrantLockShare (callGateName root) hub) ] in
+        andThen (keyShape (MkNonEmpty floor.column [])) $ \shape =>
+        andThen (minted WatchPollFn (watchPoll ty floor scans)) $ \poll =>
+        andThen (minted WatchGcFn (watchGc floor tables)) $ \gc =>
+        Done (login ++ [DbTable (floorTable shape)] ++ moves ++ [DbFunction poll, DbFunction gc])
+  where
+    root : RootName
+    root = names.root
+
+    hubRole : RoleObj
+    hubRole = MkRoleObj (spell (HubRole root)) LoginRole hubConnections
+      where
+        total' : Integer
+        total' = sum (map (\l => (loginConnections cs l).value) (declarations (envOf cs) KLogin))
+        hubConnections : ConnLimit
+        hubConnections with (1 <= total') proof positive
+          _ | True = case connLimitOf total' positive of
+            WithinLimit c => c
+            PastLimit _ => MkConnLimit pgMaxConnLimit Refl Refl
+          _ | False = MkConnLimit 1 Refl Refl
+
+    hub : RoleRef LoginRole
+    hub = hubRoleRef root
+
+    bodyOf : HubBody -> InternalBody
+    bodyOf (Answers q) = Answer q
+    bodyOf (Grizzle.Watch.Hub.Writes w) = Grizzle.Sql.PlPgSql.Writes w
+
+    minted : FixedObj -> HubFunction -> Outcome FunctionObj
+    minted f h with (length h.params + outColumns h.result <= 100) proof fits
+      _ | True = Done (mintInternal (spellIn (InternalsSchema root) (Fixed f)) h.params h.result fits owner (bodyOf h.body) [hub] advice)
+      _ | False = ice (Unadmitted (AdmittedWidth MParameter WholeInstallation))

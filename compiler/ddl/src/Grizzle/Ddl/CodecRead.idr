@@ -261,11 +261,8 @@ ofClass _ _ = Missing
 checkGrant : List JsonSegment -> StoredObject -> StoredRead StoredObject
 checkGrant rp o = case o.key of
   GrantObjKey (ConnectKey l) => case parse RoleSpace (catalogText l) of
-    Found (Name.LoginRole root u) =>
-      let login = loginRoleRef root u
-          expected = storedOf {ev = NoBodies} (DbGrant LoginRole (GrantConnect login)) in
-      if expected == o then StoredIs o
-        else refuse rp "the database CONNECT grant and revoke for the named login"
+    Found (Name.LoginRole root u) => connects (loginRoleRef root u)
+    Found (Name.HubRole root) => connects (hubRoleRef root)
     _ => refuse (AtKey "key" :: rp) "a login role's CONNECT grant"
   GrantObjKey (UsageKey _ _) => starts "REVOKE USAGE ON SCHEMA "
   GrantObjKey (DeleteKey _ _) => starts "REVOKE DELETE ON TABLE "
@@ -279,6 +276,12 @@ checkGrant rp o = case o.key of
       else starts "DROP INDEX "
   _ => StoredIs o
   where
+    -- the stored CONNECT of a login (a declared one's, or the watch hub's), as the install grants it
+    connects : RoleRef LoginRole -> StoredRead StoredObject
+    connects login =
+      if storedOf {ev = NoBodies} (DbGrant LoginRole (GrantConnect login)) == o then StoredIs o
+        else refuse rp "the database CONNECT grant and revoke for the named login"
+
     starts : String -> StoredRead StoredObject
     starts pre = if isPrefixOf pre o.drop then StoredIs o else refuse (AtKey "drop" :: rp) ("a drop beginning " ++ pre)
 
