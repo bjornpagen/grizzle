@@ -311,6 +311,20 @@ loginAltered goal old@(MkStoredObject k KRole _ _ _ (RoleParts (LoginSessions wa
     alter _ = Missing
 loginAltered _ _ = Missing
 
+-- A publication's source view whose definition changed (its publication changed): recreated in this transaction, the
+-- old view dropped before every creation and the next one created with them, so the publication's next definition is
+-- what its readers read once the folder commits. The views and grants other installations hold over it are carried
+-- around it by Migrate.Coordinated (dropped before, created again after), so a reader whose read is unchanged migrates
+-- nothing. Any other view changed under its key is not drafted yet.
+recreatedSource : List (DbObject ev) -> StoredObject -> Lookup (DbObject ev)
+recreatedSource goal old = firstFound source goal
+  where
+    source : DbObject ev -> Lookup (DbObject ev)
+    source o@(DbView v) = case v.security of
+      SourceBarrierView => if objKey o == old.key then Found o else Missing
+      _ => Missing
+    source _ = Missing
+
 -- An object replaced under its key by one of another kind: its drop would leave the key empty while the plan runs.
 replacedRefusal : StoredObject -> Refusal
 replacedRefusal o = notYet (InDescription []) (ReplacingInstalled o.kind (keyParts o.key))
@@ -370,14 +384,14 @@ ofDroppedTable gone o = case o.kind of
   KForeignKey => ownerIn gone o
   _           => False
 
--- The transaction's changes: every creation in install order, every login altered in place, every data step in the
--- order the author gave them (each calls a function the target installs, over the target's tables), then every drop,
--- dependents first.
-changes : (drops : List StoredObject) -> (creates : List (DbObject ev)) -> (alters : List (DdlChange ev))
-       -> (steps : List (DdlChange ev)) -> List (DdlChange ev)
-changes drops creates alters steps =
+-- The transaction's changes: every recreated source view's old view dropped, then every creation in install order
+-- (the recreated views' next ones among them), every login altered in place, every data step in the order the author
+-- gave them (each calls a function the target installs, over the target's tables), then every drop, dependents first.
+changes : (recreating : List StoredObject) -> (drops : List StoredObject) -> (creates : List (DbObject ev))
+       -> (alters : List (DdlChange ev)) -> (steps : List (DdlChange ev)) -> List (DdlChange ev)
+changes recreating drops creates alters steps =
   let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops)) in
-  map createChange creates ++ alters ++ steps ++ map DropStored (filter (not . ofDroppedTable gone) drops)
+  map DropStored recreating ++ map createChange creates ++ alters ++ steps ++ map DropStored (filter (not . ofDroppedTable gone) drops)
 
 -- The next snapshot at an ordinal, keeping this window, or the engine's own fault (a contract id or an object key given
 -- twice, or a window the ordinal cannot hold).

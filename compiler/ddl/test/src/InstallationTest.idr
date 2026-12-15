@@ -58,7 +58,7 @@ graph p owners grants reads = map one owners
     one : RootName -> Generation
     one r = MkGeneration (Initial r) p.first
       [plain p c | (c, o) <- grants, r == o]
-      [Reads o (plain p c) | (c, o) <- reads, c == r]
+      [Reads o (wholeRead (plain p c)) | (c, o) <- reads, c == r]
 
 removal : Project -> List Edge -> Candidate -> RootName -> Bool
 removal p reads c r = case uninstall (MkVersion r 0 p.first) c of
@@ -77,7 +77,7 @@ checkGraph p owners grants reads = case admit (graph p owners grants reads) of
     sort (map pair edges) == sort reads && all (removal p reads world) owners
   where
     pair : ReadEdge -> Edge
-    pair edge = withReadEdge edge (\c, o, _, _, _, _ => (c.root, o.root))
+    pair edge = withReadEdge edge (\c, o, _, _, _ => (c.root, o.root))
 
 -- The requested key refers to names. A new column before that key moves its positions. The other two axes change
 -- a required attribute or key order while a second owner continues to offer the original shape.
@@ -104,7 +104,7 @@ checkChange p owner reader other score more reversed =
       old = MkGeneration (Initial owner) p.first [original] []
       world : Generation -> List Generation
       world g = [g, MkGeneration (Initial other) p.first [original] [],
-                 MkGeneration (Initial reader) p.first [] [Reads owner original]]
+                 MkGeneration (Initial reader) p.first [] [Reads owner (wholeRead original)]]
       parent = versionOf old in
   case (admit (world old), provider p reader score more reversed) of
     (Right a, Right pub) =>
@@ -118,26 +118,27 @@ checkChange p owner reader other score more reversed =
         (Same, True, Left (Incompatible _ _ _ ChangedKeys)) => True
         (Same, False, Right b) => case (checkTransition a b, checkTransition b a) of
           (Right t, Left (NotAdjacent _ _)) => case readDependencies (after t) of
-            [e] => withReadEdge e (\c, o, role, _, h, policy =>
+            [e] => withReadEdge e (\c, o, role, _, h =>
               c.root == reader && o == versionOf changed && role == p.principal &&
-              map (attrNameText . columnName) h == ["id", "score", "tenant"] && policy == p.policy)
+              map (attrNameText . columnName) h == ["id", "score", "tenant"])
             _ => False
           _ => False
         _ => False
     _ => False
 
 -- At each owner, mutate a single component of authority or history. A valid projection under the other
--- consumer principal, policy or owner still cannot justify this read.
+-- consumer principal or owner still cannot justify this read; another definition of what the read reads serves it
+-- unchanged, and an offer withdrawn while an installed generation reads it is refused.
 checkIdentity : Project -> RootName -> RootName -> RootName -> Bool
 checkIdentity p owner reader other =
   let pub = plain p reader
       g = MkGeneration (Initial owner) p.first [pub] []
-      requester = MkGeneration (Initial reader) p.first [] [Reads owner pub]
+      requester = MkGeneration (Initial reader) p.first [] [Reads owner (wholeRead pub)]
       approved = admit [g, requester]
       changedRole = plain ({ principal := other } p) reader
       changedPolicy = plain ({ policy := p.next } p) reader
-      forged = { reads := [Reads owner (plain p other)] } requester
-      local = MkGeneration (Initial reader) p.first [pub] [Reads reader pub]
+      forged = { reads := [Reads owner (wholeRead (plain p other))] } requester
+      local = MkGeneration (Initial reader) p.first [pub] [Reads reader (wholeRead pub)]
       changed = { published := [changedRole] } g
       correct = versionOf g
       skipped = MkGeneration (Following ({ ordinal := S correct.ordinal } correct)) p.next [pub] []
@@ -160,7 +161,15 @@ checkIdentity p owner reader other =
            Left (Unavailable _ dep) => dep.publisher == owner
            _ => False) &&
         (case admit [{ published := [changedPolicy] } g, requester] of
-           Left (Incompatible _ _ _ ChangedDefinition) => True
+           Right _ => True
+           _ => False) &&
+        (case checkInventory (MkInventory [owner, reader] []) c
+                [MkGeneration (Following correct) p.next [] [], MkGeneration (Following (versionOf requester)) p.next [] []] of
+           Left (Withdrawn v o read) => v.root == reader && o == correct && read == wholeRead pub
+           _ => False) &&
+        (case checkInventory (MkInventory [owner, reader] []) c
+                [g, MkGeneration (Following (versionOf requester)) p.next [] []] of
+           Right _ => True
            _ => False) &&
         (case admit [g, forged] of
            Left (Incompatible _ _ _ WrongRecipient) => True
@@ -254,8 +263,7 @@ sealedPair p b owner reader absent advanced =
       ([bound], [offer], Right c) =>
         let h = take 1 (publishedAttributes offer)
             name = MkQualName (MkSchemaName (userNameText owner)) "items"
-            requested = Publish reader (userNameLit "visitor") (contractDefinition bound)
-                          (MkPublishedRef name h (neSingleton (neSingleton 0))) in
+            requested = ReadOf reader (userNameLit "visitor") (MkPublishedRef name h (neSingleton (neSingleton 0))) in
         versionOf source == expected owner && versionOf target == expected reader &&
         map (\c => (attrNameText c.columnName, c.columnType)) (publishedAttributes offer) == [("id", SpellInt4), ("title", SpellInt4)] &&
         null source.reads && null target.published &&

@@ -115,10 +115,9 @@ narrowRead : Either String BundleCheck -> Bool
 narrowRead (Right (Bundled b)) = case bundleContracts b of
   [k] => case barrierViews k of
     [(u ** v)] =>
-      let Reads owner p = barrierRead k u v in
-      owner == contractPublisher k && publishedTo p == (contractConsumer k, u) &&
-      publishedName p == contractPublication k && publishedDefinition p == contractDefinition k &&
-      map (attrNameText . columnName) (publishedAttributes p) == ["title"] && map (map (attrNameText . columnName)) (publishedKeys p) == [["title"]]
+      let Reads owner (ReadOf to who (MkPublishedRef q cs ks)) = barrierRead k u v in
+      owner == contractPublisher k && to == contractConsumer k && who == u && q == contractPublication k &&
+      map (attrNameText . columnName) cs == ["title"] && ks == neSingleton (neSingleton 0)
     _ => False
   _ => False
 narrowRead _ = False
@@ -148,6 +147,12 @@ failing "MkBarrierViewRef is private"
 
 -- bug B24 (control offeredViews): an import's contract built outside checkBundle, so its offered principals and key
 -- are no checked publication's
+-- A read states what it reads and nothing else: it holds no publication definition digest, so a publisher change outside
+-- the read cannot rename its view or change the reader's generation.
+failing
+  readWithDefinition : RootName -> UserName -> Digest -> PublishedRef -> PublishedRead
+  readWithDefinition r u d ref = ReadOf r u d ref
+
 failing "MkImportContract is private"
   forgedContract : ImportContract -> (h : List PublishedColumn) -> NonEmpty (Fin (length h)) -> ImportContract
   forgedContract k h key = MkImportContract (contractConsumer k) (contractRelation k) (contractPublisher k) (contractPublication k) h

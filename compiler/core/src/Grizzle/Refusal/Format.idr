@@ -1042,6 +1042,9 @@ refusalDoc (ImportNotHeld rel Constrained) =
 refusalDoc (PublisherNotInRequest r p) =
   "the installation " <+> Quote (QSchema r) <+> " imports from " <+> Quote (QSchema p)
     <+> ", which this request does not hold; generate or plan both installations in one request"
+refusalDoc (ReadOfUnpublished r p pub) =
+  "the installation " <+> Quote (QSchema r) <+> " reads " <+> qual pub <+> ", which " <+> Quote (QSchema p)
+    <+> " does not publish; remove " <+> Quote (QSchema r) <+> "'s import of it and migrate that first, then withdraw the publication"
 refusalDoc (NotAUserName n f) =
   Shown n <+> " is not a name: " <+> nameFaultDoc f
     <+> "; a name is ASCII letters and digits, a letter first, in runs joined by single underscores, at most 63 bytes"

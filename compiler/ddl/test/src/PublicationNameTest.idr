@@ -1,6 +1,7 @@
 ||| A publication's name is its exact projection (Bjorn, ruling 1): the provider, the consumer, the principal, the
-||| transitive definition digest, the heading and the keys. It holds across a publisher redeploy that changes none of
-||| them (a new ordinal, a new contract, another publication beside it) and moves when any one of them changes.
+||| heading it reads at its pins and the keys. It holds across a publisher redeploy that changes none of them (a new
+||| ordinal, a new contract, another publication beside it, another definition of what the read does not read) and moves
+||| when any one of them changes.
 module PublicationNameTest
 
 import Data.List
@@ -52,7 +53,7 @@ publish s h = Publish s.consumer s.principal (sha256Utf8 s.definition) (MkPublis
 nameOf : Predecessor -> String -> List PublishedRelation -> Shape -> List ContentName
 nameOf from contract others s =
   case admit [ MkGeneration from (sha256Utf8 contract) (publish s s.offers :: others) []
-             , MkGeneration (Initial s.consumer) (sha256Utf8 "reader") [] [Reads s.publisher (publish s s.heading)] ] of
+             , MkGeneration (Initial s.consumer) (sha256Utf8 "reader") [] [Reads s.publisher (wholeRead (publish s s.heading))] ] of
     Right c => map publicationName (readDependencies c)
     Left _ => []
 
@@ -68,7 +69,8 @@ checks q a m read audit =
   , ("another provider renames it", named ({ publisher := m, consumer := a } base) /= first)
   , ("another consumer renames it", named ({ consumer := m } base) /= first)
   , ("another principal renames it", named ({ principal := audit } base) /= first)
-  , ("another definition (domain semantics or policy) renames it", named ({ definition := "visible-2" } base) /= first)
+  , ("another definition of the publication, the read's projection unchanged, keeps it",
+      named ({ definition := "visible-2" } base) == first)
   , ("another heading renames it", named ({ heading := narrow } base) /= first)
   , ("a column of another type definition under the same spelling renames it",
       case named ({ heading := repinned, offers := repinned } base) of

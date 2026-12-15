@@ -65,11 +65,24 @@ public export
 data PublishedRelation : Type where
   Publish : (recipient : RootName) -> (principal : UserName) -> (definition : Digest) -> PublishedRef -> PublishedRelation
 
+||| What one consumer principal reads of a publication: the projection it reads (the publication's name, the columns it
+||| reads at their pins, the keys it binds) and nothing else. The publication's definition digest is no part of it: a
+||| publisher change that leaves this projection as it was changes no read, so the reader's views, grants and
+||| statements stand (a pinned import still states the whole definition it was released against, Check.Published).
+public export
+data PublishedRead : Type where
+  ReadOf : (recipient : RootName) -> (principal : UserName) -> PublishedRef -> PublishedRead
+
 public export
 record ReadDependency where
   constructor Reads
   publisher : RootName
-  required : PublishedRelation
+  required : PublishedRead
+
+||| The read of everything an offer offers: its recipient's principal reading its whole projection.
+public export
+wholeRead : PublishedRelation -> PublishedRead
+wholeRead (Publish r u _ ref) = ReadOf r u ref
 
 ||| A position of a heading as a position of its published columns (one column per attribute, in order).
 public export

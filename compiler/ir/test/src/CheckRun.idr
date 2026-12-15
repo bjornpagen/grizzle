@@ -135,19 +135,19 @@ publishedChecks = case names of
         resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty k [k]) } read) (not . resolves))
     , ("the same publication granted to another principal cannot witness this projection",
         case v1 of
-          [p@(Publish r _ d ref)] => case project p (Publish r ns.writer d ref) of
+          [p@(Publish r _ d ref)] => case project (wholeRead p) (Publish r ns.writer d ref) of
             Differs WrongRecipient => True
             _ => False
           _ => False)
     , ("the same principal in another installation cannot witness this projection",
         case v1 of
-          [p@(Publish _ u d ref)] => case project p (Publish ns.qti u d ref) of
+          [p@(Publish _ u d ref)] => case project (wholeRead p) (Publish ns.qti u d ref) of
             Differs WrongRecipient => True
             _ => False
           _ => False)
     , ("an imported key may be a secondary key of the publication",
         case v1 of
-          [p@(Publish r u d (MkPublishedRef n h ks))] => case project p (Publish r u d (MkPublishedRef n h (MkNonEmpty (neSingleton 1) (neToList ks)))) of
+          [p@(Publish r u d (MkPublishedRef n h ks))] => case project (wholeRead p) (Publish r u d (MkPublishedRef n h (MkNonEmpty (neSingleton 1) (neToList ks)))) of
             Fits _ => True
             _ => False
           _ => False)

@@ -1327,6 +1327,10 @@ data RefusalKind : Type where
   ||| An import from an installation the request does not hold, each installation named by its root layer: a reader
   ||| is checked against its publisher's catalogue, never against one assumed.
   PublisherNotInRequest : (reader : SchemaName) -> (publisher : SchemaName) -> RefusalKind
+  ||| A read of a publication its publisher does not publish: an import of one it no longer states, or (at a migration) an
+  ||| installed reader generation still reading one the migration withdraws. A publication is withdrawn only after
+  ||| every installed reader has stopped reading it, so no reader is left with a read nothing serves.
+  ReadOfUnpublished : (reader : SchemaName) -> (publisher : SchemaName) -> (publication : QualName) -> RefusalKind
   NotAUserName : (name : String) -> (fault : NameFault) -> RefusalKind
   ||| A name grizzle derives from a declaration's (its parts joined by `__`) past PostgreSQL's 63 bytes, refused at the
   ||| declaration: never truncated.
@@ -1645,6 +1649,7 @@ data RefusalTag : Type where
   TagCannotImportSelf : RefusalTag
   TagImportNotHeld : RefusalTag
   TagPublisherNotInRequest : RefusalTag
+  TagReadOfUnpublished : RefusalTag
   TagDerivedNameTooLong : RefusalTag
   TagDuplicateAttribute : RefusalTag
   TagAttributeNotCallerWritten : RefusalTag
@@ -1797,6 +1802,7 @@ tagCode TagCannotRepublishImport = MkBelow32 1106 Refl
 tagCode TagCannotImportSelf = MkBelow32 1107 Refl
 tagCode TagImportNotHeld = MkBelow32 1108 Refl
 tagCode TagPublisherNotInRequest = MkBelow32 1109 Refl
+tagCode TagReadOfUnpublished = MkBelow32 1111 Refl
 tagCode TagDerivedNameTooLong = MkBelow32 112 Refl
 tagCode TagDuplicateAttribute = MkBelow32 201 Refl
 tagCode TagAttributeNotCallerWritten = MkBelow32 202 Refl
@@ -1953,6 +1959,7 @@ codeOwner 1106 = OwnedBy TagCannotRepublishImport
 codeOwner 1107 = OwnedBy TagCannotImportSelf
 codeOwner 1108 = OwnedBy TagImportNotHeld
 codeOwner 1109 = OwnedBy TagPublisherNotInRequest
+codeOwner 1111 = OwnedBy TagReadOfUnpublished
 codeOwner 112 = OwnedBy TagDerivedNameTooLong
 codeOwner 201 = OwnedBy TagDuplicateAttribute
 codeOwner 202 = OwnedBy TagAttributeNotCallerWritten
@@ -2107,6 +2114,7 @@ codesDistinct TagCannotRepublishImport = Refl
 codesDistinct TagCannotImportSelf = Refl
 codesDistinct TagImportNotHeld = Refl
 codesDistinct TagPublisherNotInRequest = Refl
+codesDistinct TagReadOfUnpublished = Refl
 codesDistinct TagDerivedNameTooLong = Refl
 codesDistinct TagDuplicateAttribute = Refl
 codesDistinct TagAttributeNotCallerWritten = Refl
@@ -2263,6 +2271,7 @@ outsideCliBand TagCannotRepublishImport = Refl
 outsideCliBand TagCannotImportSelf = Refl
 outsideCliBand TagImportNotHeld = Refl
 outsideCliBand TagPublisherNotInRequest = Refl
+outsideCliBand TagReadOfUnpublished = Refl
 outsideCliBand TagDerivedNameTooLong = Refl
 outsideCliBand TagDuplicateAttribute = Refl
 outsideCliBand TagAttributeNotCallerWritten = Refl
@@ -2415,6 +2424,7 @@ refusalTag (CannotRepublishImport _ _) = TagCannotRepublishImport
 refusalTag (CannotImportSelf _) = TagCannotImportSelf
 refusalTag (ImportNotHeld _ _) = TagImportNotHeld
 refusalTag (PublisherNotInRequest _ _) = TagPublisherNotInRequest
+refusalTag (ReadOfUnpublished _ _ _) = TagReadOfUnpublished
 refusalTag (DerivedNameTooLong _ _) = TagDerivedNameTooLong
 refusalTag (DuplicateAttribute _ _) = TagDuplicateAttribute
 refusalTag (AttributeNotCallerWritten _ _) = TagAttributeNotCallerWritten
