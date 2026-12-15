@@ -332,12 +332,28 @@ edgeLeaf : SafeNat -> Leaf True NoElement -> ExprDesc
 edgeLeaf inAt (FromInput n) = ExprAttribute inAt n
 edgeLeaf _ (FromOutput n) = ExprParam n
 
-||| A leaf of a by-arm spawn's bind: as an edge's, or an attribute the matched arm carries (the commit's parameter of
-||| that name: the arm's fields are parameters of the arm's own commit).
-armLeaf : SafeNat -> Leaf True ArmElement -> ExprDesc
-armLeaf inAt (FromInput n) = ExprAttribute inAt n
-armLeaf _ (FromOutput n) = ExprParam n
-armLeaf _ (FromArmAttribute n) = ExprParam n
+||| A leaf of a by-arm spawn's bind: as an edge's, or an attribute the matched arm carries (the commit's parameter
+||| `param` names for it: the arm's fields are parameters of the arm's own commit, each qualified by its field).
+armLeaf : (param : Name -> Name) -> SafeNat -> Leaf True ArmElement -> ExprDesc
+armLeaf _ inAt (FromInput n) = ExprAttribute inAt n
+armLeaf _ _ (FromOutput n) = ExprParam n
+armLeaf param _ (FromArmAttribute n) = ExprParam (param n)
+
+||| An arm attribute's parameter of its end's commit: its tagged field's name, then the attribute's capitalised
+||| (`current` and `expiresAt`: `currentExpiresAt`), so two tagged fields whose arms share an attribute's name give the
+||| end two parameters, never one name twice.
+armParamName : Name -> Name -> Lookup Name
+armParamName fld a = case mkName (fld.text ++ upperFirst (unpack a.text)) of
+    IsName n => Found n
+    EmptyName => Missing
+  where
+    upperFirst : List Char -> String
+    upperFirst [] = ""
+    upperFirst (c :: cs) = pack (toUpper c :: cs)
+
+||| An end's arm attributes, each with its tagged field and its parameter.
+ArmParam : Type
+ArmParam = (Name, AttributeDesc, Name)
 
 ||| A leaf of an each-spawn's bind over a value element (the sequence's row, atom `elAt`, its `value`).
 valueLeaf : SafeNat -> SafeNat -> Leaf True ValueElement -> ExprDesc
@@ -387,29 +403,42 @@ commitProgram : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc ->
 commitProgram at ns f app inputs end output ix arms =
   unlowered `andThen` \through =>
   mintComposed at f.stem f.sigs (EndProgram ix end (map (armTag . snd) arms)) `andThen` \name =>
-  let outFields = lookupElim [] (.fields) output
-      armFields' = concatMap (armFields . snd) arms
+  gatherAll armParamsOf arms `andThen` \armPss =>
+  let armPs = concat armPss
+      outFields = lookupElim [] (.fields) output
       claim = atom ns RClaim heldAttempt
       guards = [holds, unresulted ns]
-      rows = lookupElim [] (outputChanges claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
+      rows = lookupElim [] (outputChanges armPs claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
       (atoms, group) = locusOf claim
       site = MkSite atoms guards (param PRoot)
       edges = case end of
         Commits => kindEdges f ix
         Fails => [] in
-  gatherAll (edgeRows site group) edges `andThen` \spawned =>
+  gatherAll (edgeRows armPs site group) edges `andThen` \spawned =>
   let MkNonEmpty c cs = resultChanges ns (boundingOf f) AnyKind (releasingOf f [k]) (endHow end) in
   let (appParams, appChanges, appReads, appExpected) = through
       seqs = lookupElim [] (.sequences) output
       seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColPosition) natural)
                     (MkAttribute (colName ColPrior) natural :: neToList q.elements)))) seqs in
   Done (oneStratumProgram name ModeCall
-    (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields') ++ seqParams ++ appParams)
+    (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) outFields
+       ++ map (\(_, fd, q) => MkParam q (ParamScalar fd.type)) armPs ++ seqParams ++ appParams)
     (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (holderBacks ns ++ appReads)
     (expected ns CResultOfEnd :: appExpected) [])
   where
     k : Name
     k = kindName f.sigs ix
+
+    armParamsOf : (OutputTag, OutputArm) -> Outcome (List ArmParam)
+    armParamsOf (t, a) = gatherAll (\fd => case armParamName t.field fd.name of
+        Found q => Done (t.field, fd, q)
+        Missing => Internal (MkIce InDenLower (Missed (LookupMember MField (SubjectNode at))))) (armFields a)
+
+    -- the parameter of field `fld`'s arm attribute `n`
+    armParamOf : List ArmParam -> Name -> Name -> Name
+    armParamOf ps fld n = case findFirst (\(f', fd, _) => f' == fld && fd.name == n) ps of
+      Found (_, _, q) => q
+      Missing => n
 
   where
     refuseAt : Unimplemented -> Outcome b
@@ -481,7 +510,7 @@ commitProgram at ns f app inputs end output ix arms =
                 gatherAll (clockOf u p.params) clock `andThen` \clocks =>
                 let params = filter (\q => not (any (\(n, _) => n == q.name) clocks)) p.params
                     mine = map paramName [PRoot, PTask, PAttempt, PHolder] ++ map (.name) (lookupElim [] (.fields) output)
-                             ++ map (.name) (concatMap (armFields . snd) arms)
+                             ++ concatMap (\(t, a) => concatMap (\fd => lookupElim [] (\q => [q]) (armParamName t.field fd.name)) (armFields a)) arms
                              ++ map (.field) (lookupElim [] (.sequences) output) in
                 case filter (\q => any (\m => caseless m.text == caseless q.name.text) mine) params of
                   (q :: _) => refuse' (DenCommitParameterOfEnd k u q.name)
@@ -534,22 +563,23 @@ commitProgram at ns f app inputs end output ix arms =
     fieldOuts : {0 sh : ComposedShape} -> List AttributeDesc -> List (OutOf (Composed sh))
     fieldOuts = map (\fd => OutField fd.name (ExprParam fd.name))
 
-    outputChanges : AtomDesc -> List ExprDesc -> TaskOutput -> List ChangeDesc
-    outputChanges claim guards o =
+    outputChanges : List ArmParam -> AtomDesc -> List ExprDesc -> TaskOutput -> List ChangeDesc
+    outputChanges armPs claim guards o =
       let owner = \cols => insertComposed SValueOwner o.relation (one (intoComposed SValueOwner [claim] guards (ofTheTask cols))) in
       let tagCol : {0 sh : ComposedShape} -> (OutputTag, OutputArm) -> OutOf (Composed sh)
           tagCol (t, a) = OutField t.field (ExprLiteral (ValueTyped (TypeEnum t.enumeration SubsetEvery) (armTag a).text))
           armRow : (OutputTag, OutputArm) -> List ChangeDesc
           armRow (t, a) = case a of
             BareArm _ => []
-            FieldArm _ r fs => [insertComposed SArm r (one (intoComposed SArm [claim] guards (ofTheTask (tagCol (t, a) :: fieldOuts (neToList fs)))))] in
+            FieldArm _ r fs => [insertComposed SArm r (one (intoComposed SArm [claim] guards (ofTheTask (tagCol (t, a)
+                                   :: map (\fd => OutField fd.name (ExprParam (armParamOf armPs t.field fd.name))) (neToList fs)))))] in
       owner (fieldOuts o.fields ++ map tagCol arms) :: concatMap armRow arms
 
     -- The spawns an edge makes at this end, numbered across the edge: each with the atoms it adds to the end's (an
     -- each-spawn's sequence parameter), what names it beside its number (the element's position), and its binds.
-    spawnsOf : SafeNat -> (e : Edge f.sigs)
+    spawnsOf : List ArmParam -> SafeNat -> (e : Edge f.sigs)
             -> Outcome (List (List AtomDesc, List ExprDesc, Env (fieldNames (nodeInput f.sigs e.to)) Bound))
-    spawnsOf elAt e = gatherAll one' (neToList e.spawns) `andThen` \ls => Done (concat ls)
+    spawnsOf armPs elAt e = gatherAll one' (neToList e.spawns) `andThen` \ls => Done (concat ls)
       where
         each : Name -> Outcome (Lookup OutputSeq)
         each sq = Done (findFirst (\q => q.field == sq) (lookupElim [] (.sequences) output))
@@ -585,14 +615,14 @@ commitProgram at ns f app inputs end output ix arms =
         one' (EdgeByArm fld armSpawns) = case (arms, findFirst (\(t, _) => t.field == fld) arms) of
           ([], _) => refuseAt (DenSpawnByArmUntagged e.name)
           (_ :: _, Missing) => refuseAt (DenSpawnByArmOfOther e.name fld)
-          (_ :: _, Found (_, a)) => gatherAll (\bs => bind bs (armLeaf (safeNat 2)) `andThen` \env => Done ([], [], env))
+          (_ :: _, Found (_, a)) => gatherAll (\bs => bind bs (armLeaf (armParamOf armPs fld) (safeNat 2)) `andThen` \env => Done ([], [], env))
                    (concatMap (\(MkArmSpawn tag bss) => if tag == armTag a then neToList bss else []) (neToList armSpawns))
 
-    edgeRows : Site -> ExprDesc -> Edge f.sigs -> Outcome Rows
+    edgeRows : List ArmParam -> Site -> ExprDesc -> Edge f.sigs -> Outcome Rows
     -- The element atom stands after the site's atoms: its index is their count, in the description's safe range.
-    edgeRows site group e = case mkSafeNat (length site.atoms) of
+    edgeRows armPs site group e = case mkSafeNat (length site.atoms) of
       TooLarge => Internal (MkIce InDenLower (Unadmitted (AdmittedRange (SubjectNode at))))
-      IsSafeNat elAt => spawnsOf elAt e `andThen` \sps =>
+      IsSafeNat elAt => spawnsOf armPs elAt e `andThen` \sps =>
         gatherAll (\(i, (extra, ix, bs)) =>
             spawnNode at ns f inputs ({ atoms $= (++ extra) } site) f.sigs.nGroups group (childId e.name i ix) e.to bs)
           (zip (rangeFrom 0 (length sps)) sps) `andThen` \rs => Done (concat rs)
