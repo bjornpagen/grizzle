@@ -1411,9 +1411,9 @@ mutual
 export
 maxBodyBytes : (maxBytes : Bits64) -> (input : List (PropKey, Wire)) -> (extra : Nat) -> Bits64
 maxBodyBytes maxBytes fs extra =
-  let budget = the Nat (cast maxBytes)
-      perElement = foldl max 0 (fieldsElements fs)
-  in cast (2 + fieldsOverhead fs + extra + 6 * budget + perElement * divNatNZ (budget + 1) 2 ItIsSucc)
+  let budget = the Integer (cast maxBytes)
+      perElement = the Integer (cast (foldl max 0 (fieldsElements fs)))
+  in cast (2 + cast (fieldsOverhead fs) + cast extra + 6 * budget + perElement * ((budget + 1) `div` 2))
 
 ||| A page request's envelope around its input: `{"input":…,"size":<int>,"from":{"tag":"Before","cursor":"…"}}`, the
 ||| cursor base64url of its key parts' array literal (each part quoted, escaped at most twice over, comma-separated).
@@ -1421,7 +1421,7 @@ export
 pageEnvelopeBytes : List (PropKey, ScalarWire) -> Nat
 pageEnvelopeBytes cursorKey =
   let literal = 2 + sum (map (\(_, w) => 3 + 2 * paramTextBytes (scalarWire w)) cursorKey)
-  in length "{\"input\":,\"size\":,\"from\":{\"tag\":\"Before\",\"cursor\":\"\"}}" + 20 + 4 * divNatNZ (literal + 2) 3 ItIsSucc
+  in length "{\"input\":,\"size\":,\"from\":{\"tag\":\"Before\",\"cursor\":\"\"}}" + 20 + 4 * cast ((the Integer (cast (literal + 2))) `div` 3)
 
 mutual
   ||| Whether a sum arm anywhere in a wire has a field named `tag`, which would overwrite the arm's discriminant in the

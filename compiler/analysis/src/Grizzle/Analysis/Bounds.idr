@@ -231,7 +231,7 @@ evalBound (MkCardBound f as (MkExponent p q _)) tableRows arrayLength =
         search Z _ hi = hi
         search (S k) lo hi =
           if lo >= hi then hi
-            else let mid = divNatNZ (lo + hi) 2 ItIsSucc
+            else let mid = the Nat (cast ((the Integer (cast (lo + hi))) `div` 2))
                   in if natPow mid q' >= x then search k lo mid else search k (S mid) hi
 
 -- ---------------------------------------------------------------------------------------------------------------
