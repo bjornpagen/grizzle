@@ -274,12 +274,16 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			yield* q(
 				`INSERT INTO "Pdb"."Edition" (book, year, pages) VALUES (10, 2001, 300), (10, 2010, 320), (12, 2005, 90) ON CONFLICT DO NOTHING`
 			)
+			const barriers = yield* q(
+				`SELECT quote_ident(n.nspname) || '.' || quote_ident(c.relname) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid WHERE c.relkind = 'v' AND n.nspname = '__grizzle__Cdb__imports' AND a.attname = 'name' ORDER BY 1`
+			)
+			const [shelfView = ""] = barriers
 			const client = yield* session(member, database)
 			const reader = "r__Cdb__reader"
 			yield* Effect.promise(() => client.query(`SET ROLE "${reader}"`))
 			const read = yield* Effect.promise(() =>
 				client.query({
-					text: `SELECT book, name FROM "__grizzle__Cdb__imports"."reader__Shelf" ORDER BY book`,
+					text: `SELECT book, name FROM ${shelfView} ORDER BY book`,
 					rowMode: "array"
 				})
 			)

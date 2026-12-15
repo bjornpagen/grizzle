@@ -258,7 +258,7 @@ nameTags =
   [ ("w", "WriteFn"), ("a", "ApplyFn"), ("t", "CompositeType"), ("st", "StagingTable"), ("d", "StoredTable")
   , ("s", "Statement"), ("v", "VerifyPrepared"), ("cr", "ClaimReader"), ("cw", "ClaimWriter"), ("cd", "ClaimDomain")
   , ("ch", "ChangeTable"), ("pd", "ParameterDomain"), ("pc", "ParameterCheck"), ("kh", "ClockHead")
-  , ("ks", "ClockStamp"), ("fd", "Founding"), ("i", "IndexContent"), ("j", "JudgeFn") ]
+  , ("ks", "ClockStamp"), ("fd", "Founding"), ("i", "IndexContent"), ("j", "JudgeFn"), ("pb", "BarrierContent") ]
 
 public export
 tagListed : String -> String -> List (String, String) -> Bool
@@ -296,6 +296,7 @@ data ContentKind = WriteFn | ApplyFn | CompositeType | StagingTable | StoredTabl
                  | ParameterDomain | ParameterCheck
                  | IndexContent
                  | JudgeFn
+                 | BarrierContent
 
 ||| A content kind's leading tag.
 export
@@ -311,6 +312,7 @@ contentNameTag ParameterDomain = MkNameTag "pd" "ParameterDomain" Refl
 contentNameTag ParameterCheck = MkNameTag "pc" "ParameterCheck" Refl
 contentNameTag IndexContent = MkNameTag "i" "IndexContent" Refl
 contentNameTag JudgeFn = MkNameTag "j" "JudgeFn" Refl
+contentNameTag BarrierContent = MkNameTag "pb" "BarrierContent" Refl
 
 export
 contentPrefix : ContentKind -> String
@@ -318,7 +320,7 @@ contentPrefix k = (contentNameTag k).word
 
 ||| Every content kind, each once.
 allContentKinds : List ContentKind
-allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn]
+allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn, BarrierContent]
 
 ||| The leading tags of the classes of author-named internals objects.
 claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : NameTag
@@ -348,6 +350,7 @@ contentTag ParameterDomain = 7
 contentTag ParameterCheck = 8
 contentTag IndexContent = 9
 contentTag JudgeFn = 10
+contentTag BarrierContent = 11
 
 -- Equality by constructor, independent of the spelling, so the round-trip and collision checks test the speller.
 export
@@ -1062,13 +1065,11 @@ data Obj : Type where
   ImportRole : RootName -> Obj
   ||| The schema holding a publisher's source views, one per publication: `__grizzle__<root>__published`.
   PublishedSchema : RootName -> Obj
-  ||| The schema holding a consumer's barrier views, one per principal and imported relation: `__grizzle__<root>__imports`.
+  ||| The schema holding a consumer's barrier views, one per read edge (publisher, consumer, principal, definition,
+  ||| publication, heading, keys), each named by its content (`Content BarrierContent`): `__grizzle__<root>__imports`.
   ImportsSchema : RootName -> Obj
   ||| One publication's source view in its publisher's published schema, named by the publication.
   SourceView : (publication : UserName) -> Obj
-  ||| One principal's barrier view over one imported relation in the consumer's imports schema:
-  ||| `<principal>__<relation>`.
-  BarrierView : (principal : UserName) -> (relation : UserName) -> Obj
   Fixed : FixedObj -> Obj
   Content : ContentKind -> ContentName -> Obj
   Derived : DerivedKind -> DerivedOn -> Obj
@@ -1164,7 +1165,6 @@ Eq Obj where
   PublishedSchema a == PublishedSchema b = a == b
   ImportsSchema a == ImportsSchema b = a == b
   SourceView a == SourceView b = a == b
-  BarrierView p r == BarrierView q s = andB (p == q) (r == s)
   Fixed a == Fixed b = a == b
   Content k a == Content l b = andB (k == l) (a == b)
   Derived k a == Derived l b = andB (k == l) (a == b)
@@ -1326,6 +1326,7 @@ contentSpace ParameterDomain = InternalRelationSpace
 contentSpace ParameterCheck = ConstraintSpace
 contentSpace IndexContent = RelationSpace
 contentSpace JudgeFn = InternalFunctionSpace
+contentSpace BarrierContent = ImportsSpace
 
 derivedSpace : DerivedKind -> Space
 derivedSpace PrimaryKeyName = RelationSpace
@@ -1357,7 +1358,6 @@ spaceOf (ImportRole _) = RoleSpace
 spaceOf (PublishedSchema _) = SchemaSpace
 spaceOf (ImportsSchema _) = SchemaSpace
 spaceOf (SourceView _) = PublishedSpace
-spaceOf (BarrierView _ _) = ImportsSpace
 spaceOf (Fixed f) = fixedSpace f
 spaceOf (Content k _) = contentSpace k
 spaceOf (Derived k _) = derivedSpace k
@@ -1399,6 +1399,7 @@ tagLed InternalFunctionSpace = True
 tagLed InternalColumnSpace = True
 tagLed StatementSpace = True
 tagLed PreparedSpace = True
+tagLed ImportsSpace = True
 tagLed _ = False
 
 ||| One part of a shape, for the disjointness proofs: a fixed word, or an author's name.
@@ -1519,6 +1520,7 @@ contentLead ParameterDomain = ByTag (contentNameTag ParameterDomain) Refl
 contentLead ParameterCheck = ByTag (contentNameTag ParameterCheck) Refl
 contentLead IndexContent = ByTag (contentNameTag IndexContent) Refl
 contentLead JudgeFn = ByTag (contentNameTag JudgeFn) Refl
+contentLead BarrierContent = ByTag (contentNameTag BarrierContent) Refl
 
 fixedLead : (f : FixedObj) -> Lead (fixedSpace f)
 fixedLead FenceFn = ByFixed FenceFn Refl
@@ -1621,7 +1623,6 @@ leadOf (ImportRole _) = ByShape ImportRoleShape Refl
 leadOf (PublishedSchema _) = ByShape PublishedSchemaShape Refl
 leadOf (ImportsSchema _) = ByShape ImportsSchemaShape Refl
 leadOf (SourceView _) = Untagged Refl
-leadOf (BarrierView _ _) = Untagged Refl
 leadOf (Fixed f) = fixedLead f
 leadOf (Content k _) = contentLead k
 leadOf (Derived k _) = derivedLead k
@@ -1695,7 +1696,6 @@ spelling (ImportRole r) = (Quoted, underscored (render (shapeOf ImportRoleShape)
 spelling (PublishedSchema r) = (Quoted, underscored (render (shapeOf PublishedSchemaShape) [r]))
 spelling (ImportsSchema r) = (Quoted, underscored (render (shapeOf ImportsSchemaShape) [r]))
 spelling (SourceView p) = (Quoted, userNameText p)
-spelling (BarrierView p r) = (Quoted, underscored [userNameText p, userNameText r])
 spelling (Fixed f) = (Bare, fixedText f)
 spelling (Content k n) = (Bare, underscored [contentPrefix k, contentText n])
 spelling (Derived k on) = (Quoted, underscored [derivedOnText on, derivedSuffix k])
@@ -1790,6 +1790,7 @@ contentOf k bs = contentNameOf (sha256Domain (kindDomain k) bs)
     kindDomain ParameterCheck = digestDomain "grizzle.name.pc" Refl
     kindDomain IndexContent = digestDomain "grizzle.name.i" Refl
     kindDomain JudgeFn = digestDomain "grizzle.name.j" Refl
+    kindDomain BarrierContent = digestDomain "grizzle.name.pb" Refl
 
 ||| A planned index's name, with the proof it fits: minted by `plannedIndexName` alone, so no index is named past
 ||| NAMEDATALEN (where PostgreSQL would keep another name than the one plan advice states).
@@ -2111,11 +2112,7 @@ parse ReaderSpace t = case segments t of
     _ => Missing
   _ => Missing
 parse PublishedSpace t = mapLookup SourceView (userSeg t)
-parse ImportsSpace t = case segments t of
-  [p, r] => case (userSeg p, userSeg r) of
-    (Found pu, Found ru) => Found (BarrierView pu ru)
-    _ => Missing
-  _ => Missing
+parse ImportsSpace t = contentIn ImportsSpace (segments t)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The left inverse and distinctness, decided

@@ -19,9 +19,9 @@ GRANT SELECT ("id") ON TABLE "__grizzle__Qti__published"."items" TO "Wbr__import
 GRANT "Wbr__importer" TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Wbr__imports" TO "Wbr__importer";
 SET LOCAL ROLE "Wbr__importer";
-CREATE VIEW "__grizzle__Wbr__imports"."visitor__Zone" WITH (security_barrier = true) AS SELECT "visitor__Zone"."id" AS "id" FROM "__grizzle__Qti__published"."items" AS "visitor__Zone";
+CREATE VIEW "__grizzle__Wbr__imports".pb__pijh6rmznp7hwcoh4humcshao4tf6ba6ojs5fagkmxhurpf25wea WITH (security_barrier = true) AS SELECT pb__pijh6rmznp7hwcoh4humcshao4tf6ba6ojs5fagkmxhurpf25wea."id" AS "id" FROM "__grizzle__Qti__published"."items" AS pb__pijh6rmznp7hwcoh4humcshao4tf6ba6ojs5fagkmxhurpf25wea;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA "__grizzle__Wbr__imports" FROM "Wbr__importer";
 REVOKE "Wbr__importer" FROM CURRENT_USER;
 GRANT USAGE ON SCHEMA "__grizzle__Wbr__imports" TO "r__Wbr__visitor";
-GRANT SELECT ("id") ON TABLE "__grizzle__Wbr__imports"."visitor__Zone" TO "r__Wbr__visitor";
+GRANT SELECT ("id") ON TABLE "__grizzle__Wbr__imports".pb__pijh6rmznp7hwcoh4humcshao4tf6ba6ojs5fagkmxhurpf25wea TO "r__Wbr__visitor";
