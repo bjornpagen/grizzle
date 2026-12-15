@@ -105,6 +105,40 @@ export const author: R.Role<"web", "author", AuthorClaims> = {
 	}
 }
 
+/** A reviewer's claims: the token's `sub` and the Grant's `client_id`, as a role whose claims read `Grant.client_id` decodes them. */
+interface ReviewerClaims {
+	readonly sub: string
+	readonly client: string
+}
+
+/**
+ * A role whose claims read the Grant's `client_id` from the token (metis's reviewer, its audit recording the client): a
+ * Clerk OAuth grant's payload holds it, a session token's does not, so a session caller is no reviewer.
+ */
+export const reviewer: R.Role<"web", "reviewer", ReviewerClaims> = {
+	login: "web",
+	name: "reviewer",
+	dbRole: "qti_reviewer",
+	json: (claims) =>
+		writeJson(
+			jsonObject([
+				["client", claims.client],
+				["sub", claims.sub]
+			])
+		),
+	claims: (payload) => {
+		const token = payload.members.get("token")
+		const sub = token !== undefined && isObject(token) ? token.members.get("sub") : undefined
+		const client =
+			token !== undefined && isObject(token) ? token.members.get("client_id") : undefined
+		return typeof sub !== "string" || !isIdOf("user_", sub)
+			? refused(["token", "sub"], "is no user_ id")
+			: typeof client !== "string" || client === ""
+				? refused(["token", "client_id"], "is no Grant client_id")
+				: encoded({ sub, client })
+	}
+}
+
 const web: R.Login<"web", { readonly author: typeof author }> = {
 	name: "web",
 	bindingFormatVersion: 1,

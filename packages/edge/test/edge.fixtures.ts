@@ -30,6 +30,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } fr
 import { Jwk, Jws } from "effect/jose"
 import {
 	author,
+	reviewer,
 	encodedEmpty,
 	endpointsOver,
 	insertedJson,
@@ -1953,6 +1954,7 @@ const qtiGrants: Admits = { kind: "sessionsAndGrants", resource: qtiDeclared }
 /** A caller of the deployment that is no endpoint, its bearer as each case makes it and what it admits. */
 export const callerCases: ReadonlyArray<{
 	readonly name: string
+	readonly role: "author" | "reviewer"
 	readonly admits: Admits
 	readonly token: (k: Keys) => Effect.Effect<string>
 	readonly caller:
@@ -1961,63 +1963,91 @@ export const callerCases: ReadonlyArray<{
 }> = [
 	{
 		name: "an active session of a user_: the author, its claims the token's sub",
+		role: "author",
 		admits: sessionsAlone,
 		token: (k) => sessionToken(activeSession, k.current),
 		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
 	},
 	{
 		name: "a session the rotated-from key signed: the author",
+		role: "author",
 		admits: sessionsAlone,
 		token: (k) => sessionToken(activeSession, k.previous),
 		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
 	},
 	{
 		name: "a session where grants are admitted too: the author",
+		role: "author",
 		admits: qtiGrants,
 		token: (k) => sessionToken(activeSession, k.current),
 		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
 	},
 	{
 		name: "a token no key of the instance signed: unauthenticated",
+		role: "author",
 		admits: sessionsAlone,
 		token: (k) => sessionToken(activeSession, k.stranger),
 		caller: { kind: "refused", refusal: "unauthenticated" }
 	},
 	{
 		name: "an ended session: unauthenticated",
+		role: "author",
 		admits: sessionsAlone,
 		token: (k) => sessionToken({ ...activeSession, sts: "ended" }, k.current),
 		caller: { kind: "refused", refusal: "unauthenticated" }
 	},
 	{
 		name: "a session whose sub is no user_ id: forbidden, not the author's claims",
+		role: "author",
 		admits: sessionsAlone,
 		token: (k) => sessionToken({ ...activeSession, sub: "org_2abc" }, k.current),
 		caller: { kind: "refused", refusal: "forbidden" }
 	},
 	{
 		name: "a grant for qti where grants for qti are admitted: the author, its claims the grant's sub",
+		role: "author",
 		admits: qtiGrants,
 		token: () => Effect.succeed(grants.staff),
 		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
 	},
 	{
 		name: "a grant where session tokens alone are admitted: unauthenticated",
+		role: "author",
 		admits: sessionsAlone,
 		token: () => Effect.succeed(grants.staff),
 		caller: { kind: "refused", refusal: "unauthenticated" }
 	},
 	{
 		name: "a grant Clerk issued for another resource: unauthenticated",
+		role: "author",
 		admits: qtiGrants,
 		token: () => Effect.succeed(grants.elsewhere),
 		caller: { kind: "refused", refusal: "unauthenticated" }
 	},
 	{
 		name: "a bearer of neither kind (a Clerk secret key): unauthenticated, verified by neither",
+		role: "author",
 		admits: qtiGrants,
 		token: () => Effect.succeed(clerkApi.secretKey),
 		caller: { kind: "refused", refusal: "unauthenticated" }
+	},
+	{
+		name: "G13: a session token, whose payload holds no Grant client_id, where the role's claims read it: 403 forbidden",
+		role: "reviewer",
+		admits: qtiGrants,
+		token: (k) => sessionToken(activeSession, k.current),
+		caller: { kind: "refused", refusal: "forbidden" }
+	},
+	{
+		name: "G13 control: a grant for qti, whose payload holds its client_id, as the same role: the reviewer",
+		role: "reviewer",
+		admits: qtiGrants,
+		token: () => Effect.succeed(grants.staff),
+		caller: {
+			kind: "principal",
+			claims: '{"client":"client_fixture","sub":"user_2abc"}',
+			sub: "user_2abc"
+		}
 	}
 ]
 
@@ -2027,6 +2057,7 @@ export const callerCases: ReadonlyArray<{
  * entry point: Web Crypto, and the model of Clerk's Backend API, which holds the fixture's grants.
  */
 export const callerAs = (
+	role: "author" | "reviewer",
 	admits: Admits,
 	token: (k: Keys) => Effect.Effect<string>
 ): Effect.Effect<
@@ -2036,16 +2067,19 @@ export const callerAs = (
 	Effect.gen(function* () {
 		const k = yield* keys
 		const text = yield* token(k)
+		const services = Layer.merge(clerkCrypto, Layer.succeed(HttpClient.HttpClient, clerkBackend))
 		const read = yield* Effect.result(
-			callerPrincipal(fixtureClerk, envOf(k), author, admits, text).pipe(
-				Effect.provide(Layer.merge(clerkCrypto, Layer.succeed(HttpClient.HttpClient, clerkBackend)))
-			)
-		)
+			role === "author"
+				? Effect.map(callerPrincipal(fixtureClerk, envOf(k), author, admits, text), (c) => ({
+						claims: c.principal.claims,
+						sub: c.claims.sub
+					}))
+				: Effect.map(callerPrincipal(fixtureClerk, envOf(k), reviewer, admits, text), (c) => ({
+						claims: c.principal.claims,
+						sub: c.claims.sub
+					}))
+		).pipe(Effect.provide(services))
 		return Result.isSuccess(read)
-			? {
-					kind: "principal" as const,
-					claims: read.success.principal.claims,
-					sub: read.success.claims.sub
-				}
+			? { kind: "principal" as const, claims: read.success.claims, sub: read.success.sub }
 			: { kind: "refused" as const, refusal: read.failure.kind }
 	})

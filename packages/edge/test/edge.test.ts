@@ -286,7 +286,7 @@ export const aCallerReadsItsCredentialAsAnEndpointDoes = property.exhaust(
 		needs: {},
 		situations: [],
 		check: () => (value) =>
-			Effect.map(callerAs(value.admits, value.token), (caller) =>
+			Effect.map(callerAs(value.role, value.admits, value.token), (caller) =>
 				assert.deepEqual(caller, value.caller, value.name)
 			),
 		show: (value) => value.name,
