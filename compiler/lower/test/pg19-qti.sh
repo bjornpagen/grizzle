@@ -561,6 +561,69 @@ if required "$g/docs.ddl.sql"; then
 	accepted "$k versions of one document in one call" "$out" $k
 	echo "pg19-qti: gapless versions: a family in one call, an append onto its predecessor and $k versions at once are accepted, each probe seeking Version__pkey ($(sed -n 's/^seeks //p' <<<"$out") seeks for $k rows, no scan); a gap is refused whole under versionsGapless naming its row; a head seeks its successor, refused under headHasNext where none is stored"
 fi
+# A dense sequence its caller writes (lane DENSE-SEQ; fixture dense-sequence.desc, metis analytics' refresh-inputs
+# revisions and snapshot publications): each relation is keyed by its number alone, so no number is held twice, and the
+# relation's own set-wise inclusion R[pred(n)] ⊆ R[n] holds each number above 0 with its predecessor, so the numbers
+# are exactly 0 .. k - 1. Both relations are insert-only, so the law is one probe at commit: each arriving number above 0
+# seeks its predecessor in the relation's key, one seek per row (the bound: O(k log n) for a write of k rows), never a
+# scan. A first batch 0..2 out of order is accepted; appending 3 is accepted; appending 5 with 4 absent is refused whole,
+# 23514 under the dense sequence's name, DETAIL naming 5; a first number other than 0 is refused; a number twice is
+# refused 23505 by the key; 64 numbers in one call take at most three seeks of the key a row (the arbiter's, the
+# replay probe's of a stored row that differs, the predecessor's).
+g="$here/golden/dense-sequence"
+if required "$g/ledger.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install dense_sequence "$g/ledger.ddl.sql"
+	pn=$(jq -r '.publish[0]' "$g/ledger.programs.json"); pw=$(grep "PREPARE $pn[ (]" "$g/ledger.statements.sql")
+	rn=$(jq -r '.appendRevisions[0]' "$g/ledger.programs.json"); rw=$(grep "PREPARE $rn[ (]" "$g/ledger.statements.sql")
+	# dense_call <relation> <statement name> <PREPARE line> <args>: the write as its login's principal, each nested
+	# statement's plan logged by auto_explain, then its transaction's seeks of the relation's key and scans
+	dense_call() {
+		psql -X -q -A -t -F ' ' -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+			-c 'SET ROLE "l__Ledger__writer_app"' -c 'SET ROLE "r__Ledger__writer"' -c "SET grizzle_r.claims = '{}'" -c "$3" \
+			-c BEGIN -c "EXECUTE $2($4)" -c "SET client_min_messages = warning" \
+			-c "SELECT 'seeks', pg_stat_get_xact_numscans('\"Ledger\".\"$1__pkey\"'::regclass)" \
+			-c "SELECT 'scans', coalesce(sum(seq_scan), 0) FROM pg_stat_xact_user_tables WHERE schemaname = 'Ledger'" -c COMMIT 2>&1
+	}
+	numbers() { run "$d" -c "SELECT $2 FROM \"Ledger\".\"$1\" ORDER BY $2" | paste -sd' '; }
+	# dense_accepted <relation> <what> <out> <rows>: no error, the probe's plan seeks the relation's key and nothing is
+	# scanned, at most 3 seeks a row
+	dense_accepted() {
+		local seeks
+		seeks=$(sed -n 's/^seeks \([0-9]*\)$/\1/p' <<<"$3")
+		if grep -q "ERROR" <<<"$3" || ! grep -q '^scans 0$' <<<"$3" || grep -q "Seq Scan" <<<"$3" \
+			|| ! grep -q "Index.*Scan using \"\{0,1\}$1__pkey\"\{0,1\} on \"\{0,1\}$1\"\{0,1\} " <<<"$3" \
+			|| [ -z "$seeks" ] || [ "$seeks" -gt $((3 * $4)) ]; then
+			printf 'pg19-qti: %s was not accepted by %s keyed seeks of %s__pkey, no scan (seeks %s):\n%s\n' "$2" $((3 * $4)) "$1" "${seeks:-none}" "$3" >&2
+			exit 1
+		fi
+	}
+	# dense_refused <what> <out> <sqlstate> <constraint> <detail>
+	dense_refused() {
+		if ! grep -q "ERROR:  $3:" <<<"$2" || ! grep -q "CONSTRAINT NAME:  $4\$" <<<"$2" || ! grep -qF "DETAIL:  $5" <<<"$2"; then
+			printf 'pg19-qti: %s was not refused %s %s naming %s:\n%s\n' "$1" "$3" "$4" "$5" "$2" >&2
+			exit 1
+		fi
+	}
+	out=$(dense_call Published "$pn" "$pw" "'{2,0,1}', '{\"c\",\"a\",\"b\"}'")
+	dense_accepted Published "publications 0..2 in one call, out of order" "$out" 3
+	out=$(dense_call Published "$pn" "$pw" "'{3}', '{\"d\"}'")
+	dense_accepted Published "publication 3 onto a stored 2" "$out" 1
+	out=$(dense_call Published "$pn" "$pw" "'{5}', '{\"f\"}'" || true)
+	dense_refused "publication 5 with 4 absent" "$out" 23514 Published_publication_dense '{(5)}'
+	out=$(dense_call Published "$pn" "$pw" "'{3}', '{\"e\"}'" || true)
+	dense_refused "publication 3 twice" "$out" 23505 Published__pkey '{(3)}'
+	[ "$(numbers Published publication)" = "0 1 2 3" ] || { printf 'pg19-qti: the refused publications left %s\n' "$(numbers Published publication)" >&2; exit 1; }
+	# a Change travels as its int2 code (0, 1, 2), as the generated module encodes it
+	out=$(dense_call Revision "$rn" "$rw" "'{0}', '{1}'" || true)
+	dense_refused "a first revision 1 with no 0" "$out" 23514 Revision_revision_dense '{(1)}'
+	k=64
+	out=$(dense_call Revision "$rn" "$rw" "'{$(printf '1,%.0s' $(seq $k) | sed 's/,$//')}', '{$(seq -s, $((k - 1)) -1 0)}'")
+	dense_accepted Revision "$k revisions in one call, descending" "$out" $k
+	[ "$(numbers Revision revision)" = "$(seq -s' ' 0 $((k - 1)))" ] || { printf 'pg19-qti: the revisions wrote %s\n' "$(numbers Revision revision)" >&2; exit 1; }
+	echo "pg19-qti: caller-written dense sequences: numbers in one call out of order, an append onto the greatest and $k at once are accepted, each probe seeking its relation's key ($(sed -n 's/^seeks //p' <<<"$out") seeks for $k rows, no scan); a gap and a first number past 0 are refused whole under the sequence's name, a number twice under the key"
+fi
 # Stated-equals-stored count laws (lane QTI-E1, qti-pie checks' closed-pull and sealed-subject laws; fixture
 # counts.desc): Pull's `tests` and Subject's `runsHeld` are counted families' accumulators (g.counted), kept by the writes
 # that insert PullTest and Ran, one keyed update of each owner a write appends under. PullDone[store, source, tests] ⊆

@@ -3473,6 +3473,17 @@ nativeInclusion kl refs keyed rp f t aligned =
        [] => Done (DNative f.relation.name t.relation.name (zipNe (neMap (.attribute) f.columns) (neMap (.attribute) t.columns)) unique)
        (x :: xs) => Refused (MkNonEmpty x xs)
 
+-- Whether a dense sequence its caller writes may number by an attribute of this writing and type: one its caller
+-- writes, a natural or a refinement over natural (its predecessor compared at its base, Plan.Catalogue's atNatural).
+numbersByCaller : List RefinementDesc -> WritingDesc -> TypeDesc -> Bool
+numbersByCaller _ WritingCaller (TypeScalar ScalarNatural) = True
+numbersByCaller refs WritingCaller (TypeRefinement n) = any (\rf => andB (rf.name.text == n.text) (overNatural rf.base)) refs
+  where
+    overNatural : TypeDesc -> Bool
+    overNatural (TypeScalar ScalarNatural) = True
+    overNatural _ = False
+numbersByCaller _ _ _ = False
+
 -- Every constraint but a declared key, given every admitted declared key.
 checkConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> List (Decided r)
                -> (sequences : SchemaName -> List (String, Lookup SequenceAt)) -> SchemaName -> JsonPath -> ConstraintDesc
@@ -3524,6 +3535,31 @@ checkConstraint kl keys declared layers refs keyed sequences l p k =
             WritingPosition => Done (DDenseSequence rel a)
             _ => refuse [refuseAt (rp ++ [AtKey "writing"]) (PositionOwnership rel PositionOwnerOverUnpositioned)]
           Missing => refuse [refuseAt (rp ++ [AtKey "attribute"]) (UnknownAttribute rel a.text NoNearest)]
+        _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented DenseSequenceOverDerivedOrImported)]
+    -- a dense sequence its caller writes: its attribute a key of its base relation alone (no number twice), and each
+    -- number above 0 held with its predecessor, the relation's own set-wise inclusion `R[pred a] ⊆ R[a]` (QTI-E1's
+    -- gapless law), so its numbers are exactly 0 .. n - 1: checked at commit by one keyed seek of each arriving row's
+    -- predecessor, O(k log n) for k rows, by the set-wise machinery every predecessor law takes
+    RuleDenseSequence r a SequenceCaller => case relationIn layers r.text of
+      Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
+      Found (rel, rd) => case rd.definition of
+        DefinitionBase _ _ attrs => case findFirst (\(_, b) => b.name.text == a.text) (indexed (neToList attrs)) of
+          Missing => refuse [refuseAt (rp ++ [AtKey "attribute"]) (UnknownAttribute rel a.text NoNearest)]
+          Found (j, b) => if not (numbersByCaller refs b.writing b.type)
+            then refuse [refuseAt (rp ++ [AtKey "attribute"]) (FamilyRefused (MkQualName l k.name.text) (DenseSequenceMiswritten a))]
+            else
+              let c = MkQualName l k.name.text
+                  keyedAlone = any (\ks => neToList ks == [a.text]) (neMap (.text) (definedKey rd) :: map (.columns) (keyedOf keyed rel.name))
+              in if not keyedAlone then refuse [refuseAt (rp ++ [AtKey "attribute"]) (FamilyRefused c (DenseSequenceUnkeyed a))]
+                 else
+                   let pos = the Bits32 (cast j)
+                       number = MkSideColumn a.text pos b.type
+                       child = MkResolvedSide rel rd (MkNonEmpty number []) AllRows
+                                 (WithPredecessor (MkPredecessorSide (MkNonEmpty (ReadsPredecessor a.text pos) []) Refl))
+                       parent = MkResolvedSide rel rd (MkNonEmpty number []) AllRows AttributesOnly
+                   in case checkSetWise kl (MkDeclPath DeclConstraint c) refs rp child parent of
+                        Accepted sw => Done (DSetWise rel.name rel.name sw)
+                        Declined rs => Refused rs
         _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented DenseSequenceOverDerivedOrImported)]
     RuleSequence m slots w => case checkSequence typeEq layers (MkQualName l k.name.text) rp m slots w of
       Accepted sq => Done (DSequence sq)

@@ -25,6 +25,8 @@ import Grizzle.Roster
 import Grizzle.Schema.Env
 import Grizzle.Check.Resolve
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Schema.SetWise
+import Grizzle.Check.Schema.Predecessor
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Are
 import Grizzle.Nfc
@@ -417,6 +419,40 @@ withDense name = replaceFirst "\"constraints\":["
   ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"" ++ name
    ++ "\",\"rule\":{\"attribute\":\"n\",\"kind\":\"denseSequence\",\"relation\":\"Step\",\"writing\":{\"kind\":\"position\",\"order\":{\"kind\":\"unordered\"}}}},")
 
+-- The fixture's constraints with a dense sequence over Step.n its caller writes, named `name`, first.
+withCallerDense : String -> String -> String
+withCallerDense name = replaceFirst "\"constraints\":["
+  ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"" ++ name
+   ++ "\",\"rule\":{\"attribute\":\"n\",\"kind\":\"denseSequence\",\"relation\":\"Step\",\"writing\":{\"kind\":\"caller\"}}},")
+
+-- The fixture with a refinement No over natural, typing Step's n.
+nAsRefinement : String -> String
+nAsRefinement = replaceFirst "{\"name\":\"n\",\"type\":{\"kind\":\"natural\"}" "{\"name\":\"n\",\"type\":{\"kind\":\"refinement\",\"name\":\"No\"}"
+  . replaceFirst "\"name\":\"ItemId\"}]" "\"name\":\"ItemId\"},{\"base\":{\"kind\":\"natural\"},\"check\":{\"kind\":\"none\"},\"name\":\"No\"}]"
+
+-- Step keyed by n alone (withStep keys it by item then n).
+keyedByN : String -> String
+keyedByN = replaceFirst "\"key\":[\"item\",\"n\"]" "\"key\":[\"n\"]"
+
+-- How the constraint `name` is checked: a dense sequence its caller writes is the set-wise inclusion of its relation
+-- into itself, each number's predecessor sought by the relation's own key (no native FOREIGN KEY can state `n - 1`).
+denseCheckOf : (0 pg : Pg19Assumed) -> String -> String -> String
+denseCheckOf pg name text = case (checked pg) text of
+  Right (s ** adm) => case lookupName (admissionNames adm) KConstraint name of
+    Found k => case constraintRole s k of
+      InclusionOf _ (SetWise sw) =>
+        sw.child.name ++ " into " ++ sw.parent.name ++ " "
+          ++ joinBy "," (map (\p => p.childAttribute ++ readWord p.childRead ++ "=" ++ p.parentAttribute ++ readWord p.parentRead) (neToList sw.columns))
+          ++ (case sw.probes of { ProbeArrivals d => " arrivals by " ++ show (map (\b => the Nat (cast b)) (neToList d.leading)); _ => " other probes" })
+      DenseSequenceOf _ _ => "owned position"
+      _ => "another role"
+    Missing => "no " ++ name
+  Left e => e
+  where
+    readWord : SideRead -> String
+    readWord AsValue = ""
+    readWord AsPredecessor = "-1"
+
 -- Step's attribute n's writing node, Step being the fixture's second relation.
 stepWriting : JsonPath
 stepWriting = webAt "relations" 1 ++ [AtKey "definition", AtKey "attributes", AtIndex 1, AtKey "writing"]
@@ -659,6 +695,18 @@ main = do
               == Right [(webAt "constraints" 0 ++ [AtKey "rule", AtKey "family"], "GZ0252"), (webAt "constraints" 1 ++ [AtKey "rule"], "GZ0252")])
         , ("control: a position attribute one dense sequence owns is admitted",
             (admitted pg) (withDense "denseN" (withStep "position" text)))
+        , ("a dense sequence its caller writes, its attribute the key alone, is its relation's set-wise inclusion into itself by each number's predecessor, sought by the key",
+            (denseCheckOf pg "denseN") (withCallerDense "denseN" (keyedByN (withStep "caller" text))) == "Step into Step n-1=n arrivals by [1]")
+        , ("a dense sequence its caller writes over a refinement over natural, keyed alone, is the same inclusion, compared at the refinement's base",
+            (denseCheckOf pg "denseN") (nAsRefinement (withCallerDense "denseN" (keyedByN (withStep "caller" text)))) == "Step into Step n-1=n arrivals by [1]")
+        , ("a dense sequence its caller writes over an attribute no key holds alone is refused GZ0252 at its attribute",
+            (refusedOnce pg) (withCallerDense "denseN" (withStep "caller" text)) (webAt "constraints" 0 ++ [AtKey "rule", AtKey "attribute"]) "GZ0252")
+        , ("a dense sequence its caller writes over an int8 is refused GZ0252 at its attribute",
+            (refusedOnce pg) (replaceFirst "{\"name\":\"n\",\"type\":{\"kind\":\"natural\"}" "{\"name\":\"n\",\"type\":{\"kind\":\"int8\"}"
+                                (withCallerDense "denseN" (keyedByN (withStep "caller" text))))
+                        (webAt "constraints" 0 ++ [AtKey "rule", AtKey "attribute"]) "GZ0252")
+        , ("a dense sequence its caller writes over a position attribute is refused GZ0252 at its attribute",
+            (refusedWith pg) (withCallerDense "denseN" (keyedByN (withStep "position" text))) (webAt "constraints" 0 ++ [AtKey "rule", AtKey "attribute"]) "GZ0252")
         , ("a watch fresh every 0 milliseconds is refused GZ0230 at its freshness",
             (refusedOnce pg) (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230")
         , ("a publication holds its relation, its projection, the keys it projects whole and its recipients",
