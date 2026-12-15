@@ -1053,12 +1053,12 @@ typeOfSpelling e t = case t of
 ||| A write function's signature as its lock statement reads it (Lower.Locks): each input by name, a scalar its `p_k`,
 ||| a relation input its field arrays, each its `p_k`, in its heading's order; a refinement type its checked base (a
 ||| lock key over a refinement-typed column frames its base's value); every claim a principal holds, by its member, its
-||| writer accessor (Ddl.Claims, the one a write function's owner executes) and its base type, so a lock key a claim
+||| writer accessor (Ddl.Claims, the one a write function's owner executes) and its declared type, so a lock key a claim
 ||| pins (a learner's put whose child is the caller's `sub`) reads the claim's value; and the split reads filled before
 ||| the lock statement, each its columns' locals.
 signatureOf : (cs : CheckedSchema) -> SqlNames -> List (Fin n, SentParam (rosterOf (envOf cs))) -> List (Nat, List1 (Attribute (rosterOf (envOf cs)), SqlIdent)) -> Outcome (Signature (rosterOf (envOf cs)))
 signatureOf cs ns ps reads =
-  mapOutcome (\ins => MkSignature ins (nubBy (\a, b => fst a == fst b) (map (\(c, _) => (claimMember c, (accessorName ns.root WriterClaims c, claimBase c))) (heldBy cs))) (\d => refinementBaseTy cs (MkDecl d)) (typeOfSpelling (envOf cs)) (typeResolver cs).sumLayout
+  mapOutcome (\ins => MkSignature ins (nubBy (\a, b => fst a == fst b) (map (\(c, _) => (claimMember c, (accessorName ns.root WriterClaims c, claimType c))) (heldBy cs))) (\d => refinementBaseTy cs (MkDecl d)) (typeOfSpelling (envOf cs)) (typeResolver cs).sumLayout
                          (spellerOf (rosterNames (envOf cs))) ns reads)
     (traverseO one (runsOf ps))
   where
