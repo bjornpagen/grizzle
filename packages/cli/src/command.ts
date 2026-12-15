@@ -86,7 +86,9 @@ export const usage = `Usage:
       migrations/<key>/<n>_crossing/: grizzle migrate then carries every row in one transaction, or refuses
       whatever it cannot carry. A rename maps a v1 layer to the installation's layer of another name. Each
       --replaces names the v1 login role a login role of the installation replaces: the crossing is refused
-      while that v1 login can still read or write a carried table, printing the REVOKE statements to run at v1.
+      while that v1 login can still write a carried table, as any role it can act as (inherited, or SET ROLE
+      to), printing the REVOKE statements to run at v1, which end all of its reach; a login that only reads
+      keeps reading v1.
   grizzle migrate <config> --lock-wait <seconds>
       apply each installation's committed folders, in order, to the database PostgreSQL's environment
       names (PGHOST, PGDATABASE, ...): each folder in one transaction under the installation's history
