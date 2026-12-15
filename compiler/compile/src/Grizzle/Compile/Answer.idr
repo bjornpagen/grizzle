@@ -11,6 +11,7 @@ import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
+import Grizzle.UserName
 
 %default total
 
@@ -41,13 +42,14 @@ export
 Ord DocumentKind where
   compare a b = compare (documentKindName a) (documentKindName b)
 
-||| A document's file, `<kind>/<root>/<name>.json`: its kind, its installation's root and its login.
+||| A document's file, `<kind>/<root>/<name>.json`: its kind, its installation's checked root and its login's declared
+||| name.
 public export
 record DocumentKey where
   constructor MkDocumentKey
   kind : DocumentKind
-  root : String
-  name : String
+  root : UserName
+  name : UserName
 
 export
 Eq DocumentKey where
@@ -71,12 +73,12 @@ record Outputs where
   ||| By file; each value the document, a JSON value printed canonically with its final newline.
   documents : TotalMap DocumentKey Json
   ||| By installation root: the text of `admin/<root>.ts`, the installation's deploy statements.
-  admin     : TotalMap String String
+  admin     : TotalMap UserName String
   ||| By installation root and report name: the text of `reports/<root>/<name>`.
-  reports   : TotalMap (String, String) String
+  reports   : TotalMap (UserName, String) String
   ||| By installation root, for an installation that publishes: the text of `publications/<root>.json`, each publication's
   ||| definition pin (the digest an importer states and GZ1110 compares), so an importer copies its pin from a file.
-  publications : TotalMap String String
+  publications : TotalMap UserName String
 
 ||| An installation's interface record after a folder: the `grizzle.interface` record's value, or none when it exports
 ||| nothing.
@@ -97,8 +99,8 @@ data Change : Type where
 ||| an entry of the request's authorization, by its path, which belongs to the whole request.
 public export
 data AnswerAt : Type where
-  AtNode          : (root : String) -> (node : Nat) -> AnswerAt
-  AtSnapshot      : (root : String) -> JsonPath -> AnswerAt
+  AtNode          : (root : Name) -> (node : Nat) -> AnswerAt
+  AtSnapshot      : (root : Name) -> JsonPath -> AnswerAt
   AtAuthorization : JsonPath -> AnswerAt
   ||| A node of a crossing's v1 source, by its path under the request's `source`.
   AtSource : JsonPath -> AnswerAt
@@ -114,7 +116,7 @@ record Located where
 public export
 data Answer : Type where
   AnswerGenerated  : Outputs -> Answer
-  AnswerMigrations : NonEmpty (String, Change) -> Answer
+  AnswerMigrations : NonEmpty (UserName, Change) -> Answer
   AnswerRefused    : NonEmpty Located -> Answer
   AnswerUnreadable : Unreadable -> Answer
   AnswerIce        : Ice -> Answer
@@ -129,13 +131,13 @@ moduleJson (m, MkModulePair js dts) =
 -- A document's file text: its value's canonical text and the newline every generated file ends in.
 documentJson : (DocumentKey, Json) -> Json
 documentJson (MkDocumentKey k r n, d) =
-  JObject [ ("kind", JString (documentKindName k)), ("name", JString n), ("root", JString r)
+  JObject [ ("kind", JString (documentKindName k)), ("name", JString (userNameText n)), ("root", JString (userNameText r))
           , ("text", JString (printJson d ++ "\n")) ]
 
 atJson : AnswerAt -> Json
-atJson (AtNode r n)        = JObject [("kind", JString "node"), ("node", natJson n), ("root", JString r)]
+atJson (AtNode r n)        = JObject [("kind", JString "node"), ("node", natJson n), ("root", JString r.text)]
 atJson (AtSnapshot r p)    =
-  JObject [("kind", JString "snapshot"), ("path", JString (printJsonPath p)), ("root", JString r)]
+  JObject [("kind", JString "snapshot"), ("path", JString (printJsonPath p)), ("root", JString r.text)]
 atJson (AtAuthorization p) = JObject [("kind", JString "authorization"), ("path", JString (printJsonPath p))]
 atJson (AtSource p) = JObject [("kind", JString "source"), ("path", JString (printJsonPath p))]
 
@@ -146,11 +148,11 @@ locatedJson (MkLocated at refusal) =
           , ("message", JString (renderDoc (refusalMessage refusal))) ]
 
 -- A file of one installation: its root and its text (`admin/<root>.ts`, `publications/<root>.json`).
-rootTextJson : (String, String) -> Json
-rootTextJson (r, t) = JObject [("root", JString r), ("text", JString t)]
+rootTextJson : (UserName, String) -> Json
+rootTextJson (r, t) = JObject [("root", JString (userNameText r)), ("text", JString t)]
 
-reportJson : ((String, String), String) -> Json
-reportJson ((r, n), t) = JObject [("name", JString n), ("root", JString r), ("text", JString t)]
+reportJson : ((UserName, String), String) -> Json
+reportJson ((r, n), t) = JObject [("name", JString n), ("root", JString (userNameText r)), ("text", JString t)]
 
 publishedJson : Published -> Json
 publishedJson (Exports r) = JObject [("kind", JString "exports"), ("record", r)]
@@ -174,7 +176,7 @@ answerJson (AnswerGenerated (MkOutputs ms ds as rs ps)) =
           , ("reports", JArray (map reportJson (mapToList rs))) ]
 answerJson (AnswerMigrations (MkNonEmpty m ms)) =
   JObject [ ("kind", JString "migrations")
-          , ("migrations", JArray (map (\(r, c) => JObject [("change", changeJson c), ("root", JString r)]) (m :: ms))) ]
+          , ("migrations", JArray (map (\(r, c) => JObject [("change", changeJson c), ("root", JString (userNameText r))]) (m :: ms))) ]
 answerJson (AnswerRefused (MkNonEmpty r rs)) =
   JObject [("kind", JString "refused"), ("refusals", JArray (map locatedJson (r :: rs)))]
 answerJson (AnswerUnreadable (MkUnreadable code path message)) =

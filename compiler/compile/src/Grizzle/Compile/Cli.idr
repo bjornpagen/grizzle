@@ -102,8 +102,8 @@ data RequestRead : Type where
 ||| An installation's root, `input.description.root`: the installations are ascending by it, each root once. Read
 ||| from the decoded input, never stored beside it.
 export
-installationRoot : Installation -> String
-installationRoot i = (rootLayer i.input.description).name.text
+installationRoot : Installation -> Name
+installationRoot i = (rootLayer i.input.description).name
 
 positionAfter : History Snapshot -> Nat
 positionAfter Fresh = Z
@@ -155,12 +155,12 @@ chainPredecessor chain = case chain.previous of
 unreadableFolder : JsonPath -> String -> Outcome a
 unreadableFolder p why = Refused (MkNonEmpty (MkRefusal (InSnapshot p) (SnapshotUnreadable why)) [])
 
-readFolder : String -> JsonPath -> Json -> Outcome Snapshot
+readFolder : Name -> JsonPath -> Json -> Outcome Snapshot
 readFolder root path raw = case readSnapshot raw of
   SnapshotUnreadable p why => unreadableFolder (path ++ p) why
   SnapshotIs s =>
-    if userNameText (snapshotRoot s) /= root then unreadableFolder (path ++ [AtKey "root"]) "the requested installation root"
-    else if (rootLayer (snapshotDesc s)).name.text /= root
+    if userNameText (snapshotRoot s) /= root.text then unreadableFolder (path ++ [AtKey "root"]) "the requested installation root"
+    else if (rootLayer (snapshotDesc s)).name /= root
       then unreadableFolder (path ++ [AtKey "description", AtKey "root"]) "the requested installation root"
       else Done s
 
@@ -300,11 +300,11 @@ authorization at _ = nonCanonical at "not an authorization: {drops, fills, renam
 -- Where the installations' order stands: before the first, no root to follow; after one, its root.
 data After : Type where
   First   : After
-  AfterOf : String -> After
+  AfterOf : Name -> After
 
 follows : After -> String -> Bool
 follows First       _ = True
-follows (AfterOf b) r = b < r
+follows (AfterOf b) r = b.text < r
 
 
 -- An input's root as its text stands (`input.description.root`), read before the input is decoded: the root is the
