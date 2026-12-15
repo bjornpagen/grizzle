@@ -1,2 +1,0 @@
-SET pg_plan_advice.advice = E''; PREPARE s__h5jtv7rbokpu6noz7vey3b77u23ubola3znastobwlizfbcqoftq("Ledger"."Change"[], int8[]) AS SELECT * FROM "__grizzle__Ledger".w__cqeetize7ngf366pypxso4ov5l3ukt3ewjks6jzcx63iw62xuzxq($1::"Ledger"."Change"[], $2::int8[]) AS __c;
-SET pg_plan_advice.advice = E''; PREPARE s__di6qbkvaib57qhe5m3a3powyxn2ytnkljmszgksxpccomco3agrq("Ledger"."PublicationNo"[], text[]) AS SELECT * FROM "__grizzle__Ledger".w__fa2jdvcotjydoi5ejnspketjqvnctp7pbepmkk57ockzxfh4i2aa($1::"Ledger"."PublicationNo"[], $2::text[]) AS __c;

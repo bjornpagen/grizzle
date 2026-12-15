@@ -1,2 +1,0 @@
-SET pg_plan_advice.advice = E'SEQ_SCAN(g__0) NO_GATHER(g__0)'; PREPARE s__ezlgrk6zqxsgpxlpjesq7mett3gve655wju4itrlkhdfje24vava AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 ORDER BY g__0."name", g__0."sku";
-SET pg_plan_advice.advice = E''; PREPARE s__5f4pbtptwoulqgxicyf3gwrhqlv6kkwv6cihqtsanyhubpbqecka(text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__ztr6sdimkducivwun44ozlcgofqwuy2h7v2gw3uqvuukwee6jbya($1::text[], $2::"Shop"."Sku"[]) AS __c;
