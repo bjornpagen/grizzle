@@ -279,9 +279,15 @@ enforcementOf : Coordination cat -> ConstraintRef -> Lookup ConcurrencyEnforceme
 enforcementOf (MkCoordination ds) c = mapLookup decisionEnforcement (findFirst (\d => decisionRef d == c) ds)
 
 ||| What becomes of one access in the summary graph: out of it (a CHECK on the row's own version, which reads
-||| no other row), promoted to a locking read (the probe of a `RowLockEPQ`
-||| constraint), or in it. Every other check read stays in the graph, an I-confluent constraint's and a foreign
-||| key's among them: a read orders schedules whatever the invariant it guards, and RobustRC is serializability.
+||| no other row; a `RowLockEPQ` constraint's violation read, the leavers' read of the children of the parent rows a
+||| write removes), promoted to a locking read (the probe of a `RowLockEPQ` constraint), or in it. A `RowLockEPQ`
+||| constraint's violation read answers nothing but its check's refusal, and the row lock already serializes that
+||| answer against every write that could change it: the removing write holds the parent row's FOR UPDATE before it
+||| reads the children, at a snapshot taken after it, and a child's arrival locks the same row FOR KEY SHARE before its
+||| probe answers, so either the arrival waits and finds the row gone, or the removal waits and reads the arrived
+||| child. Ordering it again by the lock plan locks a second time what the row lock holds. Every other check read stays
+||| in the graph, an I-confluent constraint's and a foreign key's among them: a read orders schedules whatever the
+||| invariant it guards, and RobustRC is serializability.
 ||| A check read naming a constraint the catalogue does not hold stays in the graph, never out.
 public export
 data GraphAccess : Type where
@@ -303,5 +309,5 @@ graphAccess co probeRows a = case a.origin of
     Found IConfluent => InGraph a
     Found (RowLockEPQ m _) => case role of
       ParentProbe => InGraph (lockingProbe probeRows m a)
-      ViolationRead => InGraph a
+      ViolationRead => OutOfGraph a
     Found (LockGroupBarrier _) => InGraph a

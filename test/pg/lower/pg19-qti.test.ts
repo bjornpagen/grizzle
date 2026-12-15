@@ -193,6 +193,12 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 				original: '"Shop"."Review" AS g__8 WHERE g__8."sku" = g__5."sku"',
 				replacement: '"Shop"."Review" AS g__8 WHERE g__8."sku" <> g__5."sku"',
 				why: "A product's delete whose leavers' probe misses the reviews at the values it removes commits under a review that waited on it, leaving the review an orphan."
+			},
+			{
+				file: "compiler/lower/test/golden/mutable-cycle/shop.ddl.sql",
+				original: 'FOR KEY SHARE OF g__1) SELECT g__5."author" AS "author",',
+				replacement: ') SELECT g__5."author" AS "author",',
+				why: "The review's probe is the one lock holding reviewOfProduct (no advisory lock beside it): without its row lock a review of a product being deleted neither waits nor is refused, and commits an orphan."
 			}
 		]
 	}
