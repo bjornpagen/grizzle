@@ -126,21 +126,21 @@ export const aSearchOrAPageIsDescribedOverItsReadByItsOwnAttributes = property.e
 		kills: [
 			{
 				file: "packages/schema/src/query.ts",
-				original: "...notInHeading(e.tags, [attribute], span)",
-				replacement: "",
+				original: '...(attribute === "" ? [] : notInHeading(e.tags, [attribute], span))',
+				replacement: "...[]",
 				why: "A search ranks by an attribute its read lacks, which the engine meets as an internal error."
 			},
 			{
 				file: "packages/schema/src/query.ts",
-				original: 'l.spanned({ kind: "page", input, by, form: form.pageForm }, span)',
-				replacement: 'l.spanned({ kind: "page", input, by, form: "keyset" as const }, span)',
+				original: 'l.spanned({ kind: "page", input, by: by.value, form: pageForm.value }, span)',
+				replacement:
+					'l.spanned({ kind: "page", input, by: by.value, form: "keyset" as const }, span)',
 				why: "A page's form is dropped: every page reads as a keyset."
 			},
 			{
 				file: "packages/schema/src/query.ts",
-				original:
-					'l.spanned({ kind: "nearest", input, by: attribute, count: countOf(count) }, span)',
-				replacement: 'l.spanned({ kind: "take", input, count: countOf(count) }, span)',
+				original: 'l.spanned({ kind: "nearest", input, by: attribute, count: n.value }, span)',
+				replacement: 'l.spanned({ kind: "take", input, count: n.value }, span)',
 				why: "A search lowers as a take: its result is the first k in the canonical order, not the nearest."
 			}
 		]
@@ -334,8 +334,20 @@ const sourceOutcomes: Readonly<Record<SourceCase, SourceOutcome>> = {
 											atoms: [{ source: { kind: "relationParam", name: "mine" }, bindings: [] }],
 											selection: [],
 											projection: [
-												{ name: "from", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "from" } } },
-												{ name: "to", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "to" } } }
+												{
+													name: "from",
+													head: {
+														kind: "term",
+														value: { kind: "attribute", atom: 0, attribute: "from" }
+													}
+												},
+												{
+													name: "to",
+													head: {
+														kind: "term",
+														value: { kind: "attribute", atom: 0, attribute: "to" }
+													}
+												}
 											]
 										}
 									]

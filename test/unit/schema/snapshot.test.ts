@@ -11,8 +11,9 @@ import type * as D from "@bjornpagen/grizzle-schema/desc"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
 const cases = ["two bodies over shared parameters", "a principal reading it", "no body"] as const
@@ -118,15 +119,12 @@ export const aSnapshotIsDescribedAsItsNamedBodiesOverItsParameters = property.ex
 					[{ name: "learner", type: { kind: "scalar", type: { kind: "int8" } } }],
 					"its parameters, once"
 				)
-				assert.deepEqual(
-					Arr.sort(
-						Arr.map(snap.bodies, shapeOf),
-						Order.mapInput(Order.String, (b: BodyShape) => b.name)
-					),
-					[
+				assertThat(
+					Arr.map(snap.bodies, shapeOf),
+					setOf<BodyShape>([
 						{ name: "days", cardinality: "many", reads: ["SnapDay"], scans: ["SnapDay"] },
 						{ name: "learner", cardinality: "one", reads: ["SnapLearner"], scans: [] }
-					],
+					]),
 					"each body by its name, its cardinality, its read and its declared scans"
 				)
 				assert.ok(

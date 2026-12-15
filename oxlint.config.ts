@@ -355,7 +355,9 @@ export default defineConfig(
 			},
 			"brands-sole-mint": { mints: [] },
 			"no-raw-sql": { sources: [], writers: [] },
-			"no-spread-argument": { tuples: [] },
+			"no-spread-argument": {
+				tuples: [{ module: "#test/support/arguments.ts", names: ["argumentsOf"] }]
+			},
 			"no-case-list": {
 				searches: CASE_LISTS.searches,
 				generators: CASE_LISTS.generators,

@@ -179,7 +179,7 @@ export const spanCases: Gen<SpanCase> = (s) =>
 	)
 
 const Thing = g.relation("Thing", { id: g.int8, note: g.str.bytes(10) }, (t) => [t.id])
-const wide = { id: g.int8 }
+const wide = { id: g.int8 } as const
 const Wide = g.relation("Wide", wide, (w) => [w.id])
 /** A function whose arguments tsc reads as any record, so a call lacking one is refused only when built. */
 const wideArgs: Readonly<Record<string, g.FieldType<g.Prim<"int8">>>> = { id: g.int8 }
@@ -405,7 +405,8 @@ const mutated: Readonly<Record<Mutation, () => string>> = {
 	"an extra member": () => swapped(qtiText, '{"root":', '{"note":"x","root":'),
 	"a string not NFC": () => swapped(qtiText, '"Qti"', '"Qtié"'),
 	"a fraction": () => swapped(qtiText, '"connections":20', '"connections":20.5'),
-	"another version": () => swapped(qtiText, `"version":${descVersion}`, `"version":${descVersion - 1}`),
+	"another version": () =>
+		swapped(qtiText, `"version":${descVersion}`, `"version":${descVersion - 1}`),
 	"a span past the last node": () =>
 		swapped(qtiText, '}]},"version"', '},{"column":1,"file":0,"line":1,"node":1000000}]},"version"')
 }

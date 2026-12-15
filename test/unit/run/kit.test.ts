@@ -20,6 +20,9 @@ import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 
 type Feature = "before 1970" | "a leap day" | "a fraction" | "a quote or a comma"
 
+/** The characters an array literal's element quotes: a double quote, a brace, a comma and a backslash. */
+const ARRAY_SPECIALS: ReadonlyArray<string> = ['"', "{", "}", ",", "\\"]
+
 /** Seconds from 0001-01-01 to 9999-12-31, the years an ISO year field of four digits holds. */
 const earliestSeconds = -62_135_596_800
 const latestSeconds = 253_402_300_799
@@ -423,13 +426,24 @@ export const aReadBacksArraysInTheCallsRowReadBackAsItsRows = property.explore(b
 		Effect.sync(() => {
 			const column = (k: 0 | 1) => wire.arrayLiteral(Arr.map(rows, (row) => row[k]))
 			const answered = kit.back([["42", column(0), column(1)]], 1, 2)
-			assert.deepEqual(answered, Arr.map(rows, (row) => [row[0], row[1]]), "the read-back's rows")
+			assert.deepEqual(
+				answered,
+				Arr.map(rows, (row) => [row[0], row[1]]),
+				"the read-back's rows"
+			)
 			c.note(rows.length === 0 ? "no row" : "some rows")
-			if (Arr.some(rows, (row) => Arr.some(row, (t) => /["{},\\]/.test(t)))) {
+			if (
+				Arr.some(rows, (row) =>
+					Arr.some(row, (t) => Arr.some(ARRAY_SPECIALS, (ch) => Str.includes(ch)(t)))
+				)
+			) {
 				c.note("a quote, a comma or a brace")
 			}
 		}),
-	oracle: { kind: "second-implementation", name: "the array literal writer against kit.back's reader" },
+	oracle: {
+		kind: "second-implementation",
+		name: "the array literal writer against kit.back's reader"
+	},
 	kept: [],
 	kills: []
 })

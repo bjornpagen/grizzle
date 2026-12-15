@@ -22,22 +22,24 @@ const cases = [
 type Case = (typeof cases)[number]
 
 const BaseType = g.enumeration("BaseType", ["pair", "point"])
-const arms = { pair: { least: g.int4, greatest: g.int4 }, point: { x: g.int4 } }
+const arms = { pair: { least: g.int4, greatest: g.int4 }, point: { x: g.int4 } } as const
 
-/** The sum as each case's caller declares it: a JavaScript caller's arguments tsc does not see. */
-const sumOf = (c: Case) =>
-	c === "a checked arm beside an unchecked one"
-		? g.sum("QtiValue", BaseType, arms, {
+/** The sum as each case's caller declares it: a JavaScript caller's arguments, which tsc refuses (the expected errors). */
+const sumOf = (c: Case) => {
+	switch (c) {
+		case "a checked arm beside an unchecked one":
+			return g.sum("QtiValue", BaseType, arms, {
 				pair: g.armCheck((a) => g.le(a.least, a.greatest)),
 				point: g.noCheck
 			})
-		: Reflect.apply(
-				g.sum,
-				undefined,
-				c === "no checks argument"
-					? ["QtiValue", BaseType, arms]
-					: ["QtiValue", BaseType, arms, { pair: g.noCheck, point: { kind: "check" } }]
-			)
+		case "no checks argument":
+			// @ts-expect-error a sum states every arm's check: a caller omitting the fourth argument is refused by type
+			return g.sum("QtiValue", BaseType, arms)
+		case "an arm stated no check":
+			// @ts-expect-error an arm's check is g.armCheck's or g.noCheck: a bare check node is refused by type
+			return g.sum("QtiValue", BaseType, arms, { pair: g.noCheck, point: { kind: "check" } })
+	}
+}
 
 export const anArmCheckIsItsArmsPredicate = property.exhaust(
 	finite((source) => source.draw(element(cases))),

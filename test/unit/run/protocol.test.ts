@@ -178,8 +178,9 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 			},
 			{
 				file: "packages/run/src/run.ts",
-				original: '\t\tcase "Drift":\n\t\t\treturn true\n',
-				replacement: '\t\tcase "Drift":\n\t\t\treturn false\n',
+				original:
+					'\t\tcase "Drift":\n\t\t\treturn Option.some({\n\t\t\t\ttag: "Drifted",\n\t\t\t\tsqlstate: sqlStateText(failure.code),\n\t\t\t\tmessage: failure.message\n\t\t\t})\n',
+				replacement: '\t\tcase "Drift":\n\t\t\treturn Option.none()\n',
 				why: "A catalog change under the client reads as an unavailable server, never as the stale binding it is."
 			},
 			{
@@ -231,9 +232,9 @@ export const aLeaseTheInstallationRefusesAtTheHandshakeIsStaleWithTheDiagnosis =
 			{
 				file: "packages/run/src/run.ts",
 				original:
-					'\t).pipe(Effect.catchTag("NotAnswered", () => diagnose(session, { tag: "Fenced" })))',
+					'\t\tEffect.catchTag("NotAnswered", (e) =>\n\t\t\tdiagnose(\n\t\t\t\tsession,\n\t\t\t\te.ran.tag === "Failed"\n\t\t\t\t\t? Option.getOrElse(suspicionOf(session, e.ran.failure), (): Suspicion => ({\n\t\t\t\t\t\t\ttag: "Fenced"\n\t\t\t\t\t\t}))\n\t\t\t\t\t: { tag: "Fenced" }\n\t\t\t)\n\t\t)\n',
 				replacement:
-					'\t).pipe(Effect.catchTag("NotAnswered", () => Effect.fail(unavailable("handshake", "the lease was refused"))))',
+					'\t\tEffect.catchTag("NotAnswered", () => Effect.fail(unavailable("handshake", "the lease was refused")))\n',
 				why: "A lease the installation refuses reads as an unavailable server, never as the stale binding it is."
 			}
 		]

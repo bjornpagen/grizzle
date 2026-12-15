@@ -16,8 +16,9 @@ import type * as D from "@bjornpagen/grizzle-schema/desc"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
 const Sitting = g.relation("Sitting", { stage: g.int8, child: g.int8 }, (r) => [r.stage])
@@ -75,7 +76,7 @@ const rowsOf = (name: string, heading: { readonly a: typeof g.int8; readonly b: 
 		})
 
 /** Two served queries over Notes and the reader over both, each case's pair. */
-const pairOf = (c: Case): readonly [g.AnyServed, g.AnyServed] => {
+const pairOf = (c: PairCase): readonly [g.AnyServed, g.AnyServed] => {
 	switch (c) {
 		case "texts of two bounds":
 			return [codeOf("short", g.str.bytes(8)), codeOf("long", g.str.bytes(9))]
@@ -91,7 +92,7 @@ const pairOf = (c: Case): readonly [g.AnyServed, g.AnyServed] => {
 			]
 		case "relation parameters of one heading in another order":
 			return [rowsOf("ab", { a: g.int8, b: g.int8 }), rowsOf("ba", { b: g.int8, a: g.int8 })]
-		default:
+		case "one parameter of a refused type":
 			return [codeOf("refusedOnce", g.str.bytes(0)), codeOf("refusedTwice", g.str.bytes(0))]
 	}
 }
@@ -103,6 +104,7 @@ const pairCases = [
 	"relation parameters of one heading in another order",
 	"one parameter of a refused type"
 ] as const
+type PairCase = (typeof pairCases)[number]
 
 const cases = [
 	...pairCases,
@@ -352,18 +354,12 @@ export const servedQueriesAreReadOneWay = property.exhaust(
 					case "a union over served queries, each arm reading them": {
 						const reader = readerIn(described)
 						assert.ok(reader?.body.kind === "rules", "the union is described")
-						return assert.deepEqual(
-							Arr.sort(
-								Arr.map(reader.body.arms, (arm) => JSON.stringify(arm.atoms[0]?.source)),
-								Order.String
-							),
-							Arr.sort(
-								[
-									JSON.stringify(boundAtLearner),
-									JSON.stringify({ ...boundAtLearner, name: "children" })
-								],
-								Order.String
-							),
+						return assertThat(
+							Arr.map(reader.body.arms, (arm) => arm.atoms[0]?.source),
+							multisetOf<D.Source | undefined>([
+								boundAtLearner,
+								{ ...boundAtLearner, name: "children" }
+							]),
 							"each arm reads its served query bound at the reader's parameter"
 						)
 					}
@@ -393,12 +389,9 @@ export const servedQueriesAreReadOneWay = property.exhaust(
 					case "a query over, its own parameters apart": {
 						const reader = readerIn(described)
 						assert.ok(reader !== undefined, "the reader is described")
-						assert.deepEqual(
-							Arr.sort(
-								Arr.map(reader.params, (p) => p.name),
-								Order.String
-							),
-							["floor", "learner"],
+						assertThat(
+							Arr.map(reader.params, (p) => p.name),
+							setOf(["floor", "learner"]),
 							"its parameters are the served query's and its own"
 						)
 						const body = reader.body

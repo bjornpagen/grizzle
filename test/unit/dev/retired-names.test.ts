@@ -118,7 +118,8 @@ export const everyAllowanceAdmitsAUseItsFileStillHolds = property.exhaust(allowa
 		{
 			file: "scripts/land-push.sh",
 			original: '\t\t\tif [ "$(git -C "$top/$p" rev-parse --show-toplevel)" != "$top/$p" ]; then\n',
-			replacement: '\t\t\tif [ "$(git -C "$top/$p" rev-parse --absolute-git-dir)" != "$top/$p" ]; then\n',
+			replacement:
+				'\t\t\tif [ "$(git -C "$top/$p" rev-parse --absolute-git-dir)" != "$top/$p" ]; then\n',
 			why: "The file drops the one use an allowance names, leaving the allowance admitting nothing."
 		}
 	]

@@ -386,8 +386,8 @@ export const aVariantsTagsAreItsRosterOrItsOwn = property.exhaust(
 		kills: [
 			{
 				file: "packages/oracle/src/import/desc.ts",
-				original: "\t\tif (sameLabels) {",
-				replacement: '\t\tif (sameLabels || roster._tag === "Some") {',
+				original: "\t\tif (sameLabels && Option.isSome(declaring)",
+				replacement: "\t\tif ((sameLabels || Option.isSome(roster)) && Option.isSome(declaring)",
 				why: "A sum takes a roster of more labels than its arms as its tags, which the checker refuses (GZ0242, a value with no arm)."
 			}
 		]
@@ -1030,8 +1030,8 @@ export const aRowsValueIsItsQuerysRulesOverTheReadersParameters = property.exhau
 		kills: [
 			{
 				file: "packages/oracle/src/import/expr.ts",
-				original: 'key === "name" && renamed !== undefined ? [key, renamed]',
-				replacement: 'key === "name" && renamed === undefined ? [key, renamed]',
+				original: "? [key, renamed]",
+				replacement: '? [key, textAt(node, "name")]',
 				why: "The rows query reads its own parameter, which no reader declares, not the reader's it is bound to."
 			}
 		]
@@ -2200,7 +2200,9 @@ export const statedFactsCarryAsDescStatesThem = property.exhaust(
 					`{"kind":"family","order":"ordered","member":{"relation":"M","terms":[{"kind":"field","field":"o"},{"kind":"field","field":"at"}],"selection":{"conjuncts":[]}},"slots":{"owner":"O","count":"count"}}`
 				]
 				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[${Arr.join(statements, ",")}],"relations":[${Arr.join(relations, ",")}]}],"logins":[]}`
-				const imported = importDesc(defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON"))
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
 				const layer = defined(imported.input.description.schemas[0], "the layer")
 				const attribute = (relation: string, name: string) =>
 					Arr.findFirst(
@@ -2213,9 +2215,9 @@ export const statedFactsCarryAsDescStatesThem = property.exhaust(
 					case 0: {
 						const inclusion = Arr.findFirst(layer.constraints, (c) => c.rule.kind === "inclusion")
 						assert.deepEqual(
-							Option.map(inclusion, (c) => (c.rule.kind === "inclusion" ? c.rule.from.terms : [])).pipe(
-								Option.getOrUndefined
-							),
+							Option.map(inclusion, (c) =>
+								c.rule.kind === "inclusion" ? c.rule.from.terms : []
+							).pipe(Option.getOrUndefined),
 							[{ kind: "pred", attribute: "n" }],
 							"the predecessor term"
 						)
@@ -2243,19 +2245,19 @@ export const statedFactsCarryAsDescStatesThem = property.exhaust(
 		kills: [
 			{
 				file: "packages/oracle/src/import/desc.ts",
-				original: "? [{ kind: \"pred\" as const, attribute: of }]",
-				replacement: "? [{ kind: \"attribute\" as const, attribute: textAt(t, \"field\") }]",
+				original: '? [{ kind: "pred" as const, attribute: of }]',
+				replacement: '? [{ kind: "attribute" as const, attribute: textAt(t, "field") }]',
 				why: "A predecessor read as the attribute v1 computes: its int8 pairs with a natural, GZ0402."
 			},
 			{
 				file: "packages/oracle/src/import/expr.ts",
-				original: "base: nonnegative ? { kind: \"natural\" } : typeOf(g, named, at(desc, \"base\")),",
-				replacement: "base: typeOf(g, named, at(desc, \"base\")),",
+				original: 'base: nonnegative ? { kind: "natural" } : typeOf(g, named, at(desc, "base")),',
+				replacement: 'base: typeOf(g, named, at(desc, "base")),',
 				why: "A nonnegative int8 domain kept over int8: a dense sequence cannot number by it, GZ0252."
 			},
 			{
 				file: "packages/oracle/src/import/desc.ts",
-				original: "kindOf(s) === \"family\" && textAt(s, \"order\") === \"ordered\"",
+				original: 'kindOf(s) === "family" && textAt(s, "order") === "ordered"',
 				replacement: "false",
 				why: "A family's count kept as its caller's: the sequence's slots are not its, GZ0252."
 			}

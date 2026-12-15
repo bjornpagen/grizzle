@@ -11,8 +11,9 @@ import type * as D from "@bjornpagen/grizzle-schema/desc"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
 const cases = ["a query scanning two", "a query scanning none"] as const
@@ -76,9 +77,9 @@ export const aProgramsDeclaredScansAreWrittenByName = property.exhaust(
 				const layer = Option.getOrElse(Arr.head(input.description.schemas), () =>
 					assert.fail("the layer Scanned")
 				)
-				assert.deepEqual(
-					Arr.sort(scansOf(layer), Order.String),
-					Arr.fromIterable(scans),
+				assertThat(
+					scansOf(layer),
+					setOf(Arr.fromIterable(scans)),
 					`${c}: the relations it declares it reads whole`
 				)
 			}),

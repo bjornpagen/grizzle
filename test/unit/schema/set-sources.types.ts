@@ -22,36 +22,54 @@ export const accepted = {
 		const { f } = r.vars({ f: Line })
 		const rest = r.rest(f.text, "a")
 		const { s } = r.vars({ s: rest })
-		return r.atom(Line, { ...f }).atom(rest, { rest: s.rest }).project({ id: f.id, rest: s.rest })
+		return r
+			.atom(Line, { ...f })
+			.atom(rest, { rest: s.rest })
+			.project({ id: f.id, rest: s.rest })
 	}).tags satisfies { readonly id: I8; readonly rest: T },
 	split: g.query("split", L).rule((r) => {
 		const { f } = r.vars({ f: Line })
 		const split = r.split(f.text, ",")
 		const { s } = r.vars({ s: split })
-		return r.atom(Line, { ...f }).atom(split, { ...s }).project({ at: s.at, piece: s.piece })
+		return r
+			.atom(Line, { ...f })
+			.atom(split, { ...s })
+			.project({ at: s.at, piece: s.piece })
 	}).tags satisfies { readonly at: I8; readonly piece: T },
 	splitLast: g.query("splitLast", L).rule((r) => {
 		const { f } = r.vars({ f: Line })
 		const split = r.splitLast(f.text, "/")
 		const { s } = r.vars({ s: split })
-		return r.atom(Line, { ...f }).atom(split, { ...s }).project({ before: s.before, after: s.after })
+		return r
+			.atom(Line, { ...f })
+			.atom(split, { ...s })
+			.project({ before: s.before, after: s.after })
 	}).tags satisfies { readonly before: T; readonly after: T },
 	tokens: g.query("tokens", L).rule((r) => {
 		const { f } = r.vars({ f: Line })
 		const tokens = r.tokens(f.text)
 		const { s } = r.vars({ s: tokens })
-		return r.atom(Line, { ...f }).atom(tokens, { ...s }).project({ at: s.at, token: s.token })
+		return r
+			.atom(Line, { ...f })
+			.atom(tokens, { ...s })
+			.project({ at: s.at, token: s.token })
 	}).tags satisfies { readonly at: I8; readonly token: T },
 	series: g.query("series", L).rule((r) => {
 		const { f } = r.vars({ f: Line })
 		const series = r.series(f.low, 9n)
 		const { s } = r.vars({ s: series })
-		return r.atom(Line, { ...f }).atom(series, { at: s.at }).project({ at: s.at })
+		return r
+			.atom(Line, { ...f })
+			.atom(series, { at: s.at })
+			.project({ at: s.at })
 	}).tags satisfies { readonly at: I8 },
 	/** A rest with no binding, a filter: the rule's ids whose text starts with the prefix. */
 	restAsFilter: g.query("restFilter", L).rule((r) => {
 		const { f } = r.vars({ f: Line })
-		return r.atom(Line, { ...f }).atom(r.rest(f.text, "a"), {}).project({ id: f.id })
+		return r
+			.atom(Line, { ...f })
+			.atom(r.rest(f.text, "a"), {})
+			.project({ id: f.id })
 	}).tags satisfies { readonly id: I8 }
 }
 
@@ -61,37 +79,55 @@ export const refused = {
 		// @ts-expect-error a series' ends are int8s, not texts
 		const series = r.series(f.text, f.text)
 		const { s } = r.vars({ s: series })
-		return r.atom(Line, { ...f }).atom(series, { at: s.at }).project({ at: s.at })
+		return r
+			.atom(Line, { ...f })
+			.atom(series, { at: s.at })
+			.project({ at: s.at })
 	}),
 	seriesOfInt4: g.query("q", L).rule((r) => {
 		const { f } = r.vars({ f: Line })
 		// @ts-expect-error a series' ends are int8s (generate_series(int8, int8)), not int4s
 		const series = r.series(f.small, 9n)
-		return r.atom(Line, { ...f }).atom(series, {}).project({ id: f.id })
+		return r
+			.atom(Line, { ...f })
+			.atom(series, {})
+			.project({ id: f.id })
 	}),
 	restOfAnInt: g.query("q", L).rule((r) => {
 		const { f } = r.vars({ f: Line })
 		// @ts-expect-error a rest's text is a text, not an int8
 		const rest = r.rest(f.low, "a")
-		return r.atom(Line, { ...f }).atom(rest, {}).project({ id: f.id })
+		return r
+			.atom(Line, { ...f })
+			.atom(rest, {})
+			.project({ id: f.id })
 	}),
 	tokensOfABool: g.query("q", L).rule((r) => {
 		const { f } = r.vars({ f: Line })
 		// @ts-expect-error tokens are of a text, not a boolean
 		const tokens = r.tokens(f.flag)
-		return r.atom(Line, { ...f }).atom(tokens, {}).project({ id: f.id })
+		return r
+			.atom(Line, { ...f })
+			.atom(tokens, {})
+			.project({ id: f.id })
 	}),
 	emptySeparator: g.query("q", L).rule((r) => {
 		const { f } = r.vars({ f: Line })
 		// @ts-expect-error a separator is one character, never the empty text
 		const split = r.split(f.text, "")
-		return r.atom(Line, { ...f }).atom(split, {}).project({ id: f.id })
+		return r
+			.atom(Line, { ...f })
+			.atom(split, {})
+			.project({ id: f.id })
 	}),
 	pieceIsNoInt: g.query("q", L).rule((r) => {
 		const { f } = r.vars({ f: Line })
 		const split = r.split(f.text, ",")
 		const { s } = r.vars({ s: split })
-		return r.atom(Line, { ...f }).atom(split, { ...s }).project({ piece: s.piece })
+		return r
+			.atom(Line, { ...f })
+			.atom(split, { ...s })
+			.project({ piece: s.piece })
 	})
 		// @ts-expect-error a piece is a text
 		.tags satisfies { readonly piece: I8 },
@@ -99,6 +135,9 @@ export const refused = {
 		const { f } = r.vars({ f: Line })
 		const rest = r.rest(f.text, "a")
 		// @ts-expect-error a rest's heading is {rest} alone
-		return r.atom(Line, { ...f }).atom(rest, { piece: f.text }).project({ id: f.id })
+		return r
+			.atom(Line, { ...f })
+			.atom(rest, { piece: f.text })
+			.project({ id: f.id })
 	})
 }

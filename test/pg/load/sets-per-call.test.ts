@@ -65,8 +65,9 @@ export const thePerCallWriteAnswersSequentialApplicationOfCommitTimeLaws = prope
 		kills: [
 			{
 				file: "compiler/lower/test/golden/load-sets/sets.ddl.sql",
-				original: 'WHERE g__1."id" = g__0."part" AND g__1."kind" = E\'\'x\'\'::text)) AS __v',
-				replacement: 'WHERE g__1."id" = g__0."part")) AS __v',
+				original:
+					'WHERE g__1."id" = g__0."part" AND g__1."kind" = E\'\'x\'\'::text) OFFSET 0) AS __v',
+				replacement: 'WHERE g__1."id" = g__0."part") OFFSET 0) AS __v',
 				why: "A set-wise inclusion probe that drops its side's selection admits a tag of a y part."
 			},
 			{

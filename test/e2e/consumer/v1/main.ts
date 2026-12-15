@@ -22,7 +22,12 @@ const env = (name: string): string => {
 
 const db = NodeDb.layer({
 	login: till,
-	reach: { tag: "Socket", directory: env("PGHOST"), port: Number(env("PGPORT")), database: env("PGDATABASE") },
+	reach: {
+		tag: "Socket",
+		directory: env("PGHOST"),
+		port: Number(env("PGPORT")),
+		database: env("PGDATABASE")
+	},
 	credential: { tag: "Peer" },
 	host: { tag: "LongLived" },
 	deploymentId: "e2e"

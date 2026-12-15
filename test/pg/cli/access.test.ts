@@ -321,7 +321,10 @@ const run = (which: Case, checkoutRoot: string, member: PgMember, database: stri
 					["r__reader|Thing|id|SELECT", "r__reader|Thing|label|SELECT"],
 					"the reader's read role selects every column of the relation it reads by name, and nothing else"
 				)
-				yield* query(admin, `INSERT INTO "Catalog"."Thing" (id, label) VALUES (1, 'one'), (2, 'two')`)
+				yield* query(
+					admin,
+					`INSERT INTO "Catalog"."Thing" (id, label) VALUES (1, 'one'), (2, 'two')`
+				)
 				const things = yield* asRole(
 					admin,
 					roleOf("Catalog", "r", "reader"),

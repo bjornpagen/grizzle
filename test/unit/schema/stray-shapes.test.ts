@@ -331,13 +331,31 @@ const grantExports = (c: Case): Readonly<Record<string, unknown>> => {
 	return { Qti, Web, visitor, granted }
 }
 
+const moduleCases = [
+	"a relation parameter of no heading",
+	"a relation's attribute given undefined",
+	"a read over a relation",
+	"a rule not ended by its projection",
+	"a recursive rule of no inductive arms",
+	"an import of no definition",
+	"a publication of undefined",
+	"an order of an attribute its heading lacks",
+	"a search ranked by an attribute its heading lacks",
+	"a nested relation returning its read"
+] as const satisfies ReadonlyArray<Case>
+
+/** A case a schema module's exports state. */
+type ModuleCase = (typeof moduleCases)[number]
+
+const isModuleCase = (c: Case): c is ModuleCase => Arr.some(moduleCases, (m) => m === c)
+
 /**
  * Each shape a schema module once failed to run on (GZ0904 "a schema module failed to run: TypeError ..."), refused
  * GZ0102 at its call instead: a heading of none, an attribute of none, a read over what is no query, a rule body
  * returning no projection, a recursive rule missing its inductive arms, an import of no definition, a publication of
  * no relation, an order or a search naming an attribute its heading lacks, a nested relation returning its read.
  */
-const moduleExports = (c: Case): Readonly<Record<string, unknown>> => {
+const moduleExports = (c: ModuleCase): Readonly<Record<string, unknown>> => {
 	const rule = (r: Parameters<Parameters<ReturnType<typeof g.query<"T">>["rule"]>[0]>[0]) => {
 		const { t } = r.vars({ t: T })
 		return r.atom(T, { a: t.a, b: t.b }).project({ a: t.a, b: t.b })
@@ -386,8 +404,14 @@ const moduleExports = (c: Case): Readonly<Record<string, unknown>> => {
 			const Zone = untypedImport(g.import)(
 				"Zone",
 				{ publication: items },
-				(p: object): ReadonlyArray<unknown> => [Reflect.get(p, "id")],
-				(z: object): ReadonlyArray<unknown> => [Reflect.get(z, "id")]
+				(p: object): ReadonlyArray<unknown> => {
+					const id: unknown = Reflect.get(p, "id")
+					return [id]
+				},
+				(z: object): ReadonlyArray<unknown> => {
+					const id: unknown = Reflect.get(z, "id")
+					return [id]
+				}
 			)
 			const Web = g.schema("Web", [Zone], [])
 			const visitor = g.principal("visitor", Web, [], [], [], [], [], [], [], [])
@@ -415,7 +439,7 @@ const moduleExports = (c: Case): Readonly<Record<string, unknown>> => {
 			}
 		case "a search ranked by an attribute its heading lacks":
 			return { Base, q: q().nearest((h) => untyped((x: never) => x, Reflect.get(h, "typo")), 5) }
-		default:
+		case "a nested relation returning its read":
 			return {
 				Base,
 				q: q().nest({ kids: (child) => untyped((x: never) => x, child) }, g.many)
@@ -423,21 +447,8 @@ const moduleExports = (c: Case): Readonly<Record<string, unknown>> => {
 	}
 }
 
-const moduleCases: ReadonlyArray<Case> = [
-	"a relation parameter of no heading",
-	"a relation's attribute given undefined",
-	"a read over a relation",
-	"a rule not ended by its projection",
-	"a recursive rule of no inductive arms",
-	"an import of no definition",
-	"a publication of undefined",
-	"an order of an attribute its heading lacks",
-	"a search ranked by an attribute its heading lacks",
-	"a nested relation returning its read"
-]
-
 const exportsOf = (c: Case): Readonly<Record<string, unknown>> =>
-	moduleCases.includes(c)
+	isModuleCase(c)
 		? moduleExports(c)
 		: c === "a grant of undefined" || c === "a grant to a principal's name"
 			? grantExports(c)
@@ -489,8 +500,8 @@ export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/value.ts",
-				original: "		isFieldType(t)\n			? t.refusals",
-				replacement: "		true\n			? recordAs<FieldType<Ty>>(t).refusals",
+				original: "\t\t\t\tisFieldType(t)\n\t\t\t\t\t? t.refusals",
+				replacement: "\t\t\t\ttrue\n\t\t\t\t\t? recordAs<FieldType<Ty>>(Object(t)).refusals",
 				why: "An attribute given a function is read as a field type: its absent refusals put undefined in describe's refusals, a TypeError reading 'code'."
 			},
 			{
@@ -514,7 +525,7 @@ export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 			},
 			{
 				file: "packages/schema/src/query.ts",
-				original: "attributeNames(arm.tags) !== names,",
+				original: "attributeNames(next.tags) !== names,",
 				replacement: "false,",
 				why: "Arms of two headings are described as one union."
 			},

@@ -132,6 +132,9 @@ const writeOf = (admin: Pg.Client, verb: string) =>
 		}
 	)
 
+/** A function source's line that sets the advice in force, up to the advice's text, which ends the line in `';`. */
+const adviceSet = "SET LOCAL pg_plan_advice.advice = E'"
+
 /** The text of a function's source. */
 const sourceOf = (admin: Pg.Client, fn: string) =>
 	Effect.map(
@@ -163,14 +166,17 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 		}
 
-		// The insert states two advised statements (its insert and its key check): each one's advice is cleared right
-		// after it, before any other advice is set, so no advice is in force past its statement.
+		/**
+		 * The insert's source, which states two advised statements (its insert and its key check): each one's advice is
+		 * cleared right after it, before any other advice is set, so no advice is in force past its statement.
+		 */
 		const addSource = yield* sourceOf(admin, add)
-		const set = /^\s*SET LOCAL pg_plan_advice\.advice = E'(.*)';$/
-		const settings = Arr.flatMap(Str.split(addSource, "\n"), (l) => {
-			const m = set.exec(l)
-			return m === null ? [] : [m[1] ?? ""]
-		})
+		/** Each advice the source sets, in order, its text between the setting's quotes. */
+		const settings = Arr.flatMap(Arr.map(Str.split(addSource, "\n"), Str.trim), (l) =>
+			Str.startsWith(adviceSet)(l) && Str.endsWith("';")(l)
+				? [Str.slice(adviceSet.length, l.length - 2)(l)]
+				: []
+		)
 		assert.ok(
 			Arr.filter(settings, (s) => s !== "").length >= 2,
 			`${add} states two advised statements:\n${addSource}`

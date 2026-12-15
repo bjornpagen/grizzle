@@ -2,7 +2,7 @@
  * One instance of a deployment, as lease-frozen.test.ts runs N of them: a Node process over the runtime's NodeDb layer
  * on a Freezable host, whose calls each lease a session of the login from its one budget. It reads one call a line on
  * its standard input (`<hold millis> <deadline millis>`) and answers each on its standard output as one JSON line
- * (`AnsweredJson`), naming itself, its login's role and the server slot the call held, so a failure says which instance
+ * (lines.ts answeredLine), naming itself, its login's role and the server slot the call held, so a failure says which instance
  * of which role on which backend. A call holds its session for `hold` (BEGIN, pg_sleep, COMMIT) and runs under its own
  * deadline, as a call does. Between calls the test may stop the process (SIGSTOP), as a platform freezes an instance.
  *
@@ -11,44 +11,8 @@
  */
 import { createInterface } from "node:readline"
 import { NodeDb, QueryDb } from "@bjornpagen/grizzle-run"
-import {
-	Config,
-	Duration,
-	Effect,
-	Exit,
-	Layer,
-	Redacted,
-	Schema,
-	Stream,
-	String as Str
-} from "effect"
-
-/** The server slot a call held: the backend its session ran on (its process id), or none, when it leased none. */
-export const Slot = Schema.Union([
-	Schema.TaggedStruct("Backend", { pid: Schema.Int }),
-	Schema.TaggedStruct("NoSession", {})
-])
-export type Slot = typeof Slot.Type
-
-/** What one call answered, each arm naming the instance, its login's role and the slot. */
-export const Answered = Schema.Union([
-	Schema.TaggedStruct("Ran", {
-		instance: Schema.Int,
-		role: Schema.String,
-		slot: Schema.TaggedStruct("Backend", { pid: Schema.Int }),
-		leaseMillis: Schema.Finite
-	}),
-	Schema.TaggedStruct("Failed", {
-		instance: Schema.Int,
-		role: Schema.String,
-		slot: Slot,
-		detail: Schema.String
-	})
-])
-export type Answered = typeof Answered.Type
-
-/** One answer as its JSON line. */
-export const AnsweredJson = Schema.fromJsonString(Answered)
+import { Config, Duration, Effect, Exit, Layer, Redacted, Stream, String as Str } from "effect"
+import { type Answered, answeredLine, type Slot } from "#test/pg/run/lines.ts"
 
 /** The slot as a failure states it. */
 export const slotText = (slot: Slot): string => {
@@ -64,7 +28,7 @@ export const slotText = (slot: Slot): string => {
 export const answeredText = (a: Answered): string => {
 	switch (a._tag) {
 		case "Ran":
-			return `instance ${String(a.instance)} of role ${a.role} on ${slotText(a.slot)} leased in ${String(a.leaseMillis)} ms`
+			return `instance ${String(a.instance)} of role ${a.role} on ${slotText(a.slot)} leased within its deadline`
 		case "Failed":
 			return `instance ${String(a.instance)} of role ${a.role} on ${slotText(a.slot)} failed: ${a.detail}`
 	}
@@ -102,7 +66,6 @@ const call = (
 ): Effect.Effect<Answered, never, QueryDb<string>> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb.of(role)
-		const started = performance.now()
 		const leased = yield* Effect.result(
 			session.transport.acquire.pipe(
 				Effect.timeoutOrElse({
@@ -122,7 +85,6 @@ const call = (
 			} satisfies Answered
 		}
 		const lease = leased.success
-		const leaseMillis = performance.now() - started
 		const slot = { _tag: "Backend", pid: lease.connection.key.pid } as const
 		const ran = yield* Effect.exit(
 			Effect.promise(() =>
@@ -135,7 +97,7 @@ const call = (
 		)
 		yield* lease.release(Exit.isSuccess(ran) ? "clean" : "destroy")
 		return Exit.isSuccess(ran)
-			? ({ _tag: "Ran", instance, role, slot, leaseMillis } satisfies Answered)
+			? ({ _tag: "Ran", instance, role, slot } satisfies Answered)
 			: ({
 					_tag: "Failed",
 					instance,
@@ -174,11 +136,12 @@ const instanceProgram = Effect.gen(function* () {
 		String(cause)
 	).pipe(
 		Stream.runForEach((line) => {
-			const [hold = "0", deadline = "0"] = Str.split(line, " ")
+			const [hold, deadline = "0"] = Str.split(line, " ")
 			return call(instance, role, Number(hold), Number(deadline)).pipe(
 				Effect.provideContext(services),
-				Effect.flatMap(Schema.encodeEffect(AnsweredJson)),
-				Effect.flatMap((text) => Effect.sync(() => process.stdout.write(`${text}\n`)))
+				Effect.flatMap((answered) =>
+					Effect.sync(() => process.stdout.write(`${answeredLine(answered)}\n`))
+				)
 			)
 		})
 	)

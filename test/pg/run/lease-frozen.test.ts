@@ -17,33 +17,25 @@
  * @scope one database of the test cluster and one login role made for the case, its CONNECTION LIMIT the case's L
  */
 import { assert } from "@bjornpagen/testing/assert"
+import { Checkout } from "@bjornpagen/testing/checkout"
+import { awaitFact } from "@bjornpagen/testing/fact"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
-import {
-	Array as Arr,
-	Duration,
-	Effect,
-	FileSystem,
-	Queue,
-	Random,
-	Schedule,
-	Schema,
-	Stream
-} from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Queue, Random, Stream } from "effect"
 import { ChildProcess } from "effect/process"
 import * as Pg from "pg"
-import { type Answered, AnsweredJson, answeredText } from "#test/pg/run/lease.instance.ts"
+import { answeredText } from "#test/pg/run/lease.instance.ts"
+import { type Answered, readAnswered } from "#test/pg/run/lines.ts"
 
 const templateBudgetMillis = 30_000
 
 const installFile = new URL("../../../packages/run/test/fixtures/web.install.sql", import.meta.url)
 	.pathname
 
-const instanceFile = new URL("./lease.instance.ts", import.meta.url).pathname
-
-const repoRoot = new URL("../../../", import.meta.url).pathname
+/** The instance's module, under the checkout (Checkout.dir, so a kill's mutant on disk is what an instance runs). */
+const instanceFile = "test/pg/run/lease.instance.ts"
 
 const installed = Template.database({
 	declaredIn: import.meta,
@@ -84,7 +76,12 @@ const shapes: ReadonlyArray<Shape> & Readonly<{ 0: Shape }> = [
 /** How long each call holds its session. */
 const holdMillis = 200
 
-const decodeAnswered = Schema.decodeUnknownEffect(AnsweredJson)
+/** One answer of an instance read back, or the case's failure naming the line. */
+const answerOf = (text: string): Effect.Effect<Answered> =>
+	Effect.sync(() => {
+		const read = readAnswered(text)
+		return read.tag === "Read" ? read.value : assert.fail(read.why)
+	})
 
 /** A running instance: its index among the deployment's, its signals, and its calls, answered in order. */
 interface Instance {
@@ -100,14 +97,15 @@ interface Instance {
  * instance and the failure names which one died and why.
  */
 const started = (
+	checkout: string,
 	env: Readonly<Record<string, string>>,
 	role: string,
 	index: number,
 	seen: Array<Answered>
 ) =>
 	Effect.gen(function* () {
-		const handle = yield* ChildProcess.make(process.execPath, [instanceFile], {
-			cwd: repoRoot,
+		const handle = yield* ChildProcess.make(process.execPath, [`${checkout}/${instanceFile}`], {
+			cwd: checkout,
 			env: { ...env, LEASE_INSTANCE: String(index) },
 			extendEnv: true,
 			stderr: "pipe",
@@ -141,7 +139,7 @@ const started = (
 		yield* handle.stdout.pipe(
 			Stream.decodeText,
 			Stream.splitLines,
-			Stream.mapEffect((line) => decodeAnswered(line)),
+			Stream.mapEffect(answerOf),
 			Stream.runForEach((answered) =>
 				Effect.sync(() => seen.push(answered)).pipe(Effect.andThen(Queue.offer(answers, answered)))
 			),
@@ -150,7 +148,7 @@ const started = (
 		)
 		return {
 			index,
-			// A signal, not a kill: ChildProcessHandle.kill waits for the process to exit, which a stopped one never does.
+			/** A signal, not a kill: ChildProcessHandle.kill waits for the process to exit, which a stopped one never does. */
 			signal: (signal) => Effect.sync(() => process.kill(handle.pid, signal)),
 			call: (deadlineMillis) =>
 				Queue.offer(lines, `${String(holdMillis)} ${String(deadlineMillis)}\n`).pipe(
@@ -176,26 +174,20 @@ const sessionsOf = (admin: Pg.Client, role: string): Effect.Effect<ReadonlyArray
 			[role]
 		)
 	).pipe(
-		Effect.uninterruptible,Effect.map((r) => Arr.map(r.rows, (row) => ({ pid: row.pid, state: row.state }))))
+		Effect.uninterruptible,
+		Effect.map((r) => Arr.map(r.rows, (row) => ({ pid: row.pid, state: row.state })))
+	)
 
 /**
- * The role's sessions once every ended one has left the server: polled until none remains or `within` passes (a
- * backend leaves pg_stat_activity just after its client's Terminate), answering the last look.
+ * The fact that the server holds no session of the role: looked at back to back until it holds (a backend leaves
+ * pg_stat_activity just after its client's Terminate), by no timer; a session held for good is the case's hang guard's
+ * to report.
  */
-const settledSessions = (
-	admin: Pg.Client,
-	role: string,
-	within: number
-): Effect.Effect<ReadonlyArray<Held>> =>
-	sessionsOf(admin, role).pipe(
-		Effect.repeat({
-			schedule: Schedule.spaced(Duration.millis(10)),
-			until: (held) => held.length === 0
-		}),
-		Effect.timeoutOrElse({
-			duration: Duration.millis(within),
-			orElse: () => sessionsOf(admin, role)
-		})
+const noSessions = (admin: Pg.Client, role: string): Effect.Effect<void> =>
+	awaitFact(
+		sessionsOf(admin, role).pipe(
+			Effect.map((held) => (held.length === 0 ? Option.some(undefined) : Option.none()))
+		)
 	)
 
 /** Every call of `instances` at once: their answers. */
@@ -210,51 +202,19 @@ const allRan = (answers: ReadonlyArray<Answered>, deadline: number, what: string
 	for (const a of answers) {
 		assert.ok(
 			a._tag === "Ran",
-			`${what}: every call leases within its deadline: ${answeredText(a)}`
+			`${what}: every call leases within its deadline of ${String(deadline)} ms: ${answeredText(a)}`
 		)
-		if (a._tag === "Ran") {
-			assert.ok(
-				a.leaseMillis <= deadline,
-				`${what}: every lease within its deadline of ${String(deadline)} ms: ${answeredText(a)}`
-			)
-		}
 	}
-}
-
-/**
- * Holds that the role holds no session, naming each one it does hold: its backend, its state and the instance whose
- * call last ran on that backend (by the answers `seen`), or that no instance's call reported it.
- */
-const noneHeld = (
-	held: ReadonlyArray<Held>,
-	seen: ReadonlyArray<Answered>,
-	role: string,
-	what: string
-): void => {
-	const holderOf = (pid: number): string => {
-		const last = Arr.findLast(seen, (a) => a.slot._tag === "Backend" && a.slot.pid === pid)
-		return last._tag === "Some"
-			? `instance ${String(last.value.instance)}`
-			: "no instance's call reported it"
-	}
-	assert.equal(
-		held.length,
-		0,
-		`${what}: role ${role} holds no session, but holds ${Arr.join(
-			Arr.map(held, (h) => `backend pid ${String(h.pid)} (${h.state}, ${holderOf(h.pid)})`),
-			"; "
-		)}`
-	)
 }
 
 /** N processes over one login of limit L: every call leases within its deadline, and a frozen one holds nothing. */
 export const everyCallLeasesWithinItsDeadlineAndAFrozenInstanceHoldsNoSession = property.exhaust(
 	finite((source) => source.draw(element(shapes))),
 	{
-		needs: { db: Database.fresh(installed) },
+		needs: { checkout: Checkout.dir, db: Database.fresh(installed) },
 		situations: [],
 		check:
-			({ db }) =>
+			({ checkout, db }) =>
 			(shape) =>
 				Effect.scoped(
 					Effect.gen(function* () {
@@ -301,21 +261,20 @@ export const everyCallLeasesWithinItsDeadlineAndAFrozenInstanceHoldsNoSession = 
 							LEASE_PASSWORD: "lease",
 							LEASE_CA: ca
 						}
-						const instances = yield* Effect.forEach(Arr.range(0, shape.instances - 1), (index) =>
-							started(env, role, index, seen)
+						const dir = yield* checkout
+						const instances = yield* Effect.forEach(
+							Array.from({ length: shape.instances }, (_, i) => i),
+							(index) => started(dir, env, role, index, seen)
 						)
 						const rounds = Math.ceil(shape.instances / shape.limit)
 						const deadline = 4 * rounds * holdMillis
-						const settle = rounds * holdMillis
 						const atOnce = yield* together(instances, deadline)
 						allRan(atOnce, deadline, "all at once")
-						const idle = yield* settledSessions(admin, role, settle)
-						noneHeld(idle, seen, role, "no call in flight")
+						yield* noSessions(admin, role)
 						const frozen = Arr.take(instances, shape.frozen)
 						const live = Arr.drop(instances, shape.frozen)
 						yield* Effect.forEach(frozen, (i) => i.signal("SIGSTOP"), { discard: true })
-						const whileFrozen = yield* settledSessions(admin, role, settle)
-						noneHeld(whileFrozen, seen, role, "frozen instances")
+						yield* noSessions(admin, role)
 						const beside = yield* together(live, deadline)
 						allRan(beside, deadline, "live beside frozen")
 						const besideAgain = yield* together(live, deadline)
@@ -323,8 +282,7 @@ export const everyCallLeasesWithinItsDeadlineAndAFrozenInstanceHoldsNoSession = 
 						yield* Effect.forEach(frozen, (i) => i.signal("SIGCONT"), { discard: true })
 						const thawed = yield* together(frozen, deadline)
 						allRan(thawed, deadline, "thawed")
-						const after = yield* settledSessions(admin, role, settle)
-						noneHeld(after, seen, role, "after every call")
+						yield* noSessions(admin, role)
 					})
 				),
 		show: (shape) =>

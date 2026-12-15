@@ -143,19 +143,30 @@ export const counterpart = (
  * prints the DDL of: compiler/ddl/test/sqltool/review.desc.
  */
 export const sqlToolInput: Effect.Effect<Written, WriterRefused> = Effect.flatMap(
-	inputOf("compiler/ddl/test/sqltool/review.desc", exportsOf("test/pg/sqltool/review.schema.ts", review)),
+	inputOf(
+		"compiler/ddl/test/sqltool/review.desc",
+		exportsOf("test/pg/sqltool/review.schema.ts", review)
+	),
 	(input) => {
 		const written = encodeInput(input)
 		return written.kind === "text"
 			? Effect.succeed({ path: "compiler/ddl/test/sqltool/review.desc", text: written.text })
 			: Effect.fail(
-					new WriterRefused({ fixture: "compiler/ddl/test/sqltool/review.desc", detail: written.refusal.message })
+					new WriterRefused({
+						fixture: "compiler/ddl/test/sqltool/review.desc",
+						detail: written.refusal.message
+					})
 				)
 	}
 )
 
 /** Every request fixture a writer writes. */
-export const writtenRequests = [e2eRequest, blueprintReleaseRequest, qtiModulePathsRequest, sqlToolInput] as const
+export const writtenRequests = [
+	e2eRequest,
+	blueprintReleaseRequest,
+	qtiModulePathsRequest,
+	sqlToolInput
+] as const
 
 /** Writes each fixture under the repository's root, and answers their paths. */
 export const writeFixtures = (fixtures: ReadonlyArray<Written>) =>

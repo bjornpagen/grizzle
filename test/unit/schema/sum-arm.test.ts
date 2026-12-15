@@ -30,7 +30,8 @@ const L = g.schema("Cells", [Cell], [])
 /** The arm each case reads: a JavaScript caller's tag of no arm, which tsc does not see. */
 const armOf = (c: Case, cell: g.Expr<typeof QtiValue.ty, "c.value">) => {
 	const pair = QtiValue.arm(cell, "pair")
-	const line: typeof pair = Reflect.apply(QtiValue.arm, undefined, [cell, "line"])
+	// @ts-expect-error line is no arm of QtiValue: refused by type
+	const line: typeof pair = QtiValue.arm(cell, "line")
 	return c === "the pair arm" ? pair : line
 }
 

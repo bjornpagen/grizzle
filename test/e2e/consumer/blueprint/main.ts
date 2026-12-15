@@ -42,7 +42,12 @@ const env = (name: string): string => {
 }
 
 const reached = {
-	reach: { tag: "Socket", directory: env("PGHOST"), port: Number(env("PGPORT")), database: env("PGDATABASE") },
+	reach: {
+		tag: "Socket",
+		directory: env("PGHOST"),
+		port: Number(env("PGPORT")),
+		database: env("PGDATABASE")
+	},
 	credential: { tag: "Peer" },
 	host: { tag: "LongLived" }
 } as const

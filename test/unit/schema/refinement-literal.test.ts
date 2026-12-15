@@ -8,7 +8,6 @@
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
-import type * as D from "@bjornpagen/grizzle-schema/desc"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
@@ -29,7 +28,7 @@ const reached = g.tupleConstraint("reached_or_zero", g.hidden, Stretch, (s) =>
 const L = g.schema("Stretches", [Stretch], [reached])
 
 /** Every literal value anywhere in a described node. */
-const literalsIn = (node: unknown): ReadonlyArray<D.Value> => {
+const literalsIn = (node: unknown): ReadonlyArray<unknown> => {
 	if (Arr.isArray(node)) {
 		return Arr.flatMap(node, literalsIn)
 	}
@@ -37,10 +36,8 @@ const literalsIn = (node: unknown): ReadonlyArray<D.Value> => {
 		return []
 	}
 	const record: Readonly<Record<string, unknown>> = { ...node }
-	const own: ReadonlyArray<D.Value> =
-		record["kind"] === "literal" && typeof record["value"] === "object"
-			? [record["value"] as D.Value]
-			: []
+	const own: ReadonlyArray<unknown> =
+		record["kind"] === "literal" && typeof record["value"] === "object" ? [record["value"]] : []
 	return [...own, ...Arr.flatMap(Rec.values(record), literalsIn)]
 }
 

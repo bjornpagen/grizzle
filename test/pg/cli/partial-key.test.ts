@@ -142,7 +142,11 @@ const installed = (checkoutRoot: string, member: PgMember, database: string) =>
 				Effect.map(
 					grizzleDescribed(checkoutRoot, dir, [`${dir}/Renames.desc`], argv, member, database),
 					(ran) =>
-						assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`)
+						assert.equal(
+							ran.status,
+							0,
+							`grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`
+						)
 				)
 		)
 	})
@@ -152,14 +156,29 @@ type Row = readonly [number, number, boolean, number]
 
 /** What each case writes, call by call, and the ids Rename holds after. */
 const cases = {
-	"a forward duplicate in one call": { calls: [[[1, 7, true, 3], [2, 7, true, 3]]], ids: [], refused: [true] },
+	"a forward duplicate in one call": {
+		calls: [
+			[
+				[1, 7, true, 3],
+				[2, 7, true, 3]
+			]
+		],
+		ids: [],
+		refused: [true]
+	},
 	"a forward duplicate in a later call": {
 		calls: [[[1, 7, true, 3]], [[2, 7, true, 3]]],
 		ids: ["1"],
 		refused: [false, true]
 	},
 	"duplicates of which one is forward": {
-		calls: [[[1, 7, true, 3], [2, 7, false, 3], [3, 7, false, 3]]],
+		calls: [
+			[
+				[1, 7, true, 3],
+				[2, 7, false, 3],
+				[3, 7, false, 3]
+			]
+		],
 		ids: ["1", "2", "3"],
 		refused: [false]
 	}

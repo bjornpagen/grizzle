@@ -243,7 +243,12 @@ const checks: Readonly<Record<string, Check>> = {
 		answer: "fails 23502"
 	},
 	"the writer side reads its own row by the writer's claims": {
-		as: { kind: "role", role: "w__Web__member", setting: "grizzle_w.claims", claims: '{"Session__email":"BOB@x.org","Session__sub":"u2"}' },
+		as: {
+			kind: "role",
+			role: "w__Web__member",
+			setting: "grizzle_w.claims",
+			claims: '{"Session__email":"BOB@x.org","Session__sub":"u2"}'
+		},
 		sql: holders,
 		answer: "bob@x.org|u2"
 	}

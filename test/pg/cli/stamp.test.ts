@@ -312,10 +312,7 @@ const groupClock = (checkoutRoot: string, member: PgMember, database: string) =>
 			"the second call of a child stamps strictly past the first"
 		)
 		assert.ok(
-			first !== undefined &&
-				second !== undefined &&
-				first >= (nows[0] ?? 0n) &&
-				second >= (nows[1] ?? 0n),
+			first >= (nows[0] ?? 0n) && second >= (nows[1] ?? 0n),
 			"each stamp is at or past its own call's transaction time"
 		)
 		const other = yield* query(admin, `SELECT count(*) FROM "Snaps"."Snapshot" WHERE child = 8`)

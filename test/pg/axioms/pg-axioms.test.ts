@@ -73,10 +73,8 @@ interface Axiom {
 }
 
 /** The printer the Idris gate builds, run from the checkout under test. */
-const printer = new URL(
-	"../../../compiler/test/build/tools/grizzle-core-axioms",
-	import.meta.url
-).pathname
+const printer = new URL("../../../compiler/test/build/tools/grizzle-core-axioms", import.meta.url)
+	.pathname
 
 /** A member of a printed object: its text, number, items or object, or a failed read naming what is missing. */
 const memberOf = (value: Json, key: string): Json => {

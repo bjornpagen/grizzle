@@ -204,7 +204,9 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 			assert.equal(js, 'export const roots = "Shop"\n', "the module's pair is the engine's answer")
 			const mcp = yield* fs.exists(joinPath(project.root, "mcp/Shop/web.json"))
 			assert.equal(mcp, true, "the installation's document is written under its root")
-			const publications = yield* fs.readFileString(joinPath(project.root, "publications/Shop.json"))
+			const publications = yield* fs.readFileString(
+				joinPath(project.root, "publications/Shop.json")
+			)
 			assert.equal(
 				publications,
 				'{"format":"grizzle.publications","publications":[],"root":"Shop","version":1}\n',
@@ -320,7 +322,9 @@ const wrap = (answer: string): string =>
 const moduleText = (m: string): string => `{"dts":"d","js":"j","module":"${m}"}`
 
 const lines: Readonly<Record<Malformed, string>> = {
-	whitespace: wrap(`{"admin":[],"documents":[], "kind":"generated","modules":[],"publications":[],"reports":[]}`),
+	whitespace: wrap(
+		`{"admin":[],"documents":[], "kind":"generated","modules":[],"publications":[],"reports":[]}`
+	),
 	"members out of order": wrap(
 		`{"admin":[],"kind":"generated","documents":[],"modules":[],"publications":[],"reports":[]}`
 	),
@@ -343,8 +347,11 @@ export const malformedAnswersAreRefused = (m: Malformed, c: Case<Malformed>) =>
 	Effect.sync(() => {
 		c.note(m)
 		assert.equal(
-			readAnswer(wrap(`{"admin":[],"documents":[],"kind":"generated","modules":[],"publications":[],"reports":[]}`))
-				.kind,
+			readAnswer(
+				wrap(
+					`{"admin":[],"documents":[],"kind":"generated","modules":[],"publications":[],"reports":[]}`
+				)
+			).kind,
 			"read",
 			"the well-formed line reads"
 		)

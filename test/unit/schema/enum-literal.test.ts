@@ -27,7 +27,7 @@ const judged = g.tupleConstraint("judged", g.hidden, Visit, (v) =>
 const L = g.schema("Visits", [Visit], [judged])
 
 /** Every literal value anywhere in a described node. */
-const literalsIn = (node: unknown): ReadonlyArray<D.Value> => {
+const literalsIn = (node: unknown): ReadonlyArray<unknown> => {
 	if (Arr.isArray(node)) {
 		return Arr.flatMap(node, literalsIn)
 	}
@@ -35,10 +35,8 @@ const literalsIn = (node: unknown): ReadonlyArray<D.Value> => {
 		return []
 	}
 	const record: Readonly<Record<string, unknown>> = { ...node }
-	const own: ReadonlyArray<D.Value> =
-		record["kind"] === "literal" && typeof record["value"] === "object"
-			? [record["value"] as D.Value]
-			: []
+	const own: ReadonlyArray<unknown> =
+		record["kind"] === "literal" && typeof record["value"] === "object" ? [record["value"]] : []
 	return [...own, ...Arr.flatMap(Rec.values(record), literalsIn)]
 }
 
@@ -65,7 +63,11 @@ export const anEnumerationsLiteralIsTypedByTheEnumeration = property.exhaust(
 				)
 				const literals = literalsIn(input.description)
 				assert.deepEqual(
-					Arr.filter(literals, (v): boolean => v.kind !== "integer"),
+					Arr.filter(
+						literals,
+						(v): boolean =>
+							typeof v !== "object" || v === null || Reflect.get(v, "kind") !== "integer"
+					),
 					[reasonOf("late"), reasonOf("early")],
 					"each value of Reason is a literal typed by Reason"
 				)
@@ -80,8 +82,8 @@ export const anEnumerationsLiteralIsTypedByTheEnumeration = property.exhaust(
 			{
 				file: "packages/schema/src/schema.ts",
 				original:
-					'(l) => ({ kind: "typed", text: v, type: { kind: "enum", name: l.ref(ref), only: { kind: "every" } } }),',
-				replacement: '() => ({ kind: "text", text: v }),',
+					'\t\t\t(l) => ({\n\t\t\t\tkind: "typed",\n\t\t\t\ttext: v,\n\t\t\t\ttype: { kind: "enum", name: l.ref(ref), only: { kind: "every" } }\n\t\t\t}),\n',
+				replacement: '\t\t\t() => ({ kind: "text", text: v }),\n',
 				why: "The literal decays to a bare text, so a head of it is text, not the enumeration (GZ0205)."
 			}
 		]

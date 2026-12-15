@@ -25,15 +25,20 @@ type Case = (typeof cases)[number]
 
 const StaffRole = g.enumeration("StaffRole", ["admin", "editor", "viewer"])
 
-/** The narrowing of a JavaScript caller, which tsc does not see. */
-const narrowed = (c: Case) =>
-	c === "admin alone"
-		? StaffRole.only(["admin"])
-		: c === "every value but admin"
-			? StaffRole.except(["admin"])
-			: c === "every value but every value"
-				? StaffRole.except(["admin", "editor", "viewer"])
-				: Reflect.apply(StaffRole.only, undefined, [["owner"]])
+/** The narrowing of each case, a JavaScript caller's value of no value among them, which tsc refuses (the expected error). */
+const narrowed = (c: Case) => {
+	switch (c) {
+		case "admin alone":
+			return StaffRole.only(["admin"])
+		case "every value but admin":
+			return StaffRole.except(["admin"])
+		case "every value but every value":
+			return StaffRole.except(["admin", "editor", "viewer"])
+		case "a value of no value":
+			// @ts-expect-error owner is no value of StaffRole: a narrowing to it is refused by type
+			return StaffRole.only(["owner"])
+	}
+}
 
 export const aNarrowedEnumerationIsSomeOfItsValues = property.exhaust(
 	finite((source) => source.draw(element(cases))),

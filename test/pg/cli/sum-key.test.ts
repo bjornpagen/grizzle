@@ -23,6 +23,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Record as Rec, String as Str } from "effect"
 import * as Pg from "pg"
 import { dropRoles, grizzleDescribed } from "#test/pg/cli/cli.fixtures.ts"
@@ -57,14 +58,24 @@ const ObjectiveRef = g.sum(
 	},
 	{ course: g.noCheck, unit: g.noCheck, none: g.noCheck }
 )
-const Score = g.relation(
-	"Score",
-	{ ref: ObjectiveRef, day: g.date, points: g.int4 },
-	(s) => [s.ref, s.day]
-)
+const Score = g.relation("Score", { ref: ObjectiveRef, day: g.date, points: g.int4 }, (s) => [
+	s.ref,
+	s.day
+])
 const Scores = g.schema("Scores", [Score], [])
 /** Its one reader: the login a migration's contract names, reading Score whole. */
-const user = g.principal("user", Scores, [], [Score], [], [], [], [g.policy(Score, g.allTuples)], [], [])
+const user = g.principal(
+	"user",
+	Scores,
+	[],
+	[Score],
+	[],
+	[],
+	[],
+	[g.policy(Score, g.allTuples)],
+	[],
+	[]
+)
 const app = g.loginRole("app", Scores, [user], 4, 500)
 
 /** Scores' compile input as the TypeScript writer writes it. */
@@ -137,7 +148,11 @@ const installed = (checkoutRoot: string, member: PgMember, database: string) =>
 				Effect.map(
 					grizzleDescribed(checkoutRoot, dir, [`${dir}/Scores.desc`], argv, member, database),
 					(ran) =>
-						assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`)
+						assert.equal(
+							ran.status,
+							0,
+							`grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`
+						)
 				)
 		)
 	})
@@ -166,8 +181,8 @@ const cellParts = (c: Pg.Client) =>
 			`SELECT a.attname, format_type(a.atttypid, a.atttypmod) FROM pg_catalog.pg_attribute a WHERE a.attrelid = (SELECT t.typrelid FROM pg_catalog.pg_type t WHERE t.oid = (SELECT d.typbasetype FROM pg_catalog.pg_type d WHERE d.oid = '${cellType}'::regtype)) AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum`
 		)
 		const split = Arr.map(parts, (p) => {
-			const [name = "", type = ""] = Str.split(p, "|")
-			return [name, type] as const
+			const columns = Str.split(p, "|")
+			return [Arr.getUnsafe(columns, 0), Arr.getUnsafe(columns, 1)] as const
 		})
 		const [tagPart, ...armParts] = split
 		const tag = defined(tagPart, "the cell's tag")[1]
@@ -175,15 +190,23 @@ const cellParts = (c: Pg.Client) =>
 			c,
 			`SELECT string_agg(pg_catalog.pg_get_constraintdef(k.oid), ' ') FROM pg_catalog.pg_constraint k WHERE k.contypid = '${tag}'::regtype`
 		)
-		const codes = Arr.map(Arr.fromIterable(Str.matchAll(/-?\d+/g)(defined(check, "the tag's CHECK"))), (m) => m[0])
+		const codes = Arr.map(
+			Arr.fromIterable(Str.matchAll(CODE)(defined(check, "the tag's CHECK"))),
+			(m) => m[0]
+		)
 		const handles = ["course", "unit", "none"] as const
 		return {
 			cell: cellType,
 			tag,
 			arms: armParts,
-			codes: Rec.fromEntries(Arr.map(handles, (h, i) => [h, defined(codes[i], `the code of ${h}`)] as const))
+			codes: Rec.fromEntries(
+				Arr.map(handles, (h, i) => [h, defined(codes[i], `the code of ${h}`)] as const)
+			)
 		} satisfies CellParts
 	})
+
+/** An integer of a CHECK's text: each code the tag's domain admits. */
+const CODE = regex("-?\\d+", "gu")
 
 /**
  * A cell of arm `handle` with its fields' SQL `fields` (none for a fieldless arm), its arms in the cell's order, and
@@ -197,11 +220,8 @@ const cellOf = (
 ) => {
 	const armIndex = handle === "course" ? 0 : handle === "unit" ? 1 : -1
 	const arrays = Arr.map(p.arms, ([, type], i) => {
-		const arm = Str.replace(/\[\]$/, "")(type)
-		const elements = [
-			...(i === armIndex ? [fields] : []),
-			...(i === 1 ? strays : [])
-		]
+		const arm = Str.endsWith("[]")(type) ? Str.slice(0, -2)(type) : type
+		const elements = [...(i === armIndex ? [fields] : []), ...(i === 1 ? strays : [])]
 		return `ARRAY[${Arr.join(
 			Arr.map(elements, (f) => `ROW(${Arr.join(f, ", ")})::${arm}`),
 			", "
@@ -299,11 +319,13 @@ export const aKeyOverASumColumnIsItsCell = property.exhaust(
 							yield* installed(checkoutRoot, clone.member, clone.name)
 							const admin = yield* client(clone.member, clone.name)
 							const parts = yield* cellParts(admin)
-							const states = yield* Effect.forEach(cases[which].rows, ([handle, fields, strays, day]) =>
-								stateOf(
-									admin,
-									`INSERT INTO "Scores"."Score" (ref, day, points) VALUES (${cellOf(parts, handle, fields, strays)}, '${day}', 1)`
-								)
+							const states = yield* Effect.forEach(
+								cases[which].rows,
+								([handle, fields, strays, day]) =>
+									stateOf(
+										admin,
+										`INSERT INTO "Scores"."Score" (ref, day, points) VALUES (${cellOf(parts, handle, fields, strays)}, '${day}', 1)`
+									)
 							)
 							const stored: ReadonlyArray<string> = states
 							assert.deepEqual(
@@ -323,7 +345,8 @@ export const aKeyOverASumColumnIsItsCell = property.exhaust(
 		kills: [
 			{
 				file: "compiler/ddl/src/Grizzle/Ddl/Objects.idr",
-				original: "(TyNamed c.composite) [MkNamedCheck (domainCheckIdent sumName armsName) (PredCheck pred)]",
+				original:
+					"(TyNamed c.composite) [MkNamedCheck (domainCheckIdent sumName armsName) (PredCheck pred)]",
 				replacement: "(TyNamed c.composite) []",
 				why: "A sum's domain without its arms CHECK stores a cell holding a stray arm beside its own, a value unequal to the clean cell, so the reference is written twice past the key."
 			}

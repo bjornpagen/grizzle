@@ -10,8 +10,9 @@ import * as g from "@bjornpagen/grizzle-schema"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
 const Package = g.relation("Package", { name: g.str.bytes(40) }, (r) => [r.name])
@@ -40,8 +41,6 @@ const cases = [
 ] as const
 type Case = (typeof cases)[number]
 
-const sorted = (xs: ReadonlyArray<string>): ReadonlyArray<string> => Arr.sort(xs, Order.String)
-
 export const relationsAreHeldAndWrittenByName = property.exhaust(
 	finite((source) => source.draw(element(cases))),
 	{
@@ -51,15 +50,15 @@ export const relationsAreHeldAndWrittenByName = property.exhaust(
 			Effect.sync(() => {
 				switch (c) {
 					case "a layer's relations by name":
-						return assert.deepEqual(
-							sorted(Rec.keys(Notes.relations)),
-							["Item", "Note", "Package"],
+						return assertThat(
+							Rec.keys(Notes.relations),
+							setOf(["Item", "Note", "Package"]),
 							"a layer holds its own relations and its bases', by name"
 						)
 					case "a parameter less an attribute":
-						return assert.deepEqual(
-							sorted(Rec.keys(g.tuplesOf(Item).without("pkg").relationParam)),
-							["id"],
+						return assertThat(
+							Rec.keys(g.tuplesOf(Item).without("pkg").relationParam),
+							setOf(["id"]),
 							"the attribute named is dropped"
 						)
 					case "a publish of each relation": {

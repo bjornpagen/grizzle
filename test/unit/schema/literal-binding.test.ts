@@ -29,9 +29,10 @@ const Part = g.relation(
 )
 const L = g.schema("Literals", [Part], [])
 
-/** A JavaScript caller's name, of no value of Interaction: a literal tsc never sees. */
+/** A JavaScript caller's name, of no value of Interaction, which tsc refuses (the expected error). */
 const unknownName = (): g.Valued<readonly ["enum", "Interaction", "ordered"]> =>
-	Reflect.apply(Interaction.one.of, undefined, ["qti-slider-interaction"])
+	// @ts-expect-error qti-slider-interaction is no value of Interaction: refused by type
+	Interaction.one.of("qti-slider-interaction")
 
 const reads: Readonly<Record<Case, () => unknown>> = {
 	"literals by name": () =>

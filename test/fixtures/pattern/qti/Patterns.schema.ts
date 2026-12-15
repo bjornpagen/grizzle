@@ -40,17 +40,23 @@ export const titledAcross = g
 	})
 
 /** Each tag of a document. */
-export const tags = g.query("tags", Patterns).scans(Tag).rule((r) => {
-	const { t } = r.vars({ t: Tag })
-	return r.atom(Tag, { id: t.id, tag: t.tag }).project({ id: t.id, tag: t.tag })
-})
+export const tags = g
+	.query("tags", Patterns)
+	.scans(Tag)
+	.rule((r) => {
+		const { t } = r.vars({ t: Tag })
+		return r.atom(Tag, { id: t.id, tag: t.tag }).project({ id: t.id, tag: t.tag })
+	})
 
 /** The documents. */
 export const docsWrite = g.updateProgram(
 	"docsWrite",
 	Patterns,
 	g.call,
-	g.transition(Patterns).params({ docs: g.tuplesOf(Doc) }).changes((u, p) => [u.insert(Doc, p.docs)]),
+	g
+		.transition(Patterns)
+		.params({ docs: g.tuplesOf(Doc) })
+		.changes((u, p) => [u.insert(Doc, p.docs)]),
 	[],
 	[],
 	() => []

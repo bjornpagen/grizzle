@@ -4,11 +4,13 @@
  * the flow den-lease.job.ts names. Its handler is shaped like a real job's: outside work (a post to an outside service,
  * as a Caliper event's) between the task's claim and its end, holding no session, then Done.
  *
- * It reads one pass a line on its standard input (`<scope> <deadline millis> <call millis> <outside millis> <lease
- * millis> <headroom millis>`: whose tasks it works, `root:<root>` or `every`, until none is due or the pass's deadline
- * cannot hold one more lease, each program call's bound,
- * the handler's outside work, the claim's lease and what of it the end keeps) and writes JSON lines (`DenLineJson`):
- * `InHandler` as its handler starts its outside work, so the test can look at the server then, and the pass's
+ * It reads one pass a line on its standard input (`<scope> <deadline millis> <call millis> <release> <lease millis>
+ * <headroom millis>`: whose tasks it works, `root:<root>` or `every`, until none is due or the pass's deadline cannot
+ * hold one more lease, each program call's bound, when its handler's outside work ends, the claim's lease and what of it
+ * the end keeps). Its outside work ends at once (`now`), or (`wait`) when the test writes a `release` line, one a
+ * handler: the work lasts exactly until the test has looked at the server, or until the test lets a lease run past, by
+ * no timer. It writes JSON lines (lines.ts denLineText): `InHandler` as its handler starts its outside work, so the test
+ * can look at the server then, and the pass's
  * `Worked` (with each program call's wait for its session and hold of it) or `Failed`, each naming the instance and its
  * login's role. Its sessions carry the application_name
  * PGAPPNAME names (node-postgres's default), so the test tells its backends from every other instance's.
@@ -19,44 +21,20 @@ import { createInterface } from "node:readline"
 import { Deadline, den, NodeDb, principal, QueryDb } from "@bjornpagen/grizzle-run"
 import {
 	Array as Arr,
+	Cause,
 	Context,
 	Config,
 	Duration,
 	Effect,
 	Layer,
+	Queue,
 	Redacted,
-	Schema,
 	Stream,
 	String as Str
 } from "effect"
 import { author, web } from "#run-fixtures/web.schema.g.js"
 import { type CallTimed, flowOf, type Scope } from "#test/pg/run/den-lease.job.ts"
-
-/** One line the instance writes. */
-export const DenLine = Schema.Union([
-	Schema.TaggedStruct("InHandler", { instance: Schema.Int, task: Schema.String }),
-	Schema.TaggedStruct("Worked", {
-		instance: Schema.Int,
-		role: Schema.String,
-		ended: Schema.Array(Schema.String),
-		calls: Schema.Array(
-			Schema.Struct({
-				program: Schema.Literals(["due", "claim", "end", "requeue"]),
-				waitMillis: Schema.Finite,
-				holdMillis: Schema.Finite
-			})
-		)
-	}),
-	Schema.TaggedStruct("Failed", {
-		instance: Schema.Int,
-		role: Schema.String,
-		detail: Schema.String
-	})
-])
-export type DenLine = typeof DenLine.Type
-
-/** One line as its JSON text. */
-export const DenLineJson = Schema.fromJsonString(DenLine)
+import { type DenLine, denLineText } from "#test/pg/run/lines.ts"
 
 /** What an end program came to, as a line states it: one text per arm den's end programs answer. */
 const endText = (end: den.EndOutcome): string => {
@@ -92,6 +70,7 @@ const instanceProgram = Effect.gen(function* () {
 	const port = yield* Config.Int("LEASE_PORT")
 	const database = yield* Config.String("LEASE_DATABASE")
 	const ca = yield* Config.String("LEASE_CA")
+	/** The instance signs in as its own role, a member of the web login, and serves the web login's programs. */
 	const services = yield* Layer.build(
 		NodeDb.layer({
 			login: { ...web, name: role },
@@ -109,18 +88,27 @@ const instanceProgram = Effect.gen(function* () {
 			deploymentId: `den_${String(instance)}`
 		})
 	).pipe(
-		// the instance signs in as its own role, a member of the web login, and serves the web login's programs
 		Effect.map((built) => Context.make(QueryDb.of(web.name), Context.get(built, QueryDb.of(role))))
 	)
-	const encode = Schema.encodeEffect(DenLineJson)
-	const write = (line: DenLine) =>
-		Effect.flatMap(encode(line), (text) => Effect.sync(() => process.stdout.write(`${text}\n`)))
+	const write = (line: DenLine) => Effect.sync(() => process.stdout.write(`${denLineText(line)}\n`))
 	const who = principal(author, { sub: `member_${String(instance)}` })
-	yield* Stream.fromAsyncIterable(createInterface({ input: process.stdin }), (cause) =>
-		String(cause)
+	/**
+	 * The test's releases of a waiting handler's outside work, one a line, apart from its passes, which end with the
+	 * input. The reader opens standard input inside its fiber: readline emits as soon as it is made, so one made before
+	 * its iterator is taken drops the lines already piped.
+	 */
+	const releases = yield* Queue.unbounded<string>()
+	const passLines = yield* Queue.unbounded<string, Cause.Done>()
+	yield* Stream.suspend(() =>
+		Stream.fromAsyncIterable(createInterface({ input: process.stdin }), (cause) => String(cause))
 	).pipe(
+		Stream.runForEach((line) => Queue.offer(line === "release" ? releases : passLines, line)),
+		Effect.ensuring(Queue.end(passLines)),
+		Effect.forkScoped
+	)
+	yield* Stream.fromQueue(passLines).pipe(
 		Stream.runForEach((line) => {
-			const [scoped = "", deadline = "0", call = "0", outside = "0", lease = "0", headroom = "0"] =
+			const [scoped, deadline = "0", call = "0", release = "now", lease = "0", headroom = "0"] =
 				Str.split(line, " ")
 			const scope: Scope =
 				scoped === "every" ? { tag: "Every" } : { tag: "Root", root: Str.slice(5)(scoped) }
@@ -132,8 +120,7 @@ const instanceProgram = Effect.gen(function* () {
 				refused: () => den.bare,
 				run: (input, task) =>
 					write({ _tag: "InHandler", instance, task: task.task }).pipe(
-						Effect.orDie,
-						Effect.andThen(Effect.sleep(Duration.millis(Number(outside)))),
+						Effect.andThen(release === "wait" ? Queue.take(releases) : Effect.void),
 						Effect.as<den.Ending<string, den.Bare>>({ tag: "Done", output: `posted ${input}` })
 					)
 			}
@@ -152,7 +139,7 @@ const instanceProgram = Effect.gen(function* () {
 						_tag: "Failed",
 						instance,
 						role,
-						detail: `${cause._tag}: ${"detail" in cause ? String(cause.detail) : ""}`
+						detail: `${cause._tag}: ${"detail" in cause ? cause.detail : ""}`
 					})
 				),
 				Effect.flatMap(write)
