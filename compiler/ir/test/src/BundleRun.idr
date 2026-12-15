@@ -264,6 +264,15 @@ colorPublisher second =
 colorReader : String -> String -> String
 colorReader second e2e = underShared "Web" second (consumer ("{\"name\":\"color\",\"type\":" ++ colorTy ++ "}," ++ idInt4) "id" e2e)
 
+-- The reader with its Color in a layer named `layer`, not the publisher's Shared (an importer holds a publisher's
+-- domain in a layer of its own: QTI-service's analytics holds QTI's DocumentTime in analytics_content).
+inLayer : String -> String -> String
+inLayer layer = replaceFirst "\"Shared\"" ("\"" ++ layer ++ "\"") . replaceFirst "\"Shared\"" ("\"" ++ layer ++ "\"")
+
+-- The reader reading Color as a set of it, where the publisher publishes the enumeration itself.
+colorSetReader : String -> String
+colorSetReader e2e = underShared "Web" "blue" (consumer ("{\"name\":\"color\",\"type\":{\"enumeration\":\"Color\",\"kind\":\"set\"}}," ++ idInt4) "id" e2e)
+
 ||| Each case checked; True when every one holds.
 export covering
 bundleChecks : IO Bool
@@ -307,6 +316,14 @@ bundleChecks = do
                         (zoneAt [AtKey "definition", AtKey "source", AtKey "definition"]) "GZ1110")
         , ("an import of an enumeration column whose reader's enumeration of that name holds the publisher's members is one contract",
             contractText (pinnedRead pg (colorPublisher "blue") (colorReader "blue" e2e)) == "Web Web.Zone <- Qti Qti.items to visitor by id")
+        , ("an import of an enumeration column whose reader holds the publisher's enumeration in a layer of another name is one contract",
+            contractText (pinnedRead pg (colorPublisher "blue") (inLayer "WebShared" (colorReader "blue" e2e))) == "Web Web.Zone <- Qti Qti.items to visitor by id")
+        , ("an import of an enumeration column whose reader holds other members in a layer of another name is refused GZ1103 at that column",
+            refusedOnce (pinnedRead pg (colorPublisher "blue") (inLayer "WebShared" (colorReader "green" e2e))) "Web"
+                        [AtKey "schemas", AtIndex 1, AtKey "relations", AtIndex 2, AtKey "definition", AtKey "heading", AtIndex 0] "GZ1103")
+        , ("an import reading an enumeration column as a set of that enumeration is refused GZ1103 at that column (the shape is the type's)",
+            refusedOnce (pinnedRead pg (colorPublisher "blue") (colorSetReader e2e)) "Web"
+                        [AtKey "schemas", AtIndex 1, AtKey "relations", AtIndex 2, AtKey "definition", AtKey "heading", AtIndex 0] "GZ1103")
         , ("an import of an enumeration column whose reader's enumeration of that name holds other members is refused GZ1103 at that column",
             refusedOnce (pinnedRead pg (colorPublisher "blue") (colorReader "green" e2e)) "Web"
                         [AtKey "schemas", AtIndex 1, AtKey "relations", AtIndex 2, AtKey "definition", AtKey "heading", AtIndex 0] "GZ1103")

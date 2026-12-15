@@ -28,6 +28,7 @@ import Grizzle.Desc.Encode
 import Grizzle.Desc.Spec
 import Grizzle.Check.Erase
 import Grizzle.Check.Schema.Publication
+import Grizzle.Json
 import Grizzle.Name
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
@@ -1619,15 +1620,21 @@ export
 publicationRecipients : (s : CheckedSchema) -> Decl (envOf s) KPublication -> NonEmpty (RootName, UserName)
 publicationRecipients s p = (index (slotIn p) s.publications).recipients
 
-||| A type's pin across installations (Check.Schema.Publication.domainPin): a declared domain's (a range's, its
-||| refinement's; a set's, its enumeration's), a built-in type's its spelling's.
+-- A declared domain's pin under the shape a column takes it at.
+shapedPin : String -> Digest -> Digest
+shapedPin shape d = jsonDigest (digestDomain "grizzle.column-type.v1" Refl) (JArray [JString shape, JString (digestHex d)])
+
+||| A type's pin across installations, its whole identity there: its shape and, for a declared domain, the domain's
+||| pin (Check.Schema.Publication.domainPin: its definition, never the layer listing it), so a range over a refinement
+||| and the refinement itself, or a set of an enumeration and the enumeration, are other types; a built-in type's pin is
+||| its spelling's.
 export
 typePin : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> Digest
-typePin s (TyRefinement d) = index d.slotIx s.domainPins.refinementPins
-typePin s (TyRange (RangeRefined d _ _)) = index d.slotIx s.domainPins.refinementPins
-typePin s (TyEnum d) = index d.slotIx s.domainPins.enumerationPins
-typePin s (TySet d) = index d.slotIx s.domainPins.enumerationPins
-typePin s (TySum d) = index d.slotIx s.domainPins.sumPins
+typePin s (TyRefinement d) = shapedPin "refinement" (index d.slotIx s.domainPins.refinementPins)
+typePin s (TyRange (RangeRefined d _ _)) = shapedPin "range" (index d.slotIx s.domainPins.refinementPins)
+typePin s (TyEnum d) = shapedPin "enum" (index d.slotIx s.domainPins.enumerationPins)
+typePin s (TySet d) = shapedPin "set" (index d.slotIx s.domainPins.enumerationPins)
+typePin s (TySum d) = shapedPin "sum" (index d.slotIx s.domainPins.sumPins)
 typePin s t = builtinPin (spellingText (spellTy (envOf s) t))
 
 ||| The digest of a publication's definition (Check.Schema.Publication.publicationDigest).
