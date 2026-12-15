@@ -881,20 +881,21 @@ if required "$g/shop.ddl.sql"; then
 fi
 
 # den's Due (golden/den-due, lane R4-WIDTH2: den's sweeps flow carved to its one Due read): a limited union of two
-# ordered arms, each its tests' keyed probes stacked above the relation they seek by (Plan.Node paramsReachable). Under
-# its advice, over 200k tasks, 20k requeues and 50k pausings, no table is read by a Seq Scan, and every Requeue, Claim,
-# Result, Root and Resumption read is a seek (an Index Cond on its key per row), never the whole relation per task.
-# Open, owned by DEN-LIVE-CLAIMS, so this tightens when they land: Pausing is walked over every pausing of the flow's
-# one pause target (Paused = Pausing ▷ Resumption reads the target's whole history until the paused fact is stored or
-# keyed by its tip), and ReadyAgain sorts every requeued task of the kind before its LIMIT (its order, Requeue.due, is
-# no index's that drives it).
+# ordered arms, each its tests' keyed probes stacked above the relation they seek by (Plan.Node paramsReachable), each
+# arm walked in due order by its kind's (kind, due) index (Task's for ReadyFirst, Requeue's for ReadyAgain) under its
+# LIMIT. Under its advice, over 200k tasks, 20k requeues and 50k pausings, no table is read by a Seq Scan, every
+# Requeue, Claim, Result, Root and Resumption read is a seek (an Index Cond on its key per row), never the whole
+# relation per task, and nothing is sorted whole: an arm's only sort is an Incremental Sort of its rows of one due.
+# Open, owned by DEN-LIVE-CLAIMS, so this tightens when it lands: Pausing is walked over every pausing of the flow's one
+# pause target (Paused = Pausing ▷ Resumption reads the target's whole history until the paused fact is stored or
+# keyed by its tip).
 g="$here/golden/den-due"
 if required "$g/jobs.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install den_due "$g/jobs.ddl.sql"
 	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsRoot\" SELECT now(), 0, sha256(int8send(i)) FROM generate_series(1, 1000) i" \
 		-c "INSERT INTO \"Jobs\".\"SweepsTask\" SELECT now() - (i % 1000) * interval '1 second' + (i % 7) * interval '1 hour', 0, sha256(int8send(i % 1000 + 1)), sha256(int8send(-i)) FROM generate_series(1, 200000) i" \
-		-c "INSERT INTO \"Jobs\".\"SweepsRequeue\" (attempt, due, root, task) SELECT sha256(int8send(i * 3)), now() - (i % 500) * interval '1 second', sha256(int8send(i % 1000 + 1)), sha256(int8send(-i)) FROM generate_series(1, 200000, 10) i" \
+		-c "INSERT INTO \"Jobs\".\"SweepsRequeue\" (attempt, due, kind, root, task) SELECT sha256(int8send(i * 3)), now() - (i % 500) * interval '1 second', 0, sha256(int8send(i % 1000 + 1)), sha256(int8send(-i)) FROM generate_series(1, 200000, 10) i" \
 		-c "INSERT INTO \"Jobs\".\"SweepsPausing\" SELECT now(), 0, t FROM generate_series(0, 50000) t" \
 		-c "INSERT INTO \"Jobs\".\"SweepsResumption\" SELECT now(), t + 1, 0, t FROM generate_series(0, 49999) t" \
 		-c "ANALYZE"
@@ -905,6 +906,11 @@ if required "$g/jobs.ddl.sql"; then
 		printf 'pg19-qti: Due reads a table by a Seq Scan:\n%s\n' "$plan" >&2
 		exit 1
 	fi
+	if grep -qE '^[[:space:]]*(->[[:space:]]+)?Sort$' <<<"$plan" \
+		|| { grep -q 'Incremental Sort' <<<"$plan" && grep 'Presorted Key:' <<<"$plan" | grep -qv '\.due$'; }; then
+		printf 'pg19-qti: Due sorts more than one due'"'"'s rows:\n%s\n' "$plan" >&2
+		exit 1
+	fi
 	for rel in SweepsRequeue SweepsClaim SweepsResult SweepsRoot SweepsResumption; do
 		unsought=$(awk -v rel="$rel" '/Scan .* on "'"$rel"'"/ { scan = 1; next } scan && /Index Cond:/ { scan = 0; next } scan { print "unsought"; scan = 0 } END { if (scan) print "unsought" }' <<<"$plan")
 		if [ -n "$unsought" ] || ! grep -q "on \"$rel\"" <<<"$plan"; then
@@ -912,5 +918,5 @@ if required "$g/jobs.ddl.sql"; then
 			exit 1
 		fi
 	done
-	echo "pg19-qti: den's Due seeks Requeue, Claim, Result, Root and Resumption by their keys, scanning no table"
+	echo "pg19-qti: den's Due seeks Requeue, Claim, Result, Root and Resumption by their keys, scanning no table and sorting nothing whole"
 fi
