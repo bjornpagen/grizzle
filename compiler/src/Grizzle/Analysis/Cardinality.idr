@@ -106,22 +106,26 @@ within : Eq a => List a -> List a -> Bool
 within xs ys = all (\x => elem x ys) xs
 
 ||| A read's cardinality proved over its root (`root`, the term that runs) at its node, under the inclusions of `s`:
-||| Many always; AtLeastOne and One where the premise, the chain and (for One) the keys prove it, else refused
-||| CardinalityUnproved naming the half that fails.
+||| Many always; AtLeastOne and One where the term unconditionally yields one row (`Logical.Write.yieldsOne`: an
+||| ungrouped total aggregate of count/sum or a constant row, under lets and unlimited orders, needing no premise), or
+||| where the premise, the chain and (for One) the keys prove it, else refused CardinalityUnproved naming the half that
+||| fails.
 export
 provedCardinality : {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> (s : CheckedSchema) -> (read : QualName)
                  -> JsonPath -> Cardinality -> ReadPremise -> Rel {r} renv cenv h -> Outcome ()
 provedCardinality _ _ _ Many _ _ = Done ()
-provedCardinality s q at card premise root = case premise of
-  NoPremise => no NoPremise
-  HeldRow held => case ruleShape root of
-    OtherTerm => no BeyondOneRule
-    FilteredRule => no SelectionBeyondEquality
-    PlainRule => andThen (decompose root) (\rs => case rs.regions of
-      [e] => case e.closure of
-        EmptyRegion _ => no NoRowEver
-        Consistent f => region held f
-      _ => no BeyondOneRule)
+provedCardinality s q at card premise root = case yieldsOne root of
+  YieldsOneRow _ => Done ()
+  MayYieldNone => case premise of
+    NoPremise => no NoPremise
+    HeldRow held => case ruleShape root of
+      OtherTerm => no BeyondOneRule
+      FilteredRule => no SelectionBeyondEquality
+      PlainRule => andThen (decompose root) (\rs => case rs.regions of
+        [e] => case e.closure of
+          EmptyRegion _ => no NoRowEver
+          Consistent f => region held f
+        _ => no BeyondOneRule)
   where
     no : CardinalityFault -> Outcome ()
     no fault = Refused (MkNonEmpty (MkRefusal (InDescription at) (CardinalityUnproved q card fault)) [])

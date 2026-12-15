@@ -1324,8 +1324,8 @@ mutual
   regionsUnder q (Join hd atoms sel proj sb m) at w =
     mapOutcome (\c => [MkRegionEntry _ at c (regionWant c (atomWant (atomsCount atoms) proj w)) ReadsAll]) (closureAt hd atoms sel proj sb m at)
   regionsUnder q (GroupBy hd rh g m) at w = regionsUnder q rh (AtGroupInput at) (groupWant g w)
-  -- an unlimited order over a union is the union's own sort: its arms want no order (a limited one orders each arm)
-  regionsUnder q (OrderLimit rh@(FacetUnion _ _ _ _) (ExactOrder ob Unlimited) m) at _ = regionsUnder q rh (AtOrderInput at) (Wants [])
+  -- an unlimited order over a union also propagates the wanted order into each arm (paged FacetUnion arms preserve it)
+  regionsUnder q (OrderLimit rh@(FacetUnion _ _ _ _) (ExactOrder ob Unlimited) m) at _ = regionsUnder q rh (AtOrderInput at) (orderWant ob)
   regionsUnder q (OrderLimit rh@(Join _ (AtomsSnoc AtomsNil _) [] _ _ _) (ExactOrder ob (LimitTo (ELit _ _))) m) at _ =
     mapOutcome (map (\e => { reach := ReadsFirst } e)) (regionsUnder q rh (AtOrderInput at) (orderWant ob))
   regionsUnder q (OrderLimit rh (ExactOrder ob lim) m) at _ = regionsUnder q rh (AtOrderInput at) (orderWant ob)

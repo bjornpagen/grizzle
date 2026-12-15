@@ -18,6 +18,7 @@
 ||| Measure (pass `Decorrelation`, `Opt.Passes`): the number of dependent joins; each rule removes one.
 module Grizzle.Opt.Decorrelate
 
+import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Logical.Expr
@@ -137,9 +138,151 @@ data Lifting : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, rh :
   LiftBroken : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, rh, hd : Heading r}
             -> {0 left : Rel {r} renv cenv l} -> {0 right : Rel {r} renv (l :: cenv) rh} -> Ice -> Lifting left right hd
 
+-- Whether `left` is a child's parent rows (`Plan.Catalogue.parentRowsRel`: one `AtomRows RowsOfParent l`, empty
+-- selection, identity projection, bag head). Lifting under `parentRowsRel` places `AtomRows RowsOfParent l` directly
+-- in the lifted binding region so the parent-rows occurrence stays in the top FROM (`UnderParents`), and `Simplify`'s
+-- `letDead` drops the unused outer `Let left`.
+isIdProj : (l : Heading r) -> Proj {r} (l :: cenv) (attributes l) -> Bool
+isIdProj l p = go 0 (attributes l) p
+  where
+    go : Nat -> (fs : List (Attribute r)) -> Proj {r} (l :: cenv) fs -> Bool
+    go _ [] ProjNil = True
+    go k (_ :: fs) (ProjCons (ECol (MkRowIx Z _) (MkColIx pos _ _)) rest) = k == pos && go (S k) fs rest
+    go _ (_ :: _) (ProjCons _ _) = False
+
+isParentRows : Rel {r} renv cenv l -> Lookup (HeadingOf {r} l)
+isParentRows (Join l (AtomsSnoc AtomsNil (AtomRows RowsOfParent lp)) [] lhead BagHead _) =
+  case decEq lp l of
+    Yes Refl => if isIdProj l lhead then Found (MkHeadingOf l) else Missing
+    No _ => Missing
+isParentRows _ = Missing
+
+-- The right side's atoms with `AtomRows RowsOfParent l` as their first atom (in `(l :: renv)`, reading no let 0).
+liftAtomsParent : (l : Heading r) -> Atoms {r} renv (l :: cenv) out -> Lifted (Atoms (l :: renv) cenv out)
+liftAtomsParent l AtomsNil = LiftedTo (AtomsSnoc AtomsNil (AtomRows RowsOfParent l))
+liftAtomsParent l (AtomsSnoc rest a) = case (liftAtomsParent l rest, liftAtom a) of
+  (LiftedTo rest', LiftedTo a') => LiftedTo (AtomsSnoc rest' a')
+  _                             => CallReadsLeft
+liftAtomsParent l (AtomsBuiltin rest b hd) = case liftAtomsParent l rest of
+  LiftedTo rest' => LiftedTo (AtomsBuiltin rest' b hd)
+  CallReadsLeft  => CallReadsLeft
+
+-- Positional attributes of an atom: distinct by construction across atom 0 (`b`) and atom 1 (`l`).
+posAttrs : Nat -> Nat -> List (Attribute r) -> List (Attribute r)
+posAttrs _ _ [] = []
+posAttrs atom j (MkAttribute _ t :: fs) = MkAttribute (Positional atom j) t :: posAttrs atom (S j) fs
+
+-- A projection reading each attribute of `fs` from row 0 (`bl`) at `Positional atom j`.
+readPosProj : {0 cenv : List (Heading r)} -> (bl : Heading r) -> (atom, j : Nat) -> (fs : List (Attribute r))
+           -> Lookup (Proj {r} (bl :: cenv) fs)
+readPosProj _ _ _ [] = Found ProjNil
+readPosProj bl atom j (MkAttribute _ t :: fs) = case lookupColNamed bl (Positional atom j) of
+  ColFound t' col => case decEq t' t of
+    Yes Refl => mapLookup (ProjCons (ECol (MkRowIx Z Refl) col)) (readPosProj bl atom (S j) fs)
+    No _ => Missing
+  ColMissing => Missing
+
+-- The `j`-th term of a projection, at expected type `t`.
+projAtTy : (fs : List (Attribute r)) -> (j : Nat) -> (t : ScalarTy r) -> Proj {r} ctx fs -> Lookup (Expr {r} ctx t)
+projAtTy (f :: _) Z t (ProjCons e _) = case decEq (attributeTy f) t of
+  Yes Refl => Found e
+  No _ => Missing
+projAtTy (_ :: fs) (S k) t (ProjCons _ rest) = projAtTy fs k t rest
+projAtTy _ _ _ ProjNil = Missing
+
+-- Combine `pb : Proj out fb` (atom 0) and `pl : Proj out fl` (atom 1) into `bl`'s heading.
+combineProj : {0 out : List (Heading r)} -> (fs : List (Attribute r))
+           -> (fb : List (Attribute r)) -> Proj {r} out fb
+           -> (fl : List (Attribute r)) -> Proj {r} out fl
+           -> Lookup (Proj {r} out fs)
+combineProj [] _ _ _ _ = Found ProjNil
+combineProj (MkAttribute (Positional Z j) t :: fs) fb pb fl pl = case projAtTy fb j t pb of
+  Found e => mapLookup (ProjCons e) (combineProj fs fb pb fl pl)
+  Missing => Missing
+combineProj (MkAttribute (Positional (S Z) j) t :: fs) fb pb fl pl = case projAtTy fl j t pl of
+  Found e => mapLookup (ProjCons e) (combineProj fs fb pb fl pl)
+  Missing => Missing
+combineProj (_ :: _) _ _ _ _ = Missing
+
+-- Combined heading carrying `b`'s columns (atom 0) and `l`'s columns (atom 1), with projections back to each.
+record CombinedHeading (0 r : Roster) (0 cenv : List (Heading r)) (b, l : Heading r) where
+  constructor MkCombined
+  heading : Heading r
+  projB   : Proj {r} (heading :: cenv) (attributes b)
+  projL   : Proj {r} (heading :: cenv) (attributes l)
+
+combinedHeading : {0 cenv : List (Heading r)} -> (b, l : Heading r) -> Lookup (CombinedHeading r cenv b l)
+combinedHeading b l = case mkHeading (posAttrs 0 0 (attributes b) ++ posAttrs 1 0 (attributes l)) of
+  HeadingOk bl _ => case (readPosProj {cenv} bl 0 0 (attributes b), readPosProj {cenv} bl 1 0 (attributes l)) of
+    (Found pb, Found pl) => Found (MkCombined bl pb pl)
+    _ => Missing
+  AttributeTwice _ => Missing
+
+-- A tested binding (`Join` under zero or more `DJoin DSemi/DAnti`) lifted under `AtomRows RowsOfParent l`: its
+-- combined binding heading `bl` carries both `b` and `l` so nested existence tests reading both `b` (row 0) and `l`
+-- (row 1) read both from `bl` (row 0), and its base region's atoms/selection/head are returned for `oneRowPerBinding`.
+data LiftedTested : {0 r : Roster} -> (0 renv, cenv : List (Heading r)) -> (0 l, b : Heading r) -> Type where
+  TestedLifted : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l : Heading r}
+              -> (b, bl : Heading r) -> (bound' : Rel {r} (l :: renv) cenv bl)
+              -> (projB : Proj {r} (bl :: cenv) (attributes b))
+              -> (projL : Proj {r} (bl :: cenv) (attributes l))
+              -> {0 out : List (Heading r)} -> (atoms : Atoms {r} renv (l :: cenv) out)
+              -> (sel : List (Expr {r} out TyBool)) -> (pb : Proj {r} out (attributes b)) -> (sb : SetOrBag)
+              -> LiftedTested {r} renv cenv l b
+  NotTested : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, b : Heading r}
+           -> LiftedTested {r} renv cenv l b
+
+liftTested : {0 renv, cenv : List (Heading r)} -> (l : Heading r) -> Rel {r} renv (l :: cenv) b -> LiftedTested {r} renv cenv l b
+liftTested l (Join b atoms sel pb sb _) = case liftAtomsParent l atoms of
+  CallReadsLeft => NotTested
+  LiftedTo atoms' => case combinedHeading {cenv} b l of
+    Missing => NotTested
+    Found (MkCombined bl pB pL) =>
+      case combineProj (attributes bl) (attributes b) pb (attributes l) (thinProj (atomsThin atoms) (identityProj {ctx = cenv} l)) of
+        Missing => NotTested
+        Found pbl => TestedLifted b bl (mkJoin bl atoms' sel pbl BagHead) pB pL atoms sel pb sb
+liftTested l (DJoin DSemi cur inner SemiOut _) = case liftTested l cur of
+  NotTested => NotTested
+  TestedLifted b bl cur' pB pL atoms sel pb sb =>
+    let fromBL = SubstRow pB (SubstRow pL (SubstThin (Drop ThinId)))
+        inner' = instRel (Drop ThinId) fromBL NoParams NoRows inner in
+    TestedLifted b bl (mkDJoin DSemi cur' inner' SemiOut) pB pL atoms sel pb sb
+liftTested l (DJoin DAnti cur inner AntiOut _) = case liftTested l cur of
+  NotTested => NotTested
+  TestedLifted b bl cur' pB pL atoms sel pb sb =>
+    let fromBL = SubstRow pB (SubstRow pL (SubstThin (Drop ThinId)))
+        inner' = instRel (Drop ThinId) fromBL NoParams NoRows inner in
+    TestedLifted b bl (mkDJoin DAnti cur' inner' AntiOut) pB pL atoms sel pb sb
+liftTested _ _ = NotTested
+
+liftBareTested : (left : Rel {r} renv cenv l) -> (orig : Rel renv (l :: cenv) rh) -> (hd : Heading r)
+              -> Proj (rh :: l :: cenv) (attributes hd) -> Lifting left orig hd
+liftBareTested left orig hd p =
+  case (isParentRows left, graded (relGrade left), graded (relGrade orig)) of
+    (Found (MkHeadingOf l), IsTotal lt, IsTotal rt) => case liftTested {cenv} l orig of
+      NotTested => NoLift
+      TestedLifted b bl bound' pB pL atoms sel pb sb =>
+        case oneRowPerBinding b atoms sel pb sb (freshMask _) of
+          MayRepeat => NoLift
+          Broken i => LiftBroken i
+          OneRowPerBinding =>
+            let fromBL = SubstRow pB (SubstRow pL (SubstThin (Drop ThinId)))
+                p' = substProj fromBL p in
+            LiftsTo lt rt (mkLet bound' (mkJoin hd (AtomsSnoc AtomsNil (AtomLet bl (MkLetIx 0 Refl))) [] p' BagHead)) Refl
+    _ => NoLift
+
 export
 lateralLift : (left : Rel {r} renv cenv l) -> (right : Rel renv (l :: cenv) rh) -> (hd : Heading r)
            -> Proj (rh :: l :: cenv) (attributes hd) -> Lifting left right hd
+-- (a) An unlimited order on the inner side changes neither its rows nor their multiplicities (when total); strip it
+-- and lift its input (the outer order on the dependent join carries the child's contract order).
+lateralLift left orig@(OrderLimit inner (ExactOrder _ Unlimited) _) hd p =
+  case graded (relGrade orig) of
+    IsTotal rt => case lateralLift left inner hd p of
+      LiftsTo lt _ body bag => LiftsTo lt rt body bag
+      NoLift => NoLift
+      LiftBroken i => LiftBroken i
+    MayRaises => NoLift
 lateralLift left (Join rh atoms sel rhead sb m) hd p =
   case (graded (relGrade left), graded (relGrade (Join rh atoms sel rhead sb m))) of
     (IsTotal lt, IsTotal rt) => case oneRowPerBinding rh atoms sel rhead sb m of
@@ -150,6 +293,31 @@ lateralLift left (Join rh atoms sel rhead sb m) hd p =
           LiftsTo lt rt (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p) BagHead) Refl
         CallReadsLeft => NoLift
     _ => NoLift
+-- (b1) Let-of-tested under total `parentRowsRel`: lift the tested binding directly over `AtomRows RowsOfParent l`,
+-- preserving `SetHead` DISTINCT semantics via `oneRowPerBinding` on the base region + outer projection.
+lateralLift left orig@(Let bound (Join rh (AtomsSnoc AtomsNil (AtomLet b (MkLetIx Z Refl))) selB projB sb _) _) hd p =
+  case (isParentRows left, graded (relGrade left), graded (relGrade orig)) of
+    (Found (MkHeadingOf l), IsTotal lt, IsTotal rt) => case liftTested {cenv} l bound of
+      NotTested => NoLift
+      TestedLifted _ bl bound' pB pL atoms sel pb BagHead =>
+        let s = throughHead atoms pb
+            rsel = sel ++ substList s selB
+            rhead = substProj s projB in
+        case oneRowPerBinding rh atoms rsel rhead sb (freshMask _) of
+          MayRepeat => NoLift
+          Broken i => LiftBroken i
+          OneRowPerBinding =>
+            let fromBL = SubstRow pB (SubstRow pL (SubstThin (Drop ThinId)))
+                selB' = substList fromBL selB
+                projB' = substProj fromBL projB
+                p' = substProj (SubstRow projB' (SubstRow pL (SubstThin (Drop ThinId)))) p in
+            LiftsTo lt rt (mkLet bound' (mkJoin hd (AtomsSnoc AtomsNil (AtomLet bl (MkLetIx 0 Refl))) selB' p' BagHead)) Refl
+      TestedLifted _ _ _ _ _ _ _ _ SetHead => NoLift
+    _ => NoLift
+-- (b2) Bare `DJoin DSemi/DAnti` under total `parentRowsRel`: lift directly over `AtomRows RowsOfParent l`,
+-- preserving `SetHead` DISTINCT semantics via `oneRowPerBinding` on the base region.
+lateralLift left orig@(DJoin DSemi _ _ SemiOut _) hd p = liftBareTested left orig hd p
+lateralLift left orig@(DJoin DAnti _ _ AntiOut _) hd p = liftBareTested left orig hd p
 lateralLift _ _ _ _ = NoLift
 
 ||| Lateral region fusion: left djoin R(left) = one region over the left side and R's atoms (`lateralLift`). For each

@@ -204,18 +204,37 @@ data ParamSpec : (0 r : Roster) -> Type where
   ScalarParam : (name : String) -> (ScalarTy r) -> (ParamSpec r)
   RowsParam : (name : String) -> (Heading r) -> (ParamSpec r)
 
-||| An aggregation of no grouping term: one row over any input.
+||| An aggregation of no grouping term: at most one row over any input (zero when an empty input meets a mean, min or
+||| max, which lowers with HAVING count(*) > 0; one otherwise).
 public export
 data Keyless : Grouping {r} ctx fs -> Type where
   KeylessNil : Keyless GroupNil
   KeylessAgg : Keyless rest -> Keyless (GroupAgg fn e t rest)
 
+||| An aggregate function that has a value over zero rows (Plan.Project.groupedStatement's needsRows = False: no HAVING
+||| count(*) > 0, count(*) -> 0 and sum(x) -> COALESCE(sum(x), 0)). Mean, min and max have no value over zero rows.
+public export
+data TotalAgg : AggFn -> Type where
+  TotalCount : TotalAgg AggCount
+  TotalSum   : TotalAgg AggSum
+
+||| An ungrouped aggregation holding at least one aggregate, every one total over zero rows (no GroupKey, no GroupNil,
+||| and no AggMean/AggMin/AggMax): unconditionally yields exactly one row in every state.
+public export
+data TotalUngrouped : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 fs : List (Attribute r)} -> Grouping {r} ctx fs -> Type where
+  TotalUngroupedOne  : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 f : Attribute r} -> {a : ScalarTy r}
+                    -> {0 fn : AggFn} -> {0 e : Expr {r} ctx a} -> {0 t : AggTyping {r} fn a (attributeTy f)}
+                    -> TotalAgg fn -> TotalUngrouped {r} {ctx} {fs = [f]} (GroupAgg fn {a} e t GroupNil)
+  TotalUngroupedCons : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 f : Attribute r} -> {0 fs : List (Attribute r)} -> {a : ScalarTy r}
+                    -> {0 fn : AggFn} -> {0 e : Expr {r} ctx a} -> {0 t : AggTyping {r} fn a (attributeTy f)} -> {0 rest : Grouping {r} ctx fs}
+                    -> TotalAgg fn -> TotalUngrouped rest -> TotalUngrouped (GroupAgg fn {a} e t rest)
+
 ||| Proof that a term yields exactly one row in every state: a constant row (a rule of no atom and no condition), an
-||| aggregate of no grouping, or either under a let or an order of no limit.
+||| ungrouped aggregation of total aggregates (TotalUngrouped), or either under a let or an order of no limit.
 public export
 data YieldsOne : Rel {r} renv cenv h -> Type where
   OneConstantRow : YieldsOne (Join hd AtomsNil [] p k m)
-  OneUngrouped : (0 _ : Keyless g) -> YieldsOne (GroupBy hd input g m)
+  OneUngrouped : (0 _ : TotalUngrouped g) -> YieldsOne (GroupBy hd input g m)
   OneUnderLet : (0 _ : YieldsOne body) -> YieldsOne (Let bound body m)
   OneUnderOrder : (0 _ : YieldsOne input) -> YieldsOne (OrderLimit input (ExactOrder o Unlimited) m)
 
@@ -232,9 +251,27 @@ keyless (GroupKey _ _) = Missing
 keyless (GroupAgg _ _ _ rest) = mapLookup KeylessAgg (keyless rest)
 
 export
+totalAgg : (fn : AggFn) -> Lookup (TotalAgg fn)
+totalAgg AggCount = Found TotalCount
+totalAgg AggSum   = Found TotalSum
+totalAgg AggMean  = Missing
+totalAgg AggMin   = Missing
+totalAgg AggMax   = Missing
+
+export
+totalUngrouped : (g : Grouping {r} ctx fs) -> Lookup (TotalUngrouped g)
+totalUngrouped GroupNil = Missing
+totalUngrouped (GroupKey _ _) = Missing
+totalUngrouped (GroupAgg fn _ _ GroupNil) = mapLookup TotalUngroupedOne (totalAgg fn)
+totalUngrouped (GroupAgg _ _ _ (GroupKey _ _)) = Missing
+totalUngrouped (GroupAgg fn _ _ rest@(GroupAgg _ _ _ _)) = case (totalAgg fn, totalUngrouped rest) of
+  (Found a, Found r) => Found (TotalUngroupedCons a r)
+  _ => Missing
+
+export
 yieldsOne : (t : Rel {r} renv cenv h) -> OneDecision t
 yieldsOne (Join _ AtomsNil [] _ _ _) = YieldsOneRow OneConstantRow
-yieldsOne (GroupBy _ _ g _) = case keyless g of
+yieldsOne (GroupBy _ _ g _) = case totalUngrouped g of
   Found k => YieldsOneRow (OneUngrouped k)
   Missing => MayYieldNone
 yieldsOne (Let _ body _) = case yieldsOne body of
