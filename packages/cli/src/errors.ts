@@ -132,6 +132,16 @@ export class Breaking extends Data.TaggedError("Breaking")<{
 /** The engine faulted (GZ0920): none for this target, a crash, an internal compiler error, or a malformed answer. */
 export class EngineFault extends Data.TaggedError("EngineFault")<{ readonly detail: string }> {}
 
+/**
+ * No engine is packed from the compiler this command line ships beside (GZ0934): `needed` its source digest, `built`
+ * the source digests of the engines packed for this target (one a repin of the tree left behind), none of which runs.
+ */
+export class EngineUnbuilt extends Data.TaggedError("EngineUnbuilt")<{
+	readonly target: string
+	readonly needed: string
+	readonly built: ReadonlyArray<string>
+}> {}
+
 /** A file the command line reads or writes failed at the file system. */
 export class FileFault extends Data.TaggedError("FileFault")<{
 	readonly path: string
@@ -297,6 +307,7 @@ export type CliReason =
 	| Stale
 	| Breaking
 	| EngineFault
+	| EngineUnbuilt
 	| FileFault
 	| AdminUnloaded
 	| Busy
@@ -357,7 +368,8 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * the engine answers is not on disk, one on disk differs, a recorded generated file the engine no longer answers (1); GZ0913 plan: an installation's drafts would break objects a running
  * binding uses (1); GZ0920 the
  * engine faulted: none for this target, a digest that does not hold, a crash, an unreadable request, an internal
- * compiler error, an answer not of the protocol (70); GZ0921 a file read or write failed (70). Engine and schema
+ * compiler error, an answer not of the protocol (70); GZ0934 no engine is packed from the compiler beside the command
+ * line, naming its source digest and the digests of the engines packed (70); GZ0921 a file read or write failed (70). Engine and schema
  * refusals print at their TypeScript lines with their own codes (1); GZ0010 a schema module imported outside its
  * confinement (1); GZ0923 a committed migration folder is misnamed, or shares its ordinal with another (1); GZ0924
  * migrate: the migrating role owns schemas or objects outside the installation, naming them (1); GZ0925 migrate: a
@@ -471,6 +483,13 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 					(root) => `${root} GZ0913 the drafts would break objects a running binding uses`
 				),
 				status: 1
+			}
+		case "EngineUnbuilt":
+			return {
+				lines: [
+					`grizzle-compile GZ0934 no engine for ${reason.target} is packed from this grizzle's compiler, source ${reason.needed}; ${reason.built.length > 0 ? `packed only from other sources, never run: ${Arr.join(reason.built, ", ")}` : "none is packed"}: build the compiler and pack it, node scripts/dev/pack-engine.ts ${reason.target} compiler/compile/build/exec grizzle-compile`
+				],
+				status: 70
 			}
 		case "EngineFault":
 			return { lines: [`grizzle-compile GZ0920 ${reason.detail}`], status: 70 }

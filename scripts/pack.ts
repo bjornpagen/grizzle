@@ -22,6 +22,7 @@ import {
 } from "node:fs"
 import { stripTypeScriptTypes } from "node:module"
 import { dirname, join, relative, resolve } from "node:path"
+import { engineSource } from "@bjornpagen/grizzle-engine/source"
 import {
 	isJsonMembers,
 	type Json,
@@ -100,7 +101,11 @@ const shipped = (manifest: JsonMembers): JsonMembers =>
 		)
 	)
 
-/** The directories a package ships beside its code: the engine's prebuilt targets (scripts/dev/pack-engine.ts). */
+/**
+ * The directories a package ships beside its code: the engine's prebuilt targets (scripts/dev/pack-engine.ts). The packed
+ * engine ships no compiler, so its source module states the digest of the compiler beside this tree, and only the engines
+ * packed from that digest ship.
+ */
 const artifacts = ["targets"] as const
 
 for (const name of published) {
@@ -143,8 +148,21 @@ for (const name of published) {
 		([key, spec]) => [key, target(spec).default] as const
 	)
 	const files = ["dist", ...artifacts.filter((dir) => existsSync(join(from, dir)))]
-	for (const dir of files.slice(1)) {
-		cpSync(join(from, dir), join(to, dir), { recursive: true })
+	if (name === "engine") {
+		const digest = engineSource()
+		writeFileSync(
+			join(dist, "source.js"),
+			`export const engineSource = () => ${JSON.stringify(digest)}\n`
+		)
+		if (existsSync(join(from, "targets", digest))) {
+			cpSync(join(from, "targets", digest), join(to, "targets", digest), {
+				recursive: true
+			})
+		}
+	} else {
+		for (const dir of files.slice(1)) {
+			cpSync(join(from, dir), join(to, dir), { recursive: true })
+		}
 	}
 	const packed: JsonMembers = {
 		...shipped(manifest),

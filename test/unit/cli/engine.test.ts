@@ -1,7 +1,8 @@
 /**
  * The engine's artifact as the command line resolves it (packages/engine/src/index.ts): a packed
  * artifact resolves to its entry, and every change to it after packing (a byte, an execute bit, an added file, a
- * symbolic link) is refused before the entry runs.
+ * symbolic link) is refused before the entry runs; an engine packed from another compiler source than the one the
+ * command line ships beside is never found, refused GZ0934 naming both sources.
  *
  * Oracle: the specification, packages/engine/src/index.ts, artifactDigest.
  */
@@ -21,16 +22,23 @@ export const aPackedArtifactResolvesAndEveryChangeAfterPackingIsRefused = proper
 			"a changed byte",
 			"a lost execute bit",
 			"an added file",
-			"a symbolic link"
+			"a symbolic link",
+			"an engine of another source"
 		] satisfies ReadonlyArray<Reached<Tampering>>,
 		check: (_, c) => (t) => packedThenResolved(t, c),
 		oracle: {
 			kind: "specification",
 			name: "packages/engine/src/index.ts, artifactDigest, the manifest's digest"
 		},
-		box: "every way an artifact can change after packing, and none",
+		box: "every way an artifact can change after packing, and none; an engine packed from another compiler source than the command line's (a repin's leftover), never found",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/index.ts",
+				original: "\tjoin(root, source, target)",
+				replacement: "\tjoin(root, target)",
+				why: "An engine directory not keyed by its source: a repin's leftover engine is found and run."
+			},
 			{
 				file: "packages/engine/src/index.ts",
 				original: '\t\tfield(f.executable ? "x" : "-")',

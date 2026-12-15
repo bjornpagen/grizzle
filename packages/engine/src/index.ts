@@ -4,7 +4,10 @@
  * of this package is in every Turbo key of a consumer (in grizzle's own repository the key holds `compiler/**`). It is a
  * build-time dependency of `@bjornpagen/grizzle` at the same version; nothing the runtime or the edge imports reaches it.
  *
- * `targets/<target>/` holds the artifact and its manifest, `engine.json`, one canonical JSON text (Manifest). `entry` is
+ * `targets/<source>/<target>/` holds the artifact and its manifest, `engine.json`, one canonical JSON text (Manifest),
+ * keyed by the source digest of the compiler it was built from (sourceDigest of each compiler package's .ipkg and src/):
+ * the command line looks for its engine only under the digest of the compiler it ships beside (engineSource), so an
+ * engine built from any other source, one a repin of the tree left behind, is never found, never run. `entry` is
  * the executable: a native one, never a script, that locates its boot files and libraries beside itself through any
  * symbolic links pnpm puts before it, linked against no shared library but the platform's C library, signed on macOS
  * (ad hoc at least), mode 0755 in the published package; it runs on a stock system of its target with nothing
@@ -40,14 +43,21 @@ export const targetOf = (platform: string, arch: string): TargetOf => {
 	return target === undefined ? { kind: "unsupported", platform, arch } : { kind: "target", target }
 }
 
-/** The directory of a target's artifact. */
-export const targetDirectory = (target: Target): string =>
-	join(import.meta.dirname, "..", "targets", target)
+/** The directory every packed engine lives under, one directory per source digest. */
+export const targetsRoot: string = join(import.meta.dirname, "..", "targets")
 
-/** A target's manifest: its executable's path inside the target's directory and the digest of the artifact. */
+/** The directory of the artifact of `target` built from the compiler of source digest `source`, under `root`. */
+export const targetDirectory = (root: string, source: string, target: Target): string =>
+	join(root, source, target)
+
+/**
+ * A target's manifest: the digest of the compiler source it was built from (sourceDigest), its executable's path inside
+ * the target's directory and the digest of the artifact.
+ */
 export interface Manifest {
 	readonly format: "grizzle.engine.manifest"
-	readonly version: 1
+	readonly version: 2
+	readonly source: string
 	readonly target: Target
 	readonly entry: string
 	readonly digest: string
@@ -76,23 +86,25 @@ const isDigest = (v: unknown): v is string => {
 export const isInsidePath = (path: string): boolean =>
 	!path.includes("\\") && path.split("/").every((s) => s !== "" && s !== "." && s !== "..")
 
-/** The canonical text of a manifest, the one its reader accepts (readCanonical): its five members sorted, no whitespace. */
+/** The canonical text of a manifest, the one its reader accepts (readCanonical): its six members sorted, no whitespace. */
 export const manifestText = (m: Manifest): string =>
 	canonicalJson(
 		jsonObject([
 			["digest", m.digest],
 			["entry", m.entry],
 			["format", m.format],
+			["source", m.source],
 			["target", m.target],
 			["version", jsonNumber(String(m.version))]
 		])
 	)
 
 /**
- * Reads the manifest of `target` from its text: exactly the canonical text of a manifest of this format and version,
- * filed under the target it names, its entry a path inside the target's directory, its digest a SHA-256.
+ * Reads the manifest of `target` built from `source` from its text: exactly the canonical text of a manifest of this
+ * format and version, filed under the source and the target it names, its entry a path inside the target's directory,
+ * its digest a SHA-256.
  */
-export const readManifest = (target: Target, text: string): ManifestRead => {
+export const readManifest = (source: string, target: Target, text: string): ManifestRead => {
 	const canonical = readCanonical(text)
 	if (canonical.kind === "malformed") {
 		return { kind: "malformed", detail: canonical.detail }
@@ -105,9 +117,12 @@ export const readManifest = (target: Target, text: string): ManifestRead => {
 	const entry: unknown = Reflect.get(parsed, "entry")
 	if (
 		Reflect.get(parsed, "format") !== "grizzle.engine.manifest" ||
-		Reflect.get(parsed, "version") !== 1
+		Reflect.get(parsed, "version") !== 2
 	) {
-		return { kind: "malformed", detail: "not grizzle.engine.manifest version 1" }
+		return { kind: "malformed", detail: "not grizzle.engine.manifest version 2" }
+	}
+	if (Reflect.get(parsed, "source") !== source) {
+		return { kind: "malformed", detail: `filed under the source ${source}, naming another source` }
 	}
 	if (Reflect.get(parsed, "target") !== target) {
 		return { kind: "malformed", detail: `filed under ${target}, naming another target` }
@@ -120,14 +135,15 @@ export const readManifest = (target: Target, text: string): ManifestRead => {
 	}
 	const manifest: Manifest = {
 		format: "grizzle.engine.manifest",
-		version: 1,
+		version: 2,
+		source,
 		target,
 		entry,
 		digest
 	}
 	return manifestText(manifest) === text
 		? { kind: "read", manifest }
-		: { kind: "malformed", detail: "holds a member other than its five" }
+		: { kind: "malformed", detail: "holds a member other than its six" }
 }
 
 /** One regular file of an artifact: its path inside the target's directory, whether it is executable, its bytes. */
@@ -164,6 +180,45 @@ export const artifactDigest = (
 	for (const f of sorted) {
 		field(f.path)
 		field(f.executable ? "x" : "-")
+		field(`${f.bytes.byteLength}`)
+		hash.update(f.bytes)
+	}
+	return hash.digest("hex")
+}
+
+/** One source file of the compiler: its path under compiler/ and its bytes. */
+export interface SourceFile {
+	readonly path: string
+	readonly bytes: Uint8Array
+}
+
+/** Whether a path under compiler/ is an engine source: a package's manifest (`<package>/<name>.ipkg`) or under its src/. */
+export const isEngineSource = (path: string): boolean => {
+	const [pkg, second, ...rest] = path.split("/")
+	return (
+		pkg !== undefined &&
+		second !== undefined &&
+		((rest.length === 0 && second.endsWith(".ipkg")) || (second === "src" && rest.length > 0))
+	)
+}
+
+/**
+ * The digest of the compiler source an engine is built from: the lowercase hex SHA-256 of `grizzle.engine.source.v1`
+ * ended by a 0x00 byte, then every source file ascending by the UTF-8 bytes of its path: its path and its length in
+ * bytes in decimal, each ended by 0x00, then its bytes.
+ */
+export const sourceDigest = (files: ReadonlyArray<SourceFile>): string => {
+	const hash = createHash("sha256")
+	const field = (text: string): void => {
+		hash.update(Buffer.from(text, "utf8"))
+		hash.update(zero)
+	}
+	field("grizzle.engine.source.v1")
+	const sorted = files.toSorted((a, b) =>
+		Buffer.compare(Buffer.from(a.path, "utf8"), Buffer.from(b.path, "utf8"))
+	)
+	for (const f of sorted) {
+		field(f.path)
 		field(`${f.bytes.byteLength}`)
 		hash.update(f.bytes)
 	}

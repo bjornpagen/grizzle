@@ -1,12 +1,21 @@
 import { DevtoolFailure, failureFrom } from "@bjornpagen/devtools/devtool"
 import { runDevtool } from "@bjornpagen/devtools/run"
-import { artifactDigest, manifestText, targetDirectory, targets } from "@bjornpagen/grizzle-engine"
+import {
+	artifactDigest,
+	manifestText,
+	targetDirectory,
+	targets,
+	targetsRoot
+} from "@bjornpagen/grizzle-engine"
+import { engineSource } from "@bjornpagen/grizzle-engine/source"
 import { Array as Arr, Console, Effect, FileSystem, Path } from "effect"
 import { artifactFiles, engineIn } from "#cli/engine.ts"
 
 /**
- * Packs a built grizzle-compile as one target's artifact of the engine package (packages/engine/src/index.ts): the build's directory copied whole, modes kept, into packages/engine/targets/<target>/ (whatever was
- * there removed first), and its manifest, engine.json, written beside it with the digest of every file, then read back
+ * Packs a built grizzle-compile as one target's artifact of the engine package (packages/engine/src/index.ts): the
+ * build's directory copied whole, modes kept, into packages/engine/targets/<source>/<target>/, keyed by the source
+ * digest of the compiler in this tree (engineSource), which the build is of (whatever was there removed first, and
+ * every engine of this target packed from another source with it: none of them could run), and its manifest, engine.json, written beside it with the digest of every file, then read back
  * as the command line reads it, digest checked:
  *
  *   node scripts/dev/pack-engine.ts <target> <build directory> <entry>
@@ -32,8 +41,20 @@ const main = Effect.gen(function* () {
 			detail: `Name the target (${Arr.join(targets, ", ")}), the build directory and the entry: node scripts/dev/pack-engine.ts <target> <build directory> <entry>`
 		})
 	}
+	const compiled = yield* Effect.try({
+		try: engineSource,
+		catch: failureFrom("the compiler's source does not read")
+	})
 	const from = path.resolve(source)
-	const to = targetDirectory(target)
+	const to = targetDirectory(targetsRoot, compiled, target)
+	const packed = yield* fs.readDirectory(targetsRoot).pipe(Effect.orElseSucceed(() => []))
+	yield* Effect.forEach(
+		Arr.filter(packed, (s) => s !== compiled),
+		(s) =>
+			fs
+				.remove(targetDirectory(targetsRoot, s, target), { recursive: true, force: true })
+				.pipe(Effect.mapError(failureFrom(`the stale engine ${s}/${target} could not be removed`)))
+	)
 	const files = yield* artifactFiles(from).pipe(
 		Effect.mapError(failureFrom(`${from} is no artifact`))
 	)
@@ -49,7 +70,8 @@ const main = Effect.gen(function* () {
 	const digest = artifactDigest(target, entry, files)
 	const manifest = manifestText({
 		format: "grizzle.engine.manifest",
-		version: 1,
+		version: 2,
+		source: compiled,
 		target,
 		entry,
 		digest
@@ -57,10 +79,12 @@ const main = Effect.gen(function* () {
 	yield* fs
 		.writeFileString(path.join(to, "engine.json"), manifest)
 		.pipe(Effect.mapError(failureFrom(`${to}/engine.json could not be written`)))
-	yield* engineIn(to, target).pipe(
+	yield* engineIn(targetsRoot, compiled, target).pipe(
 		Effect.mapError(failureFrom(`${to} does not read back as an engine`))
 	)
-	yield* Console.log(`packed ${target}: ${files.length} files, digest ${digest}`)
+	yield* Console.log(
+		`packed ${target} of source ${compiled}: ${files.length} files, digest ${digest}`
+	)
 	return 0
 })
 

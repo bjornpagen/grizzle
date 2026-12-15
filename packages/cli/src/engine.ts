@@ -11,12 +11,14 @@ import {
 	readManifest,
 	type Target,
 	targetDirectory,
-	targetOf
+	targetOf,
+	targetsRoot
 } from "@bjornpagen/grizzle-engine"
 import { type Answer, readAnswer } from "@bjornpagen/grizzle-engine/protocol"
-import { Array as Arr, Effect, FileSystem, Path, Stream, String as Str } from "effect"
+import { engineSource } from "@bjornpagen/grizzle-engine/source"
+import { Array as Arr, Effect, FileSystem, Order, Path, Stream, String as Str } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { type CliError, cliError, EngineFault } from "#cli/errors.ts"
+import { type CliError, cliError, EngineFault, EngineUnbuilt } from "#cli/errors.ts"
 
 /** An engine to run: its executable and the arguments it is run with. */
 export interface Engine {
@@ -60,21 +62,41 @@ export const artifactFiles = (
 		return files
 	})
 
-/** The engine whose artifact is `directory`, built for `target`: its manifest read and its digest held. */
+/**
+ * The engine of `target` packed under `root` from the compiler of source digest `source`: its manifest read and its
+ * digest held. An engine packed from any other source lives under another digest and is never found: its absence is
+ * refused GZ0934, naming the source needed and the sources packed, before any work.
+ */
 export const engineIn = (
-	directory: string,
+	root: string,
+	source: string,
 	target: Target
 ): Effect.Effect<Engine, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
+		const directory = targetDirectory(root, source, target)
 		const manifestFile = path.join(directory, "engine.json")
+		const installed = yield* fs.exists(manifestFile).pipe(Effect.orElseSucceed(() => false))
+		if (!installed) {
+			const sources = yield* fs.readDirectory(root).pipe(Effect.orElseSucceed(() => []))
+			const built = yield* Effect.filter(sources, (s) =>
+				fs
+					.exists(path.join(targetDirectory(root, s, target), "engine.json"))
+					.pipe(Effect.orElseSucceed(() => false))
+			)
+			return yield* cliError(
+				new EngineUnbuilt({ target, needed: source, built: Arr.sort(built, Order.String) })
+			)
+		}
 		const text = yield* fs
 			.readFileString(manifestFile)
 			.pipe(
-				Effect.mapError(() => fault(`no engine for ${target}: ${manifestFile} is not installed`))
+				Effect.mapError((e) =>
+					fault(`the engine's manifest ${manifestFile} does not read: ${e.message}`)
+				)
 			)
-		const read = readManifest(target, text)
+		const read = readManifest(source, target, text)
 		if (read.kind === "malformed") {
 			return yield* fault(`the engine's manifest ${manifestFile} is malformed: ${read.detail}`)
 		}
@@ -85,15 +107,24 @@ export const engineIn = (
 		return { executable: path.join(directory, read.manifest.entry), args: [] }
 	})
 
-/** The packaged engine for the platform and architecture Node reports: its target's artifact in the engine package. */
+/**
+ * The packaged engine for the platform and architecture Node reports: its target's artifact in the engine package,
+ * packed from the compiler this command line ships beside (engineSource), the one check every command that runs the
+ * engine passes before any work.
+ */
 export const packagedEngine = (
 	platform: string,
 	arch: string
 ): Effect.Effect<Engine, CliError, FileSystem.FileSystem | Path.Path> => {
 	const of = targetOf(platform, arch)
-	return of.kind === "unsupported"
-		? Effect.fail(fault(`no engine is built for ${of.platform}-${of.arch}`))
-		: engineIn(targetDirectory(of.target), of.target)
+	if (of.kind === "unsupported") {
+		return Effect.fail(fault(`no engine is built for ${of.platform}-${of.arch}`))
+	}
+	return Effect.try({
+		try: engineSource,
+		catch: (e) =>
+			fault(`the compiler's source does not read, so no engine is known to be its: ${String(e)}`)
+	}).pipe(Effect.flatMap((source) => engineIn(targetsRoot, source, of.target)))
 }
 
 /**

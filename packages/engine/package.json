@@ -14,6 +14,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./protocol": "./src/protocol.ts",
+		"./source": "./src/source.ts",
 		"./package.json": "./package.json"
 	},
 	"files": [
