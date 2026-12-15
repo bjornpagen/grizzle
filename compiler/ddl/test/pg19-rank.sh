@@ -66,9 +66,15 @@ numbered as (select t.*, count(*) filter (where t.fence) over (partition by t.ki
 sums as (select n.kind, n.level, n.node, sum(n.w) filter (where n.fence) as stated, coalesce(sum(n.w) filter (where not n.fence), 0) as held
   from numbered n where exists (select 1 from $nodes r where r.kind = n.kind and r.__level = n.level) group by 1, 2, 3)
 select 'bad nodes ' || count(*) from sums where node = 0 or stated is distinct from held;
-select 'max children ' || max(c) from (select count(*) c from $nodes a join $nodes b on b.kind = a.kind and b.__level = a.__level - 1
-  and (b."updatedAt", b."ordinal", b.identifier) >= (a."updatedAt", a."ordinal", a.identifier)
-  and not exists (select from $nodes x where x.kind = a.kind and x.__level = a.__level and (x."updatedAt", x."ordinal", x.identifier) > (a."updatedAt", a."ordinal", a.identifier) and (x."updatedAt", x."ordinal", x.identifier) <= (b."updatedAt", b."ordinal", b.identifier)) group by a.kind, a.__level, a."updatedAt", a."ordinal", a.identifier) z;
+-- each node's children, by one sorted merge a level: its own fence and every fence of the level below, numbered by the
+-- fences of its level up to them
+with kids as (
+  select f.kind, f.level, count(*) filter (where not f.parent) as c, count(*) filter (where f.parent) as p from (
+    select m.*, count(*) filter (where m.parent) over (partition by m.kind, m.level order by m.u, m.o, m.i, m.parent desc rows unbounded preceding) as node
+    from (select r.kind, r.__level as level, r."updatedAt" u, r."ordinal" o, r.identifier i, true as parent from $nodes r where r.__level > 0
+          union all select r.kind, r.__level + 1, r."updatedAt", r."ordinal", r.identifier, false from $nodes r) m) f
+  group by f.kind, f.level, f.node having count(*) filter (where f.parent) = 1)
+select 'max children ' || coalesce(max(c), 0) from kids;
 select 'max leaf ' || max(__count) filter (where __level = 0) || ', levels ' || max(__level) from $nodes;
 select 'asc differs ' || count(*) from (select k, p from (values ('k0'), ('k1'), ('k2')) v(k), lateral (select (random() * (select count(*) + 2 from "Qti".entry e where e.kind = v.k))::int8 as p from generate_series(1, 25)) s) t
  where (select row(s.*) from $asc(t.k, t.p) s) is distinct from (select row(e."updatedAt", e."ordinal", e.identifier) from "Qti".entry e where e.kind = t.k order by e."updatedAt", e."ordinal", e.identifier offset t.p limit 1);

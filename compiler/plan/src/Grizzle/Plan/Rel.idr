@@ -17,6 +17,7 @@ import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
+import Grizzle.Sql.Rank
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
@@ -49,6 +50,10 @@ public export
 record RankAt where
   constructor MkRankAt
   select : QualIdent
+  ||| The ascending Select and the Counts, which a page of a range reads its position by.
+  selectAsc : QualIdent
+  countBelow : QualIdent
+  countAtOrBelow : QualIdent
   scope : List Nat
 
 ||| Which statement of a read a plan is for: its whole result; or a keyset page's first page, or its page after an
@@ -1243,6 +1248,14 @@ markPrintOf inp base sizes n i occ (MkRawTest _ [h] (InnerLast (InnerTable rel _
           Right _ => Left (SeekNotPlanned i)
 markPrintOf _ _ _ _ _ _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
 
+||| One conjunct of a positioned page's read as its rank index reads it: a scope column bound by equality, or the
+||| order's leading column bounded from below (FromBound: the rows before the range, those the bound's Count counts) or
+||| from above (UpToBound: the rows up to the range's end, those the bound's Count counts), each by a term of no column.
+data RangeClause : (0 r : Roster) -> Type where
+  ScopeBinding : Nat -> Spell r -> RangeClause r
+  FromBound : RankBound -> Spell r -> RangeClause r
+  UpToBound : RankBound -> Spell r -> RangeClause r
+
 ||| A rank index's Select of a positioned page's position, run once: `SELECT l__<occ>.c__0, … FROM select(args) AS
 ||| l__<occ>(c__0, …)`, the order's `width` columns of the row at the position (Ddl.Function.rankResult's names), aliased
 ||| by the anchored occurrence's number in the lowering's alias class, which no plan's alias is.
@@ -1443,48 +1456,73 @@ planRegionOf {r} inp base facts hd atoms sel mp sob want limit sizes tests =
     positionedAnchor : (Nat -> OccId) -> List (Nat, List SqlIdent) -> OccId -> List SqlIdent -> List1 Bits32 -> Direction
                     -> RankAt -> Either PlanRefusal (PredSpell r)
     positionedAnchor occOf columnsOf occ names cs dir rk =
-      let n = length (atomReads atoms)
-          side = case dir of
-                   Asc => AtOrAfter
-                   Desc => AtOrBefore
-       in if n /= 1 then Left (PositionedNotBounded PositionedJoin)
-          else if not (isNil tests) || not (isNil mp.marks) then Left (PositionedNotBounded PositionedResidual)
-          else case traverseE (scopeTerm n) (concatMap conjuncts sel) of
+      let n = length (atomReads atoms) in
+      if n /= 1 then Left (PositionedNotBounded PositionedJoin)
+      else if not (isNil tests) || not (isNil mp.marks) then Left (PositionedNotBounded PositionedResidual)
+      else case traverseE (clauseOf n) (concatMap conjuncts sel) of
+        Left why => Left why
+        Right clauses =>
+          let pairs : List (Nat, Spell r) = concatMap (\cl => case cl of { ScopeBinding c t => [(c, t)]; _ => [] }) clauses
+              froms : List (RankBound, Spell r) = concatMap (\cl => case cl of { FromBound b t => [(b, t)]; _ => [] }) clauses
+              upTos : List (RankBound, Spell r) = concatMap (\cl => case cl of { UpToBound b t => [(b, t)]; _ => [] }) clauses in
+          if length pairs /= length rk.scope || length froms > 1 || length upTos > 1 then Left (PositionedNotBounded PositionedResidual)
+          else case traverseE (\c => case lookup c pairs of { Just t => Right t; Nothing => Left (PositionedNotBounded PositionedResidual) }) rk.scope of
             Left why => Left why
-            Right pairs =>
-              if length pairs /= length rk.scope then Left (PositionedNotBounded PositionedResidual)
-              else case traverseE (\c => case lookup c pairs of { Just t => Right t; Nothing => Left (PositionedNotBounded PositionedResidual) }) rk.scope of
-                Left why => Left why
-                Right terms => Right (RowAtOrPast side [(occ, names)] (\st, cols =>
-                  andThen (gatherAll (\c => cols occ (toNat c)) (forget cs)) (\lhs =>
-                  andThen (gatherAll (\t => t.spelling st cols) terms) (\args =>
-                  andThen (st.stmtParam PageKey (ParamPage PagePosition)) (\pos =>
-                  let found = rankSelectRow occ rk.select (args ++ [pos]) (length (forget cs)) in
-                  case lhs of
-                    (l :: ls) => Done (l ::: ls, found)
-                    [] => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation)))))))
+            Right terms => Right (anchorOf terms froms upTos)
       where
-        ordering : CmpOp -> Bool
-        ordering CmpLt = True
-        ordering CmpLe = True
-        ordering CmpGt = True
-        ordering CmpGe = True
-        ordering _ = False
-        -- a conjunct binding a scope column: its column and the term it is bound to, a term of no column
-        scopeTerm : Nat -> Expr {r} out TyBool -> Either PlanRefusal (Nat, Spell r)
-        scopeTerm k (EApply (FnCompare CmpEq _) (ArgCons x (ArgCons y ArgNil))) =
+        -- a bound of the leading column, the column on the left: >= and > bound the range from below, < and <= from
+        -- above; with the column on the right, flipped
+        boundOf : CmpOp -> Bool -> Spell r -> Either PlanRefusal (RangeClause r)
+        boundOf CmpGe True t = Right (FromBound Below t)
+        boundOf CmpGt True t = Right (FromBound AtOrBelow t)
+        boundOf CmpLt True t = Right (UpToBound Below t)
+        boundOf CmpLe True t = Right (UpToBound AtOrBelow t)
+        boundOf CmpLe False t = Right (FromBound Below t)
+        boundOf CmpLt False t = Right (FromBound AtOrBelow t)
+        boundOf CmpGt False t = Right (UpToBound Below t)
+        boundOf CmpGe False t = Right (UpToBound AtOrBelow t)
+        boundOf _ _ _ = Left (PositionedNotBounded PositionedResidual)
+        -- each conjunct: a scope column bound by equality, or the order's leading column bounded by a range, each by a
+        -- term of no column; anything else keeps rows no count holds
+        clauseOf : Nat -> Expr {r} out TyBool -> Either PlanRefusal (RangeClause r)
+        clauseOf k (EApply (FnCompare op _) (ArgCons x (ArgCons y ArgNil))) =
+          let lead = cast {to = Nat} (head cs) in
           case (plainCols x, isNil (atomsReadBy k (exprMask y)), plainCols y, isNil (atomsReadBy k (exprMask x))) of
-            ([(_, c)], True, _, _) => Right (c, termSpell inp.catalogue k occOf columnsOf y)
-            (_, _, [(_, c)], True) => Right (c, termSpell inp.catalogue k occOf columnsOf x)
+            ([(_, c)], True, _, _) => case op of
+              CmpEq => Right (ScopeBinding c (termSpell inp.catalogue k occOf columnsOf y))
+              _ => if c == lead then boundOf op True (termSpell inp.catalogue k occOf columnsOf y) else Left (PositionedNotBounded PositionedResidual)
+            (_, _, [(_, c)], True) => case op of
+              CmpEq => Right (ScopeBinding c (termSpell inp.catalogue k occOf columnsOf x))
+              _ => if c == lead then boundOf op False (termSpell inp.catalogue k occOf columnsOf x) else Left (PositionedNotBounded PositionedResidual)
             _ => Left (PositionedNotBounded PositionedResidual)
-        scopeTerm k (EApply (FnCompare op _) (ArgCons x (ArgCons y ArgNil))) =
-          -- a bound of the order's leading column by a term of no column: a range driver, refused by its name
-          let lead = toNat (head cs) in
-          case (plainCols x, isNil (atomsReadBy k (exprMask y)), plainCols y, isNil (atomsReadBy k (exprMask x))) of
-            ([(_, c)], True, _, _) => if andB (c == lead) (ordering op) then Left (PositionedNotBounded PositionedRange) else Left (PositionedNotBounded PositionedResidual)
-            (_, _, [(_, c)], True) => if andB (c == lead) (ordering op) then Left (PositionedNotBounded PositionedRange) else Left (PositionedNotBounded PositionedResidual)
-            _ => Left (PositionedNotBounded PositionedResidual)
-        scopeTerm _ _ = Left (PositionedNotBounded PositionedResidual)
+        clauseOf _ _ = Left (PositionedNotBounded PositionedResidual)
+        -- the anchor: the order's columns at or past the row at the page's position, its position within the range
+        -- (ascending: after the rows below its start, the start bound's Count; descending: counted down from the range's
+        -- last row, the end bound's Count less one, read by the ascending Select)
+        anchorOf : List (Spell r) -> List (RankBound, Spell r) -> List (RankBound, Spell r) -> PredSpell r
+        anchorOf terms froms upTos =
+          let side = case dir of
+                       Asc => AtOrAfter
+                       Desc => AtOrBefore
+          in RowAtOrPast side [(occ, names)] (\st, cols =>
+               andThen (gatherAll (\c => cols occ (toNat c)) (forget cs)) (\lhs =>
+               andThen (gatherAll (\t => t.spelling st cols) terms) (\args =>
+               andThen (st.stmtParam PageKey (ParamPage PagePosition)) (\pos =>
+               andThen (positionOf st cols args pos) (\(fn, at) =>
+               let found = rankSelectRow occ fn (args ++ [at]) (length (forget cs)) in
+               case lhs of
+                 (l :: ls) => Done (l ::: ls, found)
+                 [] => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation)))))))
+          where
+            countOf : {0 a : Nat} -> RankBound -> List (SqlExpr a NotNull) -> SqlExpr a NotNull -> SqlExpr a NotNull
+            countOf Below args b = EFnCall (Installed (Named rk.countBelow)) (args ++ [b])
+            countOf AtOrBelow args b = EFnCall (Installed (Named rk.countAtOrBelow)) (args ++ [b])
+            positionOf : {0 a : Nat} -> (StatementSpelling r) a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> List (SqlExpr a NotNull) -> SqlExpr a NotNull
+                      -> Outcome (QualIdent, SqlExpr a NotNull)
+            positionOf st cols args pos = case (dir, froms, upTos) of
+              (Asc, [(b, t)], _) => mapOutcome (\e => (rk.select, EBinOp OpAdd pos (countOf b args e))) (t.spelling st cols)
+              (Desc, _, [(b, t)]) => mapOutcome (\e => (rk.selectAsc, EBinOp OpSub (EBinOp OpSub (countOf b args e) (ELit (LitInt 1))) pos)) (t.spelling st cols)
+              _ => Done (rk.select, pos)
 
     -- The anchor as a predicate of its atom (ordinal `ord`, after the region's conjuncts and tests): the order's
     -- columns as one row past the anchor's parts (greater ascending, less descending), each part at its column's type.

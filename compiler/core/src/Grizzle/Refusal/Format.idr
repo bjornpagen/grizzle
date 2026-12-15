@@ -290,7 +290,6 @@ positionedDoc PositionedResidual = "tests its rows by a condition beside the equ
 positionedDoc PositionedJoin = "reads two relations or more; page a stored relation holding the joined rows"
 positionedDoc PositionedOverComputed = "reads a derived relation that is not stored, so no table holds its rows for a rank index to count"
 positionedDoc PositionedOrderOffRelation = "is ordered by other than one direction of its relation's columns"
-positionedDoc PositionedRange = "bounds its order's leading column by a range, and a position within a range (its start's rank plus the position) is not planned yet; read it as a keyset page"
 
 keyedUseDoc : KeyedUse -> Doc
 keyedUseDoc Awaited = " awaits "

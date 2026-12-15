@@ -49,6 +49,8 @@ kindBytes RankDelete = bytesFromUtf8 "delete"
 kindBytes (RankSelect SortAsc) = bytesFromUtf8 "select-asc"
 kindBytes (RankSelect SortDesc) = bytesFromUtf8 "select-desc"
 kindBytes (RankApply _ _) = bytesFromUtf8 "apply"
+kindBytes (RankCount Below) = bytesFromUtf8 "count-below"
+kindBytes (RankCount AtOrBelow) = bytesFromUtf8 "count-at-or-below"
 
 ||| A rank function's name: its kind beside its index's identity, in the internals schema.
 export

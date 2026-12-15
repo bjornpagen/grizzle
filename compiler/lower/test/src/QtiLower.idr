@@ -98,6 +98,8 @@ cases =
   , MkCase "fixtures/child-derived.desc" "golden/child-derived/" "shop"
   , MkCase "fixtures/owner-page.desc" "golden/owner-page/" "owned"
   , MkCase "fixtures/owner-positioned.desc" "golden/owner-positioned/" "owned"
+  , MkCase "fixtures/owner-positioned-range.desc" "golden/owner-positioned-range/" "owned"
+  , MkCase "fixtures/owner-positioned-range-desc.desc" "golden/owner-positioned-range-desc/" "owned"
   , MkCase "fixtures/constant-parent.desc" "golden/constant-parent/" "shop"
   , MkCase "fixtures/gated.desc" "golden/gated/" "web"
   , MkCase "fixtures/sums.desc" "golden/sums/" "sums"

@@ -297,7 +297,7 @@ mintJudge n ps fits owner v a ks ws advice =
 
 
 ||| A rank index's function's parameters: Insert's and Delete's a row's scope then order columns, Select's the scope's
-||| then the position (from 0), Apply's an array of each of those of the removed rows, then of the added rows.
+||| then the position (from 0), Count's the scope's then its bound of the order's leading column, Apply's an array of each of those of the removed rows, then of the added rows.
 export
 rankParams : RankShape -> RankFn -> List FnParam
 rankParams sh f = zipWith (\j, t => MkFnParam (spell (ParamName (cast j))) t) (placesBelow (length (types f))) (types f)
@@ -309,6 +309,7 @@ rankParams sh f = zipWith (\j, t => MkFnParam (spell (ParamName (cast j))) t) (p
     types RankDelete = keyTypes
     types (RankSelect _) = map (.type) sh.scope ++ [TyBuiltin TInt8]
     types (RankApply _ _) = map TyArray keyTypes ++ map TyArray keyTypes
+    types (RankCount _) = map (.type) sh.scope ++ [(head sh.order).type]
 
 ||| A rank index's function's result: Select's the row at the position as its order's columns (`c_0` …, never a name
 ||| its body reads), none of the others'.
@@ -318,6 +319,7 @@ rankResult sh (RankSelect _) =
   case zipWith (\j, c => MkCompositeField (spell (FenceColumn (cast j))) c.type) (placesBelow (length (forget sh.order))) (forget sh.order) of
     (c :: more) => ResultTable (MkNonEmpty c more)
     [] => ResultVoid
+rankResult _ (RankCount _) = ResultType (TyBuiltin TInt8)
 rankResult _ _ = ResultVoid
 
 ||| A rank index's function (Sql.Rank), SECURITY DEFINER owned by the internals role, as a stored relation's
@@ -332,4 +334,5 @@ mintRank n sh f fits owner callers advice =
   where
     volatility : RankFn -> Volatility
     volatility (RankSelect _) = Stable
+    volatility (RankCount _) = Stable
     volatility _ = Volatile
