@@ -662,7 +662,8 @@ principalBindings s pol progs p =
       Found w => bind (BoundWrite w)
       Missing => Internal (MkIce InCheckAccess (Disagreed AdmissionAccess (SubjectDecl (declPath (envOf s) d))))
 
--- A parameter's name, as the checker's name of its node (admission named it from one).
+||| A parameter's name, as the checker's name of its node (admission named it from one).
+export
 paramNameOf : (ParamSpec r) -> NameCheck
 paramNameOf (ScalarParam n _) = mkName n
 paramNameOf (RowsParam n _) = mkName n

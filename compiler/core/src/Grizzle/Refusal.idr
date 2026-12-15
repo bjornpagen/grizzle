@@ -401,7 +401,7 @@ data AccessReason : Type where
   AppToolWrites : (tool : DeclPath) -> AccessReason
   ||| A program served under a scope with a parameter reaching the scope's refinement: the scoped attribute is pinned
   ||| only from the claim (directly, or through the scope's mapping), so no caller states another subject's value.
-  ParameterOfScope : (refinement : QualName) -> (param : String) -> AccessReason
+  ParameterOfScope : (refinement : QualName) -> (param : Name) -> AccessReason
 
 ||| How a route's path fails its program's parameters: a segment naming no parameter of the program, or a rows
 ||| parameter (which a body carries); a parameter bound twice; a GET leaving a parameter unbound (a GET has no body).

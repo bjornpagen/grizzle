@@ -154,7 +154,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/core/src/Grizzle/Encoding/UnicodeTables.idr", 6],
 	["compiler/core/src/Grizzle/Json.idr", 28],
 	["compiler/core/src/Grizzle/PgAxiom.idr", 29],
-	["compiler/core/src/Grizzle/Refusal.idr", 93],
+	["compiler/core/src/Grizzle/Refusal.idr", 92],
 	["compiler/core/src/Grizzle/Refusal/Format.idr", 4],
 	["compiler/core/src/Grizzle/TypeSpelling.idr", 8],
 	["compiler/core/src/Grizzle/Types/Base.idr", 14],

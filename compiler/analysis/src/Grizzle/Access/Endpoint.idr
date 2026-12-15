@@ -225,16 +225,15 @@ scopedParameters cs scopes (MkServed prog who) = allOf (concatMap one scopes)
     reaches : Slot (rosterOf (envOf cs)) KRefinement -> ParamSpec (rosterOf (envOf cs)) -> Bool
     reaches d (ScalarParam _ t) = reachesRefinement (envOf cs) d t
     reaches d (RowsParam _ h) = any (reachesRefinement (envOf cs) d . attributeTy) (attributes h)
-    nameOf : ParamSpec (rosterOf (envOf cs)) -> String
-    nameOf (ScalarParam n _) = n
-    nameOf (RowsParam n _) = n
     one : SomeScope cs -> List (Outcome ())
     one sc =
       let p = declPath (envOf cs) sc.principal
           d = scopeRefinement sc.scope in
       if not (elem p who) then []
-      else map (\(j, ps) => refuse (MkSite p (programPath prog) (programAt prog ++ [AtKey "params", AtIndex j]))
-                                    (ParameterOfScope (declName (envOf cs) d) (nameOf ps)))
+      else map (\(j, ps) => case paramNameOf ps of
+                 IsName n => refuse (MkSite p (programPath prog) (programAt prog ++ [AtKey "params", AtIndex j]))
+                                    (ParameterOfScope (declName (envOf cs) d) n)
+                 EmptyName => Internal (MkIce InAccessEndpoint (Unadmitted (AdmittedName (SubjectDecl (programPath prog))))))
                (filter (\(_, ps) => reaches d.declSlot ps) (zip [0 .. length params] params))
 
 provedOf : (cs : CheckedSchema) -> (views : PolicyViews (rosterOf (envOf cs))) -> ServedProgram (rosterOf (envOf cs)) -> Outcome (Proved views)
