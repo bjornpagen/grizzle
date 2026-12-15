@@ -60,7 +60,8 @@ const goldenCases: ReadonlyArray<string> = [
 	"greatest/shop",
 	"mutable-cycle/shop",
 	"load-sets/sets",
-	"pull-tally/checks"
+	"pull-tally/checks",
+	"lamb-laws/lamb"
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -89,7 +90,8 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: locking probes over a mutable parent: a review and its product's delete serialize on the product's row in either order",
 	"pg19-qti: a close and a racing page serialize on the pull's row in either order, the later refused 23514 doneHeld",
 	"pg19-qti: a cycle of inclusions between insert-only relations is judged at commit",
-	"pg19-qti: closePull's probe of TestTally through its aggregate arm admits its count and refuses another, seeking Pull and PullTest by their keys, k PullTest searches for k closings whatever the table holds"
+	"pg19-qti: closePull's probe of TestTally through its aggregate arm admits its count and refuses another, seeking Pull and PullTest by their keys, k PullTest searches for k closings whatever the table holds",
+	"pg19-qti: Ended_part_never_saved admits a save before its part's end and refuses one after it, its judge seeking PartEnd by its key"
 ]
 
 /** pg19-qti.sh passes on a member of the test cluster: every golden it reads holds on PostgreSQL 19. */
