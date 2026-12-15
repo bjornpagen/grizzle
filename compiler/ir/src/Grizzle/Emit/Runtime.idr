@@ -150,6 +150,8 @@ data RMember : Nat -> Type where
   JsonSumOf       : RMember 2
   ||| `R.json.of.<tag>(value)`.
   JsonOf          : ReadTag -> RMember 1
+  ||| `R.json.code(handle, codes)`: an enumeration handle's code, a JSON number (a claim's, in the claims' JSON).
+  JsonCode        : RMember 2
   ||| `R.json.canonical(entries)`: claims' canonical JSON.
   JsonCanonical   : RMember 1
   ||| `R.json.canonicalArm(claims, arms)`: a claims sum's canonical JSON, its decoded arm's entries (dispatched by `tag`).
@@ -199,6 +201,7 @@ memberRef JsonObject      = (Runtime, ["json", "object"])
 memberRef JsonList        = (Runtime, ["json", "list"])
 memberRef JsonSumOf       = (Runtime, ["json", "sumOf"])
 memberRef (JsonOf t)      = (Runtime, ["json", "of", readName t])
+memberRef JsonCode        = (Runtime, ["json", "code"])
 memberRef JsonCanonical   = (Runtime, ["json", "canonical"])
 memberRef JsonCanonicalArm = (Runtime, ["json", "canonicalArm"])
 memberRef JsonPage        = (Runtime, ["json", "page"])
@@ -468,7 +471,7 @@ allMembers : List SurfaceEntry
 allMembers =
   [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitVerdictOf, member KitHandleOf, member WireArray
-  , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonCanonicalArm, member JsonPage
+  , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCode, member JsonCanonical, member JsonCanonicalArm, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
   ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method CopyKit MArmField]

@@ -305,7 +305,7 @@ under env segs = { term := Typing.under env.term segs } env
 data OperandKind = LeafOperand | LiteralOperand | ComputedOperand
 
 ||| A program's term, typed in the one walk: an operand, or a predicate (a comparison of two operands, a range of one
-||| between two (both its bounds' comparisons), or a
+||| between two (both its bounds' comparisons), a membership of one in a list of literals of its type, or a
 ||| conjunction, disjunction or negation of predicates). Its constructors are the slice: nothing else a program writes
 ||| as a term is typed, so the slice is the type, not a second walk over the term.
 data SliceTerm : List (Heading r) -> Type where
@@ -352,9 +352,23 @@ mutual
     SlicePredicate p => Done (SlicePredicate (ENot p))
     -- an operand of Boolean type (a leaf, a literal or a computed term) is a predicate
     SliceOperand _ t => mapOutcome (SlicePredicate . ENot) (termFor (under env [AtKey "arg"]) TyBool t))
+  -- a membership test: its operand (an attribute, a parameter, a claim as the statement binds it, or a computed term)
+  -- at its own type, each listed literal at that type (Typing's EIn), a predicate
+  sliceTerm env ctx x@(ExprIn _ _) = andThen (inferRaw env ctx x) (\t => mapOutcome SlicePredicate (termFor env TyBool t))
   sliceTerm env _ (ExprSemijoin _ _) = Typing.notYet env SemijoinInPredicate
   sliceTerm env _ (ExprAntijoin _ _) = Typing.notYet env AntijoinInPredicate
-  sliceTerm env _ _ = Typing.notYet env ExpressionUnchecked
+  -- Not in the slice, each named so a construct the description gains is decided here, never passed by a wildcard: a
+  -- user function's call, a constant's lookup, and the row, value and flow terms no program's rule holds.
+  sliceTerm env _ (ExprCall _ _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprConstantAt _ _ _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprConstantHas _ _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ ExprValue = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprField _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprRow _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprInput _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprOutput _) = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ ExprElement = Typing.notYet env ExpressionUnchecked
+  sliceTerm env _ (ExprElementAttribute _) = Typing.notYet env ExpressionUnchecked
 
   -- A conjunct of a conjunction or disjunction: a predicate; an operand there is refused at its node.
   conjunct : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Expr {r} ctx TyBool)

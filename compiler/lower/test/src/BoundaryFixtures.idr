@@ -229,8 +229,8 @@ web =
                    (spell (Content VerifyPrepared (contentOf VerifyPrepared (bytesFromUtf8 "nested"))))
                    (JObject [("Node Type", JString "Index Scan")])]
                 [au, rd]))) $ \l =>
-      let sub = MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc PlainText))
-          org = MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc PlainText))
+      let sub = MkClaim FromToken ("sub" ::: []) (ClaimScalar (TextOf (MkTextFacts 64 CheckNfc PlainText)))
+          org = MkClaim FromToken ("org" ::: ["id"]) (ClaimScalar (TextOf (MkTextFacts 64 CheckNfc PlainText)))
           claimsOf : RoleBinding -> RoleClaimSet
           claimsOf r = ProductRole (if r.role == au then insertMap "sub" sub (singletonMap "org" org) else singletonMap "sub" sub) in
       Done (MkLoginSpec l (claimsPerRole l.roles claimsOf) (claimsPerRole l.roles (const (AllOpen []))))

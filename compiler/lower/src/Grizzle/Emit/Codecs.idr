@@ -744,16 +744,29 @@ sourceMember : ClaimSource -> PropKey
 sourceMember FromToken    = "token"
 sourceMember FromAttested = "attested"
 
+||| A claim's wire: a scalar wire (a scalar, a text, bytes or a refinement type over one), or an enumeration's, its
+||| live handles with their codes: the token carries a handle, the claims' JSON its code (a JSON number), which the
+||| claim's accessor casts to the claim's domain over the enumerated type, so the domain's CHECK holds it live.
+public export
+data ClaimWire : Type where
+  ClaimScalar : ScalarWire -> ClaimWire
+  ClaimHandle : List1 (Nat, PropKey) -> ClaimWire
+
+||| A claim's wire as the wire it is: its TypeScript type and refinements are that wire's.
+export
+claimWireType : ClaimWire -> TsType
+claimWireType (ClaimScalar w) = wireType (scalarWire w)
+claimWireType (ClaimHandle hs) = TUnion (map (TLitString . keyText . snd) hs)
+
 ||| A claim, by its member name in the claims record (a role's `TotalMap`, so each name once): its source, its JSON
-||| path under that source's member, and its wire type, a scalar, a text, bytes or a refinement type over one, so the
-||| claims' canonical JSON is flat by type. The path names at least the attribute, so a claim never reads its source's
+||| path under that source's member, and its wire, so the claims' canonical JSON is flat by type. The path names at least the attribute, so a claim never reads its source's
 ||| whole member.
 public export
 record Claim where
   constructor MkClaim
   source : ClaimSource
   jsonPath : List1 PropKey
-  wire : ScalarWire
+  wire : ClaimWire
 
 mutual
   ||| The JSON reader of a wire type: `c.<tag>(json, path)`, refusing with the member's whole path (strict: a number
@@ -828,6 +841,11 @@ claimRead (DomainOf d w) v p = case pattern d of
 claimRead w@(ScalarOf _)  v p = writeScalar JsonKit JsonNotCopy w v (Static p)
 claimRead w@(ByteaOf _ _) v p = writeScalar JsonKit JsonNotCopy w v (Static p)
 
+||| A claim's reader: its scalar wire's, or an enumeration's handle (`c.handle`, one of its live handles).
+claimWireRead : ClaimWire -> TsExpr -> List PropKey -> TsExpr
+claimWireRead (ClaimScalar w) v p = claimRead w v p
+claimWireRead (ClaimHandle hs) v p = EKit {k = JsonKit} MHandle [v, handleCodes hs, keyStrings p]
+
 ||| A record's JSON decoder, under the input's byte budget:
 ||| `(j) => R.json.decode(max, (c) => c.record(j, [], (e, c) => ({ member: c.<tag>(c.member(e, "member", path), path) })))`.
 export
@@ -875,7 +893,7 @@ everyClaim (SumRole cs as) = mapToList cs ++ concatMap (mapToList . (.armClaims)
 claimMember : (PropKey, Claim) -> (PropKey, TsExpr)
 claimMember (m, MkClaim src path w) =
   let at = sourceMember src :: forget path in
-  (m, claimRead w (EKit JAt [local PPayload, keyStrings at]) at)
+  (m, claimWireRead w (EKit JAt [local PPayload, keyStrings at]) at)
 
 ||| A role's claims decoder: the edge's principal payload (`JsonObject`, `{ token, attested }`) to the role's typed
 ||| claims, each claim read at its source's member and JSON path by its wire type's reader and refused with that path,
@@ -899,7 +917,12 @@ claimsDecoder (SumRole claims arms) =
 
 -- A claim's canonical JSON entry, read off `v`.
 claimEntry : TsExpr -> (PropKey, Claim) -> TsExpr
-claimEntry v (m, MkClaim _ _ w) = EArray [EString (keyText m), ERun (JsonOf (readTagOf w)) [EProp v m]]
+claimEntry v (m, MkClaim _ _ w) = EArray [EString (keyText m), entry w]
+  where
+    -- a handle's entry is its code, a JSON number (`R.json.code`), which the accessor casts to the claim's domain
+    entry : ClaimWire -> TsExpr
+    entry (ClaimScalar s) = ERun (JsonOf (readTagOf s)) [EProp v m]
+    entry (ClaimHandle hs) = ERun JsonCode [EProp v m, handleCodes hs]
 
 ||| The claims' canonical JSON for the prologue (`grizzle_r.claims`): members in ascending order of their UTF-8 bytes
 ||| (the map's own order, code points ordering as UTF-8 bytes do), as docs/desc.md's canonical JSON
@@ -1446,6 +1469,11 @@ mutual
   armRefinements acc [] = acc
   armRefinements acc ((_, fs) :: rest) = armRefinements (fieldRefinements acc fs) rest
 
+||| The refinement types a claim names: its scalar wire's (an enumeration's handle names none).
+claimRefinements : Refinements -> ClaimWire -> Refinements
+claimRefinements acc (ClaimScalar w) = refinementsOf acc (scalarWire w)
+claimRefinements acc (ClaimHandle _) = acc
+
 ||| The refinement types a module's programs and claims name, each once, in guard-name order; two of one guard are the
 ||| engine's own fault (Check.Codebook keeps refinement names apart across layers).
 export
@@ -1455,7 +1483,7 @@ moduleRefinements ps ls = case gathered of
   NameShared => Internal (MkIce InEmitCodecs (TwoWhereOne TwiceRefinementName WholeInstallation))
   where
     roleRefinements : Refinements -> RoleSpec -> Refinements
-    roleRefinements acc r = foldl (\a, (_, c) => refinementsOf a (scalarWire (wire c))) acc (everyClaim (claims r))
+    roleRefinements acc r = foldl (\a, (_, c) => claimRefinements a (wire c)) acc (everyClaim (claims r))
 
     gathered : Refinements
     gathered =

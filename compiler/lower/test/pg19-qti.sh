@@ -2201,3 +2201,43 @@ if required "$g/lamb.ddl.sql"; then
 		|| { echo "pg19-qti: the refused late save left its snapshot" >&2; exit 1; }
 	echo "pg19-qti: Ended_part_never_saved admits a save before its part's end and refuses one after it, its judge seeking PartEnd by its key"
 fi
+
+# A membership test of an enumeration-typed claim (fixtures/claim-in.desc, lane CLAIM-ISIN, Blueprint's myRole): the
+# attested claim ClerkRole.role, a StaffRole (admin, editor, viewer), tested by `isIn(role, [editor, admin])`. The
+# prologue's claims JSON holds the handle's code (R.json.code), which the accessor casts to the claim's domain over
+# StaffRole. myRole reads no relation: one row, the caller's sub and role, while they hold editor or admin, none
+# otherwise; staffNotes reads Note only for them. A code no live handle holds is refused by StaffRole's CHECK (23514).
+g="$here/golden/claim-in"
+if required "$g/roles.ddl.sql"; then
+	install claimin "$g/roles.ddl.sql"
+	run "$d" -c "INSERT INTO \"Roles\".\"Note\" (id, body) VALUES ('n1', 'outline'), ('n2', 'release')"
+	myRole=$(sed -n 1p "$g/roles.statements.sql")
+	notes=$(sed -n 2p "$g/roles.statements.sql")
+	mn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$myRole")
+	nn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$notes")
+	# as the builder's read role, its claims the decoded handle's code (admin 0, editor 1, viewer 2) and its sub
+	as_holding() {
+		run "$d" -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Roles__builderApp"' -c 'SET ROLE "r__Roles__builder"' \
+			-c "SET plan_cache_mode = force_generic_plan" -c "SET grizzle_r.claims = '{\"ClerkRole__role\":$1,\"Session__sub\":\"$2\"}'" \
+			-c "$myRole" -c "$notes" -c "EXECUTE $mn" -c "EXECUTE $nn" 2>&1
+	}
+	for held in "1 ed editor" "0 ad admin"; do
+		set -- $held
+		got=$(as_holding "$1" "$2")
+		want=$(printf '%s\n' "$2|$1" "outline|n1" "release|n2")
+		if [ "$got" != "$want" ]; then
+			printf 'pg19-qti: claim-in, a caller holding %s, answered:\n%s\nexpected:\n%s\n' "$3" "$got" "$want" >&2; exit 1
+		fi
+	done
+	echo "pg19-qti: claim-in: a caller holding editor or admin reads myRole's row and staffNotes' rows"
+	got=$(as_holding 2 vi)
+	if [ -n "$got" ]; then
+		printf 'pg19-qti: claim-in, a caller holding viewer, answered:\n%s\nexpected no row\n' "$got" >&2; exit 1
+	fi
+	echo "pg19-qti: claim-in: a caller holding viewer reads no row of either"
+	got=$(as_holding 7 xx || true)
+	if ! grep -q 'live__check' <<<"$got"; then
+		printf 'pg19-qti: claim-in, a code no live handle holds, was not refused by StaffRole'"'"'s live__check:\n%s\n' "$got" >&2; exit 1
+	fi
+	echo "pg19-qti: claim-in: a code no live handle holds is refused by StaffRole's live__check"
+fi
