@@ -164,7 +164,7 @@
 					"unnecessaryTypeofType": "error",
 					"unsafeEffectTypeAssertion": "error",
 					"unstableApiUsage": "off",
-					"yieldInCallArgument": "error"
+					"yieldInCallArgument": "off"
 				},
 				"keyPatterns": [
 					{

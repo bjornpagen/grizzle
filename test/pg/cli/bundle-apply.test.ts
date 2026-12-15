@@ -368,8 +368,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				Arr.some(repinned.lines, Str.includes("GZ1110")),
 				`its importer's pin is refused GZ1110: ${Arr.join(repinned.lines, "; ")}`
 			)
-			const named = Arr.flatMap(Arr.filter(repinned.lines, Str.includes("GZ1110")), (line) =>
-				Arr.filter(Str.split("`")(line), (d) => d.length === pinned.length && d !== pinned)
+			const named = Arr.flatMap(
+				Arr.filter(repinned.lines, Str.includes("GZ1110")),
+				(line: string) =>
+					Arr.filter(Str.split("`")(line), (d) => d.length === pinned.length && d !== pinned)
 			)
 			assert.ok(
 				named.length === 1 &&
