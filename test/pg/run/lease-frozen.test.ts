@@ -165,14 +165,18 @@ interface Held {
 	readonly state: string
 }
 
-/** The role's sessions the server holds now. */
+/**
+ * The role's sessions the server holds now: uninterruptible from its send to its answer, since a pg Client cannot cancel
+ * a query it sent, and a timeout that gave up on it early would let the next look start while it still runs.
+ */
 const sessionsOf = (admin: Pg.Client, role: string): Effect.Effect<ReadonlyArray<Held>> =>
 	Effect.promise(() =>
 		admin.query<{ pid: number; state: string }>(
 			"SELECT pid, coalesce(state, '') AS state FROM pg_catalog.pg_stat_activity WHERE usename = $1 ORDER BY pid",
 			[role]
 		)
-	).pipe(Effect.map((r) => Arr.map(r.rows, (row) => ({ pid: row.pid, state: row.state }))))
+	).pipe(
+		Effect.uninterruptible,Effect.map((r) => Arr.map(r.rows, (row) => ({ pid: row.pid, state: row.state }))))
 
 /**
  * The role's sessions once every ended one has left the server: polled until none remains or `within` passes (a

@@ -149,15 +149,24 @@ const heldText = (held: ReadonlyArray<Held>): string =>
 		"; "
 	)
 
+/**
+ * One query of the admin client, the only way the case reads it: under the client's turn, and uninterruptible from its
+ * send to its answer. A pg Client cannot cancel a query it sent, so an interrupted waiter (a timeout's) that gave back the
+ * turn early would let the next query start while the first still runs (pg's "client is already executing a query").
+ */
+const adminQuery = <R extends Pg.QueryResultRow>(
+	c: Case,
+	text: string,
+	values: ReadonlyArray<unknown>
+): Effect.Effect<Pg.QueryResult<R>> =>
+	Effect.promise(() => c.admin.query<R>(text, [...values])).pipe(Effect.uninterruptible, Semaphore.withPermit(c.adminTurn))
+
 /** The role's sessions the server holds now, of the application_names `apps` (every one when empty). */
 const sessionsOf = (c: Case, apps: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<Held>> =>
-	Semaphore.withPermit(c.adminTurn)(
-		Effect.promise(() =>
-			c.admin.query<{ pid: number; state: string; app: string }>(
-				"SELECT pid, coalesce(state, '') AS state, application_name AS app FROM pg_catalog.pg_stat_activity WHERE usename = $1 AND (cardinality($2::text[]) = 0 OR application_name = ANY ($2::text[])) ORDER BY pid",
-				[c.role, [...apps]]
-			)
-		)
+	adminQuery<{ pid: number; state: string; app: string }>(
+		c,
+		"SELECT pid, coalesce(state, '') AS state, application_name AS app FROM pg_catalog.pg_stat_activity WHERE usename = $1 AND (cardinality($2::text[]) = 0 OR application_name = ANY ($2::text[])) ORDER BY pid",
+		[c.role, [...apps]]
 	).pipe(
 		Effect.map((r) => Arr.map(r.rows, (row) => ({ pid: row.pid, state: row.state, app: row.app })))
 	)
@@ -306,9 +315,7 @@ const caseOf = (
 
 /** The rows den_job.ended holds as done. */
 const doneCount = (c: Case): Effect.Effect<number> =>
-	Semaphore.withPermit(c.adminTurn)(
-		Effect.promise(() => c.admin.query<{ n: number }>(endedCount))
-	).pipe(Effect.map((r) => r.rows[0]?.n ?? -1))
+	adminQuery<{ n: number }>(c, endedCount, []).pipe(Effect.map((r) => r.rows[0]?.n ?? -1))
 
 /** A pass's text as a failure names it. */
 const passedText = (p: Passed): string =>
@@ -751,13 +758,10 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 						yield* Effect.forEach(frozen, (i) => i.signal("SIGSTOP"), { discard: true })
 						const samples: Array<Sample> = []
 						let loading = true
-						const sampler = yield* Semaphore.withPermit(c.adminTurn)(
-							Effect.promise(() =>
-								c.admin.query<{ app: string; state: string; ms: number }>(
-									"SELECT application_name AS app, coalesce(state, '') AS state, (extract(epoch FROM clock_timestamp() - state_change) * 1000)::float8 AS ms FROM pg_catalog.pg_stat_activity WHERE usename = $1",
-									[c.role]
-								)
-							)
+						const sampler = yield* adminQuery<{ app: string; state: string; ms: number }>(
+							c,
+							"SELECT application_name AS app, coalesce(state, '') AS state, (extract(epoch FROM clock_timestamp() - state_change) * 1000)::float8 AS ms FROM pg_catalog.pg_stat_activity WHERE usename = $1",
+							[c.role]
 						).pipe(
 							Effect.map((r) => {
 								for (const row of r.rows) {
@@ -857,9 +861,7 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 							smallRoots + releaseRoots + loadWorkers + calibrationTasks,
 							"every task ends done exactly once"
 						)
-						const rows = yield* Semaphore.withPermit(c.adminTurn)(
-							Effect.promise(() => c.admin.query<{ n: string }>(outputCount))
-						)
+						const rows = yield* adminQuery<{ n: string }>(c, outputCount, [])
 						assert.equal(
 							rows.rows[0]?.n,
 							String(smallRoots + releaseRoots * releaseRows + loadWorkers + calibrationTasks),
