@@ -830,8 +830,32 @@ export type LiteralTuple<H extends Heading> = {
 
 type HostLiteral<F> = F extends { readonly of: (value: infer V) => unknown } ? V : never
 
-/** A host value of an attribute of type F: a sum's tagged union (SumValueOf), any other type's host literal. */
-type HostValue<F> = F extends SumOf<infer A> ? ArmsValue<A> : HostLiteral<F>
+/** A tag unwrapped past one refinement layer to its base tag (non-recursive so wide `Ty` stays finite). */
+type Unrefined<T extends Ty> = T extends readonly ["refinement", string, infer B extends Ty] ? B : T
+
+/**
+ * The runtime wire value of a non-sum attribute `F` whose unwrapped tag is `T` (matching generated `.schema.g.d.ts`
+ * and `packages/run`): `int2`, `int4`, `float4`, `float8` and `date` (epoch days) are `number`; `timestamp` (epoch
+ * microseconds) is `bigint`; `bytea` is `Uint8Array`; every other wire type (`bool`, `int8`, `natural`, `numeric`
+ * `Decimal`, `integral` `bigint`, `sha256` `Sha256`, `text`/pattern, `uuid`, `inet`, `cidr`, `money`, enumerations)
+ * matches `HostLiteral<F>`.
+ */
+type WireValue<T extends Ty, F> =
+	T extends Prim<"int2" | "int4" | "float4" | "float8" | "date">
+		? number
+		: T extends Prim<"timestamp">
+			? bigint
+			: T extends Prim<"bytea">
+				? Uint8Array
+				: HostLiteral<F>
+
+/** A host wire value of an attribute of type F: a sum's tagged union (SumValueOf), or any other type's wire value. */
+type HostValue<F> =
+	F extends SumOf<infer A>
+		? ArmsValue<A>
+		: F extends FieldType<infer T>
+			? WireValue<Unrefined<Unrefined<T>>, F>
+			: never
 
 /** A sum by its arms (its tag and arms alone: a sum's methods are generic, so it is matched by these members). */
 type SumOf<A> = { readonly ty: readonly ["sum", string, TagTy]; readonly arms: A }
@@ -850,9 +874,9 @@ type ArmsValue<A> = {
 export type SumValueOf<S> = S extends SumOf<infer A> ? ArmsValue<A> : never
 
 /**
- * `g.CallerRow<typeof Product>`: one row its caller writes to a relation, as the host holds it: the host value of each
- * attribute the caller writes (every attribute but those the database writes). The host arm of `g.tuples`' row, so a
- * program's literal rows and the host's rows are one type.
+ * `g.CallerRow<typeof Product>`: one row its caller writes to a relation, as the host holds it on the wire (matching
+ * generated `.schema.g.d.ts` and `packages/run`): the host wire value of each attribute the caller writes (every
+ * attribute but those the database writes).
  */
 export type CallerRow<R> =
 	R extends Relation<string, infer H, Writable>
