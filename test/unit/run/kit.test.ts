@@ -128,7 +128,7 @@ export const aRelationInputRefusesItsFirstRepeatedRowAndEncodesDistinctRows = pr
 					return true
 				})
 				const encoded = kit.encode(4096, (k) =>
-					k.columns(rows, ["xs"], 1, (row, kk, p) => [kk.textNfc(row, 64, p)])
+					k.rows(rows, ["xs"], (row, kk, p) => [kk.textNfc(row, 64, p)])
 				)
 				const copied = kit.copy(
 					[rows, rows],
@@ -423,13 +423,20 @@ export const aReadBacksArraysInTheCallsRowReadBackAsItsRows = property.explore(b
 		Effect.sync(() => {
 			const column = (k: 0 | 1) => wire.arrayLiteral(Arr.map(rows, (row) => row[k]))
 			const answered = kit.back([["42", column(0), column(1)]], 1, 2)
-			assert.deepEqual(answered, Arr.map(rows, (row) => [row[0], row[1]]), "the read-back's rows")
+			assert.deepEqual(
+				answered,
+				Arr.map(rows, (row) => [row[0], row[1]]),
+				"the read-back's rows"
+			)
 			c.note(rows.length === 0 ? "no row" : "some rows")
 			if (Arr.some(rows, (row) => Arr.some(row, (t) => /["{},\\]/.test(t)))) {
 				c.note("a quote, a comma or a brace")
 			}
 		}),
-	oracle: { kind: "second-implementation", name: "the array literal writer against kit.back's reader" },
+	oracle: {
+		kind: "second-implementation",
+		name: "the array literal writer against kit.back's reader"
+	},
 	kept: [],
 	kills: []
 })
