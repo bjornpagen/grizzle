@@ -366,7 +366,7 @@ data CatalogFn
   | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnPgCurrentSnapshot | FnPgSnapshotXmax | FnNow | FnRight
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
-  | FnTimestamptzSend | FnCurrentDatabase | FnHasDatabasePrivilege | FnJsonbExtractPathText
+  | FnTimestamptzSend | FnCurrentDatabase | FnHasDatabasePrivilege | FnJsonbExtractPathText | FnToJsonb
   | FnRecordImageNe | FnNumNulls | FnReverse | FnStringToArray | FnRegexpReplace | FnInt8Xor | FnDatePart | FnTimezone
   | FnRegexpCount | FnInt4And
 
@@ -443,6 +443,7 @@ catalogFnName FnTimestamptzSend = "timestamptz_send"
 catalogFnName FnCurrentDatabase = "current_database"
 catalogFnName FnHasDatabasePrivilege = "has_database_privilege"
 catalogFnName FnJsonbExtractPathText = "jsonb_extract_path_text"
+catalogFnName FnToJsonb = "to_jsonb"
 catalogFnName FnRecordImageNe = "record_image_ne"
 catalogFnName FnNumNulls = "num_nulls"
 catalogFnName FnReverse = "reverse"

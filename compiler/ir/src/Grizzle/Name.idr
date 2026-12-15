@@ -549,7 +549,7 @@ data FixedObj
   | VerdictMode | VerdictStatement | VerdictVerdict | VerdictNotes
   -- the printers' own PL/pgSQL locals and their statements' aliases and columns, `__` led so no author's name is one
   | LocalKeys | LocalTwice | LocalDiscard | LocalConstraint | LocalLock | LocalC | LocalV | LocalK | LocalL | LocalE
-  | LocalId | LocalX | LocalD | LocalA | LocalR | LocalN | LocalP | LocalT
+  | LocalId | LocalX | LocalD | LocalA | LocalR | LocalN | LocalP | LocalT | LocalRows
   -- the psql surface's large-object guard (Ddl.Reader), in its reader schema, and the constraint its refusal is raised under
   | LargeObjectGuardFn | LargeObjectConstraint
   -- a nested read's child statement's leading column: the 1-based ordinal of the parent row each child row belongs to
@@ -626,6 +626,7 @@ fixedText LocalR = "__r"
 fixedText LocalN = "__ns"
 fixedText LocalP = "__p"
 fixedText LocalT = "__t"
+fixedText LocalRows = "__rows"
 fixedText LargeObjectGuardFn = "no_large_object"
 fixedText LargeObjectConstraint = "grizzle__large_object"
 fixedText NestOrdinal = "__ordinal"
@@ -649,7 +650,7 @@ allFixed =
   , LoginColumn, GuardConstraint
   , LocalKeys, LocalTwice, LocalDiscard, LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId
   , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal, GateFn, GateConstraint, CallGateView
-  , LoadDocument, LoadOrdinal, LoadSettled ]
+  , LoadDocument, LoadOrdinal, LoadSettled, LocalRows ]
   ++ map FixedHelper allHelpers
 
 -- Whether no fixed name is `tag`, or begins with `tag` and `__`.
@@ -730,6 +731,7 @@ fixedTag CallGateView = 82
 fixedTag LoadDocument = 83
 fixedTag LoadOrdinal = 84
 fixedTag LoadSettled = 85
+fixedTag LocalRows = 86
 
 export
 Eq FixedObj where
@@ -1308,6 +1310,7 @@ fixedSpace LocalR = LocalSpace
 fixedSpace LocalN = LocalSpace
 fixedSpace LocalP = LocalSpace
 fixedSpace LocalT = LocalSpace
+fixedSpace LocalRows = LocalSpace
 fixedSpace NestOrdinal = LocalSpace
 fixedSpace VerdictMode = InternalColumnSpace
 fixedSpace VerdictStatement = InternalColumnSpace
@@ -1585,6 +1588,7 @@ fixedLead LocalR = ByFixed LocalR Refl
 fixedLead LocalN = ByFixed LocalN Refl
 fixedLead LocalP = ByFixed LocalP Refl
 fixedLead LocalT = ByFixed LocalT Refl
+fixedLead LocalRows = ByFixed LocalRows Refl
 fixedLead NestOrdinal = ByFixed NestOrdinal Refl
 fixedLead VerdictMode = ByFixed VerdictMode Refl
 fixedLead VerdictStatement = ByFixed VerdictStatement Refl

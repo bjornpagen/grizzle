@@ -306,6 +306,43 @@ data FnCheck : (0 ev : Evidence) -> (ar : Nat) -> Type where
   RunCheck : CheckSpec ev ar -> FnCheck ev ar
   JudgeCheck : (state : CheckState) -> (constraint : SqlIdent) -> (call : SqlExpr ar NotNull) -> FnCheck ev ar
 
+||| A domain law a sent value can break: the domain's schema, data type and CHECK (as PostgreSQL names the failure of a
+||| cast to it), and the law's predicate over the guard's subject (`__e.__v` for each element of a relation parameter's
+||| column, the scalar parameter itself), which holds of every value the cast admits.
+public export
+record DomainLaw where
+  constructor MkDomainLaw
+  schema : SqlIdent
+  datatype : SqlIdent
+  constraint : SqlIdent
+  holds : SqlExpr 0 NotNull
+
+||| What a domain guard judges: a scalar parameter's one value, or each value of a relation parameter's column.
+public export
+data DomainSubject = OneValue | EachValue
+
+||| Where a sent value is written: a relation's attribute a change assigns from it, or nowhere (an argument a guard or
+||| a term compares).
+public export
+data DomainInto = IntoAttribute QualName AttrName | IntoArgument
+
+||| A sent parameter of a domain type, sent at its base type and judged before any statement: each law of its domain, in
+||| the order PostgreSQL's cast checks them (its base domains' first), refuses the call 23514 under that law (SCHEMA,
+||| DATATYPE, CONSTRAINT) when a value breaks it. Its DETAIL is the witness JSON, every member stated:
+||| `{"into":[...],"param":p}` for a scalar, `{"field":f,"into":[...],"param":p,"rows":[i, ...]}` for a column, with
+||| each breaking value's 0-based index in the caller's array and `into` where the value is written (one per column it
+||| feeds), so the refusal names the values it refuses and where they go (packages/run's DomainRefused). The body reads
+||| the parameter cast to its domain (BodyParam FromArgAs) only after every guard.
+public export
+record DomainGuard where
+  constructor MkDomainGuard
+  value : SqlIdent
+  subject : DomainSubject
+  ||| The witness JSON (Lower.Program's domainsOf prints it): a scalar's whole DETAIL; a column's up to and including
+  ||| `"rows":`, the indices and the closing brace printed after it.
+  witness : PgText
+  laws : List DomainLaw
+
 ||| A body, in the order it runs: its variables, its gates (an array variable starts as its type's empty array; any other is
 ||| assigned before use, by INTO STRICT, a row count or an assignment), the split reads' fills the lock keys may read (as many as
 ||| the plan's lock point: all its split reads, or none, when they run as the first statements after the lock, PlFill),
@@ -320,6 +357,7 @@ record FnBody (0 ev : Evidence) (path : DeclPath) (ar : Nat) where
   gates : List (SqlExpr ar NotNull)
   guards : List RowsGuard
   patterns : List PatternGuard
+  domains : List DomainGuard
   before : List (SplitFill ev ar)
   lock : LockStatement ev path
   statements : List (PlStmt ev ar)
@@ -344,6 +382,9 @@ public export
 data BodyParam : (args : Nat) -> Type where
   FromArg : Fin args -> BodyParam args
   FromLocal : SqlType -> BodyParam args
+  ||| The function's own parameter, sent at its domain's base type and read cast to the domain (`$j::domain`), its values
+  ||| admitted by its DomainGuard first.
+  FromArgAs : Fin args -> SqlType -> BodyParam args
 
 ||| What a function's header states of its answer, derived from its body's result so the two cannot disagree: its OUT
 ||| parameters (a write's one row), or RETURNS TABLE of its columns (a load apply's).
@@ -446,9 +487,9 @@ carryResult c (ReturnsTable cs q adv) = ReturnsTable cs q (carryAdvised c adv)
 ||| as they are, each proof carried.
 export
 carrySpec : (0 c : Carry a b) -> FnSpec a -> FnSpec b
-carrySpec c (MkFnSpec k p n ps fit binds (MkFnBody d g gs pg be (MkLockStatement ks res adv o) ss cs r)) =
+carrySpec c (MkFnSpec k p n ps fit binds (MkFnBody d g gs pg dg be (MkLockStatement ks res adv o) ss cs r)) =
   MkFnSpec k p n ps fit binds
-    (MkFnBody d g gs pg (map (carryFill c) be) (MkLockStatement ks res adv (c.locks o)) (carryStmts c ss) (map (carryFnCheck c) cs)
+    (MkFnBody d g gs pg dg (map (carryFill c) be) (MkLockStatement ks res adv (c.locks o)) (carryStmts c ss) (map (carryFnCheck c) cs)
        (carryResult c r))
 
 -- Installation functions ------------------------------------------------------------------------------------------

@@ -26,19 +26,19 @@ addB = MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "Shop") "addMorePr
 ||| A lock statement of a write's own path is its function body's.
 ownLock : {cat : Catalogue} -> (rp : RobustPlan cat) -> LockStatement (installationEvidence rp) addA
        -> FnBody (installationEvidence rp) addA 0
-ownLock rp l = MkFnBody [] [] [] [] [] l [] [] (ReturnsOut [])
+ownLock rp l = MkFnBody [] [] [] [] [] [] l [] [] (ReturnsOut [])
 
 failing "Mismatch between: addA and addB"
   ||| Another write's lock statement in this write's function: refused by the type checker.
   swapped : {cat : Catalogue} -> (rp : RobustPlan cat) -> LockStatement (installationEvidence rp) addA
          -> FnBody (installationEvidence rp) addB 0
-  swapped rp l = MkFnBody [] [] [] [] [] l [] [] (ReturnsOut [])
+  swapped rp l = MkFnBody [] [] [] [] [] [] l [] [] (ReturnsOut [])
 
 failing "Mismatch"
   ||| A lock statement of another robust plan's (another catalogue's) proof: refused too.
   otherPlan : {cat : Catalogue} -> (rp, rq : RobustPlan cat) -> LockStatement (installationEvidence rq) addA
            -> FnBody (installationEvidence rp) addA 0
-  otherPlan rp rq l = MkFnBody [] [] [] [] [] l [] [] (ReturnsOut [])
+  otherPlan rp rq l = MkFnBody [] [] [] [] [] [] l [] [] (ReturnsOut [])
 
 -- A lock key is its group key's slot types and a term at each (Analysis.Catalogue's GroupKey over KeyTuple), so a key of
 -- another arity than its slots (whose unframed fixed-width parts would hash into another lock id) is unwritable.

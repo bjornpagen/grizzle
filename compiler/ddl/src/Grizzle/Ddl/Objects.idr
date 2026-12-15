@@ -327,6 +327,7 @@ resolve _ _ _ p t facts = resolveBase p t facts
 
 -- Domains -------------------------------------------------------------------------------------------------------------
 
+export
 domainOf : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> Decl (envOf s) KRefinement -> Outcome DomainObj
 domainOf s render d =
   let p = declAt (envOf s) d

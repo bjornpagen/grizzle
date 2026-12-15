@@ -826,6 +826,7 @@ unimplementedDoc GroupingTermBeyondColumn = "a grouping term other than a column
 unimplementedDoc AggregateTermBeyondColumn = "an aggregate of a term other than a column of its input"
 unimplementedDoc AggregationOverSplitSemijoin = "an aggregation over a split semijoin's arms"
 unimplementedDoc AggregationOverNoRelation = "an aggregation over a rule reading no relation"
+unimplementedDoc (DomainValueFlow p) = "tracing where the domain-typed parameter " <+> Quote (QName (userNameText p)) <+> " is written through a computed term or an input of a grouping, a recursion or a function's rows (its domain refusal could not name the columns)"
 unimplementedDoc UnionOrderKeyPastOutput = "a union order key past its output columns"
 unimplementedDoc UnionOrderKeyNotOutput = "a union order key other than an output column"
 unimplementedDoc TypeWireUnlowered = "this type's wire"

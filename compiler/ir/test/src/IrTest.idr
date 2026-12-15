@@ -384,7 +384,7 @@ observes f = case fnCongruence f of
 guardedBody : String
 guardedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
-    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
+    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
       (ReturnsOut [])))
 
 guardChecks : List (String, Bool)
@@ -401,7 +401,7 @@ patternedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "filter")) 0)
     (MkFnBody [] [] [] [ MkPatternGuard (spell (ParamName 0)) OneSource (MkMatchMode True False) (pgText "pattern like")
                        , MkPatternGuard (spell (ParamName 1)) EachSource (MkMatchMode False True) (pgText "pattern clauses.title") ]
-      [] (MkLockStatement [] 3 noAdvice ()) [] [] (ReturnsOut [])))
+      [] [] (MkLockStatement [] 3 noAdvice ()) [] [] (ReturnsOut [])))
 
 patternChecks : List (String, Bool)
 patternChecks =
@@ -418,7 +418,7 @@ patternChecks =
 lockedBody : String
 lockedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "load")) 0)
-    (MkFnBody [] [] [] [] [] (MkLockStatement [MkLockKey 0 LockExclusive keys] 3 noAdvice ()) [] [] (ReturnsOut [])))
+    (MkFnBody [] [] [] [] [] [] (MkLockStatement [MkLockKey 0 LockExclusive keys] 3 noAdvice ()) [] [] (ReturnsOut [])))
   where
     keys : SelectStmt 0
     keys = MkSelectStmt []

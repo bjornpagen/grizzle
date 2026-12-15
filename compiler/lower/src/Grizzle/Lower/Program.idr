@@ -892,10 +892,301 @@ patternsOf = concatMap one
       _ => []
     one _ = []
 
-||| A write function's parameters: each sent parameter, in `$k` order, `p_k` of its type.
-fnParamsOf : RosterSpell r -> SqlNames -> (ps : List (Fin n, SentParam r)) -> Vect (length ps) FnParam
-fnParamsOf _ _ [] = []
-fnParamsOf n ns ((k, c) :: rest) = MkFnParam (paramIdent k) (stmtParamType n ns c) :: fnParamsOf n ns rest
+||| A sent parameter at the type its caller sends: a scalar's or a relation parameter's field's type through `base`.
+sentAtBase : (ScalarTy r -> ScalarTy r) -> SentParam r -> SentParam r
+sentAtBase b (ScalarArg n t ** SentScalar) = (ScalarArg n (b t) ** SentScalar)
+sentAtBase b (RowsField n a ** SentField) = (RowsField n ({ attributeTy := b a.attributeTy } a) ** SentField)
+sentAtBase _ other = other
+
+||| A write function's parameters: each sent parameter, in `$k` order, `p_k` of its type as its caller sends it (`base`:
+||| a refinement's at its base, judged by its DomainGuard and read cast to its domain).
+fnParamsOf : (base : ScalarTy r -> ScalarTy r) -> RosterSpell r -> SqlNames -> (ps : List (Fin n, SentParam r)) -> Vect (length ps) FnParam
+fnParamsOf _ _ _ [] = []
+fnParamsOf b n ns ((k, c) :: rest) = MkFnParam (paramIdent k) (stmtParamType n ns (sentAtBase b c)) :: fnParamsOf b n ns rest
+
+||| Whether a type is a refinement.
+isRefined : ScalarTy r -> Bool
+isRefined (TyRefinement _) = True
+isRefined _ = False
+
+||| Whether a sent parameter is of a refinement: sent at its base, read cast to its domain.
+refinedParam : StmtParam r -> Bool
+refinedParam (ScalarArg _ t) = isRefined t
+refinedParam (RowsField _ a) = isRefined a.attributeTy
+refinedParam _ = False
+
+||| A type as its caller sends it: a refinement's base, through every refinement it refines (each a declared one, so
+||| the chain ends within the installation's refinement count).
+sentBase : (e : SchemaEnv) -> ScalarTy (rosterOf e) -> ScalarTy (rosterOf e)
+sentBase e = go (length e.base.refinements)
+  where
+    go : Nat -> ScalarTy (rosterOf e) -> ScalarTy (rosterOf e)
+    go (S f) (TyRefinement s) = go f (refinementSig e (MkDecl s)).baseTy
+    go _ t = t
+
+||| Whether two sent parameters are one site: one scalar parameter, or one relation parameter's one field.
+sameSite : StmtParam r -> StmtParam r -> Bool
+sameSite (ScalarArg a _) (ScalarArg b _) = a == b
+sameSite (RowsField p f) (RowsField q g) = p == q && f.attributeName == g.attributeName
+sameSite _ _ = False
+
+mutual
+  ||| The scalar parameters a term's key reads.
+  keySites : ExprKey r -> List (StmtParam r)
+  keySites (KCol _ _) = []
+  keySites (KParam n t) = [ScalarArg n t]
+  keySites (KClaim _ _ _) = []
+  keySites (KLit _ _) = []
+  keySites KTransactionTime = []
+  keySites (KStamp _ _ ks) = keysSites ks
+  keySites (KApply _ ks) = keysSites ks
+  keySites (KCall _ _ ns) = namedSites ns
+  keySites (KAnd a b cs) = keySites a ++ keySites b ++ keysSites cs
+  keySites (KOr a b cs) = keySites a ++ keySites b ++ keysSites cs
+  keySites (KNot a) = keySites a
+  keySites (KCond a b c) = keySites a ++ keySites b ++ keySites c
+  keySites (KIn a _ _) = keySites a
+  keySites (KSumTag _ a) = keySites a
+  keySites (KSumField a _ _ _) = keySites a
+  keySites (KSumMake _ _ ns) = namedSites ns
+  keySites (KCases a arms) = keySites a ++ armsSites arms
+
+  keysSites : List (ExprKey r) -> List (StmtParam r)
+  keysSites [] = []
+  keysSites (k :: ks) = keySites k ++ keysSites ks
+
+  namedSites : List (NamedKey r) -> List (StmtParam r)
+  namedSites [] = []
+  namedSites (MkNamedKey _ _ k :: ns) = keySites k ++ namedSites ns
+
+  armsSites : List (ArmKey r) -> List (StmtParam r)
+  armsSites [] = []
+  armsSites (MkArmKey _ k :: as) = keySites k ++ armsSites as
+
+||| A column's provenance: the sent values it is plainly (a parameter, a relation parameter's field, read as itself or
+||| equated to it by its region's selection), and those it is computed from.
+record Prov (0 r : Roster) where
+  constructor MkProv
+  plain : List (StmtParam r)
+  computed : List (StmtParam r)
+
+||| Every sent value a column depends on.
+provSites : Prov r -> List (StmtParam r)
+provSites p = p.plain ++ p.computed
+
+noProv : Prov r
+noProv = MkProv [] []
+
+||| A column of the rows a region reads: row `row`'s column `col`, rows the region's atoms (row 0 its last) and then its
+||| correlation rows.
+provAt : List (List (Prov r)) -> (Nat, Nat) -> Prov r
+provAt rows (row, col) = case indexList row rows of
+  Found cs => case indexList col cs of { Found p => p; Missing => noProv }
+  Missing => noProv
+
+||| A term's provenance over the rows it reads: a parameter is itself, a plain column its column's, any other term
+||| computed from every value its key and its columns read.
+exprProv : List (List (Prov r)) -> Expr {r} ctx t -> Prov r
+exprProv _ (EParam nm t) = MkProv [ScalarArg nm t] []
+exprProv rows e = case plainCols e of
+  [c] => provAt rows c
+  _ => MkProv [] (keySites (exprKey e) ++ concatMap (provSites . provAt rows) (exprCols e))
+
+||| Each atom's columns' provenance, row 0 the last atom: a relation parameter's field is itself, a let's rows the
+||| provenance its bound relation gives (`lets`, relation 0 first); a stored or derived relation, a values list and a
+||| parent's rows hold no sent value. A function's or a builtin's rows are not traced (none).
+atomsProv : List (Lookup (List (Prov r))) -> Atoms {r} renv cenv out -> Lookup (List (List (Prov r)))
+atomsProv _ AtomsNil = Found []
+atomsProv lets (AtomsSnoc rest a) = case (atomProv a, atomsProv lets rest) of
+    (Found p, Found ps) => Found (p :: ps)
+    _ => Missing
+  where
+    atomProv : Atom {r} renv cenv h -> Lookup (List (Prov r))
+    atomProv (AtomRows (RowsOfParam pn) hd) = Found (map (\a => MkProv [RowsField pn a] []) hd.attributes)
+    atomProv (AtomRows _ hd) = Found (map (const noProv) hd.attributes)
+    atomProv (AtomRel (MkRelRef _ hd _ _)) = Found (map (const noProv) hd.attributes)
+    atomProv (AtomDerived (MkDerivedRef _ hd _)) = Found (map (const noProv) hd.attributes)
+    atomProv (AtomValues hd _) = Found (map (const noProv) hd.attributes)
+    atomProv (AtomLet _ ix) = case indexList (letPos ix) lets of { Found (Found p) => Found p; _ => Missing }
+    atomProv (AtomCall _ _ _) = Missing
+atomsProv _ (AtomsBuiltin _ _ _) = Missing
+
+||| The rows with each selection equality of a plain column and a plain sent value read into that column's provenance:
+||| a column the selection equates to a parameter holds that parameter's value.
+equated : List (List (Prov r)) -> List (Expr {r} ctx TyBool) -> List (List (Prov r))
+equated rows sel = foldl one rows (concatMap conjuncts sel)
+  where
+    updateAt : {0 a : Type} -> Nat -> (a -> a) -> List a -> List a
+    updateAt _ _ [] = []
+    updateAt Z g (x :: xs) = g x :: xs
+    updateAt (S k) g (x :: xs) = x :: updateAt k g xs
+    addAt : (Nat, Nat) -> List (StmtParam r) -> List (List (Prov r)) -> List (List (Prov r))
+    addAt (row, col) ss = updateAt row (updateAt col (\p => { plain $= (++ ss) } p))
+    sideOf : Expr {r} ctx t -> (List (Nat, Nat), List (StmtParam r))
+    sideOf e = (plainCols e, (exprProv rows e).plain)
+    one : List (List (Prov r)) -> Expr {r} ctx TyBool -> List (List (Prov r))
+    one rs c = case equalityRead c of
+      EqualityOf a b => case (sideOf a, sideOf b) of
+        (([ca], _), (_, sb@(_ :: _))) => addAt ca sb rs
+        ((_, sa@(_ :: _)), ([cb], _)) => addAt cb sa rs
+        _ => rs
+      NotAnEquality => rs
+
+mutual
+  ||| Each output column's provenance, under the provenance of the relations it reads (`lets`, relation 0 first) and of
+  ||| its correlation rows (`outer`), or none for a form not traced yet (a grouping, a recursion, a
+  ||| function's rows).
+  relProv : List (Lookup (List (Prov r))) -> List (List (Prov r)) -> Rel {r} renv cenv h -> Lookup (List (Prov r))
+  relProv lets outer (Join _ atoms sel p _ _) = case atomsProv lets atoms of
+    Found rows => let rs = equated (rows ++ outer) sel in Found (projProv rs p)
+    Missing => Missing
+  relProv lets outer (OrderLimit i _ _) = relProv lets outer i
+  relProv lets outer (FacetUnion a b rest _) = case (relProv lets outer a, relProv lets outer b, armsProv lets outer rest) of
+    (Found x, Found y, Found xs) => Found (foldl (zipWith (\p, q => MkProv (p.plain ++ q.plain) (p.computed ++ q.computed))) x (y :: xs))
+    _ => Missing
+  relProv lets outer (Let bound body _) = relProv (relProv lets outer bound :: lets) outer body
+  relProv lets outer (DJoin _ left _ SemiOut _) = relProv lets outer left
+  relProv lets outer (DJoin _ left _ AntiOut _) = relProv lets outer left
+  relProv lets outer (DJoin _ left right (InnerOut _ p) _) = case relProv lets outer left of
+    Found l => case relProv lets (l :: outer) right of
+      Found rh => Found (projProv (rh :: l :: outer) p)
+      Missing => Missing
+    Missing => Missing
+  relProv lets outer (DJoin _ left _ (MarkOut _ p) _) = case relProv lets outer left of
+    Found l => Found (projProv ([noProv] :: l :: outer) p)
+    Missing => Missing
+  relProv _ _ _ = Missing
+
+  armsProv : List (Lookup (List (Prov r))) -> List (List (Prov r)) -> List (Rel {r} renv cenv h) -> Lookup (List (List (Prov r)))
+  armsProv _ _ [] = Found []
+  armsProv lets outer (x :: xs) = case (relProv lets outer x, armsProv lets outer xs) of
+    (Found p, Found ps) => Found (p :: ps)
+    _ => Missing
+
+  projProv : List (List (Prov r)) -> Proj {r} ctx fs -> List (Prov r)
+  projProv _ ProjNil = []
+  projProv rows (ProjCons e rest) = exprProv rows e :: projProv rows rest
+
+||| An assigned term as the lineage reads it: a plain parameter, a plain input column, or another term, beside every
+||| parameter and input column it reads.
+data AssignedTerm : (0 r : Roster) -> Type where
+  PlainParam : StmtParam r -> AssignedTerm r
+  PlainColumn : Nat -> AssignedTerm r
+  Computed : List (StmtParam r) -> List Nat -> AssignedTerm r
+
+assignedTerm : Expr {r} ctx t -> AssignedTerm r
+assignedTerm (EParam n t) = PlainParam (ScalarArg n t)
+assignedTerm e = case plainCols e of
+  [(0, j)] => PlainColumn j
+  _ => Computed (keySites (exprKey e)) (map snd (exprCols e))
+
+||| Each target attribute an assignment writes from a term, beside the term as the lineage reads it.
+assignedTerms : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List (AttrName, AssignedTerm r)
+assignedTerms [] AssignNil = []
+assignedTerms (f :: fs) (AssignFrom e rest) = (f.attributeName, assignedTerm e) :: assignedTerms fs rest
+assignedTerms (f :: fs) (AssignChecked e rest) = (f.attributeName, assignedTerm e) :: assignedTerms fs rest
+assignedTerms (_ :: fs) (AssignFilled rest) = assignedTerms fs rest
+assignedTerms (_ :: fs) (AssignStamped _ rest) = assignedTerms fs rest
+assignedTerms (_ :: fs) (AssignNow _ rest) = assignedTerms fs rest
+assignedTerms (_ :: fs) (AssignKept rest) = assignedTerms fs rest
+
+||| The provenance of each of a program's lets, the latest first (its changes' relation environment): each let's body
+||| traced under the lets before it; a let of a form not traced yet is none, refusing only a change that writes a guarded
+||| value through it.
+letsProv : Lets r ls -> List (Lookup (List (Prov r)))
+letsProv NoLets = []
+letsProv (LetThen rest _ _ _ body) = let before = letsProv rest in relProv before [] body :: before
+
+||| Where a change writes sent values, totally: each target attribute it assigns plainly from a sent value (a plain
+||| parameter, or an input column whose provenance is that value, read plainly through the input's regions, lets and
+||| unions or equated to it by a selection), beside that value. A guarded value the change writes any other way (through
+||| a computed term, or through an input of a grouping, a recursion or a function's rows) is a flow not traced, named (Left), never stated as
+||| written nowhere.
+changeSites : (guarded : List (StmtParam r)) -> (lets : List (Lookup (List (Prov r)))) -> Change r ls -> Either (StmtParam r) (List (StmtParam r, DomainInto))
+changeSites gs lets (MkChange _ th t _ input _ asg) = case relProv lets [] input of
+    Found heads => map concat (traverse (\(a, e) => one heads a e) (assignedTerms (attributes th) asg))
+    Missing => case gs of { [] => Right []; (s :: _) => Left s }
+  where
+    untraced : List (StmtParam r) -> Either (StmtParam r) (List (StmtParam r, DomainInto))
+    untraced reads = case filter (\s => any (sameSite s) gs) reads of
+      [] => Right []
+      (s :: _) => Left s
+    headAt : List (Prov r) -> Nat -> Prov r
+    headAt hs j = case indexList j hs of { Found p => p; Missing => noProv }
+    one : List (Prov r) -> AttrName -> AssignedTerm r -> Either (StmtParam r) (List (StmtParam r, DomainInto))
+    one _ a (PlainParam s) = Right [(s, IntoAttribute (relRefName t) a)]
+    one hs a (PlainColumn j) =
+      let p = headAt hs j in
+      map (const (map (\s => (s, IntoAttribute (relRefName t) a)) p.plain)) (untraced p.computed)
+    one hs _ (Computed ps cols) = untraced (ps ++ concatMap (provSites . headAt hs) cols)
+
+||| Where a guarded value is written, as its witness JSON states it (packages/run's Into).
+intoJson : DomainInto -> Json
+intoJson (IntoAttribute q a) =
+  JObject [ ("attribute", JString (attrNameText a))
+          , ("relation", JObject [("name", JString q.name), ("schema", JString (schemaText q.schema))])
+          , ("tag", JString "Attribute") ]
+intoJson IntoArgument = JObject [("tag", JString "Argument")]
+
+||| Where a site's values are written: every attribute a change writes from it, or none, an argument.
+intoOf : List (StmtParam r, DomainInto) -> StmtParam r -> List1 DomainInto
+intoOf sites s = case map snd (filter (\(s', _) => sameSite s' s) sites) of
+  [] => IntoArgument ::: []
+  (i :: is) => i ::: is
+
+||| A guard's witness JSON (PlPgSql DomainGuard), every member stated in Json's canonical order: a scalar's
+||| `{"into":[...],"param":p}`; a column's `{"field":f,"into":[...],"param":p,"rows":` up to its indices.
+witnessOf : List (StmtParam r, DomainInto) -> StmtParam r -> Outcome PgText
+witnessOf sites s =
+  let into = JArray (map intoJson (forget (intoOf sites s)))
+      text = case s of
+        RowsField p a => pack (reverse (drop 1 (reverse (unpack (printJson (JObject [("field", JString (attrNameText a.attributeName)), ("into", into), ("param", JString p)])))))) ++ ",\"rows\":"
+        ScalarArg p _ => printJson (JObject [("into", into), ("param", JString p)])
+        _ => printJson (JObject [("into", into)]) in
+  case textLit text of
+    IsTextLit (LitText t) => Done t
+    _ => ice (Unadmitted (AdmittedNul WholeInstallation))
+
+||| A write's domain guards (PlPgSql DomainGuard): each sent parameter of a refinement type, a scalar's one value or a
+||| relation parameter's column's every value, judged by every law of its refinement and the refinements it refines,
+||| innermost first (the order PostgreSQL's cast checks them), before any statement, each with every column the
+||| write's changes write its values into (changeSites, total: a flow not traced yet refuses the write, at `at`).
+domainsOf : (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> CatalogRender (rosterOf (envOf cs)) -> JsonPath -> Lets (rosterOf (envOf cs)) ls -> List (Change (rosterOf (envOf cs)) ls)
+         -> List (Fin n, SentParam (rosterOf (envOf cs))) -> Outcome (List DomainGuard)
+domainsOf cs cr at lets changes ps = case traverse (changeSites (concatMap siteOf ps) (letsProv lets)) changes of
+    Left s => refuseFlow s
+    Right ss => mapOutcome concat (traverseO (one (concat ss)) ps)
+  where
+    siteOf : (Fin n, SentParam (rosterOf (envOf cs))) -> List (StmtParam (rosterOf (envOf cs)))
+    siteOf (_, (p ** _)) = if refinedParam p then [p] else []
+    refuseFlow : StmtParam (rosterOf (envOf cs)) -> Outcome (List DomainGuard)
+    refuseFlow (ScalarArg p _) = case userName p of
+      IsUserName u => Grizzle.Lower.Program.notYet at (DomainValueFlow u)
+      NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectNode at)))
+    refuseFlow (RowsField p _) = case userName p of
+      IsUserName u => Grizzle.Lower.Program.notYet at (DomainValueFlow u)
+      NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectNode at)))
+    refuseFlow _ = ice (Unadmitted (AdmittedName (SubjectNode at)))
+    chain : Nat -> ScalarTy (rosterOf (envOf cs)) -> List (Decl (envOf cs) KRefinement)
+    chain (S f) (TyRefinement s) = chain f (refinementSig (envOf cs) (MkDecl s)).baseTy ++ [MkDecl s]
+    chain _ _ = []
+    lawsOf : SqlExpr 0 NotNull -> ScalarTy (rosterOf (envOf cs)) -> Outcome (List DomainLaw)
+    lawsOf subject t =
+      mapOutcome concat (traverseO (\d => mapOutcome (\o => map (\c => MkDomainLaw o.name.schema o.name.name c.name (checkExpr subject c.pred)) o.checks)
+                                             (domainOf cs cr d))
+                                   (chain (length (envOf cs).base.refinements) t))
+    guarded : List (StmtParam (rosterOf (envOf cs)), DomainInto) -> SqlIdent -> DomainSubject -> StmtParam (rosterOf (envOf cs))
+           -> List DomainLaw -> Outcome (List DomainGuard)
+    guarded _ _ _ _ [] = Done []
+    guarded sites v s site ls = mapOutcome (\w => [MkDomainGuard v s w ls]) (witnessOf sites site)
+    one : List (StmtParam (rosterOf (envOf cs)), DomainInto) -> (Fin n, SentParam (rosterOf (envOf cs))) -> Outcome (List DomainGuard)
+    one sites (k, (p@(ScalarArg _ t) ** SentScalar)) =
+      if isRefined t then andThen (lawsOf (EVar (paramIdent k)) t) (guarded sites (paramIdent k) OneValue p) else Done []
+    one sites (k, (p@(RowsField _ a) ** SentField)) =
+      if isRefined a.attributeTy
+        then andThen (lawsOf (ECol (spell (Fixed LocalE)) (spell (Fixed LocalV))) a.attributeTy) (guarded sites (paramIdent k) EachValue p)
+        else Done []
+    one _ _ = Done []
 
 ||| Each statement parameter of a write's body as its function binds it: a sent one its function parameter (its place
 ||| among them), a split read's column its local, of the column's array type.
@@ -908,8 +1199,8 @@ bindsOf n ns ps sent = traverseVect one (indexedV ps)
     one : (Fin (length ps), StmtParam r) -> Outcome (BodyParam (length sent))
     one (k, p) = case sentOrFilled p of
       Left f => Done (FromLocal (TyArray (sqlTypeOf n ns (filledColumn f).attributeTy)))
-      Right _ => case rankOf k sent of
-        Found j => Done (FromArg j)
+      Right c => case rankOf k sent of
+        Found j => Done (if refinedParam p then FromArgAs j (stmtParamType n ns (p ** c)) else FromArg j)
         Missing => ice (Missed (LookupMember MParameter WholeInstallation))
     traverseVect : (a -> Outcome b) -> Vect m a -> Outcome (Vect m b)
     traverseVect _ [] = Done []
@@ -1218,6 +1509,7 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
     param : (Fin ar, BodyParam args) -> FnParam
     param (k, FromArg i) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) (index i fps).type
     param (k, FromLocal ty) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) ty
+    param (k, FromArgAs _ ty) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) ty
     readsOf : PlannedProbe {r} p ar -> List QualName
     readsOf pr = nub (concatMap (\o => case o.owner of { OwnRelation q _ => [q]; _ => [] }) pr.probe.occurrences)
     locksOf : PlannedProbe {r} p ar -> List QualName
@@ -1306,9 +1598,10 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (case footprintOf rp (writeProgramIx w) of
                      Right fp => callFootprintOf path members fp
                      Left _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
-          andThen (judgesOf root advice ir.at writers binds (fnParamsOf env.speller ns sent) probes) (\judged =>
+          andThen (judgesOf root advice ir.at writers binds (fnParamsOf (sentBase (envOf cs)) env.speller ns sent) probes) (\judged =>
           let checks = map RunCheck runChecks ++ map fst judged in
-          andThen (traverseO (perRole members rps (fnParamsOf env.speller ns sent) binds gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
+          andThen (domainsOf cs cr ir.at (writeIR w).lets (concatMap stratumChanges (writeIR w).strata) sent) (\domains =>
+          andThen (traverseO (perRole members rps (fnParamsOf (sentBase (envOf cs)) env.speller ns sent) binds gates domains before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
             case ir.mode of
               CallMode =>
                 mapOutcome (\roles =>
@@ -1316,7 +1609,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                      (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
                      (WriteCase refusals backs footprint) roles Ungated, map (.object) calls, concatMap snd judged))
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
-              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls)))))))))))))))))))
+              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls))))))))))))))))))))
   where
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
@@ -1423,13 +1716,13 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 
     perRole : {args : Nat} -> (members : List InputMember) -> List (RootParam (length members) WholeInput)
            -> Vect args FnParam -> Vect (length (writeParams w)) (BodyParam args)
-           -> List (SqlExpr (length (writeParams w)) NotNull) -> List (SplitFill (installationEvidence rp) (length (writeParams w)))
+           -> List (SqlExpr (length (writeParams w)) NotNull) -> List DomainGuard -> List (SplitFill (installationEvidence rp) (length (writeParams w)))
            -> List (PlStmt (installationEvidence rp) (length (writeParams w)))
            -> List (FnCheck (installationEvidence rp) (length (writeParams w)))
            -> List (BackOut (installationEvidence rp) (length (writeParams w)))
            -> LockStatement (installationEvidence rp) (writeRef w).path
            -> WriteProof v (writeRef w) -> Outcome (RoleWrite (installationEvidence rp) (length members))
-    perRole members rps fps binds gates before body checks outs lock wp =
+    perRole members rps fps binds gates domains before body checks outs lock wp =
       let principal = writePrincipal wp in
       case rolesOf rs principal of
         Missing => ice (Missed (LookupMember MPrincipal (SubjectDecl principal)))
@@ -1437,7 +1730,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           case decEq (args <= 100) True of
             No _ => notYet (writeIR w).at WriteOverParameterLimit
             Yes fits =>
-              let fbody = MkFnBody [] gates (guardsOf (sentOf (writeParams w))) (patternsOf (sentOf (writeParams w))) before lock body checks (ReturnsOut outs)
+              let fbody = MkFnBody [] gates (guardsOf (sentOf (writeParams w))) (patternsOf (sentOf (writeParams w))) domains before lock body checks (ReturnsOut outs)
                   content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
                               ++ identText (roleIdent writerRole) ++ "\n"
                               ++ joinBy "," (toList (map (\p => printType p.type) fps)) ++ "\n"

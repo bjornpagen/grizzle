@@ -936,6 +936,10 @@ data Unimplemented : Type where
   FoldRunningPairAppended : Unimplemented
   ||| A sequence drawing its positions on a member its program appends.
   SequenceDrawingPositions : Unimplemented
+  ||| A domain-typed parameter whose values a change writes through a computed term, or through an input of a grouping, a
+  ||| recursion or a function's rows: where its refused values go is not traced yet, so no refusal could
+  ||| name it truly.
+  DomainValueFlow : (param : UserName) -> Unimplemented
   ||| A put into a sequence's members.
   PutIntoSequenceMembers : Unimplemented
   ||| A removal of a sequence's member (its positions would leave a gap).

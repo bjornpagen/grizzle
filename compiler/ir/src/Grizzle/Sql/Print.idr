@@ -37,7 +37,7 @@ public export
 data Kw
   = KAccess | KAll | KAnd | KAny | KArray | KArrayNdims | KAs | KBegin | KBetween | KBigint | KBinary | KBy | KCase
   | KCast | KCommitted | KCommit | KConflict | KConstraint | KConstraintName | KCopy | KCoalesce | KCosts | KCount
-  | KCross | KCurrentSetting | KDeallocate | KDeclare | KDelete | KDesc | KDetail | KDiagnostics | KDistinct | KDo | KElse | KElsif
+  | KCross | KCurrentSetting | KDeallocate | KDeclare | KDelete | KDesc | KDatatype | KDetail | KDiagnostics | KDistinct | KDo | KElse | KElsif
   | KEnd | KErrcode | KException | KExclusive | KExcluded | KExecute | KExists | KExplain | KFalse | KFilter | KFor
   | KFormat | KFound | KFrom | KGet | KGreatest | KGroup | KHaving | KIf | KIn | KInsert | KInto | KIs | KIsolation
   | KJoin | KJson | KKey | KLateral | KLeast | KLevel | KLimit | KLocal | KLock | KLoop | KMaterialized | KMessage
@@ -183,6 +183,7 @@ kwText KDeallocate = "DEALLOCATE"
 kwText KDeclare = "DECLARE"
 kwText KDelete = "DELETE"
 kwText KDesc = "DESC"
+kwText KDatatype = "DATATYPE"
 kwText KDetail = "DETAIL"
 kwText KDiagnostics = "DIAGNOSTICS"
 kwText KDistinct = "DISTINCT"
@@ -1872,6 +1873,42 @@ patternLines (MkPatternGuard v EachSource m c) =
     ++ deeper (patternCheck m c (local LocalX))
     ++ line (kws [KEnd, KLoop] <+> semi)
 
+-- A domain law's refusal: 23514 under the law's schema, data type and constraint (as a cast to the domain would raise
+-- it), its DETAIL the witness JSON `detail` prints.
+raiseLaw : DomainLaw -> Sql -> List Line
+raiseLaw l detail =
+  line (raise [ assign (kw KErrcode) (plain (PlainState SqlCheckViolation)), assign (kw KSchema) (esc (EscIdent l.schema))
+              , assign (kw KDatatype) (esc (EscIdent l.datatype)), assign (kw KConstraint) (esc (EscIdent l.constraint))
+              , assign (kw KMessage) (esc (EscIdent l.constraint)), assign (kw KDetail) detail ])
+
+-- A domain guard's lines, each law in order: a scalar's value refused when the law does not hold of it, its DETAIL the
+-- guard's witness; a column's values gathered by their 0-based index where the law does not hold
+-- (`__rows := ARRAY(SELECT __e.__id - 1 FROM unnest(p) WITH ORDINALITY AS __e(__v, __id) WHERE NOT holds ORDER BY
+-- __e.__id)`), refused when any is, its DETAIL the witness's opening, `to_jsonb(__rows)` and `}`.
+domainLines : DomainGuard -> List Line
+domainLines (MkDomainGuard v OneValue w ls) = concatMap one ls
+  where
+    one : DomainLaw -> List Line
+    one l = line (kw KIf <~> kw KNot <~> parens (exprOf l.holds) <~> kw KThen)
+              ++ deeper (raiseLaw l (esc (EscText w)))
+              ++ endIf
+domainLines (MkDomainGuard v EachValue w ls) = concatMap one ls
+  where
+    one : DomainLaw -> List Line
+    one l =
+      line (local LocalRows <~> pu PAssign <~> kw KArray <+> parens (kw KSelect <~> localDot LocalE LocalId <~> op OpSub <~> nat 1
+              <~> kw KFrom <~> pgCatalog KUnnest <+> parens (ident v) <~> kws [KWith, KOrdinality, KAs] <~> local LocalE
+              <+> parens (commaSep [local LocalV, local LocalId]) <~> kw KWhere <~> kw KNot <~> parens (exprOf l.holds)
+              <~> kws [KOrder, KBy] <~> localDot LocalE LocalId) <+> semi)
+        ++ line (kw KIf <~> cardinality (local LocalRows) <~> op OpGt <~> nat 0 <~> kw KThen)
+        ++ deeper (raiseLaw l (esc (EscText w) <~> op OpConcat
+                     <~> castTo (catalogFn FnToJsonb <+> parens (local LocalRows)) (TyBuiltin TText)
+                     <~> op OpConcat <~> esc (EscText (pgText "}"))))
+        ++ endIf
+
+eachValue : DomainGuard -> Bool
+eachValue g = case g.subject of { EachValue => True; OneValue => False }
+
 -- Each gate: unless it holds, the call is refused GZ004 (gate_refused), before any statement and the lock. A gate is
 -- NOT NULL (its claims' accessors raise on a claim missing), so NOT of it is never NULL.
 gateLines : (pr : Fin ar -> (Sql, SqlPrec)) -> List (SqlExpr ar NotNull) -> List Line
@@ -1888,6 +1925,7 @@ gateLines pr = concatMap one
 bodyParam : Vect ar (BodyParam args) -> Fin ar -> (Sql, SqlPrec)
 bodyParam bs k = case index k bs of
   FromArg j => (dollar j, PAtom)
+  FromArgAs j t => (castTo (dollar j) t, PAtom)
   FromLocal _ => (paramVar k, PAtom)
 
 -- Each split read's local, declared as its array type's empty array.
@@ -1898,18 +1936,20 @@ localDecls = go id
     go _ [] = []
     go at (FromLocal t :: bs) = line (paramVar (at FZ) <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi) ++ go (at . FS) bs
     go at (FromArg _ :: bs) = go (at . FS) bs
+    go at (FromArgAs _ _ :: bs) = go (at . FS) bs
 
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,
 ||| then the program's gates (GZ004), then the split reads' fills it runs before the lock statement, the lock statement, the statements, each under its own advice, the set-wise checks, and the result.
 export
 fnBodySql : Vect ar (BodyParam args) -> FnBody ev dp ar -> Sql
-fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
+fnBodySql binds (MkFnBody ds gates gs pgs dgs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
       ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) else [])
       ++ (if anyStmt isNative ss then line (local LocalConstraint <~> builtin TText <+> semi) else [])
       ++ (if any eachSource pgs then line (local LocalX <~> builtin TText <+> semi) else [])
+      ++ (if any eachValue dgs then line (local LocalRows <~> sqlType (TyArray (TyBuiltin TInt8)) <+> semi) else [])
       ++ (if anyStmt isKeyed ss then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
       ++ concatMap declLines ds ++ localDecls binds)
     <+> kw KBegin <+> nl
@@ -1924,6 +1964,7 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
       ++ gateLines pr gates
       ++ concatMap guardLines gs
       ++ concatMap patternLines pgs
+      ++ concatMap domainLines dgs
       ++ concatMap (fillLines pr) rs
       ++ lockLines lk
       ++ stmtsLines pr ss

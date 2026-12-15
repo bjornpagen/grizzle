@@ -286,7 +286,7 @@ applyBody gates lock p write args =
   andThen (noRelation (BodySelect passes)) $ \passesAdvice =>
   andThen (resultQuery p.witnesses) $ \out =>
   mapOutcome (\outAdvice =>
-    MkFnBody decls gates [] [] [] lock
+    MkFnBody decls gates [] [] [] [] lock
       ([PlAssign passV (int 1), into p.prepass (rDocs ::: [rLaws, rDetails])]
        ++ recorded rDocs rLaws rDetails
        ++ drops p
