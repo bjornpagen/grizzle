@@ -56,11 +56,15 @@ target root rel user key title projection =
        ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole ()),
         DbGrant ReadRole (GrantUsage schema ref)] ++
         map (\c => DbGrant ReadRole (GrantSelect table c ref)) (neToList selection))
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 <<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
        cat (plannedOf cat) (committedOwn cat) emptyCodebook
 =======
        cat (plannedOf cat)
 >>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
+=======
+       cat (plannedOf cat) emptyCodebook
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 
 covering
 draftText : (0 pg : Pg19Assumed) -> History Snapshot -> Target NoLocks -> Either String (String, History Snapshot)

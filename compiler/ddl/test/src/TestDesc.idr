@@ -1,7 +1,6 @@
 ||| What a test's migration target holds beside the objects it states itself: the description it was compiled from (one
 ||| empty layer, so two of a test's targets differ only in what the test varies), the proved lock plan of its
-||| catalogue, and the committed generation's plan, its own catalogue's (an installed generation of the same programs,
-||| which runs beside itself).
+||| catalogue, and the recorded generation of no programs for a snapshot built by hand.
 module TestDesc
 
 import Grizzle.Base.Prelude
@@ -28,10 +27,10 @@ plannedOf cat = case planLocks cat of
   Done rp => rp
   _ => assert_total (idris_crash "TestDesc: a test catalogue the lock planner refuses")
 
-||| The committed generation's plan as a generation of the same catalogue.
+||| The recorded generation of no programs, for a test snapshot built by hand.
 export
-committedOwn : Catalogue -> Committed
-committedOwn cat = CommittedPlan cat (plannedOf cat)
+emptyRecorded : RecordedGeneration
+emptyRecorded = recordGeneration (plannedOf (MkCatalogue [] []))
 
 ||| A fixture's login name as a catalog name (each fixture's literal is one; any other reads as g_0).
 export

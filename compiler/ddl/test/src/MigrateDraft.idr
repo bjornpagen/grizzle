@@ -98,11 +98,15 @@ schemaOf pg prior i =
 targetOf : (0 pg : Pg19Assumed) -> Codebook -> CompileInput -> Outcome (Target NoLocks)
 targetOf pg prior i = mapOutcome (\(r, book, os) =>
   let cat = MkCatalogue [] [] in
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 <<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
   MkTarget r i.description AdviceOff (singleContract (MkMember (testLogin "l__test__app") (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat) (committedOwn cat) book) ((schemaOf pg) prior i)
 =======
   MkTarget r (descDigest i.description) AdviceOff (singleContract (MkMember "l__test__app" (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat)) (schemaOf i)
 >>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
+=======
+  MkTarget r i.description AdviceOff (singleContract (MkMember (testLogin "l__test__app") (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat) book) ((schemaOf pg) prior i)
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 
 -- Whether a JSON value holds a string of `ns`.
 mutual

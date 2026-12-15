@@ -72,11 +72,15 @@ idOf = contractId . serving
 target : RootName -> String -> Target Ev
 target r contract =
   let cat = MkCatalogue [] [] in
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 <<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
   MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook
 =======
   MkTarget r (sha256Utf8 contract) AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat)
 >>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
+=======
+  MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) emptyCodebook
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 
 grown : RootName -> String -> Target Ev
 grown r contract =
@@ -206,11 +210,15 @@ overlapMatrix pg q a m who =
     service r label = singleContract (MkMember (catalogName (spell (LoginRole r who))) (sha256Utf8 label))
 
     serve : RootName -> InstallationContract -> List InstallationContract -> Target Ev
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 <<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
     serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook
 =======
     serve r c held = let cat = MkCatalogue [] [] in MkTarget r (contractId c) AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat)
 >>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
+=======
+    serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) emptyCodebook
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
     expectedOf (keeps, title, samePolicy, usesTitle, alsoOld, switch) =
@@ -307,11 +315,15 @@ checkCoordinated = do
   pg <- assumePg19
   case (userName "qti", userName "analytics", userName "read", userName "metis", userName "analyst") of
     (IsUserName q, IsUserName a, IsUserName who, IsUserName m, IsUserName analyst) =>
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 <<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
       let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ windowChecks pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q ++ retireChecks pg q in
 =======
       let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ besideChecks pg q in
 >>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
+=======
+      let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ windowChecks pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q ++ adjacentChecks pg q in
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
       case filter (not . snd) all of
         [] => putStrLn ("grizzle-ddl: a coordinated migration is one transaction, partial plans refused (" ++ show (length all) ++ " checks)")
         fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure

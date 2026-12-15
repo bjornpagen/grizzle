@@ -369,6 +369,7 @@ changeOf d@(Drafted _ _ _ next) =
 recheck : (0 pg : Pg19Assumed) -> Snapshot -> Outcome CheckedInstallation
 recheck pg s = expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (denNodesOf e.origin) (unspanned e.description (MkEmitMap [])))
 
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 <<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
 -- The contract a generation may keep beside its own: the committed generation's, when it serves another one. Whether
 -- it does is the draft's (Migrate.Draft.place: adjacent, or alone when the generations cannot serve together and the
@@ -410,6 +411,8 @@ checkedThen : String -> Installation -> Outcome Void
 checkedThen construct i = andThen (checkInstallation Grizzle.Desc.History.Fresh i.input) (\_ => refuseNotYet [] construct)
 >>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
 
+=======
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's
 -- refusals. A path naming nothing of the description, or a count of answers other than the paths', is an ICE.
@@ -614,7 +617,11 @@ record Prepared where
   root : RootName
   contract : InstallationContract
   retaining : List InstallationContract
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
   goal : Committed -> Target Grizzle.Lower.Locks.bundleEvidence
+=======
+  goal : Target bundleEvidence
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 
 -- An installation's part prepared, from its one check and its one lowering under the current bundle: its target is the
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
@@ -630,11 +637,19 @@ preparedOf b ks k@(MkChecked i prev c _ _) =
     m :: ms => case mkContract (m ::: ms) of
       RepeatedLogin n => refuseNotYet [] (LoginRepeated (catalogText n))
       ContractIs bundle =>
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
         let retaining = predecessorOf (snapshotsOf prev) bundle
             objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
         Done (publisherOf c lp, MkPrepared k root bundle retaining
                (\committed => MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
                                 (loweredRobust lp) committed (installationCodebook c)))))
+=======
+        let retaining = windowOf (snapshotsOf prev) bundle
+            objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
+        Done (MkPrepared k root bundle retaining
+               (MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
+                  (loweredRobust lp) (installationCodebook c)))))
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 
 -- The generation an installation advances to when its draft writes, sealed from the current checked bundle
 -- (Migrate.Installation.sealedGeneration: its publications and reads are that bundle's grants of it): its first (a
@@ -647,19 +662,11 @@ successorOf b p =
   map generationOfBundle (sealedGeneration b pred (contractId p.contract))
 
 -- What the database holds before this request, read from the committed snapshots alone, never from the current
--- bundle: each installed installation's lock plan (its re-checked description lowered under the COMMITTED bundle's
--- imports, so its write functions are the ones still serving, Migrate.Draft.RunsBeside) and its generation (sealed from
--- the committed bundle: its committed publications and reads). A fresh installation holds neither.
+-- bundle: each installed installation's generation (sealed from the committed bundle: its committed publications and
+-- reads). Its write functions' locks are its snapshot's recorded generation, which Migrate.Draft reads itself.
 record Held where
   constructor MkHeld
-  plans : List (RootName, Committed)
   generations : List Generation
-
--- The plan an installation's draft runs beside: its committed one, or none for a fresh installation.
-planOf : Held -> RootName -> Committed
-planOf h root = case filter (\(r, _) => r == root) h.plans of
-  (_, p) :: _ => p
-  [] => NothingCommitted
 
 -- A committed bundle's refusals, each at the committed snapshot of the installation it names: the database's committed
 -- descriptions no longer resolve against each other.
@@ -678,35 +685,48 @@ unresolvedAt cs (MkNonEmpty r rs) = do
 
 -- The held state of the request's installations: every installed one's committed snapshot re-checked (each refusal at
 -- its snapshot), all of them checked together as the bundle they were (Check.Published.checkBundle: a committed bundle
--- that no longer resolves is refused at each snapshot it names), then each lowered under that bundle's imports and its
--- generation sealed from it.
+-- that no longer resolves is refused at each snapshot it names), then each one's generation sealed from it.
 heldOf : (0 pg : Pg19Assumed) -> List Prepared -> Either Answer Held
 heldOf pg ps = case concatMap installed ps of
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
   [] => Right (MkHeld [] [])
   (x :: xs) => case decideAll (\(p, _) => p.checked.installation) (\(p, h) => mapOutcome (\c => (p.root, h, c)) (recheck pg (chainCurrent h))) (MkNonEmpty x xs) of
+=======
+  [] => Right (MkHeld [])
+  (x :: xs) => case decideAll (\(p, _) => p.checked.installation) (\(_, h) => mapOutcome (\c => (h, c)) (recheck pg (chainCurrent h))) (MkNonEmpty x xs) of
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
     Left ice => Left (AnswerIce ice)
     Right (Left rs) => Left (AnswerRefused rs)
     Right (Right cs) => case checkBundle (neMap (\(_, (_, _, c)) => c) cs) of
       BundleIce ice => Left (AnswerIce ice)
       BundleRefused rs => Left (either AnswerIce AnswerRefused (unresolvedAt cs rs))
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
       Bundled b0 => case lowerAll b0 fst (\(_, (r, _, _)) => r) planned cs of
         Left ice => Left (AnswerIce ice)
         Right (Left rs) => Left (AnswerRefused rs)
         Right (Right plans) =>
           either (Left . AnswerIce) (\gs => Right (MkHeld (map snd (neToList plans)) gs))
             (traverse (\(_, (_, h, _)) => map generationOfBundle (sealedGeneration b0 (chainPredecessor h) (snapshotGeneration (chainCurrent h)).contract))
+=======
+      Bundled b0 =>
+          either (Left . AnswerIce) (\gs => Right (MkHeld gs))
+            (traverse (\(_, (h, _)) => map generationOfBundle (sealedGeneration b0 (chainPredecessor h) (snapshotGeneration (chainCurrent h)).contract))
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
                       (neToList cs))
   where
     installed : Prepared -> List (Prepared, Chain)
     installed p = case p.checked.history of
       Fresh => []
       Installed h => [(p, h)]
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
     planned : BundleImports -> (Installation, (RootName, Chain, CheckedInstallation)) -> Outcome (Publisher, (RootName, Committed))
     planned ks (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c ks of
       Done lp => Done (publisherOf c lp, (r, CommittedPlan (loweredCatalogue lp) (loweredRobust lp)))
       Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
                      (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
       Internal ice => Internal ice
+=======
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 
 -- A refusal of a coordinated migration as a whole, at the root of one installation's description.
 refusedAt : NonEmpty Prepared -> RootName -> NonEmpty Unimplemented -> Answer
@@ -734,7 +754,11 @@ transitionRoot first (InstalledRootsDiffer _ _) = first
 transitionRoot first (TargetRootsDiffer _ _) = first
 
 -- Each installation's answer, in the request's order (ascending by root, as the protocol answers): its part's folder
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 -- (or none), under the window its draft keeps (Migrate.Draft.place), each refusal at its node. Every installation has its
+=======
+-- (or none), each refusal at its node. Every installation has its
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 -- part (coordinate drafts every request), so one without is the engine's own fault.
 partChanges : NonEmpty Prepared -> List (Part Grizzle.Lower.Locks.bundleEvidence) -> Answer
 partChanges ps parts = case decideAll (.checked.installation) changed ps of
@@ -744,7 +768,11 @@ partChanges ps parts = case decideAll (.checked.installation) changed ps of
   where
     changed : Prepared -> Outcome (RootName, Change)
     changed p = case filter (\part => part.request.goal.root == p.root) parts of
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
       part :: _ => Done (p.root, changeOf part.draft)
+=======
+      part :: _ => Done (changeOf part.draft)
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
       [] => Internal (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))
 
 -- The bundle's one coordinated migration (Migrate.Coordinated): every installation's request (its target and the
@@ -760,7 +788,11 @@ coordinatedOf pg auth b ps =
                         (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all) in
   case heldOf pg all of
     Left a => a
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
     Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal (planOf held p.root)) ({ retires := p.checked.installation.retires, steps := p.checked.installation.steps } auth)) (successorOf b p)) all of
+=======
+    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g p.goal auth) (successorOf b p)) all of
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
      Left ice => AnswerIce ice
      Right rqs => case coordinate pg inv held.generations rqs of
       Right c => partChanges ps (coordinatedParts c)

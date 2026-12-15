@@ -89,6 +89,7 @@ widened = MkCatalogue [writer "f" ("r1", "x") ("r2", "x"), writer "g" ("r2", "x"
 0 Ev : Evidence
 Ev = NoBodies
 
+<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 -- A contract of the one login, its member the digest of `m`.
 contractOf : String -> InstallationContract
 contractOf m = singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 m))
@@ -101,6 +102,52 @@ targetUnder r k kept cat c =
 
 targetOf : RootName -> Catalogue -> Committed -> Target Ev
 targetOf r = targetUnder r (contractOf "beside") []
+=======
+targetOf : RootName -> Catalogue -> Target Ev
+targetOf r cat =
+  MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 "beside"))) []
+    [DbSchema (spell (UserSchema r))] cat (plannedOf cat) emptyCodebook
+
+-- A target serving the contract `tag`, holding its schema and `extra` more schemas, its window the one the pipeline
+-- gives it after `prior` (Migrate.Draft.windowOf).
+served : RootName -> History Snapshot -> String -> List String -> Target Ev
+served r prior tag extra =
+  let own = singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))
+      cat = MkCatalogue [] []
+      schemas = DbSchema (spell (UserSchema r)) :: map (\e => DbSchema (spell (UserSchema (author e)))) extra in
+  MkTarget r testDesc AdviceOff own (windowOf prior own) schemas cat (plannedOf cat) emptyCodebook
+  where
+    author : String -> RootName
+    author e = case userName e of { IsUserName u => u; NotUserName _ _ => r }
+
+-- The contracts a draft's written snapshot accepts, by the tag their one member was made from.
+acceptsTags : Outcome (Draft p t) -> List String -> Bool
+acceptsTags (Done (Drafted _ _ _ s)) tags = sort (map contractId (snapshotAccepted s)) == sort (map (\t => contractId (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 t)))) tags)
+acceptsTags (Done (Restamped s)) tags = sort (map contractId (snapshotAccepted s)) == sort (map (\t => contractId (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 t)))) tags)
+acceptsTags _ _ = False
+
+-- The snapshot a draft writes, as the next one's history.
+writtenOf : Outcome (Draft p t) -> History Snapshot
+writtenOf (Done (Drafted _ _ _ s)) = Installed s
+writtenOf (Done (Restamped s)) = Installed s
+writtenOf _ = Fresh
+
+||| The two-generation window (MG2): a generation serving another contract keeps exactly its predecessor's accepted
+||| beside its own; a data-only generation (the same contract, other objects) retires the predecessor's predecessor
+||| (A -> B -> B accepts B alone); an installation that changes nothing keeps its window exactly.
+export
+adjacentChecks : (0 pg : Pg19Assumed) -> RootName -> List (String, Bool)
+adjacentChecks pg r =
+  let a = writtenOf (draft pg Fresh (served r Fresh "A" []) noAuthorization)
+      toB = draft pg a (served r a "B" []) noAuthorization
+      b = writtenOf toB
+      dataOnly = draft pg b (served r b "B" ["Extra"]) noAuthorization
+      same = draft pg b (served r b "B" []) noAuthorization in
+  [ ("a generation serving another contract accepts its own and its predecessor's, no more", acceptsTags toB ["A", "B"])
+  , ("a data-only generation after it accepts its own alone: A -> B -> B retires A", acceptsTags dataOnly ["B"])
+  , ("an installation that changes nothing keeps its window exactly: nothing to write",
+      case same of { Done Unchanged => True; _ => False }) ]
+>>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 
 refusedBeside : Outcome (Draft p t) -> Bool
 refusedBeside (Refused (MkNonEmpty r _)) = isInfixOf "cannot serve beside the committed ones" (renderDoc (refusalMessage r))
@@ -115,23 +162,22 @@ admitted _ = False
 export
 besideChecks : (0 pg : Pg19Assumed) -> RootName -> List (String, Bool)
 besideChecks pg r =
-  let committed = committedOwn oldGeneration in
-  case draft pg Fresh (targetOf r oldGeneration NothingCommitted) noAuthorization of
+  case draft pg Fresh (targetOf r oldGeneration) noAuthorization of
     Done (Drafted _ _ _ s) =>
       [ ("a generation whose write functions deadlock beside the committed ones is refused before it is drafted",
-          refusedBeside (draft pg (Installed s) (targetOf r newGeneration committed) noAuthorization))
+          refusedBeside (draft pg (Installed s) (targetOf r newGeneration) noAuthorization))
       , ("the committed generation again runs beside itself: nothing to write",
-          case draft pg (Installed s) (targetOf r oldGeneration committed) noAuthorization of { Done Unchanged => True; _ => False }) ]
+          case draft pg (Installed s) (targetOf r oldGeneration) noAuthorization of { Done Unchanged => True; _ => False }) ]
     _ => [("the installed generation drafts from a fresh installation", False)]
 
 ||| A migration whose relations gained a column before the ones its programs set: the same programs, setting the same
 ||| columns (by name, whatever their new ordinals), run beside the committed ones and are admitted.
 export
 columnAddedChecks : (0 pg : Pg19Assumed) -> RootName -> List (String, Bool)
-columnAddedChecks pg r = case draft pg Fresh (targetOf r oldGeneration NothingCommitted) noAuthorization of
+columnAddedChecks pg r = case draft pg Fresh (targetOf r oldGeneration) noAuthorization of
   Done (Drafted _ _ _ s) =>
     [ ("the committed programs over relations that gained a column are admitted beside the committed ones",
-        admitted (draft pg (Installed s) (targetOf r widened (committedOwn oldGeneration)) noAuthorization)) ]
+        admitted (draft pg (Installed s) (targetOf r widened) noAuthorization)) ]
   _ => [("the installed generation drafts from a fresh installation", False)]
 
 
