@@ -1,13 +1,15 @@
 /**
- * The grizzle-star-imports rule (src/oxlint/rules/grizzle-star-imports.ts), over a box of modules: grizzle's root, the
- * schema authoring entry by each of its two specifiers (`g`, as the root), two other entries, and a module of another
+ * The grizzle-star-imports rule (src/oxlint/rules/grizzle-star-imports.ts), over a box of modules: grizzle's root
+ * (`gConfig`), the schema authoring entry by each of its two specifiers (`g`), two other entries, and a module of another
  * package, each reached in every shape: a namespace under the entry's name,
  * type-only or not; a namespace under another name; named imports, type-only, mixed, or split over two imports; a
  * default import; an import of the module alone; a re-export by name, type-only, of everything, or as a namespace; named
  * imports whose namespace name a local, a parameter or nested parameters take (renamed apart to the first free name,
  * the next one where the first is taken too), or an undeclared global reads; an import beside another entry's, both
- * fixed in one run; an import beside another entry of its name (the root's and the authoring entry's `g`), both
- * reported and neither fixed; and named imports exported again or read as JSX. Every case
+ * fixed in one run; an import beside the authoring entry's other specifier, both reported and neither fixed where
+ * both are `g`; an import beside the root's old `g`, both fixed, the root to `gConfig`; the same beside a default
+ * import of the root as g, which no fix moves, so the authoring entry's is left unfixed too; an import whose name an
+ * exported binding takes, reported and left unfixed, since the fix never changes a module's exports; and named imports exported again or read as JSX. Every case
  * carries what the contract gives it: an entry's one form draws nothing, every other shape of an entry's one report per
  * import naming the one form, with the text its fix leaves where the rule can fix it, and a module of another package
  * nothing in any shape. oxlint's RuleTester, run in the case, must find exactly that.
@@ -86,9 +88,9 @@ export const grizzleStarImports = property.exhaust(finite(importCases), {
 		},
 		{
 			file: "packages/devtools/src/oxlint/rules/grizzle-star-imports.ts",
-			original: "\t\t\t\tconst edits = Arr.flatMap(imports, ({ entry, declarations }) =>\n",
+			original: "\t\t\t\tconst edits = Arr.flatMap(fixes, ({ entryImports, edits: own }) =>\n",
 			replacement:
-				"\t\t\t\tconst edits = Arr.flatMap(Arr.take(imports, 1), ({ entry, declarations }) =>\n",
+				"\t\t\t\tconst edits = Arr.flatMap(Arr.take(fixes, 1), ({ entryImports, edits: own }) =>\n",
 			why: "A run fixes one entry of a module, so a module importing two entries is left refused after a run of oxlint --fix, which converges only by being run again."
 		},
 		{
@@ -100,15 +102,27 @@ export const grizzleStarImports = property.exhaust(finite(importCases), {
 		},
 		{
 			file: "packages/devtools/src/oxlint/rules/grizzle-star-imports.ts",
-			original: "\tif (source === PACKAGE || Arr.contains(AUTHORING, source)) {\n",
-			replacement: "\tif (source === PACKAGE) {\n",
+			original: "\tif (Arr.contains(AUTHORING, source)) {\n",
+			replacement: "\tif (false) {\n",
 			why: 'The authoring entry takes its capitalized name again: `import * as g from "@bjornpagen/grizzle/schema"`, the form every schema module writes, is refused for gSchema, and `@bjornpagen/grizzle-schema` is read under any name.'
 		},
 		{
 			file: "packages/devtools/src/oxlint/rules/grizzle-star-imports.ts",
-			original: "\t\t\t\t\tArr.contains(contested, entry.alias)\n",
-			replacement: "\t\t\t\t\tfalse\n",
-			why: "A module importing the root and the authoring entry is fixed: each entry's fix renames the other's g apart, so the module never settles under oxlint --fix, each run renaming the other namespace."
+			original: "\tif (Arr.some(shadows, isExported)) {\n",
+			replacement: "\tif (false) {\n",
+			why: "The fix renames an exported binding apart: `export const g = 1` becomes `export const g1 = 1`, and every importer of the module's g breaks."
+		},
+		{
+			file: "packages/devtools/src/oxlint/rules/grizzle-star-imports.ts",
+			original: "\t\t\t\t\t\t\tOption.isSome(other.edits) ||\n",
+			replacement: "\t\t\t\t\t\t\ttrue ||\n",
+			why: "The authoring entry is fixed beside a default import of the root as g, which no fix moves: the module ends with two bindings of g."
+		},
+		{
+			file: "packages/devtools/src/oxlint/rules/grizzle-star-imports.ts",
+			original: "\t\t\t\t\tedits: Arr.contains(contested, entryImports.entry.alias)\n",
+			replacement: "\t\t\t\t\tedits: false\n",
+			why: "A module importing the authoring entry by both its specifiers is fixed into two namespace imports of g, which the module cannot hold."
 		}
 	]
 })

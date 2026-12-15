@@ -2,11 +2,12 @@
 # grizzle-names: brings every grizzle import under the paths it is given to its one form, as the devtools rule
 # grizzle-star-imports states it (src/oxlint/rules/grizzle-star-imports.ts), by running that rule's own fix and no other
 # rule: oxlint --fix with a configuration of the one rule. It is the codemod for a change of an entry's name, such as the
-# schema authoring entry's from gSchema to g (`import * as gSchema from "@bjornpagen/grizzle/schema"` and every
-# `gSchema.x` become `import * as g from ...` and `g.x`, any other binding of g in the module renamed apart first), and
-# a module the fix cannot settle stays as it was and is listed after it runs, its reports naming why: a default import,
-# a name exported again or read as JSX, an undeclared global g, or the root and the authoring entry imported together,
-# which one module cannot hold under one name.
+# root's from g to gConfig and the schema authoring entry's from gSchema to g, in one fix per module: the root's
+# `import * as g from "@bjornpagen/grizzle"` and its uses move to gConfig first, then `import * as gSchema from
+# "@bjornpagen/grizzle/schema"` and every `gSchema.x` become `import * as g from ...` and `g.x`, any other binding of g
+# renamed apart. A module the fix cannot settle stays as it was and is listed after it runs, its reports naming why: a
+# default import, a name exported again or read as JSX, an undeclared global g, an exported binding of g (the fix never
+# changes a module's exports), or the authoring entry imported by both its specifiers.
 #
 # usage, at the root of a repository that takes the toolchain (its oxlint from its install):
 #   sh vendor/toolchain/packages/devtools/bin/grizzle-names.sh <path>...
@@ -40,9 +41,10 @@ cat >"$scratch/oxlintrc.json" <<JSON
 	"rules": { "devtools/grizzle-star-imports": "error" }
 }
 JSON
-# The fix of one run leaves nothing it could fix (the rule's contract), so one run is the codemod; what it reports after
-# is what no fix can settle.
-if "$oxlint" -c "$scratch/oxlintrc.json" --fix --no-error-on-unmatched-pattern "$@"; then
+# The fix of one run leaves nothing it could fix (the rule's contract), so one run is the codemod. oxlint prints the
+# reports it found before fixing, a fixed module's too, so a second run, without --fix, lists what no fix can settle.
+"$oxlint" -c "$scratch/oxlintrc.json" --fix --quiet --no-error-on-unmatched-pattern "$@" >/dev/null || true
+if "$oxlint" -c "$scratch/oxlintrc.json" --no-error-on-unmatched-pattern "$@"; then
 	echo "grizzle-names: every grizzle import under $* is in its one form"
 else
 	echo "grizzle-names: the modules reported above hold imports no fix can settle: bring each to its one form by hand" >&2

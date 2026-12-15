@@ -24,14 +24,17 @@ const isLowercaseWord = (text: string): boolean =>
 	text.length > 0 && Arr.every(Str.split(text, ""), (letter) => letter >= "a" && letter <= "z")
 
 /**
- * The entry a module specifier names, where it names one of grizzle's: the package's root and the schema authoring
- * entry (AUTHORING), each imported as `g`, or any other `@bjornpagen/grizzle/<entry>` of one lowercase word, imported as
- * `g` and the entry capitalized: gRuntime, gCompile, gClient. The name follows from the entry, so a new entry has its
- * name without the rule changing.
+ * The entry a module specifier names, where it names one of grizzle's: the schema authoring entry (AUTHORING), imported
+ * as `g`; the package's root, which exports the command line's Config alone, imported as `gConfig`; or any other
+ * `@bjornpagen/grizzle/<entry>` of one lowercase word, imported as `g` and the entry capitalized: gRuntime, gCompile,
+ * gClient. The name follows from the entry, so a new entry has its name without the rule changing.
  */
 const entryOf = (source: string): Option.Option<Entry> => {
-	if (source === PACKAGE || Arr.contains(AUTHORING, source)) {
+	if (Arr.contains(AUTHORING, source)) {
 		return Option.some({ source, alias: "g" })
+	}
+	if (source === PACKAGE) {
+		return Option.some({ source, alias: "gConfig" })
 	}
 	const entry = Str.slice(PACKAGE.length + 1)(source)
 	return Str.startsWith(`${PACKAGE}/`)(source) && isLowercaseWord(entry)
@@ -99,23 +102,32 @@ const readsTypesAlone = ({ declaration, specifier }: Imported): boolean =>
 
 type Variable = ReturnType<Context["sourceCode"]["getDeclaredVariables"]>[number]
 
-/** Every binding of the entry's name in the module that is no namespace import of the entry: each the fix renames. */
+/** Every binding of the entry's name in the module that no import of a grizzle entry makes (`entries`, each its own
+ * entry's fix rewrites): each the fix renames. */
 const shadowsOf = (
 	context: Context,
 	entry: Entry,
-	own: ReadonlyArray<Specifier>
+	entries: ReadonlyArray<Specifier>
 ): ReadonlyArray<Variable> =>
 	Arr.flatMap(context.sourceCode.scopeManager.scopes, (scope) =>
 		Option.match(Option.fromUndefinedOr(scope.set.get(entry.alias)), {
 			onNone: () => [],
 			onSome: (variable) =>
 				Arr.every(variable.defs, (definition) =>
-					Arr.some(own, (specifier) => specifier === definition.node)
+					Arr.some(entries, (specifier) => specifier === definition.node)
 				)
 					? []
 					: [variable]
 		})
 	)
+
+/** Whether a binding is declared by an exported declaration (`export const g`, `export function g`), whose name a
+ * rename would change in the module's exports. An `export { g }` is not: its rename keeps the exported name. */
+const isExported = (variable: Variable): boolean =>
+	Arr.some(variable.defs, (definition) => {
+		const declaration = definition.type === "Variable" ? definition.parent : definition.node
+		return declaration?.parent?.type === "ExportNamedDeclaration"
+	})
 
 /** Whether the module names `name` at all: a binding of it in any scope, or a read of it no binding resolves. */
 const namesAnywhere = (context: Context, name: string): boolean =>
@@ -199,32 +211,30 @@ const removalOf = (text: string, declaration: Import): Edit => ({
  * namespace import, `import type` where every name the imports bind is read as a type alone, the others go, and every
  * use of a name a refused import binds reads it off the namespace, every binding of the entry's name renamed apart
  * first (shadowsOf, renamedApart). None where an import can't be read off the namespace (a default import, an import of
- * the module alone, a name exported again or read as JSX) or the module reads an undeclared global of the entry's name.
+ * the module alone, a name exported again or read as JSX), the module reads an undeclared global of the entry's name, or
+ * a binding to rename is exported, since the fix never changes what the module exports.
  */
 const editsOf = (
 	context: Context,
 	entry: Entry,
-	declarations: Arr.NonEmptyReadonlyArray<Import>
+	declarations: Arr.NonEmptyReadonlyArray<Import>,
+	entries: ReadonlyArray<Specifier>
 ): Option.Option<ReadonlyArray<Edit>> => {
 	const [first, ...rest] = declarations
 	const imported = Arr.flatMap(declarations, (declaration) =>
 		Arr.map(declaration.specifiers, (specifier): Imported => ({ declaration, specifier }))
 	)
-	const admitted = Arr.filter(imported, ({ declaration }) => isAdmitted(declaration, entry))
 	const refused = Arr.filter(imported, ({ declaration }) => !isAdmitted(declaration, entry))
 	const alone = Arr.some(declarations, (declaration) => declaration.specifiers.length === 0)
 	if (alone || readsGlobal(context, entry.alias)) {
 		return Option.none()
 	}
+	const shadows = shadowsOf(context, entry, entries)
+	if (Arr.some(shadows, isExported)) {
+		return Option.none()
+	}
 	const fresh = freshNameOf(context, entry.alias)
-	const apart = Arr.flatMap(
-		shadowsOf(
-			context,
-			entry,
-			Arr.map(admitted, ({ specifier }) => specifier)
-		),
-		(variable) => renamedApart(variable, entry.alias, fresh)
-	)
+	const apart = Arr.flatMap(shadows, (variable) => renamedApart(variable, entry.alias, fresh))
 	const uses = Option.all(
 		Arr.flatMap(refused, ({ specifier }) =>
 			Option.match(readOf(context, entry, specifier), {
@@ -273,9 +283,9 @@ const entryImportsOf = (program: NodeOf<"Program">): ReadonlyArray<EntryImports>
 	}))
 }
 
-/** The names two or more entries a module imports each take (the root and the authoring entry, both `g`): one module
- * cannot hold both namespaces under it, so the fix brings neither to its form, which would rename the other apart, and
- * its imports stay reported for their author to split. */
+/** The names two or more entries a module imports each take (the authoring entry by both its specifiers, `g`): one
+ * module cannot hold both namespaces under it, so the fix brings neither to its form and its imports stay reported for
+ * their author to make one. */
 const contestedOf = (imports: ReadonlyArray<EntryImports>): ReadonlyArray<string> =>
 	Arr.filterMap(
 		Record.toEntries(Arr.groupBy(imports, ({ entry }) => entry.alias)),
@@ -285,17 +295,18 @@ const contestedOf = (imports: ReadonlyArray<EntryImports>): ReadonlyArray<string
 
 /**
  * Every import of a grizzle entry is one namespace import under the entry's own name (entryOf): `import * as g from
- * "@bjornpagen/grizzle"` or `import * as g from "@bjornpagen/grizzle/schema"`, `import * as gRuntime from
+ * "@bjornpagen/grizzle/schema"`, `import * as gConfig from "@bjornpagen/grizzle"`, `import * as gRuntime from
  * "@bjornpagen/grizzle/runtime"`, or `import type * as …` where only
  * its types are read, which loads nothing. A named import, type-only or not, a default import, an import of the module
  * alone, a namespace under another name, and a re-export of the entry (`export { x } from`, `export * from`,
  * `export * as`, `import x = require`) are each reported. Its fix, one for the whole module on its first refused
  * import, brings every entry's imports to the one form and reads every use of an imported name off its namespace, so
  * one run of oxlint --fix leaves nothing it could fix: a binding of an entry's name in any scope that is no namespace
- * import of the entry, a parameter `g` or a local `gRuntime`, is renamed apart first, its declaration and every read of
+ * import of a grizzle entry, a parameter `g` or a local `gRuntime`, is renamed apart first, its declaration and every read of
  * it, to the first `<name>1`, `<name>2`, … the module names nowhere. An entry is left reported alone where a use can't
  * be read off the namespace (a name exported again or read as JSX, a default import, an import of the module alone),
- * the module reads an undeclared global of its name, or another entry the module imports takes the same name; a re-export too, since what replaces it is its readers' to choose.
+ * the module reads an undeclared global of its name, a binding of its name is exported, another entry the module
+ * imports takes the same name, or another entry's import that binds its name is left unfixed; a re-export too, since what replaces it is its readers' to choose.
  */
 export const grizzleStarImports: CreateRule = {
 	meta: { type: "problem", fixable: "code" },
@@ -315,10 +326,32 @@ export const grizzleStarImports: CreateRule = {
 					)
 				)
 				const contested = contestedOf(imports)
-				const edits = Arr.flatMap(imports, ({ entry, declarations }) =>
-					Arr.contains(contested, entry.alias)
-						? []
-						: Option.getOrElse(editsOf(context, entry, declarations), () => [])
+				const entries = Arr.flatMap(imports, ({ declarations }) =>
+					Arr.flatMap(declarations, (declaration) => declaration.specifiers)
+				)
+				const fixes = Arr.map(imports, (entryImports) => ({
+					entryImports,
+					edits: Arr.contains(contested, entryImports.entry.alias)
+						? Option.none<ReadonlyArray<Edit>>()
+						: editsOf(context, entryImports.entry, entryImports.declarations, entries)
+				}))
+				/** An entry whose name another entry's import binds (the root's old `g` beside the authoring entry) is
+				 * fixed only beside that entry's fix, which moves the binding to its own name. */
+				const edits = Arr.flatMap(fixes, ({ entryImports, edits: own }) =>
+					Arr.every(
+						fixes,
+						(other) =>
+							other.entryImports === entryImports ||
+							Option.isSome(other.edits) ||
+							!Arr.some(other.entryImports.declarations, (declaration) =>
+								Arr.some(
+									declaration.specifiers,
+									(specifier) => specifier.local.name === entryImports.entry.alias
+								)
+							)
+					)
+						? Option.getOrElse(own, () => [])
+						: []
 				)
 				const [first, ...rest] = Arr.sort(
 					refused,

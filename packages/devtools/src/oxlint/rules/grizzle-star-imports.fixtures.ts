@@ -38,7 +38,10 @@ type Shape =
 	| "an import whose name and next free name are taken"
 	| "an import whose name is read as an undeclared global"
 	| "an import beside another entry's"
-	| "an import beside an entry of its name"
+	| "an import beside the authoring entry's other specifier"
+	| "an import beside the root's old g"
+	| "an import beside the root's old g, imported by default"
+	| "an import whose name an exported binding takes"
 	| "a name exported again"
 	| "a name read as JSX"
 
@@ -77,7 +80,10 @@ const SHAPES = [
 	"an import whose name and next free name are taken",
 	"an import whose name is read as an undeclared global",
 	"an import beside another entry's",
-	"an import beside an entry of its name",
+	"an import beside the authoring entry's other specifier",
+	"an import beside the root's old g",
+	"an import beside the root's old g, imported by default",
+	"an import whose name an exported binding takes",
 	"a name exported again",
 	"a name read as JSX"
 ] as const satisfies ReadonlyArray<Shape>
@@ -89,10 +95,10 @@ const IMPORT_CASES: Arr.NonEmptyReadonlyArray<ImportCase> = Arr.flatMap(MODULES,
 
 export const importCases: Gen<ImportCase> = (source) => source.draw(element(IMPORT_CASES))
 
-/** The name the contract gives each module's namespace: g for the root and the authoring entry, then the entry
+/** The name the contract gives each module's namespace: g for the authoring entry, gConfig for the root, then the entry
  * capitalized; the other package's any name. */
 const ALIASES: Readonly<Record<Module, string>> = {
-	"@bjornpagen/grizzle": "g",
+	"@bjornpagen/grizzle": "gConfig",
 	"@bjornpagen/grizzle/schema": "g",
 	"@bjornpagen/grizzle-schema": "g",
 	"@bjornpagen/grizzle/runtime": "gRuntime",
@@ -201,20 +207,43 @@ const writtenOf = (shape: Shape, s: string, a: string): Written => {
 				2,
 				`import * as ${a} from "${s}"\nimport * as gCompile from "@bjornpagen/grizzle/compile"\nexport const v = [${a}.x, gCompile.Db]\n`
 			)
-		case "an import beside an entry of its name": {
-			const partner = partnerOf(s)
-			return a === "g"
-				? {
-						code: `import { x } from "${s}"\nimport { Config } from "${partner}"\nexport const v = [x, Config]\n`,
-						reports: 2,
-						fixed: Option.none()
-					}
+		case "an import beside the authoring entry's other specifier": {
+			const partner = authoringPartnerOf(s)
+			const code = `import { x } from "${s}"\nimport { y } from "${partner}"\nexport const v = [x, y]\n`
+			return isAuthoring(s)
+				? { code, reports: 2, fixed: Option.none() }
 				: refused(
-						`import { x } from "${s}"\nimport { Config } from "${partner}"\nexport const v = [x, Config]\n`,
+						code,
 						2,
-						`import * as ${a} from "${s}"\nimport * as g from "${partner}"\nexport const v = [${a}.x, g.Config]\n`
+						`import * as ${a} from "${s}"\nimport * as g from "${partner}"\nexport const v = [${a}.x, g.y]\n`
 					)
 		}
+		case "an import beside the root's old g": {
+			const code = `import { x } from "${s}"\nimport * as g from "${ROOT}"\nexport const v = [x, g.Config]\n`
+			return s === ROOT
+				? refused(
+						code,
+						2,
+						`import * as gConfig from "${ROOT}"\nexport const v = [gConfig.x, gConfig.Config]\n`
+					)
+				: refused(
+						code,
+						2,
+						`import * as ${a} from "${s}"\nimport * as gConfig from "${ROOT}"\nexport const v = [${a}.x, gConfig.Config]\n`
+					)
+		}
+		case "an import beside the root's old g, imported by default": {
+			const code = `import { x } from "${s}"\nimport g from "${ROOT}"\nexport const v = [x, g]\n`
+			return s === ROOT || isAuthoring(s)
+				? { code, reports: 2, fixed: Option.none() }
+				: refused(
+						code,
+						2,
+						`import * as ${a} from "${s}"\nimport g from "${ROOT}"\nexport const v = [${a}.x, g]\n`
+					)
+		}
+		case "an import whose name an exported binding takes":
+			return unfixed(`import { x } from "${s}"\nexport const ${a} = 1\nexport const v = x\n`)
 		case "a name exported again":
 			return unfixed(`import { x } from "${s}"\nexport { x }\n`)
 		case "a name read as JSX":
@@ -222,10 +251,30 @@ const writtenOf = (shape: Shape, s: string, a: string): Written => {
 	}
 }
 
-/** The entry a case of "an import beside an entry of its name" imports beside its module: another entry named `g`, the
- * authoring entry beside the root and the root beside every other. */
-const partnerOf = (s: string): string =>
-	s === "@bjornpagen/grizzle" ? "@bjornpagen/grizzle/schema" : "@bjornpagen/grizzle"
+/** grizzle's root, whose name was g before the authoring entry took it. */
+const ROOT = "@bjornpagen/grizzle"
+
+const isAuthoring = (s: string): boolean =>
+	s === "@bjornpagen/grizzle/schema" || s === "@bjornpagen/grizzle-schema"
+
+/** The authoring entry's specifier a case of "an import beside the authoring entry's other specifier" imports beside
+ * its module: the other of the two where its module is one, else grizzle's. */
+const authoringPartnerOf = (s: string): string =>
+	s === "@bjornpagen/grizzle/schema" ? "@bjornpagen/grizzle-schema" : "@bjornpagen/grizzle/schema"
+
+/** The entry a shape imports beside its module, where it imports one, with the name the contract gives it. */
+const partnerOf = (c: ImportCase): Option.Option<Readonly<{ source: string; alias: string }>> => {
+	if (c.shape === "an import beside another entry's") {
+		return Option.some({ source: "@bjornpagen/grizzle/compile", alias: "gCompile" })
+	}
+	if (c.shape === "an import beside the authoring entry's other specifier") {
+		return Option.some({ source: authoringPartnerOf(c.module), alias: "g" })
+	}
+	return c.shape === "an import beside the root's old g" ||
+		c.shape === "an import beside the root's old g, imported by default"
+		? Option.some({ source: ROOT, alias: "gConfig" })
+		: Option.none()
+}
 
 /** The module of another package the box holds beside grizzle's entries. */
 const OTHER_PACKAGE = "@bjornpagen/grizzle-text/base/result"
@@ -239,24 +288,31 @@ const expectedOf = (c: ImportCase): Written => {
 	if (c.module !== OTHER_PACKAGE) {
 		return written
 	}
-	if (c.shape === "an import beside an entry of its name") {
-		return {
-			code: written.code,
-			reports: 1,
-			fixed: Option.some(
-				`import { x } from "${c.module}"\nimport * as g from "@bjornpagen/grizzle"\nexport const v = [x, g.Config]\n`
-			)
-		}
+	const partnerFixed = (fixed: string): Written => ({
+		code: written.code,
+		reports: 1,
+		fixed: Option.some(`import { x } from "${c.module}"\n${fixed}`)
+	})
+	if (c.shape === "an import beside another entry's") {
+		return partnerFixed(
+			`import * as gCompile from "@bjornpagen/grizzle/compile"\nexport const v = [x, gCompile.Db]\n`
+		)
 	}
-	return c.shape === "an import beside another entry's"
-		? {
-				code: written.code,
-				reports: 1,
-				fixed: Option.some(
-					`import { x } from "${c.module}"\nimport * as gCompile from "@bjornpagen/grizzle/compile"\nexport const v = [x, gCompile.Db]\n`
-				)
-			}
-		: { code: written.code, reports: 0, fixed: Option.none() }
+	if (c.shape === "an import beside the authoring entry's other specifier") {
+		return partnerFixed(
+			`import * as g from "@bjornpagen/grizzle/schema"\nexport const v = [x, g.y]\n`
+		)
+	}
+	if (c.shape === "an import beside the root's old g") {
+		return partnerFixed(
+			`import * as gConfig from "${ROOT}"\nexport const v = [x, gConfig.Config]\n`
+		)
+	}
+	return {
+		code: written.code,
+		reports: c.shape === "an import beside the root's old g, imported by default" ? 1 : 0,
+		fixed: Option.none()
+	}
 }
 
 /** The situations a case reaches. */
@@ -291,21 +347,16 @@ export const judged = (c: ImportCase): Option.Option<string> => {
 	const alias = ALIASES[c.module]
 	const written = expectedOf(c)
 	const reports = written.reports
-	const compile = {
-		message: messageOf({ source: "@bjornpagen/grizzle/compile", alias: "gCompile" })
-	}
 	const own = { message: messageOf({ source: c.module, alias }) }
-	const partner = { message: messageOf({ source: partnerOf(c.module), alias: "g" }) }
-	const errors =
-		c.shape === "an import beside another entry's"
-			? c.module === OTHER_PACKAGE
-				? [compile]
-				: [own, compile]
-			: c.shape === "an import beside an entry of its name"
-				? c.module === OTHER_PACKAGE
-					? [partner]
-					: [own, partner]
-				: Array.from({ length: reports }, () => own)
+	const errors = Option.match(partnerOf(c), {
+		onNone: () => Array.from({ length: reports }, () => own),
+		onSome: (partner) =>
+			c.module === OTHER_PACKAGE
+				? [{ message: messageOf(partner) }]
+				: partner.source === c.module
+					? Array.from({ length: reports }, () => own)
+					: [own, { message: messageOf(partner) }]
+	})
 	const filename = "/repository/module.tsx"
 	const ran = Result.try(() =>
 		new RuleTester({ languageOptions: LANGUAGE }).run(

@@ -2,21 +2,22 @@
 
 Chronological migration notes for repositories pinning `vendor/toolchain` to a newer commit.
 
-## Consumer migration: the schema authoring entry is `g`, and toolchain() decodes its file (2026-12-14)
+## Consumer migration: the schema authoring entry is `g`, the root `gConfig`, and toolchain() decodes its file (2026-12-14)
 
-grizzle-star-imports named `@bjornpagen/grizzle/schema` gSchema, while grizzle's own docs and examples write `g`. The
-schema authoring entry, which every schema module imports, is now `g` by both its specifiers:
-`import * as g from "@bjornpagen/grizzle/schema"` and `import * as g from "@bjornpagen/grizzle-schema"` (the rule now reads
-the second, too). The root stays `g` and every other entry its gX name. A module importing the root and the authoring
-entry together is reported and not fixed, since one module cannot hold both under `g`.
+grizzle-star-imports named `@bjornpagen/grizzle/schema` gSchema and the root `g`, while grizzle's docs and examples write
+`g` for the authoring API. At Next the root exports the command line's `Config` alone, so the schema authoring entry,
+which every schema module imports, is now `g` by both its specifiers (`import * as g from "@bjornpagen/grizzle/schema"`,
+`import * as g from "@bjornpagen/grizzle-schema"`, which the rule now reads too), the root is
+`import * as gConfig from "@bjornpagen/grizzle"`, and every other entry keeps its gX name. The fix never changes a
+module's exports: a module whose `export const g` would be renamed apart is reported and left unfixed.
 
 `toolchain()` decodes the value toolchain.config.ts writes as the file loads: a key left out or ill-typed throws, naming
 toolchain.config.ts and the key's path, where the preset threw a TypeError naming neither.
 
 Before you move `vendor/toolchain` past this section: at the repository's root, run
 `sh vendor/toolchain/packages/devtools/bin/grizzle-names.sh <paths>` (the rule's own fix, alone, over the paths), which
-rewrites every `gSchema` import and use to `g`, renaming any other binding of `g` apart, then fix by hand each module it
-lists. Nothing else.
+moves the root's `g` to `gConfig` and then every `gSchema` import and use to `g`, in one run, a module importing both
+included; then fix by hand each module it lists.
 
 ## Consumer migration: one declared assertion module per package (2026-12-13)
 
