@@ -14,7 +14,12 @@
  * - "dead policy" (dead-policy.schema.ts): a policy over a relation no served program touches is refused at compile,
  *   GZ0718 DeadPolicy, and nothing is installed;
  * - "opens beside scope" (opens-scoped.schema.ts): opening a layer whose relation holds the scope's refinement is
- *   refused at compile, GZ0718 OpenBesideScope.
+ *   refused at compile, GZ0718 OpenBesideScope;
+ * - "no policy" (no-policy.schema.ts), "no policy through a derived relation" (no-policy-derived.schema.ts): a read of a
+ *   relation no policy, scope or opened layer of its principal covers, joined directly or read through a derived
+ *   relation's body, is refused at compile, GZ0702 NoReadPolicy, and nothing is installed; and in every installed case
+ *   no principal role holds a privilege on a table without row security on and a policy to that role, so "row security
+ *   on, no policy, zero rows" cannot be installed.
  *
  * Oracle: the specification (Access.Privileges: a principal's roles hold exactly its served programs' touches; a policy
  * states rows alone), and PostgreSQL's privilege checks.
@@ -134,6 +139,25 @@ const derived = [
 	"w__tagger|Tag|tag|SELECT"
 ]
 
+/**
+ * Each principal role of the installation `root` holding a privilege on a table with no row security policy TO it, or on
+ * a table whose row security is off, as `<role>|<table>`: none, so no table stands with row security on and no policy
+ * for a role granted it (zero rows, silently), nor with row security off.
+ */
+const unpoliced = (root: string) => `
+WITH roles AS (
+  SELECT oid, rolname FROM pg_catalog.pg_roles WHERE rolname ~ '^[rw]__${root}__'
+), tables AS (
+  SELECT c.oid, c.relname, c.relrowsecurity FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname IN ('Catalog', 'Ledger') AND c.relkind IN ('r', 'p')
+)
+SELECT r.rolname || '|' || t.relname FROM roles r CROSS JOIN tables t
+WHERE (pg_catalog.has_any_column_privilege(r.oid, t.oid, 'SELECT, INSERT, UPDATE')
+       OR pg_catalog.has_table_privilege(r.oid, t.oid, 'DELETE'))
+  AND (NOT t.relrowsecurity
+       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = t.oid AND r.oid = ANY (p.polroles)))
+ORDER BY 1`
+
 /** What the scoped learner's read role holds: what myAnswers and itemTitles read. */
 const derivedOpened = [
 	"r__learner|Answer|child|SELECT",
@@ -232,7 +256,9 @@ const cases = [
 	"direct DML",
 	"opened layer",
 	"dead policy",
-	"opens beside scope"
+	"opens beside scope",
+	"no policy",
+	"no policy through a derived relation"
 ] as const
 type Case = (typeof cases)[number]
 
@@ -257,10 +283,30 @@ const run = (which: Case, checkoutRoot: string, member: PgMember, database: stri
 					"GZ0718",
 					"principal `Opened.learner` opens the layer `Opened`, whose relation `Opened.Answer` holds an attribute of `Opened.LearnerId`"
 				)
+			case "no policy":
+				return yield* refused(
+					checkoutRoot,
+					member,
+					database,
+					"no-policy.schema.ts",
+					"GZ0702",
+					"reads `Bare.Tag`, which no policy of the role lets it read"
+				)
+			case "no policy through a derived relation":
+				return yield* refused(
+					checkoutRoot,
+					member,
+					database,
+					"no-policy-derived.schema.ts",
+					"GZ0702",
+					"reads `BareDerived.Tag`, which no policy of the role lets it read"
+				)
 			case "derived grants": {
 				yield* installed(checkoutRoot, member, database, "access.schema.ts")
 				const admin = yield* client(member, database)
 				const held = yield* query(admin, roster("Catalog"))
+				const bare = yield* query(admin, unpoliced("Catalog"))
+				assert.deepEqual(bare, [], "no role holds a grant on a table without a policy to it")
 				assert.deepEqual(
 					held,
 					derived,
@@ -319,6 +365,8 @@ const run = (which: Case, checkoutRoot: string, member: PgMember, database: stri
 				yield* installed(checkoutRoot, member, database, "opened.schema.ts")
 				const admin = yield* client(member, database)
 				const held = yield* query(admin, roster("Ledger"))
+				const bare = yield* query(admin, unpoliced("Ledger"))
+				assert.deepEqual(bare, [], "no role holds a grant on a table without a policy to it")
 				assert.deepEqual(
 					held,
 					derivedOpened,
@@ -373,7 +421,7 @@ export const aPrincipalHoldsExactlyWhatItsProgramsTouch = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						const roots = ["Ledger", "Catalog", "Dead", "Opened"]
+						const roots = ["Ledger", "Catalog", "Dead", "Opened", "Bare", "BareDerived"]
 						yield* Effect.forEach(roots, (r) => dropRoles(clone.member, clone.name, r))
 						yield* run(which, checkoutRoot, clone.member, clone.name).pipe(
 							Effect.ensuring(Effect.forEach(roots, (r) => dropRoles(clone.member, clone.name, r)))
