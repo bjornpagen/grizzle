@@ -6,6 +6,7 @@ import {
 	type Embedded,
 	embeddedDescriptions,
 	formatVersionOf,
+	isBareDescription,
 	isSearched,
 	searchedRoots
 } from "#scripts/dev/shared/desc-embeds.ts"
@@ -53,14 +54,38 @@ const main = Effect.gen(function* () {
 	const read = yield* Effect.forEach(Arr.flatten(listed), (file) =>
 		fs.readFileString(path.join(root, file)).pipe(
 			Effect.mapBoth({
+<<<<<<< 604343eda74f0250f674f39dea033add3077dd84
 				onSuccess: (text): Read => ({ file, text }),
+=======
+				onSuccess: (text) =>
+					[
+						Arr.map(embeddedDescriptions(text), (e): Embedded & { file: string } => ({
+							file,
+							...e
+						})),
+						isBareDescription(text) ? Option.some(file) : Option.none()
+					] as const,
+>>>>>>> ad2738a4a9e8e693c55fbd3ed19b0cf024515031
 				onFailure: failureFrom(`${file} could not be read`)
 			})
 		)
 	)
+<<<<<<< 604343eda74f0250f674f39dea033add3077dd84
 	const found = Arr.flatMap(read, ({ file, text }) =>
 		Arr.map(embeddedDescriptions(text), (e): Embedded & { file: string } => ({ file, ...e }))
 	)
+=======
+	const found = Arr.flatten(Arr.map(read, ([e]) => e))
+	const bare = Arr.getSomes(Arr.map(read, ([, b]) => b))
+	if (Arr.isArrayNonEmpty(bare)) {
+		yield* Effect.forEach(bare, (file) =>
+			Console.log(`${file}: a description stating no format version`)
+		)
+		return yield* DevtoolFailure.make({
+			detail: `${bare.length} files hold a description stating no format version: write each beside its format and version (encodeVersionedDesc)`
+		})
+	}
+>>>>>>> ad2738a4a9e8e693c55fbd3ed19b0cf024515031
 	const [asked] = args
 	if (asked !== undefined) {
 		const at = Arr.dedupe(

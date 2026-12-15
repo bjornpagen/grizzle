@@ -61,6 +61,15 @@ export const embeddedDescriptions = (text: string): ReadonlyArray<Embedded> => {
 	})
 }
 
+/**
+ * Whether a text is a description written bare, its format and version unstated: a canonical description's text (its
+ * first member `root`) as the whole of a file. A committed description is written beside its format and version
+ * (Grizzle.Desc.Encode.encodeVersionedDesc, the counterparts' writers), so a bump's crossing finds it; a bare one is
+ * refused by its finder, never passed over.
+ */
+export const isBareDescription = (text: string): boolean =>
+	Str.startsWith('{"root":')(Str.trimStart(text))
+
 /** The format version the compiler reads, from Grizzle.Desc.Ast's text (its line `formatVersion = N`). */
 export const formatVersionOf = (astText: string): Option.Option<number> =>
 	Arr.findFirst(Str.split(astText, "\n"), Str.startsWith("formatVersion = ")).pipe(
