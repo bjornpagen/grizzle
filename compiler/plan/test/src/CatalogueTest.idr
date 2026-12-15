@@ -1205,7 +1205,7 @@ derivedTestChecks arm anti (MkPlannedReads rs _ _) = case filter (\r => r.name =
 -- Review); finishGroups antijoins SweepPending, two arms each holding an antijoin of its own (den's sweeps); claimTasks
 -- antijoins PausedKind, a list of values (PauseKinds) joined to Paused (Pausing under an antijoin of Resumption, den's
 -- pause guard); claimRoots antijoins PausedRoot, Root joined to a list of values (RootTargets) and Paused; claimNone
--- antijoins PausedNone over a list of no values. A list of values is read as its literal rows, never by its name. The
+-- antijoins PausedNone over a list of no values. A list of values is read as its literal rows, never by its name; a one-row list, a write's as a read's (every write term optimized, Plan.Catalogue.WriteTerm), as the literals ConstantRow detaches (claimTasks seeks Pausing at 'sweeps' and compares its row's kind with 'sweep'). The
 -- read freeRoots tests PausedRoot under an ordered limit: its one-row values list is detached into literals (Opt's
 -- ConstantRow), so Root and Pausing meet by no predicate inside the test and are crossed there. Every statement reads no
 -- derived relation's table, lays no statement fence, scans nothing, and seeks each relation it reads by the index named.
@@ -1241,8 +1241,9 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
                          (filter (\o => (isPrefixOf "own Pausing " o || isPrefixOf "own Resumption " o) && not (seekBound o)) rg.occurrences)
         _ => ["freeRoots is not planned once: " ++ show (map (.name) rs)])
   ++ (case filter (\(n, _) => isSuffixOf "claimTasks" n) ws of
-        [(_, sts)] => if isInfixOf "unnest(ARRAY[E'sweep'::text]::text[], ARRAY[E'sweeps'::text]::text[])" (concat sts) then []
-                      else ["claimTasks does not read PauseKinds as its literal rows: " ++ show sts]
+        [(_, sts)] => if isInfixOf "g__1.\"target\" = E'sweeps'::text" (concat sts) && isInfixOf "E'sweep'::text = g__0.\"kind\"" (concat sts)
+                           && not (isInfixOf "PauseKinds" (concat sts)) then []
+                      else ["claimTasks does not read PauseKinds as its one literal row: " ++ show sts]
         _ => [])
   where
     derivedNames : List String
@@ -1384,6 +1385,40 @@ programUnionChecks (MkPlannedReads rs _ _) =
       ++ (if occurrences (unpack "ORDER BY") (unpack rg.sql) == 1 then [] else [rg.name ++ ": not sorted once: " ++ rg.sql])
       ++ (if occurrences (unpack "\"sku\" = $1") (unpack rg.sql) >= 2 then [] else [rg.name ++ ": an arm does not seek its sku: " ++ rg.sql])
 
+-- The pinned self-join (qti-pie LA's bnd2, self-joined-pin.desc): itemAnswer's insert reads the session's
+-- LamAccount (its key, clerk, pinned by the claim), stampOne (the same pin joined to the clock) and target (the same pin
+-- under an antijoin), every write term optimized as a read's is (Plan.Catalogue.WriteTerm). Each arm of each statement
+-- reads LamAccount once: the pins are one row, merged (SelfJoinCollapse), never left for PostgreSQL's self-join
+-- elimination to drop an alias the advice names; and no conjunct the merge leaves equates a term with itself.
+selfJoinedPinChecks : Planned -> List String
+selfJoinedPinChecks (MkPlannedReads _ _ ws) = case lookupAssoc "itemAnswer" ws of
+  Found sts => concatMap check sts
+  Missing => ["itemAnswer is not planned: " ++ show (map fst ws)]
+  where
+    occurrences : String -> String -> Nat
+    occurrences needle hay = go (unpack hay) 0
+      where
+        go : List Char -> Nat -> Nat
+        go [] n = n
+        go cs@(_ :: rest) n = if isPrefixOf (unpack needle) cs then go rest (S n) else go rest n
+    selfEquated : List String -> Bool
+    selfEquated (a :: t@(e :: b :: _)) = (e == "=" && a == b) || selfEquated t
+    selfEquated _ = False
+    check : String -> List String
+    check st =
+      (if all (\arm => occurrences "\"lam_access\".\"LamAccount\" AS" arm <= 1) (forget (split (== '|') (replaceUnion st))) then []
+         else ["an arm reads LamAccount twice: " ++ st])
+      ++ (if selfEquated (words st) then ["a conjunct equates a term with itself: " ++ st] else [])
+      where
+        -- each arm of a union on its own, at a separator no statement spells
+        replaceUnion : String -> String
+        replaceUnion s = pack (go (unpack s))
+          where
+            go : List Char -> List Char
+            go [] = []
+            go (' ' :: 'U' :: 'N' :: 'I' :: 'O' :: 'N' :: ' ' :: rest) = '|' :: go rest
+            go (c :: rest) = c :: go rest
+
 -- The self-joined test (ir's rows/self-joined-test.desc, served and its scans declared; QTI's filterFacet matchAll):
 -- taggedItems tests each Item against `tagged`, a query whose where itself tests Tag against `want`, the rows its reader
 -- states over `mine` joined with itself, a let. The inner tested query is a nested test, its let read as the let's
@@ -1455,27 +1490,54 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
 -- joins nothing for it (no JOIN_ORDER or join method names q__k; its NO_GATHER is under exists_<n>, numbered in the
 -- order the WHERE prints the tests). PullTest is walked as declared, every other relation read by a key or index seek;
 -- the base relation Refusal (currentPassCounts) and the bound query passedRuns (currentRefusedCounts) take one path.
--- Inside the tested fences q__16 and q__18 (Pull by its key and its kind index, PullTest, PullDone, each keyed by the
--- outer row) the chosen order is one no other outranks on the work over each scan's own size (Plan.Node.leastPlan):
--- held by the law alone (every relation sought, none read whole), the counts choosing among those deterministically.
+-- Inside the tested fences (currentPassCounts' q__15, currentRefusedCounts' q__16 and q__18) and the keyed side of
+-- currentPassCounts' walk (q__18 beside g__0) every relation is reached by a seek binding every column of an index that
+-- holds a key of its relation, so each returns at most one row per outer row, and the order among such probes is a tie
+-- of the work (Plan.Node.leastPlan): held by that law (`keyedAt`), never by one join order, the counts and then the
+-- plans' printed order breaking the tie deterministically; the outer order starts with the walk of g__0.
 currentCountsChecks : Planned -> List String
-currentCountsChecks (MkPlannedReads rs _ _) =
+currentCountsChecks (MkPlannedReads rs names _) =
   one "currentPassCounts" ["q__15", "q__16"]
-      [ "JOIN_ORDER(g__0@q__18 (g__12@q__18 (g__11@q__18 g__13@q__18)) g__1@q__18 g__14@q__18)", "SEQ_SCAN(g__0@q__18)"
+      [ "SEQ_SCAN(g__0@q__18)"
       , "INDEX_SCAN(g__1@q__18 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__18 \"checks_core\".\"Refusal__pkey\")"
       , "INDEX_SCAN(g__11@q__18 \"checks_core\".\"Pull__kind__store__source__idx\")"
-      , "JOIN_ORDER(g__3@q__15 (g__4@q__15 (g__2@q__15 g__5@q__15)))"
-      , "INDEX_SCAN(g__2@q__15 \"checks_core\".\"PullTest__store__test__source__idx\")"
       , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
       , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
+  ++ keyedAt "currentPassCounts" "q__18" ["q__15", "q__18"] ["g__4@q__15"]
   ++ one "currentRefusedCounts" ["q__16", "q__17", "q__18"]
       [ "JOIN_ORDER(g__0@q__20 g__1@q__20 (g__14@q__20 g__15@q__20))", "SEQ_SCAN(g__0@q__20)"
       , "INDEX_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
       , "INDEX_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
-      , "JOIN_ORDER(g__3@q__16 (g__4@q__16 (g__2@q__16 g__5@q__16)))"
-      , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
+  ++ keyedAt "currentRefusedCounts" "q__20" ["q__16", "q__18"] ["g__4@q__16", "g__12@q__18"]
   where
+    -- the law at `regions`: every alias there but the walk g__0 (occurrence n is alias g__n) is reached by a seek bound
+    -- by a prefix of its index (a key, prefix, range or filtered seek), never a walk of the index or a whole read, and is
+    -- advised INDEX_SCAN, never SEQ_SCAN; each alias of `whole` binds its whole key (at most one row an outer row); the
+    -- outer region `outer`'s order starts with the walk of g__0
+    keyedAt : String -> String -> List String -> List String -> List String
+    keyedAt name outer regions whole = case filter (\rg => rg.name == name) rs of
+      [rg] =>
+        let aliases = nub (filter (\t => any (\q => isSuffixOf ("@" ++ q) t) regions && t /= "g__0@" ++ outer)
+                                  (concatMap (words . pack . map (\c => if c == '(' || c == ')' then ' ' else c) . unpack) rg.items)) in
+        (if any (isPrefixOf ("JOIN_ORDER(g__0@" ++ outer ++ " ")) rg.items then [] else [name ++ ": its order does not start with the walk of g__0: " ++ rg.advice])
+        ++ concatMap (\a => (if any (isPrefixOf ("SEQ_SCAN(" ++ a ++ ")")) rg.items then [name ++ ": " ++ a ++ " is read whole: " ++ rg.advice] else [])
+                            ++ (if any (isPrefixOf ("INDEX_SCAN(" ++ a ++ " ")) rg.items then [] else [name ++ ": " ++ a ++ " is advised by no INDEX_SCAN: " ++ rg.advice])
+                            ++ (case occurrenceOf a rg.occurrences of
+                                  Found o => if isInfixOf " seek " o && not (isInfixOf " walk at-scan" o) then [] else [name ++ ": " ++ a ++ " is reached by no bound seek: " ++ o]
+                                  Missing => [name ++ ": " ++ a ++ " has no occurrence: " ++ show rg.occurrences])) aliases
+        ++ concatMap (\a => case occurrenceOf a rg.occurrences of
+                              Found o => if isInfixOf " key at-scan" o then [] else [name ++ ": " ++ a ++ " does not bind its whole key, at most one row: " ++ o]
+                              Missing => [name ++ ": " ++ a ++ " has no occurrence"]) whole
+      _ => [name ++ " is not planned once: " ++ show (map (.name) rs)]
+      where
+        -- alias g__n's occurrence, the n-th
+        occurrenceOf : String -> List String -> Lookup String
+        occurrenceOf a os = case forget (split (== '@') a) of
+          (g :: _) => case parsePositive {a = Nat} (pack (drop 3 (unpack g))) of
+            Just n => indexList n os
+            Nothing => Missing
+          _ => Missing
     occurrences : String -> String -> Nat
     occurrences needle hay = go (unpack hay) 0
       where
@@ -2129,6 +2191,8 @@ catalogueFailures = do
   -- an existence test of the left row's own row collapses only on a residual-free correlation over a whole key
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/own-row-partial-key.desc" (ownRowControlChecks "own-row-partial-key"))
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/own-row-residual.desc" (ownRowControlChecks "own-row-residual"))
+  -- a write whose insert reads one pinned row three times, through its own atom and two bound queries (qti-pie's bnd2)
+  lt <- map (lt ++) ((fixtureFailures pg) "fixtures/self-joined-pin.desc" selfJoinedPinChecks)
   cd <- (refusedExactly pg) "fixtures/cardinality.desc"
           [ "`Cardinality.callerClaim` claims exactly one row but its parameters are the caller's"
           , "`Cardinality.rootOnly` claims exactly one row but its parameters do not bind the key of `Cardinality.CardInput`"

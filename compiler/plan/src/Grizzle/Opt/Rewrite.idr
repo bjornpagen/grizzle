@@ -58,7 +58,8 @@ data PassId : Type where
 ||| obligation type live here, so the certificate type and the coverage report never depend on a rule body.
 public export
 data RuleOf : PassId -> Type where
-  ||| A region's selection without its conjuncts that are the literal true.
+  ||| A region's selection without its conjuncts that hold in every row: the literal true, a column or a literal equated
+  ||| with itself.
   SelectTrue             : RuleOf Simplify
   ||| A region one of whose conjuncts is the literal false is the empty relation of its heading.
   SelectFalse            : RuleOf Simplify
@@ -499,7 +500,11 @@ public export
 data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel {r} renv cenv h -> Rel renv cenv h -> Type where
   ||| The whole redex is total: nothing it evaluates may raise.
   RedexTotal       : (0 isTot : relGrade q = Total) -> RaiseSafe {r} rl q q'
-  DropsLiteralTrue : RaiseSafe {r} SelectTrue q q'
+  ||| A conjunct dropped holds in every row (Opt.Rules.Simplify.holdsAlways): the literal true, or a literal or a column
+  ||| equated with itself, the column one of an atom grizzle never stores or binds a NULL in (no column is nullable, a
+  ||| rows parameter refuses a NULL element, no outer join exists, and an aggregation without a grouping admits count
+  ||| alone), since `x = x` over a NULL is NULL, which a filter reads as false. Evaluating it raises nothing.
+  DropsAlwaysTrue  : RaiseSafe {r} SelectTrue q q'
   DropsDuplicate   : RaiseSafe {r} SelectDuplicate q q'
   ReadsConstantRow : RaiseSafe {r} ConstantRow q q'
   CollapsesOneRow  : RaiseSafe {r} SelfJoinCollapse q q'
