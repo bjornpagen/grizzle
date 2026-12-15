@@ -56,7 +56,7 @@ footprintJson ms fp =
           , ("perRow", JArray (map (\(i, n) => JObject [("input", jstr (keyText (memberName (index' ms i)))), ("entries", JInt (natToInteger n))]) fp.perRow)) ]
 
 header : String -> (ProgramSpec ev) -> List (String, Json)
-header tag p = [("tag", jstr tag), ("name", jstr (exportName p)), ("roles", JArray (map jstr (mapKeys p.roles)))
+header tag p = [("tag", jstr tag), ("name", jstr (exportName p)), ("roles", JArray (map (\r => jstr r.userNameText) (mapKeys p.roles)))
                , ("patterns", JArray (map (\(c, path) => JObject [("constraint", jstr c), ("path", JArray (map jstr (forget path)))]) (inputPatterns p.input)))]
 
 ||| A program's JSON in its login's data file, by its case: a read's statement and cardinality, a page's statements, a write's calls (one a
@@ -78,20 +78,25 @@ programJson : (ProgramSpec ev) -> Json
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _ g _) =
   JObject (header "Read" p ++ [("prepared", prepared sp), ("gate", gateJson g), ("cardinality", cardinalityJson card), ("children", JArray (childrenJson kids))])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls g _) =
-  JObject (header "RoleRead" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
+  JObject (header "RoleRead" p ++ [ ("calls", JObject (map (\(r, sp) => (r.userNameText, prepared sp)) (mapToList calls)))
                                   , ("gate", gateJson g), ("cardinality", cardinalityJson card) ])
 <<<<<<< 37393afaa677886ae424005ae85143ba9222d181:compiler/src/Grizzle/Emit/LoginData.idr
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _ g _) = JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g)])
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Emit/LoginData.idr
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp _) calls _ _) =
 =======
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _ g) = JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g)])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp _) calls _) =
 >>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/lower/src/Grizzle/Emit/LoginData.idr
   JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
+=======
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp) calls _ _) =
+  JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r.userNameText, prepared sp)) (mapToList calls)))
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Emit/LoginData.idr
                                , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp) calls _ _) =
   JObject (header "Load" p ++ [ ("stagingTables", JArray (map stagingTableJson (forget cs)))
-                              , ("calls", JObject (map (\(r, a) => (r, JObject [("statement", statementJson a.statement)])) (mapToList calls)))
+                              , ("calls", JObject (map (\(r, a) => (r.userNameText, JObject [("statement", statementJson a.statement)])) (mapToList calls)))
                               , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (SnapshotCase bs) _ _ _) =
   JObject (header "Snapshot" p ++ [("bodies", JArray (map body (forget bs)))])

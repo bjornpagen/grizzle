@@ -186,7 +186,7 @@ verifyCase s@(MkStmt _ _ {arity} ps b _ _) args expected = case exactLength arit
 public export
 record RoleBinding where
   constructor MkRoleBinding
-  role : UserName
+  role : IdentName
   dbRole : SqlIdent
 
 ||| A domain constraint an input can break, and the domain it belongs to: PostgreSQL names a domain CHECK's failure by
@@ -206,7 +206,7 @@ public export
 record Login where
   constructor MkLogin
   ||| Its declared name, the name its data file and module export go by.
-  declared : UserName
+  declared : IdentName
   ||| Its PostgreSQL login role.
   name : SqlIdent
   fingerprint : String
@@ -397,7 +397,7 @@ recordVerdictStmt root =
 public export
 record LoginDecl where
   constructor MkLoginDecl
-  name : UserName
+  name : IdentName
   fingerprint : String
   contractId : Digest
   connections : ConnLimit
@@ -406,10 +406,10 @@ record LoginDecl where
   verifierLockKey : Int64
   domains : List DomainCheck
   cases : List VerifyCase
-  roles : List UserName
+  roles : List IdentName
 
 -- A declared role's binding: the role and its read role.
-roleBindingOf : RootName -> UserName -> RoleBinding
+roleBindingOf : RootName -> IdentName -> RoleBinding
 roleBindingOf root r = MkRoleBinding r (spell (ReadRole root r))
 
 export

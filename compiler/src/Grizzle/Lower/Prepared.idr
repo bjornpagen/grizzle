@@ -8,6 +8,7 @@ module Grizzle.Lower.Prepared
 import Data.List
 import Data.String
 import Grizzle.Base.Collections
+import Grizzle.UserName
 import Grizzle.Base.Prelude
 import Grizzle.Name
 import Grizzle.Program

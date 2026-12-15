@@ -18,7 +18,7 @@ import Grizzle.Types
 -- The one speller of every identifier grizzle emits. An object is data (`Obj`); `spell` writes its name, `parse`
 -- reads a name back in the PostgreSQL namespace it lives in, and the two are a left inverse: parse (spaceOf o)
 -- (spell o) = Found o, so two objects of one namespace never share a name. Every name grizzle derives joins its parts
--- with `__`. An author's name (a UserName: ASCII letters and digits in runs joined by single `_`, a letter first) never
+-- with `__`. An author's name (a IdentName: ASCII letters and digits in runs joined by single `_`, a letter first) never
 -- holds `__`, so it is always one part and the join is injective by construction; the compiler's names are lowercase
 -- and bare; a content-addressed name is a kind prefix and the 52 lowercase base32 characters of a SHA-256 (RFC 4648
 -- alphabet, unpadded).
@@ -241,7 +241,7 @@ parseContent s = if length s /= 52 then Missing else case exactly 52 (unpack s) 
 ||| PostgreSQL schema `__grizzle__<root>`.
 public export
 RootName : Type
-RootName = UserName
+RootName = IdentName
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Objects
@@ -569,10 +569,10 @@ shapeOf ImportsSchemaShape = rootSchema (SWord WImports SEnd)
 
 ||| A shape's segments, its authors' names filled in, in order.
 public export
-render : Shape n -> Vect n UserName -> List String
+render : Shape n -> Vect n IdentName -> List String
 render SEnd [] = []
 render (SWord w s) as = wordText w :: render s as
-render (SAuthor s) (a :: as) = userNameText a :: render s as
+render (SAuthor s) (a :: as) = identNameText a :: render s as
 
 ||| Parts joined by `__`, which no part holds.
 public export
@@ -886,11 +886,11 @@ Eq DerivedKind where
 ||| a row security policy `<principal>__<operation>__policy`.
 public export
 data TableConstraintName
-  = DeclaredConstraint UserName
-  | ColumnCheck UserName UserName
-  | DomainCheck UserName
-  | NotNullOf UserName
-  | PolicyOf UserName UserName
+  = DeclaredConstraint IdentName
+  | ColumnCheck IdentName IdentName
+  | DomainCheck IdentName
+  | NotNullOf IdentName
+  | PolicyOf IdentName IdentName
 
 export
 Eq TableConstraintName where
@@ -1049,15 +1049,15 @@ Eq HandshakeFact where
 ||| starts with a digit), so every name parses back to one index.
 public export
 data DerivedOn : Type where
-  OnUser : UserName -> List UserName -> DerivedOn
-  OnUserOrdered : UserName -> (cols : List (UserName, Bool)) -> (0 someDescending : any snd cols = True) -> DerivedOn
+  OnUser : IdentName -> List IdentName -> DerivedOn
+  OnUserOrdered : IdentName -> (cols : List (IdentName, Bool)) -> (0 someDescending : any snd cols = True) -> DerivedOn
 
-eqUserNames : List UserName -> List UserName -> Bool
+eqUserNames : List IdentName -> List IdentName -> Bool
 eqUserNames [] [] = True
 eqUserNames (a :: as) (b :: bs) = andB (a == b) (eqUserNames as bs)
 eqUserNames _ _ = False
 
-eqOrdered : List (UserName, Bool) -> List (UserName, Bool) -> Bool
+eqOrdered : List (IdentName, Bool) -> List (IdentName, Bool) -> Bool
 eqOrdered [] [] = True
 eqOrdered ((a, x) :: as) ((b, y) :: bs) = andB (a == b) (andB (x == y) (eqOrdered as bs))
 eqOrdered _ _ = False
@@ -1065,7 +1065,7 @@ eqOrdered _ _ = False
 ||| An index's columns as its name derives from them: by the columns alone where none is stored descending, else each
 ||| with its direction.
 export
-indexOn : UserName -> List (UserName, Bool) -> DerivedOn
+indexOn : IdentName -> List (IdentName, Bool) -> DerivedOn
 indexOn t cols with (any snd cols) proof p
   _ | True = OnUserOrdered t cols p
   _ | False = OnUser t (map fst cols)
@@ -1092,8 +1092,8 @@ Eq ClaimSide where
 ||| column).
 public export
 data ClockKey : Type where
-  GroupClockKey : (layer : UserName) -> (group : UserName) -> ClockKey
-  ColumnClockKey : (layer : UserName) -> (relation : UserName) -> (column : UserName) -> ClockKey
+  GroupClockKey : (layer : IdentName) -> (group : IdentName) -> ClockKey
+  ColumnClockKey : (layer : IdentName) -> (relation : IdentName) -> (column : IdentName) -> ClockKey
 
 export
 Eq ClockKey where
@@ -1106,7 +1106,7 @@ Eq ClockKey where
 ||| stamp, Fixed ClockHeadColumn) and the transaction that took it (Fixed XactColumn).
 public export
 data HeadColumn : Type where
-  HeadKeyColumn : UserName -> HeadColumn
+  HeadKeyColumn : IdentName -> HeadColumn
   HeadValueColumn : HeadColumn
   HeadXactColumn : HeadColumn
 
@@ -1121,7 +1121,7 @@ Eq HeadColumn where
 ||| founded the key (Fixed XactColumn).
 public export
 data FoundingColumn : Type where
-  FoundingKeyColumn : UserName -> FoundingColumn
+  FoundingKeyColumn : IdentName -> FoundingColumn
   FoundingFounderColumn : FoundingColumn
 
 export
@@ -1135,7 +1135,7 @@ Eq FoundingColumn where
 public export
 data ChangeColumn : Type where
   ChangeXactColumn : ChangeColumn
-  ChangeRouteColumn : UserName -> ChangeColumn
+  ChangeRouteColumn : IdentName -> ChangeColumn
 
 export
 Eq ChangeColumn where
@@ -1157,20 +1157,20 @@ Eq PlannerPlanKind where
 ||| Every object grizzle names.
 public export
 data Obj : Type where
-  UserSchema : UserName -> Obj
+  UserSchema : IdentName -> Obj
   InternalsSchema : RootName -> Obj
   ||| An author's table, domain, composite or enumerated type, in the author's schema.
-  UserRelation : UserName -> Obj
-  UserColumn : UserName -> Obj
+  UserRelation : IdentName -> Obj
+  UserColumn : IdentName -> Obj
   ||| An author's declared function, in the author's schema.
-  UserFunction : UserName -> Obj
+  UserFunction : IdentName -> Obj
   ||| A login of an installation: `l_<root>_<login>`. Roles are cluster-global, so every role grizzle makes is
   ||| named by its installation's root: two installations on one cluster never share a role or its memberships.
-  LoginRole : RootName -> UserName -> Obj
+  LoginRole : RootName -> IdentName -> Obj
   ||| The NOLOGIN role a grizzle role's calls run as: `r_<root>_<role>`.
-  ReadRole : RootName -> UserName -> Obj
+  ReadRole : RootName -> IdentName -> Obj
   ||| The role owning a grizzle role's write functions: `w_<root>_<role>`.
-  WriterRole : RootName -> UserName -> Obj
+  WriterRole : RootName -> IdentName -> Obj
   ||| The installation's maintainer, which migrations run as: `<root>_maintainer`.
   MaintainerRole : RootName -> Obj
   ||| The role reading the installation's policies: `<root>_policy_reader`.
@@ -1180,17 +1180,17 @@ data Obj : Type where
   ||| The installation's watch hub's login, which executes its two hub functions and reads nothing: `<root>__hub`.
   HubRole : RootName -> Obj
   ||| A read-only psql login the schema declares: `p_<root>_<login>`.
-  PsqlLoginRole : RootName -> UserName -> Obj
+  PsqlLoginRole : RootName -> IdentName -> Obj
   ||| The NOLOGIN, SELECT-only owner of the installation's reader views and functions: `<root>__reader_owner`.
   ReaderOwnerRole : RootName -> Obj
   ||| The schema holding the installation's reader views and functions: `__grizzle__<root>__read`.
   ReaderSchema : RootName -> Obj
   ||| One principal's read of one relation in the reader schema (a view, or a function of its claims):
   ||| `<principal>__<relation>`.
-  ReaderEntry : (principal : UserName) -> (relation : UserName) -> Obj
+  ReaderEntry : (principal : IdentName) -> (relation : IdentName) -> Obj
   ||| An MCP endpoint's SQL tool's cursor function in the reader schema, by its psql login: `__sql__<login>`. It leads
   ||| with `__`, which no entry (two author names, neither empty) can, so no entry is it.
-  SqlToolFn : (login : UserName) -> Obj
+  SqlToolFn : (login : IdentName) -> Obj
   ||| The role owning an installation's source views, holding SELECT on the columns its publications project:
   ||| `<root>__publisher`.
   PublisherRole : RootName -> Obj
@@ -1208,6 +1208,7 @@ data Obj : Type where
   ||| publication, heading, keys), each named by its content (`Content BarrierContent`): `__grizzle__<root>__imports`.
   ImportsSchema : RootName -> Obj
   ||| One publication's source view in its publisher's published schema, named by the publication.
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Name.idr
   SourceView : (publication : UserName) -> Obj
 <<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
 =======
@@ -1216,11 +1217,14 @@ data Obj : Type where
 >>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
 =======
 >>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
+=======
+  SourceView : (publication : IdentName) -> Obj
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/src/Grizzle/Name.idr
   Fixed : FixedObj -> Obj
   Content : ContentKind -> ContentName -> Obj
   Derived : DerivedKind -> DerivedOn -> Obj
   ||| A name in a table's (or domain's) own constraint namespace.
-  TableConstraint : (on : UserName) -> TableConstraintName -> Obj
+  TableConstraint : (on : IdentName) -> TableConstraintName -> Obj
   ||| A constraint of an internals table (migration_history, installation, binding_lease, plan_verdict).
   InternalConstraint : (table : InternalTable) -> InternalConstraintName -> Obj
   ||| A column of the handshake function's result, in that function's own result namespace.
@@ -1252,21 +1256,21 @@ data Obj : Type where
   BindingColumn : (atom : Nat) -> (position : Nat) -> Obj
   ||| The STABLE, fail-closed accessor of one claims field, in the internals schema: `cr_<claims>_<field>` over
   ||| grizzle_r.claims, `cw_<claims>_<field>` over grizzle_w.claims.
-  ClaimAccessor : ClaimSide -> (claims : UserName) -> (field : UserName) -> Obj
+  ClaimAccessor : ClaimSide -> (claims : IdentName) -> (field : IdentName) -> Obj
   ||| The NOT NULL domain one claims field's accessors return, in the internals schema: `cd__<claims>__<field>` over the
   ||| field's declared type, so a claim missing from the claims raises in its accessor whatever type it has.
-  ClaimDomain : (claims : UserName) -> (field : UserName) -> Obj
+  ClaimDomain : (claims : IdentName) -> (field : IdentName) -> Obj
   ||| A relation's change table, the rows its writes changed, which live reads poll: `ch__<layer>__<relation>`, in the
   ||| installation's internals schema (N-TEMPORAL's live reads). The layer is part of it, as two layers of one
   ||| installation may each declare a relation of one name; `ch` leads it, so no user-named pair can spell another
   ||| object there (a claim domain is `cd__<claims>__<field>`).
-  ChangeTable : (layer : UserName) -> (relation : UserName) -> Obj
+  ChangeTable : (layer : IdentName) -> (relation : IdentName) -> Obj
   ||| A change table's primary key (and its index), on its transaction and its route columns:
   ||| `ch__<layer>__<relation>__pkey`. A transaction appends a route once however many of its statements change it
   ||| (ON CONFLICT DO NOTHING under it), and the round reads a range of it by the transaction, its leading column.
-  ChangeTableKey : (layer : UserName) -> (relation : UserName) -> Obj
+  ChangeTableKey : (layer : IdentName) -> (relation : IdentName) -> Obj
   ||| A change table's NOT NULL of one column, in that table's own constraint namespace.
-  ChangeNotNull : (layer : UserName) -> (relation : UserName) -> ChangeColumn -> Obj
+  ChangeNotNull : (layer : IdentName) -> (relation : IdentName) -> ChangeColumn -> Obj
   ||| A clock's head table, in the internals schema: its key columns (the clock's key) and the last stamp taken there
   ||| with the transaction that took it, one row per key: `kh__g__<layer>__<group>` or `kh__c__<layer>__<relation>__<column>`.
   ClockHead : ClockKey -> Obj
@@ -1280,12 +1284,12 @@ data Obj : Type where
   ClockHeadNotNull : ClockKey -> HeadColumn -> Obj
   ||| A write-once lock group's founding table, in the internals schema: one row per key the group was founded at, its
   ||| key columns and the transaction that founded it: `fd__<layer>__<group>`.
-  Founding : (layer : UserName) -> (group : UserName) -> Obj
+  Founding : (layer : IdentName) -> (group : IdentName) -> Obj
   ||| A founding table's primary key (and its index), on the group's key: `fd__<layer>__<group>__pkey`; a write that
   ||| inserts a member row at a key another transaction founded is refused under it (23503).
-  FoundingKey : (layer : UserName) -> (group : UserName) -> Obj
+  FoundingKey : (layer : IdentName) -> (group : IdentName) -> Obj
   ||| A founding table's NOT NULL of one column, in that table's own constraint namespace.
-  FoundingNotNull : (layer : UserName) -> (group : UserName) -> FoundingColumn -> Obj
+  FoundingNotNull : (layer : IdentName) -> (group : IdentName) -> FoundingColumn -> Obj
   ||| A write function's OUT parameter, the column n of the one row its call answers: `o_<n>` (0 the commit mark, then
   ||| each read-back's columns in order). No author's column has a `_`, so no OUT parameter shadows a column.
   OutColumn : Bits32 -> Obj
@@ -1357,15 +1361,15 @@ data Space
   = SchemaSpace | RoleSpace | RelationSpace | ConstraintSpace | FunctionSpace | ColumnSpace | LocalSpace
   | StatementSpace | PreparedSpace | InternalColumnSpace | InternalRelationSpace | InternalFunctionSpace
   -- one table's (or domain's) own constraint namespace
-  | TableConstraintSpace UserName
+  | TableConstraintSpace IdentName
   -- one internals table's own constraint namespace
   | InternalTableConstraintSpace InternalTable
   -- one clock head table's own constraint namespace
   | ClockHeadConstraintSpace ClockKey
   -- one founding table's own constraint namespace (its layer and group)
-  | FoundingConstraintSpace UserName UserName
+  | FoundingConstraintSpace IdentName IdentName
   -- one change table's own constraint namespace (its layer and relation)
-  | ChangeConstraintSpace UserName UserName
+  | ChangeConstraintSpace IdentName IdentName
   -- the handshake function's result columns
   | HandshakeResultSpace
   -- the reader schema's views and functions (one entry per principal and relation, a view or a function)
@@ -1878,9 +1882,9 @@ leadOf (OutColumn _) = Untagged Refl
 -- Spelling
 
 derivedOnText : DerivedOn -> String
-derivedOnText (OnUser t cs) = underscored (userNameText t :: map userNameText cs)
+derivedOnText (OnUser t cs) = underscored (identNameText t :: map identNameText cs)
 derivedOnText (OnUserOrdered t cs _) =
-  underscored (userNameText t :: concatMap (\(c, d) => if d then [userNameText c, "0desc"] else [userNameText c]) cs)
+  underscored (identNameText t :: concatMap (\(c, d) => if d then [identNameText c, "0desc"] else [identNameText c]) cs)
 
 
 
@@ -1895,9 +1899,9 @@ export
 spelling : Obj -> (Quoting, String)
 spelling (UserSchema u) = (Quoted, underscored (render (shapeOf UserSchemaShape) [u]))
 spelling (InternalsSchema r) = (Quoted, underscored (render (shapeOf InternalsSchemaShape) [r]))
-spelling (UserRelation u) = (Quoted, userNameText u)
-spelling (UserColumn u) = (Quoted, userNameText u)
-spelling (UserFunction u) = (Quoted, userNameText u)
+spelling (UserRelation u) = (Quoted, identNameText u)
+spelling (UserColumn u) = (Quoted, identNameText u)
+spelling (UserFunction u) = (Quoted, identNameText u)
 spelling (LoginRole r u) = (Quoted, underscored (render (shapeOf LoginRoleShape) [r, u]))
 spelling (ReadRole r u) = (Quoted, underscored (render (shapeOf ReadRoleShape) [r, u]))
 spelling (WriterRole r u) = (Quoted, underscored (render (shapeOf WriterRoleShape) [r, u]))
@@ -1908,12 +1912,13 @@ spelling (HubRole r) = (Quoted, underscored (render (shapeOf HubRoleShape) [r]))
 spelling (PsqlLoginRole r u) = (Quoted, underscored (render (shapeOf PsqlLoginRoleShape) [r, u]))
 spelling (ReaderOwnerRole r) = (Quoted, underscored (render (shapeOf ReaderOwnerRoleShape) [r]))
 spelling (ReaderSchema r) = (Quoted, underscored (render (shapeOf ReaderSchemaShape) [r]))
-spelling (ReaderEntry p r) = (Quoted, underscored [userNameText p, userNameText r])
-spelling (SqlToolFn l) = (Quoted, underscored ["", "sql", userNameText l])
+spelling (ReaderEntry p r) = (Quoted, underscored [identNameText p, identNameText r])
+spelling (SqlToolFn l) = (Quoted, underscored ["", "sql", identNameText l])
 spelling (PublisherRole r) = (Quoted, underscored (render (shapeOf PublisherRoleShape) [r]))
 spelling (ImportRole r) = (Quoted, underscored (render (shapeOf ImportRoleShape) [r]))
 spelling (PublishedSchema r) = (Quoted, underscored (render (shapeOf PublishedSchemaShape) [r]))
 spelling (ImportsSchema r) = (Quoted, underscored (render (shapeOf ImportsSchemaShape) [r]))
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Name.idr
 <<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 spelling (SourceView p) = (Quoted, userNameText p)
 <<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
@@ -1921,14 +1926,17 @@ spelling (SourceView p) = (Quoted, userNameText p)
 >>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
 =======
 >>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
+=======
+spelling (SourceView p) = (Quoted, identNameText p)
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/src/Grizzle/Name.idr
 spelling (Fixed f) = (Bare, fixedText f)
 spelling (Content k n) = (Bare, underscored [contentPrefix k, contentText n])
 spelling (Derived k on) = (Quoted, underscored [derivedOnText on, derivedSuffix k])
-spelling (TableConstraint _ (DeclaredConstraint d)) = (Quoted, userNameText d)
-spelling (TableConstraint _ (ColumnCheck c tag)) = (Quoted, underscored [userNameText c, userNameText tag, "check"])
-spelling (TableConstraint _ (DomainCheck tag)) = (Quoted, underscored [userNameText tag, "check"])
-spelling (TableConstraint _ (NotNullOf c)) = (Quoted, underscored [userNameText c, "not_null"])
-spelling (TableConstraint _ (PolicyOf p op)) = (Quoted, underscored [userNameText p, userNameText op, "policy"])
+spelling (TableConstraint _ (DeclaredConstraint d)) = (Quoted, identNameText d)
+spelling (TableConstraint _ (ColumnCheck c tag)) = (Quoted, underscored [identNameText c, identNameText tag, "check"])
+spelling (TableConstraint _ (DomainCheck tag)) = (Quoted, underscored [identNameText tag, "check"])
+spelling (TableConstraint _ (NotNullOf c)) = (Quoted, underscored [identNameText c, "not_null"])
+spelling (TableConstraint _ (PolicyOf p op)) = (Quoted, underscored [identNameText p, identNameText op, "policy"])
 spelling (InternalConstraint t InternalPrimaryKey) = (Bare, underscored [tableText t, "pkey"])
 spelling (InternalConstraint t (InternalUnique cs)) = (Bare, underscored (tableText t :: map columnText (neToList cs) ++ ["key"]))
 spelling (InternalConstraint _ (InternalNotNull c)) = (Bare, underscored [columnText c, "not_null"])
@@ -1946,29 +1954,29 @@ spelling (LowerAlias n) = (Bare, underscored ["l", show n])
 spelling (PlannerPlan SublinkPlan n) = (Bare, "exists_" ++ show n)
 spelling (PlannerPlan SetopPlan n) = (Bare, "setop_" ++ show n)
 spelling UnnamedSubquery = (Bare, "unnamed_subquery")
-spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored [claimReaderTag.word, userNameText c, userNameText f])
-spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored [claimWriterTag.word, userNameText c, userNameText f])
-spelling (ClaimDomain c f) = (Quoted, underscored [claimDomainTag.word, userNameText c, userNameText f])
-spelling (ChangeTable l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r])
-spelling (ChangeTableKey l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r, "pkey"])
+spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored [claimReaderTag.word, identNameText c, identNameText f])
+spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored [claimWriterTag.word, identNameText c, identNameText f])
+spelling (ClaimDomain c f) = (Quoted, underscored [claimDomainTag.word, identNameText c, identNameText f])
+spelling (ChangeTable l r) = (Quoted, underscored [changeTableTag.word, identNameText l, identNameText r])
+spelling (ChangeTableKey l r) = (Quoted, underscored [changeTableTag.word, identNameText l, identNameText r, "pkey"])
 spelling (ChangeNotNull _ _ ChangeXactColumn) = (Quoted, underscored [changeTableTag.word, "nx"])
-spelling (ChangeNotNull _ _ (ChangeRouteColumn c)) = (Quoted, underscored [changeTableTag.word, "nr", userNameText c])
+spelling (ChangeNotNull _ _ (ChangeRouteColumn c)) = (Quoted, underscored [changeTableTag.word, "nr", identNameText c])
 -- A clock's names: its class's tag, then `g`, the layer and the group, or `c`, the layer, the relation and the column (two
 -- shapes of two lengths, so each reads back as one); its head's NOT NULLs, in the head's own constraint namespace,
 -- `kh__nk__<column>`, `kh__nh` and `kh__nx`.
-spelling (ClockHead (GroupClockKey l g)) = (Quoted, underscored [clockHeadTag.word, "g", userNameText l, userNameText g])
-spelling (ClockHead (ColumnClockKey l r c)) = (Quoted, underscored [clockHeadTag.word, "c", userNameText l, userNameText r, userNameText c])
-spelling (ClockStamp (GroupClockKey l g)) = (Quoted, underscored [clockStampTag.word, "g", userNameText l, userNameText g])
-spelling (ClockStamp (ColumnClockKey l r c)) = (Quoted, underscored [clockStampTag.word, "c", userNameText l, userNameText r, userNameText c])
-spelling (ClockHeadKey (GroupClockKey l g)) = (Quoted, underscored [clockHeadTag.word, "g", userNameText l, userNameText g, "pkey"])
-spelling (ClockHeadKey (ColumnClockKey l r c)) = (Quoted, underscored [clockHeadTag.word, "c", userNameText l, userNameText r, userNameText c, "pkey"])
-spelling (ClockHeadNotNull _ (HeadKeyColumn c)) = (Quoted, underscored [clockHeadTag.word, "nk", userNameText c])
+spelling (ClockHead (GroupClockKey l g)) = (Quoted, underscored [clockHeadTag.word, "g", identNameText l, identNameText g])
+spelling (ClockHead (ColumnClockKey l r c)) = (Quoted, underscored [clockHeadTag.word, "c", identNameText l, identNameText r, identNameText c])
+spelling (ClockStamp (GroupClockKey l g)) = (Quoted, underscored [clockStampTag.word, "g", identNameText l, identNameText g])
+spelling (ClockStamp (ColumnClockKey l r c)) = (Quoted, underscored [clockStampTag.word, "c", identNameText l, identNameText r, identNameText c])
+spelling (ClockHeadKey (GroupClockKey l g)) = (Quoted, underscored [clockHeadTag.word, "g", identNameText l, identNameText g, "pkey"])
+spelling (ClockHeadKey (ColumnClockKey l r c)) = (Quoted, underscored [clockHeadTag.word, "c", identNameText l, identNameText r, identNameText c, "pkey"])
+spelling (ClockHeadNotNull _ (HeadKeyColumn c)) = (Quoted, underscored [clockHeadTag.word, "nk", identNameText c])
 spelling (ClockHeadNotNull _ HeadValueColumn) = (Quoted, underscored [clockHeadTag.word, "nh"])
 spelling (ClockHeadNotNull _ HeadXactColumn) = (Quoted, underscored [clockHeadTag.word, "nx"])
-spelling (Founding l g) = (Quoted, underscored [foundingTag.word, userNameText l, userNameText g])
-spelling (FoundingKey l g) = (Quoted, underscored [foundingTag.word, userNameText l, userNameText g, "pkey"])
+spelling (Founding l g) = (Quoted, underscored [foundingTag.word, identNameText l, identNameText g])
+spelling (FoundingKey l g) = (Quoted, underscored [foundingTag.word, identNameText l, identNameText g, "pkey"])
 -- a founding column's NOT NULL, in its table's own constraint namespace: `fd__nk__<column>`, `fd__nf`
-spelling (FoundingNotNull _ _ (FoundingKeyColumn c)) = (Quoted, underscored [foundingTag.word, "nk", userNameText c])
+spelling (FoundingNotNull _ _ (FoundingKeyColumn c)) = (Quoted, underscored [foundingTag.word, "nk", identNameText c])
 spelling (FoundingNotNull _ _ FoundingFounderColumn) = (Quoted, underscored [foundingTag.word, "nf"])
 spelling (OutColumn n) = (Bare, underscored ["o", show n])
 
@@ -2106,14 +2114,14 @@ parseBits32 s = let cs = unpack s in
 placeOf : List Char -> Lookup Nat
 placeOf cs = mapLookup integerToNat (decimalOf cs)
 
-userSeg : String -> Lookup UserName
-userSeg s = case userName s of
-  IsUserName u => Found u
-  NotUserName _ _ => Missing
+userSeg : String -> Lookup IdentName
+userSeg s = case identName s of
+  IsIdentName u => Found u
+  NotIdentName _ => Missing
 
 ||| The authors' names a name's segments fill a shape with, when they fit it.
 export
-matchShape : Shape n -> List String -> Lookup (Vect n UserName)
+matchShape : Shape n -> List String -> Lookup (Vect n IdentName)
 matchShape SEnd [] = Found []
 matchShape (SWord w s) (x :: xs) = if x == wordText w then matchShape s xs else Missing
 matchShape (SAuthor s) (x :: xs) = case (userSeg x, matchShape s xs) of
@@ -2121,7 +2129,7 @@ matchShape (SAuthor s) (x :: xs) = case (userSeg x, matchShape s xs) of
   _ => Missing
 matchShape _ _ = Missing
 
-userSegs : List String -> Lookup (List UserName)
+userSegs : List String -> Lookup (List IdentName)
 userSegs [] = Found []
 userSegs (s :: ss) = case userSeg s of
   Missing => Missing
@@ -2153,7 +2161,7 @@ derivedOn (t :: cs) =
       (Found u, Found us) => Found (OnUser u us)
       _ => Missing
   where
-    orderedSegs : List String -> Lookup (List (UserName, Bool))
+    orderedSegs : List String -> Lookup (List (IdentName, Bool))
     orderedSegs [] = Found []
     orderedSegs (c :: "0desc" :: rest) = case userSeg c of
       Found u => mapLookup ((u, True) ::) (orderedSegs rest)
@@ -2161,7 +2169,7 @@ derivedOn (t :: cs) =
     orderedSegs (c :: rest) = case userSeg c of
       Found u => mapLookup ((u, False) ::) (orderedSegs rest)
       Missing => Missing
-    ordered : UserName -> List (UserName, Bool) -> Lookup DerivedOn
+    ordered : IdentName -> List (IdentName, Bool) -> Lookup DerivedOn
     ordered u parts with (any snd parts) proof p
       _ | True = Found (OnUserOrdered u parts p)
       _ | False = Missing
@@ -2274,7 +2282,7 @@ parse InternalRelationSpace t =
                     [f, l, g, "pkey"] => if f == foundingTag.word then both FoundingKey l g else Missing
                     _ => Missing ]
   where
-    both : (UserName -> UserName -> Obj) -> String -> String -> Lookup Obj
+    both : (IdentName -> IdentName -> Obj) -> String -> String -> Lookup Obj
     both k a b = case (userSeg a, userSeg b) of
       (Found au, Found bu) => Found (k au bu)
       _ => Missing
@@ -2427,7 +2435,7 @@ spaceRank (ChangeConstraintSpace _ _) = 20
 
 -- A namespace's identity: its rank, and the table it belongs to (empty for a database- or schema-wide one).
 spaceKey : Space -> (Nat, String)
-spaceKey (TableConstraintSpace t) = (spaceRank (TableConstraintSpace t), userNameText t)
+spaceKey (TableConstraintSpace t) = (spaceRank (TableConstraintSpace t), identNameText t)
 spaceKey (InternalTableConstraintSpace t) = (spaceRank (InternalTableConstraintSpace t), tableText t)
 spaceKey (ClockHeadConstraintSpace k) = (spaceRank (ClockHeadConstraintSpace k), identText (spell (ClockHead k)))
 spaceKey (FoundingConstraintSpace l g) = (spaceRank (FoundingConstraintSpace l g), identText (spell (Founding l g)))

@@ -71,7 +71,7 @@ conflictWordsDistinct = Refl
 
 ||| Each arm spelt as the checker reads it back (Logical.Write.denArmName).
 export
-conflictNamesRead : map (\c => (Schema.conflictName c).text) Arm.denArms = map (\c => (denArmName c).userNameText) Arm.denArms
+conflictNamesRead : map (\c => (Schema.conflictName c).text) Arm.denArms = map (\c => (denArmName c).identNameText) Arm.denArms
 conflictNamesRead = Refl
 
 ||| Where an expected conflict is raised: a named key, its unique violation rolling the call back whole. Never "every

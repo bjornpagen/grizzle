@@ -40,7 +40,7 @@ printDdl o = neMap render (ddlSql o)
 
 
 verdict : QualName
-verdict = MkQualName (MkSchemaName "Shop") "Verdict"
+verdict = MkQualName (MkSchemaName "Shop") (userNameLit "Verdict")
 
 -- Shop's description with its one layer declaring Verdict, ordered, of these handles (where its first, empty,
 -- enumerations stood).

@@ -159,7 +159,7 @@ readFolder : Name -> JsonPath -> Json -> Outcome Snapshot
 readFolder root path raw = case readSnapshot raw of
   SnapshotUnreadable p why => unreadableFolder (path ++ p) why
   SnapshotIs s =>
-    if userNameText (snapshotRoot s) /= root.text then unreadableFolder (path ++ [AtKey "root"]) "the requested installation root"
+    if identNameText (snapshotRoot s) /= root.text then unreadableFolder (path ++ [AtKey "root"]) "the requested installation root"
     else if (rootLayer (snapshotDesc s)).name /= root
       then unreadableFolder (path ++ [AtKey "description", AtKey "root"]) "the requested installation root"
       else Done s
@@ -394,10 +394,10 @@ readEach at one (JArray xs) = go 0 xs
 readEach at _ _ = nonCanonical at "not an array"
 
 -- A principal's name, as its role's name stands.
-readPrincipal : JsonPath -> Json -> Reading UserName
-readPrincipal at (JString t) = case userName t of
-  IsUserName u => Ok u
-  NotUserName _ _ => nonCanonical at "not a principal's name"
+readPrincipal : JsonPath -> Json -> Reading IdentName
+readPrincipal at (JString t) = case identName t of
+  IsIdentName u => Ok u
+  NotIdentName _ => nonCanonical at "not a principal's name"
 readPrincipal at _ = nonCanonical at "not a string"
 
 -- An installation's data steps (its entry's `steps`), in the author's order: each `{args, claims, principal, program}`,

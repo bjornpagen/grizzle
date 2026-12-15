@@ -1,6 +1,7 @@
-||| An author's name, the one naming rule: [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*, at most 63 bytes. A UserName carries
-||| its rule's proof at quantity 0, so a text that breaks the rule is no UserName: minted from data only by `userName`,
-||| from a literal by `fromString` (the proof decided by the type checker on the literal).
+||| An author's name, the one naming rule [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)* (UserName, every declaration's), and
+||| an identifier PostgreSQL holds, the rule within 63 bytes (IdentName). Each carries its proof at quantity 0, so a text
+||| that breaks it is none: minted from data only by `textUserName` and `identName`, from a literal by `userNameLit` and
+||| `identNameLit` (Grizzle.UserName.Literal's `fromString` for an identifier), the proof decided on the literal.
 module Grizzle.UserName
 
 import Decidable.Equality
@@ -63,35 +64,66 @@ nameRule s = case unpack s of
       Found b => BreaksNameRule (NameBadChar b)
       Missing => if underscoreMisplaced (c :: cs) then BreaksNameRule NameUnderscoreMisplaced else FollowsNameRule
 
-||| Why a text is no author's name PostgreSQL holds, or none.
+||| Whether a rule check passed.
 public export
-userNameFault : String -> Lookup NameFault
-userNameFault s = case nameRule s of
-  BreaksNameRule f => Found f
-  FollowsNameRule => if length s > 63 then Found (NameTooManyBytes (length s)) else Missing
+followsNameRule : NameRuleCheck -> Bool
+followsNameRule FollowsNameRule = True
+followsNameRule (BreaksNameRule _) = False
 
-||| Whether a text is an author's name PostgreSQL holds: the naming rule's characters, at most 63 bytes (every such
-||| name is ASCII, so its length is its bytes).
-public export
-isUserName : String -> Bool
-isUserName s = isMissing (userNameFault s)
-
-||| An author's name PostgreSQL holds: its text and, erased, the proof that the text follows the rule.
+||| An author's name: its text and, erased, the proof that it follows the naming rule's characters. It names every
+||| declaration of every kind; it has no byte bound, since a query's or an update program's name is no PostgreSQL
+||| identifier (each is spelled content-addressed). A name PostgreSQL holds is an IdentName.
 public export
 record UserName where
   constructor MkUserName
   userNameText : String
-  0 followsRule : isUserName userNameText = True
+  0 followsRule : followsNameRule (nameRule userNameText) = True
+
+||| Why a rule check's name is no identifier PostgreSQL holds, or none (`bytes`: the name's length, its bytes when it
+||| follows the rule, which admits only ASCII).
+public export
+ruleFault : NameRuleCheck -> (bytes : Nat) -> Lookup NameFault
+ruleFault (BreaksNameRule f) _ = Found f
+ruleFault FollowsNameRule n = if n > 63 then Found (NameTooManyBytes n) else Missing
+
+||| Whether a text is an author's name PostgreSQL holds: the naming rule's characters, at most 63 bytes (every such
+||| name is ASCII, so its length is its bytes).
+public export
+isIdentName : String -> Bool
+isIdentName s = isMissing (ruleFault (nameRule s) (length s))
+
+||| An author's name PostgreSQL holds as an identifier (a schema, a type, a table, a column, a constraint, a function, a
+||| role, a publication): its text and, erased, the proof that it follows the rule within PostgreSQL's 63 bytes.
+public export
+record IdentName where
+  constructor MkIdentName
+  identNameText : String
+  0 followsRule : isIdentName identNameText = True
 
 public export
-data UserNameCheck = IsUserName UserName | NotUserName String NameFault
+data IdentNameCheck = IsIdentName IdentName | NotIdentName NameFault
 
-||| The one minter from data: a text that follows the rule, or the text and its fault.
+||| The one minter of an identifier from data: a text that follows the rule within 63 bytes, or the text and its fault.
 export
-userName : String -> UserNameCheck
-userName s with (userNameFault s) proof p
-  userName s | Found f = NotUserName s f
-  userName s | Missing = IsUserName (MkUserName s (cong isMissing p))
+identName : String -> IdentNameCheck
+identName s with (ruleFault (nameRule s) (length s)) proof p
+  identName s | Found f = NotIdentName f
+  identName s | Missing = IsIdentName (MkIdentName s (cong isMissing p))
+
+||| A text within the bound follows the rule.
+0 ruleBounded : (c : NameRuleCheck) -> (n : Nat) -> isMissing (ruleFault c n) = True -> followsNameRule c = True
+ruleBounded FollowsNameRule _ _ = Refl
+ruleBounded (BreaksNameRule _) _ p = absurd p
+
+||| An identifier is an author's name: the bound dropped.
+public export
+identUser : IdentName -> UserName
+identUser (MkIdentName s p) = MkUserName s (ruleBounded (nameRule s) (length s) p)
+
+||| An author's name as an identifier, where it is within PostgreSQL's 63 bytes.
+public export
+userIdent : UserName -> IdentNameCheck
+userIdent u = identName u.userNameText
 
 ||| Any two proofs that a Bool is True are one.
 0 proofsAgree : (p, q : b = True) -> p = q
@@ -116,8 +148,53 @@ public export
 Ord UserName where
   compare a b = compare a.userNameText b.userNameText
 
-||| A literal author's name, named: `userNameLit "created_at"`, its rule decided by the type checker on the literal.
-||| (Grizzle.UserName.Literal reads a bare literal as one, where a module holds no other ambiguous literal.)
+export
+DecEq IdentName where
+  decEq (MkIdentName a p) (MkIdentName b q) = case decEq a b of
+    No c => No (\Refl => c Refl)
+    Yes Refl => Yes (keep (rewrite proofsAgree p q in Refl))
+
 public export
-userNameLit : (s : String) -> {auto 0 ok : isUserName s = True} -> UserName
+Eq IdentName where
+  a == b = a.identNameText == b.identNameText
+
+||| Names in code point order (the order of their UTF-8 bytes).
+public export
+Ord IdentName where
+  compare a b = compare a.identNameText b.identNameText
+
+||| A literal author's name, named: `userNameLit "itemsByTitle"`, its rule decided by the type checker on the literal.
+public export
+userNameLit : (s : String) -> {auto 0 ok : followsNameRule (nameRule s) = True} -> UserName
 userNameLit s = MkUserName s ok
+
+||| A literal identifier, named: `identNameLit "created_at"`, its rule and bound decided by the type checker on the
+||| literal. (Grizzle.UserName.Literal reads a bare literal as one, where a module holds no other ambiguous literal.)
+public export
+identNameLit : (s : String) -> {auto 0 ok : isIdentName s = True} -> IdentName
+identNameLit s = MkIdentName s ok
+
+||| A text's author's name, decided by its rule's Bool (reducing, so a codec's left-inverse proof computes through it).
+public export
+foundUserName : (s : String) -> (b : Bool) -> (0 _ : followsNameRule (nameRule s) = b) -> Lookup UserName
+foundUserName s True p = Found (MkUserName s p)
+foundUserName _ False _ = Missing
+
+||| A text as an author's name, where it is one: the one minter from data (the checker refuses any other at its node).
+public export
+textUserName : String -> Lookup UserName
+textUserName s = foundUserName s (followsNameRule (nameRule s)) Refl
+
+||| An author's name's text reads back as the name.
+export
+0 textUserNameOk : (u : UserName) -> textUserName u.userNameText = Found u
+textUserNameOk (MkUserName t p) = go (followsNameRule (nameRule t)) Refl p
+  where
+    go : (b : Bool) -> (0 q : followsNameRule (nameRule t) = b) -> (0 p : followsNameRule (nameRule t) = True) -> foundUserName t b q = Found (MkUserName t p)
+    go True q p = rewrite proofsAgree q p in Refl
+    go False q p = absurd (trans (sym q) p)
+
+||| An identifier, its bound dropped, keeps its bound.
+export
+0 identUserBound : (i : IdentName) -> isIdentName (identUser i).userNameText = True
+identUserBound (MkIdentName _ q) = q

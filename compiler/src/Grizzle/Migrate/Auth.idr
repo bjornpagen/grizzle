@@ -30,7 +30,7 @@ import Grizzle.Desc.Ast
 ||| A relation's names' text, "<schema>.<table>".
 export
 relationText : QualName -> String
-relationText r = r.schema.schemaText ++ "." ++ r.name
+relationText r = r.schema.schemaText ++ "." ++ r.name.userNameText
 
 ||| A target's names' text, "<schema>.<table>[.<column>]", as the author wrote it: the key the authorization's
 ||| checks compare names by.
@@ -45,10 +45,10 @@ export
 parseTarget : String -> Lookup AnyTarget
 parseTarget s =
   case forget (split (== '.') s) of
-    [sc, t]    => if sc /= "" && t /= ""
-                     then Found (MkTarget (RelTarget (MkQualName (MkSchemaName sc) t))) else Missing
-    [sc, t, c] => if sc /= "" && t /= "" && c /= ""
-                     then Found (MkTarget (AttrTarget (MkQualName (MkSchemaName sc) t) c)) else Missing
+    [sc, t]    => if sc /= ""
+                     then mapLookup (\u => MkTarget (RelTarget (MkQualName (MkSchemaName sc) u))) (textUserName t) else Missing
+    [sc, t, c] => if sc /= "" && c /= ""
+                     then mapLookup (\u => MkTarget (AttrTarget (MkQualName (MkSchemaName sc) u) c)) (textUserName t) else Missing
     _          => Missing
 
 ||| What a rename binds: a relation to its new name (another schema allowed), or a column of one relation to its new
@@ -114,7 +114,7 @@ public export
 record DataStep where
   constructor MkDataStep
   program   : Name
-  principal : UserName
+  principal : IdentName
   claims    : PgText
   args      : List PgText
 
@@ -172,12 +172,12 @@ stringAt p f _ = malformed (p ++ [AtKey (authKey (fieldKey f))]) (FieldNotString
 ||| Whether a name part is an author's name as Name spells one (letters, digits and '_', within PostgreSQL's
 ||| identifier length, no reserved prefix).
 identifierLike : String -> Bool
-identifierLike s = case userName s of
-  IsUserName _    => True
-  NotUserName _ _ => False
+identifierLike s = case identName s of
+  IsIdentName _    => True
+  NotIdentName _ => False
 
 relationLike : QualName -> Bool
-relationLike r = identifierLike r.schema.schemaText && identifierLike r.name
+relationLike r = identifierLike r.schema.schemaText && identifierLike r.name.userNameText
 
 partsLike : AnyTarget -> Bool
 partsLike (MkTarget (RelTarget r)) = relationLike r

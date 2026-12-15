@@ -115,7 +115,7 @@ toolName t = programName (program (call t))
 public export
 data CspSource : Type where
   OriginSource  : (origin : String) -> CspSource
-  SettingSource : UserName -> CspSource
+  SettingSource : IdentName -> CspSource
 
 ||| An app's content security policy's four lists (MCP Apps `_meta.ui.csp`).
 public export
@@ -142,17 +142,22 @@ data Border = Visible | NoBorder | HostBorder
 public export
 record TextResource where
   constructor MkTextResource
-  textName : UserName
+  textName : IdentName
   body : String
 
 ||| An MCP Apps view of an MCP endpoint (edge `McpResource`'s `app`).
 public export
 record AppResource where
   constructor MkAppResource
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Emit/Mcp.idr
   appName : UserName
   ||| Its HTML document's bytes, as its build wrote them (the description's Document: well-formed UTF-8, never
   ||| normalized), printed as their base64 beside their SHA-256.
   html : Bytes
+=======
+  appName : IdentName
+  html : String
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Emit/Mcp.idr
   csp : Csp
   permissions : Permissions
   border : Border
@@ -174,7 +179,7 @@ ToolLegal a t = AppLegal a (ui t) (shape (program (call t)))
 ||| An endpoint's resources, its texts and its views, of distinct names.
 public export
 ResourcesDistinct : List TextResource -> List AppResource -> Type
-ResourcesDistinct texts views = Distinct (map userNameText (map textName texts ++ map appName views))
+ResourcesDistinct texts views = Distinct (map identNameText (map textName texts ++ map appName views))
 
 ||| Every tool of an endpoint legal under its apps.
 public export
@@ -188,7 +193,7 @@ ToolsLegal a tools = All (ToolLegal a) tools
 public export
 record McpSqlTool where
   constructor MkMcpSqlTool
-  name : UserName
+  name : IdentName
   loginRole : SqlIdent
   function : QualIdent
   budget : Nat
@@ -202,7 +207,7 @@ record McpSqlTool where
 ||| resources and its app views, their names distinct), its tools (each legal under its apps, each app tool rendered in
 ||| one of its app views) and its proof (indexed by exactly its tools' programs, as an HTTP endpoint's is).
 public export
-record McpEndpoint (0 login : UserName) where
+record McpEndpoint (0 login : IdentName) where
   constructor MkMcpEndpoint
   proved : ProvedEndpoint
   description : String
@@ -218,7 +223,7 @@ record McpEndpoint (0 login : UserName) where
 
 ||| An MCP endpoint's name: its declaration's.
 mcpName : McpEndpoint lg -> String
-mcpName m = (declName (provedEndpointPath m.proved)).name
+mcpName m = (declName (provedEndpointPath m.proved)).name.userNameText
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Values for the endpoints export
@@ -234,13 +239,13 @@ visibilityValue AppOnly     = EArray [EString "app"]
 visibilityValue ModelAndApp = EArray [EString "model", EString "app"]
 
 ||| The role an MCP endpoint's tools run as: its principal's name.
-mcpRole : McpEndpoint lg -> String
+mcpRole : McpEndpoint lg -> UserName
 mcpRole m = (declName (provedEndpointPrincipal m.proved)).name
 
 uiValue : (vs : List AppResource) -> ToolUi (length vs) -> TsExpr
 uiValue _ NoUi = EObject [("kind", EString "none")]
 uiValue vs (AppUi r vis) =
-  EObject [("kind", EString "app"), ("resource", EString (userNameText (index' vs r).appName)), ("visibility", visibilityValue vis)]
+  EObject [("kind", EString "app"), ("resource", EString (identNameText (index' vs r).appName)), ("visibility", visibilityValue vis)]
 uiValue _ (Viewless vis) = EObject [("kind", EString "viewless"), ("visibility", visibilityValue vis)]
 
 askKind : Ask -> TsExpr
@@ -270,7 +275,7 @@ toolValue l m t =
 
 sourceValue : CspSource -> TsExpr
 sourceValue (OriginSource o)  = EObject [("kind", EString "origin"), ("origin", EString o)]
-sourceValue (SettingSource n) = EObject [("kind", EString "setting"), ("name", EString (userNameText n))]
+sourceValue (SettingSource n) = EObject [("kind", EString "setting"), ("name", EString (identNameText n))]
 
 borderText : Border -> String
 borderText Visible    = "visible"
@@ -279,14 +284,19 @@ borderText HostBorder = "host"
 
 textValue : TextResource -> TsExpr
 textValue r =
-  EObject [("kind", EString "text"), ("name", EString (userNameText r.textName)), ("text", EString r.body)]
+  EObject [("kind", EString "text"), ("name", EString (identNameText r.textName)), ("text", EString r.body)]
 
 appValue : AppResource -> TsExpr
 appValue r =
   let c = r.csp
       p = r.permissions in
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Emit/Mcp.idr
   EObject [ ("kind", EString "app"), ("name", EString (userNameText r.appName))
           , ("html", EObject [("base64", EString (pack (asciiChars (base64 r.html)))), ("sha256", EString (digestHex (sha256 r.html)))])
+=======
+  EObject [ ("kind", EString "app"), ("name", EString (identNameText r.appName))
+          , ("html", EString r.html)
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Emit/Mcp.idr
           , ("csp", EObject [ ("connectDomains", EArray (map sourceValue (connectDomains c)))
                             , ("resourceDomains", EArray (map sourceValue (resourceDomains c)))
                             , ("frameDomains", EArray (map sourceValue (frameDomains c)))
@@ -327,7 +337,7 @@ export
 maxRequestBytes : McpEndpoint lg -> Bits64
 maxRequestBytes m =
   envelopeBytes + foldl max 0 (map (\t => cast (length (toolName t)) + bodyBytesOf (program (call t))) (tools m)
-                                ++ map (\q => cast (length (userNameText q.name)) + bodyBytesOf (program q.audit)) (sqlTools m))
+                                ++ map (\q => cast (length (identNameText q.name)) + bodyBytesOf (program q.audit)) (sqlTools m))
 
 ||| An MCP endpoint's value in the login's endpoints export (Emit.Http's `endpointsDecls` takes the list): its text
 ||| resources, then its app views.
@@ -344,7 +354,7 @@ mcpValue l m =
     sqlToolValue : McpSqlTool -> TsExpr
     sqlToolValue q =
       let out = \n => printIdent (spell (Variable n)) in
-      EObject [ ("name", EString (userNameText q.name)), ("login", EString (identText q.loginRole))
+      EObject [ ("name", EString (identNameText q.name)), ("login", EString (identText q.loginRole))
               , ("call", EString ("SELECT " ++ out 0 ++ ", " ++ out 1 ++ ", " ++ out 2 ++ ", " ++ out 3
                                    ++ " FROM " ++ printQual q.function ++ "($1::text[])"))
               , ("budget", EInteger (natToInteger q.budget)), ("audit", toolCallValue l (mcpRole m) q.audit)

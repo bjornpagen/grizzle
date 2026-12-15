@@ -155,7 +155,7 @@ record ToolCall where
 ||| position, so a route the proof does not cover, or a proved program left unrouted, is not expressible. The policy
 ||| review reads the proofs from AccessProofs (Emit.Report).
 public export
-record EndpointRoutes (0 login : UserName) where
+record EndpointRoutes (0 login : IdentName) where
   constructor MkEndpointRoutes
   proved : ProvedEndpoint
   routes : List Route
@@ -168,7 +168,7 @@ endpointOf e = provedEndpointPath e.proved
 
 ||| The role an endpoint's routes run as: its principal's name.
 export
-roleOf : EndpointRoutes lg -> String
+roleOf : EndpointRoutes lg -> UserName
 roleOf e = (declName (provedEndpointPrincipal e.proved)).name
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -177,8 +177,8 @@ roleOf e = (declName (provedEndpointPrincipal e.proved)).name
 ||| A route's path, the one spelling the OpenAPI document reads too: its declared segments, each member `{<member>}`
 ||| (OpenAPI's path template).
 export
-routePath : LoginSpec -> (role : String) -> Route -> String
-routePath l role r = case r.at of
+routePath : LoginSpec -> Route -> String
+routePath l r = case r.at of
   Declared _ segs => fastConcat (concatMap (\s => ["/", case s of { SegLiteral t => t.text; SegMember i _ => "{" ++ keyText (memberName (index' (input r.program) i)) ++ "}" }]) (neToList segs))
 
 ||| A route's method: its declared one.
@@ -265,14 +265,14 @@ outputSchemaOf p = case shape p of
 
 ||| A route's `authorize`: the edge's typed helper for its case over the program, its role and its JSON codecs. The
 ||| case is the route's (`routable`), so a load or a watch has no clause.
-authorizeOf : LoginSpec -> String -> (p : (ProgramSpec ev)) -> (0 _ : RouteCase (shape p)) -> TsExpr
+authorizeOf : LoginSpec -> UserName -> (p : (ProgramSpec ev)) -> (0 _ : RouteCase (shape p)) -> TsExpr
 authorizeOf l role p routable = go (shape p) routable
   where
     prog : TsExpr
     prog = EName (tsIdent (exportName p))
 
     roleExpr : TsExpr
-    roleExpr = EProp (EProp (EName (tsIdent (loginExport l))) "roles") (propKey role)
+    roleExpr = EProp (EProp (EName (tsIdent (loginExport l))) "roles") (propKey role.userNameText)
 
     rowOut : TsExpr
     rowOut = jsonRecordEncoder (output p)
@@ -351,21 +351,21 @@ segmentsValue l e r = case r.at of
 
 ||| A call of a program as `role` (`ToolCall<S>`): its role, its program, its JSON Schemas, its body's budget and its
 ||| authorization, what an HTTP route and an MCP tool hold alike.
-callMembers : LoginSpec -> (role : String) -> (p : ProgramSpec ev) -> (0 ok : RouteCase (shape p)) -> List (PropKey, TsExpr)
+callMembers : LoginSpec -> (role : UserName) -> (p : ProgramSpec ev) -> (0 ok : RouteCase (shape p)) -> List (PropKey, TsExpr)
 callMembers l role p ok =
-  [ ("role", EString role), ("program", EName (tsIdent (exportName p)))
+  [ ("role", EString role.userNameText), ("program", EName (tsIdent (exportName p)))
   , ("inputSchema", jsonValue (inputSchemaOf p)), ("outputSchema", jsonValue (outputSchemaOf p))
   , ("maxBodyBytes", EInteger (cast (bodyBytesOf p))), ("authorize", authorizeOf l role p ok) ]
 
 ||| One route as the edge reads it (`HttpEndpoint<S>`): its method, path and segments, then its call.
 routeValue : LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
 routeValue l e r =
-  EObject ([ ("method", EString (wireWord methodWords (routeMethod r))), ("path", EString (routePath l (roleOf e) r))
+  EObject ([ ("method", EString (wireWord methodWords (routeMethod r))), ("path", EString (routePath l r))
            , ("segments", segmentsValue l e r) ] ++ callMembers l (roleOf e) (program r) (routable r))
 
 ||| An MCP tool's call as the edge reads it (`ToolCall<S>`), run as `role`.
 export
-toolCallValue : LoginSpec -> (role : String) -> ToolCall -> TsExpr
+toolCallValue : LoginSpec -> (role : UserName) -> ToolCall -> TsExpr
 toolCallValue l role c = EObject (callMembers l role (program c) (callable c))
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -392,7 +392,7 @@ checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)
     go : TotalMap String () -> List (EndpointRoutes l.login.declared, Route) -> Outcome (List (EndpointRoutes l.login.declared, Route))
     go _ [] = Done []
     go seen ((e, r) :: rest) =
-      let path = wireWord methodWords (routeMethod r) ++ " " ++ routePath l (roleOf e) r in
+      let path = wireWord methodWords (routeMethod r) ++ " " ++ routePath l r in
       if not (elem (roleOf e) (roleNames (program r)))
           then Internal (MkIce InEmitHttp (Rejected ProgramRole (SubjectDecl (endpointOf e))))
           else case lookupMap path seen of
@@ -436,5 +436,5 @@ routeDocs l es = mapOutcome (map doc) (checkedRoutes l es)
   where
     doc : (EndpointRoutes l.login.declared, Route) -> RouteDoc
     doc (e, r) = let p = program r in
-      MkRouteDoc (routePath l (roleOf e) r) (routeMethod r) (roleOf e ++ "." ++ programName p) (caseWrites (shape p))
+      MkRouteDoc (routePath l r) (routeMethod r) ((roleOf e).userNameText ++ "." ++ programName p) (caseWrites (shape p))
                  (inputSchemaOf p) (outputSchemaOf p) (bodyBytesOf p)

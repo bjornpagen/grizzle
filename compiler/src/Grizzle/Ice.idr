@@ -77,6 +77,8 @@ public export
 data Subject : Type where
   SubjectDecl : DeclPath -> Subject
   SubjectRelation : QualName -> Subject
+  ||| What a rule reads or builds (a relation, or a part of the rule).
+  SubjectRule : RuleSubject -> Subject
   ||| A node of the description, by its path.
   SubjectNode : JsonPath -> Subject
   ||| The installation as a whole.
@@ -449,6 +451,7 @@ passDoc InTestDriver = "a test driver"
 subjectDoc : Subject -> Doc
 subjectDoc (SubjectDecl p) = declDoc p
 subjectDoc (SubjectRelation q) = "relation " <+> Quote (QQual q)
+subjectDoc (SubjectRule q) = "relation " <+> Quote (QSubject q)
 subjectDoc (SubjectNode p) = "the node " <+> NodePath p
 subjectDoc WholeInstallation = "the installation"
 

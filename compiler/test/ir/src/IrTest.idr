@@ -41,20 +41,20 @@ import Grizzle.Schema.Names
 ------------------------------------------------------------------------------------------------------------------------
 -- Objects
 
-user : String -> UserName
-user s = case userName s of
-  IsUserName u => u
-  NotUserName _ _ => fallback
+user : String -> IdentName
+user s = case identName s of
+  IsIdentName u => u
+  NotIdentName _ => fallback
   where
-    fallback : UserName
-    fallback = case userName "Fallback" of
-      IsUserName u => u
-      NotUserName _ _ => fallback
+    fallback : IdentName
+    fallback = case identName "Fallback" of
+      IsIdentName u => u
+      NotIdentName _ => fallback
 
 content : ContentKind -> String -> ContentName
 content k s = contentOf k (bytesFromUtf8 s)
 
-users : List UserName
+users : List IdentName
 users = map user ["Item", "qti", "Q2", "a1", "Alignment", "x", "standard", "ZZ", "created_at", "a_b_c", "st", "r", "w"]
 
 edgeNumbers : List Bits32
@@ -199,11 +199,11 @@ nameChecks pg =
       case plannedIndexName (OnUser (user "Item") [user "standard"]) (bytesFromUtf8 "t") of
         Found n => plannedObj n == Derived IndexName (OnUser (user "Item") [user "standard"])
         Missing => False)
-  , ("single underscores make a name", case userName "created_at" of { IsUserName _ => True; NotUserName _ _ => False })
-  , ("a doubled underscore is no name", case userName "created__at" of { NotUserName _ NameUnderscoreMisplaced => True; _ => False })
-  , ("a trailing underscore is no name", case userName "created_" of { NotUserName _ NameUnderscoreMisplaced => True; _ => False })
-  , ("a leading underscore is no name", case userName "_at" of { NotUserName _ (NameNotLetterFirst _) => True; _ => False })
-  , ("64 bytes is no name PostgreSQL holds", case userName (pack (replicate 64 'a')) of { NotUserName _ (NameTooManyBytes 64) => True; _ => False })
+  , ("single underscores make a name", case identName "created_at" of { IsIdentName _ => True; NotIdentName _ => False })
+  , ("a doubled underscore is no name", case identName "created__at" of { NotIdentName NameUnderscoreMisplaced => True; _ => False })
+  , ("a trailing underscore is no name", case identName "created_" of { NotIdentName NameUnderscoreMisplaced => True; _ => False })
+  , ("a leading underscore is no name", case identName "_at" of { NotIdentName (NameNotLetterFirst _) => True; _ => False })
+  , ("64 bytes is no name PostgreSQL holds", case identName (pack (replicate 64 'a')) of { NotIdentName (NameTooManyBytes 64) => True; _ => False })
   , ("a query's name takes the rule without the byte bound", case nameRule (pack (replicate 80 'a')) of { FollowsNameRule => True; _ => False })
   , ("content names are a prefix, __ and 52 base32 characters", length (identText (spell (Content Statement (content Statement "x")))) == 55)
   , ("a text holding U+0000 is no literal", case textLit "a\0b" of { TextHasNul => True; IsTextLit _ => False }) ]
@@ -395,8 +395,13 @@ observes f = case fnCongruence f of
 -- A body with one relation parameter, one array of its row type: its guard comes before any statement.
 guardedBody : String
 guardedBody =
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/ir/src/IrTest.idr
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
     (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0))] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
+=======
+  printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "align"))) 0)
+    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/IrTest.idr
       (ReturnsOut [])))
 
 guardChecks : List (String, Bool)
@@ -418,7 +423,7 @@ guardChecks =
 -- A body checking a scalar pattern (case-insensitive) and a relation parameter's pattern column (dot-all) before its lock.
 patternedBody : String
 patternedBody =
-  printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "filter")) 0)
+  printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "filter"))) 0)
     (MkFnBody [] [] [] [ MkPatternGuard (spell (ParamName 0)) OneSource (MkMatchMode True False) (pgText "pattern like")
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/test/ir/src/IrTest.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/test/ir/src/IrTest.idr
@@ -445,7 +450,7 @@ patternChecks =
 -- A body whose lock statement takes one key per element of its one int8 array parameter (`unnest(p__0)`), exclusive.
 lockedBody : String
 lockedBody =
-  printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "load")) 0)
+  printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "load"))) 0)
     (MkFnBody [] [] [] [] [] (MkLockStatement [MkLockKey 0 LockExclusive keys] 3 noAdvice ()) [] [] (ReturnsOut [])))
   where
     keys : SelectStmt 0
@@ -503,7 +508,7 @@ fixedResultChecks =
 ------------------------------------------------------------------------------------------------------------------------
 -- The web fixture
 
-qti : UserName
+qti : IdentName
 qti = user "qti"
 
 table : String -> QualIdent

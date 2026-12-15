@@ -52,7 +52,7 @@ printDdl : DbObject ev -> NonEmpty String
 printDdl o = neMap render (ddlSql o)
 
 
-schemaObject : UserName -> StoredObject
+schemaObject : IdentName -> StoredObject
 schemaObject u =
   let i = spell (UserSchema u) in
   MkStoredObject (schemaKey i) KSchema [] (MkNonEmpty ("CREATE SCHEMA " ++ identText i) []) ("DROP SCHEMA " ++ identText i) (NoParts PartlessSchema) (OwnObject StandaloneSchema) AuthorNamed Refl
@@ -66,10 +66,14 @@ installed s = singleContract (MkMember (testLogin "l__q__app") (contract s))
 
 -- A codebook of one ordered enumeration with a retired code, so the snapshot's codebook is read back slot by slot.
 book : Codebook
-book = MkCodebook [MkEnumCodes (MkQualName (MkSchemaName "s") "Mode") Ordered [Live "draft", Retired, Live "live"]]
+book = MkCodebook [MkEnumCodes (MkQualName (MkSchemaName "s") (userNameLit "Mode")) Ordered [Live "draft", Retired, Live "live"]]
 
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/ddl/src/DdlTest.idr
 built : UserName -> List StoredObject -> SnapshotBuild
 <<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
+=======
+built : IdentName -> List StoredObject -> SnapshotBuild
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ddl/test/src/DdlTest.idr
 built r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") (KeepsPrevious (installed "a")) os book
 =======
 built r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") [installed "a"] os emptyRecorded book
@@ -109,7 +113,7 @@ asVersion2 : Json -> Json
 asVersion2 (JObject ms) = withMember "version" (JInt 2) (JObject (filter (\(k, _) => k /= "codebook") ms))
 asVersion2 j = j
 
-snapshotChecks : UserName -> StoredObject -> StoredObject -> List (String, Bool)
+snapshotChecks : IdentName -> StoredObject -> StoredObject -> List (String, Bool)
 snapshotChecks q z a = case built q [z, a] of
   DuplicateObject _ => [("two distinct objects build", False)]
   DuplicateContract _ => [("two distinct contract ids build", False)]
@@ -172,18 +176,18 @@ snapshotChecks q z a = case built q [z, a] of
         _ => False) ]
 
 checks : List (String, Bool)
-checks = case (userName "qti", userName "zeta", userName "alpha") of
-  (IsUserName q, IsUserName z, IsUserName a) => snapshotChecks q (schemaObject z) (schemaObject a)
+checks = case (identName "qti", identName "zeta", identName "alpha") of
+  (IsIdentName q, IsIdentName z, IsIdentName a) => snapshotChecks q (schemaObject z) (schemaObject a)
   _ => [("the test's names are author names", False)]
 
 -- A login role's statements, for a probe login of the given name.
-loginDdl : UserName -> List String
+loginDdl : IdentName -> List String
 loginDdl u = neToList (printDdl {ev = NoBodies} (DbRole (MkRoleObj (spell (UserRelation u)) LoginRole (MkConnLimit 12 Refl Refl))))
 
 -- A login states its own session settings, exactly these and nothing else, and no other role states any.
 loginChecks : List (String, Bool)
-loginChecks = case userName "probe" of
-  IsUserName u =>
+loginChecks = case identName "probe" of
+  IsIdentName u =>
     [ ("a login role is created with its CONNECTION LIMIT, then sets exactly its five session settings", loginDdl u ==
         [ "CREATE ROLE \"probe\" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 12"
         , "ALTER ROLE \"probe\" SET plan_cache_mode = force_generic_plan"
@@ -267,8 +271,8 @@ oneOf cs = oneTransaction cs (allInTransaction cs)
 -- The gate follows what a plan has done: a foreign key renamed with its table is still live, a domain the plan creates
 -- constrains a column added after it, and a domain's CHECK added NOT VALID must be validated.
 gateChecks : List (String, Bool)
-gateChecks = case (userName "app", userName "orders", userName "items", userName "shipped", userName "flag") of
-  (IsUserName app, IsUserName o, IsUserName i, IsUserName s, IsUserName f) =>
+gateChecks = case (identName "app", identName "orders", identName "items", identName "shipped", identName "flag") of
+  (IsIdentName app, IsIdentName o, IsIdentName i, IsIdentName s, IsIdentName f) =>
     let schema = UserSchema app
         orders = spellIn schema (UserRelation o)
         items = spellIn schema (UserRelation i)
@@ -336,8 +340,8 @@ main = do
   args <- getArgs
   case drop 1 args of
     ["probes"] => putStrLn probesJson
-    ["login", n] => case userName n of
-      IsUserName u => traverse_ putStrLn (loginDdl u)
+    ["login", n] => case identName n of
+      IsIdentName u => traverse_ putStrLn (loginDdl u)
       _ => exitFailure
     ["enum-sql"] => case (enumSql pg) of
       Done ss => traverse_ putStrLn ss

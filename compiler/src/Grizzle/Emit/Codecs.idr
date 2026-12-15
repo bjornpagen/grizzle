@@ -180,7 +180,7 @@ scalarType WSha256    = TBytes
 ||| pattern domain, its base type otherwise), so tsc evaluates each pattern once, wherever the domain is used.
 export
 domainType : DomainRef -> TsType
-domainType d = TRef (tsIdent d.decl.name) []
+domainType d = TRef (tsIdent d.decl.name.userNameText) []
 
 ||| A union of string literals, `never` when empty (an uninhabited enumeration's handles).
 export
@@ -310,7 +310,7 @@ kitUseFor _  = UsesKit
 ||| A pattern refinement type's guard, declared once per module (Emit.Js `DLocal`): `<Name>$Guard`.
 export
 guardName : DomainRef -> TsName
-guardName d = derivedName (DomainGuard d.decl.name)
+guardName d = derivedName (DomainGuard d.decl.name.userNameText)
 
 mutual
   ||| The value of one text cell: `R.wire.<reader>(cell)`; a pattern refinement type's text narrowed once by
@@ -1251,7 +1251,7 @@ record ProgramSpec (0 ev : Evidence) where
   source : RowSource
   maxInputBytes : Bits64
   shape : CaseSpec ev (length input)
-  roles : TotalMap String (CallOf shape)
+  roles : TotalMap UserName (CallOf shape)
   gate : CallGate ev
   admission : Admission
 
@@ -1273,11 +1273,11 @@ inputPatterns = concatMap one
 ||| A program's name: its declaration's.
 export
 programName : (ProgramSpec ev) -> String
-programName p = p.programPath.declName.name
+programName p = p.programPath.declName.name.userNameText
 
 ||| The names of the roles that may run a program, ascending.
 export
-roleNames : (ProgramSpec ev) -> List String
+roleNames : (ProgramSpec ev) -> List UserName
 roleNames p = mapKeys (roles p)
 
 ||| A role of a login, by its name (the login's `TotalMap`): the PostgreSQL role its calls `SET ROLE` to, its claims.
@@ -1308,7 +1308,7 @@ claimsPerRole (r :: rs) f = f r :: claimsPerRole rs f
 ||| The login's export name: its declared name.
 export
 loginExport : LoginSpec -> String
-loginExport l = userNameText l.login.declared
+loginExport l = identNameText l.login.declared
 
 ||| The login role's name, the role the runtime connects as.
 export
@@ -1327,12 +1327,12 @@ verifierRecordJson l = statementJson l.login.recordVerdict
 
 ||| Each role the login serves, by its name: its read role, its claims (none when it reads none) and its admission.
 export
-loginRoles : LoginSpec -> TotalMap String RoleSpec
+loginRoles : LoginSpec -> TotalMap UserName RoleSpec
 loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims l.roleAdmissions)
   where
-    withClaims : (rs : List RoleBinding) -> Vect (length rs) RoleClaimSet -> Vect (length rs) RoleAdmission -> List (String, RoleSpec)
+    withClaims : (rs : List RoleBinding) -> Vect (length rs) RoleClaimSet -> Vect (length rs) RoleAdmission -> List (UserName, RoleSpec)
     withClaims [] [] [] = []
-    withClaims (r :: rs) (c :: cs) (a :: as) = (userNameText r.role, MkRoleSpec r.dbRole c a) :: withClaims rs cs as
+    withClaims (r :: rs) (c :: cs) (a :: as) = (identUser r.role, MkRoleSpec r.dbRole c a) :: withClaims rs cs as
 
 ||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
 ||| Emit.Http's `RouteCase`).
@@ -1356,8 +1356,8 @@ rowTypeName : (ProgramSpec ev) -> TsName
 rowTypeName p = derivedName (ProgramType (exportName p) PartRow)
 
 export
-claimsTypeName : LoginSpec -> (role : String) -> TsName
-claimsTypeName l r = derivedName (RoleClaims (loginExport l) r)
+claimsTypeName : LoginSpec -> (role : UserName) -> TsName
+claimsTypeName l r = derivedName (RoleClaims (loginExport l) r.userNameText)
 
 named : TsName -> TsType
 named n = TRef n []
@@ -1373,7 +1373,7 @@ programType p logins =
   let i = named (inputTypeName p)
       row = named (rowTypeName p)
       ls = literals (forget logins)
-      rs = literals (roleNames p)
+      rs = literals (map (.userNameText) (roleNames p))
   in case shape p of
        ReadCase One _ _       => TRun TyRead [i, row, ls, rs]
        ReadCase Many _ _      => TRun TyRead [i, TArray row, ls, rs]
@@ -1407,8 +1407,8 @@ loginType : LoginSpec -> TsType
 loginType l =
   TRun TyLogin [TLitString (loginName l), TRecord (map roleField (mapKeys (loginRoles l)))]
   where
-    roleField : String -> TsField
-    roleField r = MkTsField (propKey r) (TRun TyRole [TLitString (loginName l), TLitString r, named (claimsTypeName l r)])
+    roleField : UserName -> TsField
+    roleField r = MkTsField (propKey r.userNameText) (TRun TyRole [TLitString (loginName l), TLitString r.userNameText, named (claimsTypeName l r)])
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Refinement types a module names

@@ -163,10 +163,10 @@ ungatedEntry at p q gs@(_ :: _) =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Objects
 
-user : String -> Outcome UserName
-user s = case userName s of
-  IsUserName u => Done u
-  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
+user : String -> Outcome IdentName
+user s = case identName s of
+  IsIdentName u => Done u
+  NotIdentName _ => ice (Unadmitted (AdmittedName WholeInstallation))
 
 ||| A read-only psql login the schema declares (`Layer.psqlLogin(name, principals)`), as the checked catalogue holds it:
 ||| its name, the principals whose policy-granted reads it reads (at least one), and its declaration's node. Made only
@@ -174,7 +174,7 @@ user s = case userName s of
 export
 record PsqlReader where
   constructor MkPsqlReader
-  name : UserName
+  name : IdentName
   principals : NonEmpty DeclPath
   connections : ConnLimit
   at : JsonPath
@@ -185,7 +185,7 @@ psqlReaders : (s : CheckedSchema) -> Outcome (List PsqlReader)
 psqlReaders s = gatherAll one (declarations (envOf s) KPsqlLogin)
   where
     one : Decl (envOf s) KPsqlLogin -> Outcome PsqlReader
-    one d = mapOutcome (\u => MkPsqlReader u (neMap (declPath (envOf s)) (psqlLoginPrincipals s d)) (psqlLoginConnections s d) (declAt (envOf s) d)) (user (declName (envOf s) d).name)
+    one d = mapOutcome (\u => MkPsqlReader u (neMap (declPath (envOf s)) (psqlLoginPrincipals s d)) (psqlLoginConnections s d) (declAt (envOf s) d)) (Done (declIdent (envOf s) d))
 
 -- The installation's reader owner, and a declared psql login's role, created from these objects alone.
 ownerObj : RootName -> RoleObj
@@ -243,15 +243,15 @@ entrySelect root cat columns source =
 entryObject : (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender r -> NonEmpty PsqlReader -> JsonPath
            -> DeclPath -> QualName -> NonEmpty (Attribute r) -> SelectStmt 0 -> Outcome FunctionObj
 entryObject _ advice root cat logins at principal relation columns q =
-  andThen (user principal.declName.name) (\p =>
-  andThen (user relation.name) (\r =>
+  andThen (user principal.declName.name.userNameText) (\p =>
+  andThen (user relation.name.userNameText) (\r =>
   andThen (callers (filter (\l => elem principal (neToList l.principals)) (neToList logins))) (\cs =>
   let names = sqlNames cat
       result = ResultTable (neMap (\a => MkCompositeField (catAttribute cat (attributeName a))
                                                           (sqlTypeOf cat.catSpell names (attributeTy a))) columns)
       name = spellIn (ReaderSchema root) (ReaderEntry p r)
   in if utf8Length (identText name.name) > cast pgMaxIdentifierBytes
-       then Refused (MkNonEmpty (MkRefusal (InDescription at) (DerivedNameTooLong relation.name (identText name.name))) [])
+       then Refused (MkNonEmpty (MkRefusal (InDescription at) (DerivedNameTooLong relation.name.userNameText (identText name.name))) [])
      else case decEq (length (the (List FnParam) []) + outColumns result <= 100) True of
        Yes fits => Done (mintReader name [] result fits (roleRef (ownerObj root)) q cs advice)
        No _ => Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented (ReaderEntryTooWide (identText name.name)))) []))))
@@ -366,10 +366,10 @@ surfaceWith ax installer advice root cat logins entries released =
     -- A table's SELECT on the columns entries read and its FOR SELECT policy, both the reader owner's; the policy is
     -- named `psql__reader__policy` in the table's own namespace (no principal's policy is: their operations are the
     -- program operations, never `reader`).
-    tableObjects : UserName -> UserName -> (QualName, List SqlIdent) -> Outcome (List (DbObject ev))
+    tableObjects : IdentName -> IdentName -> (QualName, List SqlIdent) -> Outcome (List (DbObject ev))
     tableObjects pu ru (q, []) = ice (WasEmpty (EmptyOf MColumn) (SubjectRelation q))
     tableObjects pu ru (q, c :: cs) =
-      andThen (user q.name) (\t =>
+      andThen (user q.name.userNameText) (\t =>
       let table = catTable cat q
           owner = roleRef (ownerObj root) in
       Done (map (\col => DbGrant ReaderOwnerRole (GrantSelect table col owner)) (c :: cs)

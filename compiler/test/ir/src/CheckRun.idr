@@ -28,6 +28,12 @@ import SideRun
 import DerivedRun
 import KeysTest
 
+-- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
+testName : String -> UserName
+testName s = case textUserName s of
+  Found u => u
+  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
+
 %default total
 
 su : PatternFlags
@@ -50,21 +56,21 @@ attemptPatterns =
   ]
 
 -- A name the rule admits, or Missing (the fixture's names are all admitted, so a Missing fails the checks).
-un : String -> Lookup UserName
-un n = case userName n of
-  IsUserName u => Found u
-  NotUserName _ _ => Missing
+un : String -> Lookup IdentName
+un n = case identName n of
+  IsIdentName u => Found u
+  NotIdentName _ => Missing
 
 -- QTI publishes Item(id, title) to metis's principal `reader`, keyed by id; metis reads Item.title.
 itemName : QualName
-itemName = MkQualName (MkSchemaName "qti") "Item"
+itemName = MkQualName (MkSchemaName "qti") (userNameLit "Item")
 
 record Names where
   constructor MkNames
-  metis : UserName
-  qti : UserName
-  reader : UserName
-  writer : UserName
+  metis : IdentName
+  qti : IdentName
+  reader : IdentName
+  writer : IdentName
 
 names : Lookup Names
 names = case (un "metis", un "qti", un "reader", un "writer") of
@@ -72,16 +78,16 @@ names = case (un "metis", un "qti", un "reader", un "writer") of
   _ => Missing
 
 -- A published column of a built-in type: its name, its spelling and the spelling's pin (Check.Catalogue.typePin).
-col : UserName -> TypeSpelling -> PublishedColumn
+col : IdentName -> TypeSpelling -> PublishedColumn
 col n t = MkPublishedColumn (Authored n) t (builtinPin t)
 
 -- QTI's offer of Item(id, title) keyed by id.
 publications : Names -> TypeSpelling -> List PublishedRelation
-publications ns titleTy = [Publish ns.metis ns.reader (sha256 emptyBytes) (MkPublishedRef itemName [col (userNameLit "id") SpellText, col (userNameLit "title") titleTy] (MkNonEmpty (MkNonEmpty 0 []) []))]
+publications ns titleTy = [Publish ns.metis ns.reader (sha256 emptyBytes) (MkPublishedRef itemName [col (identNameLit "id") SpellText, col (identNameLit "title") titleTy] (MkNonEmpty (MkNonEmpty 0 []) []))]
 
 readTitle : Names -> Occurrence
-readTitle ns = MkOccurrence (MkDeclPath DeclQuery (MkQualName (MkSchemaName "metis") "titles")) ns.metis ns.reader
-                 ns.qti itemName (MkNonEmpty (col (userNameLit "title") SpellText) []) UnkeyedScan
+readTitle ns = MkOccurrence (MkDeclPath DeclQuery (MkQualName (MkSchemaName "metis") (userNameLit "titles"))) ns.metis ns.reader
+                 ns.qti itemName (MkNonEmpty (col (identNameLit "title") SpellText) []) UnkeyedScan
 
 -- The read resolved against a publisher's catalog of these offers (False when the offers repeat, which the fixture's
 -- do not).
@@ -127,12 +133,12 @@ publishedChecks = case names of
     , ("a principal the relation is not published to is refused",
         resolvedBy ns.qti v1 ({ principal := ns.writer } read) (refusedWith isNotRecipient))
     , ("a read binding no key of the publication is refused",
-        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (userNameLit "title") SpellText) []) } read) (not . resolves))
-    , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (userNameLit "id") SpellText) []) } read) resolves)
+        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identNameLit "title") SpellText) []) } read) (not . resolves))
+    , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identNameLit "id") SpellText) []) } read) resolves)
     , ("the right key name at a different domain is refused",
-        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (userNameLit "id") SpellInt8) []) } read) (not . resolves))
+        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identNameLit "id") SpellInt8) []) } read) (not . resolves))
     , ("a repeated key column cannot stand for one occurrence",
-        let k = col (userNameLit "id") SpellText in
+        let k = col (identNameLit "id") SpellText in
         resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty k [k]) } read) (not . resolves))
     , ("the same publication granted to another principal cannot witness this projection",
         case v1 of
@@ -162,7 +168,7 @@ mutableSide rel cols =
   let attr : (String, TypeDesc) -> BaseAttributeDesc
       attr (a, t) = MkBaseAttribute (nameOf a) t WritingCaller
       r = MkRelation (nameOf rel) (DefinitionBase (neMap (\(a, _) => nameOf a) cols) (WriteMutable (nameOf "G")) (neMap attr cols))
-  in MkResolvedSide (MkQualName (MkSchemaName "s") rel) r
+  in MkResolvedSide (MkQualName (MkSchemaName "s") (testName rel)) r
        (neMap (\(a, t) => MkSideColumn a 0 t) cols) AllRows AttributesOnly
   where
     nameOf : String -> Name
@@ -227,7 +233,7 @@ roomOf : NonEmpty TypeDesc -> Integer
 roomOf fs = either (const (-1)) natToInteger (besideRoom (MkKeyTypes [] []) fs)
 
 codes : QualName
-codes = MkQualName (MkSchemaName "S") "Codes"
+codes = MkQualName (MkSchemaName "S") (userNameLit "Codes")
 
 -- The key's refusals over its columns in order: a text first, then `rest`.
 keyRefused : (0 pg : Pg19Assumed) -> TypeDesc -> List TypeDesc -> List Refusal

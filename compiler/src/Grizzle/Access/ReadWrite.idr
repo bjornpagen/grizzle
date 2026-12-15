@@ -130,9 +130,9 @@ readsColumns s v rel = case readGrant v rel of
 -- A set-wise check's attribute of relation `q`, which Check.Schema.SetWise holds by its author's text: the attribute it
 -- names (admission resolved each against the relation, so a text no author's name spells is an internal error).
 authoredOf : QualName -> String -> Outcome AttrName
-authoredOf q t = case userName t of
-  IsUserName u => Done (Authored u)
-  NotUserName _ _ => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclRelation q)))))
+authoredOf q t = case identName t of
+  IsIdentName u => Done (Authored u)
+  NotIdentName _ => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclRelation q)))))
 
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Access/ReadWrite.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/src/Grizzle/Access/ReadWrite.idr

@@ -23,6 +23,7 @@ import Grizzle.Edsl.Type
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
+%hide Language.Reflection.TT.UserName
 %default total
 
 ||| Where an expression stands: a rule (scope `s`, which no other rule shares, and parameters `ps`: its variables,

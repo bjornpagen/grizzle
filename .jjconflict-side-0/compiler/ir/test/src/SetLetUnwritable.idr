@@ -13,10 +13,10 @@ import Grizzle.Logical.Rel
 %default total
 
 hN : Heading r
-hN = MkHeading [MkAttribute (Authored (userNameLit "n")) TyInt8] Refl
+hN = MkHeading [MkAttribute (Authored (identNameLit "n")) TyInt8] Refl
 
 refN : RelRef {r} SetLetUnwritable.hN
-refN = MkRelRef (MkQualName (MkSchemaName "S") "Days") hN (MkNonEmpty (MkNonEmpty 0 []) []) []
+refN = MkRelRef (MkQualName (MkSchemaName "S") (userNameLit "Days")) hN (MkNonEmpty (MkNonEmpty 0 []) []) []
 
 nOf : Proj {r} [SetLetUnwritable.hN] (attributes SetLetUnwritable.hN)
 nOf = ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)) ProjNil

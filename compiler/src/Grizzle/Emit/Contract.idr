@@ -144,6 +144,6 @@ loginJson l =
     [ ("verifier", JObject
         [ ("lockKey", jstr (show (verifierLockKey l))), ("record", statementJson (recordVerdict l))
         , ("cases", JArray (map caseJson (cases l))) ])
-    , ("roles", JObject (map (\r => (userNameText (role r), JObject [("name", jstr (userNameText (role r))), ("dbRole", jstr (identText (dbRole r)))])) (roles l)))
+    , ("roles", JObject (map (\r => (identNameText (role r), JObject [("name", jstr (identNameText (role r))), ("dbRole", jstr (identText (dbRole r)))])) (roles l)))
     ])
 

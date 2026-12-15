@@ -137,10 +137,10 @@ mcpRefuse : JsonPath -> DeclPath -> McpFault -> Outcome a
 mcpRefuse at ep f = Refused (neSingleton (MkRefusal (InDescription at) (McpRefused ep f)))
 
 -- A resource's name as a user name.
-resourceName : DeclPath -> JsonPath -> Name -> Outcome UserName
-resourceName ep at n = case userName n.text of
-  IsUserName u => Done u
-  NotUserName _ _ => mcpRefuse at ep (ResourceUnnamed n)
+resourceName : DeclPath -> JsonPath -> Name -> Outcome IdentName
+resourceName ep at n = case identName n.text of
+  IsIdentName u => Done u
+  NotIdentName _ => mcpRefuse at ep (ResourceUnnamed n)
 
 -- One resource: a text, or an MCP Apps view (no device permission asked: the description states none).
 resourceOf : DeclPath -> JsonPath -> (Nat, McpResourceDesc) -> Outcome (Either TextResource AppResource)
@@ -168,7 +168,7 @@ firstTwice (n :: ns) = if any (\m => m.text == n.text) ns then Found n else firs
 -- A view by its name, by position.
 viewAt : (vs : List AppResource) -> Name -> Lookup (Fin (length vs))
 viewAt [] _ = Missing
-viewAt (v :: vs) n = if userNameText v.appName == n.text then Found FZ else mapLookup FS (viewAt vs n)
+viewAt (v :: vs) n = if identNameText v.appName == n.text then Found FZ else mapLookup FS (viewAt vs n)
 
 -- A member by the name a confirmation field gives, by position.
 memberNamed : (ms : List InputMember) -> Name -> Lookup (Fin (length ms))
@@ -258,9 +258,7 @@ sqlToolOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : Adm
 sqlToolOf s specs ep at (j, q, audit) =
   let root = schemaRoot (envOf s)
       qat = at ++ [AtKey "sqlTools", AtIndex j, AtKey "audit"] in
-  andThen (case userName (declName (envOf s) q.login).name of
-             IsUserName u => Done u
-             NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) q.login))))) $ \u =>
+  let u = declIdent (envOf s) q.login in
   andThen (specOf specs (boundPath s (bindingProgram audit))) $ \spec => case routable (shape spec) of
     IsLoad => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented LoadAuditingSqlTool)))
     IsSnapshot => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented SnapshotServedByEndpoint)))
@@ -285,7 +283,7 @@ mcpOf s specs pe at (EndpointMcp _ _ about _ _ _ resources) ItIsMcp tms qs =
         andThen (gatherAll (resourceOf ep at) (zip [0 .. length resources] resources)) $ \rs =>
           let texts = lefts rs
               views = rights rs in
-          case distinctCols (map userNameText (map textName texts ++ map appName views)) of
+          case distinctCols (map identNameText (map textName texts ++ map appName views)) of
             No _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl ep))
             Yes distinct =>
               andThen (gatherAll (toolOf s specs ep at views) (zip [0 .. length (neToList tms)] (neToList tms))) $ \ts =>
@@ -301,7 +299,7 @@ mcpOf s specs pe at (EndpointMcp _ _ about _ _ _ resources) ItIsMcp tms qs =
 
 -- Whether a login is the one named.
 isLogin : LoginSpec -> DeclPath -> Bool
-isLogin l (MkDeclPath _ q) = q.name == userNameText l.login.declared
+isLogin l (MkDeclPath _ q) = q.name == identUser l.login.declared
 
 -- An endpoint's proofs on a login: one per principal it serves there.
 proofsOn : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> AccessProofs (rosterOf (envOf s)) -> LoginSpec -> CheckedEndpoint s pol progs -> List ProvedEndpoint

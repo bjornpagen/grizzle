@@ -122,7 +122,7 @@ policyClaims s cp who = concatMap one (policies cp)
       AllOf => "every row"
       Restricted _ _ hs => joinBy ", " (map (claimMember . heldSpec s) hs)
     one : SomePolicy s -> List String
-    one (MkSomePolicy p _ pol) = if (declName (envOf s) p).name /= who then [] else [rowsText (policyRows pol)]
+    one (MkSomePolicy p _ pol) = if (declName (envOf s) p).name.userNameText /= who then [] else [rowsText (policyRows pol)]
 
 -- The fixture's checks: its principals' slices and its policies' held claims, and the whole installation admitted.
 fixtureChecks : (0 pg : Pg19Assumed) -> String -> List (String, Either String ())

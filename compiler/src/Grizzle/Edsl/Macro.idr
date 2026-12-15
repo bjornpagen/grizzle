@@ -30,6 +30,7 @@ import public Grizzle.Doc.Prose
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
+%hide Language.Reflection.TT.UserName
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -244,7 +245,7 @@ refuse k = fail (renderDoc (refusalDoc k))
 public export
 unknownAttribute : RelHeading -> String -> Elab a
 unknownAttribute (MkRelHeading rel fs _) name =
-  refuse (UnknownAttribute rel name (nearestName name (map attrName fs)))
+  refuse (UnknownAttribute (OfDecl rel) name (nearestName name (map attrName fs)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The macros

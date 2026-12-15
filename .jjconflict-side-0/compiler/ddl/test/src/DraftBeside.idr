@@ -28,6 +28,12 @@ import Grizzle.Ddl.Alter
 import Grizzle.Migrate.Auth
 import TestDesc
 
+-- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
+testName : String -> UserName
+testName s = case textUserName s of
+  Found u => u
+  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
+
 %default total
 
 ||| The same program with the check: a restamp over an installed generation, admitted by its RunsBeside proof.
@@ -48,17 +54,17 @@ sch = MkSchemaName "t"
 
 -- The one attribute of this name (an author's name; a text that is none names every attribute).
 named : String -> Attrs
-named s = case userName s of
-  IsUserName u => attrs [Authored u]
-  NotUserName _ _ => allAttrs
+named s = case identName s of
+  IsIdentName u => attrs [Authored u]
+  NotIdentName _ => allAttrs
 
 -- An update of relation `r` setting attribute `a`, binding lock group g at its key parameter.
 upd : String -> String -> Access
-upd r a = MkAccess (MkRelRef (MkQualName sch r)) (KeyUpd OneRow NonKeyColumns (named a) (named a))
-            [MkGroupBinding (Declared (MkQualName sch "g")) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "k" :& KNil))] ProgramAccess
+upd r a = MkAccess (MkRelRef (MkQualName sch (testName r))) (KeyUpd OneRow NonKeyColumns (named a) (named a))
+            [MkGroupBinding (Declared (MkQualName sch (userNameLit "g"))) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "k" :& KNil))] ProgramAccess
 
 writer : String -> (String, String) -> (String, String) -> ProgramFacts
-writer n (a, x) (b, y) = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n))
+writer n (a, x) (b, y) = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch (testName n)))
   (WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty (MkStatement (MkNonEmpty (upd a x) [])) [MkStatement (MkNonEmpty (upd b y) [])])) []) [])
 
 ||| The installed generation updates r1 then r2 in f and r2 then r1 in g, so its plan serializes them by group g.

@@ -63,7 +63,7 @@ record PublishedRef where
 ||| A checked projection offered to one consumer principal. The digest identifies the definition and its policy.
 public export
 data PublishedRelation : Type where
-  Publish : (recipient : RootName) -> (principal : UserName) -> (definition : Digest) -> PublishedRef -> PublishedRelation
+  Publish : (recipient : RootName) -> (principal : IdentName) -> (definition : Digest) -> PublishedRef -> PublishedRelation
 
 public export
 record ReadDependency where

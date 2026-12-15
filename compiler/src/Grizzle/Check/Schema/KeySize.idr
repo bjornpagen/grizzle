@@ -349,7 +349,7 @@ keyCheck _ rs rel at key =
   let found = indexed (neToList key)
       unknown = concatMap (\(j, k, l) => case l of
                   Found _ => []
-                  Missing => [refuseAt (at ++ [AtIndex j]) (UnknownAttribute rel k NoNearest)]) found
+                  Missing => [refuseAt (at ++ [AtIndex j]) (UnknownAttribute (OfDecl rel) k NoNearest)]) found
       repeated = concatMap (\(j, k, _) => if length (filter (\(x, _) => x == k) (neToList key)) > 1
                    then [refuseAt (at ++ [AtIndex j]) (KeyRepeatsAttribute rel k)] else []) found
       count = neLength key

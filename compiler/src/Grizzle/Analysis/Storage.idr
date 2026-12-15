@@ -169,7 +169,7 @@ attrNames s d = map attributeName (attributes (heading (envOf s) d))
 
 -- Whether a name a rule pins is the attribute: an author's name spelled so (a position is no name a rule writes).
 namesAttr : Name -> AttrName -> Bool
-namesAttr n (Authored u) = u.userNameText == n.text
+namesAttr n (Authored u) = u.identNameText == n.text
 namesAttr _ (Positional _ _) = False
 
 -- Whether a read seeks the relation where its unfolded definition cannot: it is ordered (a page, an order, a take or

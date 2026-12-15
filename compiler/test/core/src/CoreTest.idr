@@ -365,16 +365,22 @@ checkCollections t =
 ------------------------------------------------------------------------------
 
 sampleQual : QualName
-sampleQual = MkQualName (MkSchemaName "a(b),c") "d:)e"
+sampleQual = MkQualName (MkSchemaName "a(b),c") (userNameLit "d:)e")
 
 ||| Every arm, a nested range, typmods at their bounds and a name whose parts hold the spelling's own punctuation.
 sampleTys : List TypeSpelling
 sampleTys =
   [ SpellBool, SpellInt2, SpellInt4, SpellInt8, SpellNatural, SpellFloat4, SpellFloat8, SpellMoney, SpellDate, SpellTimestamp, SpellUuid, SpellBytea
   , SpellSha256, SpellInet, SpellCidr, SpellNumeric NumericAny, SpellNumeric NumericIntegral, SpellNumeric (NumericFixed 1000 (-1000) Refl), SpellNumeric (NumericFixed 1 0 Refl)
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/core/src/CoreTest.idr
   , SpellText, SpellRange (RangeSpellBuiltin AnyExtent RangeInt4), SpellRange (RangeSpellBuiltin AnyExtent RangeNumeric), SpellRange (RangeSpellBuiltin BoundedExtent RangeTimestamp), SpellVector 1 Refl, SpellVector 16000 Refl
   , SpellSearch SearchSimple, SpellSearch SearchEnglish, SpellRefinement sampleQual, SpellSum (MkQualName (MkSchemaName "") "")
   , SpellEnum sampleQual Ordered, SpellEnum sampleQual Unordered, SpellSet sampleQual, SpellRange (RangeSpellRefined AnyExtent sampleQual RangeDate), SpellRange (RangeSpellRefined BoundedExtent sampleQual RangeInt8)
+=======
+  , SpellText, SpellRange (RangeSpellBuiltin RangeInt4), SpellRange (RangeSpellBuiltin RangeNumeric), SpellRange (RangeSpellBuiltin RangeTimestamp), SpellVector 1 Refl, SpellVector 16000 Refl
+  , SpellSearch SearchSimple, SpellSearch SearchEnglish, SpellRefinement sampleQual, SpellSum (MkQualName (MkSchemaName "") (userNameLit ""))
+  , SpellEnum sampleQual Ordered, SpellEnum sampleQual Unordered, SpellSet sampleQual, SpellRange (RangeSpellRefined sampleQual RangeDate)
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/core/test/CoreTest.idr
   , SpellPattern (MkMatchMode False False), SpellPattern (MkMatchMode False True), SpellPattern (MkMatchMode True False)
   , SpellPattern (MkMatchMode True True) ]
 
@@ -388,7 +394,7 @@ spelt =
   [ (SpellNumeric (NumericFixed 12 2 Refl), "numeric(12,2)"), (SpellNumeric (NumericFixed 5 (-3) Refl), "numeric(5,-3)")
   , (SpellNumeric NumericIntegral, "numeric(integral)"), (SpellRange (RangeSpellBuiltin AnyExtent RangeInt8), "range(int8)"), (SpellRange (RangeSpellBuiltin BoundedExtent RangeInt8), "boundedrange(int8)")
   , (SpellVector 16000 Refl, "vector(16000)"), (SpellSearch SearchEnglish, "search(english)")
-  , (SpellEnum sampleQual Unordered, "enum(unordered,6:a(b),c4:d:)e)"), (SpellSet (MkQualName (MkSchemaName "") ""), "set(0:0:)")
+  , (SpellEnum sampleQual Unordered, "enum(unordered,6:a(b),c4:d:)e)"), (SpellSet (MkQualName (MkSchemaName "") (userNameLit "")), "set(0:0:)")
   , (SpellRefinement sampleQual, "refinement(6:a(b),c4:d:)e)"), (SpellSum sampleQual, "sum(6:a(b),c4:d:)e)")
   , (SpellPattern (MkMatchMode False False), "pattern()"), (SpellPattern (MkMatchMode True True), "pattern(is)") ]
 

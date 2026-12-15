@@ -175,8 +175,8 @@ constraintPath (ConstraintDecl q) = MkDeclPath DeclConstraint q
 ||| declaration that stays.
 export
 constraintId : ConstraintRef -> String
-constraintId (PrimaryKeyOf q) = "key " ++ q.schema.schemaText ++ "." ++ q.name
-constraintId (ConstraintDecl q) = "constraint " ++ q.schema.schemaText ++ "." ++ q.name
+constraintId (PrimaryKeyOf q) = "key " ++ q.schema.schemaText ++ "." ++ q.name.userNameText
+constraintId (ConstraintDecl q) = "constraint " ++ q.schema.schemaText ++ "." ++ q.name.userNameText
 
 ||| How many values a bulk group's grain takes: at most `values` (every grain attribute of a type of finitely many
 ||| values: an enumeration's labels, a boolean's two), or unbounded, at most one a row.
@@ -713,7 +713,7 @@ natJson : Nat -> Json
 natJson n = JInt (natToInteger n)
 
 qualJson : QualName -> Json
-qualJson q = JObject [("name", JString q.name), ("schema", JString q.schema.schemaText)]
+qualJson q = JObject [("name", JString q.name.userNameText), ("schema", JString q.schema.schemaText)]
 
 pathJson : DeclPath -> Json
 pathJson d = JObject [("kind", JInt (cast (declKindIndex d.declKind))), ("name", qualJson d.declName)]
@@ -876,10 +876,10 @@ readString (JString t) = Found t
 readString _ = Missing
 
 -- An author's name as the catalogue states it (an attribute's).
-readUserName : Json -> Lookup UserName
-readUserName (JString s) = case userName s of
-  IsUserName u => Found u
-  NotUserName _ _ => Missing
+readUserName : Json -> Lookup IdentName
+readUserName (JString s) = case identName s of
+  IsIdentName u => Found u
+  NotIdentName _ => Missing
 readUserName _ = Missing
 
 export
@@ -894,7 +894,7 @@ field _ _ _ = Missing
 
 readQual : Json -> Lookup QualName
 readQual j = readThen (field "schema" readString j) (\sc =>
-  mapLookup (MkQualName (MkSchemaName sc)) (field "name" readString j))
+  readThen (field "name" readString j) (\n => mapLookup (MkQualName (MkSchemaName sc)) (textUserName n)))
 
 readPath : Json -> Lookup DeclPath
 readPath j = readThen (field "kind" readKindIndex j) (\k => mapLookup (MkDeclPath k) (field "name" readQual j))
@@ -917,7 +917,7 @@ readRel j = mapLookup MkRelRef (readQual j)
 -- A qualified name's `s.n` text, split at its one `.` (no name holds one: Grizzle.Name's naming rule).
 readQualText : List Char -> Lookup QualName
 readQualText cs = case break (== '.') cs of
-  (s@(_ :: _), '.' :: n@(_ :: _)) => if elem '.' n then Missing else Found (MkQualName (MkSchemaName (pack s)) (pack n))
+  (s@(_ :: _), '.' :: n@(_ :: _)) => if elem '.' n then Missing else mapLookup (MkQualName (MkSchemaName (pack s))) (textUserName (pack n))
   _ => Missing
 
 -- A constraint by its identity text (`constraintId`'s).

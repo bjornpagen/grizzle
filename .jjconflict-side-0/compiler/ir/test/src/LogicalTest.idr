@@ -81,6 +81,12 @@ import Grizzle.Logical.Tuple
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
+-- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
+testName : String -> UserName
+testName s = case textUserName s of
+  Found u => u
+  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
+
 %default total
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -88,7 +94,7 @@ import Grizzle.Logical.Tuple
 ------------------------------------------------------------------------------------------------------------------------
 
 qual : String -> QualName
-qual n = MkQualName (MkSchemaName "Test") n
+qual n = MkQualName (MkSchemaName "Test") (testName n)
 
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -131,7 +137,7 @@ tagSlot : Slot R KEnum
 tagSlot = MkSlot FZ
 
 momentQ : QualName
-momentQ = MkQualName (MkSchemaName "Qti") "Moment"
+momentQ = MkQualName (MkSchemaName "Qti") (userNameLit "Moment")
 
 sumQ : QualName
 sumQ = qual "S"
@@ -156,10 +162,10 @@ spellR = MkRosterSpell slotQ (enumOrderOf R)
 
 -- Two headings: P (a int8, b int8) and Q (c int8).
 hP : Heading R
-hP = MkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyInt8] Refl
+hP = MkHeading [MkAttribute (Authored (identNameLit "a")) TyInt8, MkAttribute (Authored (identNameLit "b")) TyInt8] Refl
 
 hQ : Heading R
-hQ = MkHeading [MkAttribute (Authored (userNameLit "c")) TyInt8] Refl
+hQ = MkHeading [MkAttribute (Authored (identNameLit "c")) TyInt8] Refl
 
 hT : Heading R
 hT = MkHeading [] Refl
@@ -554,12 +560,18 @@ momentTy = RangeRefined momentSlot RangeInt8 Refl
 
 -- An epoch reading of the variable x__1, printed.
 epochSql : Resolution -> String
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:.jjconflict-side-0/compiler/ir/test/src/LogicalTest.idr
 epochSql res = case userName "Web" of
   IsUserName root => case (scalarRendered {r = R} {ar = 0} (FnTime (Epoch res)) [EUnqualCol (spell (Variable 1))]).render
                                   spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing) InStatement) of
+=======
+epochSql res = case identName "Web" of
+  IsIdentName root => case (scalarRendered {r = R} {ar = 0} (FnTime (Epoch res)) [EUnqualCol (spell (Variable 1))]).render
+                                  spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)) of
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/LogicalTest.idr
     Done e => printExpr e
     _ => "no sql"
-  NotUserName _ _ => "no root"
+  NotIdentName _ => "no root"
 
 -- den's computes (Den.Lower.Schema's lease bound, Root's computed digest) resolve to the registry's functions at their
 -- signatures' argument types, so a term over them types instead of reaching Build unresolved.
@@ -611,9 +623,15 @@ dayRange = TyRange (RangeRefined daySlot RangeDate Refl)
 -- A range's SQL type is its base's built-in range, the DDL's (a range of Day over date is a daterange).
 rangeCases : List (String, Bool)
 rangeCases =
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:.jjconflict-side-0/compiler/ir/test/src/LogicalTest.idr
   [ ("a range of a refinement over date is a daterange, as its column's DDL states", case userName "Web" of
       IsUserName root => printType (sqlTypeOf spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing) InStatement) dayRange) == "daterange"
       NotUserName _ _ => False) ]
+=======
+  [ ("a range of a refinement over date is a daterange, as its column's DDL states", case identName "Web" of
+      IsIdentName root => printType (sqlTypeOf spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)) dayRange) == "daterange"
+      NotIdentName _ => False) ]
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/LogicalTest.idr
 
 -- N-SWEEP's silent wrong answers, held: a compute outside its domain (add of two texts; a timestamp range's width,
 -- which PostgreSQL types interval) resolves to no function, so the typer refuses it by name.
@@ -629,7 +647,7 @@ domainCases =
 
 -- A sum Test.S of the arms a and b, each of no attribute, and a row of one column `s` of it.
 sumRow : Heading R
-sumRow = MkHeading [MkAttribute (Authored (userNameLit "s")) (TySum sumSlot)] Refl
+sumRow = MkHeading [MkAttribute (Authored (identNameLit "s")) (TySum sumSlot)] Refl
 
 sumResolver : TypeResolver R
 sumResolver = MkTypeResolver scalar entry (\_ => Missing) (\_ => Undeclared) (\_, _ => Missing) spellR layoutR
@@ -637,7 +655,7 @@ sumResolver = MkTypeResolver scalar entry (\_ => Missing) (\_ => Undeclared) (\_
     scalar : TypeDesc -> Outcome (ScalarTy R)
     scalar (TypeScalar ScalarInt8) = Done TyInt8
     scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellIn spellR TyInt8))))
-    entry : String -> Lookup (TypeEntry R)
+    entry : UserName -> Lookup (TypeEntry R)
     entry n = if n == sumQ.name then Found (SumType sumSlot (TyEnum tagSlot) [("a", []), ("b", [])]) else Missing
 
 nameOf : String -> Name
@@ -650,7 +668,7 @@ casesOver : List String -> String
 casesOver [] = "no arm"
 casesOver (t :: ts) =
   let arm = \x => MkCaseArm (nameOf x) (ExprLiteral (ValueTyped (TypeScalar ScalarInt8) "1"))
-      faults = MkTermFaults (\a => UnknownAttribute (qual "R") a NoNearest) (ComputedNotRowLocal (qual "R") "c") in
+      faults = MkTermFaults (\a => UnknownAttribute (OfDecl (qual "R")) a NoNearest) (ComputedNotRowLocal (qual "R") "c") in
   case typeRowTerm sumResolver faults (qual "R") sumRow TyInt8 [] (ExprCases (ExprField (nameOf "s")) (MkNonEmpty (arm t) (map arm ts))) of
     Done _ => "admitted"
     Refused rs => joinBy " " (map refusalCode (neToList rs))
@@ -680,7 +698,7 @@ constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constan
     scalar (TypeScalar ScalarInt8) = Done TyInt8
     scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellIn spellR TyInt8))))
     constant : Name -> ConstantOf R
-    constant n = if n.text == ratesQ.name
+    constant n = if n.text == ratesQ.name.userNameText
       then IsConstant (MkConstantEntry ratesQ (ratesOver ratesQ) (MkNonEmpty FZ [])
              [LitCons (LitText "EUR") (LitCons (LitTyped "2") LitNil), LitCons (LitText "USD") (LitCons (LitTyped "1") LitNil)])
       else if n.text == "Other" then NotConstant (qual "Other") else Undeclared
@@ -689,8 +707,12 @@ constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constan
 -- types to (a literal's text, a column, or another term), or the internal error.
 inProgram : QualName -> ExprDesc -> String
 inProgram atom x =
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:.jjconflict-side-0/compiler/ir/test/src/LogicalTest.idr
   let env = MkTermEnv (InProgram ReadsNoClaim) constantResolver "Test" (RegionAtoms 1 0 [(atom, ratesOver atom)] NoAtoms)
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  let env = MkTermEnv (InProgram ReadsNoClaim) constantResolver "Test" (RegionAtoms 1 0 [(OfDecl atom, ratesOver atom)] NoAtoms)
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/LogicalTest.idr
               Missing Missing Missing (singletonMap (MkName "p" Refl) TyText) emptyMap [] [] in
 =======
               Missing Missing Missing (singletonMap "p" TyText) emptyMap [] [] in
@@ -754,7 +776,7 @@ failing "Mismatch between: Found h and Missing"
 
 -- DT (d sha256, t text); a linked reference declares d the digest of t, a plain one declares nothing.
 hDT : Heading R
-hDT = MkHeading [MkAttribute (Authored (userNameLit "d")) TySha256, MkAttribute (Authored (userNameLit "t")) TyText] Refl
+hDT = MkHeading [MkAttribute (Authored (identNameLit "d")) TySha256, MkAttribute (Authored (identNameLit "t")) TyText] Refl
 
 refDT : Bool -> RelRef LogicalTest.hDT
 refDT linked = MkRelRef (qual "DT") hDT (MkNonEmpty (MkNonEmpty 1 []) [])
@@ -819,12 +841,12 @@ builtinSig (BSeries a b) = "Bn" ++ es a ++ es b
 builtinSig (BSumArm _ cell tag _) = "Ba" ++ es cell ++ tag
 
 atomSig : Atom {r = R} renv cenv h -> String
-atomSig (AtomRel ref) = "R" ++ (relRefName ref).name
-atomSig (AtomDerived ref) = "D" ++ (derivedRefName ref).name
+atomSig (AtomRel ref) = "R" ++ (relRefName ref).name.userNameText
+atomSig (AtomDerived ref) = "D" ++ (derivedRefName ref).name.userNameText
 atomSig (AtomLet _ ix) = "L" ++ show (letPos ix)
 atomSig (AtomRows (RowsOfParam p) _) = "W" ++ p
 atomSig (AtomRows RowsOfParent _) = "P"
-atomSig (AtomRows (RowsAdded q) _) = "A" ++ q.name
+atomSig (AtomRows (RowsAdded q) _) = "A" ++ q.name.userNameText
 atomSig (AtomValues _ rows) = "V" ++ show (length rows)
 atomSig (AtomCall fn _ args) = "C" ++ fn ++ namedSpelling spellR args
 
@@ -1053,7 +1075,7 @@ renameRowFailures =
        "renameRowBy shifts positional names" "1 -> 2"
   ++ failIf (renameFound (renameRowBy {ctx = []} id hPos1 hPos2) [KCol 0 0, KCol 0 1])
        "renameRowBy refuses a name the target lacks" "1 -> 2 unshifted"
-  ++ failIf (renameFound (renameRow {ctx = []} hP (MkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyText] Refl)) [KCol 0 0, KCol 0 1])
+  ++ failIf (renameFound (renameRow {ctx = []} hP (MkHeading [MkAttribute (Authored (identNameLit "a")) TyInt8, MkAttribute (Authored (identNameLit "b")) TyText] Refl)) [KCol 0 0, KCol 0 1])
        "renameRow refuses a type that differs" "b int8 -> text"
 
 -- The scalar law beside the proved one: instExpr (SubstThin t) NoParams e = thinExpr t e.

@@ -43,11 +43,11 @@ import DraftBeside
 Ev = NoBodies
 
 item : QualName
-item = MkQualName (MkSchemaName "qti") "Item"
+item = MkQualName (MkSchemaName "qti") (userNameLit "Item")
 
 -- A published column: its name, its spelling and its type definition's pin.
-col : (n : String) -> {auto 0 named : isUserName n = True} -> TypeSpelling -> PublishedColumn
-col n t = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 n)
+col : (n : String) -> {auto 0 named : isIdentName n = True} -> TypeSpelling -> PublishedColumn
+col n t = MkPublishedColumn (Authored (identNameLit n)) t (sha256Utf8 n)
 
 wide : List PublishedColumn
 wide = [col "id" SpellInt4, col "label" SpellText]
@@ -56,7 +56,7 @@ narrow : List PublishedColumn
 narrow = [col "id" SpellInt4]
 
 -- The publisher offers `h` to the reader's principal; the reader requires `h`.
-offer : RootName -> UserName -> List PublishedColumn -> PublishedRelation
+offer : RootName -> IdentName -> List PublishedColumn -> PublishedRelation
 offer reader who h = Publish reader who (sha256Utf8 "visible") (MkPublishedRef item h (neSingleton (neSingleton 0)))
 
 -- The installation contract a test generation serves: one login's member, named.
@@ -120,7 +120,7 @@ committedOf pg t = case draft pg Fresh t noAuthorization of
   Done (Restamped s) => Installed s
   _ => Fresh
 
-checks : (0 pg : Pg19Assumed) -> RootName -> RootName -> UserName -> List (String, Bool)
+checks : (0 pg : Pg19Assumed) -> RootName -> RootName -> IdentName -> List (String, Bool)
 checks pg q a who =
   let pub0 = MkGeneration (Initial q) (idOf "qti-0") [offer a who wide] []
       read0 = MkGeneration (Initial a) (idOf "analytics-0") [] [Reads q (offer a who wide)]
@@ -171,7 +171,7 @@ checks pg q a who =
 -- still offering title, qti's policy unchanged, analytics' new read using title, its old read also declared, and its
 -- new read switched to metis. The oracle: the next world must check (current), and a kept old contract must have its
 -- old read among the next reads (covers). 23 accepted, 41 refused.
-overlapMatrix : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> UserName -> List (String, Bool)
+overlapMatrix : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> IdentName -> List (String, Bool)
 overlapMatrix pg q a m who =
   let verdicts = [ (keeps, title, samePolicy, usesTitle, alsoOld, switch)
                  | keeps <- bools, title <- bools, samePolicy <- bools, usesTitle <- bools, alsoOld <- bools, switch <- bools ]
@@ -189,7 +189,7 @@ overlapMatrix pg q a m who =
     bitsOf (k, t, s, u, o, w) = concatMap bit [k, t, s, u, o, w]
 
     revision : QualName
-    revision = MkQualName (MkSchemaName "questions") "ItemRevision"
+    revision = MkQualName (MkSchemaName "questions") (userNameLit "ItemRevision")
 
     projection : RootName -> Bool -> Bool -> PublishedRelation
     projection r withTitle policy =
@@ -228,7 +228,7 @@ overlapMatrix pg q a m who =
 
 -- One window per installation. Hold analytics at its second generation or advance it while any
 -- subset of qti and metis advances. Its reader still needs qti's projection in every case.
-windowChecks : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> UserName -> List (String, Bool)
+windowChecks : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> IdentName -> List (String, Bool)
 windowChecks pg q a m who =
   let offered = offer a who wide
       q0 = MkGeneration (Initial q) (idOf "q0") [offered] []
@@ -264,9 +264,9 @@ windowChecks pg q a m who =
           (snapshotGeneration crossed).ordinal == 2 &&
           (snapshotGeneration crossed).contract == idOf "a1" &&
           map contractId (snapshotAccepted crossed) == [idOf "a1"]) ] ++
-      first ++ archived ++ concat [ ("unchanged window beside " ++ show (map userNameText changed),
+      first ++ archived ++ concat [ ("unchanged window beside " ++ show (map identNameText changed),
                           agrees True changed (moves changed a1 window))
-                        :: [ ("advance beside " ++ show (map userNameText changed) ++ " retaining " ++ show held,
+                        :: [ ("advance beside " ++ show (map identNameText changed) ++ " retaining " ++ show held,
                               agrees (not (elem "a0" held)) (a :: changed) (moves changed a2 (keep "a2" held)))
                            | held <- retained ]
                       | changed <- subsets [q, m] ]
@@ -296,8 +296,8 @@ export
 checkCoordinated : IO ()
 checkCoordinated = do
   pg <- assumePg19
-  case (userName "qti", userName "analytics", userName "read", userName "metis", userName "analyst") of
-    (IsUserName q, IsUserName a, IsUserName who, IsUserName m, IsUserName analyst) =>
+  case (identName "qti", identName "analytics", identName "read", identName "metis", identName "analyst") of
+    (IsIdentName q, IsIdentName a, IsIdentName who, IsIdentName m, IsIdentName analyst) =>
       let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ windowChecks pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q ++ retireChecks pg q in
       case filter (not . snd) all of
         [] => putStrLn ("grizzle-ddl: a coordinated migration is one transaction, partial plans refused (" ++ show (length all) ++ " checks)")

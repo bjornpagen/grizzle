@@ -147,7 +147,7 @@ public export
 data Violated : Type where
   ViolatesConstraint : ConstraintRef -> Violated
   ViolatesGuard : (write : QualName) -> Violated
-  ViolatesComputed : (relation : QualName) -> (attribute : UserName) -> Violated
+  ViolatesComputed : (relation : QualName) -> (attribute : IdentName) -> Violated
 
 ||| A constraint a probe enforces, as a refusal names it: what it violates, its spelled name and the relation it
 ||| belongs to. Whether its refusal may disclose a row its caller cannot read is the write's error channel, proved
