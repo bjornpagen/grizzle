@@ -161,6 +161,6 @@ computedSql cat ct = rowTermSql cat stored ct.term ct.local
 ||| what a write compares a caller's supplied value against, so a supplied digest is verified, never stored as given
 ||| (generated-input exclusion: the column itself is always PostgreSQL's to compute).
 export
-computedSqlOver : {0 ar : Nat} -> {stored : (Heading r)} -> (CatalogRender r) -> (column : SqlIdent -> SqlExpr ar NotNull) -> RowTerm {r} stored t
+computedSqlOver : {0 ar : Nat} -> {stored : (Heading r)} -> (CatalogRender r) -> (column : SqlIdent -> Outcome (SqlExpr ar NotNull)) -> RowTerm {r} stored t
                -> Outcome (SqlExpr ar NotNull)
 computedSqlOver cat column ct = rowTermSqlOver cat stored column ct.term ct.local

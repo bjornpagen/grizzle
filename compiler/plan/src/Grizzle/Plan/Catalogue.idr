@@ -1140,7 +1140,7 @@ givenOf (f :: fs) (AssignKept rest) = (attributeName f, NotGiven) :: givenOf fs 
 ||| (Check.Schema.Computed.computedSqlOver).
 record SpellOver (0 r : Roster) where
   constructor MkSpellOver
-  spellOver : {0 a : Nat} -> (CatalogRender r) -> (SqlIdent -> SqlExpr a NotNull) -> Outcome (SqlExpr a NotNull)
+  spellOver : {0 a : Nat} -> (CatalogRender r) -> (SqlIdent -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
 
 -- A relation's computed attributes, each its term over the stored row (the catalogue's Computed role) and its spelling: none, the
 -- stored row its whole heading, or the stored row's heading and each.
@@ -3062,10 +3062,12 @@ storedAtKeys hd kh a (ArmThrough b t p sb) =
                            Found pos => mapLookup (\bc => (bc, pos)) (plainOf hd p pos)
                            Missing => Missing) (attributes kh) of
     Missing => Missing
-    Found headKeys => let bcols = map fst headKeys in case keyHeadOf b bcols of
-      Missing => Missing
-      Found (kb ** _) =>
-        case projNamed (attributes kb) (\u => case findFirst (\(bc, _) => case indexList bc (attributes b) of { Found x => attributeName x == u; Missing => False }) (zip bcols (indexed (attributes kh))) of
+    Found headKeys => let bcols = map fst headKeys in case (everyFound (\bc => indexList bc (attributes b)) bcols, keyHeadOf b bcols) of
+      (Missing, _) => Missing
+      (_, Missing) => Missing
+      -- each key column's binding attribute, read once: the key's columns are the binding row's by `plainOf`
+      (Found battrs, Found (kb ** _)) =>
+        case projNamed (attributes kb) (\u => case findFirst (\(x, _) => attributeName x == u) (zip battrs (indexed (attributes kh))) of
                Found (_, (j, _)) => case lookupColAt kh j of
                  ColFound tp (MkColIx pos _ prf) => Found (MkAnyExpr tp (projAt a.proj pos prf))
                  ColMissing => Missing
@@ -3255,13 +3257,11 @@ Show CapturedRows where
   show AddedRows = "#added"
 
 ||| A maintenance function's statement parameters: the reached keys' arrays, then the captured rows' (each captured
-||| column's removed array, then its added one, in `hooked`'s order: the function's locals).
-maintenanceParams : (kh : Heading r) -> (hd : Heading r) -> (hooked : List Nat) -> List (StmtParam r)
-maintenanceParams kh hd hooked =
+||| attribute's removed array, then its added one, in `captured`'s order: the function's locals).
+maintenanceParams : (kh : Heading r) -> (captured : List (Attribute r)) -> List (StmtParam r)
+maintenanceParams kh captured =
   map (RowsField reachedParam) (attributes kh)
-    ++ concatMap (\pos => case indexList pos (attributes hd) of
-                            Found a => [RowsField (show RemovedRows) a, RowsField (show AddedRows) a]
-                            Missing => []) hooked
+    ++ concatMap (\a => [RowsField (show RemovedRows) a, RowsField (show AddedRows) a]) captured
 
 -- The reached keys of one relation, each once: none, one term, or the union of several read once.
 unionReached : (kh : Heading r) -> List (Rel {r} [] [] kh) -> List (Rel {r} [] [] kh)
@@ -3864,10 +3864,12 @@ planInsert names sp sz w params ir ss =
         (Left why, _) => Left why
         (_, Left why) => Left why
       where
-        itemOf : SqlIdent -> SqlExpr (length params) NotNull
+        -- a stored column the term reads: one of the written columns (a computed key reads only what the insert
+        -- writes), so one written by none is the engine's own error, never a guessed spelling
+        itemOf : SqlIdent -> Outcome (SqlExpr (length params) NotNull)
         itemOf n = case lookupAssoc n (zip (forget cols) (forget items)) of
-          Found e => e
-          Missing => EUnqualCol n
+          Found e => Done e
+          Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation ir.target)))
         keyTerm : (KeySpelling (rosterOf (envOf cs))) -> Either ProjectionFault (SqlExpr (length params) NotNull)
         keyTerm (WrittenKey p) = case indexList p (forget items) of
           Found e => Right e
@@ -4214,9 +4216,14 @@ planMaintenances names sp sz fns (m :: ms) ss =
   let site = MkPlanSite (MkDeclPath DeclRelation m.relation) noScans m.at
       -- a cascade reads every column of the captured rows (its dependent's key may be read off any), a hook its own
       hooked = hookedColumns m.hooks ++ concatMap (\_ => positionsOf m.stored) (take 1 m.cascades)
-      captured = sort (nub hooked)
-      hookedIdents = concatMap (\j => case indexList j (attributes m.stored) of { Found a => [catAttribute sp.catalogue a.attributeName]; Missing => [] }) captured
-      params = maintenanceParams m.keys m.stored captured in
+      captured = sort (nub hooked) in
+  -- each captured position is a column of the stored heading (a hook's columns and a cascade's are its positions):
+  -- one past it is the engine's own error, never a column dropped from the function's parameters
+  andThen (gatherAll (\j => case indexList j (attributes m.stored) of
+                              Found a => Done a
+                              Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation m.relation)))) captured) $ \capturedAttrs =>
+  let hookedIdents = map (\a => catAttribute sp.catalogue a.attributeName) capturedAttrs
+      params = maintenanceParams m.keys capturedAttrs in
   andThen (planKernels names sp sz site params hookedIdents m.kernels ss) $ \(sts, afterKernels) =>
   andThen (planCallStmts names sp sz site params fns m.cascades afterKernels) $ \(cascades, rest) =>
   andThen (paramAt params (ByName reachedParam) (ParamRows m.keys)) $ \arrays =>
@@ -4304,22 +4311,24 @@ releaseReady deps ls facts k rl reader q =
         case optimizedRead o of
           MkReadIR _ _ _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
             andThen (readingWith (MkSite reader path at) (refinementEqOf (rosterOf (envOf (schemaOf ls)))) owned [MkSomeRel [] [] h' root]) $ \reading =>
-            mapOutcome (\ds => MkReleaseReady rl path (releasedGates ls (declPath (envOf (schemaOf ls)) d.relDecl)) at (optimizedSizes o) scans h' root ds (columnsOf reading.readColumns))
+            andThen (columnsOf reading.readColumns) $ \cols =>
+            mapOutcome (\ds => MkReleaseReady rl path (releasedGates ls (declPath (envOf (schemaOf ls)) d.relDecl)) at (optimizedSizes o) scans h' root ds cols)
               (demandsOfRel (schemaOf ls) deps scans path at root)
           _ => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))
   where
-    headingOf : QualName -> List (Attribute (SetRoster ls))
-    headingOf q = case findFirst (\d => relationName d == q) (relationsIR ls) of
-      Found d => attributes (relationHeading d)
-      Missing => []
-    -- the owner's reading: every column of every relation of the catalogue
+    relationIn : QualName -> Lookup (RelationIR (schemaOf ls))
+    relationIn q = findFirst (\d => relationName d == q) (relationsIR ls)
+    -- the owner's reading: every column of every relation of the catalogue; a name of no relation of it, none
     owned : QualName -> ReadGrant (SetRoster ls)
-    owned q = case headingOf q of
-      [] => NoRead
-      _ => ReadGranted EveryRow
-    -- each relation read with the attributes of its heading the reading names, in heading order
-    columnsOf : TotalMap QualName (List AttrName) -> List (QualName, List (Attribute (SetRoster ls)))
-    columnsOf m = map (\(q, ns) => (q, filter (\a => elem (attributeName a) ns) (headingOf q))) (mapToList m)
+    owned q = case relationIn q of
+      Found _ => ReadGranted EveryRow
+      Missing => NoRead
+    -- each relation read with the attributes of its heading the reading names, in heading order: the reading read only
+    -- relations `owned` granted, so one of no relation of the catalogue is the engine's own error
+    columnsOf : TotalMap QualName (List AttrName) -> Outcome (List (QualName, List (Attribute (SetRoster ls))))
+    columnsOf m = gatherAll (\(q, ns) => case relationIn q of
+        Found d => Done (q, filter (\a => elem (attributeName a) ns) (attributes (relationHeading d)))
+        Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))) (mapToList m)
 
 releaseDemands : List (ReleaseReady {r} k cs v) -> List (SeekDemand cs) -> List (SeekDemand cs)
 releaseDemands [] ws = ws
