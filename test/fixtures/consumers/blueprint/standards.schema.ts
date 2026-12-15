@@ -689,7 +689,7 @@ export const builderOf = (layer: g.Layer<string>) => {
 		.query("myRole", layer)
 		.rule((r) =>
 			r
-				.select(g.isIn(ClerkRole.claim.role, StaffRole.value.editor, StaffRole.value.admin))
+				.select(g.isIn(ClerkRole.claim.role, [StaffRole.value.editor, StaffRole.value.admin]))
 				.project({ clerk: Session.claim.sub, role: ClerkRole.claim.role })
 		)
 	/**

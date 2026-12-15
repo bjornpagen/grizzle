@@ -1166,15 +1166,18 @@ const valueOf = (m: Valued<Ty> | Host): ((l: Lower) => D.Value) =>
 				? () => ({ kind: "text", text: m })
 				: () => ({ kind: "boolean", boolean: m })
 
-/** Whether `arg` is one of the values listed, at a type whose `=` is value identity. */
+/**
+ * Whether `arg` is one of `values` (at least one), at a type whose `=` is value identity: `g.isIn(kind, [Kind.value.test,
+ * Kind.value.retake])`, or a list the caller holds as it is.
+ */
 export const isIn = <T extends Equatable, V extends string>(
 	arg: Expr<T, V>,
-	first: Listed<NoInfer<T>>,
-	...rest: ReadonlyArray<Listed<NoInfer<T>>>
+	values: readonly [Listed<NoInfer<T>>, ...ReadonlyArray<Listed<NoInfer<T>>>]
 ): Expr<Bool, NoInfer<V>> => {
+	const [first, ...rest] = values
 	const head = valueOf(first)
 	const tail = rest.map(valueOf)
-	const refusals = [first, ...rest].flatMap((m) => (typeof m === "object" ? [m] : []))
+	const refusals = values.flatMap((m) => (typeof m === "object" ? [m] : []))
 	return expr(
 		boolTy,
 		(l) => ({ kind: "in", arg: arg.expr(l), values: [head(l), ...tail.map((f) => f(l))] }),

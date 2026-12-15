@@ -24,7 +24,7 @@ const Item = g.relation("Item", { id: g.int8, title: g.str.bytes(200) }, (i) => 
 const L = g.schema("Gated", [Item], [Staff])
 
 const isAdmin = g.eq(Staff.claim.role, Role.of("admin"))
-const canEdit = g.isIn(Staff.claim.role, Role.of("admin"), Role.of("editor"))
+const canEdit = g.isIn(Staff.claim.role, [Role.of("admin"), Role.of("editor")])
 
 /** The schema's read and write, gated as `c` says. */
 const programsOf = (c: Case) => {

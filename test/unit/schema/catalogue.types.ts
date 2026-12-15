@@ -56,7 +56,7 @@ export const accepted = {
 	distance: g.cosineDistance(v3, v3) satisfies g.Expr<g.Prim<"float8">, never>,
 	pointIn: g.pointIn(Moment.of("2026-01-15 00:00:00+00"), during) satisfies g.Expr<Bool, never>,
 	leastAtBase: g.least(sc, sc) satisfies g.Expr<g.Prim<"int4">, never>,
-	listed: g.isIn(i4, 1n, g.int4.of(2n)) satisfies g.Expr<Bool, never>,
+	listed: g.isIn(i4, [1n, g.int4.of(2n)]) satisfies g.Expr<Bool, never>,
 	shard: g.shard(16n, txt, i4) satisfies g.Expr<g.Prim<"int4">, never>,
 	later: g.plusMillis(ts, 5n) satisfies g.Expr<g.Prim<"timestamp">, never>,
 	variables: g.greatest(va, g.mul(vb, 2n)) satisfies g.Expr<g.Prim<"int4">, "a.x" | "b.y">,

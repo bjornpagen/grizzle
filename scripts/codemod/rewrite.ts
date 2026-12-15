@@ -3083,7 +3083,7 @@ export const rewrite = (
 				ms.overwrite(
 					call.start,
 					call.end,
-					`${G}.isIn(${slice(x)}, ${listed.map(value).join(", ")})`
+					`${G}.isIn(${slice(x)}, [${listed.map(value).join(", ")}])`
 				)
 				return true
 			}

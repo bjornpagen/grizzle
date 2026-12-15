@@ -18,7 +18,7 @@ const lineOf = (basisPoints: bigint) => g.float8.of(String(Number(basisPoints) /
 export const readsOf = (ledger: typeof Ledger) => {
 	const counted = g.query("counted", ledger).rule((r) => {
 		const { child, marks, cap, kind } = r.vars({ counted: Mark }).counted
-		return r.atom(Mark, { child, marks, cap, kind }).select(g.isIn(kind, Kind.value.test, Kind.value.retake)).project({ child, marks, cap })
+		return r.atom(Mark, { child, marks, cap, kind }).select(g.isIn(kind, [Kind.value.test, Kind.value.retake])).project({ child, marks, cap })
 	})
 	const over = g.query("over", ledger).rule((r) => {
 		const { child, marks, cap } = r.vars({ over: counted.bind({}) }).over
