@@ -304,6 +304,7 @@ equalityAt hd p ch ri (o, cc) = case (lookupColAt hd o, lookupColAt ch cc) of
   _ => Missing
 
 ||| The column of the one relation a region reads that an output column of it projects, where it projects one plainly.
+export
 plainColumn : (hd : Heading r) -> Proj {r} (th :: ctx) (attributes hd) -> Nat -> Lookup Nat
 plainColumn hd p o = case lookupColAt hd o of
   ColFound _ c => case projOf p c of
@@ -403,6 +404,7 @@ groupKeyColumn (_ :: fs) (GroupAgg _ _ _ rest) (S o) = groupKeyColumn fs rest o
 
 -- The column of an existence test's one relation (row 0 of its region) a conjunct equates to column `j` of the tested
 -- row (row 1): `t.c = l.j` either way round.
+export
 testedColumn : List (Expr {r} (th :: l :: ctx) TyBool) -> Nat -> Lookup Nat
 testedColumn [] _ = Missing
 testedColumn (c :: rest) j = case equalityRead c of

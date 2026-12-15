@@ -941,6 +941,9 @@ data Unimplemented : Type where
   ||| A derived parent an aggregating arm of whose definition the probe binds by only part of its group key, naming the
   ||| group key columns no pair binds: the probe would read every group of the bound part, not one keyed group.
   ProbeGroupKeyUnbound : (relation : QualName) -> (unbound : NonEmpty AttrName) -> Unimplemented
+  ||| A derived parent losing rows otherwise than by an insert into a relation one region tests under an antijoin of an
+  ||| arm of its definition (a removal or an update of a relation it reads, a test below an aggregation), or a derived
+  ||| child gaining rows otherwise than by an insert (Plan.Catalogue derivedLeavers).
   ProbeDerivedRowsOtherwise : Unimplemented
   ||| A tuple constraint over a derived relation whose rows a write makes arrive otherwise than by an insert into a
   ||| relation its definition reads positively: an update, a deletion under an antijoin, a change below an aggregation.

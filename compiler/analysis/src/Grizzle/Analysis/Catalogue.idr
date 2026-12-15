@@ -1917,10 +1917,14 @@ keyCheckRef c = case keyCheckKey c of
 
 ||| One commit-time probe a write runs: a set-wise check and the probe its violation delta needs, or a probed tuple
 ||| constraint over a derived relation or a derived relation's probed key, the probe its gained rows need and the
-||| relations its definition reads (at least one: a write gains rows of a relation only through one).
+||| relations its definition reads (at least one: a write gains rows of a relation only through one). A set-wise check
+||| over a derived parent whose rows leave only by the write's inserts into relations the parent's definition reads
+||| under an antijoin (`inserted`, those leaversNone does not prove remove none) probes the children of those leavers
+||| (`DerivedLeavers`); a derived side changed otherwise asks `SeekChildrenOfLeavers`.
 public export
 data CommitProbe : CheckedSchema -> Type where
   MkCommitProbe : SetWiseCheck s -> SetWiseProbe -> CommitProbe s
+  DerivedLeavers : SetWiseCheck s -> (inserted : NonEmpty QualName) -> CommitProbe s
   DerivedTupleProbe : DerivedTupleCheck s -> DerivedGain -> (reads : NonEmpty QualName) -> CommitProbe s
   DerivedKeyProbe : DerivedKeyCheck s -> DerivedGain -> (reads : NonEmpty QualName) -> CommitProbe s
 
@@ -2286,24 +2290,32 @@ gainsOf d effects none q =
 
 ||| The probes a write needs of a set-wise check whose side is derived, read off how each side reads the relations the
 ||| write changes (Logical.Definitions.sideReadsOf): an insert into a relation the child reads positively makes child
-||| rows arrive, sought in the parent (`SeekParentOfArrivals`), unless `none` proves they make none arrive; any other
-||| change that can add a violation (the child gaining rows otherwise, by an update, a deletion under its antijoin or
-||| below an aggregation; the parent losing rows, by an insert under its antijoin unless `kept` proves it removes no row
-||| the parent held before the call, leaversNone) asks the leavers' probe (`SeekChildrenOfLeavers`). A write changing
-||| neither side's relations probes nothing.
+||| rows arrive, sought in the parent (`SeekParentOfArrivals`), unless `none` proves they make none arrive. The parent
+||| loses rows by an insert into a relation its definition reads under an antijoin, unless `kept` proves it removes no
+||| row the parent held before the call (leaversNone): where those inserts are all that can add a violation, the
+||| children of the rows they remove are probed (`DerivedLeavers`, naming them); any other change that can (the child
+||| gaining rows otherwise, by an update, a deletion under its antijoin or below an aggregation; the parent losing rows
+||| by a removal or an update of a relation it reads, or any change of one it reads opaquely) asks
+||| `SeekChildrenOfLeavers`. A write changing neither side's relations probes nothing.
 export
-definedProbes : (Definitions r) -> Effects -> (none : QualName -> QualName -> Bool) -> (kept : QualName -> QualName -> Bool)
-             -> (child : QualName) -> (parent : QualName) -> List SetWiseProbe
-definedProbes d effects none kept child parent =
-  let parentReads = sideReadsOf d parent
+definedProbes : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> Effects -> (none : QualName -> QualName -> Bool)
+             -> (kept : QualName -> QualName -> Bool) -> SetWiseCheck s -> List (CommitProbe s)
+definedProbes d effects none kept k =
+  let child = declName (envOf s) (checkChild k)
+      parent = declName (envOf s) (checkParent k)
+      parentReads = sideReadsOf d parent
       gains = gainsOf d effects none child
-      arrive = gains.arrive
-      gainsOtherwise = gains.otherwise
-      parentLoses = any (\(q, how) => let es = effectsAt effects q in case how of
-                           ReadsPositively => removes es
-                           ReadsNegatively => any (\e => case e of { Deletes => False; Inserts => not (kept q parent); Updates _ => True }) es
-                           ReadsOpaquely => not (isNil es)) parentReads
-  in (if arrive then [SeekParentOfArrivals] else []) ++ (if orB gainsOtherwise parentLoses then [SeekChildrenOfLeavers] else [])
+      losesOtherwise = any (\(q, how) => let es = effectsAt effects q in case how of
+                              ReadsPositively => removes es
+                              ReadsNegatively => any (\e => case e of { Updates _ => True; _ => False }) es
+                              ReadsOpaquely => not (isNil es)) parentReads
+      inserted = nub (map fst (filter (\(q, how) => andB (how == ReadsNegatively) (andB (inserts (effectsAt effects q)) (not (kept q parent)))) parentReads))
+  in (if gains.arrive then [MkCommitProbe k SeekParentOfArrivals] else [])
+       ++ (if orB gains.otherwise losesOtherwise
+             then [MkCommitProbe k SeekChildrenOfLeavers]
+             else case inserted of
+                    [] => []
+                    (q :: qs) => [DerivedLeavers k (MkNonEmpty q qs)])
 
 -- Every probe a program's writes need, in statement order: per set-wise check, one per probe its violation delta needs;
 -- then per probed tuple constraint over a derived relation and probed derived key, one per way the write makes the
@@ -2312,7 +2324,7 @@ definedProbes d effects none kept child parent =
 probesFor : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> Effects -> List (Founded s) -> List (SetWiseCheck s)
          -> List (DerivedTupleCheck s) -> List (DerivedKeyCheck s) -> List (CommitProbe s)
 probesFor s d effects founded checks tuples keys =
-  concatMap (\k => map (MkCommitProbe k) (probesOf k)) checks
+  concatMap probesOf checks
     ++ concatMap (\c => gained (tupleCheckRelation c) (DerivedTupleProbe c)) tuples
     ++ concatMap (\c => gained (keyCheckRelation c) (DerivedKeyProbe c)) keys
   where
@@ -2331,10 +2343,10 @@ probesFor s d effects founded checks tuples keys =
     shapeOf k = setWiseViolation (declName (envOf s) (checkChild k)) (keyPositions s (checkChild k)) (shapeRows (checkChildRows k))
                                  (declName (envOf s) (checkParent k)) (keyPositions s (checkParent k)) (shapeRows (checkParentRows k))
                                  (pairedPositions k)
-    probesOf : SetWiseCheck s -> List SetWiseProbe
+    probesOf : SetWiseCheck s -> List (CommitProbe s)
     probesOf k = case checkObligation k of
-      ProbeThroughDefinitions => definedProbes d effects none (leaversNone s d checks founded) (declName (envOf s) (checkChild k)) (declName (envOf s) (checkParent k))
-      _ => setWiseProbes effects (shapeOf k)
+      ProbeThroughDefinitions => definedProbes d effects none (leaversNone s d checks founded) k
+      _ => map (MkCommitProbe k) (setWiseProbes effects (shapeOf k))
 
 ||| A write's commit-time probes in its catalogue statements' order (catalogueOf's last statements of the write): each
 ||| of the installation's ordered checks (orderedChecks) its changes can break, with each probe its violation delta
@@ -2350,6 +2362,14 @@ commitProbesOf d checks founded w = probesFor s d (effectsOf s (writeChanges w))
 -- read bound where its probe seeks it at a key (`bound`).
 definedStatement : ConstraintRef -> (bound : QualName -> List GroupBinding) -> NonEmpty QualName -> Statement
 definedStatement ref bound reads = MkStatement (neMap (\q => MkAccess (MkRelRef q) (PredSel AllAttrs AllAttrs) (bound q) (CheckAccess ref ViolationRead)) reads)
+
+-- A derived parent's leavers' children's probe statement: every relation the child's and the parent's definitions read (the
+-- leavers read through the parent's definition from the write's own rows, each child's parent through it again), unbound.
+derivedLeaversStatement : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> SetWiseCheck s -> List Statement
+derivedLeaversStatement d k =
+  case nub (map fst (sideReadsOf d (declName (envOf s) (checkChild k)) ++ sideReadsOf d (declName (envOf s) (checkParent k)))) of
+    (q :: qs) => [definedStatement (setWiseRef k) (\_ => []) (MkNonEmpty q qs)]
+    [] => []
 
 -- A probe's statement: the parent seek of the arrivals, or the leavers' children read then each one's parent seek; a
 -- set-wise check over a derived side, a probed tuple constraint and a probed key read their definitions' relations. A
@@ -2367,8 +2387,7 @@ probeStatement d bound locked (MkCommitProbe k p) = case (checkObligation k, p) 
           Found _ => sideReadsOf d child
           Missing => []
     in defined (setWiseRef k) (bound (setWiseRef k)) (childReads ++ filter undoable (sideReadsOf d (declName (envOf s) (checkParent k))))
-  (ProbeThroughDefinitions, SeekChildrenOfLeavers) =>
-    defined (setWiseRef k) (\_ => []) (sideReadsOf d (declName (envOf s) (checkChild k)) ++ sideReadsOf d (declName (envOf s) (checkParent k)))
+  (ProbeThroughDefinitions, SeekChildrenOfLeavers) => derivedLeaversStatement d k
   (_, SeekParentOfArrivals) =>
     [MkStatement (MkNonEmpty (boundBy (locked SeekParentOfArrivals (setWiseRef k)) (parentProbe (parentReadOf (checkObligation k)) k)) [])]
   (_, SeekChildrenOfLeavers) =>
@@ -2393,6 +2412,7 @@ probeStatement d bound locked (MkCommitProbe k p) = case (checkObligation k, p) 
       [] => []
     boundBy : List GroupBinding -> Access -> Access
     boundBy bs a = { binds $= (bs ++) } a
+probeStatement d _ _ (DerivedLeavers k _) = derivedLeaversStatement d k
 probeStatement _ _ _ (DerivedTupleProbe c _ reads) = [definedStatement (ConstraintDecl (declName (envOf s) (tupleCheckPath c))) (\_ => []) reads]
 probeStatement _ _ _ (DerivedKeyProbe c _ reads) = [definedStatement (keyCheckRef c) (\_ => []) reads]
 

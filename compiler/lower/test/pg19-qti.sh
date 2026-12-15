@@ -2273,3 +2273,47 @@ if required "$g/lamb.ddl.sql"; then
 		|| { echo "pg19-qti: the refused late save left its snapshot" >&2; exit 1; }
 	echo "pg19-qti: Ended_part_never_saved admits a save before its part's end and refuses one after it, its judge seeking PartEnd by its key"
 fi
+
+# A derived parent losing rows by inserts under its antijoin (lane R4-LEAVER; fixture derived-leavers.desc, qti-pie
+# a4c06cd1's "Trait of its item" in miniature): Listed = (Doc ▷ Score) ∪ Pin, Claim and the derived Cited (Cite ⋈
+# Reader ▷ Banned, a rule under its antijoin) held into it. addScores probes the children of the docs it scores, from
+# its own rows, against Listed after the write: a scored doc still pinned keeps its claims (accepted); a scored doc's
+# claim or cite with no other arm holding it is refused 23514 under its inclusion's name, exactly its keys in DETAIL,
+# leaving no score behind; a score of a doc with no child is accepted. Each probe is index seeks alone (auto_explain of the function's nested
+# statements, no Seq Scan) under its advice, every supplied item enforced (pg_plan_advice's feedback warnings).
+g="$here/golden/derived-leavers"
+if required "$g/dl.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install derived_leavers "$g/dl.ddl.sql"
+	run "$d" -c "INSERT INTO \"dl\".\"Doc\" VALUES ('a', 's1'), ('b', 's1'), ('c', 's1'), ('z', 's1')" \
+		-c "INSERT INTO \"dl\".\"Pin\" VALUES ('b', 's1')" -c "INSERT INTO \"dl\".\"Reader\" VALUES ('rob')" \
+		-c "INSERT INTO \"dl\".\"Claim\" VALUES ('ann', 'a', 's1'), ('ann', 'b', 's1')" -c "INSERT INTO \"dl\".\"Cite\" VALUES ('rob', 'c', 's1')"
+	scores=$(grep "PREPARE $(jq -r '.addScores[0]' "$g/dl.programs.json")(" "$g/dl.statements.sql")
+	leaver_call() { # leaver_call <PREPARE line> <args>: as the writer, each nested plan logged, advice feedback on
+		local name
+		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+			-c "SET pg_plan_advice.feedback_warnings = on" -c 'SET ROLE "l__dl__writer_app"' -c 'SET ROLE "r__dl__writer"' \
+			-c "SET grizzle_r.claims = '{}'" -c "$1" -c "EXECUTE $name($2)" 2>&1
+	}
+	leaver_seeks() { # leaver_seeks <what> <out>: no scan, the children sought by their index, no advice left unenforced
+		if grep -q "Seq Scan" <<<"$2" || ! grep -q 'Index.*Scan using "Claim__path__shelf__idx" on "Claim"' <<<"$2" \
+			|| ! grep -q 'Index.*Scan using "Cite__path__shelf__idx" on "Cite"' <<<"$2" || ! grep -q 'Index.*Scan using "Pin__pkey" on "Pin"' <<<"$2" \
+			|| grep -q "supplied plan advice was not enforced" <<<"$2"; then
+			printf 'pg19-qti: %s does not probe the leavers'"'"' children by index seeks alone, its advice enforced:\n%s\n' "$1" "$2" >&2
+			exit 1
+		fi
+	}
+	out=$(leaver_call "$scores" "$(rows_of '{"b","z"}' '{"s1","s1"}')")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a score of a pinned doc and of a childless one was refused:\n%s\n' "$out" >&2; exit 1; }
+	leaver_seeks "addScores (accepted)" "$out"
+	out=$(leaver_call "$scores" "$(rows_of '{"a"}' '{"s1"}')" || true)
+	derived_refused "a score orphaning a claim" "$out" Claim_in_Listed '{"(ann,a,s1)"}'
+	leaver_seeks "addScores (refused for Claim)" "$out"
+	out=$(leaver_call "$scores" "$(rows_of '{"c"}' '{"s1"}')" || true)
+	derived_refused "a score orphaning a cite" "$out" Cited_in_Listed '{"(rob,c,s1)"}'
+	[ "$(run "$d" -c "SELECT string_agg(\"path\", ',' ORDER BY \"path\") FROM \"dl\".\"Score\"")" = "b,z" ] \
+		|| { echo "pg19-qti: a refused score left rows behind" >&2; exit 1; }
+	echo "pg19-qti: a derived parent's leavers' children are probed by key from the write's rows: a pinned doc's claim stays, orphaning scores are refused"
+fi

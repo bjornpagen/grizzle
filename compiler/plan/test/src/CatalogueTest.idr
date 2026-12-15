@@ -1204,6 +1204,39 @@ derivedTestChecks arm anti (MkPlannedReads rs _ _) = case filter (\r => r.name =
              else [r.name ++ (if anti then ": its antijoin is no NOT EXISTS: " else ": its semijoin is a NOT EXISTS: ") ++ r.sql])
   _ => [arm ++ " is not planned once: " ++ show (map (.name) rs)]
 
+-- The derived-leavers case (lower's derived-leavers.desc, lane R4-LEAVER): Listed = (Doc ▷ Score) ∪ Pin, keyed by
+-- (shelf, path), with Claim and the derived Cited (Cite ⋈ Reader ▷ Banned, a rule under its antijoin) held into it.
+-- addScores' inserts remove Listed rows under its antijoin, so it probes each check's children of the scored docs: one
+-- probe per check, driven from the call's own Score rows (unnest), the child sought at each one by its paired columns'
+-- index (Claim__path__shelf__idx, Cite__path__shelf__idx; Cited's Reader and Banned by their keys, the rule pinned in
+-- its binding row), and each child tested against both arms of Listed after the write (Pin by its key; Doc by its key,
+-- its Score by its key), so a pinned doc's child is no counterexample. Every occurrence is a seek but the call's rows:
+-- O(k log n), no relation read whole. addDocs and addPins remove no Listed row (they read it positively) and probe
+-- nothing.
+derivedLeaversChecks : Planned -> List String
+derivedLeaversChecks (MkPlannedReads _ _ ws) =
+  probed "Claim_in_Listed" ["\"dl\".\"Claim\"", "Claim__path__shelf__idx"]
+    ++ probed "Cited_in_Listed" ["\"dl\".\"Cite\"", "Cite__path__shelf__idx", "Reader__pkey", "seek Banned__pkey"]
+    ++ quiet "addDocs" ++ quiet "addPins"
+  where
+    scores : List String
+    scores = case filter (\(w, _) => isSuffixOf "addScores" w) ws of
+      [(_, sts)] => filter (isPrefixOf "probe ") sts
+      _ => []
+    probed : String -> List String -> List String
+    probed check words = case filter (isPrefixOf ("probe " ++ check ++ " ")) scores of
+      [p] =>
+        (if isInfixOf " FROM unnest($1) AS " p then [] else ["addScores' " ++ check ++ " probe is not driven from the call's rows: " ++ p])
+        ++ concatMap (\w => if isInfixOf w p then [] else ["addScores' " ++ check ++ " probe does not read " ++ w ++ ": " ++ p]) words
+        ++ concatMap (\w => if isInfixOf w p then [] else ["addScores' " ++ check ++ " probe does not test Listed's arm by " ++ w ++ ": " ++ p])
+                     ["seek Pin__pkey", "seek Doc__pkey", "seek Score__pkey"]
+        ++ (if isInfixOf " whole " p then ["addScores' " ++ check ++ " probe reads a relation whole: " ++ p] else [])
+      ps => ["addScores has " ++ show (length ps) ++ " probes of " ++ check ++ ", not one: " ++ show scores ++ " of " ++ show (map fst ws)]
+    quiet : String -> List String
+    quiet w = case filter (\(n, _) => isSuffixOf w n) ws of
+      [(_, sts)] => map (\p => w ++ " probes, though it removes no Listed row: " ++ p) (filter (isPrefixOf "probe ") sts)
+      _ => [w ++ " is not planned once: " ++ show (map fst ws)]
+
 -- The derived-write case (lower's derived-write.desc, its golden lower-qti's): update programs testing derived relations by name, each test
 -- read through its definition where it stands, keyed by the written row. addFreshReviews antijoins Reviewer (rules over
 -- Review); finishGroups antijoins SweepPending, two arms each holding an antijoin of its own (den's sweeps); claimTasks
@@ -2191,6 +2224,9 @@ catalogueFailures = do
   -- update programs testing derived relations by name (rules, nested tests, lists of values): each test read through its
   -- definition where it stands, keyed by the written row; no derived table, statement fence or scan
   dw <- (fixtureFailures pg) "../../lower/test/fixtures/derived-write.desc" derivedWriteChecks
+  -- a derived parent losing rows by inserts under its antijoin: the children of the scored docs probed from the
+  -- call's rows by key, tested against both arms of the parent (lane R4-LEAVER)
+  dw <- map (dw ++) ((fixtureFailures pg) "../../lower/test/fixtures/derived-leavers.desc" derivedLeaversChecks)
   -- a program union whose arms mix a placed query and a relation, read directly or as a derived relation's rules
   pu <- (fixtureFailures pg) "fixtures/program-union.desc" programUnionChecks
   -- an existence test whose inner side is itself a tested query: a nested test, its let the let's fence
