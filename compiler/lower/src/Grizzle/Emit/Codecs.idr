@@ -528,11 +528,11 @@ memberWire : InputMember -> Wire
 memberWire (FieldInput _ w) = w
 memberWire (RowsInput _ fs) = Array (Record fs)
 
-||| How many `$n` a member binds: a field one, a relation input one a field.
+||| How many `$n` a member binds: one, a field or a relation input (one array of its row type, ROW-ABI).
 export
 memberWidth : InputMember -> Nat
 memberWidth (FieldInput _ _) = 1
-memberWidth (RowsInput _ fs) = length fs
+memberWidth (RowsInput _ _) = 1
 
 ||| Each member's width, by position.
 export
@@ -582,15 +582,15 @@ everyMember ms = map FromInput (allFins ms)
     allFins [] = []
     allFins (_ :: xs) = FZ :: map FS (allFins xs)
 
-||| A parameter's writers (`c.columns`, a relation input's one array a field, spread in their order; `c.limit`,
+||| A parameter's writers (`c.rows`, a relation input's one array of its row type; `c.limit`,
 ||| `c.after`, `c.position`): the server resolves each one's type from the statement's or function's signature.
 export
 paramExpr : {root : InputRoot} -> (ms : List InputMember) -> RootParam (length ms) root -> ParamItem
 paramExpr ms (FromInput i) = case index' ms i of
   FieldInput n w => OneParam (writeParam AsParam w (pathOf (rootExpr root) [n]) (Static [n]))
   RowsInput n fs =>
-    SpreadParams (EKit MColumns
-      [ pathOf (rootExpr root) [n], keyStrings [n], natExpr (length fs)
+    OneParam (EKit MRows
+      [ pathOf (rootExpr root) [n], keyStrings [n]
       , EKitArrow [paramFor fs PElem] (kitUseFor fs) [paramFor fs PPath] (EArray (writeFields (Under (param PPath) []) fs (local PElem))) ])
 paramExpr _ LimitPlusOne     = OneParam (EKit MLimit [EProp (local PInput) "size"])
 paramExpr _ (CursorPart k)   = OneParam (EKit MAfter [EProp (local PInput) "from", natExpr k])
