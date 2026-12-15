@@ -739,8 +739,8 @@ wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter 
         Found rd => let fixed = fixedColumns f given a in case rd.storage of
           OwnTable => any (\c => not (elem c rd.noByteBound)) fixed
           -- another installation's rows, read through its barrier view by its publisher's key indexes alone (it asks no
-          -- seek demand here): bound only where a whole declared key is fixed
-          PublishedRows => any (\k => all (\c => elem c fixed) (neToList k)) (neToList rd.relKeys)
+          -- seek demand here): bound where a prefix of a declared key is fixed, a range of the publisher's key index
+          PublishedRows => any (\k => elem k.neHead fixed) (neToList rd.relKeys)
         Missing => False
       _ => True
 

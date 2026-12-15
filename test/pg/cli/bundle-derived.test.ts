@@ -47,6 +47,8 @@ const empty = Template.database({
 
 /** Pdb.bookAuthors' definition digest, the pin Cdb's import states (the engine's GZ1110 names it for any other). */
 const pinned = "c38525076625464816240b9734bee6250fd28f8f3e3b716db1d1b094e29cf2df"
+/** Pdb.bookEditions' definition digest. */
+const pinnedEditions = "debc3cc1247c3065f8307d9acbd4607469709dce673b022cbd5bb4b67bf11e12"
 
 const config = `import type * as g from "@bjornpagen/grizzle"
 
@@ -73,14 +75,27 @@ export const BookAuthor = g.derivedRelationKeyed(
 	},
 	(t) => [t.book]
 )
+export const Edition = g.relation("Edition", { book: g.int4, year: g.int4, pages: g.int4 }, (e) => [e.book, e.year])
+export const BookEdition = g.derivedRelationKeyed(
+	"BookEdition",
+	(r) => {
+		const { b, e } = r.vars({ b: Book, e: Edition })
+		return r
+			.atom(Edition, { book: e.book, year: e.year, pages: e.pages })
+			.atom(Book, { id: e.book, author: b.author })
+			.project({ book: e.book, year: e.year, author: b.author })
+	},
+	(t) => [t.book, t.year]
+)
 export const bookAuthors = g.publish("bookAuthors", BookAuthor, (t) => [t.book, t.name]).to(() => [g.recipient(Cdb, reader)])
-export const Pdb = g.schema("Pdb", [Author, Book, BookAuthor], [bookAuthors])
+export const bookEditions = g.publish("bookEditions", BookEdition, (t) => [t.book, t.year, t.author]).to(() => [g.recipient(Cdb, reader)])
+export const Pdb = g.schema("Pdb", [Author, Book, BookAuthor, Edition, BookEdition], [bookAuthors, bookEditions])
 export const editor = g.principal("editor", Pdb, [], [], [], [], [], [], [], [])
 export const editor_app = g.loginRole("editor_app", Pdb, [editor], 4, 10_000)
 `
 
 const consumer = (stranger: boolean) => `import * as g from "@bjornpagen/grizzle/schema"
-import { bookAuthors, Pdb } from "./publisher.schema.ts"
+import { bookAuthors, bookEditions, Pdb } from "./publisher.schema.ts"
 
 export const Shelf = g.import(
 	"Shelf",
@@ -88,7 +103,13 @@ export const Shelf = g.import(
 	(p) => [p.book, p.name],
 	(s) => [s.book]
 )
-export const Cdb = g.schema("Cdb", [Shelf], [])
+export const Printing = g.import(
+	"Printing",
+	{ installation: Pdb, publication: bookEditions, definition: "${pinnedEditions}" },
+	(p) => [p.book, p.year, p.author],
+	(s) => [s.book, s.year]
+)
+export const Cdb = g.schema("Cdb", [Shelf, Printing], [])
 export const shelves = g
 	.query("shelves", Cdb)
 	.scans(Shelf)
@@ -103,7 +124,14 @@ export const shelf = g
 		const { s } = r.vars({ s: Shelf })
 		return r.atom(Shelf, { book: p.book, name: s.name }).project({ book: p.book, name: s.name })
 	})
-export const reader = g.principal("reader", Cdb, [], [shelves, shelf], [], [], [], [], [], [])
+export const printings = g
+	.query("printings", Cdb)
+	.params({ book: g.int4 })
+	.rule((r, p) => {
+		const { s } = r.vars({ s: Printing })
+		return r.atom(Printing, { book: p.book, year: s.year, author: s.author }).project({ book: p.book, year: s.year, author: s.author })
+	})
+export const reader = g.principal("reader", Cdb, [], [shelves, shelf, printings], [], [], [], [], [], [])
 export const reader_app = g.loginRole("reader_app", Cdb, [reader], 4, 10_000)
 ${stranger ? `export const stranger = g.principal("stranger", Cdb, [], [shelves], [], [], [], [], [], [])\nexport const stranger_app = g.loginRole("stranger_app", Cdb, [stranger], 4, 10_000)\n` : ""}`
 
@@ -224,6 +252,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			yield* q(
 				`INSERT INTO "Pdb"."Book" (id, author) VALUES (10, 1), (11, 1), (12, 2) ON CONFLICT DO NOTHING`
 			)
+			yield* q(
+				`INSERT INTO "Pdb"."Edition" (book, year, pages) VALUES (10, 2001, 300), (10, 2010, 320), (12, 2005, 90) ON CONFLICT DO NOTHING`
+			)
 			const client = yield* session(member, database)
 			const reader = "r__Cdb__reader"
 			yield* Effect.promise(() => client.query(`SET ROLE "${reader}"`))
@@ -276,6 +307,13 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.ok(
 				!Arr.some(shelf, (l) => Str.includes("Seq Scan")(l)),
 				`the keyed read scans no table: ${Arr.join(shelf, "\n")}`
+			)
+			const printings = yield* advised(client, module.value, "printings")
+			assert.ok(
+				Arr.some(printings, (l) => Str.includes('Index Scan using "Edition__pkey"')(l)) &&
+					Arr.some(printings, (l) => Str.includes("Index Cond")(l)) &&
+					!Arr.some(printings, (l) => Str.includes("Seq Scan")(l)),
+				`a read binding a prefix of the key walks Edition's key index as a range: ${Arr.join(printings, "\n")}`
 			)
 			assert.ok(shelves.length > 0, "the whole read is planned")
 

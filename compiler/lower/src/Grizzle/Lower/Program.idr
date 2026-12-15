@@ -1639,25 +1639,30 @@ mutual
     let root = schemaRoot (envOf cs) in
     mapOutcome (MkImportViews (userNameText root) . mapFromList) (traverseO one (filter (\k => contractConsumer k == root) b.contracts))
     where
-      -- the import's declared key, as positions in its heading
-      ownKey : ImportContract -> Outcome (List Bits32)
-      ownKey k = case relationNamed cs (contractRelation k) of
-        Found r => Done (map (cast . columnPos) (neToList (primaryKey cs r)))
-        Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
+      -- the import's columns, by name, as positions in its heading
+      importColumns : ImportContract -> Lookup (List (String, Bits32))
+      importColumns k = case relationNamed cs (contractRelation k) of
+        Found r => Found (map (\c => (userNameText (columnName cs c), cast (columnPos c))) (neToList (columns cs r)))
+        Missing => Missing
       -- a derived publication's planned read, planned in its publisher's own catalogue, its advice re-rootable: one
       -- naming a subplan of its own is refused
-      -- an import binding the derived relation's declared key (`bindsKey`) takes its keyed read's advice beside its whole one
-      derivedPlan : ImportContract -> CheckedInstallation -> Bool -> Outcome ImportPlan
-      derivedPlan k pi bindsKey = case fuel of
+      -- beside it, the read at each prefix of the relation's declared key (`declared`, its columns' names), the prefix
+      -- as positions in the import's heading
+      derivedPlan : ImportContract -> CheckedInstallation -> List String -> Outcome ImportPlan
+      derivedPlan k pi declared = case fuel of
         Z => ice (Missed (LookupMember MInstallation WholeInstallation))
         S f => planWith f pi b (\_, _, _, _, pc =>
           let pub = contractPublication k in
-          case (findFirst (\d => (derivedReadPublication d).publication == pub) (plannedPublicationReads pc),
-                findFirst (\a => fst a == pub) (plannedPublicationKeyAdvice pc)) of
-            (Found d, Found (_, keyed)) =>
+          let prefixes = sortBy (comparing bound) (filter (\a => a.publication == pub) (plannedPublicationKeyAdvice pc)) in
+          case (findFirst (\d => (derivedReadPublication d).publication == pub) (plannedPublicationReads pc), importColumns k) of
+            (Found d, Found cols) =>
               let whole = (derivedReadAdvice d).items in
-              if any namesSubplan (whole ++ keyed.items) then notYet [] DerivedImportWithSubplans
-              else Done (if bindsKey then SeeksDerived whole keyed.items else ReadsDerived whole)
+              if any namesSubplan (whole ++ concatMap (\a => a.advice.items) prefixes) then notYet [] DerivedImportWithSubplans
+              else mapOutcome (SeeksDerived whole)
+                     (traverseO (\a => case traverse (\n => lookup n cols) (take a.bound declared) of
+                                         Just ps => Done (MkDerivedSeek ps a.advice.items)
+                                         Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k)))))
+                                prefixes)
             _ => ice (Missed (LookupDecl (MkDeclPath DeclPublication pub))))
       -- how the publisher holds the publication's rows
       planOf : ImportContract -> Outcome ImportPlan
@@ -1674,20 +1679,22 @@ mutual
                     named = \key => map (\c => userNameText (columnName ps c)) (neToList key) in
                 case definition ps rel of
                   DerivedBody _ =>
-                    let declared = map (\c => userNameText (columnName ps c)) (neToList (primaryKey ps rel)) in
-                    derivedPlan k pi (andB (all (\n => elem n bound) declared) (length declared == length bound))
+                    derivedPlan k pi (map (\c => userNameText (columnName ps c)) (neToList (primaryKey ps rel)))
                   _ => case findFirst (\key => andB (all (\n => elem n bound) (named key)) (length (named key) == length bound)) (neToList (publicationKeys ps p)) of
                     Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
                     Found key => case findFirst (\ix => ix.indexRel == rel && map columnPos (neToList ix.indexCols) == map columnPos (neToList key)) (keyIndexesOf ps) of
-                      Found ix => mapOutcome SeeksKey (indexName ps ix)
+                      Found ix => case (importColumns k, named key) of
+                        (Found cols, names) => case traverse (\n => lookup n cols) names of
+                          Just ps' => mapOutcome (\q => SeeksKey q ps') (indexName ps ix)
+                          Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
+                        (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
                       Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
       one : ImportContract -> Outcome (QualName, ImportBarriers)
       one k = case barrierViews k of
         Left ice => Internal ice
         Right vs =>
-          andThen (planOf k) (\plan => andThen (ownKey k) (\key =>
-            Done (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
-                    (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)) plan key)))
+          mapOutcome (\plan => (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
+                    (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)) plan)) (planOf k)
 
   ||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
   ||| storage, access proofs, spelling and planned catalogue, handed to `k`.

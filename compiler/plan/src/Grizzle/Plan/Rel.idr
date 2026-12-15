@@ -58,23 +58,30 @@ sameDirection Asc Asc = True
 sameDirection Desc Desc = True
 sameDirection _ _ = False
 
-||| How an import's publisher holds its rows: a table, sought by the key index the import binds (as the publisher's DDL
-||| spells it); a derived relation whose declared key the import binds, its whole planned read's advice and its keyed
-||| read's (Plan.Catalogue's publication reads); or one whose key the import does not bind, its whole read's alone.
+||| A derived publication's read binding a prefix of its declared key, as its publisher planned it: the prefix's columns
+||| as positions in the import's heading, and the advice the read takes.
+public export
+record DerivedSeek where
+  constructor MkDerivedSeek
+  columns : List Bits32
+  advice : List AdviceItem
+
+||| How an import's publisher holds its rows: a table, sought by the index of the publication key the import binds (as
+||| the publisher's DDL spells it; its columns as positions in the import's heading, in the index's order, any prefix
+||| of them a range of it); or a derived relation, its whole planned read's advice and its read at each prefix of its declared key
+||| (Plan.Catalogue's publication reads), shortest prefix first.
 public export
 data ImportPlan : Type where
-  SeeksKey : QualIdent -> ImportPlan
-  SeeksDerived : (whole : List AdviceItem) -> (keyed : List AdviceItem) -> ImportPlan
-  ReadsDerived : List AdviceItem -> ImportPlan
+  SeeksKey : QualIdent -> (columns : List Bits32) -> ImportPlan
+  SeeksDerived : (whole : List AdviceItem) -> (prefixes : List DerivedSeek) -> ImportPlan
 
 ||| An imported relation as a principal's statement reads it: that principal's barrier view, how its publisher holds its
-||| rows, and the import's declared key's positions in its heading.
+||| rows.
 public export
 record ImportTarget where
   constructor MkImportTarget
   view : QualIdent
   plan : ImportPlan
-  key : List Bits32
 
 ||| A let's body planned as its own statement: a region reading the let reads it as the statement fence it is laid as.
 public export
@@ -1203,26 +1210,25 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit sizes tests =
       case lookupMap rel inp.imports of
         Found t =>
           let visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
-              keyed = (case atomAt f i of
-                        Found ai => all (\c => elem c (fixedColumns f [] ai)) t.key
-                        Missing => False)
+              fixed = (case atomAt f i of
+                        Found ai => fixedColumns f [] ai
+                        Missing => [])
               draft : ImportRead rel -> Either PlanRefusal (DraftRel {r} ip fv)
               draft rd = Right (MkDraftRel (ImportView occ rel t.view rd) h (map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes)
                          (MkNonEmpty (MkDraftAccess ViewScan [] visits []) [])) in
-          -- a read binding the import's key seeks the publisher's key index; any other scans the relation whole, written
+          -- a read binding a prefix of the import's key seeks the publisher's key index; any other scans the relation whole, written
           -- only under the program's declared scan of it (Analysis.Index refused every undeclared one already)
           case t.plan of
-            SeeksKey ix => if keyed then draft (KeyedImport ix) else case scanDecision inp.scans rel of
+            SeeksKey ix cols => if (case cols of { c :: _ => elem c fixed; [] => False }) then draft (KeyedImport ix) else case scanDecision inp.scans rel of
               Declared declared => draft (WholeImport declared)
               Undeclared => Left (SeekNotPlanned i)
-            -- a derived publication bound at its key is read as its publisher planned that keyed read
-            SeeksDerived whole keyedItems => if keyed then draft (KeyedDerivedImport keyedItems) else case scanDecision inp.scans rel of
-              Declared declared => draft (DerivedImport whole declared)
-              Undeclared => Left (SeekNotPlanned i)
-            -- one whose key the import does not bind is read whole, as its publisher planned it
-            ReadsDerived items => case scanDecision inp.scans rel of
-              Declared declared => draft (DerivedImport items declared)
-              Undeclared => Left (FormNotPlanned KeyedReadOfDerivedImport)
+            -- a derived publication bound at a prefix of its key is read as its publisher planned the longest prefix
+            -- bound; one bound at none is read whole, as its publisher planned that
+            SeeksDerived whole prefixes => case last' (filter (\p => all (\c => elem c fixed) p.columns) prefixes) of
+              Just p => draft (KeyedDerivedImport p.advice)
+              Nothing => case scanDecision inp.scans rel of
+                Declared declared => draft (DerivedImport whole declared)
+                Undeclared => Left (SeekNotPlanned i)
         Missing =>
           -- a non-equality conjunct of this atom alone, or of it and another atom (a join predicate filtering its rows
           -- after the read), that is no comparison of a column the seek ranges over
