@@ -3064,21 +3064,21 @@ mutual
       andThen (inferredHead cx less (MkQualName at.schema n.text) qp scalars rows q.body) (\inferred =>
         mapOutcome (\(MkAuthoredHeading hd _) => hd) (headingFrom (MkQualName at.schema n.text) inferred)))
     where
-      paramsOf : JsonPath -> List ParamDesc -> Outcome (TotalMap String (ScalarTy h.roster), List (String, Heading h.roster))
+      paramsOf : JsonPath -> List ParamDesc -> Outcome (TotalMap Name (ScalarTy h.roster), List (Name, Heading h.roster))
       paramsOf _ [] = Done (emptyMap, [])
       paramsOf qp (MkParam pn (ParamScalar ty) :: rest) = andThen (typeOf cx.typeNames qp ty) (\x =>
-        mapOutcome (\(ss, rs) => (insertMap pn.text x.ty ss, rs)) (paramsOf qp rest))
+        mapOutcome (\(ss, rs) => (insertMap pn x.ty ss, rs)) (paramsOf qp rest))
       paramsOf qp (MkParam pn (ParamRelation hd) :: rest) =
         andThen (outcomes (map (\a => mapOutcome (\x => (a.name, x.ty)) (typeOf cx.typeNames qp a.type)) (neToList hd))) (\as =>
         andThen (headingFrom (MkQualName at.schema pn.text) as) (\(MkAuthoredHeading phd _) =>
-          mapOutcome (\(ss, rs) => (ss, (pn.text, phd) :: rs)) (paramsOf qp rest)))
+          mapOutcome (\(ss, rs) => (ss, (pn, phd) :: rs)) (paramsOf qp rest)))
 
   ||| A derived relation's head attributes' types as its body infers them: its first rule's projected terms, each typed
   ||| over its atoms by the one term typer (Logical.Typing.inferRaw; an aggregate at Logical.Rel.aggTypingOf, a sum or a
   ||| mean of a refinement at its base), each atom a relation's, a bound query's or a relation parameter's heading, a
   ||| parameter at its declared type. What the description states as `inferred` takes this type; every rule's head is
   ||| then held to the heading by the IR's build (atHeading).
-  inferredHead : Ctx h -> Nat -> QualName -> JsonPath -> TotalMap String (ScalarTy h.roster) -> List (String, Heading h.roster)
+  inferredHead : Ctx h -> Nat -> QualName -> JsonPath -> TotalMap Name (ScalarTy h.roster) -> List (Name, Heading h.roster)
               -> RelationExprDesc -> Outcome (List (Name, ScalarTy h.roster))
   inferredHead cx fuel rel p scalars rows (RelRules (MkNonEmpty rule _)) =
     let rp = p ++ [AtKey "body", AtKey "arms", AtIndex 0] in
@@ -3102,7 +3102,7 @@ mutual
       atomHeadings k (MkAtom (SourceQuery n _ _) _ :: rest) =
         andThen (queryHeading cx fuel rel (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) n) (\hd =>
           mapOutcome (\hs => (MkQualName rel.schema n.text, hd) :: hs) (atomHeadings (S k) rest))
-      atomHeadings k (MkAtom (SourceRelationParam n) _ :: rest) = case lookupAssoc n.text rows of
+      atomHeadings k (MkAtom (SourceRelationParam n) _ :: rest) = case lookupAssoc n rows of
         Found hd => mapOutcome (\hs => (MkQualName rel.schema n.text, hd) :: hs) (atomHeadings (S k) rest)
         Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) (UnknownDeclaration DeclQuery n.text NoNearest)) [])
       -- a set-returning builtin's heading is its function's, whatever its arguments (Logical.Rel.builtinHeading)

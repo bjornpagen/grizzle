@@ -270,13 +270,13 @@ envLayer e = e.term.layer
 envRow : {s : CheckedSchema} -> (Env s) -> Lookup Nat
 envRow e = e.term.row
 
-envParams : {s : CheckedSchema} -> (Env s) -> TotalMap String (ScalarTy (rosterOf (envOf s)))
+envParams : {s : CheckedSchema} -> (Env s) -> TotalMap Name (ScalarTy (rosterOf (envOf s)))
 envParams e = e.term.params
 
-envRowsParams : {s : CheckedSchema} -> (Env s) -> TotalMap String (Heading (rosterOf (envOf s)))
+envRowsParams : {s : CheckedSchema} -> (Env s) -> TotalMap Name (Heading (rosterOf (envOf s)))
 envRowsParams e = e.term.rowsParams
 
-mkEnv : (s : CheckedSchema) -> NameTable (envOf s) -> RuleSite -> SchemaName -> TotalMap String (ScalarTy (rosterOf (envOf s))) -> TotalMap String (Heading (rosterOf (envOf s))) -> JsonPath -> Env s
+mkEnv : (s : CheckedSchema) -> NameTable (envOf s) -> RuleSite -> SchemaName -> TotalMap Name (ScalarTy (rosterOf (envOf s))) -> TotalMap Name (Heading (rosterOf (envOf s))) -> JsonPath -> Env s
 mkEnv s nt site layer ps rps at =
   MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver s) (schemaText layer) NoAtoms Missing Missing Missing ps rps at [])
         nt site [] [] []
@@ -499,7 +499,7 @@ atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation n o
     BaseInsertOnly _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
     BaseMutable _ _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
   Missing => refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
-atomOf env _ _ (SourceRelationParam n) = case lookupMap (nameText n) (envRowsParams env) of
+atomOf env _ _ (SourceRelationParam n) = case lookupMap n (envRowsParams env) of
   Found h => Done (MkSomeAtom h (AtomRows (RowsOfParam (nameText n)) h))
   Missing => refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
 -- a let a program's rule binds (the rows of a bound query's relation parameter): its rows, at its place in the relation
@@ -1889,17 +1889,17 @@ isRelationParam _ = False
 -- A bound query's parameters, each typed at its node: its scalar ones by name and type, its relation ones by name and
 -- heading.
 calleeParamsOf : (c : CheckedSchema) -> NameTable (envOf c) -> CalledQuery
-              -> Outcome (List (String, ScalarTy (rosterOf (envOf c))), List (String, Heading (rosterOf (envOf c))))
+              -> Outcome (List (Name, ScalarTy (rosterOf (envOf c))), List (Name, Heading (rosterOf (envOf c))))
 calleeParamsOf c nt q = mapOutcome (\ps => (concatMap fst ps, concatMap snd ps)) (gatherAll one (indexed q.desc.params))
   where
-    one : (Nat, ParamDesc) -> Outcome (List (String, ScalarTy (rosterOf (envOf c))), List (String, Heading (rosterOf (envOf c))))
+    one : (Nat, ParamDesc) -> Outcome (List (Name, ScalarTy (rosterOf (envOf c))), List (Name, Heading (rosterOf (envOf c))))
     one (j, MkParam n (ParamScalar ty)) =
-      mapOutcome (\t => ([(nameText n, t)], [])) (typeIn c nt (q.at ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "type"]) ty)
+      mapOutcome (\t => ([(n, t)], [])) (typeIn c nt (q.at ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "type"]) ty)
     one (j, MkParam n (ParamRelation h)) =
       let hp = q.at ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "heading"] in
       andThen (outcomeList (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (MkAttribute (Authored u)) (typeIn c nt (hp ++ [AtIndex k, AtKey "type"]) a.type)))
                            (indexed (neToList h)))
-        (\fs => mapOutcome (\hd => ([], [(nameText n, hd)])) (headingNamed (MkQualName q.layer (nameText n)) fs))
+        (\fs => mapOutcome (\hd => ([], [(n, hd)])) (headingNamed (MkQualName q.layer (nameText n)) fs))
 
 -- A program's named query by its name: the queries its site reads (none outside a program, where atomOf refuses one).
 queryIn : {s : CheckedSchema} -> (Env s) -> Name -> Lookup CalledQuery
@@ -2074,7 +2074,7 @@ record LiftedRows (s : CheckedSchema) where
   constructor MkLiftedRows
   stated : StatedRows
   layer : SchemaName
-  rowTys : List (String, Heading (rosterOf (envOf s)))
+  rowTys : List (Name, Heading (rosterOf (envOf s)))
   bindingAbs : List (Name, RowsRef)
 
 -- Each lifted value once, none `seen` already names.
@@ -2163,8 +2163,8 @@ bindsOf env mode (MkRule atoms _ proj) = case envSite env of
 record Checked (s : CheckedSchema) where
   constructor MkChecked
   checkedQuery : CalledQuery
-  checkedScalars : List (String, ScalarTy (rosterOf (envOf s)))
-  checkedRows : List (String, Heading (rosterOf (envOf s)))
+  checkedScalars : List (Name, ScalarTy (rosterOf (envOf s)))
+  checkedRows : List (Name, Heading (rosterOf (envOf s)))
   checkedSources : List (Name, RowsRef)
   checkedArms : NonEmpty RuleDesc
   checkedShaping : List Shaping
@@ -2239,11 +2239,11 @@ calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = nameTe
     -- the rows a relation argument binds its parameter to: a relation parameter's or a let's own, or a stated value's
     -- let (statedLets and liftedStated bind each, by its text and this scope's binding), whose heading is the
     -- parameter's, exactly
-    rowsSource : List (String, Heading (rosterOf (envOf s))) -> (Nat, RowsArgumentDesc) -> Outcome (Name, RowsRef)
+    rowsSource : List (Name, Heading (rosterOf (envOf s))) -> (Nat, RowsArgumentDesc) -> Outcome (Name, RowsRef)
     rowsSource calleeRows (m, MkRowsArgument n v) =
       let valueAt = under at [AtKey "rows", AtIndex m, AtKey "value"] in
       andThen (sourceOf valueAt v) (\(ref, h, names) =>
-        case lookupAssoc (nameText n) calleeRows of
+        case lookupAssoc n calleeRows of
           Found h' => if attributes h == attributes h' && sort (map (.text) names) == attributeTexts h'
                         then Done (n, ref)
                         else no (RowsOfAnotherHeading n)
@@ -2251,7 +2251,7 @@ calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = nameTe
       where
         sourceOf : Env s -> RelationExprDesc -> Outcome (RowsRef, Heading (rosterOf (envOf s)), List Name)
         sourceOf valueAt v' = case rowsOwn v' of
-          Found (SourceRelationParam p, names) => case lookupMap (nameText p) (envRowsParams at) of
+          Found (SourceRelationParam p, names) => case lookupMap p (envRowsParams at) of
             Found h => Done (RefParam p, h, names)
             Missing => refuse (under valueAt [AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex 0, AtKey "source"])
                          (UnknownDeclaration DeclQuery (nameText p) NoNearest)
@@ -2270,7 +2270,7 @@ rowsArgsOf : {s : CheckedSchema} -> Env s -> (renv : List (Heading (rosterOf (en
 rowsArgsOf env renv = gatherAll one
   where
     one : (Name, RowsRef) -> Outcome (RowsArg {r = rosterOf (envOf s)} renv)
-    one (p, RefParam n) = case lookupMap (nameText n) (envRowsParams env) of
+    one (p, RefParam n) = case lookupMap n (envRowsParams env) of
       Found h => Done (MkRowsArg (nameText p) h (RowsOfReader (nameText n)))
       Missing => refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
     one (p, RefLet l) = case lookupAssoc l env.envLets of
@@ -2281,8 +2281,8 @@ rowsArgsOf env renv = gatherAll one
 
 ||| A reader's scalar arguments of a callee, each with its parameter's declared type, its index among the arguments
 ||| and its term (a stray one was refused, calleeChecked).
-scalarArgs : List (String, ScalarTy r) -> List ArgumentDesc -> List (Name, ScalarTy r, Nat, ExprDesc)
-scalarArgs ps args = concatMap (\(i, MkArgument n v) => case lookupAssoc (nameText n) ps of
+scalarArgs : List (Name, ScalarTy r) -> List ArgumentDesc -> List (Name, ScalarTy r, Nat, ExprDesc)
+scalarArgs ps args = concatMap (\(i, MkArgument n v) => case lookupAssoc n ps of
                                                         Found t => [(n, t, i, v)]
                                                         Missing => []) (indexed args)
 
@@ -2920,7 +2920,7 @@ orderedShape sh = mapOutcome (\rel => { shRel := rel } sh) (orderedRoot (shOrder
 -- A count: an int8 literal, or an int8 parameter (the checker types a count's parameter int8).
 countOf : {s : CheckedSchema} -> {0 cenv : List (Heading (rosterOf (envOf s)))} -> Env s -> CountDesc -> Outcome (Expr cenv TyInt8)
 countOf _ (CountLiteral n) = Done (ELit TyInt8 (LitInteger (safeInteger n)))
-countOf env (CountParam p) = case lookupMap (nameText p) (envParams env) of
+countOf env (CountParam p) = case lookupMap p (envParams env) of
   Found TyInt8 => Done (EParam (nameText p) TyInt8)
   Found t => ice (Mistyping (TermType SpellInt8 (icedTy t)))
   Missing => ice (Missed (LookupMember MParameter (SubjectNode env.term.at)))
@@ -3190,8 +3190,8 @@ paramWires (RowsParam n h :: ps) (WithFacts f fs) = RowsWire n (factsList (attri
 
 record Params (0 r : Roster) where
   constructor MkParams
-  scalars : List (String, (ScalarTy r))
-  relations : List (String, (Heading r))
+  scalars : List (Name, (ScalarTy r))
+  relations : List (Name, (Heading r))
   specs : List (ParamSpec r)
   facts : ParamFacts specs
 
@@ -3223,19 +3223,20 @@ paramOf c nt layer at (MkParam n t) = case t of
 -- Every parameter of a program, each at its node, and each name repeated refused there; every refusal gathered.
 programParams : (c : CheckedSchema) -> NameTable (envOf c) -> SchemaName -> JsonPath -> List ParamDesc -> Outcome (Params (rosterOf (envOf c)))
 programParams c nt layer at ps =
-  let specs = gatherAll (\(j, x) => paramOf c nt layer (at ++ [AtKey "params", AtIndex j]) x) (indexed ps)
+  let specs = gatherAll (\(j, x) => mapOutcome (\p => (x.name, p)) (paramOf c nt layer (at ++ [AtKey "params", AtIndex j]) x)) (indexed ps)
       twice = map (\j => refuseAt (at ++ [AtKey "params", AtIndex j]) (NotImplemented ParametersOfOneName))
                   (repeatedNames (map (.name.text) ps)) in
   closeWith (gathered specs <+> refusing twice) (mapOutcome params specs)
   where
-    params : List (p : ParamSpec (rosterOf (envOf c)) ** OneFacts p) -> Params (rosterOf (envOf c))
-    params xs = MkParams (concatMap scalar (map DPair.fst xs)) (concatMap rows (map DPair.fst xs)) (map DPair.fst xs) (paramFacts xs)
+    -- each spec beside the name its description declares it by
+    params : List (Name, (p : ParamSpec (rosterOf (envOf c)) ** OneFacts p)) -> Params (rosterOf (envOf c))
+    params xs = MkParams (concatMap scalar xs) (concatMap rows xs) (map DPair.fst (map snd xs)) (paramFacts (map snd xs))
       where
-        scalar : ParamSpec (rosterOf (envOf c)) -> List (String, ScalarTy (rosterOf (envOf c)))
-        scalar (ScalarParam n ty) = [(n, ty)]
+        scalar : (Name, (p : ParamSpec (rosterOf (envOf c)) ** OneFacts p)) -> List (Name, ScalarTy (rosterOf (envOf c)))
+        scalar (n, (ScalarParam _ ty ** _)) = [(n, ty)]
         scalar _ = []
-        rows : ParamSpec (rosterOf (envOf c)) -> List (String, Heading (rosterOf (envOf c)))
-        rows (RowsParam n h) = [(n, h)]
+        rows : (Name, (p : ParamSpec (rosterOf (envOf c)) ** OneFacts p)) -> List (Name, Heading (rosterOf (envOf c)))
+        rows (n, (RowsParam _ h ** _)) = [(n, h)]
         rows _ = []
 
 paramsEnv : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> SchemaName -> JsonPath -> Params (rosterOf (envOf c)) -> (Env c)
@@ -3688,7 +3689,7 @@ assignmentAt sp at rel kind key modes input fs =
 -- A relation parameter's rows read as a relation, refused at `at` when the program declares no such relation
 -- parameter.
 rowsOf : {s : CheckedSchema} -> {0 renv : List (Heading (rosterOf (envOf s)))} -> (Env s) -> JsonPath -> Name -> Outcome (RelOut {r = rosterOf (envOf s)} renv [])
-rowsOf env at p = case lookupMap (nameText p) (envRowsParams env) of
+rowsOf env at p = case lookupMap p (envRowsParams env) of
   Found h => Done (MkRelOut h (mkJoin h (AtomsSnoc AtomsNil (AtomRows (RowsOfParam (nameText p)) h)) [] (identityProj {ctx = []} h) BagHead))
   Missing => Refused (MkNonEmpty (refuseAt at (UnknownDeclaration DeclUpdateProgram (nameText p) NoNearest)) [])
 

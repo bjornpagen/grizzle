@@ -153,8 +153,8 @@ record TermEnv (0 r : Roster) where
   outer : Lookup Nat
   row : Lookup Nat
   value : Lookup Nat
-  params : TotalMap String (ScalarTy r)
-  rowsParams : TotalMap String (Heading r)
+  params : TotalMap Name (ScalarTy r)
+  rowsParams : TotalMap Name (Heading r)
   at : JsonPath
   ||| The nodes where a claim some arms carry only may stand: one side of an `=` conjunct of the conjunction being typed
   ||| (Check.Claims.armSafeLeaves), none outside one. Any other such claim is refused at its node.
@@ -930,9 +930,9 @@ mutual
     (InProgram _,Missing) => ice (Unproduced ShapeParentUnnested (SubjectNode env.at))
   inferRaw env ctx (ExprParam n) = case env.context of
    OnRow _ _ _ => foreign env ReadsParameter
-   InProgram _ => case lookupMap (nameText n) (env.params) of
+   InProgram _ => case lookupMap n (env.params) of
     Found t => Done (Typed (MkAnyExpr t (EParam (nameText n) t)))
-    Missing => case lookupMap (nameText n) (env.rowsParams) of
+    Missing => case lookupMap n (env.rowsParams) of
       Found _ => notYet env ParameterAsTerm
       Missing => refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
   inferRaw env ctx (ExprClaim c a) = case env.context of
