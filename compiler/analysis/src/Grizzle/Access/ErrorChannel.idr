@@ -196,6 +196,12 @@ relationConstraints cs r =
         ++ (if mine (nativeParent i) then [InclusionIn (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeChild i)) (map (\(a, b) => (b, a)) (names i))] else [])
       -- a fold's accumulators are written by the program appending its members: no write violates it
       FoldOf _ => []
+      -- a hierarchy: its slots' key over its members a partial unique index (23505), revealing the members agreeing on the
+      -- slot as a key over selected rows does; its row law a CHECK (23514) of the row itself; its set-wise laws are its
+      -- probes' own refusals
+      HierarchyOf q => if mine q.relation
+        then [KeyOf (path d) (constraintDisclosure cs d) (map (userNameText . columnName cs) (neToList q.slots)), TupleOf (path d)]
+        else []
 
 ||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns. The changed relation is

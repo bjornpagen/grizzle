@@ -356,13 +356,14 @@ checkFold layers sequences f rp family m step end = case lookupAssoc family.text
               [] => Accepted (MkFoldAt family.text sq m t admits st pr e)
               (r :: rs) => Declined (MkNonEmpty r rs)
 
-||| The accumulated attributes a sequence or fold rule names, by relation: a sequence's count; a fold's pair (what its
+||| The accumulated attributes a sequence, hierarchy or fold rule names, by relation: a sequence's or hierarchy's count; a fold's pair (what its
 ||| step names after its group and value, the group as long as its end's key) and its end. What decides an accumulated
 ||| attribute's one owner (Check.Catalogue's roles); the fold's own check decides the rest.
 export
 accumulatorsNamed : ConstraintRuleDesc -> List (String, String)
 accumulatorsNamed (RuleSequence _ slots _) = [(slots.owner.text, slots.count.text)]
 accumulatorsNamed (RuleCounted _ slots) = [(slots.owner.text, slots.count.text)]
+accumulatorsNamed (RuleHierarchy _ slots _ _) = [(slots.owner.text, slots.count.text)]
 accumulatorsNamed (RuleFold _ m step end) = case (plainTerms step, plainTerms end) of
   (Found sts, Found ets) =>
     let groupLen = minus (neLength ets) 1

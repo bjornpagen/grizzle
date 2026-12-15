@@ -135,6 +135,9 @@ constraintIdent s d = case constraintRole s d of
     -- a fold is held by the program appending its members, its accumulators no caller writes: the owner's primary key
     -- names it, the row its end stands in
     FoldOf f => primaryKeyOf s f.owner
+    -- a hierarchy is one name on its relation's table, its slots' key's (`<T>__<decl>__key`): its partial unique index
+    -- (23505), its row law's CHECK (23514) and its laws' commit-time probes (23514) all raise under it
+    HierarchyOf q => declaredKeyIdent s q.relation d
   where
     enforcedBy : (r : Decl (envOf s) KRelation) -> Decl (envOf s) KConstraint -> Outcome SqlIdent
     enforcedBy r k = case uniqueHolding s r k of

@@ -50,6 +50,7 @@ classifiesEvery (ProvedTupleOf _) = [()]
 classifiesEvery (ProbedTupleOf _ _) = [()]
 classifiesEvery (SequenceOf _) = [()]
 classifiesEvery (FoldOf _) = [()]
+classifiesEvery (HierarchyOf _) = [()]
 
 -- bug B31 (control classifiesEvery): the error channel's hand-kept list of constraint kinds left out the overlap key (23P01), its channel unproved
 failing "forgetsOverlap is not covering"
@@ -57,6 +58,22 @@ failing "forgetsOverlap is not covering"
   forgetsOverlap (KeyOf _ _) = [()]
   forgetsOverlap (InclusionOf _ _) = [()]
   forgetsOverlap (TupleOf _ _) = [()]
+
+-- kill (control classifiesEvery): a classification of the constraint kinds written before hierarchies left out the
+-- hierarchy, whose slots' key (23505) and row law (23514) would reach no error channel
+failing "forgetsHierarchy is not covering"
+  forgetsHierarchy : ConstraintRole s -> List ()
+  forgetsHierarchy (KeyOf _ _) = [()]
+  forgetsHierarchy (OverlapKeyOf _ _) = [()]
+  forgetsHierarchy (PartialKeyOf _ _ _) = [()]
+  forgetsHierarchy (ProbedKeyOf _ _) = [()]
+  forgetsHierarchy (InclusionOf _ _) = [()]
+  forgetsHierarchy (TupleOf _ _) = [()]
+  forgetsHierarchy (DenseSequenceOf _ _) = [()]
+  forgetsHierarchy (ProvedTupleOf _) = [()]
+  forgetsHierarchy (ProbedTupleOf _ _) = [()]
+  forgetsHierarchy (SequenceOf _) = [()]
+  forgetsHierarchy (FoldOf _) = [()]
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Fixtures

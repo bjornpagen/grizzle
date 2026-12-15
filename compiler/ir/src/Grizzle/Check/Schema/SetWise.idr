@@ -180,7 +180,26 @@ record PairedAttributes where
   parentAttribute : String
   parentRead : SideRead
 
-||| An admitted set-wise inclusion dependency: its constraint, its sides, its pairs of heading positions as an equality
+||| Which of its constraint's set-wise laws a set-wise inclusion is: the constraint's sole one (an inclusion dependency's, a
+||| dense sequence's), or one of a hierarchy's two (each member's parent present; each position above 0 held by its
+||| predecessor sibling). A constraint's laws are told apart by it, never by their sides.
+public export
+data SetWiseLaw = SoleLaw | HierarchyParentLaw | HierarchyGaplessLaw
+
+lawRank : SetWiseLaw -> Nat
+lawRank SoleLaw = 0
+lawRank HierarchyParentLaw = 1
+lawRank HierarchyGaplessLaw = 2
+
+export
+Eq SetWiseLaw where
+  a == b = lawRank a == lawRank b
+
+export
+Ord SetWiseLaw where
+  compare a b = compare (lawRank a) (lawRank b)
+
+||| An admitted set-wise inclusion dependency: its constraint and which of its laws it is, its sides, its pairs of heading positions as an equality
 ||| (InclusionPairs), the pairs by attribute name with how each side reads them, which rows of each side it names (every one, or a selection's, with the attributes it reads), what
 ||| the writes can do to each side's rows, and its probes. A probe of a selected side states its selection: an arriving
 ||| child row is one the child's selection picks (inserted, or moved into it by an update of a column it reads), and a
@@ -189,6 +208,7 @@ public export
 record SetWiseInclusion where
   constructor MkSetWiseInclusion
   path : DeclPath
+  law : SetWiseLaw
   child : QualName
   parent : QualName
   pairs : InclusionPairs
@@ -323,9 +343,9 @@ readsAPredecessor rs = any (\r => case r of { AsPredecessor => True; AsValue => 
 ||| A parent side holding an accumulator its family's appends move (AccumulatorMoves) is probed both ways (ProbeAdvances);
 ||| a child side holding one is refused (AccumulatorOnChildSide).
 export
-checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> (keyTypes : KeyTypes) -> (rule : JsonPath) -> (from : ResolvedSide)
+checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> SetWiseLaw -> (keyTypes : KeyTypes) -> (rule : JsonPath) -> (from : ResolvedSide)
             -> (to : ResolvedSide) -> Verdict SetWiseInclusion
-checkSetWise kl k refs rule c p =
+checkSetWise kl k law refs rule c p =
   case both (rowChange rule c) (rowChange rule p) of
     Declined (MkNonEmpty r _) => Declined (MkNonEmpty r [])
     Accepted (cc, pc) => case (sideReads c, sideReads p) of
@@ -354,7 +374,7 @@ checkSetWise kl k refs rule c p =
              (x :: xs) => Declined (MkNonEmpty x xs)
              [] => case both filters (both parentDemand childDemand) of
                Accepted ((cf, pf), (pd, cd)) =>
-                 Accepted (MkSetWiseInclusion k c.relation p.relation
+                 Accepted (MkSetWiseInclusion k law c.relation p.relation
                              (if orB (readsAPredecessor cr) (readsAPredecessor pr) then ShiftedPairs
                                 else EqualPairs (zipNe (neMap (.position) c.columns) (neMap (.position) p.columns)))
                              (neMap (\((ca, car), (pa, par)) => MkPairedAttributes ca car pa par) paired)

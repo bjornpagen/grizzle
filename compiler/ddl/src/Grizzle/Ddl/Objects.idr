@@ -547,7 +547,8 @@ foreignKeysOf s t tq (NativeInclusion i) = case nativeEnforcement i of
       Done [MkForeignKeyObj (foreignKeyIdent t kn) tq (spellIn (UserSchema psch) (UserRelation pn)) shape]))))
 
 -- The relation's UNIQUE constraints beside its primary key, its tuple CHECKs (each the check's own typed predicate
--- over the relation's heading, spelled under the catalogue render), and its foreign keys to its parents.
+-- over the relation's heading, spelled under the catalogue render, named as its constraint: ConstraintName.constraintIdent,
+-- a hierarchy's row law as its slots' key), and its foreign keys to its parents.
 constraintsOf : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> UserName -> QualIdent
              -> Outcome (List TableConstraint, List ForeignKeyObj)
 constraintsOf s render r t tq =
@@ -566,7 +567,7 @@ constraintsOf s render r t tq =
     tupleCheck : (Decl (envOf s) KConstraint, TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) r)) -> Outcome TableConstraint
     tupleCheck (k, c) =
       andThen (tupleCheckSql render (heading (envOf s) r) c) (\sql =>
-      mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql) (user (declName (envOf s) k).name))
+      mapOutcome (\n => RowCheck n sql) (constraintIdent s k))
 
 -- Each element of a non-empty list, every refusal gathered.
 gatherNe : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
@@ -660,6 +661,8 @@ partialKeyIndexes s render = mapOutcome concat (traverseO one (declarations (env
     one : Decl (envOf s) KConstraint -> Outcome (List IndexObj)
     one k = case constraintRole s k of
       PartialKeyOf r cols sel => mapOutcome (\i => [i]) (partialKeyIndex s render k r cols sel)
+      -- a hierarchy's slots' key over its members
+      HierarchyOf q => mapOutcome (\i => [i]) (partialKeyIndex s render k q.relation q.slots q.members)
       _ => Done []
 
 -- A planned index's object; a key's index is its key constraint's own, no object of its own.
