@@ -2087,3 +2087,47 @@ if required "$g/checks.ddl.sql"; then
 	fi
 	echo "pg19-qti: closePull's probe of TestTally through its aggregate arm admits its count and refuses another, seeking Pull and PullTest by their keys, k PullTest searches for k closings whatever the table holds"
 fi
+
+# A tuple law over a derived relation whose arrivals a write adds through its stamp (fixture lamb-laws.desc, qti-pie's
+# ledger mirror at b47ffa2d: Ended_part_never_saved, saved <= ended over PartSnapshot = ResponseSnapshot ⋈ PartEnd on
+# (child, stage, part)). save inserts a stamped ResponseSnapshot; its arrivals into PartSnapshot are the call's own rows
+# joined to PartEnd by its key, the law's judge seeks PartEnd by PartEnd__pkey and scans no table. A save before its
+# part's end is accepted; a save serialized after its part's end (the end committed first, so the save's stamp is later)
+# is refused 23514 under the law's name with the snapshot's key in DETAIL, the row lane LA's exercise saw committed when
+# the law could not be declared.
+g="$here/golden/lamb-laws"
+if required "$g/lamb.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install lamb_laws "$g/lamb.ddl.sql"
+	# other children's moments and part ends, enough that a whole read of PartEnd is the plan's dearer choice
+	run "$d" -c "INSERT INTO \"lamb\".\"TestMoment\" (\"at\", \"child\", \"stage\") SELECT i, 'x' || i, 1 FROM generate_series(1, 20000) AS i" \
+		-c "INSERT INTO \"lamb\".\"PartEnd\" (\"at\", \"child\", \"part\", \"stage\") SELECT i, 'x' || i, 1, 1 FROM generate_series(1, 20000) AS i" -c "ANALYZE"
+	run "$d" -c "INSERT INTO \"lamb\".\"Account\" (\"clerk\", \"person\") VALUES ('c-d', 's-d')" \
+		-c "INSERT INTO \"lamb\".\"Member\" (\"child\", \"part\", \"path\", \"stage\") VALUES ('s-d', 1, 'd.xml', 5), ('s-d', 1, 'e.xml', 6)"
+	saveOf=$(grep "PREPARE $(jq -r '.save[0]' "$g/lamb.programs.json")(" "$g/lamb.statements.sql")
+	endOf=$(grep "PREPARE $(jq -r '.endPart[0]' "$g/lamb.programs.json")(" "$g/lamb.statements.sql")
+	lamb_call() { # lamb_call <PREPARE line> <args>: as the learner c-d, each nested plan logged
+		local name
+		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+			-c 'SET ROLE "l__lamb_laws__learner_app"' -c 'SET ROLE "r__lamb_laws__learner"' -c "SET grizzle_r.claims = '{\"Sess__sub\": \"c-d\"}'" \
+			-c "$1" -c "EXECUTE $name($2)" 2>&1
+	}
+	out=$(lamb_call "$saveOf" "'e.xml', 6")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a save before its part ended was refused:\n%s\n' "$out" >&2; exit 1; }
+	# the law's probe: from its statement's text (it names `ended`) to the next statement's
+	law=$(awk '/Query Text: .*"ended"/ {on = 1; print; next} /Query Text:/ {on = 0} on' <<<"$out")
+	if [ -z "$law" ] || grep -q "Seq Scan" <<<"$law" || ! grep -q 'Index.*Scan using "PartEnd__pkey" on "PartEnd"' <<<"$law"; then
+		printf 'pg19-qti: save'"'"'s probe of Ended_part_never_saved does not seek PartEnd by its key alone:\n%s\n' "$out" >&2; exit 1
+	fi
+	out=$(lamb_call "$endOf" "1, 5")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: the part'"'"'s end was refused:\n%s\n' "$out" >&2; exit 1; }
+	out=$(lamb_call "$saveOf" "'d.xml', 5" || true)
+	if ! grep -q "ERROR:  23514:" <<<"$out" || ! grep -q 'CONSTRAINT NAME:  Ended_part_never_saved$' <<<"$out"; then
+		printf 'pg19-qti: a save after its part'"'"'s end was not refused 23514 Ended_part_never_saved:\n%s\n' "$out" >&2; exit 1
+	fi
+	[ "$(run "$d" -c "SELECT count(*) FROM \"lamb\".\"ResponseSnapshot\" WHERE \"path\" = 'd.xml' AND \"kind\" = 1")" = 0 ] \
+		|| { echo "pg19-qti: the refused late save left its snapshot" >&2; exit 1; }
+	echo "pg19-qti: Ended_part_never_saved admits a save before its part's end and refuses one after it, its judge seeking PartEnd by its key"
+fi
