@@ -64,16 +64,14 @@ generatedObjs : List Obj
 generatedObjs =
   map Fixed [ FenceFn, DiagnoseFn, HandshakeFn, CacheProbeBumpFn, LeaseBindingFn, RecordPlanVerdictFn, InstallationTable
             , CacheProbeTable, BindingLeaseTable, PlanVerdictTable, BindingManifestTable, MigrationHistoryTable
-            , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, ClockHeadColumn, HelperCollapse
-            , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
-            , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text
-            , HelperShardOf, HelperPlusMillis, HelperUtcHour, ExtensionsSchema
+            , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, ClockHeadColumn, ExtensionsSchema
             , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId
             , InstallationState, InstallationAdviceMode, LeaseDeployment, MemberColumn, LoginColumn
             , VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes, GenerationTable, AcceptedContractTable
             , TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable, LocalKeys, LocalTwice, LocalDiscard
             , LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId, LocalX, LocalD, LocalA, LocalR
             , LocalN, LocalP, LocalT ]
+  ++ map (Fixed . FixedHelper) allHelpers
   ++ concatMap (\t => InternalConstraint t InternalPrimaryKey
                       :: map (InternalConstraint t . InternalNotNull) allInternalColumns
                       ++ map (InternalConstraint t . InternalCheck) allInternalColumns)

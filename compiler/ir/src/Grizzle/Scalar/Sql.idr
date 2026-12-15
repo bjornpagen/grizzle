@@ -23,7 +23,7 @@ import Grizzle.Desc.Ast
 -- fixed regconfig keep every one IMMUTABLE).
 
 ||| How the printer names what the schema declares: the installation's root (whose internals schema holds the
-||| helpers, Name's `Fixed Helper…`: total SQL functions of NOT NULL arguments for what PostgreSQL has no expression
+||| helpers, Name's closed `Helper`: total SQL functions of NOT NULL arguments for what PostgreSQL has no expression
 ||| of), and the installation's types (refinement, sum, enumerated and set types) by their semantic names, which the
 ||| pipeline spells from its checked catalogue.
 public export
@@ -86,7 +86,7 @@ cat f = EFnCall (Catalog f)
 public export
 record Rendered (0 r : Roster) (ar : Nat) where
   constructor MkRendered
-  helpers : List FixedObj
+  helpers : List Helper
   render : RosterSpell r -> SqlNames -> Outcome (SqlExpr ar NotNull)
 
 -- An expression that calls no helper.
@@ -111,23 +111,23 @@ concat2 = joined (EBinOp OpConcat)
 
 ||| An installed helper's name in the internals schema of an installation.
 export
-helperName : SqlNames -> FixedObj -> QualIdent
-helperName ns h = spellIn (InternalsSchema (root ns)) (Fixed h)
+helperName : SqlNames -> Helper -> QualIdent
+helperName ns h = spellIn (InternalsSchema (root ns)) (Fixed (FixedHelper h))
 
 -- A call of an installed helper on rendered arguments: the one site a helper call is made at.
-helpOver : {0 r : Roster} -> {0 ar : Nat} -> FixedObj -> List (Rendered r ar) -> Rendered r ar
+helpOver : {0 r : Roster} -> {0 ar : Nat} -> Helper -> List (Rendered r ar) -> Rendered r ar
 helpOver h as = MkRendered (h :: concatMap (.helpers) as)
   (\sp, ns => mapOutcome (EFnCall (Installed (Named (helperName ns h)))) (gatherAll (\a => a.render sp ns) as))
 
 -- A call of an installed helper on plain arguments.
-help : {0 r : Roster} -> {0 ar : Nat} -> FixedObj -> List (SqlExpr ar NotNull) -> Rendered r ar
+help : {0 r : Roster} -> {0 ar : Nat} -> Helper -> List (SqlExpr ar NotNull) -> Rendered r ar
 help h as = helpOver h (map done as)
 
 -- A frame's rendering: the helpers it calls and its expression, which reads no codebook (a sum's form reads its arms'
 -- arrays, never a code), so it renders under any installation's names.
 record Framed (0 r : Roster) (ar : Nat) where
   constructor MkFramed
-  framedHelpers : List FixedObj
+  framedHelpers : List Helper
   framedSql : RosterSpell r -> SqlNames -> SqlExpr ar NotNull
 
 -- A frame as a function's rendering.
@@ -262,7 +262,8 @@ lowercaseSql a = cat FnLower [a]
 textSql : {0 r : Roster} -> {0 ar : Nat} -> (op : TextOp) -> Vect (textArity op) (SqlExpr ar NotNull) -> Rendered r ar
 textSql CharLength [a] = done (cat FnCharLength [a])
 textSql OctetLength [a] = done (cat FnOctetLength [a])
-textSql Utf16Length [a] = help HelperUtf16Length [a]
+-- UTF-16 code units: a code point past U+FFFF is a surrogate pair, so it counts once more than its one character
+textSql Utf16Length [a] = done (EBinOp OpAdd (cat FnCharLength [a]) (cat FnRegexpCount [a, text "[\\U00010000-\\U0010FFFF]"]))
 textSql Concat [a, b] = done (EBinOp OpConcat a b)
 textSql StartsWith [a, b] = done (cat FnStartsWith [a, b])
 textSql EndsWith [a, b] = done (EBinOp OpEq (cat FnRight [a, cat FnCharLength [b]]) b)
@@ -270,7 +271,9 @@ textSql Contains [a, b] = done (EBinOp OpGt (cat FnStrpos [a, b]) (int 0))
 textSql Translate [a, f, t] = done (cat FnTranslate [a, f, t])
 textSql LowerAscii [a] = done (lowerAsciiSql a)
 textSql Lowercase [a] = done (lowercaseSql a)
-textSql Collapse [a] = help HelperCollapse [a]
+-- whiteSpace collapse (XML Schema 1.0 Part 2, 4.3.6): each run of tab, LF, CR and space one space, then the space at
+-- either end dropped; no other character is white space to it
+textSql Collapse [a] = done (cat FnBtrim [cat FnRegexpReplace [a, text "[ \t\n\r]+", text " ", text "g"], text " "])
 textSql ResolveReference [a, b] = help HelperResolveReference [a, b]
 textSql CutBefore [a, b] = help HelperCutBefore [a, b]
 textSql CutFrom [a, b] = help HelperCutFrom [a, b]
@@ -295,13 +298,21 @@ searchSql PlainRank c [d, q] = cat FnTsRank [d, cat FnPlainToTsquery [regconfig 
 searchSql WebsearchRankCd c [d, q] = cat FnTsRankCd [d, cat FnWebsearchToTsquery [regconfig c, q]]
 searchSql PlainRankCd c [d, q] = cat FnTsRankCd [d, cat FnPlainToTsquery [regconfig c, q]]
 
-setSql : {0 r : Roster} -> {0 ar : Nat} -> (op : SetOp) -> Vect (setArity op) (SqlExpr ar NotNull) -> Rendered r ar
-setSql Union [a, b] = help HelperSetUnion [a, b]
-setSql Intersection [a, b] = help HelperSetIntersection [a, b]
-setSql Difference [a, b] = help HelperSetDifference [a, b]
-setSql Cardinality [a] = done (cat FnCardinality [a])
-setSql Subset [a, b] = done (EBinOp OpContainedBy a b)
-setSql Disjoint [a, b] = done (EUnOp OpNot (EBinOp OpOverlaps a b))
+-- A set operation's helper over its operands' codes (an enumeration's domain is over int2), its answer read back at
+-- the set's type.
+setHelp : {0 r : Roster} -> {0 ar : Nat} -> Helper -> Slot r KEnum -> SqlExpr ar NotNull -> SqlExpr ar NotNull -> Rendered r ar
+setHelp h q a b =
+  let codes = TyArray (TyBuiltin TInt2) in
+  MkRendered [h] (\sp, ns => Done (ECast (EFnCall (Installed (Named (helperName ns h))) [ECast a codes, ECast b codes])
+                                          (TyArray (TyNamed (namedType ns (sp.slotName q))))))
+
+setSql : {0 r : Roster} -> {0 ar : Nat} -> (op : SetOp) -> Slot r KEnum -> Vect (setArity op) (SqlExpr ar NotNull) -> Rendered r ar
+setSql Union q [a, b] = setHelp HelperSetUnion q a b
+setSql Intersection q [a, b] = setHelp HelperSetIntersection q a b
+setSql Difference q [a, b] = setHelp HelperSetDifference q a b
+setSql Cardinality _ [a] = done (cat FnCardinality [a])
+setSql Subset _ [a, b] = done (EBinOp OpContainedBy a b)
+setSql Disjoint _ [a, b] = done (EUnOp OpNot (EBinOp OpOverlaps a b))
 
 netOp : NetOp -> BinOp
 netOp NetWithin = OpInetSubEq
@@ -310,12 +321,48 @@ netOp NetContains = OpInetSupEq
 netOp NetStrictlyContains = OpStrictRight
 netOp NetOverlaps = OpOverlaps
 
+||| Whether ranges `a` and `b` stand in one of the Allen relations `mask` names: bit i of the mask (two's complement, as
+||| int4and reads it) is the i-th relation of before, meets, overlaps, starts, during, finishes, equals, after, metBy,
+||| overlappedBy, startedBy, contains, finishedBy. The relations are those of two non-empty ranges, read by PostgreSQL's
+||| own range operators, so an unbounded end and an inclusive bound are read as the range type reads them: disjoint
+||| ranges are before or meets (`<<`, adjacent `-|-` or not) or after or metBy (`>>`); overlapping ones (`&&`) are
+||| placed by how their lower ends compare (`&>` each way) and their upper ends (`&<` each way), the nine pairs being the
+||| nine other relations. An empty range stands in none, so its code is 0 and no mask holds it.
+export
+allenSql : {0 ar : Nat} -> (a, mask, b : SqlExpr ar NotNull) -> SqlExpr ar NotNull
+allenSql a mask b =
+  let both = \x, y => EBinOp OpAnd x y
+      notE = EUnOp OpNot
+      adjacent = EBinOp OpAdjacent a b
+      lowerLt = notE (EBinOp OpNotExtendLeft a b)
+      lowerEq = both (EBinOp OpNotExtendLeft a b) (EBinOp OpNotExtendLeft b a)
+      lowerGt = notE (EBinOp OpNotExtendLeft b a)
+      upperLt = notE (EBinOp OpNotExtendRight b a)
+      upperEq = both (EBinOp OpNotExtendRight a b) (EBinOp OpNotExtendRight b a)
+      upperGt = notE (EBinOp OpNotExtendRight a b)
+      code = ECase ((both (EBinOp OpStrictLeft a b) (notE adjacent), int 1)
+                    ::: [ (EBinOp OpStrictLeft a b, int 2)
+                        , (both (EBinOp OpStrictRight a b) (notE adjacent), int 128)
+                        , (EBinOp OpStrictRight a b, int 256)
+                        , (notE (EBinOp OpOverlaps a b), int 0)
+                        , (both lowerLt upperLt, int 4)
+                        , (both lowerEq upperLt, int 8)
+                        , (both lowerGt upperLt, int 16)
+                        , (both lowerGt upperEq, int 32)
+                        , (both lowerEq upperEq, int 64)
+                        , (both lowerGt upperGt, int 512)
+                        , (both lowerEq upperGt, int 1024)
+                        , (both lowerLt upperGt, int 2048) ])
+               -- the one pair left: lower below, upper at (finishedBy)
+               (int 4096) in
+  EBinOp OpNeq (cat FnInt4And [mask, code]) (int 0)
+
 rangeSql : {0 r : Roster} -> {0 ar : Nat} -> (op : RangeOp) -> Vect (rangeArity op) (SqlExpr ar NotNull) -> Rendered r ar
 rangeSql Lower [r] = done (cat FnLowerBound [r])
 rangeSql Upper [r] = done (cat FnUpperBound [r])
 rangeSql Width [r] = done (EBinOp OpSub (cat FnUpperBound [r]) (cat FnLowerBound [r]))
 rangeSql PointIn [p, r] = done (EBinOp OpContains r p)
-rangeSql Allen [a, mask, b] = help HelperAllen [a, mask, b]
+rangeSql Allen [a, mask, b] = done (allenSql a mask b)
 
 -- A timestamptz's whole milliseconds or microseconds since the Unix epoch, exact: timestamptz_send is PostgreSQL's signed int8 microseconds
 -- since 2000-01-01 (10957 days after 1970), read by the bytea-to-int8 cast. extract(epoch) is not exact at the ends of
@@ -363,7 +410,7 @@ sumDigestSql img x = MkRendered helpersOf (\sp, ns => mapOutcome (\c => cat FnSh
     readsText ImageCidr = True
     readsText _ = False
 
-    helpersOf : List FixedObj
+    helpersOf : List Helper
     helpersOf = if any (\a => any readsText a.fields) (neToList img.arms) then [HelperUtf8Bytes] else []
 
     codeOf : SqlNames -> QualName -> Name -> Outcome Integer
@@ -438,7 +485,7 @@ sumDigestSql img x = MkRendered helpersOf (\sp, ns => mapOutcome (\c => cat FnSh
 hmacSql : {0 r : Roster} -> {0 ar : Nat} -> HmacInput -> HmacInput -> SqlExpr ar NotNull -> SqlExpr ar NotNull -> Rendered r ar
 hmacSql kIn mIn k m = MkRendered helpersOf (\_, ns => Done (hmac (bytesOf ns kIn k) (bytesOf ns mIn m)))
   where
-    helpersOf : List FixedObj
+    helpersOf : List Helper
     helpersOf = case (kIn, mIn) of
       (HmacText, _) => [HelperUtf8Bytes]
       (_, HmacText) => [HelperUtf8Bytes]
@@ -484,11 +531,12 @@ scalarRendered (FnGreatest _) [a, b] = done (cat FnGreatest [a, b])
 scalarRendered (FnArith op t) args = named (\sp, ns => arithSql sp ns op t args)
 scalarRendered (FnText op) args = textSql op args
 scalarRendered (FnSearch op c) args = done (searchSql op c args)
-scalarRendered (FnSet op _) args = setSql op args
+scalarRendered (FnSet op q) args = setSql op q args
 scalarRendered (FnSingleton q) [x] = named (\sp, ns => EArray (TyNamed (namedType ns (sp.slotName q))) [x])
 scalarRendered (FnNet op _ _) [a, b] = done (EBinOp (netOp op) a b)
 scalarRendered (FnRange op _) args = rangeSql op args
-scalarRendered (FnTime Wall) [a] = help HelperWall [a]
+-- the wall clock at UTC is the instant itself: the offset of UTC is zero at every instant
+scalarRendered (FnTime Wall) [a] = done a
 scalarRendered (FnTime (Epoch res)) [a] = done (epochReading res a)
 scalarRendered (FnTime EpochDay) [a] = done (EBinOp OpSub a epoch)
 scalarRendered (FnTime DateOfEpochDay) [a] = done (EBinOp OpAdd epoch a)

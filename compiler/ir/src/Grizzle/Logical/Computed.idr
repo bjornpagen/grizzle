@@ -236,7 +236,7 @@ mutual
 
 ||| The installed helpers a term's SQL would call that no definition installs (Scalar.Helpers).
 export
-undefinedHelpersOf : Expr {r} ctx t -> List FixedObj
+undefinedHelpersOf : Expr {r} ctx t -> List Helper
 undefinedHelpersOf e = concatMap undefinedHelpers (fnsOf e)
 
 ||| Every precondition of a term's functions that no interval proves (empty: no row's value makes the term raise).

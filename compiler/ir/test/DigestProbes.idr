@@ -54,7 +54,7 @@ declared n = spellIn (UserSchema rootName) (UserRelation (user n))
 
 ||| The roster: two enumerations, the sum's tags (`Tag`) and a field's (`Colour`), and one sum (`Value`).
 R : Roster
-R = MkRoster (MkCounts 0 0 2 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 9, MkEnumMeta Unordered 2] [9] []
+R = MkRoster (MkCounts 0 0 2 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 9, MkEnumMeta Unordered 2] [9] [] []
 
 tagSlot : Slot R KEnum
 tagSlot = MkSlot FZ

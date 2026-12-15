@@ -73,8 +73,8 @@ admitTyped sp at e local = case undefinedHelpersOf e of
     [] => proving sp at e local
     (h :: hs) => Refused (MkNonEmpty (helperRefusal h) (map helperRefusal hs))
   where
-    helperRefusal : FixedObj -> Refusal
-    helperRefusal h = refuseAt at (NotImplemented (ComputedCallingHelper (fixedText h)))
+    helperRefusal : Helper -> Refusal
+    helperRefusal h = refuseAt at (NotImplemented (ComputedCallingHelper (helperText h)))
 
 ||| The verdict of a computed column `column` of `relation` (whose full heading is `heading`, whose stored heading is
 ||| `stored`): its term (at its `writing.expr` node `at`) typed once at exactly the column's type `t` over the stored

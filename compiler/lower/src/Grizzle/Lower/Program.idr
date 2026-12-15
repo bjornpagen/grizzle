@@ -1577,7 +1577,7 @@ writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer o
     writer _ = []
 
 ||| The installation's helpers, each defined one (Scalar.Helpers' helperDefinition) minted once in its internals schema
-||| (Ddl.Function.mintHelper), in Name's order of the fixed objects: every one a computed term's functions call, EXECUTE
+||| (Ddl.Function.mintHelper), in Name's order of the helpers: every one a computed term's functions call, EXECUTE
 ||| to the writer roles of every relation whose computed term calls it (`authority`'s INSERT and UPDATE grants name
 ||| them); and every one a psql entry of the `surface` calls (a released relation's planned read, run as the reader
 ||| owner), EXECUTE to the reader owner, with its USAGE on the internals schema. A function calling a helper no definition installs was refused where its term
@@ -1589,7 +1589,7 @@ helperObjects cs render root authority surface =
       callers = \h => nubBy (\a, b => roleIdent a == roleIdent b)
                         (concatMap (\(fs, ws) => if elem h (concatMap fnHelpers fs) then ws else []) rels)
       computed = concatMap fnHelpers (concatMap fst rels)
-      name = \h => spellIn (InternalsSchema root) (Fixed h)
+      name = \h => spellIn (InternalsSchema root) (Fixed (FixedHelper h))
       surfaced = \h => any (\o => elem (fnKey (name h)) (objDeps o)) surface
       readers = \h => if surfaced h then [readerOwnerRef root] else []
       helpers = concatMap (\h => if elem h computed || surfaced h
@@ -1597,9 +1597,9 @@ helperObjects cs render root authority surface =
                              Defined d => [DbFunction (mintHelper (name h) d (callers h) (readers h))]
                              Undefined => [])
                      else [])
-            allFixed in
+            allHelpers in
   -- the reader owner reaches a helper it executes through USAGE on the internals schema that holds it
-  helpers ++ (if any surfaced allFixed
+  helpers ++ (if any surfaced allHelpers
                 then [DbGrant ReaderOwnerRole (GrantUsage (spell (InternalsSchema root)) (readerOwnerRef root))]
                 else [])
 

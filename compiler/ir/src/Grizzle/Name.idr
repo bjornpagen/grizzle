@@ -475,6 +475,57 @@ public export
 underscored : List String -> String
 underscored = joinBy "__"
 
+||| The installed helpers: the IMMUTABLE SQL functions of the internals schema Scalar.Sql calls for what no PostgreSQL
+||| expression states inline. Closed, and each one defined (Scalar.Helpers' helperDefinition is total over it), so a term
+||| cannot call a helper no installation installs.
+public export
+data Helper
+  = HelperResolveReference | HelperIsXsdPattern | HelperCutBefore | HelperCutFrom | HelperSetUnion
+  | HelperSetIntersection | HelperSetDifference | HelperUtf8Bytes | HelperUtf8Text | HelperShardOf | HelperPlusMillis
+  | HelperUtcHour
+
+||| A helper's name in its internals schema.
+public export
+helperText : Helper -> String
+helperText HelperResolveReference = "resolve_reference"
+helperText HelperIsXsdPattern = "is_xsd_pattern"
+helperText HelperCutBefore = "cut_before"
+helperText HelperCutFrom = "cut_from"
+helperText HelperSetUnion = "set_union"
+helperText HelperSetIntersection = "set_intersection"
+helperText HelperSetDifference = "set_difference"
+helperText HelperUtf8Bytes = "utf8_bytes"
+helperText HelperUtf8Text = "utf8_text"
+helperText HelperShardOf = "shard_of"
+helperText HelperPlusMillis = "plus_millis"
+helperText HelperUtcHour = "utc_hour"
+
+||| Every helper, each once, in installation order.
+public export
+allHelpers : List Helper
+allHelpers =
+  [ HelperResolveReference, HelperIsXsdPattern, HelperCutBefore, HelperCutFrom, HelperSetUnion, HelperSetIntersection
+  , HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperShardOf, HelperPlusMillis, HelperUtcHour ]
+
+-- A helper's fixed tag (Name's fixedTag), each its own.
+helperTag : Helper -> Nat
+helperTag HelperResolveReference = 18
+helperTag HelperIsXsdPattern = 19
+helperTag HelperCutBefore = 21
+helperTag HelperCutFrom = 22
+helperTag HelperSetUnion = 25
+helperTag HelperSetIntersection = 26
+helperTag HelperSetDifference = 27
+helperTag HelperUtf8Bytes = 28
+helperTag HelperUtf8Text = 29
+helperTag HelperShardOf = 31
+helperTag HelperPlusMillis = 32
+helperTag HelperUtcHour = 33
+
+export
+Eq Helper where
+  a == b = helperTag a == helperTag b
+
 ||| The internals every installation has, under fixed names in its `__grizzle__<root>` schema, and the columns grizzle
 ||| adds to tables (prefixed `__`, which no author's name can start with).
 ||| The helpers (Scalar.Sql's installed functions of what PostgreSQL has no expression for) are internals too.
@@ -485,9 +536,8 @@ data FixedObj
   | MigrationHistoryTable | GenerationTable | AcceptedContractTable | ContractTable | ContractMemberTable | FenceConstraint | TransitionConstraint | GuardConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
   -- a clock head's last stamp (Name.ClockHead)
   | ClockHeadColumn
-  | HelperCollapse | HelperResolveReference | HelperIsXsdPattern | HelperUtf16Length | HelperCutBefore
-  | HelperCutFrom | HelperAllen | HelperWall | HelperSetUnion | HelperSetIntersection | HelperSetDifference
-  | HelperUtf8Bytes | HelperUtf8Text | HelperShardOf | HelperPlusMillis | HelperUtcHour
+  -- an installed helper (Helper), one arm for the closed set of them
+  | FixedHelper Helper
   | ExtensionsSchema
   -- the internals tables' own columns: migration_history, installation, binding_lease, plan_verdict
   | HistoryOrdinal | HistoryFolder | HistoryFile | HistoryDigest | HistoryContract
@@ -535,22 +585,7 @@ fixedText MultiplicityColumn = "__cnt"
 fixedText ClockHeadColumn = "__head"
 fixedText WeightColumn = "__w"
 fixedText CacheProbeCount = "n"
-fixedText HelperCollapse = "collapse"
-fixedText HelperResolveReference = "resolve_reference"
-fixedText HelperIsXsdPattern = "is_xsd_pattern"
-fixedText HelperUtf16Length = "utf16_length"
-fixedText HelperCutBefore = "cut_before"
-fixedText HelperCutFrom = "cut_from"
-fixedText HelperAllen = "allen"
-fixedText HelperWall = "wall"
-fixedText HelperSetUnion = "set_union"
-fixedText HelperSetIntersection = "set_intersection"
-fixedText HelperSetDifference = "set_difference"
-fixedText HelperUtf8Bytes = "utf8_bytes"
-fixedText HelperUtf8Text = "utf8_text"
-fixedText HelperShardOf = "shard_of"
-fixedText HelperPlusMillis = "plus_millis"
-fixedText HelperUtcHour = "utc_hour"
+fixedText (FixedHelper h) = helperText h
 -- the one database-wide schema of the extensions grizzle uses (btree_gist, which every migration installs first,
 -- Ddl.Alter InstallExtensions; pgvector's type is read from it): an extension exists once per database, so every
 -- installation in it shares this schema, which no uninstall drops
@@ -604,10 +639,7 @@ allFixed : List FixedObj
 allFixed =
   [ FenceFn, DiagnoseFn, HandshakeFn, CacheProbeBumpFn, LeaseBindingFn, RecordPlanVerdictFn, InstallationTable
   , CacheProbeTable, BindingLeaseTable, PlanVerdictTable, BindingManifestTable, MigrationHistoryTable
-  , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, ClockHeadColumn, HelperCollapse
-  , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
-  , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperShardOf, HelperPlusMillis
-  , HelperUtcHour, ExtensionsSchema
+  , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, ClockHeadColumn, ExtensionsSchema
   , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId, InstallationState
   , InstallationAdviceMode, LeaseDeployment, MemberColumn, VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes
   , GenerationTable, AcceptedContractTable, TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable
@@ -615,6 +647,7 @@ allFixed =
   , LocalKeys, LocalTwice, LocalDiscard, LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId
   , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal, GateFn, GateConstraint, CallGateView
   , LoadDocument, LoadOrdinal, LoadSettled ]
+  ++ map FixedHelper allHelpers
 
 -- Whether no fixed name is `tag`, or begins with `tag` and `__`.
 public export
@@ -642,22 +675,7 @@ fixedTag XactColumn = 13
 fixedTag MultiplicityColumn = 14
 fixedTag WeightColumn = 15
 fixedTag CacheProbeCount = 16
-fixedTag HelperCollapse = 17
-fixedTag HelperResolveReference = 18
-fixedTag HelperIsXsdPattern = 19
-fixedTag HelperUtf16Length = 20
-fixedTag HelperCutBefore = 21
-fixedTag HelperCutFrom = 22
-fixedTag HelperAllen = 23
-fixedTag HelperWall = 24
-fixedTag HelperSetUnion = 25
-fixedTag HelperSetIntersection = 26
-fixedTag HelperSetDifference = 27
-fixedTag HelperUtf8Bytes = 28
-fixedTag HelperUtf8Text = 29
-fixedTag HelperShardOf = 31
-fixedTag HelperPlusMillis = 32
-fixedTag HelperUtcHour = 33
+fixedTag (FixedHelper h) = helperTag h
 fixedTag ExtensionsSchema = 34
 fixedTag HistoryOrdinal = 35
 fixedTag HistoryFolder = 36
@@ -1266,22 +1284,7 @@ fixedSpace MultiplicityColumn = ColumnSpace
 fixedSpace ClockHeadColumn = ColumnSpace
 fixedSpace WeightColumn = ColumnSpace
 fixedSpace CacheProbeCount = InternalColumnSpace
-fixedSpace HelperCollapse = InternalFunctionSpace
-fixedSpace HelperResolveReference = InternalFunctionSpace
-fixedSpace HelperIsXsdPattern = InternalFunctionSpace
-fixedSpace HelperUtf16Length = InternalFunctionSpace
-fixedSpace HelperCutBefore = InternalFunctionSpace
-fixedSpace HelperCutFrom = InternalFunctionSpace
-fixedSpace HelperAllen = InternalFunctionSpace
-fixedSpace HelperWall = InternalFunctionSpace
-fixedSpace HelperSetUnion = InternalFunctionSpace
-fixedSpace HelperSetIntersection = InternalFunctionSpace
-fixedSpace HelperSetDifference = InternalFunctionSpace
-fixedSpace HelperUtf8Bytes = InternalFunctionSpace
-fixedSpace HelperUtf8Text = InternalFunctionSpace
-fixedSpace HelperShardOf = InternalFunctionSpace
-fixedSpace HelperPlusMillis = InternalFunctionSpace
-fixedSpace HelperUtcHour = InternalFunctionSpace
+fixedSpace (FixedHelper _) = InternalFunctionSpace
 fixedSpace ExtensionsSchema = SchemaSpace
 fixedSpace HistoryOrdinal = InternalColumnSpace
 fixedSpace HistoryFolder = InternalColumnSpace
@@ -1556,22 +1559,7 @@ fixedLead MultiplicityColumn = ByFixed MultiplicityColumn Refl
 fixedLead ClockHeadColumn = ByFixed ClockHeadColumn Refl
 fixedLead WeightColumn = ByFixed WeightColumn Refl
 fixedLead CacheProbeCount = ByFixed CacheProbeCount Refl
-fixedLead HelperCollapse = ByFixed HelperCollapse Refl
-fixedLead HelperResolveReference = ByFixed HelperResolveReference Refl
-fixedLead HelperIsXsdPattern = ByFixed HelperIsXsdPattern Refl
-fixedLead HelperUtf16Length = ByFixed HelperUtf16Length Refl
-fixedLead HelperCutBefore = ByFixed HelperCutBefore Refl
-fixedLead HelperCutFrom = ByFixed HelperCutFrom Refl
-fixedLead HelperAllen = ByFixed HelperAllen Refl
-fixedLead HelperWall = ByFixed HelperWall Refl
-fixedLead HelperSetUnion = ByFixed HelperSetUnion Refl
-fixedLead HelperSetIntersection = ByFixed HelperSetIntersection Refl
-fixedLead HelperSetDifference = ByFixed HelperSetDifference Refl
-fixedLead HelperUtf8Bytes = ByFixed HelperUtf8Bytes Refl
-fixedLead HelperUtf8Text = ByFixed HelperUtf8Text Refl
-fixedLead HelperShardOf = ByFixed HelperShardOf Refl
-fixedLead HelperPlusMillis = ByFixed HelperPlusMillis Refl
-fixedLead HelperUtcHour = ByFixed HelperUtcHour Refl
+fixedLead (FixedHelper h) = ByFixed (FixedHelper h) Refl
 fixedLead ExtensionsSchema = ByShape ExtensionsSchemaShape Refl
 fixedLead HistoryOrdinal = ByFixed HistoryOrdinal Refl
 fixedLead HistoryFolder = ByFixed HistoryFolder Refl
