@@ -1522,7 +1522,7 @@ record LoadFk (0 r : Roster) where
   parent : QualName
   pairs : NonEmpty (Nat, Nat)
 
-||| A load's insert, read one row of its relation input `h` at a time (row 0 of `[h]`, a row of the load's stage), with
+||| A load's insert, read one row of its relation input `h` at a time (row 0 of `[h]`, a row of that input's stage), with
 ||| the facts the per-call insert derives (insertReady, through the same InsertRow, tupleFailures and inclusions): the
 ||| row its relation stores (`full`, a computed column by its term) and the row as the caller gave it (`given`, the
 ||| keys an input check names), the selection its region keeps rows by, its relation's primary key and the columns a
@@ -1533,6 +1533,8 @@ public export
 record LoadInsert {0 r : Roster} (h : Heading r) where
   constructor MkLoadInsert
   change : Nat
+  ||| The relation input it reads (its parameter's name, which names the input's stage).
+  rows : String
   target : QualName
   targetHeading : Heading r
   full : Proj {r} [h] (attributes targetHeading)
@@ -1550,7 +1552,7 @@ record LoadInsert {0 r : Roster} (h : Heading r) where
 export
 loadInsertOf : (cs : CheckedSchema) -> JsonPath -> Nat -> Change (rosterOf (envOf cs)) -> Outcome (h ** LoadInsert {r = rosterOf (envOf cs)} h)
 loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
-  (InsertOp RefuseConflict, [], Join _ atoms@(AtomsSnoc AtomsNil (AtomRows (RowsOfParam _) h)) sel proj _ _) =>
+  (InsertOp RefuseConflict, [], Join _ atoms@(AtomsSnoc AtomsNil (AtomRows (RowsOfParam p) h)) sel proj _ _) =>
     let through = throughHead atoms proj in
     andThen (relationAt cs (relRefName c.target)) $ \rg => case (sequenceOf cs rg, relationUniques cs rg, overlapKeys cs rg) of
       (Missing, [], []) =>
@@ -1561,7 +1563,7 @@ loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
             andThen (gatherAll inclusion (inclusionsOut cs rg)) $ \fks =>
             let key = (relRefKeys c.target).neHead
                 checks = map (\(rule, e) => (rule, substExpr through e)) (map (\(a, e) => (SuppliedComputed a, e)) row.differs ++ rules) in
-            Done (h ** MkLoadInsert i (relRefName c.target) c.targetHeading (substProj through row.full) (substProj through row.given)
+            Done (h ** MkLoadInsert i p (relRefName c.target) c.targetHeading (substProj through row.full) (substProj through row.given)
                           sel key (replayedColumns c.targetHeading row.callerGiven (neToList key)) checks fks)
       _ => refuseAt at (NotImplemented LoadWrite)
   _ => refuseAt at (NotImplemented LoadWrite)
