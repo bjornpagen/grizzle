@@ -73,10 +73,6 @@ $.schemas[0].relations[57] <- $.schemas[0].flows[0]
 $.schemas[0].relations[58] <- $.schemas[0].flows[0]
 $.schemas[0].relations[59] <- $.schemas[0].flows[0]
 $.schemas[0].relations[60] <- $.schemas[0].flows[0]
-<<<<<<< 604343eda74f0250f674f39dea033add3077dd84
-$.schemas[0].relations[61] <- $.schemas[0].flows[0]
-=======
->>>>>>> ad2738a4a9e8e693c55fbd3ed19b0cf024515031
 $.schemas[0].constraints[0] <- $.schemas[0].flows[0]
 $.schemas[0].constraints[1] <- $.schemas[0].flows[0]
 $.schemas[0].constraints[2] <- $.schemas[0].flows[0]
@@ -261,14 +257,7 @@ $.schemas[0].policies[39] <- $.schemas[0].flows[0]
 $.schemas[0].policies[40] <- $.schemas[0].flows[0]
 $.schemas[0].policies[41] <- $.schemas[0].flows[0]
 $.schemas[0].policies[42] <- $.schemas[0].flows[0]
-<<<<<<< 604343eda74f0250f674f39dea033add3077dd84
-$.schemas[0].policies[43] <- $.schemas[0].flows[0]
-$.schemas[0].policies[44] <- $.schemas[0].flows[0]
 $.schemas[0].lockGroups[1] <- $.schemas[0].flows[0]
-$.schemas[0].lockGroups[2] <- $.schemas[0].flows[0]
-=======
-$.schemas[0].lockGroups[1] <- $.schemas[0].flows[0]
->>>>>>> ad2738a4a9e8e693c55fbd3ed19b0cf024515031
 $.schemas[0].queries[2] <- $.schemas[0].flows[0]
 $.schemas[0].queries[3] <- $.schemas[0].flows[0]
 $.schemas[0].queries[4] <- $.schemas[0].flows[0]
