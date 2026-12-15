@@ -50,14 +50,14 @@ const pinned = "c38525076625464816240b9734bee6250fd28f8f3e3b716db1d1b094e29cf2df
 /** Pdb.bookEditions' definition digest. */
 const pinnedEditions = "debc3cc1247c3065f8307d9acbd4607469709dce673b022cbd5bb4b67bf11e12"
 
-const config = `import type * as g from "@bjornpagen/grizzle"
+const config = `import type * as gConfig from "@bjornpagen/grizzle"
 
 export default {
 	modules: ["consumer.schema.ts", "publisher.schema.ts"],
 	planAdvice: "off",
 	installer: "bootstrapSuperuser",
 	retirements: []
-} satisfies g.Config
+} satisfies gConfig.Config
 `
 
 const publisher = `import * as g from "@bjornpagen/grizzle/schema"

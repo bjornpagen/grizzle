@@ -2,14 +2,14 @@
  * The configuration file, `grizzle.config.ts` by convention: its default export is a plain object of exactly these
  * settings, read by its own keys (a spread of another configuration reads the same), every one required:
  *
- *     import type * as g from "@bjornpagen/grizzle"
+ *     import type * as gConfig from "@bjornpagen/grizzle"
  *
  *     export default {
  *       modules: ["src/qti.schema.ts"],
  *       planAdvice: "off",
  *       installer: "bootstrapSuperuser",
  *       retirements: []
- *     } satisfies g.Config
+ *     } satisfies gConfig.Config
  *
  * - `modules`: the schema modules, at least one, each once: a `*.schema.ts` path inside the configuration's directory,
  *   or a scoped package specifier (`@metis/standards/level`) resolved from the configuration's directory through the

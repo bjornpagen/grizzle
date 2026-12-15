@@ -58,14 +58,14 @@ const empty = Template.database({
 /** Pbx.items' definition digest, the pin Cbx's import states (the engine's GZ1110 names it for any other). */
 const pinned = "5a2df3e0d7ab5f4f5b42f35ea0b6b0b5fdd6bf028c6feecb1373a263dd5c1e6e"
 
-const config = `import type * as g from "@bjornpagen/grizzle"
+const config = `import type * as gConfig from "@bjornpagen/grizzle"
 
 export default {
 	modules: ["consumer.schema.ts", "publisher.schema.ts"],
 	planAdvice: "off",
 	installer: "bootstrapSuperuser",
 	retirements: []
-} satisfies g.Config
+} satisfies gConfig.Config
 `
 
 const publisher = `import * as g from "@bjornpagen/grizzle/schema"

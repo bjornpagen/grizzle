@@ -62,8 +62,8 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 		`${dir}/grizzle.config.ts`,
 		Arr.join(
 			[
-				`import type * as g from "@bjornpagen/grizzle"`,
-				`export default { modules: ["grant.schema.ts"], planAdvice: "off", installer: "bootstrapSuperuser" } satisfies g.Config`
+				`import type * as gConfig from "@bjornpagen/grizzle"`,
+				`export default { modules: ["grant.schema.ts"], planAdvice: "off", installer: "bootstrapSuperuser" } satisfies gConfig.Config`
 			],
 			"\n"
 		)
