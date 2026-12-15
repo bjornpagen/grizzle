@@ -10,8 +10,8 @@
 #      rebuilt and the entry replaced by a whole one of its key.
 #   4. A whole entry of the key is restored, nothing rebuilt.
 #   5. The store keeps its floor: entries out of its working set are evicted, oldest first, an entry a reader holds
-#      never, the working set never (a floor it cannot meet is said as disk pressure), and evictors at once leave
-#      every entry whole or gone.
+#      never, the working set never (a floor it cannot meet is said as disk pressure and fails the build with 75), and
+#      evictors at once leave every entry whole or gone.
 set -euo pipefail
 shopt -s inherit_errexit
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -201,11 +201,14 @@ build f4
 exec {reader}<&-
 [ "$(holding)" = "e1 e4 " ] || fail "floor: a held entry was evicted, or the next one was not: the store holds $(holding)"
 kept "floor, held"
-# A floor the entries out of the working set cannot meet is disk pressure from outside the store: said, and the
-# working set kept whole.
+# A floor the entries out of the working set cannot meet is disk pressure from outside the store: said, the working set
+# kept whole, and the build failed with 75, never a silent 0 (a log ending in the pressure line alone was once a pass).
 touch "$(entry e1)"
 workspace f5 e5 x
-build f5
+pressured=0
+build_in f5 || pressured=$?
+[ "$pressured" = 75 ] || fail "floor: a build under disk pressure exited $pressured, not 75"
+grep -q "Failing: the build store cannot keep its floor" "$t/f5.out" || fail "floor: the pressure failure was not said"
 [ "$(holding)" = "e1 e4 e5 " ] || fail "floor: the working set was evicted under pressure: the store holds $(holding)"
 grep -q "DISK PRESSURE" "$t/f5.out" || fail "floor: disk pressure from outside the store was not said"
 kept "floor, pressure"

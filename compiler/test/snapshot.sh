@@ -262,7 +262,9 @@ floor_bytes() {
 # until the floor holds. An entry is evicted under its exclusive lock, taken without waiting, so one a reader holds is
 # skipped; while held, it is renamed to a tombstone (.evicted.*, a name no reader asks for) and then removed, so a
 # reader finds it whole or not at all, and of two evictors only the one whose rename succeeds removes it. A floor
-# the older entries cannot meet is disk pressure from outside the store: said loudly, and the working set kept.
+# the older entries cannot meet is disk pressure from outside the store: said loudly, the working set kept, and the build
+# failed (exit 75, EX_TEMPFAIL), never a silent 0: a gate or a lane reading only its exit status must not take a build
+# whose store could not keep its floor for a pass.
 evict() {
 	local floor e tomb
 	floor=$(floor_bytes)
@@ -278,7 +280,8 @@ evict() {
 		fi
 		[ "$(free_bytes)" -lt "$floor" ] || return 0
 	done < <(find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' -mmin "+$((storeWindowSeconds / 60))" -printf '%T@ %p\n' | sort -n | cut -d' ' -f2-)
-	echo "idris: DISK PRESSURE: $cache's file system has $(free_bytes) bytes free, under the $floor the builds in flight need, with every entry outside the working set evicted: the rest is outside the store (free space on it; the working set stays)" | tee /dev/stderr
+	echo "idris: DISK PRESSURE: $cache's file system has $(free_bytes) bytes free, under the $floor the builds in flight need, with every entry outside the working set evicted: the rest is outside the store (free space on it; the working set stays). Failing: the build store cannot keep its floor." | tee /dev/stderr
+	exit 75
 }
 # give_back: the snapshot's build moved back into the checkout, the snapshot removed.
 give_back() {
