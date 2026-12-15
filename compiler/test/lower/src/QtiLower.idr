@@ -151,9 +151,13 @@ cases =
   , MkCase "fixtures/added-strata.desc" "golden/added-strata/" "shop"
   , MkCase "fixtures/branches.desc" "golden/branches/" "branches"
   , MkCase "fixtures/union-literal-first.desc" "golden/union-literal-first/" "shop"
+<<<<<<< 6c3a824cccb78ff817b2d764de0bb978046ec31d:compiler/test/lower/src/QtiLower.idr
   , MkCase "fixtures/added-param.desc" "golden/added-param/" "shop"
   , MkCase "fixtures/unserved-reads.desc" "golden/unserved-reads/" "shop"
   , MkCase "fixtures/exists-any.desc" "golden/exists-any/" "shop" ]
+=======
+  , MkCase "fixtures/unserved-reads.desc" "golden/unserved-reads/" "shop" ]
+>>>>>>> b73d10703f120e6207ce9331f65585cfa625452e:compiler/lower/test/src/QtiLower.idr
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
