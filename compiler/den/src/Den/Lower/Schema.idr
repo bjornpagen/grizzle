@@ -752,17 +752,17 @@ targetValue ns t = ValueTyped (TypeEnum (ns.enumeration EPauseTarget) SubsetEver
 |||                                           resumed (PausingAfterResumption)
 |||   <P>Resumption(target, turn, next, at)   key (target, turn), a pausing's (ResumptionOfPausing); next = turn + 1
 |||                                           (ResumptionNext), a key of its own (ResumptionNextKey)
-|||   <P>Paused(target, turn)                 derived: a target's pausing not resumed, keyed (target, turn) by
-|||                                           Pausing's key; a chain of turns holds at most one such turn a target
-|||                                           (PausingAfterResumption), so no MAX is taken and a read of it by target
-|||                                           seeks Pausing by its key prefix, never the whole history
+|||   <P>Paused(target, turn)                 key (target), mutable in the flow's PauseLock: a target's open pausing,
+|||                                           written by the pause that opens it and deleted by the resume that ends
+|||                                           it (its Pausing's, PausedPausing), so a claim's or a Due's pause probe
+|||                                           is one seek by target, never a walk of the pause history
 |||   <P>KindUses(kind, target)               derived, constant: each kind and each target it uses
 |||   <P>PausedKind(kind)                     derived: a kind using a paused target, which no claim takes
 |||   <P>RootTargets(kind, target)            derived, constant: each root kind and the target that pauses it (its name)
 |||   <P>PausedRoot(root)                     derived: a root of a paused root kind, none of whose tasks a claim takes
 export
-pauseRelations : FlowNames -> Flow -> List RelationDesc
-pauseRelations ns f =
+pauseRelations : FlowNames -> (lock : Name) -> Flow -> List RelationDesc
+pauseRelations ns lock f =
   let target : {0 s : RelShape} -> ColSpec s
       target = Caller (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery)
       targetTy = TypeEnum (ns.enumeration EPauseTarget) SubsetEvery
@@ -774,11 +774,7 @@ pauseRelations ns f =
       (MkHeading target (Caller turnType :+ Stamped :+ HNil))
   , base ns RResumption (MkNonEmpty (MkCol ColTarget) [MkCol ColTurn]) (WriteInsertOnly ClockOwnRows)
       (MkHeading target (Caller turnType :+ Caller turnType :+ Stamped :+ HNil))
-  , derived ns RPaused (MkNonEmpty (MkCol ColTarget) [MkCol ColTurn]) (MkHeading targetTy (turnType :+ HNil))
-      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RPausing)) []]
-        [absent ns RResumption [ Bind ColTarget (attrOf (Fixed RPausing) (safeNat 0) ColTarget)
-                               , Bind ColTurn (attrOf (Fixed RPausing) (safeNat 0) ColTurn) ]]
-        (MkNonEmpty (Out ColTarget (attrOf (Fixed RPausing) (safeNat 0) ColTarget)) [Out ColTurn (attrOf (Fixed RPausing) (safeNat 0) ColTurn)])) [])
+  , base ns RPaused (MkNonEmpty (MkCol ColTarget) []) (WriteMutable lock) (MkHeading target (Caller turnType :+ HNil))
   , MkRelation (ns.relation RKindUses) (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColKind) [colName ColTarget]))
       (MkNonEmpty (MkAttribute (colName ColKind) kindTy) [MkAttribute (colName ColTarget) targetTy])
       (RelValues (MkNonEmpty (MkAttribute (colName ColKind) kindTy) [MkAttribute (colName ColTarget) targetTy]) Refl
@@ -803,7 +799,8 @@ pauseConstraints ns =
   let c = \k, rule => MkConstraint (ns.constraint k) Hidden rule
       turnKey : {s : RelShape} -> {auto 0 t : HasCol s ColTarget} -> {auto 0 u : HasCol s ColTurn} -> NonEmpty (ColOf s)
       turnKey = MkNonEmpty (MkCol ColTarget) [MkCol ColTurn] in
-  [ c CResumptionOfPausing (RuleInclusion (side ns RResumption turnKey whole) (side ns RPausing turnKey whole))
+  [ c CPausedPausing (RuleInclusion (side ns RPaused turnKey whole) (side ns RPausing turnKey whole))
+  , c CResumptionOfPausing (RuleInclusion (side ns RResumption turnKey whole) (side ns RPausing turnKey whole))
   , c CPausingAfterResumption (RuleInclusion
       (side ns RPausing turnKey (\r => [ExprCompare CompareNe (cell r ColTurn) firstTurn]))
       (side ns RResumption (MkNonEmpty (MkCol ColTarget) [MkCol ColNext]) whole))
@@ -955,12 +952,14 @@ record DenModule (f : Flow) where
   enumerations : List EnumerationDesc
   relations    : List RelationDesc
   constraints  : List ConstraintDesc
+  lockGroups   : List LockGroupDesc
 
 export
 lowerAttempts : (at : JsonPath) -> (c : CheckedFlow) -> Outcome (DenModule c.flow)
-lowerAttempts at c = mintNames at c.flow.stem `andThen` \ns =>
-  Done (MkDenModule ns (enumerations ns c.flow) (relations ns ++ seated (seatRelations ns) ++ pauseRelations ns c.flow ++ bounded (holdRelations ns c.flow))
-    (constraints ns ++ seated (seatConstraints ns) ++ pauseConstraints ns ++ bounded (holdConstraints ns)))
+lowerAttempts at c = mintNames at c.flow.stem `andThen` \ns => mintComposed at c.flow.stem c.flow.sigs PauseLock `andThen` \lock =>
+  Done (MkDenModule ns (enumerations ns c.flow) (relations ns ++ seated (seatRelations ns) ++ pauseRelations ns lock c.flow ++ bounded (holdRelations ns c.flow))
+    (constraints ns ++ seated (seatConstraints ns) ++ pauseConstraints ns ++ bounded (holdConstraints ns))
+    [MkLockGroup lock (MkNonEmpty (MkAttribute (colName ColTarget) (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery)) []) FirstInsertAny LockingKeyed RetentionKept])
   where
     bounded : List a -> List a
     bounded xs = case boundingOf c.flow of
@@ -986,6 +985,11 @@ moduleRelations = (.relations)
 export
 moduleConstraints : DenModule f -> List ConstraintDesc
 moduleConstraints = (.constraints)
+
+||| The flow's own lock groups (its pause targets'), beside the installation's DenRoot.
+export
+moduleLockGroups : DenModule f -> List LockGroupDesc
+moduleLockGroups = (.lockGroups)
 
 ||| A program's expected conflict on a named constraint, its arm the one `conflictTable` lists for it: a constraint
 ||| the table does not list is no expected conflict (its proof is not `Refl`).

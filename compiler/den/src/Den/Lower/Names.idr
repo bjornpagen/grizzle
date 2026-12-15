@@ -99,7 +99,7 @@ data DenConstraint
   | CRequeueNext | CRootAdmitted | CGroupOfRoot | CGroupParent | CGroupFinish | CMemberOfTask | CMemberOfGroup | CResultKind
   | CSeatOfRoot | CSeatTurn | CSeatAfterRelease | CReleaseOfSeat | CReleaseNext | CReleaseNextKey
   | CResumptionOfPausing | CPausingAfterResumption | CResumptionNext | CResumptionNextKey
-  | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CClaimOnce | CLeaseOfClaim | CLeaseKind | CLeaseOnce | CRequeueKind
+  | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CClaimOnce | CLeaseOfClaim | CLeaseKind | CLeaseOnce | CRequeueKind | CPausedPausing
 
 public export
 denConstraints : List DenConstraint
@@ -108,7 +108,7 @@ denConstraints =
   , CRootAdmitted, CGroupOfRoot, CGroupParent, CGroupFinish, CMemberOfTask, CMemberOfGroup, CResultKind
   , CSeatOfRoot, CSeatTurn, CSeatAfterRelease, CReleaseOfSeat, CReleaseNext, CReleaseNextKey
   , CResumptionOfPausing, CPausingAfterResumption, CResumptionNext, CResumptionNextKey
-  , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CClaimOnce, CLeaseOfClaim, CLeaseKind, CLeaseOnce, CRequeueKind ]
+  , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CClaimOnce, CLeaseOfClaim, CLeaseKind, CLeaseOnce, CRequeueKind, CPausedPausing ]
 
 public export
 constraintWord : DenConstraint -> String
@@ -148,6 +148,7 @@ constraintWord CLeaseOfClaim = "LeaseOfClaim"
 constraintWord CLeaseKind = "LeaseKind"
 constraintWord CLeaseOnce = "LeaseOnce"
 constraintWord CRequeueKind = "RequeueKind"
+constraintWord CPausedPausing = "PausedPausing"
 
 ||| den's fixed programs of a flow: claim a task's next attempt, fail the claimed attempt, requeue it: spent (due at
 ||| the retry ladder's rung), or transient, later or fenced (due after the delay asked); lapse an attempt whose lease
@@ -275,6 +276,7 @@ inConstraints CHoldOfClaim = There (There (There (There (There (There (There (Th
 inConstraints CClaimOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
 inConstraints CLeaseOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
 inConstraints CLeaseKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
+inConstraints CPausedPausing = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))
 inConstraints CRequeueKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))
 inConstraints CLeaseOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))
 
@@ -720,6 +722,8 @@ data ComposedName : (0 s : FlowSigs) -> Type where
   DueQuery : KindIx s -> ComposedName s
   ||| The leases of a kind that passed, the earliest first, at most `limit` (`<stem>Expired<Kind>`).
   ExpiredQuery : KindIx s -> ComposedName s
+  ||| The lock group of the flow's pause targets (`<stem>PauseLock`), keyed by the target: Paused is mutable in it.
+  PauseLock : ComposedName s
   ||| The enumerated type den derives for a field of literal values (`den.values`): the name of the relation the field
   ||| is first declared in, then the field. Every field of the flow stating the same values, in the same order, takes
   ||| that one type (Payload.valuesOf), so a spawn binds one such field from another of its values as itself.
@@ -774,6 +778,7 @@ composedWord s (RequestSeqDecl i fld p) =
     ++ case p of { SeqRelation => ""; SeqOf => "Of"; SeqDense => "Dense"; SeqPrior => "Prior" }
 composedWord s (DueQuery k) = "Due" ++ (kindName s k).text
 composedWord s (ExpiredQuery k) = "Expired" ++ (kindName s k).text
+composedWord s PauseLock = "PauseLock"
 composedWord s (FieldValues c fld) = composedWord s c ++ capitalised fld
 
 ||| A name den composes for a flow, `<stem><word>`, refused past 63 bytes at the flow's node. Composition is not

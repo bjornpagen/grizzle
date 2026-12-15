@@ -753,23 +753,32 @@ awaitingDecls ns f ins = case awaitingOf f of
 pausePrograms : FlowNames -> List (DenProgram, UpdateProgramDesc)
 pausePrograms ns =
   [ (PPause, oneStratumProgram (ns.program PPause) ModeCall [targetParam]
-      (one (insert ns RPausing (MkNonEmpty
-        (into RPausing [] [absent ns RPausing [Bind ColTarget (param PTarget), Bind ColTurn firstTurn]]
-          (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn firstTurn]))
-        [into RPausing [atom ns RResumption [Bind ColTarget (param PTarget)]]
-          [absent ns RPausing [Bind ColTarget (param PTarget), Bind ColTurn (attrOf (Fixed RResumption) (safeNat 0) ColNext)]]
-          (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn (attrOf (Fixed RResumption) (safeNat 0) ColNext)])])))
+      (MkNonEmpty (insert ns RPausing (MkNonEmpty (opening RPausing first) [opening RPausing again]))
+        [insert ns RPaused (MkNonEmpty (opening RPaused first) [opening RPaused again])])
       [] [] [])
   , (PResume, oneStratumProgram (ns.program PResume) ModeCall [targetParam]
-      (one (insert ns RResumption (one
+      (MkNonEmpty (insert ns RResumption (one
         (into RResumption [atom ns RPaused [Bind ColTarget (param PTarget)]] []
-          (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn openTurn, Out ColNext (turnAfter openTurn)])))))
+          (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn openTurn, Out ColNext (turnAfter openTurn)]))))
+        [oneBranch ChangeDelete (ns.relation RPaused) (TuplesExpr (RelRules (one (ruleDesc
+          (into RPaused [atom ns RPaused [Bind ColTarget (param PTarget)]] [] (MkNonEmpty (Out ColTarget (param PTarget)) [])))))) []])
       [] [] []) ]
   where
     targetParam : ParamDesc
     targetParam = typed (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery) PTarget
     openTurn : ExprDesc
     openTurn = attrOf (Fixed RPaused) (safeNat 0) ColTurn
+    -- a pause's turn: the target's first where it has none; else the next of its one resumption no pausing took
+    first : (List AtomDesc, List ExprDesc, ExprDesc)
+    first = ([], [absent ns RPausing [Bind ColTarget (param PTarget), Bind ColTurn firstTurn]], firstTurn)
+    again : (List AtomDesc, List ExprDesc, ExprDesc)
+    again = ( [atom ns RResumption [Bind ColTarget (param PTarget)]]
+            , [absent ns RPausing [Bind ColTarget (param PTarget), Bind ColTurn (attrOf (Fixed RResumption) (safeNat 0) ColNext)]]
+            , attrOf (Fixed RResumption) (safeNat 0) ColNext )
+    -- the pausing and the open pause it is, written by one statement under the same guards
+    opening : (rel : DenRelation) -> {auto 0 t : HasCol (Fixed rel) ColTarget} -> {auto 0 u : HasCol (Fixed rel) ColTurn}
+           -> (List AtomDesc, List ExprDesc, ExprDesc) -> RuleOf (Fixed rel)
+    opening rel (as, gs, turn) = into rel as gs (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn turn])
 
 attemptPrograms : DenModule f -> Awaiting -> Bounding -> Retries -> NonEmpty (DenProgram, UpdateProgramDesc)
 attemptPrograms m awaiting bounding retries =
@@ -871,6 +880,8 @@ record FlowDecls where
   ||| An app program of the layer with the stratum that marks each request it writes pending (Request.withPending), for
   ||| each request relation of the flow.
   pending      : UpdateProgramDesc -> UpdateProgramDesc
+  ||| The flow's own lock groups (its pause targets').
+  lockGroups   : List LockGroupDesc
 
 ||| Every relation and program name den minted for a flow is distinct, as PostgreSQL compares an unquoted identifier
 ||| (relations and programs share a namespace): the fixed words are distinct by their census, and a name composed
@@ -924,7 +935,7 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
   Done (MkFlowDecls at f.stem f.writer enumerations relations constraints programs reads snapshotReads
     (concatMap (grantsOf f.writer) relations) ({ endings := endingsReads, standings := standingReads } manifest) (concatMap (\q => q.relation :: map (.declared) q.sequences) rs)
     (map (\q => (q.rootKind.name, q.program.name)) rs)
-    (\p => foldr (\q, acc => withPending ns q.relation.name q.rootKind q.heading acc) p rs))
+    (\p => foldr (\q, acc => withPending ns q.relation.name q.rootKind q.heading acc) p rs) (moduleLockGroups m))
   where
     -- every form of the flow the lowering does not lower yet, refused by name at the flow (Den.Lower.Forms), never dropped
     unlowerable : Outcome ()
@@ -955,7 +966,7 @@ expandLayer i s (f :: fs) =
       (qrs, o7) = appended i SecQueries s.queries (map (\d => (d.at, d.queries)) ds)
       (sns, o8) = appended i SecSnapshots s.snapshots (map (\d => (d.at, d.snapshots)) ds)
       (qs, o5) = appended i SecPolicies s.policies (map (\d => (d.at, d.policies)) ds)
-      (ls, o6) = appended i SecLockGroups s.lockGroups [(f.at, [rootLockGroupDesc])] in
+      (ls, o6) = appended i SecLockGroups s.lockGroups ((f.at, [rootLockGroupDesc]) :: map (\d => (d.at, d.lockGroups)) ds) in
   grant s.principals ds `andThen` \pr =>
   Done ({ enumerations := es, relations := rs, constraints := cs, updatePrograms := ps, policies := qs
         , lockGroups := ls, principals := pr, queries := qrs, snapshots := sns } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6 ++ o7 ++ o8)
@@ -993,7 +1004,7 @@ insertionsOf d e perLayer =
       let flows = withPlaces _ (places (schemaFlows sa))
           counts : (FlowDecls -> Nat) -> List ((f : FlowDesc ** At f), Nat)
           counts n = zip flows (map n fds)
-          lockCounts = zip flows (case fds of { [] => []; (_ :: rest) => the Nat 1 :: map (const 0) rest }) in
+          lockCounts = zip flows (case fds of { [] => []; (d :: rest) => (S (length d.lockGroups)) :: map (\x => length x.lockGroups) rest }) in
       appendedIn (length s.enumerations) (withPlaces _ (places (schemaEnumerations xa))) (counts (\f => length f.enumerations))
         ++ appendedIn (length s.relations) (withPlaces _ (places (schemaRelations xa))) (counts (\f => length f.relations))
         ++ appendedIn (length s.constraints) (withPlaces _ (places (schemaConstraints xa))) (counts (\f => length f.constraints))
