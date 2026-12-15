@@ -63,7 +63,7 @@ record DerivedDefinition (0 s : CheckedSchema) where
 record RuleRead where
   constructor MkRuleRead
   relation : Name
-  pins : List String
+  pins : List Name
   ordered : Bool
 
 numbered : List a -> List (Nat, a)
@@ -71,19 +71,19 @@ numbered xs = zip [0 .. length xs] xs
 
 -- The attributes a rule pins atom `k`'s attributes to a term that reads no atom (a parameter or a literal): its
 -- bindings' and its selection's equality conjuncts.
-pinnedOf : Nat -> List AtomDesc -> List ExprDesc -> List String
+pinnedOf : Nat -> List AtomDesc -> List ExprDesc -> List Name
 pinnedOf k atoms sel = bound (drop k atoms) ++ concatMap conj sel
   where
     free : ExprDesc -> Bool
     free (ExprParam _) = True
     free (ExprLiteral _) = True
     free _ = False
-    bound : List AtomDesc -> List String
-    bound (MkAtom _ bs :: _) = concatMap (\(MkBinding a v) => if free v then [a.text] else []) bs
+    bound : List AtomDesc -> List Name
+    bound (MkAtom _ bs :: _) = concatMap (\(MkBinding a v) => if free v then [a] else []) bs
     bound [] = []
-    conj : ExprDesc -> List String
-    conj (ExprCompare CompareEq (ExprAttribute i a) v) = if andB (i.value == k) (free v) then [a.text] else []
-    conj (ExprCompare CompareEq v (ExprAttribute i a)) = if andB (i.value == k) (free v) then [a.text] else []
+    conj : ExprDesc -> List Name
+    conj (ExprCompare CompareEq (ExprAttribute i a) v) = if andB (i.value == k) (free v) then [a] else []
+    conj (ExprCompare CompareEq v (ExprAttribute i a)) = if andB (i.value == k) (free v) then [a] else []
     conj _ = []
 
 -- The relations a selection's tests read (a semijoin's or an antijoin's source, under any connective): unpinned.
@@ -163,15 +163,20 @@ principalRead s = concatMap one (declarations (envOf s) KPrincipal)
     one p = map (\(r, _) => declName (envOf s) r) (principalReleases s p)
             ++ concatMap (\t => case t of { ReadsRelation r => [declName (envOf s) r]; _ => [] }) (principalReads s p)
 
--- A relation's attributes' authored names, in heading order.
-attrNames : (s : CheckedSchema) -> Decl (envOf s) KRelation -> List String
-attrNames s d = map (\f => case attributeName f of { Authored u => userNameText u; _ => "" }) (attributes (heading (envOf s) d))
+-- A relation's attributes' names, in heading order.
+attrNames : (s : CheckedSchema) -> Decl (envOf s) KRelation -> List AttrName
+attrNames s d = map attributeName (attributes (heading (envOf s) d))
+
+-- Whether a name a rule pins is the attribute: an author's name spelled so (a position is no name a rule writes).
+namesAttr : Name -> AttrName -> Bool
+namesAttr n (Authored u) = u.userNameText == n.text
+namesAttr _ (Positional _ _) = False
 
 -- Whether a read seeks the relation where its unfolded definition cannot: it is ordered (a page, an order, a take or
 -- a nearest walks the relation in its order, which no source's index holds), or it pins attributes none of which, in
 -- some arm of the definition, is a column of a relation that arm reads (lineage: a pinned column of a source is a seek
 -- of it, by an index the index plan demands of it), so unfolded that arm would read its sources whole.
-seeks : List String -> Shaped -> RuleRead -> Bool
+seeks : List AttrName -> Shaped -> RuleRead -> Bool
 seeks names sh rd = orB rd.ordered (case rd.pins of
   [] => False
   pins => not (all (servedIn pins) (map fst (numbered arms))))
@@ -180,15 +185,15 @@ seeks names sh rd = orB rd.ordered (case rd.pins of
     tables = map (.nid) (tableLeaves sh.shape)
     arms : List ColRef
     arms = case sh.outputs of { ((_, refs) :: _) => refs; [] => [] }
-    sourceIn : Nat -> String -> List ColRef
-    sourceIn arm a = case findFirst (\(_, n) => n == a) (numbered names) of
+    sourceIn : Nat -> Name -> List ColRef
+    sourceIn arm a = case findFirst (\(_, n) => namesAttr a n) (numbered names) of
       Found (pos, _) => case lookupAssoc pos sh.outputs of
         Found refs => take 1 (drop arm refs)
         Missing => []
       Missing => []
     onTable : ColRef -> Bool
     onTable ref = elem ref.node tables
-    servedIn : List String -> Nat -> Bool
+    servedIn : List Name -> Nat -> Bool
     servedIn ps arm = any onTable (concatMap (sourceIn arm) ps)
 
 ------------------------------------------------------------------------------------------------------------------------
