@@ -60,6 +60,12 @@
 			},
 			// The machine's width (testWorkers, and each gate tool's share of it, threadsPerTask), one definition the
 			// testing library's runner and the dev tools' wrappers of the gate's tools read, so a zone of its own too.
+			// A kill's shape (its fields, and which of them quote the source it mutates), one definition the testing
+			// library's no-stale-kill and the dev tools' test-no-spelled-names read, so a zone of its own too.
+			{
+				"name": "kill-shape",
+				"patterns": ["packages/testing/src/oxlint/kill-shape.ts"]
+			},
 			{
 				"name": "width",
 				"patterns": ["packages/testing/src/workers.ts"]
@@ -104,15 +110,19 @@
 		"rules": [
 			{
 				"from": "devtools-suites",
-				"allow": ["devtools", "testing", "width", "testing-lint"]
+				"allow": ["devtools", "testing", "width", "testing-lint", "kill-shape"]
 			},
 			{
 				"from": "testing",
-				"allow": ["scope", "width", "caches", "include", "testing-lint"]
+				"allow": ["scope", "width", "caches", "include", "testing-lint", "kill-shape"]
 			},
 			{
 				"from": "devtools",
-				"allow": ["scope", "width", "caches", "include", "testing-lint"]
+				"allow": ["scope", "width", "caches", "include", "testing-lint", "kill-shape"]
+			},
+			{
+				"from": "kill-shape",
+				"allow": ["testing"]
 			},
 			{
 				"from": "testing-lint",

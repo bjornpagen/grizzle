@@ -4,3 +4,4 @@ export const label = "users primary key"
 export const record = { users__pk: 1 }
 export const quoted = { "users__pk": 1 }
 export type Name = "users__pk"
+export const notAKill = { original: "users__pk" } // violation

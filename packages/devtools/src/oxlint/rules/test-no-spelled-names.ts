@@ -1,3 +1,4 @@
+import { isQuotedByKill } from "@bjornpagen/testing/oxlint/kill-shape"
 import { Array as Arr, Schema, String as Str } from "effect"
 import { type AnyNode, configured } from "#oxlint/rule.ts"
 
@@ -45,7 +46,9 @@ const MESSAGE =
 /**
  * A production identifier spelled by hand in a test or a bench: a string literal, or a template literal's text,
  * carrying one of the naming rule's markers. It keeps compiling when the naming rule changes, and it can name an object
- * no installation has; a test names production identifiers through the project's naming door.
+ * no installation has; a test names production identifiers through the project's naming door. A kill's original and
+ * replacement are not spelled names: they quote the source the kill mutates, which no-stale-kill holds them to, so a
+ * name in them is that source's, and moves with it (isQuotedByKill).
  */
 export const testNoSpelledNames = configured(Options, (context, options) => {
 	const spellsName = (text: string): boolean =>
@@ -55,13 +58,18 @@ export const testNoSpelledNames = configured(Options, (context, options) => {
 			if (
 				typeof node.value === "string" &&
 				spellsName(node.value) &&
-				!isNamePosition(node, node.parent)
+				!isNamePosition(node, node.parent) &&
+				!isQuotedByKill(node)
 			) {
 				context.report({ node, message: MESSAGE })
 			}
 		},
 		TemplateElement: (node) => {
-			if (node.parent.type !== "TSTemplateLiteralType" && spellsName(node.value.raw)) {
+			if (
+				node.parent.type !== "TSTemplateLiteralType" &&
+				!isQuotedByKill(node.parent) &&
+				spellsName(node.value.raw)
+			) {
 				context.report({ node, message: MESSAGE })
 			}
 		}

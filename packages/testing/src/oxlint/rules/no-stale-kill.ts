@@ -1,5 +1,6 @@
 import { Array as Arr, Formatter, Option, Result } from "effect"
 import { killApplied, killMissing } from "#mutants.ts"
+import { isKillShaped, type KILL_FIELDS } from "#oxlint/kill-shape.ts"
 import type { AnyNode, Context, Rule } from "#oxlint/rule.ts"
 import { keyOf, propertiesNamed } from "#oxlint/syntax.ts"
 import type { Kill } from "#property.ts"
@@ -7,9 +8,6 @@ import type { Kill } from "#property.ts"
 /** The file system and paths, synchronously, as an oxlint rule reads: a rule's visitor is synchronous. */
 const { existsSync, readFileSync } = process.getBuiltinModule("node:fs")
 const { dirname, join, resolve } = process.getBuiltinModule("node:path")
-
-/** The fields a kill states, each a string (property.ts Kill): an object literal holding all four is kill-shaped. */
-const KILL_FIELDS = ["file", "original", "replacement", "why"] as const
 
 /** The name a property's spec, or a constant it reads, holds its kills under. */
 const KILLS_NAME = "kills"
@@ -84,10 +82,6 @@ const killOf = (element: AnyNode): Option.Option<Kill> => {
 		why: field("why")
 	})
 }
-
-/** Whether an object literal states every field of a kill, literally or not: what the rule judges. */
-const isKillShaped = (element: AnyNode): boolean =>
-	Arr.every(KILL_FIELDS, (field) => Arr.isReadonlyArrayNonEmpty(propertiesNamed(element, field)))
 
 /**
  * A kill (a kill-shaped object in a list that holds a property's kills, holdsKills) whose original does not stand
