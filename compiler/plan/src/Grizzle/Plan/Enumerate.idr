@@ -542,12 +542,18 @@ public export
 data Cluster : Nat -> Type where
   Alone : Fin n -> Cluster n
   Together : RelSet n -> Cluster n
+  ||| An import whose key another relation's row binds, fenced alone as a lateral probe of its barrier view per row of
+  ||| those providers: PostgreSQL keeps a security_barrier view a subquery and pushes no join qual into it (allpaths.c
+  ||| set_subquery_pathlist parameterizes a subquery by its lateral references alone), so the key reaches the
+  ||| publisher's index only as the fence's own qual, however many rows a probe finds.
+  PerRow : Fin n -> Cluster n
 
 ||| The relations of a cluster.
 export
 clusterSet : Cluster n -> RelSet n
 clusterSet (Alone i) = single i
 clusterSet (Together s) = s
+clusterSet (PerRow i) = single i
 
 ||| Merge the clusters meeting `touch` into one when the result holds at most `cap` relations.
 mergeTouching : {n : Nat} -> Nat -> RelSet n -> List (Cluster n) -> List (Cluster n)
@@ -803,18 +809,19 @@ probeSide c e =
 ||| A boundary edge as a lateral fence's probe: an inner edge from outside relations to one relation inside whose rows
 ||| per binding of the outside side are bounded (a keyed probe per outer row). A provider stays a relation of its own
 ||| in the parent (never a fence), so no two fences can each be the other's provider.
-probeOf : {n : Nat} -> JoinRegion {r} ip fv n -> List (Cluster n) -> RelSet n -> Edge {r} n -> Lookup (Probe {r} n)
-probeOf rg cs c e =
+probeOf : {n : Nat} -> (perRow : Bool) -> JoinRegion {r} ip fv n -> List (Cluster n) -> RelSet n -> Edge {r} n -> Lookup (Probe {r} n)
+probeOf perRow rg cs c e =
   let (ins, out) = probeSide c e
    in if andB (e.kind == JoinInner)
-           (andB (disjoint out c) (andB (all aloneIn (members out)) (isBounded (rg.rowsOf ins out))))
+           (andB (disjoint out c) (andB (all aloneIn (members out)) (orB perRow (isBounded (rg.rowsOf ins out)))))
         then mapLookup (\i => MkProbe i out e) (onlyMember ins)
         else Missing
   where
     aloneIn : Fin n -> Bool
     aloneIn p = any (\cl => case cl of
                               Alone q => q == p
-                              Together _ => False) cs
+                              Together _ => False
+                              PerRow _ => False) cs
 
 probesOf : List (Lookup a) -> Lookup (List a)
 probesOf [] = Found []
@@ -829,9 +836,9 @@ probesOf (Found x :: xs) = mapLookup (x ::) (probesOf xs)
 ||| providers are its test's outer side and every relation outside it an access of its relations reads, so it keeps
 ||| every access of every relation (a test's inner side is keyed by its outer row): no relation of it is left without
 ||| one.
-buildFence : {n, m, k, lv : Nat} -> JoinRegion {r} ip fv n -> List (Cluster n) -> Vect m (Cluster n) -> Vect n (Fin m) -> (Fin fv -> Fin lv)
+buildFence : {n, m, k, lv : Nat} -> (perRow : Bool) -> JoinRegion {r} ip fv n -> List (Cluster n) -> Vect m (Cluster n) -> Vect n (Fin m) -> (Fin fv -> Fin lv)
              -> PlanName -> Vect k (Fin n) -> Either FenceRefusal (Built {r} ip lv m)
-buildFence {r} rg cl cs land lift nm ms =
+buildFence {r} perRow rg cl cs land lift nm ms =
   case traverse innerRel ms of
     Left why => Left why
     Right rels => case the (Either FenceRefusal (as : List (Attribute r) ** HeadingCheck r as)) (map (\as => (as ** mkHeading as)) (map concat (traverse exposedAttributes (shown rels)))) of
@@ -887,7 +894,7 @@ buildFence {r} rg cl cs land lift nm ms =
 
     probed : List (Bounding {r} n) -> FenceForm {r} n
     probed es = if isBounded (rg.rowsOf c noRels) then MaterializedForm
-                else case probesOf (map (\b => probeOf rg cl c b.edge) es) of
+                else case probesOf (map (\b => probeOf perRow rg cl c b.edge) es) of
                        Found (p :: ps) => LateralForm (p ::: ps)
                        _ => MaterializedForm
 
@@ -983,22 +990,29 @@ layClusters : {n, m, fv, lv : Nat} -> PlanName -> (rg : JoinRegion {r} ip fv n) 
               -> Vect n (Fin m) -> Tele (Fence {r} ip) lv -> (Fin fv -> Fin lv) -> Vect j (Fin m, Cluster n)
               -> Either FenceRefusal (Laid {r} ip lv m j)
 layClusters _ _ _ _ _ env _ [] = Right (MkLaid env id [] [] [])
-layClusters firstName rg cl cs land env lift ((_, Alone i) :: rest) =
-  case layClusters firstName rg cl cs land env lift rest of
-    Left why => Left why
-    Right l => case reRel (l.liftFrom . lift) (\x => Right (index x land)) (landSet cs) (relAt rg i) (relAt rg i).accesses of
+layClusters {j = S k} firstName rg cl cs land env lift ((pos, cluster) :: rest) =
+  case cluster of
+    Alone i => case layClusters firstName rg cl cs land env lift rest of
       Left why => Left why
-      Right kept => Right (MkLaid l.fences l.liftFrom (kept :: l.rels) l.inlined l.lateral)
-layClusters firstName rg cl cs land env lift ((pos, Together s) :: rest) =
-  case buildFence rg cl cs land lift (MkPlanName (firstName.planNumber + fromInteger (natToInteger lv))) (fromList (members s)) of
-    Left why => Left why
-    Right b => case layClusters firstName rg cl cs land (env :< b.fence) (weaken . lift) rest of
-      Left why => Left why
-      Right l =>
-        let prel = MkRegionRel (FencedRel (sigOf b.fence) (l.liftFrom last)) (fenceOutput b.fence) b.fence.exposes
-                     (MkNonEmpty (MkAccess FencedScan b.needs b.visits []) [])
-         in Right (MkLaid l.fences (l.liftFrom . weaken) (prel :: l.rels) (b.inlined ++ l.inlined)
-                          (b.reference pos ++ l.lateral))
+      Right l => case reRel (l.liftFrom . lift) (\x => Right (index x land)) (landSet cs) (relAt rg i) (relAt rg i).accesses of
+        Left why => Left why
+        Right kept => Right (MkLaid l.fences l.liftFrom (kept :: l.rels) l.inlined l.lateral)
+    Together s => fenced False s
+    PerRow i => fenced True (single i)
+  where
+    -- the cluster `s` as the next fence, read by the parent at `pos`: per row of its providers (`perRow`, an import's
+    -- probe), or as its form decides
+    fenced : Bool -> RelSet n -> Either FenceRefusal (Laid {r} ip lv m (S k))
+    fenced perRow s =
+      case buildFence perRow rg cl cs land lift (MkPlanName (firstName.planNumber + fromInteger (natToInteger lv))) (fromList (members s)) of
+        Left why => Left why
+        Right b => case layClusters firstName rg cl cs land (env :< b.fence) (weaken . lift) rest of
+          Left why => Left why
+          Right l =>
+            let prel = MkRegionRel (FencedRel (sigOf b.fence) (l.liftFrom last)) (fenceOutput b.fence) b.fence.exposes
+                         (MkNonEmpty (MkAccess FencedScan b.needs b.visits []) [])
+             in Right (MkLaid l.fences (l.liftFrom . weaken) (prel :: l.rels) (b.inlined ++ l.inlined)
+                              (b.reference pos ++ l.lateral))
 
 ||| One round over the clusters `cs` of `r`: the region over its clusters, a fence per cluster of two or more
 ||| relations, the edges inside a cluster and those a lateral fence applies leaving the parent, each lateral fence
@@ -1033,6 +1047,7 @@ roundOver {r} firstName rg done cl cs =
     insideOne : Edge {r} n -> Bool
     insideOne e = any (\c => case c of
                                Together s => subsetOf (union e.left e.right) s
+                               PerRow i => subsetOf (union e.left e.right) (single i)
                                Alone _ => False) cl
 
     ||| A landed hyperedge whose sides meet in one fence keeps only the right side's relations on the right, so it still
@@ -1050,12 +1065,33 @@ roundOver {r} firstName rg done cl cs =
     singletonLocal : LocalPred {r} n -> Bool
     singletonLocal l = any (\c => case c of
                                     Alone i => i == l.rel
-                                    Together _ => False) cl
+                                    Together _ => False
+                                    PerRow _ => False) cl
 
 ||| One round: the region's clusters fenced (roundOver).
 fenceRound : {n, fv : Nat} -> PlanName -> (rg : JoinRegion {r} ip fv n) -> Tele (Fence {r} ip) fv -> Either FenceRefusal (Round {r} rg)
 fenceRound firstName rg done =
   let cl = clusters joinProblemCap rg in roundOver firstName rg done cl (fromList cl)
+
+||| A region's relations as clusters: each of `probed` fenced alone per row of its providers, every other kept as itself.
+importClusters : {n : Nat} -> List (Fin n) -> List (Cluster n)
+importClusters probed = map (\i => if elem i probed then PerRow i else Alone i) (everyRel n)
+
+||| The imports of a region read per row of another relation, each fenced alone (PerRow): every access of one needs a
+||| relation outside it (Plan.Rel's probe of its key by that relation's row), and every edge reaching it is a probe from
+||| relations the parent keeps as themselves, so the fence's providers are joined before it and its key is its own qual.
+probedImports : {n : Nat} -> JoinRegion {r} ip fv n -> List (Fin n)
+probedImports rg =
+  let candidates = filter perRowImport (everyRel n)
+      cl = importClusters candidates
+   in filter (\i => case boundaryOf (single i) rg.edges of
+                      [] => False
+                      bs => all (\b => isFound (probeOf True rg cl (single i) b.edge)) bs) candidates
+  where
+    perRowImport : Fin n -> Bool
+    perRowImport i = case (index i rg.rels).source of
+      ImportView _ _ _ _ => all (\a => not (isNone a.needs)) (neToList (index i rg.rels).accesses)
+      _ => False
 
 ||| Split a region into join problems of at most eight relations. Each round fences clusters (key chains first) and
 ||| shrinks the region: the rounds recurse on its width, well-founded, and a round that narrows nothing is refused
@@ -1064,7 +1100,14 @@ fenceRound firstName rg done =
 ||| ordinal free in the statement before them.
 export
 partitionFences : {n, fv : Nat} -> (firstName : PlanName) -> (rg : JoinRegion {r} ip fv n) -> (laid : Tele (Fence {r} ip) fv) -> FenceResult {r} rg
-partitionFences {r} firstName r0 laid = rounds r0 laid (wellFounded {rel = LT} n)
+partitionFences {r} firstName r0 laid = case probedImports r0 of
+  [] => rounds r0 laid (wellFounded {rel = LT} n)
+  probed@(_ :: _) =>
+    -- the imports read per row of their providers fenced first, each alone: the region keeps its width
+    let cl = importClusters probed in
+    case roundOver firstName r0 laid cl (fromList cl) of
+      Left why => FenceRefused why
+      Right rd => carry rd.kind rd.out (rounds rd.parent rd.fences (wellFounded {rel = LT} rd.width))
   where
     carry : {0 a, b, la, lb : Nat} -> {0 rg : JoinRegion {r} ip la a} -> {0 r' : JoinRegion {r} ip lb b} -> (0 k : r'.rowsKind = rg.rowsKind)
             -> (0 o : r'.output = rg.output) -> FenceResult r' -> FenceResult {r} rg
