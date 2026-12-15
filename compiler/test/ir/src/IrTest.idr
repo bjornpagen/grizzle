@@ -403,11 +403,15 @@ guardChecks : List (String, Bool)
 guardChecks =
   [ ("a relation parameter's row array is checked one-dimensional",
       isInfixOf "IF coalesce(array_ndims(p__0), 1) <> 1 THEN" guardedBody)
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/test/ir/src/IrTest.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/test/ir/src/IrTest.idr
   , ("a relation parameter's row array holds no NULL row nor a row with a NULL column",
 =======
   , ("a relation parameter's row array is checked for a NULL row and a row with a NULL column",
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/ir/test/src/IrTest.idr
+=======
+  , ("a relation parameter's row array holds no NULL row nor a row with a NULL column",
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/ir/test/src/IrTest.idr
       isInfixOf "IF EXISTS (SELECT FROM pg_catalog.unnest(p__0) AS __e WHERE NOT (__e IS NOT NULL)) THEN" guardedBody)
   , ("the guard raises 22023", isInfixOf "ERRCODE = '22023'" guardedBody) ]
 
@@ -416,11 +420,15 @@ patternedBody : String
 patternedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "filter")) 0)
     (MkFnBody [] [] [] [ MkPatternGuard (spell (ParamName 0)) OneSource (MkMatchMode True False) (pgText "pattern like")
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/test/ir/src/IrTest.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/test/ir/src/IrTest.idr
                        , MkPatternGuard (spell (ParamName 1)) (EachSource (spell (attrColumn (Authored (userNameLit "title"))))) (MkMatchMode False True) (pgText "pattern clauses.title") ]
 =======
                        , MkPatternGuard (spell (ParamName 1)) (EachSource (spell (UserColumn (user "title")))) (MkMatchMode False True) (pgText "pattern clauses.title") ]
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/ir/test/src/IrTest.idr
+=======
+                       , MkPatternGuard (spell (ParamName 1)) (EachSource (spell (attrColumn (Authored (userNameLit "title"))))) (MkMatchMode False True) (pgText "pattern clauses.title") ]
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/ir/test/src/IrTest.idr
       [] (MkLockStatement [] 3 noAdvice ()) [] [] (ReturnsOut [])))
 
 patternChecks : List (String, Bool)

@@ -99,6 +99,7 @@ user s = case userName s of
 -- A parameter as a placeholder variable: a scalar x__1, a relation parameter's one array x__4.
 placeholderParam : {0 a : Nat} -> (k : (ParamKind r)) -> Outcome (ParamSql a k)
 placeholderParam (ParamScalar _) = Done (EVar (spell (Variable 1)))
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 placeholderParam (ParamRows _) = Done (RowArray (EVar (spell (Variable 4))))
@@ -108,6 +109,9 @@ placeholderParam (ParamRows _) = Done (EVar (spell (Variable 4)) ::: [])
 =======
 placeholderParam (ParamRows _) = Done (RowArray (EVar (spell (Variable 4))))
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/plan/test/src/CatalogueTest.idr
+=======
+placeholderParam (ParamRows _) = Done (RowArray (EVar (spell (Variable 4))))
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/plan/test/src/CatalogueTest.idr
 placeholderParam (ParamPage _) = Done (EVar (spell (Variable 1)))
 
 -- A read spelled as a prepared statement: a relation parameter's arrays are its parameters in heading order; no
@@ -322,6 +326,7 @@ occurrenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++
 
 paramText : (StmtParam r) -> String
 paramText (ScalarArg n _) = n
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 paramText (RowsArg n _) = n
@@ -337,6 +342,10 @@ paramText (RowsField n a) = n ++ "." ++ attrNameText a.attributeName
 paramText (RowsArg n _) = n
 paramText (ColumnOf m a) = (case m of { ReachedKeys => "reached"; RemovedCaptured => "#removed"; AddedCaptured => "#added" }) ++ "." ++ attrNameText a.attributeName
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/plan/test/src/CatalogueTest.idr
+=======
+paramText (RowsArg n _) = n
+paramText (ColumnOf m a) = (case m of { ReachedKeys => "reached"; RemovedCaptured => "#removed"; AddedCaptured => "#added" }) ++ "." ++ attrNameText a.attributeName
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/plan/test/src/CatalogueTest.idr
 paramText (SplitColumn k a) = show k ++ "." ++ attrNameText a.attributeName
 paramText (AddedColumn q a) = "added." ++ q.name ++ "." ++ attrNameText a.attributeName
 paramText (ParentField a) = "parent." ++ attrNameText a.attributeName
@@ -595,6 +604,7 @@ checks (MkPlannedReads rs names ws) =
                                                       || isPrefixOf ("own ModulePath seek " ++ identText ix.name ++ " prefix") e) rg.occurrences)
                                       (indexesOf names "ModulePath" isKey)
                             then [] else [rg.name ++ ": occurrences are not the key set's scan and ModulePath's key seek: " ++ show rg.occurrences])
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                       ++ (if rg.params == ["digests"] then [] else [rg.name ++ ": binds " ++ show rg.params])
@@ -604,6 +614,9 @@ checks (MkPlannedReads rs names ws) =
 =======
                       ++ (if rg.params == ["digests"] then [] else [rg.name ++ ": binds " ++ show rg.params])
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/plan/test/src/CatalogueTest.idr
+=======
+                      ++ (if rg.params == ["digests"] then [] else [rg.name ++ ": binds " ++ show rg.params])
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/plan/test/src/CatalogueTest.idr
                       ++ (if seeksKey names rg then [] else [rg.name ++ ": does not seek ModulePath's key: " ++ rg.advice])
                       ++ (if isInfixOf " ORDER BY " rg.sql then [] else [rg.name ++ ": states no ORDER BY: " ++ rg.sql])) rs
   ++ concatMap (\rg => if rg.name == "timeback_reader_app_reader_modulesOf" && not (isPrefixOf "SELECT DISTINCT " rg.sql)
@@ -888,6 +901,7 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
             [_] => []
             _ => ["Review's one native foreign key is not found"])
           Missing => ["probe.desc declares no Review"])
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     ++ (case paramAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
@@ -909,13 +923,23 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
           Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
     ++ (case paramAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyInt4) of
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/plan/test/src/CatalogueTest.idr
+=======
+    ++ (case paramAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
+          Internal _ => []
+          Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
+          Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
+    ++ (case paramAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyInt4) of
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/plan/test/src/CatalogueTest.idr
           Done e => if printExpr e == "$2" then [] else ["the scalar parameter n spells " ++ printExpr e ++ ", not $2"]
           _ => ["the bound scalar parameter n is not spelled"])
     ++ (case paramAt {r = EmptyRoster} [ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyText) of
           Internal _ => []
           _ => ["a scalar parameter read at another type than its slot's is spelled, not an internal error"])
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/plan/test/src/CatalogueTest.idr
     ++ (case (relationNamed cs (MkQualName shop "Review"), relationNamed cs (MkQualName shop "Product")) of
           (Found rg, Found pg) => (case paramAt [ScalarArg "n" TyInt4] (ByName "absent") (ParamRows (heading (envOf cs) rg)) of
               Internal _ => []
@@ -937,6 +961,7 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
               Internal _ => []
               _ => ["an author's relation parameter is read as a child's parent rows"])
           _ => ["probe.desc declares no Review or no Product"])
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 =======
     ++ (case relationNamed cs (MkQualName shop "Review") of
           Found rg => (case paramAt [ScalarArg "n" TyInt4] (ByName "absent") (ParamRows (heading (envOf cs) rg)) of
@@ -968,6 +993,8 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
 =======
           _ => ["probe.desc declares no Review or no Product"])
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/plan/test/src/CatalogueTest.idr
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/plan/test/src/CatalogueTest.idr
   Refused (MkNonEmpty rg rs) => map (renderDoc . refusalMessage) (rg :: rs)
   Internal ice => ["internal: " ++ renderDoc (iceDoc ice)]
 
@@ -1277,6 +1304,7 @@ ownerMeetsChecks (MkPlannedReads rs _ _) =
     read : String -> Bool -> Nat -> List String
     read suffix anti arms = case filter (\rg => isSuffixOf suffix rg.name) rs of
       [rg] =>
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM unnest($1) AS "
@@ -1286,6 +1314,9 @@ ownerMeetsChecks (MkPlannedReads rs _ _) =
 =======
         let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM unnest($1) AS "
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/plan/test/src/CatalogueTest.idr
+=======
+        let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM unnest($1) AS "
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/plan/test/src/CatalogueTest.idr
             inner = between " JOIN \"FilterStored\".\"DocumentOwner\" AS " ") AND " rg.sql in
         (if length rg.plan == arms then [] else [suffix ++ ": is " ++ show (length rg.plan) ++ " problems, not " ++ show arms])
         ++ (if arms == 1 || isInfixOf " UNION ALL " rg.sql then [] else [suffix ++ ": its arms are not one UNION ALL: " ++ rg.sql])
@@ -1297,6 +1328,7 @@ ownerMeetsChecks (MkPlannedReads rs _ _) =
             else [suffix ++ ": its inner side is not one " ++ test ++ "... JOIN DocumentOwner: " ++ rg.sql])
         ++ (if isInfixOf "EXISTS" inner then [suffix ++ ": an EXISTS stands inside its inner side: " ++ rg.sql] else [])
         -- the hoisted test: an EXISTS over the clauses alone in each arm, each a sublink its advice names
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         ++ (if count "unnest($1)" rg.sql == S arms then [] else [suffix ++ ": does not read the clauses once per arm beside its inner side: " ++ rg.sql])
@@ -1306,6 +1338,9 @@ ownerMeetsChecks (MkPlannedReads rs _ _) =
 =======
         ++ (if count "unnest($1)" rg.sql == S arms then [] else [suffix ++ ": does not read the clauses once per arm beside its inner side: " ++ rg.sql])
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/plan/test/src/CatalogueTest.idr
+=======
+        ++ (if count "unnest($1)" rg.sql == S arms then [] else [suffix ++ ": does not read the clauses once per arm beside its inner side: " ++ rg.sql])
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/plan/test/src/CatalogueTest.idr
         ++ (if count "@exists_" rg.advice == arms then [] else [suffix ++ ": its advice does not name each arm's constant sublink: " ++ rg.advice])
         ++ (if anti then [] else if isInfixOf "SEMIJOIN_NON_UNIQUE((" rg.advice then [] else [suffix ++ ": its semijoin over the inner side's join is not advised: " ++ rg.advice])
       _ => [suffix ++ " is not planned once: " ++ show (map (.name) rs)]
@@ -1313,6 +1348,7 @@ ownerMeetsChecks (MkPlannedReads rs _ _) =
     nestedRead : String -> Bool -> List String
     nestedRead suffix anti = case filter (\rg => isSuffixOf suffix rg.name) rs of
       [rg] =>
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM unnest($1) AS "
@@ -1322,6 +1358,9 @@ ownerMeetsChecks (MkPlannedReads rs _ _) =
 =======
         let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM unnest($1) AS "
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/plan/test/src/CatalogueTest.idr
+=======
+        let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM unnest($1) AS "
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/plan/test/src/CatalogueTest.idr
             inner = between " JOIN \"FilterStored\".\"DocumentOwner\" AS " " ORDER BY " rg.sql in
         (case rg.plan of
            [p] => probed suffix p

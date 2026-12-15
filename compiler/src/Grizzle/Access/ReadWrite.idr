@@ -134,6 +134,7 @@ authoredOf q t = case userName t of
   IsUserName u => Done (Authored u)
   NotUserName _ _ => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclRelation q)))))
 
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Access/ReadWrite.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/src/Grizzle/Access/ReadWrite.idr
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Access/ReadWrite.idr
 =======
@@ -142,11 +143,14 @@ authoredOf q t = case userName t of
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
 ||| What an insert's statements read beside the rows it writes (Plan.Catalogue): its relation whole (ON CONFLICT on its
 ||| key, and the replay probe comparing the stored row of a submitted key), and each parent's columns a probe of an
 ||| inclusion out of it reads (a native foreign key's paired columns; a set-wise check's, with the parent's
 ||| selection), each a read touch. A set-wise check's probe locks its parent in the law's judge, the internals role's
 ||| (Lower.Program's maintenanceObjects grants it the row mark's UPDATE), so the writer touches no lock.
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Access/ReadWrite.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/src/Grizzle/Access/ReadWrite.idr
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Access/ReadWrite.idr
 <<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Access/ReadWrite.idr
@@ -154,10 +158,13 @@ authoredOf q t = case userName t of
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
 insertReads : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> List AttrName -> Outcome (List Touch)
 insertReads s cs v r heading =
   andThen (gatherAll parentReads (inclusionsOut cs r)) $ \parents =>
   let reads = (declName (envOf cs) r, heading) :: parents in
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Access/ReadWrite.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/src/Grizzle/Access/ReadWrite.idr
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Access/ReadWrite.idr
 =======
@@ -169,6 +176,8 @@ insertReads s cs v r heading =
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
   mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads))
     (allOf (map (\(q, _) => readsColumns s v q) reads))
   where
@@ -197,6 +206,7 @@ leaverTouches s cs v r = mapOutcome concat (gatherAll one (inclusionsIn cs r))
           let keyCols = map (\col => Authored (columnName cs col)) (neToList (primaryKey cs c)) in
           andThen (gatherAll (authoredOf sw.child . (.childAttribute)) (neToList sw.columns)) $ \paired =>
           mapOutcome (const [TouchRead sw.child (nub (paired ++ keyCols))]) (readsColumns s v sw.child)
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Access/ReadWrite.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/src/Grizzle/Access/ReadWrite.idr
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Access/ReadWrite.idr
 =======
@@ -208,6 +218,8 @@ leaverTouches s cs v r = mapOutcome concat (gatherAll one (inclusionsIn cs r))
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
         Missing => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation sw.child))))
       _ => Done []
 

@@ -113,6 +113,7 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted",
 	"pg19-qti: nextVersion adds one version above the greatest, read through a bound ordered take",
 	"pg19-qti: locking probes over a mutable parent: a review and its product's delete serialize on the product's row in either order",
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	"pg19-qti: the writer holds no UPDATE for a row lock (none on Stock, Product's name alone for renameProducts); the judges lock",
@@ -122,6 +123,9 @@ const finalLines: ReadonlyArray<string> = [
 =======
 	"pg19-qti: the writer holds no UPDATE for a row lock (none on Stock, Product's name alone for renameProducts); the judges lock",
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+	"pg19-qti: the writer holds no UPDATE for a row lock (none on Stock, Product's name alone for renameProducts); the judges lock",
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 	"pg19-qti: a close and a racing page serialize on the pull's row in either order, the later refused 23514 doneHeld",
 	"pg19-qti: a cycle of inclusions between insert-only relations is judged at commit",
 	"pg19-qti: closePull's probe of TestTally through its aggregate arm admits its count and refuses another, seeking Pull and PullTest by their keys, k PullTest searches for k closings whatever the table holds",

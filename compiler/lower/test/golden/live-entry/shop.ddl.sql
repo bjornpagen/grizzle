@@ -186,6 +186,7 @@ GRANT INSERT ("number") ON TABLE "Shop"."VersionListing" TO "w__Shop__clerk";
 GRANT INSERT ("title") ON TABLE "Shop"."VersionListing" TO "w__Shop__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shop"."VersionListing" AS PERMISSIVE FOR INSERT TO "w__Shop__clerk" WITH CHECK (true);
 CREATE TYPE "__grizzle__Shop".t__kx373rextsjwztt3qoymlbkenutscqnyzluiaa5akqgadbdjniba AS ("createdAt" int8, "identifier" text, "kind" text, "prior" int8, "seq" int8, "standing" text, "version" int8);
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
 =======
@@ -194,6 +195,9 @@ CREATE TYPE "__grizzle__Shop".t__ijcx4oracgc4kttn4uv3olv5rajwmtmfpia6x7s4xtvmws5
 =======
 CREATE TYPE "__grizzle__Shop".t__ijcx4oracgc4kttn4uv3olv5rajwmtmfpia6x7s4xtvmws5vnveq AS ("facet" text, "identifier" text, "kind" text, "value" text);
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+CREATE TYPE "__grizzle__Shop".t__ijcx4oracgc4kttn4uv3olv5rajwmtmfpia6x7s4xtvmws5vnveq AS ("facet" text, "identifier" text, "kind" text, "value" text);
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 CREATE TYPE "__grizzle__Shop".t__h62zigdecfacph7srsdrywzoc3hr3pvs7agni7l67qq5cykjjtsa AS ("identifier" text, "kind" text);
 CREATE TYPE "__grizzle__Shop".t__x4tycrtqfz6bg3lfb2mrga56kuor5dufiirf65gk3j73k2s4iplq AS ("identifier" text, "kind" text, "number" int8, "title" text);
 GRANT "Shop__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -295,6 +299,7 @@ REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "Shop__internals";
 REVOKE "Shop__internals" FROM CURRENT_USER;
 GRANT "Shop__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
 <<<<<<< d3278432a690083642d463489923da74387f5268
@@ -332,18 +337,24 @@ ALTER FUNCTION "__grizzle__Shop".j__tfqd7gmwnpiwddt3dzhs4vftymtuvre244aiefyjmsad
 =======
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 CREATE FUNCTION "__grizzle__Shop".j__nkddorjdxfeispfan77gduc7qzqgdbpctdplbigny7ou7wwf4yxa(p__1 "__grizzle__Shop".t__kx373rextsjwztt3qoymlbkenutscqnyzluiaa5akqgadbdjniba[]) RETURNS text[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[];\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__5@__v g__1@__v g__2@__v g__3@__v g__6@__v g__4@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__5@__v "Shop"."DocumentChange__identifier__kind__prior__idx") NO_GATHER(g__5@__v) NESTED_LOOP_PLAIN(g__5@__v) INDEX_SCAN(g__1@__v "Shop"."DocumentKey__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) INDEX_SCAN(g__2@__v "Shop"."VersionListing__pkey") NO_GATHER(g__2@__v) NESTED_LOOP_PLAIN(g__2@__v) INDEX_SCAN(g__3@__v "Shop"."DocumentChange__standing__identifier__kind__version__idx") NO_GATHER(g__3@__v) NESTED_LOOP_PLAIN(g__3@__v) INDEX_SCAN(g__6@__v "Shop"."DocumentChange__identifier__kind__prior__idx") NO_GATHER(g__6@__v) NESTED_LOOP_PLAIN(g__6@__v) INDEX_SCAN(g__4@__v "Shop"."VersionListing__pkey") NO_GATHER(g__4@__v) NESTED_LOOP_PLAIN(g__4@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."identifier", __v."kind")::text ORDER BY ROW(__v."identifier", __v."kind")::text), ''{}'') INTO __keys FROM (SELECT g__0."identifier" AS "identifier", g__0."kind" AS "kind" FROM unnest($1) AS g__0("createdAt", "identifier", "kind", "prior", "seq", "standing", "version") JOIN "Shop"."DocumentKey" AS g__1 ON g__1."identifier" = g__0."identifier" AND g__1."kind" = g__0."kind" JOIN "Shop"."VersionListing" AS g__2 ON g__2."identifier" = g__0."identifier" AND g__2."kind" = g__0."kind" AND g__2."number" = g__0."version" JOIN "Shop"."DocumentChange" AS g__3 ON g__1."identifier" = g__3."identifier" AND g__1."kind" = g__3."kind" AND g__0."identifier" = g__3."identifier" AND g__0."kind" = g__3."kind" JOIN "Shop"."VersionListing" AS g__4 ON g__4."identifier" = g__3."identifier" AND g__4."kind" = g__3."kind" AND g__4."number" = g__3."version" AND NOT (g__0."createdAt" = g__3."createdAt" AND g__2."title" = g__4."title" AND g__0."version" = g__3."version") WHERE g__0."standing" = E''live''::text AND NOT EXISTS (SELECT 1 FROM "Shop"."DocumentChange" AS g__5 WHERE g__5."identifier" = g__0."identifier" AND g__5."kind" = g__0."kind" AND g__5."prior" = g__0."seq") AND g__3."standing" = E''live''::text AND NOT EXISTS (SELECT 1 FROM "Shop"."DocumentChange" AS g__6 WHERE g__6."identifier" = g__3."identifier" AND g__6."kind" = g__3."kind" AND g__6."prior" = g__3."seq") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tRETURN __keys;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Shop".j__nkddorjdxfeispfan77gduc7qzqgdbpctdplbigny7ou7wwf4yxa("__grizzle__Shop".t__kx373rextsjwztt3qoymlbkenutscqnyzluiaa5akqgadbdjniba[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".j__nkddorjdxfeispfan77gduc7qzqgdbpctdplbigny7ou7wwf4yxa("__grizzle__Shop".t__kx373rextsjwztt3qoymlbkenutscqnyzluiaa5akqgadbdjniba[]) TO "w__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".j__nkddorjdxfeispfan77gduc7qzqgdbpctdplbigny7ou7wwf4yxa("__grizzle__Shop".t__kx373rextsjwztt3qoymlbkenutscqnyzluiaa5akqgadbdjniba[]) OWNER TO "Shop__internals";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "Shop__internals";
 REVOKE "Shop__internals" FROM CURRENT_USER;
 GRANT "Shop__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
 <<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3
@@ -367,18 +378,24 @@ ALTER FUNCTION "__grizzle__Shop".j__euel7745dr7fqzvbmxvzsu5jftpethdfdlhw7wgvg66m
 =======
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 CREATE FUNCTION "__grizzle__Shop".j__ynm4nomyborepuvggpbogib4jaaolnyklhmaflvjzkvfkmyp2heq(p__1 "__grizzle__Shop".t__h62zigdecfacph7srsdrywzoc3hr3pvs7agni7l67qq5cykjjtsa[]) RETURNS text[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[];\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__3@__v g__7@__v g__4@__v g__5@__v (g__0@__v g__6@__v g__2@__v) g__1@__v) INDEX_SCAN(g__3@__v "Shop"."DocumentChange__standing__identifier__kind__version__idx") NO_GATHER(g__3@__v) INDEX_SCAN(g__7@__v "Shop"."DocumentChange__identifier__kind__prior__idx") NO_GATHER(g__7@__v) NESTED_LOOP_PLAIN(g__7@__v) INDEX_SCAN(g__4@__v "Shop"."DocumentKey__pkey") NO_GATHER(g__4@__v) NESTED_LOOP_PLAIN(g__4@__v) INDEX_SCAN(g__5@__v "Shop"."VersionListing__pkey") NO_GATHER(g__5@__v) NESTED_LOOP_PLAIN(g__5@__v) INDEX_SCAN(g__0@__v "Shop"."DocumentChange__standing__identifier__kind__version__idx") NO_GATHER(g__0@__v) INDEX_SCAN(g__6@__v "Shop"."DocumentChange__identifier__kind__prior__idx") NO_GATHER(g__6@__v) NESTED_LOOP_PLAIN(g__6@__v) INDEX_SCAN(g__2@__v "Shop"."VersionListing__pkey") NO_GATHER(g__2@__v) NESTED_LOOP_PLAIN(g__2@__v) MERGE_JOIN_MATERIALIZE((g__0@__v g__6@__v g__2@__v)) NO_GATHER(g__1@__v) HASH_JOIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."identifier", __v."kind")::text ORDER BY ROW(__v."identifier", __v."kind")::text), ''{}'') INTO __keys FROM (SELECT g__0."identifier" AS "identifier", g__0."kind" AS "kind" FROM "Shop"."DocumentChange" AS g__3 JOIN "Shop"."DocumentKey" AS g__4 ON g__4."identifier" = g__3."identifier" AND g__4."kind" = g__3."kind" JOIN "Shop"."VersionListing" AS g__5 ON g__5."identifier" = g__3."identifier" AND g__5."kind" = g__3."kind" AND g__5."number" = g__3."version" JOIN ("Shop"."DocumentChange" AS g__0 JOIN "Shop"."VersionListing" AS g__2 ON g__2."identifier" = g__0."identifier" AND g__2."kind" = g__0."kind" AND g__2."number" = g__0."version") ON g__0."identifier" = g__3."identifier" AND g__0."kind" = g__3."kind" AND NOT (g__0."createdAt" = g__3."createdAt" AND g__2."title" = g__5."title" AND g__0."version" = g__3."version") JOIN unnest($1) AS g__1("identifier", "kind") ON g__1."identifier" = g__0."identifier" AND g__1."kind" = g__0."kind" WHERE g__3."standing" = E''live''::text AND NOT EXISTS (SELECT 1 FROM "Shop"."DocumentChange" AS g__7 WHERE g__7."identifier" = g__3."identifier" AND g__7."kind" = g__3."kind" AND g__7."prior" = g__3."seq") AND g__0."standing" = E''live''::text AND NOT EXISTS (SELECT 1 FROM "Shop"."DocumentChange" AS g__6 WHERE g__6."identifier" = g__0."identifier" AND g__6."kind" = g__0."kind" AND g__6."prior" = g__0."seq") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tRETURN __keys;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Shop".j__ynm4nomyborepuvggpbogib4jaaolnyklhmaflvjzkvfkmyp2heq("__grizzle__Shop".t__h62zigdecfacph7srsdrywzoc3hr3pvs7agni7l67qq5cykjjtsa[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".j__ynm4nomyborepuvggpbogib4jaaolnyklhmaflvjzkvfkmyp2heq("__grizzle__Shop".t__h62zigdecfacph7srsdrywzoc3hr3pvs7agni7l67qq5cykjjtsa[]) TO "w__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".j__ynm4nomyborepuvggpbogib4jaaolnyklhmaflvjzkvfkmyp2heq("__grizzle__Shop".t__h62zigdecfacph7srsdrywzoc3hr3pvs7agni7l67qq5cykjjtsa[]) OWNER TO "Shop__internals";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "Shop__internals";
 REVOKE "Shop__internals" FROM CURRENT_USER;
 GRANT "Shop__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
 <<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3
@@ -402,14 +419,19 @@ ALTER FUNCTION "__grizzle__Shop".j__gtr2uzcahfpwiyp6xywo3zpqdlzunvn5a7j4acsup2jl
 =======
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 CREATE FUNCTION "__grizzle__Shop".j__bvke4wpxwnzb42lvzh6ecbnu7g632jpou4cwaxmr4hr27obdoqca(p__1 "__grizzle__Shop".t__x4tycrtqfz6bg3lfb2mrga56kuor5dufiirf65gk3j73k2s4iplq[]) RETURNS text[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[];\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__3@__v g__6@__v g__1@__v g__4@__v (g__0@__v g__5@__v) g__2@__v) INDEX_SCAN(g__3@__v "Shop"."DocumentChange__standing__identifier__kind__version__idx") NO_GATHER(g__3@__v) INDEX_SCAN(g__6@__v "Shop"."DocumentChange__identifier__kind__prior__idx") NO_GATHER(g__6@__v) NESTED_LOOP_PLAIN(g__6@__v) INDEX_SCAN(g__1@__v "Shop"."DocumentKey__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) INDEX_SCAN(g__4@__v "Shop"."VersionListing__pkey") NO_GATHER(g__4@__v) NESTED_LOOP_PLAIN(g__4@__v) INDEX_SCAN(g__0@__v "Shop"."DocumentChange__standing__identifier__kind__version__idx") NO_GATHER(g__0@__v) INDEX_SCAN(g__5@__v "Shop"."DocumentChange__identifier__kind__prior__idx") NO_GATHER(g__5@__v) NESTED_LOOP_PLAIN(g__5@__v) MERGE_JOIN_MATERIALIZE((g__0@__v g__5@__v)) NO_GATHER(g__2@__v) HASH_JOIN(g__2@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."identifier", __v."kind")::text ORDER BY ROW(__v."identifier", __v."kind")::text), ''{}'') INTO __keys FROM (SELECT g__0."identifier" AS "identifier", g__0."kind" AS "kind" FROM "Shop"."DocumentChange" AS g__3 JOIN "Shop"."DocumentKey" AS g__1 ON g__1."identifier" = g__3."identifier" AND g__1."kind" = g__3."kind" JOIN "Shop"."VersionListing" AS g__4 ON g__4."identifier" = g__3."identifier" AND g__4."kind" = g__3."kind" AND g__4."number" = g__3."version" JOIN "Shop"."DocumentChange" AS g__0 ON g__1."identifier" = g__0."identifier" AND g__1."kind" = g__0."kind" AND g__0."identifier" = g__3."identifier" AND g__0."kind" = g__3."kind" JOIN unnest($1) AS g__2("identifier", "kind", "number", "title") ON g__2."identifier" = g__0."identifier" AND g__2."kind" = g__0."kind" AND g__2."number" = g__0."version" AND NOT (g__0."createdAt" = g__3."createdAt" AND g__2."title" = g__4."title" AND g__0."version" = g__3."version") WHERE g__3."standing" = E''live''::text AND NOT EXISTS (SELECT 1 FROM "Shop"."DocumentChange" AS g__6 WHERE g__6."identifier" = g__3."identifier" AND g__6."kind" = g__3."kind" AND g__6."prior" = g__3."seq") AND g__0."standing" = E''live''::text AND NOT EXISTS (SELECT 1 FROM "Shop"."DocumentChange" AS g__5 WHERE g__5."identifier" = g__0."identifier" AND g__5."kind" = g__0."kind" AND g__5."prior" = g__0."seq") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tRETURN __keys;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Shop".j__bvke4wpxwnzb42lvzh6ecbnu7g632jpou4cwaxmr4hr27obdoqca("__grizzle__Shop".t__x4tycrtqfz6bg3lfb2mrga56kuor5dufiirf65gk3j73k2s4iplq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".j__bvke4wpxwnzb42lvzh6ecbnu7g632jpou4cwaxmr4hr27obdoqca("__grizzle__Shop".t__x4tycrtqfz6bg3lfb2mrga56kuor5dufiirf65gk3j73k2s4iplq[]) TO "w__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".j__bvke4wpxwnzb42lvzh6ecbnu7g632jpou4cwaxmr4hr27obdoqca("__grizzle__Shop".t__x4tycrtqfz6bg3lfb2mrga56kuor5dufiirf65gk3j73k2s4iplq[]) OWNER TO "Shop__internals";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "Shop__internals";
 REVOKE "Shop__internals" FROM CURRENT_USER;
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";
@@ -511,6 +533,7 @@ CREATE POLICY "internals__maintain_delete__policy" ON "Shop"."LiveEntry" AS PERM
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 <<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
@@ -563,10 +586,13 @@ ALTER FUNCTION "__grizzle__Shop".w__u6psyjbjdtozu53w7vwu7w6uu3ru3mldkrpy2g4l55y3
 =======
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 CREATE FUNCTION "__grizzle__Shop".w__23ksbtfbw7hezikqejiozog2qkudrojixxun2u7kc2hkt26y7qma(p__1 "__grizzle__Shop".t__kx373rextsjwztt3qoymlbkenutscqnyzluiaa5akqgadbdjniba[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tFOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON (__k.__id) __k.__id, __k.__x FROM (SELECT __l.__id AS __id, true AS __x FROM (SELECT (-7997115622021886539)::int8) AS __l(__id) UNION ALL SELECT __l.__id AS __id, false AS __x FROM (SELECT 5137446652119996445::int8) AS __l(__id) UNION ALL SELECT __l.__id AS __id, false AS __x FROM (SELECT (-8762910926482309814)::int8) AS __l(__id)) AS __k ORDER BY __k.__id, __k.__x DESC) AS __d ORDER BY __d.__id LOOP\n\t\tIF __lock.__ns + 3 > current_setting(''max_locks_per_transaction'')::int4 THEN\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''GZ005'', MESSAGE = ''grizzle: the call''''s locks pass its transaction''''s share of the lock table'', DETAIL = (__lock.__ns + 3)::text;\n\t\tEND IF;\n\t\tIF __lock.__x THEN PERFORM pg_advisory_xact_lock(__lock.__id); ELSE PERFORM pg_advisory_xact_lock_shared(__lock.__id); END IF;\n\tEND LOOP;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Shop"."DocumentChange" AS g__1 ("createdAt", "identifier", "kind", "prior", "seq", "standing", "version") SELECT * FROM (SELECT g__0."createdAt" AS "createdAt", g__0."identifier" AS "identifier", g__0."kind" AS "kind", g__0."prior" AS "prior", g__0."seq" AS "seq", g__0."standing" AS "standing", g__0."version" AS "version" FROM unnest($1) AS g__0("createdAt", "identifier", "kind", "prior", "seq", "standing", "version") ORDER BY g__0."identifier", g__0."kind", g__0."seq" OFFSET 0) AS q__2 ON CONFLICT ("identifier", "kind", "seq") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(g__1@__c) NO_GATHER(__c)'';\n\tWITH q__2 AS MATERIALIZED (SELECT DISTINCT g__0."identifier" AS "identifier", g__0."kind" AS "kind" FROM unnest($1) AS g__0("createdAt", "identifier", "kind", "prior", "seq", "standing", "version")) SELECT count(*) INTO __n FROM (SELECT "__grizzle__Shop".w__aix5gjqpqjnh77slkgve74bqtslmwequc2irayfimd4vneiuxhjq(coalesce(array_agg(g__1."identifier" ORDER BY g__1."identifier", g__1."kind"), ''{}''::text[]), coalesce(array_agg(g__1."kind" ORDER BY g__1."identifier", g__1."kind"), ''{}''::text[])) FROM q__2 AS g__1 OFFSET 0) AS __c;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Shop"."DocumentChange__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."identifier", __v."kind", __v."seq")::text ORDER BY ROW(__v."identifier", __v."kind", __v."seq")::text), ''{}'') INTO __keys FROM (SELECT g__0."identifier" AS "identifier", g__0."kind" AS "kind", g__0."seq" AS "seq" FROM unnest($1) AS g__0("createdAt", "identifier", "kind", "prior", "seq", "standing", "version") JOIN "Shop"."DocumentChange" AS g__1 ON g__1."identifier" = g__0."identifier" AND g__1."kind" = g__0."kind" AND g__1."seq" = g__0."seq" AND (g__1."createdAt" <> g__0."createdAt" OR g__1."prior" <> g__0."prior" OR g__1."standing" <> g__0."standing" OR g__1."version" <> g__0."version") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''DocumentChange__pkey'', MESSAGE = E''DocumentChange__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\t__keys := "__grizzle__Shop".j__nkddorjdxfeispfan77gduc7qzqgdbpctdplbigny7ou7wwf4yxa($1);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''LiveEntry__pkey'', MESSAGE = E''LiveEntry__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Shop".w__23ksbtfbw7hezikqejiozog2qkudrojixxun2u7kc2hkt26y7qma("__grizzle__Shop".t__kx373rextsjwztt3qoymlbkenutscqnyzluiaa5akqgadbdjniba[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__23ksbtfbw7hezikqejiozog2qkudrojixxun2u7kc2hkt26y7qma("__grizzle__Shop".t__kx373rextsjwztt3qoymlbkenutscqnyzluiaa5akqgadbdjniba[]) TO "r__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".w__23ksbtfbw7hezikqejiozog2qkudrojixxun2u7kc2hkt26y7qma("__grizzle__Shop".t__kx373rextsjwztt3qoymlbkenutscqnyzluiaa5akqgadbdjniba[]) OWNER TO "w__Shop__clerk";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3
 =======
@@ -577,10 +603,13 @@ ALTER FUNCTION "__grizzle__Shop".w__ensfixjocj3z6lnbolwghrkovpksg4xcljjh2hlxrylo
 >>>>>>> 323d7c62b02ea3cfb8331af54debb66b2f0d2d32
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "w__Shop__clerk";
 REVOKE "w__Shop__clerk" FROM CURRENT_USER;
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 <<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
@@ -631,10 +660,13 @@ ALTER FUNCTION "__grizzle__Shop".w__j5ur64ikety7zfiimnqou5yflsgnehirpbbfqfo2my2i
 =======
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 CREATE FUNCTION "__grizzle__Shop".w__pfyqmhocn2res2wts564bvyzfi3yrjpezsu4wmadeta3vilyrjhq(p__1 "__grizzle__Shop".t__ijcx4oracgc4kttn4uv3olv5rajwmtmfpia6x7s4xtvmws5vnveq[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Shop"."MetadataFacet" AS g__1 ("facet", "identifier", "kind", "value") SELECT * FROM (SELECT g__0."facet" AS "facet", g__0."identifier" AS "identifier", g__0."kind" AS "kind", g__0."value" AS "value" FROM unnest($1) AS g__0("facet", "identifier", "kind", "value") ORDER BY g__0."facet", g__0."identifier", g__0."kind" OFFSET 0) AS q__2 ON CONFLICT ("facet", "identifier", "kind") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(g__1@__c) NO_GATHER(__c)'';\n\tWITH q__2 AS MATERIALIZED (SELECT DISTINCT g__0."identifier" AS "identifier", g__0."kind" AS "kind" FROM unnest($1) AS g__0("facet", "identifier", "kind", "value")) SELECT count(*) INTO __n FROM (SELECT "__grizzle__Shop".w__an4yk7ham7ecz762qxk7wsimih5pl2iegb2xuc3dihsqxvbjitca(coalesce(array_agg(g__1."identifier" ORDER BY g__1."identifier", g__1."kind"), ''{}''::text[]), coalesce(array_agg(g__1."kind" ORDER BY g__1."identifier", g__1."kind"), ''{}''::text[])) FROM q__2 AS g__1 OFFSET 0) AS __c;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Shop"."MetadataFacet__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."facet", __v."identifier", __v."kind")::text ORDER BY ROW(__v."facet", __v."identifier", __v."kind")::text), ''{}'') INTO __keys FROM (SELECT g__0."facet" AS "facet", g__0."identifier" AS "identifier", g__0."kind" AS "kind" FROM unnest($1) AS g__0("facet", "identifier", "kind", "value") JOIN "Shop"."MetadataFacet" AS g__1 ON g__1."facet" = g__0."facet" AND g__1."identifier" = g__0."identifier" AND g__1."kind" = g__0."kind" AND g__1."value" <> g__0."value" OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''MetadataFacet__pkey'', MESSAGE = E''MetadataFacet__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Shop".w__pfyqmhocn2res2wts564bvyzfi3yrjpezsu4wmadeta3vilyrjhq("__grizzle__Shop".t__ijcx4oracgc4kttn4uv3olv5rajwmtmfpia6x7s4xtvmws5vnveq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__pfyqmhocn2res2wts564bvyzfi3yrjpezsu4wmadeta3vilyrjhq("__grizzle__Shop".t__ijcx4oracgc4kttn4uv3olv5rajwmtmfpia6x7s4xtvmws5vnveq[]) TO "r__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".w__pfyqmhocn2res2wts564bvyzfi3yrjpezsu4wmadeta3vilyrjhq("__grizzle__Shop".t__ijcx4oracgc4kttn4uv3olv5rajwmtmfpia6x7s4xtvmws5vnveq[]) OWNER TO "w__Shop__clerk";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3
 =======
@@ -645,10 +677,13 @@ ALTER FUNCTION "__grizzle__Shop".w__gg3yisztpgz7r3g7qavquyxab7ezgzfkx5mlkelezp6a
 >>>>>>> 323d7c62b02ea3cfb8331af54debb66b2f0d2d32
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "w__Shop__clerk";
 REVOKE "w__Shop__clerk" FROM CURRENT_USER;
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 <<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
@@ -670,10 +705,13 @@ ALTER FUNCTION "__grizzle__Shop".w__likl5vkh6ududqeqr3lqil7un2wqclyerfdr5oa5moxs
 =======
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 CREATE FUNCTION "__grizzle__Shop".w__3jqjyzcgmghabkt7zk3jkr6jdhyok3wp4cjbf3r43jiu2vhrhtza(p__1 "__grizzle__Shop".t__h62zigdecfacph7srsdrywzoc3hr3pvs7agni7l67qq5cykjjtsa[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tFOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON (__k.__id) __k.__id, __k.__x FROM (SELECT __l.__id AS __id, false AS __x FROM (SELECT (-7997115622021886539)::int8) AS __l(__id) UNION ALL SELECT __l.__id AS __id, true AS __x FROM (SELECT 5137446652119996445::int8) AS __l(__id) UNION ALL SELECT __l.__id AS __id, false AS __x FROM (SELECT (-8762910926482309814)::int8) AS __l(__id)) AS __k ORDER BY __k.__id, __k.__x DESC) AS __d ORDER BY __d.__id LOOP\n\t\tIF __lock.__ns + 3 > current_setting(''max_locks_per_transaction'')::int4 THEN\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''GZ005'', MESSAGE = ''grizzle: the call''''s locks pass its transaction''''s share of the lock table'', DETAIL = (__lock.__ns + 3)::text;\n\t\tEND IF;\n\t\tIF __lock.__x THEN PERFORM pg_advisory_xact_lock(__lock.__id); ELSE PERFORM pg_advisory_xact_lock_shared(__lock.__id); END IF;\n\tEND LOOP;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Shop"."DocumentKey" AS g__1 ("identifier", "kind") SELECT * FROM (SELECT g__0."identifier" AS "identifier", g__0."kind" AS "kind" FROM unnest($1) AS g__0("identifier", "kind") ORDER BY g__0."identifier", g__0."kind" OFFSET 0) AS q__2 ON CONFLICT ("identifier", "kind") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(g__1@__c) NO_GATHER(__c)'';\n\tWITH q__2 AS MATERIALIZED (SELECT g__0."identifier" AS "identifier", g__0."kind" AS "kind" FROM unnest($1) AS g__0("identifier", "kind")) SELECT count(*) INTO __n FROM (SELECT "__grizzle__Shop".w__aix5gjqpqjnh77slkgve74bqtslmwequc2irayfimd4vneiuxhjq(coalesce(array_agg(g__1."identifier" ORDER BY g__1."identifier", g__1."kind"), ''{}''::text[]), coalesce(array_agg(g__1."kind" ORDER BY g__1."identifier", g__1."kind"), ''{}''::text[])) FROM q__2 AS g__1 OFFSET 0) AS __c;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\t__keys := "__grizzle__Shop".j__ynm4nomyborepuvggpbogib4jaaolnyklhmaflvjzkvfkmyp2heq($1);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''LiveEntry__pkey'', MESSAGE = E''LiveEntry__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Shop".w__3jqjyzcgmghabkt7zk3jkr6jdhyok3wp4cjbf3r43jiu2vhrhtza("__grizzle__Shop".t__h62zigdecfacph7srsdrywzoc3hr3pvs7agni7l67qq5cykjjtsa[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__3jqjyzcgmghabkt7zk3jkr6jdhyok3wp4cjbf3r43jiu2vhrhtza("__grizzle__Shop".t__h62zigdecfacph7srsdrywzoc3hr3pvs7agni7l67qq5cykjjtsa[]) TO "r__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".w__3jqjyzcgmghabkt7zk3jkr6jdhyok3wp4cjbf3r43jiu2vhrhtza("__grizzle__Shop".t__h62zigdecfacph7srsdrywzoc3hr3pvs7agni7l67qq5cykjjtsa[]) OWNER TO "w__Shop__clerk";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3
 =======
@@ -684,10 +722,13 @@ ALTER FUNCTION "__grizzle__Shop".w__fryuoyqw4kfgsvko77bmvoovak3uumgqoyahmykilvli
 >>>>>>> 323d7c62b02ea3cfb8331af54debb66b2f0d2d32
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "w__Shop__clerk";
 REVOKE "w__Shop__clerk" FROM CURRENT_USER;
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 <<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
@@ -747,10 +788,13 @@ ALTER FUNCTION "__grizzle__Shop".w__6pnsecjaujyijgg3egtst5oxoasdenthpvdshcdnwdoy
 =======
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 CREATE FUNCTION "__grizzle__Shop".w__oidf643lzdgtytvyvbthcwb437t6jdthnnb3q6q7bdntqizckvyq(p__1 "__grizzle__Shop".t__x4tycrtqfz6bg3lfb2mrga56kuor5dufiirf65gk3j73k2s4iplq[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tFOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON (__k.__id) __k.__id, __k.__x FROM (SELECT __l.__id AS __id, false AS __x FROM (SELECT (-7997115622021886539)::int8) AS __l(__id) UNION ALL SELECT __l.__id AS __id, false AS __x FROM (SELECT 5137446652119996445::int8) AS __l(__id) UNION ALL SELECT __l.__id AS __id, true AS __x FROM (SELECT (-8762910926482309814)::int8) AS __l(__id)) AS __k ORDER BY __k.__id, __k.__x DESC) AS __d ORDER BY __d.__id LOOP\n\t\tIF __lock.__ns + 3 > current_setting(''max_locks_per_transaction'')::int4 THEN\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''GZ005'', MESSAGE = ''grizzle: the call''''s locks pass its transaction''''s share of the lock table'', DETAIL = (__lock.__ns + 3)::text;\n\t\tEND IF;\n\t\tIF __lock.__x THEN PERFORM pg_advisory_xact_lock(__lock.__id); ELSE PERFORM pg_advisory_xact_lock_shared(__lock.__id); END IF;\n\tEND LOOP;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Shop"."VersionListing" AS g__1 ("identifier", "kind", "number", "title") SELECT * FROM (SELECT g__0."identifier" AS "identifier", g__0."kind" AS "kind", g__0."number" AS "number", g__0."title" AS "title" FROM unnest($1) AS g__0("identifier", "kind", "number", "title") ORDER BY g__0."identifier", g__0."kind", g__0."number" OFFSET 0) AS q__2 ON CONFLICT ("identifier", "kind", "number") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(g__1@__c) NO_GATHER(__c)'';\n\tWITH q__2 AS MATERIALIZED (SELECT DISTINCT g__0."identifier" AS "identifier", g__0."kind" AS "kind", g__0."number" AS "number" FROM unnest($1) AS g__0("identifier", "kind", "number", "title")) SELECT count(*) INTO __n FROM (SELECT "__grizzle__Shop".w__4yqkhdndesh3w4ks5zu5n6s6bamzymurvo2c3k4hniyvzguyo6ka(coalesce(array_agg(g__1."identifier" ORDER BY g__1."identifier", g__1."kind", g__1."number"), ''{}''::text[]), coalesce(array_agg(g__1."kind" ORDER BY g__1."identifier", g__1."kind", g__1."number"), ''{}''::text[]), coalesce(array_agg(g__1."number" ORDER BY g__1."identifier", g__1."kind", g__1."number"), ''{}''::int8[])) FROM q__2 AS g__1 OFFSET 0) AS __c;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(g__1@__c) NO_GATHER(__c)'';\n\tWITH q__2 AS MATERIALIZED (SELECT DISTINCT g__0."identifier" AS "identifier", g__0."kind" AS "kind" FROM unnest($1) AS g__0("identifier", "kind", "number", "title")) SELECT count(*) INTO __n FROM (SELECT "__grizzle__Shop".w__aix5gjqpqjnh77slkgve74bqtslmwequc2irayfimd4vneiuxhjq(coalesce(array_agg(g__1."identifier" ORDER BY g__1."identifier", g__1."kind"), ''{}''::text[]), coalesce(array_agg(g__1."kind" ORDER BY g__1."identifier", g__1."kind"), ''{}''::text[])) FROM q__2 AS g__1 OFFSET 0) AS __c;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Shop"."VersionListing__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."identifier", __v."kind", __v."number")::text ORDER BY ROW(__v."identifier", __v."kind", __v."number")::text), ''{}'') INTO __keys FROM (SELECT g__0."identifier" AS "identifier", g__0."kind" AS "kind", g__0."number" AS "number" FROM unnest($1) AS g__0("identifier", "kind", "number", "title") JOIN "Shop"."VersionListing" AS g__1 ON g__1."identifier" = g__0."identifier" AND g__1."kind" = g__0."kind" AND g__1."number" = g__0."number" AND g__1."title" <> g__0."title" OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''VersionListing__pkey'', MESSAGE = E''VersionListing__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\t__keys := "__grizzle__Shop".j__bvke4wpxwnzb42lvzh6ecbnu7g632jpou4cwaxmr4hr27obdoqca($1);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''LiveEntry__pkey'', MESSAGE = E''LiveEntry__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Shop".w__oidf643lzdgtytvyvbthcwb437t6jdthnnb3q6q7bdntqizckvyq("__grizzle__Shop".t__x4tycrtqfz6bg3lfb2mrga56kuor5dufiirf65gk3j73k2s4iplq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__oidf643lzdgtytvyvbthcwb437t6jdthnnb3q6q7bdntqizckvyq("__grizzle__Shop".t__x4tycrtqfz6bg3lfb2mrga56kuor5dufiirf65gk3j73k2s4iplq[]) TO "r__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".w__oidf643lzdgtytvyvbthcwb437t6jdthnnb3q6q7bdntqizckvyq("__grizzle__Shop".t__x4tycrtqfz6bg3lfb2mrga56kuor5dufiirf65gk3j73k2s4iplq[]) OWNER TO "w__Shop__clerk";
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3
 =======
@@ -761,5 +805,7 @@ ALTER FUNCTION "__grizzle__Shop".w__2ckxvvld4y3jkph2wt4d4j5lez3aify3vuzo3cwri57s
 >>>>>>> 323d7c62b02ea3cfb8331af54debb66b2f0d2d32
 =======
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
 REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "w__Shop__clerk";
 REVOKE "w__Shop__clerk" FROM CURRENT_USER;

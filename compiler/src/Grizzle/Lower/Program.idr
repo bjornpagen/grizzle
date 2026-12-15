@@ -1398,6 +1398,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                      (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
                      (WriteCase refusals backs footprint arms) roles Ungated adm, map (.object) calls, concatMap snd judged))
                   (rolesMap (map (\c => (c.principal, c.call)) calls)))
+<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Lower/Program.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea:compiler/src/Grizzle/Lower/Program.idr
 =======
                 Done
@@ -1409,6 +1410,9 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 =======
               LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm)))))))))))))))))))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4:compiler/lower/src/Grizzle/Lower/Program.idr
+=======
+              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm))))))))))))))))))))
+>>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/lower/src/Grizzle/Lower/Program.idr
   where
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
