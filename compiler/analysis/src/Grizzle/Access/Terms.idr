@@ -369,11 +369,19 @@ limitEffects : RefinementEq r -> Limit {r} cenv -> Effects
 limitEffects eq Unlimited = Pure
 limitEffects eq (LimitTo e) = effectsOf eq e
 
+<<<<<<< c76b91aa37417eb4759a6c07683615a7074c744c
 doutEffects : RefinementEq r -> DOut {r} k cenv l rh h -> Effects
 doutEffects eq SemiOut = Pure
 doutEffects eq AntiOut = Pure
 doutEffects eq (InnerOut _ p) = projEffects eq p
 doutEffects eq (MarkOut _ p) = projEffects eq p
+=======
+doutEffects : DOut {r} k cenv l rh h -> Effects
+doutEffects SemiOut = Pure
+doutEffects AntiOut = Pure
+doutEffects (InnerOut _ p) = projEffects p
+doutEffects (MarkOut _ p) = projEffects p
+>>>>>>> 862d2b72af830cb1eb653b811cff427298b382f1
 
 -- What each builtin of a region reads: its arguments' columns, as rows of the region's whole row context (`above` atoms
 -- are written after it, and its own row is below them), and its arguments' effects (a builtin's own functions raise on
