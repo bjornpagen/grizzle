@@ -25,6 +25,7 @@ import {
 	String as Str
 } from "effect"
 import * as Pg from "pg"
+import { addGraph } from "#lower-golden/load/load.schema.g.ts"
 import { domainCheckName, primaryKeyName } from "#scripts/codemod/physical-names.ts"
 
 /** A Validity cell as it is written: its tag (0 `invalid`, 1 `valid`, ValidityTag's codes) and its arm's array. */
@@ -884,14 +885,8 @@ export type WriteFunction = Readonly<{
 	arm: string
 }>
 
-/** A write function's name, wherever it stands. */
-const WRITE_NAME = regex("w__[a-z0-9]+", "g")
-
-/** A write function of root Load the golden creates: its name and its parameter list. */
-const WRITE_FUNCTION = regex('CREATE FUNCTION "__grizzle__Load"\\.(w__[a-z0-9]+)\\(([^)]*)\\)', "g")
-
-/** A parameter's name before its type, in a function's parameter list. */
-const PARAMETER_NAME = regex("^p__\\d+ ")
+/** The write function a call statement calls. */
+const CALLED = regex("\\.(w__[a-z0-9]+)\\(")
 
 /** An unnest a relation parameter is read through: its arguments and the columns it names them. */
 const UNNEST = regex("unnest\\(([^)]*)\\) AS g__\\d+\\(([^)]*)\\)", "g")
@@ -906,35 +901,24 @@ const VALIDITY_DOMAIN = regex('CREATE DOMAIN "Load"\\."Validity" AS ([^ ]+) ')
 const CELL_TYPE = regex("CREATE TYPE ([^ ]+) AS \\(c__0 [^,]+, c__1 ([^ ]+)\\[\\]\\);", "g")
 
 /**
- * addGraph's own write function: a load program (addGraphLoad, mode load) has one too, which its apply function (a__)
- * calls, so the per-call oracle's is the one no apply function names.
+ * addGraph's own write function, as its binding calls it: the function its clerk's call statement names and that
+ * statement's parameter types, the one parameter list the compiler derives for the function and its callers (a write
+ * function's OUT parameters, its answer, are no argument). Each argument's column is read off the unnest its golden reads
+ * it through.
  */
 export const writeFunctionOf = (ddl: string): WriteFunction => {
-	const applied = Arr.flatMap(
-		Arr.filter(Str.split(ddl, "\n"), (line) =>
-			Str.startsWith('CREATE FUNCTION "__grizzle__Load".a__')(line)
-		),
-		(line: string): ReadonlyArray<string> =>
-			Arr.map(Array.from(Str.matchAll(WRITE_NAME)(line)), (m) => m[0])
-	)
-	const fns = Arr.filter(
-		Array.from(Str.matchAll(WRITE_FUNCTION)(ddl)),
-		(m) => !Arr.contains(applied, m[1] ?? "")
-	)
-	const fn = fns[0]
-	if (fn === undefined || fns.length !== 1) {
-		throw new Error("load.ddl.sql states no one write function of addGraph")
+	const statement = addGraph.calls.clerk.statement
+	const name = CALLED.exec(statement.text)?.[1]
+	if (name === undefined) {
+		throw new Error("addGraph's call statement calls no write function")
 	}
-	const types = Arr.map(Str.split(fn[2] ?? "", ", "), (p) =>
-		Str.trim(Str.replace(PARAMETER_NAME, "")(p))
-	)
+	const types = statement.params
 	const bound = new Map<number, Column>()
 	for (const m of Str.matchAll(UNNEST)(ddl)) {
 		const args = Arr.map(Str.split(m[1] ?? "", ","), (a) => Number(PLACEHOLDER.exec(a)?.[1]))
 		const names = Arr.map(Str.split(m[2] ?? "", ","), (n) => Str.replaceAll('"', "")(Str.trim(n)))
 		for (const [k, a] of args.entries()) {
-			const name = names[k]
-			for (const column of Arr.filter(columns, (c) => c === name)) {
+			for (const column of Arr.filter(columns, (c) => c === names[k])) {
 				bound.set(a, column)
 			}
 		}
@@ -951,7 +935,7 @@ export const writeFunctionOf = (ddl: string): WriteFunction => {
 	if (Option.isNone(arm)) {
 		throw new Error("load.ddl.sql states no Validity arm type")
 	}
-	return { name: fn[1] ?? "", args, arm: arm.value[2] ?? "" }
+	return { name, args, arm: arm.value[2] ?? "" }
 }
 
 /** Cells as four arrays (tags, whether a field record is held, its change, its note), each one per cell. */

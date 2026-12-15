@@ -16,6 +16,7 @@ import { Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Order, Result, String as Str } from "effect"
 import type * as Pg from "pg"
+import { addSets } from "#lower-golden/load-sets/sets.schema.g.ts"
 import { primaryKeyName } from "#scripts/codemod/physical-names.ts"
 import {
 	installable,
@@ -214,8 +215,8 @@ export const setsContentsOf = (client: Pg.Client) =>
 /** addSets' write function: its name, and each argument's relation and column (read off its insert's unnest). */
 export type SetsWrite = Readonly<{ name: string; args: ReadonlyArray<readonly [string, string]> }>
 
-/** addSets' write function the golden creates: its name and its parameter list. */
-const SETS_WRITE = regex('CREATE FUNCTION "__grizzle__Sets"\\.(w__[a-z0-9]+)\\(([^)]*)\\)')
+/** The write function a call statement calls. */
+const SETS_CALLED = regex("\\.(w__[a-z0-9]+)\\(")
 
 /** An insert of the write function: its relation, the unnest it reads its rows through and the columns it names. */
 const SETS_INSERT = regex(
@@ -226,10 +227,15 @@ const SETS_INSERT = regex(
 /** A statement's placeholder, by its number. */
 const SETS_PLACEHOLDER = regex("\\$(\\d+)")
 
+/**
+ * addSets' write function, as its binding calls it: the function its clerk's call statement names and that statement's
+ * parameter list, the one the compiler derives for the function and its callers (its OUT parameters are no argument).
+ */
 export const setsWriteOf = (ddl: string): SetsWrite => {
-	const fn = SETS_WRITE.exec(ddl)
-	if (fn === null) {
-		throw new Error("sets.ddl.sql states no write function")
+	const statement = addSets.calls.clerk.statement
+	const name = SETS_CALLED.exec(statement.text)?.[1]
+	if (name === undefined) {
+		throw new Error("addSets' call statement calls no write function")
 	}
 	const bound = new Map<number, readonly [string, string]>()
 	for (const m of Str.matchAll(SETS_INSERT)(ddl)) {
@@ -239,15 +245,14 @@ export const setsWriteOf = (ddl: string): SetsWrite => {
 			bound.set(a, [m[1] ?? "", names[k] ?? ""])
 		}
 	}
-	const arity = Str.split(fn[2], ",").length
-	const args = Array.from({ length: arity }, (_, k) => {
+	const args = Arr.map(statement.params, (_, k) => {
 		const b = bound.get(k + 1)
 		if (b === undefined) {
 			throw new Error(`sets.ddl.sql binds no column to $${String(k + 1)}`)
 		}
 		return b
 	})
-	return { name: fn[1], args }
+	return { name, args }
 }
 
 /** A document's rows of `relation`, as records of its columns' texts. */
