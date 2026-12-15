@@ -106,18 +106,14 @@ record Lowered where
   ||| module's migrationLocks states and `grizzle migrate` holds against the server's max_locks_per_transaction.
   migrationLocks : Nat
 
--- A request's imports, as each of its installations is lowered.
-importsOf : CheckedBundle -> BundleImports
-importsOf b = MkBundleImports (bundleContracts b) (bundleMembers b)
-
 export
-loweredOf : InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome Lowered
+loweredOf : InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome (Publisher, Lowered)
 loweredOf installer advice ks c =
   andThen (lower installer advice c ks) (\lp =>
     let objects = loweredObjects lp
         typed = objExtensions objects in
-    mapOutcome (\crossing => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
-                               (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing))))
+    mapOutcome (\crossing => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
+                               (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
       (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) ks.contracts))
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
@@ -343,12 +339,12 @@ pinsOf c =
 -- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module
 -- (its position in the bundle's apply order and its owner fence read off the bundle), the documents and every export's value, each decided on
 -- its own so every refusal is answered together.
-generatedOf : CheckedBundle -> Checked -> Outcome Emitted
-generatedOf b (MkChecked i _ c den origin) =
+generatedOf : CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Emitted)
+generatedOf b ks (MkChecked i _ c den origin) =
   let root = schemaRoot (envOf (installationSchema c)) in
   -- every refusal of a node den added (a lowering's, an emitter's) stands at its flow, as a check's does
-  fromOrigin origin (andThen (loweredOf i.installer i.advice (importsOf b) c) (\lw =>
-  mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs (pinsOf c))
+  fromOrigin origin (andThen (loweredOf i.installer i.advice ks c) (\(pub, lw) =>
+  mapOutcome (\(ms, (admin, (docs, ()))) => (pub, MkEmitted ms admin emptyMap docs (pinsOf c)))
     (both (modulesOf i.input.emit.exports den lw)
           (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b root))) (both (documentsOf i lw) (exportsComputed c lw))))))
 
@@ -464,6 +460,48 @@ decideAll inst f (MkNonEmpty i is) = do
         appendNE : NonEmpty Located -> List Located -> NonEmpty Located
         appendNE (MkNonEmpty l ls) more = MkNonEmpty l (ls ++ more)
 
+-- Each installation lowered once, in the bundle's apply order (publishers before their importers), under the bundle's
+-- contracts and the installations lowered before it as their own lowerings left them (Lower.Publisher): no lowering
+-- plans another installation, so each refusal stands in the answer of the installation that made it, at that
+-- installation's node. An importer of an installation that refused is not lowered (its publisher's refusals refuse
+-- the request); its outcomes in the request's order otherwise.
+lowerAll : CheckedBundle -> (x -> Installation) -> (x -> RootName) -> (BundleImports -> x -> Outcome (Publisher, a))
+        -> NonEmpty x -> Either Ice (Either (NonEmpty Located) (NonEmpty (Installation, a)))
+lowerAll b inst rootOf f xs =
+  case applyOrder (map rootOf (neToList xs)) (map (\k => (contractPublisher k, contractConsumer k)) (bundleContracts b)) of
+    Cyclic _ => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
+    Grizzle.Base.Collections.Ordered order => do
+      done <- walk order [] emptyMap
+      let refusals = concatMap (\x => case lookupMap (rootOf x) done of
+                                         Found (Refusing (MkNonEmpty l ls)) => l :: ls
+                                         _ => []) (neToList xs)
+      case refusals of
+        (l :: ls) => Right (Left (MkNonEmpty l ls))
+        [] => map Right (traverseNE (\x => case lookupMap (rootOf x) done of
+                                              Found (Computed a) => Right (inst x, a)
+                                              _ => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))) xs)
+  where
+    publishers : RootName -> List RootName
+    publishers r = map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b))
+    walk : List RootName -> List (RootName, Publisher) -> TotalMap RootName (Decided a)
+        -> Either Ice (TotalMap RootName (Decided a))
+    walk [] _ done = Right done
+    walk (r :: rs) lowered done = case findFirst (\x => rootOf x == r) (neToList xs) of
+      Missing => walk rs lowered done
+      Found x =>
+        if any (\p => not (any (\(q, _) => q == p) lowered)) (publishers r) then walk rs lowered done
+        else case f (MkBundleImports (bundleContracts b) lowered) x of
+          Done (pub, a) => walk rs ((r, pub) :: lowered) (insertMap r (Computed a) done)
+          Refused rs' => do
+            ls <- locatedIn (inst x) rs'
+            walk rs lowered (insertMap r (Refusing ls) done)
+          Internal ice => Left ice
+    traverseNE : (x -> Either Ice y) -> NonEmpty x -> Either Ice (NonEmpty y)
+    traverseNE g (MkNonEmpty a as) = do
+      y <- g a
+      ys <- traverse g as
+      Right (MkNonEmpty y ys)
+
 -- Each bundle refusal at the installation it names: a root the request does not hold is an internal error.
 bundleLocated : NonEmpty Checked -> NonEmpty BundleRefusal -> Either Ice (NonEmpty Located)
 bundleLocated ks (MkNonEmpty r rs) = do
@@ -543,10 +581,10 @@ record Prepared where
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
 -- publications' and imports' objects, the catalogue and lock plan the lowering gives, the contracts its logins serve,
 -- its description's digest and the project's plan-advice switch.
-preparedOf : CheckedBundle -> Checked -> Outcome Prepared
-preparedOf b k@(MkChecked i prev c _ _) =
+preparedOf : CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Prepared)
+preparedOf b ks k@(MkChecked i prev c _ _) =
   let root = schemaRoot (envOf (installationSchema c)) in
-  andThen (lower i.installer i.advice c (importsOf b)) (\lp =>
+  andThen (lower i.installer i.advice c ks) (\lp =>
   andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b)) (\crossing =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] MigrationWithoutLoginContract
@@ -555,7 +593,7 @@ preparedOf b k@(MkChecked i prev c _ _) =
       ContractIs bundle =>
         let retaining = predecessorOf (snapshotsOf prev) bundle
             objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
-        Done (MkPrepared k root bundle retaining
+        Done (publisherOf c lp, MkPrepared k root bundle retaining
                (\committed => MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
                                 (loweredRobust lp) committed (installationCodebook c)))))
 
@@ -612,7 +650,7 @@ heldOf pg ps = case concatMap installed ps of
     Right (Right cs) => case checkBundle (neMap (\(_, (_, _, c)) => c) cs) of
       BundleIce ice => Left (AnswerIce ice)
       BundleRefused rs => Left (either AnswerIce AnswerRefused (unresolvedAt cs rs))
-      Bundled b0 => case decideAll fst (planned b0) cs of
+      Bundled b0 => case lowerAll b0 fst (\(_, (r, _, _)) => r) planned cs of
         Left ice => Left (AnswerIce ice)
         Right (Left rs) => Left (AnswerRefused rs)
         Right (Right plans) =>
@@ -624,9 +662,9 @@ heldOf pg ps = case concatMap installed ps of
     installed p = case p.checked.history of
       Fresh => []
       Installed h => [(p, h)]
-    planned : CheckedBundle -> (Installation, (RootName, Chain, CheckedInstallation)) -> Outcome (RootName, Committed)
-    planned b0 (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c (importsOf b0) of
-      Done lp => Done (r, CommittedPlan (loweredCatalogue lp) (loweredRobust lp))
+    planned : BundleImports -> (Installation, (RootName, Chain, CheckedInstallation)) -> Outcome (Publisher, (RootName, Committed))
+    planned ks (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c ks of
+      Done lp => Done (publisherOf c lp, (r, CommittedPlan (loweredCatalogue lp) (loweredRobust lp)))
       Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
                      (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
       Internal ice => Internal ice
@@ -754,7 +792,7 @@ answer : (0 pg : Pg19Assumed) -> Request -> Answer
 answer pg (Generate is) = case checkedAll pg is of
   Left ice => AnswerIce ice
   Right (Left rs) => AnswerRefused rs
-  Right (Right (ks, b)) => case decideAll (.installation) (generatedOf b) ks of
+  Right (Right (ks, b)) => case lowerAll b (.installation) (\k => schemaRoot (envOf (installationSchema k.checked))) (generatedOf b) ks of
     Left ice => AnswerIce ice
     Right (Left rs) => AnswerRefused rs
     Right (Right es) => case outputsOf es of
@@ -772,7 +810,7 @@ answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
   Done ma      => case checkedAll pg (neMap (.installation) ds) of
     Left ice => AnswerIce ice
     Right (Left rs) => AnswerRefused rs
-    Right (Right (ks, b)) => case decideAll (.installation) (preparedOf b) ks of
+    Right (Right (ks, b)) => case lowerAll b (.installation) (\k => schemaRoot (envOf (installationSchema k.checked))) (preparedOf b) ks of
       Left ice => AnswerIce ice
       Right (Left rs) => AnswerRefused rs
       Right (Right prepared) => coordinatedOf pg ma b (neMap snd prepared)

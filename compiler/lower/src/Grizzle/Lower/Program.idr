@@ -1824,6 +1824,29 @@ objectsOf ls views privileges schema render installer advice released ps =
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation
 ||| order, the write functions locking as the installation's robust lock plan orders (each object's lock proof is
 ||| that plan's). Indexed by the installation it was lowered from; only `lower` builds one.
+||| What a publisher's own lowering states of its derived publications for their importers: each one's planned read's
+||| advice, and the advice at each prefix of its relation's declared key. Minted only from the publisher's planned
+||| catalogue (publisherPlansOf), so an importer re-roots the plan its publisher made and never plans its publisher
+||| again: a refusal of the publisher's stands in the publisher's answer alone, at the publisher's node.
+export
+record PublisherPlans where
+  constructor MkPublisherPlans
+  reads : List (QualName, Advice)
+  prefixes : List KeyPrefixAdvice
+
+publisherPlansOf : PlannedCatalogue {r} cs ap -> PublisherPlans
+publisherPlansOf pc =
+  MkPublisherPlans (map (\d => ((derivedReadPublication d).publication, derivedReadAdvice d)) (plannedPublicationReads pc))
+                   (plannedPublicationKeyAdvice pc)
+
+||| An installation of the bundle as an importer reads it: its checked installation and the plans its own lowering made.
+||| Minted only from that lowering (publisherOf), so an importer reads no plan its publisher did not make.
+export
+record Publisher where
+  constructor MkPublisher
+  installation : CheckedInstallation
+  plans : PublisherPlans
+
 export
 record LoweredPrograms (0 i : CheckedInstallation) where
   constructor MkLoweredPrograms
@@ -1837,6 +1860,13 @@ record LoweredPrograms (0 i : CheckedInstallation) where
   endpoints : List LoginEndpoints
   ||| Each publication of a derived relation as its source view reads it (Ddl.Published).
   derivedSources : List DerivedSource
+  ||| What its importers re-root of its derived publications' planned reads (PublisherPlans).
+  published : PublisherPlans
+
+||| An installation as its importers read it: itself and the plans this lowering made of its derived publications.
+export
+publisherOf : (i : CheckedInstallation) -> LoweredPrograms i -> Publisher
+publisherOf i lp = MkPublisher i lp.published
 
 ||| Each publication of a derived relation as its source view reads it: its planned read's statement and what that reads.
 export
@@ -1884,13 +1914,14 @@ export
 loweredObjects : (lp : LoweredPrograms i) -> List (DbObject (installationEvidence (loweredRobust lp)))
 loweredObjects lp = inCreationOrder lp.objects
 
-||| What an installation of a request imports from: the request's import contracts (Check.Published) and its checked
-||| installations, each by its root, a publisher among them. An installation lowered alone imports nothing.
+||| What an installation of a request imports from: the request's import contracts (Check.Published) and the
+||| installations lowered before it, each by its root and as its own lowering left it (Publisher), its publishers among
+||| them. An installation lowered alone imports nothing.
 public export
 record BundleImports where
   constructor MkBundleImports
   contracts : List ImportContract
-  members : List (RootName, CheckedInstallation)
+  members : List (RootName, Publisher)
 
 ||| No import: an installation lowered alone.
 export
@@ -1921,90 +1952,87 @@ releasedReadsOf pc = map one (plannedDerivedReads pc)
             MkReleasedRead (releasedPrincipal rl) (releasedRelation rl) (attributes (derivedReadHead d)) e.gates e.statement
               (derivedReadColumns d)
 
-mutual
-  ||| Each import of the consumer `cs`, from the contracts whose consumer it is: each offered principal's barrier view, how
-  ||| its publisher holds its rows (a table, sought by the publisher's index of the publication's declared key the
-  ||| contract's binding is; or a derived relation, read by its publisher's planned publication read, whose advice the
-  ||| reader re-roots) and the import's own key positions. `fuel` bounds the publishers planned in turn (a bundle's
-  ||| installations, each at most once along a chain).
-  importViewsOf : (fuel : Nat) -> (cs : CheckedSchema) -> BundleImports -> Outcome ImportViews
-  importViewsOf fuel cs b =
-    let root = schemaRoot (envOf cs) in
-    mapOutcome (MkImportViews (userNameText root) . mapFromList) (traverseO one (filter (\k => contractConsumer k == root) b.contracts))
-    where
-      -- the import's columns, by name, as positions in its heading
-      importColumns : ImportContract -> Lookup (List (String, Bits32))
-      importColumns k = case relationNamed cs (contractRelation k) of
-        Found r => Found (map (\c => (userNameText (columnName cs c), cast (columnPos c))) (neToList (columns cs r)))
-        Missing => Missing
-      -- a derived publication's planned read, planned in its publisher's own catalogue, its advice re-rootable: one
-      -- naming a subplan of its own is refused
-      -- beside it, the read at each prefix of the relation's declared key (`declared`, its columns' names), the prefix
-      -- as positions in the import's heading
-      derivedPlan : ImportContract -> CheckedInstallation -> List String -> Outcome ImportPlan
-      derivedPlan k pi declared = case fuel of
-        Z => ice (Missed (LookupMember MInstallation WholeInstallation))
-        S f => planWith f pi b (\_, _, _, _, pc, _ =>
-          let pub = contractPublication k in
-          let prefixes = sortBy (comparing bound) (filter (\a => a.publication == pub) (plannedPublicationKeyAdvice pc)) in
-          case (findFirst (\d => (derivedReadPublication d).publication == pub) (plannedPublicationReads pc), importColumns k) of
-            (Found d, Found cols) =>
-              let whole = (derivedReadAdvice d).items in
-              if any namesSubplan (whole ++ concatMap (\a => a.advice.items) prefixes) then notYet [] DerivedImportWithSubplans
-              else mapOutcome (SeeksDerived whole)
-                     (traverseO (\a => case traverse (\n => lookup n cols) (take a.bound declared) of
-                                         Just ps => Done (MkDerivedSeek ps a.advice.items)
-                                         Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k)))))
-                                prefixes)
-            _ => ice (Missed (LookupDecl (MkDeclPath DeclPublication pub))))
-      -- how the publisher holds the publication's rows
-      planOf : ImportContract -> Outcome ImportPlan
-      planOf k =
-        let bound = map (\a => attrNameText a.columnName) (neToList (contractBinding k)) in
-        case findFirst (\m => fst m == contractPublisher k) b.members of
-          Missing => ice (Missed (LookupMember MInstallation WholeInstallation))
-          Found (_, pi) =>
-            let ps = installationSchema pi in
-            case findFirst (\p => declName (envOf ps) p == contractPublication k) (declarations (envOf ps) KPublication) of
-              Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractPublication k))))
-              Found p =>
-                let rel = publicationRelation ps p
-                    named = \key => map (\c => userNameText (columnName ps c)) (neToList key) in
-                case definition ps rel of
-                  DerivedBody _ =>
-                    derivedPlan k pi (map (\c => userNameText (columnName ps c)) (neToList (primaryKey ps rel)))
-                  _ => case findFirst (\key => andB (all (\n => elem n bound) (named key)) (length (named key) == length bound)) (neToList (publicationKeys ps p)) of
+||| Each import of the consumer `cs`, from the contracts whose consumer it is: each offered principal's barrier view, how
+||| its publisher holds its rows (a table, sought by the publisher's index of the publication's declared key the
+||| contract's binding is; or a derived relation, read by its publisher's planned publication read, whose advice the
+||| reader re-roots, as its publisher's own lowering planned it: PublisherPlans) and the import's own key positions.
+importViewsOf : (cs : CheckedSchema) -> BundleImports -> Outcome ImportViews
+importViewsOf cs b =
+  let root = schemaRoot (envOf cs) in
+  mapOutcome (MkImportViews (userNameText root) . mapFromList) (traverseO one (filter (\k => contractConsumer k == root) b.contracts))
+  where
+    -- the import's columns, by name, as positions in its heading
+    importColumns : ImportContract -> Lookup (List (String, Bits32))
+    importColumns k = case relationNamed cs (contractRelation k) of
+      Found r => Found (map (\c => (userNameText (columnName cs c), cast (columnPos c))) (neToList (columns cs r)))
+      Missing => Missing
+    -- a derived publication's planned read, as its publisher's own lowering planned it (PublisherPlans), its advice
+    -- re-rootable: one naming a subplan of its own is refused
+    -- beside it, the read at each prefix of the relation's declared key (`declared`, its columns' names), the prefix
+    -- as positions in the import's heading
+    derivedPlan : ImportContract -> PublisherPlans -> List String -> Outcome ImportPlan
+    derivedPlan k plans declared =
+        let pub = contractPublication k in
+        let prefixes = sortBy (comparing bound) (filter (\a => a.publication == pub) plans.prefixes) in
+        case (findFirst (\(p, _) => p == pub) plans.reads, importColumns k) of
+          (Found (_, advice), Found cols) =>
+            let whole = advice.items in
+            if any namesSubplan (whole ++ concatMap (\a => a.advice.items) prefixes) then notYet [] DerivedImportWithSubplans
+            else mapOutcome (SeeksDerived whole)
+                   (traverseO (\a => case traverse (\n => lookup n cols) (take a.bound declared) of
+                                       Just ps => Done (MkDerivedSeek ps a.advice.items)
+                                       Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k)))))
+                              prefixes)
+          _ => ice (Missed (LookupDecl (MkDeclPath DeclPublication pub)))
+    -- how the publisher holds the publication's rows
+    planOf : ImportContract -> Outcome ImportPlan
+    planOf k =
+      let bound = map (\a => attrNameText a.columnName) (neToList (contractBinding k)) in
+      case findFirst (\m => fst m == contractPublisher k) b.members of
+        Missing => ice (Missed (LookupMember MInstallation WholeInstallation))
+        Found (_, pub) =>
+          let ps = installationSchema pub.installation in
+          case findFirst (\p => declName (envOf ps) p == contractPublication k) (declarations (envOf ps) KPublication) of
+            Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractPublication k))))
+            Found p =>
+              let rel = publicationRelation ps p
+                  named = \key => map (\c => userNameText (columnName ps c)) (neToList key) in
+              case definition ps rel of
+                DerivedBody _ =>
+                  derivedPlan k pub.plans (map (\c => userNameText (columnName ps c)) (neToList (primaryKey ps rel)))
+                _ => case findFirst (\key => andB (all (\n => elem n bound) (named key)) (length (named key) == length bound)) (neToList (publicationKeys ps p)) of
+                  Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
+                  Found key => case findFirst (\ix => ix.indexRel == rel && map columnPos (neToList ix.indexCols) == map columnPos (neToList key)) (keyIndexesOf ps) of
+                    Found ix => case (importColumns k, named key) of
+                      (Found cols, names) => case traverse (\n => lookup n cols) names of
+                        Just ps' => mapOutcome (\q => SeeksKey q ps') (indexName ps ix)
+                        Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
+                      (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
                     Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
-                    Found key => case findFirst (\ix => ix.indexRel == rel && map columnPos (neToList ix.indexCols) == map columnPos (neToList key)) (keyIndexesOf ps) of
-                      Found ix => case (importColumns k, named key) of
-                        (Found cols, names) => case traverse (\n => lookup n cols) names of
-                          Just ps' => mapOutcome (\q => SeeksKey q ps') (indexName ps ix)
-                          Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
-                        (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
-                      Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
-      one : ImportContract -> Outcome (QualName, ImportBarriers)
-      one k = let vs = barrierViews k in
-          mapOutcome (\plan => (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
-                    (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)) plan)) (planOf k)
+    one : ImportContract -> Outcome (QualName, ImportBarriers)
+    one k = let vs = barrierViews k in
+        mapOutcome (\plan => (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
+                  (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)) plan)) (planOf k)
 
-  ||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
-  ||| storage, access proofs, spelling and planned catalogue, handed to `k`.
-  planWith : (fuel : Nat) -> (i : CheckedInstallation) -> BundleImports
-          -> ((plans : ConstraintPlans) -> (sp : StoragePlan) -> (proofs : AccessProofs (SetRoster (installationLogical i)))
-              -> (spelling : Spelling (SetRoster (installationLogical i)))
-              -> (pc : PlannedCatalogue {r = SetRoster (installationLogical i)} (schemaOf (installationLogical i)) proofs)
-              -> List (LoadSeeks (schemaOf (installationLogical i)) (catalogueIndexes pc)) -> Outcome a)
-          -> Outcome a
-  planWith fuel i imports k =
-    andThen (importViewsOf fuel (schemaOf (installationLogical i)) imports) (\iv =>
-    andThen (entailConstraints (schemaOf (installationLogical i)) (installationLogical i)) (\plans =>
-    let sp = storagePlanOf (installationLogical i) in
-    andThen (proveAccess plans sp (installationLogical i)) (\proofs =>
-    andThen (spellingOf (schemaOf (installationLogical i)) (installationCodebook i)) (\spelling =>
-    -- a load's law probes are demands of the index plan: its laws are built first
-    andThen (loadPlansOf (installationLogical i) (installationCodebook i) spelling) (\loads =>
-    andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
-    k plans sp proofs spelling pc (loadSeeksOf loads seeks)))))))
+||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
+||| storage, access proofs, spelling and planned catalogue, handed to `k`.
+planWith : (i : CheckedInstallation) -> BundleImports
+        -> ((plans : ConstraintPlans) -> (sp : StoragePlan) -> (proofs : AccessProofs (SetRoster (installationLogical i)))
+            -> (spelling : Spelling (SetRoster (installationLogical i)))
+            -> (pc : PlannedCatalogue {r = SetRoster (installationLogical i)} (schemaOf (installationLogical i)) proofs)
+            -> List (LoadSeeks (schemaOf (installationLogical i)) (catalogueIndexes pc)) -> Outcome a)
+        -> Outcome a
+planWith i imports k =
+  andThen (importViewsOf (schemaOf (installationLogical i)) imports) (\iv =>
+  andThen (entailConstraints (schemaOf (installationLogical i)) (installationLogical i)) (\plans =>
+  let sp = storagePlanOf (installationLogical i) in
+  andThen (proveAccess plans sp (installationLogical i)) (\proofs =>
+  andThen (spellingOf (schemaOf (installationLogical i)) (installationCodebook i)) (\spelling =>
+  -- a load's law probes are demands of the index plan: its laws are built first
+  andThen (loadPlansOf (installationLogical i) (installationCodebook i) spelling) (\loads =>
+  andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
+  k plans sp proofs spelling pc (loadSeeksOf loads seeks)))))))
+
 ||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
 ||| then its programs, objects and logins. The codebook is read once, before anything is spelled, so the plan's
@@ -2016,14 +2044,14 @@ export
 lower : InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
 lower installer advice i imports =
   let cb = installationCodebook i in
-  planWith (S (length imports.members)) i imports (\plans, sp, proofs, spelling, pc, loads =>
+  planWith i imports (\plans, sp, proofs, spelling, pc, loads =>
   -- the installation's schema objects, once: its tables and domains, which a load's stages read, and its DDL
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
   andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
   andThen (objectsOf (installationLogical i) (proofViews proofs) (proofPrivileges proofs) schema spelling.catalogue installer advice (releasedReadsOf pc) ps) (\os =>
   andThen (loginSpecsOf (schemaOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) os.schema.domains ps.programs) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
-  mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived)
+  mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived (publisherPlansOf pc))
     (loginEndpointsOf (installationLogical i) proofs ps.programs logins)))))))
 
 ||| The DDL of an installation, one statement per object, in its order.

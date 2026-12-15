@@ -95,6 +95,21 @@ export const editor = g.principal("editor", Pdb, [], [], [], [], [], [], [], [])
 export const editor_app = g.loginRole("editor_app", Pdb, [editor], 4, 10_000)
 `
 
+/**
+ * A query of Pdb's that no principal serves, refused in Pdb (GZ0090). Cdb imports Pdb's derived publications, whose
+ * plans Pdb's own lowering makes: Pdb's refusal stands at Pdb's node alone (it once stood in Cdb's answer too, at a
+ * path of Pdb's description, an internal error: QTI-service's paired generate, putAdvanced).
+ */
+const orphan = `
+export const orphan = g
+	.query("orphan", Pdb)
+	.scans(Book)
+	.rule((r) => {
+		const { b } = r.vars({ b: Book })
+		return r.atom(Book, { id: b.id, author: b.author }).project({ id: b.id })
+	})
+`
+
 /** Pdb's grants of both publications to Cdb's reader, in a module importing both sides. */
 const grants = `import * as g from "@bjornpagen/grizzle/schema"
 import { reader } from "./consumer.schema.ts"
@@ -362,6 +377,23 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				Arr.some(refused.lines, (l) => Str.includes("GZ1102")(l) && Str.includes("stranger")(l)),
 				`it is refused GZ1102, naming it: ${Arr.join(refused.lines, "; ")}`
 			)
+
+			yield* fs.writeFileString(`${dir}/consumer.schema.ts`, consumer(false))
+			yield* fs.writeFileString(`${dir}/publisher.schema.ts`, publisher + orphan)
+			const orphaned = yield* run(["generate", "grizzle.config.ts"])
+			assert.equal(
+				orphaned.status,
+				1,
+				`a publisher's refused query refuses the request: ${Arr.join(orphaned.lines, "; ")}`
+			)
+			assert.ok(
+				orphaned.lines.length > 0 &&
+					Arr.every(
+						orphaned.lines,
+						(l) => Str.startsWith("publisher.schema.ts:")(l) && Str.includes("GZ0090")(l)
+					),
+				`it is refused at Pdb's query alone, never in Cdb's answer: ${Arr.join(orphaned.lines, "; ")}`
+			)
 		})
 	)
 
@@ -390,7 +422,7 @@ export const aDerivedPublicationIsReadThroughItsBarrierView = property.exhaust(
 			kind: "specification",
 			name: "Ddl.Published's DerivedSource and Plan.Project's import advice"
 		},
-		box: "a publisher of a derived relation and its consumer written by the TypeScript API, generated, drafted and migrated on a fresh database",
+		box: "a publisher of a derived relation and its consumer written by the TypeScript API, generated, drafted and migrated on a fresh database; then a query of the publisher no principal serves, refused at the publisher alone",
 		kept: [],
 		kills: [
 			{
