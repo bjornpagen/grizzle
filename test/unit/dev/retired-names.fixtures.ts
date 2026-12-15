@@ -508,20 +508,11 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "CONTRIBUTING.md", phrase: "step", why: stepWord },
 	{ file: "CONTRIBUTING.md", phrase: "tree", why: bTree },
 	{ file: "CONTRIBUTING.md", phrase: "unit", why: unitWord },
+	{ file: ".oxfmtrc.json", phrase: "unit", why: unitWord },
 	{ file: ".fallowrc.json", phrase: "records", why: recordsWord },
 	{ file: ".fallowrc.json", phrase: "tree", why: gitTree },
 	{ file: "compiler/README.md", phrase: "tree", why: gitTree },
 	{ file: "compiler/core/src/Grizzle/PgAxiom.idr", phrase: "row level security", why: rowSecurity },
-	{
-		file: "compiler/ddl/src/Grizzle/Ddl/Print.idr",
-		phrase: "row level security",
-		why: rowSecurity
-	},
-	{
-		file: "compiler/ddl/src/Grizzle/Ddl/Drop.idr",
-		phrase: "row level security",
-		why: rowSecurity
-	},
 	{
 		file: "compiler/lower/test/golden/lock-pair/shelves.ddl.sql",
 		phrase: "row level security",
@@ -613,18 +604,7 @@ const allowances: ReadonlyArray<Allowance> = [
 		why: rowSecurity
 	},
 	{ file: "test/fixtures/apply/a/snapshot.json", phrase: "row level security", why: rowSecurity },
-	{ file: "test/fixtures/apply/a/sql/194.sql", phrase: "row level security", why: rowSecurity },
-	{ file: "test/fixtures/apply/a/sql/195.sql", phrase: "row level security", why: rowSecurity },
-	{ file: "test/fixtures/apply/a/sql/196.sql", phrase: "row level security", why: rowSecurity },
-	{ file: "test/fixtures/apply/a/sql/197.sql", phrase: "row level security", why: rowSecurity },
-	{ file: "test/fixtures/apply/a/sql/198.sql", phrase: "row level security", why: rowSecurity },
-	{ file: "test/fixtures/apply/a/sql/199.sql", phrase: "row level security", why: rowSecurity },
 	{ file: "test/fixtures/apply/b/snapshot.json", phrase: "row level security", why: rowSecurity },
-	{
-		file: "compiler/ir/src/Grizzle/Sql/Print.idr",
-		phrase: "isolation level",
-		why: "PostgreSQL's BEGIN ISOLATION LEVEL clause, which the printer writes, never a schema layer"
-	},
 	{ file: "oxlint.config.ts", phrase: "door", why: toolchainDoor },
 	{ file: "oxlint.config.ts", phrase: "place", why: placeWord },
 	{ file: "oxlint.config.ts", phrase: "scope", why: scopeWord },

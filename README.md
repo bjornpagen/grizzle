@@ -16,7 +16,7 @@ predecessor. A migration refuses a change that would strand a leased login. The 
 a time and checks the database's accepted contracts and their login fingerprints before advancing.
 
 This layout requires the snapshot for every folder. Preserve older histories and their backups. A single head
-snapshot cannot recover the contracts of earlier generations. For a v1 installation, draft a separate crossing with
+snapshot cannot recover the contracts of earlier generations. For a v1 installation, draft a separate format migration with
 `grizzle migrate cross grizzle.config.ts <root> --from <v1 migrations directory>`. Review the generated SQL and
 verify it on a populated copy before applying the folder. An ordinary draft cannot reconstruct earlier snapshots.
 
