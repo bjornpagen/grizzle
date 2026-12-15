@@ -168,7 +168,7 @@ author s = case userName s of
 
 ||| The installation's spelling of a named type (a refinement, enumeration, sum or set's element) in its layer.
 sqlNamesOf : RootName -> Codebook -> SqlNames
-sqlNamesOf r cb = MkSqlNames r named (enumCodeOf cb)
+sqlNamesOf r cb = MkSqlNames r named (enumCodeOf cb) InStatement
   where
     named : QualName -> QualIdent
     named q = case (author q.schema.schemaText, author q.name) of

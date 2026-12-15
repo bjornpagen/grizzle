@@ -141,6 +141,12 @@ record SqlRender (0 r : Roster) (ar : Nat) where
   catalogue : (CatalogRender r)
   statement : StatementSpelling r ar
 
+||| A catalogue's spelling for a definition (a generated column, a CHECK, a domain's predicate): its expressions call
+||| the installed IMMUTABLE helpers where a statement calls the STABLE builtins they wrap (Scalar.Sql's ExprSite).
+export
+definitional : CatalogRender r -> CatalogRender r
+definitional cat = { sqlNames $= { site := InDefinition } } cat
+
 renderColumn : {0 r : Roster} -> {0 ar : Nat} -> SqlRender r ar -> Nat -> Nat -> Outcome (SqlExpr ar NotNull)
 renderColumn r = stmtColumn (statement r)
 

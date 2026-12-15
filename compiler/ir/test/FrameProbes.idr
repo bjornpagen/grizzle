@@ -38,7 +38,7 @@ kindName = case userName "Kind" of
 
 ||| Every named type is the one enumeration's domain over its codes, `frames.Kind`.
 names : SqlNames
-names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing)
+names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing) InStatement
 
 kind : QualName
 kind = MkQualName (MkSchemaName "frames") "Kind"

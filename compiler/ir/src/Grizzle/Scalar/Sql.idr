@@ -22,10 +22,17 @@ import Grizzle.Desc.Ast
 -- meaning, the function calls an installed helper in the internals schema (Ddl creates them; C.UTF-8 and the
 -- fixed regconfig keep every one IMMUTABLE).
 
+||| Where an expression is printed: in a statement, planned under its own advice, where a STABLE builtin runs inside
+||| the statement's plan; or in a definition (a generated column, a CHECK, a domain's predicate), which PostgreSQL
+||| requires IMMUTABLE, so a STABLE builtin is reached through its installed IMMUTABLE helper there alone (a helper call
+||| PostgreSQL does not inline runs as a query of its own, planned under the calling statement's advice).
+public export
+data ExprSite = InStatement | InDefinition
+
 ||| How the printer names what the schema declares: the installation's root (whose internals schema holds the
 ||| helpers, Name's closed `Helper`: total SQL functions of NOT NULL arguments for what PostgreSQL has no expression
 ||| of), and the installation's types (refinement, sum, enumerated and set types) by their semantic names, which the
-||| pipeline spells from its checked catalogue.
+||| pipeline spells from its checked catalogue; and where its expressions are printed.
 public export
 record SqlNames where
   constructor MkSqlNames
@@ -34,6 +41,7 @@ record SqlNames where
   ||| A handle's live code in its enumerated type (Grizzle.Check.Codebook, gaps left by retired codes kept), the
   ||| value a literal of the enumeration is printed as; a handle no live code holds is missing.
   enumCode : QualName -> String -> Lookup Nat
+  site : ExprSite
 
 ||| A range base's built-in range type, the one SQL type of a range: every statement's and its column's DDL.
 export
@@ -114,10 +122,24 @@ export
 helperName : SqlNames -> Helper -> QualIdent
 helperName ns h = spellIn (InternalsSchema (root ns)) (Fixed (FixedHelper h))
 
+||| A helper's call on its arguments: in a statement, the STABLE builtin a helper only wraps for immutability (UTF-8's
+||| conversions, convert_to and convert_from), so no helper query runs per row under the statement's advice; in a
+||| definition, or for any other helper, the installed helper by its name.
+export
+helperCall : {0 ar : Nat} -> SqlNames -> Helper -> List (SqlExpr ar NotNull) -> SqlExpr ar NotNull
+helperCall ns h xs = case (ns.site, builtinOf h xs) of
+    (InStatement, Found e) => e
+    _ => EFnCall (Installed (Named (helperName ns h))) xs
+  where
+    builtinOf : Helper -> List (SqlExpr ar NotNull) -> Lookup (SqlExpr ar NotNull)
+    builtinOf HelperUtf8Bytes [x] = Found (EFnCall (Catalog FnConvertTo) [x, ELit (LitText (MkPgText "UTF8" Refl))])
+    builtinOf HelperUtf8Text [x] = Found (EFnCall (Catalog FnConvertFrom) [x, ELit (LitText (MkPgText "UTF8" Refl))])
+    builtinOf _ _ = Missing
+
 -- A call of an installed helper on rendered arguments: the one site a helper call is made at.
 helpOver : {0 r : Roster} -> {0 ar : Nat} -> Helper -> List (Rendered r ar) -> Rendered r ar
 helpOver h as = MkRendered (h :: concatMap (.helpers) as)
-  (\sp, ns => mapOutcome (EFnCall (Installed (Named (helperName ns h)))) (gatherAll (\a => a.render sp ns) as))
+  (\sp, ns => mapOutcome (helperCall ns h) (gatherAll (\a => a.render sp ns) as))
 
 -- A call of an installed helper on plain arguments.
 help : {0 r : Roster} -> {0 ar : Nat} -> Helper -> List (SqlExpr ar NotNull) -> Rendered r ar
@@ -153,7 +175,7 @@ frameOf (t, x) = framed (sendForm t x)
     mutual
       bytesOf : SendBytes r ar -> Framed r ar
       bytesOf (Plain b) = plain b
-      bytesOf (Utf8Of e) = MkFramed [HelperUtf8Bytes] (\_, ns => EFnCall (Installed (Named (helperName ns HelperUtf8Bytes))) [e])
+      bytesOf (Utf8Of e) = MkFramed [HelperUtf8Bytes] (\_, ns => helperCall ns HelperUtf8Bytes [e])
       bytesOf (SumOf tag arms) = armsOf (plain tag) arms
 
       framed : SendBytes r ar -> Framed r ar
@@ -398,7 +420,7 @@ sumDigestSql img x = MkRendered helpersOf (\sp, ns => mapOutcome (\c => cat FnSh
     bytes b = ELit (LitBytes b)
 
     utf8 : SqlNames -> SqlExpr ar NotNull -> SqlExpr ar NotNull
-    utf8 ns e = EFnCall (Installed (Named (helperName ns HelperUtf8Bytes))) [e]
+    utf8 ns e = helperCall ns HelperUtf8Bytes [e]
 
     textImage : SqlNames -> SqlExpr ar NotNull -> SqlExpr ar NotNull
     textImage ns e = cat FnSha256 [utf8 ns e]
@@ -492,7 +514,7 @@ hmacSql kIn mIn k m = MkRendered helpersOf (\_, ns => Done (hmac (bytesOf ns kIn
       _ => []
 
     bytesOf : SqlNames -> HmacInput -> SqlExpr ar NotNull -> SqlExpr ar NotNull
-    bytesOf ns HmacText e = EFnCall (Installed (Named (helperName ns HelperUtf8Bytes))) [e]
+    bytesOf ns HmacText e = helperCall ns HelperUtf8Bytes [e]
     bytesOf _ _ e = e
 
     block : Nat

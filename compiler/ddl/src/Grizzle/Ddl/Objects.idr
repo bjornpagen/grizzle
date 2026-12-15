@@ -278,7 +278,7 @@ predicateChecks : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) ->
 predicateChecks s render d = case refinementCheck s d of
   ValuesUnchecked => Done []
   ValuesChecked tc _ => mapOutcome (\e => [("predicate", PredCheck e)])
-                            (tupleCheckSqlOver render (valueHeading (refinementBaseTy s d)) (\_ => Done EDomainValue) tc)
+                            (tupleCheckSqlOver (definitional render) (valueHeading (refinementBaseTy s d)) (\_ => Done EDomainValue) tc)
 
 -- A refinement's checks: its base's, then its predicate's.
 refinementResolved : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> Decl (envOf s) KRefinement -> Outcome Resolved
@@ -444,7 +444,7 @@ sumObjects s cb render c =
                        IsUserName u => [(render.catAttribute (Authored u), fieldAt own i)]
                        NotUserName _ _ => []) (numbered (neToList own.fields)) in
         if length byName == length (neToList own.fields)
-          then mapOutcome (\e => [e]) (tupleCheckSqlOver render h (\ident => case findFirst (\(i, _) => i == ident) byName of
+          then mapOutcome (\e => [e]) (tupleCheckSqlOver (definitional render) h (\ident => case findFirst (\(i, _) => i == ident) byName of
                  Found (_, e) => Done e
                  Missing => ice (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclSum c.sum))))) tc)
           else ice (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclSum c.sum))))
