@@ -26,7 +26,7 @@ import * as Pg from "pg"
 
 /** The watch test the Idris gate builds, run from the checkout under test. */
 const watchTest = new URL(
-	"../../../compiler/test/build/tools/grizzle-watch-test",
+	"../../../compiler/test/build/tools/ir/grizzle-watch-test",
 	import.meta.url
 ).pathname
 const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname

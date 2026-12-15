@@ -74,7 +74,7 @@ interface Axiom {
 
 /** The printer the Idris gate builds, run from the checkout under test. */
 const printer = new URL(
-	"../../../compiler/test/build/tools/grizzle-core-axioms",
+	"../../../compiler/test/build/tools/core/grizzle-core-axioms",
 	import.meta.url
 ).pathname
 
