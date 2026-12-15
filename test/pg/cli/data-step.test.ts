@@ -13,7 +13,7 @@
  * 4. a row the program's own encoder refuses is refused at draft (GZ0933), never at migrate;
  * 5. a step naming a program its principal does not call is refused (GZ1019), and one whose arguments are not the
  *    program's in number (GZ1020);
- * 6. a program updating a closed relation is no program at all: the schema's check refuses it as it refuses a served
+ * 6. a program updating an insert-only relation is no program at all: the schema's check refuses it as it refuses a served
  *    write (GZ0204), so no step can name one.
  *
  * Oracle: the specification, Migrate.Draft's data steps and the engine protocol's DataStep.
@@ -240,7 +240,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			assert.deepEqual(yield* folders(), written, "no refused step writes a folder")
 
-			// 6: an update of a closed relation is no program
+			// 6: an update of an insert-only relation is no program
 			const schema = yield* fs.readFileString(`${dir}/steps.schema.ts`)
 			yield* fs.writeFileString(
 				`${dir}/steps.schema.ts`,
@@ -250,7 +250,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				["generate", "grizzle.config.ts"],
 				1,
 				"GZ0204",
-				"an update of a closed relation"
+				"an update of an insert-only relation"
 			)
 		})
 	)
