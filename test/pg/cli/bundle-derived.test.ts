@@ -273,6 +273,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 					Arr.some(shelf, (l) => Str.includes("Index Cond")(l)),
 				`the keyed read seeks Book's key index: ${Arr.join(shelf, "\n")}`
 			)
+			assert.ok(
+				!Arr.some(shelf, (l) => Str.includes("Seq Scan")(l)),
+				`the keyed read scans no table: ${Arr.join(shelf, "\n")}`
+			)
 			assert.ok(shelves.length > 0, "the whole read is planned")
 
 			yield* fs.writeFileString(`${dir}/consumer.schema.ts`, consumer(true))
