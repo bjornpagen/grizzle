@@ -67,8 +67,30 @@ sequenceOf s r fld = rootOf s r `andThen` \x => case findFirst (\(n, _) => n == 
   Found (_, rel) => Done rel
   Missing => Refused (MkNonEmpty (MkRefusal (InDescription s.at) (RequestSequenceOfNoField s.holder r fld)) [])
 
+||| What a walk of a description's terms does: at each source (after its own terms are walked), at each leaf term, and at
+||| each change's target; every other node is rebuilt as it stands.
+public export
+record Walk where
+  constructor MkWalk
+  source : SourceDesc -> Outcome SourceDesc
+  leaf   : ExprDesc -> Outcome ExprDesc
+  target : ChangeTarget -> Outcome ChangeTarget
+
+||| The walk resolving a site's requests: a request source or target to its relation, every other node as it stands.
+requestWalk : Site -> Walk
+requestWalk s = MkWalk source Done target
+  where
+    source : SourceDesc -> Outcome SourceDesc
+    source (SourceRequest r) = mapOutcome SourceRelation (requestOf s r)
+    source (SourceRequestSequence r fld) = mapOutcome SourceRelation (sequenceOf s r fld)
+    source src = Done src
+    target : ChangeTarget -> Outcome ChangeTarget
+    target (TargetRequest r) = mapOutcome TargetRelation (requestOf s r)
+    target (TargetRequestSequence r fld) = mapOutcome TargetRelation (sequenceOf s r fld)
+    target t = Done t
+
 mutual
-  rq_expr : Site -> ExprDesc -> Outcome ExprDesc
+  rq_expr : Walk -> ExprDesc -> Outcome ExprDesc
   rq_expr s (ExprCompute fn args) = mapOutcome (ExprCompute fn) (rq_exprs s args)
   rq_expr s (ExprCompare op x y) = lift2 (ExprCompare op) (rq_expr s x) (rq_expr s y)
   rq_expr s (ExprAnd (MkNonEmpty x xs)) = lift2 (\a, as => ExprAnd (MkNonEmpty a as)) (rq_expr s x) (rq_exprs s xs)
@@ -88,67 +110,64 @@ mutual
   rq_expr s (ExprSumMake st t args) = mapOutcome (ExprSumMake st t) (rq_arguments s args)
   rq_expr s (ExprCases x (MkNonEmpty (MkCaseArm t v) as)) =
     lift3 (\y, w, ws => ExprCases y (MkNonEmpty (MkCaseArm t w) ws)) (rq_expr s x) (rq_expr s v) (rq_caseArms s as)
-  -- every other node is a leaf: it reads no source
-  rq_expr _ e = Done e
+  -- every other node is a leaf: the walk's own answer
+  rq_expr s e = s.leaf e
 
-  rq_exprs : Site -> List ExprDesc -> Outcome (List ExprDesc)
+  rq_exprs : Walk -> List ExprDesc -> Outcome (List ExprDesc)
   rq_exprs _ [] = Done []
   rq_exprs s (x :: xs) = lift2 (::) (rq_expr s x) (rq_exprs s xs)
 
-  rq_caseArms : Site -> List CaseArmDesc -> Outcome (List CaseArmDesc)
+  rq_caseArms : Walk -> List CaseArmDesc -> Outcome (List CaseArmDesc)
   rq_caseArms _ [] = Done []
   rq_caseArms s (MkCaseArm t v :: rest) = lift2 (\w, ws => MkCaseArm t w :: ws) (rq_expr s v) (rq_caseArms s rest)
 
-  rq_arguments : Site -> List ArgumentDesc -> Outcome (List ArgumentDesc)
+  rq_arguments : Walk -> List ArgumentDesc -> Outcome (List ArgumentDesc)
   rq_arguments _ [] = Done []
   rq_arguments s (MkArgument n v :: rest) = lift2 (\w, ws => MkArgument n w :: ws) (rq_expr s v) (rq_arguments s rest)
 
-  rq_bindings : Site -> List BindingDesc -> Outcome (List BindingDesc)
+  rq_bindings : Walk -> List BindingDesc -> Outcome (List BindingDesc)
   rq_bindings _ [] = Done []
   rq_bindings s (MkBinding a v :: rest) = lift2 (\w, ws => MkBinding a w :: ws) (rq_expr s v) (rq_bindings s rest)
 
-  rq_rowsArguments : Site -> List RowsArgumentDesc -> Outcome (List RowsArgumentDesc)
+  rq_rowsArguments : Walk -> List RowsArgumentDesc -> Outcome (List RowsArgumentDesc)
   rq_rowsArguments _ [] = Done []
   rq_rowsArguments s (MkRowsArgument n v :: rest) = lift2 (\w, ws => MkRowsArgument n w :: ws) (rq_relation s v) (rq_rowsArguments s rest)
 
-  rq_source : Site -> SourceDesc -> Outcome SourceDesc
-  rq_source s (SourceRequest r) = mapOutcome SourceRelation (requestOf s r)
-  rq_source s (SourceRequestSequence r fld) = mapOutcome SourceRelation (sequenceOf s r fld)
-  rq_source s (SourceQuery n bs rs) = lift2 (SourceQuery n) (rq_arguments s bs) (rq_rowsArguments s rs)
-  rq_source s (SourceCall f args) = mapOutcome (SourceCall f) (rq_arguments s args)
-  rq_source s (SourceSumArm c t) = mapOutcome (\c' => SourceSumArm c' t) (rq_expr s c)
-  -- a relation, a relation parameter, a let, a builtin's call, a relation's added rows and the rule's own relation name
-  -- no root
-  rq_source _ src = Done src
+  rq_source : Walk -> SourceDesc -> Outcome SourceDesc
+  rq_source s (SourceQuery n bs rs) = lift2 (SourceQuery n) (rq_arguments s bs) (rq_rowsArguments s rs) `andThen` s.source
+  rq_source s (SourceCall f args) = mapOutcome (SourceCall f) (rq_arguments s args) `andThen` s.source
+  rq_source s (SourceSumArm c t) = mapOutcome (\c' => SourceSumArm c' t) (rq_expr s c) `andThen` s.source
+  -- every other source holds no term: the walk's own answer alone
+  rq_source s src = s.source src
 
-  rq_atoms : Site -> List AtomDesc -> Outcome (List AtomDesc)
+  rq_atoms : Walk -> List AtomDesc -> Outcome (List AtomDesc)
   rq_atoms _ [] = Done []
   rq_atoms s (MkAtom src bs :: rest) = lift3 (\x, y, z => MkAtom x y :: z) (rq_source s src) (rq_bindings s bs) (rq_atoms s rest)
 
-  rq_heads : Site -> List ProjectedDesc -> Outcome (List ProjectedDesc)
+  rq_heads : Walk -> List ProjectedDesc -> Outcome (List ProjectedDesc)
   rq_heads _ [] = Done []
   rq_heads s (MkProjected n h :: rest) = lift2 (\x, xs => MkProjected n x :: xs) (rq_head s h) (rq_heads s rest)
 
-  rq_head : Site -> HeadDesc -> Outcome HeadDesc
+  rq_head : Walk -> HeadDesc -> Outcome HeadDesc
   rq_head s (HeadTerm v) = mapOutcome HeadTerm (rq_expr s v)
   rq_head s (HeadAggregate fn v) = mapOutcome (HeadAggregate fn) (rq_expr s v)
   rq_head _ HeadCount = Done HeadCount
 
-  rq_rule : Site -> RuleDesc -> Outcome RuleDesc
+  rq_rule : Walk -> RuleDesc -> Outcome RuleDesc
   rq_rule s (MkRule as sel (MkNonEmpty p ps)) =
     lift3 (\x, y, (z, zs) => MkRule x y (MkNonEmpty z zs)) (rq_atoms s as) (rq_exprs s sel) (lift2 (,) (head' p) (rq_heads s ps))
     where
       head' : ProjectedDesc -> Outcome ProjectedDesc
       head' (MkProjected n h) = mapOutcome (MkProjected n) (rq_head s h)
 
-  rq_rules : Site -> NonEmpty RuleDesc -> Outcome (NonEmpty RuleDesc)
+  rq_rules : Walk -> NonEmpty RuleDesc -> Outcome (NonEmpty RuleDesc)
   rq_rules s (MkNonEmpty r rs) = lift2 MkNonEmpty (rq_rule s r) (rq_rulesList s rs)
 
-  rq_rulesList : Site -> List RuleDesc -> Outcome (List RuleDesc)
+  rq_rulesList : Walk -> List RuleDesc -> Outcome (List RuleDesc)
   rq_rulesList _ [] = Done []
   rq_rulesList s (r :: rs) = lift2 (::) (rq_rule s r) (rq_rulesList s rs)
 
-  rq_relation : Site -> RelationExprDesc -> Outcome RelationExprDesc
+  rq_relation : Walk -> RelationExprDesc -> Outcome RelationExprDesc
   rq_relation s (RelRules rs) = mapOutcome RelRules (rq_rules s rs)
   rq_relation s (RelRecursive h b i) = lift2 (RelRecursive h) (rq_rules s b) (rq_rules s i)
   rq_relation s (RelNest x n c y) = lift2 (\a, b => RelNest a n c b) (rq_relation s x) (rq_relation s y)
@@ -159,41 +178,40 @@ mutual
   rq_relation _ v@(RelValues _ _ _) = Done v
 
 ||| A change's target, resolved: a relation as written, a request or request sequence to its relation.
-rq_target : Site -> ChangeTarget -> Outcome ChangeTarget
-rq_target _ t@(TargetRelation _) = Done t
-rq_target s (TargetRequest r) = mapOutcome TargetRelation (requestOf s r)
-rq_target s (TargetRequestSequence r fld) = mapOutcome TargetRelation (sequenceOf s r fld)
+rq_target : Walk -> ChangeTarget -> Outcome ChangeTarget
+rq_target s t = s.target t
 
 gatherNE : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
 gatherNE g (MkNonEmpty x xs) = lift2 MkNonEmpty (g x) (gatherAll g xs)
 
-rq_tuples : Site -> TuplesDesc -> Outcome TuplesDesc
+rq_tuples : Walk -> TuplesDesc -> Outcome TuplesDesc
 rq_tuples s (TuplesExpr v) = mapOutcome TuplesExpr (rq_relation s v)
 rq_tuples _ t = Done t
 
-rq_change : Site -> ChangeDesc -> Outcome ChangeDesc
+export
+rq_change : Walk -> ChangeDesc -> Outcome ChangeDesc
 rq_change s (MkChange op t bs) =
   lift2 (MkChange op) (rq_target s t)
     (gatherNE (\(MkBranchDesc tu gs) => lift2 MkBranchDesc (rq_tuples s tu) (rq_exprs s gs)) bs)
 
-rq_stratum : Site -> StratumDesc -> Outcome StratumDesc
+rq_stratum : Walk -> StratumDesc -> Outcome StratumDesc
 rq_stratum s (MkStratumDesc ls cs) =
   lift2 MkStratumDesc (gatherAll (\(MkLetDesc n b) => mapOutcome (MkLetDesc n) (rq_relation s b)) ls) (gatherNE (rq_change s) cs)
 
-rq_program : Site -> UpdateProgramDesc -> Outcome UpdateProgramDesc
+rq_program : Walk -> UpdateProgramDesc -> Outcome UpdateProgramDesc
 rq_program s p =
   lift3 (\st, rb, oc => { strata := st, reads := rb, outcome := oc } p)
     (gatherNE (rq_stratum s) p.strata)
     (gatherAll (\(MkReadBack n b) => mapOutcome (MkReadBack n) (rq_relation s b)) p.reads)
     (gatherAll (\(MkOutcomeArm a b) => mapOutcome (MkOutcomeArm a) (rq_relation s b)) p.outcome)
 
-rq_query : Site -> QueryDesc -> Outcome QueryDesc
+rq_query : Walk -> QueryDesc -> Outcome QueryDesc
 rq_query s q = mapOutcome (\b => { body := b } q) (rq_relation s q.body)
 
-rq_snapshot : Site -> SnapshotDesc -> Outcome SnapshotDesc
+rq_snapshot : Walk -> SnapshotDesc -> Outcome SnapshotDesc
 rq_snapshot s n = mapOutcome (\bs => { bodies := bs } n) (gatherNE (\b => mapOutcome (\x => { body := x } b) (rq_relation s b.body)) n.bodies)
 
-rq_derived : Site -> RelationDesc -> Outcome RelationDesc
+rq_derived : Walk -> RelationDesc -> Outcome RelationDesc
 rq_derived s r = case r.definition of
   DefinitionDerived k h b gs => mapOutcome (\b' => { definition := DefinitionDerived k h b' gs } r) (rq_relation s b)
   _ => Done r
@@ -209,7 +227,7 @@ resolveLayer i roots sch =
     (lift2 (,) (gatherAll (\(j, r) => rq_derived (site "relations" j r.name) r) (indexed sch.relations))
                (gatherAll (\(j, p) => rq_program (site "updatePrograms" j p.name) p) (indexed sch.updatePrograms)))
   where
-    site : String -> Nat -> Name -> Site
-    site sec j n = MkSite roots [AtKey "schemas", AtIndex i, AtKey sec, AtIndex j] n
+    site : String -> Nat -> Name -> Walk
+    site sec j n = requestWalk (MkSite roots [AtKey "schemas", AtIndex i, AtKey sec, AtIndex j] n)
     indexed : List a -> List (Nat, a)
     indexed xs = zip [0 .. length xs] xs

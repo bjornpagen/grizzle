@@ -442,6 +442,24 @@ commitProgram at ns f app inputs end output ix arms =
     -- the layer's request targets are resolved to their relations before any flow lowers (Den.Lower.Requests)
     guardApp _ _ (MkChange _ _ _) = Internal (MkIce InDenLower (Missed (LookupKind DeclFlow)))
 
+    -- a clock binding: its scalar parameter of the program, and the database clock it reads instead (the call's
+    -- transaction time, as an epoch count at the binding's resolution)
+    clockOf : Name -> List ParamDesc -> ClockEntry -> Outcome (Name, ExprDesc)
+    clockOf u ps c = case findFirst (\q => q.name == c.param) ps of
+      Found (MkParam _ (ParamScalar _)) =>
+        Done (c.param, ExprCompute (FnEpoch (case c.resolution of { Millis => ResolutionMillis; Micros => ResolutionMicros })) [ExprTransactionTime])
+      _ => Refused (one (denRefusal at f.stem (ClockOfNoParameter k u c.param)))
+
+    -- the walk reading each clock-bound parameter as its clock, every other node as it stands
+    clockWalk : List (Name, ExprDesc) -> Walk
+    clockWalk clocks = MkWalk Done leaf Done
+      where
+        leaf : ExprDesc -> Outcome ExprDesc
+        leaf e@(ExprParam n) = case findFirst (\(m, _) => m == n) clocks of
+          Found (_, x) => Done x
+          Missing => Done e
+        leaf e = Done e
+
     -- What a kind's done end writes beside den's facts, through the app's update program of the flow's writer in the
     -- same call: that program's parameters, changes, read-backs and expected conflicts, joined to the end's (Commits
     -- only: a failure writes nothing of the app's). A clock-bound parameter, a load, a program the layer does not
@@ -454,20 +472,23 @@ commitProgram at ns f app inputs end output ix arms =
         CommitsNothing => Done ([], [], [], [])
         Through u clock => case end of
           Fails => Done ([], [], [], [])
-          Commits => case (clock, findFirst (\p => p.name == u) app) of
-            (c :: _, _) => refuse' (DenCommitBindingClock k c.param)
-            ([], Missing) => Refused (one (MkRefusal (InDescription at) (UnknownDeclaration DeclUpdateProgram u.text NoNearest)))
-            ([], Found p) => case p.mode of
+          Commits => case findFirst (\p => p.name == u) app of
+            Missing => Refused (one (MkRefusal (InDescription at) (UnknownDeclaration DeclUpdateProgram u.text NoNearest)))
+            Found p => case p.mode of
               ModeLoad => refuse' (DenCommitThroughLoad k u)
               ModeCall =>
-                let mine = map paramName [PRoot, PTask, PAttempt, PHolder] ++ map (.name) (lookupElim [] (.fields) output)
+                -- each clock binding a scalar parameter of the program, read as the call's database clock instead
+                gatherAll (clockOf u p.params) clock `andThen` \clocks =>
+                let params = filter (\q => not (any (\(n, _) => n == q.name) clocks)) p.params
+                    mine = map paramName [PRoot, PTask, PAttempt, PHolder] ++ map (.name) (lookupElim [] (.fields) output)
                              ++ map (.name) (concatMap (armFields . snd) arms)
                              ++ map (.field) (lookupElim [] (.sequences) output) in
-                case filter (\q => any (\m => caseless m.text == caseless q.name.text) mine) p.params of
+                case filter (\q => any (\m => caseless m.text == caseless q.name.text) mine) params of
                   (q :: _) => refuse' (DenCommitParameterOfEnd k u q.name)
                   [] => case p.strata of
                     MkNonEmpty (MkStratumDesc [] pcs) [] =>
-                      gatherAll (guardApp u p.params) (neToList pcs) `andThen` \cs => Done (p.params, cs, p.reads, p.expected)
+                      gatherAll (\c => guardApp u params c `andThen` rq_change (clockWalk clocks)) (neToList pcs) `andThen` \cs =>
+                        Done (params, cs, p.reads, p.expected)
                     _ => refuse' (DenCommitStrata k u)
 
     inputAtomOf : NodeIx f.sigs -> ExprDesc -> List AtomDesc

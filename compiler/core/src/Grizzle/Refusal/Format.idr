@@ -315,6 +315,8 @@ flowDoc (RowsOfNoSequence t r sq) =
   "the read " <+> named r <+> " of " <+> named t <+> " binds rows of " <+> unresolved sq <+> ", no sequence field of its input"
 flowDoc (StemsMeet a b) = "the flows " <+> named a <+> " and " <+> named b <+> " would name one relation alike"
 flowDoc (RootsMeet r other) = "the root " <+> named r <+> " is declared by the flow " <+> named other <+> " of the same layer too"
+flowDoc (ClockOfNoParameter k p x) =
+  "the commit of " <+> named k <+> " binds " <+> unresolved x <+> " to the clock, which " <+> named p <+> " declares as no scalar parameter"
 flowDoc (BadPrecondition r p) = "the precondition of " <+> named r <+> " " <+> flowPreconditionDoc p
 
 ||| A stable builtin, as PostgreSQL spells the cast it is.
@@ -910,8 +912,6 @@ unimplementedDoc (DenSequenceBinding k f) =
     <+> " bound by other than a whole sequence of its spawning site, or a sequence bound to a field that is not one"
 unimplementedDoc (DenInputTaggedField k f) =
   "den kind " <+> Quote (QName k.text) <+> "'s input tagged field " <+> Quote (QName f.text)
-unimplementedDoc (DenCommitBindingClock k p) =
-  "den kind " <+> Quote (QName k.text) <+> "'s commit binding " <+> Quote (QName p.text) <+> " to the clock"
 unimplementedDoc (DenCommitThroughLoad k u) =
   "den kind " <+> Quote (QName k.text) <+> "'s commit through the load " <+> Quote (QName u.text)
 unimplementedDoc (DenCommitStrata k u) =

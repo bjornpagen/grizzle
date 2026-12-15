@@ -1018,7 +1018,6 @@ data Unimplemented : Type where
   DenGivenTaggedField : (root : Name) -> (field : Name) -> Unimplemented
   DenSequenceBinding : (kind : Name) -> (field : Name) -> Unimplemented
   DenInputTaggedField : (kind : Name) -> (field : Name) -> Unimplemented
-  DenCommitBindingClock : (kind : Name) -> (parameter : Name) -> Unimplemented
   DenCommitThroughLoad : (kind : Name) -> (program : Name) -> Unimplemented
   DenCommitStrata : (kind : Name) -> (program : Name) -> Unimplemented
   DenCommitParameterOfEnd : (kind : Name) -> (program : Name) -> (parameter : Name) -> Unimplemented
@@ -1095,6 +1094,9 @@ data FlowRefusal : Type where
   ||| A root kind this flow declares that `other`, a flow of the same layer, declares too: a principal of the layer naming
   ||| it among its requests could not tell which flow it means.
   RootsMeet : (root : Name) -> (other : Name) -> FlowRefusal
+  ||| A commit binding `param` to the database clock where its update program `program` declares no scalar parameter of
+  ||| that name.
+  ClockOfNoParameter : (kind : Name) -> (program : Name) -> (param : Name) -> FlowRefusal
   BadPrecondition : (root : Name) -> (fault : PreconditionFault) -> FlowRefusal
 
 ||| PostgreSQL 19's system columns: names every table holds, which no attribute of a stored relation may take.
