@@ -13,6 +13,7 @@
 
 import { allReadingAs, readingAs, recordAs, resultAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
+import type { Prim, Refined } from "#schema/index.ts"
 import { languages, volatilities } from "#schema/desc.ts"
 import { armsLowering, noParams, type ReadLayer, type RuleBody, runRule } from "#schema/query.ts"
 import {
@@ -1781,12 +1782,15 @@ const writingRefusals = (
 	what: string
 ): ReadonlyArray<Refusal> => attributesNamed(row, w.fields, span, what).refusals
 
-/** A dense sequence: a natural attribute numbering its relation's tuples 0, 1, 2, ... with no gap. */
+/**
+ * A dense sequence: an attribute numbering its relation's tuples 0, 1, 2, ... with no gap, a natural or a refinement
+ * over one (its domain kept: metis's publication numbers are their own type).
+ */
 export const denseSequence = <H extends Heading>(
 	name: string,
 	disclosure: Disclosure,
 	relation: Relation<string, H, "insertOnly" | "mutable">,
-	attribute: (row: Row<H>) => Field<readonly ["prim", "natural"], keyof H & string>,
+	attribute: (row: Row<H>) => Field<Prim<"natural"> | Refined<Prim<"natural">>, keyof H & string>,
 	writing: (row: Row<H>) => SequenceWriting
 ): Constraint => {
 	const span = here()
