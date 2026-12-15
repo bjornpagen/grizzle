@@ -1,13 +1,13 @@
 /**
- * What desc-canonical.test.ts reads: every description fixture of the repository (`*.desc` under compiler/ and test/),
- * and the fixtures a test reads as a refused input, each with why it must not decode.
+ * What desc-canonical.test.ts reads: every description fixture of the repository (`*.desc` under compiler/ and test/,
+ * scripts/dev/shared/desc-canonical.ts isDescFixture), every file embedding a description, and the format version.
  *
  * A description fixture is a compile input's text, and a reader takes exactly its canonical text
  * (packages/schema/src/wire.ts decodeInput, Grizzle.Desc's decoder alike): members, sets and whitespace in their one
  * form, the current format version, no byte after the value (an editor's trailing newline is one).
  */
-import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { isDescFixture } from "#scripts/dev/shared/desc-canonical.ts"
 import {
 	embeddedDescriptions,
 	formatVersionOf,
@@ -15,10 +15,6 @@ import {
 	searchedRoots
 } from "#scripts/dev/shared/desc-embeds.ts"
 import { directoryEntries, fileText, repoRoot } from "#test/support/files.ts"
-
-/** A description fixture: a `.desc` file of compiler/ or test/, outside a build directory. */
-const isDescFixture = (file: string): boolean =>
-	regex("\\.desc$").test(file) && !regex("(^|/)(build|node_modules)/").test(file)
 
 /** Every description fixture of the repository, by its path from the repository's root, sorted. */
 export const descFixturesItems: ReadonlyArray<string> = await Effect.map(
@@ -32,14 +28,6 @@ export const descFixturesItems: ReadonlyArray<string> = await Effect.map(
 			Str.Order
 		)
 ).pipe(Effect.runPromise)
-
-/** The fixtures a test reads as refused inputs: each must not decode, for the reason its test states. */
-export const refusedFixtures: ReadonlyMap<string, string> = new Map([
-	[
-		"compiler/ir/test/stamp/checked-heads-no-clock.desc",
-		"StampRun: a v5 insert-only relation that states no clock does not decode (has no member clock)"
-	]
-])
 
 /**
  * Every file of the repository that embeds a description stating its own version, whatever its type (a .desc fixture,

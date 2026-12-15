@@ -1,6 +1,7 @@
 import { DevtoolFailure, failureFrom } from "@bjornpagen/devtools/devtool"
 import { runDevtool } from "@bjornpagen/devtools/run"
 import { Array as Arr, Console, Effect, FileSystem, Option, Path } from "effect"
+import { canonicalFault, isDescFixture } from "#scripts/dev/shared/desc-canonical.ts"
 import {
 	type Embedded,
 	embeddedDescriptions,
@@ -9,12 +10,17 @@ import {
 	searchedRoots
 } from "#scripts/dev/shared/desc-embeds.ts"
 
+/** A file the search read: its path from the root and its text. */
+type Read = Readonly<{ file: string; text: string }>
+
 /**
  * Lists every description the repository embeds (scripts/dev/shared/desc-embeds.ts's finder, by the description's
  * format marker in any file), one `<file>:<line>: v<version>` line each, and fails when one is not at the compiler's
- * format version (Grizzle.Desc.Ast's formatVersion):
+ * format version (Grizzle.Desc.Ast's formatVersion), or when a `.desc` fixture is not its own canonical text
+ * (scripts/dev/shared/desc-canonical.ts, the check desc-canonical.test.ts holds; push-next's fixtures-check runs this):
  *
- *   node scripts/dev/desc-embeds.ts            every embedded description not at the current version; fails if any
+ *   node scripts/dev/desc-embeds.ts            every embedded description not at the current version and every .desc
+ *                                              fixture out of its canonical text; fails if any
  *   node scripts/dev/desc-embeds.ts <version>  the files holding a description at <version>, one path a line
  *
  * A Desc bump's crossing reads the second form for the version it crosses from, so it carries every file that holds
@@ -47,13 +53,14 @@ const main = Effect.gen(function* () {
 	const read = yield* Effect.forEach(Arr.flatten(listed), (file) =>
 		fs.readFileString(path.join(root, file)).pipe(
 			Effect.mapBoth({
-				onSuccess: (text) =>
-					Arr.map(embeddedDescriptions(text), (e): Embedded & { file: string } => ({ file, ...e })),
+				onSuccess: (text): Read => ({ file, text }),
 				onFailure: failureFrom(`${file} could not be read`)
 			})
 		)
 	)
-	const found = Arr.flatten(read)
+	const found = Arr.flatMap(read, ({ file, text }) =>
+		Arr.map(embeddedDescriptions(text), (e): Embedded & { file: string } => ({ file, ...e }))
+	)
 	const [asked] = args
 	if (asked !== undefined) {
 		const at = Arr.dedupe(
@@ -67,13 +74,18 @@ const main = Effect.gen(function* () {
 	}
 	const stale = Arr.filter(found, (e) => e.version !== current)
 	yield* Effect.forEach(stale, (e) => Console.log(`${e.file}:${e.line}: v${e.version}`))
-	if (Arr.isArrayNonEmpty(stale)) {
+	const faults = Arr.flatMap(
+		Arr.filter(read, (r: Read): boolean => isDescFixture(r.file)),
+		(r: Read) => Option.toArray(canonicalFault(r.file, r.text))
+	)
+	yield* Effect.forEach(faults, (f) => Console.log(f))
+	if (Arr.isArrayNonEmpty(stale) || Arr.isArrayNonEmpty(faults)) {
 		return yield* DevtoolFailure.make({
-			detail: `${stale.length} embedded descriptions are not at format version ${current}: cross them`
+			detail: `${stale.length} embedded descriptions are not at format version ${current} (cross them), ${faults.length} .desc fixtures are not their canonical text (write them as encodeInput writes them)`
 		})
 	}
 	yield* Console.log(
-		`${found.length} embedded descriptions, every one at format version ${current}`
+		`${found.length} embedded descriptions, every one at format version ${current}; every .desc fixture its canonical text`
 	)
 	return 0
 })
