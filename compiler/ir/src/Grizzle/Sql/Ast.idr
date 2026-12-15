@@ -816,6 +816,10 @@ mutual
   data OnConflict : (p : Nat) -> Type where
     NoConflict : OnConflict p
     ConflictNothing : ConflictTarget -> OnConflict p
+    ||| ON CONFLICT DO NOTHING with no arbiter named: any unique violation skips the row. Naming none reads no column
+    ||| (an inference's columns need SELECT, PostgreSQL 19 parse_clause.c), so a role holding INSERT alone may skip:
+    ||| a change table's appends (Watch.Append), whose one unique constraint is its key.
+    ConflictSkip : OnConflict p
     ConflictUpdate : ConflictTarget -> List1 (SetAssign p) -> WhereClause p -> OnConflict p
     ConflictDoSelect : ConflictTarget -> DoSelectLock -> OnConflict p
 
@@ -1135,6 +1139,7 @@ mutual
   wConflict (ConflictUpdate t ss wh) = join (wTarget t) (join (wSets1 ss) (wWhere wh))
   wConflict NoConflict = none
   wConflict (ConflictNothing t) = wTarget t
+  wConflict ConflictSkip = none
   wConflict (ConflictDoSelect t _) = wTarget t
 
   public export

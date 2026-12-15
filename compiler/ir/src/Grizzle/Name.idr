@@ -1022,6 +1022,19 @@ Eq FoundingColumn where
   FoundingFounderColumn == FoundingFounderColumn = True
   _ == _ = False
 
+||| A change table's columns: the transaction that appended the row (Fixed XactColumn), and each route column (by the
+||| watched relation's column it copies).
+public export
+data ChangeColumn : Type where
+  ChangeXactColumn : ChangeColumn
+  ChangeRouteColumn : UserName -> ChangeColumn
+
+export
+Eq ChangeColumn where
+  ChangeXactColumn == ChangeXactColumn = True
+  ChangeRouteColumn a == ChangeRouteColumn b = a == b
+  _ == _ = False
+
 
 ||| What a plan name PostgreSQL chooses names: an EXISTS sublink (`exists`), a set operation's leaf (`setop`).
 public export
@@ -1126,10 +1139,12 @@ data Obj : Type where
   ||| installation may each declare a relation of one name; `ch` leads it, so no user-named pair can spell another
   ||| object there (a claim domain is `cd__<claims>__<field>`).
   ChangeTable : (layer : UserName) -> (relation : UserName) -> Obj
-  ||| A change table's one index, on its transaction id alone: `ch__<layer>__<relation>__xid`, in the internals
-  ||| schema's relation namespace, where an index lives. A change table has no key: it is insert-only, two statements
-  ||| of one transaction may append one route, and a route's text may have no byte bound.
-  ChangeTableIndex : (layer : UserName) -> (relation : UserName) -> Obj
+  ||| A change table's primary key (and its index), on its transaction and its route columns:
+  ||| `ch__<layer>__<relation>__pkey`. A transaction appends a route once however many of its statements change it
+  ||| (ON CONFLICT DO NOTHING under it), and the round reads a range of it by the transaction, its leading column.
+  ChangeTableKey : (layer : UserName) -> (relation : UserName) -> Obj
+  ||| A change table's NOT NULL of one column, in that table's own constraint namespace.
+  ChangeNotNull : (layer : UserName) -> (relation : UserName) -> ChangeColumn -> Obj
   ||| A clock's head table, in the internals schema: its key columns (the clock's key) and the last stamp taken there
   ||| with the transaction that took it, one row per key: `kh__g__<layer>__<group>` or `kh__c__<layer>__<relation>__<column>`.
   ClockHead : ClockKey -> Obj
@@ -1194,7 +1209,8 @@ Eq Obj where
   ClaimAccessor s c f == ClaimAccessor t d g = andB (s == t) (andB (c == d) (f == g))
   ClaimDomain c f == ClaimDomain d g = andB (c == d) (f == g)
   ChangeTable l a == ChangeTable m b = andB (l == m) (a == b)
-  ChangeTableIndex l a == ChangeTableIndex m b = andB (l == m) (a == b)
+  ChangeTableKey l a == ChangeTableKey m b = andB (l == m) (a == b)
+  ChangeNotNull l a c == ChangeNotNull m b d = andB (andB (l == m) (a == b)) (c == d)
   ClockHead k == ClockHead j = k == j
   ClockStamp k == ClockStamp j = k == j
   ClockHeadKey k == ClockHeadKey j = k == j
@@ -1219,6 +1235,8 @@ data Space
   | ClockHeadConstraintSpace ClockKey
   -- one founding table's own constraint namespace (its layer and group)
   | FoundingConstraintSpace UserName UserName
+  -- one change table's own constraint namespace (its layer and relation)
+  | ChangeConstraintSpace UserName UserName
   -- the handshake function's result columns
   | HandshakeResultSpace
   -- the reader schema's views and functions (one entry per principal and relation, a view or a function)
@@ -1246,6 +1264,7 @@ Eq Space where
   InternalTableConstraintSpace a == InternalTableConstraintSpace b = a == b
   ClockHeadConstraintSpace a == ClockHeadConstraintSpace b = a == b
   FoundingConstraintSpace l g == FoundingConstraintSpace m h = andB (l == m) (g == h)
+  ChangeConstraintSpace l g == ChangeConstraintSpace m h = andB (l == m) (g == h)
   HandshakeResultSpace == HandshakeResultSpace = True
   ReaderSpace == ReaderSpace = True
   PublishedSpace == PublishedSpace = True
@@ -1395,7 +1414,8 @@ spaceOf UnnamedSubquery = LocalSpace
 spaceOf (ClaimAccessor _ _ _) = InternalFunctionSpace
 spaceOf (ClaimDomain _ _) = InternalRelationSpace
 spaceOf (ChangeTable _ _) = InternalRelationSpace
-spaceOf (ChangeTableIndex _ _) = InternalRelationSpace
+spaceOf (ChangeTableKey _ _) = InternalRelationSpace
+spaceOf (ChangeNotNull l r _) = ChangeConstraintSpace l r
 spaceOf (ClockHead _) = InternalRelationSpace
 spaceOf (ClockStamp _) = InternalFunctionSpace
 spaceOf (ClockHeadKey _) = InternalRelationSpace
@@ -1665,7 +1685,8 @@ leadOf (ClaimAccessor ReaderClaims _ _) = ByTag claimReaderTag Refl
 leadOf (ClaimAccessor WriterClaims _ _) = ByTag claimWriterTag Refl
 leadOf (ClaimDomain _ _) = ByTag claimDomainTag Refl
 leadOf (ChangeTable _ _) = ByTag changeTableTag Refl
-leadOf (ChangeTableIndex _ _) = ByTag changeTableTag Refl
+leadOf (ChangeTableKey _ _) = ByTag changeTableTag Refl
+leadOf (ChangeNotNull _ _ _) = ByTag changeTableTag Refl
 leadOf (ClockHead _) = ByTag clockHeadTag Refl
 leadOf (ClockStamp _) = ByTag clockStampTag Refl
 leadOf (ClockHeadKey _) = ByTag clockHeadTag Refl
@@ -1744,7 +1765,9 @@ spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored [claimReaderTag
 spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored [claimWriterTag.word, userNameText c, userNameText f])
 spelling (ClaimDomain c f) = (Quoted, underscored [claimDomainTag.word, userNameText c, userNameText f])
 spelling (ChangeTable l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r])
-spelling (ChangeTableIndex l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r, "xid"])
+spelling (ChangeTableKey l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r, "pkey"])
+spelling (ChangeNotNull _ _ ChangeXactColumn) = (Quoted, underscored [changeTableTag.word, "nx"])
+spelling (ChangeNotNull _ _ (ChangeRouteColumn c)) = (Quoted, underscored [changeTableTag.word, "nr", userNameText c])
 -- A clock's names: its class's tag, then `g`, the layer and the group, or `c`, the layer, the relation and the column (two
 -- shapes of two lengths, so each reads back as one); its head's NOT NULLs, in the head's own constraint namespace,
 -- `kh__nk__<column>`, `kh__nh` and `kh__nx`.
@@ -2068,7 +2091,7 @@ parse InternalRelationSpace t =
 
     changeIn : List String -> Lookup Obj
     changeIn [t, l, r] = if t == changeTableTag.word then both ChangeTable l r else Missing
-    changeIn [t, l, r, "xid"] = if t == changeTableTag.word then both ChangeTableIndex l r else Missing
+    changeIn [t, l, r, "pkey"] = if t == changeTableTag.word then both ChangeTableKey l r else Missing
     changeIn _ = Missing
     internalKeyIn : List String -> Lookup Obj
     internalKeyIn [tb, "pkey"] = mapLookup (\f => InternalConstraint f InternalPrimaryKey) (tableNamed tb)
@@ -2098,6 +2121,10 @@ parse (ClockHeadConstraintSpace k) t = case segments t of
 parse (FoundingConstraintSpace l g) t = case segments t of
   ["fd", "nk", c] => mapLookup (FoundingNotNull l g . FoundingKeyColumn) (userSeg c)
   ["fd", "nf"] => Found (FoundingNotNull l g FoundingFounderColumn)
+  _ => Missing
+parse (ChangeConstraintSpace l r) t = case segments t of
+  ["ch", "nx"] => Found (ChangeNotNull l r ChangeXactColumn)
+  ["ch", "nr", c] => mapLookup (ChangeNotNull l r . ChangeRouteColumn) (userSeg c)
   _ => Missing
 parse (InternalTableConstraintSpace tb) t = case segments t of
   [c, "not_null"] => mapLookup (InternalConstraint tb . InternalNotNull) (columnNamed c)
@@ -2196,6 +2223,7 @@ spaceRank PublishedSpace = 16
 spaceRank ImportsSpace = 17
 spaceRank (ClockHeadConstraintSpace _) = 18
 spaceRank (FoundingConstraintSpace _ _) = 19
+spaceRank (ChangeConstraintSpace _ _) = 20
 
 -- A namespace's identity: its rank, and the table it belongs to (empty for a database- or schema-wide one).
 spaceKey : Space -> (Nat, String)
@@ -2203,6 +2231,7 @@ spaceKey (TableConstraintSpace t) = (spaceRank (TableConstraintSpace t), userNam
 spaceKey (InternalTableConstraintSpace t) = (spaceRank (InternalTableConstraintSpace t), tableText t)
 spaceKey (ClockHeadConstraintSpace k) = (spaceRank (ClockHeadConstraintSpace k), identText (spell (ClockHead k)))
 spaceKey (FoundingConstraintSpace l g) = (spaceRank (FoundingConstraintSpace l g), identText (spell (Founding l g)))
+spaceKey (ChangeConstraintSpace l r) = (spaceRank (ChangeConstraintSpace l r), identText (spell (ChangeTable l r)))
 spaceKey sp = (spaceRank sp, "")
 
 keyed : Obj -> (((Nat, String), String), Obj)

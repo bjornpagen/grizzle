@@ -1,7 +1,9 @@
 ||| A watched relation's write appends its changes in the statement of the change: the write becomes the CTE `w`,
 ||| returning its program's items by position and then the route values it changed, and the change table takes one
-||| row per distinct route tuple, its transaction `pg_current_xact_id()`. The row commits with the data or not at all,
-||| and writers contend on nothing new: one heap insert and one insert into the (xid) index per distinct route tuple.
+||| row per distinct route tuple, its transaction `pg_current_xact_id()`, once per transaction: ON CONFLICT DO NOTHING
+||| under the change table's key (transaction, route), so a later statement of the transaction appending the same route
+||| appends nothing. The row commits with the data or not at all, and writers contend on nothing new (two transactions'
+||| keys differ in their transaction): one heap insert and one key insert per new route tuple.
 module Grizzle.Watch.Append
 
 import Data.List
@@ -173,7 +175,7 @@ appendInsert names ct source routed =
         RoutedRows labelAt => appendRows ct (rows names) (map labelAt at) source
         RoutedOldNew oldAt newAt => oldAndNew names ct (map oldAt at) (map newAt at) source
    in MkInsertStmt [] (Named (changeTable ct)) (appendAlias names) (xidColumn ct ::: map fst (route ct)) (InsertSelect changeRows)
-        NoConflict NoRowsReturned
+        ConflictSkip NoRowsReturned
 
 ||| How a write's data-changing CTE reads the rows it changed in its RETURNING: an UPDATE by its RETURNING WITH's old
 ||| and new names, an INSERT or a DELETE by its target's alias.
