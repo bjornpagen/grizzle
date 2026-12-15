@@ -736,6 +736,19 @@ stmtParamsOf = concatMap (\p => case p of
   ScalarParam n t => [ScalarArg n t]
   RowsParam n h => map (RowsField n) h.attributes)
 
+-- The program parameters of `ps` a statement's term reads (Logical.Rel's relParams), in their order, its own ones (a
+-- page's, a child's parent rows) kept: a statement binds exactly what it reads, so no `$n` of it is one no term of it
+-- types (a sibling statement's parameter, which PostgreSQL could not type: 42P18 at its Parse).
+readBy : Rel {r} [] cenv h -> List (StmtParam r) -> List (StmtParam r)
+readBy term ps = filter bound ps
+  where
+    reads : List (ParamRead r)
+    reads = relParams term
+    bound : StmtParam r -> Bool
+    bound (ScalarArg n t) = elem (ReadsScalar (KParam n t)) reads
+    bound (RowsField n _) = elem (ReadsRows (RowsOfParam n)) reads
+    bound _ = True
+
 ||| The rows split read n feeds its change: its columns (`SplitColumn n`), named by a rows name no author's parameter
 ||| can spell (`#` is no name character).
 public export
@@ -946,7 +959,7 @@ planReady names sp iv rd seeks =
     planChildren imports (MkReadyChild n card p positions ch term ds grand :: more) ss =
       let (mine, rest1) = splitSeeks {xs = ds} ss
           (theirs, rest) = splitSeeks {xs = childDemands grand} rest1
-          ps = stmtParamsOf rd.ir.readParams ++ map ParentField p.attributes
+          ps = readBy term (stmtParamsOf rd.ir.readParams) ++ map ParentField p.attributes
           statement = paramSpelling sp ReaderClaims ps
           inputs = MkPlanInputs (Val cs) rd.ref.path rd.ir.readScans ds mine (topSizes rd.sizes) sp.catalogue (nameAt names) 0 WholeResult imports [] 0 in
       andThen (planned rd.at (planRel inputs term)) $ \pr =>
@@ -965,7 +978,7 @@ planReady names sp iv rd seeks =
       mapOutcome (\p => (p, occs, pr)) (projected rd.at statement AsPlanned pr.entry)
     planFor : TotalMap QualName ImportTarget -> NonEmpty (ReadProof v rd.ref) -> Outcome (PlannedRead {r = rosterOf (envOf cs)} v ixp)
     planFor imports proved =
-      let base = stmtParamsOf rd.ir.readParams in
+      let base = readBy rd.term (stmtParamsOf rd.ir.readParams) in
       case rd.paged of
         WholeRead =>
           andThen (planOne imports base WholeResult) $ \(p, occs, pr) =>

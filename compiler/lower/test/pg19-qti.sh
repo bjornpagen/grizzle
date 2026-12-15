@@ -1125,6 +1125,19 @@ if required "$g/owned.ddl.sql"; then
 		exit 1
 	fi
 	echo "pg19-qti: claimThenFirstVisible's read-back, after its call wrote EntryOwner, keeps the semijoin"
+	# Every statement parses as the runtime sends it, by the extended protocol's Parse with no parameter type
+	# (packages/run): each `$n` it binds is one its text reads, cast to its type. claimThenFirstVisible's and
+	# noteThenFirstVisible's read-backs bind only the call's parameters they read; bound to every one (the relation
+	# arrays the call wrote), Parse failed 42P18 at the first array no term of theirs typed.
+	while IFS= read -r line || [ -n "$line" ]; do
+		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$line")
+		text=$(perl -pe 's/^.*?PREPARE [^ (]+(\(.*?\))? AS //; s/;\s*$//' <<<"$line")
+		if ! out=$(printf '%s \\parse %s\n' "$text" "$name" | run "$d" 2>&1); then
+			printf 'pg19-qti: %s does not parse with no parameter type:\n%s\n%s\n' "$name" "$out" "$line" >&2
+			exit 1
+		fi
+	done < "$g/owned.statements.sql"
+	echo "pg19-qti: every owned statement parses with no parameter type, each \$n one its text reads"
 fi
 
 # The marks (golden/marks, lane MARK: QTI's putAdvanced heads `g.cond(r.semijoin(..), ..)`, here keyed by the outer

@@ -80,6 +80,7 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: a founded shelf holds its founding transaction's rows alone; a racing writer waits, then is refused or founds",
 	"pg19-qti: products' declared scan reads Product's 40000 rows once, by its advised sequential scan, no node disabled",
 	"pg19-qti: featuredName is a partial unique index: a second featured Tea is refused under its name, unfeatured Teas are stored",
+	"pg19-qti: every owned statement parses with no parameter type, each $n one its text reads",
 	"pg19-qti: gapless versions: a family in one call, an append onto its predecessor and 64 versions at once are accepted",
 	"pg19-qti: den's Due seeks Requeue, Claim, Result, Root and Resumption by their keys, scanning no table and sorting nothing whole",
 	"pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted",
