@@ -1,5 +1,6 @@
 module Grizzle.Logical.Sql
 
+import Grizzle.Desc.Ast
 import Data.List1
 import Data.Vect
 import Data.List
@@ -23,6 +24,12 @@ import Grizzle.Logical.Write
 -- spelled is the caller's (`SqlRender`): a read's columns are its FROM items' aliases, a policy's are the checked
 -- row's bare columns, a parameter is the prologue's or the function's, a claim the claims accessor's.
 
+||| A sum's arm read as rows (an atom over sumArm), as its FROM item unnests it: an arm with fields is its cell's array
+||| `slot` of its composite, the fields (named in declared order) its columns; a fieldless arm one row of `true` where the
+||| cell's tag is the arm's `code` (at its tags enumeration's domain `tags`), none otherwise.
+public export
+data ArmUnnest = ArmArray SqlIdent (NonEmpty Name) | ArmTagOnly Integer QualIdent
+
 ||| How a sum type's value is spelled (Logical.SumCell's typed cell): its tag, an arm's tag as a value the tag is
 ||| compared with (of the sum type, by its handle), a field of an arm (of the cell's sum type), a made value of an arm,
 ||| its fields by name.
@@ -33,6 +40,7 @@ record SumSpelling (0 r : Roster) where
   sumTagOf : {0 a : Nat} -> ScalarTy r -> (tag : String) -> Outcome (SqlExpr a NotNull)
   sumField : {0 a : Nat} -> (ScalarTy r) -> SqlExpr a NotNull -> (tag : String) -> (field : String) -> Outcome (SqlExpr a NotNull)
   sumMake : {0 a : Nat} -> (ScalarTy r) -> (tag : String) -> List (String, SqlExpr a NotNull) -> Outcome (SqlExpr a NotNull)
+  sumArmUnnest : ScalarTy r -> (tag : String) -> Outcome ArmUnnest
 
 ||| The installation's half of a rendering, built once (Logical.Build's `baseRender`): how catalogue names are
 ||| spelled, so every statement and the DDL spell them alike.

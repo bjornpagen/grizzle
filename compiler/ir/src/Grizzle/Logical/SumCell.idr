@@ -241,3 +241,6 @@ sumSpelling ns s =
        makeSql c arm (\n => case lookupAssoc n.text args of
          Found e => Done e
          Missing => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum))))))))
+    (\t, h => andThen cells (\cs => mapOutcome (\(c, arm) => case arm of
+       Slotted _ s => ArmArray s.slot (neMap fst s.fields)
+       Fieldless g => ArmTagOnly (natToInteger g.code) c.tagDomain) (cellArm cs t (\n => n.text == h))))

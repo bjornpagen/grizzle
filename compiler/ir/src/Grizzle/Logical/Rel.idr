@@ -130,24 +130,27 @@ public export
 seriesHeading : Heading r
 seriesHeading = MkHeading [MkAttribute (Authored atName) TyInt8] Refl
 
-||| The set-returning builtins.
+||| The set-returning builtins, and a sum's arm read as rows (its heading the arm's fields).
 public export
-data BuiltinFn = FRest | FSplit | FSplitLast | FTokens | FSeries
+data BuiltinFn : (0 r : Roster) -> Type where
+  FRest, FSplit, FSplitLast, FTokens, FSeries : BuiltinFn r
+  FSumArm : (fields : Heading r) -> BuiltinFn r
 
 ||| A builtin's heading, its PostgreSQL function's row type.
 public export
-builtinHeading : BuiltinFn -> Heading r
+builtinHeading : BuiltinFn r -> Heading r
 builtinHeading FRest = restHeading
 builtinHeading FSplit = piecesHeading
 builtinHeading FSplitLast = splitLastHeading
 builtinHeading FTokens = tokensHeading
 builtinHeading FSeries = seriesHeading
+builtinHeading (FSumArm h) = h
 
 ||| A set-returning builtin's call over a row context `ctx`, indexed by its function, whose heading is its rows'
 ||| (`builtinHeading`, so a builtin read at another heading is unwritable), each argument a term over `ctx` at its
 ||| parameter's type.
 public export
-data Builtin : List (Heading r) -> BuiltinFn -> Type where
+data Builtin : List (Heading r) -> BuiltinFn r -> Type where
   ||| One row, the text past `start`, where the text starts with it; none where it does not.
   BRest : (text : Expr ctx TyText) -> (start : Expr ctx TyText) -> Builtin ctx FRest
   ||| The pieces between the separator's occurrences, the empty ones kept: the empty text is one empty piece.
@@ -158,6 +161,9 @@ data Builtin : List (Heading r) -> BuiltinFn -> Type where
   BTokens : (text : Expr ctx TyText) -> Builtin ctx FTokens
   ||| Each integer from `low` to `high`, both included, none where `low` lies above `high`.
   BSeries : (low : Expr ctx TyInt8) -> (high : Expr ctx TyInt8) -> Builtin ctx FSeries
+  ||| The fields of the arm `tag` of a sum cell, one row where the cell is in that arm, none where it is in another (the
+  ||| arm's array, unnested): `fields` the arm's fields, `cellTy` the cell's sum type.
+  BSumArm : (cellTy : ScalarTy r) -> (cell : Expr ctx cellTy) -> (tag : String) -> (fields : Heading r) -> Builtin ctx (FSumArm fields)
 
 ||| How many rows a builtin yields for one row of what its arguments read: at most one (rest, splitLast), or a number
 ||| its arguments' values decide, which no schema fact bounds (split, tokens, series).
@@ -171,15 +177,17 @@ builtinRows (BSplitLast _ _) = AtMostOneRow
 builtinRows (BSplit _ _) = RowsOfItsArguments
 builtinRows (BTokens _) = RowsOfItsArguments
 builtinRows (BSeries _ _) = RowsOfItsArguments
+builtinRows (BSumArm _ _ _ _) = AtMostOneRow
 
 ||| A builtin's function, read off its constructor.
 export
-fnOfBuiltin : Builtin ctx f -> BuiltinFn
+fnOfBuiltin : Builtin {r} ctx f -> BuiltinFn r
 fnOfBuiltin (BRest _ _) = FRest
 fnOfBuiltin (BSplit _ _) = FSplit
 fnOfBuiltin (BSplitLast _ _) = FSplitLast
 fnOfBuiltin (BTokens _) = FTokens
 fnOfBuiltin (BSeries _ _) = FSeries
+fnOfBuiltin (BSumArm _ _ _ h) = FSumArm h
 
 ||| How many attributes a builtin's heading has.
 export
@@ -189,6 +197,7 @@ builtinArity (BSplit _ _) = 2
 builtinArity (BSplitLast _ _) = 2
 builtinArity (BTokens _) = 2
 builtinArity (BSeries _ _) = 1
+builtinArity (BSumArm _ _ _ h) = length h.attributes
 
 ||| The rows of the builtin's context its arguments read.
 export
@@ -198,6 +207,7 @@ builtinMask (BSplit t _) = exprMask t
 builtinMask (BSplitLast t _) = exprMask t
 builtinMask (BTokens t) = exprMask t
 builtinMask (BSeries l h) = maskUnion (exprMask l) (exprMask h)
+builtinMask (BSumArm _ c _ _) = exprMask c
 
 ||| A builtin moved to a larger context.
 export
@@ -207,6 +217,7 @@ thinBuiltin t (BSplit a s) = BSplit (thinExpr t a) s
 thinBuiltin t (BSplitLast a s) = BSplitLast (thinExpr t a) s
 thinBuiltin t (BTokens a) = BTokens (thinExpr t a)
 thinBuiltin t (BSeries a b) = BSeries (thinExpr t a) (thinExpr t b)
+thinBuiltin t (BSumArm ty c g h) = BSumArm ty (thinExpr t c) g h
 
 ||| A builtin with its context substituted.
 export
@@ -216,9 +227,10 @@ substBuiltin s (BSplit a p) = BSplit (substExpr s a) p
 substBuiltin s (BSplitLast a p) = BSplitLast (substExpr s a) p
 substBuiltin s (BTokens a) = BTokens (substExpr s a)
 substBuiltin s (BSeries a b) = BSeries (substExpr s a) (substExpr s b)
+substBuiltin s (BSumArm ty c g h) = BSumArm ty (substExpr s c) g h
 
 public export
-data StrongBuiltinR : List (Heading r) -> BuiltinFn -> Type where
+data StrongBuiltinR : List (Heading r) -> BuiltinFn r -> Type where
   StrongBuiltin : Builtin xs h -> StrongBuiltinR xs h
   BuiltinReadsDropped : StrongBuiltinR xs h
 
@@ -240,6 +252,9 @@ strengthenBuiltin t (BTokens a) = case strengthenExpr t a of
 strengthenBuiltin t (BSeries a b) = case (strengthenExpr t a, strengthenExpr t b) of
   (Strong a', Strong b') => StrongBuiltin (BSeries a' b')
   _ => BuiltinReadsDropped
+strengthenBuiltin t (BSumArm ty c g h) = case strengthenExpr t c of
+  Strong c' => StrongBuiltin (BSumArm ty c' g h)
+  ReadsDropped => BuiltinReadsDropped
 ------------------------------------------------------------------------------------------------------------------------
 -- Match regions
 ------------------------------------------------------------------------------------------------------------------------
@@ -1314,6 +1329,7 @@ iBuiltin s m (BSplit a p) = BSplit (iExpr s m a) p
 iBuiltin s m (BSplitLast a p) = BSplitLast (iExpr s m a) p
 iBuiltin s m (BTokens a) = BTokens (iExpr s m a)
 iBuiltin s m (BSeries a b) = BSeries (iExpr s m a) (iExpr s m b)
+iBuiltin s m (BSumArm ty c g h) = BSumArm ty (iExpr s m c) g h
 
 iAtom : Thin renv renv' -> Subst c c' -> Maps renv' c' -> Atom renv c h -> Atom renv' c' h
 iAtom _ _ _ (AtomRel ref) = AtomRel ref
@@ -1802,6 +1818,7 @@ builtinHeadingOf (BSplit _ _) = MkHeadingOf piecesHeading
 builtinHeadingOf (BSplitLast _ _) = MkHeadingOf splitLastHeading
 builtinHeadingOf (BTokens _) = MkHeadingOf tokensHeading
 builtinHeadingOf (BSeries _ _) = MkHeadingOf seriesHeading
+builtinHeadingOf (BSumArm _ _ _ h) = MkHeadingOf h
 
 ||| The catalogue relation an atom reads by its name, stored or derived, with its heading; Missing for any other atom.
 export

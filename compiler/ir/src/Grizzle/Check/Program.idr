@@ -478,7 +478,7 @@ atomOf env renv cenv src = case envSite env of
 ||| A builtin with its function, which fixes its heading.
 record SomeBuiltin (0 r : Roster) (ctx : List (Heading r)) where
   constructor MkSomeBuiltin
-  builtinFn : BuiltinFn
+  builtinFn : BuiltinFn r
   someBuiltin : Builtin {r} ctx builtinFn
 
 -- A builtin's argument at member `key` of its node, a term over `ctx` (a program's a slice operand, as a binding's),
@@ -495,6 +495,33 @@ builtinArg env ctx key t v =
         SliceOperand _ x => Done x
         SlicePredicate _ => notYet at BindingToPredicate)
       _ => inferRaw at.term ctx v
+
+-- A sum's arm read as rows over `ctx`, the rows of the atoms before it: its cell a term over them (a program's a slice
+-- operand), a value of a sum that declares the arm `tag` (NotASum, ArmNotDeclared at its node); its heading the arm's
+-- fields at their types.
+sumArmOf : {s : CheckedSchema} -> Env s -> (ctx : List (Heading (rosterOf (envOf s)))) -> ExprDesc -> Name -> Outcome (SomeBuiltin (rosterOf (envOf s)) ctx)
+sumArmOf env ctx c tag =
+  let at = under env [AtKey "cell"] in
+  andThen (operand at) (\x =>
+    let ty = termTy at.term.resolver x in
+    andThen (sumArmAttrs (under env [AtKey "tag"]).term ty (nameText tag)) (\fs =>
+    andThen (termFor at.term ty x) (\cell =>
+    andThen (armHeading fs) (\h => Done (MkSomeBuiltin (FSumArm h) (BSumArm ty cell (nameText tag) h))))))
+  where
+    operand : Env s -> Outcome (Term {r = (rosterOf (envOf s))} ctx)
+    operand a = case envSite a of
+      ProgramRule _ => andThen (sliceTerm a.term ctx c) (\sl => case sl of
+        SliceOperand _ x => Done x
+        SlicePredicate _ => notYet a BindingToPredicate)
+      _ => inferRaw a.term ctx c
+    -- The arm's fields as a heading (the checker admitted each field's name as a user name, and none twice).
+    armHeading : List (String, ScalarTy (rosterOf (envOf s))) -> Outcome (Heading (rosterOf (envOf s)))
+    armHeading fs = andThen (gatherAll (\(n, t) => case userName n of
+        IsUserName u => Done (MkAttribute (Authored u) t)
+        NotUserName _ _ => Internal (MkIce InCheckProgram (Unadmitted (AdmittedName (SubjectNode env.term.at))))) fs) (\as =>
+      case mkHeading as of
+        HeadingOk h _ => Done h
+        AttributeTwice _ => Internal (MkIce InCheckProgram (Unadmitted (AdmittedName (SubjectNode env.term.at)))))
 
 -- A builtin over `ctx`, the rows of the atoms before it: each argument typed at its parameter (texts for rest, split,
 -- splitLast and tokens, int8 for series), its heading its function's.
@@ -1086,6 +1113,7 @@ builtinName (BSplit _ _) = "split"
 builtinName (BSplitLast _ _) = "splitLast"
 builtinName (BTokens _) = "tokens"
 builtinName (BSeries _ _) = "series"
+builtinName (BSumArm _ _ g _) = g
 
 -- What each atom of a region reads, in the rule's order, as a refusal names it: a set read as its let (`self`), a slot
 -- as its callee.
@@ -2033,12 +2061,10 @@ mutual
         andThen (builtinOf (before (regionCount as) out at as) out c) (\(MkSomeBuiltin f b) =>
           folded (MkSomeRegion n (builtinHeading f :: out) (RBuiltin as (builtinHeading f) b Refl)) rest)
       -- a sum arm: its cell typed over the atoms before it, a value of a sum that declares the arm (else NotASum or
-      -- ArmNotDeclared at its node); its rows are planned next (SumArmRows)
+      -- ArmNotDeclared at its node); its heading the arm's fields, its rows the arm's array unnested (BSumArm)
       folded (MkSomeRegion n out as) (SumArmAt at c t :: rest) =
-        let atA = before (regionCount as) out at as in
-        andThen (inferRaw (under atA [AtKey "cell"]).term out c) (\x =>
-          andThen (sumArmAttrs (under atA [AtKey "tag"]).term (termTy (under atA [AtKey "cell"]).term.resolver x) (nameText t)) (\_ =>
-            Grizzle.Check.Program.notYet atA SumArmRows))
+        andThen (sumArmOf (before (regionCount as) out at as) out c t) (\(MkSomeBuiltin f b) =>
+          folded (MkSomeRegion n (builtinHeading f :: out) (RBuiltin as (builtinHeading f) b Refl)) rest)
       folded (MkSomeRegion n out as) (SlotAt at c :: rest) =
         let atA = before (regionCount as) out at as in
         andThen (gatherAll (argAt atA out) c.calleeParams) (\args =>

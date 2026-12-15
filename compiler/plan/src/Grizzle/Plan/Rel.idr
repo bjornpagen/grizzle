@@ -509,6 +509,7 @@ callOf cat k occOf earlier (BSplit t sep) = CallSplit (termSpell cat k occOf ear
 callOf cat k occOf earlier (BSplitLast t sep) = CallSplitLast (termSpell cat k occOf earlier t) sep
 callOf cat k occOf earlier (BTokens t) = CallTokens (termSpell cat k occOf earlier t)
 callOf cat k occOf earlier (BSeries l h) = CallSeries (termSpell cat k occOf earlier l) (termSpell cat k occOf earlier h)
+callOf cat k occOf earlier (BSumArm ty c g _) = CallSumArm (termSpell cat k occOf earlier c) (sumArmUnnest cat.catSums ty g)
 
 ||| The select list of a region: each output attribute labelled by its name (columnIdent), its term a (Spell r).
 selectList : (CatalogRender r) -> Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> (Heading r) -> Proj {r} out fs

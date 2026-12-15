@@ -145,7 +145,7 @@ rowOfAtom (AtomsBuiltin rest _ hd) (BuiltinThere ix) = thinProj (Drop ThinId) (r
 data AtomPair : Atoms {r} renv cenv out -> Type where
   MergeHere  : {0 rest : Atoms {r} renv cenv mid} -> {0 x : Atom renv cenv h} -> AtomIx rest h -> AtomPair (AtomsSnoc rest x)
   MergeThere : {0 rest : Atoms {r} renv cenv mid} -> {0 x : Atom renv cenv h} -> AtomPair rest -> AtomPair (AtomsSnoc rest x)
-  MergeThereBuiltin : {0 rest : Atoms {r} renv cenv mid} -> {0 f : BuiltinFn} -> {0 b : Builtin mid f} -> {0 hd : builtinHeading f = h}
+  MergeThereBuiltin : {0 rest : Atoms {r} renv cenv mid} -> {0 f : BuiltinFn r} -> {0 b : Builtin mid f} -> {0 hd : builtinHeading f = h}
                    -> AtomPair rest -> AtomPair (AtomsBuiltin rest b hd)
 
 ||| The atoms without the later atom of a pair, its row read as the earlier one's: the new row context, its atoms, and

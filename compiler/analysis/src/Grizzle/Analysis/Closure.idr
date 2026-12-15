@@ -897,7 +897,7 @@ data AtomIx : Atoms {r} renv cenv out -> (Heading r) -> Type where
   AtomHere  : {0 rest : Atoms {r} renv cenv mid} -> {0 a : Atom renv cenv h} -> AtomIx (AtomsSnoc rest a) h
   AtomThere : {0 rest : Atoms {r} renv cenv mid} -> {0 a : Atom renv cenv h'} -> AtomIx rest h -> AtomIx (AtomsSnoc rest a) h
   ||| An atom below a builtin (a builtin is no atom an index names: none is merged with another).
-  BuiltinThere : {0 rest : Atoms {r} renv cenv mid} -> {0 f : BuiltinFn} -> {0 b : Builtin mid f} -> {0 hd : builtinHeading f = h'}
+  BuiltinThere : {0 rest : Atoms {r} renv cenv mid} -> {0 f : BuiltinFn r} -> {0 b : Builtin mid f} -> {0 hd : builtinHeading f = h'}
               -> AtomIx rest h -> AtomIx (AtomsBuiltin rest b hd) h
 
 ||| Each atom of a region with the closure's atom for it, laid out as the atoms are (the last atom outermost).
@@ -906,7 +906,7 @@ data AtomsAt : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Atoms {r} r
   NoAtomsAt   : AtomsAt {r} q at AtomsNil
   AtomsAtSnoc : {0 rest : Atoms {r} renv cenv mid} -> {0 a : Atom renv cenv h} -> AtomsAt {r} q at rest -> AtomAt {r} q at
              -> AtomsAt {r} q at (AtomsSnoc rest a)
-  AtomsAtBuiltin : {0 rest : Atoms {r} renv cenv mid} -> {0 f : BuiltinFn} -> {0 b : Builtin mid f} -> {0 hd : builtinHeading f = h}
+  AtomsAtBuiltin : {0 rest : Atoms {r} renv cenv mid} -> {0 f : BuiltinFn r} -> {0 b : Builtin mid f} -> {0 hd : builtinHeading f = h}
                 -> AtomsAt {r} q at rest -> AtomAt {r} q at
                 -> AtomsAt {r} q at (AtomsBuiltin rest b hd)
 

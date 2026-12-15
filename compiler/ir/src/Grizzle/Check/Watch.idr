@@ -114,6 +114,7 @@ atomsForeign (AtomsBuiltin rest b hd) = builtinForeign b ++ atomsForeign rest
     builtinForeign (BSplitLast t _) = exprForeign t
     builtinForeign (BTokens t) = exprForeign t
     builtinForeign (BSeries l h) = exprForeign l ++ exprForeign h
+    builtinForeign (BSumArm _ c _ _) = exprForeign c
 
 doutForeign : DOut {r} k cenv l rh h -> List Foreign
 doutForeign SemiOut = []

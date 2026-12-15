@@ -17,6 +17,7 @@ import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
+import Grizzle.Desc.Ast
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Refusal
@@ -271,6 +272,22 @@ builtinItem arg a (CallSeries l h) = [| series (arg l) (arg h) |]
   where
     series : SqlExpr ar NotNull -> SqlExpr ar NotNull -> FromItem ar
     series x y = FromRowsFrom ((SrfSeries, builtinCol atName) ::: []) [x, y] a
+-- A sum's arm: its cell's array of the arm unnested, the arm composite's attributes renamed to its fields' columns in
+-- declared order (one row in the arm, none outside it); a fieldless arm, one row of `true` where the tag is its code.
+builtinItem arg a (CallSumArm c arm) = andThen (fromOutcome arm) (\u => map (item u) (arg c))
+  where
+    andThen : Out x -> (x -> Out y) -> Out y
+    andThen (Left e) _ = Left e
+    andThen (Right v) f = f v
+    field : Grizzle.Desc.Ast.Name -> SqlIdent
+    field n = case userName n.text of
+      IsUserName u => spell (UserColumn u)
+      NotUserName _ _ => spell (FenceColumn 0)
+    item : ArmUnnest -> SqlExpr ar NotNull -> FromItem ar
+    item (ArmArray slot fs) x = FromUnnest (EFieldAccess x slot ::: []) a (FnCols (map field (neToList fs)))
+    item (ArmTagOnly code tags) x =
+      FromUnnest (ECase ((EBinOp OpEq (EFieldAccess x (spell (FenceColumn 0))) (ECast (ELit (LitInt code)) (TyNamed tags)), EArray (TyBuiltin TBool) [ELit (LitBool True)]) ::: [])
+                        (EArray (TyBuiltin TBool) []) ::: []) a (FnCols [spell (FenceColumn 0)])
 ||| The plan name a constant probe read as occurrence `o` is planned under: `q_<o>`, its EXISTS subquery's alias.
 ||| Occurrences and fence plan names are numbered apart (fences from past the last occurrence), so it is
 ||| statement-unique.

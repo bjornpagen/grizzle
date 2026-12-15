@@ -355,6 +355,9 @@ data BuiltinCall : (0 r : Roster) -> Type where
   CallSplitLast : (text : (Spell r)) -> Separator -> (BuiltinCall r)
   CallTokens : (text : (Spell r)) -> (BuiltinCall r)
   CallSeries : (low : (Spell r)) -> (high : (Spell r)) -> (BuiltinCall r)
+  ||| A sum's arm read as rows: its cell, and how its FROM item unnests the arm (Logical.Sql's ArmUnnest, from the
+  ||| installation's sum spelling; an internal error there stays one at the item).
+  CallSumArm : (cell : (Spell r)) -> (arm : Outcome ArmUnnest) -> (BuiltinCall r)
 
 ||| The terms a builtin's call reads, in its arguments' order.
 export
@@ -364,6 +367,7 @@ callArgs (CallSplit t _) = [t]
 callArgs (CallSplitLast t _) = [t]
 callArgs (CallTokens t) = [t]
 callArgs (CallSeries l h) = [l, h]
+callArgs (CallSumArm c _) = [c]
 
 ||| Whose rows an array scan reads: a relation parameter's or a nested read child's parent rows (`OfRows`), bound by
 ||| the statement, or a values list's, its constants written in the statement (`OfConstants`).

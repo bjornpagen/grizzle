@@ -351,6 +351,7 @@ builtinGrade (BSplit t _) = exprGrade t
 builtinGrade (BSplitLast t _) = exprGrade t
 builtinGrade (BTokens t) = exprGrade t
 builtinGrade (BSeries l h) = alsoRaise (exprGrade l) (exprGrade h)
+builtinGrade (BSumArm _ c _ _) = exprGrade c
 
 public export
 atomsGrade : Atoms {r} renv cenv out -> RaiseGrade

@@ -353,6 +353,7 @@ atomsUsed above (AtomsBuiltin rest b hd) = map (\(r, c) => (r + S above, c)) (bu
     builtinCols (BSplitLast t _) = exprCols t
     builtinCols (BTokens t) = exprCols t
     builtinCols (BSeries l h) = exprCols l ++ exprCols h
+    builtinCols (BSumArm _ c _ _) = exprCols c
 
 atomsEffects : Atoms {r} renv cenv out -> Effects
 atomsEffects AtomsNil = Pure
@@ -365,6 +366,7 @@ atomsEffects (AtomsBuiltin rest b hd) = joinEffects (builtinEffects b) (atomsEff
     builtinEffects (BSplitLast t _) = effectsOf t
     builtinEffects (BTokens t) = effectsOf t
     builtinEffects (BSeries l h) = joinEffects (effectsOf l) (effectsOf h)
+    builtinEffects (BSumArm _ c _ _) = effectsOf c
 
 mutual
   ||| Every region of a term checked, and what the term reads.

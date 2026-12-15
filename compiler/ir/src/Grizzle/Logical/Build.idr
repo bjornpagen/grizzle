@@ -581,6 +581,7 @@ atomsKey sp (AtomsBuiltin rest b hd) = "," :: builtinKey b ++ atomsKey sp rest
     builtinKey (BSplitLast t s) = ["Bl", tk (exprSpelling sp t), tk s.text]
     builtinKey (BTokens t) = ["Bt", tk (exprSpelling sp t)]
     builtinKey (BSeries l h) = ["Bn", tk (exprSpelling sp l), tk (exprSpelling sp h)]
+    builtinKey (BSumArm _ c g _) = ["Ba", tk (exprSpelling sp c), tk g]
 
 anyKey : RosterSpell r -> AnyExpr {r} ctx -> String
 anyKey sp (MkAnyExpr t e) = tk (spellingText (spellIn sp t)) ++ tk (exprSpelling sp e)

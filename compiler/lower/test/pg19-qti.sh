@@ -551,6 +551,9 @@ if required "$g/sums.ddl.sql"; then
 	[ "$got" = "$want" ] || { printf 'pg19-qti: people answered:\n%s\nexpected:\n%s\n' "$got" "$want" >&2; exit 1; }
 	[ "$(q longExtra | tr '\n' ' ')" = "ada cy di " ] || { echo "pg19-qti: longExtra did not select ada, cy, di by arm: $(q longExtra)" >&2; exit 1; }
 	[ "$(q invalidPeople | tr '\n' ' ')" = "bo di " ] || { echo "pg19-qti: invalidPeople did not select bo, di by tag: $(q invalidPeople)" >&2; exit 1; }
+	notes=$(q invalidNotes | tr '\n' ' ')
+	[ "$notes" = "0|x|di 3|late|bo " ] || { echo "pg19-qti: invalidNotes did not read the invalid arm's fields as rows (bo 3 late, di 0 x): $notes" >&2; exit 1; }
+	echo "pg19-qti: invalidNotes reads Validity's invalid arm as rows: one row a person in the arm, none outside it"
 	echo "pg19-qti: sums' addPeople writes every arm, people reads each cell back, longExtra and invalidPeople select by arm and tag"
 	# The nested sum: Allowance's cell composite and its extra arm's composite, read off the DDL.
 	cell=$(sed -n 's/^CREATE DOMAIN "Sums"."Allowance" AS \([^ ]*\) .*/\1/p' "$g/sums.ddl.sql")
