@@ -1303,14 +1303,40 @@ keyHeadOf {r} ch key =
 naturalOne : Expr {r} ctx TyNatural
 naturalOne = ELit TyNatural (LitInteger 1)
 
--- A natural column `x` read under a side's reading against the other side's: the parent's column (row 0) at the
--- value the child's (row 1) gives it. Both values read: parent = child. The child's predecessor read: parent =
--- (child - 1), the child above zero (`readGuards`). The parent's predecessor read: parent = child + 1. Both
--- predecessors: parent = child, the child above zero. Each is an equality on the parent's column itself, so its seek
--- binds that column (Analysis.Closure: an immutable function of bound values is bound). A predecessor read is over a
--- natural column only (Check.Schema.Predecessor); a column of another type there is a Missing the caller raises.
-readPaired : (ph : (Heading r)) -> (ch : (Heading r)) -> List ProbePair -> Lookup (List (Expr {r} [ph, ch] TyBool))
-readPaired {r} ph ch = everyFound pair
+||| A refinement's base type, by its slot (the checked schema's, Check.Catalogue.refinementBaseTy).
+public export
+BaseOf : Roster -> Type
+BaseOf r = Slot r KRefinement -> ScalarTy r
+
+||| A checked schema's refinements' bases.
+refinementBase : (s : CheckedSchema) -> BaseOf (rosterOf (envOf s))
+refinementBase s q = refinementBaseTy s (MkDecl q)
+
+||| A column a predecessor reads, as a natural: a natural as itself, a refinement over natural at its base (FnAtBase, a
+||| refinement only narrowing its base, so its value is the same number and its predecessor the base's), Missing for any
+||| other type (Check.Schema admits a predecessor over these alone). The base is read as the base's every value
+||| (ValuesOfBase): the probe compares numbers, and no interval of the refinement is asked of it.
+atNatural : BaseOf r -> AnyExpr {r} ctx -> Lookup (Expr {r} ctx TyNatural)
+atNatural baseOf e@(MkAnyExpr TyNatural x) = Found x
+atNatural baseOf e@(MkAnyExpr (TyRefinement q) _) = case baseOf q of
+  TyNatural => case applyFn (FnAtBase q TyNatural ValuesOfBase) [e] of
+    Found b => case asTyped TyNatural b of
+      IsTyped x => Found x
+      NotTyped _ => Missing
+    Missing => Missing
+  _ => Missing
+atNatural _ _ = Missing
+
+-- A column `x` read under a side's reading against the other side's: the parent's column (row 0) at the value the
+-- child's (row 1) gives it. Both values read: parent = child. The child's predecessor read: parent = (child - 1), the
+-- child above zero (`readGuards`). The parent's predecessor read: parent = child + 1. Both predecessors: parent = child,
+-- the child above zero. A predecessor read is over a natural column or a refinement over natural
+-- (Check.Schema.Predecessor, a caller-written dense sequence), both compared at the natural (`atNatural`): a refinement's
+-- column at its base is that column to the closure (Analysis.Closure), so each is an equality on the parent's column
+-- itself and its seek binds that column (an immutable function of bound values is bound). A column of another type
+-- there is a Missing the caller raises.
+readPaired : BaseOf r -> (ph : (Heading r)) -> (ch : (Heading r)) -> List ProbePair -> Lookup (List (Expr {r} [ph, ch] TyBool))
+readPaired {r} baseOf ph ch = everyFound pair
   where
     andThenLookup : Lookup a -> (a -> Lookup b) -> Lookup b
     andThenLookup (Found x) f = f x
@@ -1321,15 +1347,14 @@ readPaired {r} ph ch = everyFound pair
         IsTyped b => Found b
         NotTyped _ => Missing
       Missing => Missing
-    natural : AnyExpr {r} [ph, ch] -> Lookup (Expr {r} [ph, ch] TyNatural)
-    natural e = case asTyped TyNatural e of
-      IsTyped x => Found x
-      NotTyped _ => Missing
     -- the child's value less one, as a natural (the child is above zero where it is read)
     lessOne : Expr {r} [ph, ch] TyNatural -> Lookup (AnyExpr {r} [ph, ch])
     lessOne c = case applyFn (FnArith Sub TyNatural) [MkAnyExpr TyNatural c, MkAnyExpr TyNatural naturalOne] of
       Found d => applyFn (FnCast TyInt8 TyNatural) [d]
       Missing => Missing
+    -- the parent at the natural `v` gives
+    parentAt : AnyExpr {r} [ph, ch] -> Lookup (AnyExpr {r} [ph, ch]) -> Lookup (Expr {r} [ph, ch] TyBool)
+    parentAt parent v = andThenLookup (atNatural baseOf parent) (\p => andThenLookup v (equalAs TyNatural (MkAnyExpr TyNatural p)))
     pair : ProbePair -> Lookup (Expr {r} [ph, ch] TyBool)
     pair pp = case (lookupColAt ph pp.parentAt, lookupColAt ch pp.childAt) of
       (ColFound tp pc, ColFound tc cc) =>
@@ -1338,27 +1363,26 @@ readPaired {r} ph ch = everyFound pair
         in case (pp.childRead, pp.parentRead) of
              (AsValue, AsValue) => equalAs tp parent child
              (AsPredecessor, AsPredecessor) => equalAs tp parent child
-             (AsPredecessor, AsValue) => case natural child of
-               Found c => andThenLookup (lessOne c) (equalAs TyNatural parent)
-               Missing => Missing
-             (AsValue, AsPredecessor) => case natural child of
-               Found c => andThenLookup (applyFn (FnArith Add TyNatural) [MkAnyExpr TyNatural c, MkAnyExpr TyNatural naturalOne])
-                                        (equalAs TyNatural parent)
-               Missing => Missing
+             (AsPredecessor, AsValue) => andThenLookup (atNatural baseOf child) (\c => parentAt parent (lessOne c))
+             (AsValue, AsPredecessor) => andThenLookup (atNatural baseOf child) (\c =>
+               parentAt parent (applyFn (FnArith Add TyNatural) [MkAnyExpr TyNatural c, MkAnyExpr TyNatural naturalOne]))
       _ => Missing
 -- The arrivals a predecessor read of the child admits: each child column read as its predecessor above zero (a row
--- whose value is 0 is no tuple of the side). Missing where such a column is not natural.
-readGuards : (ch : (Heading r)) -> List ProbePair -> Lookup (List (Expr {r} [ch] TyBool))
-readGuards {r} ch pps = everyFound guard (filter childPredecessor pps)
+-- whose value is 0 is no tuple of the side), compared at the natural (`atNatural`). Missing where such a column is
+-- neither natural nor a refinement over natural.
+readGuards : BaseOf r -> (ch : (Heading r)) -> List ProbePair -> Lookup (List (Expr {r} [ch] TyBool))
+readGuards {r} baseOf ch pps = everyFound guard (filter childPredecessor pps)
   where
     childPredecessor : ProbePair -> Bool
     childPredecessor pp = case pp.childRead of { AsPredecessor => True; AsValue => False }
     guard : ProbePair -> Lookup (Expr {r} [ch] TyBool)
     guard pp = case lookupColAt ch pp.childAt of
-      ColFound TyNatural cc => case applyFn (FnCompare CmpGt TyNatural) [MkAnyExpr TyNatural (ECol (MkRowIx 0 Refl) cc), MkAnyExpr TyNatural (ELit TyNatural (LitInteger 0))] of
-        Found gt => case asTyped TyBool gt of
-          IsTyped b => Found b
-          NotTyped _ => Missing
+      ColFound t cc => case atNatural baseOf (MkAnyExpr t (ECol (MkRowIx 0 Refl) cc)) of
+        Found c => case applyFn (FnCompare CmpGt TyNatural) [MkAnyExpr TyNatural c, MkAnyExpr TyNatural (ELit TyNatural (LitInteger 0))] of
+          Found gt => case asTyped TyBool gt of
+            IsTyped b => Found b
+            NotTyped _ => Missing
+          Missing => Missing
         Missing => Missing
       _ => Missing
 
@@ -2414,7 +2438,7 @@ plainArrivals deps ls w irs k = mapOutcome (\p => [p]) $
       -- picks, probed against the parent rows its selection picks
       andThen (selectionsOf ls ir.head (heading (envOf (schemaOf ls)) (checkParent k)) path (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(childSel, parentSel) =>
       -- a child column read as its predecessor admits only arrivals above zero there
-      andThen (case readGuards ir.head (neToList (probePairs k)) of
+      andThen (case readGuards (refinementBase (schemaOf ls)) ir.head (neToList (probePairs k)) of
                  Found gs => Done (childSel ++ gs)
                  Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))) $ \childSel =>
       andThen (case childSel of
@@ -2424,7 +2448,7 @@ plainArrivals deps ls w irs k = mapOutcome (\p => [p]) $
                    RestrictedEmpty _ => Done (emptyOf ir.head)
                    TestStands => Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectDecl path)))) $ \arrivals =>
       -- each pair by its readings, then the parent's selection under the arrival
-      case readPaired (heading (envOf (schemaOf ls)) (checkParent k)) ir.head (neToList (probePairs k)) of
+      case readPaired (refinementBase (schemaOf ls)) (heading (envOf (schemaOf ls)) (checkParent k)) ir.head (neToList (probePairs k)) of
         Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
         Found eqs =>
           case probeTermOn NoParentHolds ir.head arrivals (heading (envOf (schemaOf ls)) (checkParent k)) (relRef (schemaOf ls) (checkParent k))
@@ -2482,12 +2506,12 @@ advancedChildren deps ls w irs k =
             -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
     probesAt ch childRef ph parentRef =
       andThen (selectionsOf ls ch ph path (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(childSel, parentSel) =>
-      andThen (case readGuards ch pps of
+      andThen (case readGuards (refinementBase (schemaOf ls)) ch pps of
                  Found gs => Done (childSel ++ gs)
                  Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))) $ \childRows =>
       gatherAll (\(ir, gp) => case joinsOf gp of
           Missing => refuseAt w.at (NotImplemented PlanChildrenProbe)
-          Found joins => case (pairedWith CmpEq ch ir.head joins, readPaired ph ch pps) of
+          Found joins => case (pairedWith CmpEq ch ir.head joins, readPaired (refinementBase (schemaOf ls)) ph ch pps) of
             (Found conds, Found eqs) =>
               let body = mkJoin ch (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet ir.head (MkLetIx 0 Refl))) (AtomRel childRef))
                            (conds ++ map underArrival childRows) (identityProj {ctx = [ir.head]} ch) BagHead in

@@ -381,6 +381,12 @@ data FamilyRule : Type where
   FoldStartNotIdentity : (attribute : Name) -> FamilyRule
   ||| A fold over a counted family names a running (before, after) pair: its members have no order to run in.
   FoldRunningOverCounted : FamilyRule
+  ||| A dense sequence its caller writes over an attribute that is neither a natural nor a refinement over natural written
+  ||| by its caller.
+  DenseSequenceMiswritten : (attribute : Name) -> FamilyRule
+  ||| A dense sequence its caller writes over an attribute no key of its relation holds alone, so two tuples could share a
+  ||| value.
+  DenseSequenceUnkeyed : (attribute : Name) -> FamilyRule
 
 ||| Why a program of a role is refused by the access proofs.
 public export

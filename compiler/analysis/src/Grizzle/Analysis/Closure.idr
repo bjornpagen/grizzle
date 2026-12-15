@@ -29,6 +29,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Logical.Expr
+import Grizzle.Scalar.Registry
 import Grizzle.Logical.Rel
 
 %default total
@@ -773,14 +774,25 @@ slotTerm (AtomsBuiltin rest _ hd) Z     col =
   TSlot (MkSlot (cast32 (atomsCount rest)) (cast32 col) (atomsWidth rest + cast32 col))
 slotTerm (AtomsBuiltin rest _ hd) (S k) col = slotTerm rest k col
 
-||| A typed scalar term of a region as the closure's term: a column by its row in the region's row context, a literal,
-||| a parameter and a claim as fixed terms, any other term opaque by its view.
-termOfExpr : Atoms {r} renv cenv out -> Expr out tp -> (Term r)
-termOfExpr atoms (ECol row c)    = slotTerm atoms (rowPos row) (colPos c)
-termOfExpr _     (ELit t v)    = TFixed (FConst (constantOf t v))
-termOfExpr _     (EParam nm t) = TFixed (FParam nm t)
-termOfExpr _     (EClaim c)    = TFixed (FClaim (claimDeclaration c) (claimField c))
-termOfExpr atoms e             = appTerm (viewTerm (atomsCount atoms) e)
+mutual
+  ||| A typed scalar term of a region as the closure's term: a column by its row in the region's row context, a
+  ||| literal, a parameter and a claim as fixed terms, a refinement's value at its base as the value itself, any other term
+  ||| opaque by its view.
+  termOfExpr : Atoms {r} renv cenv out -> Expr out tp -> (Term r)
+  termOfExpr atoms (ECol row c)    = slotTerm atoms (rowPos row) (colPos c)
+  termOfExpr _     (ELit t v)    = TFixed (FConst (constantOf t v))
+  termOfExpr _     (EParam nm t) = TFixed (FParam nm t)
+  termOfExpr _     (EClaim c)    = TFixed (FClaim (claimDeclaration c) (claimField c))
+  -- a refinement's value at its base is the same value (a refinement only narrows its base, and its equality is its
+  -- base's), so it is its argument's term: an equality on `x` at its base binds `x` itself, and seeks its index
+  -- (PostgreSQL relabels a domain to its base, which an index of the column matches)
+  termOfExpr atoms e@(EApply (FnAtBase _ _ _) args) = soleArgTerm atoms args (appTerm (viewTerm (atomsCount atoms) e))
+  termOfExpr atoms e             = appTerm (viewTerm (atomsCount atoms) e)
+
+  -- an application's sole argument's term, else the application's own
+  soleArgTerm : Atoms {r} renv cenv out -> Args {r} out ts -> (Term r) -> (Term r)
+  soleArgTerm atoms (ArgCons x ArgNil) _ = termOfExpr atoms x
+  soleArgTerm _ _ own = own
 
 ||| The equalities a region's conjuncts state (`Logical.Rel.equalityRead`), in order.
 equalitiesOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> List ((Term r), (Term r))

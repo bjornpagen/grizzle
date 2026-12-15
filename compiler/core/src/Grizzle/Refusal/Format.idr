@@ -555,6 +555,12 @@ familyDoc f (FoldStartNotIdentity a) =
   "the accumulator " <+> quoted a.text <+> " of the fold " <+> qual f <+> " does not start at its monoid's identity on its type"
 familyDoc f FoldRunningOverCounted =
   "the fold " <+> qual f <+> " names a running (before, after) pair over a counted family, whose members have no order to run in; name its value alone"
+familyDoc f (DenseSequenceMiswritten a) =
+  "the dense sequence " <+> qual f <+> " numbers by " <+> quoted a.text
+    <+> ", which is neither a natural nor a refinement over natural its caller writes: a dense sequence its caller writes holds each number above 0 with its predecessor, the number less one"
+familyDoc f (DenseSequenceUnkeyed a) =
+  "the dense sequence " <+> qual f <+> " numbers by " <+> quoted a.text
+    <+> ", which no key of its relation holds alone, so two tuples could share a number; declare " <+> quoted a.text <+> " the relation's key"
 
 ||| Which literal is invalid, as its message names it.
 public export
