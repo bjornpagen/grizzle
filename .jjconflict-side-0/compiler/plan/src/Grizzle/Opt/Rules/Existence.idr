@@ -36,6 +36,11 @@ import Grizzle.Opt.Inclusion
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import Grizzle.Opt.Rules.Region
 import Grizzle.Opt.Rules.Simplify
+import Decidable.Equality
+import Grizzle.Scalar.Registry
+import Grizzle.Analysis.Closure
+import Grizzle.Refusal
+import Data.Vect
 
 %default total
 
@@ -349,4 +354,151 @@ semijoinByInclusion incs q@(Let bound body _) = case eliminates incs q of
       entailing (eliminated ev) (ReadsInnerByInclusion ev boundTot bodyTot) (SameRows (eliminatedRows ev))
     _ => NoRedex
 semijoinByInclusion _ _ = NoRedex
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:.jjconflict-side-0/compiler/plan/src/Grizzle/Opt/Rules/Existence.idr
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+
+--------------------------------------------------------------------------------------------------------------------
+-- A test of the left row's own row
+
+||| One correlation conjunct of a test's one-atom region: its atom's column `pos` equated with a term of the
+||| correlation rows alone (the left row and above), the term read without the atom's row.
+record Correlated (0 lc : List (Heading r)) where
+  constructor MkCorrelated
+  pos : Nat
+  tp : ScalarTy r
+  term : Expr {r} lc tp
+
+-- The column of the atom's own row (row 0) an operand is, if it is one.
+atomColumn : Expr {r} (rh :: lc) tp -> Lookup Nat
+atomColumn (ECol (MkRowIx Z _) (MkColIx pos _ _)) = Found pos
+atomColumn _ = Missing
+
+-- A column of a row above the atom's (the left row, or a correlation row above it), read without the atom's row.
+aboveColumn : Expr {r} (rh :: lc) tp -> Lookup (Nat -> Correlated {r} lc)
+aboveColumn (ECol (MkRowIx (S n) prf) (MkColIx c tp cprf)) = Found (\pos => MkCorrelated pos tp (ECol (MkRowIx n prf) (MkColIx c tp cprf)))
+aboveColumn _ = Missing
+
+-- A conjunct as a correlation: an equality of the atom's column and a column of a row above it, either way round.
+correlationOf : Expr {r} (rh :: lc) TyBool -> Lookup (Correlated {r} lc)
+correlationOf (EApply (FnCompare CmpEq _) (ArgCons a (ArgCons b ArgNil))) =
+  case (atomColumn a, aboveColumn b) of
+    (Found pos, Found c) => Found (c pos)
+    _ => case (atomColumn b, aboveColumn a) of
+      (Found pos, Found c) => Found (c pos)
+      _ => Missing
+correlationOf _ = Missing
+
+-- Every conjunct a correlation (a residual-free selection), or Missing: one more condition on the atom's row and the
+-- region may hold no row for a left row.
+correlations : List (Expr {r} (rh :: lc) TyBool) -> Lookup (List (Correlated {r} lc))
+correlations [] = Found []
+correlations (c :: cs) = case (correlationOf c, correlations cs) of
+  (Found x, Found xs) => Found (x :: xs)
+  _ => Missing
+
+-- The correlation of column `n`.
+correlationAt : Nat -> List (Correlated {r} lc) -> Lookup (Correlated {r} lc)
+correlationAt _ [] = Missing
+correlationAt n (c :: cs) = if c.pos == n then Found c else correlationAt n cs
+
+-- The atom's row as the correlation terms: every column its correlated term, at the column's own type.
+correlatedRow : List (Correlated {r} lc) -> (n : Nat) -> (fs : List (Attribute r)) -> Lookup (Proj {r} lc fs)
+correlatedRow _ _ [] = Found ProjNil
+correlatedRow cs n (f :: fs) = case correlationAt n cs of
+  Found (MkCorrelated _ ctp cterm) => case decEq ctp (attributeTy f) of
+    Yes Refl => mapLookup (ProjCons cterm) (correlatedRow cs (S n) fs)
+    No _ => Missing
+  Missing => Missing
+
+-- The left region with the test's one atom as one more atom, its correlation read through the left head: the region
+-- whose closure decides whether the atom is a row of the left region's.
+ownRowOf : {0 renv, cenv : List (Heading r)} -> {rh : Heading r}
+        -> (lh : Heading r) -> (latoms : Atoms {r} renv cenv lout) -> (lsel : List (Expr lout TyBool))
+        -> (lp : Proj lout (attributes lh)) -> RelRef rh -> (isel : List (Expr (rh :: lh :: cenv) TyBool))
+        -> Lookup (OwnRow {r} (lh :: cenv) rh)
+ownRowOf lh latoms lsel lp ref isel = case correlations isel of
+  Missing => Missing
+  Found cs => case correlatedRow cs 0 (attributes rh) of
+    Missing => Missing
+    Found row =>
+      let fatoms = AtomsSnoc latoms (AtomRel ref)
+          fsel : List (Expr (rh :: lout) TyBool)
+          fsel = map (substExpr (SubstThin (Drop ThinId))) lsel
+                   ++ map (substExpr (SubstKeep (SubstRow lp (SubstThin (atomsThin latoms))))) isel
+          fp = thinProj (Drop ThinId) lp in
+      case closureAt lh fatoms fsel fp BagHead (freshMask _) AtRoot of
+        Done (Consistent f) =>
+          let own = cast {to = Bits32} (length (atomsOf f) `minus` 1) in
+          case filter (\a => atomPosition a == own) (atomsOf f) of
+            (mine :: _) => sameOf row f mine (filter (\a => not (atomPosition a == own)) (atomsOf f))
+            [] => Missing
+        _ => Missing
+  where
+    sameOf : {0 q : SomeRel r} -> {0 at : RegionAt {r} q q} -> Proj (lh :: cenv) (attributes rh) -> Facts {r} q at -> AtomAt {r} q at -> List (AtomAt {r} q at) -> Lookup (OwnRow {r} (lh :: cenv) rh)
+    sameOf _ _ _ [] = Missing
+    sameOf row f mine (a :: as) = case sameRowOf f a mine of
+      IsSameRow same => Found (MkOwnRow row same)
+      DistinctRows => sameOf row f mine as
+
+||| A test's right side read at the left row's own row: the inner test's right side with the one-atom region's columns
+||| read as the left row's terms, with the evidence and the region's totality.
+record OwnRead {0 r : Roster} (0 renv, lc : List (Heading r)) (0 ih : Heading r) (0 inner : Rel {r} renv lc ih) (0 th : Heading r) where
+  constructor MkOwnRead
+  tested : Rel {r} renv lc th
+  0 ownRh : Heading r
+  0 ev : OwnRow {r} lc ownRh
+  0 regionTotal : relGrade inner = Total
+
+-- The inner test's right side `t` read at the left row's own row, where the inner region is that row (OwnRow).
+ownRead : (left : Rel {r} renv cenv lh) -> (inner : Rel renv (lh :: cenv) ih) -> (t : Rel renv (ih :: lh :: cenv) th)
+       -> Lookup (OwnRead renv (lh :: cenv) ih inner th)
+ownRead (Join lh0 latoms lsel lp _ _) inner@(Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ rh0 _ _))) isel ip _ _) t =
+  case graded (relGrade inner) of
+    MayRaises => Missing
+    IsTotal tot => case ownRowOf {rh = rh0} lh0 latoms lsel lp ref isel of
+      Found ev@(MkOwnRow row _) =>
+        Found (MkOwnRead (instRel ThinId (SubstRow (substProj (SubstRow row (SubstThin ThinId)) ip) (SubstThin ThinId)) NoParams NoRows t) _ ev tot)
+      Missing => Missing
+ownRead _ _ _ = Missing
+
+||| A test's right side as a test itself: a semijoin or antijoin of an inner side and its tested side; or a let bound
+||| to one, read by a region of its one let atom under no condition (the existence of a row of the body is the
+||| existence of a row of the bound: its head is unread by the enclosing test).
+data InnerTest : {0 r : Roster} -> (0 renv, lc : List (Heading r)) -> Type where
+  SemiInner : (inner : Rel {r} renv lc ih) -> (t : Rel renv (ih :: lc) th) -> InnerTest renv lc
+  AntiInner : (inner : Rel {r} renv lc ih) -> (t : Rel renv (ih :: lc) th) -> InnerTest renv lc
+
+innerTestOf : Rel {r} renv lc rh -> Lookup (InnerTest renv lc)
+innerTestOf (DJoin DSemi inner t SemiOut _) = Found (SemiInner inner t)
+innerTestOf (DJoin DAnti inner t AntiOut _) = Found (AntiInner inner t)
+innerTestOf (Let bound (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) [] _ _ _) _) = innerTestOf bound
+innerTestOf _ = Missing
+
+||| OwnRowTest: a semijoin or antijoin of a left region L whose right side is itself a test of a one-atom region r
+||| (`r ⋉ T` or `r ▷ T`), r for every left row exactly the left row's own row (`OwnRow`), is a test of T read at that
+||| row: L ▷ (r ▷ T) = L ⋉ T', L ⋉ (r ▷ T) = L ▷ T', L ⋉ (r ⋉ T) = L ⋉ T', L ▷ (r ⋉ T) = L ▷ T' (T' is T with r's columns
+||| read as the left row's terms). For each left row r holds exactly one row, so ∃r. ¬∃T(r) is ¬∃T(ℓ) and ∃r. ∃T(r) is
+||| ∃T(ℓ). A residual condition p on r would make it ¬p(ℓ) ∨ T(ℓ): no OwnRow then. Applies where r's region is total
+||| (`OwnRowRegionTotal`: the contractum no longer evaluates it). Measure (pass `Existence`): the inner test's share and
+||| its region's weight go; T's regions are kept.
+export
+ownRowTest : (q : Rel {r} renv cenv h) -> Contract OwnRowTest q
+ownRowTest (DJoin DSemi left right SemiOut _) = case innerTestOf right of
+  Found (SemiInner inner t) => case ownRead left inner t of
+    Found (MkOwnRead t' _ ev tot) => Contractum (mkDJoin DSemi left t' SemiOut) (OwnRowRegionTotal ev tot) (SameRows Refl) (SameKeys Refl) (SameLinks Refl)
+    Missing => NoRedex
+  Found (AntiInner inner t) => case ownRead left inner t of
+    Found (MkOwnRead t' _ ev tot) => Contractum (mkDJoin DAnti left t' AntiOut) (OwnRowRegionTotal ev tot) (SameRows Refl) (SameKeys Refl) (SameLinks Refl)
+    Missing => NoRedex
+  Missing => NoRedex
+ownRowTest (DJoin DAnti left right AntiOut _) = case innerTestOf right of
+  Found (SemiInner inner t) => case ownRead left inner t of
+    Found (MkOwnRead t' _ ev tot) => Contractum (mkDJoin DAnti left t' AntiOut) (OwnRowRegionTotal ev tot) (SameRows Refl) (SameKeys Refl) (SameLinks Refl)
+    Missing => NoRedex
+  Found (AntiInner inner t) => case ownRead left inner t of
+    Found (MkOwnRead t' _ ev tot) => Contractum (mkDJoin DSemi left t' SemiOut) (OwnRowRegionTotal ev tot) (SameRows Refl) (SameKeys Refl) (SameLinks Refl)
+    Missing => NoRedex
+  Missing => NoRedex
+ownRowTest _ = NoRedex
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Opt/Rules/Existence.idr

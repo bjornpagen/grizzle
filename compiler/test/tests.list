@@ -55,6 +55,7 @@ plan/test/grizzle-plan-search-test.ipkg run
 plan/test/grizzle-plan-test.ipkg run
 plan/test/grizzle-set-rows-unwritable.ipkg proved
 plan/test/grizzle-own-row-unwritable.ipkg proved
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11
 =======
 # Phase, mode, executable and modules in <phase>/src. The first module supplies main.
 # run executes from the phase directory. built requires a tool. proved checks every module.
@@ -118,3 +119,5 @@ plan run grizzle-plan-search-test PlanSearchTest
 plan run grizzle-plan-test OptTest BagTheory CatalogueTest DerivedReadControl ForgeControl RegionControl SeekControl SortControl SublinkControl
 plan proved - SetRowsUnwritable
 >>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
+=======
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38

@@ -1582,6 +1582,7 @@ data AppendReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
 appendDemands : (AppendReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 appendDemands NoAppend ws = ws
 appendDemands (Appends _ groups fresh) ws = groups.query.demands ++ fresh.query.demands ++ ws
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
 
 ||| A hierarchy's relation, as an insert of it grows the hierarchy: its group, each member column paired with the owner
 ||| column it names (the root's columns themselves, the parent the start); its position and its count.
@@ -1604,6 +1605,8 @@ data GrowthReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
 growthDemands : (GrowthReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 growthDemands NoGrowth ws = ws
 growthDemands (Grows _ members) ws = members.query.demands ++ ws
+=======
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 
 ||| One key column of a spelled order: a written column (by its position among the written columns, its select item's), or
 ||| a computed one (its term over the written columns' items).
@@ -1745,8 +1748,12 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         let given = map (\(a, e) => (SuppliedComputed a, e)) row.differs in
         andThen (gatherAll (inputCheck atoms sel through row (neToList key)) (given ++ rules)) $ \ccs =>
         andThen (appendOf rg atoms sel through row arrivals) $ \ap =>
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
         andThen (growthOf rg arrivals) $ \gr =>
         mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr)
+=======
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap)
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
           (conflictOf row.callerGiven arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
@@ -2334,12 +2341,17 @@ tupleArrivals deps ls facts w irs c =
   in andThen (gatherAll (definedArrivalsOf w.at d q (heading (envOf (schemaOf ls)) (tupleCheckRelation c))) (filter (\ir => positive ir.target) irs)) $ \arrivals =>
      case keyHeadOf (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (neToList key) of
        Found (kh ** proj) =>
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
          gatherAll (\a => let term = readyTerm d $ a.wrap (probeOn a.core (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead)) in
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e:compiler/src/Grizzle/Plan/Catalogue.idr
                           mapOutcome (\query => MkProbeReady ref q kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term))
 =======
                           mapOutcome (\ds => MkProbeReady ref q kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term))
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+         gatherAll (\a => let term = probeOn a (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead) in
+                          mapOutcome (\query => MkProbeReady ref q kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term))
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                    (concat arrivals)
        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
 
@@ -2555,6 +2567,7 @@ keyArrivals deps ls facts w irs c =
                         (concatMap (\ir => arrivalsThrough d ir.target ir.head ir.arrivals body) (filter (\ir => positive ir.target) irs))) $ \arrivals =>
      gatherAll (\(a, b) => case pairSideOf h b of
                   Found sb => case pairProbe h keyCols others a sb of
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
                     Found (kh ** term0) =>
                       let term = readyTerm d term0 in
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e:compiler/src/Grizzle/Plan/Catalogue.idr
@@ -2562,6 +2575,10 @@ keyArrivals deps ls facts w irs c =
 =======
                       mapOutcome (\ds => MkProbeReady (keyCheckRef c) q kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+                    Found (kh ** term) =>
+                      mapOutcome (\query => MkProbeReady (keyCheckRef c) q kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                     Missing => refuseAt w.at (NotImplemented ProbeDerivedKeyArm)
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedKeyArm))
                [(a, b) | a <- arrivals, b <- armsOf body]
@@ -2676,6 +2693,7 @@ keyedGroups _ _ _ _ _ = GroupsUnplanned
 ||| The probes of a set-wise check over a derived side that the write's inserts make child rows arrive in: for each
 ||| insert into a relation the child reads positively, the child rows it adds (the child's own inserted rows, or each
 ||| term of its definition's arrivals, Logical.Definitions.arrivalsThrough, fused into one match region), each sought
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
 ||| in the parent at the paired columns: a table parent by its paired columns, a derived one through its definition,
 ||| one existence test per arm: an arm restricted to the arrival's values (Logical.Definitions.restrictTo), every region
 ||| projecting a paired column bound by the arrival; an aggregating arm its groups at the arrivals' keys (keyedGroups),
@@ -2687,6 +2705,13 @@ definedArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -
 =======
 definedArrivals : Dependencies -> (ls : LogicalSet) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> SetWiseCheck (schemaOf ls)
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+||| in the parent at the paired columns: a table parent by its paired columns, a derived one through its definition
+||| restricted to the arrival's values (parentTests), one existence test per arm, each a seek of its
+||| one relation bound by the arrival (the planner's seek demand, covered by the index plan). A derived relation has no
+||| table of its own, so it is never read by name. Each counterexample is named by the child's key.
+definedArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> SetWiseCheck (schemaOf ls)
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
 definedArrivals deps ls facts w irs k =
   let d = definitionsOf ls
@@ -2699,6 +2724,7 @@ definedArrivals deps ls facts w irs k =
   in case (sideReads (checkChildRows k), sideReads (checkParentRows k)) of
        ([], []) =>
          andThen (gatherAll (arrivalsOf d child ch) (filter (\ir => readPositively ir.target) irs)) $ \arrivals =>
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
          gatherAll (\a => andThen (parentTests d ch pairs a) $ \tests => case tests.tests of
                             [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MArm) (SubjectDecl path)))
                             (t :: ts) => case missingFromAll ch tests.arrivals (MkNonEmpty t ts) (neToList key) of
@@ -2710,6 +2736,12 @@ definedArrivals deps ls facts w irs k =
                                 mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child kh probe ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at probe)
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                               Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
+=======
+         gatherAll (\a => case missingFromAll ch a tests (neToList key) of
+                            Found (kh ** term) =>
+                              mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)
+                            Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                    (concat arrivals)
        -- a selection the probe would test on a definition's rows
        _ => refuseAt w.at (NotImplemented ProbeSelectedDerivedSide)
@@ -3478,6 +3510,20 @@ maintainedRelations sp = nubBy (\a, b => fst a == fst b) (concatMap (\(_, plan) 
     keyed (Maintain rel at Keyed _) = [(rel, at)]
     keyed _ = []
 
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
+=======
+||| A write's call of a stored relation's maintenance made ready: the keys one of its changes reaches, and its demands.
+public export
+record CallReady {0 r : Roster} (0 s : CheckedSchema) where
+  constructor MkCallReady
+  relation : QualName
+  keys : Heading r
+  reached : WriteTerm {r} s keys
+
+callDemands : List (CallReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+callDemands [] ws = ws
+callDemands (c :: cs') ws = c.reached.demands ++ callDemands cs' ws
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 
 ||| A write's maintenance made ready (Analysis.Storage.maintenanceOf, in its order, dependencies first): for each keyed
 ||| stored relation it changes, a call of the relation's maintenance with the keys each of its changes reaches. A counted
@@ -3489,6 +3535,7 @@ callsReady deps ls facts sp w changes = mapOutcome flatten (gatherAll action (ma
     calls : StoredRel ls -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
     -- one call a relation, over every key its changes reach, each once (its locks then taken in one order)
     calls st =
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
       andThen (mapOutcome flatten (gatherAll (\c => reachedKeys ls st (changedRows c)) changes)) $ \reached =>
 <<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Plan/Catalogue.idr
       gatherAll (\t => mapOutcome (MkCallReady st.rel st.kh) (writeTerm (schemaOf ls) facts deps noScans w.path w.at t))
@@ -3496,6 +3543,16 @@ callsReady deps ls facts sp w changes = mapOutcome flatten (gatherAll action (ma
       gatherAll (\t => mapOutcome (MkCallReady st.rel st.kh t) (demandsOfRel (schemaOf ls) deps noScans w.path w.at t))
 >>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                 (unionReached st.kh reached)
+=======
+      andThen (mapOutcome flatten (gatherAll (reachedKeys ls st) changes)) $ \reached =>
+      case reached of
+        [] => Done []
+        [t] => one t
+        (a :: b :: rest) => one (mkLet (mkFacetUnion a b rest) (mkJoin st.kh (AtomsSnoc AtomsNil (AtomLet st.kh (MkLetIx 0 Refl))) [] (identityProj {ctx = []} st.kh) SetHead))
+      where
+        one : Rel {r = SetRoster ls} [] [] st.kh -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
+        one t = mapOutcome (\reached => [MkCallReady st.rel st.kh reached]) (writeTerm (schemaOf ls) facts deps noScans w.path w.at t)
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
     action : MaintenanceAction -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
     action (Maintain rel at Keyed _) = andThen (storedRel ls rel at) calls
     action (Maintain _ at GroupCount _) = refuseAt at (NotImplemented MaintainCountedRelation)
@@ -3816,7 +3873,11 @@ conflictDemands (ReplaceProbe _ p) ws = p.query.demands ++ ws
 -- An insert's demands, in the order its plan splits them: its query's, each foreign key probe's, its conflict probe's, its
 -- input checks', its append's.
 oneInsertDemands : (InsertReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
 oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append (growthDemands ir.growth ws))))
+=======
+oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append ws)))
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 
 oneChangeDemands : (ChangeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 oneChangeDemands (InsertChange ir) ws = oneInsertDemands ir ws
@@ -4391,6 +4452,7 @@ kernelText AddWeights = "add-weights"
 kernelText DropZeros = "drop-zeros"
 kernelText InsertNew = "insert-new"
 
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
 -- A call of a stored relation's maintenance planned (a write's, or a cascade of another relation's maintenance): its
 -- reached keys' query planned with its own seeks, the function (the relation's planned maintenance) called once over
 -- them.
@@ -4402,6 +4464,39 @@ planCallStmts names sp sz site params fns (c :: more) ss =
 <<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Plan/Catalogue.idr
   let (mine, rest) = splitSeeks {xs = c.reached.demands} ss in
   andThen (rowsPlanned names sp sz site c.reached.demands mine (planTerm c.reached)) $ \(pr, occs) =>
+=======
+maintenancesDemands : List (MaintenanceReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+maintenancesDemands [] ws = ws
+maintenancesDemands (m :: ms) ws = maintainDemands m.kernels (maintenancesDemands ms ws)
+
+planMaintenances : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv
+                -> (ms : List (MaintenanceReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
+                -> Seeks ixp (maintenancesDemands ms ws) -> Outcome (List (PlannedMaintenance {r = rosterOf (envOf cs)} ixp), Seeks ixp ws)
+planMaintenances _ _ _ [] ss = Done ([], ss)
+planMaintenances names sp sz (m :: ms) ss =
+  let site = MkPlanSite (MkDeclPath DeclRelation m.relation) noScans m.at in
+  let hooked = hookedColumns m.hooks
+      hookedIdents = concatMap (\j => case indexList j (attributes m.stored) of { Found a => [catAttribute sp.catalogue a.attributeName]; Missing => [] }) hooked in
+  andThen (planKernels names sp sz site (map (RowsField reachedParam) (attributes m.keys)) hookedIdents m.kernels ss) $ \(sts, rest) =>
+  case maintenanceLock m.relation (fromList (map (\a => catAttribute sp.catalogue a.attributeName) (attributes m.keys))) of
+   Missing => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation m.relation)))
+   Found lockStmt =>
+    let lock = replace {p = SelectStmt} (lengthMap {f = \a => catAttribute sp.catalogue a.attributeName} (attributes m.keys)) lockStmt
+        text = "maintain " ++ m.relation.schema.schemaText ++ "." ++ m.relation.name ++ "\n" ++ printSql (StmtSelect lock) ++ "\n"
+               ++ concatMap (\(k, st) => kernelText k ++ "\n" ++ printAdvice st.advice ++ "\n" ++ printBody st.sql ++ "\n") sts
+        planned = MkPlannedMaintenance m.relation m.keys lock (replace {p = \n => List (KernelStatement, Stmt {r = rosterOf (envOf cs)} ixp n)} (lengthMap {f = RowsField reachedParam} (attributes m.keys)) sts) (Content WriteFn (contentOf WriteFn (bytesFromUtf8 text))) m.stored m.hooks hooked in
+    mapOutcome (\(ps, left) => (planned :: ps, left)) (planMaintenances names sp sz ms rest)
+
+-- A write's call of a stored relation's maintenance planned: its reached keys' query planned with its own seeks, the
+-- function (the relation's planned maintenance) called once over them.
+planCalls : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+         -> (params : List (StmtParam (rosterOf (envOf cs)))) -> List (QualName, Obj) -> (calls : List (CallReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
+         -> Seeks ixp (callDemands calls ws) -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
+planCalls _ _ _ _ _ _ [] ss = Done ([], ss)
+planCalls names sp sz w params fns (c :: more) ss =
+  let (mine, rest) = splitSeeks {xs = c.reached.demands} ss in
+  andThen (rowsPlanned names sp sz (MkPlanSite w.path noScans w.at) c.reached.demands mine (planTerm c.reached)) $ \(pr, occs) =>
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   andThen (case (lookupAssoc c.relation fns, map typed (attributes c.keys)) of
              (Found fn, k :: ks) =>
 <<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c:compiler/src/Grizzle/Plan/Catalogue.idr

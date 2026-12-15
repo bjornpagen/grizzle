@@ -24,6 +24,7 @@ mkdir -p "$scratch"
 controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-phase-deleted
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied module-unlisted keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
+<<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 <<<<<<< d3f89ad30aff38f96cc41623653597e894062233
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted own-row-residual utf8-surrogate utf8-overlong utf8-beyond-max
@@ -48,6 +49,12 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 =======
 	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread)
 >>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4
+=======
+	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted own-row-residual utf8-surrogate utf8-overlong utf8-beyond-max
+	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
+	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread
+	self-equality-kept pin-uncollapsed)
+>>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -278,6 +285,40 @@ mutate_leavers-none-dropped() {
 >>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+}
+
+# Collapse every size the work is counted in back to one N (Plan.Node.monomialOf): two fan-outs become one size, so the
+# work orders plans it cannot (a course's classes against a standing's learners), and nested-query's gradeEnrollments
+# and semijoin's filterIdentifiers leave their keyed plans for hash-joined walks.
+mutate_degrees-collapsed() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Node.idr" 's/(if b.tables.num == 0 then \[\] else \[own\])/(if b.tables.num == 0 then [] else [ScanDegree 0 0 0 0])/' 'else [ScanDegree 0 0 0 0])'
+}
+
+# Prune by more work, not less: costDominates keeps the plan that visits more rows, so reject-probe-early probes PullDone
+# after the fan-out again, once a test, not once a pull.
+mutate_work-inverted() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^         SizeBelow => True$/         SizeBelow => False/; s/^         SizeAbove => False$/         SizeAbove => True/' '         SizeAbove => True'
+}
+
+# Admit a residual condition beside an own-row test's correlation: a conjunct that is no correlation is skipped, so a
+# test of a filtered Ran (own-row-residual.desc) collapses as though its row always existed, and pullRefusedCounts reads
+# Refusal alone where the filter could hold no row.
+mutate_own-row-residual() {
+	edit "$1/compiler/plan/src/Grizzle/Opt/Rules/Existence.idr" 's/^  (Found x, Found xs) => Found (x :: xs)$/  (Found x, Found xs) => Found (x :: xs)\n  (Missing, rest) => rest/' '  (Missing, rest) => rest'
+}
+
+# A column equated with itself stays: SelectTrue drops the literal true alone, so the equality a merge of two reads of
+# one row leaves (SelfJoinCollapse's g__0."person" = g__0."person" in qti-pie's bnd2, plan-test's self-joined-pin.desc)
+# and the fence's tag = tag (lower-qti's self-joined-test) reach the SQL.
+mutate_self-equality-kept() {
+	edit "$1/compiler/plan/src/Grizzle/Opt/Rules/Simplify.idr" 's/^  EqualityOf a b => exprEq a b && plain a$/  EqualityOf a b => False/' 'EqualityOf a b => False'
+}
+
+# Two reads of one row stay two: SelfJoinCollapse finds no pair, so qti-pie's bnd2 insert (plan-test's
+# self-joined-pin.desc) reads the claim-pinned LamAccount once per bound query, and PostgreSQL's self-join elimination
+# drops an alias the advice names.
+mutate_pin-uncollapsed() {
+	edit "$1/compiler/plan/src/Grizzle/Opt/Rules/Region.idr" 's/^       HasCandidate c => pairOf atoms (force c.later) (force c.earlier)$/       HasCandidate c => NoPair/' 'HasCandidate c => NoPair'
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
