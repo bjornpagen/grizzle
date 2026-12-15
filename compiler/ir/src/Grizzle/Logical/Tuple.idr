@@ -207,7 +207,7 @@ notRowLocal _ f = Internal (MkIce InLogicalSql f)
 ||| (given the catalogue's identifier for the attribute): bare in its own table's DDL, or a statement alias's column
 ||| where a write verifies a supplied value against it. The one spelling of a row term.
 export
-rowTermSqlOver : {0 ar : Nat} -> (CatalogRender r) -> (h : (Heading r)) -> (column : SqlIdent -> SqlExpr ar NotNull) -> (e : Expr {r} [h] t)
+rowTermSqlOver : {0 ar : Nat} -> (CatalogRender r) -> (h : (Heading r)) -> (column : SqlIdent -> Outcome (SqlExpr ar NotNull)) -> (e : Expr {r} [h] t)
               -> (0 local : RowLocal e) -> Outcome (SqlExpr ar NotNull)
 rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
   where
@@ -219,7 +219,7 @@ rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
 
     column : Nat -> Nat -> Outcome (SqlExpr ar NotNull)
     column Z i = case indexList i byPos of
-      Found n => Done (spellCol n)
+      Found n => spellCol n
       Missing => notRowLocal h (PastItsEnd MAttribute subject)
     column (S _) _ = notRowLocal h (PastItsEnd MRow subject)
 
@@ -231,16 +231,16 @@ rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
 ||| heading's i-th attribute): a table CHECK's predicate, a generated column's term.
 export
 rowTermSql : (CatalogRender r) -> (h : (Heading r)) -> (e : Expr {r} [h] t) -> (0 local : RowLocal e) -> Outcome (SqlExpr 0 NotNull)
-rowTermSql cat h e local = rowTermSqlOver cat h EUnqualCol e local
+rowTermSql cat h e local = rowTermSqlOver cat h (\n => Done (EUnqualCol n)) e local
 
 ||| A tuple check as SQL, each of its row's columns spelled by `column`: a refinement's predicate over VALUE, its one
 ||| attribute spelled EDomainValue (a domain CHECK, or a column's CHECK that the printer reads VALUE as the column).
 export
-tupleCheckSqlOver : {0 ar : Nat} -> (CatalogRender r) -> (h : (Heading r)) -> (column : SqlIdent -> SqlExpr ar NotNull) -> TupleCheck h
+tupleCheckSqlOver : {0 ar : Nat} -> (CatalogRender r) -> (h : (Heading r)) -> (column : SqlIdent -> Outcome (SqlExpr ar NotNull)) -> TupleCheck h
                  -> Outcome (SqlExpr ar NotNull)
 tupleCheckSqlOver cat h column c = rowTermSqlOver cat h column c.checkPred c.checkLocal
 
 ||| A tuple check as the CHECK's SQL.
 export
 tupleCheckSql : (CatalogRender r) -> (h : (Heading r)) -> TupleCheck h -> Outcome (SqlExpr 0 NotNull)
-tupleCheckSql cat h c = tupleCheckSqlOver cat h EUnqualCol c
+tupleCheckSql cat h c = tupleCheckSqlOver cat h (\n => Done (EUnqualCol n)) c

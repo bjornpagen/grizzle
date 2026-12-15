@@ -6,4 +6,4 @@ opts = "--total"
 sourcedir = "src"
 main = OptTest
 executable = grizzle-plan-test
-modules = BagTheory, CatalogueTest, DerivedReadControl, ForgeControl, OptTest, RegionControl, ScopeControl, SeekControl, SortControl, SublinkControl
+modules = BagTheory, CatalogueTest, DerivedReadControl, FallbackControl, ForgeControl, OptTest, RegionControl, ScopeControl, SeekControl, SortControl, SublinkControl
