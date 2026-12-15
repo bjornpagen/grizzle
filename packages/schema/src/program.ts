@@ -74,6 +74,8 @@ import {
 	refusedWhen,
 	foreignOrigins,
 	foreignFields,
+	givenTerm,
+	isTerm,
 	type Row,
 	rowOfHeading,
 	type SchemaInfo,
@@ -138,6 +140,13 @@ export type BindArgs<P extends ParamSpecs> = {
 }
 
 type BindValue = Expr<Ty, string> | RelationParam<Heading>
+
+/** Whether a caller's value is a relation parameter's rows (a program's own, bound through), not a term. */
+const isRows = (v: unknown): v is RelationParam<Heading> =>
+	typeof v === "object" &&
+	v !== null &&
+	typeof Reflect.get(v, "source") === "function" &&
+	!isTerm(v)
 
 /** A column's tag as text: two headings agree where each names the same attributes at the same tags. */
 const tagsText = (h: Heading): string =>
@@ -295,9 +304,15 @@ const queryScanned = <N extends string>(
 				),
 				bind: (given) => {
 					const at = here()
-					const entries: ReadonlyArray<readonly [string, BindValue]> = Object.entries(given)
-					const scalars = entries.flatMap(([p, v]) => ("expr" in v ? [[p, v] as const] : []))
-					const rows = entries.flatMap(([p, v]) => ("source" in v ? [[p, v] as const] : []))
+					const entries: ReadonlyArray<readonly [string, unknown]> = Object.entries(given)
+					const scalars = entries.flatMap(([p, v]) => (isTerm(v) ? [[p, v] as const] : []))
+					const rows = entries.flatMap(([p, v]) => (isRows(v) ? [[p, v] as const] : []))
+					// A JavaScript caller's value that is neither (a host literal, a cell): refused where it is bound.
+					const strays = entries.flatMap(([p, v]) =>
+						isTerm(v) || isRows(v)
+							? []
+							: givenTerm(v, at, `parameter ${p} of the bound query ${name}`).refusals
+					)
 					const terms = scalars.map(([, t]) => t)
 					const heading = projectionHeading(first)
 					return {
@@ -306,9 +321,10 @@ const queryScanned = <N extends string>(
 						reads: allReadingAs(terms),
 						origins: [...terms.flatMap((t) => t.origins), ...rows.flatMap(([, r]) => r.origins)],
 						refusals: [
+							...strays,
 							...terms.flatMap((t) => t.refusals),
 							...Object.entries(specs).flatMap(([p, spec]) => {
-								const v = given[p]
+								const v: unknown = given[p]
 								return v === undefined
 									? [
 											{
@@ -317,7 +333,9 @@ const queryScanned = <N extends string>(
 												message: `the bound query ${name} lacks its parameter ${p}`
 											}
 										]
-									: bindRefusals(name, p, spec, v, at)
+									: isTerm(v) || isRows(v)
+										? bindRefusals(name, p, spec, v, at)
+										: []
 							}),
 							...entries.flatMap(([p]) =>
 								refusedWhen(

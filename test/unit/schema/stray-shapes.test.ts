@@ -26,7 +26,8 @@ const cases = [
 	"keysOf of a request relation",
 	"union arms of two headings",
 	"import of an omitted attribute",
-	"import keyed by an omitted attribute"
+	"import keyed by an omitted attribute",
+	"a bound query given a host literal"
 ] as const
 type Case = (typeof cases)[number]
 
@@ -50,6 +51,10 @@ const says: Readonly<Record<Case, readonly [string, string]>> = {
 	"import keyed by an omitted attribute": [
 		"GZ0103",
 		"relation Zone's key names start, which it does not hold"
+	],
+	"a bound query given a host literal": [
+		"GZ0102",
+		"parameter floor of the bound query above is a bigint, no term"
 	]
 }
 
@@ -140,12 +145,32 @@ const importExports = (c: Case): Readonly<Record<string, unknown>> => {
 	return { Qti, Web, visitor }
 }
 
+/** A query reading `above` bound with a JavaScript bigint where its parameter's term goes. */
+const bindExports = (): Readonly<Record<string, unknown>> => {
+	const above = g
+		.query("above", Base)
+		.params({ floor: g.int8 })
+		.rule((r, p) => {
+			const { t } = r.vars({ t: T })
+			return r.atom(T, { a: t.a }).select(g.gt(t.a, p.floor)).project({ a: t.a })
+		})
+	const bigint = untyped((x: never): g.Expr<g.Prim<"int8">, never> => x, 5n)
+	const bound = above.bind({ floor: bigint })
+	const reading = g.query("reading", Base).rule((r) => {
+		const { t } = r.vars({ t: bound })
+		return r.atom(bound, { a: t.a }).project({ a: t.a })
+	})
+	return { Base, above, reading }
+}
+
 const exportsOf = (c: Case): Readonly<Record<string, unknown>> =>
-	c === "union arms of two headings"
-		? armsExports()
-		: c === "import of an omitted attribute" || c === "import keyed by an omitted attribute"
-			? importExports(c)
-			: paramExports(c)
+	c === "a bound query given a host literal"
+		? bindExports()
+		: c === "union arms of two headings"
+			? armsExports()
+			: c === "import of an omitted attribute" || c === "import keyed by an omitted attribute"
+				? importExports(c)
+				: paramExports(c)
 
 export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 	finite((source) => source.draw(element(cases))),
@@ -172,9 +197,15 @@ export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 			kind: "specification",
 			name: "program.ts relationGiven, query.ts rulesOf and schema.ts attributesNamed's JSDoc"
 		},
-		box: "tuplesOf and keysOf of undefined, a query, a cell and a request relation; two arms of differing headings; an import naming an omitted column in its attributes and in its key",
+		box: "tuplesOf and keysOf of undefined, a query, a cell and a request relation; two arms of differing headings; an import naming an omitted column in its attributes and in its key; a bound query given a bigint",
 		kept: [],
 		kills: [
+			{
+				file: "packages/schema/src/program.ts",
+				original: ": givenTerm(v, at, `parameter ${p} of the bound query ${name}`).refusals",
+				replacement: ": [],",
+				why: "A bigint bound where a term goes is dropped unrefused, and the bound query is described without its parameter."
+			},
 			{
 				file: "packages/schema/src/program.ts",
 				original: "\theld(r)\n\t\t? param()",
