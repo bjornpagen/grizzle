@@ -141,8 +141,8 @@ sumStaged cs render domains sumObjs name c next =
               raw = ECast (ERow (ECast tagged (TyNamed c.tagDomain) ::: map (armArray a) armCols)) (TyNamed c.composite)
               tagOk = map (\k => checkExpr tagged k.pred) tagChecks
               guard = case tagOk of { [] => ELit (LitBool True); (x :: xs) => conjAll x xs }
-              own = map (\k => (k.name, ECase ((guard, checkExpr raw k.pred) ::: []) (ELit (LitBool False)))) armsChecks
-          in StagedSum (ECast raw (TyNamed c.domain)) (map (\k => (k.name, checkExpr tagged k.pred)) tagChecks ++ own)
+              own = map (\k => (c.domain, k.name, ECase ((guard, checkExpr raw k.pred) ::: []) (ELit (LitBool False)))) armsChecks
+          in StagedSum (ECast raw (TyNamed c.domain)) (map (\k => (c.tagDomain, k.name, checkExpr tagged k.pred)) tagChecks ++ own)
     in Done (MkStagedColumns columns attr, after))
   where
     -- each arm with fields: its slot's composite and its fields' staged columns (name, base type, field index)

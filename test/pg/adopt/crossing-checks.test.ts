@@ -15,6 +15,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember } from "@bjornpagen/testing/resources"
+import { regex } from "arkregex"
 /**
  * The crossing's fuzz property over accumulators (AGENTS.md, "Format crossings carry the data": "an installation at the
  * old format holding data, crossed, has the catalog and rows a fresh install at the new format holding the same data
@@ -29,14 +30,17 @@ import { Database, type PgMember } from "@bjornpagen/testing/resources"
  *   stated by this test from the drawn members (a pull's tests its PullTests, a subject's runsHeld its Ran rows and
  *   gatesHeld its SubjectGate rows), never read from the crossing.
  * Equal means the same catalogue of Next's schemas and the same rows in every Next relation. Each side's codes are its
- * own codebook's (v1's rosters, Next's snapshot codebook). A second property holds the refusal: a closed v1 pull whose
- * stated tests disagree with its PullTest rows is refused by the crossing, naming the law PullDone_tests_held.
+ * own codebook's (v1's rosters, Next's snapshot codebook). Further properties hold the crossing's verification invariants:
+ * a miscounted close refused (PullDone_tests_held), a Computed derived law violation caught by 02-verify.sql (F6a),
+ * ANALYZE emitted before 02-verify.sql populating pg_statistic (F6b), a retired v1 enum slot refused instead of silently
+ * reinterpreted (F18a), and a write-once founding table tamper caught by 02-verify.sql (F27).
  */
-import { Array as Arr, Config, Effect, FileSystem, Option, String as Str } from "effect"
+import { Array as Arr, Cause, Config, Effect, Exit, FileSystem, Option, String as Str } from "effect"
 import {
 	bytea,
 	codeOf,
 	type Codes,
+	crossingFiles,
 	dropNext,
 	dropRolesSince,
 	imageOf,
@@ -48,6 +52,7 @@ import {
 	jsonFile,
 	linesText,
 	makeInstaller,
+	managedProjectAt,
 	migrate,
 	nextCodes,
 	nextHeld,
@@ -65,7 +70,9 @@ import {
 	nextFixture,
 	root,
 	stored,
-	type V1
+	type V1,
+	v1Key,
+	v1Migrations
 } from "#test/pg/adopt/checks.fixtures.ts"
 import { dropRoles, rows } from "#test/pg/cli/cli.fixtures.ts"
 
@@ -470,6 +477,450 @@ export const checksMiscountRefused = property.exhaust(
 			name: "the Next form's law PullDone_tests_held: a closed pull's stated tests equal its accumulated tests"
 		},
 		box: "qti-pie's checks installation at C4 on a fresh PostgreSQL 19 database, one subject and one closed pull, its PullDone forged in v1's data-step bracket to state two tests where its PullTest rows hold one",
+		kept: [],
+		kills: []
+	}
+)
+
+/** Matches v1's live PullKind slot `whole-reading` regardless of JSON whitespace formatting. */
+const V1_LIVE_WHOLE_READING = regex('"handle"\\s*:\\s*"whole-reading"\\s*,\\s*"kind"\\s*:\\s*"live"', "u")
+
+/**
+ * Installs a customized copy of `next-checks` into `run.project`, applying `edit` to the copied project files before
+ * `migrate new init`, `generate` and `migrate`.
+ */
+const installEditedNext = (
+	run: NextRun,
+	edit: (fs: FileSystem.FileSystem, project: string) => Effect.Effect<void>
+) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		yield* managedProjectAt(run.checkout, nextFixture, run.project)
+		yield* edit(fs, run.project)
+		yield* nextHeld(run, ["migrate", "new", "grizzle.config.ts", "init"])
+		yield* nextHeld(run, ["generate", "grizzle.config.ts"])
+		yield* nextHeld(run, migrate)
+	})
+
+/**
+ * F6b: `01-cross.sql` emits `ANALYZE` for every carried base table after copy/index/FK rebuild and before `02-verify.sql`,
+ * leaving fresh `pg_statistic` rows immediately visible in `pg_stats` after cutover.
+ */
+export const checksAnalyzePopulatesPgStatistic = property.exhaust(
+	finite((s) =>
+		s.draw(element(["01-cross.sql analyzes carried tables before 02-verify.sql and populates pg_stats"] as const))
+	),
+	{
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		situations: [],
+		check:
+			({ db, checkout }) =>
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
+						const a = yield* db
+						const fs = yield* FileSystem.FileSystem
+						const home = yield* Config.String("HOME").pipe(Effect.orDie)
+						const bundle = yield* bundleDir
+						const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
+						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(roles)))
+						const scratch = yield* Effect.orDie(
+							fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-analyze-v1-" })
+						)
+						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
+						yield* installV1Holding(v1, miscounted)
+						yield* dropRoles(a.member, a.name, root)
+						const installer = installerOf(a.name)
+						yield* makeInstaller(a.member, a.name, installer)
+						const run: NextRun = {
+							checkout: checkoutRoot,
+							project: yield* Effect.orDie(
+								fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-analyze-next-" })
+							),
+							member: a.member,
+							database: a.name,
+							installer
+						}
+						yield* installNext(run, nextFixture)
+						yield* nextHeld(run, crossArgv(v1))
+						const folder = yield* crossingFiles(run, root)
+						for (const rel of nextRelations) {
+							const stmt = `ANALYZE "${stored}"."${rel}";`
+							const analyzeAt = Str.indexOf(stmt)(folder.cross)
+							const insertAt = Str.indexOf(`INSERT INTO "${stored}"."${rel}"`)(folder.cross)
+							assert.ok(
+								Option.isSome(analyzeAt) &&
+									Option.isSome(insertAt) &&
+									analyzeAt.value > insertAt.value,
+								`01-cross.sql emits ${stmt} after copying ${rel}`
+							)
+						}
+						yield* nextHeld(run, migrate)
+						const analyzed = yield* rows(
+							a.member,
+							a.name,
+							`SELECT DISTINCT tablename FROM pg_catalog.pg_stats WHERE schemaname = '${stored}' ORDER BY 1`
+						)
+						yield* dropNext(a.member, a.name, root, installer)
+						assert.deepEqual(
+							analyzed,
+							["Pull", "PullTest", "Ran", "Subject"],
+							"every populated carried table has fresh pg_statistic rows immediately after crossing"
+						)
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "F6b: every carried base table is analyzed in 01-cross.sql before 02-verify.sql and holds pg_statistic rows after commit"
+		},
+		box: "qti-pie's checks installation at C4 holding one subject and one open pull, crossed into next-checks on PostgreSQL 19",
+		kept: [],
+		kills: []
+	}
+)
+
+/**
+ * F6a: a set-wise inclusion law whose child is a `Computed` derived relation (holding no physical table or view in
+ * PostgreSQL) is expanded over its underlying physical tables and verified in `02-verify.sql`, catching a forged
+ * violation instead of silently dropping the law or crashing with 42P01.
+ */
+export const checksComputedDerivedLawRefused = property.exhaust(
+	finite((s) =>
+		s.draw(element(["a Computed derived relation law catches a forged PullDone violation in 02-verify.sql"] as const))
+	),
+	{
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		situations: [],
+		check:
+			({ db, checkout }) =>
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
+						const a = yield* db
+						const fs = yield* FileSystem.FileSystem
+						const home = yield* Config.String("HOME").pipe(Effect.orDie)
+						const bundle = yield* bundleDir
+						const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
+						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(roles)))
+						const scratch = yield* Effect.orDie(
+							fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-computed-law-v1-" })
+						)
+						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
+						yield* installV1Holding(v1, miscounted)
+						yield* rows(
+							a.member,
+							a.name,
+							inBracket(
+								"checks_checks.pull_done",
+								"INSERT INTO checks_checks.pull_done (refused, source, store, tests) VALUES (0, 0, 'alpha', 2)"
+							)
+						)
+						yield* dropRoles(a.member, a.name, root)
+						const installer = installerOf(a.name)
+						yield* makeInstaller(a.member, a.name, installer)
+						const run: NextRun = {
+							checkout: checkoutRoot,
+							project: yield* Effect.orDie(
+								fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-computed-law-next-" })
+							),
+							member: a.member,
+							database: a.name,
+							installer
+						}
+						yield* installEditedNext(run, (fileSys, project) =>
+							Effect.gen(function* () {
+								const checksPath = `${project}/checks/Checks.schema.ts`
+								const pullsPath = `${project}/checks/CheckPulls.schema.ts`
+								const checksSrc = yield* Effect.orDie(fileSys.readFileString(checksPath))
+								const derivedDecl = `\n/** Computed derived projection over PullDone (no physical table). */\nexport const ClosedPullCheck = g.derivedRelationKeyed(\n\t"ClosedPullCheck",\n\t(r) => {\n\t\tconst { d } = r.vars({ d: PullDone })\n\t\treturn r\n\t\t\t.atom(PullDone, { store: d.store, source: d.source, tests: d.tests })\n\t\t\t.project({ store: d.store, source: d.source, tests: d.tests })\n\t},\n\t(c) => [c.store, c.source]\n)\n`
+								const editedChecks = Str.replace(
+									`\t\tg.inclusion(\n\t\t\t"PullDone_tests_held",\n\t\t\tg.hidden,\n\t\t\tg.on(PullDone, (d) => [d.store, d.source, d.tests]),\n\t\t\tg.on(Pull, (p) => [p.store, p.source, p.tests])\n\t\t),`,
+									`\t\tg.inclusion(\n\t\t\t"ClosedPullCheck_tests_held",\n\t\t\tg.hidden,\n\t\t\tg.on(ClosedPullCheck, (c) => [c.store, c.source, c.tests]),\n\t\t\tg.on(Pull, (p) => [p.store, p.source, p.tests])\n\t\t),`
+								)(
+									Str.replace(
+										"[Pull, PullTest, PullDone, Subject, Ran, SubjectGate],",
+										"[Pull, PullTest, PullDone, Subject, Ran, SubjectGate, ClosedPullCheck],"
+									)(
+										Str.replace(
+											"\nexport const Checks = g.schema(",
+											`${derivedDecl}\nexport const Checks = g.schema(`
+										)(checksSrc)
+									)
+								)
+								assert.ok(
+									Str.includes("ClosedPullCheck_tests_held")(editedChecks) &&
+										!Str.includes("PullDone_tests_held")(editedChecks),
+									"Checks.schema.ts replaced PullDone_tests_held with Computed derived law ClosedPullCheck_tests_held"
+								)
+								yield* Effect.orDie(fileSys.writeFileString(checksPath, editedChecks))
+								const pullsSrc = yield* Effect.orDie(fileSys.readFileString(pullsPath))
+								const editedPulls = Str.replace(
+									`export const check_reader = g.principal("check_reader", CheckPulls, [], [pullTestsOf], [], [], [], [g.policy(Pull, g.allTuples)], [], [])`,
+									`export const closedPullTestsOf = g\n\t.query("closedPullTestsOf", CheckPulls)\n\t.params({ store: g.str.matchingWithin(g.regexDotAll("^.*$"), 256), source: g.natural })\n\t.rule((r, p) => {\n\t\tconst { c } = r.vars({ c: ClosedPullCheck })\n\t\treturn r\n\t\t\t.atom(ClosedPullCheck, { store: p.store, source: p.source, tests: c.tests })\n\t\t\t.project({ tests: c.tests })\n\t})\n\nexport const check_reader = g.principal("check_reader", CheckPulls, [], [pullTestsOf, closedPullTestsOf], [], [], [], [g.policy(Pull, g.allTuples), g.policy(PullDone, g.allTuples)], [], [])`
+								)(
+									Str.replace(
+										`import { Checks, Pull } from "./Checks.schema.ts"`,
+										`import { Checks, ClosedPullCheck, Pull, PullDone } from "./Checks.schema.ts"`
+									)(pullsSrc)
+								)
+								yield* Effect.orDie(fileSys.writeFileString(pullsPath, editedPulls))
+							})
+						)
+						const physicalDerived = yield* rows(
+							a.member,
+							a.name,
+							`SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '${stored}' AND c.relname = 'ClosedPullCheck'`
+						)
+						assert.equal(
+							Arr.join(physicalDerived, ""),
+							"0",
+							"ClosedPullCheck is Computed (no physical table or view installed in PostgreSQL)"
+						)
+						yield* nextHeld(run, crossArgv(v1))
+						const folder = yield* crossingFiles(run, root)
+						assert.ok(
+							Str.includes("ClosedPullCheck_tests_held")(folder.verify),
+							"02-verify.sql retains the Computed derived law ClosedPullCheck_tests_held"
+						)
+						const refusal = yield* nextOf(run, migrate)
+						const leftAfterRefusal = yield* rows(a.member, a.name, `SELECT count(*) FROM "${stored}"."Pull"`)
+						assert.ok(
+							refusal.status !== 0 &&
+								Arr.some(refusal.lines, Str.includes("the carried rows break the law")) &&
+								Arr.some(refusal.lines, Str.includes("ClosedPullCheck_tests_held")) &&
+								!Arr.some(refusal.lines, Str.includes("42P01")) &&
+								Arr.join(leftAfterRefusal, "") === "0",
+							`Computed derived law refusal: ${linesText(refusal)}; Pull rows: ${Arr.join(leftAfterRefusal, "")}`
+						)
+						yield* rows(
+							a.member,
+							a.name,
+							inBracket(
+								"checks_checks.pull_done",
+								"UPDATE checks_checks.pull_done SET tests = 1 WHERE store = 'alpha' AND source = 0"
+							)
+						)
+						yield* nextHeld(run, migrate)
+						yield* dropNext(a.member, a.name, root, installer)
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "F6a: Lower.LawCheck expands Computed derived sides over physical tables and Crossing never drops them"
+		},
+		box: "next-checks with ClosedPullCheck (Computed derived relation) enforcing ClosedPullCheck_tests_held over a forged PullDone row on PostgreSQL 19",
+		kept: [],
+		kills: []
+	}
+)
+
+/**
+ * F18a: when v1's enumeration roster has a retired slot (`V1Retired`) whose numeric code Next assigned to a different
+ * live handle while all remaining live handles keep identical numeric codes (`all (a == b)`), `01-cross.sql` MUST emit
+ * an explicit `CASE` mapping retired codes to `NULL` so `NOT NULL` (23502) refuses any v1 row holding the retired code
+ * instead of silently reinterpreting it as the new handle.
+ */
+export const checksRetiredEnumSlotRefused = property.exhaust(
+	finite((s) =>
+		s.draw(
+			element([
+				"a v1 row holding a retired enum code is refused (23502) instead of silently reinterpreted as a new Next handle"
+			] as const)
+		)
+	),
+	{
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		situations: [],
+		check:
+			({ db, checkout }) =>
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
+						const a = yield* db
+						const fs = yield* FileSystem.FileSystem
+						const home = yield* Config.String("HOME").pipe(Effect.orDie)
+						const bundle = yield* bundleDir
+						const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
+						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(roles)))
+						const scratch = yield* Effect.orDie(
+							fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-retired-enum-v1-" })
+						)
+						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
+						const retiredFacts: Facts = {
+							subjects: [],
+							pulls: [
+								{ store: "alpha", source: 0, kind: "whole-reading", registry: 0, tests: [], closed: false }
+							]
+						}
+						yield* installV1Holding(v1, retiredFacts)
+						/**
+						 * Mark v1's PullKind slot 2 (`whole-reading`) as retired in v1's snapshot while slots 0 and 1
+						 * stay live and identical in Next (which reuses code 2 for `brand-new`).
+						 */
+						const v1SnapPath = `${v1Migrations(v1)}/${v1Key}/snapshot.json`
+						const v1Snap = yield* Effect.orDie(fs.readFileString(v1SnapPath))
+						const retiredSnap = Str.replace(
+							V1_LIVE_WHOLE_READING,
+							'"handle": "whole-reading", "kind": "retired"'
+						)(v1Snap)
+						assert.notEqual(
+							retiredSnap,
+							v1Snap,
+							"v1 snapshot PullKind slot `whole-reading` was marked retired"
+						)
+						yield* Effect.orDie(fs.writeFileString(v1SnapPath, retiredSnap))
+						yield* dropRoles(a.member, a.name, root)
+						const installer = installerOf(a.name)
+						yield* makeInstaller(a.member, a.name, installer)
+						const run: NextRun = {
+							checkout: checkoutRoot,
+							project: yield* Effect.orDie(
+								fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-retired-enum-next-" })
+							),
+							member: a.member,
+							database: a.name,
+							installer
+						}
+						yield* installEditedNext(run, (fileSys, project) =>
+							Effect.gen(function* () {
+								const checksPath = `${project}/checks/Checks.schema.ts`
+								const src = yield* Effect.orDie(fileSys.readFileString(checksPath))
+								const edited = Str.replace(
+									`const PullKind = g.unorderedEnumeration("PullKind", ["plan", "subset-reading", "whole-reading"])`,
+									`const PullKind = g.unorderedEnumeration("PullKind", ["plan", "subset-reading", "brand-new"])`
+								)(src)
+								assert.notEqual(edited, src, "Next PullKind replaced slot 2 with `brand-new`")
+								yield* Effect.orDie(fileSys.writeFileString(checksPath, edited))
+							})
+						)
+						yield* nextHeld(run, crossArgv(v1))
+						const folder = yield* crossingFiles(run, root)
+						assert.ok(
+							Str.includes('CASE "kind"::int2 WHEN 0 THEN 0 WHEN 1 THEN 1 END')(folder.cross),
+							`01-cross.sql emits explicit CASE for retired-slot roster:\n${folder.cross}`
+						)
+						const refusal = yield* nextOf(run, migrate)
+						const left = yield* rows(a.member, a.name, `SELECT count(*) FROM "${stored}"."Pull"`)
+						yield* dropNext(a.member, a.name, root, installer)
+						assert.ok(
+							refusal.status !== 0 &&
+								Arr.some(refusal.lines, Str.includes("23502")) &&
+								Arr.join(left, "") === "0",
+							`retired enum slot crossing refusal: ${linesText(refusal)}; Pull rows: ${Arr.join(left, "")}`
+						)
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "F18a: CodeRecode emits explicit CASE whenever v1's roster contains any V1Retired slot so retired codes yield NULL and fail NOT NULL (23502)"
+		},
+		box: "v1 checks Pull holding retired PullKind slot 2 (`whole-reading`) crossed into Next PullKind where slots 0..1 agree and slot 2 is `brand-new`",
+		kept: [],
+		kills: []
+	}
+)
+
+/**
+ * F27: a carried write-once lock group's founding table is verified in `02-verify.sql` (`foundingHeld`): deleting or
+ * tampering a founding row between `01-cross.sql` and `02-verify.sql` refuses naming the founding table, while an
+ * untampered crossing commits every carried write-once key.
+ */
+export const checksFoundingTamperRefused = property.exhaust(
+	finite((s) =>
+		s.draw(element(["deleting a seeded write-once founding row is caught by 02-verify.sql"] as const))
+	),
+	{
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		situations: [],
+		check:
+			({ db, checkout }) =>
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
+						const a = yield* db
+						const fs = yield* FileSystem.FileSystem
+						const home = yield* Config.String("HOME").pipe(Effect.orDie)
+						const bundle = yield* bundleDir
+						const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
+						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(roles)))
+						const scratch = yield* Effect.orDie(
+							fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-founding-v1-" })
+						)
+						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
+						yield* installV1Holding(v1, miscounted)
+						yield* dropRoles(a.member, a.name, root)
+						const installer = installerOf(a.name)
+						yield* makeInstaller(a.member, a.name, installer)
+						const run: NextRun = {
+							checkout: checkoutRoot,
+							project: yield* Effect.orDie(
+								fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-founding-next-" })
+							),
+							member: a.member,
+							database: a.name,
+							installer
+						}
+						yield* installEditedNext(run, (fileSys, project) =>
+							Effect.gen(function* () {
+								const checksPath = `${project}/checks/Checks.schema.ts`
+								const src = yield* Effect.orDie(fileSys.readFileString(checksPath))
+								const groupDecl = `const SubjectUnit = g.lockGroup("SubjectUnit", { digest: g.sha256 }, g.writeOnce, g.keyed, g.kept)\n\n`
+								const edited = Str.replace(
+									`\t[\n\t\tg.counted("PullTests",`,
+									`\t[\n\t\tSubjectUnit,\n\t\tg.counted("PullTests",`
+								)(
+									Str.replace(
+										`export const Subject = g.relation(\n\t"Subject",`,
+										`${groupDecl}export const Subject = g.relationUnder(\n\tSubjectUnit,\n\t"Subject",`
+									)(src)
+								)
+								assert.ok(
+									Str.includes("SubjectUnit")(edited) && Str.includes("g.writeOnce")(edited),
+									"Checks.schema.ts declares write-once SubjectUnit lock group on Subject"
+								)
+								yield* Effect.orDie(fileSys.writeFileString(checksPath, edited))
+							})
+						)
+						yield* nextHeld(run, crossArgv(v1))
+						const folder = yield* crossingFiles(run, root)
+						const foundingTable = `"__grizzle__${root}"."fd__Checks__SubjectUnit"`
+						assert.ok(
+							Str.includes("the founding table")(folder.verify) &&
+								Str.includes("fd__Checks__SubjectUnit")(folder.verify),
+							"02-verify.sql verifies the write-once founding table"
+						)
+						const tampered = yield* Effect.exit(
+							rows(
+								a.member,
+								a.name,
+								`${folder.cross}\nDELETE FROM ${foundingTable};\n${folder.verify}\nDO $$ BEGIN RAISE EXCEPTION 'founding tamper was not refused'; END $$`
+							)
+						)
+						const tamperText = Exit.isFailure(tampered) ? Cause.pretty(tampered.cause) : "(no error)"
+						assert.ok(
+							Str.includes("the founding table")(tamperText) &&
+								Str.includes("does not hold exactly the carried write-once keys")(tamperText),
+							`tampered founding table refusal: ${tamperText}`
+						)
+						yield* nextHeld(run, migrate)
+						const seededCount = yield* rows(a.member, a.name, `SELECT count(*) FROM ${foundingTable}`)
+						yield* dropNext(a.member, a.name, root, installer)
+						assert.equal(
+							Arr.join(seededCount, ""),
+							"1",
+							"untampered crossing seeds and verifies the carried write-once founding key"
+						)
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "F27: 02-verify.sql verifies every carried write-once FoundSeed table holds exactly the carried keys"
+		},
+		box: "next-checks with Subject under write-once lock group SubjectUnit, founding table tampered between 01-cross.sql and 02-verify.sql on PostgreSQL 19",
 		kept: [],
 		kills: []
 	}

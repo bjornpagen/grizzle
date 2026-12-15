@@ -16,7 +16,7 @@ import { type Json, readJson } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Context, Data, Effect, Layer } from "effect"
 import type { Deadline } from "#run/deadline.ts"
 import { Unavailable } from "#run/errors.ts"
-import { exchanged } from "#run/run.ts"
+import { beginOf, exchanged } from "#run/run.ts"
 import type { Transport } from "#run/session.ts"
 import { sqlStateText } from "#run/sqlstate.ts"
 import * as wire from "#run/wire.ts"
@@ -107,7 +107,7 @@ export const sqlTool = (
 		session.transport.acquire,
 		(lease) =>
 			exchanged(session, lease.connection, [
-				lease.connection.utility("BEGIN READ ONLY"),
+				lease.connection.utility(beginOf.read),
 				lease.connection.statement("", tool.call, [wire.arrayLiteral(statements)]),
 				lease.connection.utility("ROLLBACK")
 			]).pipe(

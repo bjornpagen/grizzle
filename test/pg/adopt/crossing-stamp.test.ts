@@ -3,7 +3,6 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database } from "@bjornpagen/testing/resources"
-import { regex } from "arkregex"
 /**
  * A clock stamp carried across the crossing (AGENTS.md, "Format crossings carry the data"; Migrate.Crossing's head
  * seeds): QTI's v1 installation at C4 holds DocumentChange rows, key (identifier, kind, at), `at` v1's instant in
@@ -15,13 +14,14 @@ import { regex } from "arkregex"
  * The case seeds two kinds of documents, three changes each: four stamped an hour before the seed's transaction (so a
  * later write takes its own transaction's time) and four stamped thirty days after it (so it must take head + 1, its
  * own time being earlier). Then v1 is crossed by the real command line (`grizzle migrate cross`, `grizzle migrate`), and
- * each document is written once by next-history's update program as its principal's read role, as the runtime calls it.
+ * each document is written once by next-history's update program as its principal's read role, as the runtime calls it
+ * (ROW-ABI: one array parameter of the heading's composite row type).
  *
  * Oracle: the specification, Check.Schema.Stamp's header (a stamp is greatest(the call's time in microseconds, the
  * key's head + 1)) and Migrate.Crossing's HeadSeed (each key's head the greatest carried stamp), against v1's rows read
  * by this test's own queries.
  */
-import { Array as Arr, Config, Effect, FileSystem, Option, Order, String as Str } from "effect"
+import { Array as Arr, Config, Effect, FileSystem, String as Str } from "effect"
 import {
 	codeOf,
 	dropRolesSince,
@@ -65,7 +65,7 @@ const thirtyDaysMicros = 30 * 24 * hourMicros
 /** Each Next attribute the write program's caller states, and the value one appended change gives it (SQL literals). */
 const appended = (seq: number, codes: (enumeration: string, handle: string) => string) =>
 	new Map<string, string>([
-		["kind", codes("DocumentRoot", "item")],
+		["kind", `${codes("DocumentRoot", "item")}::int2`],
 		["createdAt", "1700000000000000"],
 		["floor", "0"],
 		["hasMetadata", "false"],
@@ -74,31 +74,12 @@ const appended = (seq: number, codes: (enumeration: string, handle: string) => s
 		["metadataSeq", "0"],
 		["ownerSeq", "0"],
 		["seq", String(seq)],
-		["source", codes("ChangeSource", "store")],
-		["standing", codes("Standing", "live")],
+		["source", `${codes("ChangeSource", "store")}::int2`],
+		["standing", `${codes("Standing", "live")}::int2`],
 		["toolsSeq", "0"],
 		["updatedAt", "1700000000000000"],
 		["version", "0"]
 	])
-
-/** A name as letters and digits, lowercased: a parameter's spelling and an attribute's compared. */
-const folded = (name: string): string =>
-	Str.toLowerCase(Str.replace(regex("[^A-Za-z0-9]", "gu"), "")(name))
-
-/**
- * The attribute a write function's parameter carries: the attribute whose folded name ends the parameter's, the longest
- * such (`metadata_seq` is metadataSeq's, not seq's); a parameter of no stated attribute fails the case.
- */
-const attributeOf = (parameter: string, attributes: ReadonlyArray<string>): string => {
-	const matching = Arr.filter(attributes, (a) => Str.endsWith(folded(a))(folded(parameter)))
-	return Option.getOrElse(
-		Arr.head(Arr.sort(matching, Order.flip(Order.mapInput(Order.Number, Str.length)))),
-		() =>
-			assert.fail(
-				`the write program's parameter ${parameter} states no attribute of ${Arr.join(attributes, ", ")}`
-			)
-	)
-}
 
 /** A stamp carried by the crossing lands before each later write of its key: each write stamps past the key's head. */
 export const aCarriedStampPrecedesEveryLaterWrite = property.exhaust(
@@ -187,24 +168,45 @@ export const aCarriedStampPrecedesEveryLaterWrite = property.exhaust(
 						const admin = yield* client(a.member, a.name)
 						const write = yield* writeFunction(admin, historyRoot)
 						const role = yield* readRole(admin, historyRoot)
-						const parameters = yield* query(
+						/**
+						 * ROW-ABI: next-history's write function takes one parameter, an array of the heading's composite
+						 * row type (`__grizzle__Changes.t__<digest>[]`), whose attributes match the Next input heading in order.
+						 */
+						const rowFields = yield* query(
 							admin,
-							`SELECT n || '|' || pg_catalog.format_type(t, NULL) FROM pg_catalog.unnest((SELECT proargnames FROM pg_catalog.pg_proc WHERE oid = '${write}'::regproc), (SELECT proargtypes::oid[] FROM pg_catalog.pg_proc WHERE oid = '${write}'::regproc)) AS p(n, t)`
+							`SELECT pg_catalog.format_type(et.oid, NULL) || '|' || a.attname || '|' || pg_catalog.format_type(a.atttypid, a.atttypmod)
+							   FROM pg_catalog.pg_proc p
+							   JOIN pg_catalog.pg_type at ON at.oid = p.proargtypes[0]
+							   JOIN pg_catalog.pg_type et ON et.oid = at.typelem
+							   JOIN pg_catalog.pg_attribute a ON a.attrelid = et.typrelid
+							  WHERE p.oid = '${write}'::regproc
+							    AND p.pronargs = 1
+							    AND a.attnum > 0
+							    AND NOT a.attisdropped
+							  ORDER BY a.attnum`
 						)
-						const attributes = ["identifier", ...values.keys()]
+						assert.equal(
+							rowFields.length,
+							values.size + 1,
+							`ROW-ABI write function ${write} exposes ${String(values.size + 1)} input row fields`
+						)
+						const parsedFields = Arr.map(rowFields, (row) => {
+							const [rowType = "", name = "", fieldType = ""] = Str.split(row, "|")
+							return { rowType, name, fieldType }
+						})
+						const rowType = defined(parsedFields[0]?.rowType, `${write} ROW-ABI composite row type`)
 						for (const i of Arr.range(1, pastDocuments + futureDocuments)) {
 							const identifier = identifierOf(i)
-							const args = Arr.map(parameters, (p) => {
-								const [name = "", type = ""] = Str.split(p, "|")
-								const attribute = attributeOf(name, attributes)
+							const cells = Arr.map(parsedFields, ({ name, fieldType }) => {
 								const value =
-									attribute === "identifier" ? sqlText(identifier) : defined(values.get(attribute), attribute)
-								return `ARRAY[${value}]::${type}`
+									name === "identifier" ? sqlText(identifier) : defined(values.get(name), name)
+								return `CAST(${value} AS ${fieldType})`
 							})
+							const rowArray = `ARRAY[ROW(${Arr.join(cells, ", ")})::${rowType}]::${rowType}[]`
 							const c = yield* client(a.member, a.name)
 							yield* begin(c, role)
 							const [now = ""] = yield* query(c, `SELECT ${seedNow}`)
-							yield* query(c, `SELECT ${write}(${Arr.join(args, ", ")})`)
+							yield* query(c, `SELECT ${write}(${rowArray})`)
 							yield* query(c, "COMMIT")
 							const [stamped = assert.fail(`${identifier}'s write stored no change`)] = yield* query(
 								admin,

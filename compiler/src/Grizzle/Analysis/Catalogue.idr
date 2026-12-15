@@ -34,10 +34,11 @@ import Grizzle.Check.Schema.Derived
 import Grizzle.Logical.SetWiseCheck
 import Grizzle.Logical.Definitions
 import Grizzle.Logical.DerivedCheck
-import Grizzle.Schema.Env
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Delta
+import Grizzle.Analysis.Storage
+import Grizzle.Analysis.Storage.Decide
 
 %default total
 
@@ -202,17 +203,22 @@ data GroupId : Type where
   Declared : (group : QualName) -> GroupId
   ConstraintKey : (constraint : ConstraintRef) -> GroupId
   GrainOf : (group : QualName) -> (domain : GrainDomain) -> GroupId
+  ||| A stored derived relation locked by its primary key (one canonical lock per key in LockStatement, replacing
+  ||| post-DML maintenanceLock so every advisory lock is taken once before DML in global ascending id order).
+  StoredKey : (rel : QualName) -> GroupId
 
 groupIdTag : GroupId -> Bits8
 groupIdTag (Declared _) = 0
 groupIdTag (ConstraintKey _) = 1
 groupIdTag (GrainOf _ _) = 2
+groupIdTag (StoredKey _) = 3
 
 export
 Eq GroupId where
   Declared a == Declared b = a == b
   ConstraintKey a == ConstraintKey b = a == b
   GrainOf a d == GrainOf b e = andB (a == b) (d == e)
+  StoredKey a == StoredKey b = a == b
   _ == _ = False
 
 export
@@ -220,6 +226,7 @@ Ord GroupId where
   compare (Declared a) (Declared b) = compare a b
   compare (ConstraintKey a) (ConstraintKey b) = compare a b
   compare (GrainOf a _) (GrainOf b _) = compare a b
+  compare (StoredKey a) (StoredKey b) = compare a b
   compare a b = compare (groupIdTag a) (groupIdTag b)
 
 ||| A lock group: one taken at a key, or a whole relation, whose lock has no key. Every access can be serialized
@@ -751,6 +758,7 @@ groupIdJson (GrainOf q d) = tagged "grain" [("domain", domainJson d), ("group", 
     domainJson : GrainDomain -> Json
     domainJson (FiniteGrain n) = tagged "finite" [("values", natJson n)]
     domainJson OpenGrain = tagged "open" []
+groupIdJson (StoredKey q) = tagged "storedKey" [("relation", qualJson q)]
 
 export
 relJsonOf : RelRef -> Json
@@ -977,6 +985,7 @@ readGroupId j = readThen (field "kind" Found j) pick
     pick (JString "declared") = mapLookup Declared (field "group" readQual j)
     pick (JString "constraintKey") = mapLookup ConstraintKey (field "constraint" readConstraint j)
     pick (JString "grain") = readThen (field "group" readQual j) (\q => mapLookup (GrainOf q) (field "domain" readDomain j))
+    pick (JString "storedKey") = mapLookup StoredKey (field "relation" readQual j)
     pick _ = Missing
 
 
@@ -1155,8 +1164,10 @@ accessShape a = JObject [("binds", JArray (map bindingJson a.binds)), ("op", opJ
 
 -- What one atom of a region reads, as the catalogue sees it.
 data AtomSource : (0 r : Roster) -> Type where
-  ||| A catalogue relation (base or derived), its heading.
+  ||| A physical table of the catalogue (a base table or a stored derived relation's table), its heading.
   FromRelation : QualName -> (Heading r) -> (AtomSource r)
+  ||| A computed (non-stored) derived relation, unfolded through its definition at run time.
+  FromDerived : QualName -> (Heading r) -> (AtomSource r)
   ||| A rows parameter of the program, its heading.
   FromRows : (source : RowsSource) -> (Heading r) -> (AtomSource r)
   ||| A let binding or a constant relation: nothing of the catalogue.
@@ -1166,7 +1177,7 @@ data AtomSource : (0 r : Roster) -> Type where
 
 atomSource : Atom {r} renv cenv h -> (AtomSource r)
 atomSource (AtomRel (MkRelRef q hd _ _)) = FromRelation q hd
-atomSource (AtomDerived (MkDerivedRef q hd _)) = FromRelation q hd
+atomSource (AtomDerived (MkDerivedRef q hd _)) = FromDerived q hd
 atomSource (AtomRows p hd) = FromRows p hd
 atomSource (AtomLet _ _) = FromNothing
 atomSource (AtomValues _ _) = FromNothing
@@ -1198,36 +1209,47 @@ joinReads (ReadsCall f) _ = ReadsCall f
 joinReads _ (ReadsCall f) = ReadsCall f
 joinReads (ReadsRelations a) (ReadsRelations b) = ReadsRelations (unionMapWith attrsUnion a b)
 
--- A region's atoms, each with the positions its region reads at its row.
-regionReads : List (AtomSource r) -> List (Nat, Nat) -> Reads
-regionReads sources used = go Z sources
-  where
-    go : Nat -> List (AtomSource r) -> Reads
-    go _ [] = noReads
-    go i (FromRelation q hd :: rest) =
-      joinReads (ReadsRelations (singletonMap q (attrsAt hd (map snd (filter (\(r, _) => r == i) used))))) (go (S i) rest)
-    go i (FromCall fn :: _) = ReadsCall fn
-    go i (_ :: rest) = go (S i) rest
-
 mutual
-  ||| What a term reads of the catalogue: every relation occurrence of every region, with the positions its region's
-  ||| selection and projection read at it (a grouping, an order and a dependent join's output read their input's
-  ||| projected columns, counted at the input).
-  relReads : Rel {r} renv cenv h -> Reads
-  relReads (Join _ atoms sel proj _ _) = regionReads (atomRows atoms) (concatMap exprCols sel ++ projCols proj)
-  relReads (GroupBy _ input _ _) = relReads input
-  relReads (OrderLimit input _ _) = relReads input
-  relReads (FacetUnion a b rest _) = joinReads (relReads a) (joinReads (relReads b) (armReads rest))
-  relReads (Fix base arm _) = joinReads (relReads base) (relReads arm)
-  relReads (Let bound body _) = joinReads (relReads bound) (relReads body)
-  relReads (DJoin _ left right _ _) = joinReads (relReads left) (relReads right)
+  -- A region's atoms, each with the positions its region reads at its row. A computed derived relation (`FromDerived`)
+  -- is unfolded through `defs` to the physical base and stored tables it actually reads at run time (with bounded fuel
+  -- over stratified definitions; conservatively all attributes on the relation name if absent or fuel is exhausted).
+  regionReads : {0 r : Roster} -> Nat -> Definitions r -> Nat -> List (AtomSource r) -> List (Nat, Nat) -> Reads
+  regionReads _ _ _ [] _ = noReads
+  regionReads fuel defs i (FromRelation q hd :: rest) used =
+    joinReads (ReadsRelations (singletonMap q (attrsAt hd (map snd (filter (\(row, _) => row == i) used)))))
+              (regionReads fuel defs (S i) rest used)
+  regionReads Z defs i (FromDerived q _ :: rest) used =
+    joinReads (ReadsRelations (singletonMap q AllAttrs)) (regionReads Z defs (S i) rest used)
+  regionReads (S k) defs i (FromDerived q _ :: rest) used =
+    let expanded = case lookupMap q defs of
+          Found def => relReadsFuel k defs def.defBody
+          Missing => ReadsRelations (singletonMap q AllAttrs) in
+    joinReads expanded (regionReads (S k) defs (S i) rest used)
+  regionReads _ _ _ (FromCall fn :: _) _ = ReadsCall fn
+  regionReads fuel defs i (_ :: rest) used = regionReads fuel defs (S i) rest used
 
-  armReads : List (Rel {r} renv cenv h) -> Reads
-  armReads [] = noReads
-  armReads (a :: as) = joinReads (relReads a) (armReads as)
+  ||| What a term reads of the catalogue: every physical relation occurrence of every region (expanding computed
+  ||| derived relations through `defs`), with the positions its region's selection and projection read at it.
+  relReadsFuel : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> Nat -> Definitions r -> Rel {r} renv cenv h -> Reads
+  relReadsFuel fuel defs (Join _ atoms sel proj _ _) =
+    regionReads fuel defs Z (atomRows atoms) (concatMap exprCols sel ++ projCols proj)
+  relReadsFuel fuel defs (GroupBy _ input _ _) = relReadsFuel fuel defs input
+  relReadsFuel fuel defs (OrderLimit input _ _) = relReadsFuel fuel defs input
+  relReadsFuel fuel defs (FacetUnion a b rest _) =
+    joinReads (relReadsFuel fuel defs a) (joinReads (relReadsFuel fuel defs b) (armReads fuel defs rest))
+  relReadsFuel fuel defs (Fix base arm _) = joinReads (relReadsFuel fuel defs base) (relReadsFuel fuel defs arm)
+  relReadsFuel fuel defs (Let bound body _) = joinReads (relReadsFuel fuel defs bound) (relReadsFuel fuel defs body)
+  relReadsFuel fuel defs (DJoin _ left right _ _) = joinReads (relReadsFuel fuel defs left) (relReadsFuel fuel defs right)
 
-termsReads : List (SomeRel r) -> Reads
-termsReads = foldl (\acc, (MkSomeRel _ _ _ r) => joinReads acc (relReads r)) noReads
+  armReads : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> Nat -> Definitions r -> List (Rel {r} renv cenv h) -> Reads
+  armReads _ _ [] = noReads
+  armReads fuel defs (a :: as) = joinReads (relReadsFuel fuel defs a) (armReads fuel defs as)
+
+relReads : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> Definitions r -> Rel {r} renv cenv h -> Reads
+relReads defs x = relReadsFuel (S (mapSize defs)) defs x
+
+termsReads : {0 r : Roster} -> Definitions r -> List (SomeRel r) -> Reads
+termsReads defs = foldl (\acc, (MkSomeRel _ _ _ x) => joinReads acc (relReads defs x)) noReads
 
 -- A program's reads as read accesses (a predicate read of the positions read, by relation), or the refusal of a call.
 readAccesses : JsonPath -> Reads -> Outcome (List ReadAccess)
@@ -2489,10 +2511,11 @@ data ReadBackFacts : Type where
   ReadBackStatement : Statement -> ReadBackFacts
   ReadsNoCatalogue : ReadBackFacts
 
--- The write's closing statements in order: its read-backs' one where they read the catalogue, its probes'.
-closingOf : ReadBackFacts -> List Statement -> List Statement
-closingOf (ReadBackStatement st) probes = st :: probes
-closingOf ReadsNoCatalogue probes = probes
+-- The write's closing statements in runtime order: its stored derived relation maintenance statements, its commit-time
+-- probes, then its read-backs' one statement where they read the catalogue.
+closingOf : List Statement -> ReadBackFacts -> List Statement -> List Statement
+closingOf maint ReadsNoCatalogue probes = maint ++ probes
+closingOf maint (ReadBackStatement st) probes = maint ++ probes ++ [st]
 
 -- How a write numbers its split reads: each let's (the first first), and each split change's by its index.
 record Numbering where
@@ -2502,30 +2525,33 @@ record Numbering where
 
 -- A write function's facts: each stratum in order, its split reads (each of its lets', in order, then each of its changes'
 -- whose input or guards read the catalogue, in change order, numbered across the function: a let reading no relation of
--- the catalogue is no read of its own yet) then one statement per change (its relation's access, then its native
--- checks); then its read-backs' one statement and the commit-time probes of every set-wise check its writes can break.
+-- the catalogue is no read of its own yet), any pre-write LoadLaws unlocked table reads for LoadMode, then per change its
+-- family owner append updates, its relation's access and native checks, and any hierarchy growth updates; then its stored
+-- derived relation maintenance statements (Analysis.Storage.maintenanceOf), its commit-time probes, and its read-backs.
 -- A check locked at its paired values (`ParentKeying`) binds its probe's reads at the terms the write's one insert into
 -- its child writes its paired columns from, and an insert into a relation its parent's definition reads at the terms it
 -- writes their columns from.
-writeFacts : (s : CheckedSchema) -> (Definitions (rosterOf (envOf s))) -> List (SetWiseCheck s) -> List ParentKeying -> List LockedKeying
-          -> (WriteIR (rosterOf (envOf s))) -> Outcome ProgramFacts
-writeFacts s defs checks keyings lockeds w =
+writeFacts : (s : CheckedSchema) -> (Definitions (rosterOf (envOf s))) -> StoragePlan -> List (SetWiseCheck s)
+          -> List ParentKeying -> List LockedKeying -> (WriteIR (rosterOf (envOf s))) -> Outcome ProgramFacts
+writeFacts s defs storage checks keyings lockeds w =
   andThen (gatherAll letFill lets) (\fills =>
   andThen (gatherAll changeReads changes) (\readsPer =>
   let (MkNumbering letNums changeNums) = numberSplits 0 0 0 [] [] (strata w) (map (not . null) readsPer)
       rowsOf = \i => case lookupAssoc i changeNums of
                        Found n => BySplitRead n
                        Missing => ByInput (LetsAsReads (reverse letNums)) in
-  andThen (gatherAll (\(i, c) => changeStatement (rowsOf i) c) (zip [0 .. length changes] changes)) (\stmts =>
+  andThen (gatherAll (\(i, c) => changeStatements (rowsOf i) c) (zip [0 .. length changes] changes)) (\stmts =>
+  andThen maintenanceStatements (\maint =>
   andThen readBackStatement (\rb =>
   andThen (gatherAll (childKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\childKeys =>
   andThen (gatherAll (leaverKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\leaverKeys =>
   andThen (gatherAll (probeBinds (zip (map rowsOf [0 .. length changes]) changes)) lockeds) (\lockedBinds =>
     let probes = concatMap (probeStatement defs (readerBinds (concat childKeys)) (leaverBinds (concat leaverKeys)) (lockedOf lockedBinds)) (commitProbesOf defs checks (foundedBy s w) w)
+        loadLeads = loadLawStatements probes
         splits = zip [0 .. length changes] readsPer in
-    case bodiesOf 0 0 fills splits stmts (strata w) of
-      (b :: bs) => Done (MkProgramFacts w.path (WriteBody (MkNonEmpty b bs) (closingOf rb probes)))
-      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path))))))))))
+    case bodiesOf 0 0 fills splits loadLeads stmts (strata w) of
+      (b :: bs) => Done (MkProgramFacts w.path (WriteBody (MkNonEmpty b bs) (closingOf maint rb probes)))
+      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path)))))))))))
   where
     changes : List (Write.Change (rosterOf (envOf s)) w.letEnv)
     changes = writeChanges w
@@ -2535,12 +2561,12 @@ writeFacts s defs checks keyings lockeds w =
 
     -- let i's split read
     letFill : (Nat, SomeLet (rosterOf (envOf s))) -> Outcome SplitRead
-    letFill (i, l) = andThen (readAccesses w.at (termsReads [MkSomeRel l.before [] l.letHeading l.letBody])) (\rs => case rs of
+    letFill (i, l) = andThen (readAccesses w.at (termsReads defs [MkSomeRel l.before [] l.letHeading l.letBody])) (\rs => case rs of
       (r :: more) => Done (MkSplitRead (FillsLet i) (MkNonEmpty r more))
       [] => Refused (MkNonEmpty (MkRefusal (InDescription l.letAt) (NotImplemented LetReadingNoRelation)) []))
 
     changeReads : Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome (List ReadAccess)
-    changeReads c = readAccesses w.at (termsReads (MkSomeRel w.letEnv [] c.inputHeading c.input
+    changeReads c = readAccesses w.at (termsReads defs (MkSomeRel w.letEnv [] c.inputHeading c.input
                        :: map (\g => MkSomeRel [] [c.inputHeading] (predHeading g) (predBody g)) c.guards))
 
     -- each change with how its key terms read its input rows: by its split read (numbered across the function from
@@ -2563,18 +2589,85 @@ writeFacts s defs checks keyings lockeds w =
       numberSplits (S k) (i + here) (n' + length split) (ls ++ numbersFrom n m) (cs ++ zip split [n' .. n' + length split])
         rest (drop here reads)
 
-    -- Each stratum's body: its lets' split reads (in order), its changes' split reads (in change order), then its
-    -- changes' statements.
-    bodiesOf : (k : Nat) -> (i : Nat) -> List SplitRead -> List (Nat, List ReadAccess) -> List Statement
+    -- Each stratum's body: its lets' split reads (in order), its changes' split reads (in change order), then (on
+    -- stratum 0) any LoadLaws unlocked table reads, then its changes' statements.
+    bodiesOf : (k : Nat) -> (i : Nat) -> List SplitRead -> List (Nat, List ReadAccess) -> List Statement -> List (List Statement)
             -> List (Stratum (rosterOf (envOf s)) w.letEnv) -> List StratumBody
-    bodiesOf _ _ _ _ _ [] = []
-    bodiesOf k i fills splits stmts (st :: rest) =
+    bodiesOf _ _ _ _ _ _ [] = []
+    bodiesOf k i fills splits loadLeads stmts (st :: rest) =
       let here = length (stratumChanges st)
           mine = filter (\f => case f.feeds of { FillsLet j => elem j (map fst (filter (\(_, l) => l.letStratum == k) lets)); FeedsChange _ => False }) fills
-          own = concatMap (\(c, rs) => case rs of { [] => []; (r :: more) => [MkSplitRead (FeedsChange c) (MkNonEmpty r more)] }) (take here splits) in
-      case take here stmts of
-        (x :: xs) => MkStratumBody (mine ++ own) (MkNonEmpty x xs) :: bodiesOf (S k) (i + here) fills (drop here splits) (drop here stmts) rest
-        [] => bodiesOf (S k) (i + here) fills (drop here splits) (drop here stmts) rest
+          own = concatMap (\(c, rs) => case rs of { [] => []; (r :: more) => [MkSplitRead (FeedsChange c) (MkNonEmpty r more)] }) (take here splits)
+          lead = if k == 0 then loadLeads else [] in
+      case lead ++ concat (take here stmts) of
+        (x :: xs) => MkStratumBody (mine ++ own) (MkNonEmpty x xs) :: bodiesOf (S k) (i + here) fills (drop here splits) [] (drop here stmts) rest
+        [] => bodiesOf (S k) (i + here) fills (drop here splits) [] (drop here stmts) rest
+
+    -- A LoadMode program's apply function judges its staged laws over user tables (target tables for key replay /
+    -- secondary unique keys, foreign-key parent tables, and commit-time probe tables) using plain unlocked SELECTs
+    -- before calling the per-call write function. Recording them as ProgramAccess PredSel right after stratum 0's split
+    -- reads exposes every rw-conflict with concurrent writers to SummaryGraph so LoadApply's LockStatement protects the
+    -- judged tables before LoadLaws runs. neHead is PredSel (opWrites = False), so Plan.WriteFacts skips it.
+    loadLawStatements : List Statement -> List Statement
+    loadLawStatements probes = case w.mode of
+      CallMode => []
+      LoadMode =>
+        let targets = map (\c => relRefName c.target) changes
+            fkParents = concatMap (\c => case relationNamed s (relRefName c.target) of
+                          Found r => map (\a => a.rel.relName) (foreignKeyChecks s r c)
+                          Missing => []) changes
+            probeRels = concatMap (\st => map (\a => a.rel.relName) (neToList st.accesses)) probes
+            allRels = nub (targets ++ fkParents ++ probeRels) in
+        case map (\q => MkAccess (MkRelRef q) (PredSel AllAttrs AllAttrs) [] ProgramAccess) allRels of
+          [] => []
+          (a :: as) => [MkStatement (MkNonEmpty a as)]
+
+    positionsOfList : Nat -> List a -> List Nat
+    positionsOfList _ [] = []
+    positionsOfList n (_ :: xs) = n :: positionsOfList (S n) xs
+
+    snocNe : NonEmpty a -> a -> NonEmpty a
+    snocNe (MkNonEmpty x xs) y = MkNonEmpty x (xs ++ [y])
+
+    -- The maintenance statements a write runs for every stored derived relation its changes affect
+    -- (Analysis.Storage.maintenanceOf, already dependencies-first including transitive cascades). Each kernel statement
+    -- reads the stored relation itself and every physical table its definition reads (unfolding computed derived
+    -- relations through `defs`) before deleting, updating or inserting into the stored table in KeyOrder. Keeping a
+    -- PredSel read as neHead matches RobustTest.storedJoin and ensures Plan.WriteFacts skips maintenance statements.
+    maintenanceStatements : Outcome (List Statement)
+    maintenanceStatements = mapOutcome concat (gatherAll oneAction (maintenanceOf storage w.path))
+      where
+        oneAction : MaintenanceAction -> Outcome (List Statement)
+        oneAction (CheckDenial _ _ _ _) = Done []
+        oneAction (Maintain rel _ rep _) =
+          case (relationNamed s rel, lookupMap rel defs) of
+            (Found r, Found def) =>
+              andThen (readAccesses w.at (relReads defs def.defBody)) (\srcRs =>
+                let hd = heading (envOf s) r
+                    MkNonEmpty pk _ = keyPositions s r
+                    pkList = neToList pk
+                    nonKeyPos = filter (\p => not (elem p pkList)) (positionsOfList 0 (attributes hd))
+                    hasNonKey = not (isNil nonKeyPos)
+                    pkAttrs = attrsAt hd pkList
+                    nonKeyAttrs = attrsAt hd nonKeyPos
+                    reach = if any (\p => elem p (keyColumns s checks r)) nonKeyPos then KeyColumns else NonKeyColumns
+                    slots = case keys s r of
+                      MkNonEmpty _ [] => KeySlotOnly
+                      MkNonEmpty _ (_ :: _) => WithSecondaryUnique
+                    selfRead = MkAccess (MkRelRef rel) (PredSel AllAttrs AllAttrs) [] ProgramAccess
+                    reads = MkNonEmpty selfRead (map readAccess srcRs)
+                    kernelStmt : KernelStatement -> List Statement
+                    kernelStmt DeleteRemoved = [MkStatement (snocNe reads (MkAccess (MkRelRef rel) (KeyDel KeyOrder) [] ProgramAccess))]
+                    kernelStmt UpdateChanged =
+                      if hasNonKey
+                        then [MkStatement (snocNe reads (MkAccess (MkRelRef rel) (KeyUpd KeyOrder reach pkAttrs nonKeyAttrs) [] ProgramAccess))]
+                        else []
+                    kernelStmt InsertAdded = [MkStatement (snocNe reads (MkAccess (MkRelRef rel) (Ins KeyOrder slots) [] ProgramAccess))]
+                    kernelStmt AddWeights = [MkStatement (snocNe reads (MkAccess (MkRelRef rel) (KeyUpd KeyOrder NonKeyColumns pkAttrs AllAttrs) [] ProgramAccess))]
+                    kernelStmt DropZeros = [MkStatement (MkNonEmpty selfRead [MkAccess (MkRelRef rel) (KeyDel KeyOrder) [] ProgramAccess])]
+                    kernelStmt InsertNew = [MkStatement (snocNe reads (MkAccess (MkRelRef rel) (Ins KeyOrder slots) [] ProgramAccess))] in
+                Done (concatMap kernelStmt (neToList (kernelOf rep))))
+            _ => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
 
     childKey : List (InputRows, Write.Change (rosterOf (envOf s)) w.letEnv) -> ParentKeying -> Outcome (List (ConstraintRef, GroupKey))
     childKey cs k =
@@ -2657,6 +2750,42 @@ writeFacts s defs checks keyings lockeds w =
       Found (_, _, leave) => leave
       Missing => []
 
+    -- A family owner's accumulator update statement (SequenceOf / FoldOf before the change, HierarchyOf growth after):
+    -- KeySel on the owner's primary key as neHead (opWrites = False, so Plan.WriteFacts skips it) beside the KeyUpd of
+    -- its accumulator column, exposing the owner update to SummaryGraph and RowOrder in runtime lock order.
+    ownerUpdateStmt : Decl (envOf s) KRelation -> Nat -> Statement
+    ownerUpdateStmt owner accPos =
+      let oh = heading (envOf s) owner
+          MkNonEmpty opk _ = keyPositions s owner
+          pkA = attrsAt oh (neToList opk)
+          accA = attrsAt oh [accPos]
+          oq = MkRelRef (declName (envOf s) owner) in
+      MkStatement (MkNonEmpty (MkAccess oq (KeySel pkA) [] ProgramAccess)
+                              [MkAccess oq (KeyUpd KeyOrder NonKeyColumns pkA accA) [] ProgramAccess])
+
+    movesChange : Write.Change (rosterOf (envOf s)) w.letEnv -> Bool
+    movesChange c = case c.op of
+      InsertOp _ => True
+      PutOp => True
+      DeleteOp => True
+      DeleteUnderOp => True
+      UpdateOp => False
+
+    appendsBefore : Write.Change (rosterOf (envOf s)) w.letEnv -> List Statement
+    appendsBefore c = if not (movesChange c) then [] else
+      let member = relRefName c.target in
+      concatMap (\k => case constraintRole s k of
+        SequenceOf q => if declName (envOf s) q.member == member then [ownerUpdateStmt q.owner (columnPos q.count)] else []
+        FoldOf f => if declName (envOf s) f.member == member then [ownerUpdateStmt f.owner (columnPos f.end)] else []
+        _ => []) (declarations (envOf s) KConstraint)
+
+    growsAfter : Write.Change (rosterOf (envOf s)) w.letEnv -> List Statement
+    growsAfter c = if not (movesChange c) then [] else
+      let member = relRefName c.target in
+      concatMap (\k => case constraintRole s k of
+        HierarchyOf q => if declName (envOf s) q.relation == member then [ownerUpdateStmt q.relation (columnPos q.count)] else []
+        _ => []) (declarations (envOf s) KConstraint)
+
     -- a change's statement: its relation's access and its native foreign key checks, each read off its relation's
     -- checked declaration (found once by the change's target)
     changeStatement : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome Statement
@@ -2668,12 +2797,15 @@ writeFacts s defs checks keyings lockeds w =
                                (parentBindings s keyings rows c))
         Missing => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
 
+    changeStatements : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome (List Statement)
+    changeStatements rows c = mapOutcome (\own => appendsBefore c ++ [own] ++ growsAfter c) (changeStatement rows c)
+
     -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
     readBackStatement : Outcome ReadBackFacts
     readBackStatement =
       let backs = concatMap (\(MkReadBack _ t p) => nestedRoots w.letEnv [] t p) (readBacks w)
                   ++ map (\a => MkSomeRel [] [] a.armHead a.armRel) (answerArms w.outcome) in
-      andThen (readAccesses w.at (termsReads backs)) (\rs =>
+      andThen (readAccesses w.at (termsReads defs backs)) (\rs =>
         Done (case rs of
           [] => ReadsNoCatalogue
           (r :: more) => ReadBackStatement (MkStatement (MkNonEmpty (readAccess r) (map readAccess more)))))
@@ -2689,17 +2821,17 @@ nodeFacts [] = []
 nodeFacts (ProgramNodeOf f :: rest) = f :: nodeFacts rest
 nodeFacts (ReadsNothing :: rest) = nodeFacts rest
 
--- A read program's node: its one statement's reads at one snapshot.
-readNode : DeclPath -> JsonPath -> List (SomeRel r) -> Outcome ProgramNode
-readNode path at terms = mapOutcome (\rs => case rs of
+-- A read program's node: its one statement's reads at one snapshot, expanding computed derived relations through `defs`.
+readNode : Definitions r -> DeclPath -> JsonPath -> List (SomeRel r) -> Outcome ProgramNode
+readNode defs path at terms = mapOutcome (\rs => case rs of
     [] => ReadsNothing
-    (r :: more) => ProgramNodeOf (MkProgramFacts path (SnapshotRead (MkNonEmpty r more)))) (readAccesses at (termsReads terms))
+    (r :: more) => ProgramNodeOf (MkProgramFacts path (SnapshotRead (MkNonEmpty r more)))) (readAccesses at (termsReads defs terms))
 
 ||| The catalogue of a logical set: every program as its statements and accesses (a read as its one snapshot's reads, a
-||| write function as its split reads, one statement per change, its read-backs and its commit-time probes), and every
-||| constraint of the checked schema. A program that reads nothing of the catalogue is no node of it. Its set-wise checks
-||| are the installation's ordered checks (orderedChecks), read once off the checker's admission (Logical.SetWiseCheck);
-||| nothing here resolves a side again.
+||| write function as its split reads, one statement per change, its stored derived relation maintenance statements, its
+||| commit-time probes and its read-backs), and every constraint of the checked schema. A program that reads nothing of
+||| the catalogue is no node of it. Its set-wise checks are the installation's ordered checks (orderedChecks), read once
+||| off the checker's admission (Logical.SetWiseCheck); nothing here resolves a side again.
 export
 catalogueOf : (ls : LogicalSet) -> List (SetWiseCheck (schemaOf ls)) -> Outcome Catalogue
 catalogueOf ls checks =
@@ -2707,5 +2839,5 @@ catalogueOf ls checks =
              (gatherAll (program (parentKeyings (schemaOf ls) (definitionsOf ls) checks)) (logicalPrograms ls))
   where
     program : List ParentKeying -> LogicalProgram (SetRoster ls) -> Outcome ProgramNode
-    program _ p@(ReadLogical _) = readNode (programPath p) (programAt p) (programTerms p)
-    program keyings (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts (schemaOf ls) (definitionsOf ls) checks keyings (lockedKeyings (schemaOf ls) checks) w)
+    program _ p@(ReadLogical _) = readNode (definitionsOf ls) (programPath p) (programAt p) (programTerms p)
+    program keyings (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts (schemaOf ls) (definitionsOf ls) (storagePlanOf ls) checks keyings (lockedKeyings (schemaOf ls) checks) w)

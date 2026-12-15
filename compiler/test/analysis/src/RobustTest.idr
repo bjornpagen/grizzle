@@ -106,6 +106,7 @@ groupName : GroupId -> String
 groupName (Declared q) = q.name.userNameText
 groupName (ConstraintKey c) = (constraintPath c).declName.name.userNameText
 groupName (GrainOf q _) = q.name.userNameText ++ "/grain"
+groupName (StoredKey q) = q.name.userNameText ++ "/stored"
 
 showTarget : LockTarget -> String
 showTarget (GroupAt g k) = "group " ++ groupName g ++ "[" ++ show (length (neToList k.keyTys)) ++ "]"

@@ -70,31 +70,41 @@ export const copyInOf =
 			pump()
 		})
 
-/** Ends a client, whatever state it is in, never failing. */
-const ended = (client: Pg.Client): void => {
-	client.end().catch(() => undefined)
-}
+/**
+ * Ends a client, whatever state it is in, never failing. On a freezable host, registers the closing promise with
+ * `waitUntil` so the platform does not freeze the instance before PostgreSQL receives Terminate.
+ */
+const endOn =
+	(host: Host) =>
+	(client: Pg.Client): void => {
+		const closing = client.end().catch(() => undefined)
+		if (host.tag === "Freezable") {
+			host.waitUntil(closing)
+		}
+	}
 
 /**
  * The lessor of sessions of `config`: each a pg.Client of its own, opened when a call needs one, its BackendKeyData
  * read as it opens (a session that sent none never leases).
  */
-const clientsOf = (config: Pg.ClientConfig): Lessor<Pg.Client> =>
-	lessorOf({
+const clientsOf = (config: Pg.ClientConfig, host: Host): Lessor<Pg.Client> => {
+	const end = endOn(host)
+	return lessorOf({
 		open: () => {
 			const client = new Pg.Client({ ...config, types: rawTypes })
 			return client.connect().then(() => {
 				try {
 					backendKeyOf(client)
 				} catch (cause) {
-					ended(client)
+					end(client)
 					throw cause
 				}
 				return client
 			})
 		},
-		end: ended
+		end
 	})
+}
 
 /** The lease of a session of `lessor`: handed on when its call ended cleanly, ended otherwise. */
 const leaseOf = (lessor: Lessor<Pg.Client>): Effect.Effect<Lease, Unavailable> =>
@@ -112,7 +122,7 @@ const transportOf = (
 	deploymentId: string
 ): Transport => ({
 	mode: { tag: "Direct", cancel: cancelRequest(reach) },
-	acquire: leaseOf(clientsOf(config)),
+	acquire: leaseOf(clientsOf(config, host)),
 	background: backgroundOf(host),
 	deploymentId
 })
@@ -249,16 +259,21 @@ export const CloudflareDb = Object.freeze({
 		state: freshState()
 	}),
 	/** One request's session of the isolate's login (QueryDb's service). */
-	session: <L extends string>(isolate: CloudflareIsolate<L>, request: CloudflareRequest): Session => ({
-		login: isolate.login,
-		transport: {
-			mode: { tag: "Hyperdrive" },
-			acquire: leaseOf(clientsOf({ connectionString: request.connectionString, pipeline: true })),
-			background: backgroundOf({ tag: "Freezable", waitUntil: request.waitUntil }),
-			deploymentId: isolate.deploymentId
-		},
-		state: isolate.state
-	}),
+	session: <L extends string>(isolate: CloudflareIsolate<L>, request: CloudflareRequest): Session => {
+		const host: Host = { tag: "Freezable", waitUntil: request.waitUntil }
+		return {
+			login: isolate.login,
+			transport: {
+				mode: { tag: "Hyperdrive" },
+				acquire: leaseOf(
+					clientsOf({ connectionString: request.connectionString, pipeline: true }, host)
+				),
+				background: backgroundOf(host),
+				deploymentId: isolate.deploymentId
+			},
+			state: isolate.state
+		}
+	},
 	/** One request's layer. */
 	layer: <L extends string>(
 		isolate: CloudflareIsolate<L>,

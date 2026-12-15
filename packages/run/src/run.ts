@@ -48,6 +48,7 @@ import {
 	type PageForm,
 	type PageFormTag,
 	type PageRequest,
+	type PlanAdviceMode,
 	type PlanVerdict,
 	type PageOf,
 	type Param,
@@ -163,9 +164,10 @@ const waitWithin = <A, E>(
  * not meet (GZ004, raised before any statement), a lock statement past its transaction's share of the lock table (GZ005,
  * raised before its first lock), a caller's pattern that is no regular expression (2201B: its input, nothing ran), or the
  * server's own error.
- * A deadlock (40P01) is no outcome a call can meet: every write function takes its locks in one canonical order the
- * compiler proved deadlock free (Analysis.Robust's DeadlockFree), reads take none a write's wait could cycle through,
- * and only grizzle's programs write. One met is that proof broken, a defect, never a refusal or a retry.
+ * A deadlock (40P01) is prevented at compile time by the lock plan under READ COMMITTED (Analysis.Robust's
+ * DeadlockFree, never SERIALIZABLE). If PostgreSQL still reports 40P01, the server already rolled the transaction back
+ * cleanly, so the runtime annotates the current span, logs DeadlockDetected, and fails with a typed retry-safe
+ * Unavailable instead of crashing the fiber with an untyped defect.
  */
 export type CallClass =
 	| "Fence"
@@ -221,6 +223,8 @@ export const callClassOf = (code: SqlState): CallClass => {
 		case SqlStateCode.InvalidAuthorizationSpecification:
 		case SqlStateCode.InvalidPassword:
 		case SqlStateCode.InvalidSchemaName:
+		case SqlStateCode.SerializationFailure:
+		case SqlStateCode.OutOfMemory:
 		case SqlStateCode.TooManyConnections:
 		case "Other":
 			return "Server"
@@ -236,6 +240,19 @@ export const sessionGone = (
 	failure.tag === "Ended"
 		? `the server ended the session (${sqlStateText(failure.code)}): ${failure.message}`
 		: failure.message
+
+/**
+ * Why a session ended or was lost: `25P04` (`transaction_timeout`) is always FATAL in PostgreSQL 19 yet is a
+ * server-enforced deadline, never a connection drop.
+ */
+const endedPhase = (
+	failure:
+		| { readonly tag: "Ended"; readonly code: SqlState; readonly message: string }
+		| { readonly tag: "Lost"; readonly message: string }
+): "deadline" | "connection" =>
+	failure.tag === "Ended" && failure.code.tag === SqlStateCode.TransactionTimeout
+		? "deadline"
+		: "connection"
 
 /**
  * Why a failure asks the fence's diagnosis, or none: the binding's own check refused it (the fence's SQLSTATE and
@@ -355,12 +372,17 @@ const diagnose = (
 					case "Failed":
 						return ran.failure.tag === "Server" &&
 							(ran.failure.code.tag === SqlStateCode.InvalidSchemaName ||
-								ran.failure.code.tag === SqlStateCode.UndefinedTable)
+								ran.failure.code.tag === SqlStateCode.UndefinedTable ||
+								ran.failure.code.tag === SqlStateCode.UndefinedFunction)
 							? Effect.fail(new Stale({ reason: "NotInstalled" }))
 							: Effect.fail(
 									unavailable(
-										ran.failure.tag === "Server" ? "server" : "connection",
-										ran.failure.message
+										ran.failure.tag === "Server"
+											? callClassOf(ran.failure.code) === "Timeout"
+												? "deadline"
+												: "server"
+											: endedPhase(ran.failure),
+										ran.failure.tag === "Server" ? ran.failure.message : sessionGone(ran.failure)
 									)
 								)
 					case "Silent":
@@ -394,7 +416,7 @@ const unclaimed = (
 	Deadline
 > => {
 	if (failure.tag !== "Server") {
-		return Effect.fail(unavailable("connection", sessionGone(failure)))
+		return Effect.fail(unavailable(endedPhase(failure), sessionGone(failure)))
 	}
 	const { code, target } = failure
 	const pattern =
@@ -449,10 +471,17 @@ const unclaimed = (
 				})
 			)
 		case "Deadlock":
-			return Effect.die(
-				new Error(
-					`a call met a deadlock, which the lock plan proves impossible (DeadlockFree): ${failure.message}`
-				)
+			return Effect.annotateCurrentSpan({
+				"grizzle.deadlock_free_breach": true,
+				"grizzle.sqlstate": SqlStateCode.DeadlockDetected
+			}).pipe(
+				Effect.andThen(
+					Effect.logError("DeadlockDetected", {
+						sqlstate: SqlStateCode.DeadlockDetected,
+						message: failure.message
+					})
+				),
+				Effect.andThen(Effect.fail(unavailable("server", detail)))
 			)
 		case "Timeout":
 			return Effect.fail(unavailable("deadline", detail))
@@ -460,7 +489,21 @@ const unclaimed = (
 		case "Drift":
 		case "LockShare":
 		case "Server":
-			return Effect.fail(unavailable("server", detail))
+			return code.tag === SqlStateCode.SerializationFailure
+				? Effect.annotateCurrentSpan({ "grizzle.unexpected_40001": true }).pipe(
+						Effect.andThen(
+							Effect.logError("UnexpectedSerializationFailure", {
+								sqlstate: SqlStateCode.SerializationFailure,
+								message: failure.message
+							})
+						),
+						Effect.andThen(
+							Effect.fail(
+								unavailable("server", `unexpected 40001 under READ COMMITTED: ${failure.message}`)
+							)
+						)
+					)
+				: Effect.fail(unavailable("server", detail))
 	}
 }
 
@@ -630,6 +673,11 @@ const handshake = (
 					recorded: facts.recorded,
 					server: facts.mode
 				})
+			}
+			if (
+				session.login.verifier.cases.length > 0 &&
+				(facts.mode !== facts.recorded || facts.mode === "Off")
+			) {
 				yield* session.transport.background(verify(session, facts.mode))
 			}
 			return facts
@@ -663,13 +711,69 @@ const notesOf = (verdict: PlanVerdict): ReadonlyArray<string> => {
 	}
 }
 
+/** One awaited message whose failure is typed as a Failure, for savepoint-guarded verifier probes. */
+const attempt = (message: () => Promise<Answer>): Effect.Effect<Answer, Failure> =>
+	Effect.tryPromise({ try: message, catch: failureOf })
+
+/** The read roles a login enters by SET LOCAL ROLE, read off its frozen roles object. */
+const verifyRolesOf = (roles: unknown): ReadonlyArray<string> => {
+	if (typeof roles !== "object" || roles === null) {
+		return []
+	}
+	const out: Array<string> = []
+	for (const value of Object.values(roles)) {
+		if (typeof value === "object" && value !== null && "dbRole" in value) {
+			const role: unknown = Reflect.get(value, "dbRole")
+			if (typeof role === "string" && role !== "") {
+				out.push(role)
+			}
+		}
+	}
+	return out
+}
+
 /** The elected verifier: one instance per installation plans every case and stores the mode with the verdicts. */
 const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void> => {
 	const { verifier } = session.login
+	const dbRoles = verifyRolesOf(session.login.roles)
+	const candidates: ReadonlyArray<string> = Arr.isReadonlyArrayNonEmpty(dbRoles) ? dbRoles : [""]
+	const planAs = (
+		c: Connection,
+		v: (typeof verifier.cases)[number],
+		dbRole: string
+	): Effect.Effect<Option.Option<string>> =>
+		Effect.gen(function* () {
+			yield* sent(() => c.utility("SAVEPOINT grizzle__verify"))
+			return yield* Effect.gen(function* () {
+				if (dbRole !== "") {
+					yield* attempt(() =>
+						c.statement("", "SELECT pg_catalog.set_config('role', $1, true)", [dbRole])
+					)
+				}
+				yield* attempt(() => c.utility(v.prepare))
+				const plan = yield* attempt(() => c.utility(v.explain[mode]))
+				yield* attempt(() => c.utility(v.deallocate))
+				if (dbRole !== "") {
+					yield* attempt(() => c.utility("RESET ROLE"))
+				}
+				const json = plan.rows[0]?.[0]
+				return json === undefined ? Option.none<string>() : Option.some(wire.text(json))
+			}).pipe(
+				Effect.matchEffect({
+					onFailure: () =>
+						sent(() => c.utility("ROLLBACK TO SAVEPOINT grizzle__verify")).pipe(
+							Effect.andThen(sent(() => c.utility("RELEASE SAVEPOINT grizzle__verify"))),
+							Effect.as(Option.none<string>())
+						),
+					onSuccess: (found) =>
+						sent(() => c.utility("RELEASE SAVEPOINT grizzle__verify")).pipe(Effect.as(found))
+				})
+			)
+		})
 	const elected = (lease: Lease) =>
 		Effect.gen(function* () {
 			const c = lease.connection
-			yield* sent(() => c.utility("BEGIN"))
+			yield* sent(() => c.utility(beginOf.write))
 			const won = yield* sent(() =>
 				c.statement("", "SELECT pg_try_advisory_xact_lock($1::int8)", [verifier.lockKey])
 			)
@@ -677,14 +781,21 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 			if (cell !== undefined && wire.bool(cell)) {
 				yield* Effect.forEach(verifier.cases, (v) =>
 					Effect.gen(function* () {
-						yield* sent(() => c.utility(v.prepare))
-						const plan = yield* sent(() => c.utility(v.explain[mode]))
-						yield* sent(() => c.utility(v.deallocate))
-						const json = plan.rows[0]?.[0]
-						if (json === undefined) {
-							return yield* Effect.die(wire.unreadable("EXPLAIN answers one document"))
+						let planned: Option.Option<string> = Option.none()
+						for (const role of candidates) {
+							planned = yield* planAs(c, v, role)
+							if (Option.isSome(planned)) {
+								break
+							}
 						}
-						const verdict = v.verdictOf(mode, wire.text(json))
+						if (Option.isNone(planned)) {
+							yield* Effect.logWarning("PlanAdviceVerifyCaseSkipped", {
+								mode,
+								statement: v.statement
+							})
+							return
+						}
+						const verdict = v.verdictOf(mode, planned.value)
 						yield* sent(() =>
 							c.statement(verifier.record.name, verifier.record.text, [
 								mode,
@@ -713,19 +824,23 @@ const notPast: Effect.Effect<void, Unavailable, Deadline> = Effect.flatMap(remai
 /** The login's member, its contract id's 32 bytes: what the fence, the diagnosis and the lease each check it by. */
 const memberOf = (session: Session): Uint8Array => Uint8Array.fromHex(session.login.contractId)
 
-/** The prologue's parameters: the role, the remaining deadline in whole milliseconds (at least 1), claims, advice, member. */
+/**
+ * The prologue's parameters: the role, the remaining deadline in whole milliseconds (at least 1), claims, the
+ * statement's advice (only when the login's prologue declares a 5th parameter for AdviceOn), and the member.
+ */
 const prologueParams = (
 	session: Session,
 	who: Principal<string, string>,
-	advice: string
+	advice: string,
+	mode: PlanAdviceMode
 ): Effect.Effect<ReadonlyArray<Param>, never, Deadline> =>
-	Effect.map(remaining, (left) => [
-		who.dbRole,
-		String(Math.max(1, Math.floor(Duration.toMillis(left)))),
-		who.claims,
-		advice,
-		memberOf(session)
-	])
+	Effect.map(remaining, (left) => {
+		const timeout = String(Math.max(1, Math.floor(Duration.toMillis(left))))
+		const member = memberOf(session)
+		return session.login.prologue.params.length === 4
+			? [who.dbRole, timeout, who.claims, member]
+			: [who.dbRole, timeout, who.claims, mode === "On" ? advice : "", member]
+	})
 
 /** The position of COMMIT in a write's pipeline: BEGIN, the prologue, the call, COMMIT. */
 const commitAt = 3
@@ -755,10 +870,20 @@ export const protocolViolation = (message: string): Failure => ({
  */
 export type TxForm = "write" | "read" | "snapshot"
 
-/** Each form's BEGIN, sent only by openCall. */
-const beginOf: { readonly [F in TxForm]: string } = {
-	write: "BEGIN",
-	read: "BEGIN READ ONLY",
+/**
+ * Closed set of legal BEGIN statements: writes and plain reads are explicitly READ COMMITTED (immune to a server's
+ * `default_transaction_isolation`), and snapshots are strictly REPEATABLE READ READ ONLY. SERIALIZABLE is
+ * unrepresentable in this type.
+ */
+export type LegalBegin =
+	| "BEGIN ISOLATION LEVEL READ COMMITTED"
+	| "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY"
+	| "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+
+/** Each form's BEGIN, sent by openCall, verify and sql-tool. */
+export const beginOf: { readonly [F in TxForm]: LegalBegin } = {
+	write: "BEGIN ISOLATION LEVEL READ COMMITTED",
+	read: "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY",
 	snapshot: "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
 }
 
@@ -829,13 +954,16 @@ export const exchanged = (
 	waitAll(messages, Duration.zero).pipe(
 		Effect.filterOrElse(
 			(first) => first.tag !== "Silent",
-			() =>
-				Effect.andThen(
-					session.transport.mode.tag === "Direct"
-						? session.transport.mode.cancel(connection.key)
-						: Effect.void,
-					waitAll(messages, Duration.millis(session.login.slaMillis))
+			() => {
+				const wait = waitAll(messages, Duration.millis(session.login.slaMillis))
+				if (session.transport.mode.tag !== "Direct") {
+					return wait
+				}
+				const cancel = session.transport.mode.cancel(connection.key)
+				return Effect.scoped(
+					Effect.forkScoped(cancel).pipe(Effect.andThen(Effect.yieldNow), Effect.andThen(wait))
 				)
+			}
 		)
 	)
 
@@ -866,9 +994,11 @@ export const transact = (
 	params: ReadonlyArray<Param>,
 	end: TxEnd
 ): Effect.Effect<Ran, Stale | EngineFault | Unavailable, Deadline> =>
-	Effect.zip(factsOf(session), prologueParams(session, who, statement.advice)).pipe(
+	Effect.flatMap(factsOf(session), (facts) =>
+		prologueParams(session, who, statement.advice, facts.mode)
+	).pipe(
 		Effect.tap(() => notPast),
-		Effect.flatMap(([, prologue]) =>
+		Effect.flatMap((prologue) =>
 			leased(session, (lease) => {
 				const c = lease.connection
 				const p = session.login.prologue
@@ -1049,9 +1179,10 @@ interface Root<X, I> {
 /** Every row of a statement: a read's children's parents. */
 const everyRow = (rows: ReadonlyArray<Cells>): ReadonlyArray<Cells> => rows
 
-/** Each root's rows with its children's, by the root's name, and the answers after the last statement. */
+/** Each root's rows with its children's, each root's bound parameters, by the root's name, and the answers after the last statement. */
 interface Forest {
 	readonly levels: Levels
+	readonly params: ReadonlyMap<string, ReadonlyArray<Param>>
 	readonly tail: ReadonlyArray<Answer>
 }
 
@@ -1086,9 +1217,12 @@ const readForest = <X, I>(
 		const bound = yield* Effect.forEach(roots, (root) =>
 			Effect.map(encoded(root.prepared.encode(rootInput)), (values) => ({ root, values }))
 		)
-		const [, prologue] = yield* Effect.zip(
-			factsOf(session),
-			prologueParams(session, who, roots[0].prepared.statement.advice)
+		const facts = yield* factsOf(session)
+		const prologue = yield* prologueParams(
+			session,
+			who,
+			roots[0].prepared.statement.advice,
+			facts.mode
 		)
 		yield* notPast
 		const depth = Arr.reduce(roots, 0, (d, r) => Math.max(d, depthOf(r.children)))
@@ -1116,7 +1250,10 @@ const readForest = <X, I>(
 				const sentRoots = Arr.map(bound, ({ root, values }, k) => {
 					const s = root.prepared.statement
 					return {
-						advised: k === 0 ? [] : [c.statement("", childAdvice, [s.advice])],
+						advised:
+							k === 0 || facts.mode === "Off"
+								? []
+								: [c.statement("", childAdvice, [s.advice])],
 						sent: { of: root, answer: c.statement(s.name, s.text, values) } satisfies Sent<Root<X, I>>
 					}
 				})
@@ -1148,10 +1285,10 @@ const readForest = <X, I>(
 					const kids = yield* Effect.forEach(pending, (q) =>
 						Effect.map(
 							encoded(q.child.prepared.encode({ input, parents: q.parents })),
-							(values): Sent<Pending<I>> & { readonly advised: Promise<Answer> } => {
+							(values): Sent<Pending<I>> & { readonly advised: ReadonlyArray<Promise<Answer>> } => {
 								const s = q.child.prepared.statement
 								return {
-									advised: c.statement("", childAdvice, [s.advice]),
+									advised: facts.mode === "Off" ? [] : [c.statement("", childAdvice, [s.advice])],
 									of: q,
 									answer: c.statement(s.name, s.text, values)
 								}
@@ -1159,7 +1296,7 @@ const readForest = <X, I>(
 						)
 					)
 					closed = d === depth ? closing() : []
-					yield* round([...Arr.flatMap(kids, (x) => [x.advised, x.answer]), ...closed])
+					yield* round([...Arr.flatMap(kids, (x) => [...x.advised, x.answer]), ...closed])
 					const next: Array<Pending<I>> = []
 					for (const { of: q, answer } of kids) {
 						const rows = (yield* answerOf(answer)).rows
@@ -1190,7 +1327,10 @@ const readForest = <X, I>(
 				const levels: Levels = new Map(
 					Arr.map(filled, ({ root, filling }) => [root.name, filling] as const)
 				)
-				return { levels, tail }
+				const params: ReadonlyMap<string, ReadonlyArray<Param>> = new Map(
+					Arr.map(bound, ({ root, values }) => [root.name, values] as const)
+				)
+				return { levels, params, tail }
 			})
 		).pipe(
 			Effect.map((forest): Ran | { readonly tag: "Forest"; readonly forest: Forest } => ({
@@ -1411,16 +1551,26 @@ const edgeAt = <Row>(
 		onSome: (r): Edge => ({ tag: "More", cursor: cursorOf(r) })
 	})
 
-/** A positioned page's first position: 0 from its first row, else the cursor's (its one part, which the statement read as an int8). */
-const positionOf = (from: BidirectionalFrom): bigint =>
-	from.tag === "First" || from.tag === "Last"
-		? 0n
-		: BigInt(
-				Option.getOrThrowWith(
-					Arr.head(kit.cursorParts(from.cursor)),
-					() => new Error("a positioned page's cursor holds no position")
-				)
-			)
+/**
+ * A positioned page's start position, read off the exact parameters bound for its statement (program.ts: after the
+ * input's parameters, the position, then the row limit), so the next cursor never drifts from the encoder's start.
+ */
+const positionParam = (params: ReadonlyMap<string, ReadonlyArray<Param>>): bigint => {
+	const cell = Option.fromNullishOr(params.get("")).pipe(
+		Option.flatMap((bound) => Arr.get(bound, bound.length - 2))
+	)
+	return Option.match(cell, {
+		onNone: () => {
+			throw wire.unreadable("a positioned page binds its start position before its row limit")
+		},
+		onSome: (param) => {
+			if (typeof param !== "string") {
+				throw wire.unreadable("a positioned page's start position is text")
+			}
+			return wire.int8(param)
+		}
+	})
+}
 
 const pagePrepared = <I, Row>(
 	form: PageForm<I, Row>,
@@ -1485,7 +1635,7 @@ export const page = <
 		const backward = call.from.tag === "Last" || call.from.tag === "Before"
 		const inOrder = backward ? Arr.reverse(kept) : kept
 		// a positioned page's next page starts after its last row: its first position and its size
-		const start = form.tag === "Positioned" ? yield* decoded(() => positionOf(call.from)) : 0n
+		const start = form.tag === "Positioned" ? yield* decoded(() => positionParam(forest.params)) : 0n
 		const beyond: Edge =
 			rows.length <= call.size
 				? { tag: "End" }
@@ -1562,10 +1712,10 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 ): Effect.Effect<never, WriteError<Ks>, Deadline> => {
 	const settledUnknown = failure.tag === "Lost" || (failure.tag === "Ended" && atCommit)
 	if (settledUnknown) {
-		return Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))
+		return Effect.fail(new CommitUnknown({ retry: "never", phase: endedPhase(failure) }))
 	}
 	if (failure.tag === "Ended") {
-		return Effect.fail(unavailable("connection", sessionGone(failure)))
+		return Effect.fail(unavailable(endedPhase(failure), sessionGone(failure)))
 	}
 	/** The lock statement refused the call before its first lock, past its transaction's share (GZ005, DETAIL its entries). */
 	if (callClassOf(failure.code) === "LockShare") {
@@ -1789,7 +1939,7 @@ export const load = <
 		)
 		const facts = yield* factsOf(session)
 		yield* admitDocuments(program.footprint, facts.lockShare, documents)
-		const prologue = yield* prologueParams(session, who, call.statement.advice)
+		const prologue = yield* prologueParams(session, who, call.statement.advice, facts.mode)
 		yield* notPast
 		const ran = yield* leased(session, (lease) =>
 			Effect.gen(function* () {
@@ -1804,7 +1954,7 @@ export const load = <
 									unavailable("deadline", `${program.name} did not finish by the deadline`)
 								)
 							: ran.failure.tag !== "Server"
-								? Effect.fail(unavailable("connection", sessionGone(ran.failure)))
+								? Effect.fail(unavailable(endedPhase(ran.failure), sessionGone(ran.failure)))
 								: Effect.fail(new LoadEnded({ failure: ran.failure, atCommit: false }))
 				const opening = openCall(c, session.login.callGate, "write")
 				yield* Effect.flatMap(waitAll([opening.begin, opening.gate], Duration.zero), beforeCommit)

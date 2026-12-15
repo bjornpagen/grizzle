@@ -413,7 +413,9 @@ ofDroppedTable gone o = case o.kind of
   _           => False
 
 -- The laws the target holds that the committed generation did not, by name and query: each is checked over the rows
--- the folder's tables hold once its creations, alters and data steps have run (a new or changed law no write held yet).
+-- the folder's tables hold once its creations, alters and data steps have run (a new or changed law no write held yet;
+-- because Lower.LawCheck expands any Computed or Elided derived side into its logical definition, a change to a
+-- derived side's definition also changes `render l.exists` and re-verifies the law over its underlying physical tables).
 -- A fresh installation's first folder creates every table it holds, empty, so it holds every law by construction.
 newLaws : History Snapshot -> Target ev -> List LawCheck
 newLaws Fresh _ = []

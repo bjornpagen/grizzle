@@ -55,6 +55,37 @@ loginLimit : (r : RoleObj) -> (0 _ : LoginKind r.kind) -> ConnLimit
 loginLimit (MkRoleObj _ LoginRole c) IsLoginRole = c
 loginLimit (MkRoleObj _ PsqlLoginRole c) IsPsqlLogin = c
 
+||| Server-side idle-session backstop emitted on every LoginRole (`ALTER ROLE ... SET idle_session_timeout`),
+||| in milliseconds. Every login role also pins `default_transaction_isolation = 'read committed'` (Ddl.Print) so
+||| no server default can leak SERIALIZABLE onto a login's sessions.
+|||
+||| @limitKind provisional
+||| @owner Grizzle.Ddl.Role (login role session timeouts)
+||| @unit milliseconds
+||| @scope one PostgreSQL backend signed in as a LoginRole, idle outside a transaction
+||| @guards orphaned connections leaked by frozen or killed Freezable hosts holding slots of the login's CONNECTION LIMIT until TCP keepalive (~2h)
+||| @measure observe connect-to-BEGIN and intra-instance handoff latency under peak serverless GC jitter across Node/Cloudflare deployments; keep the smallest bound with 10x headroom
+||| @origin SWAT F21b (2026-12-15)
+||| @recorded 2026-12-15
+export
+loginIdleSessionTimeoutMillis : Nat
+loginIdleSessionTimeoutMillis = 30000
+
+||| Server-side idle-in-transaction backstop emitted on every LoginRole (`ALTER ROLE ... SET idle_in_transaction_session_timeout`),
+||| in milliseconds.
+|||
+||| @limitKind provisional
+||| @owner Grizzle.Ddl.Role (login role session timeouts)
+||| @unit milliseconds
+||| @scope one PostgreSQL backend signed in as a LoginRole, idle inside an open transaction
+||| @guards orphaned transactions leaked by frozen or killed Freezable hosts holding row/advisory locks and xid horizons until TCP keepalive (~2h)
+||| @measure observe inter-round-trip JS encode/group pauses on worst-case nested reads and binary COPY loads under GC load; keep the smallest bound with 10x headroom
+||| @origin SWAT F21b (2026-12-15)
+||| @recorded 2026-12-15
+export
+loginIdleInTransactionTimeoutMillis : Nat
+loginIdleInTransactionTimeoutMillis = 30000
+
 -- A role named where its kind matters (grants, owners, callers, policies, memberships): taken only from the RoleObj
 -- that creates it, so its kind is the kind it was created as.
 export

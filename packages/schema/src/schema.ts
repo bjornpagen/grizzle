@@ -392,7 +392,7 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 					first === undefined,
 					"GZ0102",
 					span,
-					`${name}.except leaves no value of ${name}`
+					`${name}.${form} leaves no value of ${name}`
 				)
 			],
 			type: (l) => ({

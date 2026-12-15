@@ -220,8 +220,8 @@ data Setting
   | AlwaysStoreAdviceDetails | FeedbackWarnings | SearchPath | RowSecurity | PlanCacheMode
   | ServerVersionNum | MaxLocksPerTransaction | MaxConnections | AutovacuumWorkerSlots | MaxWorkerProcesses
   | MaxWalSenders | MaxPreparedTransactions | Jit | Geqo | GeqoThreshold | JoinCollapseLimit | FromCollapseLimit | StashName
-  | TransactionIsolation | TimeZone | DateStyle | IntervalStyle | ExtraFloatDigits | DefaultTransactionReadOnly
-  | TransactionReadOnly | LoadPasses
+  | TransactionIsolation | DefaultTransactionIsolation | TimeZone | DateStyle | IntervalStyle | ExtraFloatDigits | DefaultTransactionReadOnly
+  | TransactionReadOnly | LoadPasses | IdleSessionTimeout | IdleInTransactionSessionTimeout
 
 export
 settingName : Setting -> String
@@ -250,6 +250,7 @@ settingName JoinCollapseLimit = "join_collapse_limit"
 settingName FromCollapseLimit = "from_collapse_limit"
 settingName StashName = "pg_stash_advice.stash_name"
 settingName TransactionIsolation = "transaction_isolation"
+settingName DefaultTransactionIsolation = "default_transaction_isolation"
 settingName TimeZone = "TimeZone"
 settingName DateStyle = "DateStyle"
 settingName IntervalStyle = "IntervalStyle"
@@ -258,6 +259,8 @@ settingName DefaultTransactionReadOnly = "default_transaction_read_only"
 settingName TransactionReadOnly = "transaction_read_only"
 -- a load's pass count, set by its apply function for its transaction (Lower.LoadApply)
 settingName LoadPasses = "grizzle_l.passes"
+settingName IdleSessionTimeout = "idle_session_timeout"
+settingName IdleInTransactionSessionTimeout = "idle_in_transaction_session_timeout"
 
 ||| The settings a statement may assign (`set_config(…, true)`, `SET LOCAL`). The rest are read only.
 public export

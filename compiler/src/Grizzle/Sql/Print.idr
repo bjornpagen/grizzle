@@ -446,8 +446,21 @@ extensionKw : Extension -> Kw
 extensionKw BtreeGist = KBtreeGist
 extensionKw PgVector = KVector
 
-||| A string constant whose meaning does not depend on standard_conforming_strings: E'…' with `\` escaped and `'`
-||| doubled (never `\'`, which backslash_quote = off refuses).
+-- A hexadecimal digit, of a number below 16.
+hexDigit : Int -> Char
+hexDigit n = if n < 10 then chr (ord '0' + n) else chr (ord 'a' + n - 10)
+
+-- Four lowercase hexadecimal digits of a BMP code point (0x0000..0xFFFF).
+hex4 : Int -> List Char
+hex4 n =
+  [ hexDigit ((n `div` 4096) `mod` 16)
+  , hexDigit ((n `div` 256) `mod` 16)
+  , hexDigit ((n `div` 16) `mod` 16)
+  , hexDigit (n `mod` 16) ]
+
+||| A string constant whose meaning does not depend on standard_conforming_strings: E'…' with `\` escaped, `'`
+||| doubled (never `\'`, which backslash_quote = off refuses), and C0/DEL/C1 control characters and Unicode line
+||| separators (U+2028, U+2029) escaped as `\uXXXX` so emitted SQL stays single-line and free of raw controls.
 export
 printTextLiteral : String -> String
 printTextLiteral s = "E'" ++ pack (concatMap esc (unpack s)) ++ "'"
@@ -458,15 +471,15 @@ printTextLiteral s = "E'" ++ pack (concatMap esc (unpack s)) ++ "'"
     esc '\n' = ['\\', 'n']
     esc '\r' = ['\\', 'r']
     esc '\t' = ['\\', 't']
-    esc c = [c]
+    esc c =
+      let cp = ord c in
+      if cp < 0x20 || cp == 0x7f || (cp >= 0x80 && cp <= 0x9f) || cp == 0x2028 || cp == 0x2029
+        then '\\' :: 'u' :: hex4 cp
+        else [c]
 
 -- A character doubled where it stands in its own quotes.
 doubling : Char -> List Char -> List Char
 doubling q = concatMap (\c => if c == q then [c, c] else [c])
-
--- A hexadecimal digit, of a number below 16.
-hexDigit : Int -> Char
-hexDigit n = if n < 10 then chr (ord '0' + n) else chr (ord 'a' + n - 10)
 
 ||| A SQLSTATE's five characters: RAISE's ERRCODE and the contract's `sqlstate` (Emit's JSON packs them).
 export
@@ -1577,13 +1590,15 @@ bodySql = bodyWith bare
 adviceLine : Advice -> List Line
 adviceLine a = line (kws [KSet, KLocal] <~> STok (TSettingName PlanAdvice) <~> op OpEq <~> esc (EscAdvice a) <+> semi)
 
-||| A statement's lines under its advice, the advice in force only while they run: set before them, and cleared after
-||| them where it states any, so no PL/pgSQL expression after them (an IF's test, an assignment, an EXIT's test, a
-||| RAISE's options), each of which PostgreSQL plans as a query of its own, is planned under advice naming relations it
-||| does not read (pg_plan_advice reports every such item "not matched"). Every advice line of a body is printed here.
-advised : Advice -> List Line -> List Line
-advised a@(MkAdvice []) ls = adviceLine a ++ ls
-advised a ls = adviceLine a ++ ls ++ adviceLine noAdvice
+||| A statement's lines under its advice, the advice in force only while they run under AdviceOn: set before them, and
+||| cleared after them where it states any, so no PL/pgSQL expression after them (an IF's test, an assignment, an
+||| EXIT's test, a RAISE's options), each of which PostgreSQL plans as a query of its own, is planned under advice naming
+||| relations it does not read (pg_plan_advice reports every such item "not matched"). Under AdviceOff, no `SET LOCAL
+||| pg_plan_advice.advice` line is emitted. Every advice line of a body is printed here.
+advised : AdviceMode -> Advice -> List Line -> List Line
+advised AdviceOff _ ls = ls
+advised AdviceOn a@(MkAdvice []) ls = adviceLine a ++ ls
+advised AdviceOn a ls = adviceLine a ++ ls ++ adviceLine noAdvice
 
 ||| A body a statement wraps, read as its subquery or WITH entry `wrapper`, with the advice it runs under. Its own WITH
 ||| list is lifted to the top of the wrapping statement (PostgreSQL runs a data-changing WITH entry only in the outermost
@@ -1606,8 +1621,8 @@ wrapAs w a (BodyUpdate (MkUpdateStmt cs t al ss fr wh ret)) = MkWrapped w cs (Bo
 wrapAs w a (BodyDelete (MkDeleteStmt cs t al us wh ret)) = MkWrapped w cs (BodyDelete (MkDeleteStmt [] t al us wh ret)) a
 
 ||| A wrapped body's statement lines under its advice: its items under the plan its wrapper names (Advice.wrappedIn).
-underWrapper : Wrapped ar -> List Line -> List Line
-underWrapper x = advised (wrappedIn (spell (Fixed x.wrapper)) x.wrappedAdvice)
+underWrapper : AdviceMode -> Wrapped ar -> List Line -> List Line
+underWrapper mode x = advised mode (wrappedIn (spell (Fixed x.wrapper)) x.wrappedAdvice)
 
 ||| The lifted WITH list followed by the wrapper's own named bodies.
 withLifted : (pr : Fin ar -> (Sql, SqlPrec)) -> Wrapped ar -> List Sql -> Sql
@@ -1624,10 +1639,10 @@ cteWrapped : (pr : Fin ar -> (Sql, SqlPrec)) -> Wrapped ar -> Sql
 cteWrapped pr x = local x.wrapper <~> kw KAs <~> parens (bodyWith pr x.wrappedCore)
 
 ||| Every row of a SELECT, counted into `target`: the whole query runs, as PERFORM would run it.
-countInto : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> Sql -> SelectStmt ar -> List Line
-countInto pr a target q =
+countInto : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> Sql -> SelectStmt ar -> List Line
+countInto mode pr a target q =
   let x = wrapAs LocalC a (BodySelect q) in
-  underWrapper x
+  underWrapper mode x
     (line (withLifted pr x [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
          <~> fromWrapped pr x <+> semi))
 
@@ -1636,25 +1651,25 @@ orEmpty : Sql -> Sql
 orEmpty x = kw KCoalesce <+> parens (commaSep [x, plain PlainEmptyArray])
 
 ||| The columns a body returns, each `label` appended to its array `v` in one statement, so the arrays stand row for row.
-appendInto : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
-appendInto pr a cs s =
+appendInto : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
+appendInto mode pr a cs s =
   let x = wrapAs LocalC a s in
-  underWrapper x
+  underWrapper mode x
     (line (withLifted pr x [cteWrapped pr x] <+> kw KSelect
          <~> commaSep (map (\(c, v) => ident v <~> op OpConcat <~> orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> ident c))) (forget cs))
          <~> kw KInto <~> commaSep (map (ident . snd) (forget cs)) <~> kw KFrom <~> local LocalC <+> semi))
 
 ||| A body statement run under its advice: a SELECT counted through its wrapper, a captured body appended through its
 ||| wrapper, each wrapper's advice its own (underWrapper); a body run as itself under its advice as it is.
-runLines : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> SqlBody ar -> Capture -> List Line
-runLines pr a (BodySelect q) NoCapture = countInto pr a (local LocalDiscard) q
-runLines pr a s NoCapture = advised a (line (bodyWith pr s <+> semi))
-runLines pr a s (AppendColumns cs) = appendInto pr a cs s
-runLines pr a s (ExactlyInto vs) = advised a (line (bodyWith pr s <~> kws [KInto, KStrict] <~> identList (forget vs) <+> semi))
-runLines pr a (BodySelect q) (RowCountInto v) = countInto pr a (ident v) q
-runLines pr a s (RowCountInto v) =
+runLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> SqlBody ar -> Capture -> List Line
+runLines mode pr a (BodySelect q) NoCapture = countInto mode pr a (local LocalDiscard) q
+runLines mode pr a s NoCapture = advised mode a (line (bodyWith pr s <+> semi))
+runLines mode pr a s (AppendColumns cs) = appendInto mode pr a cs s
+runLines mode pr a s (ExactlyInto vs) = advised mode a (line (bodyWith pr s <~> kws [KInto, KStrict] <~> identList (forget vs) <+> semi))
+runLines mode pr a (BodySelect q) (RowCountInto v) = countInto mode pr a (ident v) q
+runLines mode pr a s (RowCountInto v) =
   -- the row count read right after its statement, before the advice is cleared (a SET is a statement of its own)
-  advised a (line (bodyWith pr s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi))
+  advised mode a (line (bodyWith pr s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi))
 
 -- Each row's key columns of `ks` under the alias `l`, as one composite text: `ROW(l.k, …)::text`.
 keyRow : FixedObj -> List1 SqlIdent -> Sql
@@ -1665,10 +1680,10 @@ keySet : Sql -> Sql
 keySet row = STok (TAgg AggArray) <+> parens (kw KDistinct <~> row <~> kws [KOrder, KBy] <~> row)
 
 -- A probe's violating keys gathered into __keys, each its key columns' composite text.
-keysInto : (pr : Fin ar -> (Sql, SqlPrec)) -> List1 SqlIdent -> SelectStmt ar -> Advice -> List Line
-keysInto pr ks v a =
+keysInto : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> List1 SqlIdent -> SelectStmt ar -> Advice -> List Line
+keysInto mode pr ks v a =
   let x = wrapAs LocalV a (BodySelect v) in
-  underWrapper x
+  underWrapper mode x
     (line (withLifted pr x [] <+> kw KSelect <~> orEmpty (keySet (keyRow LocalV ks)) <~> kw KInto <~> local LocalKeys <~> kw KFrom
       <~> fromWrapped pr x <+> semi))
 
@@ -1707,14 +1722,14 @@ refuseAny keys state c =
     ++ deeper (raiseKeys state c keys)
     ++ endIf
 
-checkLines : (pr : Fin ar -> (Sql, SqlPrec)) -> CheckSpec ev ar -> List Line
-checkLines pr (MkCheckSpec st c ks v a) = keysInto pr ks v (adviceOf a) ++ refuseAny LocalKeys (checkSqlstate st) c
+checkLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> CheckSpec ev ar -> List Line
+checkLines mode pr (MkCheckSpec st c ks v a) = keysInto mode pr ks v (adviceOf a) ++ refuseAny LocalKeys (checkSqlstate st) c
 
 -- A function's closing check: one it runs itself, or its law's judge called over the body's parameters, its keys
 -- refused alike.
-fnCheckLines : (pr : Fin ar -> (Sql, SqlPrec)) -> FnCheck ev ar -> List Line
-fnCheckLines pr (RunCheck k) = checkLines pr k
-fnCheckLines pr (JudgeCheck st c call) =
+fnCheckLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> FnCheck ev ar -> List Line
+fnCheckLines mode pr (RunCheck k) = checkLines mode pr k
+fnCheckLines _ pr (JudgeCheck st c call) =
   line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c
 
 -- A body parameter's name, `p_k` for `$k`: a split read's local is named so (and a function parameter is too).
@@ -1722,11 +1737,11 @@ paramVar : Fin ar -> Sql
 paramVar k = ident (spell (ParamName (cast (S (finToNat k)))))
 
 -- A split read's fill: every column's values gathered into its local in one statement, so the locals stand row for row.
-fillLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SplitFill ev ar -> List Line
-fillLines pr f =
+fillLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> SplitFill ev ar -> List Line
+fillLines mode pr f =
   let x = wrapAs LocalC (adviceOf (advice f)) (BodySelect (query f))
       vs = map paramVar (forget (into f)) in
-  underWrapper x
+  underWrapper mode x
     (line (withLifted pr x [] <+> kw KSelect
          <~> commaSep (map (\v => orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> v))) vs)
          <~> kw KInto <~> commaSep vs
@@ -1752,12 +1767,12 @@ isKeyed _ = False
 
 -- An update or delete by key: its statement run once, the keys of each reason gathered (each a set, sorted), then the
 -- unheld keys' refusal, then the doubled keys'.
-keyedLines : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
-keyedLines pr a b r ks c =
+keyedLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
+keyedLines mode pr a b r ks c =
   let x = wrapAs LocalC a b
       gather = \n => orEmpty (keySet (keyRow LocalC ks) <~> kw KFilter
                        <~> parens (kw KWhere <~> assign (local LocalC <+> pu PDot <+> ident r) (nat (keyedFailureCode n)))) in
-  underWrapper x
+  underWrapper mode x
     (line (withLifted pr x [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LocalKeys, local LocalTwice]
         <~> kw KFrom <~> fromWrapped pr x <+> semi))
     ++ refuseAny LocalKeys (checkSqlstate (KeyRefused KeyUnheld)) c
@@ -1765,8 +1780,8 @@ keyedLines pr a b r ks c =
 
 -- A natively checked statement's block: the statement, and on one of its refusals' conditions, the refusal naming the
 -- raised constraint (IF on the first, ELSIF on each after); any other constraint's error re-raised as it came.
-nativeLines : (pr : Fin ar -> (Sql, SqlPrec)) -> List Line -> List1 (NativeRefusal ev ar) -> List Line
-nativeLines pr run (r ::: rs) =
+nativeLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> List Line -> List1 (NativeRefusal ev ar) -> List Line
+nativeLines mode pr run (r ::: rs) =
   line (kw KBegin)
     ++ deeper run
     ++ line (kws [KException, KWhen] <~> sepBy (sp <+> op OpOr <+> sp) (map (STok . TCondition . conditionSqlstate) (nub (map condition (r :: rs))))
@@ -1780,23 +1795,23 @@ nativeLines pr run (r ::: rs) =
     arm : Kw -> NativeRefusal ev ar -> List Line
     arm k (MkNativeRefusal cond c ks v a) =
       deeper (line (kw k <~> assign (local LocalConstraint) (esc (EscIdent c)) <~> kw KThen))
-        ++ deeper (deeper (keysInto pr ks v (adviceOf a) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
+        ++ deeper (deeper (keysInto mode pr ks v (adviceOf a) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
 mutual
-  stmtLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
-  stmtLines pr (PlRun s a c) = runLines pr (adviceOf a) s c
-  stmtLines pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
-  stmtLines pr (PlNative s a c rs) = nativeLines pr (runLines pr (adviceOf a) s c) rs
-  stmtLines pr (PlCheck c) = checkLines pr c
-  stmtLines pr (PlKeyed b a r ks c) = keyedLines pr (adviceOf a) b r ks c
-  stmtLines pr (PlFill f) = fillLines pr f
-  stmtLines pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
+  stmtLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
+  stmtLines mode pr (PlRun s a c) = runLines mode pr (adviceOf a) s c
+  stmtLines _ pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
+  stmtLines mode pr (PlNative s a c rs) = nativeLines mode pr (runLines mode pr (adviceOf a) s c) rs
+  stmtLines mode pr (PlCheck c) = checkLines mode pr c
+  stmtLines mode pr (PlKeyed b a r ks c) = keyedLines mode pr (adviceOf a) b r ks c
+  stmtLines mode pr (PlFill f) = fillLines mode pr f
+  stmtLines mode pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
     line (kw KLoop)
-      ++ deeper (stmtLines pr h ++ stmtsLines pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines pr t)
+      ++ deeper (stmtLines mode pr h ++ stmtsLines mode pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines mode pr t)
       ++ line (kws [KEnd, KLoop] <+> semi)
 
-  stmtsLines : (pr : Fin ar -> (Sql, SqlPrec)) -> List (PlStmt ev ar) -> List Line
-  stmtsLines _ [] = []
-  stmtsLines pr (s :: ss) = stmtLines pr s ++ stmtsLines pr ss
+  stmtsLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> List (PlStmt ev ar) -> List Line
+  stmtsLines _ _ [] = []
+  stmtsLines mode pr (s :: ss) = stmtLines mode pr s ++ stmtsLines mode pr ss
 
 modeFlag : AdvisoryMode -> Sql
 modeFlag LockExclusive = kw KTrue
@@ -1811,10 +1826,10 @@ rankArm (MkLockKey _ m q) =
 -- the window counts every distinct id before the first is locked, and a call past its transaction's share of the lock
 -- table (max_locks_per_transaction, the server's own) by its ids and what its transaction holds beside them is refused
 -- GZ005, its DETAIL the entries it would take, holding no advisory lock.
-lockLines : LockStatement ev dp -> List Line
-lockLines (MkLockStatement [] _ _ _) = []
-lockLines (MkLockStatement (k :: ks) reserve a _) =
-  advised a $
+lockLines : AdviceMode -> LockStatement ev dp -> List Line
+lockLines _ (MkLockStatement [] _ _ _) = []
+lockLines mode (MkLockStatement (k :: ks) reserve a _) =
+  advised mode a $
     line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
       <~> commaSep [ localDot LocalD LocalId, localDot LocalD LocalX
                    , kw KCount <+> parens (pu PStar) <~> kw KOver <~> parens neutral <~> kw KAs <~> local LocalN ]
@@ -1847,10 +1862,10 @@ declLines (v, t) = line (ident v <~> sqlType t <+> semi)
 -- in the order its query delivers them, each column appended to its array. Its query is opened as the cursor `__p`,
 -- which plans it, under its advice alone; the rows are fetched after the advice is cleared, so the loop's own
 -- expressions (the fetch's test, each append) are planned under none (a FOR loop would plan them under the query's).
-answeredLines : (pr : Fin n -> (Sql, SqlPrec)) -> (q : SelectStmt n) -> Advised ev (BodySelect q) -> List1 (SqlIdent, SqlIdent, SqlType) -> List Line
-answeredLines pr q a cs =
+answeredLines : AdviceMode -> (pr : Fin n -> (Sql, SqlPrec)) -> (q : SelectStmt n) -> Advised ev (BodySelect q) -> List1 (SqlIdent, SqlIdent, SqlType) -> List Line
+answeredLines mode pr q a cs =
   concatMap (\(_, v, _) => line (ident v <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) (forget cs)
-    ++ advised (adviceOf a) (line (kw KOpen <~> local LocalP <~> kws [KNo, KScroll, KFor] <~> selectWith pr q <+> semi))
+    ++ advised mode (adviceOf a) (line (kw KOpen <~> local LocalP <~> kws [KNo, KScroll, KFor] <~> selectWith pr q <+> semi))
     ++ line (kw KLoop)
     ++ deeper (line (kw KFetch <~> local LocalP <~> kw KInto <~> local LocalR <+> semi)
          ++ line (kws [KExit, KWhen, KNot, KFound] <+> semi)
@@ -1866,26 +1881,26 @@ childParam pr bs k = case index k bs of
 
 mutual
   -- A read-back child answered after its parent's rows, then its own children, each after it.
-  childLines : (pr : Fin ar -> (Sql, SqlPrec)) -> BackChild ev ar -> List Line
-  childLines pr (MkBackChild _ q a bs cs kids) = answeredLines (childParam pr bs) q a cs ++ childrenLines pr kids
+  childLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> BackChild ev ar -> List Line
+  childLines mode pr (MkBackChild _ q a bs cs kids) = answeredLines mode (childParam pr bs) q a cs ++ childrenLines mode pr kids
 
-  childrenLines : (pr : Fin ar -> (Sql, SqlPrec)) -> List (BackChild ev ar) -> List Line
-  childrenLines _ [] = []
-  childrenLines pr (k :: ks) = childLines pr k ++ childrenLines pr ks
+  childrenLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> List (BackChild ev ar) -> List Line
+  childrenLines _ _ [] = []
+  childrenLines mode pr (k :: ks) = childLines mode pr k ++ childrenLines mode pr ks
 
 -- One read-back answered: its rows (answeredLines), then its children, each over the rows before it.
-backLines : (pr : Fin ar -> (Sql, SqlPrec)) -> BackOut ev ar -> List Line
-backLines pr (MkBackOut q a cs kids) = answeredLines pr q a cs ++ childrenLines pr kids
+backLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> BackOut ev ar -> List Line
+backLines mode pr (MkBackOut q a cs kids) = answeredLines mode pr q a cs ++ childrenLines mode pr kids
 
 -- The answer: a write's every read-back's arrays, then the commit mark, then RETURN of the OUT parameters' one row; a
 -- load apply's query, returned as its table.
-resultLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlResult ev ar -> List Line
-resultLines pr (ReturnsOut bs) =
-  concatMap (backLines pr) bs
+resultLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> PlResult ev ar -> List Line
+resultLines mode pr (ReturnsOut bs) =
+  concatMap (backLines mode pr) bs
     ++ line (ident markOut <~> pu PAssign <~> catalogFn FnPgCurrentXactId <+> parens neutral <+> semi)
     ++ line (kw KReturn <+> semi)
-resultLines pr (ReturnsTable _ q a) =
-  advised (adviceOf a) (line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi)) ++ line (kw KReturn <+> semi)
+resultLines mode pr (ReturnsTable _ q a) =
+  advised mode (adviceOf a) (line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi)) ++ line (kw KReturn <+> semi)
 
 -- Whether a result reads a read-back's rows, by the cursor `__p` into the record variable `__r`.
 readsBacks : PlResult ev ar -> Bool
@@ -1972,10 +1987,10 @@ localDecls = go id
     go at (FromArg _ :: bs) = go (at . FS) bs
 
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,
-||| then the program's gates (GZ004), then the split reads' fills it runs before the lock statement, the lock statement, the statements, each under its own advice, the set-wise checks, and the result.
+||| then the program's gates (GZ004), then the split reads' fills it runs before the lock statement, the lock statement, the statements, each under its own advice (when AdviceOn), the set-wise checks, and the result.
 export
-fnBodySql : Vect ar (BodyParam args) -> FnBody ev dp ar -> Sql
-fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
+fnBodySql : AdviceMode -> Vect ar (BodyParam args) -> FnBody ev dp ar -> Sql
+fnBodySql mode binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
@@ -1996,11 +2011,11 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
       ++ gateLines pr gates
       ++ concatMap guardLines gs
       ++ concatMap patternLines pgs
-      ++ concatMap (fillLines pr) rs
-      ++ lockLines lk
-      ++ stmtsLines pr ss
-      ++ concatMap (fnCheckLines pr) cs
-      ++ resultLines pr res)
+      ++ concatMap (fillLines mode pr) rs
+      ++ lockLines mode lk
+      ++ stmtsLines mode pr ss
+      ++ concatMap (fnCheckLines mode pr) cs
+      ++ resultLines mode pr res)
     <+> kw KEnd
   where
     -- each `$k` as `binds` says it is
@@ -2008,8 +2023,8 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
     pr = bodyParam binds
 
 export
-printFnBody : Vect ar (BodyParam args) -> FnBody ev dp ar -> String
-printFnBody binds b = render (fnBodySql binds b)
+printFnBody : AdviceMode -> Vect ar (BodyParam args) -> FnBody ev dp ar -> String
+printFnBody mode binds b = render (fnBodySql mode binds b)
 
 raiseLines : InternalRaise -> List Line
 raiseLines r =
@@ -2043,8 +2058,8 @@ printRefusing r how = render (refusingSql r how)
 ||| (`$1` …), then its arrays by name; any error it raises is raised again under its own SQLSTATE (a serialization failure
 ||| stays one, so its caller retries) with a fixed message, so no error of it carries a row its caller could not read.
 export
-maintainSql : MaintainBody -> Sql
-maintainSql (MkMaintainBody own arrays stmts hooks) =
+maintainSql : AdviceMode -> MaintainBody -> Sql
+maintainSql mode (MkMaintainBody own arrays stmts hooks) =
   kw KDeclare <+> nl
     <+> block (line (local LocalDiscard <~> kw KBigint <+> semi)
       ++ concatMap (\(v, t) => line (ident v <~> sqlType t <+> semi)) arrays)
@@ -2063,18 +2078,18 @@ maintainSql (MkMaintainBody own arrays stmts hooks) =
       Left f => bare f
       Right j => (ident (fst (index' arrays j)), PAtom)
     run : (SqlBody (own + length arrays), Advice, Capture) -> List Line
-    run (b, a, c) = runLines param a b c
+    run (b, a, c) = runLines mode param a b c
 
 ||| A law's judge's body (Ddl.Function's JudgeSource), `DECLARE … BEGIN … END`: its violation query under its plan's
-||| advice, binding the judge's own parameters (`$1` …), its violating keys' texts gathered as a write's check gathers them
+||| advice (when AdviceOn), binding the judge's own parameters (`$1` …), its violating keys' texts gathered as a write's check gathers them
 ||| and answered (none: `{}`). No subtransaction: a law's terms are total, so its query raises nothing of a row.
 export
-judgeSql : SelectStmt p -> Advice -> List1 SqlIdent -> Sql
-judgeSql v a ks =
+judgeSql : AdviceMode -> SelectStmt p -> Advice -> List1 SqlIdent -> Sql
+judgeSql mode v a ks =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <+> semi))
     <+> kw KBegin <+> nl
-    <+> block (keysInto bare ks v a ++ line (kw KReturn <~> local LocalKeys <+> semi))
+    <+> block (keysInto mode bare ks v a ++ line (kw KReturn <~> local LocalKeys <+> semi))
     <+> kw KEnd
 
 ||| An MCP endpoint's SQL tool's body (Ddl.Function's CursorSource), `DECLARE … BEGIN … END`, its one variable its answer's

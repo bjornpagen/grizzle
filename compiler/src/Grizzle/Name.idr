@@ -37,53 +37,10 @@ Eq Quoting where
   Quoted == Quoted = True
   _ == _ = False
 
-||| An SQL identifier. Opaque: its constructor is private to this module, so `spell` is the only way to make one.
-||| That every spelled name fits NAMEDATALEN (63 bytes, AxNameDataLen) and is distinct within its namespace is
-||| `AllDistinctObjs`, decided over the whole catalogue before anything is printed.
-export
-data SqlIdent : Type where
-  MkSqlIdent : (q : Quoting) -> (text : String) -> SqlIdent
-
-||| The identifier's characters, unquoted.
-export
-identText : SqlIdent -> String
-identText (MkSqlIdent _ t) = t
-
-export
-identQuoting : SqlIdent -> Quoting
-identQuoting (MkSqlIdent q _) = q
-
-export
-Eq SqlIdent where
-  MkSqlIdent q1 t1 == MkSqlIdent q2 t2 = andB (q1 == q2) (t1 == t2)
-
+||| Byte order of the quoting rank, so SqlIdent's Ord agrees with (==).
 quotingRank : Quoting -> Nat
 quotingRank Bare = 0
 quotingRank Quoted = 1
-
-||| Byte order of the text (C.UTF-8, AxCUtf8Order), then bare before quoted, so compare agrees with (==).
-export
-Ord SqlIdent where
-  compare (MkSqlIdent q1 t1) (MkSqlIdent q2 t2) = case compare t1 t2 of
-    EQ => compare (quotingRank q1) (quotingRank q2)
-    o => o
-
-||| A schema-qualified name. Every object a statement names outside pg_catalog is written with its schema.
-public export
-record QualIdent where
-  constructor MkQualIdent
-  schema : SqlIdent
-  name : SqlIdent
-
-export
-Eq QualIdent where
-  MkQualIdent s1 n1 == MkQualIdent s2 n2 = andB (s1 == s2) (n1 == n2)
-
-export
-Ord QualIdent where
-  compare (MkQualIdent s1 n1) (MkQualIdent s2 n2) = case compare s1 s2 of
-    EQ => compare n1 n2
-    o => o
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Base32 symbols
@@ -1860,10 +1817,60 @@ spelling (FoundingNotNull _ _ (FoundingKeyColumn c)) = (Quoted, underscored [fou
 spelling (FoundingNotNull _ _ FoundingFounderColumn) = (Quoted, underscored [foundingTag.word, "nf"])
 spelling (OutColumn n) = (Bare, underscored ["o", show n])
 
+||| An SQL identifier. Opaque: its constructor is private to this module, so `spell` is the only way to make one,
+||| carrying the `Obj` it was spelled from so `Ddl.Print.checkDdlNames` verifies every emitted identifier against
+||| NAMEDATALEN (63 bytes, AxNameDataLen), `leftInverse` and namespace distinctness (`AllDistinctScopedObjs`) without
+||| re-parsing strings.
+export
+data SqlIdent : Type where
+  MkSqlIdent : (origin : Obj) -> (q : Quoting) -> (text : String) -> SqlIdent
+
+||| The identifier's characters, unquoted.
+export
+identText : SqlIdent -> String
+identText (MkSqlIdent _ _ t) = t
+
+export
+identQuoting : SqlIdent -> Quoting
+identQuoting (MkSqlIdent _ q _) = q
+
+||| The `Obj` this identifier was spelled from.
+export
+identObj : SqlIdent -> Obj
+identObj (MkSqlIdent o _ _) = o
+
+export
+Eq SqlIdent where
+  MkSqlIdent _ q1 t1 == MkSqlIdent _ q2 t2 = andB (q1 == q2) (t1 == t2)
+
+||| Byte order of the text (C.UTF-8, AxCUtf8Order), then bare before quoted, so compare agrees with (==).
+export
+Ord SqlIdent where
+  compare (MkSqlIdent _ q1 t1) (MkSqlIdent _ q2 t2) = case compare t1 t2 of
+    EQ => compare (quotingRank q1) (quotingRank q2)
+    o => o
+
+||| A schema-qualified name. Every object a statement names outside pg_catalog is written with its schema.
+public export
+record QualIdent where
+  constructor MkQualIdent
+  schema : SqlIdent
+  name : SqlIdent
+
+export
+Eq QualIdent where
+  MkQualIdent s1 n1 == MkQualIdent s2 n2 = andB (s1 == s2) (n1 == n2)
+
+export
+Ord QualIdent where
+  compare (MkQualIdent s1 n1) (MkQualIdent s2 n2) = case compare s1 s2 of
+    EQ => compare n1 n2
+    o => o
+
 ||| The one speller: every SqlIdent grizzle prints is `spell` of an object.
 export
 spell : Obj -> SqlIdent
-spell o = let (q, t) = spelling o in MkSqlIdent q t
+spell o = let (q, t) = spelling o in MkSqlIdent o q t
 
 ||| Whether an object's spelled name keeps every byte PostgreSQL keeps of an identifier (AxNameDataLen; every spelling
 ||| is ASCII, so its length is its bytes): past it PostgreSQL truncates the name silently.
@@ -2230,6 +2237,7 @@ parse PreparedSpace t = contentIn PreparedSpace (segments t)
 parse InternalColumnSpace t = fixedIn InternalColumnSpace t
 parse HandshakeResultSpace t = mapLookup HandshakeColumn (findFirst (\f => handshakeText f == t) (forget allHandshakeFacts))
 parse ReaderSpace t = case segments t of
+  ["", "sql", l] => mapLookup SqlToolFn (userSeg l)
   [p, r] => case (userSeg p, userSeg r) of
     (Found pu, Found ru) => Found (ReaderEntry pu ru)
     _ => Missing
@@ -2326,6 +2334,45 @@ checkNames _ objs =
       Missing => case firstCollision (sortBy (\x, y => compare (fst x) (fst y)) (map keyed objs)) of
         Found (a, b) => NamesCollide a b
         Missing => NamesOk (MkAllDistinctObjs objs)
+  where
+    isRoundTrip : RoundTripCheck o -> Bool
+    isRoundTrip (DoesRoundTrip _) = True
+    isRoundTrip (NoRoundTrip _) = False
+
+||| Every scoped object of a multi-schema catalogue (its scope: "" for cluster-global schemas/roles, schema name for
+||| schema-scoped objects, "schema.table" for table-scoped columns/policies) fits NAMEDATALEN (63 bytes, AxNameDataLen),
+||| reads back as itself (`leftInverse`), and differs from every other object's in its `(space, scope)`.
+export
+data AllDistinctScopedObjs : List (String, Obj) -> Type where
+  MkAllDistinctScopedObjs : (0 objs : List (String, Obj)) -> AllDistinctScopedObjs objs
+
+public export
+data ScopedNamesCheck : List (String, Obj) -> Type where
+  ScopedNamesOk : (0 ok : AllDistinctScopedObjs objs) -> ScopedNamesCheck objs
+  ScopedNameTooLong : (scope : String) -> Obj -> ScopedNamesCheck objs
+  ScopedNameUnreadable : (scope : String) -> Obj -> ScopedNamesCheck objs
+  ScopedNamesCollide : (scope : String) -> Obj -> Obj -> ScopedNamesCheck objs
+
+scopedKeyed : (String, Obj) -> (((Nat, String), String, String), (String, Obj))
+scopedKeyed (sc, o) = ((spaceKey (spaceOf o), sc, identText (spell o)), (sc, o))
+
+firstScopedCollision : List (((Nat, String), String, String), (String, Obj)) -> Lookup (String, Obj, Obj)
+firstScopedCollision ((k1, (sc, a)) :: rest@((k2, (_, b)) :: _)) =
+  if andB (k1 == k2) (not (a == b)) then Found (sc, a, b) else firstScopedCollision rest
+firstScopedCollision _ = Missing
+
+||| Decide AllDistinctScopedObjs over a multi-schema catalogue's objects (an object listed twice at one scope is one
+||| object, not a collision).
+export
+checkScopedNames : (0 _ : Holds AxNameDataLen) -> (objs : List (String, Obj)) -> ScopedNamesCheck objs
+checkScopedNames _ objs =
+  case findFirst (\(_, o) => byteLen (bytesFromUtf8 (identText (spell o))) > cast pgMaxIdentifierBytes) objs of
+    Found (sc, o) => ScopedNameTooLong sc o
+    Missing => case findFirst (\(_, o) => not (isRoundTrip (leftInverse o))) objs of
+      Found (sc, o) => ScopedNameUnreadable sc o
+      Missing => case firstScopedCollision (sortBy (\x, y => compare (fst x) (fst y)) (map scopedKeyed objs)) of
+        Found (sc, a, b) => ScopedNamesCollide sc a b
+        Missing => ScopedNamesOk (MkAllDistinctScopedObjs objs)
   where
     isRoundTrip : RoundTripCheck o -> Bool
     isRoundTrip (DoesRoundTrip _) = True

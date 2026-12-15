@@ -3,25 +3,39 @@
 ||| names, an anti-join reading each side once, each side's selection stated where it has one, each pair by its readings
 ||| (a predecessor read as Plan.Catalogue's probes read it).
 |||
+||| A side that is a physical table (a base relation or a `Stored` derived relation) is read directly as its table; a
+||| side that is a `Computed` or `Elided` derived relation (which holds no physical table or view in PostgreSQL) is
+||| expanded from its logical IR definition over the physical base/stored tables it reads transitively (`LawSide`).
+|||
 ||| A write function's commit probe holds such a law over the rows a write moved; a statement that writes rows another way
 ||| (the crossing's copy, a migration over populated tables) holds its rows to the law by this query (Ddl.Law's
 ||| LawCheck), refusing by the law's name.
 module Grizzle.Lower.LawCheck
 
 import Data.List
+import Data.List1
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.PgText
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Separator
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Print
+import Grizzle.Scalar.Sql
 import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
-import Grizzle.Check.Program
+import Grizzle.Analysis.Storage
+import Grizzle.Analysis.Storage.Decide
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Build
+import Grizzle.Logical.Definitions
 import Grizzle.Logical.SetWiseCheck
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Check.Schema.Predecessor
@@ -33,7 +47,7 @@ import public Grizzle.Ddl.Law
 -- A side's selection over its alias: none for every row, the typed conjunction otherwise.
 sideSql : CatalogRender r -> SqlIdent -> (h : Heading r) -> SideRowsIR {r} h -> Outcome (List (SqlExpr 0 NotNull))
 sideSql _ _ _ EveryRowIR = Done []
-sideSql render alias h (SelectedIR tc) = mapOutcome (\e => [e]) (tupleCheckSqlOver render h (\i => Done (ECol alias i)) tc)
+sideSql render alias h (SelectedIR tc) = mapOutcome (\e => [e]) (tupleCheckSqlOver render h (\i => Done (Grizzle.Sql.Ast.ECol alias i)) tc)
 
 conjoined : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
 conjoined e [] = e
@@ -59,10 +73,10 @@ pairOf : (s : CheckedSchema) -> CatalogRender (rosterOf (envOf s)) -> (c, p : De
 pairOf s render c p ca pa pp =
   andThen (columnAt s c pp.childAt) (\cc =>
   mapOutcome (\pc =>
-    let child = ECol ca (render.catAttribute (Authored (columnName s cc)))
-        parent = ECol pa (render.catAttribute (Authored (columnName s pc)))
-        one = ELit (LitInt 1)
-        guarded = case pp.childRead of { AsPredecessor => [EBinOp OpGt child (ELit (LitInt 0))]; AsValue => [] } in
+    let child = Grizzle.Sql.Ast.ECol ca (render.catAttribute (Authored (columnName s cc)))
+        parent = Grizzle.Sql.Ast.ECol pa (render.catAttribute (Authored (columnName s pc)))
+        one = Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 1)
+        guarded = case pp.childRead of { AsPredecessor => [EBinOp OpGt child (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 0))]; AsValue => [] } in
     case (pp.childRead, pp.parentRead) of
       (AsValue, AsValue) => (EBinOp OpEq parent child, guarded)
       (AsPredecessor, AsPredecessor) => (EBinOp OpEq parent child, guarded)
@@ -76,44 +90,436 @@ byValue pp = case (pp.childRead, pp.parentRead) of
   (AsValue, AsValue) => True
   _ => False
 
--- One law's check, its sides typed (a native inclusion's both name every row).
-checkOf : (s : CheckedSchema) -> CatalogRender (rosterOf (envOf s)) -> TotalMap (DeclPath, SetWiseLaw) (InclusionSidesIR (rosterOf (envOf s)))
-       -> SetWiseCheck s -> Outcome LawCheck
-checkOf s render sides k =
+------------------------------------------------------------------------------------------------------------------------
+-- Expanding non-stored (Computed / Elided) derived definitions to SQL subqueries
+------------------------------------------------------------------------------------------------------------------------
+
+-- A row in scope, mapping its heading column position to its SQL expression.
+RowCols : Type
+RowCols = Nat -> Outcome (SqlExpr 0 NotNull)
+
+-- How an enclosing `Let` binding is read at `AtomLet`: as a closed CTE name, or an inline correlated lateral subquery.
+data LetSource : Type where
+  CteSource : SqlIdent -> LetSource
+  InlineSource : SelectStmt 0 -> LetSource
+
+aliasRow : CatalogRender r -> SqlIdent -> Heading r -> RowCols
+aliasRow render al h i = case indexList i h.attributes of
+  Found a => Done (Grizzle.Sql.Ast.ECol al (render.catAttribute a.attributeName))
+  Missing => Internal (MkIce InLowerProgram (PastItsEnd MColumn WholeInstallation))
+
+stmtSpelling : CatalogRender r -> List RowCols -> StatementSpelling r 0
+stmtSpelling render rows = MkStatementSpelling col noParam noClaim (Done (EFnCall (Catalog FnNow) []))
+  where
+    col : Nat -> Nat -> Outcome (SqlExpr 0 NotNull)
+    col rIdx cIdx = case indexList rIdx rows of
+      Found f => f cIdx
+      Missing => Internal (MkIce InLowerProgram (PastItsEnd MRow WholeInstallation))
+    noParam : ParamKey -> (k : ParamKind r) -> Outcome (ParamSql 0 k)
+    noParam _ _ = Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation)))
+    noClaim : ClaimSpec r -> Outcome (SqlExpr 0 NotNull)
+    noClaim _ = Internal (MkIce InLowerProgram (Missed (LookupMember MBinding WholeInstallation)))
+
+whereOf : List (Conjunct 0) -> WhereClause 0
+whereOf [] = NoWhere
+whereOf (c :: cs) = WhereExpr (c ::: cs)
+
+items1Of : List (SelectItem 0) -> Outcome (List1 (SelectItem 0))
+items1Of [] = Internal (MkIce InLowerProgram (WasEmpty (EmptyOf MColumn) WholeInstallation))
+items1Of (x :: xs) = Done (x ::: xs)
+
+aliasItems : CatalogRender r -> SqlIdent -> Heading r -> Outcome (List1 (SelectItem 0))
+aliasItems render al h =
+  items1Of (map (\a => let c = render.catAttribute a.attributeName in SelectExpr (Grizzle.Sql.Ast.ECol al c) (Labelled c)) h.attributes)
+
+projItems : {0 r : Roster} -> {0 ctx : List (Heading r)} -> CatalogRender r -> SqlRender r 0 -> (fs : List (Attribute r))
+         -> Proj {r} ctx fs -> Outcome (List (SelectItem 0))
+projItems _ _ [] ProjNil = Done []
+projItems render rd (f :: fs) (ProjCons e rest) =
+  andThen (exprSql rd e) (\eSql =>
+  mapOutcome (SelectExpr eSql (Labelled (render.catAttribute f.attributeName)) ::) (projItems render rd fs rest))
+
+latOf : Rel {r} renv cenv h -> LateralMode
+latOf t = if maskIsEmpty (relMask t) then NonLateral else Lateral
+
+-- A SelectStmt as a SelectCore for an arm of UNION: directly if plain single core, else wrapped as a subquery.
+asCore : CatalogRender r -> Heading r -> LateralMode -> SelectStmt 0 -> Nat -> Outcome (SelectCore 0, Nat)
+asCore _ _ _ (MkSelectStmt [] (BodySingle core) [] NoLimit NoOffset) next = Done (core, next)
+asCore render h lat stmt next =
+  let al = render.catAlias next in
+  mapOutcome (\is => (MkSelectCore SelectAll is [FromSubquery lat stmt al] NoWhere [] NoHaving, S next))
+    (aliasItems render al h)
+
+-- Constant rows (`AtomValues`) as `unnest(ARRAY[...], ...) AS alias(col1, ...)`.
+valuesFromItem : {0 r : Roster} -> CatalogRender r -> SqlIdent -> (h : Heading r) -> List (LitRow {r} (attributes h))
+              -> Outcome (FromItem 0)
+valuesFromItem render al h rows =
+  andThen (gatherAll colArr (colsOf h.attributes rows)) (\arrs =>
+    case arrs of
+      [] => Internal (MkIce InLowerProgram (WasEmpty (EmptyOf MColumn) WholeInstallation))
+      (x :: xs) =>
+        let colIdents = map (\a => render.catAttribute a.attributeName) h.attributes in
+        Done (FromUnnest (x ::: xs) al (FnCols colIdents)))
+  where
+    colsOf : (fs : List (Attribute r)) -> List (LitRow {r} fs) -> List (ScalarTy r, List Literal)
+    colsOf [] _ = []
+    colsOf (f :: fs) rs = (attributeTy f, map (\(LitCons l _) => l) rs) :: colsOf fs (map (\(LitCons _ rest) => rest) rs)
+    colArr : (ScalarTy r, List Literal) -> Outcome (SqlExpr 0 NotNull)
+    colArr (t, ls) = mapOutcome (EArray (sqlTypeOf render.catSpell render.sqlNames t)) (gatherAll (sqlLit render.catSpell render.sqlNames t) ls)
+
+builtinCol : IdentName -> SqlIdent
+builtinCol u = spell (attrColumn (Authored u))
+
+oneIf : SqlExpr 0 NotNull -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
+oneIf c x = ECase ((c, EArray (TyBuiltin TText) [x]) ::: []) (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitEmptyArray (TyBuiltin TText)))
+
+placed : IdentName -> SqlExpr 0 NotNull -> SqlIdent -> FromItem 0
+placed name arr a =
+  FromRowsFrom ((SrfSeries, builtinCol atName) ::: [(SrfUnnest, builtinCol name)])
+    [ ECast (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 0)) (TyBuiltin TInt8)
+    , EBinOp OpSub (ECast (EFnCall (Catalog FnCardinality) [arr]) (TyBuiltin TInt8)) (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 1))
+    , arr ] a
+
+builtinFromItem : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 f : BuiltinFn r}
+               -> CatalogRender r -> SqlRender r 0 -> SqlIdent -> Builtin {r} ctx f -> Outcome (FromItem 0)
+builtinFromItem _ rd a (BRest t pre) =
+  andThen (exprSql rd t) (\x =>
+  mapOutcome (\s =>
+    FromRowsFrom ((SrfUnnest, builtinCol restName) ::: [])
+      [oneIf (EFnCall (Catalog FnStartsWith) [x, s])
+             (EFnCall (Catalog FnSubstr) [x, EBinOp OpAdd (EFnCall (Catalog FnCharLength) [s]) (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 1))])] a)
+    (exprSql rd pre))
+builtinFromItem _ rd a (BSplit t sep) =
+  let sepLit = Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitText (MkPgText sep.text (separatorNoNul sep)))
+      emptyLit = Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitText (pgText "")) in
+  mapOutcome (\x =>
+    placed pieceName (ECase ((EBinOp OpEq x emptyLit, EArray (TyBuiltin TText) [emptyLit]) ::: [])
+                            (EFnCall (Catalog FnStringToArray) [x, sepLit])) a)
+    (exprSql rd t)
+builtinFromItem _ rd a (BSplitLast t sep) =
+  let sepLit = Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitText (MkPgText sep.text (separatorNoNul sep))) in
+  mapOutcome (\x =>
+    let i = EFnCall (Catalog FnStrpos) [EFnCall (Catalog FnReverse) [x], sepLit]
+        len = EFnCall (Catalog FnCharLength) [x]
+        found = EBinOp OpGt i (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 0)) in
+    FromRowsFrom ((SrfUnnest, builtinCol afterName) ::: [(SrfUnnest, builtinCol beforeName)])
+      [ oneIf found (EFnCall (Catalog FnSubstr) [x, EBinOp OpAdd (EBinOp OpSub len i) (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 2))])
+      , oneIf found (EFnCall (Catalog FnSubstr) [x, Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 1), EBinOp OpSub len i]) ] a)
+    (exprSql rd t)
+builtinFromItem _ rd a (BTokens t) =
+  let spaceLit = Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitText (pgText " ")) in
+  mapOutcome (\x =>
+    let collapsed = EFnCall (Catalog FnBtrim)
+          [ EFnCall (Catalog FnRegexpReplace)
+              [ x
+              , Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitText (pgText "[\\t\\n\\r ]+"))
+              , spaceLit
+              , Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitText (pgText "g")) ]
+          , spaceLit ] in
+    placed tokenName (EFnCall (Catalog FnStringToArray) [collapsed, spaceLit]) a)
+    (exprSql rd t)
+builtinFromItem _ rd a (BSeries lo hi) =
+  andThen (exprSql rd lo) (\x =>
+  mapOutcome (\y => FromRowsFrom ((SrfSeries, builtinCol atName) ::: []) [x, y] a) (exprSql rd hi))
+builtinFromItem render rd a (BSumArm cellTy cell tag _) =
+  andThen (render.catSums.sumArmUnnest cellTy tag) (\u =>
+  mapOutcome (\x => case u of
+    ArmArray slot fs => FromUnnest (EFieldAccess x slot ::: []) a (FnCols (map field (neToList fs)))
+    ArmTagOnly code tags =>
+      FromUnnest (ECase ((EBinOp OpEq (EFieldAccess x (spell (FenceColumn 0))) (ECast (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt code)) (TyNamed tags)),
+                          EArray (TyBuiltin TBool) [Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitBool True)]) ::: [])
+                        (EArray (TyBuiltin TBool) []) ::: []) a (FnCols [spell (FenceColumn 0)]))
+    (exprSql rd cell))
+  where
+    field : Name -> SqlIdent
+    field n = case identName n.text of
+      IsIdentName u => spell (UserColumn u)
+      NotIdentName _ => spell (FenceColumn 0)
+
+hasGroupKey : Grouping {r} ctx fs -> Bool
+hasGroupKey GroupNil = False
+hasGroupKey (GroupKey _ _) = True
+hasGroupKey (GroupAgg _ _ _ rest) = hasGroupKey rest
+
+groupAggSql : Grizzle.Logical.Rel.AggFn -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
+groupAggSql Grizzle.Logical.Rel.AggCount _ = EAggCountStar
+groupAggSql Grizzle.Logical.Rel.AggSum x = EAggOfGroup (AggUnary Grizzle.Sql.Ast.AggSum AggAll x [])
+groupAggSql Grizzle.Logical.Rel.AggMean x = EAggOfGroup (AggUnary Grizzle.Sql.Ast.AggAvg AggAll x [])
+groupAggSql Grizzle.Logical.Rel.AggMin x = EAggOfGroup (AggUnary Grizzle.Sql.Ast.AggMin AggAll x [])
+groupAggSql Grizzle.Logical.Rel.AggMax x = EAggOfGroup (AggUnary Grizzle.Sql.Ast.AggMax AggAll x [])
+
+scalarAggSql : {0 r : Roster} -> Grizzle.Logical.Rel.AggFn -> ScalarTy r -> SqlExpr 0 NotNull -> Outcome (SqlExpr 0 NotNull)
+scalarAggSql Grizzle.Logical.Rel.AggCount _ _ = Done EAggCountStar
+scalarAggSql Grizzle.Logical.Rel.AggSum t x = case zeroTy t of
+  Found bt => Done (ECoalesce (EAggNullable (AggUnary Grizzle.Sql.Ast.AggSum AggAll x [])) (ECast (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 0)) (TyBuiltin bt)))
+  Missing => Internal (MkIce InLowerProgram (Unproduced ShapeNoRow WholeInstallation))
+  where
+    zeroTy : ScalarTy r -> Lookup BuiltinType
+    zeroTy TyInt2 = Found TInt8
+    zeroTy TyInt4 = Found TInt8
+    zeroTy TyInt8 = Found TNumeric
+    zeroTy TyNatural = Found TNumeric
+    zeroTy (TyNumeric _) = Found TNumeric
+    zeroTy TyFloat4 = Found TFloat4
+    zeroTy TyFloat8 = Found TFloat8
+    zeroTy TyMoney = Found TMoney
+    zeroTy _ = Missing
+scalarAggSql _ _ _ = Internal (MkIce InLowerProgram (Unproduced ShapeNoRow WholeInstallation))
+
+groupItems : {0 r : Roster} -> {0 ctx : List (Heading r)} -> CatalogRender r -> SqlRender r 0 -> Bool
+          -> (fs : List (Attribute r)) -> Grouping {r} ctx fs -> Outcome (List (SelectItem 0), List (SqlExpr 0 NotNull))
+groupItems _ _ _ [] GroupNil = Done ([], [])
+groupItems render rd keyed (f :: fs) (GroupKey e rest) =
+  andThen (exprSql rd e) (\eSql =>
+  mapOutcome (\(is, gs) => (SelectExpr eSql (Labelled (render.catAttribute f.attributeName)) :: is, eSql :: gs))
+    (groupItems render rd keyed fs rest))
+groupItems render rd keyed (f :: fs) (GroupAgg fn {a} e _ rest) =
+  andThen (exprSql rd e) (\eSql =>
+  andThen (if keyed then Done (groupAggSql fn eSql) else scalarAggSql fn a eSql) (\aggSql =>
+  mapOutcome (\(is, gs) => (SelectExpr aggSql (Labelled (render.catAttribute f.attributeName)) :: is, gs))
+    (groupItems render rd keyed fs rest)))
+
+orderItemOf : {0 r : Roster} -> {0 ctx : List (Heading r)} -> SqlRender r 0 -> OrderKey {r} ctx -> Outcome (OrderItem 0)
+orderItemOf rd (MkOrderKey e d) =
+  mapOutcome (\eSql => MkOrderItem eSql (case d of { Grizzle.Logical.Rel.Asc => SortAsc; Grizzle.Logical.Rel.Desc => SortDesc })) (exprSql rd e)
+
+limitOf : {0 r : Roster} -> {0 ctx : List (Heading r)} -> SqlRender r 0 -> Limit {r} ctx -> Outcome (LimitClause 0)
+limitOf _ Unlimited = Done NoLimit
+limitOf rd (LimitTo e) = mapOutcome LimitExpr (exprSql rd e)
+
+headingVal : HeadingOf {r} h -> Heading r
+headingVal (MkHeadingOf hd) = hd
+
+atomsToFrom : (s : CheckedSchema) -> {0 renv : List (Heading (rosterOf (envOf s)))} -> {0 cenv : List (Heading (rosterOf (envOf s)))} -> {0 out : List (Heading (rosterOf (envOf s)))}
+           -> CatalogRender (rosterOf (envOf s)) -> JsonPath
+           -> List LetSource -> List RowCols -> Nat -> Atoms {r = rosterOf (envOf s)} renv cenv out
+           -> Outcome (List (FromItem 0), List RowCols, List QualIdent, Nat)
+atomsToFrom _ _ _ _ rows next AtomsNil = Done ([], rows, [], next)
+atomsToFrom s render at lets rows next (AtomsSnoc rest atom) =
+  andThen (atomsToFrom s render at lets rows next rest) (\(froms1, rowEnv1, reads1, n1) =>
+  let al = render.catAlias n1
+      n2 = S n1 in
+  andThen (oneAtom al atom) (\(item, rowFn, reads2) =>
+    Done (froms1 ++ [item], rowFn :: rowEnv1, reads1 ++ reads2, n2)))
+  where
+    oneAtom : {0 renv', cenv' : List (Heading (rosterOf (envOf s)))} -> {0 ah : Heading (rosterOf (envOf s))}
+           -> SqlIdent -> Atom {r = rosterOf (envOf s)} renv' cenv' ah -> Outcome (FromItem 0, RowCols, List QualIdent)
+    oneAtom al (AtomRel (MkRelRef q ah _ _)) = case relationNamed s q of
+      Found rel => case definition s rel of
+        ImportedFrom _ => Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented ConstraintSideOverImported)))
+        _ => let t = render.catTable q in
+             Done (FromTable (Named t) al, aliasRow render al ah, [t])
+      Missing => Internal (MkIce InLowerProgram (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+    oneAtom _ (AtomDerived (MkDerivedRef q _ _)) =
+      Internal (MkIce InLowerProgram (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+    oneAtom al (AtomLet ah ix) = case indexList (letPos ix) lets of
+      Found (CteSource cteName) => Done (FromCte cteName al, aliasRow render al ah, [])
+      Found (InlineSource q) => Done (FromSubquery Lateral q al, aliasRow render al ah, [])
+      Missing => Internal (MkIce InLowerProgram (PastItsEnd MRow WholeInstallation))
+    oneAtom al (AtomValues ah vrows) =
+      mapOutcome (\item => (item, aliasRow render al ah, [])) (valuesFromItem render al ah vrows)
+    oneAtom _ (AtomRows _ _) =
+      Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation)))
+    oneAtom _ (AtomCall fn _ _) =
+      Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented (CallRead fn))))
+atomsToFrom s render at lets rows next (AtomsBuiltin rest b _) =
+  andThen (atomsToFrom s render at lets rows next rest) (\(froms1, rowEnv1, reads1, n1) =>
+  let bh = headingVal (builtinHeadingOf b)
+      al = render.catAlias n1
+      rd = MkSqlRender render (stmtSpelling render rowEnv1) in
+  mapOutcome (\item => (froms1 ++ [item], aliasRow render al bh :: rowEnv1, reads1, S n1))
+    (builtinFromItem render rd al b))
+
+mutual
+  -- Lower a closed or correlated logical `Rel` (with all `AtomDerived` already bound via `bindDerivedReads`) into a
+  -- SQL `SelectStmt 0`, collecting the exact list of physical tables read.
+  relToSelect : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+             -> CatalogRender (rosterOf (envOf s)) -> JsonPath
+             -> List LetSource -> List RowCols -> Nat -> Rel {r = rosterOf (envOf s)} renv cenv h
+             -> Outcome (SelectStmt 0, List QualIdent, Nat)
+  relToSelect s render at lets rows next (Join hd atoms sel p sb _) =
+    andThen (atomsToFrom s render at lets rows next atoms) (\(froms, rowEnv, reads, n1) =>
+    let rd = MkSqlRender render (stmtSpelling render rowEnv)
+        distinct = case sb of { SetHead => SelectDistinctAll; BagHead => SelectAll } in
+    andThen (gatherAll (exprSql rd) sel) (\selSql =>
+    andThen (projItems render rd hd.attributes p) (\ps =>
+    mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore distinct is froms (whereOf (map Holds selSql)) [] NoHaving)) [] NoLimit NoOffset, reads, n1))
+      (items1Of ps))))
+  relToSelect s render at lets rows next (GroupBy hd input g _) =
+    case headingOfRel input of
+      MkHeadingOf lh =>
+        andThen (relToSelect s render at lets rows next input) (\(inStmt, reads, n1) =>
+        let al = render.catAlias n1
+            rd = MkSqlRender render (stmtSpelling render (aliasRow render al lh :: rows))
+            keyed = hasGroupKey g in
+        andThen (groupItems render rd keyed hd.attributes g) (\(selItems, grpExprs) =>
+        mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [FromSubquery (latOf input) inStmt al] NoWhere grpExprs NoHaving)) [] NoLimit NoOffset, reads, S n1))
+          (items1Of selItems)))
+  relToSelect s render at lets rows next (OrderLimit input spec _) =
+    case headingOfRel input of
+      MkHeadingOf ih =>
+        andThen (relToSelect s render at lets rows next input) (\(inStmt, reads, n1) =>
+        let al = render.catAlias n1
+            ordRd = MkSqlRender render (stmtSpelling render (aliasRow render al ih :: rows))
+            limRd = MkSqlRender render (stmtSpelling render rows)
+            MkOrderBy k0 ks = specOrder spec in
+        andThen (gatherAll (orderItemOf ordRd) (k0 :: ks)) (\ordItems =>
+        andThen (limitOf limRd (specLimit spec)) (\lim =>
+        mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [FromSubquery (latOf input) inStmt al] NoWhere [] NoHaving)) ordItems lim NoOffset, reads, S n1))
+          (aliasItems render al ih))))
+  relToSelect s render at lets rows next (FacetUnion a b rest _) =
+    case headingOfRel a of
+      MkHeadingOf uh =>
+        andThen (relToSelect s render at lets rows next a) (\(sa, ra, n1) =>
+        andThen (asCore render uh (latOf a) sa n1) (\(ca, n2) =>
+        andThen (relToSelect s render at lets rows n2 b) (\(sb, rb, n3) =>
+        andThen (asCore render uh (latOf b) sb n3) (\(cb, n4) =>
+        mapOutcome (\(cs, rRest, n5) =>
+          (MkSelectStmt [] (BodyUnion UnionDistinct ca (cb ::: cs)) [] NoLimit NoOffset, ra ++ rb ++ rRest, n5))
+          (armsToCores s render at uh lets rows n4 rest)))))
+  relToSelect _ _ at _ _ _ (Fix _ _ _) =
+    Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented RecursiveRulePlanned)))
+  relToSelect s render at lets rows next (Let bound body _) =
+    andThen (relToSelect s render at lets rows next bound) (\(bStmt, bReads, n1) =>
+      if maskIsEmpty (relMask bound)
+        then
+          let cteName = render.catAlias n1 in
+          mapOutcome (\(MkSelectStmt ctes b os l o, yReads, n2) =>
+            (MkSelectStmt (MkCte cteName [] CteDefault (BodySelect bStmt) :: ctes) b os l o, bReads ++ yReads, n2))
+            (relToSelect s render at (CteSource cteName :: lets) rows (S n1) body)
+        else
+          mapOutcome (\(yStmt, yReads, n2) => (yStmt, bReads ++ yReads, n2))
+            (relToSelect s render at (InlineSource bStmt :: lets) rows n1 body))
+  relToSelect s render at lets rows next (DJoin _ left right out _) =
+    case (headingOfRel left, headingOfRel right) of
+      (MkHeadingOf lh, MkHeadingOf rh) =>
+        andThen (relToSelect s render at lets rows next left) (\(lStmt, lReads, n1) =>
+        let la = render.catAlias n1
+            rowsL = aliasRow render la lh :: rows in
+        andThen (relToSelect s render at lets rowsL (S n1) right) (\(rStmt, rReads, n2) =>
+        let lFrom = FromSubquery (latOf left) lStmt la in
+        case out of
+          SemiOut =>
+            mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [lFrom] (WhereExpr (ExistsIn rStmt ::: [])) [] NoHaving)) [] NoLimit NoOffset, lReads ++ rReads, n2))
+              (aliasItems render la lh)
+          AntiOut =>
+            mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [lFrom] (WhereExpr (NotExistsIn rStmt ::: [])) [] NoHaving)) [] NoLimit NoOffset, lReads ++ rReads, n2))
+              (aliasItems render la lh)
+          InnerOut hd p =>
+            let ra = render.catAlias n2
+                rowsLR = aliasRow render ra rh :: rowsL
+                rd = MkSqlRender render (stmtSpelling render rowsLR) in
+            andThen (projItems render rd hd.attributes p) (\ps =>
+            mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [lFrom, FromSubquery Lateral rStmt ra] NoWhere [] NoHaving)) [] NoLimit NoOffset, lReads ++ rReads, S n2))
+              (items1Of ps))
+          MarkOut hd p =>
+            let ma = render.catAlias n2
+                markCol = spell (FenceColumn 0)
+                markStmt = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectTerm (ItemMark rStmt) (Labelled markCol) ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset
+                markRowCols : RowCols
+                markRowCols Z = Done (Grizzle.Sql.Ast.ECol ma markCol)
+                markRowCols (S _) = Internal (MkIce InLowerProgram (PastItsEnd MColumn WholeInstallation))
+                rowsML = markRowCols :: rowsL
+                rd = MkSqlRender render (stmtSpelling render rowsML) in
+            andThen (projItems render rd hd.attributes p) (\ps =>
+            mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [lFrom, FromSubquery Lateral markStmt ma] NoWhere [] NoHaving)) [] NoLimit NoOffset, lReads ++ rReads, S n2))
+              (items1Of ps))))
+
+  armsToCores : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+             -> CatalogRender (rosterOf (envOf s)) -> JsonPath -> Heading (rosterOf (envOf s))
+             -> List LetSource -> List RowCols -> Nat -> List (Rel {r = rosterOf (envOf s)} renv cenv h)
+             -> Outcome (List (SelectCore 0), List QualIdent, Nat)
+  armsToCores _ _ _ _ _ _ next [] = Done ([], [], next)
+  armsToCores s render at uh lets rows next (x :: xs) =
+    andThen (relToSelect s render at lets rows next x) (\(sx, rx, n1) =>
+    andThen (asCore render uh (latOf x) sx n1) (\(cx, n2) =>
+    mapOutcome (\(cxs, rxs, n3) => (cx :: cxs, rx ++ rxs, n3))
+      (armsToCores s render at uh lets rows n2 xs)))
+
+------------------------------------------------------------------------------------------------------------------------
+-- Law side resolution and check construction
+------------------------------------------------------------------------------------------------------------------------
+
+-- Whether a relation is backed by a physical table in PostgreSQL (base relation or Stored derived relation).
+isPhysicalRel : (ls : LogicalSet) -> Decl (envOf (schemaOf ls)) KRelation -> Bool
+isPhysicalRel ls r =
+  case definition (schemaOf ls) r of
+    DerivedBody _ => isStored (storagePlanOf ls) (declName (envOf (schemaOf ls)) r)
+    ImportedFrom _ => False
+    BaseInsertOnly _ => True
+    BaseMutable _ _ => True
+
+-- One lowered side of a law check: its `LawSide`, its SQL FROM fragment under `alias`, and the next free alias number.
+record LoweredSide where
+  constructor MkLoweredSide
+  side : LawSide
+  fromSql : Sql
+  nextAlias : Nat
+
+lowerSide : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls) -> JsonPath
+         -> (r : Decl (envOf (schemaOf ls)) KRelation) -> SqlIdent -> Nat -> Outcome LoweredSide
+lowerSide ls defs render at r alias next =
+  let q = declName (envOf (schemaOf ls)) r
+      t = render.catTable q in
+  case definition (schemaOf ls) r of
+    DerivedBody _ => case storageOf (storagePlanOf ls) q of
+      Found (Stored _) => Done (MkLoweredSide (PhysicalSide t) (qual t <~> ident alias) next)
+      Found (Computed _) => derivedFrom q t
+      Found (Elided _) => derivedFrom q t
+      Missing => Internal (MkIce InLowerProgram (Disagreed StorageUndecided (SubjectDecl (declPath (envOf (schemaOf ls)) r))))
+    ImportedFrom _ => Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented ConstraintSideOverImported)))
+    BaseInsertOnly _ => Done (MkLoweredSide (PhysicalSide t) (qual t <~> ident alias) next)
+    BaseMutable _ _ => Done (MkLoweredSide (PhysicalSide t) (qual t <~> ident alias) next)
+  where
+    derivedFrom : QualName -> QualIdent -> Outcome LoweredSide
+    derivedFrom q t = case lookupMap q defs of
+      Found def =>
+        andThen (relToSelect (schemaOf ls) render at [] [] next (bindDerivedReads defs def.defBody)) (\(stmt, reads, next') =>
+          Done (MkLoweredSide (DerivedSide t (nub reads)) (parens (selectSql stmt) <~> kw KAs <~> ident alias) next'))
+      Missing => Internal (MkIce InLowerProgram (Missed (LookupDecl (declPath (envOf (schemaOf ls)) r))))
+
+-- One law's check, its sides typed (a native inclusion's both name every row) and each side resolved to either its
+-- physical table or its expanded derived definition.
+checkOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls)
+       -> SetWiseCheck (schemaOf ls) -> Outcome LawCheck
+checkOf ls defs render k =
   let c = checkChild k
       p = checkParent k
-      ct = render.catTable (declName (envOf s) c)
-      pt = render.catTable (declName (envOf s) p)
+      at = declAt (envOf (schemaOf ls)) (checkPath k)
       ca = render.catAlias 0
-      -- A law of a relation into itself whose pairs hold its whole primary key, each key column paired with itself by
-      -- value, can only be met by the row itself: it is a condition on each row alone (Subject[digest, ran] in
-      -- Subject[digest, runsHeld]), read in one scan, never a join of the relation to itself along its key.
-      onOwnKey = declName (envOf s) c == declName (envOf s) p
+      -- A law of a physical relation into itself whose pairs hold its whole primary key, each key column paired with
+      -- itself by value, can only be met by the row itself: it is a condition on each row alone (Subject[digest, ran]
+      -- in Subject[digest, runsHeld]), read in one scan, never a join of the relation to itself along its key.
+      onOwnKey = isPhysicalRel ls c
+                 && declName (envOf (schemaOf ls)) c == declName (envOf (schemaOf ls)) p
                  && all (\kc => any (\pp => pp.childAt == columnPos kc && pp.parentAt == columnPos kc && byValue pp)
                                      (neToList (probePairs k)))
-                        (neToList (primaryKey s c))
+                        (neToList (primaryKey (schemaOf ls) c))
       pa = if onOwnKey then ca else render.catAlias 1
-      typed = case lookupMap (declPath (envOf s) (checkPath k), checkLaw k) sides of
+      typed = case inclusionSides ls (declPath (envOf (schemaOf ls)) (checkPath k)) (checkLaw k) of
                 Found t => t
-                Missing => MkInclusionSidesIR (heading (envOf s) c) EveryRowIR (heading (envOf s) p) EveryRowIR in
-  andThen (constraintIdent s (checkPath k)) (\name =>
-  andThen (gatherAll (pairOf s render c p ca pa) (neToList (probePairs k))) (\pairs =>
+                Missing => MkInclusionSidesIR (heading (envOf (schemaOf ls)) c) EveryRowIR (heading (envOf (schemaOf ls)) p) EveryRowIR in
+  andThen (lowerSide ls defs render at c ca 2) (\lc =>
+  andThen (if onOwnKey then Done lc else lowerSide ls defs render at p pa lc.nextAlias) (\lp =>
+  andThen (constraintIdent (schemaOf ls) (checkPath k)) (\name =>
+  andThen (gatherAll (pairOf (schemaOf ls) render c p ca pa) (neToList (probePairs k))) (\pairs =>
   andThen (sideSql render ca typed.childHeading typed.childRows) (\childSel =>
   andThen (sideSql render pa typed.parentHeading typed.parentRows) (\parentSel =>
     case map fst pairs of
-      [] => Internal (MkIce InLowerProgram (PastItsEnd MColumn (SubjectDecl (declPath (envOf s) (checkPath k)))))
+      [] => Internal (MkIce InLowerProgram (PastItsEnd MColumn (SubjectDecl (declPath (envOf (schemaOf ls)) (checkPath k)))))
       (q :: qs) =>
         let held = exprOf (conjoined q (qs ++ parentSel))
-            met = kws [KSelect, KFrom] <~> qual pt <~> ident pa <~> kw KWhere <~> held
+            met = kws [KSelect, KFrom] <~> lp.fromSql <~> kw KWhere <~> held
             unmet = if onOwnKey then kw KNot <~> parens held else kws [KNot, KExists] <~> parens met
             broken = andAll (map exprOf (childSel ++ concatMap snd pairs) ++ [unmet])
-            rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> qual ct <~> ident ca <~> kw KWhere <~> broken
-            anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> qual ct <~> ident ca <~> kw KWhere <~> broken) in
-        Done (MkLawCheck name ct pt anyBroken rows)))))
+            rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> lc.fromSql <~> kw KWhere <~> broken
+            anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken) in
+        Done (MkLawCheck name lc.side lp.side anyBroken rows)))))))
 
-||| Every law of the installation no FOREIGN KEY checks, each as its check: one per Logical.SetWiseCheck.setWiseChecks.
+||| Every law of the installation no FOREIGN KEY checks, each as its check: one per Logical.SetWiseCheck.setWiseChecks,
+||| with any Computed or Elided derived side expanded from its logical definition over the physical tables it reads.
 export
-lawChecks : (s : CheckedSchema) -> CatalogRender (rosterOf (envOf s)) -> Outcome (List LawCheck)
-lawChecks s render =
-  andThen (buildInclusionSides s (setWiseOf s)) (\sides =>
-  andThen (setWiseChecks s) (\ks => gatherAll (checkOf s render sides) ks))
+lawChecks : (ls : LogicalSet) -> CatalogRender (SetRoster ls) -> Outcome (List LawCheck)
+lawChecks ls render =
+  let defs = definitionsOf ls in
+  andThen (setWiseChecks (schemaOf ls)) (\ks => gatherAll (checkOf ls defs render) ks)

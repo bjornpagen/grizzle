@@ -3,9 +3,12 @@
 module Grizzle.Analysis.LockId
 
 import Data.List
+import Data.Vect
 import Grizzle.LockTable
 import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
+import Grizzle.Encoding.Sha256
 import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Analysis.Catalogue
@@ -166,19 +169,110 @@ footprintOf rp ix = map close (foldlM add (ownEntries, []) (lockTakes rp ix))
       KeyAlong (RowsOf input) => Right (fixed, addAlong (InputRows input) scaled)
       KeyAlong (ReadOf n) => Right (fixed, addAlong (ReadRows n) scaled)
 
+    checkSource : LockGroupRef -> () -> GroupKey -> Either LockGroupRef ()
+    checkSource ref () k = case keySourceOf k of
+      KeyMixes _ _ => Left ref
+      KeyAlong _ => Right ()
+
     add : (Nat, List (Source, Nat)) -> LockTake -> Either LockGroupRef (Nat, List (Source, Nat))
     add (fixed, scaled) t = case t.target of
       RelationTake _ => Right (S fixed, scaled)
       -- a grain of finitely many values takes at most that many ids over its rows, whatever their count (the
-      -- statement takes each id once): its row-drawn keys cost the domain once, its keys of one call one each
+      -- statement takes each id once): its row-drawn keys cost the domain once (still checked for mixed sources),
+      -- its keys of one call one each
       GroupTake g@(GrainOf _ (FiniteGrain n)) ks =>
         let rowKeys = filter keyDrawsRows (neToList ks)
             callKeys = filter (not . keyDrawsRows) (neToList ks)
-         in foldlM (addKey (KeyedGroup g)) (if isNil rowKeys then fixed else fixed + n, scaled) callKeys
+         in foldlM (checkSource (KeyedGroup g)) () rowKeys
+              >>= \_ => foldlM (addKey (KeyedGroup g)) (if isNil rowKeys then fixed else fixed + n, scaled) callKeys
       GroupTake g ks => foldlM (addKey (KeyedGroup g)) (fixed, scaled) (neToList ks)
 
     close : (Nat, List (Source, Nat)) -> ProgramFootprint
     close (fixed, scaled) = sourced fixed scaled
+
+||| Admit a program's fixed lock footprint against a server's lock table (at least `minShare`, Grizzle.LockTable).
+export
+admitFixedFootprint : (table : LockTable) -> (fp : ProgramFootprint) -> Admission (shareOf table) (MkFootprint fp.footprint.fixed []) []
+admitFixedFootprint table fp = admitFixed (shareOf table) fp.footprint.fixed
+
+-- ===========================================================================================================
+-- Canonical domain-separated advisory lock IDs (grizzle.lock.v1)
+-- ===========================================================================================================
+
+be32 : Bits32 -> Bytes
+be32 x = bytesFromList
+  [ cast (x `div` 16777216), cast ((x `div` 65536) `mod` 256), cast ((x `div` 256) `mod` 256), cast (x `mod` 256) ]
+
+framedBytes : Bytes -> Bytes
+framedBytes b = concatBytes (be32 (cast (byteLen b))) b
+
+-- Domain-separated SHA-256 tag under `grizzle.lock.v1` over length-framed kind and identity parts.
+domainTag : String -> List String -> Digest
+domainTag kind parts =
+  sha256Domain (digestDomain "grizzle.lock.v1" Refl)
+    (concatBytesList (map (framedBytes . bytesFromUtf8) (kind :: parts)))
+
+-- The frame a lock group's tag hashes: its kind, then its name's parts.
+groupFrame : LockGroupRef -> (String, List String)
+groupFrame (KeyedGroup (Declared (MkQualName (MkSchemaName s) n))) = ("group", [s, n.userNameText])
+groupFrame (KeyedGroup (ConstraintKey c)) = ("constraint", [constraintId c])
+groupFrame (KeyedGroup (GrainOf (MkQualName (MkSchemaName s) n) _)) = ("grain", [s, n.userNameText])
+groupFrame (KeyedGroup (StoredKey (MkQualName (MkSchemaName s) n))) = ("stored", [s, n.userNameText])
+groupFrame (WholeRelation (MkRelRef (MkQualName (MkSchemaName s) n))) = ("relation", [s, n.userNameText])
+
+||| The 32-byte canonical tag of a lock group: SHA-256 of a domain-separated frame of what it locks (a declared lock
+||| group's qualified name, a constraint's key by the constraint's id, a bulk group's grain, a stored derived relation's
+||| primary key, or a whole relation's name), the kind framed first, so no two lock groups ever share a tag.
+export
+groupTag : LockGroupRef -> Digest
+groupTag ref = let (kind, parts) = groupFrame ref in domainTag kind parts
+
+||| A digest's first 8 bytes, as the signed big-endian integer PostgreSQL's bytea-to-int8 cast reads.
+export
+firstInt8 : Digest -> Integer
+firstInt8 d =
+  let u = foldl (\acc, byte => acc * 256 + cast {to = Integer} byte) 0 (take 8 (bytesToList (digestBytes d)))
+  in if u >= 9223372036854775808 then u - 18446744073709551616 else u
+
+||| `substr(sha256(tag || parts), 1, 8)::int8` over framed binary key parts (Scalar.Sql.frameSql), canonical across
+||| numeric scales (trim_scale), float zeros (+ 0.0), and every session setting. Shared by Lower.Locks and any planner
+||| key-lock lowering so hashtextextended over ROW(...)::text is never used.
+export
+lockIdExpr : {0 p : Nat} -> Digest -> NonEmpty (SqlExpr p NotNull) -> SqlExpr p NotNull
+lockIdExpr tag parts =
+  ECast (EFnCall (Catalog FnSubstr)
+           [ EFnCall (Catalog FnSha256) [foldl (EBinOp OpConcat) (ELit (LitBytes (digestBytes tag))) (neToList parts)]
+           , ELit (LitInt 1), ELit (LitInt 8) ])
+        (TyBuiltin TInt8)
+
+-- ===========================================================================================================
+-- Stored-derived maintenance proof witness
+-- ===========================================================================================================
+
+||| Whether program `i` in `cat` already includes a writing access on stored derived relation `rel` (emitted by
+||| `Analysis.Catalogue.writeFacts` from `Analysis.Storage.maintenanceOf` before `planLocks`).
+public export
+hasMaintenanceAccess : Catalogue -> Nat -> QualName -> Bool
+hasMaintenanceAccess cat i rel = case indexList i cat.programs of
+  Missing => False
+  Found p =>
+    let accesses = concatMap (\st => neToList st.accesses) (neToList (programStatements p))
+        target = MkRelRef rel in
+    any (\a => andB (a.rel == target) (opWrites a.op)) accesses
+
+||| Proof term: program `ix`'s entry in `cat` models maintenance writes on stored derived relation `rel`, so
+||| `SummaryGraph`, `Confluence`, `RowOrder` and `RobustRC` saw `rel` before planning locks. Minted only by
+||| `maintainedIn`, so `Plan.Catalogue` cannot construct `MaintainCall` for an unmodeled stored relation.
+export
+data MaintainedIn : (cat : Catalogue) -> (ix : ProgramIx cat dp) -> (rel : QualName) -> Type where
+  MkMaintainedIn : (0 prf : hasMaintenanceAccess cat (programIndexOf ix) rel = True) -> MaintainedIn cat ix rel
+
+||| Decide `MaintainedIn` for a program and stored derived relation against the catalogue.
+export
+maintainedIn : (cat : Catalogue) -> (ix : ProgramIx cat dp) -> (rel : QualName) -> Lookup (MaintainedIn cat ix rel)
+maintainedIn cat ix rel with (hasMaintenanceAccess cat (programIndexOf ix) rel) proof prf
+  _ | True = Found (MkMaintainedIn prf)
+  _ | False = Missing
 
 ||| A footprint's entries whatever its sizes, and each source with the entries one of its rows adds.
 export

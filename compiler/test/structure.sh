@@ -70,4 +70,65 @@ if hits=$(grep --include="*.idr" -rnE 'length \(?\$? ?\(?declarations ' src test
 	failed=1
 fi
 
+# Soundness ratchet (F32): no escape hatches from totality or type soundness in compiler/src/.
+# Strips line comments (-- / |||), block comments ({- ... -}) and string/char literals before scanning.
+if hits=$(awk '
+	BEGIN { in_block = 0 }
+	FNR == 1 { in_block = 0 }
+	{
+		raw = $0
+		line = $0
+		out = ""
+		i = 1
+		n = length(line)
+		in_str = 0
+		while (i <= n) {
+			c = substr(line, i, 1)
+			c2 = (i < n) ? substr(line, i, 2) : ""
+			if (in_block > 0) {
+				if (c2 == "{-") { in_block++; i += 2; continue }
+				if (c2 == "-}") { in_block--; i += 2; continue }
+				i++; continue
+			}
+			if (in_str) {
+				if (c == "\\" && i < n) { i += 2; continue }
+				if (c == "\"") { in_str = 0 }
+				i++; continue
+			}
+			if (c2 == "--" || substr(line, i, 3) == "|||") { break }
+			if (c2 == "{-") { in_block++; i += 2; continue }
+			if (substr(line, i, 3) == "\047\"\047") { i += 3; continue }
+			if (substr(line, i, 4) == "\047\\\"\047") { i += 4; continue }
+			if (c == "\"") { in_str = 1; i++; continue }
+			out = out c
+			i++
+		}
+		if (out ~ /(^|[^[:alnum:]_])(believe_me|prim__believe_me|unsafePerformIO|assert_total|assert_smaller)([^[:alnum:]_]|$)/ ||
+		    out ~ /^[[:space:]]*%default[[:space:]]+partial([^[:alnum:]_]|$)/ ||
+		    out ~ /^[[:space:]]*((public[[:space:]]+)?export[[:space:]]+)?(partial|postulate)([^[:alnum:]_]|$)/) {
+			print FILENAME ":" FNR ":" raw
+			bad = 1
+		}
+	}
+	END { exit bad }
+' $(find src -name '*.idr' | sort)); then
+	:
+else
+	echo "structure: soundness or termination escape hatch forbidden in compiler/src/:" >&2
+	echo "$hits" >&2
+	failed=1
+fi
+
+# NO_SERIALIZABLE ratchet (S0): TxIsolation must stay singleton ReadCommitted, and no SQL literal in compiler/src/
+# may emit ISOLATION LEVEL SERIALIZABLE.
+if ! grep -q '^data TxIsolation = ReadCommitted$' src/Grizzle/Sql/Ast.idr; then
+	echo "structure: Grizzle.Sql.Ast.TxIsolation must remain singleton ReadCommitted (SERIALIZABLE is banned)" >&2
+	failed=1
+fi
+if hits=$(grep --include="*.idr" -rnE '"[^"]*ISOLATION LEVEL SERIALIZABLE[^"]*"' src); then
+	echo "structure: ISOLATION LEVEL SERIALIZABLE is forbidden in compiler/src/:" >&2
+	echo "$hits" >&2
+	failed=1
+fi
+
 exit $failed

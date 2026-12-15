@@ -93,10 +93,13 @@ regionShape from lets outer v =
   where
     -- a term of the region's own atoms' columns and literals alone, through immutable congruent functions
     ofRow : ViewTerm r -> Bool
+    allOfRow : List (ViewTerm r) -> Bool
     ofRow (ViewSlot _ _) = True
     ofRow (ViewConst _ _ _) = True
-    ofRow (ViewApp _ _ _ args) = assert_total (all ofRow args)
+    ofRow (ViewApp _ _ _ args) = allOfRow args
     ofRow _ = False
+    allOfRow [] = True
+    allOfRow (a :: as) = andB (ofRow a) (allOfRow as)
     -- a head's lineage: a column, the sources it is read from; a term computed of the row (a digest of a column), none,
     -- since no source column holds its values (an index of a source never serves an equality on it), its row's
     -- changes reaching it through the row's own; anything else (a parameter, a claim, an opaque term), no shape

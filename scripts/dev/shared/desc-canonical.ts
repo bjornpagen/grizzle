@@ -19,7 +19,7 @@ export const isDescFixture = (file: string): boolean =>
 /** The fixtures a test reads as refused inputs: each must not decode, for the reason its test states. */
 export const refusedFixtures: ReadonlyMap<string, string> = new Map([
 	[
-		"compiler/ir/test/stamp/checked-heads-no-clock.desc",
+		"compiler/test/ir/stamp/checked-heads-no-clock.desc",
 		"StampRun: a v5 insert-only relation that states no clock does not decode (has no member clock)"
 	]
 ])

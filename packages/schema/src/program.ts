@@ -1304,14 +1304,20 @@ const mergedParams = (
 	return { params, refusals }
 }
 
-/** The lowerings of parts, all of them, or refused where any is. */
-const allLowered = <T>(xs: ReadonlyArray<Lowering<T>>): Lowering<ReadonlyArray<T>> =>
-	xs.every((x) => x.kind === "lowers")
-		? {
-				kind: "lowers",
-				lower: (l) => xs.flatMap((x) => (x.kind === "lowers" ? [x.lower(l)] : []))
-			}
-		: { kind: "refused" }
+/** The lowerings of a non-empty list of parts, all of them, or refused where any is. */
+const allLowered = <T>(xs: D.NonEmpty<Lowering<T>>): Lowering<D.NonEmpty<T>> => {
+	const [first, ...rest] = xs
+	if (first.kind !== "lowers" || !rest.every((x) => x.kind === "lowers")) {
+		return { kind: "refused" }
+	}
+	return {
+		kind: "lowers",
+		lower: (l) => [
+			first.lower(l),
+			...rest.flatMap((x) => (x.kind === "lowers" ? [x.lower(l)] : []))
+		]
+	}
+}
 
 const transitionOf = <N extends string, P extends ParamSpecs>(
 	layers: ReadonlyArray<ReadLayer<N>>,
@@ -1584,22 +1590,28 @@ export const transition = <N extends string>(layer: ReadLayer<N>): TransitionSta
 
 /** Transitions composed by `combine` over their lowerings, their parameters merged. */
 const composed = <const Ts extends Transitions>(
+	form: "parallel" | "sequential",
 	parts: Ts,
 	combine: (lowered: D.NonEmpty<LoweredTransition>) => LoweredTransition
 ): Transition<LayersOfAll<Ts>, ParamsOfAll<Ts>> => {
 	const span = here()
+	const listed = nonEmptyOf(parts)
+	if (listed.kind === "empty") {
+		return transitionOf(
+			[],
+			recordAs<ParamsOfAll<Ts>>({}),
+			refusedWhen(true, "GZ0101", span, `g.${form} needs at least one transition`),
+			{ kind: "refused" }
+		)
+	}
+	const [first, ...rest] = listed.items
 	const merged = mergedParams(parts, span)
-	const lowerings = allLowered(parts.map((p) => p.lowering))
+	const lowerings = allLowered([first.lowering, ...rest.map((p) => p.lowering)])
 	return transitionOf(
 		parts.flatMap((p): ReadonlyArray<ReadLayer<LayersOfAll<Ts>>> => recordAs(p.layers)),
 		recordAs<ParamsOfAll<Ts>>(merged.params),
 		[...parts.flatMap((p) => p.refusals), ...merged.refusals],
-		thenLower(lowerings, (_, ls) => {
-			const [first, ...rest] = ls
-			return first === undefined
-				? { strata: [{ lets: [], changes: [] as never }], reads: [] }
-				: combine([first, ...rest])
-		})
+		thenLower(lowerings, (_, ls) => combine(ls))
 	)
 }
 
@@ -1611,7 +1623,7 @@ const composed = <const Ts extends Transitions>(
 export const parallel = <const Ts extends Transitions>(
 	...parts: Ts & Compatible<Ts>
 ): Transition<LayersOfAll<Ts>, ParamsOfAll<Ts>> =>
-	composed(parts, (ls) => {
+	composed("parallel", parts, (ls) => {
 		const height = Math.max(...ls.map((x) => x.strata.length))
 		const strata = Array.from({ length: height }, (_, k) =>
 			ls.flatMap((x) => {
@@ -1639,7 +1651,7 @@ export const parallel = <const Ts extends Transitions>(
 export const sequential = <const Ts extends Transitions>(
 	...parts: Ts & Compatible<Ts>
 ): Transition<LayersOfAll<Ts>, ParamsOfAll<Ts>> =>
-	composed(parts, (ls) => {
+	composed("sequential", parts, (ls) => {
 		const [first, ...rest] = ls.flatMap((x) => x.strata)
 		return { strata: [first ?? ls[0].strata[0], ...rest], reads: ls.flatMap((x) => x.reads) }
 	})

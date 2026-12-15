@@ -52,6 +52,11 @@ public export
 shareOf : LockTable -> Nat
 shareOf t = t.locksPerTransaction
 
+||| PostgreSQL's hard floor on max_locks_per_transaction (guc_tables.c).
+public export
+minShare : Nat
+minShare = 10
+
 ||| The entries a write's transaction may hold beside its lock statement's advisory locks, whatever its sizes: its
 ||| transaction id's lock (lock.c XactLockTableInsert, held to its end once it writes), its virtual transaction id's
 ||| once another backend waits on it (moved out of its fast-path slot), and one held only while a statement runs, at
@@ -62,6 +67,14 @@ shareOf t = t.locksPerTransaction
 public export
 ownEntries : Nat
 ownEntries = 3
+
+||| The entries left in a transaction's share after reserving `reserved` fixed entries, with the proof their sum is the
+||| share; or the proof `reserved` alone exceeds the share.
+export
+remainingShare : (share : Nat) -> (reserved : Nat) -> Either (LT share reserved) (rem : Nat ** reserved + rem = share)
+remainingShare share reserved = case isLTE reserved share of
+  Yes fits => Right (minus share reserved ** trans (plusCommutative reserved (minus share reserved)) (plusMinusLte reserved share fits))
+  No over => Left (notLTEImpliesGT over)
 
 ||| The sum of a vector, by its own recursion (so `sharesFit` reduces by it).
 public export
@@ -138,6 +151,11 @@ admit : (share : Nat) -> (fp : Footprint n) -> (rows : Vect n Nat) -> Admission 
 admit share fp rows = case isLTE (entries fp rows) share of
   Yes within => Admitted (MkFits within)
   No over => OverShare (entries fp rows) Refl (notLTEImpliesGT over)
+
+||| Admit a call's fixed entries (before any row-scaled locks) against a share, or refuse it.
+export
+admitFixed : (share : Nat) -> (fixed : Nat) -> Admission share (MkFootprint fixed []) []
+admitFixed share fixed = admit share (MkFootprint fixed []) []
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Packing a batch along one source

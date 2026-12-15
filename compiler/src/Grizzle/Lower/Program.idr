@@ -1317,7 +1317,7 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
           case decEq (length ps + 0 <= 100) True of
             No _ => notYet at WriteOverParameterLimit
             Yes fits =>
-              let content = contentOf JudgeFn (bytesFromUtf8 (render (judgeSql v0 pr.probe.advice pk.keys) ++ "\n"
+              let content = contentOf JudgeFn (bytesFromUtf8 (render (judgeSql advice v0 pr.probe.advice pk.keys) ++ "\n"
                               ++ joinBy "," (map (\q => printType q.type) ps)))
                   name = spellIn (InternalsSchema root) (Content JudgeFn content)
                   call = EFnCall (Installed (Named name)) (map EParam used) in
@@ -1587,7 +1587,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                   content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
                               ++ identText (roleIdent writerRole) ++ "\n"
                               ++ joinBy "," (toList (map (\p => printType p.type) fps)) ++ "\n"
-                              ++ joinBy "," (map (\(_, t) => printType t) (forget (fnColumns fbody))) ++ "\n" ++ printFnBody binds fbody))
+                              ++ joinBy "," (map (\(_, t) => printType t) (forget (fnColumns fbody))) ++ "\n" ++ printFnBody advice binds fbody))
                   name = spellIn (InternalsSchema root) (Content WriteFn content)
                   spec = MkFnSpec WriteFunction (writeRef w).path name fps fits binds fbody
                   call = internalCallStmt root (Content WriteFn content) (map (.type) fps) (map (\(v, t) => MkColumn (identText v) t) (forget (fnColumns fbody))) in
@@ -1618,7 +1618,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       No _ => notYet (writeIR w).at WriteOverParameterLimit
       Yes fits =>
         andThen (applyBody gates lock fill advised (Installed (Internals root (Content WriteFn rw.content))) args) $ \body =>
-        let fn = applyObj params rw.name.name body in
+        let fn = applyObj advice params rw.name.name body in
         andThen (applyCall root fn (map (.type) (fromList params))) $ \call =>
         mapOutcome (\apply => ((rw.principal, apply), fnObject (applySpec root (writeRef w).path fn (fromList params) fits body) rw.writer rw.reader advice))
           (preparedOf call members (fieldMembers members))
@@ -1811,14 +1811,23 @@ maintenanceObjects cs root cr authority prior fns judges =
     -- A judge is named by its content (its query, advice and parameter types), so two writes checking one law over
     -- the same probe mint one function: created once, EXECUTE to every write's writer role, reading and locking what
     -- each reads and locks (PostgreSQL refuses a second CREATE FUNCTION of one signature, 42723).
+    mergeJudge : JudgedFn -> JudgedFn -> JudgedFn
+    mergeJudge a b =
+      let callers = nubBy (\x, y => roleIdent x == roleIdent y) (a.callers ++ b.callers) in
+      MkJudgedFn (calledAlsoBy (map roleIdent callers) a.function)
+        (nub (a.reads ++ b.reads)) (nub (a.locks ++ b.locks)) callers
+
+    insertJudge : List JudgedFn -> JudgedFn -> List JudgedFn
+    insertJudge [] j =
+      let callers = nubBy (\x, y => roleIdent x == roleIdent y) j.callers in
+      [MkJudgedFn (calledAlsoBy (map roleIdent callers) j.function) (nub j.reads) (nub j.locks) callers]
+    insertJudge (k :: ks) j =
+      if fnName k.function == fnName j.function
+        then mergeJudge k j :: ks
+        else k :: insertJudge ks j
+
     oneJudgeEach : List JudgedFn -> List JudgedFn
-    oneJudgeEach [] = []
-    oneJudgeEach (j :: js) =
-      let (same, rest) = partition (\k => fnName k.function == fnName j.function) js
-          callers = nubBy (\a, b => roleIdent a == roleIdent b) (j.callers ++ concatMap (.callers) same) in
-      MkJudgedFn (calledAlsoBy (map roleIdent callers) j.function)
-        (nub (j.reads ++ concatMap (.reads) same)) (nub (j.locks ++ concatMap (.locks) same)) callers
-        :: oneJudgeEach (assert_smaller (j :: js) rest)
+    oneJudgeEach = foldl insertJudge []
     merged : List JudgedFn
     merged = oneJudgeEach judges
     owner : RoleRef InternalsRole
@@ -2081,13 +2090,40 @@ lowerParts ls cb sp objs advice pc loads =
     principals = map (declPath (envOf (schemaOf ls))) (declarations (envOf (schemaOf ls)) KPrincipal)
     rolesOf' : RootName -> Outcome DdlRoles
     rolesOf' root = grizzleRolesOf root principals
-    -- ROW-ABI: each relation input's row type (rowTypeOf), one per distinct heading among the reads' and writes' sent
-    -- parameters, created before any function or statement that takes it.
+    mutual
+      childStmtParams : PlannedChild {r = SetRoster ls} (catalogueIndexes pc) -> List (StmtParam (SetRoster ls))
+      childStmtParams (MkPlannedChild _ _ _ _ ps _ _ _ _ kids) = ps ++ childrenStmtParams kids
+
+      childrenStmtParams : List (PlannedChild {r = SetRoster ls} (catalogueIndexes pc)) -> List (StmtParam (SetRoster ls))
+      childrenStmtParams [] = []
+      childrenStmtParams (c :: cs) = childStmtParams c ++ childrenStmtParams cs
+
+    -- Every statement parameter of a planned read: its own, its keyset after-anchor statement's, and all nested children's.
+    allReadParams : PlannedRead {r = SetRoster ls} (proofViews ap) (catalogueIndexes pc) -> List (StmtParam (SetRoster ls))
+    allReadParams rd =
+      readParams rd
+        ++ (case readPage rd of
+              KeysetPage after _ => afterParams after
+              NoPage => []
+              PositionedPage _ _ => [])
+        ++ childrenStmtParams (readChildren rd)
+
+    -- Every statement parameter of a planned write: its own, plus any nested children of its read-backs and outcome arms.
+    allWriteParams : PlannedWrite {r = SetRoster ls} (proofViews ap) (catalogueIndexes pc) (plannedCatalogueOf pc) (plannedRobust pc)
+                  -> List (StmtParam (SetRoster ls))
+    allWriteParams w =
+      writeParams w
+        ++ concatMap (\rb => childrenStmtParams rb.children) (writeReadBacks w)
+        ++ concatMap (\rb => childrenStmtParams rb.children) (writeArms w)
+
+    -- ROW-ABI: each relation input's row type (rowTypeOf), one per distinct heading among the reads' (including keyset
+    -- after-anchor and nested child statements) and writes' sent parameters, created before any function or statement
+    -- that takes it.
     inputRowTypes : Outcome (List (DbObject ev))
     inputRowTypes =
       let n = spellerOf (rosterNames (envOf (schemaOf ls)))
           ns = sqlNamesOf (schemaRoot (envOf (schemaOf ls))) cb
-          heads = concatMap rowsHeads (concatMap readParams (plannedReads pc) ++ concatMap writeParams (plannedWrites pc)) in
+          heads = concatMap rowsHeads (concatMap allReadParams (plannedReads pc) ++ concatMap allWriteParams (plannedWrites pc)) in
       mapOutcome (nubBy (\a, b => case (a, b) of { (DbComposite x, DbComposite y) => x.name == y.name; _ => False }))
         (traverseO (\h => case rowTypeOf n ns h of
                             Found c => Done (DbComposite c)
@@ -2096,15 +2132,16 @@ lowerParts ls cb sp objs advice pc loads =
         rowsHeads : StmtParam (SetRoster ls) -> List (Heading (SetRoster ls))
         rowsHeads (RowsArg _ h) = [h]
         rowsHeads _ = []
-    -- A write's callers reach its function in the internals schema, and a read taking a relation input names its row
-    -- type there (ROW-ABI): USAGE there to each read role that calls one or runs one.
+    -- A write's callers reach its function in the internals schema, and a read taking a relation input (at the root,
+    -- in a keyset after-anchor statement, or in a nested child) names its row type there (ROW-ABI): USAGE there to each
+    -- read role that calls one or runs one.
     internalsUsage : RootName -> DdlRoles -> List (DbObject ev)
     internalsUsage root rs =
       concatMap (\p => case rolesOf rs p of
                          Found (r, _) => [DbGrant ReadRole (GrantUsage (spell (InternalsSchema root)) r)]
                          Missing => [])
         (nub (concatMap (\w => map writePrincipal (neToList (writeProofs w))) (plannedWrites pc)
-              ++ concatMap (\rd => if any takesRows (readParams rd) then map readPrincipal (neToList (readProofs rd)) else [])
+              ++ concatMap (\rd => if any takesRows (allReadParams rd) then map readPrincipal (neToList (readProofs rd)) else [])
                            (plannedReads pc)))
       where
         takesRows : StmtParam (SetRoster ls) -> Bool
@@ -2452,7 +2489,7 @@ lower installer advice i imports =
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
   andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
   andThen (objectsOf (installationLogical i) (installationWatches i) (proofViews proofs) (proofPrivileges proofs) schema spelling.catalogue installer advice (releasedReadsOf pc) ps) (\os =>
-  andThen (loginSpecsOf (schemaOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) os.schema.domains ps.programs (roleAdmissionOf {rp = ps.robust} ps.programs)) (\logins =>
+  andThen (loginSpecsOf advice (schemaOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) os.schema.domains ps.programs (roleAdmissionOf {rp = ps.robust} ps.programs)) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived (publisherPlansOf pc))
     (loginEndpointsOf (installationLogical i) proofs ps.programs logins)))))))

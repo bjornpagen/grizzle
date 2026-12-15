@@ -43,35 +43,51 @@ thisTransaction = EFnCall (Catalog FnPgCurrentXactId) []
 toList1 : NonEmpty a -> List1 a
 toList1 (MkNonEmpty x xs) = x ::: xs
 
-||| The statements founding the keys of the rows a change added in its write-once group's founding table: `layer` and
-||| `group` name the table (of the group `decl`), `columns` its key columns (Ddl.Objects.foundingKeyColumns), `added`
-||| the arrays the change's added rows' lead columns are captured into, each beside its member column, in the group
-||| key's order (one to one with `columns`). The founding insert, then the check refusing a key another transaction
-||| founded.
+||| The consolidated statements founding the keys of every row a write's changes added in one write-once group's founding
+||| table (`batches`: one `(array, memberCol)` batch per change inserting into a member of the group): `layer` and `group`
+||| name the table (of the group `decl`), `columns` its key columns (Ddl.Objects.foundingKeyColumns). All distinct keys
+||| across the batches are unioned and sorted `ORDER BY <columns> OFFSET 0` before `INSERT ... ON CONFLICT DO NOTHING`,
+||| so PostgreSQL never plans an unordered HashAggregate whose bucket-resize order flips across concurrent batch sizes
+||| (40P01), and a multi-change write targeting one group runs one ordered founding insert rather than one per change.
 export
-foundingStmts : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> (decl : QualName) -> RootName -> (layer, group : IdentName) -> (columns : NonEmpty SqlIdent)
-             -> (added : NonEmpty (SqlIdent, SqlIdent)) -> Either Ice (List (PlStmt (installationEvidence rp) ar))
-foundingStmts q root l n columns added = do
-  labelled <- labels (neToList added) (neToList columns)
+consolidatedFoundingStmts : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> (decl : QualName) -> RootName -> (layer, group : IdentName)
+                         -> (columns : NonEmpty SqlIdent) -> (batches : NonEmpty (NonEmpty (SqlIdent, SqlIdent)))
+                         -> Either Ice (List (PlStmt (installationEvidence rp) ar))
+consolidatedFoundingStmts q root l n columns batches = do
   let table = Internals root (Founding l n)
       founder = spell (Fixed XactColumn)
       f = spell (Alias 1)
       nw = spell (Alias 2)
       cols1 = toList1 columns
-      items = [FromUnnest (map (EVar . fst) (toList1 added)) rowsAlias (FnCols (map snd (neToList added)))]
-      -- the keys of the rows the change added, each once
+      keyOrder : List (OrderItem ar)
+      keyOrder = map (\c => MkOrderItem (EUnqualCol c) SortAsc) (neToList columns)
+  keyCore0 <- keyCore (neHead batches)
+  keyCores <- traverse keyCore (neTail batches)
+  foundCore0 <- foundCore (neHead batches)
+  foundCores <- traverse foundCore (neTail batches)
+  let keysBody : SelectBody ar
+      keysBody = case keyCores of
+        [] => BodySingle keyCore0
+        (c :: cs) => BodyUnion UnionDistinct keyCore0 (c ::: cs)
+      foundBody : SelectBody ar
+      foundBody = case foundCores of
+        [] => BodySingle foundCore0
+        (c :: cs) => BodyUnion UnionDistinct foundCore0 (c ::: cs)
+      -- the keys of the rows the changes added, each once
       keys : SelectStmt ar
-      keys = MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll labelled items NoWhere [] NoHaving)) [] NoLimit NoOffset
+      keys = MkSelectStmt [] keysBody [] NoLimit NoOffset
+      -- sorted in ascending group-key order under OFFSET 0 (optimization fence) so concurrent founding batches lock
+      -- keys in one global ascending order under plan_cache_mode = force_generic_plan
+      orderedFound : SelectStmt ar
+      orderedFound = MkSelectStmt [] foundBody keyOrder NoLimit OffsetFence
       found = MkInsertStmt [] table f (appendLast cols1 founder)
-                (InsertSelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll
-                   (appendLast labelled (SelectExpr thisTransaction (Labelled founder))) items NoWhere [] NoHaving))
-                   [] NoLimit NoOffset))
+                (InsertSelect orderedFound)
                 (ConflictNothing (ConflictCols cols1)) NoRowsReturned
       violation = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (map (\c => SelectExpr (ECol f c) (Labelled c)) cols1)
                     [FromTable table f, FromSubquery NonLateral keys nw]
                     (whereHolds (EBinOp OpAnd (keyJoin f nw columns) (EBinOp OpNeq (ECol f founder) thisTransaction))) [] NoHaving))
                     [] NoLimit NoOffset
-  -- both read only the internals schema's founding table and the change's own captured arrays: no relation a plan
+  -- both read only the internals schema's founding table and the changes' own captured arrays: no relation a plan
   -- could order, so each runs under no advice, decided over its body
   foundAdvice <- internalsOnly (BodyInsert found)
   checkAdvice <- internalsOnly (BodySelect violation)
@@ -92,3 +108,23 @@ foundingStmts q root l n columns added = do
       if length ms /= length cs then unpaired
       else Right (SelectExpr (ECol rowsAlias m) (Labelled c) ::: zipWith (\(_, m'), c' => SelectExpr (ECol rowsAlias m') (Labelled c')) ms cs)
     labels _ _ = unpaired
+    batchItems : NonEmpty (SqlIdent, SqlIdent) -> List (FromItem ar)
+    batchItems b = [FromUnnest (map (EVar . fst) (toList1 b)) rowsAlias (FnCols (map snd (neToList b)))]
+    keyCore : NonEmpty (SqlIdent, SqlIdent) -> Either Ice (SelectCore ar)
+    keyCore b = map (\labelled => MkSelectCore SelectDistinctAll labelled (batchItems b) NoWhere [] NoHaving)
+                    (labels (neToList b) (neToList columns))
+    foundCore : NonEmpty (SqlIdent, SqlIdent) -> Either Ice (SelectCore ar)
+    foundCore b = map (\labelled => MkSelectCore SelectDistinctAll
+                         (appendLast labelled (SelectExpr thisTransaction (Labelled (spell (Fixed XactColumn)))))
+                         (batchItems b) NoWhere [] NoHaving)
+                      (labels (neToList b) (neToList columns))
+
+||| The statements founding the keys of the rows a change added in its write-once group's founding table: `layer` and
+||| `group` name the table (of the group `decl`), `columns` its key columns (Ddl.Objects.foundingKeyColumns), `added`
+||| the arrays the change's added rows' lead columns are captured into, each beside its member column, in the group
+||| key's order (one to one with `columns`). The ordered founding insert (`ORDER BY <columns> OFFSET 0`), then the check
+||| refusing a key another transaction founded.
+export
+foundingStmts : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> (decl : QualName) -> RootName -> (layer, group : IdentName) -> (columns : NonEmpty SqlIdent)
+             -> (added : NonEmpty (SqlIdent, SqlIdent)) -> Either Ice (List (PlStmt (installationEvidence rp) ar))
+foundingStmts q root l n columns added = consolidatedFoundingStmts q root l n columns (MkNonEmpty added [])

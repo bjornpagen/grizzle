@@ -235,28 +235,29 @@ hexValue c = let n = ord c in
   else if andB (n >= 97) (n <= 102) then Found (cast (n - 87))
   else Missing
 
--- Eight lowercase hexadecimal digits as one word, most significant first.
-hexWord : List Char -> Lookup Bits32
-hexWord cs = go cs 8 0
+-- Eight lowercase hexadecimal digits from the front of a list as one word, most significant first, with the rest.
+hexWordRest : List Char -> Lookup (Bits32, List Char)
+hexWordRest cs = go cs 8 0
   where
-    go : List Char -> Nat -> Bits32 -> Lookup Bits32
-    go [] Z acc = Found acc
+    go : List Char -> Nat -> Bits32 -> Lookup (Bits32, List Char)
+    go rest Z acc = Found (acc, rest)
     go (c :: rest) (S k) acc = case hexValue c of
       Found v => go rest k (prim__shl_Bits32 acc 4 .|. v)
       Missing => Missing
-    go _ _ _ = Missing
+    go [] (S _) _ = Missing
 
 ||| A digest read from 64 lowercase hexadecimal digits, the text digestHex writes; anything else is no digest.
 export
 digestOfHex : List Char -> Lookup Digest
-digestOfHex cs = case words cs of
+digestOfHex cs = case wordsOf 8 cs of
     Found [a, b, c, d, e, f, g, h] => Found (MkDigest a b c d e f g h)
     _ => Missing
   where
-    words : List Char -> Lookup (List Bits32)
-    words [] = Found []
-    words xs = case hexWord (take 8 xs) of
-      Found w => if length xs < 8 then Missing else mapLookup (w ::) (words (assert_smaller xs (drop 8 xs)))
+    wordsOf : Nat -> List Char -> Lookup (List Bits32)
+    wordsOf Z [] = Found []
+    wordsOf Z (_ :: _) = Missing
+    wordsOf (S k) xs = case hexWordRest xs of
+      Found (w, rest) => mapLookup (w ::) (wordsOf k rest)
       Missing => Missing
 
 ||| The digest of exactly 32 bytes, read back, or the length of bytes that are not 32.

@@ -466,20 +466,6 @@ programModeWords =
        ModeLoad => Refl
     )
 
-||| ReleaseKind's words.
-public export
-releaseKindWords : Words ReleaseKind
-releaseKindWords =
-  MkWords (descTs "ReleaseKind" []) (descTsName "releaseKinds") [ReleaseGuarded, ReleaseInteractive]
-    (\x => case x of
-       ReleaseGuarded => "guarded"
-       ReleaseInteractive => "interactive"
-    )
-    (\x => case x of
-       ReleaseGuarded => Refl
-       ReleaseInteractive => Refl
-    )
-
 ||| Visibility's words.
 public export
 visibilityWords : Words Visibility

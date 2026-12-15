@@ -292,9 +292,9 @@ checked() {
 				exit 1
 			fi
 			listing=$(git ls-tree --full-tree -r -t -z --name-only "$c" | tr '\0' '\n')
-			n=$(grep -c -E '(^|/)\.jjconflict' <<< "$listing" || true)
+			n=$(grep -c -E '(^|/)(\.jjconflict|JJ-CONFLICT-README$)' <<< "$listing" || true)
 			if [ "$n" != 0 ]; then
-				echo "land-push: $(git rev-parse --short "$c") holds jj conflict-side paths (.jjconflict*): resolve it in jj, then retry" >&2
+				echo "land-push: $(git rev-parse --short "$c") holds jj conflict-side paths (.jjconflict* or JJ-CONFLICT-README): resolve it in jj, then retry" >&2
 				exit 1
 			fi
 			changed=$(git diff-tree --root --no-commit-id --name-only -r "$c")

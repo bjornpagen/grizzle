@@ -28,12 +28,12 @@ import {
 	Record as Rec
 } from "effect"
 import { Deadline, remaining } from "#run/deadline.ts"
-import type { CommitUnknown, ReadError, Refused, WriteError } from "#run/errors.ts"
-import type { RefusalKeys } from "#run/errors.ts"
+import { CommitUnknown, type ReadError, type RefusalKeys, type Refused, type WriteError } from "#run/errors.ts"
 import type { Principal } from "#run/principal.ts"
 import type { Load, Read, Write } from "#run/program.ts"
-import { load, read, write } from "#run/run.ts"
+import { type DocumentOutcome, type LoadOutcome, load, read, write } from "#run/run.ts"
 import type { CopyDb, QueryDb } from "#run/session.ts"
+import * as wire from "#run/wire.ts"
 
 /** A task, by its root and its own digest (SHA-256, as the programs hold them): stable across its attempts. */
 export interface TaskRef {
@@ -857,30 +857,66 @@ export interface AttemptRefKeys {
 	readonly attempt: Uint8Array
 }
 
+/** Narrows a load outcome whose expected arms never carry tag `committed` to its committed arm. */
+const isCommitted = <Ks extends RefusalKeys, A>(
+	outcome: LoadOutcome<Ks, Exclude<A, { readonly tag: "committed" }>>
+): outcome is {
+	readonly tag: "committed"
+	readonly documents: ReadonlyArray<DocumentOutcome<Ks, Exclude<A, { readonly tag: "committed" }>>>
+} =>
+	typeof outcome === "object" &&
+	outcome !== null &&
+	"tag" in outcome &&
+	outcome.tag === "committed"
+
 /**
  * One end program that is a load (a commit through the app's load: its rows staged by COPY), bound with its input:
- * the load writes its one document or refuses it (the document's refusal, as the program's own call would fail), and,
- * since a load reads nothing back, the attempt's end is read after it by the flow's Ended query: the end, whoever made
- * it, or none where the holder's lease had passed and the load wrote nothing.
+ * the load writes its one document, refuses it (the document's refusal, as the program's own call would fail), or maps
+ * an expected conflict (whole-load or per-document) through `onExpected`; when the document applied, the attempt's end
+ * is read after commit by the flow's Ended query (a transport or deadline failure on that post-commit read is
+ * CommitUnknown, never a retry-safe Unavailable).
  */
 export const bindLoad =
-	<P extends AttemptKeys, D, Ks extends RefusalKeys, L extends string, R extends string>(
-		program: Load<P, D, never, Ks, L, R>,
+	<P extends AttemptKeys, D, A, Ks extends RefusalKeys, L extends string, R extends string>(
+		program: Load<P, D, Exclude<A, { readonly tag: "committed" }>, Ks, L, R>,
 		params: P,
 		document: D,
-		ended: Read<AttemptRefKeys, ReadonlyArray<{ readonly how: EndHow }>, L, R>
+		ended: Read<AttemptRefKeys, ReadonlyArray<{ readonly how: EndHow }>, L, R>,
+		onExpected: (answer: Exclude<A, { readonly tag: "committed" }>) => EndOutcome
 	): Bound<L, R> =>
 	(who) =>
 		Effect.gen(function* () {
 			const outcome = yield* load(program, params, [document], who)
-			const refusal = Arr.findFirst(outcome.documents, (d) => d.tag === "Refused")
-			if (Option.isSome(refusal) && refusal.value.tag === "Refused") {
-				return yield* refusal.value.refusal
+			if (!isCommitted(outcome)) {
+				return onExpected(outcome)
+			}
+			const [first, ...rest] = outcome.documents
+			if (first === undefined || rest.length > 0) {
+				return yield* Effect.die(
+					wire.unreadable(`a single-document load answered ${outcome.documents.length} documents`)
+				)
+			}
+			switch (first.tag) {
+				case "Refused":
+					return yield* first.refusal
+				case "Expected":
+					return onExpected(first.answer)
+				case "Applied":
+					break
 			}
 			const ends = yield* read(
 				ended,
 				{ root: params.root, task: params.task, attempt: params.attempt },
 				who
+			).pipe(
+				Effect.catchTag("Unavailable", (u) =>
+					Effect.fail(
+						new CommitUnknown({
+							retry: "never",
+							phase: u.phase === "deadline" ? "deadline" : "connection"
+						})
+					)
+				)
 			)
 			return Option.match(Arr.head(ends), {
 				onSome: (e): EndOutcome => ({ tag: "ended", how: e.how }),

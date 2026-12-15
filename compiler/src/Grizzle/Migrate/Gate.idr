@@ -258,7 +258,7 @@ subjectsOf (AlterDomainDropCheck _ _)   = []
 subjectsOf (AlterLoginLimit _ _)        = []
 subjectsOf (InstallExtensions _)         = []
 subjectsOf (CallProgram _ _ _ ws rs)     = map (\t => (Target, typeRelKey t)) ws ++ map (\t => (Source, typeRelKey t)) rs
-subjectsOf (CheckLaw l)                  = [(Target, typeRelKey l.child), (Source, typeRelKey l.parent)]
+subjectsOf (CheckLaw l)                  = map (\t => (Target, typeRelKey t)) (lawPhysicalTables l)
 
 ||| Whether a change creates a relation: no other session sees it before its transaction commits.
 public export
@@ -440,6 +440,8 @@ data Unsafety : Type where
 
 public export
 requiredSubject : DdlOpKind -> LockSubject -> Bool
+-- A law check over constant-only derived relations reads no physical table, so its SELECT locks none.
+requiredSubject SelectRows Target = False
 requiredSubject _ Target = True
 -- A dropped table references none when it has no foreign key; every other row locking a referenced table names one.
 requiredSubject DropTable Referenced = False

@@ -193,7 +193,7 @@ serializeRelation ctx r ns =
     -- an insert's key wait is serialized only by a group leading the relation's key, or a grain of one
     -- (`RowOrder.keyWaitServes`)
     declaredOnly : AccessClass -> List GroupId
-    declaredOnly c = filter (\g => case g of { Declared _ => True; GrainOf _ _ => True; ConstraintKey _ => False }) (groupsOf c)
+    declaredOnly c = filter (\g => case g of { Declared _ => True; GrainOf _ _ => True; StoredKey _ => True; ConstraintKey _ => False }) (groupsOf c)
 
     commonGroup : (AccessClass -> List GroupId) -> List AccessClass -> Lookup GroupId
     commonGroup _ [] = Missing
@@ -705,18 +705,32 @@ planLocks : (cat : Catalogue) -> Outcome (RobustPlan cat)
 planLocks cat = fst (planCounted cat)
 
 ||| A guard and the writers of its source synchronize even when the graph needs no lock for
-||| serializability alone. Keep every planned hold and its placement, then recheck the whole plan.
+||| serializability alone. Any write program with a late lock point that reads a guard source before its
+||| lock point is moved to lock point 0 and replanned so the guard lock precedes every read of the guard
+||| source; then every planned hold is kept, guard source locks are added, and the whole plan is rechecked.
 export
 guardLocks : {cat : Catalogue} -> List RelRef -> RobustPlan cat -> Outcome (RobustPlan cat)
 guardLocks [] rp = Done rp
 guardLocks rels rp =
-  let ctx = contextOf cat (planPoints rp.plan)
-      sources = mapFromList (map (\r => (r, ())) rels)
+  let sources = mapFromList (map (\r => (r, ())) rels)
+      lps0 = planPoints rp.plan
+      ctx0 = contextOf cat lps0
+      prePoint = \p => case lookupMap p lps0 of
+        Missing => False
+        Found lp => case lookupMap p ctx0.effects of
+          Missing => False
+          Found es => any (\e => andB (e.pos < lp) (memberMap e.access.rel sources)) es.effects
+      moved = filter prePoint (mapKeys lps0)
+      (ctx, baseHoldings) = case moved of
+        [] => (ctx0, planHoldings rp.plan)
+        _ => let lps1 = foldl (\m, p => deleteMap p m) lps0 moved
+                 (replanned, _) = planWith cat lps1 in
+             (contextOf cat lps1, planHoldings replanned)
       takeFor = \h, es => if es.snapshotRead then h else
         foldl (\acc, e => if memberMap e.access.rel sources
                             then hold ctx es.program (RelationLock e.access.rel) acc
                             else acc) h es.effects
-      plan = finish ctx (foldl takeFor (planHoldings rp.plan) (map snd (mapToList ctx.effects))) in
+      plan = finish ctx (foldl takeFor baseHoldings (map snd (mapToList ctx.effects))) in
   case checkPlan cat plan of
     PlanHolds r d => Done (MkRobustPlan plan r d)
     fault => Internal (MkIce InAnalysisRobust (faultOf fault))

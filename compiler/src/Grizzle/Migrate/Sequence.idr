@@ -23,6 +23,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Name
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Key
@@ -437,7 +438,7 @@ effectOf c@(AlterDomainDropCheck _ _)          = Unmodeled (opKindOf c)
 effectOf (AlterLoginLimit r _)                 = Requires [roleKey r.name]
 effectOf (InstallExtensions _)                 = Requires []
 effectOf (CallProgram w _ _ _ _)               = Requires [fnKey (writeSpec w).name, roleKey (writeCaller w)]
-effectOf (CheckLaw l)                          = Requires [typeRelKey l.child, typeRelKey l.parent]
+effectOf (CheckLaw l)                          = Requires (map typeRelKey (lawPhysicalTables l))
 
 ||| A plan in order from one catalog to another: each change's effect steps the catalog, and the last leaves `next`.
 public export

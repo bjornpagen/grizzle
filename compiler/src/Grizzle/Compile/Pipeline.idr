@@ -639,11 +639,12 @@ record Prepared where
   goal : Committed -> List (DbObject Grizzle.Lower.Locks.bundleEvidence) -> List LawCheck -> Target Grizzle.Lower.Locks.bundleEvidence
 
 -- The laws no FOREIGN KEY checks that a checked installation holds, each as its check (Lower.LawCheck), its tables
--- spelled as the installation spells them under its codebook.
+-- spelled as the installation spells them under its codebook and any non-stored derived side expanded from its logical
+-- definition.
 lawsOf : RootName -> Codebook -> CheckedInstallation -> Outcome (List LawCheck)
 lawsOf root book c =
-  let cs = installationSchema c in
-  andThen (baseRender cs (sqlNamesOf root book)) (\render => lawChecks cs render)
+  let ls = installationLogical c in
+  andThen (baseRender (schemaOf ls) (sqlNamesOf root book)) (\render => lawChecks ls render)
 
 -- An installation's part prepared, from its one check and its one lowering under the current bundle: its target is the
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
@@ -888,11 +889,11 @@ crossed pg x = case readSnapshot x.snapshot of
     seedsAndCrossing : Snapshot -> Outcome (CrossDecided Crossing)
     seedsAndCrossing s =
       andThen (checkInstallation pg (Installed (snapshotCodebook s)) authorsOnly (unspanned (snapshotDesc s) (MkEmitMap []))) (\c =>
-      let cs = installationSchema c in
-      andThen (checkStamps cs) (\stamps =>
-      andThen (baseRender cs (sqlNamesOf (snapshotRoot s) (snapshotCodebook s))) (\render =>
-      andThen (lawChecks cs render) (\laws =>
-      Done (case seedsOf (snapshotRoot s) cs stamps of
+      let ls = installationLogical c in
+      andThen (checkStamps (schemaOf ls)) (\stamps =>
+      andThen (baseRender (schemaOf ls) (sqlNamesOf (snapshotRoot s) (snapshotCodebook s))) (\render =>
+      andThen (lawChecks ls render) (\laws =>
+      Done (case seedsOf (snapshotRoot s) (schemaOf ls) stamps of
               Left rs => Left rs
               Right seeds => crossingOf s seeds laws x.source)))))
 

@@ -178,6 +178,7 @@ type Phase =
 	| "copy"
 	| "index"
 	| "foreignKey"
+	| "analyze"
 	| "seed"
 	| "keyJoin"
 	| "law"
@@ -269,6 +270,9 @@ const crossSteps = (shape: Shape, text: string, n: number): ReadonlyArray<Step> 
 		if (Str.startsWith("ALTER TABLE ")(first) && Str.includes(" FOREIGN KEY ")(first)) {
 			return { phase: "foreignKey", sql, units: rowsNamed(shape, n, first) }
 		}
+		if (Str.startsWith("ANALYZE ")(first)) {
+			return { phase: "analyze", sql, units: 0 }
+		}
 		if (Str.startsWith('INSERT INTO "__grizzle__')(first)) {
 			return { phase: "seed", sql, units: rowsNamed(shape, n, first) }
 		}
@@ -301,9 +305,12 @@ const verifySteps = (shape: Shape, text: string, n: number): ReadonlyArray<Step>
 	const body = lines.slice(1, -1)
 	const wrap = (ls: ReadonlyArray<string>): string =>
 		Arr.join([lines[0] ?? "", ...ls, "END $grizzle$;"], "\n")
-	const joins = Arr.filter(body, Str.startsWith("  IF EXISTS (SELECT FROM (SELECT "))
-	const laws = Arr.filter(body, Str.startsWith("  IF ("))
-	const heads = Arr.filter(body, Str.startsWith("  IF EXISTS ((SELECT "))
+	const joins = Arr.filter(body, Str.startsWith("  IF (SELECT pg_catalog.count(*)"))
+	const laws = Arr.filter(body, Str.includes("the carried rows break the law "))
+	const heads = Arr.filter(
+		body,
+		(l) => Str.includes("the clock head ")(l) || Str.includes("the founding table ")(l)
+	)
 	const rest = Arr.filter(body, (l) => !joins.includes(l) && !laws.includes(l) && !heads.includes(l))
 	return [
 		...Arr.map(joins, (l): Step => ({
@@ -430,8 +437,11 @@ const trials = 3
 const bounded = ["copy", "foreignKey", "keyJoin", "law", "seed"] as const
 type Bounded = (typeof bounded)[number]
 
-/** The phases that run no work over the state's rows: the guards, the drops and the verification's other checks. */
-const unbounded: ReadonlyArray<Phase> = ["guard", "drop", "verifyRest"]
+/**
+ * The phases whose work does not scale linearly with the state's row count: O(1) guards, drops, ANALYZE reservoir
+ * sampling (at most 300 * default_statistics_target = 30,000 rows per table), catalog checks and access checks.
+ */
+const unbounded: ReadonlyArray<Phase> = ["guard", "drop", "analyze", "verifyRest", "access"]
 
 /** Where the bounds below were measured: the run reports, the law probes and this test's command. */
 const evidence =
@@ -519,9 +529,21 @@ const lawBudgetNanos = 330
 /**
  * The backend CPU one stamped row of a clock's head seed may cost: its aggregate and head inserts, and its verification.
  *
- * SEED-BUDGET-PENDING
+ * @limitKind provisional
+ * @owner the crossing's budget (test/pg/adopt/crossing-budget.test.ts)
+ * @unit nanoseconds of backend CPU, user and system, a stamped row
+ * @scope the clock-head seed and verification phase of one crossing of next-history, in one transaction
+ * @guards stops a clock-head seed or its verification from regressing into a quadratic or per-row-query plan while
+ *   `ratioBound` holds growth between 200,000 and 400,000 stamped changes
+ * @measure run `toolchain-test run test/pg/adopt/crossing-budget.test.ts` with `GRIZZLE_QTI_V1_ARCHIVE` and
+ *   `GRIZZLE_QTI_C4_BUNDLE` set on metis-box, take the larger size's least `seed` ns/unit across three trials times
+ *   four (matching `copyBudgetNanos`), and replace this provisional bound with a `@limitKind measured` record
+ * @origin left as `0` (`SEED-BUDGET-PENDING`) in unready commit 84e77e4b3cc (2026-12-15); initialized provisionally to
+ *   `copyBudgetNanos` (8,600 ns/unit, an upper bound over full-row copy + PK insert + accumulator seeks) so the suite
+ *   can run and produce the real measurement
+ * @recorded 2026-12-15
  */
-const seedBudgetNanos = 0
+const seedBudgetNanos = 8600
 
 /** Each bounded phase's budget, nanoseconds a unit of its work. */
 const budgets: Readonly<Record<Bounded, number>> = {

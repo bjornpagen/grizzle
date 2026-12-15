@@ -36,8 +36,10 @@ import {
 	Exit,
 	FileSystem,
 	Option,
+	Redacted,
 	String as Str
 } from "effect"
+import * as Pg from "pg"
 import {
 	type Answered,
 	bytea,
@@ -303,23 +305,30 @@ const inOrder = (r: Run, steps: ReadonlyArray<Step>): Effect.Effect<Option.Optio
 		return Option.none()
 	})
 
+/** The exact REVOKE line expected in the crossing's refusal for one reach. */
+type ExpectedRevoke =
+	| { readonly kind: "membership"; readonly group: string }
+	| { readonly kind: "function"; readonly schema: string; readonly fn: string; readonly from: "reader" | "public" }
+
 /**
- * A write of a moved table the reader login gains through a role it can act as: the steps granting it, the steps taking
- * it away again (back to the setup before), and the role whose membership the reader holds that the refusal must name
- * in its REVOKE (`REVOKE <through> FROM <reader>`).
+ * A write of a moved table the reader login gains through a role it can act as, or directly/via PUBLIC on a definer
+ * function: the steps granting it, the steps taking it away again (back to the setup before), and the REVOKE the
+ * refusal must name.
  */
 interface Reach {
 	readonly what: string
 	readonly grant: ReadonlyArray<Step>
 	readonly take: ReadonlyArray<Step>
-	readonly through: string
+	readonly revoke: ExpectedRevoke
 }
 
 /**
  * The reaches the access proof must refuse, each by a role the reader login can act as only by SET ROLE (v1's logins
  * are NOINHERIT and hold their group WITH INHERIT FALSE, SET TRUE): its group's INSERT on a moved table; its group's
  * EXECUTE on a VOLATILE SECURITY DEFINER function of v1's owner that inserts into one (no other role executes it);
- * either held two SET-only hops away (reader, then A, then B); and its group's INSERT or UPDATE of one column.
+ * direct EXECUTE on that definer function granted to the reader login; EXECUTE on that definer function left granted to
+ * PUBLIC; either table or definer reach held two SET-only hops away (reader, then A, then B); and its group's INSERT or
+ * UPDATE of one column.
  */
 const reaches = (r: Run, group: string): ReadonlyArray<Reach> => {
 	const table = `${r.source.media}.media_url`
@@ -331,6 +340,10 @@ const reaches = (r: Run, group: string): ReadonlyArray<Reach> => {
 		as: "owner",
 		sql: `CREATE FUNCTION ${writer} RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER AS $f$ BEGIN INSERT INTO ${table} SELECT * FROM ${table} WHERE false; END $f$; REVOKE ALL ON FUNCTION ${writer} FROM PUBLIC; GRANT EXECUTE ON FUNCTION ${writer} TO "${grantee}"`
 	})
+	const definerPublic: Step = {
+		as: "owner",
+		sql: `CREATE FUNCTION ${writer} RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER AS $f$ BEGIN INSERT INTO ${table} SELECT * FROM ${table} WHERE false; END $f$`
+	}
 	const dropDefiner: Step = { as: "owner", sql: `DROP FUNCTION ${writer}` }
 	const hops: Step = {
 		as: "superuser",
@@ -346,37 +359,49 @@ const reaches = (r: Run, group: string): ReadonlyArray<Reach> => {
 			what: "the reader group's INSERT on a moved table",
 			grant: [su(`GRANT INSERT ON ${table} TO "${group}"`)],
 			take: [su(`REVOKE INSERT ON ${table} FROM "${group}"`)],
-			through: group
+			revoke: { kind: "membership", group }
 		},
 		{
 			what: "the reader group's EXECUTE on a definer function inserting into a moved table",
 			grant: [definer(group)],
 			take: [dropDefiner],
-			through: group
+			revoke: { kind: "membership", group }
+		},
+		{
+			what: "direct EXECUTE on a definer function inserting into a moved table",
+			grant: [definer(reader)],
+			take: [dropDefiner],
+			revoke: { kind: "function", schema: r.source.media, fn: "reach_write", from: "reader" }
+		},
+		{
+			what: "PUBLIC EXECUTE on a definer function inserting into a moved table",
+			grant: [definerPublic],
+			take: [dropDefiner],
+			revoke: { kind: "function", schema: r.source.media, fn: "reach_write", from: "public" }
 		},
 		{
 			what: "INSERT on a moved table two SET-only hops away",
 			grant: [hops, su(`GRANT INSERT ON ${table} TO "${hopB}"`)],
 			take: [dropHops],
-			through: hopA
+			revoke: { kind: "membership", group: hopA }
 		},
 		{
 			what: "EXECUTE on a definer function inserting into a moved table two SET-only hops away",
 			grant: [hops, definer(hopB)],
 			take: [dropDefiner, dropHops],
-			through: hopA
+			revoke: { kind: "membership", group: hopA }
 		},
 		{
 			what: "the reader group's INSERT of one column of a moved table",
 			grant: [su(`GRANT INSERT (extension) ON ${table} TO "${group}"`)],
 			take: [su(`REVOKE INSERT (extension) ON ${table} FROM "${group}"`)],
-			through: group
+			revoke: { kind: "membership", group }
 		},
 		{
 			what: "the reader group's UPDATE of one column of a moved table",
 			grant: [su(`GRANT UPDATE (extension) ON ${table} TO "${group}"`)],
 			take: [su(`REVOKE UPDATE (extension) ON ${table} FROM "${group}"`)],
-			through: group
+			revoke: { kind: "membership", group }
 		}
 	]
 }
@@ -559,14 +584,30 @@ const phases: ReadonlyArray<Phase> = [
 				const folder = `${r.project}/migrations/${root}/2_crossing`
 				const cross = yield* fs.readFileString(`${folder}/01-cross.sql`).pipe(Effect.orDie)
 				const verify = yield* fs.readFileString(`${folder}/02-verify.sql`).pipe(Effect.orDie)
+				/**
+				 * 01-cross.sql fails fast via loginsEnded before copying rows; verify that early refusal first, then
+				 * run the revokes inside the same rolled-back transaction so 01-cross.sql reaches 02-verify.sql while
+				 * leaving v1's grants intact for phases 5d and 6.
+				 */
+				const early = yield* Effect.exit(rows(r.member, r.database, cross))
+				const earlyText = Exit.isFailure(early) ? Cause.pretty(early.cause) : "(no error)"
+				if (!Str.includes("can still write the moved v1 tables")(earlyText)) {
+					return failed(`01-cross.sql alone did not fail fast on unrevoked v1 logins: ${earlyText}`)
+				}
+				const refused = yield* next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
+				const revokes = Arr.join(revokesOf(refused), "\n")
+				if (refused.status === 0 || Str.isEmpty(revokes)) {
+					return failed(`expected revokes before 5c tamper checks: ${linesText(refused)}`)
+				}
 				const url = `"TimebackStored"."MediaUrl"`
 				const one = `(SELECT ctid FROM ${url} ORDER BY "urlDigest" LIMIT 1)`
 				/**
-				 * The crossing, `sql` and the verification as one simple query: one implicit transaction, which its first error
-				 * rolls back whole, and an error of its own where the verification refused nothing.
+				 * The revokes, crossing, `sql` and verification as one simple query: one implicit transaction, which
+				 * its first error rolls back whole (including the revokes), and an error of its own where the
+				 * verification refused nothing.
 				 */
 				const tampered = (sql: string): string =>
-					`${cross}\n${sql};\n${verify}\nDO $$ BEGIN RAISE EXCEPTION 'the tamper was not refused'; END $$`
+					`${revokes}\n${cross}\n${sql};\n${verify}\nDO $$ BEGIN RAISE EXCEPTION 'the tamper was not refused'; END $$`
 				const tampers: ReadonlyArray<readonly [string, string, string, string]> = [
 					["a lost row", `DELETE FROM ${url} WHERE ctid = ${one}`, "MediaUrl", "does not hold exactly the rows"],
 					[
@@ -603,7 +644,7 @@ const phases: ReadonlyArray<Phase> = [
 			})
 	},
 	{
-		name: "5d. grizzle migrate refuses the crossing while v1's replaced reader login can write a moved table by any role it can act as (its group's table or column grant, a definer function its group executes, a role two SET-only hops away), naming the reader and a REVOKE that ends its reach; each reach taken away again after",
+		name: "5d. grizzle migrate refuses the crossing while v1's replaced reader login can write a moved table by any role it can act as (table/column grant, definer function directly, via group or PUBLIC, or two SET-only hops away), naming the reader and the REVOKE that ends its reach; each reach taken away again after",
 		run: (r) =>
 			Effect.gen(function* () {
 				const reader = readerLogin(r)
@@ -632,11 +673,13 @@ const phases: ReadonlyArray<Phase> = [
 						return failed(`${reach.what}: granting the reach: ${set.value}`)
 					}
 					const ran = yield* next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
-					const ended = yield* rows(
-						r.member,
-						r.database,
-						`SELECT pg_catalog.format('REVOKE %I FROM %I;', ${sqlText(reach.through)}, ${sqlText(reader)})`
-					)
+					const expectedSql =
+						reach.revoke.kind === "membership"
+							? `SELECT pg_catalog.format('REVOKE %I FROM %I;', ${sqlText(reach.revoke.group)}, ${sqlText(reader)})`
+							: reach.revoke.from === "reader"
+								? `SELECT pg_catalog.format('REVOKE EXECUTE ON FUNCTION %I.%I() FROM %I;', ${sqlText(reach.revoke.schema)}, ${sqlText(reach.revoke.fn)}, ${sqlText(reader)})`
+								: `SELECT pg_catalog.format('REVOKE EXECUTE ON FUNCTION %I.%I() FROM PUBLIC;', ${sqlText(reach.revoke.schema)}, ${sqlText(reach.revoke.fn)})`
+					const ended = yield* rows(r.member, r.database, expectedSql)
 					const taken = yield* inOrder(r, reach.take)
 					if (Option.isSome(taken)) {
 						return failed(`${reach.what}: taking the reach away: ${taken.value}`)
@@ -660,7 +703,7 @@ const phases: ReadonlyArray<Phase> = [
 			})
 	},
 	{
-		name: "6. grizzle migrate refuses the crossing while v1's replaced logins reach the moved tables, naming the REVOKEs; run as v1's owner, the crossing applies",
+		name: "6. grizzle migrate refuses the crossing while v1's replaced logins reach the moved tables or a live writer session remains connected; once revoked and disconnected, the crossing applies",
 		run: (r) =>
 			Effect.gen(function* () {
 				const refused = yield* next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
@@ -679,6 +722,34 @@ const phases: ReadonlyArray<Phase> = [
 				const revoked = yield* asOwner(r.member, r.database, Arr.join(revokes, "\n"))
 				if (Option.isSome(revoked)) {
 					return failed(`v1's owner running ${Arr.join(revokes, " ")}: ${revoked.value}`)
+				}
+				/**
+				 * Even after privileges are revoked, a live session of a role able to write moved v1 tables (here v1's
+				 * owner) must refuse the crossing before copying rows.
+				 */
+				const liveRefused = yield* Effect.scoped(
+					Effect.gen(function* () {
+						yield* Effect.acquireRelease(
+							Effect.promise(() => {
+								const c = new Pg.Client({
+									host: r.member.socket,
+									port: r.member.port,
+									user: r.member.owner,
+									password: Redacted.value(r.member.password),
+									database: r.database
+								})
+								return c.connect().then(() => c)
+							}),
+							(c) => Effect.promise(() => c.end())
+						)
+						return yield* next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
+					})
+				)
+				if (
+					liveRefused.status === 0 ||
+					!Arr.some(liveRefused.lines, Str.includes("live session(s) able to write moved v1 tables"))
+				) {
+					return failed(`migrate with a live v1 writer session open: ${linesText(liveRefused)}`)
 				}
 				const ran = yield* next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
 				return ran.status === 0 &&

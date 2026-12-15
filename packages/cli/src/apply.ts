@@ -1028,7 +1028,7 @@ export const migrate = (
 				})
 			const attempt = (refusals: number): Effect.Effect<Decided, CliError> =>
 				Effect.gen(function* () {
-					yield* utility(db, "beginning the migration", "BEGIN")
+					yield* utility(db, "beginning the migration", "BEGIN ISOLATION LEVEL READ COMMITTED")
 					const entered = yield* enter.pipe(Effect.tapError(() => rollback))
 					if (entered.kind === "contended") {
 						yield* utility(db, `${entered.root}: rolling back a refused lock`, "ROLLBACK")

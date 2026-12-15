@@ -146,12 +146,14 @@ lKeys = v 89
 lCertain = v 90
 
 -- The result's aliases and columns: the refusals unnested (u), the witnesses unnested (w).
-aliasU, aliasW, passCol, stateCol, constraintCol : SqlIdent
+aliasU, aliasW, passCol, stateCol, schemaCol, domainCol, constraintCol : SqlIdent
 aliasU = v 75
 aliasW = v 76
 passCol = v 77
 stateCol = v 78
 constraintCol = v 79
+schemaCol = v 92
+domainCol = v 93
 
 ||| The variables a load's pass reads (LoadLaws' PassVars), the apply function's own: build the pass with these.
 export
@@ -170,13 +172,15 @@ decls =
   , (lDocs, int4s), (lGroups, int4s), (lRanks, TyArray (TyBuiltin TInt8)), (lLaws, int4s), (lKeys, texts), (lCertain, TyArray (TyBuiltin TBool)) ]
 
 ||| The columns the apply function returns, one row a refused document, NULL-free, which the runtime reads by position:
-||| the document, the pass that refused it, the SQLSTATE, the constraint and the DETAIL of the per-call write's error for its
-||| first broken law. Their names are lowering aliases past every alias and variable of the body, so no statement names
+||| the document, the pass that refused it, the SQLSTATE, the domain schema (empty for a table constraint), the domain
+||| name (empty for a table constraint), the constraint and the DETAIL of the per-call write's error for its first
+||| broken law. Their names are lowering aliases past every alias and variable of the body, so no statement names
 ||| one unqualified.
 resultColumns : List1 ResultColumn
 resultColumns =
   MkResultColumn (v 80) (TyBuiltin TInt4)
   ::: [ MkResultColumn (v 81) (TyBuiltin TInt4), MkResultColumn (v 82) (TyBuiltin TText)
+      , MkResultColumn (v 94) (TyBuiltin TText), MkResultColumn (v 95) (TyBuiltin TText)
       , MkResultColumn (v 83) (TyBuiltin TText), MkResultColumn (v 84) (TyBuiltin TText) ]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -241,35 +245,55 @@ passStmts p =
 noneLeft : LoopExit 0
 noneLeft = MkLoopExit (EBinOp OpEq (var leftV) (int 0)) Refl
 
--- A witness's text, its SQLSTATE or its constraint's name, as a text literal (no U+0000 in either: the lowering's own
--- error).
-data WitnessText = StateText SqlState | ConstraintText SqlIdent
+-- A witness's text (SQLSTATE, schema, domain or constraint name) as a text literal (no U+0000 in any: the lowering's
+-- own error).
+data WitnessText = StateText SqlState | NameText SqlIdent | EmptyText
 
 textOf : WitnessText -> Outcome (SqlExpr 0 NotNull)
-textOf w = case textLit (case w of { StateText s => pack (sqlstateChars s); ConstraintText c => identText c }) of
+textOf EmptyText = Done (ELit (LitText (pgText "")))
+textOf w = case textLit (case w of { StateText s => pack (sqlstateChars s); NameText c => identText c; EmptyText => "" }) of
   IsTextLit l => Done (ELit l)
   TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
 
+witnessSchema : Witness -> WitnessText
+witnessSchema w = case w.target of
+  ConstraintTarget _ => EmptyText
+  DomainTarget d _ => NameText d.schema
+
+witnessDomain : Witness -> WitnessText
+witnessDomain w = case w.target of
+  ConstraintTarget _ => EmptyText
+  DomainTarget d _ => NameText d.name
+
+witnessConstraint : Witness -> WitnessText
+witnessConstraint w = case w.target of
+  ConstraintTarget c => NameText c
+  DomainTarget _ c => NameText c
+
 -- The refusals, each joined to its law's witness, in document order:
--- `SELECT u.doc, u.pass, w.state, w.constraint, u.detail FROM unnest(docs, passes, laws, details) AS u(…) JOIN
--- unnest(ARRAY[laws], ARRAY[states], ARRAY[constraints]) AS w(…) ON w.law = u.law ORDER BY u.doc`.
+-- `SELECT u.doc, u.pass, w.state, w.schema, w.domain, w.constraint, u.detail FROM unnest(docs, passes, laws, details) AS u(…) JOIN
+-- unnest(ARRAY[laws], ARRAY[states], ARRAY[schemas], ARRAY[domains], ARRAY[constraints]) AS w(…) ON w.law = u.law ORDER BY u.doc`.
 resultQuery : List Witness -> Outcome (SelectStmt 0)
 resultQuery ws =
   andThen (gatherAll (\w => textOf (StateText w.state)) ws) $ \states =>
+  andThen (gatherAll (\w => textOf (witnessSchema w)) ws) $ \schemas =>
+  andThen (gatherAll (\w => textOf (witnessDomain w)) ws) $ \domains =>
   mapOutcome (\constraints =>
     let u = col aliasU
         w = col aliasW
         refusals = FromUnnest (var oDocs ::: [var oPasses, var oLaws, var oDetails]) aliasU (FnCols [docLabel, passCol, lawLabel, detailLabel])
         witnesses = FromUnnest (EArray (TyBuiltin TInt4) (map (int . cast) (indices ws))
-                                ::: [EArray (TyBuiltin TText) states, EArray (TyBuiltin TText) constraints])
-                      aliasW (FnCols [lawLabel, stateCol, constraintCol]) in
+                                ::: [ EArray (TyBuiltin TText) states, EArray (TyBuiltin TText) schemas
+                                    , EArray (TyBuiltin TText) domains, EArray (TyBuiltin TText) constraints ])
+                      aliasW (FnCols [lawLabel, stateCol, schemaCol, domainCol, constraintCol]) in
     plainSelect
       (SelectExpr (u docLabel) DerivedLabel
-       ::: [SelectExpr (u passCol) DerivedLabel, SelectExpr (w stateCol) DerivedLabel, SelectExpr (w constraintCol) DerivedLabel
-           , SelectExpr (u detailLabel) DerivedLabel])
+       ::: [ SelectExpr (u passCol) DerivedLabel, SelectExpr (w stateCol) DerivedLabel
+           , SelectExpr (w schemaCol) DerivedLabel, SelectExpr (w domainCol) DerivedLabel
+           , SelectExpr (w constraintCol) DerivedLabel, SelectExpr (u detailLabel) DerivedLabel ])
       [FromJoin (InnerJoin (EBinOp OpEq (w lawLabel) (u lawLabel))) refusals witnesses]
       [MkOrderItem (u docLabel) SortAsc])
-    (gatherAll (\w => textOf (ConstraintText w.constraint)) ws)
+    (gatherAll (\w => textOf (witnessConstraint w)) ws)
   where
     indices : List a -> List Nat
     indices = go 0
@@ -286,14 +310,40 @@ filled (FillParams _ ref cols vals) =
   let ins = MkInsertStmt [] ref (v 91) cols (InsertValues (vals ::: [])) NoConflict NoRowsReturned in
   mapOutcome (\adv => [PlRun (BodyInsert ins) adv NoCapture]) (noRelation (BodyInsert ins))
 
+-- One stage's surviving rows of this transaction, after prepass and fixpoint settled them.
+stageTableOf : AdvisedDelete ev -> ObjRef
+stageTableOf (MkAdvisedDelete (MkDeleteStmt _ tbl _ _ _ _) _) = tbl
+
+survivingIn : ObjRef -> SelectCore 0
+survivingIn tbl =
+  MkSelectCore SelectAll (SelectExpr (int 1) DerivedLabel ::: []) [FromTable tbl (v 0)]
+    (WhereExpr (Holds (EBinOp OpEq (col (v 0) xactCol) (EFnCall (Catalog FnPgCurrentXactId) []))
+      ::: [Holds (col (v 0) settledCol)]))
+    [] NoHaving
+
+-- True iff at least one staged row of this transaction survived prepass and fixpoint, gating `w__` (and any
+-- OnceALoad change inside it) so a batch with zero surviving documents performs zero write-function effects.
+survivingQuery : List1 (AdvisedDelete ev) -> SelectStmt 0
+survivingQuery (d ::: ds) =
+  let first = survivingIn (stageTableOf d) in
+  MkSelectStmt []
+    (case map (survivingIn . stageTableOf) ds of
+       [] => BodySingle first
+       (c :: cs) => BodyUnion UnionAll first (c ::: cs))
+    [] (LimitExpr (int 1)) NoOffset
+
 ||| A load's apply function's body: its gates, the program's lock statement over the stages, the prepass and the passes
 ||| (`pass`, built over `applyVars`), the pass count, the one call of the program's write function `write` with the
-||| stages' arguments (`args`, LoadStage's argsOf), and the refusals returned (resultColumns).
+||| stages' arguments (`args`, LoadStage's argsOf) gated on at least one surviving staged row, and the refusals returned
+||| (resultColumns).
 export
 applyBody : (gates : List (SqlExpr 0 NotNull)) -> (lock : LockStatement ev dp) -> (fill : ParamsFill) -> (pass : AdvisedPass ev) -> (write : FnRef)
          -> (args : List (SqlExpr 0 NotNull)) -> Outcome (FnBody ev dp 0)
 applyBody gates lock fill p write args =
-  let callW = plainSelect (SelectExpr (EFnCall write args) DerivedLabel ::: []) [] []
+  let callW = MkSelectStmt []
+                (BodySingle (MkSelectCore SelectAll (SelectExpr (EFnCall write args) DerivedLabel ::: []) []
+                  (WhereExpr (ExistsIn (survivingQuery p.dropRefused) ::: [])) [] NoHaving))
+                [] NoLimit NoOffset
       passes = plainSelect (SelectExpr (ESetConfig LoadPasses AssignLoadPasses (ECast (var passV) (TyBuiltin TText))) DerivedLabel ::: []) [] [] in
   andThen (noRelation (BodySelect callW)) $ \callAdvice =>
   andThen (noRelation (BodySelect passes)) $ \passesAdvice =>
@@ -312,11 +362,11 @@ applyBody gates lock fill p write args =
     (noRelation (BodySelect out))
 
 ||| A load's apply function's object in the internals schema: named by its content, the write function it calls (by its
-||| name), its body and its parameters' types.
+||| name), its body under its advice mode and its parameters' types.
 export
-applyObj : (params : List FnParam) -> (write : SqlIdent) -> FnBody ev path 0 -> Obj
-applyObj params write body =
-  Content ApplyFn (contentOf ApplyFn (bytesFromUtf8 (identText write ++ "\n" ++ printFnBody {args = 0} [] body ++ concatMap (\p => "\n" ++ printType p.type) params)))
+applyObj : AdviceMode -> (params : List FnParam) -> (write : SqlIdent) -> FnBody ev path 0 -> Obj
+applyObj advice params write body =
+  Content ApplyFn (contentOf ApplyFn (bytesFromUtf8 (identText write ++ "\n" ++ printFnBody advice {args = 0} [] body ++ concatMap (\p => "\n" ++ printType p.type) params)))
 
 ||| A load's apply function (`fn`, applyObj's), in the internals schema of `root`, its parameters the load's scalar
 ||| parameters (`params`, the write function's of those names, each statement reading one by its name): its rows are the
@@ -325,7 +375,7 @@ export
 applySpec : {n : Nat} -> (root : RootName) -> (path : DeclPath) -> (fn : Obj) -> (params : Vect n FnParam) -> (0 fits : (n <= 100) = True) -> FnBody ev path 0 -> FnSpec ev
 applySpec root path fn params fits body = MkFnSpec ApplyFunction path (spellIn (InternalsSchema root) fn) params fits [] body
 
-||| A load's call of its apply function, after its COPYs: `SELECT * FROM "<internals>".a__…($1, …) AS l(…)`, its five
+||| A load's call of its apply function, after its COPYs: `SELECT * FROM "<internals>".a__…($1, …) AS l(…)`, its seven
 ||| columns the refused documents' (resultColumns), binding the load's scalar parameters (of `types`, in parameter order).
 export
 applyCall : {n : Nat} -> RootName -> (fn : Obj) -> Vect n SqlType -> Outcome (Stmt ev)

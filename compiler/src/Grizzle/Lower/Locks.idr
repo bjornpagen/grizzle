@@ -30,7 +30,6 @@ module Grizzle.Lower.Locks
 import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
-import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Interface
@@ -94,39 +93,12 @@ record Signature (0 r : Roster) where
   reads : List (Nat, List1 (Attribute r, SqlIdent))
 
 ------------------------------------------------------------------------------------------------------------------------
--- Lock ids
+-- Lock ids (canonical implementation in Grizzle.Analysis.LockId)
 
-be32 : Bits32 -> Bytes
-be32 x = bytesFromList
-  [ cast (x `div` 16777216), cast ((x `div` 65536) `mod` 256), cast ((x `div` 256) `mod` 256), cast (x `mod` 256) ]
-
-framedBytes : Bytes -> Bytes
-framedBytes b = concatBytes (be32 (cast (byteLen b))) b
-
--- The frame a lock group's tag hashes: its kind, then its name's parts.
-groupFrame : LockGroupRef -> (String, List String)
-groupFrame (KeyedGroup (Declared (MkQualName (MkSchemaName s) n))) = ("group", [s, n.userNameText])
-groupFrame (KeyedGroup (ConstraintKey c)) = ("constraint", [constraintId c])
-groupFrame (KeyedGroup (GrainOf (MkQualName (MkSchemaName s) n) _)) = ("grain", [s, n.userNameText])
-groupFrame (WholeRelation (MkRelRef (MkQualName (MkSchemaName s) n))) = ("relation", [s, n.userNameText])
-
-||| The 32-byte tag of a lock group: SHA-256 of a domain-separated frame of what it locks (a declared lock group's
-||| qualified name, a constraint's key by the constraint's id, a bulk group's grain by the group's name, or a whole
-||| relation's name), the kind framed first, so two lock groups never share a tag (a group's grain and its key lock two
-||| ids, so a writer of single keys holds both).
+||| The 32-byte tag of a lock group (re-exported from Analysis.LockId so all lock id hashing has one owner).
 export
 groupTag : LockGroupRef -> Digest
-groupTag ref =
-  let (kind, parts) = groupFrame ref
-  in sha256Domain (digestDomain "grizzle.lock.v1" Refl)
-       (concatBytesList (map (framedBytes . bytesFromUtf8) (kind :: parts)))
-
--- A digest's first 8 bytes, as the signed big-endian integer PostgreSQL's bytea-to-int8 cast reads. It takes a
--- Digest, which always holds its 32 bytes, so no input shorter than 8 bytes reaches it.
-firstInt8 : Digest -> Integer
-firstInt8 d =
-  let u = foldl (\acc, byte => acc * 256 + cast {to = Integer} byte) 0 (take 8 (bytesToList (digestBytes d)))
-  in if u >= 9223372036854775808 then u - 18446744073709551616 else u
+groupTag = Grizzle.Analysis.LockId.groupTag
 
 -- Each failure here is the pipeline's defect (Robust named an input, field or claim the signature does not hold, a
 -- key mixed two relation inputs, or a key term's type has no binary key form): an ICE naming the lock group.
@@ -137,6 +109,7 @@ lockIce ref fault = MkIce InLowerLocks (fault (groupSubject ref))
     groupSubject (KeyedGroup (Declared q)) = SubjectDecl (MkDeclPath DeclLockGroup q)
     groupSubject (KeyedGroup (ConstraintKey _)) = WholeInstallation
     groupSubject (KeyedGroup (GrainOf q _)) = SubjectDecl (MkDeclPath DeclLockGroup q)
+    groupSubject (KeyedGroup (StoredKey q)) = SubjectRelation q
     groupSubject (WholeRelation (MkRelRef q)) = SubjectRelation q
 
 ||| A value's frame as a lock key holds it: Scalar.Sql's frameSql, the one frame every digest of a value reads (its
@@ -146,14 +119,6 @@ lockIce ref fault = MkIce InLowerLocks (fault (groupSubject ref))
 keyFrame : Signature r -> ScalarTy r -> SqlExpr 0 NotNull -> Lookup (SqlExpr 0 NotNull)
 keyFrame sig (TyRefinement d) e = mapLookup (\s => frameSql sig.speller sig.names s e) (sendTyOf sig.layout (sig.refinedBase d))
 keyFrame sig ty e = mapLookup (\s => frameSql sig.speller sig.names s e) (sendTyOf sig.layout ty)
-
--- `substr(sha256(tag || parts), 1, 8)::int8`, over a binding's terms, which are never empty.
-lockIdExpr : Digest -> NonEmpty (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
-lockIdExpr tag parts =
-  ECast (EFnCall (Catalog FnSubstr)
-           [ EFnCall (Catalog FnSha256) [foldl (EBinOp OpConcat) (ELit (LitBytes (digestBytes tag))) (neToList parts)]
-           , ELit (LitInt 1), ELit (LitInt 8) ])
-        (TyBuiltin TInt8)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- One key binding's SELECT
@@ -183,7 +148,11 @@ slotTypeOf ref sig t = case sig.slotType t of
 export
 keyValueExpr : {p : Nat} -> LockGroupRef -> Signature r -> (t : TypeSpelling) -> KeyTerm t -> Either Ice (SqlExpr p NotNull)
 keyValueExpr ref sig t term = case term of
-  KeyConst lit => map (\ty => ELit (LitTyped (sqlTypeOf sig.speller sig.names ty) lit)) (slotTypeOf ref sig t)
+  KeyConst lit => slotTypeOf ref sig t >>= \ty => case ty of
+    TyEnum d => case sig.names.enumCode (sig.speller.slotName d) lit.raw of
+      Found n => Right (ECast (ELit (LitInt (natToInteger n))) (sqlTypeOf sig.speller sig.names ty))
+      Missing => Left (lockIce ref (Missed . LookupMember MCodebookEntry))
+    _ => Right (ELit (LitTyped (sqlTypeOf sig.speller sig.names ty) lit))
   KeyParam name => case lookupAssoc name sig.inputs of
     Found (ScalarParam p pty) => slot pty (EVar p)
     Found _ => Left (lockIce ref (Missed . LookupMember MParameter))
@@ -261,7 +230,7 @@ takeSql sig take = case go take.target of
     go : TakeTarget -> Either Ice (SelectStmt 0)
     go (RelationTake r) =
       Right (selectOf (BodySingle (MkSelectCore SelectAll
-        (SelectExpr (ECast (ELit (LitInt (firstInt8 (groupTag (WholeRelation r))))) (TyBuiltin TInt8)) DerivedLabel
+        (SelectExpr (ECast (ELit (LitInt (firstInt8 (Grizzle.Analysis.LockId.groupTag (WholeRelation r))))) (TyBuiltin TInt8)) DerivedLabel
           ::: [])
         [] NoWhere [] NoHaving)))
     go (GroupTake g bindings) = do
@@ -270,8 +239,8 @@ takeSql sig take = case go take.target of
       let tys = bindings.neHead.keyTys
       if all (\b => b.keyTys == tys) (neToList bindings) then Right () else
         Left (lockIce ref (LengthsDiffer PairArguments))
-      c <- bindingCore ref (groupTag ref) sig bindings.neHead
-      cs <- traverse (bindingCore ref (groupTag ref) sig) bindings.neTail
+      c <- bindingCore ref (Grizzle.Analysis.LockId.groupTag ref) sig bindings.neHead
+      cs <- traverse (bindingCore ref (Grizzle.Analysis.LockId.groupTag ref) sig) bindings.neTail
       Right (selectOf (case cs of
         [] => BodySingle c
         (d :: ds) => BodyUnion UnionAll c (d ::: ds)))

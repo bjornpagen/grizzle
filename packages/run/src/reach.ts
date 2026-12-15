@@ -169,8 +169,8 @@ export const cancelRequest =
 	(key: BackendKey): Effect.Effect<void> =>
 		Effect.callback<void>((resume) => {
 			const request = startupMessage(cancelRequestCode, [key.pid, key.secret])
-			const settle = (socket: Socket): void => {
-				socket.on("error", () => socket.destroy())
+			const settle = (socket: Socket, destroy: () => void): void => {
+				socket.on("error", destroy)
 				socket.once("close", () => resume(Effect.void))
 			}
 			switch (reach.tag) {
@@ -178,17 +178,26 @@ export const cancelRequest =
 					const socket = netConnect(`${reach.directory}/.s.PGSQL.${reach.port}`, () => {
 						socket.end(request)
 					})
-					settle(socket)
-					return Effect.sync(() => socket.destroy())
+					const destroy = (): void => {
+						socket.destroy()
+					}
+					settle(socket, destroy)
+					return Effect.sync(destroy)
 				}
 				case "Network": {
 					const raw = netConnect(reach.port, reach.host, () => {
 						raw.write(startupMessage(sslRequestCode, []))
 					})
-					settle(raw)
+					const sockets: Array<Socket> = [raw]
+					const destroyAll = (): void => {
+						for (const socket of sockets) {
+							socket.destroy()
+						}
+					}
+					settle(raw, destroyAll)
 					raw.once("data", (answer) => {
-						if (answer[0] !== 0x53) {
-							raw.destroy()
+						if (raw.destroyed || answer[0] !== 0x53) {
+							destroyAll()
 							return
 						}
 						const secure = tlsConnect(
@@ -203,9 +212,10 @@ export const cancelRequest =
 								secure.end(request)
 							}
 						)
-						secure.on("error", () => raw.destroy())
+						sockets.unshift(secure)
+						secure.on("error", destroyAll)
 					})
-					return Effect.sync(() => raw.destroy())
+					return Effect.sync(destroyAll)
 				}
 			}
 		})

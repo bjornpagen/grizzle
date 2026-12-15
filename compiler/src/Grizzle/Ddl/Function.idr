@@ -11,7 +11,7 @@ import Grizzle.PgAxiom
 import Grizzle.Types
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
-import Grizzle.Sql.Advice
+import public Grizzle.Sql.Advice
 import Grizzle.Sql.Rank
 import Grizzle.Name
 import Grizzle.Ddl.Role
@@ -69,12 +69,6 @@ data FnSource : (arity : Nat) -> Type where
   JudgeSource : SelectStmt arity -> Advice -> List1 SqlIdent -> FnSource arity
   ||| A rank index's function (Sql.Print.rankSql): PL/pgSQL of its shape and kind, reading its node table and table.
   RankSource : RankShape -> RankFn -> FnSource arity
-
-||| The plan-advice mode an installation's plans were made under: pg_plan_advice off (plans as PostgreSQL makes
-||| them, the verifier checking each; the server loads no pg_plan_advice, as PlanetScale's does not yet) or on (each
-||| statement's advice set, the server loading it).
-public export
-data AdviceMode = AdviceOff | AdviceOn
 
 ||| A function's security: SECURITY DEFINER owned by a role, under the installation's advice mode (its SET clauses
 ||| reset pg_plan_advice.advice only where the server defines it: a SET clause naming a setting no loaded module

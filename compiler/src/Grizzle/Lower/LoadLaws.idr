@@ -71,7 +71,7 @@ public export
 data StagedAttr : Type where
   StagedBuiltin : (cell : SqlExpr 0 NotNull) -> StagedAttr
   StagedDomain : (cell : SqlExpr 0 NotNull) -> (domain : QualIdent) -> StagedAttr
-  StagedSum : (cell : SqlExpr 0 NotNull) -> (checks : List (SqlIdent, SqlExpr 0 NotNull)) -> StagedAttr
+  StagedSum : (cell : SqlExpr 0 NotNull) -> (checks : List (QualIdent, SqlIdent, SqlExpr 0 NotNull)) -> StagedAttr
 
 ||| One relation input's stage as its laws read it (Lower.LoadStage's): its table (an internals table), its key index (led by
 ||| the transaction, so this transaction's rows are one seek), how a term over one of its rows under an alias is spelled (attribute i of the input's row its staged attribute's cell; a parameter, a claim and the
@@ -107,13 +107,22 @@ record Stages (0 r : Roster) where
   stageOf : String -> Outcome (Stage r)
   params : ParamsStage r
 
-||| What a refused document reports, exactly as the per-call write's error for the same violation: its SQLSTATE and its
-||| CONSTRAINT (the constraint's spelled name, the message too). Its DETAIL is the document's keys, gathered by the pass.
+||| What a refused document's witness names: a table/program constraint (no domain), or a domain's CHECK
+||| identified by its qualified domain (schema and domain name) and constraint name, matching PostgreSQL's
+||| ErrorResponse fields (SCHEMA_NAME, DATATYPE_NAME, CONSTRAINT_NAME).
+public export
+data WitnessTarget
+  = ConstraintTarget SqlIdent
+  | DomainTarget QualIdent SqlIdent
+
+||| What a refused document reports, exactly as the per-call write's error for the same violation: its SQLSTATE and
+||| its target (a table constraint, or a domain's schema, domain and constraint). Its DETAIL is the document's keys,
+||| gathered by the pass.
 public export
 record Witness where
   constructor MkWitness
   state : SqlState
-  constraint : SqlIdent
+  target : WitnessTarget
 
 ||| A load's insert over the relation input it reads (Plan.Catalogue.loadInsertOf), whatever that input's heading.
 public export
@@ -298,8 +307,8 @@ loadLaws cs cat ins probes =
     R = rosterOf (envOf cs)
 
     rule : (h : Heading R) -> LoadInsert {r = R} h -> (InputRule, Expr {r = R} [h] TyBool) -> Outcome (Law R)
-    rule h w (SuppliedComputed a, e) = mapOutcome (\n => MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (RowRule h w e)) (computedCheckIdent w.target a)
-    rule h w (TupleRule c, e) = mapOutcome (\n => MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (RowRule h w e)) (constraintRefIdent cs c)
+    rule h w (SuppliedComputed a, e) = mapOutcome (\n => MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (RowRule h w e)) (computedCheckIdent w.target a)
+    rule h w (TupleRule c, e) = mapOutcome (\n => MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (RowRule h w e)) (constraintRefIdent cs c)
 
     -- a foreign key: the insert's rows sought in the parent's table and the load's staged parent rows
     foreignKey : Ins R -> LoadFk R -> Outcome (Law R)
@@ -308,7 +317,7 @@ loadLaws cs cat ins probes =
       Found p =>
         let ph = heading (envOf cs) p in
         andThen (constraintRefIdent cs fk.constraint) $ \n =>
-        mapOutcome (\parents => MkLaw (MkWitness SqlForeignKeyViolation n) True OwnGroup
+        mapOutcome (\parents => MkLaw (MkWitness SqlForeignKeyViolation (ConstraintTarget n)) True OwnGroup
                                   (Included w.targetHeading [FromWriter hw w [] w.full] w.key ph parents fk.pairs (AtInsertOf w.change)))
           (armSources cat ins (tableArm fk.parent ph))
 
@@ -318,7 +327,7 @@ loadLaws cs cat ins probes =
 
     keyLaw : (hw : Heading R) -> (w : LoadInsert {r = R} hw) -> NonEmpty SqlIdent -> SqlIdent -> List (Expr {r = R} [w.targetHeading] TyBool) -> NonEmpty Nat -> Outcome (Law R)
     keyLaw hw w ks n keep cols =
-      mapOutcome (\ucols => MkLaw (MkWitness SqlUniqueViolation n) False OwnGroup
+      mapOutcome (\ucols => MkLaw (MkWitness SqlUniqueViolation (ConstraintTarget n)) False OwnGroup
                               (UniqueKey (hw ** w) w.targetHeading keep cols (cat.catTable w.target) ucols ks (writersOf w.target ins)))
         (tableCols cat w.target w.targetHeading cols)
 
@@ -350,7 +359,7 @@ loadLaws cs cat ins probes =
         (q :: qs) =>
           andThen (constraintRefIdent cs (PrimaryKeyOf i.target)) $ \n =>
           andThen (tableCols cat i.target i.targetHeading i.key) $ \ks =>
-          mapOutcome (\qcols => [MkLaw (MkWitness SqlUniqueViolation n) True OwnGroup (KeyReplay w (MkNonEmpty q qs) (cat.catTable i.target) ks qcols (writersOf i.target ins))])
+          mapOutcome (\qcols => [MkLaw (MkWitness SqlUniqueViolation (ConstraintTarget n)) True OwnGroup (KeyReplay w (MkNonEmpty q qs) (cat.catTable i.target) ks qcols (writersOf i.target ins))])
             (tableCols cat i.target i.targetHeading (MkNonEmpty q qs))
 
     sources : List1 (LoadArm {r = R} h) -> Outcome (List (Source R h))
@@ -362,17 +371,17 @@ loadLaws cs cat ins probes =
       ProbeIncludes ref ch child key ph parent pairs =>
         andThen (constraintRefIdent cs ref) $ \n =>
         andThen (sources child) $ \cs' =>
-        mapOutcome (\ps => MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (Included ch (arrivalsOf cs') key ph ps pairs AtCommit)) (sources parent)
+        mapOutcome (\ps => MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (Included ch (arrivalsOf cs') key ph ps pairs AtCommit)) (sources parent)
       ProbeRejects ref dh arms key rejects =>
         andThen (constraintRefIdent cs ref) $ \n =>
-        mapOutcome (\ss => MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (Rejected dh (arrivalsOf ss) key rejects)) (sources arms)
+        mapOutcome (\ss => MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (Rejected dh (arrivalsOf ss) key rejects)) (sources arms)
       ProbeKeyHeld ref dh arms key others => case others of
         -- a key that is the whole row: no row agrees on it and differs elsewhere, so nothing to judge, as a probe of no
         -- column finds nothing
-        [] => andThen (constraintRefIdent cs ref) (\n => Done (MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (Rejected dh [] key (ELit TyBool (LitBool False)))))
+        [] => andThen (constraintRefIdent cs ref) (\n => Done (MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (Rejected dh [] key (ELit TyBool (LitBool False)))))
         (o :: os) =>
           andThen (constraintRefIdent cs ref) $ \n =>
-          mapOutcome (\ss => MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (KeyHeld dh ss key (MkNonEmpty o os))) (sources arms)
+          mapOutcome (\ss => MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (KeyHeld dh ss key (MkNonEmpty o os))) (sources arms)
 
 ||| Whether a guard of the program reads the load's parameters alone (OverParameters): its apply function then fills the
 ||| parameter stage (Lower.LoadStage), which those guards' seeks read.
@@ -1339,12 +1348,12 @@ record DomainLaw (0 r : Roster) where
 -- A domain's checks in the order PostgreSQL runs them (typcache's load_domaintype_info): its base domain's first, then
 -- its own sorted by name. A refinement over a refinement is not built (Ddl.Objects refuses it), so the chain is short;
 -- `fuel`, the domains' count, bounds it all the same.
-domainChecks : List DomainObj -> Nat -> QualIdent -> List NamedCheck
+domainChecks : List DomainObj -> Nat -> QualIdent -> List (QualIdent, NamedCheck)
 domainChecks _ Z _ = []
 domainChecks doms (S fuel) q = case findFirst (\d => d.name == q) doms of
   Missing => []
   Found d => (case d.base of { TyNamed b => domainChecks doms fuel b; _ => [] })
-             ++ sortBy (\a, b => compare (identText a.name) (identText b.name)) d.checks
+             ++ map (\c => (d.name, c)) (sortBy (\a, b => compare (identText a.name) (identText b.name)) d.checks)
 
 -- Each domain-typed attribute's checks (under the judged row's alias), one list a parameter, in heading order; a
 -- built-in attribute is no parameter a coercion checks.
@@ -1353,8 +1362,8 @@ stageParams doms st = concatMap one (st.attrs aliasX)
   where
     one : StagedAttr -> List (List (Witness, SqlExpr 0 NotNull))
     one (StagedBuiltin _) = []
-    one (StagedDomain cell q) = [map (\c => (MkWitness SqlCheckViolation c.name, checkExpr cell c.pred)) (domainChecks doms (length doms) q)]
-    one (StagedSum _ checks) = [map (\(n, h) => (MkWitness SqlCheckViolation n, h)) checks]
+    one (StagedDomain cell q) = [map (\(dom, c) => (MkWitness SqlCheckViolation (DomainTarget dom c.name), checkExpr cell c.pred)) (domainChecks doms (length doms) q)]
+    one (StagedSum _ checks) = [map (\(dom, n, h) => (MkWitness SqlCheckViolation (DomainTarget dom n), h)) checks]
 
 -- Every domain law, its parameter numbered across the stages (in parameter order), law k its place in the list.
 domainLawsOf : List DomainObj -> List (Stage r) -> List (DomainLaw r)

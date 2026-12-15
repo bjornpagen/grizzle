@@ -66,6 +66,18 @@ export
 noAdvice : Advice
 noAdvice = MkAdvice []
 
+||| The plan-advice mode an installation's plans were made under: pg_plan_advice off (plans as PostgreSQL makes
+||| them, the verifier checking each; the server loads no pg_plan_advice, as PlanetScale's does not yet) or on (each
+||| statement's advice set, the server loading it).
+public export
+data AdviceMode = AdviceOff | AdviceOn
+
+export
+Eq AdviceMode where
+  AdviceOff == AdviceOff = True
+  AdviceOn == AdviceOn = True
+  _ == _ = False
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Re-rooting: a statement planned as a subplan of another
 

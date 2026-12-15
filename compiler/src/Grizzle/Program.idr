@@ -280,12 +280,24 @@ internalFn root f = Installed (Internals root (Fixed f))
 ||| role), `$2` the remaining deadline in whole milliseconds (statement and lock timeouts: no transaction_timeout,
 ||| because PostgreSQL 19 arms the statement timer only below the transaction's, and the transaction's expiry is a FATAL
 ||| that kills the pooled connection where the statement's is a 57014 cancel), `$3` the
-||| claims' JSON, `$4` the statement's advice, `$5` the login's member (its contract id's 32 bytes), which the fence
-||| (last) checks against the accepted installation contracts' members for the calling login, raising GZ001.
+||| claims' JSON, under AdviceOn `$4` the statement's advice and `$5` the login's member (its contract id's 32 bytes), or
+||| under AdviceOff `$4` the login's member directly with zero `pg_plan_advice.advice` calls. The fence (last) checks
+||| against the accepted installation contracts' members for the calling login, raising GZ001.
 ||| A plain SELECT of set_config calls, never one SECURITY DEFINER function: PostgreSQL refuses SET ROLE inside one.
 export
-prologueStmt : RootName -> Stmt NoBodies
-prologueStmt root =
+prologueStmt : AdviceMode -> RootName -> Stmt NoBodies
+prologueStmt AdviceOff root =
+  fixedStmt root
+    (selectOnly
+      (setConfig SetRole AssignRole (param 0) :::
+        [ setConfig StatementTimeout AssignStatementTimeout (param 1)
+        , setConfig LockTimeout AssignLockTimeout (param 1)
+        , setConfig ClaimsRead AssignClaimsRead (param 2)
+        , SelectExpr (EFnCall (internalFn root FenceFn) [param 3]) DerivedLabel ]))
+    [text, text, text, TyBuiltin TBytea]
+    [ MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text
+    , MkColumn "set_config" text, MkColumn (fixedColumn FenceFn) (TyBuiltin TBool) ]
+prologueStmt AdviceOn root =
   fixedStmt root
     (selectOnly
       (setConfig SetRole AssignRole (param 0) :::
@@ -413,15 +425,15 @@ roleBindingOf : RootName -> IdentName -> RoleBinding
 roleBindingOf root r = MkRoleBinding r (spell (ReadRole root r))
 
 export
-mkLogin : RootName -> LoginDecl -> Login
-mkLogin root d =
+mkLogin : AdviceMode -> RootName -> LoginDecl -> Login
+mkLogin advice root d =
   MkLogin (name d) (spell (LoginRole root (name d))) (fingerprint d) (contractId d) (connections d) (loadConnections d)
     (slaMillis d)
-    (diagnoseStmt root) (domains d) (callGateStmt root) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
+    (diagnoseStmt root) (domains d) (callGateStmt root) (prologueStmt advice root) (handshakeStmt root) (cacheProbeReadStmt root)
     (cacheProbeBumpStmt root) (leaseStmt root) (verifierLockKey d) (recordVerdictStmt root)
     (cases d) (map (roleBindingOf root) (roles d))
 
 ||| Per-role data of a login's declaration carried to the login mkLogin makes of it: one role a declared role, in order.
 export
-alongRoles : (root : RootName) -> (d : LoginDecl) -> Vect (length d.roles) c -> Vect (length (mkLogin root d).roles) c
-alongRoles root d v = rewrite lengthMap {f = roleBindingOf root} d.roles in v
+alongRoles : (advice : AdviceMode) -> (root : RootName) -> (d : LoginDecl) -> Vect (length d.roles) c -> Vect (length (mkLogin advice root d).roles) c
+alongRoles _ root d v = rewrite lengthMap {f = roleBindingOf root} d.roles in v

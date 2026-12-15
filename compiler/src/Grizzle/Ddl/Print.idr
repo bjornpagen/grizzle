@@ -70,7 +70,12 @@ setTo (s, v) = kw KSet <~> assign (settingTok s) v
 -- its own proconfig (definerConfig), so its body computes under them whatever its caller's session holds (a generated
 -- body sets none of them; a plain SET inside a body would still outlive the call, PostgreSQL's documented rule).
 loginSettings : List (Setting, Sql)
-loginSettings = (PlanCacheMode, kw KForceGenericPlan) :: map wireSetting wireForms
+loginSettings =
+  (PlanCacheMode, kw KForceGenericPlan)
+    :: (DefaultTransactionIsolation, plain PlainReadCommitted)
+    :: map wireSetting wireForms
+    ++ [ (IdleSessionTimeout, nat loginIdleSessionTimeoutMillis)
+       , (IdleInTransactionSessionTimeout, nat loginIdleInTransactionTimeoutMillis) ]
 
 -- A psql login's sessions open every transaction read-only (Ddl.Reader): each of PostgreSQL 19's large-object writers
 -- (be-fsstubs.c: lo_creat, lo_create, lo_open INV_WRITE, lowrite, lo_import, lo_truncate, lo_truncate64, lo_unlink,
@@ -90,7 +95,8 @@ roleSql (MkRoleObj n LoginRole c) =
     (map (\s => kws [KAlter, KRole] <~> ident n <~> setTo s) loginSettings)
 roleSql (MkRoleObj n PsqlLoginRole c) =
   MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes PsqlLoginRole <~> connectionLimit c)
-    [kws [KAlter, KRole] <~> ident n <~> setTo psqlReadOnly]
+    [ kws [KAlter, KRole] <~> ident n <~> setTo psqlReadOnly
+    , kws [KAlter, KRole] <~> ident n <~> setTo (DefaultTransactionIsolation, plain PlainReadCommitted) ]
 roleSql (MkRoleObj n k _) = neSingleton (kws [KCreate, KRole] <~> ident n <~> roleAttributes k)
 
 membershipSql : MembershipObj -> Sql
@@ -387,25 +393,29 @@ functionStatements name create sig security callers =
     Invoker => MkNonEmpty create granted
 
 -- A body's language and its text, an E'' constant.
-sourceWords : FnSource n -> (Kw, Sql)
-sourceWords (SqlSource b _)                    = (KSqlLanguage, esc (EscSql (bodySql b)))
-sourceWords (RefusingSource r how)             = (KPlpgsql, esc (EscSql (refusingSql r how)))
-sourceWords (DeclaredBody PlPgSqlLanguage t p) = (KPlpgsql, esc (EscText (MkPgText t p)))
-sourceWords (DeclaredBody SqlLanguage t p)     = (KSqlLanguage, esc (EscText (MkPgText t p)))
-sourceWords (CursorSource b _)                 = (KPlpgsql, esc (EscSql (cursorSql (natToInteger b))))
-sourceWords (MaintainSource m _)                = (KPlpgsql, esc (EscSql (maintainSql m)))
-sourceWords (JudgeSource v a ks)                = (KPlpgsql, esc (EscSql (judgeSql v a ks)))
-sourceWords (RankSource sh f)                  = (KPlpgsql, esc (EscSql (rankSql sh f)))
+sourceWords : AdviceMode -> FnSource n -> (Kw, Sql)
+sourceWords _ (SqlSource b _)                    = (KSqlLanguage, esc (EscSql (bodySql b)))
+sourceWords _ (RefusingSource r how)             = (KPlpgsql, esc (EscSql (refusingSql r how)))
+sourceWords _ (DeclaredBody PlPgSqlLanguage t p) = (KPlpgsql, esc (EscText (MkPgText t p)))
+sourceWords _ (DeclaredBody SqlLanguage t p)     = (KSqlLanguage, esc (EscText (MkPgText t p)))
+sourceWords _ (CursorSource b _)                 = (KPlpgsql, esc (EscSql (cursorSql (natToInteger b))))
+sourceWords mode (MaintainSource m _)            = (KPlpgsql, esc (EscSql (maintainSql mode m)))
+sourceWords mode (JudgeSource v a ks)            = (KPlpgsql, esc (EscSql (judgeSql mode v a ks)))
+sourceWords _ (RankSource sh f)                  = (KPlpgsql, esc (EscSql (rankSql sh f)))
 
 securityWords : FnSecurity -> Sql
 securityWords (DefinerOwnedBy _ advice) = definerConfig advice
 securityWords Invoker            = kws [KSecurity, KInvoker]
 
+securityAdvice : FnSecurity -> AdviceMode
+securityAdvice (DefinerOwnedBy _ advice) = advice
+securityAdvice Invoker                   = AdviceOff
+
 export
 functionSql : CreateMode -> FunctionObj -> NonEmpty Sql
 functionSql mode f =
   let sig = signature (fnName f) (fnParams f)
-      (lang, text) = sourceWords (fnSource f)
+      (lang, text) = sourceWords (securityAdvice (fnSecurity f)) (fnSource f)
       create = createWords mode KFunction <~> qual (fnName f) <+> parens (commaSep (map paramDef (fnParams f)))
         <~> resultWords (fnResult f) <~> kw KLanguage <~> kw lang <~> volatilityWord (fnVolatility f)
         <~> securityWords (fnSecurity f) <~> kw KAs <~> text
@@ -418,7 +428,7 @@ writeFunctionSql w =
       -- apply's its RETURNS TABLE
       create = kws [KCreate, KFunction] <~> qual sp'.name <+> parens (commaSep (map paramDef (toList sp'.params) ++ outDefs (fnReturns sp'.body)))
         <~> answered (fnReturns sp'.body) (kws [KLanguage, KPlpgsql, KVolatile] <~> definerConfig (writeAdvice w) <~> kw KAs
-        <~> esc (EscSql (fnBodySql sp'.binds sp'.body)))
+        <~> esc (EscSql (fnBodySql (writeAdvice w) sp'.binds sp'.body)))
    in functionStatements sp'.name create (signature sp'.name (toList sp'.params)) (DefinerOwnedBy (writeOwner w) (writeAdvice w))
         [writeCaller w]
 
@@ -541,3 +551,64 @@ ddlSql (DbRlsPolicy p)      = neSingleton (policySql p)
 ddlSql (DbPublicRevoke _ r) =
   neSingleton (kws [KRevoke, KExecute, KOn, KFunction] <~> commaSep (map revokedSig (neToList (revokedFunctions r)))
     <~> kws [KFrom, KPublic])
+
+-- Name verification over lowered DDL objects -------------------------------------------------------------------------
+
+columnObjs : String -> String -> ColumnObj -> List (String, Obj)
+columnObjs sc tbl (StoredColumn n _ nn _) = [(tbl, identObj n), (sc, identObj nn)]
+columnObjs sc tbl (XactColumn n nn)       = [(tbl, identObj n), (sc, identObj nn)]
+
+constraintObj : String -> TableConstraint -> (String, Obj)
+constraintObj sc (UniqueKey n _)         = (sc, identObj n)
+constraintObj sc (RowCheck n _)          = (sc, identObj n)
+constraintObj sc (ColumnCheck n _ _ _)   = (sc, identObj n)
+
+||| Every PostgreSQL identifier an installation DDL object declares, tagged by its PostgreSQL namespace scope ("" for
+||| cluster-global schemas and roles, schema name for schema-scoped objects, "schema.table" for table-scoped columns,
+||| composite fields and RLS policies), read directly off each `SqlIdent`'s `identObj`.
+export
+objectObjs : DbObject ev -> List (String, Obj)
+objectObjs (DbSchema s)         = [("", identObj s)]
+objectObjs (DbRole (MkRoleObj n _ _)) = [("", identObj n)]
+objectObjs (DbMembership _)     = []
+objectObjs (DbDomain d)         =
+  let sc = identText d.name.schema in
+  (sc, identObj d.name.name) :: map (\c => (sc, identObj c.name)) d.checks
+objectObjs (DbComposite c)      =
+  let sc = identText c.name.schema
+      ty = sc ++ "." ++ identText c.name.name in
+  (sc, identObj c.name.name) :: map (\f => (ty, identObj f.name)) (neToList c.fields)
+objectObjs (DbTable t)          =
+  let sc = identText t.name.schema
+      tbl = sc ++ "." ++ identText t.name.name in
+  (sc, identObj t.name.name)
+    :: (sc, identObj (fst t.primaryKey))
+    :: (concatMap (columnObjs sc tbl) (neToList t.columns) ++ map (constraintObj sc) t.constraints)
+objectObjs (DbForeignKey fk)    = [(identText fk.table.schema, identObj fk.name)]
+objectObjs (DbIndex i)          = [(identText i.table.schema, identObj i.name)]
+objectObjs (DbView v)           = [(identText v.name.schema, identObj v.name.name)]
+objectObjs (DbFunction f)       = [(identText (fnName f).schema, identObj (fnName f).name)]
+objectObjs (DbWriteFunction w)  = [(identText (writeSpec w).name.schema, identObj (writeSpec w).name.name)]
+objectObjs (DbGrant _ _)        = []
+objectObjs (DbRlsEnable _)      = []
+objectObjs (DbRlsPolicy (MkRlsPolicyObj n t _ _ _ _ _)) =
+  [(identText t.schema ++ "." ++ identText t.name, identObj n)]
+objectObjs (DbPublicRevoke _ _) = []
+
+||| Every identifier declared across an installation's DDL objects, with its PostgreSQL namespace scope.
+export
+ddlObjs : List (DbObject ev) -> List (String, Obj)
+ddlObjs = concatMap objectObjs
+
+||| Decide `AllDistinctScopedObjs` over the complete lowered DDL object list: every emitted identifier fits
+||| PostgreSQL's 63-byte NAMEDATALEN (`AxNameDataLen`), round-trips through `Name.parse`, and collides with no other
+||| object in its `(space, scope)`.
+export
+checkDdlNames : (0 ax : Holds AxNameDataLen) -> (os : List (DbObject ev)) -> ScopedNamesCheck (ddlObjs os)
+checkDdlNames ax os = checkScopedNames ax (ddlObjs os)
+
+||| Print an installation's DDL statements only with the erased proof that every emitted identifier passed
+||| `checkDdlNames` (<= 63 bytes, round-tripping, distinct per namespace).
+export
+checkedDdlSql : (os : List (DbObject ev)) -> (0 ok : AllDistinctScopedObjs (ddlObjs os)) -> List String
+checkedDdlSql os _ = map (++ ";") (concatMap (\o => map render (neToList (ddlSql o))) os)
