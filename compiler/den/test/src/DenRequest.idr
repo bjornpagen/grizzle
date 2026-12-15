@@ -295,7 +295,7 @@ covering
 readsAttempt : (0 pg : Pg19Assumed) -> String -> Expanded -> EmitMap -> Nat -> NonEmpty SchemaDesc -> IO ()
 readsAttempt pg dir e em fuel ls = case stackLayers ls of
   Left _ => do putStrLn "layers do not stack"; exitWith (ExitFailure 1)
-  Right d => case (checkInstallation pg) Fresh (unspanned d em) of
+  Right d => case (checkInstallation pg) Fresh (MkDenNodes (map fst (originEntries e.origin))) (unspanned d em) of
     Done c => case lower BootstrapSuperuser AdviceOff c noBundleImports of
       Done lp => do
         _ <- writeFile (dir ++ "/installation.sql") (unlines (installationDdl (loweredObjects lp)))

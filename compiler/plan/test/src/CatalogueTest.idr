@@ -1243,7 +1243,7 @@ maintainedChecks ws =
 -- text, and each stored relation's maintenance function's statements with their advice.
 maintainedOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List (String, List String))
 maintainedOf pg d =
-  andThen (checkInstallation pg Fresh (unspanned d (MkEmitMap []))) $ \ci =>
+  andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
   let ls = installationLogical ci in
   andThen (entailConstraints (schemaOf ls) ls) $ \cpl =>
   andThen (proveAccess cpl (storagePlanOf ls) ls) $ \proofs =>
