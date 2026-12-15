@@ -242,6 +242,13 @@ wholeCases =
   , ("a principal reading an enumeration is refused at that read", principalReadsEnum,
       Found ([AtKey "schemas", AtIndex 0, AtKey "principals", AtIndex 0, AtKey "reads", AtIndex 1], "no query is named `Mode`"))
   , ("a text function over a refinement over text applies at the refinement's base", refinedTextFn, Missing)
+    -- qti-pie's learner binding: a refusal spelt a declared type by the codec's text, `refinement(3:Qti4:Slug)`; a
+    -- message names it as its author wrote it (Grizzle.Doc authoredOnto)
+  , ("a text where a refinement is declared is refused naming the refinement as its author wrote it",
+      replaceFirst "{\"name\":\"low\",\"type\":{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}}"
+        "{\"name\":\"low\",\"type\":{\"kind\":\"refinement\",\"name\":\"Slug\"}}" refinedTextFn,
+      Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0,
+              AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"], "expected a value of type `Qti.Slug`, found `text`"))
   , ("a union of rules over an enumeration's handles is a set union", unionEnum, Missing)
   , ("a union of rules over float8s is refused: its equality is not value identity", unionFloat,
       Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms"],

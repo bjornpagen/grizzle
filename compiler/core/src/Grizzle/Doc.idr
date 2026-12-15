@@ -40,9 +40,9 @@ data Quotable : Type where
   QAttr : QualName -> String -> Quotable
   ||| A schema layer's name.
   QSchema : SchemaName -> Quotable
-  ||| A type, as PostgreSQL spells it.
+  ||| A type, as its author wrote it (`authoredOnto`).
   QSpelling : TypeSpelling -> Quotable
-  ||| A cast between two types, as PostgreSQL spells it: `cast(<from> as <to>)`.
+  ||| A cast between two types, each as its author wrote it: `cast(<from> as <to>)`.
   QCast : (from : TypeSpelling) -> (to : TypeSpelling) -> Quotable
 
 ||| A message: the engine's prose and typed pieces, each printed as its type says.
@@ -61,7 +61,7 @@ data Doc : Type where
   Shown : String -> Doc
   ||| A declaration kind's word ("relation", "refinement type").
   KindWord : DeclKind -> Doc
-  ||| A type's spelling, unquoted.
+  ||| A type as its author wrote it (`authoredOnto`), unquoted.
   Spelled : TypeSpelling -> Doc
   ||| A node of the description, as a JSON path.
   NodePath : JsonPath -> Doc
@@ -128,14 +128,32 @@ docEscape (c :: cs) rest =
       else '\\' :: 'u' :: '{' :: docHexDigit (n `div` 1048576) :: docHexDigit ((n `div` 65536) `mod` 16)
              :: docHex4 (n `mod` 65536) ('}' :: docEscape cs rest)
 
+-- A declaration's qualified name, written `schema.name`.
+qualChars : QualName -> List Char -> List Char
+qualChars (MkQualName (MkSchemaName s) n) rest = unpack s ++ '.' :: unpack n ++ rest
+
+||| A type as a message names it, as its author wrote it: a built-in by its word (`int8`, `numeric(12,2)`), a declared
+||| type (a refinement, a sum, an enumeration, a set) by its qualified name, as every message names a declaration
+||| (`probe.Learner`), and a range over a refinement by that name (`range(probe.Span)`). The boundary's codec text
+||| (`spellingText`, which length-prefixes a declared type's name so the snapshot and the lock keys read it back) is
+||| never a message's: this is the one type printer every refusal and internal error renders.
+public export
+authoredOnto : TypeSpelling -> List Char -> List Char
+authoredOnto (SpellRefinement q) rest = qualChars q rest
+authoredOnto (SpellSum q) rest = qualChars q rest
+authoredOnto (SpellEnum q _) rest = qualChars q rest
+authoredOnto (SpellSet q) rest = qualChars q rest
+authoredOnto (SpellRange (RangeSpellRefined q _)) rest = unpack "range(" ++ qualChars q (')' :: rest)
+authoredOnto t rest = spellOnto t rest
+
 public export
 docQuotable : Quotable -> List Char -> List Char
 docQuotable (QName n) rest = unpack n ++ rest
-docQuotable (QQual (MkQualName (MkSchemaName s) n)) rest = unpack s ++ '.' :: unpack n ++ rest
+docQuotable (QQual q) rest = qualChars q rest
 docQuotable (QAttr (MkQualName (MkSchemaName s) n) a) rest = unpack s ++ '.' :: unpack n ++ '.' :: unpack a ++ rest
 docQuotable (QSchema (MkSchemaName s)) rest = unpack s ++ rest
-docQuotable (QSpelling t) rest = unpack (spellingText t) ++ rest
-docQuotable (QCast a b) rest = unpack "cast(" ++ unpack (spellingText a) ++ unpack " as " ++ unpack (spellingText b) ++ ')' :: rest
+docQuotable (QSpelling t) rest = authoredOnto t rest
+docQuotable (QCast a b) rest = unpack "cast(" ++ authoredOnto a (unpack " as " ++ authoredOnto b (')' :: rest))
 
 public export
 docChars : Doc -> List Char -> List Char
@@ -144,7 +162,7 @@ docChars (EngineText p) rest = unpack p ++ rest
 docChars (Quote q) rest = '`' :: docQuotable q ('`' :: rest)
 docChars (Shown t) rest = '"' :: docEscape (unpack t) rest
 docChars (KindWord k) rest = unpack (declKindWord k) ++ rest
-docChars (Spelled t) rest = unpack (spellingText t) ++ rest
+docChars (Spelled t) rest = authoredOnto t rest
 docChars (NodePath p) rest = unpack (printJsonPath p) ++ rest
 docChars (Numeral i) rest = unpack (show i) ++ rest
 docChars Blank rest = rest
