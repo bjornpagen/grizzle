@@ -472,6 +472,10 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
   ||| heading: no table holds the relation's rows, so no CHECK; a commit-time probe of the rows each write makes arrive in
   ||| it refuses those that break it.
   RProbedTuple : (r : Fin h.roster.counts.nRelations) -> TupleCheck (index r rels).heading -> RawConstraint h rels us
+  ||| A key over the selected rows of a base relation: its columns in its order and its selection typed once over the
+  ||| relation's heading, enforced by a partial unique index (Ddl.Objects).
+  RPartialKey : (r : Fin h.roster.counts.nRelations) -> NonEmpty (Fin (Arity (index r rels).heading))
+             -> TupleCheck (index r rels).heading -> RawConstraint h rels us
   ||| A sequence: its member's group onto its owner's key (a native inclusion), its member's drawn position and its
   ||| owner's count, both naturals.
   RSequence : (member : Fin h.roster.counts.nRelations) -> (owner : Fin h.roster.counts.nRelations)
@@ -1277,6 +1281,9 @@ data ConstraintRole : CheckedSchema -> Type where
   ||| A tuple constraint over a derived relation its body does not prove: a commit-time probe of each write's arriving
   ||| rows of the relation (Logical.DerivedCheck) refuses those its predicate rejects.
   ProbedTupleOf : (r : Decl (envOf s) KRelation) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
+  ||| A key over a base relation's selected rows: unique among the rows its selection holds of, by a partial unique index
+  ||| (CREATE UNIQUE INDEX ... WHERE), violated as 23505 under the index's name. It is no key of every row.
+  PartialKeyOf : (r : Decl (envOf s) KRelation) -> NonEmpty (Column s r) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
   ||| A sequence: the native inclusion of its member's group onto its owner's key, and its drawn slots.
   SequenceOf : CheckedSequence s -> ConstraintRole s
   ||| A fold, written by the program appending its family's members.
@@ -1293,6 +1300,7 @@ constraintRole s d = case (index (slotIn d) s.constraints).role of
   RDenseSequence r c => DenseSequenceOf (slotDecl r) (MkColumn (slotDecl r) c)
   RProvedTuple r => ProvedTupleOf (slotDecl r)
   RProbedTuple r t => ProbedTupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
+  RPartialKey r cs t => PartialKeyOf (slotDecl r) (neMap (MkColumn (slotDecl r)) cs) (tupleAt s (slotDecl r) t)
   RSequence m o p c pairs t e =>
     SequenceOf (MkCheckedSequence (slotDecl m) (slotDecl o)
                   (case p of { RPositioned ps => PositionedAt (MkColumn (slotDecl m) ps.slot); RCounted => Unpositioned })
@@ -1327,6 +1335,7 @@ allInclusions s = concatMap one (toList (zip (allSlots s.envBase.roster.counts.n
       RTuple _ _ => []
       RDenseSequence _ _ => []
       RProvedTuple _ => []
+      RPartialKey _ _ _ => []
       RProbedTuple _ _ => []
       RSequence m o _ _ pairs t e => [(m, o, inclusionOf s k (RNative m o pairs t e))]
       RFold _ _ _ _ _ _ _ _ _ => []
@@ -3035,6 +3044,10 @@ data Decided : (0 r : Roster) -> Type where
   ||| A tuple constraint over a derived relation its body does not prove, its predicate row-local, typed over the
   ||| relation's heading once its slots exist, probed at commit.
   DProbedTuple : (relation : String) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> (Decided r)
+  ||| A declared key over selected rows of a base relation: its columns in its order, and its selection's conjuncts at
+  ||| their `where` node, typed once over the relation's heading once its slots exist.
+  DPartialKey : (relation : String) -> (columns : NonEmpty String) -> (constraint : QualName) -> (at : JsonPath)
+             -> (selection : NonEmpty ExprDesc) -> (Decided r)
   ||| A sequence (an ordered family): its member's group onto its owner's key, a native inclusion, and its drawn slots.
   DSequence : SequenceAt -> (Decided r)
   ||| A fold over a sequence of its layer.
@@ -3069,7 +3082,9 @@ checkKeyConstraint kl declared layers refs c p s =
         WithOverlap _ => case splitLast (neMap (.attribute) cols) of
           SplitAt eq p => Done (DOverlapKey side.relation.name eq p)
           NoSplit => ice (Unproduced ShapeOverlapOfOne (SubjectDecl (MkDeclPath DeclConstraint c)))
-        _ => Done (DKey side.relation.name (neMap (.attribute) cols))
+        _ => case side.rows of
+          SelectedRows sel => Done (DPartialKey side.relation.name (neMap (.attribute) cols) c sel.at (neMap rowTerm sel.conjuncts))
+          AllRows => Done (DKey side.relation.name (neMap (.attribute) cols))
       Declined rs => Refused rs
 
 ||| An inclusion dependency's two sides agree: as many attributes, and each child attribute's values within its parent
@@ -3373,6 +3388,7 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DDenseSequence _ _ => []
       DProvedTuple _ => []
       DProbedTuple _ _ _ _ => []
+      DPartialKey _ _ _ _ _ => []
       DFold _ => []
       -- a sequence's member group onto its owner's primary key: a native inclusion onto a key
       DSequence sq =>
@@ -3433,6 +3449,11 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
         mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
       DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r.name)
       DProbedTuple r c at pr => tupleEntry RProbedTuple x.disclosure r c at pr
+      DPartialKey r cols c at sel => andThen (relationSlot h ds r) (\ri =>
+        andThen (slotsOfNames (index ri rels).heading cols) (\cs =>
+          mapOutcome (\t => MkConstraintEntry (RPartialKey ri cs t) x.disclosure)
+            (typeRowPredicate res (MkTermFaults (\a => UnknownAttribute (relQ ri) a NoNearest) (TupleNotRowLocal c)) (relQ ri)
+               (index ri rels).heading (MkDeclPath DeclConstraint c) (ConjunctArray at sel))))
       DSequence sq => case findFirst (\n => n.constraint == x.slot) natives of
         Missing => ice (Missed (LookupMember MInclusion WholeInstallation))
         Found n => andThen (orderingAt (index n.child rels) sq.ordering) (\p =>

@@ -747,3 +747,27 @@ if required "$g/owned.ddl.sql"; then
 	fi
 	echo "pg19-qti: claimThenFirstVisible's read-back, after its call wrote EntryOwner, keeps the semijoin"
 fi
+
+# A key over selected rows (golden/partial-key, lane R4-SCAN, E3: QTI's ChoiceRename shape): Product's featuredName is
+# its name unique among its featured rows alone. Its DDL is a partial unique index, CREATE UNIQUE INDEX ... WHERE its
+# selection; two featured products of one name are refused 23505 under the index's name, and products of one name of
+# which at most one is featured are each stored.
+g="$here/golden/partial-key"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install partial_key "$g/shop.ddl.sql"
+	def=$(run "$d" -c "SELECT pg_catalog.pg_get_indexdef(i.indexrelid) FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'Product__featuredName__key'")
+	if ! grep -q 'CREATE UNIQUE INDEX "Product__featuredName__key" ON "Shop"."Product" USING btree (name) WHERE (featured = true)' <<<"$def"; then
+		printf 'pg19-qti: featuredName is not a partial unique index on Product (name) WHERE featured:\n%s\n' "$def" >&2
+		exit 1
+	fi
+	run "$d" -c "INSERT INTO \"Shop\".\"Product\" (featured, name, sku) VALUES (true, 'Tea', 's1'), (false, 'Tea', 's2'), (false, 'Tea', 's3'), (true, 'Cake', 's4')"
+	dup=$(run "$d" -c "INSERT INTO \"Shop\".\"Product\" (featured, name, sku) VALUES (true, 'Tea', 's5')" 2>&1 || true)
+	if ! grep -q 'Product__featuredName__key' <<<"$dup" || ! grep -q 'duplicate key' <<<"$dup"; then
+		printf 'pg19-qti: a second featured Tea was not refused under Product__featuredName__key:\n%s\n' "$dup" >&2
+		exit 1
+	fi
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Shop\".\"Product\" WHERE name = 'Tea'")" = "3" ] \
+		|| { echo "pg19-qti: products of one name, at most one featured, were not each stored" >&2; exit 1; }
+	echo "pg19-qti: featuredName is a partial unique index: a second featured Tea is refused under its name, unfeatured Teas are stored"
+fi

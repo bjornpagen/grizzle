@@ -588,6 +588,34 @@ indexName s ix@(MkIndex r _ kind) =
       bytesFromUtf8 (userNameText l ++ "." ++ userNameText t ++ "("
         ++ concatMap (\(c, d) => userNameText c ++ (if d then " desc," else ",")) cols ++ ")")
 
+||| A key over a base relation's selected rows: CREATE UNIQUE INDEX <name> ON <table> (<columns>) WHERE <selection>, named
+||| as its constraint (ConstraintName.partialKeyIdent), so a duplicate among the selected rows is 23505 under that name
+||| and rows outside the selection may repeat its columns.
+partialKeyIndex : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> Decl (envOf s) KConstraint
+               -> (r : Decl (envOf s) KRelation) -> NonEmpty (Column s r) -> TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) r)
+               -> Outcome IndexObj
+partialKeyIndex s render k r cols sel =
+  let q = declName (envOf s) r
+      keys = neMap (\i => KeyColumn i DefaultOpClass SortAsc) (columnIdents s cols) in
+  andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
+  andThen (partialKeyIdent s r k) (\n =>
+  andThen (tupleCheckSql render (heading (envOf s) r) sel) (\pred =>
+    unique n (spellIn (UserSchema l) (UserRelation t)) keys (Partial pred)))))
+  where
+    unique : SqlIdent -> QualIdent -> NonEmpty IndexKey -> IndexRows -> Outcome IndexObj
+    unique n tq ks rows with ((neLength ks + length (the (List SqlIdent) []) <= 32)) proof p
+      _ | True  = Done (MkIndexObj n tq (BtreeIndex UniqueIndex ks [] p) rows)
+      _ | False = ice (Unadmitted (AdmittedWidth MIndex WholeInstallation))
+
+-- Every key over selected rows' partial unique index, in declaration order.
+partialKeyIndexes : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> Outcome (List IndexObj)
+partialKeyIndexes s render = mapOutcome concat (traverseO one (declarations (envOf s) KConstraint))
+  where
+    one : Decl (envOf s) KConstraint -> Outcome (List IndexObj)
+    one k = case constraintRole s k of
+      PartialKeyOf r cols sel => mapOutcome (\i => [i]) (partialKeyIndex s render k r cols sel)
+      _ => Done []
+
 -- A planned index's object; a key's index is its key constraint's own, no object of its own.
 indexOf : (s : CheckedSchema) -> Index s -> Outcome (List IndexObj)
 indexOf _ (MkIndex _ _ PrimaryKeyIndex) = Done []
@@ -655,8 +683,8 @@ schemaObjects cs cb render ip sp =
       relsO = traverseO (relationObjects cs cb render sp) (declarations (envOf cs) KRelation)
       sumsO = andThen (sumCells render.sqlNames cs) (traverseO (sumObjects cs cb render)) in
   andThen (both unbuiltO (both schemasO (both domainsO (both sumsO relsO)))) (\(_, schs, ds, sums, rels) =>
-  mapOutcome (\ixs => MkSchemaObjects schs ds (concatMap (\(as, cell, d) => map SumComposite as ++ [SumComposite cell, SumDomain d]) sums) (concatMap fst rels) (concatMap snd rels) (concat ixs))
-    (traverseO (indexOf cs) ip.indexes))
+  mapOutcome (\(ixs, pks) => MkSchemaObjects schs ds (concatMap (\(as, cell, d) => map SumComposite as ++ [SumComposite cell, SumDomain d]) sums) (concatMap fst rels) (concatMap snd rels) (concat ixs ++ pks))
+    (both (traverseO (indexOf cs) ip.indexes) (partialKeyIndexes cs render)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Clocks

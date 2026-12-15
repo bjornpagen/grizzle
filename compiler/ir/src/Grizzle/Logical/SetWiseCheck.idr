@@ -160,6 +160,7 @@ setWiseChecks s = mapOutcome concat (gatherAll one (declarations (envOf s) KCons
         Immediate _ => Done []
       KeyOf _ _ => Done []
       OverlapKeyOf _ _ => Done []
+      PartialKeyOf _ _ _ => Done []
       TupleOf _ _ => Done []
       DenseSequenceOf _ _ => Done []
       ProvedTupleOf _ => Done []

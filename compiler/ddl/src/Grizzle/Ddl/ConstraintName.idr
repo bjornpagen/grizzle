@@ -87,6 +87,15 @@ overlapKeyIdent s r k =
   andThen (Done (map (columnName s) (neToList k.equal ++ [k.period]))) (\cs =>
   Done (spell (Derived ExclusionName (OnUser t cs)))))
 
+||| A key over selected rows' partial unique index, named as a declared key's UNIQUE is (`<T>__<decl>__key`, an index in
+||| its schema's relation namespace): the name PostgreSQL reports (CONSTRAINT_NAME) when a write puts two selected rows
+||| at one key.
+export
+partialKeyIdent : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Decl (envOf s) KConstraint -> Outcome SqlIdent
+partialKeyIdent s r k =
+  andThen (user (declName (envOf s) r).name) (\t => mapOutcome (uniqueIdent t) (user (declName (envOf s) k).name))
+
+
 -- The UNIQUE of the relation a declared key's index is: the one whose sources hold the key's declaration.
 uniqueHolding : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Decl (envOf s) KConstraint -> Lookup (UniqueEntry (Column s r) (Decl (envOf s) KConstraint))
 uniqueHolding s r d = findFirst (\u => any holds (neToList u.sources)) (relationUniques s r)
@@ -110,6 +119,7 @@ constraintIdent s d = case constraintRole s d of
       OwnUnique => enforcedBy r d
       ImpliedBy o => enforcedBy r o
     OverlapKeyOf r k => overlapKeyIdent s r k
+    PartialKeyOf r _ _ => partialKeyIdent s r d
     InclusionOf child _ => andThen (user (declName (envOf s) child).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName (envOf s) d).name))
     TupleOf r _ => andThen (user (declName (envOf s) r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName (envOf s) d).name))
     -- a dense sequence owning a position is held by the stamp and the primary key (group, position) it ends

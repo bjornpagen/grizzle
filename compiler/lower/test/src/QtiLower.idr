@@ -96,6 +96,7 @@ cases =
   , MkCase "fixtures/ruled-correlated.desc" "golden/ruled-correlated/" "shop"
   , MkCase "fixtures/scan.desc" "golden/scan/" "shop"
   , MkCase "fixtures/owner-whole.desc" "golden/owner-whole/" "owned"
+  , MkCase "fixtures/partial-key.desc" "golden/partial-key/" "shop"
   , MkCase "fixtures/values.desc" "golden/values/" "shop"
   , MkCase "fixtures/claims-arms.desc" "golden/claims-arms/" "web"
   , MkCase "fixtures/strata.desc" "golden/strata/" "strata"

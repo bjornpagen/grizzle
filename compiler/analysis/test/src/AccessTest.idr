@@ -41,6 +41,7 @@ import Grizzle.TypeSpelling
 classifiesEvery : ConstraintRole s -> List ()
 classifiesEvery (KeyOf _ _) = [()]
 classifiesEvery (OverlapKeyOf _ _) = [()]
+classifiesEvery (PartialKeyOf _ _ _) = [()]
 classifiesEvery (InclusionOf _ _) = [()]
 classifiesEvery (TupleOf _ _) = [()]
 classifiesEvery (DenseSequenceOf _ _) = [()]

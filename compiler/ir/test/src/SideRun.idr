@@ -1,7 +1,7 @@
 ||| Constraint sides' selections (lane N-CONSTR): a row-local selection is admitted, so its inclusion dependency goes to
 ||| SetWise (no native FOREIGN KEY takes a WHERE) and never refuses the selection; a selection reading what is not its
-||| row is refused at its conjunct; a key over a selection is refused (no key fact states its condition); a conjunct
-||| `a = 'v'` pins a to v, and only it does.
+||| row is refused at its conjunct; a key over a selection is admitted (a partial unique index, unique among its rows);
+||| a conjunct `a = 'v'` pins a to v, and only it does.
 module SideRun
 
 import Grizzle.UserName.Literal
@@ -294,8 +294,9 @@ sideChecks = do
           (case (refusals pg) [inclusion (MkName "Unknown" Refl) (side child [pid] [isTrue (MkName "missing" Refl)]) (side parent [key] [])] of
              [UnknownAttribute _ "missing" _] => True
              _ => False)
-  s6 <- check "a key over a selection is refused"
-          (not (isNil ((refusals pg) [keyOver (side child [pid] [isTrue flag])])))
+  s6 <- check "a key over a selection of a base relation is admitted (a partial unique index); one whose selection reads a parameter is refused as not row-local"
+          (isNil ((refusals pg) [keyOver (side child [pid] [isTrue flag])])
+           && any notRowLocal ((refusals pg) [keyOver (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprParam a)])]))
   s7 <- check "a selection reads its attributes, each once"
           (case selectionOf [eqText kind a, isTrue flag, eqText kind b] of
              Accepted s => selectionReads s == ["kind", "flag"]

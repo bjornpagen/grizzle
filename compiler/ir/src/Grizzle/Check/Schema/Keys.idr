@@ -10,8 +10,9 @@
 ||| entry, no attribute twice, no float, no text of no byte bound), over a base relation, or over a derived one only
 ||| where it holds its relation's own key's attributes (a superkey, implied by that key). A declared key need not lead
 ||| with its relation's lock group's key: its writers meet at its value (Analysis.Catalogue's secondary unique key).
-||| A key over selected rows (a partial unique index) or over overlap terms (an exclusion constraint) is declined until
-||| its DDL is built: admitted, nothing would enforce it. So every admitted key holds over every row.
+||| A key over selected rows of a base relation is admitted as a partial unique index (its relation's columns WHERE its
+||| selection holds): it holds over the selected rows alone, so it is no key of the relation's every row and never stands
+||| where one does (Check.Catalogue keeps it apart, PartialKeyOf). A key over overlap terms is an exclusion constraint.
 module Grizzle.Check.Schema.Keys
 
 import Grizzle.PgAxiom
@@ -252,6 +253,12 @@ declaredKey kl rs rule derivedKey side =
       sizing = (keyCheck kl rs side.relation termsAt (neMap (\c => (c.attribute, Found c.type)) side.columns)).refusals
       rowsAndTerms = case (side.rows, side.terms) of
         (AllRows, AttributesOnly) => []
+        -- a key over selected rows of a base relation: a partial unique index over its columns WHERE its selection holds
+        -- (Ddl.Objects), unique among the selected rows alone. Over a derived relation, or beside an overlap or a
+        -- predecessor term, no index states it yet
+        (SelectedRows _, AttributesOnly) => case derivedKey of
+          Missing => []
+          Found _ => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]
         (SelectedRows _, _) => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]
         -- PostgreSQL holds one overlap term, last, after at least one equality column (WITHOUT OVERLAPS); its GiST index
         -- holds a non-range equality column by btree_gist's operator class, which every installation installs (Ddl.Alter

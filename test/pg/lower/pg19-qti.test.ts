@@ -51,7 +51,9 @@ const goldenCases = [
 	"qti-media/timeback",
 	"qti-media-whole/timeback",
 	"sums/sums",
-	"founded/shelves"
+	"founded/shelves",
+	"scan/shop",
+	"partial-key/shop"
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -68,7 +70,9 @@ const finalLines = [
 	"pg19-qti: sums' addPeople writes every arm, people reads each cell back, longExtra and invalidPeople select by arm and tag",
 	"pg19-qti: addGrants writes an Allowance holding an ExtendedTime in its arm, grants reads it back, the inner tag read through the arm",
 	"pg19-qti: every cell that is not exactly one arm is refused by its sum's domain",
-	"pg19-qti: a founded shelf holds its founding transaction's rows alone; a racing writer waits, then is refused or founds"
+	"pg19-qti: a founded shelf holds its founding transaction's rows alone; a racing writer waits, then is refused or founds",
+	"pg19-qti: products' declared scan reads Product's 40000 rows once, by its advised sequential scan, no node disabled",
+	"pg19-qti: featuredName is a partial unique index: a second featured Tea is refused under its name, unfeatured Teas are stored"
 ]
 
 /** pg19-qti.sh passes on a member of the test cluster: every golden it reads holds on PostgreSQL 19. */

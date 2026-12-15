@@ -1247,6 +1247,7 @@ nativeAtCommit k = case constraintRole s (checkPath k) of
   InclusionOf _ (SetWise _) => False
   KeyOf _ _ => False
   OverlapKeyOf _ _ => False
+  PartialKeyOf _ _ _ => False
   TupleOf _ _ => False
   DenseSequenceOf _ _ => False
   ProvedTupleOf _ => False
@@ -1293,6 +1294,8 @@ constraintsOfSchema s d checks =
     group k gs = case constraintRole s k of
       KeyOf _ _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeKey ::) } gs
       OverlapKeyOf _ _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeExclusion ::) } gs
+      -- a partial unique index holds it natively, as a UNIQUE does, among the rows its selection holds of
+      PartialKeyOf _ _ _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeKey ::) } gs
       InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
         Immediate _ => { native $= (MkConstraintFacts (declaredRef s k) NativeInclusion ::) } gs
         AtCommit => { native $= (setWiseFacts d (atCommitCheck i) ++) } gs
