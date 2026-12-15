@@ -73,14 +73,17 @@ record Occurrence {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) wher
   lock : LockMode
   atScan : List (ScanPredicate r)
 
-||| One parameter a statement's text binds, in its $n order: a scalar parameter, or one field of a relation parameter
-||| (each field is one array, unnested together), or a column a split read returned. A claim is never a parameter:
+||| One parameter a statement's text binds, in its $n order: a scalar parameter, a relation parameter (one array of its
+||| heading's row type, ROW-ABI: a write's arity is its inputs', never its fields'), or a column a split read returned. A claim is never a parameter:
 ||| the caller would supply it; a statement reads it through its claim accessor (the statement spelling's), from the
 ||| one claims value its call holds.
 public export
 data StmtParam : (0 r : Roster) -> Type where
   ScalarArg : (param : String) -> (ScalarTy r) -> (StmtParam r)
-  RowsField : (param : String) -> (field : (Attribute r)) -> (StmtParam r)
+  RowsArg : (param : String) -> (heading : Heading r) -> (StmtParam r)
+  ||| One column of the keys a write reached, a stored relation's maintenance function's parameter (one array a key column,
+  ||| internals to internals: its caller passes the key columns it gathered, no caller's input).
+  ReachedColumn : (column : (Attribute r)) -> (StmtParam r)
   SplitColumn : (splitRead : Nat) -> (column : (Attribute r)) -> (StmtParam r)
   ||| One column of the tuples the write's change of `relation` added (Logical.Rel's RowsAdded): an array the write
   ||| function fills as that change's statement returns its rows, read by every statement after it.

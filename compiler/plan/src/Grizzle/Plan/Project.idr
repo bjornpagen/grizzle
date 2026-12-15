@@ -144,8 +144,10 @@ export
 nestOrdinal : SqlIdent
 nestOrdinal = spell (Fixed NestOrdinal)
 
-||| Rows read as column arrays as a FROM item under `alias`, its arrays one per attribute of `h` in order (a relation
-||| parameter's, bound by the statement, or a values list's constants, valuesArrays):
+||| Rows read as arrays as a FROM item under `alias`: a relation parameter's one array of its heading's row type
+||| (RowArray, ROW-ABI) as `unnest($k) AS <alias>(columns)`, its row type's columns already at their types (a sum's
+||| column its sum, judged by record_in); else its arrays one per attribute of `h` in order (filled columns, or a
+||| values list's constants, valuesArrays):
 ||| `unnest(arrays) AS <alias>(columns)`, a child's parent rows (`OfRows RowsOfParent`) numbered:
 ||| `unnest(arrays) WITH ORDINALITY AS <alias>(columns, __ordinal)`. PostgreSQL's unnest expands an array of a
 ||| composite into the composite's attributes, so a sum's array (of its cell, Logical.SumCell) is unnested as its
@@ -155,10 +157,11 @@ nestOrdinal = spell (Fixed NestOrdinal)
 ||| advice item naming <alias> would name it.
 ||| Rows of no column are the planner's error (a heading has an attribute per array).
 export
-arraysItem : {0 ar : Nat} -> CatalogRender r -> RowsOrigin -> (Heading r) -> List1 (SqlExpr ar NotNull) -> SqlIdent
+arraysItem : {0 ar : Nat} -> CatalogRender r -> RowsOrigin -> (Heading r) -> RowsBound ar -> SqlIdent
              -> List SqlIdent -> Outcome (FromItem ar)
-arraysItem cat src h arrays alias [] = Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
-arraysItem {r} cat src h arrays alias cols@(c :: cs) =
+arraysItem cat src h _ alias [] = Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
+arraysItem {r} cat src h (RowArray rows) alias cols@(c :: cs) = Done (FromUnnest (rows ::: []) alias (FnCols (c :: cs)))
+arraysItem {r} cat src h (ColumnArrays arrays) alias cols@(c :: cs) =
   let tys = map attributeTy (attributes h) in
   Done (if any isSum tys
     then let unnested = FromUnnest (zipWith1 throughText arrays tys) alias columns
@@ -199,10 +202,10 @@ arraysItem {r} cat src h arrays alias cols@(c :: cs) =
 ||| parameter, which arraysItem unnests as a relation parameter's arrays are. A heading of no attribute is the
 ||| planner's error, as arraysItem's.
 export
-valuesArrays : {0 ar : Nat} -> CatalogRender r -> (h : Heading r) -> List (LitRow {r} (attributes h)) -> Outcome (List1 (SqlExpr ar NotNull))
+valuesArrays : {0 ar : Nat} -> CatalogRender r -> (h : Heading r) -> List (LitRow {r} (attributes h)) -> Outcome (RowsBound ar)
 valuesArrays cat h rows = andThen (gatherAll column (columnsOf (attributes h) rows)) (\arrays => case arrays of
     [] => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
-    (x :: xs) => Done (x ::: xs))
+    (x :: xs) => Done (ColumnArrays (x ::: xs)))
   where
     columnsOf : (fs : List (Attribute r)) -> List (LitRow {r} fs) -> List (ScalarTy r, List Literal)
     columnsOf [] _ = []

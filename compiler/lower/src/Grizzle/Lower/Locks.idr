@@ -56,12 +56,13 @@ import Grizzle.Schema.Names
 -- Where a function receives its inputs
 
 ||| How a write or apply function receives one input of its program, as Lower.Program lays its signature out: a scalar
-||| input is one parameter; a call's relation input is one array parameter a field, in its heading's order (unnested
-||| together); a load's relation input is a staging table whose rows of this transaction are the input.
+||| input is one parameter; a call's relation input is one parameter, an array of its heading's row type (ROW-ABI, `rows`
+||| its attributes in the row type's order); a load's relation input is a staging table whose rows of this transaction are
+||| the input.
 public export
 data InputAt : (0 r : Roster) -> Type where
   ScalarParam : (param : SqlIdent) -> (ty : ScalarTy r) -> InputAt r
-  RowsArrays : (fields : List1 (Attribute r, SqlIdent)) -> InputAt r
+  RowsArray : (param : SqlIdent) -> (fields : List1 (Attribute r)) -> InputAt r
   StagingTableRows : (table : QualIdent) -> (fields : List (Attribute r)) -> InputAt r
 
 ||| The function's signature as the lock statement reads it: each program input by name, and each claim's type. Claims
@@ -194,7 +195,7 @@ keyValueExpr ref sig t term = case term of
     Found fs => fieldTerm (map fst (forget fs)) col
     Missing => Left (lockIce ref (Missed . LookupMember MRead))
   KeyBatchField input field => case lookupAssoc input sig.inputs of
-    Found (RowsArrays fs) => fieldTerm (map fst (forget fs)) field
+    Found (RowsArray _ fs) => fieldTerm (forget fs) field
     Found (StagingTableRows _ fs) => fieldTerm fs field
     Found (ScalarParam _ _) => Left (lockIce ref (Missed . LookupMember MParameter))
     Missing => Left (lockIce ref (Missed . LookupMember MParameter))
@@ -216,15 +217,15 @@ termExpr ref sig t term = slotTypeOf ref sig t >>= \ty => keyValueExpr ref sig t
   Found b => Right b
   Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellIn sig.speller ty))))
 
--- `unnest(p__1, …) AS g__0(f1, …)`, a relation input's arrays unnested together, or the staging table's rows of this
+-- `unnest(p__1) AS g__0(f1, …)`, a relation input's row array unnested into its columns, or the staging table's rows of this
 -- transaction.
 export
 keyFromItems : {p : Nat} -> LockGroupRef -> Signature r -> KeyFrom -> Either Ice (List (FromItem p), (WhereClause p))
 keyFromItems _ _ NoRows = Right ([], NoWhere)
 keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
-  Found (RowsArrays fs) => do
-    cols <- traverse (\(f, _) => colIdent ref f.attributeName) (forget fs)
-    Right ([FromUnnest (map (\(_, p) => EVar p) fs) rowsAlias (FnCols cols)], NoWhere)
+  Found (RowsArray p fs) => do
+    cols <- traverse (\f => colIdent ref f.attributeName) (forget fs)
+    Right ([FromUnnest (EVar p ::: []) rowsAlias (FnCols cols)], NoWhere)
   Found (StagingTableRows t _) =>
     Right ( [FromTable (Named t) rowsAlias]
           , whereHolds (EBinOp OpEq (ECol rowsAlias (spell (Fixed XactColumn)))
