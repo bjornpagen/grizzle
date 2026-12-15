@@ -1,5 +1,5 @@
 // The external consumer's run of the generated module (scripts/boundary.ts copies it beside the packed install): every
-// codec the real emitters printed for compiler/lower/test/golden/boundary, called through the module's exports alone,
+// codec the real emitters printed for compiler/test/lower/golden/boundary, called through the module's exports alone,
 // under the hardened Node flags. It imports nothing of grizzle's itself: scripts/boundary.ts runs it once with the
 // packed packages installed and once with every @bjornpagen package removed, where the module must still hold.
 import assert from "node:assert/strict"

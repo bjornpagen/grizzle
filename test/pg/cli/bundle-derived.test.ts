@@ -426,7 +426,7 @@ export const aDerivedPublicationIsReadThroughItsBarrierView = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
+				file: "compiler/src/Grizzle/Plan/Project.idr",
 				original: "DerivedImport items _ => NoGatherItem view :: map (rerootItem v.name) items",
 				replacement: "DerivedImport items _ => NoGatherItem view :: items",
 				why: "The publisher's advice is not re-rooted: its targets name relations of the reader's statement, not the barrier view's subplan."

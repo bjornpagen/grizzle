@@ -3,7 +3,7 @@
  * and migrated by the command line with the engine the Idris gate built (over its compile input, already described),
  * and its write program called as its principal's read role, as the runtime calls it:
  *
- * - "own clock": the e2e fixture (compiler/core/test/desc-corpus/e2e-v1-0.desc) with Tag stamped, `when` an int8
+ * - "own clock": the e2e fixture (compiler/test/core/desc-corpus/e2e-v1-0.desc) with Tag stamped, `when` an int8
  *   stamp after its key (item, tag), on Tag's own clock:
  *   - one call stamping (i1, a) twice and (i2, a) once writes two rows, each stamped with its call's transaction time
  *     in microseconds since the epoch;
@@ -267,7 +267,7 @@ const ownClock = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const corpus = yield* fs.readFileString(
-			`${checkoutRoot}/compiler/core/test/desc-corpus/e2e-v1-0.desc`
+			`${checkoutRoot}/compiler/test/core/desc-corpus/e2e-v1-0.desc`
 		)
 		const { dir, descs } = yield* projectOf(checkoutRoot, [["Web", ownClockInput(corpus)]])
 		yield* installed(checkoutRoot, dir, descs, member, database)

@@ -1,5 +1,5 @@
 /**
- * A claims sum's role decodes the tagged union of its arms (compiler/lower/test/fixtures/claims-arms.desc: Session is
+ * A claims sum's role decodes the tagged union of its arms (compiler/test/lower/fixtures/claims-arms.desc: Session is
  * Verified { sub, email } or Unverified { sub }), decided once by its generated decoder: a claim one arm alone carries
  * is read only once the arm is narrowed, and no member of the claims is maybe. The bug it holds: a sum role's claims
  * typed as one flat record, `email` required, false for every Unverified caller.

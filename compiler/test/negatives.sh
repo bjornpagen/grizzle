@@ -1,5 +1,5 @@
-#!/bin/bash
-# The compiler's compile-fail tests, held before anything builds. A compile-fail test is an Idris `failing "<error>"`
+#!/usr/bin/env bash
+# The workspace gate checks compile-fail tests across Idris and TypeScript. An Idris test is a `failing "<error>"`
 # block in a test source: the block must fail to elaborate with an error whose text holds <error>, so the package
 # builds only while the program it states is refused (Idris checks both). This holds what Idris cannot:
 #
@@ -13,9 +13,8 @@
 #      removed, which must elaborate (so a block failing on a stuck reduction, a wrong fixture or an arity slip has a
 #      control that fails beside it). And it names the mismatch the bug raises, never the bare "Mismatch between"
 #      that any type error holds.
-#   4. Every source holding a `failing` block is built by the gate: a module (or the main) a test manifest of its own
-#      directory lists (compiler/<package>/test/*.ipkg, each built by build.sh), or one counterparts.sh's `checked`
-#      list names (compiler/test/edsl/src). A block in a file nothing builds holds nothing.
+#   4. Each source holding a `failing` block belongs to a target in tests.list or the EDSL modules
+#      checked by counterparts.sh. A module name is local to its phase.
 #
 # bugs.list: one class per line, `<class> <typed|designed|gone> <name>`; # starts a comment. `typed`: the buggy program
 # is written out and refused (rule 2 holds it); `designed`: its construction is decided, not yet landed; `gone`: the
@@ -30,10 +29,15 @@ fail() {
 	failed=1
 }
 
-# The modules a manifest lists (build.sh's reader).
-modules_of() {
-	awk '{sub(/--.*/,"")} /^[ \t]*modules[ \t]*=/{l=1; sub(/^[ \t]*modules[ \t]*=/,"")} l && /^[ \t]*[a-z]+[ \t]*=/ && !/^[ \t]*modules/{l=0} l{gsub(/[ \t,]/," "); for(i=1;i<=NF;i++) print $i}' "$1"
-}
+declare -A built
+while read -r phase _ _ modules; do
+	for module in $modules; do
+		built["test/$phase/src/${module//./\/}.idr"]=1
+	done
+done < <(sed 's/#.*//' "$compiler/test/tests.list")
+for module in $(sed -n 's/^checked=(\(.*\))$/\1/p' "$compiler/test/edsl/counterparts.sh"); do
+	built["test/edsl/src/${module//./\/}.idr"]=1
+done
 
 declare -A classes
 while read -r class status _; do
@@ -50,27 +54,7 @@ while IFS= read -r -d '' file; do
 	grep -qE '^[[:space:]]*failing([[:space:]]|$)' "$file" || grep -qE '^[[:space:]]*--[[:space:]]*bug[[:space:]]' "$file" || continue
 	rel=${file#"$compiler"/}
 	# Rule 4: built by the gate.
-	case "$rel" in
-		test/edsl/src/*)
-			module=${rel#test/edsl/src/}
-			module=${module%.idr}
-			module=${module//\//.}
-			checked=" $(sed -n 's/^checked=(\(.*\))$/\1/p' "$compiler/test/edsl/counterparts.sh") "
-			[[ "$checked" == *" $module "* ]] || fail "$rel holds compile-fail tests, and counterparts.sh's checked list does not name $module"
-			;;
-		*/test/src/*)
-			dir=${file%%/src/*}
-			module=${file#"$dir"/src/}
-			module=${module%.idr}
-			module=${module//\//.}
-			built=""
-			for ipkg in "$dir"/*.ipkg; do
-				built+=" $(modules_of "$ipkg" | tr '\n' ' ') $(sed -n 's/^[[:space:]]*main[[:space:]]*=[[:space:]]*//p' "$ipkg") "
-			done
-			[[ "$built" == *" $module "* ]] || fail "$rel holds compile-fail tests, and no manifest of ${dir#"$compiler"/} lists $module"
-			;;
-		*) fail "$rel holds compile-fail tests outside a test source directory" ;;
-	esac
+	[[ ${built[$rel]:-} ]] || fail "$rel holds compile-fail tests outside the gate's targets"
 	# Rules 1 to 3, line by line.
 	while IFS=$'\t' read -r kind line text control; do
 		case "$kind" in
@@ -143,7 +127,7 @@ while IFS= read -r -d '' file; do
 		grep -qE "^(export[[:space:]]+)?(const|let|function|class|type|interface)[[:space:]]+$control\b" "$file" \
 			|| fail "$rel:$line: the control $control of $class is no outermost declaration of this file"
 	done < <(grep -nE '//[[:space:]]*@ts-expect-error' "$file")
-done < <(grep -rlZ --include='*.ts' --include='*.tsx' --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git \
+done < <(grep -rl --null --include='*.ts' --include='*.tsx' --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git \
 	--exclude-dir=.jj --exclude-dir=build --exclude-dir=dist '@ts-expect-error' "$root" || true)
 
 for class in "${!classes[@]}"; do

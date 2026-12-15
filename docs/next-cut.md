@@ -46,7 +46,7 @@ compiler, what imports it, or what only tests or measures it. A file is the comp
 
 | Directory | Owner | What it is |
 |---|---|---|
-| `compiler/` | IDRIS-NEON-FILES | The Idris compiler, one directory per Idris package (`compiler/README.md`: `core`, `edsl`, `analyze`, `plan`, `emit`, `den`, `compile`); `compiler/compile/grizzle-compile.ipkg`, the executable, reads a `Desc` and writes the generated modules and SQL. |
+| `compiler/` | IDRIS-NEON-FILES | The Idris compiler in `compiler/grizzle.ipkg` (see `compiler/README.md`). Its executable reads a `Desc` and writes the generated modules and SQL. |
 | `packages/schema` | NEXT-API | `@bjornpagen/grizzle-schema`: the TypeScript API, plain constructors whose values a schema module exports; running it writes the `Desc`. |
 | `packages/run` | NEXT-RUN | `@bjornpagen/grizzle-run`: the runtime over `pg`, imported by generated modules and apps; a write is one call of its installed function. |
 | `packages/edge` | NEXT-EDGE | `@bjornpagen/grizzle-edge`: the Effect HTTP server on Cloudflare Workers, Clerk claims. |

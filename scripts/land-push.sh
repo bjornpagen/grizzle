@@ -52,8 +52,8 @@ branch=next
 #   after recovery), whose first line is `Status: exhausted`, which states the exact question its calls asked
 #   (`Question: <text>`) and those calls (`Calls: <text>`), and which names the tests that cover that question, one
 #   `Covered-by: <path>` line each, at least one. Every path is a *.test.ts file in the commit's tree, or an Idris test
-#   package in it (compiler/<dir>/test/<name>.ipkg) that the commit's compiler/test/tests.list registers `run` or
-#   `proved`, so the Idris gate below runs or proves it on these bits: a `built` tool, an unlisted manifest, a missing
+#   module in it (compiler/test/<phase>/src/<module>.idr) that compiler/test/tests.list registers `run` or
+#   `proved`, so the Idris gate below runs or proves it on these bits: a `built` tool, an unlisted module, a missing
 #   path or any other file is no cover. Exhaustion is no approval: the record only names what the landing gate itself
 #   then holds, and an answered review's unaddressed findings are never waived by one.
 # A commit that touches no packages/*/src path and nothing under compiler/ (docs, tests, formatting) needs no trailer.
@@ -89,8 +89,16 @@ reviewed() {
 			git cat-file -e "$c:$t" 2> /dev/null || return 1
 			case "$t" in
 			*.test.ts) ;;
-			compiler/*/test/*.ipkg)
-				git show "$c:compiler/test/tests.list" | awk -v p="${t#compiler/}" '$1 == p && ($2 == "run" || $2 == "proved") { f = 1 } END { exit !f }' || return 1
+			compiler/test/*/src/*.idr)
+				git show "$c:compiler/test/tests.list" | awk -v path="$t" '
+					{ sub(/#.*/, "") }
+					$2 == "run" || $2 == "proved" {
+						for (i = 4; i <= NF; i++) {
+							gsub(/\./, "/", $i)
+							if ("compiler/test/" $1 "/src/" $i ".idr" == path) found = 1
+						}
+					}
+					END { exit !found }' || return 1
 				;;
 			*) return 1 ;;
 			esac
@@ -309,7 +317,7 @@ checked() {
 	done
 	owned
 	# Every package's typecheck, every package's lint, the dead-code scan, the format check, the workspace gate (every
-	# tsconfig's plugin block, the Effect-free packages, the tree's file names) and the Idris gate (every compiler package
+	# tsconfig's plugin block, the Effect-free packages, the tree's file names) and the Idris gate (the compiler
 	# built --total and its tests run, its structural rules held) hold the tree that lands,
 	# so no lane lands a lint red by running one package's lint alone (2026-12-11: ca8d8066 landed an engine no-shadow red
 	# that root oxlint does not see), nor a type error past a provisional check (2026-12-11: f5278a42 landed three unused

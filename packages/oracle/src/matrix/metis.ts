@@ -16,7 +16,7 @@ export const metisRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
-				"landed next 62c649e082 with a PG 19 observation (compiler/ddl/test/tuple/tuple.sh); a test/ property is pending"
+				"landed next 62c649e082 with a PG 19 observation (compiler/test/ddl/tuple/tuple.sh); a test/ property is pending"
 		}
 	},
 	{
@@ -29,7 +29,7 @@ export const metisRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
-				"landed next 62c649e082 with a PG 19 observation (compiler/ddl/test/tuple/tuple.sh); a test/ property is pending"
+				"landed next 62c649e082 with a PG 19 observation (compiler/test/ddl/tuple/tuple.sh); a test/ property is pending"
 		}
 	},
 	{
@@ -42,7 +42,7 @@ export const metisRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
-				"landed next 62c649e082 with a PG 19 observation (compiler/ddl/test/tuple/tuple.sh); a test/ property is pending"
+				"landed next 62c649e082 with a PG 19 observation (compiler/test/ddl/tuple/tuple.sh); a test/ property is pending"
 		}
 	},
 	{
@@ -55,7 +55,7 @@ export const metisRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
-				"landed next 62c649e082 with a PG 19 observation (compiler/ddl/test/tuple/tuple.sh); a test/ property is pending"
+				"landed next 62c649e082 with a PG 19 observation (compiler/test/ddl/tuple/tuple.sh); a test/ property is pending"
 		}
 	},
 	{

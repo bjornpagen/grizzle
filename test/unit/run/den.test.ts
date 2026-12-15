@@ -4,7 +4,7 @@
  * handler's ending says (done, failed, a requeue later or transient; a defect or a run past its lease spent); a commit
  * of unknown outcome reported, never run again.
  *
- * Oracle: den's attempt contract (compiler/den Den.Lower.Programs), over an in-memory flow that records each call.
+ * Oracle: den's attempt contract (Den.Lower.Programs), over an in-memory flow that records each call.
  */
 
 import { element, finite } from "@bjornpagen/testing/gen"

@@ -238,7 +238,7 @@
 							"scripts/codemod/physical-names.ts",
 							"scripts/codemod/outputs.ts",
 							"test/unit/codemod/outputs.test.ts",
-							"compiler/lower/test/detail-keys.ts"
+							"compiler/test/lower/detail-keys.ts"
 						],
 						"options": {
 							"diagnosticSeverity": {
@@ -269,8 +269,8 @@
 		"scripts/codemod",
 		"scripts/pack.ts",
 		"scripts/boundary.ts",
-		"compiler/lower/test/golden",
-		"compiler/lower/test/detail-keys.ts",
+		"compiler/test/lower/golden",
+		"compiler/test/lower/detail-keys.ts",
 		"oxlint.config.ts",
 		"oxlint.ast.config.ts",
 		"pg.config.ts",

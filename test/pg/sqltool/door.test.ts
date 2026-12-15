@@ -15,7 +15,7 @@
  *   key table and the learners' identities are refused (42501); and a second reviewer login, `peer`, reads exactly
  *   the same pseudonyms, one a learner, none a learner's identity.
  *
- * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile).
+ * It runs the engine the Idris gate built in the checkout (compiler/build/exec/grizzle-compile).
  *
  * Oracle: PostgreSQL's privilege checks and commit visibility against the generated grants, and the seeded rows.
  */

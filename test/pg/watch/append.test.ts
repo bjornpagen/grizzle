@@ -29,7 +29,7 @@ const watchTest = new URL(
 	"../../../compiler/test/build/tools/grizzle-watch-test",
 	import.meta.url
 ).pathname
-const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname
+const watchTestDirectory = new URL("../../../compiler/test/ir", import.meta.url).pathname
 
 /** The printed statements, by name. */
 const printedStatements = Effect.scoped(

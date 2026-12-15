@@ -1,6 +1,6 @@
 /**
  * What roles.test.ts reads: a call of a generated program (a read, a page or a write) passing a principal of its own
- * role or of another, as a TypeScript source over the checkout's generated modules (compiler/lower/test/golden), and
+ * role or of another, as a TypeScript source over the checkout's generated modules (compiler/test/lower/golden), and
  * how a strict tsc run over it answers.
  */
 import { element, type Gen } from "@bjornpagen/testing/gen"
@@ -44,8 +44,8 @@ export const callLine = 5
 
 /** A call's source: two imports, two principals (the program's role's and another's), then the call on callLine. */
 const sourceOf = (checkout: string, c: Call): string => {
-	const media = `${checkout}/compiler/lower/test/golden/qti-media/timeback.schema.g.ts`
-	const boundary = `${checkout}/compiler/lower/test/golden/boundary/boundary.schema.g.ts`
+	const media = `${checkout}/compiler/test/lower/golden/qti-media/timeback.schema.g.ts`
+	const boundary = `${checkout}/compiler/test/lower/golden/boundary/boundary.schema.g.ts`
 	const head = (module: string, names: string) =>
 		`import * as G from "@bjornpagen/grizzle/run"\nimport ${names} from "${module}"\n`
 	const reader = "G.principal(T.timeback_reader_app.roles.timeback_reader_app_reader, {})"

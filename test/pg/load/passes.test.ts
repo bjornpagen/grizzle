@@ -67,7 +67,7 @@ export const aLoadsPassesAreItsDependenceChainPlusOne = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "compiler/lower/test/golden/load/load.ddl.sql",
+				file: "compiler/test/lower/golden/load/load.ddl.sql",
 				original:
 					'\\n\\tDELETE FROM "__grizzle__Load".st__kqfmfhtb2oecvplugecoxpj3rhzur3srdqzofstnnpkkhjduugpa AS l__0 WHERE l__0.__xact',
 				replacement:

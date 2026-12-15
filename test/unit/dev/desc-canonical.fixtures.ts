@@ -36,7 +36,7 @@ export const descFixturesItems: ReadonlyArray<string> = await Effect.map(
 /** The fixtures a test reads as refused inputs: each must not decode, for the reason its test states. */
 export const refusedFixtures: ReadonlyMap<string, string> = new Map([
 	[
-		"compiler/ir/test/stamp/checked-heads-no-clock.desc",
+		"compiler/test/ir/stamp/checked-heads-no-clock.desc",
 		"StampRun: a v5 insert-only relation that states no clock does not decode (has no member clock)"
 	]
 ])
@@ -65,7 +65,7 @@ export const embeddingItems: ReadonlyArray<string> = await Effect.flatMap(
 
 /** The format version the compiler reads (Grizzle.Desc.Ast's formatVersion). */
 export const formatVersion: number = await Effect.gen(function* () {
-	const ast = yield* fileText(`${repoRoot}compiler/core/src/Grizzle/Desc/Ast.idr`)
+	const ast = yield* fileText(`${repoRoot}compiler/src/Grizzle/Desc/Ast.idr`)
 	return yield* Option.match(formatVersionOf(ast), {
 		onNone: () => Effect.die("Grizzle.Desc.Ast states no formatVersion"),
 		onSome: Effect.succeed

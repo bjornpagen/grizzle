@@ -26,7 +26,7 @@ const main = Effect.gen(function* () {
 	const args = yield* Effect.sync((): ReadonlyArray<string> => process.argv.slice(2))
 	const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..")
 	const ast = yield* fs
-		.readFileString(path.join(root, "compiler/core/src/Grizzle/Desc/Ast.idr"))
+		.readFileString(path.join(root, "compiler/src/Grizzle/Desc/Ast.idr"))
 		.pipe(Effect.mapError(failureFrom("Grizzle.Desc.Ast could not be read")))
 	const current = yield* Option.match(formatVersionOf(ast), {
 		onNone: () => DevtoolFailure.make({ detail: "Grizzle.Desc.Ast states no formatVersion" }),

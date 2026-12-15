@@ -6,8 +6,8 @@ import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { regex } from "arkregex"
 /**
- * The crossing of QTI's v1 installation into Next (AGENTS.md, "Format crossings carry the data"; compiler/ddl
- * Migrate.Crossing, `grizzle migrate cross`), on a fresh PostgreSQL 19 database of its own, one case per declared
+ * The crossing of QTI's v1 installation into Next (AGENTS.md, "Format crossings carry the data";
+ * Grizzle.Migrate.Crossing, `grizzle migrate cross`), on a fresh PostgreSQL 19 database of its own, one case per declared
  * source: T1 (grizzle 2248ec04, QTI's folders 1_init and 2_f, where production stands) and C4 (grizzle 644629db, the
  * renamed layout 3_crossing + 4_v1, where QTI-service moves production before Next).
  *
@@ -502,7 +502,7 @@ const nextDriver = (checkoutRoot: string): string =>
 			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
 			`import { Effect } from "effect"`,
 			`import { runCli } from "${checkoutRoot}/packages/cli/src/main.ts"`,
-			`const executable = "${checkoutRoot}/compiler/compile/build/exec/grizzle-compile"`,
+			`const executable = "${checkoutRoot}/compiler/build/exec/grizzle-compile"`,
 			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] })).pipe(Effect.provide(NodeServices.layer)))`
 		],
 		"\n"

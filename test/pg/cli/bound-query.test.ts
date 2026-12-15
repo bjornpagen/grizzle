@@ -6,7 +6,7 @@
  * each clause's read answers exactly the keys whose owner at their owner change meets it, as ownerMeets read alone and
  * joined by hand to LiveEntry answers them.
  *
- * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile), a build output no
+ * It runs the engine the Idris gate built in the checkout (compiler/build/exec/grizzle-compile), a build output no
  * checkout copy a mutant runs in holds, so it states no kill: that copy has no engine to draft with.
  *
  * Oracle: the specification, a reader's rule unfolded through the bound query's rule (π(R ⋈ π(S)) = π(R ⋈ S)): the

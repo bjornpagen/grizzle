@@ -1,10 +1,10 @@
 /**
  * packages/run's SQLSTATE vocabulary holds every code grizzle's SQL raises, by the compiler's own roster
- * (compiler/ir/test/golden/sqlstates.tsv, which the Idris gate prints from Sql.Ast's SqlState): each row's code is
+ * (compiler/test/ir/golden/sqlstates.tsv, which the Idris gate prints from Sql.Ast's SqlState): each row's code is
  * SqlStateCode's under the condition's name (unique_violation is UniqueViolation), and the codes a generated program's
  * refusal names are exactly the roster's refusal rows.
  *
- * Oracle: the compiler's roster, compiler/ir/test/golden/sqlstates.tsv.
+ * Oracle: the compiler's roster, compiler/test/ir/golden/sqlstates.tsv.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -25,7 +25,7 @@ interface RosterRow {
 
 /** The roster's rows, its header dropped. */
 const roster: Effect.Effect<ReadonlyArray<RosterRow>> = Effect.map(
-	fileText(joinPath(repoRoot, "compiler/ir/test/golden/sqlstates.tsv")),
+	fileText(joinPath(repoRoot, "compiler/test/ir/golden/sqlstates.tsv")),
 	(text) =>
 		Arr.map(Arr.drop(Arr.filter(Str.split(text, "\n"), Str.isNonEmpty), 1), (line) => {
 			const [code, condition = "", refusal = ""] = Str.split(line, "\t")
@@ -44,7 +44,7 @@ const rosters = ["the compiler's roster"] as const
 export const everyCodeGrizzlesSqlRaisesIsTheRuntimesUnderItsConditionsName = property.exhaust(
 	finite((source) => source.draw(element(rosters))),
 	{
-		box: "every row of compiler/ir/test/golden/sqlstates.tsv",
+		box: "every row of compiler/test/ir/golden/sqlstates.tsv",
 		needs: {},
 		situations: rosters satisfies ReadonlyArray<Reached<(typeof rosters)[number]>>,
 		check: (_, c: Case<(typeof rosters)[number]>) => (r) =>
@@ -68,7 +68,7 @@ export const everyCodeGrizzlesSqlRaisesIsTheRuntimesUnderItsConditionsName = pro
 					"a refusal names exactly the roster's refusal codes"
 				)
 			}),
-		oracle: { kind: "specification", name: "compiler/ir/test/golden/sqlstates.tsv" },
+		oracle: { kind: "specification", name: "compiler/test/ir/golden/sqlstates.tsv" },
 		kept: [],
 		kills: [
 			{
