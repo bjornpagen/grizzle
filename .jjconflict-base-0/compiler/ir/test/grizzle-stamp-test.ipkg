@@ -1,0 +1,11 @@
+package grizzle-stamp-test
+
+-- Clock stamps (Check.Schema.Stamp), run: `idris2 --build grizzle-stamp-test.ipkg && build/exec/grizzle-stamp-test`
+-- (in compiler/ir/test); exits 1 on any failure. Its negative controls are Idris `failing` blocks: each must fail to
+-- elaborate, so the package builds only while every one is refused.
+depends = grizzle-core, grizzle-ir
+opts = "--total"
+sourcedir = "src"
+main = StampRun
+executable = grizzle-stamp-test
+modules = StampRun

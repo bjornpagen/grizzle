@@ -94,6 +94,7 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted",
 	"pg19-qti: nextVersion adds one version above the greatest, read through a bound ordered take",
 	"pg19-qti: locking probes over a mutable parent: a review and its product's delete serialize on the product's row in either order",
+	"pg19-qti: the row lock's grant is UPDATE (sku) alone on each locked parent; no write function sets sku, the login cannot become the writer, and neither it nor its read role may UPDATE Product or Stock (42501)",
 	"pg19-qti: a close and a racing page serialize on the pull's row in either order, the later refused 23514 doneHeld",
 	"pg19-qti: a cycle of inclusions between insert-only relations is judged at commit",
 	"pg19-qti: closePull's probe of TestTally through its aggregate arm admits its count and refuses another, seeking Pull and PullTest by their keys, k PullTest searches for k closings whatever the table holds",
