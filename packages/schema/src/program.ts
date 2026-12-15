@@ -35,7 +35,8 @@ import {
 	type RuleBody,
 	type Rules,
 	rulesOf,
-	runRule
+	runRule,
+	servedGiven
 } from "#schema/query.ts"
 import {
 	type Joins,
@@ -83,6 +84,7 @@ import {
 	addedOrigin,
 	foreignOrigins,
 	foreignFields,
+	givenKind,
 	givenTerm,
 	isTerm,
 	type Row,
@@ -328,9 +330,19 @@ const overOf = <
 	at: SourceSpan,
 	site: string
 ): OverOf<OverParams<Ss, Own>, Own, ServedRows<Ts>> => {
+	const given = servedGiven<Ts>(served, at, site)
+	// the reader's own parameters as its JavaScript caller gave them: a record, or none, refused GZ0102 at the read
+	const ownGiven: unknown = own
+	const owned: ParamSpecs = typeof ownGiven === "object" && ownGiven !== null ? own : {}
+	const unowned = refusedWhen(
+		owned !== ownGiven,
+		"GZ0102",
+		at,
+		`${site}'s own parameters are ${givenKind(ownGiven)}, no record: write .over([q], {}) or .over([q], { n: g.int8 })`
+	)
 	const declared = [
-		...served.map((q): readonly [string, ParamSpecs] => [`query ${q.name}`, q.params]),
-		["the reader", own] as const
+		...given.queries.map((q): readonly [string, ParamSpecs] => [`query ${q.name}`, q.params]),
+		["the reader", owned] as const
 	]
 	const names = declared.flatMap(([who, ps]) =>
 		Object.entries(ps).map(([n, spec]) => [n, who, specKey(spec)] as const)
@@ -350,7 +362,7 @@ const overOf = <
 			: []
 	})
 	const specs = recordAs<OverParams<Ss, Own>>(
-		Object.assign({}, ...served.map((q) => q.params), own)
+		Object.assign({}, ...given.queries.map((q) => q.params), owned)
 	)
 	const made = paramsOf(specs, span)
 	// every declaration's refusals, the coalesced ones' too (the merged record keeps one spec of each name)
@@ -358,25 +370,13 @@ const overOf = <
 		Object.entries(ps).flatMap(([n, spec]) => (Reflect.get(specs, n) === spec ? [] : spec.refusals))
 	)
 	const terms: Readonly<Record<string, unknown>> = made.scope.terms
-	const unbound = served.flatMap((q) =>
-		refusedWhen(
-			!binders.has(q.decl),
-			"GZ0102",
-			at,
-			`${site} reads ${q.name} over, which is no query`
-		)
-	)
-	const rows = recordAs<ServedRows<Ts>>(
-		served.flatMap((q) => {
-			const bind = binders.get(q.decl)
-			return bind === undefined
-				? []
-				: [bind(Object.fromEntries(Object.keys(q.params).map((n) => [n, terms[n]])), at)]
-		})
-	)
+	const rows = given.rows(terms)
 	return {
 		specs,
-		params: { ...made, refusals: [...made.refusals, ...coalesced, ...twice, ...unbound] },
+		params: {
+			...made,
+			refusals: [...made.refusals, ...coalesced, ...twice, ...given.refusals, ...unowned]
+		},
 		own: recordAs<ParamsOf<Own>>(made.scope.terms),
 		rows
 	}

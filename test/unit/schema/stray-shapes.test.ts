@@ -38,7 +38,17 @@ const cases = [
 	"an order given an attribute",
 	"a nested relation given no cardinality",
 	"a grant of undefined",
-	"a grant to a principal's name"
+	"a grant to a principal's name",
+	"a relation parameter of no heading",
+	"a relation's attribute given undefined",
+	"a read over a relation",
+	"a rule not ended by its projection",
+	"a recursive rule of no inductive arms",
+	"an import of no definition",
+	"a publication of undefined",
+	"an order of an attribute its heading lacks",
+	"a search ranked by an attribute its heading lacks",
+	"a nested relation returning its read"
 ] as const
 type Case = (typeof cases)[number]
 
@@ -87,6 +97,37 @@ const says: Readonly<Record<Case, readonly [string, string]>> = {
 	"a grant to a principal's name": [
 		"GZ0102",
 		"g.grant takes a non-empty list of principals, and was given a string"
+	],
+	"a relation parameter of no heading": ["GZ0102", "a relation parameter is undefined, no heading"],
+	"a relation's attribute given undefined": [
+		"GZ0102",
+		"attribute b of relation U is undefined, no type"
+	],
+	"a read over a relation": ["GZ0102", "query p reads an object over, which is no query"],
+	"a rule not ended by its projection": [
+		"GZ0102",
+		"a rule's body returns an object, no projection"
+	],
+	"a recursive rule of no inductive arms": [
+		"GZ0102",
+		"a rule's body returns undefined, no projection"
+	],
+	"an import of no definition": ["GZ0102", "import Zone's definition is undefined, no definition"],
+	"a publication of undefined": [
+		"GZ0102",
+		"publication pp takes a relation, and was given undefined"
+	],
+	"an order of an attribute its heading lacks": [
+		"GZ0102",
+		"g.asc or g.desc of no attribute of the heading"
+	],
+	"a search ranked by an attribute its heading lacks": [
+		"GZ0102",
+		"a nearest search ranks by undefined, no attribute"
+	],
+	"a nested relation returning its read": [
+		"GZ0102",
+		"the nested relation kids returns an object, no read"
 	]
 }
 
@@ -290,25 +331,133 @@ const grantExports = (c: Case): Readonly<Record<string, unknown>> => {
 	return { Qti, Web, visitor, granted }
 }
 
+/**
+ * Each shape a schema module once failed to run on (GZ0904 "a schema module failed to run: TypeError ..."), refused
+ * GZ0102 at its call instead: a heading of none, an attribute of none, a read over what is no query, a rule body
+ * returning no projection, a recursive rule missing its inductive arms, an import of no definition, a publication of
+ * no relation, an order or a search naming an attribute its heading lacks, a nested relation returning its read.
+ */
+const moduleExports = (c: Case): Readonly<Record<string, unknown>> => {
+	const rule = (r: Parameters<Parameters<ReturnType<typeof g.query<"T">>["rule"]>[0]>[0]) => {
+		const { t } = r.vars({ t: T })
+		return r.atom(T, { a: t.a, b: t.b }).project({ a: t.a, b: t.b })
+	}
+	const q = () => g.query("q", Base).rule(rule)
+	switch (c) {
+		case "a relation parameter of no heading":
+			return {
+				Base,
+				p: g
+					.query("p", Base)
+					.params({ rows: untyped((h: never) => g.relationParam(h), undefined) })
+					.rule(rule)
+			}
+		case "a relation's attribute given undefined": {
+			const U = untypedRelation(g.relation)("U", { a: g.int8, b: undefined }, (u) => [
+				Reflect.get(u, "a")
+			])
+			return { Probe: g.schema("Probe", [T, U], []) }
+		}
+		case "a read over a relation":
+			return {
+				Base,
+				p: untyped((served: never) => g.query("p", Base).over(served, {}).rule(rule), [T])
+			}
+		case "a rule not ended by its projection":
+			return {
+				Base,
+				p: g.query("p", Base).rule((r) => {
+					const { t } = r.vars({ t: T })
+					return untyped((x: never) => x, r.atom(T, { a: t.a, b: t.b }))
+				})
+			}
+		case "a recursive rule of no inductive arms":
+			return {
+				Base,
+				p: untyped((arms: never) => g.query("p", Base).recursiveRule(arms), {
+					base: [rule],
+					rec: [rule]
+				})
+			}
+		case "an import of no definition": {
+			const Item = g.relation("Item", { id: g.int4 }, (i) => [i.id])
+			const items = g.publish("items", Item, (i) => [i.id])
+			const Qti = g.schema("Qti", [Item], [items])
+			const Zone = untypedImport(g.import)(
+				"Zone",
+				{ publication: items },
+				(p: object): ReadonlyArray<unknown> => [Reflect.get(p, "id")],
+				(z: object): ReadonlyArray<unknown> => [Reflect.get(z, "id")]
+			)
+			const Web = g.schema("Web", [Zone], [])
+			const visitor = g.principal("visitor", Web, [], [], [], [], [], [], [], [])
+			return { Qti, Web, visitor, itemsGrant: g.grant(items, [visitor]) }
+		}
+		case "a publication of undefined": {
+			const pp = untyped(
+				(relation: never) =>
+					g.publish(
+						"pp",
+						relation,
+						untyped(
+							(f: never) => f,
+							() => []
+						)
+					),
+				undefined
+			)
+			return { Probe: g.schema("Probe", [T], [pp]) }
+		}
+		case "an order of an attribute its heading lacks":
+			return {
+				Base,
+				q: q().orderBy((h) => [g.asc(untyped((x: never) => x, Reflect.get(h, "typo")))])
+			}
+		case "a search ranked by an attribute its heading lacks":
+			return { Base, q: q().nearest((h) => untyped((x: never) => x, Reflect.get(h, "typo")), 5) }
+		default:
+			return {
+				Base,
+				q: q().nest({ kids: (child) => untyped((x: never) => x, child) }, g.many)
+			}
+	}
+}
+
+const moduleCases: ReadonlyArray<Case> = [
+	"a relation parameter of no heading",
+	"a relation's attribute given undefined",
+	"a read over a relation",
+	"a rule not ended by its projection",
+	"a recursive rule of no inductive arms",
+	"an import of no definition",
+	"a publication of undefined",
+	"an order of an attribute its heading lacks",
+	"a search ranked by an attribute its heading lacks",
+	"a nested relation returning its read"
+]
+
 const exportsOf = (c: Case): Readonly<Record<string, unknown>> =>
-	c === "a grant of undefined" || c === "a grant to a principal's name"
-		? grantExports(c)
-		: c === "a parameter given a relation" ||
-			  c === "a take given no count" ||
-			  c === "a page given no form" ||
-			  c === "an order given an attribute" ||
-			  c === "a nested relation given no cardinality"
-			? stageExports(c)
-			: c === "an attribute given a type's constructor uncalled" ||
-				  c === "a relation parameter's attribute given a type's constructor uncalled"
-				? uncalledExports(c)
-				: c === "a bound query given a host literal"
-					? bindExports()
-					: c === "union arms of two headings"
-						? armsExports()
-						: c === "import of an omitted attribute" || c === "import keyed by an omitted attribute"
-							? importExports(c)
-							: paramExports(c)
+	moduleCases.includes(c)
+		? moduleExports(c)
+		: c === "a grant of undefined" || c === "a grant to a principal's name"
+			? grantExports(c)
+			: c === "a parameter given a relation" ||
+				  c === "a take given no count" ||
+				  c === "a page given no form" ||
+				  c === "an order given an attribute" ||
+				  c === "a nested relation given no cardinality"
+				? stageExports(c)
+				: c === "an attribute given a type's constructor uncalled" ||
+					  c === "a relation parameter's attribute given a type's constructor uncalled"
+					? uncalledExports(c)
+					: c === "a bound query given a host literal"
+						? bindExports()
+						: c === "union arms of two headings"
+							? armsExports()
+							: c === "import of an omitted attribute" ||
+								  c === "import keyed by an omitted attribute"
+								? importExports(c)
+								: paramExports(c)
 
 export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 	finite((source) => source.draw(element(cases))),
@@ -335,7 +484,7 @@ export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 			kind: "specification",
 			name: "program.ts relationGiven, query.ts rulesOf and schema.ts attributesNamed's JSDoc"
 		},
-		box: "tuplesOf and keysOf of undefined, a query, a cell and a request relation; two arms of differing headings; an import naming an omitted column in its attributes and in its key; a bound query given a bigint; a relation's and a relation parameter's attribute given g.transactionTime uncalled; a parameter given a relation, a take given no count, a page given no form, an order given an attribute, a nested relation given no cardinality",
+		box: "tuplesOf and keysOf of undefined, a query, a cell and a request relation; two arms of differing headings; an import naming an omitted column in its attributes and in its key; a bound query given a bigint; a relation's and a relation parameter's attribute given g.transactionTime uncalled; a parameter given a relation, a take given no count, a page given no form, an order given an attribute, a nested relation given no cardinality; a grant of undefined or to a principal's name; a heading of none, an attribute of none, a read over a relation, a rule body of no projection, a recursive rule of no inductive arms, an import of no definition, a publication of no relation, an order and a search of an attribute the heading lacks, a nested relation returning its read",
 		kept: [],
 		kills: [
 			{

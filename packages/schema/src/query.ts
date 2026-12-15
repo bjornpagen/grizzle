@@ -234,14 +234,52 @@ export type RuleBody<N extends string, P, Tags> = (
 	p: ParamsOf<P>
 ) => Projected<Tags>
 
-/** Runs a rule body in a fresh scope. */
+/** Whether a rule body's result is a projection this surface made (`r.atom(...).project({...})`). */
+const isProjected = (value: unknown): boolean => {
+	const rule: unknown =
+		typeof value === "object" && value !== null ? Reflect.get(value, "rule") : undefined
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		typeof Reflect.get(value, "tags") === "object" &&
+		typeof Reflect.get(value, "head") === "object" &&
+		typeof rule === "object" &&
+		rule !== null &&
+		Array.isArray(Reflect.get(value, "refusals"))
+	)
+}
+
+/**
+ * Runs a rule body in a fresh scope: the one place a JavaScript caller's body runs, so a body that is no function, or
+ * returns what is no projection (a rule its author did not end with `.project`, undefined), is refused GZ0102 at the
+ * rule, its stand-in a refused projection of no attribute, never read as one.
+ */
 export const runRule = <N extends string, P, Tags>(
 	scope: ReadScope<P>,
 	body: RuleBody<N, P, Tags>
 ): Projected<Tags> => {
 	const span = here()
 	const { rule, joins } = ruleOf<N>(ruleScope(span), span, scope.allowed)
-	return body({ ...rule, ...joins }, scope.terms)
+	const given: unknown = body
+	const made: unknown =
+		typeof given === "function" ? body({ ...rule, ...joins }, scope.terms) : given
+	return isProjected(made)
+		? recordAs<Projected<Tags>>(Object(made))
+		: {
+				tags: recordAs<Tags>({}),
+				head: {},
+				rule: { kind: "refused" },
+				refusals: [
+					{
+						code: "GZ0102",
+						span,
+						message:
+							typeof given === "function"
+								? `a rule's body returns ${givenKind(made)}, no projection: end it with .project({ ... })`
+								: `a rule's body is ${givenKind(given)}, no function: write (r, p) => r.atom(...).project({ ... })`
+					}
+				]
+			}
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -288,11 +326,22 @@ export const one: Cardinality = { cardinality: "one" }
 export interface OrderTerm {
 	readonly ordering: D.Ordering
 }
+/**
+ * The attribute a caller's value names: a field's, or none (the empty name, which givenOrderings refuses at the order)
+ * for what is no field (an attribute its heading lacks read as undefined, a term).
+ */
+const attributeGiven = (attribute: unknown): string => {
+	const named: unknown =
+		typeof attribute === "object" && attribute !== null
+			? Reflect.get(attribute, "attribute")
+			: undefined
+	return typeof named === "string" ? named : ""
+}
 export const asc = (attribute: Field<Ty, string>): OrderTerm => ({
-	ordering: { attribute: attribute.attribute, direction: "asc" }
+	ordering: { attribute: attributeGiven(attribute), direction: "asc" }
 })
 export const desc = (attribute: Field<Ty, string>): OrderTerm => ({
-	ordering: { attribute: attribute.attribute, direction: "desc" }
+	ordering: { attribute: attributeGiven(attribute), direction: "desc" }
 })
 
 /** A take's count: a literal number of tuples, or a natural parameter. */
@@ -385,8 +434,18 @@ const isOrdering = (term: unknown): term is OrderTerm => {
 		typeof ordering === "object" &&
 		ordering !== null &&
 		typeof Reflect.get(ordering, "attribute") === "string" &&
+		Reflect.get(ordering, "attribute") !== "" &&
 		["asc", "desc"].includes(String(Reflect.get(ordering, "direction")))
 	)
+}
+
+/** What a caller gave where an order term goes, as a refusal names it: g.asc or g.desc of no attribute, or itself. */
+const termKind = (term: unknown): string => {
+	const ordering: unknown =
+		typeof term === "object" && term !== null ? Reflect.get(term, "ordering") : undefined
+	return typeof ordering === "object" && ordering !== null
+		? "g.asc or g.desc of no attribute of the heading"
+		: givenKind(term)
 }
 
 /** An order's terms: at least one, each `g.asc(h.a)` or `g.desc(h.a)` of an attribute of the heading. */
@@ -403,7 +462,7 @@ const givenOrderings = (
 		? strayGiven(
 				[{ attribute: "", direction: "asc" }],
 				span,
-				`${what}'s terms are ${strays.length > 0 ? strays.map(givenKind).join(", ") : "none"}, no order: write [g.asc(h.a), g.desc(h.b)] of the heading's attributes`
+				`${what}'s terms are ${strays.length > 0 ? strays.map(termKind).join(", ") : "none"}, no order: write [g.asc(h.a), g.desc(h.b)] of the heading's attributes`
 			)
 		: { value: [first, ...rest], refusals: [] }
 }
@@ -485,6 +544,27 @@ export type Ordered<Tags extends object, X extends object> = RelExpr<Tags> &
 /** What a read's stages hold beside their expression: a query's declaration, built from the expression. */
 export type Finish<X extends object> = <Tags extends object>(e: RelExpr<Tags>) => X
 
+/** Whether a caller's value is a relational expression this surface made: its tags, its refusals and its lowering. */
+const isRelExpr = (v: unknown): v is RelExpr<object> => {
+	const body: unknown = typeof v === "object" && v !== null ? Reflect.get(v, "body") : undefined
+	return (
+		typeof v === "object" &&
+		v !== null &&
+		typeof Reflect.get(v, "tags") === "object" &&
+		Array.isArray(Reflect.get(v, "refusals")) &&
+		typeof body === "object" &&
+		body !== null &&
+		typeof Reflect.get(body, "kind") === "string"
+	)
+}
+
+/** What a caller gave where a read goes, refused GZ0102 at `span`: a refused expression of no attribute. */
+const strayExpr = (span: SourceSpan, message: string): RelExpr<object> => ({
+	tags: {},
+	refusals: [{ code: "GZ0102", span, message }],
+	body: { kind: "refused" }
+})
+
 const relExprOf = <Tags extends object>(
 	tags: Tags,
 	refusals: ReadonlyArray<Refusal>,
@@ -529,17 +609,40 @@ const nested = <N extends string, P, Tags extends object, X extends object>(
 		const span = here()
 		const owner = {}
 		const outer = outerOf(e.tags, owner)
-		const made = Object.entries(children).map(
-			([name, child]) =>
-				[
-					name,
-					child(readOf<N, P>({ terms: scope.terms, allowed: [...scope.allowed, owner] }), outer)
-				] as const
+		const given: unknown = children
+		const listed: ReadonlyArray<readonly [string, unknown]> =
+			typeof given === "object" && given !== null ? Object.entries(given) : []
+		const made = listed.map(([name, child]) => {
+			const c: unknown =
+				typeof child === "function"
+					? Reflect.apply(child, undefined, [
+							readOf<N, P>({ terms: scope.terms, allowed: [...scope.allowed, owner] }),
+							outer
+						])
+					: child
+			return [
+				name,
+				isRelExpr(c)
+					? c
+					: strayExpr(
+							span,
+							typeof child === "function"
+								? `the nested relation ${name} returns ${givenKind(c)}, no read: end it with .rule((r) => ...)`
+								: `the nested relation ${name} is ${givenKind(child)}, no function: write ${name}: (child) => child.rule((r) => ...)`
+						)
+			] as const
+		})
+		const unlisted = refusedWhen(
+			listed.length === 0,
+			"GZ0102",
+			span,
+			`a nest's children are ${givenKind(given)}, none: write .nest({ name: (child) => child.rule(...) }, g.many)`
 		)
 		const card = givenCardinality(cardinality, span)
 		const refusals = [
 			...e.refusals,
 			...card.refusals,
+			...unlisted,
 			...made.flatMap(([, c]) => c.refusals),
 			...made.flatMap(([name]) =>
 				refusedWhen(
@@ -580,12 +683,24 @@ const nested = <N extends string, P, Tags extends object, X extends object>(
 	},
 	nearest: (by, count) => {
 		const span = here()
-		const attribute = by(outerOf(e.tags, {})).attribute
+		const chosen: unknown = typeof by === "function" ? by(outerOf(e.tags, {})) : undefined
+		const attribute = attributeGiven(chosen)
 		const n = givenCount(count, span, "a nearest search")
+		const unranked = refusedWhen(
+			attribute === "",
+			"GZ0102",
+			span,
+			`a nearest search ranks by ${typeof by === "function" ? givenKind(chosen) : givenKind(by)}, no attribute: write (h) => h.distance of its heading`
+		)
 		return finished(
 			relExprOf(
 				e.tags,
-				[...e.refusals, ...n.refusals, ...notInHeading(e.tags, [attribute], span)],
+				[
+					...e.refusals,
+					...n.refusals,
+					...unranked,
+					...(attribute === "" ? [] : notInHeading(e.tags, [attribute], span))
+				],
 				thenLower(e.body, (l, input) =>
 					l.spanned({ kind: "nearest", input, by: attribute, count: n.value }, span)
 				)
@@ -719,6 +834,19 @@ export interface RecursiveArms<N extends string, P, Tags> {
 const attributeNames = (tags: object): string => JSON.stringify(Object.keys(tags).toSorted())
 
 /**
+ * A recursive rule's arms of `key` as a JavaScript caller gave them: each element as given (runRule refuses one that
+ * is no body), at least one, a missing list or element standing as a body that returns no projection.
+ */
+const armsGiven = <B>(arms: unknown, key: string): readonly [B, ...Array<B>] => {
+	const listed: unknown =
+		typeof arms === "object" && arms !== null ? Reflect.get(arms, key) : undefined
+	const items: ReadonlyArray<unknown> = Array.isArray(listed) ? listed : [listed]
+	const stray = recordAs<B>(() => undefined)
+	const [first, ...rest] = items.map((b) => (typeof b === "function" ? recordAs<B>(b) : stray))
+	return [first ?? stray, ...rest]
+}
+
+/**
  * A recursive rule (its least fixpoint), each stage holding what `finish` builds of its first base arm: `self` reads
  * the rule's own tuples in its inductive arms alone (a base arm reading it is refused, an origin foreign to it).
  */
@@ -728,7 +856,8 @@ export const recursiveOf = <N extends string, P, Tags extends object, X extends 
 	finish: (first: Projected<Tags>) => Finish<X>
 ): Nested<N, P, Tags, X> => {
 	const span = here()
-	const [firstBody, ...restBodies] = arms.base
+	const given: unknown = arms
+	const [firstBody, ...restBodies] = armsGiven<RuleBody<N, P, Tags>>(given, "base")
 	const first = runRule(scope, firstBody)
 	const columns = projectionHeading(first)
 	const owner = {}
@@ -742,7 +871,7 @@ export const recursiveOf = <N extends string, P, Tags extends object, X extends 
 	}
 	const inner: ReadScope<P> = { terms: scope.terms, allowed: [...scope.allowed, owner] }
 	const base: D.NonEmpty<Projected<Tags>> = [first, ...restBodies.map((b) => runRule(scope, b))]
-	const [inductiveBody, ...inductiveRest] = arms.inductive
+	const [inductiveBody, ...inductiveRest] = armsGiven<InductiveBody<N, P, Tags>>(given, "inductive")
 	const runInductive = (body: InductiveBody<N, P, Tags>): Projected<Tags> =>
 		runRule(inner, (r: Rule<N, never, never> & Joins<N>, p: ParamsOf<P>) => body(r, p, self))
 	const inductive: D.NonEmpty<Projected<Tags>> = [
@@ -811,6 +940,56 @@ export const binders: WeakMap<
 > = new WeakMap()
 
 /**
+ * What `.over` was given, decoded once (a query's, a transition's, a nested or a snapshot's read): the served queries
+ * this surface built (each registered by its declaration in `binders`), the refusals of each element that is none
+ * (GZ0102 at `at`, naming what was given, never read as a query), and each served query's rows bound at the reader's
+ * parameters of the same names, in the order given (an element that is no query stands as no rows).
+ */
+export interface ServedGiven<Ts extends ReadonlyArray<object>> {
+	readonly queries: ReadonlyArray<AnyServed>
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly rows: (terms: Readonly<Record<string, unknown>>) => ServedRows<Ts>
+}
+
+export const servedGiven = <Ts extends ReadonlyArray<object>>(
+	served: unknown,
+	at: SourceSpan,
+	site: string
+): ServedGiven<Ts> => {
+	const given = (Array.isArray(served) ? served : [served]).map((q: unknown) =>
+		typeof q === "object" &&
+		q !== null &&
+		binders.has(Reflect.get(q, "decl")) &&
+		typeof Reflect.get(q, "params") === "object"
+			? { kind: "query" as const, query: recordAs<AnyServed>(q) }
+			: { kind: "stray" as const, given: q }
+	)
+	return {
+		queries: given.flatMap((q) => (q.kind === "query" ? [q.query] : [])),
+		refusals: given.flatMap((q) =>
+			q.kind === "stray"
+				? [
+						{
+							code: "GZ0102",
+							span: at,
+							message: `${site} reads ${givenKind(q.given)} over, which is no query: write .over([q, ...]) of queries`
+						}
+					]
+				: []
+		),
+		rows: (terms) =>
+			recordAs<ServedRows<Ts>>(
+				given.map((q) => {
+					const bind = q.kind === "query" ? binders.get(q.query.decl) : undefined
+					return bind === undefined || q.kind !== "query"
+						? undefined
+						: bind(Object.fromEntries(Object.keys(q.query.params).map((n) => [n, terms[n]])), at)
+				})
+			)
+	}
+}
+
+/**
  * Each served query's rows at a read's own parameters, the parameters of the same names (a nested or a snapshot's
  * read, whose parameters its reader declares): a served query of a parameter the read lacks refused GZ0103 at `at`.
  */
@@ -819,32 +998,29 @@ const servedAt = <Ts extends ReadonlyArray<object>>(
 	terms: Readonly<Record<string, unknown>>,
 	at: SourceSpan,
 	site: string
-): { readonly rows: ServedRows<Ts>; readonly refusals: ReadonlyArray<Refusal> } => ({
-	rows: recordAs<ServedRows<Ts>>(
-		served.flatMap((q) => {
-			const bind = binders.get(q.decl)
-			return bind === undefined
-				? []
-				: [bind(Object.fromEntries(Object.keys(q.params).map((n) => [n, terms[n]])), at)]
-		})
-	),
-	refusals: served.flatMap((q) => [
-		...refusedWhen(
-			!binders.has(q.decl),
-			"GZ0102",
+): { readonly rows: ServedRows<Ts>; readonly refusals: ReadonlyArray<Refusal> } => {
+	const s = servedGiven<Ts>(served, at, site)
+	return {
+		rows: s.rows(terms),
+		refusals: [...s.refusals, ...s.queries.flatMap((q) => servedRefusals(q, terms, at, site))]
+	}
+}
+
+const servedRefusals = (
+	q: AnyServed,
+	terms: Readonly<Record<string, unknown>>,
+	at: SourceSpan,
+	site: string
+): ReadonlyArray<Refusal> => [
+	...Object.keys(q.params).flatMap((n) =>
+		refusedWhen(
+			!Object.hasOwn(terms, n),
+			"GZ0103",
 			at,
-			`${site} reads ${q.name} over, which is no query`
-		),
-		...Object.keys(q.params).flatMap((n) =>
-			refusedWhen(
-				!Object.hasOwn(terms, n),
-				"GZ0103",
-				at,
-				`${site} reads ${q.name} over, whose parameter ${n} the read does not declare`
-			)
+			`${site} reads ${q.name} over, whose parameter ${n} the read does not declare`
 		)
-	])
-})
+	)
+]
 
 /** A read's first rule over served queries: given the rule, its parameters and each served query's rows. */
 export interface ReadOver<N extends string, P, Ts extends ReadonlyArray<object>, X extends object> {

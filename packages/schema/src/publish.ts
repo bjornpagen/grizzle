@@ -96,13 +96,21 @@ export const publish = <
 	attributes: FieldsOf<H, K>
 ): Publication<N, Pick<H, K>> => {
 	const span = here()
-	const named = attributesNamed(
-		relation.row,
-		attributes(rowProbe(relation.row)),
-		span,
-		`publication ${name}`
-	)
-	const heading = pick<H, K>(relation.heading, named.attributes)
+	const strays = [
+		...givenRelation(relation, span, `publication ${name}`),
+		...givenFunction(attributes, span, `publication ${name}'s attributes`, "(r) => [r.a, ...]")
+	]
+	const named =
+		strays.length > 0
+			? { attributes: [], refusals: strays }
+			: attributesNamed(
+					relation.row,
+					attributes(rowProbe(relation.row)),
+					span,
+					`publication ${name}`
+				)
+	const heading =
+		strays.length > 0 ? recordAs<Pick<H, K>>({}) : pick<H, K>(relation.heading, named.attributes)
 	const listed = nonEmptyOf(named.attributes)
 	const self: Publication<N, Pick<H, K>> = {
 		member: true,
@@ -223,15 +231,59 @@ const digestText = regex("^[0-9a-f]{64}$")
 const isDigest = (text: string): boolean => digestText.test(text)
 
 /** A pinned digest that is not 64 lowercase hexadecimal digits, refused at the import's line; this build's binds none. */
-const pinRefusals = (name: string, pin: D.ImportPin, span: SourceSpan): ReadonlyArray<Refusal> =>
-	pin.kind === "pinnedDigest"
-		? refusedWhen(
-				!isDigest(pin.digest),
-				"GZ0102",
-				span,
-				`import ${name}'s pinned digest is 64 lowercase hexadecimal digits, not ${JSON.stringify(pin.digest)}`
-			)
-		: []
+const pinRefusals = (name: string, pin: unknown, span: SourceSpan): ReadonlyArray<Refusal> => {
+	const kind: unknown =
+		typeof pin === "object" && pin !== null ? Reflect.get(pin, "kind") : undefined
+	const digest: unknown =
+		typeof pin === "object" && pin !== null ? Reflect.get(pin, "digest") : undefined
+	return kind === "sameBundle"
+		? []
+		: kind === "pinnedDigest"
+			? refusedWhen(
+					typeof digest !== "string" || !isDigest(digest),
+					"GZ0102",
+					span,
+					`import ${name}'s pinned digest is 64 lowercase hexadecimal digits, not ${typeof digest === "string" ? JSON.stringify(digest) : givenKind(digest)}`
+				)
+			: [
+					{
+						code: "GZ0102",
+						span,
+						message: `import ${name}'s definition is ${givenKind(pin)}, no definition: write g.sameBundle or g.pinnedDigest("...")`
+					}
+				]
+}
+
+/** Whether a caller's value is a relation this surface made: its row, its heading and its declaration. */
+const isRelationGiven = (v: unknown): boolean =>
+	isDecl(v) &&
+	typeof Reflect.get(v, "row") === "object" &&
+	Reflect.get(v, "row") !== null &&
+	typeof Reflect.get(v, "heading") === "object" &&
+	Reflect.get(v, "heading") !== null
+
+/** `site` given what is no relation, refused GZ0102 where it was called, naming what was given. */
+const givenRelation = (v: unknown, span: SourceSpan, site: string): ReadonlyArray<Refusal> =>
+	refusedWhen(
+		!isRelationGiven(v),
+		"GZ0102",
+		span,
+		`${site} takes a relation, and was given ${givenKind(v)}: write a relation of a layer`
+	)
+
+/** `site` given what is no function where a callback goes, refused GZ0102 where it was called. */
+const givenFunction = (
+	v: unknown,
+	span: SourceSpan,
+	site: string,
+	form: string
+): ReadonlyArray<Refusal> =>
+	refusedWhen(
+		typeof v !== "function",
+		"GZ0102",
+		span,
+		`${site} are ${givenKind(v)}, no function: write ${form}`
+	)
 
 /**
  * `g.import("Zone", { publication: items, definition: g.sameBundle }, (p) => [p.id], (z) => [z.id])`:
@@ -250,23 +302,53 @@ export const importRelation = <
 	key: KeyOf<Pick<PH, K>>
 ): Relation<N, Pick<PH, K>, "imported"> => {
 	const span = here()
-	const p = source.publication
-	const named = attributesNamed(p.row, attributes(rowProbe(p.row)), span, `import ${name}`)
-	const heading = pick<PH, K>(p.heading, named.attributes)
+	const given: unknown = source
+	const publication: unknown =
+		typeof given === "object" && given !== null ? Reflect.get(given, "publication") : undefined
+	const definition: unknown =
+		typeof given === "object" && given !== null ? Reflect.get(given, "definition") : undefined
+	const strays = [
+		...refusedWhen(
+			!isDeclOf("publication", publication) || !isRelationGiven(publication),
+			"GZ0102",
+			span,
+			`import ${name} reads ${givenKind(publication)}, no publication: write { publication: items, definition: g.sameBundle }`
+		),
+		...givenFunction(attributes, span, `import ${name}'s attributes`, "(p) => [p.a, ...]"),
+		...givenFunction(key, span, `import ${name}'s key`, "(z) => [z.a, ...]")
+	]
+	const named =
+		strays.length > 0
+			? { attributes: [], refusals: strays }
+			: attributesNamed(
+					source.publication.row,
+					attributes(rowProbe(source.publication.row)),
+					span,
+					`import ${name}`
+				)
+	const heading =
+		strays.length > 0
+			? recordAs<Pick<PH, K>>({})
+			: pick<PH, K>(source.publication.heading, named.attributes)
 	const h = headingOf(heading, span, `import ${name}`)
 	return relationValue<N, Pick<PH, K>, "imported", Declared>(
 		span,
 		name,
 		heading,
 		"imported",
-		{ kind: "declared", key },
-		[...named.refusals, ...h.refusals, ...pinRefusals(name, source.definition, span)],
+		{ kind: "declared", key: strays.length > 0 ? () => [] : key },
+		[
+			...named.refusals,
+			...(strays.length > 0 ? [] : h.refusals),
+			...pinRefusals(name, definition, span)
+		],
 		h.entries.kind === "nonEmpty"
 			? ((entries: HeadingOf) => ({
 					kind: "lowers" as const,
 					lower:
 						() =>
 						(l: Lower, k: Declared): D.Definition => {
+							const p = source.publication
 							const at = l.foreign(p)
 							return {
 								kind: "imported",

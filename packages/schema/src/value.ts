@@ -286,7 +286,12 @@ export const rowOfHeading = <H extends Heading>(
 ): Row<H> =>
 	rowOf(
 		heading,
-		Object.fromEntries(Object.entries(heading).map(([a, t]) => [a, fieldOf(t.ty, a, leafOf(a))]))
+		Object.fromEntries(
+			attributesGiven(heading).map(([a, t]) => [
+				a,
+				fieldOf(isFieldType(t) ? t.ty : freeTy, a, leafOf(a))
+			])
+		)
 	)
 
 /** A field: its leaf, reading itself. */
@@ -557,6 +562,10 @@ export const nonEmptyOf = <T>(
 /** A heading's attributes, in its declared order. */
 export type HeadingOf = D.NonEmpty<readonly [string, FieldType<Ty>]>
 
+/** A caller's heading's attributes as given, none for what is no object (headingRefusals refuses it). */
+const attributesGiven = (heading: unknown): ReadonlyArray<readonly [string, unknown]> =>
+	typeof heading === "object" && heading !== null ? Object.entries(heading) : []
+
 /**
  * Whether a caller's value is a field type this surface made (its tag, its lowering and its refusals), as opposed to
  * anything else a JavaScript caller can give an attribute: a type's constructor not called (`g.transactionTime`), a
@@ -575,21 +584,29 @@ export const isFieldType = (value: unknown): value is FieldType<Ty> =>
  * as one (describe refuses it at its module and line instead of failing on a member it lacks).
  */
 export const headingRefusals = (
-	heading: Readonly<Record<string, unknown>>,
+	heading: unknown,
 	span: SourceSpan,
 	what: string
 ): ReadonlyArray<Refusal> =>
-	Object.entries(heading).flatMap(([name, t]): ReadonlyArray<Refusal> =>
-		isFieldType(t)
-			? t.refusals
-			: [
-					{
-						code: "GZ0102",
-						span,
-						message: `attribute ${name} of ${what} is ${givenKind(t)}, no type: write a type (g.int8, a refinement, a relation's key) or call the function that makes one (g.transactionTime(g.timestamp))`
-					}
-				]
-	)
+	typeof heading !== "object" || heading === null
+		? [
+				{
+					code: "GZ0102",
+					span,
+					message: `${what} is ${givenKind(heading)}, no heading: write { a: g.int8, ... }`
+				}
+			]
+		: attributesGiven(heading).flatMap(([name, t]): ReadonlyArray<Refusal> =>
+				isFieldType(t)
+					? t.refusals
+					: [
+							{
+								code: "GZ0102",
+								span,
+								message: `attribute ${name} of ${what} is ${givenKind(t)}, no type: write a type (g.int8, a refinement, a relation's key) or call the function that makes one (g.transactionTime(g.timestamp))`
+							}
+						]
+			)
 
 /** A heading's attributes, or `empty`, with its refusals: its field types', and its own when it has no attribute. */
 export const headingOf = (
@@ -602,7 +619,10 @@ export const headingOf = (
 		| { readonly kind: "empty" }
 	readonly refusals: ReadonlyArray<Refusal>
 } => {
-	const entries = nonEmptyOf(Object.entries(heading))
+	const given: unknown = heading
+	const entries = nonEmptyOf(
+		typeof given === "object" && given !== null ? Object.entries(heading) : []
+	)
 	return {
 		entries,
 		refusals: [
