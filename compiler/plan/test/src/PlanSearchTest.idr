@@ -488,7 +488,7 @@ parameters (fx : Fixture)
   -- A parameter as a placeholder variable: a scalar x__1, a relation parameter's one array x__4.
   placeholderParam : {0 a : Nat} -> (k : (ParamKind R0)) -> Outcome (ParamSql a k)
   placeholderParam (ParamScalar _) = Done (EVar (spell (Variable 1)))
-  placeholderParam (ParamRows _) = Done (EVar (spell (Variable 4)) ::: [])
+  placeholderParam (ParamRows _) = Done (RowArray (EVar (spell (Variable 4))))
   placeholderParam (ParamPage _) = Done (EVar (spell (Variable 1)))
 
   ||| The spelling of a statement of no parameters, claims or transaction time (the chain and the imports spell only their

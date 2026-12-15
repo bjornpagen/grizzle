@@ -312,6 +312,57 @@ runNotRefused pg (fixture, word) = do
                       else pure 0
       Right _ => pure 0
 
+
+||| ROW-ABI's arity pins on qti-pie's content levels at their write-once binding (qti-content-founded.desc): each upload
+||| write lowers, and its call binds one parameter a relation input, whatever its fields (insertPackageWrite: 50 inputs,
+||| 261 fields, past PostgreSQL's 100 arguments one a field).
+arityPins : List (String, String, Nat)
+arityPins =
+  [ ("fixtures/qti-content-founded.desc", "insertStimulusWrite", 6)
+  , ("fixtures/qti-content-founded.desc", "insertItemWrite", 26)
+  , ("fixtures/qti-content-founded.desc", "insertTestWrite", 43)
+  , ("fixtures/qti-content-founded.desc", "insertPackageWrite", 50) ]
+
+-- The `$n` count of a program's one prepared call in the generated files: its statement's name read off programs.json,
+-- its PREPARE line's parameter types counted (a row type and a scalar type hold no comma).
+callArity : List (String, String) -> String -> Maybe Nat
+callArity fs program = do
+  progs <- map snd (find (\(n, _) => isSuffixOf ".programs.json" n) fs)
+  stmts <- map snd (find (\(n, _) => isSuffixOf ".statements.sql" n) fs)
+  let key = "\"" ++ program ++ "\":[\""
+  rest <- after key progs
+  let name = pack (takeWhile (/= '"') (unpack rest))
+  line <- find (isInfixOf ("PREPARE " ++ name ++ "(")) (lines stmts)
+  types <- after ("PREPARE " ++ name ++ "(") line
+  let inner = pack (takeWhile (/= ')') (unpack types))
+  pure (if inner == "" then 0 else S (length (filter (== ',') (unpack inner))))
+  where
+    after : String -> String -> Maybe String
+    after k s = case breakOn k s of
+      (_, "") => Nothing
+      (_, r) => Just (substr (length k) (length r) r)
+      where
+        breakOn : String -> String -> (String, String)
+        breakOn k' s' = go 0
+          where
+            go : Nat -> (String, String)
+            go i = if i > length s' then (s', "")
+                   else if isPrefixOf k' (substr i (length s') s') then (substr 0 i s', substr i (length s') s')
+                   else assert_total (go (S i))
+
+covering
+runArityPin : (0 pg : Pg19Assumed) -> (String, String, Nat) -> IO Nat
+runArityPin pg (fixture, program, n) = do
+  Right text <- readFile fixture
+    | Left e => do putStrLn (fixture ++ ": " ++ show e); pure 1
+  case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => do putStrLn (fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
+    Decoded i => case (filesOf pg) (MkCase fixture "" "m") i of
+      Left lines => do putStrLn (fixture ++ ": refused, so " ++ program ++ "'s arity is unread"); traverse_ putStrLn lines; pure 1
+      Right fs => case callArity fs program of
+        Just k => if k == n then pure 0 else do putStrLn (fixture ++ ": " ++ program ++ "'s call binds " ++ show k ++ " parameters, not " ++ show n); pure 1
+        Nothing => do putStrLn (fixture ++ ": " ++ program ++ "'s call is not in the generated files"); pure 1
+
 covering
 main : IO ()
 main = do
@@ -323,4 +374,5 @@ main = do
       bad <- traverse ((runCase pg) (rest == ["write"])) cases
       refused <- traverse (runRefused pg) refusedCases
       kept <- traverse (runNotRefused pg) notRefusedFor
-      if sum bad + sum refused + sum kept == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused + sum kept) ++ " QTI lowering checks failed")
+      pinned <- traverse (runArityPin pg) arityPins
+      if sum bad + sum refused + sum kept + sum pinned == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused + sum kept + sum pinned) ++ " QTI lowering checks failed")
