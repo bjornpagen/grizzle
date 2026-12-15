@@ -840,3 +840,38 @@ if required "$g/shop.ddl.sql"; then
 		|| { echo "pg19-qti: products of one name, at most one featured, were not each stored" >&2; exit 1; }
 	echo "pg19-qti: featuredName is a partial unique index: a second featured Tea is refused under its name, unfeatured Teas are stored"
 fi
+
+# den's Due (golden/den-due, lane R4-WIDTH2: den's sweeps flow carved to its one Due read): a limited union of two
+# ordered arms, each its tests' keyed probes stacked above the relation they seek by (Plan.Node paramsReachable). Under
+# its advice, over 200k tasks, 20k requeues and 50k pausings, no table is read by a Seq Scan, and every Requeue, Claim,
+# Result, Root and Resumption read is a seek (an Index Cond on its key per row), never the whole relation per task.
+# Open, owned by DEN-LIVE-CLAIMS, so this tightens when they land: Pausing is walked over every pausing of the flow's
+# one pause target (Paused = Pausing ▷ Resumption reads the target's whole history until the paused fact is stored or
+# keyed by its tip), and ReadyAgain sorts every requeued task of the kind before its LIMIT (its order, Requeue.due, is
+# no index's that drives it).
+g="$here/golden/den-due"
+if required "$g/jobs.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install den_due "$g/jobs.ddl.sql"
+	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsRoot\" SELECT now(), 0, sha256(int8send(i)) FROM generate_series(1, 1000) i" \
+		-c "INSERT INTO \"Jobs\".\"SweepsTask\" SELECT now() - (i % 1000) * interval '1 second' + (i % 7) * interval '1 hour', 0, sha256(int8send(i % 1000 + 1)), sha256(int8send(-i)) FROM generate_series(1, 200000) i" \
+		-c "INSERT INTO \"Jobs\".\"SweepsRequeue\" (attempt, due, root, task) SELECT sha256(int8send(i * 3)), now() - (i % 500) * interval '1 second', sha256(int8send(i % 1000 + 1)), sha256(int8send(-i)) FROM generate_series(1, 200000, 10) i" \
+		-c "INSERT INTO \"Jobs\".\"SweepsPausing\" SELECT now(), 0, t FROM generate_series(0, 50000) t" \
+		-c "INSERT INTO \"Jobs\".\"SweepsResumption\" SELECT now(), t + 1, 0, t FROM generate_series(0, 49999) t" \
+		-c "ANALYZE"
+	prepare=$(sed -n 1p "$g/jobs.statements.sql")
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$prepare")
+	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXPLAIN (COSTS OFF) EXECUTE $name(10)")
+	if grep -q "Seq Scan" <<<"$plan"; then
+		printf 'pg19-qti: Due reads a table by a Seq Scan:\n%s\n' "$plan" >&2
+		exit 1
+	fi
+	for rel in SweepsRequeue SweepsClaim SweepsResult SweepsRoot SweepsResumption; do
+		unsought=$(awk -v rel="$rel" '/Scan .* on "'"$rel"'"/ { scan = 1; next } scan && /Index Cond:/ { scan = 0; next } scan { print "unsought"; scan = 0 } END { if (scan) print "unsought" }' <<<"$plan")
+		if [ -n "$unsought" ] || ! grep -q "on \"$rel\"" <<<"$plan"; then
+			printf 'pg19-qti: Due reads %s without a seek on its key:\n%s\n' "$rel" "$plan" >&2
+			exit 1
+		fi
+	done
+	echo "pg19-qti: den's Due seeks Requeue, Claim, Result, Root and Resumption by their keys, scanning no table"
+fi

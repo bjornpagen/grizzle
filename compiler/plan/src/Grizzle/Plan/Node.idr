@@ -1090,6 +1090,7 @@ data Mismatch
   | JoinShapeWrong (List Nat)
   | MethodNotViable JoinMethod
   | ProbeUnbound Nat
+  | JoinParamsUnreachable (List Nat)
 
 insertNat : Nat -> List Nat -> List Nat
 insertNat x [] = [x]
@@ -1223,6 +1224,25 @@ shapeAdmitted rg sh so si =
         ShapeInner => isNil special
         _ => any (\e => appliesHere e sh so si) special
 
+||| Whether a join over `s`, reading its probes' parameters from the relations `p` outside it, is one PostgreSQL runs
+||| parameterized. It builds a parameterized path of a join relation only where a join-order restriction calls for one
+||| (joinpath.c's param_source_rels): from the relations a lateral read inside `s` names (its lateral_relids), and,
+||| where `s` lies inside a semijoin's or antijoin's inner side, from relations outside that side (the innermost such
+||| side: the sides holding `s` nest). Anywhere else a join of two relations or more seeks nothing by an outer row: it
+||| is read unparameterized, its relations whole, so a probe below it that reads `p` never runs as a seek.
+export
+paramsReachable : JoinRegion {r} ip fv n -> (s : RelSet n) -> (p : RelSet n) -> Bool
+paramsReachable rg s p =
+  let rest = without p (foldl (\acc, e => union acc (lateralOf e)) noRels rg.edges) in
+  orB (isNone rest) (any (\e => andB (testSide e) (andB (subsetOf s e.right) (disjoint rest e.right))) rg.edges)
+  where
+    lateralOf : Edge {r} n -> RelSet n
+    lateralOf (LateralEdge l f) = if disjoint (sideSet f) s then noRels else sideSet l
+    lateralOf _ = noRels
+
+    testSide : Edge {r} n -> Bool
+    testSide e = not (e.kind == JoinInner)
+
 ||| Every mismatch of a join plan, `avail` holding the relations whose columns a parameterized probe below may read (the
 ||| outer sides of the nested loops above it), with every predicate application collected for the count check.
 mismatchesBelow : (rg : JoinRegion {r} ip fv n) -> RelSet n -> JoinPlan {r} rg -> (List Mismatch, List Nat)
@@ -1240,11 +1260,15 @@ mismatchesBelow rg avail (Join m sh ps o i) =
                                 Missing => [PredicateAtWrongJoin k.ord]) ps
       shaped = if shapeAdmitted rg sh so si then [] else [JoinShapeWrong (map (.ord) ps)]
       viable = if methodViable rg m sh o i then [] else [MethodNotViable m]
-   in (mo ++ mi ++ here ++ shaped ++ viable, po ++ pi ++ map (.ord) ps)
+      s = union so si
+      reached = if paramsReachable rg s (without (union (needsOf rg o) (needsOf rg i)) s) then []
+                  else [JoinParamsUnreachable (map (.ord) ps)]
+   in (mo ++ mi ++ here ++ shaped ++ viable ++ reached, po ++ pi ++ map (.ord) ps)
 
 ||| Every mismatch of a join plan against its region: its leaves are the region's relations, once each, each scanned by
 ||| a planned access (one its source admits, by its type); every edge and local predicate is applied exactly once, where
-||| it may be (so no semijoin is lost to an inner join's duplicates); every method is viable; every probe runs below the
+||| it may be (so no semijoin is lost to an inner join's duplicates); every method is viable; every join of two relations
+||| or more reads an outer row only where PostgreSQL parameterizes it (`paramsReachable`); every probe runs below the
 ||| nested loop whose outer side binds it.
 export
 planMismatches : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> List Mismatch

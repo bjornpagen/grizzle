@@ -344,10 +344,17 @@ joinWith rg m sh o i =
    in MkCand plan s params consumed rows (deliveredOrder rg plan) (joinCost rg plan m sh.shape probed rows o i)
         (o.fenceChoice ++ i.fenceChoice)
 
-||| Every candidate joining `o` (outer) to `i` (inner).
+||| Every candidate joining `o` (outer) to `i` (inner): none where the outer side reads the inner's rows, and none
+||| where the join reads an outer row PostgreSQL would not hand it (`paramsReachable`: a join of two relations or more
+||| is parameterized only inside a semijoin's or antijoin's inner side, or by its lateral reads), so a relation sought
+||| by another's rows joins it first and the tests on it stack above (left-deep), never inside a unit its seek's source
+||| joins from outside.
 joinCands : (rg : JoinRegion {r} ip fv n) -> Cand {r} rg -> Cand {r} rg -> List (Cand {r} rg)
 joinCands {r} rg o i =
-  if not (disjoint o.params i.rels) then [] else concatMap byShape (shapes rg o.rels i.rels)
+  let s = union o.rels i.rels in
+  if not (disjoint o.params i.rels) then []
+  else if not (paramsReachable rg s (without (union o.params i.params) s)) then []
+  else concatMap byShape (shapes rg o.rels i.rels)
   where
     byShape : Shaped {r} n -> List (Cand {r} rg)
     byShape sh = map (\m => joinWith rg m sh o i) (filter (\m => methodViable rg m sh.shape o.plan i.plan) joinMethods)

@@ -54,7 +54,8 @@ const goldenCases = [
 	"founded/shelves",
 	"scan/shop",
 	"partial-key/shop",
-	"gapless/docs"
+	"gapless/docs",
+	"den-due/jobs"
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -75,7 +76,8 @@ const finalLines = [
 	"pg19-qti: a founded shelf holds its founding transaction's rows alone; a racing writer waits, then is refused or founds",
 	"pg19-qti: products' declared scan reads Product's 40000 rows once, by its advised sequential scan, no node disabled",
 	"pg19-qti: featuredName is a partial unique index: a second featured Tea is refused under its name, unfeatured Teas are stored",
-	"pg19-qti: gapless versions: a family in one call, an append onto its predecessor and 64 versions at once are accepted"
+	"pg19-qti: gapless versions: a family in one call, an append onto its predecessor and 64 versions at once are accepted",
+	"pg19-qti: den's Due seeks Requeue, Claim, Result, Root and Resumption by their keys, scanning no table"
 ]
 
 /** pg19-qti.sh passes on a member of the test cluster: every golden it reads holds on PostgreSQL 19. */

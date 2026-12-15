@@ -86,6 +86,7 @@ cases =
   , MkCase "fixtures/keyed.desc" "golden/keyed/" "shop"
   , MkCase "fixtures/bags.desc" "golden/bags/" "bags"
   , MkCase "fixtures/documents.desc" "golden/documents/" "documents"
+  , MkCase "fixtures/den-due.desc" "golden/den-due/" "jobs"
   , MkCase "fixtures/parent-derived.desc" "golden/parent-derived/" "shop"
   , MkCase "fixtures/derived-probes.desc" "golden/derived-probes/" "shop"
   , MkCase "fixtures/derived-union.desc" "golden/derived-union/" "shop"
