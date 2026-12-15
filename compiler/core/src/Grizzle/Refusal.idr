@@ -387,6 +387,14 @@ data FamilyRule : Type where
   ||| A dense sequence its caller writes over an attribute no key of its relation holds alone, so two tuples could share a
   ||| value.
   DenseSequenceUnkeyed : (attribute : Name) -> FamilyRule
+  ||| A hierarchy whose member terms are not its parent then its position, plain attributes of every row of its relation,
+  ||| or whose slots are owned by another relation than its members'.
+  HierarchyMemberShape : FamilyRule
+  ||| A hierarchy whose relation is not keyed by its root's attributes and one more, the start each row is numbered by.
+  HierarchyNotKeyedByRoot : FamilyRule
+  ||| A hierarchy whose start, parent or position is no natural its caller writes, or whose count is no natural
+  ||| accumulated from 0.
+  HierarchySlotsMiswritten : FamilyRule
 
 ||| Why a program of a role is refused by the access proofs.
 public export
@@ -761,6 +769,10 @@ data Unimplemented : Type where
   OwnRowsOutsideRecursion : Unimplemented
   ScalarFunctionAsRows : (function : Name) -> Unimplemented
   DenseSequenceOverDerivedOrImported : Unimplemented
+  ||| A hierarchy over a relation other than an insert-only base relation (a mutable, derived or imported one).
+  HierarchyOverOtherThanInsertOnly : Unimplemented
+  ||| A hierarchy owning its positions (`g.positionWritten`): only one its caller writes.
+  HierarchyPositionWritten : Unimplemented
   DenialConstraintDeclared : Unimplemented
   ConstraintOtherThanKeyOrInclusion : Unimplemented
   SetWiseOverlapTerm : Unimplemented

@@ -1539,6 +1539,28 @@ appendDemands : (AppendReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand
 appendDemands NoAppend ws = ws
 appendDemands (Appends _ groups fresh) ws = groups.query.demands ++ fresh.query.demands ++ ws
 
+||| A hierarchy's relation, as an insert of it grows the hierarchy: its group, each member column paired with the owner
+||| column it names (the root's columns themselves, the parent the start); its position and its count.
+public export
+record HierarchyGrowth where
+  constructor MkHierarchyGrowth
+  relation : QualName
+  group : List1 (UserName, UserName)
+  position : UserName
+  count : UserName
+
+||| What an insert grows after it writes: no hierarchy, or its relation's, with its members' term (the rows it inserts
+||| that the hierarchy's selection picks, start above 0), made ready. Each parent they name is advanced past its
+||| greatest new member's position after the insert, so a parent the insert itself writes stands, and a replayed member
+||| advances nothing.
+data GrowthReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
+  NoGrowth : GrowthReady {r} s
+  Grows : HierarchyGrowth -> ProbeTerm {r} s -> GrowthReady {r} s
+
+growthDemands : (GrowthReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+growthDemands NoGrowth ws = ws
+growthDemands (Grows _ members) ws = members.query.demands ++ ws
+
 ||| One key column of a spelled order: a written column (by its position among the written columns, its select item's), or
 ||| a computed one (its term over the written columns' items).
 data KeySpelling : (0 r : Roster) -> Type where
@@ -1610,6 +1632,8 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
   arity : (InsertArity r)
   ||| The family its member relation appends to, if any: its owners locked, checked and advanced before the insert.
   append : (AppendReady {r} s)
+  ||| The hierarchy its relation grows, if any: its parents advanced after the insert.
+  growth : (GrowthReady {r} s)
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
 ||| deletes them.
@@ -1677,7 +1701,8 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         let given = map (\(a, e) => (SuppliedComputed a, e)) row.differs in
         andThen (gatherAll (inputCheck atoms sel through row (neToList key)) (given ++ rules)) $ \ccs =>
         andThen (appendOf rg atoms sel through row arrivals) $ \ap =>
-        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap)
+        andThen (growthOf rg arrivals) $ \gr =>
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr)
           (conflictOf row.callerGiven arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
@@ -1689,6 +1714,24 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
       (CheckPositions _, ConstraintDecl q) => q == fa.sequence
       _ => False
     checkedBy NoAppend _ = False
+    -- the hierarchy its relation grows: none, or its parents advanced past their new members' positions after the insert
+    -- (Plan.Dml's DmlGrow), its members the arrivals the hierarchy's selection picks (start above 0); its laws are its
+    -- CHECK, its slots' key and its commit-time probes. A put into its relation grows nothing yet, refused.
+    growthOf : Decl (envOf cs) KRelation -> Rel {r = rosterOf (envOf cs)} [] [] c.targetHeading -> Outcome (GrowthReady {r = rosterOf (envOf cs)} cs)
+    growthOf rg arrivals = case hierarchyOf cs rg of
+      Missing => Done NoGrowth
+      Found (q ** Refl) => case c.op of
+        InsertOp RefuseConflict => case decEq c.targetHeading (heading (envOf cs) q.relation) of
+          No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation (relRefName c.target)))))
+          Yes same =>
+            let pairName : ColumnPair cs q.relation q.relation -> (UserName, UserName)
+                pairName pr = (columnName cs (childColumn pr), columnName cs (parentColumn pr))
+                growth = MkHierarchyGrowth (relRefName c.target) (pairName q.group.neHead ::: map pairName q.group.neTail) (columnName cs q.position) (columnName cs q.count)
+            in case restrict (replace {p = \h => Rel {r = rosterOf (envOf cs)} [] [] h} same arrivals) (tupleCheckPred q.members) of
+                 Restricted members _ _ _ => mapOutcome (\query => Grows growth (MkProbeTerm (heading (envOf cs) q.relation) query)) (writeTerm cs facts deps sc path at members)
+                 RestrictedEmpty _ => Done NoGrowth
+                 TestStands => Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectDecl path)))
+        _ => refuseAt at (NotImplemented PutIntoSequenceMembers)
     -- the family its member relation appends to: none, or its sequence's owner, group, position and ends (the count
     -- first, then each fold's), with the arrivals' groups (whose owners it locks) and its new members (the arrivals the
     -- relation does not hold by its key), each made ready. A drawn position, a fold's running pair and a put into the
@@ -1862,15 +1905,16 @@ record LoadInsert {0 r : Roster} (h : Heading r) where
   inclusions : List (LoadFk r)
 
 ||| A load's change as Lower.LoadLaws judges it: an insert refusing a key conflict, unguarded, of one match region over
-||| its relation input's rows alone, into a relation no family appends to, holding no key WITHOUT OVERLAPS. Any other
+||| its relation input's rows alone, into a relation no family appends to and no hierarchy grows, holding no key WITHOUT
+||| OVERLAPS. Any other
 ||| change of a load is refused NotImplemented (LoadWrite) at the program's node, never judged otherwise.
 export
 loadInsertOf : (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> JsonPath -> Nat -> Change (rosterOf (envOf cs)) ls -> Outcome (h ** LoadInsert {r = rosterOf (envOf cs)} h)
 loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
   (InsertOp RefuseConflict, [], Join _ atoms@(AtomsSnoc AtomsNil (AtomRows (RowsOfParam p) h)) sel proj _ _) =>
     let through = throughHead atoms proj in
-    andThen (relationAt cs (relRefName c.target)) $ \rg => case (sequenceOf cs rg, overlapKeys cs rg) of
-      (Missing, []) =>
+    andThen (relationAt cs (relRefName c.target)) $ \rg => case (sequenceOf cs rg, hierarchyOf cs rg, overlapKeys cs rg) of
+      (Missing, Missing, []) =>
         andThen (insertRow cs rg c.inputHeading c.targetHeading c.assignment through) $ \found => case found of
           Missing => refuseAt at (NotImplemented LoadWrite)
           Found row =>
@@ -2038,11 +2082,11 @@ underArrival : Expr {r} [ph] TyBool -> Expr {r} [ph, ch] TyBool
 underArrival e = substExpr (SubstKeep (SubstThin (Drop ThinId))) e
 
 -- An inclusion's sides' selections over its child's and parent's rows: none where both sides name every row, else the
--- ones the logical set typed for its path.
-selectionsOf : (ls : LogicalSet) -> (ch : Heading (SetRoster ls)) -> (ph : Heading (SetRoster ls)) -> DeclPath -> (childReads : List Nat)
+-- ones the logical set typed for its path and its law (a hierarchy states two laws under its one path).
+selectionsOf : (ls : LogicalSet) -> (ch : Heading (SetRoster ls)) -> (ph : Heading (SetRoster ls)) -> DeclPath -> SetWiseLaw -> (childReads : List Nat)
             -> (parentReads : List Nat) -> Outcome (List (Expr {r = SetRoster ls} [ch] TyBool), List (Expr {r = SetRoster ls} [ph] TyBool))
-selectionsOf _ _ _ _ [] [] = Done ([], [])
-selectionsOf ls ch ph path _ _ = case inclusionSides ls path of
+selectionsOf _ _ _ _ _ [] [] = Done ([], [])
+selectionsOf ls ch ph path law _ _ = case inclusionSides ls path law of
   Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))
   Found sides => case (sideCondition ch sides.childHeading sides.childRows, sideCondition ph sides.parentHeading sides.parentRows) of
     (Found c, Found p) => Done (c, p)
@@ -2648,7 +2692,7 @@ plainArrivals deps ls facts w irs k = mapOutcome (\p => [p]) $
           path = declPath (envOf (schemaOf ls)) (checkPath k) in
       -- each side's rows as the IR typed them once (Logical.Build.inclusionSides): the arrivals the child's selection
       -- picks, probed against the parent rows its selection picks
-      andThen (selectionsOf ls ir.head (heading (envOf (schemaOf ls)) (checkParent k)) path (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(childSel, parentSel) =>
+      andThen (selectionsOf ls ir.head (heading (envOf (schemaOf ls)) (checkParent k)) path (checkLaw k) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(childSel, parentSel) =>
       -- a child column read as its predecessor admits only arrivals above zero there
       andThen (case readGuards (refinementBase (schemaOf ls)) ir.head (neToList (probePairs k)) of
                  Found gs => Done (childSel ++ gs)
@@ -2680,6 +2724,10 @@ familiesOwnedBy s owner = concatMap one (declarations (envOf s) KConstraint)
       SequenceOf q => if declName (envOf s) q.owner == declName (envOf s) owner
                         then [(declName (envOf s) q.member, map (\pr => (childPos pr, parentPos pr)) (neToList (nativePairs q.inclusion)))]
                         else []
+      -- a hierarchy's relation owns its own members, grouped by its root's columns and its parent
+      HierarchyOf q => if declName (envOf s) q.relation == declName (envOf s) owner
+                         then [(declName (envOf s) q.relation, map (\pr => (childPos pr, parentPos pr)) (neToList q.group))]
+                         else []
       _ => []
 
 ||| The probes of a set-wise check whose parent's paired accumulator the write's appends move (ProbeAdvances), for the
@@ -2717,7 +2765,7 @@ advancedChildren deps ls facts w irs k =
             -> (ph : Heading (rosterOf (envOf (schemaOf ls)))) -> RelRef {r = rosterOf (envOf (schemaOf ls))} ph
             -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
     probesAt ch childRef ph parentRef =
-      andThen (selectionsOf ls ch ph path (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(childSel, parentSel) =>
+      andThen (selectionsOf ls ch ph path (checkLaw k) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(childSel, parentSel) =>
       andThen (case readGuards (refinementBase (schemaOf ls)) ch pps of
                  Found gs => Done (childSel ++ gs)
                  Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))) $ \childRows =>
@@ -3449,7 +3497,7 @@ loadProbesOf ls checks w = gatherAll one (commitProbesOf (definitionsOf ls) chec
     -- an inclusion of child into parent: the arriving child rows sought in the parent's arms
     includes : SetWiseCheck (schemaOf ls) -> (ch : Heading R) -> (ph : Heading R) -> Outcome (LoadProbe R)
     includes k ch ph =
-      andThen (selectionsOf ls ch ph (declPath (envOf (schemaOf ls)) (checkPath k)) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(cs, ps) =>
+      andThen (selectionsOf ls ch ph (declPath (envOf (schemaOf ls)) (checkPath k)) (checkLaw k) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(cs, ps) =>
       andThen (sideArms (declName (envOf (schemaOf ls)) (checkChild k)) ch cs) $ \carms =>
       mapOutcome (\parms => ProbeIncludes (declaredRef (schemaOf ls) (checkPath k)) ch carms (keyPositions (schemaOf ls) (checkChild k)).neHead ph parms (pairedPositions k))
         (sideArms (declName (envOf (schemaOf ls)) (checkParent k)) ph ps)
@@ -3649,7 +3697,7 @@ conflictDemands (ReplaceProbe _ p) ws = p.query.demands ++ ws
 -- An insert's demands, in the order its plan splits them: its query's, each foreign key probe's, its conflict probe's, its
 -- input checks', its append's.
 oneInsertDemands : (InsertReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
-oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append ws)))
+oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append (growthDemands ir.growth ws))))
 
 oneChangeDemands : (ChangeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 oneChangeDemands (InsertChange ir) ws = oneInsertDemands ir ws
@@ -3813,6 +3861,30 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
       (MonoidMax, StepValued v) => AdvanceMax (catAttribute sp.catalogue (Authored v)) e.identity
       (_, StepValued v) => AdvanceSum (catAttribute sp.catalogue (Authored v)))
 
+-- A hierarchy's growth planned, after its insert: its new members' parents, each advanced past its greatest new member's
+-- position (Plan.Dml's DmlGrow), one keyed update a parent over the members' planned rows, in the parents' key order:
+-- O(1) work per member, whatever its parent already holds.
+planGrowth : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
+          -> (change : Nat) -> (g : (GrowthReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (growthDemands g ws)
+          -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
+planGrowth _ _ _ _ _ _ NoGrowth ss = Done ([], ss)
+planGrowth names sp sz w params change (Grows hg members) ss =
+  let (mSeeks, rest) = splitSeeks {xs = members.query.demands} ss
+      statement = paramSpelling sp WriterClaims params
+      col = catAttribute sp.catalogue . Authored
+      owner = catTable sp.catalogue hg.relation
+      group = map (\(m, o) => (col m, col o)) hg.group in
+  case keyIndexIn cs hg.relation ixp.indexes of
+    Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation hg.relation))))
+    Found (ix ** member) =>
+      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path noScans members.query.demands mSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []) (planTerm members.query))) $ \mp =>
+      andThen (occurrencesOf ixp mp.entry) $ \occs =>
+      case projectDml sp.watched statement (DmlGrow owner ix (nameAt names ix member) member group (col hg.position) (col hg.count)) mp of
+        DmlProjected s a adv => Done ([AppendRun change (MkStmt s a adv occs [])], rest)
+        DmlFailed (TermRefused rs) => Refused rs
+        DmlFailed (TermInternal ice) => Internal ice
+        DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
+
 planInsert : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (ir : (InsertReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (oneInsertDemands ir ws)
           -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
@@ -3828,6 +3900,7 @@ planInsert names sp sz w params ir ss =
   andThen (planConflict names sp sz w params ir.target ir.conflict afterKeys) $ \(conflict, afterConflict) =>
   andThen (planInputChecks names sp sz w params ir.target ir.inputChecks afterConflict) $ \(inputChecks, afterChecks) =>
   andThen (planAppend names sp sz w params ir.change Appending ir.append afterChecks) $ \(appends, rest) =>
+  andThen (planGrowth names sp sz w params ir.change ir.growth rest) $ \(grows, afterGrowth) =>
   andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
@@ -3838,7 +3911,7 @@ planInsert names sp sz w params ir ss =
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice adv =>
       Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks returned)
-                         (MkStmt stmt advice adv occs ir.fact.binds) checks], rest)
+                         (MkStmt stmt advice adv occs ir.fact.binds) checks] ++ grows, afterGrowth)
   where
     -- the rows it adds, returned where a read-back reads them (`added R`: the write binds AddedColumn parameters of
     -- its relation): every column of the relation's heading, in its order, as the function captures them (a skipped

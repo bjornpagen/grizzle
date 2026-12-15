@@ -1318,6 +1318,7 @@ nativeAtCommit k = case constraintRole s (checkPath k) of
   ProbedTupleOf _ _ => False
   SequenceOf _ => True
   FoldOf _ => False
+  HierarchyOf _ => False
 
 ||| A schema's set-wise checks in the catalogue's order: the native ones checked at commit, then the set-wise ones. Read
 ||| once per installation: the catalogue and the planner take the same list, so a write's probes are one derivation.
@@ -1375,6 +1376,9 @@ constraintsOfSchema s d checks =
         Immediate _ => { native $= (MkConstraintFacts (declaredRef s k) NativeInclusion ::) } gs
         AtCommit => { native $= (setWiseFacts d (atCommitCheck q.inclusion) ++) } gs
       FoldOf _ => gs
+      -- a hierarchy holds its slots' key natively (a partial unique index) and its row law as a CHECK; its set-wise laws are
+      -- its checks'
+      HierarchyOf _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeKey ::), tuple $= (MkConstraintFacts (declaredRef s k) NativeTuple ::) } gs
 
 -- Writes ----------------------------------------------------------------------------------------------------------
 
@@ -1873,6 +1877,7 @@ effectsOf s changes =
     accumulators member = concatMap (\k => case constraintRole s k of
         SequenceOf q => if declName (envOf s) q.member == member then [(declName (envOf s) q.owner, columnPos q.count)] else []
         FoldOf f => if declName (envOf s) f.member == member then [(declName (envOf s) f.owner, columnPos f.end)] else []
+        HierarchyOf q => if declName (envOf s) q.relation == member then [(member, columnPos q.count)] else []
         _ => []) (declarations (envOf s) KConstraint)
     movesMembers : Write.Change (rosterOf (envOf s)) ls -> Bool
     movesMembers c = case c.op of

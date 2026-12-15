@@ -548,6 +548,14 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
            -> TargetKey (neToList (index owner rels).primary) (keyeds (index owner rels)) (parentSlots pairs)
            -> RawEnforcement (neToList (index owner rels).primary) (uniquesAt us owner) (parentSlots pairs)
            -> RawConstraint h rels us
+  ||| A hierarchy over its relation: its row law and its members' selection, each typed once over the relation's
+  ||| heading; its slots' key over the members; its group, each member column with the owner column it names; its
+  ||| position and its count, naturals; and its two set-wise laws (its parent present, its position gapless).
+  RHierarchy : (r : Fin h.roster.counts.nRelations) -> (rows : TupleCheck (index r rels).heading)
+            -> (slots : NonEmpty (Fin (Arity (index r rels).heading))) -> (members : TupleCheck (index r rels).heading)
+            -> (group : NonEmpty (Fin (Arity (index r rels).heading), Fin (Arity (index r rels).heading)))
+            -> (position : PlaneSlot (index r rels) TyNatural) -> (count : PlaneSlot (index r rels) TyNatural)
+            -> (parentLaw : SetWiseInclusion) -> (gapless : SetWiseInclusion) -> RawConstraint h rels us
   ||| A fold over its family (a sequence constraint) by its monoid over its plane's type: its step and pair over the
   ||| member, its end over the owner, every accumulator at the plane's type.
   RFold : (family : Fin h.roster.counts.nConstraints) -> (member : Fin h.roster.counts.nRelations) -> (owner : Fin h.roster.counts.nRelations)
@@ -1365,6 +1373,25 @@ record CheckedFold (s : CheckedSchema) where
   pair : FoldPair s member
   end : Column s owner
 
+||| A hierarchy, checked (Check.Catalogue's checkHierarchy): its relation, keyed by its root's columns and its start; its
+||| row law, each row a root or below its parent (a CHECK, so no cycle is writable); its slots' key (the root's columns,
+||| the parent, the position) over its members, the rows its selection picks (start above 0), a partial unique index;
+||| its group, each member column paired with the owner column it names (the root's columns themselves, the parent the
+||| start); its position; its count, which each insert advances past its greatest new position; and its two set-wise
+||| laws, probed at commit: each member's parent present, each position above 0 held by its predecessor sibling.
+public export
+record CheckedHierarchy (s : CheckedSchema) where
+  constructor MkCheckedHierarchy
+  relation : Decl (envOf s) KRelation
+  rows : TupleCheck (heading (envOf s) relation)
+  slots : NonEmpty (Column s relation)
+  members : TupleCheck (heading (envOf s) relation)
+  group : NonEmpty (ColumnPair s relation relation)
+  position : Column s relation
+  count : Column s relation
+  parentLaw : SetWiseInclusion
+  gapless : SetWiseInclusion
+
 ||| What a constraint is, with the checked value it was minted as.
 public export
 data ConstraintRole : CheckedSchema -> Type where
@@ -1389,6 +1416,9 @@ data ConstraintRole : CheckedSchema -> Type where
   PartialKeyOf : (r : Decl (envOf s) KRelation) -> NonEmpty (Column s r) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
   ||| A sequence: the native inclusion of its member's group onto its owner's key, and its drawn slots.
   SequenceOf : CheckedSequence s -> ConstraintRole s
+  ||| A hierarchy: its row law a CHECK, its slots' key a partial unique index, its set-wise laws probed at commit, its
+  ||| count advanced by each insert of its relation.
+  HierarchyOf : CheckedHierarchy s -> ConstraintRole s
   ||| A fold, written by the program appending its family's members.
   FoldOf : CheckedFold s -> ConstraintRole s
 
@@ -1415,6 +1445,10 @@ constraintRole s d = case (index (slotIn d) s.constraints).role of
               (case st of { RStepOne => StepOneEach; RStepValue rd v => StepOf rd (MkColumn (slotDecl m) v.slot) })
               (case pr of { RPairNone => NoRunning; RPairOf b a => Running (MkColumn (slotDecl m) b.slot) (MkColumn (slotDecl m) a.slot) })
               (MkColumn (slotDecl o) e.slot))
+  RHierarchy r rows sl mem grp pos cnt pl gl =>
+    HierarchyOf (MkCheckedHierarchy (slotDecl r) (tupleAt s (slotDecl r) rows) (neMap (MkColumn (slotDecl r)) sl)
+                  (tupleAt s (slotDecl r) mem) (pairsOf (slotDecl r) (slotDecl r) grp) (MkColumn (slotDecl r) pos.slot)
+                  (MkColumn (slotDecl r) cnt.slot) pl gl)
 
 ||| A constraint's disclosure (whether its violation is disclosed to the writer).
 export
@@ -1443,6 +1477,8 @@ allInclusions s = concatMap one (toList (zip (allSlots s.envBase.roster.counts.n
       RProbedTuple _ _ => []
       RSequence m o _ _ pairs t e => [(m, o, inclusionOf s k (RNative m o pairs t e))]
       RFold _ _ _ _ _ _ _ _ _ => []
+      -- a hierarchy's two set-wise laws, each over its one relation
+      RHierarchy r _ _ _ _ _ _ pl gl => [(r, r, inclusionOf s k (RSetWise r r pl)), (r, r, inclusionOf s k (RSetWise r r gl))]
 
 ||| Inclusion dependencies out of the relation) (it is the child), in declaration order.
 export
@@ -1464,6 +1500,22 @@ export
 checkedFolds : (s : CheckedSchema) -> List (CheckedFold s)
 checkedFolds s = concatMap (\d => case constraintRole s d of { FoldOf f => [f]; _ => [] }) (declarations (envOf s) KConstraint)
 
+||| Every hierarchy of the schema, in declaration order.
+export
+checkedHierarchies : (s : CheckedSchema) -> List (CheckedHierarchy s)
+checkedHierarchies s = concatMap (\d => case constraintRole s d of { HierarchyOf q => [q]; _ => [] }) (declarations (envOf s) KConstraint)
+
+||| The hierarchy a relation is the relation of, if any (the one whose count its inserts advance), with the proof it is
+||| that relation's.
+export
+hierarchyOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Lookup (q : CheckedHierarchy s ** q.relation = r)
+hierarchyOf s r = firstFound one (checkedHierarchies s)
+  where
+    one : CheckedHierarchy s -> Lookup (q : CheckedHierarchy s ** q.relation = r)
+    one q = case decEq q.relation r of
+      Yes prf => Found (q ** prf)
+      No _ => Missing
+
 ||| Where an accumulated column stands: an owner's (a sequence's count or a fold's end), which an insert of the owner
 ||| writes as its monoid's identity, the value over no member; or a member's running value (a fold's before or after),
 ||| which the program appending the member writes.
@@ -1475,6 +1527,7 @@ export
 accumulatorAt : (s : CheckedSchema) -> {r : Decl (envOf s) KRelation} -> Column s r -> Lookup AccumulatorAt
 accumulatorAt s c =
   firstFound id (map (\q => if same q.count then Found (OwnerAccumulator 0) else Missing) (checkedSequences s)
+                 ++ map (\q => if same q.count then Found (OwnerAccumulator 0) else Missing) (checkedHierarchies s)
                  ++ map fold (checkedFolds s))
   where
     same : {r' : Decl (envOf s) KRelation} -> Column s r' -> Bool
@@ -3323,6 +3376,26 @@ insertOnlyBase r = case r.definition of
 zipNe : NonEmpty a -> NonEmpty b -> NonEmpty (a, b)
 zipNe (MkNonEmpty a as) (MkNonEmpty b bs) = MkNonEmpty (a, b) (zip as bs)
 
+-- A hierarchy as its check decided it, by name (checkHierarchy): its relation and constraint; its row law at its node;
+-- its slots' key (its root's attributes, its parent, its position) over its members, the rows its selection (start
+-- above 0) picks, at its node; its group, each member attribute with the owner attribute it names (the root's
+-- attributes themselves, the parent the start); its position and its count; and its two set-wise laws, each member's
+-- parent present and each position above 0 held by its predecessor sibling.
+record HierarchyAt where
+  constructor MkHierarchyAt
+  relation : QualName
+  constraint : QualName
+  rowAt : JsonPath
+  rowLaw : ExprDesc
+  slots : NonEmpty Name
+  membersAt : JsonPath
+  members : NonEmpty ExprDesc
+  group : NonEmpty (Name, Name)
+  position : Name
+  count : Name
+  parentLaw : SetWiseInclusion
+  gapless : SetWiseInclusion
+
 -- What a constraint's check decided, by name, before the relations' slots exist: a declared key of a relation (its
 -- columns in its order), or a native inclusion dependency (its child and parent, its pairs by name, and whether a
 -- UNIQUE on exactly its target can be built: at most pgIndexMaxKeys columns whose btree entry fits). Every other
@@ -3350,6 +3423,8 @@ data Decided : (0 r : Roster) -> Type where
              -> (selection : NonEmpty ExprDesc) -> (Decided r)
   ||| A sequence (an ordered family): its member's group onto its owner's key, a native inclusion, and its drawn slots.
   DSequence : SequenceAt -> (Decided r)
+  ||| A hierarchy over an insert-only base relation.
+  DHierarchy : HierarchyAt -> (Decided r)
   ||| A fold over a sequence of its layer.
   DFold : (FoldAt r) -> (Decided r)
 
@@ -3512,6 +3587,123 @@ numbersByCaller refs WritingCaller (TypeRefinement n) = any (\rf => andB (rf.nam
     overNatural _ = False
 numbersByCaller _ _ _ = False
 
+-- Whether a base attribute is a natural its caller writes.
+callerNatural : List BaseAttributeDesc -> Name -> Bool
+callerNatural as n = case findFirst (\b => b.name.text == n.text) as of
+  Found b => case (b.writing, b.type) of
+    (WritingCaller, TypeScalar ScalarNatural) => True
+    _ => False
+  Missing => False
+
+-- A base attribute's start, where it is a natural accumulated from 0 (a count): the integer text 0 it starts at.
+countedFromZero : List BaseAttributeDesc -> Name -> Lookup IntegerText
+countedFromZero as n = case findFirst (\b => b.name.text == n.text) as of
+  Found b => case (b.writing, b.type) of
+    (WritingAccumulated (ValueInteger t), TypeScalar ScalarNatural) => if t.text == "0" then Found t else Missing
+    _ => Missing
+  Missing => Missing
+
+-- Two verdicts, both accepted or every refusal of either.
+bothVerdicts : Verdict a -> Verdict b -> Verdict (a, b)
+bothVerdicts (Accepted a) (Accepted b) = Accepted (a, b)
+bothVerdicts (Declined rs) (Accepted _) = Declined rs
+bothVerdicts (Accepted _) (Declined rs) = Declined rs
+bothVerdicts (Declined (MkNonEmpty r rs)) (Declined (MkNonEmpty q qs)) = Declined (MkNonEmpty r (rs ++ q :: qs))
+
+-- A hierarchy (g.hierarchy): a rooted, ordered, acyclic tree over one insert-only base relation T keyed by its root's
+-- attributes and its start s, each row naming its parent p (the start of the row it hangs from) and its position a
+-- among its parent's children, and holding its count c of children, accumulated from 0. It is one constraint, every
+-- part refused under its one name:
+-- - its row law, a CHECK: a root (s = 0, p = 0, a = 0) or a member below its parent (s > 0, p < s). Following parents
+--   strictly lowers s and ends at its group's one root, the key (root…, 0), so no cycle is writable and no walk judges
+--   one;
+-- - its slots' key (root…, p, a) over its members (s > 0), a partial unique index: no two siblings share a position;
+-- - at commit, a keyed probe of each arriving member (Check.Schema.SetWise): its parent present, T[root…, p | s > 0] ⊆
+--   T[root…, s], one seek of T's primary key; and its position above 0 held by its predecessor sibling,
+--   T[root…, p, pred a | s > 0] ⊆ T[root…, p, a | s > 0], one seek of the slots' key;
+-- - its count, which each insert of T advances past its greatest new position (Plan.Catalogue's growth): its slots
+--   unique and gapless, a parent's children are exactly 0 .. c - 1.
+-- O(k log n) for k rows written, never a scan.
+checkHierarchy : (0 kl : KeyLimits) -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> QualName
+              -> JsonPath -> SideDesc -> SlotsDesc -> NonEmpty Name -> SequenceWritingDesc -> Outcome (Decided r)
+checkHierarchy kl declared layers refs c p m slots root w =
+  case w of
+    SequencePosition _ => refuse (rp ++ [AtKey "writing"]) (NotImplemented HierarchyPositionWritten)
+    SequenceCaller => case relationIn layers m.relation.text of
+      Missing => refuse (memberAt ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation m.relation.text NoNearest)
+      Found (rel, rd) => case rd.definition of
+        DefinitionBase key (WriteInsertOnly _) attrs => case (m.terms, m.whereConjuncts) of
+          (MkNonEmpty (TermAttribute par) [TermAttribute pos], []) =>
+            let as = neToList attrs
+                rs = map (.text) (neToList root)
+                ks = map (.text) (neToList key)
+                named = \n => any (\b => b.name.text == n.text) as
+            in case filter (not . named) (par :: pos :: neToList root) ++ filter (not . named) [slots.count] of
+              (x :: _) => refuse (memberAt ++ [AtKey "terms"]) (UnknownAttribute rel x.text NoNearest)
+              [] =>
+                if slots.owner.text /= m.relation.text then family (rp ++ [AtKey "slots"]) HierarchyMemberShape
+                else case filter (\k' => not (elem k'.text rs)) (neToList key) of
+                  [s] =>
+                    if not (andB (all (\x => elem x ks) rs) (andB (length ks == S (length rs)) (length (nub rs) == length rs)))
+                      then family (rp ++ [AtKey "root"]) HierarchyNotKeyedByRoot
+                    else if length (nub (rs ++ [s.text, par.text, pos.text, slots.count.text])) /= length rs + 4
+                      then family (rp ++ [AtKey "member"]) HierarchyMemberShape
+                    else case (all (callerNatural as) (the (List Name) [s, par, pos]), countedFromZero as slots.count) of
+                      (True, Found z) => decided z rel s par pos
+                      _ => family (rp ++ [AtKey "slots"]) HierarchySlotsMiswritten
+                  _ => family (rp ++ [AtKey "root"]) HierarchyNotKeyedByRoot
+          _ => family (rp ++ [AtKey "member"]) HierarchyMemberShape
+        _ => refuse (memberAt ++ [AtKey "relation"]) (NotImplemented HierarchyOverOtherThanInsertOnly)
+  where
+    rp : JsonPath
+    rp = p ++ [AtKey "rule"]
+    memberAt : JsonPath
+    memberAt = rp ++ [AtKey "member"]
+    refuse : JsonPath -> RefusalKind -> Outcome (Decided r)
+    refuse at k = Refused (MkNonEmpty (refuseAt at k) [])
+    family : JsonPath -> FamilyRule -> Outcome (Decided r)
+    family at k = refuse at (FamilyRefused c k)
+    -- a side over the hierarchy's relation: the root's attributes, then `rest`
+    rooted : List TermDesc -> NonEmpty TermDesc
+    rooted rest = MkNonEmpty (TermAttribute root.neHead) (map TermAttribute root.neTail ++ rest)
+    -- one set-wise law of the hierarchy, its sides resolved as an inclusion's are (sideCheck, sidesAlignRefusals) and
+    -- decided into its keyed probes (Check.Schema.SetWise)
+    setWise : SetWiseLaw -> SideDesc -> SideDesc -> Verdict SetWiseInclusion
+    setWise law f t = case (sideCheck declared layers c memberAt f, sideCheck declared layers c memberAt t) of
+      (SideOk fs, SideOk ts) => case sidesAlignRefusals refs memberAt fs ts of
+        [] => checkSetWise kl (MkDeclPath DeclConstraint c) law refs memberAt fs ts
+        (x :: xs) => Declined (MkNonEmpty x xs)
+      (x, y) => case sideRefusals x ++ sideRefusals y of
+        (r0 :: more) => Declined (MkNonEmpty r0 more)
+        [] => Declined (MkNonEmpty (refuseAt memberAt (FamilyRefused c HierarchyMemberShape)) [])
+    -- the slots' key over the members, its entry's width checked as every declared key's (Check.Schema.Keys)
+    slotKey : SideDesc -> Verdict (NonEmpty SideColumn, Selection)
+    slotKey k = case sideCheck declared layers c memberAt k of
+      SideRefused rs => Declined rs
+      SideOk side => case (declaredKey kl refs rp OverBase side, side.rows) of
+        (Accepted cols, SelectedRows sel) => Accepted (cols, sel)
+        (Declined rs, _) => Declined rs
+        (Accepted _, AllRows) => declinedAt memberAt (FamilyRefused c HierarchyMemberShape)
+    -- the hierarchy's laws, `z` the integer text 0 its count starts at
+    decided : IntegerText -> QualName -> Name -> Name -> Name -> Outcome (Decided r)
+    decided z rel s par pos =
+      let zero = ExprLiteral (ValueInteger z)
+          isZero = \n => ExprCompare CompareEq (ExprField n) zero
+          above = ExprCompare CompareGt (ExprField s) zero
+          rowLaw = ExprOr (MkNonEmpty (ExprAnd (MkNonEmpty (isZero s) [isZero par, isZero pos]))
+                                      [ExprAnd (MkNonEmpty above [ExprCompare CompareLt (ExprField par) (ExprField s)])])
+          parentLaw = setWise HierarchyParentLaw (MkSide m.relation (rooted [TermAttribute par]) [above]) (MkSide m.relation (rooted [TermAttribute s]) [])
+          gapless = setWise HierarchyGaplessLaw (MkSide m.relation (rooted [TermAttribute par, TermPred pos]) [above])
+                            (MkSide m.relation (rooted [TermAttribute par, TermAttribute pos]) [above])
+          key = slotKey (MkSide m.relation (rooted [TermAttribute par, TermAttribute pos]) [above])
+          group = MkNonEmpty (root.neHead, root.neHead) (map (\x => (x, x)) root.neTail ++ [(par, s)])
+          slotNames = MkNonEmpty root.neHead (root.neTail ++ [par, pos])
+      in case bothVerdicts key (bothVerdicts parentLaw gapless) of
+           Declined rs => Refused rs
+           -- the slots' key's width checked (slotKey); its columns are the root's, the parent and the position
+           Accepted ((_, sel), (pl, gl)) =>
+             Done (DHierarchy (MkHierarchyAt rel c rp rowLaw slotNames sel.at (neMap rowTerm sel.conjuncts) group pos slots.count pl gl))
+
 -- Every constraint but a declared key, given every admitted declared key.
 checkConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> List (Decided r)
                -> (sequences : SchemaName -> List (String, Lookup SequenceAt)) -> SchemaName -> JsonPath -> ConstraintDesc
@@ -3533,7 +3725,7 @@ checkConstraint kl keys declared layers refs keyed sequences l p k =
             -- into a constant parent: the child's own CHECK (its members known at compile time), no probe
             [] => case memberOfConstant fs ts of
               Found member => Done (DTuple fs.relation (MkQualName l k.name.text) rp member)
-              Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l k.name.text)) refs rp fs ts of
+              Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l k.name.text)) SoleLaw refs rp fs ts of
                 Accepted sw => Done (DSetWise fs.relation ts.relation sw)
                 Declined rs => Refused rs
             rs => refuse rs
@@ -3585,7 +3777,7 @@ checkConstraint kl keys declared layers refs keyed sequences l p k =
                        child = MkResolvedSide rel rd (MkNonEmpty number []) AllRows
                                  (WithPredecessor (MkPredecessorSide (MkNonEmpty (ReadsPredecessor a.text pos) []) Refl))
                        parent = MkResolvedSide rel rd (MkNonEmpty number []) AllRows AttributesOnly
-                   in case checkSetWise kl (MkDeclPath DeclConstraint c) refs rp child parent of
+                   in case checkSetWise kl (MkDeclPath DeclConstraint c) SoleLaw refs rp child parent of
                         Accepted sw => Done (DSetWise rel rel sw)
                         Declined rs => Refused rs
         _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented DenseSequenceOverDerivedOrImported)]
@@ -3599,7 +3791,8 @@ checkConstraint kl keys declared layers refs keyed sequences l p k =
       case checkFold layers (sequences l) (MkQualName l k.name.text) rp family monoid step end of
         Accepted fd => Done (DFold fd)
         Declined rs => Refused rs
-    _ => refuse [refuseAt rp (NotImplemented ConstraintOtherThanKeyOrInclusion)]
+    RuleHierarchy m slots root w => checkHierarchy kl declared layers refs (MkQualName l k.name.text) p m slots root w
+    RuleFirstWriterWinsKey _ => refuse [refuseAt rp (NotImplemented ConstraintOtherThanKeyOrInclusion)]
 
 -- The relations a constraint's rule names, each at its node under the rule.
 -- The relations a constraint's rule names on its sides, each at its node under the rule (a denial's body is refused
@@ -3798,6 +3991,7 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DProbedTuple _ _ _ _ => []
       DPartialKey _ _ _ _ _ => []
       DFold _ => []
+      DHierarchy _ => []
       -- a sequence's member group onto its owner's primary key: a native inclusion onto a key
       DSequence sq =>
         [andThen (relationSlot h ds sq.member) (\ci => andThen (relationSlot h ds sq.owner) (\pi =>
@@ -3871,6 +4065,20 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
                                  (enforcementAt rels us natives n))
                               x.disclosure)
             (planeSlot (index n.parent rels) TyNatural sq.count))
+      DHierarchy hy => andThen (relationSlot h ds hy.relation) (\ri =>
+        let faults = MkTermFaults (\a => UnknownAttribute (relQ ri) a NoNearest) (TupleNotRowLocal hy.constraint)
+            path = MkDeclPath DeclConstraint hy.constraint
+            pairSlots : (Name, Name) -> Outcome (Fin (Arity (index ri rels).heading), Fin (Arity (index ri rels).heading))
+            pairSlots = \(m, o) => andThen (slotOf (index ri rels).heading m.text) (\a => mapOutcome (\b => (a, b)) (slotOf (index ri rels).heading o.text))
+            g0 = hy.group.neHead
+            gs = hy.group.neTail in
+        andThen (typeRowPredicate res faults (relQ ri) (index ri rels).heading path (PredicateNode hy.rowAt hy.rowLaw)) (\rows =>
+        andThen (slotsOfNames (index ri rels).heading (neMap (.text) hy.slots)) (\sl =>
+        andThen (typeRowPredicate res faults (relQ ri) (index ri rels).heading path (ConjunctArray hy.membersAt hy.members)) (\mem =>
+        andThen (pairSlots g0) (\p0 => andThen (outcomes (map pairSlots gs)) (\ps =>
+        andThen (planeSlot (index ri rels) TyNatural hy.position.text) (\pos =>
+          mapOutcome (\cnt => MkConstraintEntry (RHierarchy ri rows sl mem (MkNonEmpty p0 ps) pos cnt hy.parentLaw hy.gapless) x.disclosure)
+            (planeSlot (index ri rels) TyNatural hy.count.text))))))))
       DFold fd => case lookupKind DeclConstraint fd.family ds of
         Missing => ice (Missed (LookupKind DeclConstraint))
         Found fam => andThen (finOf h.roster.counts.nConstraints fam.dSlot) (\fi =>
@@ -4423,6 +4631,10 @@ tupleConstraints s r = concatMap one (declarations (envOf s) KConstraint)
     one d = case constraintRole s d of
       TupleOf r' t => case decEq r' r of
         Yes Refl => [(d, t)]
+        No _ => []
+      -- a hierarchy's row law, its CHECK
+      HierarchyOf q => case decEq q.relation r of
+        Yes Refl => [(d, q.rows)]
         No _ => []
       _ => []
 

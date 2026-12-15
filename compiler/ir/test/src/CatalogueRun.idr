@@ -453,6 +453,42 @@ denseCheckOf pg name text = case (checked pg) text of
     readWord AsValue = ""
     readWord AsPredecessor = "-1"
 
+-- The e2e fixture with an insert-only Outline (at, its count children written as `children` gives, item, parent, start;
+-- keyed by `key`), a tree of each item's rows: the first relation, the relations being a set in their bytes' order.
+withOutline : String -> String -> String -> String
+withOutline children key = replaceFirst "\"relations\":["
+  ("\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"children\",\"type\":{\"kind\":\"natural\"},\"writing\":"
+   ++ children ++ "},{\"name\":\"item\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"},\"writing\":{\"kind\":\"caller\"}},"
+   ++ "{\"name\":\"parent\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"start\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":"
+   ++ key ++ ",\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Outline\"},")
+
+-- The fixture's constraints with a hierarchy over Outline (its member terms parent then at, its slots Outline's children,
+-- its root item), written as `writing` states, named `name`, first.
+withHierarchy : String -> String -> String -> String
+withHierarchy name writing = replaceFirst "\"constraints\":["
+  ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"" ++ name
+   ++ "\",\"rule\":{\"kind\":\"hierarchy\",\"member\":{\"relation\":\"Outline\",\"terms\":[{\"attribute\":\"parent\",\"kind\":\"attribute\"},{\"attribute\":\"at\",\"kind\":\"attribute\"}],\"where\":[]},"
+   ++ "\"root\":[\"item\"],\"slots\":{\"count\":\"children\",\"owner\":\"Outline\"},\"writing\":" ++ writing ++ "}},")
+
+-- How the hierarchy `name` is checked: its relation's slots' key (heading positions), then each set-wise law's pairs
+-- (child=parent, a predecessor read -1) and its probes' leading positions.
+hierarchyCheckOf : (0 pg : Pg19Assumed) -> String -> String -> String
+hierarchyCheckOf pg name text = case (checked pg) text of
+  Right (s ** adm) => case lookupName (admissionNames adm) KConstraint name of
+    Found k => case constraintRole s k of
+      HierarchyOf q =>
+        "slots " ++ show (map columnPos (neToList q.slots)) ++ "; " ++ law q.parentLaw ++ "; " ++ law q.gapless
+      _ => "another role"
+    Missing => "no " ++ name
+  Left e => e
+  where
+    readWord : SideRead -> String
+    readWord AsValue = ""
+    readWord AsPredecessor = "-1"
+    law : SetWiseInclusion -> String
+    law sw = joinBy "," (map (\p => p.childAttribute ++ readWord p.childRead ++ "=" ++ p.parentAttribute ++ readWord p.parentRead) (neToList sw.columns))
+      ++ (case sw.probes of { ProbeArrivals d => " arrivals by " ++ show (map (\b => the Nat (cast b)) (neToList d.leading)); _ => " other probes" })
+
 -- Step's attribute n's writing node, Step being the fixture's second relation.
 stepWriting : JsonPath
 stepWriting = webAt "relations" 1 ++ [AtKey "definition", AtKey "attributes", AtIndex 1, AtKey "writing"]
@@ -707,6 +743,18 @@ main = do
                         (webAt "constraints" 0 ++ [AtKey "rule", AtKey "attribute"]) "GZ0252")
         , ("a dense sequence its caller writes over a position attribute is refused GZ0252 at its attribute",
             (refusedWith pg) (withCallerDense "denseN" (keyedByN (withStep "position" text))) (webAt "constraints" 0 ++ [AtKey "rule", AtKey "attribute"]) "GZ0252")
+        , ("a hierarchy its caller positions, its count accumulated from 0, is its slots' key over its members, its parent law sought by the relation's key and its gapless law by the slots' key",
+            (hierarchyCheckOf pg "aTree") (withHierarchy "aTree" "{\"kind\":\"caller\"}" (withOutline (accumulated "0") "[\"item\",\"start\"]" text))
+              == "slots [2, 3, 0]; item=item,parent=start arrivals by [2, 4]; item=item,parent=parent,at-1=at arrivals by [0, 2, 3]")
+        , ("a hierarchy whose count its caller writes is refused GZ0252 at its slots",
+            (refusedWith pg) (withHierarchy "aTree" "{\"kind\":\"caller\"}" (withOutline "{\"kind\":\"caller\"}" "[\"item\",\"start\"]" text))
+                             (webAt "constraints" 0 ++ [AtKey "rule", AtKey "slots"]) "GZ0252")
+        , ("a hierarchy whose relation is keyed by more than its root and its start is refused GZ0252 at its root",
+            (refusedOnce pg) (withHierarchy "aTree" "{\"kind\":\"caller\"}" (withOutline (accumulated "0") "[\"item\",\"start\",\"at\"]" text))
+                             (webAt "constraints" 0 ++ [AtKey "rule", AtKey "root"]) "GZ0252")
+        , ("a hierarchy owning its positions is refused GZ0090 at its writing",
+            (refusedOnce pg) (withHierarchy "aTree" "{\"kind\":\"position\",\"order\":{\"kind\":\"unordered\"}}" (withOutline (accumulated "0") "[\"item\",\"start\"]" text))
+                             (webAt "constraints" 0 ++ [AtKey "rule", AtKey "writing"]) "GZ0090")
         , ("a watch fresh every 0 milliseconds is refused GZ0230 at its freshness",
             (refusedOnce pg) (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230")
         , ("a publication holds its relation, its projection, the keys it projects whole and its recipients",

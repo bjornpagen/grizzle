@@ -149,6 +149,8 @@ factsOf s sideReads = mapOutcome concat (gatherAll factOf (declarations (envOf s
       InclusionOf _ (NativeInclusion i) => native i
       InclusionOf c (SetWise {parent} sw) => setWise c parent sw
       SequenceOf q => native q.inclusion
+      -- a hierarchy's laws, each a set-wise inclusion over its one relation
+      HierarchyOf q => andThen (setWise q.relation q.relation q.parentLaw) (\pl => mapOutcome (pl ++) (setWise q.relation q.relation q.gapless))
       _ => Done []
 
 ||| The installation's inclusions, each with its enforcement, one walk of the constraints over the relations' headings

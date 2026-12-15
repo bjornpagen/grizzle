@@ -119,7 +119,8 @@ authorityObjects cat roles views privileges =
       tables = nubTables [] (concatMap tableOf objs) in
   Done (map DbRlsEnable tables ++ usage (explicitUsage objs) objs ++ objs)
   where
-    -- a family's members a principal inserts: its writer's functions advance their owners, each owner's key and
+    -- a family's members a principal inserts (a sequence's, or a hierarchy's, its relation its own members' owner): its
+    -- writer's functions advance their owners, each owner's key and
     -- accumulators read and its accumulators updated, and read the members' keys (the new members), under policies of
     -- their own (`<principal>__append_select__policy`, `<principal>__append__policy`): the accumulators no caller writes.
     -- A policy is the principal's purpose on one table, so each is stated once per table however many families reach
@@ -132,7 +133,7 @@ authorityObjects cat roles views privileges =
      False => Done []
      True => case relationNamed sch rel of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
-      Found r => case sequenceOf sch r of
+      Found r => mapOutcome (++ grows r) $ case sequenceOf sch r of
         Missing => Done []
         Found sq =>
           let oq = declName (envOf sch) sq.owner
@@ -140,6 +141,16 @@ authorityObjects cat roles views privileges =
               okey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch sq.owner))
               mkey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch r)) in
           Done [((oq, catTable cat oq), (rel, catTable cat rel), okey ++ accs, accs, mkey)]
+      where
+        -- a hierarchy's relation is its own members' owner: an insert advances its parents' count, each parent read by
+        -- its key and its count
+        grows : Decl (envOf sch) KRelation -> List ((QualName, QualIdent), (QualName, QualIdent), List SqlIdent, List SqlIdent, List SqlIdent)
+        grows r = case hierarchyOf sch r of
+          Missing => []
+          Found (q ** _) =>
+            let count = [catAttribute cat (Authored $ columnName sch q.count)]
+                key = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch r)) in
+            [((rel, catTable cat rel), (rel, catTable cat rel), key ++ count, count, key)]
     appendObjects : DeclPath -> RoleRef WriterRole -> List (QualName, Privileges) -> Outcome (List (DbObject ev))
     appendObjects p w pvs =
       andThen (mapOutcome concat (gatherAll familyOf pvs)) $ \fams =>

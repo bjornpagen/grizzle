@@ -122,6 +122,7 @@ cases =
   , MkCase "fixtures/owned-setwise.desc" "golden/owned-setwise/" "owned"
   , MkCase "fixtures/gapless.desc" "golden/gapless/" "docs"
   , MkCase "fixtures/dense-sequence.desc" "golden/dense-sequence/" "ledger"
+  , MkCase "fixtures/hierarchy.desc" "golden/hierarchy/" "standards"
   , MkCase "fixtures/bool-conjuncts.desc" "golden/bool-conjuncts/" "shop"
   , MkCase "fixtures/inferred-heads.desc" "golden/inferred-heads/" "shop"
   , MkCase "fixtures/counts.desc" "golden/counts/" "pulls"

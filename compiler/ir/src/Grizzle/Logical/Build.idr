@@ -300,15 +300,16 @@ buildSideRows cat c rel h (Filtered sel _) =
     faults : TermFaults RowScope
     faults = MkTermFaults (\a => UnknownAttribute rel a NoNearest) (TupleNotRowLocal c.declName)
 
--- Every set-wise inclusion's typed sides, by its constraint's path: both sides typed, every refusal of either kept.
-buildInclusionSides : (s : CheckedSchema) -> List (SetWiseOf s) -> Outcome (TotalMap DeclPath (InclusionSidesIR (rosterOf (envOf s))))
+-- Every set-wise inclusion's typed sides, by its constraint's path and which of its laws it is: both sides typed, every
+-- refusal of either kept.
+buildInclusionSides : (s : CheckedSchema) -> List (SetWiseOf s) -> Outcome (TotalMap (DeclPath, SetWiseLaw) (InclusionSidesIR (rosterOf (envOf s))))
 buildInclusionSides s incs = mapOutcome mapFromList (gatherAll one incs)
   where
-    one : SetWiseOf s -> Outcome (DeclPath, InclusionSidesIR (rosterOf (envOf s)))
+    one : SetWiseOf s -> Outcome ((DeclPath, SetWiseLaw), InclusionSidesIR (rosterOf (envOf s)))
     one (MkSetWiseOf c p i) =
       let ch = heading (envOf s) c
           ph = heading (envOf s) p in
-      mapOutcome (\(cr, pr) => (i.path, MkInclusionSidesIR ch cr ph pr))
+      mapOutcome (\(cr, pr) => ((i.path, i.law), MkInclusionSidesIR ch cr ph pr))
         (both (buildSideRows s i.path (declName (envOf s) c) ch i.childRows) (buildSideRows s i.path (declName (envOf s) p) ph i.parentRows))
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -336,8 +337,9 @@ record LogicalSet where
   setRelations : List (RelationIR setSchema)
   setPrograms : List (ServedProgram (rosterOf (envOf setSchema)))
   setPolicies : List (BuiltPolicy (rosterOf (envOf setSchema)))
-  ||| Each set-wise inclusion's two sides, typed once, by its constraint's path (Check.Schema's setWiseInclusions).
-  setInclusionSides : TotalMap DeclPath (InclusionSidesIR (rosterOf (envOf setSchema)))
+  ||| Each set-wise inclusion's two sides, typed once, by its constraint's path and which of its laws it is (Check.Schema's
+  ||| setWiseInclusions).
+  setInclusionSides : TotalMap (DeclPath, SetWiseLaw) (InclusionSidesIR (rosterOf (envOf setSchema)))
   ||| Each released relation's gates, by its path, typed once (Check.Program.releasedGatesOf): its own and every derived
   ||| relation's its body reads, transitively, the set a program reading it inherits; a release reads them before its rows.
   setReleasedGates : TotalMap DeclPath (List (Expr {r = rosterOf (envOf setSchema)} [] TyBool))
@@ -355,11 +357,11 @@ public export
 0 SetRoster : LogicalSet -> Roster
 SetRoster ls = rosterOf (envOf (schemaOf ls))
 
-||| A set-wise inclusion's typed sides, by its constraint's path. Missing for a path of a set-wise inclusion is the
-||| pipeline's own bug: every one Check.Schema admitted is built here.
+||| A set-wise inclusion's typed sides, by its constraint's path and which of its laws it is. Missing for a set-wise
+||| inclusion is the pipeline's own bug: every one Check.Schema admitted is built here.
 export
-inclusionSides : (ls : LogicalSet) -> DeclPath -> Lookup (InclusionSidesIR (SetRoster ls))
-inclusionSides s p = lookupMap p (setInclusionSides s)
+inclusionSides : (ls : LogicalSet) -> DeclPath -> SetWiseLaw -> Lookup (InclusionSidesIR (SetRoster ls))
+inclusionSides s p law = lookupMap (p, law) (setInclusionSides s)
 
 export
 relationsIR : (ls : LogicalSet) -> List (RelationIR (schemaOf ls))

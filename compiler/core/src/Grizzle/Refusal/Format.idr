@@ -561,6 +561,12 @@ familyDoc f (DenseSequenceMiswritten a) =
 familyDoc f (DenseSequenceUnkeyed a) =
   "the dense sequence " <+> qual f <+> " numbers by " <+> quoted a.text
     <+> ", which no key of its relation holds alone, so two tuples could share a number; declare " <+> quoted a.text <+> " the relation's key"
+familyDoc f HierarchyMemberShape =
+  "the hierarchy " <+> qual f <+> "'s member terms are not its parent then its position, plain attributes of every row of its relation, its slots owned by that relation"
+familyDoc f HierarchyNotKeyedByRoot =
+  "the hierarchy " <+> qual f <+> "'s relation is not keyed by its root's attributes and one more, the start each row is numbered by: a root at start 0, every other row after its parent"
+familyDoc f HierarchySlotsMiswritten =
+  "the hierarchy " <+> qual f <+> "'s slots are not its: its start, parent and position naturals its caller writes, its count a natural written as accumulated from 0"
 
 ||| Which literal is invalid, as its message names it.
 public export
@@ -677,6 +683,8 @@ unimplementedDoc SnapshotBodyOfImport = "a snapshot body reading an imported rel
 unimplementedDoc OwnRowsOutsideRecursion = "the relation's own rows outside a recursive body"
 unimplementedDoc (ScalarFunctionAsRows fn) = "the scalar function " <+> Quote (QName fn.text) <+> " read as rows"
 unimplementedDoc DenseSequenceOverDerivedOrImported = "a dense sequence over a derived or imported relation"
+unimplementedDoc HierarchyOverOtherThanInsertOnly = "a hierarchy over a mutable, derived or imported relation"
+unimplementedDoc HierarchyPositionWritten = "a hierarchy owning its positions"
 unimplementedDoc DenialConstraintDeclared = "denial constraint"
 unimplementedDoc ConstraintOtherThanKeyOrInclusion = "a constraint other than a key or an inclusion dependency"
 unimplementedDoc SetWiseOverlapTerm = "an overlap term of a set-wise inclusion"

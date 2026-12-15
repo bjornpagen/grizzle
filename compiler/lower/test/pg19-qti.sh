@@ -624,6 +624,76 @@ if required "$g/ledger.ddl.sql"; then
 	[ "$(numbers Revision revision)" = "$(seq -s' ' 0 $((k - 1)))" ] || { printf 'pg19-qti: the revisions wrote %s\n' "$(numbers Revision revision)" >&2; exit 1; }
 	echo "pg19-qti: caller-written dense sequences: numbers in one call out of order, an append onto the greatest and $k at once are accepted, each probe seeking its relation's key ($(sed -n 's/^seeks //p' <<<"$out") seeks for $k rows, no scan); a gap and a first number past 0 are refused whole under the sequence's name, a number twice under the key"
 fi
+# A hierarchy (lane HIERARCHY; fixture hierarchy.desc, metis Blueprint's Outline_tree over Outline): one name on
+# Outline, Outline__Outline_tree__key, for its row law's CHECK (a root at start 0, every other row after its parent, so no
+# cycle is writable), its slots' partial unique index (release, framework, parent, at) over the rows past start 0, and
+# its two commit-time probes, each arriving member's parent sought in Outline's key and its position above 0's
+# predecessor sibling in the slots' key; each parent's children count advanced past its greatest new position after the
+# insert. The bound: a write of k rows is O(k log n), a few keyed seeks a row, never a scan. A tree in one call, out of
+# order, is accepted with its counts; a child appended later advances its parent; a cycle, a dangling parent, a gap and
+# a slot twice are refused whole under the hierarchy's name; 64 children in one call take at most five seeks a row.
+g="$here/golden/hierarchy"
+if required "$g/standards.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install hierarchy "$g/standards.ddl.sql"
+	hn=$(jq -r '.loadOutline[0]' "$g/standards.programs.json"); hw=$(grep "PREPARE $hn[ (]" "$g/standards.statements.sql")
+	f=00000000-0000-4000-8000-000000000001
+	u() { printf '00000000-0000-4000-8000-%012d' "$1"; }
+	# tree_call <rows>: the write of rows "start parent at standard end" under framework `f` as its login's principal,
+	# each nested statement's plan logged by auto_explain, then its transaction's seeks of Outline's two indexes and its scans
+	tree_call() {
+		local starts="" parents="" ats="" ends="" standards="" frames="" releases="" s p a st e
+		while read -r s p a st e; do
+			starts+="$s,"; parents+="$p,"; ats+="$a,"; ends+="$e,"; standards+="\"$(u "$st")\","; frames+="\"$1\","; releases+="0,"
+		done <<<"$2"
+		psql -X -q -A -t -F ' ' -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+			-c 'SET ROLE "l__Standards__standards_loader_app"' -c 'SET ROLE "r__Standards__standardsLoader"' -c "SET grizzle_r.claims = '{}'" -c "$hw" \
+			-c BEGIN -c "EXECUTE $hn('{${ats%,}}', '{${ends%,}}', '{${frames%,}}', '{${parents%,}}', '{${releases%,}}', '{${standards%,}}', '{${starts%,}}')" \
+			-c "SET client_min_messages = warning" \
+			-c "SELECT 'seeks', pg_stat_get_xact_numscans('\"Standards\".\"Outline__pkey\"'::regclass) + pg_stat_get_xact_numscans('\"Standards\".\"Outline__Outline_tree__key\"'::regclass)" \
+			-c "SELECT 'scans', coalesce(sum(seq_scan), 0) FROM pg_stat_xact_user_tables WHERE schemaname = 'Standards'" -c COMMIT 2>&1
+	}
+	counts() { run "$d" -c "SELECT start || ':' || children FROM \"Standards\".\"Outline\" WHERE framework = '$1' ORDER BY start" | paste -sd' '; }
+	# tree_accepted <what> <out> <rows>: no error, no scan, no sequential scan in any plan, at most 5 seeks a row
+	tree_accepted() {
+		local seeks
+		seeks=$(sed -n 's/^seeks \([0-9]*\)$/\1/p' <<<"$2")
+		if grep -q "ERROR" <<<"$2" || ! grep -q '^scans 0$' <<<"$2" || grep -q "Seq Scan" <<<"$2" \
+			|| [ -z "$seeks" ] || [ "$seeks" -gt $((5 * $3)) ]; then
+			printf 'pg19-qti: %s was not accepted by %s keyed seeks of Outline, no scan (seeks %s):\n%s\n' "$1" $((5 * $3)) "${seeks:-none}" "$2" >&2
+			exit 1
+		fi
+	}
+	# tree_refused <what> <out> <sqlstate>: refused whole under the hierarchy's one name
+	tree_refused() {
+		if ! grep -q "ERROR:  $3:" <<<"$2" || ! grep -q 'CONSTRAINT NAME:  Outline__Outline_tree__key$' <<<"$2"; then
+			printf 'pg19-qti: %s was not refused %s under Outline__Outline_tree__key:\n%s\n' "$1" "$3" "$2" >&2
+			exit 1
+		fi
+	}
+	out=$(tree_call "$f" "$(printf '%s\n' "3 1 1 13 4" "0 0 0 1 5" "4 0 1 14 5" "2 1 0 12 3" "1 0 0 11 4")")
+	tree_accepted "a tree of five rows in one call, out of order" "$out" 5
+	[ "$(counts "$f")" = "0:2 1:2 2:0 3:0 4:0" ] || { printf 'pg19-qti: the tree counted %s\n' "$(counts "$f")" >&2; exit 1; }
+	out=$(tree_call "$f" "5 4 0 15 6")
+	tree_accepted "a child appended to a stored leaf" "$out" 1
+	[ "$(counts "$f")" = "0:2 1:2 2:0 3:0 4:1 5:0" ] || { printf 'pg19-qti: the append counted %s\n' "$(counts "$f")" >&2; exit 1; }
+	out=$(tree_call "$f" "$(printf '%s\n' "6 7 0 16 7" "7 6 0 17 8")" || true)
+	tree_refused "a cycle of two rows" "$out" 23514
+	out=$(tree_call "$(u 99)" "2 1 0 21 3" || true)
+	tree_refused "a row whose parent no row holds" "$out" 23514
+	out=$(tree_call "$f" "6 1 3 16 7" || true)
+	tree_refused "a third child of a parent at position 3, 2 absent" "$out" 23514
+	out=$(tree_call "$f" "6 4 0 16 7" || true)
+	tree_refused "a second child of a parent at position 0" "$out" 23505
+	[ "$(counts "$f")" = "0:2 1:2 2:0 3:0 4:1 5:0" ] || { printf 'pg19-qti: the refused writes left %s\n' "$(counts "$f")" >&2; exit 1; }
+	k=64
+	h=$(u 98)
+	out=$(tree_call "$h" "$(echo "0 0 0 98 $((k + 1))"; for i in $(seq 1 $k); do echo "$i 0 $((i - 1)) $((100 + i)) $((i + 1))"; done)")
+	tree_accepted "a root and its $k children in one call" "$out" $((k + 1))
+	[ "$(counts "$h" | cut -d' ' -f1)" = "0:$k" ] || { printf 'pg19-qti: the wide tree counted %s\n' "$(counts "$h" | cut -d' ' -f1)" >&2; exit 1; }
+	echo "pg19-qti: a hierarchy: a tree in one call out of order, an append onto a stored leaf and $k children at once are accepted with their counts, each probe keyed ($(sed -n 's/^seeks //p' <<<"$out") seeks for $((k + 1)) rows, no scan); a cycle, a dangling parent, a gap and a slot twice are refused whole under Outline__Outline_tree__key"
+fi
 # Stated-equals-stored count laws (lane QTI-E1, qti-pie checks' closed-pull and sealed-subject laws; fixture
 # counts.desc): Pull's `tests` and Subject's `runsHeld` are counted families' accumulators (g.counted), kept by the writes
 # that insert PullTest and Ran, one keyed update of each owner a write appends under. PullDone[store, source, tests] ⊆

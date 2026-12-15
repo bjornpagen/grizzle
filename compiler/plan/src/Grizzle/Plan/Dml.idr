@@ -99,6 +99,13 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
     (owner : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
     (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (ends : List1 OwnerEnd) ->
     (direction : AdvanceDirection) -> DmlShape ip ar
+  ||| A hierarchy's parents its insert's new members name, each advanced to past its greatest new member's position (one
+  ||| keyed update of its count, after the insert, so a parent the insert itself writes stands): the count is the greater
+  ||| of its own and that position plus one, so a replayed member advances nothing.
+  DmlGrow :
+    (owner : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
+    (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (position : SqlIdent) ->
+    (count : SqlIdent) -> DmlShape ip ar
   ||| The new members of no owner, or whose positions do not continue their owner's count (each owner's n new members at
   ||| count, …, count + n - 1), by the member's key: a check refusing the call on any row, so the sequence's own inclusion
   ||| needs no probe of its own.
@@ -457,6 +464,9 @@ projectDml w st (DmlKeyed target _ keyIdent _ key change) pr =
 --              FROM (SELECT … count(*) AS n …) AS q_d, q_s AS r WHERE r.<m> = q_d.<k> … AND NOT EXISTS (SELECT g.<k>…
 --              FROM <owner> AS g WHERE g.<k> = q_d.<k> … AND r.<position> >= g.<count> AND r.<position> < g.<count> + q_d.n)
 --            (a member of no owner, or whose position does not continue its owner's count: the owner anti-joined)
+--   grow:    WITH q_s AS MATERIALIZED (<members>) UPDATE <owner> AS g SET <count> = greatest(g.<count>, q_d.<p>)
+--              FROM (SELECT r.<m> AS <k>…, coalesce(max(r.<position> + 1), 0) AS <p> FROM q_s AS r GROUP BY … ORDER BY …)
+--              AS q_d WHERE g.<k> = q_d.<k> …   (a hierarchy's parents, after its insert writes them)
 -- Names: the owner's alias its occurrence, q_s and q_d the two plan names after, the CTE's scans r and r' after them.
 -- An owners' lock sets each count to itself: it changes no value, so no watch of the owner has a change to see, and
 -- it appends none.
@@ -468,6 +478,13 @@ projectDml w st (DmlAdvance owner _ keyIdent _ group ends direction) pr =
   appendProjection st keyIdent group pr
     (\g, qd => map (\(i, end) => MkSetAssign end.column (combined direction end.advance (ECol g end.column) (ECol qd (aggLabel i)))) (indexed1 ends))
     (\rg => map (\(i, end) => SelectExpr (aggregate rg end.advance) (Labelled (aggLabel i))) (forget (indexed1 ends))) owner
+    (changed w)
+-- A hierarchy's growth changes each parent's count, which a watch of the relation sees.
+projectDml w st (DmlGrow owner _ keyIdent _ group position count) pr =
+  appendProjection st keyIdent group pr
+    (\g, qd => MkSetAssign count (EFnCall (Catalog FnGreatest) [ECol g count, ECol qd (aggLabel 0)]) ::: [])
+    (\rg => [SelectExpr (ECoalesce (EAggNullable (AggUnary AggMax AggAll (EBinOp OpAdd (ECol rg position) (ELit (LitInt 1))) [])) (ELit (LitInt 0)))
+                        (Labelled (aggLabel 0))]) owner
     (changed w)
 projectDml _ st (DmlAppendCheck owner occ _ keyIdent _ group position count) pr =
   case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
