@@ -1243,6 +1243,28 @@ readBackChecks w reads (MkPlannedReads _ _ ws) = case filter (\(n, _) => isSuffi
     other => [n ++ ": has " ++ show (length other) ++ " read-backs, not 1"]
   _ => [w ++ " is not planned once: " ++ show (map fst ws)]
 
+-- The let-fenced case (lower's let-fenced.desc, its golden lower-qti's): den's sweeps cut to SweepsSpendAttempt's first
+-- arm, whose tuples read SweepsSpent, a derived set aggregating SweepsAttemptEnd ⋈ SweepsRequeue, and antijoin
+-- SweepsRequeue and SweepsResult by the call's parameters alone: `let s = γ(..) in let b = (Claim ⋈ Task ⋈ s) ▷ Requeue
+-- ▷ Result in π(b)`. The set is planned as its own statement where the let stands (a MATERIALIZED CTE the binding region
+-- reads), the binding as one region, each antijoin a constant NOT EXISTS probe sought by its key.
+letFencedChecks : Planned -> List String
+letFencedChecks (MkPlannedReads _ _ ws) = case filter (\(n, _) => isSuffixOf "SweepsSpendAttempt" n) ws of
+  [(_, sts)] => case filter (\s => isPrefixOf "split " s && isInfixOf "AS MATERIALIZED" s) sts of
+    [s] => concatMap (\(part, what) => if isInfixOf part s then [] else ["SweepsSpendAttempt " ++ what ++ ": " ++ s])
+             [ ("WITH q__7(c__0, c__1, c__2) AS MATERIALIZED (SELECT g__0.\"root\" AS \"root\", count(*) AS \"spent\", g__0.\"task\" AS \"task\" FROM \"Jobs\".\"SweepsAttemptEnd\" AS g__0 JOIN \"Jobs\".\"SweepsRequeue\" AS g__1", "does not lay SweepsSpent's group as a statement fence")
+             , ("FROM q__7 AS q__7 JOIN \"Jobs\".\"SweepsTask\" AS g__3", "does not read the fence in its binding region")
+             , ("NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Jobs\".\"SweepsRequeue\" AS g__5 WHERE", "does not probe SweepsRequeue as a constant")
+             , ("NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Jobs\".\"SweepsResult\" AS g__6 WHERE", "does not probe SweepsResult as a constant")
+             , ("INDEX_SCAN(g__0@q__7 \"Jobs\".\"SweepsAttemptEnd__how__root__task__idx\")", "does not seek the group's input by its index")
+             , ("INDEX_SCAN(g__3 \"Jobs\".\"SweepsTask__pkey\")", "does not seek SweepsTask by its key")
+             , ("INDEX_SCAN(g__2 \"Jobs\".\"SweepsClaim__pkey\")", "does not seek SweepsClaim by its key")
+             , ("INDEX_SCAN(g__5@q__5 \"Jobs\".\"SweepsRequeue__pkey\")", "does not seek its Requeue probe by its key")
+             , ("INDEX_SCAN(g__6@q__6 \"Jobs\".\"SweepsResult__pkey\")", "does not seek its Result probe by its key") ]
+           ++ (if isInfixOf "\"Jobs\".\"SweepsSpent\"" s then ["SweepsSpendAttempt reads derived SweepsSpent's table: " ++ s] else [])
+    _ => ["SweepsSpendAttempt lays no one statement fence: " ++ show sts]
+  _ => ["SweepsSpendAttempt is not planned once: " ++ show (map fst ws)]
+
 -- The let-tested case (ir's rows/stored-rows-atom.desc, served and its scans declared): taggedItems tests each Tag row
 -- against `want`, the rows its reader states for tagged's relation parameter, a let: the let is one statement fence
 -- (a MATERIALIZED CTE) and the test reads it whole, an EXISTS over the CTE keyed by its column.
@@ -2028,6 +2050,7 @@ catalogueFailures = do
   -- an atom no inclusion reaches are refused, each naming the half that fails
   -- an existence test over a let (a bound query's stated rows): the let's statement fence, read by the test once
   lt <- (fixtureFailures pg) "fixtures/let-tested.desc" letTestedChecks
+  lt <- map (lt ++) ((fixtureFailures pg) "../../lower/test/fixtures/let-fenced.desc" letFencedChecks)
   -- a head stating a test as a value: a keyed EXISTS per row in its select list, its own advised SubPlan
   mk <- (fixtureFailures pg) "fixtures/marked.desc" markedChecks
   -- den's standing, due and expired reads: an unlimited ordered union sorts itself alone, a limited one orders each arm

@@ -113,6 +113,7 @@ cases =
   , MkCase "fixtures/self-joined-test.desc" "golden/self-joined-test/" "web"
   , MkCase "fixtures/nested-antijoin-grouped.desc" "golden/nested-antijoin-grouped/" "checks"
   , MkCase "fixtures/current-counts.desc" "golden/current-counts/" "checks"
+  , MkCase "fixtures/let-fenced.desc" "golden/let-fenced/" "jobs"
   , MkCase "fixtures/load-sets.desc" "golden/load-sets/" "sets"
   , MkCase "fixtures/derived-query.desc" "golden/derived-query/" "shop"
   , MkCase "fixtures/owned-setwise.desc" "golden/owned-setwise/" "owned"
