@@ -557,7 +557,7 @@ nestedChecks : Planned -> List String
 nestedChecks (MkPlannedReads rs names _) =
   (if sort (map (\rg => rg.name) rs) == sort (map programNamed (["gradeCourses", "courseClassesNested", "courseEnrollments", "courseEnrollmentsFlat", "labelEnrollments", "labelEnrollmentsFlat"] ++ throughClasses))
      then [] else ["the reads planned are " ++ show (map (\rg => rg.name) rs)])
-  ++ concatMap (\rg => soughtAll rg ++ (if elem rg.name (map programNamed throughClasses) then check rg else [])) rs
+  ++ concatMap (\rg => soughtAll rg ++ (if elem rg.name (map programNamed courseDriven) then check rg else [])) rs
   ++ concatMap gradeKeyed (filter (\rg => rg.name == programNamed "gradeCourses" || elem rg.name (map programNamed throughClasses)) rs)
   ++ same "gradeEnrollments" "gradeEnrollmentsFlat" ++ same "gradeEnrollmentEnds" "gradeEnrollmentEndsFlat"
   ++ same "courseEnrollments" "courseEnrollmentsFlat" ++ same "labelEnrollments" "labelEnrollmentsFlat"
@@ -568,6 +568,13 @@ nestedChecks (MkPlannedReads rs names _) =
     -- the reads that reach ClassCurrent through the grade's courses
     throughClasses : List String
     throughClasses = ["gradeEnrollments", "gradeEnrollmentsFlat", "gradeEnrollmentEnds", "gradeEnrollmentEndsFlat"]
+    -- of those, the reads whose plans are not apart: gradeEnrollments(Flat) also reach their rows from the standings a
+    -- relation parameter names, a plan symmetric to the courses' under worst-case bounds (each fans out, then rejects
+    -- by key probes), so which is cheaper is a fact of the data the planner never reads; they are held to the law alone
+    -- (soughtAll: no relation read whole, every one by a key or prefix seek; the plan is undominated on the work
+    -- frontier by construction, Plan.Node.leastPlan), either keyed order
+    courseDriven : List String
+    courseDriven = ["gradeEnrollmentEnds", "gradeEnrollmentEndsFlat"]
     -- ClassCurrent's indexes whose first column is course (its heading's second attribute: class, course, school).
     byCourse : List QualIdent
     byCourse = map (.ident) (filter (\f => f.rel == "ClassCurrent" && take 1 f.cols == [1]) names)
@@ -1439,6 +1446,9 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
 -- joins nothing for it (no JOIN_ORDER or join method names q__k; its NO_GATHER is under exists_<n>, numbered in the
 -- order the WHERE prints the tests). PullTest is walked as declared, every other relation read by a key or index seek;
 -- the base relation Refusal (currentPassCounts) and the bound query passedRuns (currentRefusedCounts) take one path.
+-- Inside the tested fences q__16 and q__18 (Pull by its key and its kind index, PullTest, PullDone, each keyed by the
+-- outer row) the chosen order is one no other outranks on the work over each scan's own size (Plan.Node.leastPlan):
+-- held by the law alone (every relation sought, none read whole), the counts choosing among those deterministically.
 currentCountsChecks : Planned -> List String
 currentCountsChecks (MkPlannedReads rs _ _) =
   one "currentPassCounts" ["q__15", "q__16"]
@@ -1483,6 +1493,18 @@ currentCountsChecks (MkPlannedReads rs _ _) =
                                        then [name ++ " joins a tested fence: " ++ it] else []) rg.items
               ++ concatMap (\p => concatMap (scanned name) p.scans) rg.plan
       _ => [name ++ " is not planned once: " ++ show (map (.name) rs)]
+
+-- The reject-probe case (nested-antijoin-grouped.desc without the inclusion PullDone ⊆ Pull, its scan Pull again): Pull
+-- is the walk, PullDone a key probe that can only reject a pull (at most one row), PullTest a fan-out. The work, the rows
+-- the scans visit over each scan's own size (Plan.Node.Work): PullDone right after Pull costs a probe a pull; after
+-- PullTest a probe a test, a strictly larger product of sizes. So PullDone is probed right after Pull, and every
+-- relation but Pull (the declared scan) by a bound seek.
+rejectProbeChecks : Planned -> List String
+rejectProbeChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullRefusedCounts") rs of
+  [rg] => concatMap (\it => if elem it rg.items then [] else ["pullRefusedCounts: its advice lacks " ++ it ++ ": " ++ rg.advice])
+            [ "JOIN_ORDER(g__0@q__7 g__1@q__7 g__2@q__7 g__3@q__7 (g__4@q__7 g__5@q__7))"
+            , "INDEX_SCAN(g__1@q__7 \"Checks\".\"PullDone__pkey\")", "NESTED_LOOP_PLAIN(g__1@q__7)" ]
+  _ => ["pullRefusedCounts is not planned once: " ++ show (map (.name) rs)]
 
 -- One fixture's failures under its checks.
 covering
@@ -2075,6 +2097,8 @@ catalogueFailures = do
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/nested-antijoin-grouped.desc" nestedAntiChecks)
   -- the current counts: antijoin chains of bound queries over a walked table, then a base or bound antijoin (qti-pie's Checks)
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/current-counts.desc" currentCountsChecks)
+  -- a probe that can only reject runs right after its walk, before a fan-out (the work over each scan's own size)
+  lt <- map (lt ++) ((fixtureFailures pg) "fixtures/reject-probe-early.desc" rejectProbeChecks)
   cd <- (refusedExactly pg) "fixtures/cardinality.desc"
           [ "`Cardinality.callerClaim` claims exactly one row but its parameters are the caller's"
           , "`Cardinality.rootOnly` claims exactly one row but its parameters do not bind the key of `Cardinality.CardInput`"

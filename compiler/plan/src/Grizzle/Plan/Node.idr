@@ -1133,16 +1133,163 @@ planKey : JoinPlan {r} rg -> PlanKey
 planKey (Scan rel k) = ScanKey (finToNat rel) (accessNumber k)
 planKey (Join m sh _ o i) = JoinKey (methodCost m) (shapeCode sh) (planKey o) (planKey i)
 
-||| PlanCost, compared lexicographically: the asymptotic class; the largest worst-case row bound of any input or
-||| intermediate result (by compareBound, so N^(3/2) beats N^2 within one class); the passes over unbounded inputs;
-||| the work bounded by constants; the scans that fetch heap pages; materializations (hash builds, Materialize,
-||| Memoize, made-unique sides, sorts); the methods' rank; and the plan's structural code, so equal costs still give
-||| one plan.
+||| A size a plan's work is counted in: the rows one probe of a scan visits, unbounded by any constant (each scan's own
+||| variable, never N: two fan-outs are two sizes, a course's
+||| classes are not a standing's learners); a scan's size is its relation's place, its index,
+||| its seek's shape and the index columns left after its bound prefix (whatever relations bind it: a column bound by either of two equal columns gives the same rows),
+||| the rows a probe of it gives and visits alike; an array or relation parameter's length; a fence's rows, and one run of its
+||| plan. Every one is at least 1 where the work is compared (asymptotically).
+public export
+data Degree = ScanDegree Nat Nat Nat Nat | ArrayLength RowsSource | FenceRows Nat Nat | FenceRun Nat Nat
+
+degreeKey : Degree -> (Nat, Nat, Nat, Nat, Nat)
+degreeKey (ScanDegree a b c d) = (0, a, b, c, d)
+degreeKey (ArrayLength _) = (1, 0, 0, 0, 0)
+degreeKey (FenceRows a b) = (2, a, b, 0, 0)
+degreeKey (FenceRun a b) = (3, a, b, 0, 0)
+
+export
+Eq Degree where
+  ArrayLength a == ArrayLength b = a == b
+  x == y = degreeKey x == degreeKey y
+
+export
+Ord Degree where
+  compare (ArrayLength a) (ArrayLength b) = compare a b
+  compare x y = compare (degreeKey x) (degreeKey y)
+
+||| A product of sizes times a positive count, its sizes sorted (a multiset).
+public export
+record Monomial where
+  constructor MkMonomial
+  count : Nat
+  sizes : List Degree
+
+||| The count 1, of no size.
+export
+unitMonomial : Monomial
+unitMonomial = MkMonomial 1 []
+
+-- Two sorted multisets merged.
+mergeSizes : List Degree -> List Degree -> List Degree
+mergeSizes [] ys = ys
+mergeSizes xs [] = xs
+mergeSizes (x :: xs) (y :: ys) = if x <= y then x :: mergeSizes xs (y :: ys) else y :: mergeSizes (x :: xs) ys
+
+||| The product of two monomials.
+export
+timesMonomial : Monomial -> Monomial -> Monomial
+timesMonomial a b = MkMonomial (a.count * b.count) (mergeSizes a.sizes b.sizes)
+
+||| A scan's rows per probe as a monomial: a constant count, the arrays' lengths, and, where the bound grows with N, the
+||| scan's own size (`own`) in place of N.
+export
+monomialOf : Degree -> CardBound -> Monomial
+monomialOf own b =
+  MkMonomial b.factor (foldr (\a, ds => mergeSizes [ArrayLength a] ds) (if b.tables.num == 0 then [] else [own]) b.arrays)
+
+||| The work of a plan: the rows its scans visit in all, a sum of monomials, at most one of each multiset of sizes,
+||| every count positive.
+public export
+record Work where
+  constructor MkWork
+  terms : List Monomial
+
+||| No work.
+export
+noWork : Work
+noWork = MkWork []
+
+addMonomial : Monomial -> List Monomial -> List Monomial
+addMonomial m ms = if m.count == 0 then ms else go ms
+  where
+    go : List Monomial -> List Monomial
+    go [] = [m]
+    go (x :: rest) = if x.sizes == m.sizes then { count := x.count + m.count } x :: rest else x :: go rest
+
+||| One monomial's work.
+export
+oneWork : Monomial -> Work
+oneWork m = MkWork (addMonomial m [])
+
+||| The sum of two works.
+export
+addWork : Work -> Work -> Work
+addWork (MkWork a) (MkWork b) = MkWork (foldr addMonomial a b)
+
+||| A work run once per row of `m`: each term times `m`.
+export
+timesWork : Monomial -> Work -> Work
+timesWork m (MkWork ts) = MkWork (foldr (\t => addMonomial (timesMonomial m t)) [] ts)
+
+-- Whether multiset `xs` is a proper sub-multiset of `ys` (both sorted).
+properSub : List Degree -> List Degree -> Bool
+properSub xs ys = andB (sub xs ys) (length xs < length ys)
+  where
+    sub : List Degree -> List Degree -> Bool
+    sub [] _ = True
+    sub (_ :: _) [] = False
+    sub (a :: as) (b :: bs) = case compare a b of
+      EQ => sub as bs
+      GT => sub (a :: as) bs
+      LT => False
+
+-- Each term of `a` with the counts of `b`'s term of its sizes taken off (none where `b`'s is as large).
+cancel : List Monomial -> List Monomial -> List Monomial
+cancel a b = concatMap (\m => case filter (\n => n.sizes == m.sizes) b of
+                                (n :: _) => if m.count > n.count then [{ count := minus m.count n.count } m] else []
+                                [] => [m]) a
+
+||| Work `a` is asymptotically less than work `b`, every size at least 1 and growing: their common terms cancelled, what
+||| is left of `a` is less than what is left of `b` for all large enough sizes, which holds exactly when something of
+||| `b` is left and each term left of `a` divides properly some term left of `b` (a product of more sizes). Where
+||| neither is less the two are apart: no sizes decide them, and nothing orders them here.
+export
+workBelow : Work -> Work -> Bool
+workBelow (MkWork a) (MkWork b) =
+  let a' = cancel a b
+      b' = cancel b a in
+  andB (not (isNil b')) (all (\m => any (\n => properSub m.sizes n.sizes) b') a')
+
+||| How two works or two row counts compare asymptotically: below, the same, above, or apart (no sizes decide them).
+public export
+data SizeOrder = SizeBelow | SizeSame | SizeAbove | SizeApart
+
+||| Two works compared (workBelow both ways).
+export
+workOrder : Work -> Work -> SizeOrder
+workOrder x@(MkWork a) y@(MkWork b) =
+  if andB (isNil (cancel a b)) (isNil (cancel b a)) then SizeSame
+    else if workBelow x y then SizeBelow
+    else if workBelow y x then SizeAbove
+    else SizeApart
+
+||| Two row counts compared: one product of sizes by its count, a proper divisor below, else apart.
+export
+sizedOrder : Monomial -> Monomial -> SizeOrder
+sizedOrder a b =
+  if a.sizes == b.sizes then (case compare a.count b.count of
+                                LT => SizeBelow
+                                EQ => SizeSame
+                                GT => SizeAbove)
+    else if properSub a.sizes b.sizes then SizeBelow
+    else if properSub b.sizes a.sizes then SizeAbove
+    else SizeApart
+
+||| PlanCost: the asymptotic class; the largest worst-case row bound of any input or intermediate result (by
+||| compareBound, so N^(3/2) beats N^2 within one class); the work, the rows its scans visit in all (each scan's visits per
+||| run times its runs, a nested loop's inner side running once per outer row), a polynomial over sizes, ordered only
+||| partially (workBelow); the passes over unbounded inputs; the work bounded by constants; the scans that fetch heap
+||| pages; materializations (hash builds, Materialize, Memoize, made-unique sides, sorts); the methods' rank; and the
+||| plan's structural code, so equal costs still give one plan. A plan is chosen in two steps: the plans no other plan
+||| outranks (`outranks`: no worse class and worst rows, and less work) stand, and of those the least by compareCost,
+||| a total order over every field but the work, wins.
 public export
 record PlanCost where
   constructor MkPlanCost
   growth : Growth
   worstRows : CardBound
+  work : Work
   unboundedPasses : Nat
   cappedWork : Nat
   heapFetches : Nat
@@ -1151,6 +1298,8 @@ record PlanCost where
   tieBreak : PlanKey
 
 
+||| The total order of the second step: class, worst rows, the counts, the structural code (the work is the first
+||| step's, `outranks`).
 export
 compareCost : PlanCost -> PlanCost -> Ordering
 compareCost a b =
@@ -1160,6 +1309,24 @@ compareCost a b =
         (compare (the (List Nat) [a.unboundedPasses, a.cappedWork, a.heapFetches, a.materializations, a.methodRank])
                  (the (List Nat) [b.unboundedPasses, b.cappedWork, b.heapFetches, b.materializations, b.methodRank]))
         (compareKey a.tieBreak b.tieBreak)))
+
+||| Cost `x` outranks cost `y`: no worse class, no larger worst rows, and less work (workBelow). A strict partial order
+||| (a product of orders), so of any plans some are outranked by none.
+export
+outranks : PlanCost -> PlanCost -> Bool
+outranks x y =
+  andB (growthRank x.growth <= growthRank y.growth)
+    (andB (not (compareBound x.worstRows y.worstRows == GT)) (workBelow x.work y.work))
+
+||| The least of plans in two steps: those no other outranks, then the least of them by compareCost.
+export
+leastPlan : (a -> PlanCost) -> List1 a -> a
+leastPlan costOf xs@(x ::: _) =
+  let all' = forget xs
+      standing = filter (\y => not (any (\z => outranks (costOf z) (costOf y)) all')) all' in
+  case standing of
+    (s :: ss) => foldl (\b, y => if compareCost (costOf y) (costOf b) == LT then y else b) s ss
+    [] => x
 
 ||| The larger of two bounds by compareBound.
 export

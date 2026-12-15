@@ -26,7 +26,7 @@ mkdir -p "$scratch"
 controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-package-deleted
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
-	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
+	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted utf8-surrogate utf8-overlong utf8-beyond-max
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
 	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread)
 
@@ -203,6 +203,19 @@ mutate_cross-bounds-fence() {
 # planned yet (plan-search-test's ungrounded fence).
 mutate_fence-ungrounded-built() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^                IsTrue fits => case members (without (allRels k) (reached rels)) of$/                IsTrue fits => case the (List (Fin k)) [] of/' 'IsTrue fits => case the (List (Fin k)) [] of'
+}
+
+# Collapse every size the work is counted in back to one N (Plan.Node.monomialOf): two fan-outs become one size, so the
+# work orders plans it cannot (a course's classes against a standing's learners), and nested-query's gradeEnrollments
+# and semijoin's filterIdentifiers leave their keyed plans for hash-joined walks.
+mutate_degrees-collapsed() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Node.idr" 's/(if b.tables.num == 0 then \[\] else \[own\])/(if b.tables.num == 0 then [] else [ScanDegree 0 0 0 0])/' 'else [ScanDegree 0 0 0 0])'
+}
+
+# Prune by more work, not less: costDominates keeps the plan that visits more rows, so reject-probe-early probes PullDone
+# after the fan-out again, once a test, not once a pull.
+mutate_work-inverted() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^         SizeBelow => True$/         SizeBelow => False/; s/^         SizeAbove => False$/         SizeAbove => True/' '         SizeAbove => True'
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
