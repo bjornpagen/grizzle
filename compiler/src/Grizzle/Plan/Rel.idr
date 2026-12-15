@@ -64,15 +64,74 @@ record RankAt where
 public export
 data PageStmt = WholeResult | FirstPage | AfterAnchor | AtPosition RankAt
 
--- A page's anchor in a region: none, or on atom `atom` over the order's keys (each a column of it, one direction).
+-- A maximal consecutive run of anchor columns sharing one direction, each paired with its 0-based anchor-part index.
+record AnchorRun where
+  constructor MkAnchorRun
+  runDir : Direction
+  runParts : List1 (Nat, Bits32)
+
+-- A page's anchor in a region: none; one uniform-direction row comparison on atom `atom`; or one disjoint prefix arm
+-- of a mixed-direction keyset order on atom `atom` (equality on `eqPrefix`, strict `strictDir` comparison on
+-- `strictRun`; `allCols` is the atom's full wanted order columns so tableAccesses recognizes RangeSeek).
 data Anchor : Type where
   NoAnchor : Anchor
   AnchorOn : (atom : Nat) -> (columns : List1 Bits32) -> Direction -> Anchor
+  AnchorArm : (atom : Nat) -> (allCols : List1 Bits32) -> (eqPrefix : List (Nat, Bits32)) -> (strictRun : List1 (Nat, Bits32)) -> (strictDir : Direction) -> Anchor
 
 sameDirection : Direction -> Direction -> Bool
 sameDirection Asc Asc = True
 sameDirection Desc Desc = True
 sameDirection _ _ = False
+
+reverse1 : List1 a -> List1 a
+reverse1 (x ::: xs) = go (x ::: []) xs
+  where
+    go : List1 a -> List a -> List1 a
+    go acc [] = acc
+    go acc (y :: ys) = go (y ::: forget acc) ys
+
+-- Columns of one atom `a` grouped into maximal consecutive runs of one direction, each paired with its 0-based
+-- anchor-part index. Missing if any key lies on another atom or is not a column key.
+atomRuns : Bits32 -> Nat -> Direction -> List1 (Nat, Bits32) -> List WantedKey -> Lookup (List1 AnchorRun)
+atomRuns _ _ d cur [] = Found (MkAnchorRun d (reverse1 cur) ::: [])
+atomRuns a idx d cur (ColumnKey b c _ e :: rest) =
+  if a /= b then Missing
+  else if sameDirection d e then atomRuns a (S idx) d ((idx, c) ::: forget cur) rest
+  else mapLookup (\rs => MkAnchorRun d (reverse1 cur) ::: forget rs) (atomRuns a (S idx) e ((idx, c) ::: []) rest)
+atomRuns _ _ _ _ _ = Missing
+
+-- Disjoint prefix arms for a mixed-direction keyset order on atom `a`: for runs R0 .. R_{k-1}, arm j states
+-- R0 = $a0 ∧ .. ∧ R_{j-1} = $a_{j-1} ∧ Rj >_{dir_j} $a_j, emitted deepest tie-break first so arm 0 holds rows
+-- immediately following the anchor. Pairwise disjoint and complete; each arm seeks the mixed-direction index in O(log n + k).
+mixedAnchorArms : Nat -> List1 Bits32 -> List1 AnchorRun -> List1 Anchor
+mixedAnchorArms a allCols (r0 ::: rs) = reverse1 (go [] r0 rs)
+  where
+    go : List (Nat, Bits32) -> AnchorRun -> List AnchorRun -> List1 Anchor
+    go eqs r [] = AnchorArm a allCols eqs r.runParts r.runDir ::: []
+    go eqs r (next :: more) =
+      AnchorArm a allCols eqs r.runParts r.runDir ::: forget (go (eqs ++ forget r.runParts) next more)
+
+-- The anchor arm(s) for a statement's page and a region's wanted order: one uniform-direction AnchorOn (keyset and
+-- positioned alike), or disjoint prefix AnchorArms for mixed-direction keyset AfterAnchor on one atom; positioned
+-- pages remain strictly uniform-direction.
+anchorsOf : PageStmt -> Want WantedKey -> Either PlanRefusal (List1 Anchor)
+anchorsOf WholeResult _ = Right (NoAnchor ::: [])
+anchorsOf FirstPage _ = Right (NoAnchor ::: [])
+anchorsOf page want = case want of
+  Wants (ColumnKey a c _ d :: ks) => case atomRuns a 1 d ((0, c) ::: []) ks of
+    Missing => Left (FormNotPlanned PageOrderAcrossRelations)
+    Found runs@(MkAnchorRun dir parts ::: rest) =>
+      let atomIdx : Nat = fromInteger (cast a)
+          allCols = case map snd parts of { x ::: xs => x ::: (xs ++ concatMap (\r => map snd (forget r.runParts)) rest) } in
+      case (rest, page) of
+        ([], _) => Right (AnchorOn atomIdx (map snd parts) dir ::: [])
+        (_ :: _, AfterAnchor) => Right (mixedAnchorArms atomIdx allCols runs)
+        (_ :: _, AtPosition _) => Left (FormNotPlanned PageOrderAcrossRelations)
+        (_ :: _, WholeResult) => Right (NoAnchor ::: [])
+        (_ :: _, FirstPage) => Right (NoAnchor ::: [])
+  Wants (ComputedKey _ _ _ :: _) => Left (FormNotPlanned PageOrderedByComputed)
+  Wants [] => Left (FormNotPlanned PageOfAtMostOneRow)
+  WantUnplanned _ => Right (NoAnchor ::: [])
 
 ||| A derived publication's read binding a prefix of its declared key, as its publisher planned it: the prefix's columns
 ||| as positions in the import's heading, and the advice the read takes.
@@ -1518,8 +1577,8 @@ rankSelectRow occ fn args width =
 planRegionOf :
   {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
   PlanInputs {r} ip -> Nat -> Facts q at -> (hd : (Heading r)) -> Atoms renv cenv out0 -> Laterals renv cenv out0 out -> List (Expr out TyBool)
-  -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> List (TestKind, Nat) -> Either PlanRefusal (Prepared ip hd)
-planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests closedTests =
+  -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> List (TestKind, Nat) -> Anchor -> Either PlanRefusal (Prepared ip hd)
+planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests closedTests anchor =
   let -- each read with how its relation's rows are counted: an atom through the closure, a correlated set by the
       -- visits its relation's one access states
       memberReads = map (\ra => (fst ra, AtomMember {q} {at} (snd ra))) (atomReadsAt atoms (atomsAt atoms))
@@ -1721,30 +1780,6 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
         Missing => Missing
       Missing => Missing
 
-    -- The keys after the first, each a column of atom `a` in direction `d`: their columns.
-    columnsOn : Bits32 -> Direction -> List WantedKey -> Lookup (List Bits32)
-    columnsOn _ _ [] = Found []
-    columnsOn a d (ColumnKey b c _ e :: rest) =
-      if andB (a == b) (sameDirection d e) then mapLookup (c ::) (columnsOn a d rest) else Missing
-    columnsOn _ _ _ = Missing
-
-    -- An after-anchor page's anchor: the region's wanted order, every key a column of one atom in one direction (one
-    -- row comparison; a page over keys of two atoms or two directions is not planned yet).
-    anchor : Either PlanRefusal Anchor
-    anchor = case inp.page of
-      WholeResult => Right NoAnchor
-      FirstPage => Right NoAnchor
-      AfterAnchor => anchorOf want
-      AtPosition _ => anchorOf want
-      where
-        anchorOf : Want WantedKey -> Either PlanRefusal Anchor
-        anchorOf (Wants (ColumnKey a c _ d :: ks)) = case columnsOn a d ks of
-          Found cs => Right (AnchorOn (toNat a) (c ::: cs) d)
-          Missing => Left (FormNotPlanned PageOrderAcrossRelations)
-        anchorOf (Wants (ComputedKey _ _ _ :: _)) = Left (FormNotPlanned PageOrderedByComputed)
-        anchorOf (Wants []) = Left (FormNotPlanned PageOfAtMostOneRow)
-        anchorOf (WantUnplanned _) = Right NoAnchor
-
     -- The direction atom `i`'s scans read their index in: backward where the region wants every key a column of it
     -- and the first descending (its ordered index, which stores each key running against the first descending, read
     -- from its end: the order with no sort), forward otherwise.
@@ -1760,8 +1795,9 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
     -- The anchor's columns on atom `i`, in the order's order: none off its atom.
     anchorCols : Nat -> List Bits32
     anchorCols i = case anchor of
-      Right (AnchorOn a cs _) => if a == i then forget cs else []
-      _ => []
+      AnchorOn a cs _ => if a == i then forget cs else []
+      AnchorArm a cs _ _ _ => if a == i then forget cs else []
+      NoAnchor => []
 
 
     -- A positioned page's anchor (AtPosition): the order's columns as one row at or past (ascending; at or before,
@@ -1840,13 +1876,13 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
               (Desc, _, [(b, t)]) => mapOutcome (\e => (rk.selectAsc, EBinOp OpSub (EBinOp OpSub (countOf b args e) (ELit (LitInt 1))) pos)) (t.spelling st cols)
               _ => Done (rk.select, pos)
 
-    -- The anchor as a predicate of its atom (ordinal `ord`, after the region's conjuncts and tests): the order's
-    -- columns as one row past the anchor's parts (greater ascending, less descending), each part at its column's type.
+    -- The anchor as predicate(s) of its atom (ordinals from `ord`, after the region's conjuncts and tests): one row
+    -- past the anchor's parts for a uniform direction, or prefix equalities plus strict run comparison for one arm of
+    -- a mixed-direction keyset anchor.
     anchorLocal : Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> Either PlanRefusal (List ((PredRef r), Nat))
     anchorLocal ord occOf columnsOf = case anchor of
-      Left why => Left why
-      Right NoAnchor => Right []
-      Right (AnchorOn a cs dir) => case (indexList a (atomReads atoms), mapLookup snd (indexList a columnsOf)) of
+      NoAnchor => Right []
+      AnchorOn a cs dir => case (indexList a (atomReads atoms), mapLookup snd (indexList a columnsOf)) of
         (Found (TableRead (MkRelRef rel h _ _)), Found names) =>
           case inp.page of
             AtPosition rk => map (\sp => [(MkPredRef ord sp, a)]) (positionedAnchor occOf columnsOf (occOf a) names cs dir rk)
@@ -1868,6 +1904,33 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                               (l :: ls, rg :: rs) => Done (EBinOp op (ERow (l ::: ls)) (ERow (rg ::: rs)))
                               _ => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) (SubjectRelation rel))))))
                in Right [(MkPredRef ord (Condition spell), a)]
+        _ => Left (TermBroken (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
+      AnchorArm a _ eqs strict strictDir => case (indexList a (atomReads atoms), mapLookup snd (indexList a columnsOf)) of
+        (Found (TableRead (MkRelRef rel h _ _)), Found names) =>
+          let occ = occOf a
+              partOf : {0 ar : Nat} -> (StatementSpelling r) ar -> (Nat, Bits32) -> Outcome (SqlExpr ar NotNull)
+              partOf st (j, c) = case indexList (toNat c) h.attributes of
+                Found at => st.stmtParam PageKey (ParamPage (AnchorPart j at.attributeTy))
+                Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn (SubjectRelation rel)))
+              eqPred : Nat -> (Nat, Bits32) -> (PredRef r, Nat)
+              eqPred k (j, c) =
+                let sp = MkSpell [(occ, names)] (\st, cols =>
+                           andThen (cols occ (toNat c)) (\lhs =>
+                           mapOutcome (EBinOp OpEq lhs) (partOf st (j, c))))
+                in (MkPredRef k (Condition sp), a)
+              strictOp = case strictDir of
+                           Asc => OpGt
+                           Desc => OpLt
+              strictSpell = MkSpell [(occ, names)] (\st, cols =>
+                              andThen (gatherAll (\jc => cols occ (toNat (snd jc))) (forget strict)) (\lhs =>
+                              andThen (gatherAll (partOf st) (forget strict)) (\rhs =>
+                              case (lhs, rhs) of
+                                ([l], [rg]) => Done (EBinOp strictOp l rg)
+                                (l :: ls, rg :: rs) => Done (EBinOp strictOp (ERow (l ::: ls)) (ERow (rg ::: rs)))
+                                _ => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) (SubjectRelation rel))))))
+              eqPreds = zipWith eqPred (map (ord +) (natsBelow (length eqs))) eqs
+              strictPred = (MkPredRef (ord + length eqs) (Condition strictSpell), a)
+          in Right (eqPreds ++ [strictPred])
         _ => Left (TermBroken (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
 
     -- The region's wanted order (Analysis.Closure's): each column key its atom's column, each computed key its output
@@ -2153,6 +2216,13 @@ throughBinding k reg (MkBase _ _ atoms sel NoLaterals proj) selB steps = case in
                  (replace {p = \o => List (Expr o TyBool)} same (concatMap conjuncts (sel ++ map (substExpr s) selB ++ preds)))
                  (replace {p = \o => List (RawTest o)} same tests) reg)
 
+bind1 : List1 a -> (a -> List1 c) -> List1 c
+bind1 (x ::: xs) f = case f x of
+  y ::: ys => y ::: (ys ++ concatMap (\z => forget (f z)) xs)
+
+append1 : List1 a -> List1 a -> List1 a
+append1 (x ::: xs) (y ::: ys) = x ::: (xs ++ y :: ys)
+
 mutual
   ||| An existence test's inner side at region `reg`: a match region of relations and relation parameters, its
   ||| conjuncts the test's; or a binding under tests of its own (`let b = (B ⋉ T ..) in σ (b)`, or the chain itself),
@@ -2174,28 +2244,32 @@ mutual
     Right (base, steps, _) => throughBinding k reg base [] steps
   innerSide _ _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
 
-  ||| A union arm read as the conjunction it states of the binding's row when it holds a row: a region of no relation,
-  ||| its selection's conjuncts, under semijoins and antijoins of inner sides that read only the binding's row (each its
-  ||| test, its inner side's region after those of the arm before it); Missing for any other arm.
-  chainLits : Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (Lookup (List (Lit {r} cenv b)))
-  chainLits _ (Join _ AtomsNil sel _ _ _) = Right (Found (map LitHolds sel))
+  ||| A union arm read as the DNF (disjunction of conjunctions) it states of the binding's row when it holds a row: a
+  ||| region of no relation, its selection's conjuncts, under semijoins and antijoins of inner sides that read only the
+  ||| binding's row (each its test, its inner side's region after those of the arm before it); Missing for any other arm.
+  chainLits : Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (Lookup (List1 (List (Lit {r} cenv b))))
+  chainLits _ (Join _ AtomsNil sel _ _ _) = Right (Found (map LitHolds sel ::: []))
   chainLits reg (DJoin DSemi l inner SemiOut _) = chainBelow MustExist reg l inner
   chainLits reg (DJoin DAnti l inner AntiOut _) = chainBelow MustNotExist reg l inner
   chainLits _ _ = Right Missing
 
-  chainBelow : TestKind -> Nat -> Rel {r} renv (b :: cenv) l -> Rel {r} renv (l :: b :: cenv) rg -> Either PlanRefusal (Lookup (List (Lit {r} cenv b)))
+  chainBelow : TestKind -> Nat -> Rel {r} renv (b :: cenv) l -> Rel {r} renv (l :: b :: cenv) rg -> Either PlanRefusal (Lookup (List1 (List (Lit {r} cenv b))))
   chainBelow k reg l inner = case chainLits reg l of
     -- a closed inner side (a bound query's union by the reader's parameters): one closed test, its own statement
-    Right (Found lits) => if closedBelow inner then Right (Found (lits ++ [LitClosed k (reg + regionCount l)])) else case innerSide k (reg + regionCount l) inner of
+    Right (Found dnfs) => if closedBelow inner then Right (Found (map (++ [LitClosed k (reg + regionCount l)]) dnfs)) else case innerSide k (reg + regionCount l) inner of
       Left why => Left why
       -- the chain's one row has no column, so its inner side reads only the binding's row
       Right t => case strengthenTest (Thinned (Drop ThinId)) t of
         Missing => Right Missing
         Found t' => case (k, hoistOut t') of
           (_, Left why) => Left why
-          (_, Right (t'', [])) => Right (Found (lits ++ [LitTest t'']))
-          (MustExist, Right (t'', h :: hs)) => Right (Found (lits ++ map LitTest (h :: hs) ++ [LitTest t'']))
-          (MustNotExist, Right (_, _ :: _)) => Left (FormNotPlanned NestedDisjunctionOfTests)
+          (_, Right (t'', [])) => Right (Found (map (++ [LitTest t'']) dnfs))
+          (MustExist, Right (t'', h :: hs)) => Right (Found (map (++ (map LitTest (h :: hs) ++ [LitTest t''])) dnfs))
+          -- ¬(∃R ∧ h1 ∧ .. ∧ hm) = ¬h1 ∨ .. ∨ ¬hm ∨ ¬∃R: distribute over each conjunction so pruneTests drops
+          -- contradicted arms against enclosing semijoins
+          (MustNotExist, Right (t'', h :: hs)) =>
+            let alts = map (\u => negLit (LitTest u)) (h ::: hs) `append1` (LitTest t'' ::: []) in
+            Right (Found (bind1 dnfs (\lits => map (\a => lits ++ [a]) alts)))
     other => other
 
   ||| Whether a test's inner side is closed and planned as a statement of its own: it reads no row of the binding (`b`),
@@ -2226,31 +2300,34 @@ mutual
       _ => True
     Left _ => False
 
-  ||| A union arm's conjunction: a chain's (Missing: the arm itself as one inner side, the facts that it holds a row).
-  armConj : Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (List1 (Lit {r} cenv b))
+  ||| A union arm's DNF of conjunctions: a chain's (Missing: the arm itself as one inner side, the facts that it holds a row).
+  armConj : Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (List1 (List1 (Lit {r} cenv b)))
   armConj reg rg = case chainLits reg rg of
     Left why => Left why
-    Right (Found (x :: xs)) => Right (x ::: xs)
-    Right (Found []) => Right (LitHolds (conjoin []) ::: [])
-    Right Missing => if closedSide rg then Right (LitClosed MustExist reg ::: []) else case innerSide MustExist reg rg of
+    Right (Found dnfs) => Right (map nonEmptyConj dnfs)
+    Right Missing => if closedSide rg then Right ((LitClosed MustExist reg ::: []) ::: []) else case innerSide MustExist reg rg of
       Left why => Left why
-      Right t => testLits t
+      Right t => map (::: []) (testLits t)
+    where
+      nonEmptyConj : List (Lit {r} cenv b) -> List1 (Lit {r} cenv b)
+      nonEmptyConj (x :: xs) = x ::: xs
+      nonEmptyConj [] = LitHolds (conjoin []) ::: []
 
-  -- Each arm's conjunction, each arm's regions after the arms before it.
+  -- Each arm's conjunctions, each arm's regions after the arms before it.
   armConjs : Nat -> List (Rel {r} renv (b :: cenv) rg) -> Either PlanRefusal (List (List1 (Lit {r} cenv b)))
   armConjs _ [] = Right []
-  armConjs reg (a :: as) = [| armConj reg a :: armConjs (reg + regionCount a) as |]
+  armConjs reg (a :: as) = [| (++) (map forget (armConj reg a)) (armConjs (reg + regionCount a) as) |]
 
   -- A test's steps: over a union, its arms'; over any other inner side, that side's.
   stepsOf : TestKind -> Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (List (Step {r} cenv b))
   stepsOf k reg rg = if closedSide rg then Right (armSteps k ((LitClosed MustExist reg ::: []) ::: [])) else case rg of
     FacetUnion a c rest _ =>
       case (armConj reg a, armConj (reg + regionCount a) c, armConjs (reg + regionCount a + regionCount c) rest) of
-        (Right x, Right y, Right zs) => Right (armSteps k (x ::: y :: zs))
+        (Right x, Right (y0 ::: ys), Right zs) => Right (armSteps k (append1 x (y0 ::: (ys ++ zs))))
         (Left why, _, _) => Left why
         (_, Left why, _) => Left why
         (_, _, Left why) => Left why
-    _ => map (\c => armSteps k (c ::: [])) (armConj reg rg)
+    _ => map (armSteps k) (armConj reg rg)
 
   -- The binding region at region `start` under its chain of existence tests, innermost (first applied) first, and the
   -- region after those it holds.
@@ -2288,13 +2365,6 @@ conjSteps = foldl (\a, l => joinArms a (case l of
                                           LitHolds p => MkArmSteps [p] [] []
                                           LitTest t => MkArmSteps [] [t] []
                                           LitClosed k g => MkArmSteps [] [] [(k, g)])) (MkArmSteps [] [] [])
-
-bind1 : List1 a -> (a -> List1 c) -> List1 c
-bind1 (x ::: xs) f = case f x of
-  y ::: ys => y ::: (ys ++ concatMap (\z => forget (f z)) xs)
-
-append1 : List1 a -> List1 a -> List1 a
-append1 (x ::: xs) (y ::: ys) = x ::: (xs ++ y :: ys)
 
 ||| The negation of a conjunction l1 ∧ .. ∧ lm as disjoint pieces: ¬l1; l1 ∧ ¬l2; ...; l1 ∧ .. ∧ ¬lm.
 negConj : List1 (Lit {r} cenv b) -> List1 (ArmSteps {r} cenv b)
@@ -2399,6 +2469,29 @@ splitOf lim SetHead ps = Split (map (.arm) ps) [] lim (if all (\q => isSet (armI
     isSet SetRows = True
     isSet _ = False
 
+||| The union of pairwise-disjoint arms (e.g. mixed-direction keyset anchor prefix arms, disjoint on output order
+||| columns): UNION ALL is exact for bags, sets, and deduped sets alike (each deduped arm keeps its own SELECT DISTINCT).
+splitDisjoint : RowLimit r -> SetOrBag -> List1 (Prepared {r} ip h) -> Shape {r} ip h
+splitDisjoint lim BagHead ps = Split (map (.arm) ps) [] lim ArmBag
+splitDisjoint lim SetHead ps = Split (map (.arm) ps) [] lim (if all (\q => isSet (armInputRows q.arm)) (forget ps) then ArmSet else ArmBag)
+  where
+    isSet : RowsKind -> Bool
+    isSet SetRows = True
+    isSet _ = False
+
+||| Plan one or more arms sequentially, advancing `firstFree` past each arm's plan name and fences.
+planSeqArms : PlanInputs {r} ip -> List1 a -> (PlanInputs {r} ip -> a -> Either PlanRefusal (Prepared {r} ip h))
+           -> Either PlanRefusal (List1 (Prepared {r} ip h))
+planSeqArms inp (x ::: xs) f = case f inp x of
+  Left why => Left why
+  Right p => map (p :::) (go ({ firstFree := p.arm.name.planNumber + 1 } inp) xs)
+  where
+    go : PlanInputs {r} ip -> List a -> Either PlanRefusal (List (Prepared {r} ip h))
+    go _ [] = Right []
+    go i (y :: ys) = case f i y of
+      Left why => Left why
+      Right q => map (q ::) (go ({ firstFree := q.arm.name.planNumber + 1 } i) ys)
+
 ||| A mark's inner side over the binding row it marks.
 data MarkSide : {0 r : Roster} -> List (Heading r) -> List (Heading r) -> Heading r -> Type where
   MkMarkSide : {0 h : Heading r} -> Rel {r} renv (b :: cenv) h -> MarkSide {r} renv cenv b
@@ -2459,9 +2552,17 @@ planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit =
         let s = baseHead atoms lats proj
             sel = map (thinExpr (latsThin lats)) sel0
             marked = MkMarkedProj mctx (map (substMark s) (reverse applied)) (substProj (keepAll mctx s) projB) in
-        case live (expand steps) of
-          a ::: [] => map OneRegion (region atoms lats sel s marked inp a want limit)
-          a ::: (a' :: as) => map (splitOf limit sob) (planArms atoms lats sel s marked inp (a ::: a' :: as))
+        case anchorsOf inp.page want of
+          Left why => Left why
+          Right ancs =>
+            let arms0 = live (expand steps)
+                pairs = bind1 arms0 (\a => map (\anc => (a, anc)) ancs) in
+            case pairs of
+              (a, anc) ::: [] => map OneRegion (region atoms lats sel s marked inp a want limit anc)
+              p0 ::: (p1 :: ps) =>
+                let hasDisjunction = case arms0 of { _ ::: [] => False; _ => True }
+                    mkSplit = if hasDisjunction then splitOf limit sob else splitDisjoint limit sob in
+                map mkSplit (planSeqArms inp (p0 ::: p1 :: ps) (\i, (a, anc) => region atoms lats sel s marked i a armWant limit anc))
   where
     -- Each mark's test over the binding row, in the order its chain applies them (the first innermost), its inner side
     -- the region after the ones before it (as Analysis.Closure's walk numbers a dependent join's right side).
@@ -2490,9 +2591,9 @@ planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit =
     -- One arm's region: the binding's conjuncts, the body's and the arm's predicates, the arm's tests its edges, the
     -- head's marks printed in its select list.
     region : Atoms {r} renv cenv out0 -> Laterals renv cenv out0 out -> List (Expr {r} out TyBool) -> Subst {r} (b :: cenv) out -> MarkedProj {r} out hd -> PlanInputs {r} ip
-          -> ArmSteps {r} cenv b -> Want WantedKey -> (RowLimit r) -> Either PlanRefusal (Prepared {r} ip hd)
-    region atoms lats sel s marked i a w l =
-      planRegionOf i base facts hd atoms lats (sel ++ map (substExpr s) (selB ++ a.preds)) marked sob w l sizes (map (substTest s) a.tests) a.closedTests
+          -> ArmSteps {r} cenv b -> Want WantedKey -> (RowLimit r) -> Anchor -> Either PlanRefusal (Prepared {r} ip hd)
+    region atoms lats sel s marked i a w l anc =
+      planRegionOf i base facts hd atoms lats (sel ++ map (substExpr s) (selB ++ a.preds)) marked sob w l sizes (map (substTest s) a.tests) a.closedTests anc
 
     -- Each arm planned alone, its occurrences and plan name after the arm before it: unordered under a union of no
     -- limit (the union is sorted once); under a limited union, in the read's order and cut to its limit (an ordered
@@ -2501,18 +2602,6 @@ planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit =
     armWant = case limit of
       AllRows => Wants []
       FirstRows _ => want
-
-    planArms : Atoms {r} renv cenv out0 -> Laterals renv cenv out0 out -> List (Expr {r} out TyBool) -> Subst {r} (b :: cenv) out -> MarkedProj {r} out hd -> PlanInputs {r} ip
-            -> List1 (ArmSteps {r} cenv b) -> Either PlanRefusal (List1 (Prepared {r} ip hd))
-    planArms atoms lats sel s marked i (a ::: as) = case region atoms lats sel s marked i a armWant limit of
-      Left why => Left why
-      Right p => map (p :::) (more ({ firstFree := p.arm.name.planNumber + 1 } i) as)
-      where
-        more : PlanInputs {r} ip -> List (ArmSteps {r} cenv b) -> Either PlanRefusal (List (Prepared {r} ip hd))
-        more _ [] = Right []
-        more j (x :: xs) = case region atoms lats sel s marked j x armWant limit of
-          Left why => Left why
-          Right q => map (q ::) (more ({ firstFree := q.arm.name.planNumber + 1 } j) xs)
 
 -- A rule with existence tests as its regions: the body's selection and head read through the binding region's head
 -- (Opt.Rules.Region.throughHead), each test's conjuncts too (under its inner row), so every term stands over the
@@ -2548,11 +2637,24 @@ planChain :
 planChain inp base facts sizes chain want limit = case headingOfRel chain of
   MkHeadingOf hd => planTested inp base facts sizes chain hd [] (identityProj {ctx = cenv} hd) BagHead want limit
 
+-- One match region planned under its anchor(s): a single region for NoAnchor or a uniform-direction anchor, or a
+-- disjoint prefix-arm Split (UNION ALL) for a mixed-direction keyset anchor.
+planRegionShape :
+  {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
+  PlanInputs {r} ip -> Nat -> Facts {r} q at -> (hd : Heading r) -> Atoms renv cenv out -> List (Expr out TyBool)
+  -> Proj out (attributes hd) -> SetOrBag -> Want WantedKey -> RowLimit r -> Either PlanRefusal (Shape {r} ip hd)
+planRegionShape inp base facts hd atoms sel proj sob want limit = case anchorsOf inp.page want of
+  Left why => Left why
+  Right (anc ::: []) => map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob want limit [] [] [] anc)
+  Right (anc ::: (anc' :: ancs)) =>
+    map (splitDisjoint limit sob)
+        (planSeqArms inp (anc ::: anc' :: ancs) (\i, a => planRegionOf i base facts hd atoms NoLaterals sel (plainProj proj) sob want limit [] [] [] a))
+
 -- An ordered (and limited) term: one match region, or a rule with existence tests.
 planOrdered :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List RegionSize -> Rel {r} renv cenv h ->
   Want WantedKey -> (RowLimit r) -> Either PlanRefusal (Shape {r} ip h)
-planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob o l [] [] [])
+planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = planRegionShape inp base facts hd atoms sel proj sob o l
 planOrdered inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) o l =
   planTested inp base facts vs bound hd selB projB sob o l
 planOrdered inp base facts vs q@(DJoin DSemi _ _ SemiOut _) o l = planChain inp base facts vs q o l
@@ -2578,7 +2680,7 @@ pageLimit (AtPosition _) = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey
 planShape :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List RegionSize -> Want WantedKey ->
   Rel renv cenv h -> Either PlanRefusal (Shape {r} ip h)
-planShape inp base facts _ want (Join hd atoms sel proj sob _) = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob want AllRows [] [] [])
+planShape inp base facts _ want (Join hd atoms sel proj sob _) = planRegionShape inp base facts hd atoms sel proj sob want AllRows
 planShape inp base facts vs want (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) =
   planTested inp base facts vs bound hd selB projB sob want AllRows
 planShape inp base facts vs want q@(DJoin DSemi _ _ SemiOut _) = planChain inp base facts vs q want AllRows
@@ -2638,6 +2740,7 @@ letForm : (bound : Rel {r} renv cenv l) -> (body : Rel {r} (l :: renv) cenv h) -
 letForm (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
 letForm (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
 letForm (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
+letForm (DJoin DInner _ _ (InnerOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
 letForm (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
 letForm _ _ = FencedLet
 
@@ -2663,25 +2766,80 @@ armOrdered spec (MkUnionArm ls b ss t) = MkUnionArm ls b ss (mkOrderLimit t spec
 prepareRegion : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
 prepareRegion inp base q = prepareRegionIn inp base q q
 
+-- Parameter-to-literal equality conjuncts in an arm's binding selection: used to prove FacetUnion arms mutually
+-- exclusive when every arm binds one shared parameter to pairwise distinct literals.
+paramLitEq : Expr {r} ctx TyBool -> List (String, Literal)
+paramLitEq (EApply (FnCompare CmpEq _) (ArgCons (EParam p _) (ArgCons (ELit _ v) ArgNil))) = [(p, v)]
+paramLitEq (EApply (FnCompare CmpEq _) (ArgCons (ELit _ v) (ArgCons (EParam p _) ArgNil))) = [(p, v)]
+paramLitEq _ = []
+
+armParamGuards : Rel {r} renv cenv h -> List (String, Literal)
+armParamGuards (Join _ _ sel _ _ _) = concatMap paramLitEq (concatMap conjuncts sel)
+armParamGuards (DJoin DSemi l _ SemiOut _) = armParamGuards l
+armParamGuards (DJoin DAnti l _ AntiOut _) = armParamGuards l
+armParamGuards (Let bound body@(Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) =
+  armParamGuards bound ++ armParamGuards body
+armParamGuards (Let _ body _) = armParamGuards body
+armParamGuards _ = []
+
+disjointByParam : List1 (Rel {r} renv cenv h) -> Bool
+disjointByParam (a ::: as) =
+  let ga = armParamGuards a
+      gs = map armParamGuards as in
+  any (\(p, va) => case allFor p gs of
+                     Found vs => let allVals = va :: vs in length (nub allVals) == length allVals
+                     Missing => False) ga
+  where
+    allFor : String -> List (List (String, Literal)) -> Lookup (List Literal)
+    allFor _ [] = Found []
+    allFor p (x :: xs) = case lookupAssoc p x of
+      Found v => mapLookup (v ::) (allFor p xs)
+      Missing => Missing
+
+-- Whether a prepared shape's own arms are pairwise disjoint (never Split with RuleSet).
+shapeDisjoint : Shape {r} ip h -> Bool
+shapeDisjoint (OneRegion _) = True
+shapeDisjoint (Split _ _ _ RuleSet) = False
+shapeDisjoint (Split _ _ _ _) = True
+
+-- The Statement's ArmRows for a union: ArmSet / ArmBag (UNION ALL) when arms are proved mutually exclusive and no arm
+-- split required deduplication; RuleSet (UNION) otherwise.
+unionArmRows : Bool -> List1 (ArmInput {r} ip h) -> ArmRows
+unionArmRows False _ = RuleSet
+unionArmRows True arms =
+  if all (\a => isSet (armInputRows a)) (forget arms) then ArmSet
+  else if all (\a => isDistinct (armInputRows a)) (forget arms) then ArmBag
+  else RuleSet
+  where
+    isSet : RowsKind -> Bool
+    isSet SetRows = True
+    isSet _ = False
+    isDistinct : RowsKind -> Bool
+    isDistinct SetRows = True
+    isDistinct DedupedRows = True
+    isDistinct _ = False
+
 -- The statement's probes have region numbers; SQL aliases have occurrence numbers.
 -- Each arm consumes all its regions and reserves one plan name beyond its occurrences and fences.
-moreArms : PlanInputs {r} ip -> List (UnionArm {r} ip cenv h) -> Either PlanRefusal (List (ArmInput {r} ip h), Bits32)
-moreArms inp [] = Right ([], inp.firstFree)
+moreArms : PlanInputs {r} ip -> List (UnionArm {r} ip cenv h) -> Either PlanRefusal (List (ArmInput {r} ip h), Bool, Bits32)
+moreArms inp [] = Right ([], True, inp.firstFree)
 moreArms inp (a :: as) = do
   (rg, _) <- prepareRegion (armInputs inp a) a.base a.term
-  (arms, free) <- moreArms ({ firstFree := freeAfter rg } inp) as
-  Right (forget (shapeArms rg) ++ arms, free)
+  (arms, disj, free) <- moreArms ({ firstFree := freeAfter rg } inp) as
+  Right (forget (shapeArms rg) ++ arms, andB (shapeDisjoint rg) disj, free)
 
 ||| A union of rules: each arm planned as its own statement (under its fenced lets, beside its closed test sides: armOf),
 ||| the union ordered by the output labels its keys name and limited by `limit`.
-planUnion : PlanInputs {r} ip -> List1 (UnionArm {r} ip cenv h) -> List (OrderKey (h :: cenv)) -> RowLimit r
+planUnion : PlanInputs {r} ip -> List1 (UnionArm {r} ip cenv h) -> List (OrderKey (h :: cenv)) -> RowLimit r -> Bool
          -> Either PlanRefusal (PlannedRel ip h)
-planUnion inp arms@(a ::: rest) keys limit = case headingOfRel a.term of
+planUnion inp arms@(a ::: rest) keys limit disjoint = case headingOfRel a.term of
   MkHeadingOf hd => do
     order <- traverseE (unionOrder hd) keys
     (first, _) <- prepareRegion (armInputs inp a) a.base a.term
-    (others, free) <- moreArms ({ firstFree := freeAfter first } inp) rest
-    entry <- selectArms hd (case shapeArms first of { x ::: xs => x ::: (xs ++ others) }) order limit RuleSet
+    (others, restDisj, free) <- moreArms ({ firstFree := freeAfter first } inp) rest
+    let allArms = case shapeArms first of { x ::: xs => x ::: (xs ++ others) }
+        rk = unionArmRows (andB disjoint (andB (shapeDisjoint first) restDisj)) allArms
+    entry <- selectArms hd allArms order limit rk
     Right (withShared (concatMap (\u => sharedOf u.sides) (forget arms)) (MkPlannedRel entry free))
 
 -- The first row of a context is its first heading: a column of row 0 is a column of that heading.
@@ -2840,6 +2998,11 @@ underLet : PlanInputs {r} ip -> Rel {r} renv cenv l -> PlannedRel {r} ip l -> Pl
 underLet inp bound set = case headingOfRel bound of
   MkHeadingOf l => { firstFree := set.nextFree, lets $= (MkLetBody {bodyHeading = l} set.entry ::), regionBase $= (+ regionCount bound) } inp
 
+||| A limit as the rows a plan keeps.
+rowLimitOf : (CatalogRender r) -> Limit {r} cenv -> (RowLimit r)
+rowLimitOf _ Unlimited = AllRows
+rowLimitOf cat (LimitTo e) = FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender cat st) e))
+
 mutual
   ||| A binding's closed test sides (closedSide), each planned as its own statement where it is a subterm, by its test's
   ||| inner region (tested's numbering from the binding's region `start`), its occurrences and plan names from `free` on;
@@ -2853,7 +3016,7 @@ mutual
     Left why => Left why
     Right (sides, next, free') => case headingOfRel rg of
       MkHeadingOf hh => map (\pr => (sides ++ [(next, CorrelatedSide (MkLetBody {bodyHeading = hh} pr.entry))], next + regionCount rg, pr.nextFree))
-                            (planRel ({ firstFree := free', regionBase := inp.regionBase + next, closed := [] } inp) rg)
+                            (planRel ({ firstFree := free', regionBase := inp.regionBase + next, page := WholeResult, closed := [] } inp) rg)
   -- a mark's inner side, numbered as planPeeled's markTests number it (after the chain, in its order)
   chainSides inp free start (DJoin DMark l rg (MarkOut _ _) _) = sideUnder inp free start l rg
   chainSides _ free start _ = Right ([], S start, free)
@@ -2882,7 +3045,7 @@ mutual
   closedStatement inp free sides next rg = case headingOfRel rg of
     MkHeadingOf hh => map (\pr => case forExistence pr.entry of
                               (body ** tested) => (sides ++ [(next, TestedSide (MkShared (MkPlanName (pr.nextFree + 1)) (MkPlanName pr.nextFree) {bodyHeading = hh} body tested))], next + regionCount rg, pr.nextFree + 2))
-                          (planRel ({ firstFree := free, regionBase := inp.regionBase + next, closed := [] } inp) rg)
+                          (planRel ({ firstFree := free, regionBase := inp.regionBase + next, page := WholeResult, closed := [] } inp) rg)
 
   ||| A union's arms' closed sides, each arm's regions after the arms' before it: an arm a chain of tests over a row of no
   ||| column (Check's chainArm), each test's inner side reading neither that row nor the binding's planned alone
@@ -2921,7 +3084,7 @@ mutual
   armOf : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (UnionArm {r} ip cenv h, Bits32)
   armOf inp base q@(Let bound body _) = case letForm bound body of
     InlinedLet => armClosed inp base q
-    FencedLet => case planRel ({ regionBase := base } inp) bound of
+    FencedLet => case planRel ({ regionBase := base, page := WholeResult } inp) bound of
       Left why => Left why
       Right set => armOf (underLet ({ regionBase := base } inp) bound set) (base + regionCount bound) body
   armOf inp base q = armClosed inp base q
@@ -2957,34 +3120,55 @@ mutual
     Left why => Left why
     Right (sides, free) => map (withShared (sharedOf sides)) (planRegions ({ closed := sides, firstFree := free } inp) q)
 
-||| A limit as the rows a plan keeps.
-rowLimitOf : (CatalogRender r) -> Limit {r} cenv -> (RowLimit r)
-rowLimitOf _ Unlimited = AllRows
-rowLimitOf cat (LimitTo e) = FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender cat st) e))
+  ||| An ordered term planned as its regions, its closed test sides read directly from `q` (structural subterm of
+  ||| `OrderLimit q spec`, keeping mutual recursion strictly decreasing).
+  closedThenOrder : PlanInputs {r} ip -> Rel {r} renv cenv h -> OrderSpec {r} cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
+  closedThenOrder inp q spec = case closedSides inp q of
+    Left why => Left why
+    Right (sides, free) => map (withShared (sharedOf sides)) (planRegions ({ closed := sides, firstFree := free } inp) (mkOrderLimit q spec))
+
+  -- An ordered term `OrderLimit body spec`: recurses structurally through fenced lets while preserving `inp.page` for the
+  -- ordered body and resetting `page := WholeResult` on inner CTE bounds.
+  planUnderOrder : PlanInputs {r} ip -> Rel {r} renv cenv h -> OrderSpec {r} cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
+  planUnderOrder inp (FacetUnion a b rest _) spec@(ExactOrder ob Unlimited) = do
+    (inp', arms) <- unionSides inp a b rest
+    case inp.page of
+      WholeResult => planUnion inp' arms (ob.firstKey :: ob.laterKeys) AllRows False
+      FirstPage => planUnion inp' (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (pageLimit inp.page) (disjointByParam (a ::: b :: rest))
+      AfterAnchor => planUnion inp' (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (pageLimit inp.page) (disjointByParam (a ::: b :: rest))
+      AtPosition _ => Left (PositionedNotBounded PositionedResidual)
+  -- a limited union: each arm ordered and limited as the union is (the union's first rows are among its arms' first rows),
+  -- so an arm reads only its own first rows, by one ordered walk where an index delivers its order, and the union merges
+  -- them under its own order and limit
+  planUnderOrder inp (FacetUnion a b rest _) spec@(ExactOrder ob (LimitTo e)) = do
+    (inp', arms) <- unionSides inp a b rest
+    planUnion inp' (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e)) (disjointByParam (a ::: b :: rest))
+  planUnderOrder inp gb@(GroupBy hd input g _) (ExactOrder ob lim) = do
+    order <- traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys)
+    items <- groupItems (attributes hd) g
+    planGrouped inp hd (mkOrderLimit gb (ExactOrder ob lim)) input items order (rowLimitOf inp.catalogue lim)
+  planUnderOrder inp dj@(DJoin DInner _ _ _ _) spec = groupedOr inp (mkOrderLimit dj spec)
+  planUnderOrder inp q@(Let bound body _) spec = case letForm bound body of
+    InlinedLet => case bound of
+      Join _ _ _ _ BagHead _ => planRegions inp (mkOrderLimit q spec)
+      _ => case chainSides inp inp.firstFree 0 bound of
+        Left why => Left why
+        Right (sides, _, free) => map (withShared (sharedOf sides)) (planRegions ({ closed := sides, firstFree := free } inp) (mkOrderLimit q spec))
+    FencedLet => do
+      set <- planRel ({ page := WholeResult } inp) bound
+      planUnderOrder (underLet inp bound set) body spec
+  planUnderOrder inp q spec = closedThenOrder inp q spec
 
 planRel inp (FacetUnion a b rest _) = do
   (inp', arms) <- unionSides inp a b rest
-  planUnion inp' arms [] AllRows
-planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) = do
-  (inp', arms) <- unionSides inp a b rest
-  planUnion inp' arms (ob.firstKey :: ob.laterKeys) AllRows
--- a limited union: each arm ordered and limited as the union is (the union's first rows are among its arms' first rows),
--- so an arm reads only its own first rows, by one ordered walk where an index delivers its order, and the union merges
--- them under its own order and limit
-planRel inp (OrderLimit (FacetUnion a b rest _) spec@(ExactOrder ob (LimitTo e)) _) = do
-  (inp', arms) <- unionSides inp a b rest
-  planUnion inp' (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
+  planUnion inp' arms [] AllRows False
+planRel inp (OrderLimit body spec _) = planUnderOrder inp body spec
 planRel inp q@(GroupBy hd input g _) = do
   items <- groupItems (attributes hd) g
   planGrouped inp hd q input items [] AllRows
-planRel inp q@(OrderLimit (GroupBy hd input g _) (ExactOrder ob lim) _) = do
-  order <- traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys)
-  items <- groupItems (attributes hd) g
-  planGrouped inp hd q input items order (rowLimitOf inp.catalogue lim)
 -- a nested child's groups over its parent rows (Plan.Catalogue readyChildren); any other dependent join is planned as
 -- its regions
 planRel inp q@(DJoin DInner _ _ _ _) = groupedOr inp q
-planRel inp q@(OrderLimit (DJoin DInner _ _ _ _) _ _) = groupedOr inp q
 -- a let its reader does not inline: the bound planned as its own statement, laid as the statement fence every region
 -- reading the let reads it through (PlanInputs.lets). A rule that aggregates over a set its read binds (Check.Program's
 -- set let) groups the region reading it; any other bound but a binding region (a match region of a bag, or one under its
@@ -2992,29 +3176,16 @@ planRel inp q@(OrderLimit (DJoin DInner _ _ _ _) _ _) = groupedOr inp q
 -- region.
 planRel inp (Let bound gb@(GroupBy hd input g _) _) = do
   items <- groupItems (attributes hd) g
-  set <- planRel inp bound
+  set <- planRel ({ page := WholeResult } inp) bound
   planGrouped (underLet inp bound set) hd gb input items [] AllRows
-planRel inp (OrderLimit (Let bound gb@(GroupBy hd input g _) _) (ExactOrder ob lim) _) = do
-  order <- traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys)
-  items <- groupItems (attributes hd) g
-  set <- planRel inp bound
-  planGrouped (underLet inp bound set) hd gb input items order (rowLimitOf inp.catalogue lim)
 planRel inp q@(Let (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = planRegions inp q
 planRel inp q@(Let (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen inp q
 planRel inp q@(Let (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen inp q
 planRel inp q@(Let (DJoin DInner _ _ (InnerOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen inp q
 planRel inp q@(Let (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen inp q
-planRel inp q@(OrderLimit (Let (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = planRegions inp q
-planRel inp q@(OrderLimit (Let (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = closedThen inp q
-planRel inp q@(OrderLimit (Let (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = closedThen inp q
-planRel inp q@(OrderLimit (Let (DJoin DInner _ _ (InnerOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = closedThen inp q
-planRel inp q@(OrderLimit (Let (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = closedThen inp q
 planRel inp (Let bound body _) = do
-  set <- planRel inp bound
+  set <- planRel ({ page := WholeResult } inp) bound
   planRel (underLet inp bound set) body
-planRel inp (OrderLimit (Let bound body _) spec _) = do
-  set <- planRel inp bound
-  planRegions (underLet inp bound set) (mkOrderLimit body spec)
 planRel inp q = closedThen inp q
 
 planRegions inp q = do

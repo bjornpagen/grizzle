@@ -850,7 +850,10 @@ readyChildren cs deps scans facts path at p above (Child n card (MkNestedPlan {h
       case strengthenRel (Narrow (keptCol sent) (Thinned ThinId)) whole of
         RelReadsDropped => Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
         StrongRel own =>
-          let joined = orderedRootBy (resultOrderBy ch order own) (mkDJoin DInner (parentRowsRel sent) own (InnerOut ch (identityProj {ctx = [sent]} ch))) in
+          let body = case own of
+                       OrderLimit input (ExactOrder _ Unlimited) _ => input
+                       _ => own
+              joined = orderedRootBy (resultOrderBy ch order body) (mkDJoin DInner (parentRowsRel sent) body (InnerOut ch (identityProj {ctx = [sent]} ch))) in
           andThen (optimizeRel facts joined) $ \o =>
           let term = optimizedTerm o in
           -- its seeks are demanded of the regions its plan reads (a grouped child's one fused region, Plan.Rel)
@@ -1090,7 +1093,29 @@ occurrencesOf {r} ixp e = mapOutcome concat (gatherAll (\(_, p) => partOccurrenc
 
 -- A keyset page's cursor: the result columns its root region's wanted order reads (Analysis.Closure's, each key
 -- the output column it orders by), in that order; the planner's anchor compares its parts with exactly these keys.
+-- Over an ordered FacetUnion, each arm is decomposed under that order and every arm must agree on the cursor columns.
 cursorOf : JsonPath -> (h : (Heading r)) -> Rel {r} [] [] h -> Outcome (List1 (Attribute r))
+cursorOf at h (OrderLimit (FacetUnion a b rest _) spec@(ExactOrder _ Unlimited) _) =
+  andThen (gatherAll armPositions (a :: b :: rest)) $ \armPos => case armPos of
+    (first :: others) =>
+      if all (== first) others
+        then attrsAt first
+        else refuseAt at (NotImplemented PageOrderAcrossRelations)
+    [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MArm) (SubjectNode at)))
+  where
+    armPositions : Rel {r} [] [] h -> Outcome (List Nat)
+    armPositions arm = andThen (decompose (mkOrderLimit arm spec)) $ \rs => case rs.regions of
+      (e :: _) => case e.want of
+        Wants ks => Done (map keyOutput ks)
+        WantUnplanned _ => refuseAt at (NotImplemented PageOrderOfNoColumn)
+      [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MRegion) WholeInstallation))
+    attrsAt : List Nat -> Outcome (List1 (Attribute r))
+    attrsAt ks = andThen (gatherAll (\k => case indexList k h.attributes of
+                                             Found a => Done a
+                                             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectNode at)))) ks) $ \as =>
+      case as of
+        (x :: xs) => Done (x ::: xs)
+        [] => refuseAt at (NotImplemented PageOfAtMostOneRow)
 cursorOf at h rg = andThen (decompose rg) (\rs => case rs.regions of
   (e :: _) => case e.want of
     Wants ks => andThen (gatherAll (\k => case indexList (keyOutput k) h.attributes of
@@ -2686,11 +2711,12 @@ probeOn rows body = case fuseInto rows body of
   Missing => mkLet rows body
 
 -- A term of arrivals read as a bag: a probe names each counterexample once whatever its multiplicity, so a set head's
--- deduplication is dropped from the region under the existence tests.
+-- deduplication is dropped from the region under the existence tests and inside unfused arrival lets.
 asBag : Rel {r} renv cenv h -> Rel {r} renv cenv h
 asBag (Join hd atoms sel p _ _) = mkJoin hd atoms sel p BagHead
 asBag (DJoin DSemi left right SemiOut _) = mkDJoin DSemi (asBag left) right SemiOut
 asBag (DJoin DAnti left right AntiOut _) = mkDJoin DAnti (asBag left) right AntiOut
+asBag (Let bound body _) = mkLet (asBag bound) (asBag body)
 asBag rg = rg
 
 -- A term's lets fused where they are read, in one pass, innermost first: a let's bound and body fused, then the bound
@@ -2740,27 +2766,46 @@ export
 ownArrivals : Rel {r} [] [] h -> ArrivalLets {r} h
 ownArrivals t = MkArrivalLets [] t id
 
--- An arrivals term as ArrivalLets: its lets fused (fuseLets), one let fusion cannot set kept around the core region.
--- The kept let's bound, like the core, is read as a bag (asBag): its rows are read only under the probe's existence
--- tests, which name each counterexample once whatever its multiplicity, so its set head would be a deduplication no
--- reader needs, and the region the planner fences it as would be an existence test over a set-headed binding.
-arrivalLetsOf : Rel {r} [] [] h -> Lookup (ArrivalLets {r} h)
-arrivalLetsOf t = case fuseLets t of
-  Let bound body _ => case (headingOfRel bound, body) of
-    (_, Let _ _ _) => Missing
-    (MkHeadingOf l, core) => Found (MkArrivalLets [l] (asBag core) (\x => mkLet (asBag bound) x))
-  core => Found (MkArrivalLets [] (asBag core) id)
+-- An arrivals term as ArrivalLets: its lets fused (fuseLets), any stacked lets fusion cannot set kept around the core
+-- region, and any union split arm by arm. Each kept let's bound, like the core, is read as a bag (asBag): its rows are
+-- read only under the probe's existence tests, which name each counterexample once whatever its multiplicity, so its
+-- set head would be a deduplication no reader needs, and the region the planner fences it as would be an existence
+-- test over a set-headed binding.
+mutual
+  peelArrivals : (renv : List (Heading r)) -> (forall g . Rel {r} renv [] g -> Rel {r} [] [] g)
+              -> Rel {r} renv [] h -> Lookup (List (ArrivalLets {r} h))
+  peelArrivals renv wrap (Let bound body _) = case headingOfRel bound of
+    MkHeadingOf l => peelArrivals (l :: renv) (\x => wrap (mkLet (asBag bound) x)) body
+  peelArrivals renv wrap (FacetUnion a b rest _) =
+    case (peelArrivals renv wrap a, peelArrivals renv wrap b, peelArrivalsAll renv wrap rest) of
+      (Found as, Found bs, Found rs) => Found (as ++ bs ++ rs)
+      _ => Missing
+  peelArrivals renv wrap core@(Join _ _ _ _ _ _) = Found [MkArrivalLets renv (asBag core) wrap]
+  peelArrivals renv wrap core@(DJoin DSemi _ _ SemiOut _) = Found [MkArrivalLets renv (asBag core) wrap]
+  peelArrivals renv wrap core@(DJoin DAnti _ _ AntiOut _) = Found [MkArrivalLets renv (asBag core) wrap]
+  peelArrivals _ _ _ = Missing
+
+  peelArrivalsAll : (renv : List (Heading r)) -> (forall g . Rel {r} renv [] g -> Rel {r} [] [] g)
+                 -> List (Rel {r} renv [] h) -> Lookup (List (ArrivalLets {r} h))
+  peelArrivalsAll _ _ [] = Found []
+  peelArrivalsAll renv wrap (x :: xs) = case (peelArrivals renv wrap x, peelArrivalsAll renv wrap xs) of
+    (Found y, Found ys) => Found (y ++ ys)
+    _ => Missing
+
+arrivalLetsOf : Rel {r} [] [] h -> Lookup (List (ArrivalLets {r} h))
+arrivalLetsOf t = peelArrivals [] id (fuseLets t)
 
 ||| The rows an insert makes arrive in a derived relation `q` (heading `h`): each term of its definition's arrivals
 ||| (Logical.Definitions.arrivalsThrough, one per positive read of the inserted relation, a union's arm by arm), fused
-||| into one match region under its existence tests (Opt.Rules.Region.regionFusion) and read as a bag, a let no fusion
-||| sets into its reader kept around it (arrivalLetsOf). A term none of that holds (a grouping, an order, a lateral
-||| join) is refused, never read whole.
+||| into one match region under its existence tests (Opt.Rules.Region.regionFusion) and read as a bag, any lets no
+||| fusion sets into their reader kept around it (arrivalLetsOf). A term none of that holds (a grouping, an order, a
+||| lateral join) is refused, never read whole.
 definedArrivalsOf : JsonPath -> Definitions r -> (q : QualName) -> (h : Heading r) -> InsertReady {r} s -> Outcome (List (ArrivalLets {r} h))
 definedArrivalsOf at d q h ir =
   andThen (definitionAt d q h) $ \body =>
+  mapOutcome concat $
   gatherAll (\t => case arrivalLetsOf t of
-                     Found al => Done al
+                     Found als => Done als
                      Missing => refuseAt at (NotImplemented ProbeUnfusedDerivedArrivals))
             (arrivalsThrough d ir.target ir.head ir.arrivals body)
 
@@ -2796,18 +2841,22 @@ record SideTest {0 r : Roster} (h : Heading r) where
   conj : List (Expr {r} [th, h] TyBool)
   rows : SetOrBag
 
-||| A term as the planner plans it (Plan.Rel.tested): one match region over no correlation row, under existence tests
-||| of one table each, innermost first.
-record Tested {0 r : Roster} (h : Heading r) where
+||| A term as the planner plans it (Plan.Rel.tested): one match region over no correlation row (under lets `renv`),
+||| under existence tests of one table each, innermost first.
+record TestedIn {0 r : Roster} (renv : List (Heading r)) (h : Heading r) where
   constructor MkTested
   0 out : List (Heading r)
-  atoms : Atoms {r} [] [] out
+  atoms : Atoms {r} renv [] out
   sel : List (Expr {r} out TyBool)
   proj : Proj {r} out (attributes h)
   tests : List (SideTest {r} h)
 
+||| A closed tested term (no enclosing lets).
+Tested : {0 r : Roster} -> Heading r -> Type
+Tested {r} h = TestedIn {r} [] h
+
 -- A term in the planner's tested form, or Missing (a union, a grouping, an order, a test over several relations).
-testedOf : Rel {r} [] [] h -> Lookup (Tested {r} h)
+testedOf : Rel {r} renv [] h -> Lookup (TestedIn {r} renv h)
 testedOf (Join _ atoms sel proj _ _) = Found (MkTested _ atoms sel proj [])
 testedOf (DJoin DSemi l (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ th _ _))) conj _ sb _) SemiOut _) =
   mapLookup (\t => { tests := t.tests ++ [MkSideTest False th ref conj sb] } t) (testedOf l)
@@ -2904,38 +2953,78 @@ sideOf side h hc = projNamed (attributes h) (\u => case findIndex (\a => attribu
       ColMissing => Missing
     NotIdentName _ => Missing)
 
-||| One side of a key's pair probe, a term standing for rows of the derived relation's heading `h`: a term in the
-||| planner's tested form over its own heading `wide`, and the row of `h` each of its rows stands for (`post`), among
-||| those meeting `postSel`. A term in the tested form is its own side (`wide` is `h`, each row itself); a region under
-||| existence tests that a definition binds by a let whose body, one region over the let alone, projects it (an arm
-||| under an antijoin: its tests read columns its head drops, so they stay on the wide row) is that region, read
-||| through the body's projection and selection.
-record PairSide {0 r : Roster} (h : Heading r) where
+-- The thinning of no relation into an environment.
+thinFromNil : (xs : List (Heading r)) -> Thin [] xs
+thinFromNil [] = ThinId
+thinFromNil (_ :: xs) = Drop (thinFromNil xs)
+
+||| One side of a key's pair probe, a term standing for rows of the derived relation's heading `h` under lets `renv`:
+||| a term in the planner's tested form over its own heading `wide`, and the row of `h` each of its rows stands for
+||| (`post`), among those meeting `postSel`. A term in the tested form is its own side (`wide` is `h`, each row itself);
+||| a region under existence tests that a definition binds by a let whose body, one region over the let alone, projects
+||| it (an arm under an antijoin: its tests read columns its head drops, so they stay on the wide row) is that region,
+||| read through the body's projection and selection.
+record PairSide {0 r : Roster} (renv : List (Heading r)) (h : Heading r) where
   constructor MkPairSide
   wide : Heading r
-  tested : Tested {r} wide
+  tested : TestedIn {r} renv wide
   post : Proj {r} [wide] (attributes h)
   postSel : List (Expr {r} [wide] TyBool)
 
--- A term as a side of a pair probe, or Missing (a union, a grouping, an order, a test over several relations).
-pairSideOf : (h : Heading r) -> Rel {r} [] [] h -> Lookup (PairSide {r} h)
-pairSideOf h (Let b (Join _ (AtomsSnoc AtomsNil (AtomLet lb _)) sel p _ _) _) = case headingOfRel b of
+-- A closed definition arm as a side of a pair probe, or Missing (a union, a grouping, an order, a test over several relations).
+pairSideOf : (h : Heading r) -> Rel {r} [] [] h -> Lookup (PairSide {r} [] h)
+pairSideOf h (Let b (Join _ (AtomsSnoc AtomsNil (AtomLet lb (MkLetIx Z Refl))) sel p _ _) _) = case headingOfRel b of
   MkHeadingOf hb => case decEq lb hb of
     Yes Refl => mapLookup (\t => MkPairSide hb t p sel) (testedOf b)
     No _ => Missing
 pairSideOf h t = mapLookup (\tt => MkPairSide h tt (identityProj h) []) (testedOf t)
 
--- An arrivals term (Logical.Definitions.arrivalsThrough) as a side of a pair probe: its lets fused where they are read
--- (fuseLets), a definition's own let its body reads alone kept for pairSideOf.
-arrivalSideOf : (h : Heading r) -> Rel {r} [] [] h -> Lookup (PairSide {r} h)
-arrivalSideOf h t = pairSideOf h (asBag (fuseLets t))
+||| An arrivals side of a key's pair probe under any unfused outer arrival lets (`renv`, innermost first; `wrap` binds
+||| them around the pair probe's term).
+record ArrivalSide {0 r : Roster} (h : Heading r) where
+  constructor MkArrivalSide
+  renv : List (Heading r)
+  side : PairSide {r} renv h
+  wrap : forall g . Rel {r} renv [] g -> Rel {r} [] [] g
 
-||| The probe of a derived relation's key (Logical.DerivedCheck) for one arrival term and one arm of its definition, each
-||| a pair side: `let p = (arrivals × arm, the key equal, some other column not) in π_key p.l`, one region over both
-||| sides' atoms under both sides' tests, each test read through the side of the pair row it tested, so the arm's
-||| relations are sought by the arrival's key. Missing where a column has no equality.
-pairProbe : (h : Heading r) -> (key : List Nat) -> (others : List Nat) -> PairSide {r} h -> PairSide {r} h -> Lookup (kh ** Rel {r} [] [] kh)
-pairProbe h key others sa sb = case graft sb.tested.atoms sa.tested.atoms of
+-- An arrivals term (Logical.Definitions.arrivalsThrough) as sides of a pair probe: its lets fused where they are read
+-- (fuseLets), outer unfused lets kept as arrival CTEs (wrap), a wide tested binding kept inline where its body reads
+-- it alone, and any union split arm by arm.
+mutual
+  peelPairSides : (renv : List (Heading r)) -> (forall g . Rel {r} renv [] g -> Rel {r} [] [] g)
+               -> (h : Heading r) -> Rel {r} renv [] h -> Lookup (List (ArrivalSide {r} h))
+  peelPairSides renv wrap h (Let b body@(Join _ (AtomsSnoc AtomsNil (AtomLet lb (MkLetIx Z Refl))) sel p _ _) _) =
+    case (headingOfRel b, testedOf b) of
+      (MkHeadingOf hb, Found tt) => case decEq lb hb of
+        Yes Refl => Found [MkArrivalSide renv (MkPairSide hb tt p sel) wrap]
+        No _ => Missing
+      (MkHeadingOf l, Missing) => peelPairSides (l :: renv) (\x => wrap (mkLet (asBag b) x)) h body
+  peelPairSides renv wrap h (Let b body _) = case headingOfRel b of
+    MkHeadingOf l => peelPairSides (l :: renv) (\x => wrap (mkLet (asBag b) x)) h body
+  peelPairSides renv wrap h (FacetUnion a b rest _) =
+    case (peelPairSides renv wrap h a, peelPairSides renv wrap h b, peelPairSidesAll renv wrap h rest) of
+      (Found as, Found bs, Found rs) => Found (as ++ bs ++ rs)
+      _ => Missing
+  peelPairSides renv wrap h t =
+    mapLookup (\tt => [MkArrivalSide renv (MkPairSide h tt (identityProj h) []) wrap]) (testedOf t)
+
+  peelPairSidesAll : (renv : List (Heading r)) -> (forall g . Rel {r} renv [] g -> Rel {r} [] [] g)
+                  -> (h : Heading r) -> List (Rel {r} renv [] h) -> Lookup (List (ArrivalSide {r} h))
+  peelPairSidesAll _ _ _ [] = Found []
+  peelPairSidesAll renv wrap h (x :: xs) = case (peelPairSides renv wrap h x, peelPairSidesAll renv wrap h xs) of
+    (Found y, Found ys) => Found (y ++ ys)
+    _ => Missing
+
+arrivalSidesOf : (h : Heading r) -> Rel {r} [] [] h -> Lookup (List (ArrivalSide {r} h))
+arrivalSidesOf h t = peelPairSides [] id h (asBag (fuseLets t))
+
+||| The probe of a derived relation's key (Logical.DerivedCheck) for one arrival term (under its unfused arrival lets
+||| `renv`) and one arm of its definition, each a pair side: `let p = (arrivals × arm, the key equal, some other column
+||| not) in π_key p.l`, one region over both sides' atoms under both sides' tests, each test read through the side of
+||| the pair row it tested, so the arm's relations are sought by the arrival's key. Missing where a column has no equality.
+pairProbe : {renv : List (Heading r)} -> (h : Heading r) -> (key : List Nat) -> (others : List Nat)
+         -> PairSide {r} renv h -> PairSide {r} [] h -> Lookup (kh ** Rel {r} renv [] kh)
+pairProbe {renv} h key others sa sb = case graft (letsAtoms (thinFromNil renv) sb.tested.atoms) sa.tested.atoms of
   MkGraft _ atoms fromB fromA =>
     let paw = substProj (SubstThin fromA) sa.tested.proj
         pbw = substProj (SubstThin fromB) sb.tested.proj
@@ -2978,7 +3067,7 @@ pairProbe h key others sa sb = case graft sb.tested.atoms sa.tested.atoms of
     moved : (hc : Heading r) -> (w : Heading r) -> Proj {r} [hc] (attributes w) -> SideTest {r} w -> SideTest {r} hc
     moved hc w side t = MkSideTest t.anti t.th t.rel (map (substExpr (SubstKeep (SubstRow side (SubstThin (Drop ThinId))))) t.conj) t.rows
 ||| The probe of a derived relation's key its body does not prove (Logical.DerivedCheck) for a write's inserts: for each
-||| insert into a relation the definition reads positively, each term of the relation's arrivals (arrivalSideOf) and
+||| insert into a relation the definition reads positively, each term of the relation's arrivals (arrivalSidesOf) and
 ||| each arm of its definition (pairSideOf), the arriving rows some row of the arm agrees with on the key and differs
 ||| from elsewhere (pairProbe), named by the key. The arm's relations are sought by the arrival's key: no relation is
 ||| read whole.
@@ -2992,14 +3081,15 @@ keyArrivals deps ls facts w irs c =
       others = filter (\j => not (elem j keyCols)) (positionsOf h)
       positive = \t => any (\(x, how) => andB (x == t) (how == ReadsPositively)) (sideReadsOf d q)
   in andThen (definitionAt d q h) $ \body =>
-     andThen (gatherAll (\t => case arrivalSideOf h t of
-                                 Found s => Done s
+     andThen (mapOutcome concat $
+              gatherAll (\t => case arrivalSidesOf h t of
+                                 Found ss => Done ss
                                  Missing => refuseAt w.at (NotImplemented ProbeUnfusedDerivedArrivals))
                         (concatMap (\ir => arrivalsThrough d ir.target ir.head ir.arrivals body) (filter (\ir => positive ir.target) irs))) $ \arrivals =>
      gatherAll (\(a, b) => case pairSideOf h b of
-                  Found sb => case pairProbe h keyCols others a sb of
+                  Found sb => case pairProbe h keyCols others a.side sb of
                     Found (kh ** term0) =>
-                      let term = readyTerm d term0 in
+                      let term = readyTerm d (a.wrap term0) in
                       mapOutcome (\query => MkProbeReady (keyCheckRef c) q kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)
                     Missing => refuseAt w.at (NotImplemented ProbeDerivedKeyArm)
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedKeyArm))
@@ -3008,11 +3098,6 @@ keyArrivals deps ls facts w irs c =
 -- A column at a position of a heading, by its name.
 attrAt : Heading r -> Nat -> Lookup AttrName
 attrAt hd c = mapLookup (.attributeName) (indexList c (attributes hd))
-
--- The thinning of no relation into an environment.
-thinFromNil : (xs : List (Heading r)) -> Thin [] xs
-thinFromNil [] = ThinId
-thinFromNil (_ :: xs) = Drop (thinFromNil xs)
 
 -- A term's union arms, each nested union's arms among them, in order; a term of no union is its one arm.
 mutual
@@ -3112,13 +3197,35 @@ keyedGroups {r} ch ph pairs a (GroupBy _ (Join inner atoms sel p sb _) g _) =
       Missing => Missing
 keyedGroups _ _ _ _ _ = GroupsUnplanned
 
+-- A term restricted by a side's selection predicates over its output heading: into a match region via Opt's restrict,
+-- through a semijoin or antijoin when the selection is total, or into the body of a correlated rule's let.
+restrictCore : Rel {r} renv [] h -> List (Expr {r} [h] TyBool) -> Lookup (Rel {r} renv [] h)
+restrictCore t [] = Found t
+restrictCore t (c :: cs) = go t (conjoin (c :: cs))
+  where
+    go : {0 env : List (Heading r)} -> Rel {r} env [] h -> Expr {r} [h] TyBool -> Lookup (Rel {r} env [] h)
+    go rg p = case restrict rg p of
+      Restricted rg' _ _ _ => Found rg'
+      RestrictedEmpty _ => case headingOfRel rg of { MkHeadingOf hd => Found (emptyOf hd) }
+      TestStands => case rg of
+        DJoin DSemi l right SemiOut _ => case graded (exprGrade p) of
+          IsTotal _ => mapLookup (\l' => mkDJoin DSemi l' right SemiOut) (go l p)
+          MayRaises => Missing
+        DJoin DAnti l right AntiOut _ => case graded (exprGrade p) of
+          IsTotal _ => mapLookup (\l' => mkDJoin DAnti l' right AntiOut) (go l p)
+          MayRaises => Missing
+        Let bound body@(Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _ =>
+          mapLookup (\b' => mkLet bound b') (go body p)
+        _ => Missing
+
 ||| The probes of a set-wise check over a derived side for given child rows (a derived parent's, or a table's): each child
-||| row sought in the parent at the paired columns, a table parent by its paired columns, a derived one through its
-||| definition, one existence test per arm: an arm restricted to the child row's values (Logical.Definitions.restrictTo),
-||| every region projecting a paired column bound by the row; an aggregating arm its groups at the rows' keys
-||| (keyedGroups), let-bound around the probe and tested by the paired columns. A row is a counterexample where no arm
-||| holds it (missingFromAll). Every region's relations are sought by the row (the planner's seek demands, covered by the
-||| index plan; a relation no seek reaches is refused UndeclaredScan). Each counterexample is named by the child's key.
+||| row satisfying the child side's selection sought in the parent at the paired columns (and the parent side's selection),
+||| a table parent by its paired columns, a derived one through its definition, one existence test per arm: an arm
+||| restricted to the child row's values (Logical.Definitions.restrictTo), every region projecting a paired column bound
+||| by the row; an aggregating arm its groups at the rows' keys (keyedGroups), let-bound around the probe and tested by
+||| the paired columns. A row is a counterexample where no arm holds it (missingFromAll). Every region's relations are
+||| sought by the row (the planner's seek demands, covered by the index plan; a relation no seek reaches is refused
+||| UndeclaredScan). Each counterexample is named by the child's key.
 childProbes : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls) -> (k : SetWiseCheck (schemaOf ls))
            -> List (ArrivalLets {r = SetRoster ls} (heading (envOf (schemaOf ls)) (checkChild k)))
            -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
@@ -3128,7 +3235,11 @@ childProbes deps ls facts w k rows =
       path = declPath (envOf (schemaOf ls)) (checkPath k)
       pairs = neToList (pairedPositions k)
       MkNonEmpty key _ = keyPositions (schemaOf ls) (checkChild k)
-  in gatherAll (\a => andThen (parentTests d CH pairs a) $ \tests => case tests.tests of
+  in andThen (selectionsOf ls CH PH path (checkLaw k) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(childSel, parentSel) =>
+     gatherAll (\a => andThen (case restrictCore a.core childSel of
+                                 Found core' => Done (MkArrivalLets a.renv core' a.wrap)
+                                 Missing => refuseAt w.at (NotImplemented ProbeSelectedDerivedSide)) $ \a' =>
+                      andThen (parentTests d CH pairs parentSel a') $ \tests => case tests.tests of
                         [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MArm) (SubjectDecl path)))
                         (t :: ts) => case missingFromAll CH tests.arrivals (MkNonEmpty t ts) (neToList key) of
                           Found (kh ** term) =>
@@ -3147,12 +3258,13 @@ childProbes deps ls facts w k rows =
     CH = heading (envOf (schemaOf ls)) (checkChild k)
 
     -- the parent rows an arrival `a` (correlation row 0 of each test) is tested against, one existence test each: a
-    -- table's rows by its paired columns; a derived one's each arm of its definition, restricted to the arrival's
-    -- values (Logical.Definitions.restrictTo), or an aggregation's groups at the arrivals' keys (keyedGroups)
-    parentTests : Definitions R -> (ch : Heading R) -> List (Nat, Nat) -> ArrivalLets {r = R} ch -> Outcome (ParentTests {r = R} ch PH)
-    parentTests d ch pairs a = case lookupMap (declName (envOf (schemaOf ls)) (checkParent k)) d of
+    -- table's rows by its paired columns (and parent selection); a derived one's each arm of its definition, restricted
+    -- by the parent selection and to the arrival's values (Logical.Definitions.restrictTo), or an aggregation's groups
+    -- at the arrivals' keys (keyedGroups)
+    parentTests : Definitions R -> (ch : Heading R) -> List (Nat, Nat) -> List (Expr {r = R} [PH] TyBool) -> ArrivalLets {r = R} ch -> Outcome (ParentTests {r = R} ch PH)
+    parentTests d ch pairs parentSel a = case lookupMap (declName (envOf (schemaOf ls)) (checkParent k)) d of
       Missing => case pairedWith CmpEq PH ch pairs of
-        Found eqs => Done (correlatedTest (testsOver a) (mkJoin PH (AtomsSnoc AtomsNil (AtomRel (relRef (schemaOf ls) (checkParent k)))) eqs
+        Found eqs => Done (correlatedTest (testsOver a) (mkJoin PH (AtomsSnoc AtomsNil (AtomRel (relRef (schemaOf ls) (checkParent k)))) (eqs ++ map underArrival parentSel)
                                                                  (identityProj {ctx = [ch]} PH) BagHead))
         Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl (declPath (envOf (schemaOf ls)) (checkPath k)))))
       Found _ =>
@@ -3173,14 +3285,16 @@ childProbes deps ls facts w k rows =
         armTest : ParentTests {r = R} ch PH -> Rel {r = R} [] [] PH -> Outcome (ParentTests {r = R} ch PH)
         armTest acc arm@(GroupBy _ _ _ _) = case keyedGroups ch PH pairs (a.wrap a.core) arm of
           GroupsAtKeys g => case pairedWith CmpEq PH ch pairs of
-            Found eqs => Done (groupTest PH acc g eqs)
+            Found eqs => Done (groupTest PH acc g (eqs ++ map underArrival parentSel))
             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl (declPath (envOf (schemaOf ls)) (checkPath k)))))
           GroupKeyUnbound unbound => refuseAt w.at (NotImplemented (ProbeGroupKeyUnbound (declName (envOf (schemaOf ls)) (checkParent k)) unbound))
           GroupsUnplanned => refuseAt w.at (NotImplemented ProbeJoinedDerivedParent)
-        armTest acc arm = case restrictTo ch (MkRowIx 0 Refl) (map (\(c, p) => (p, c)) pairs) (thinRel (Drop ThinId) arm) of
-          Found t => Done (correlatedTest acc t)
-          -- an order and limit, a recursion, a lateral join on the path to a paired column
-          Missing => refuseAt w.at (NotImplemented ProbeJoinedDerivedParent)
+        armTest acc arm = case restrictCore arm parentSel of
+          Missing => refuseAt w.at (NotImplemented ProbeSelectedDerivedSide)
+          Found arm' => case restrictTo ch (MkRowIx 0 Refl) (map (\(c, p) => (p, c)) pairs) (thinRel (Drop ThinId) arm') of
+            Found t => Done (correlatedTest acc t)
+            -- an order and limit, a recursion, a lateral join on the path to a paired column
+            Missing => refuseAt w.at (NotImplemented ProbeJoinedDerivedParent)
 
 ||| The probes of a set-wise check over a derived side that the write's inserts make child rows arrive in: for each
 ||| insert into a relation the child reads positively, the child rows it adds (the child's own inserted rows, or each
@@ -3192,12 +3306,8 @@ definedArrivals deps ls facts w irs k =
   let d = definitionsOf ls
       child = declName (envOf (schemaOf ls)) (checkChild k)
       readPositively = \q => any (\(rg, how) => andB (rg == q) (how == ReadsPositively)) (sideReadsOf d child)
-  in case (sideReads (checkChildRows k), sideReads (checkParentRows k)) of
-       ([], []) =>
-         andThen (gatherAll (arrivalsOf d child (heading (envOf (schemaOf ls)) (checkChild k))) (filter (\ir => readPositively ir.target) irs)) $ \arrivals =>
-         childProbes deps ls facts w k (concat arrivals)
-       -- a selection the probe would test on a definition's rows
-       _ => refuseAt w.at (NotImplemented ProbeSelectedDerivedSide)
+  in andThen (gatherAll (arrivalsOf d child (heading (envOf (schemaOf ls)) (checkChild k))) (filter (\ir => readPositively ir.target) irs)) $ \arrivals =>
+     childProbes deps ls facts w k (concat arrivals)
   where
     -- the child rows an insert makes arrive: its rows where the child is the relation inserted into, else each term of
     -- the child definition's arrivals, fused into one match region
@@ -3379,22 +3489,20 @@ derivedLeavers deps ls facts w irs k inserted =
       parent = declName (envOf (schemaOf ls)) (checkParent k)
       ph = heading (envOf (schemaOf ls)) (checkParent k)
       pairs = neToList (pairedPositions k)
-  in case (sideReads (checkChildRows k), sideReads (checkParentRows k)) of
-       ([], []) =>
-         andThen (definitionAt d parent ph) $ \body =>
-         andThen (childArms d child) $ \arms =>
-         andThen (gatherAll (\ir => case leaverSources d ph (map snd pairs) ir.target ir.head ir.arrivals body of
-                                      Found ss => Done ss
-                                      Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise))
-                            (filter (\ir => elem ir.target (neToList inserted)) irs)) $ \sources =>
-         andThen (gatherAll (\(src, a) => case childAtPins src.xh (childPins pairs src.pins) a of
-                                             Found at => case arrivalLetsOf (mkLet src.delta at) of
-                                               Found al => Done al
-                                               Missing => refuseAt w.at (NotImplemented ProbeUnfusedDerivedArrivals)
-                                             Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise))
-                            [(src, a) | src <- concat sources, a <- arms]) $ \children =>
-         childProbes deps ls facts w k children
-       _ => refuseAt w.at (NotImplemented ProbeSelectedDerivedSide)
+  in andThen (definitionAt d parent ph) $ \body =>
+     andThen (childArms d child) $ \arms =>
+     andThen (gatherAll (\ir => case leaverSources d ph (map snd pairs) ir.target ir.head ir.arrivals body of
+                                  Found ss => Done ss
+                                  Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise))
+                        (filter (\ir => elem ir.target (neToList inserted)) irs)) $ \sources =>
+     andThen (mapOutcome concat $
+              gatherAll (\(src, a) => case childAtPins src.xh (childPins pairs src.pins) a of
+                                        Found at => case arrivalLetsOf (mkLet src.delta at) of
+                                          Found als => Done als
+                                          Missing => refuseAt w.at (NotImplemented ProbeUnfusedDerivedArrivals)
+                                        Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise))
+                        [(src, a) | src <- concat sources, a <- arms]) $ \children =>
+     childProbes deps ls facts w k children
   where
     -- the child's arms: its definition's, or the child table read as one region
     childArms : Definitions (SetRoster ls) -> QualName -> Outcome (List (Rel {r = SetRoster ls} [] [] (heading (envOf (schemaOf ls)) (checkChild k))))
