@@ -29,7 +29,7 @@ import { ChildProcess } from "effect/process"
 import * as Pg from "pg"
 
 const watchTest = new URL(
-	"../../../compiler/ir/test/build/exec/grizzle-watch-test",
+	"../../../compiler/test/build/tools/grizzle-watch-test",
 	import.meta.url
 ).pathname
 const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname

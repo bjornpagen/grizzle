@@ -53,6 +53,14 @@ held_tests=$(
 	done
 )
 build_engine
+# An executable test package's executable, kept out of its directory's build, which the next test package of that
+# directory replaces: the gate's own compiler/test/build/tools/<exe> (its launcher and its _app), what a test outside
+# compiler/ runs (a run test's too: test/pg/watch runs grizzle-watch-test's print-hub).
+keep_tool() {
+	mkdir -p "$compiler/test/build/tools"
+	rm -rf "$compiler/test/build/tools/$1" "$compiler/test/build/tools/${1}_app"
+	cp -a "$snap/build/exec/$1" "$snap/build/exec/${1}_app" "$compiler/test/build/tools/"
+}
 # The list is read on its own descriptor, so no test reads it as its input; every test's input is empty.
 while read -r test how <&3 || [ -n "${test:-}" ]; do
 	test="$compiler/$test"
@@ -78,6 +86,7 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 				exit 1
 			fi
 			echo "idris: $(basename "$test") ran: $(tail -1 "$prefix/test.out")"
+			keep_tool "$exe"
 			;;
 		built)
 			# A tool beside the tests (it takes arguments a gate has none of): built, its executable required, not run.
@@ -86,11 +95,7 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 				echo "idris: $(basename "$test") is listed built but built no executable" >&2
 				exit 1
 			fi
-			# Kept out of its directory's build, which the next test package of that directory replaces: the gate's
-			# own compiler/test/build/tools/<exe> (its launcher and its _app), what a test outside compiler/ runs.
-			mkdir -p "$compiler/test/build/tools"
-			rm -rf "$compiler/test/build/tools/$exe" "$compiler/test/build/tools/${exe}_app"
-			cp -a "$snap/build/exec/$exe" "$snap/build/exec/${exe}_app" "$compiler/test/build/tools/"
+			keep_tool "$exe"
 			;;
 		*) echo "idris: tests.list: $test is neither run, proved nor built" >&2; exit 1 ;;
 	esac
