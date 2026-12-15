@@ -528,7 +528,7 @@ referencesOf members contracts i =
       let q = declName (envOf s) ref.parent
           at = declAt (envOf s) ref.constraint ++ [AtKey "rule", AtKey "to", AtKey "relation"]
           refused = \k => ReferenceRefused (MkBundleRefusal root (refuseAt at (ImportNotHeld q k)))
-          named = map (\pr => (columnName s pr.childColumn, columnName s pr.parentColumn)) ref.pairs in
+          named = neMap (\pr => (columnName s pr.childColumn, columnName s pr.parentColumn)) ref.pairs in
       case findFirst (\k => contractConsumer k == root && contractRelation k == q) contracts of
         Missing => ReferenceBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclRelation q))))
         Found k => case findFirst (\(r, _) => r == contractPublisher k) members of

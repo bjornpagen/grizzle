@@ -200,6 +200,7 @@ setWiseChecks s = mapOutcome concat (gatherAll one (declarations (envOf s) KCons
       InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
         AtCommit => Done [atCommitCheck i]
         Immediate _ => Done []
+      ImportReferenceOf _ _ _ => Done []
       KeyOf _ _ => Done []
       OverlapKeyOf _ _ => Done []
       PartialKeyOf _ _ _ => Done []

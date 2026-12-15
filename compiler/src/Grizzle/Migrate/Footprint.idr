@@ -134,13 +134,18 @@ unqualified env c fp = case env.target of
 -- The aliases a FROM item brings into scope.
 mutual
   bound : FromItem ar -> List (SqlIdent, Scope)
-  bound (FromTable t a) = [(a, Base t)]
+  bound (FromTable t a) = [(a, Base (objIdent t))]
   bound (FromCte _ a) = [(a, Derived)]
   bound (FromSubquery _ _ a) = [(a, Derived)]
   bound (FromUnnest _ a _) = [(a, Derived)]
   bound (FromSnapshotXip _ a _) = [(a, Derived)]
   bound (FromOwnedOutside _ a _) = [(a, Derived)]
+  bound (FromLargeObjects a _ _) = [(a, Derived)]
+  bound (FromInstallerRole a _ _) = [(a, Derived)]
+  bound (FromUnadministered _ a _) = [(a, Derived)]
+  bound (FromExtensionsAbsent _ a _ _) = [(a, Derived)]
   bound (FromInstalled _ _ a _) = [(a, Derived)]
+  bound (FromRowsFrom _ _ a) = [(a, Derived)]
   bound (FromJoin _ l r) = bound l ++ bound r
 
   boundAll : List (FromItem ar) -> List (SqlIdent, Scope)
@@ -157,193 +162,349 @@ basesOf [] = []
 basesOf ((_, Base t) :: rest) = t :: basesOf rest
 basesOf ((_, Derived) :: rest) = basesOf rest
 
+-- A single-argument walk step: keeping Env and Footprint inside the returned record leaves every mutually recursive
+-- function below with one structural AST argument, so totality checks in O(n) rather than expanding call matrices.
+record Step where
+  constructor MkStep
+  run : Env -> Footprint -> Footprint
+
+record BasesStep where
+  constructor MkBasesStep
+  runBases : Env -> List QualIdent -> Footprint -> Footprint
+
+record TargetStep where
+  constructor MkTargetStep
+  runTarget : Env -> QualIdent -> Footprint -> Footprint
+
+record SourceStep where
+  constructor MkSourceStep
+  runSource : Env -> Env -> Footprint -> Footprint
+
+noop : Step
+noop = MkStep (\_, fp => fp)
+
+seq : Step -> Step -> Step
+seq a b = MkStep (\env, fp => b.run env (a.run env fp))
+
+withEnv : (Env -> Env) -> Step -> Step
+withEnv f s = MkStep (\env, fp => s.run (f env) fp)
+
+conflictTarget : ConflictTarget -> TargetStep
+conflictTarget (ConflictCols (c ::: cs)) = MkTargetStep (\_, t, fp => foldl (\m, x => readCol t x m) fp (c :: cs))
+conflictTarget (ConflictConstraint _) = MkTargetStep (\_, _, fp => fp)
+
 mutual
-  expr : Env -> SqlExpr ar n -> Footprint -> Footprint
-  expr _ (ELit _) fp = fp
-  expr _ (EParam _) fp = fp
-  expr env (ECol a c) fp = qualified env a c fp
-  expr env (EUnqualCol c) fp = unqualified env c fp
-  expr _ (EVar _) fp = fp
-  expr _ EDomainValue fp = fp
-  expr _ ESessionUser fp = fp
-  expr env (EExcluded c) fp = unqualified env c fp
-  expr env (EFieldAccess e _) fp = expr env e fp
-  expr env (EUnOp _ e) fp = expr env e fp
-  expr env (EBinOp _ a b) fp = expr env a (expr env b fp)
-  expr env (ECast e _) fp = expr env e fp
-  expr env (EFnCall _ as) fp = exprs env as fp
-  expr env (ESetConfig _ _ e) fp = expr env e fp
-  expr _ (ECurrentSetting _) fp = fp
-  expr _ (ECurrentSettingMissingOk _) fp = fp
-  expr _ EAggCountStar fp = fp
-  expr env (EAggNullable (AggUnary _ _ a os)) fp = expr env a (orders env os fp)
-  expr env (ECoalesce a b) fp = expr env a (expr env b fp)
-  expr env (ECase (w ::: ws) e) fp = when1 env w (whens env ws (expr env e fp))
-  expr env (ECaseSimple x (w ::: ws) e) fp = expr env x (when1 env w (whens env ws (expr env e fp)))
-  expr env (EArray _ es) fp = exprs env es fp
-  expr env (ERow (e ::: es)) fp = expr env e (exprs env es fp)
-  expr env (EArraySubquery q) fp = select env q fp
-  expr env (EExists q) fp = select env q fp
-  expr env (ENotExists q) fp = select env q fp
-  expr env (EEqAny a b) fp = expr env a (expr env b fp)
-  expr env (EInList a (b ::: bs)) fp = expr env a (expr env b (exprs env bs fp))
-  expr env (EBetween a b c) fp = expr env a (expr env b (expr env c fp))
-  expr env (EIsNfc e) fp = expr env e fp
+  sExpr : SqlExpr ar n -> Step
+  sExpr (ELit _) = noop
+  sExpr (EParam _) = noop
+  sExpr (ECol a c) = MkStep (\env, fp => qualified env a c fp)
+  sExpr (EUnqualCol c) = MkStep (\env, fp => unqualified env c fp)
+  sExpr (EVar _) = noop
+  sExpr EDomainValue = noop
+  sExpr ESessionUser = noop
+  sExpr (EExcluded c) = MkStep (\env, fp => unqualified env c fp)
+  sExpr (EFieldAccess e _) = sExpr e
+  sExpr (ESumArm e _) = sExpr e
+  sExpr (EUnOp _ e) = sExpr e
+  sExpr (EBinOp _ a b) = seq (sExpr a) (sExpr b)
+  sExpr (ECast e _) = sExpr e
+  sExpr (EFnCall _ as) = sExprs as
+  sExpr (ESetConfig _ _ e) = sExpr e
+  sExpr (ECurrentSetting _) = noop
+  sExpr (ECurrentSettingMissingOk _) = noop
+  sExpr EAggCountStar = noop
+  sExpr (EAggNullable (AggUnary _ _ a os)) = seq (sExpr a) (sOrders os)
+  sExpr (EAggOfGroup (AggUnary _ _ a os)) = seq (sExpr a) (sOrders os)
+  sExpr (ECoalesce a b) = seq (sExpr a) (sExpr b)
+  sExpr (ECase ((c, v) ::: ws) e) = seq (seq (sExpr c) (sExpr v)) (seq (sWhens ws) (sExpr e))
+  sExpr (ECaseSimple x ((c, v) ::: ws) e) = seq (sExpr x) (seq (seq (sExpr c) (sExpr v)) (seq (sWhens ws) (sExpr e)))
+  sExpr (EArray _ es) = sExprs es
+  sExpr (ERow (e ::: es)) = seq (sExpr e) (sExprs es)
+  sExpr (EArraySubquery q) = sSelect q
+  sExpr (EEqAny a b) = seq (sExpr a) (sExpr b)
+  sExpr (EInList a (b ::: bs)) = seq (sExpr a) (seq (sExpr b) (sExprs bs))
+  sExpr (EBetween a b c) = seq (sExpr a) (seq (sExpr b) (sExpr c))
+  sExpr (EIsNfc e) = sExpr e
+  sExpr (ERunning agg part (MkOrderItem oe _ ::: os)) = seq (sRunning agg) (seq (sExprs part) (seq (sExpr oe) (sOrders os)))
+  sExpr (ERunningBefore agg part (MkOrderItem oe _ ::: os)) = seq (sRunning agg) (seq (sExprs part) (seq (sExpr oe) (sOrders os)))
 
-  exprs : Env -> List (SqlExpr ar NotNull) -> Footprint -> Footprint
-  exprs _ [] fp = fp
-  exprs env (e :: es) fp = expr env e (exprs env es fp)
+  sRunning : RunningAgg ar -> Step
+  sRunning RunCount = noop
+  sRunning (RunSum e) = sExpr e
+  sRunning (RunMax e) = sExpr e
 
-  whens : Env -> List (SqlExpr ar NotNull, SqlExpr ar NotNull) -> Footprint -> Footprint
-  whens _ [] fp = fp
-  whens env (w :: ws) fp = when1 env w (whens env ws fp)
+  sExprs : List (SqlExpr ar NotNull) -> Step
+  sExprs [] = noop
+  sExprs (e :: es) = seq (sExpr e) (sExprs es)
 
-  when1 : Env -> (SqlExpr ar NotNull, SqlExpr ar NotNull) -> Footprint -> Footprint
-  when1 env (c, v) fp = expr env c (expr env v fp)
+  sExprsV : Vect k (SqlExpr ar NotNull) -> Step
+  sExprsV [] = noop
+  sExprsV (e :: es) = seq (sExpr e) (sExprsV es)
 
-  orders : Env -> List (OrderItem ar) -> Footprint -> Footprint
-  orders _ [] fp = fp
-  orders env (MkOrderItem e _ :: os) fp = expr env e (orders env os fp)
+  sWhens : List (SqlExpr ar NotNull, SqlExpr ar NotNull) -> Step
+  sWhens [] = noop
+  sWhens ((c, v) :: ws) = seq (seq (sExpr c) (sExpr v)) (sWhens ws)
 
-  whereOf : Env -> WhereClause ar -> Footprint -> Footprint
-  whereOf _ NoWhere fp = fp
-  whereOf env (WhereExpr e) fp = expr env e fp
+  sOrders : List (OrderItem ar) -> Step
+  sOrders [] = noop
+  sOrders (MkOrderItem e _ :: os) = seq (sExpr e) (sOrders os)
 
-  -- A SELECT, its CTEs read in the scope it stands in (their columns belong to no table where they are used).
-  export
-  select : Env -> SelectStmt ar -> Footprint -> Footprint
-  select env (MkSelectStmt cs (BodySingle c) os lim _) fp =
-    ctes env cs (core env c (orders ({ aliases $= (boundAll (coreFrom c) ++) } env) os (limitOf env lim fp)))
-  select env (MkSelectStmt cs b os lim _) fp = ctes env cs (selectBody env b (limitOf env lim fp))
+  sConjunct : Conjunct ar -> Step
+  sConjunct (Holds e) = sExpr e
+  sConjunct (ExistsIn q) = sSelect q
+  sConjunct (NotExistsIn q) = sSelect q
+  sConjunct (AtOrPast _ (e ::: es) q) = seq (sExpr e) (seq (sExprs es) (sSelect q))
 
-  -- A LIMIT's expression; ORDER BY of a single core is read in that core's scope, of a union over its output columns.
-  limitOf : Env -> LimitClause ar -> Footprint -> Footprint
-  limitOf _ NoLimit fp = fp
-  limitOf env (LimitExpr e) fp = expr env e fp
+  sConjuncts : List (Conjunct ar) -> Step
+  sConjuncts [] = noop
+  sConjuncts (c :: cs) = seq (sConjunct c) (sConjuncts cs)
 
-  ctes : Env -> List (Cte ar) -> Footprint -> Footprint
-  ctes _ [] fp = fp
-  ctes env (MkCte _ _ _ b :: cs) fp = body env b (ctes env cs fp)
+  sWhere : WhereClause ar -> Step
+  sWhere NoWhere = noop
+  sWhere (WhereExpr (c ::: cs)) = seq (sConjunct c) (sConjuncts cs)
 
-  selectBody : Env -> SelectBody ar -> Footprint -> Footprint
-  selectBody env (BodySingle c) fp = core env c fp
-  selectBody env (BodyUnion _ c (d ::: ds)) fp = core env c (core env d (cores env ds fp))
+  sLimit : LimitClause ar -> Step
+  sLimit NoLimit = noop
+  sLimit (LimitExpr e) = sExpr e
 
-  cores : Env -> List (SelectCore ar) -> Footprint -> Footprint
-  cores _ [] fp = fp
-  cores env (c :: cs) fp = core env c (cores env cs fp)
+  sSelect : SelectStmt ar -> Step
+  sSelect (MkSelectStmt cs (BodySingle c) os lim _) =
+    let bs = boundAll (coreFrom c) in
+    seq (sCtes cs) (seq (sCore c) (seq (withEnv (\e => { aliases $= (bs ++) } e) (sOrders os)) (sLimit lim)))
+  sSelect (MkSelectStmt cs b _ lim _) =
+    seq (sCtes cs) (seq (sSelectBody b) (sLimit lim))
 
-  core : Env -> SelectCore ar -> Footprint -> Footprint
-  core env (MkSelectCore _ (i ::: is) from w gs h) fp =
-    let inner = { aliases $= (boundAll from ++) } env in
-    item inner (basesOf (boundAll from)) i (items inner (basesOf (boundAll from)) is (froms env from (whereOf inner w (exprs inner gs (having inner h fp)))))
+  sCtes : List (Cte ar) -> Step
+  sCtes [] = noop
+  sCtes (MkCte _ _ _ b :: cs) = seq (sBody b) (sCtes cs)
+  sCtes (MkLockCte _ (i ::: is) fr wh (MkOrderItem oe _ ::: os) _ _ :: cs) =
+    let bs = boundAll fr
+        bases = basesOf bs
+        it1 = sItem i
+        its = sItems is
+        frS = sFroms fr
+        whS = sWhere wh
+        ordS = seq (sExpr oe) (sOrders os)
+        rest = sCtes cs in
+    MkStep (\env, fp =>
+      let inner = { aliases $= (bs ++) } env in
+      it1.runBases inner bases (its.runBases inner bases (frS.run env (whS.run inner (ordS.run inner (rest.run env fp))))))
 
-  having : Env -> HavingClause ar -> Footprint -> Footprint
-  having _ NoHaving fp = fp
-  having env (HavingExpr e) fp = expr env e fp
+  sSelectBody : SelectBody ar -> Step
+  sSelectBody (BodySingle c) = sCore c
+  sSelectBody (BodyUnion _ c (d ::: ds)) = seq (sCore c) (seq (sCore d) (sCores ds))
 
-  items : Env -> List QualIdent -> List (SelectItem ar) -> Footprint -> Footprint
-  items _ _ [] fp = fp
-  items env bases (i :: is) fp = item env bases i (items env bases is fp)
+  sCores : List (SelectCore ar) -> Step
+  sCores [] = noop
+  sCores (c :: cs) = seq (sCore c) (sCores cs)
 
-  item : Env -> List QualIdent -> SelectItem ar -> Footprint -> Footprint
-  item env _ (SelectExpr e _) fp = expr env e fp
-  item _ bases SelectStar fp = foldl (\m, t => wholeRow t m) fp bases
+  sCore : SelectCore ar -> Step
+  sCore (MkSelectCore _ (i ::: is) from w gs h) =
+    let bs = boundAll from
+        bases = basesOf bs
+        it1 = sItem i
+        its = sItems is
+        frS = sFroms from
+        wS = sWhere w
+        gS = sExprs gs
+        hS = sHaving h in
+    MkStep (\env, fp =>
+      let inner = { aliases $= (bs ++) } env in
+      it1.runBases inner bases (its.runBases inner bases (frS.run env (wS.run inner (gS.run inner (hS.run inner fp))))))
 
-  -- A FROM list: a subquery and a function's arguments read in the scope outside it, a join's condition inside it.
-  froms : Env -> List (FromItem ar) -> Footprint -> Footprint
-  froms _ [] fp = fp
-  froms env (f :: fs) fp = from env f (froms env fs fp)
+  sHaving : HavingClause ar -> Step
+  sHaving NoHaving = noop
+  sHaving (HavingExpr e) = sExpr e
 
-  from : Env -> FromItem ar -> Footprint -> Footprint
-  from _ (FromTable _ _) fp = fp
-  from _ (FromCte _ _) fp = fp
-  from env (FromSubquery _ q _) fp = select env q fp
-  from env (FromUnnest (a ::: as) _ _) fp = expr env a (exprs env as fp)
-  from env (FromSnapshotXip s _ _) fp = expr env s fp
-  from _ (FromOwnedOutside _ _ _) fp = fp
-  from env (FromInstalled _ as _ _) fp = exprs env as fp
-  from env j@(FromJoin (InnerJoin e) l r) fp =
-    expr ({ aliases $= (bound j ++) } env) e (from env l (from env r fp))
-  from env (FromJoin CrossJoin l r) fp = from env l (from env r fp)
+  sItemExpr : ItemExpr ar -> Step
+  sItemExpr (ItemPlain e) = sExpr e
+  sItemExpr (ItemMark q) = sSelect q
+  sItemExpr (ItemNot x) = sItemExpr x
+  sItemExpr (ItemAnd a b) = seq (sItemExpr a) (sItemExpr b)
+  sItemExpr (ItemOr a b) = seq (sItemExpr a) (sItemExpr b)
+  sItemExpr (ItemCase ((c, v) ::: ws) e) = seq (seq (sItemExpr c) (sItemExpr v)) (seq (sItemWhens ws) (sItemExpr e))
 
-  rows : Env -> List (List1 (SqlExpr ar NotNull)) -> Footprint -> Footprint
-  rows _ [] fp = fp
-  rows env (r :: rs) fp = row env r (rows env rs fp)
+  sItemWhens : List (ItemExpr ar, ItemExpr ar) -> Step
+  sItemWhens [] = noop
+  sItemWhens ((c, v) :: ws) = seq (seq (sItemExpr c) (sItemExpr v)) (sItemWhens ws)
 
-  sets : Env -> QualIdent -> List (SetAssign ar) -> Footprint -> Footprint
-  sets _ _ [] fp = fp
-  sets env t (s :: ss) fp = set1 env t s (sets env t ss fp)
+  sItems : List (SelectItem ar) -> BasesStep
+  sItems [] = MkBasesStep (\_, _, fp => fp)
+  sItems (i :: is) =
+    let a = sItem i
+        b = sItems is in
+    MkBasesStep (\env, bases, fp => a.runBases env bases (b.runBases env bases fp))
 
-  set1 : Env -> QualIdent -> SetAssign ar -> Footprint -> Footprint
-  set1 env t (MkSetAssign c e) fp = updateCol t c (expr env e fp)
+  sItem : SelectItem ar -> BasesStep
+  sItem (SelectExpr e _) = let s = sExpr e in MkBasesStep (\env, _, fp => s.run env fp)
+  sItem (SelectTerm x _) = let s = sItemExpr x in MkBasesStep (\env, _, fp => s.run env fp)
+  sItem SelectStar = MkBasesStep (\_, bases, fp => foldl (\m, t => wholeRow t m) fp bases)
 
-  returning : Env -> ReturningClause ar -> Footprint -> Footprint
-  returning _ NoReturning fp = fp
-  returning env (ReturningItems _ (i ::: is)) fp = item env [] i (items env [] is fp)
+  sFroms : List (FromItem ar) -> Step
+  sFroms [] = noop
+  sFroms (f :: fs) = seq (sFrom f) (sFroms fs)
 
-  rowsReturning : Env -> List QualIdent -> RowsReturning ar -> Footprint -> Footprint
-  rowsReturning _ _ NoRowsReturned fp = fp
-  rowsReturning env bases (ReturningRows (i ::: is)) fp = item env bases i (items env bases is fp)
+  sFrom : FromItem ar -> Step
+  sFrom (FromTable _ _) = noop
+  sFrom (FromCte _ _) = noop
+  sFrom (FromSubquery _ q _) = sSelect q
+  sFrom (FromUnnest (a ::: as) _ _) = seq (sExpr a) (sExprs as)
+  sFrom (FromSnapshotXip s _ _) = sExpr s
+  sFrom (FromOwnedOutside _ _ _) = noop
+  sFrom (FromLargeObjects _ _ _) = noop
+  sFrom (FromInstallerRole _ _ _) = noop
+  sFrom (FromUnadministered n _ _) = sExpr n
+  sFrom (FromExtensionsAbsent _ _ _ _) = noop
+  sFrom (FromInstalled _ as _ _) = sExprs as
+  sFrom (FromRowsFrom _ as _) = sExprsV as
+  sFrom j@(FromJoin (InnerJoin e) l r) =
+    let bs = bound j in
+    seq (withEnv (\env => { aliases $= (bs ++) } env) (sExpr e)) (seq (sFrom l) (sFrom r))
+  sFrom (FromJoin CrossJoin l r) = seq (sFrom l) (sFrom r)
 
-  conflict : Env -> QualIdent -> OnConflict ar -> Footprint -> Footprint
-  conflict _ _ NoConflict fp = fp
-  conflict env t (ConflictNothing tg) fp = target env t tg fp
-  conflict env t (ConflictUpdate tg (s ::: ss) w) fp = target env t tg (set1 env t s (sets env t ss (whereOf env w fp)))
-  conflict env t (ConflictDoSelect tg _) fp = target env t tg fp
+  sRows : List (List1 (SqlExpr ar NotNull)) -> Step
+  sRows [] = noop
+  sRows ((e ::: es) :: rs) = seq (seq (sExpr e) (sExprs es)) (sRows rs)
 
-  target : Env -> QualIdent -> ConflictTarget -> Footprint -> Footprint
-  target _ t (ConflictCols (c ::: cs)) fp = foldl (\m, x => readCol t x m) fp (c :: cs)
-  target _ _ (ConflictConstraint _) fp = fp
+  sSet1 : SetAssign ar -> TargetStep
+  sSet1 (MkSetAssign c e) = let s = sExpr e in MkTargetStep (\env, t, fp => updateCol t c (s.run env fp))
 
-  -- An INSERT's rows read in its own scope; its SELECT in the scope the statement stands in.
-  source : Env -> Env -> InsertSource ar -> Footprint -> Footprint
-  source _ here (InsertValues (r ::: rs)) fp = row here r (rows here rs fp)
-  source outer _ (InsertSelect q) fp = select outer q fp
+  sSets : List (SetAssign ar) -> TargetStep
+  sSets [] = MkTargetStep (\_, _, fp => fp)
+  sSets (s :: ss) =
+    let a = sSet1 s
+        b = sSets ss in
+    MkTargetStep (\env, t, fp => a.runTarget env t (b.runTarget env t fp))
 
-  row : Env -> List1 (SqlExpr ar NotNull) -> Footprint -> Footprint
-  row env (e ::: es) fp = expr env e (exprs env es fp)
+  sReturning : ReturningClause ar -> Step
+  sReturning NoReturning = noop
+  sReturning (ReturningItems _ (i ::: is)) =
+    let a = sItem i
+        b = sItems is in
+    MkStep (\env, fp => a.runBases env [] (b.runBases env [] fp))
 
-  dmlWhere : Env -> DmlWhere ar -> Footprint -> Footprint
-  dmlWhere _ DmlNoWhere fp = fp
-  dmlWhere env (DmlWhereExpr e) fp = expr env e fp
+  sRowsReturning : RowsReturning ar -> BasesStep
+  sRowsReturning NoRowsReturned = MkBasesStep (\_, _, fp => fp)
+  sRowsReturning (ReturningRows (i ::: is)) =
+    let a = sItem i
+        b = sItems is in
+    MkBasesStep (\env, bases, fp => a.runBases env bases (b.runBases env bases fp))
 
-  ||| A statement's footprint added to `fp`: a DML statement's unqualified columns, EXCLUDED and conflict target are its
-  ||| target table's.
-  export
-  body : Env -> SqlBody ar -> Footprint -> Footprint
-  body env (BodySelect q) fp = select env q fp
-  body env (BodyInsert (MkInsertStmt cs t a cols src oc ret)) fp =
-    let here = MkEnv ((a, Base t) :: env.aliases) (Base t) in
-    ctes env cs (insertCols t cols (source env here src (conflict here t oc (rowsReturning here [t] ret fp))))
-  body env (BodyUpdate (MkUpdateStmt cs t a (s ::: ss) fs w ret)) fp =
-    let here = MkEnv ((a, Base t) :: boundAll fs ++ env.aliases) (Base t) in
-    ctes env cs (set1 here t s (sets here t ss (froms env fs (dmlWhere here w (returning here ret fp)))))
-  body env (BodyDelete (MkDeleteStmt cs t a us w ret)) fp =
-    let here = MkEnv ((a, Base t) :: boundAll us ++ env.aliases) (Base t) in
-    ctes env cs (deleteRows t (froms env us (dmlWhere here w (rowsReturning here [t] ret fp))))
+  sConflict : OnConflict ar -> TargetStep
+  sConflict NoConflict = MkTargetStep (\_, _, fp => fp)
+  sConflict ConflictSkip = MkTargetStep (\_, _, fp => fp)
+  sConflict (ConflictNothing tg) = conflictTarget tg
+  sConflict (ConflictUpdate tg (s ::: ss) w) =
+    let tgS = conflictTarget tg
+        s1 = sSet1 s
+        ssS = sSets ss
+        wS = sWhere w in
+    MkTargetStep (\env, t, fp => tgS.runTarget env t (s1.runTarget env t (ssS.runTarget env t (wS.run env fp))))
+  sConflict (ConflictDoSelect tg _) = conflictTarget tg
+
+  sSource : InsertSource ar -> SourceStep
+  sSource (InsertValues ((e ::: es) ::: rs)) =
+    let s = seq (seq (sExpr e) (sExprs es)) (sRows rs) in
+    MkSourceStep (\_, here, fp => s.run here fp)
+  sSource (InsertSelect q) =
+    let s = sSelect q in
+    MkSourceStep (\outer, _, fp => s.run outer fp)
+
+  sDmlWhere : DmlWhere ar -> Step
+  sDmlWhere DmlNoWhere = noop
+  sDmlWhere (DmlWhereExpr (c ::: cs)) = seq (sConjunct c) (sConjuncts cs)
+
+  sBody : SqlBody ar -> Step
+  sBody (BodySelect q) = sSelect q
+  sBody (BodyInsert (MkInsertStmt cs tRef a cols src oc ret)) =
+    let t = objIdent tRef
+        csS = sCtes cs
+        srcS = sSource src
+        ocS = sConflict oc
+        retS = sRowsReturning ret in
+    MkStep (\env, fp =>
+      let here = MkEnv ((a, Base t) :: env.aliases) (Base t) in
+      csS.run env (insertCols t cols (srcS.runSource env here (ocS.runTarget here t (retS.runBases here [t] fp)))))
+  sBody (BodyUpdate (MkUpdateStmt cs tRef a (s ::: ss) fs w ret)) =
+    let t = objIdent tRef
+        fBs = boundAll fs
+        csS = sCtes cs
+        s1 = sSet1 s
+        ssS = sSets ss
+        fsS = sFroms fs
+        wS = sDmlWhere w
+        retS = sReturning ret in
+    MkStep (\env, fp =>
+      let here = MkEnv ((a, Base t) :: fBs ++ env.aliases) (Base t) in
+      csS.run env (s1.runTarget here t (ssS.runTarget here t (fsS.run env (wS.run here (retS.run here fp))))))
+  sBody (BodyDelete (MkDeleteStmt cs tRef a us w ret)) =
+    let t = objIdent tRef
+        uBs = boundAll us
+        csS = sCtes cs
+        usS = sFroms us
+        wS = sDmlWhere w
+        retS = sRowsReturning ret in
+    MkStep (\env, fp =>
+      let here = MkEnv ((a, Base t) :: uBs ++ env.aliases) (Base t) in
+      csS.run env (deleteRows t (usS.run env (wS.run here (retS.runBases here [t] fp)))))
+
+expr : Env -> SqlExpr ar n -> Footprint -> Footprint
+expr env e fp = (sExpr e).run env fp
+
+||| A SELECT's footprint added to `fp`, its CTEs read in the scope it stands in (their columns belong to no table where
+||| they are used).
+export
+select : Env -> SelectStmt ar -> Footprint -> Footprint
+select env q fp = (sSelect q).run env fp
+
+||| A statement's footprint added to `fp`: a DML statement's unqualified columns, EXCLUDED and conflict target are its
+||| target table's.
+export
+body : Env -> SqlBody ar -> Footprint -> Footprint
+body env b fp = (sBody b).run env fp
 
 -- A PL/pgSQL statement's SQL.
-plStmt : PlStmt ar -> Footprint -> Footprint
-plStmt (PlRun _ b _) fp = body top b fp
-plStmt (PlUpdateOldNew _ u _ _ _ _) fp = body top (BodyUpdate u) fp
-plStmt (PlAssign _ e) fp = expr top e fp
-plStmt (PlNative _ b _ (r ::: rs)) fp = body top b (foldl (\m, x => select top x.probe m) fp (r :: rs))
-plStmt (PlCheck c) fp = select top c.violation fp
-plStmt (PlKeyed _ b _ _ _) fp = body top b fp
+mutual
+  plStmt : PlStmt ev ar -> Footprint -> Footprint
+  plStmt (PlRun b _ _) fp = body top b fp
+  plStmt (PlAssign _ e) fp = expr top e fp
+  plStmt (PlNative b _ _ (r ::: rs)) fp = body top b (foldl (\m, x => select top x.probe m) fp (r :: rs))
+  plStmt (PlCheck c) fp = select top c.violation fp
+  plStmt (PlKeyed b _ _ _ _) fp = body top b fp
+  plStmt (PlFill f) fp = select top f.query fp
+  plStmt (PlLoop (h ::: hs) ex ts) fp = plStmt h (plStmts hs (expr top ex.test (plStmts ts fp)))
+
+  plStmts : List (PlStmt ev ar) -> Footprint -> Footprint
+  plStmts [] fp = fp
+  plStmts (s :: ss) fp = plStmt s (plStmts ss fp)
+
+fnCheck : FnCheck ev ar -> Footprint -> Footprint
+fnCheck (RunCheck c) fp = select top c.violation fp
+fnCheck (JudgeCheck _ _ call) fp = expr top call fp
+
+mutual
+  backChild : BackChild ev ar -> Footprint -> Footprint
+  backChild (MkBackChild _ q _ _ _ kids) fp = select top q (backChildren kids fp)
+
+  backChildren : List (BackChild ev ar) -> Footprint -> Footprint
+  backChildren [] fp = fp
+  backChildren (k :: ks) fp = backChild k (backChildren ks fp)
+
+backOut : BackOut ev ar -> Footprint -> Footprint
+backOut b fp = select top b.query (backChildren b.children fp)
 
 -- A write or apply function's body: its reads before the lock, the lock keys' reads, its statements, its checks and
 -- what it answers.
 fnBody : FnBody lockEv path ar -> Footprint -> Footprint
 fnBody b fp =
-  let fp1 = foldl (\m, r => select top r.query m) fp b.before
+  let fp0 = foldl (\m, g => expr top g m) fp b.gates
+      fp1 = foldl (\m, r => select top r.query m) fp0 b.before
       fp2 = foldl (\m, k => select top k.keys m) fp1 b.lock.keys
-      fp3 = foldl (\m, s => plStmt s m) fp2 b.statements
-      fp4 = foldl (\m, c => select top c.violation m) fp3 b.checks in
+      fp3 = plStmts b.statements fp2
+      fp4 = foldl (\m, c => fnCheck c m) fp3 b.checks in
   case b.result of
-    ReturnsValue e _ => expr top e fp4
-    ReturnsQuery _ q _ => select top q fp4
-    _ => fp4
+    ReturnsOut bs => foldl (\m, o => backOut o m) fp4 bs
+    ReturnsTable _ q _ => select top q fp4
 
 -- A policy's clauses: their columns are its table's.
 policy : RlsPolicyObj -> Footprint -> Footprint
@@ -362,6 +523,8 @@ objectFootprint : DbObject lockEv -> Footprint -> Footprint
 objectFootprint (DbWriteFunction w) fp = fnBody (writeSpec w).body fp
 objectFootprint (DbFunction f) fp = case fnSource f of
   SqlSource b _ => body top b fp
+  JudgeSource q _ _ => select top q fp
+  MaintainSource m _ => foldl (\acc, (b, _, _) => body top b acc) fp (forget m.statements)
   _ => fp
 objectFootprint (DbView v) fp = select top v.query fp
 objectFootprint (DbRlsPolicy p) fp = policy p fp

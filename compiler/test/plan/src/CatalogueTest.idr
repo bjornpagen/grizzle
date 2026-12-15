@@ -111,7 +111,7 @@ spellingOf cs cat w = MkSpelling cat stmt (constraintRefIdent cs) Grizzle.Ddl.Co
 renderOf : (cs : CheckedSchema) -> Outcome (CatalogRender (rosterOf (envOf cs)))
 renderOf cs = andThen (user "timeback") (\root =>
   andThen (nextCodebook emptyCodebook cs) (\book =>
-      baseRender cs (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root)) (enumCodeOf book))))
+      baseRender cs (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root)) (enumCodeOf book) InStatement)))
 
 ||| One scan of a read's chosen plan, as the plan states it: the relation it reads (none: a parameter's rows, a fence
 ||| or a view), its index's columns (heading positions), its seek's shape, how many keys of order it delivers, and the
@@ -270,7 +270,7 @@ sizeOf _ _ (FenceRun a b) = OtherSize ("fence run " ++ show a ++ " " ++ show b)
 
 -- Each region-bodied fence of each problem of a read's plan, by its name, with its work.
 fenceFacts : List IndexFacts -> PlanEntry {r} ip h -> List FenceFacts
-fenceFacts names e = concatMap (\(_, p) => case p of { ProblemPart pp => fencesOf pp.fences; RowPart _ => [] }) (problemsOf e.node)
+fenceFacts names e = concatMap (\(_, p) => case p of { ProblemPart pp => fencesOf pp.fences; RowPart _ => []; SharedPart _ _ _ => [] }) (entryProblems e)
   where
     fencesOf : Tele (FencePlan {r} ip) k -> List FenceFacts
     fencesOf Lin = []
@@ -302,7 +302,7 @@ occurrenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++
 paramText : (StmtParam r) -> String
 paramText (ScalarArg n _) = n
 paramText (RowsArg n _) = n
-paramText (ColumnOf m a) = (case m of { ReachedKeys => "reached"; RemovedCaptured => "#removed"; AddedCaptured => "#added" }) ++ "." ++ attrNameText a.attributeName
+paramText (ColumnOf m a) = (case m of { ReachedKeys => "reached"; WholeGroupRows => "#whole"; RemovedCaptured => "#removed"; AddedCaptured => "#added" }) ++ "." ++ attrNameText a.attributeName
 paramText (SplitColumn k a) = show k ++ "." ++ attrNameText a.attributeName
 paramText (AddedColumn q a) = "added." ++ q.name.userNameText ++ "." ++ attrNameText a.attributeName
 paramText (ParentField a) = "parent." ++ attrNameText a.attributeName

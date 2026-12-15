@@ -1481,6 +1481,7 @@ allInclusions s = concatMap one (toList (zip (allSlots s.envBase.roster.counts.n
     one (k, e) = case e.role of
       RInclusion inc@(RNative c p _ _ _) => [(c, p, inclusionOf s k inc)]
       RInclusion inc@(RSetWise c p _) => [(c, p, inclusionOf s k inc)]
+      RImportReference _ _ _ => []
       RKey _ _ _ => []
       ROverlapKey _ _ => []
       RTuple _ _ => []
@@ -3754,7 +3755,7 @@ checkHierarchy kl declared layers refs c p m slots root w =
                 ks = map (.text) (neToList key)
                 named = \n => any (\b => b.name.text == n.text) as
             in case filter (not . named) (par :: pos :: neToList root) ++ filter (not . named) [slots.count] of
-              (x :: _) => refuse (memberAt ++ [AtKey "terms"]) (UnknownAttribute rel x.text NoNearest)
+              (x :: _) => refuse (memberAt ++ [AtKey "terms"]) (UnknownAttribute (OfDecl rel) x.text NoNearest)
               [] =>
                 if slots.owner.text /= m.relation.text then family (rp ++ [AtKey "slots"]) HierarchyMemberShape
                 else case filter (\k' => not (elem k'.text rs)) (neToList key) of
@@ -3850,7 +3851,7 @@ importReference refs layers rp f t = case relationIn layers t.relation.text of
               typeOfChild = \a => mapLookup (.type) (findFirst (\b => b.name.text == a) (neToList attrs))
               typeOfParent = \a => mapLookup (.type) (findFirst (\b => b.name.text == a) (neToList hd))
               mistyped = concatMap (\(c, k) => case (typeOfChild c, typeOfParent k) of
-                           (Found ct, Found kt) => if typeWithin refs ct kt then [] else [refuseAt rp (InclusionDependencyTypes child parent c)]
+                           (Found ct, Found kt) => if typeWithin refs ct kt then the (List Refusal) [] else [refuseAt rp (InclusionDependencyTypes child parent c)]
                            (Missing, _) => [refuseAt (rp ++ [AtKey "from"]) (UnknownAttribute (OfDecl child) c NoNearest)]
                            (_, Missing) => [refuseAt (rp ++ [AtKey "to"]) (UnknownAttribute (OfDecl parent) k NoNearest)]) (zip childNames named) in
           if not (andB (length named == length keyNames) (andB (all (\k => elem k named) keyNames) (length (nub named) == length named)))
@@ -3951,7 +3952,7 @@ checkConstraint kl keys declared layers refs keyed sequences l cn p k =
       case checkFold layers (sequences l) (MkQualName l cn) rp family monoid step end of
         Accepted fd => Done (DFold fd)
         Declined rs => Refused rs
-    RuleHierarchy m slots root w => checkHierarchy kl declared layers refs (MkQualName l k.name.text) p m slots root w
+    RuleHierarchy m slots root w => checkHierarchy kl declared layers refs (MkQualName l cn) p m slots root w
     RuleFirstWriterWinsKey _ => refuse [refuseAt rp (NotImplemented ConstraintOtherThanKeyOrInclusion)]
 
 -- The relations a constraint's rule names, each at its node under the rule.

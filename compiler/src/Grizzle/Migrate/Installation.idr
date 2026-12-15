@@ -97,8 +97,8 @@ data InstallationError
   | LocalRead Version QualName
   | Unavailable Version ReadDependency
   | Incompatible Version Version QualName Difference
-  ||| An installed reader generation (the committed one, whose reads cover every generation its window keeps) reads an
-  ||| offer its publisher's next generation withdraws: the reader stops reading it, and migrates, first.
+  -- An installed reader generation (the committed one, whose reads cover every generation its window keeps) reads an
+  -- offer its publisher's next generation withdraws: the reader stops reading it, and migrates, first.
   | Withdrawn Version Version PublishedRead
   | UnknownVersion Version
   | ImplicitRemoval RootName

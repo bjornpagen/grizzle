@@ -481,9 +481,11 @@ importRead : {s : CheckedSchema} -> Env s -> Nat -> Decl (envOf s) KRelation -> 
 importRead _ Z _ = False
 importRead env (S f) r = case definition s r of
   ImportedFrom _ => True
-  DerivedBody dr => any (\n => case lookupName (envNames env) KRelation n of
-                                 Found x => importRead env f x
-                                 Missing => False) (derivedReads dr.body)
+  DerivedBody dr => any (\n => case mkName n of
+                                 IsName nm => case lookupName (envNames env) KRelation nm of
+                                   Found x => importRead env f x
+                                   Missing => False
+                                 EmptyName => False) (derivedReads dr.body)
   _ => False
 
 -- Whether a rule site is a row predicate's.
@@ -636,12 +638,20 @@ bindingValue at out v = case envSite at of
     SlicePredicate _ => notYet at BindingToPredicate)
   _ => inferRaw (under at [AtKey "value"]).term out v
 
+-- Two types a binding never relates, one of them a refinement: a refinement's values are its own, so a term of another
+-- refinement (or of a type that is no refinement's) bound at a refinement's column is a type mismatch, naming both.
+refinedApart : ScalarTy r -> ScalarTy r -> Bool
+refinedApart (TyRefinement _) _ = True
+refinedApart _ (TyRefinement _) = True
+refinedApart _ _ = False
+
 -- A binding as an equality of an attribute and a term (two numerics of two typmods at numeric of no typmod): one of two types, at a type whose `=` is not identity, or to a
 -- literal that does not fit, is refused at the binding's node (`compared`, as a selection's equality).
 bindingEquality : {s : CheckedSchema} -> {0 out : List (Heading (rosterOf (envOf s)))} -> Env s -> AnyExpr out -> Term out -> Outcome (Expr out TyBool)
 bindingEquality at lhs rhs =
   case rhs of
     Typed b => if isFound (comparisonMeet (anyTy lhs) (anyTy b)) then compared at.term CmpEq (Typed lhs) rhs
+               else if refinedApart (anyTy lhs) (anyTy b) then refuse at (TypeMismatch (spellTy (envOf s) (anyTy lhs)) (spellTy (envOf s) (anyTy b)))
                else notYet at BindingOfTwoTypes
     Untyped _ => compared at.term CmpEq (Typed lhs) rhs
 
@@ -1919,7 +1929,7 @@ groupKeyed {s} d reads (MkNonEmpty a as) = case (keyed a, keyedAll as) of
   _ => Missing
   where
     keyNames : RuleDesc -> List String
-    keyNames rule = sort (map (\(MkProjected n _) => nameText n) (neToList rule.projection))
+    keyNames rule = sort (map (\(MkProjected n _) => n.text) (neToList rule.projection))
 
     keyed : RuleDesc -> Lookup RuleDesc
     keyed rule = mapLookup (\ks => { projection := ks } rule) (groupKeys rule)
@@ -1945,7 +1955,7 @@ groupKeyed {s} d reads (MkNonEmpty a as) = case (keyed a, keyedAll as) of
 unboundKeys : NonEmpty RuleDesc -> List String -> List String
 unboundKeys arms reads =
   nub (concatMap (\rule => case groupKeys rule of
-                    Found ks => filter (\k => not (elem k reads)) (map (\(MkProjected n _) => nameText n) (neToList ks))
+                    Found ks => filter (\k => not (elem k reads)) (map (\(MkProjected n _) => n.text) (neToList ks))
                     Missing => []) (neToList arms))
 
 unfoldedIndex : Unfolded s -> Nat

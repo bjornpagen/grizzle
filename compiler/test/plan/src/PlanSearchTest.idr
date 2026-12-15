@@ -132,16 +132,16 @@ restrictionsOf d with (isNil d.eqCols) proof binds
 R0 : Roster
 R0 = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] [] [] []
 
-emptyInnerHeading : Heading R0
-emptyInnerHeading = MkHeading [] Refl
+EmptyInnerHeading : Heading R0
+EmptyInnerHeading = MkHeading [] Refl
 
 bareCountLabel : SqlIdent
-bareCountLabel = spell (UserColumn (userNameLit "found"))
+bareCountLabel = spell (UserColumn (identLit (userNameLit "found")))
 
-bareCountHeading : Heading R0
-bareCountHeading = MkHeading [MkAttribute (Authored (userNameLit "found")) TyInt8] Refl
+BareCountHeading : Heading R0
+BareCountHeading = MkHeading [MkAttribute (Authored (identLit (userNameLit "found"))) TyInt8] Refl
 
-bareCountItems : GroupItems {r = R0} emptyInnerHeading bareCountHeading.attributes
+bareCountItems : GroupItems {r = R0} EmptyInnerHeading (attributes BareCountHeading)
 bareCountItems = GroupCountItem bareCountLabel Refl NoGroupItems
 
 emptySql : RegionSql R0
@@ -634,15 +634,15 @@ parameters (fx : Fixture)
     case fixtureRels 1 of
       Missing => Left "no fixture"
       Found rels =>
-        let standaloneRefused = case selectPlan {q = chainQuery} (MkProblem (MkJoinRegion emptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat of
+        let standaloneRefused = case selectPlan {q = chainQuery} (MkProblem (MkJoinRegion EmptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat of
               Left (ProblemMalformed (Grizzle.Plan.Select.NoOutputColumns TopRegion ::: [])) => True
               _ => False
-            emptyGroupRefused = case selectGrouped {q = chainQuery} {inner = emptyInnerHeading} {hd = emptyInnerHeading} (MkProblem (MkJoinRegion emptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat Refl NoGroupItems [] AllRows of
+            emptyGroupRefused = case selectGrouped {q = chainQuery} {inner = EmptyInnerHeading} {hd = EmptyInnerHeading} (MkProblem (MkJoinRegion EmptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat Refl NoGroupItems [] AllRows of
               Left (ProblemMalformed (Grizzle.Plan.Select.NoOutputColumns TopRegion ::: [])) => True
               _ => False
          in if not standaloneRefused then Left "standalone empty select was not refused NoOutputColumns TopRegion"
             else if not emptyGroupRefused then Left "empty GroupItems was not refused NoOutputColumns TopRegion"
-            else case selectGrouped {q = chainQuery} {inner = emptyInnerHeading} {hd = bareCountHeading} (MkProblem (MkJoinRegion emptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat Refl bareCountItems [] AllRows of
+            else case selectGrouped {q = chainQuery} {inner = EmptyInnerHeading} {hd = BareCountHeading} (MkProblem (MkJoinRegion EmptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat Refl bareCountItems [] AllRows of
               Left _ => Left "no plan"
               Right e => case (projectPlan unspelled AsPlanned e, projectPlan unspelled UnderParents e) of
                 (Projected stmt advice, ProjectionFailed ParentRowsBelowTop) =>

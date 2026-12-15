@@ -184,7 +184,7 @@ relationConstraints cs r =
       -- naming no published row (the import is never written here, so never the parent side of a change)
       ImportReferenceOf c p ps =>
         if mine c then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) p)
-                          (map (\pr => (userNameText (columnName cs pr.childColumn), userNameText (columnName cs pr.parentColumn))) (neToList ps))]
+                          (map (\pr => (identNameText (columnName cs pr.childColumn), identNameText (columnName cs pr.parentColumn))) (neToList ps))]
         else []
       TupleOf r' _ => if mine r' then [TupleOf (path d)] else []
       -- a dense sequence owning a position is held by the stamp and the primary key: no write violates it
@@ -206,7 +206,7 @@ relationConstraints cs r =
       -- slot as a key over selected rows does; its row law a CHECK (23514) of the row itself; its set-wise laws are its
       -- probes' own refusals
       HierarchyOf q => if mine q.relation
-        then [KeyOf (path d) (constraintDisclosure cs d) (map (userNameText . columnName cs) (neToList q.slots)), TupleOf (path d)]
+        then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList q.slots)), TupleOf (path d)]
         else []
 
 ||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its

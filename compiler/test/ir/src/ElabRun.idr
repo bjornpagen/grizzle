@@ -109,10 +109,10 @@ cases =
         (replaceFirst "{\"atom\":0,\"attribute\":\"tag\",\"kind\":\"attribute\"}" "{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}"
           (replaceFirst "{\"kind\":\"param\",\"name\":\"tag\"}" "{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}" conjunct)))
       Missing
-  , MkCase "a binding of an ItemId to a text" binding
+  , MkCase "a binding of an ItemId to a text is a type mismatch: a refinement's values are its own" binding
       (replaceFirst "\"attribute\":\"item\"" "\"attribute\":\"tag\"" binding)
       (Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
-               AtKey "atoms", AtIndex 1, AtKey "bindings", AtIndex 0], "a binding of two types"))
+               AtKey "atoms", AtIndex 1, AtKey "bindings", AtIndex 0], "Web6:ItemId)`, found `text`"))
   , MkCase "a binding to a term outside the slice (a refinement's value) is refused once, at the term (never also as a binding to a predicate)" binding
       (replaceFirst "{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}" "{\"kind\":\"value\"}" binding)
       (Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
@@ -120,7 +120,7 @@ cases =
   , MkCase "lowerAscii of an ItemId returns text, so binding it to an ItemId fails once at the binding" binding
       (replaceFirst "{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}" "{\"args\":[{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}],\"fn\":\"lowerAscii\",\"kind\":\"compute\"}" binding)
       (Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
-               AtKey "atoms", AtIndex 1, AtKey "bindings", AtIndex 0], "a binding of two types"))
+               AtKey "atoms", AtIndex 1, AtKey "bindings", AtIndex 0], "Web6:ItemId)`, found `text`"))
   , MkCase "a compute with the wrong arity is refused once at the term" binding
       (replaceFirst "{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}" "{\"args\":[],\"fn\":\"lowerAscii\",\"kind\":\"compute\"}" binding)
       (Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
@@ -294,7 +294,11 @@ editCases =
 ||| `taggedItems`) answered as `holds` reads it.
 rowsCases : List (String, String, Lookup (JsonPath, String))
 rowsCases =
-  [ ("rows over a relation at the reader's parameter (den's task read over its input's sequence, metis G2), bound at an atom, are a let the callee's where tests",
+  [ ("a column of one refinement bound to a term of another (a learner column bound to a cast to another refinement, which tsc's deferred brand does not hold at a generic column) is refused as a type mismatch naming both",
+      "rows/refined-apart.desc",
+      Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex 1,
+              AtKey "bindings", AtIndex 0], "probe7:Learner)`, found `refinement(5:probe5:Other)`"))
+  , ("rows over a relation at the reader's parameter (den's task read over its input's sequence, metis G2), bound at an atom, are a let the callee's where tests",
       "rows/stored-rows-atom.desc", Missing)
   , ("the reader's own relation parameter, the one-atom rule over it, bound at an atom, is renamed into the callee",
       "rows/own-rows-atom.desc", Missing)
