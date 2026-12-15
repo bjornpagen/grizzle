@@ -1549,6 +1549,7 @@ decisionsOf pg d =
     said (Computed NoDeltaForm) = "computed: no delta form"
     said (Computed RowTooWideForMultiplicity) = "computed: row too wide for multiplicity"
     said (Computed (NotIncrementalIn p _)) = "computed: not incremental in " ++ p.declName.name
+    said (Computed (ReadsImport q)) = "computed: reads the import " ++ q.name
 
 covering
 decisionFailures : (0 pg : Pg19Assumed) -> String -> List (String, String) -> IO (List String)

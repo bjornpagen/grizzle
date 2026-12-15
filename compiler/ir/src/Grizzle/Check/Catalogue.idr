@@ -4057,10 +4057,10 @@ publicationRefusals layers root (MkLayered l p pub) =
                         (neIndexed pub.attributes)
 
 -- The uses of the description's imported relations its description decides: an import from this installation itself
--- (CannotImportSelf, at its source's installation), and, until the per-principal barrier views and the plan's read
--- of an import land, every read of one a derived body or a principal's direct read states (NotImplemented, at that
--- node). A query's or a guard's read is refused where Check.Program admits its atom; a write and a constraint are
--- refused for good (ImportNotHeld).
+-- (CannotImportSelf, at its source's installation), and every read of one a principal's direct read states
+-- (NotImplemented, at that node: a direct read names no program to read it as). A derived body's read of one is
+-- admitted where Check.Program admits its atom (a derived relation over an import is never stored and is inlined into
+-- each program reading it); a write and a constraint are refused for good (ImportNotHeld).
 importRefusals : RootName -> List (Layered RelationDesc) -> List (Layered PrincipalDesc) -> List Refusal
 importRefusals root rels principals =
   let imports = the (List Name) $ concatMap (\x => case x.lDesc.definition of
@@ -4073,16 +4073,10 @@ importRefusals root rels principals =
                    then [refuseAt (x.lPath ++ [AtKey "definition", AtKey "source", AtKey "installation"]) (CannotImportSelf (MkSchemaName src.installation.text))]
                    else []
                _ => []) rels
-      derived = concatMap (\x => case x.lDesc.definition of
-                  DefinitionDerived _ _ body _ =>
-                    if any imported (derivedReads body)
-                      then [refuseAt (x.lPath ++ [AtKey "definition", AtKey "body"]) (NotImplemented ReadOfImported)]
-                      else []
-                  _ => []) rels
       direct = concatMap (\x => concatMap (\(j, n) =>
                  if imported n.text then [refuseAt (x.lPath ++ [AtKey "reads", AtIndex j]) (NotImplemented ReadOfImported)]
                  else []) (indexed x.lDesc.reads)) principals
-  in self ++ derived ++ direct
+  in self ++ direct
 
 -- A declared domain as its description writes it, from its declaration.
 domainOf : TypeNames r -> List (Layered SumTypeDesc) -> (k : DeclKind) -> Declared -> Lookup (PublishedDomain k)

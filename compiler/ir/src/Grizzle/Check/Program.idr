@@ -437,21 +437,41 @@ truthHeading = MkHeading [] Refl
 derivedAtomOf : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> (r : Decl (envOf s) KRelation) -> SomeAtom {r = rosterOf (envOf s)} renv cenv
 derivedAtomOf s r = MkSomeAtom (heading (envOf s) r) (AtomDerived (MkDerivedRef (declName (envOf s) r) (heading (envOf s) r) (keyPositions s r)))
 
+-- Whether a relation reads an imported relation: it is one, or a derived relation whose body reads one (through the
+-- derived relations it reads, each visit spending fuel, so a recursive definition ends).
+importRead : {s : CheckedSchema} -> Env s -> Nat -> Decl (envOf s) KRelation -> Bool
+importRead _ Z _ = False
+importRead env (S f) r = case definition s r of
+  ImportedFrom _ => True
+  DerivedBody dr => any (\n => case lookupName (envNames env) KRelation n of
+                                 Found x => importRead env f x
+                                 Missing => False) (derivedReads dr.body)
+  _ => False
+
+-- Whether a rule site is a row predicate's.
+isRowRule : RuleSite -> Bool
+isRowRule RowRule = True
+isRowRule _ = False
+
 ||| What a rule reads rows from (an atom, or a semijoin's or antijoin's inner side), refused at its `source` node where
 ||| the environment points: a relation of the schema or a relation parameter, in every rule; a function's rows, or the
 ||| relation's own rows inside a recursive arm, in a derived relation's rule and a row predicate's.
 atomOf : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> SourceDesc -> Outcome (SomeAtom {r = rosterOf (envOf s)} renv cenv)
 atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation (nameText n) of
   Found r => case definition s r of
-    -- a program reads an import through its principal's barrier view; a derived relation's or a row predicate's read of
-    -- one waits on a plan of its own
+    -- a program reads an import through its principal's barrier view; so does a derived relation's rule, which is
+    -- never stored (Analysis.Storage: ReadsImport) and is inlined into each program reading it, at that program's
+    -- principal's view; a row predicate's read of one has no principal to read as
     ImportedFrom _ => case envSite env of
       ProgramRule _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
-      _ => notYet env ReadOfImported
+      DerivedRule _ _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
+      RowRule => notYet env ReadOfImported
     -- a derived relation the storage plan stores is the table holding its rows, which a program's rule reads as one;
     -- any other has no table: it is read through its definition, a list of values as its own literal rows (a test
     -- over it probes them where it stands, never a read of the relation by its name)
-    DerivedBody dr => case siteQueries (envSite env) of
+    -- a row predicate reading a derived relation over an import has no principal to read the import as
+    DerivedBody dr => if isRowRule (envSite env) && importRead env (S (declarationCount (envOf s) KRelation)) r
+      then notYet env ReadOfImported else case siteQueries (envSite env) of
       Found qs => case (storageOf qs.storage (declName (envOf s) r), dr.body) of
         (Found (Stored _), _) => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
         (_, RelValues _ _ tuples) =>
