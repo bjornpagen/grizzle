@@ -6,57 +6,57 @@
  * evaluates it once reads `Holding` in one statement.
  */
 
-import * as gSchema from "@bjornpagen/grizzle/schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
-const Holding = gSchema.relation(
+const Holding = g.relation(
 	"Holding",
 	{
-		holder: gSchema.int8,
-		item: gSchema.int8
+		holder: g.int8,
+		item: g.int8
 	},
 	(h) => [h.holder, h.item]
 )
-const Item = gSchema.relation(
+const Item = g.relation(
 	"Item",
 	{
-		item: gSchema.int8,
-		shelf: gSchema.int8
+		item: g.int8,
+		shelf: g.int8
 	},
 	(i) => [i.item]
 )
-const Release = gSchema.relation(
+const Release = g.relation(
 	"Release",
 	{
-		item: gSchema.int8,
-		shelf: gSchema.int8,
-		holder: gSchema.int8
+		item: g.int8,
+		shelf: g.int8,
+		holder: g.int8
 	},
 	(r) => [r.item, r.holder]
 )
-const Receipt = gSchema.relation(
+const Receipt = g.relation(
 	"Receipt",
 	{
-		holder: gSchema.int8,
-		item: gSchema.int8
+		holder: g.int8,
+		item: g.int8
 	},
 	(r) => [r.holder, r.item]
 )
 
-export const Lets = gSchema.schema("Lets", [Holding, Item, Release, Receipt], [])
+export const Lets = g.schema("Lets", [Holding, Item, Release, Receipt], [])
 
 /** The items a holder holds. */
-export const heldBy = gSchema
+export const heldBy = g
 	.query("heldBy", Lets)
-	.params({ holder: gSchema.int8 })
+	.params({ holder: g.int8 })
 	.rule((r, p) => {
 		const { h } = r.vars({ h: Holding })
 		return r.atom(Holding, { holder: p.holder, item: h.item }).project({ item: h.item })
 	})
 
 /** The release of each held item, at its shelf, and the holder's receipt of it. */
-const releaseOf = gSchema
+const releaseOf = g
 	.transition(Lets)
-	.params({ held: gSchema.relationParam({ item: gSchema.int8 }), holder: gSchema.int8 })
+	.params({ held: g.relationParam({ item: g.int8 }), holder: g.int8 })
 	.changes((u, p) => [
 		u.insert(Release, (r) => {
 			const { h, i } = r.vars({ h: p.held, i: Item })
@@ -72,10 +72,10 @@ const releaseOf = gSchema
 	])
 
 /** Releases every item a holder holds, reading what it holds once. */
-export const release = gSchema.updateProgram(
+export const release = g.updateProgram(
 	"release",
 	Lets,
-	gSchema.call,
+	g.call,
 	releaseOf.bind({ held: heldBy }),
 	[],
 	[],
@@ -83,9 +83,9 @@ export const release = gSchema.updateProgram(
 )
 
 /** The holder's receipt of each held item. */
-const receiptOf = gSchema
+const receiptOf = g
 	.transition(Lets)
-	.params({ held: gSchema.relationParam({ item: gSchema.int8 }), holder: gSchema.int8 })
+	.params({ held: g.relationParam({ item: g.int8 }), holder: g.int8 })
 	.changes((u, p) => [
 		u.insert(Receipt, (r) => {
 			const { h } = r.vars({ h: p.held })
@@ -97,14 +97,14 @@ const receiptOf = gSchema
  * Gives a holder holdings, then receipts of everything it then holds: the let `held` is evaluated at its stratum's
  * start, after the first stratum's holdings are written, so it reads them.
  */
-export const holdThenReceive = gSchema.updateProgram(
+export const holdThenReceive = g.updateProgram(
 	"holdThenReceive",
 	Lets,
-	gSchema.call,
-	gSchema.sequential(
-		gSchema
+	g.call,
+	g.sequential(
+		g
 			.transition(Lets)
-			.params({ holdings: gSchema.tuplesOf(Holding) })
+			.params({ holdings: g.tuplesOf(Holding) })
 			.changes((u, p) => [u.insert(Holding, p.holdings)]),
 		receiptOf.bind({ held: heldBy })
 	),
@@ -114,20 +114,20 @@ export const holdThenReceive = gSchema.updateProgram(
 )
 
 /** Stocks items and holdings. */
-export const stock = gSchema.updateProgram(
+export const stock = g.updateProgram(
 	"stock",
 	Lets,
-	gSchema.call,
-	gSchema
+	g.call,
+	g
 		.transition(Lets)
-		.params({ items: gSchema.tuplesOf(Item), holdings: gSchema.tuplesOf(Holding) })
+		.params({ items: g.tuplesOf(Item), holdings: g.tuplesOf(Holding) })
 		.changes((u, p) => [u.insert(Item, p.items), u.insert(Holding, p.holdings)]),
 	[],
 	[],
 	() => []
 )
 
-export const clerk = gSchema.principal(
+export const clerk = g.principal(
 	"clerk",
 	Lets,
 	[],
@@ -136,12 +136,12 @@ export const clerk = gSchema.principal(
 	[],
 	[],
 	[
-		gSchema.policy(Holding, gSchema.allTuples),
-		gSchema.policy(Item, gSchema.allTuples),
-		gSchema.policy(Release, gSchema.allTuples),
-		gSchema.policy(Receipt, gSchema.allTuples)
+		g.policy(Holding, g.allTuples),
+		g.policy(Item, g.allTuples),
+		g.policy(Release, g.allTuples),
+		g.policy(Receipt, g.allTuples)
 	],
 	[],
 	[]
 )
-export const desk = gSchema.loginRole("desk", Lets, [clerk], 4, 1_000)
+export const desk = g.loginRole("desk", Lets, [clerk], 4, 1_000)
