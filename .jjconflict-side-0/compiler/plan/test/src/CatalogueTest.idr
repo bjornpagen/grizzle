@@ -1542,8 +1542,16 @@ maintainedChecks ws =
         && isPrefixOf "INSERT INTO \"Shop\".\"Listed\"" i && all sought [d, u, i]
     function _ = False
 
+-- LiveFacetSubject, stored over LiveEntry's table, is kept by LiveEntry's maintenance: it calls LiveFacetSubject's over
+-- the keys of the rows its kernels captured, so a change of LiveEntry's inputs reaches it.
+cascadeChecks : List (String, List String) -> List String
+cascadeChecks ws =
+  if any (\(n, sts) => n == "function LiveEntry" && any (isPrefixOf "cascade LiveFacetSubject: ") sts) ws then []
+  else ["live-entry: LiveEntry's maintenance calls no maintenance of LiveFacetSubject over the rows it captured"]
+
 -- A fixture planned as the pipeline plans it, its storage decided once (Check.Installation): each write's statements as
--- text, and each stored relation's maintenance function's statements with their advice.
+-- text, and each stored relation's maintenance function's statements with their advice, its cascades (a dependent's
+-- maintenance called over the keys its captured rows reach) after them, each `cascade <dependent>: `.
 maintainedOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List (String, List String))
 maintainedOf pg d =
   andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
@@ -1553,10 +1561,15 @@ maintainedOf pg d =
   andThen (renderOf (schemaOf ls)) $ \cat =>
   andThen (watchedOf ci cat.catTable) $ \watched =>
   mapOutcome (\pc => writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc)
+<<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
                      ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements)) (plannedMaintenance pc))
 <<<<<<< d2d99c4ed53247b85b6828a1f28a0f25d34dd96f:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
     (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
 =======
+=======
+                     ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements
+                                                                   ++ map (\(q, st) => "cascade " ++ q.name ++ ": " ++ printBody st.sql) m.cascades)) (plannedMaintenance pc))
+>>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/test/src/CatalogueTest.idr
     (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
 
 -- Each derived relation's storage decision as the pipeline decides it, by name: stored, computed (with its reason) or
@@ -2128,10 +2141,35 @@ catalogueFailures = do
                   ++ readBackChecks "noteThenFirstVisible" False p)
   -- a stored derived relation maintained by the writes that change it (lane B1)
   mt <- (maintainedFailures pg) "../../lower/test/fixtures/stored-derived.desc" maintainedChecks
+<<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
+=======
+  -- QTI's LiveOwner (OwnerClaim ▷ OwnerReleased, keyed by identifier), which firstOwnedOfKind takes in order: stored
+  lo <- (decisionFailures pg) "../../lower/test/fixtures/owned-setwise.desc" [("LiveOwner", "stored")]
+  -- a computed head (a digest of a column, QTI's valueDigest/ownerDigest) has a delta shape: VersionDigest, paged, is
+  -- stored, as LiveEntry beside it is; LiveFacetSubject, paged over LiveEntry's table, is stored, kept by LiveEntry's
+  -- maintenance's cascade
+  ld <- (decisionFailures pg) "../../lower/test/fixtures/live-entry.desc" [("LiveEntry", "stored"), ("VersionDigest", "stored"), ("LiveFacetSubject", "stored")]
+  lc <- (maintainedFailures pg) "../../lower/test/fixtures/live-entry.desc" cascadeChecks
+  lp <- (fixtureFailures pg) "../../lower/test/fixtures/owned-setwise.desc" (\_ => [])
+  -- a stored relation over a seller-scoped base: its table holds every seller's rows, so a reader scoped to one seller
+  -- (its read stating the claim) is refused the read, never served the whole table (Access.Views: storedRowsOf)
+  sv <- (refusalFailures pg) "fixtures/stored-scoped.desc" ["reads `Shop.Listed`, which no policy of the role lets it read"]
+  -- a stored relation over a derived one (Listed over Visible): its definition's reads are Visible's own (Product), whose
+  -- every-row grant reaches every row of it, so it plans whole, its readers granted its table
+  sd2 <- (decisionFailures pg) "fixtures/stored-over-derived.desc" [("Listed", "stored")]
+  sd3 <- (fixtureFailures pg) "fixtures/stored-over-derived.desc" (\_ => [])
+  -- a derived relation over an imported one (Listed over the imported Product, which a page would store): refused at
+  -- compile, its read of the import not yet planned, before any storage or grant is decided
+  si <- (refusalFailures pg) "fixtures/stored-over-import.desc" ["this engine does not implement a read of an imported relation yet"]
+>>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/test/src/CatalogueTest.idr
   -- claim-bound puts under a scope (qti-pie's learner puts keyed by `child`): a learner's own (child its session's
   -- subject) and a grader's through ClerkAccount (child its clerk's person) plan, each proved by its key's pins, the
   -- grader's through the mapping (Access.Terms pinVia); a program taking the learner as a parameter is refused there
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
+<<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
   pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+=======
+  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+>>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/test/src/CatalogueTest.idr

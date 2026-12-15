@@ -2005,9 +2005,13 @@ printRefusing r how = render (refusingSql r how)
 
 ||| A stored relation's maintenance body (Ddl.Function's MaintainSource), `DECLARE … BEGIN … EXCEPTION … END`: each
 ||| statement run under its own advice, keeping what its capture keeps (a kernel's RETURNING appended to the captured
+<<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Sql/Print.idr
 ||| rows' arrays), then each row hook performed over its arrays. The arrays are declared bare and set empty right after
 ||| the first statement, the reached keys' locks, which runs under no advice: an initializer in DECLARE would be planned
 ||| under the advice of the statement calling the function, whose items it cannot match; its parameters the function's own
+=======
+||| rows' arrays, each declared empty), then each row hook performed over its arrays; its parameters the function's own
+>>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/ir/src/Grizzle/Sql/Print.idr
 ||| (`$1` …), then its arrays by name; any error it raises is raised again under its own SQLSTATE (a serialization failure
 ||| stays one, so its caller retries) with a fixed message, so no error of it carries a row its caller could not read.
 export
@@ -2017,9 +2021,13 @@ maintainSql (MkMaintainBody own arrays stmts hooks) =
     <+> block (line (local LocalDiscard <~> kw KBigint <+> semi)
       ++ concatMap (\(v, t) => line (ident v <~> sqlType t <+> semi)) arrays)
     <+> kw KBegin <+> nl
+<<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Sql/Print.idr
     <+> block (run (head stmts)
       ++ concatMap (\(v, _) => line (ident v <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) arrays
       ++ concatMap run (tail stmts)
+=======
+    <+> block (concatMap (\(b, a, c) => adviceLine a ++ runLines param b c) (forget stmts)
+>>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/ir/src/Grizzle/Sql/Print.idr
       ++ concatMap (\(f, vs) => line (kw KPerform <~> qual f <+> parens (commaSep (map ident (forget vs))) <+> semi)) hooks)
     <+> kws [KException, KWhen, KOthers, KThen] <+> nl
     <+> block (line (raise [ assign (kw KErrcode) (kw KSqlstateVar), assign (kw KMessage) (plain (PlainMessage MaintenanceFailed)) ]))
@@ -2030,8 +2038,11 @@ maintainSql (MkMaintainBody own arrays stmts hooks) =
     param i = case splitSum {m = own} i of
       Left f => bare f
       Right j => (ident (fst (index' arrays j)), PAtom)
+<<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Sql/Print.idr
     run : (SqlBody (own + length arrays), Advice, Capture) -> List Line
     run (b, a, c) = runLines param a b c
+=======
+>>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/ir/src/Grizzle/Sql/Print.idr
 
 ||| A law's judge's body (Ddl.Function's JudgeSource), `DECLARE … BEGIN … END`: its violation query under its plan's
 ||| advice, binding the judge's own parameters (`$1` …), its violating keys' texts gathered as a write's check gathers them

@@ -3368,6 +3368,7 @@ record CallReady {0 r : Roster} (0 s : CheckedSchema) where
   constructor MkCallReady
   relation : QualName
   keys : Heading r
+<<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Plan/Catalogue.idr
   reached : WriteTerm {r} s keys
 
 callDemands : List (CallReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
@@ -3380,6 +3381,34 @@ maintenanceParams : (kh : Heading r) -> (captured : List (Attribute r)) -> List 
 maintenanceParams kh captured =
   map (ColumnOf ReachedKeys) (attributes kh)
     ++ concatMap (\a => [ColumnOf RemovedCaptured a, ColumnOf AddedCaptured a]) captured
+=======
+  reached : Rel {r} [] [] keys
+  demands : List (SeekDemand s)
+
+callDemands : List (CallReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+callDemands [] ws = ws
+callDemands (c :: cs') ws = c.demands ++ callDemands cs' ws
+
+||| The rows a stored relation's maintenance captured, as a dependent's maintenance reads them: the rows its kernels
+||| removed (an update's rows before it) under `removedParam`, those they added (after it) under `addedParam`, each one
+||| array a captured column, named by rows names no author's parameter can spell (`#` is no name character).
+export
+removedParam : String
+removedParam = "#removed"
+
+export
+addedParam : String
+addedParam = "#added"
+
+||| A maintenance function's statement parameters: the reached keys' arrays, then the captured rows' (each captured
+||| column's removed array, then its added one, in `hooked`'s order: the function's locals).
+maintenanceParams : (kh : Heading r) -> (hd : Heading r) -> (hooked : List Nat) -> List (StmtParam r)
+maintenanceParams kh hd hooked =
+  map (RowsField reachedParam) (attributes kh)
+    ++ concatMap (\pos => case indexList pos (attributes hd) of
+                            Found a => [RowsField removedParam a, RowsField addedParam a]
+                            Missing => []) hooked
+>>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 
 -- The reached keys of one relation, each once: none, one term, or the union of several read once.
 unionReached : (kh : Heading r) -> List (Rel {r} [] [] kh) -> List (Rel {r} [] [] kh)
@@ -3461,7 +3490,11 @@ callsReady deps ls facts sp w changes = mapOutcome flatten (gatherAll action (ma
     -- one call a relation, over every key its changes reach, each once (its locks then taken in one order)
     calls st =
       andThen (mapOutcome flatten (gatherAll (\c => reachedKeys ls st (changedRows c)) changes)) $ \reached =>
+<<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Plan/Catalogue.idr
       gatherAll (\t => mapOutcome (MkCallReady st.rel st.kh) (writeTerm (schemaOf ls) facts deps noScans w.path w.at t))
+=======
+      gatherAll (\t => mapOutcome (MkCallReady st.rel st.kh t) (demandsOfRel (schemaOf ls) deps noScans w.path w.at t))
+>>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                 (unionReached st.kh reached)
     action : MaintenanceAction -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
     action (Maintain rel at Keyed _) = andThen (storedRel ls rel at) calls
@@ -3474,6 +3507,7 @@ callsReady deps ls facts sp w changes = mapOutcome flatten (gatherAll action (ma
 ||| and an added one arriving (an update's row before it and after it, both), each dependent once, its call the last
 ||| statements of the relation's own maintenance. A write so maintains a dependent only through the relation it
 ||| changes: its own changes reach no key of a relation reading another stored relation's table there.
+<<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Plan/Catalogue.idr
 cascadesOf : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> List (StoredRel ls) -> StoredRel ls -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
 cascadesOf deps ls facts sts st = mapOutcome flatten (gatherAll cascade (filter readsIt sts))
   where
@@ -3487,6 +3521,21 @@ cascadesOf deps ls facts sts st = mapOutcome flatten (gatherAll cascade (filter 
     cascade d =
       andThen (mapOutcome flatten (gatherAll (reachedKeys ls d) changes)) $ \reached =>
       gatherAll (\t => mapOutcome (MkCallReady d.rel d.kh) (writeTerm (schemaOf ls) facts deps noScans (MkDeclPath DeclRelation st.rel) st.at t))
+=======
+cascadesOf : Dependencies -> (ls : LogicalSet) -> List (StoredRel ls) -> StoredRel ls -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
+cascadesOf deps ls sts st = mapOutcome flatten (gatherAll cascade (filter readsIt sts))
+  where
+    readsIt : StoredRel ls -> Bool
+    readsIt d = any (\(q, _) => q == st.rel) (sideReadsOf (definitionsOf ls) d.rel)
+    captured : String -> Rel {r = SetRoster ls} [] [] st.hd
+    captured p = mkJoin st.hd (AtomsSnoc AtomsNil (AtomRows (RowsOfParam p) st.hd)) [] (identityProj {ctx = []} st.hd) BagHead
+    changes : List (ChangedRows (SetRoster ls))
+    changes = [MkChangedRows st.rel st.hd (captured removedParam) Leave, MkChangedRows st.rel st.hd (captured addedParam) Arrive]
+    cascade : StoredRel ls -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
+    cascade d =
+      andThen (mapOutcome flatten (gatherAll (reachedKeys ls d) changes)) $ \reached =>
+      gatherAll (\t => mapOutcome (MkCallReady d.rel d.kh t) (demandsOfRel (schemaOf ls) deps noScans (MkDeclPath DeclRelation st.rel) st.at t))
+>>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                 (unionReached d.kh reached)
 
 ||| The maintenances ordered so each comes after every one it calls (a cascade calls its callee by the callee's planned
@@ -4350,6 +4399,7 @@ planCallStmts : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.i
              -> Seeks ixp (callDemands calls ws) -> Outcome (List (QualName, Stmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
 planCallStmts _ _ _ _ _ _ [] ss = Done ([], ss)
 planCallStmts names sp sz site params fns (c :: more) ss =
+<<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Plan/Catalogue.idr
   let (mine, rest) = splitSeeks {xs = c.reached.demands} ss in
   andThen (rowsPlanned names sp sz site c.reached.demands mine (planTerm c.reached)) $ \(pr, occs) =>
   andThen (case (lookupAssoc c.relation fns, map typed (attributes c.keys)) of
@@ -4359,6 +4409,13 @@ planCallStmts names sp sz site params fns (c :: more) ss =
 =======
                dmlStmt w.path sp.watched (paramSpelling sp WriterClaims params) occs pr
 >>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+  let (mine, rest) = splitSeeks {xs = c.demands} ss in
+  andThen (rowsPlanned names sp sz site c.demands mine c.reached) $ \(pr, occs) =>
+  andThen (case (lookupAssoc c.relation fns, map typed (attributes c.keys)) of
+             (Found fn, k :: ks) =>
+               dmlStmt site.path (paramSpelling sp WriterClaims params) occs pr.entry
+>>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                  (DmlMaintainCall (Internals sp.catalogue.sqlNames.root fn) (MkOccId pr.nextFree) (k ::: ks))
              (Missing, _) => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation c.relation))))
              (_, []) => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation c.relation)))) $ \st =>
@@ -4379,6 +4436,7 @@ planMaintenances names sp sz fns (m :: ms) ss =
   let site = MkPlanSite (MkDeclPath DeclRelation m.relation) noScans m.at
       -- a cascade reads every column of the captured rows (its dependent's key may be read off any), a hook its own
       hooked = hookedColumns m.hooks ++ concatMap (\_ => positionsOf m.stored) (take 1 m.cascades)
+<<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Plan/Catalogue.idr
       captured = sort (nub hooked) in
   -- each captured position is a column of the stored heading (a hook's columns and a cascade's are its positions):
   -- one past it is the engine's own error, never a column dropped from the function's parameters
@@ -4394,6 +4452,14 @@ planMaintenances names sp sz fns (m :: ms) ss =
   andThen (case bound of
              ColumnArrays as => Done as
              RowArray _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation m.relation))))) $ \arrays =>
+=======
+      captured = sort (nub hooked)
+      hookedIdents = concatMap (\j => case indexList j (attributes m.stored) of { Found a => [catAttribute sp.catalogue a.attributeName]; Missing => [] }) captured
+      params = maintenanceParams m.keys m.stored captured in
+  andThen (planKernels names sp sz site params hookedIdents m.kernels ss) $ \(sts, afterKernels) =>
+  andThen (planCallStmts names sp sz site params fns m.cascades afterKernels) $ \(cascades, rest) =>
+  andThen (paramAt params (ByName reachedParam) (ParamRows m.keys)) $ \arrays =>
+>>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   case map (\a => catAttribute sp.catalogue a.attributeName) (attributes m.keys) of
    [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation m.relation)))
    (k :: ks) => case maintenanceLock m.relation (k ::: ks) arrays of
@@ -4672,7 +4738,11 @@ planCatalogue ls ap sp indexName iv laws =
   andThen (gatherAll (\q => releaseReady deps ls anyTx ForFill q (MkDeclPath DeclRelation q) q) (storedRelations ls)) $ \fls =>
   andThen (mapOutcome concat (gatherAll (pubKeyReady deps ls anyTx) derivedPublications)) $ \keyeds =>
   andThen (gatherAll (\(rel, at) => mapOutcome (\st => { hooks := hooksOn rowHooks rel } st) (storedRel ls rel at)) (maintainedRelations storage)) $ \sts =>
+<<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Plan/Catalogue.idr
   andThen (gatherAll (\st => andThen (cascadesOf deps ls anyTx sts st) (\cs => maintenanceReady deps ls cs st)) sts) $ \unordered =>
+=======
+  andThen (gatherAll (\st => andThen (cascadesOf deps ls sts st) (\cs => maintenanceReady deps ls cs st)) sts) $ \unordered =>
+>>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   andThen (calleesFirst unordered) $ \mrs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   andThen (mapOutcome concat (gatherAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)))) $ \ws =>
