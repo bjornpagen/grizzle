@@ -1,0 +1,287 @@
+||| Grizzle.Lower.LoadStage: a load's stages (lane N-SUMS2, the set-based load path, Bjorn's 13 Dec COPY order). A load
+||| is an update program declared in mode "load" (WriteIR's LoadMode); each of its relation inputs is staged in an
+||| UNLOGGED table of the installation's internals schema, which the client COPYs (FORMAT binary) into, then calls the
+||| load's apply function (Lower.LoadApply) in the same transaction. A staged row is
+|||
+|||   (__xact xid8 DEFAULT pg_current_xact_id(), __o int8, __document int4, __settled bool, <staged columns>)
+|||
+||| `__o` its place in the COPY stream (unique in its stage and transaction, a document's rows before the next's),
+||| `__document` its document, `__settled` set by the law passes (Lower.LoadLaws), and every input attribute at a BASE
+||| type, so COPY judges no domain and needs only built-in type OIDs: a built-in value its own column; a refinement's or
+||| an enumeration's value its base's (an enumeration's code, int2); a sum's value its tag's code (int2) and, for each arm
+||| with fields, one array per field of that field's base type, holding one element in the value's own arm and none in
+||| another. The laws judge each value's domain before anything casts into one (LoadLaws' prepass, over StagedAttr);
+||| after them the surviving documents are applied by ONE call of the program's own write function, its parameter
+||| arrays read from the stage (`argsOf`), so the per-call statements, locks and read-backs apply unchanged.
+module Grizzle.Lower.LoadStage
+
+import Data.List
+import Data.List1
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Name
+import Grizzle.Desc.Ast
+import Grizzle.Sql.Ast
+import Grizzle.Scalar.Sql
+import Grizzle.Logical.Sql
+import Grizzle.Logical.Claim
+import Grizzle.Logical.Write
+import Grizzle.Logical.SumCell
+import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
+import Grizzle.Program
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Objects
+import Grizzle.Ddl.Print
+import Grizzle.Lower.LoadLaws
+import Grizzle.Lower.Locks
+
+%default total
+
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InLowerProgram f)
+
+||| The fixed columns of every stage.
+export
+xactCol, ordinalCol, documentCol, settledCol : SqlIdent
+xactCol = spell (Fixed XactColumn)
+ordinalCol = spell (Fixed LoadOrdinal)
+documentCol = spell (Fixed LoadDocument)
+settledCol = spell (Fixed LoadSettled)
+
+||| One attribute of a relation input as it is staged: its columns (name and base type, in COPY order) and how a row
+||| of the stage under an alias reads it back (Lower.LoadLaws' StagedAttr, its cell and its domain's checks).
+public export
+record StagedColumns where
+  constructor MkStagedColumns
+  columns : List (SqlIdent, SqlType)
+  attr : SqlIdent -> StagedAttr
+
+||| One relation input's stage.
+public export
+record InputStage (0 r : Roster) where
+  constructor MkInputStage
+  param : String
+  heading : Heading r
+  table : QualIdent
+  tableRef : ObjRef
+  ||| Its primary key (__xact, __o) and that key's index: a stage's rows of one transaction are one seek.
+  keyIndex : QualIdent
+  staged : List StagedColumns
+
+||| A load's stages: LoadLaws' Stages value, each input's table (its DDL) and its COPY, and the write function's
+||| arguments read from the stage (one an input attribute, in the write function's parameter order).
+public export
+record LoadStages (0 r : Roster) where
+  constructor MkLoadStages
+  stages : Stages r
+  inputs : List1 (InputStage r)
+  tables : List1 TableObj
+  copies : List1 StagingTableCopy
+  argsOf : List (SqlExpr 0 NotNull)
+
+-- A user attribute's column.
+attrCol : Attribute r -> Outcome SqlIdent
+attrCol a = case a.attributeName of
+  Authored u => Done (spell (UserColumn u))
+  Positional _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
+
+-- The domain a named SQL type is.
+domainOf : SqlType -> Outcome QualIdent
+domainOf (TyNamed q) = Done q
+domainOf _ = ice (Unadmitted (AdmittedName WholeInstallation))
+
+-- A sum field's base SQL type: a refinement's base, an enumeration's code; a sum nested in an arm is refused here
+-- (its inner cell has no base-typed staging yet).
+fieldBase : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> String -> ScalarTy (rosterOf (envOf cs)) -> Outcome SqlType
+fieldBase cs render col t = case t of
+  TyRefinement d => Done (sqlTypeOf render.catSpell render.sqlNames (refinementBaseTy cs (MkDecl d)))
+  TyEnum _ => Done (TyBuiltin TInt2)
+  TySum _ => Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar "nested sum" col))) [])
+  other => Done (sqlTypeOf render.catSpell render.sqlNames other)
+
+-- The checks of a named domain, from the installation's objects.
+checksOf : List DomainObj -> QualIdent -> List NamedCheck
+checksOf ds q = case findFirst (\d => d.name == q) ds of
+  Found d => d.checks
+  Missing => []
+
+conjAll : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
+conjAll x xs = foldl (EBinOp OpAnd) x xs
+
+-- A staged sum: its tag column, then for each arm with fields one array column per field (`c__<n>` from `next`), the
+-- rebuilt cell, and its checks over the staged base columns: its tags domain's checks over the tag, then its own
+-- `arms` check over the rebuilt composite (never cast into the sum's domain), guarded by the tag's (a CASE: a bad code
+-- never reaches the tag's cast).
+sumStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> String -> SumCell (rosterOf (envOf cs)) -> Nat
+         -> Outcome (StagedColumns, Nat)
+sumStaged cs render domains sumObjs name c next =
+  let tagCol = spell (FenceColumn (cast next)) in
+  andThen (slotsFrom (S next) (slots c)) (\(armCols, after) =>
+    let columns = (tagCol, TyBuiltin TInt2) :: concatMap (\(_, fs) => map (\(n, t, _) => (n, TyArray t)) fs) armCols
+        tagChecks = checksOf domains c.tagDomain
+        armsChecks = concatMap (\o => case o of { SumDomain d => if d.name == c.domain then d.checks else []; _ => [] }) sumObjs
+        attr = \a =>
+          let tagged = ECol a tagCol
+              raw = ECast (ERow (ECast tagged (TyNamed c.tagDomain) ::: map (armArray a) armCols)) (TyNamed c.composite)
+              tagOk = map (\k => checkExpr tagged k.pred) tagChecks
+              guard = case tagOk of { [] => ELit (LitBool True); (x :: xs) => conjAll x xs }
+              own = map (\k => (k.name, ECase ((guard, checkExpr raw k.pred) ::: []) (ELit (LitBool False)))) armsChecks
+          in StagedSum (ECast raw (TyNamed c.domain)) (map (\k => (k.name, checkExpr tagged k.pred)) tagChecks ++ own)
+    in Done (MkStagedColumns columns attr, after))
+  where
+    -- each arm with fields: its slot's composite and its fields' staged columns (name, base type, field index)
+    slotsFrom : Nat -> List (ArmSlot (rosterOf (envOf cs))) -> Outcome (List (QualIdent, List (SqlIdent, SqlType, Nat)), Nat)
+    slotsFrom k [] = Done ([], k)
+    slotsFrom k (s :: rest) =
+      andThen (fieldsFrom k 0 (neToList s.fields)) (\(fs, k') =>
+        mapOutcome (\(more, k'') => ((s.composite, fs) :: more, k'')) (slotsFrom k' rest))
+      where
+        fieldsFrom : Nat -> Nat -> List (Name, Typed (rosterOf (envOf cs))) -> Outcome (List (SqlIdent, SqlType, Nat), Nat)
+        fieldsFrom j _ [] = Done ([], j)
+        fieldsFrom j i ((_, t) :: more) =
+          andThen (fieldBase cs render name t.ty) (\b =>
+            mapOutcome (\(xs, j') => ((spell (FenceColumn (cast j)), b, i) :: xs, j')) (fieldsFrom (S j) (S i) more))
+    -- an arm's array, rebuilt from its fields' staged arrays zipped (unnest pads the shorter with NULL, so the arm's
+    -- check sees every element count and every absent field): ARRAY(SELECT ROW(u.c__0, …)::<arm> FROM unnest(…) AS u)
+    armArray : SqlIdent -> (QualIdent, List (SqlIdent, SqlType, Nat)) -> SqlExpr 0 NotNull
+    armArray a (comp, fs) = case fs of
+      [] => EArray (TyNamed comp) []
+      ((n0, _, _) :: rest) =>
+        let u = spell (LowerAlias 40)
+            outs = map (\(_, _, i) => spell (FenceColumn (cast i))) fs
+            row = ECast (ERow (ECol u (spell (FenceColumn 0)) ::: map (\(_, _, i) => ECol u (spell (FenceColumn (cast i)))) (drop 1 fs))) (TyNamed comp)
+        in EArraySubquery (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr row DerivedLabel ::: [])
+             [FromUnnest (ECol a n0 ::: map (\(n, _, _) => ECol a n) rest) u (FnCols outs)] NoWhere [] NoHaving)) [] NoLimit NoOffset)
+
+-- One input attribute's staged columns, from column number `next` for a sum's parts.
+attrStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> List (SumCell (rosterOf (envOf cs)))
+          -> Attribute (rosterOf (envOf cs)) -> Nat -> Outcome (StagedColumns, Nat)
+attrStaged cs render domains sumObjs cells a next = andThen (attrCol a) (\col => case a.attributeTy of
+  TyRefinement d =>
+    andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames a.attributeTy)) (\dom =>
+      let base = sqlTypeOf render.catSpell render.sqlNames (refinementBaseTy cs (MkDecl d)) in
+      Done (MkStagedColumns [(col, base)] (\al => StagedDomain (ECol al col) dom), next))
+  TyEnum _ =>
+    andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames a.attributeTy)) (\dom =>
+      Done (MkStagedColumns [(col, TyBuiltin TInt2)] (\al => StagedDomain (ECol al col) dom), next))
+  TySum d => case findFirst (\c => c.sumSlot == d) cells of
+    Found c => sumStaged cs render domains sumObjs (identText col) c next
+    Missing => ice (Missed (LookupDecl (MkDeclPath DeclSum (render.catSpell.slotName d))))
+  other => Done (MkStagedColumns [(col, sqlTypeOf render.catSpell render.sqlNames other)] (\al => StagedBuiltin (ECol al col)), next))
+
+-- Every attribute of a heading staged, in heading order.
+headingStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> List (SumCell (rosterOf (envOf cs)))
+             -> List (Attribute (rosterOf (envOf cs))) -> Nat -> Outcome (List StagedColumns)
+headingStaged _ _ _ _ _ [] _ = Done []
+headingStaged cs render ds so cells (a :: as) next =
+  andThen (attrStaged cs render ds so cells a next) (\(sc, next') => mapOutcome (sc ::) (headingStaged cs render ds so cells as next'))
+
+-- A stage table's name: its content the program and the input it stages.
+stageObj : DeclPath -> String -> Obj
+stageObj p param =
+  Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("stage\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name ++ "\n" ++ param ++ "\n")))
+
+-- A stage's key's name, content-named beside its table (a schema holds one index of a name).
+stageKeyObj : DeclPath -> String -> Obj
+stageKeyObj p param =
+  Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("stage-key\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name ++ "\n" ++ param ++ "\n")))
+
+-- A stage's DDL: UNLOGGED, keyed by (__xact, __o), every column NOT NULL.
+stageTable : RootName -> QualIdent -> SqlIdent -> List StagedColumns -> Outcome TableObj
+stageTable root t stageKeyName staged =
+  -- each column's NOT NULL named by its place (a stage is internal: no refusal names one)
+  let cols = [(ordinalCol, TyBuiltin TInt8), (documentCol, TyBuiltin TInt4), (settledCol, TyBuiltin TBool)] ++ concatMap (.columns) staged
+      own = zipWith (\i, (n, ty) => StoredColumn n ty (spell (LowerAlias (cast (S i)))) Supplied) (natsFrom 0 (length cols)) cols in
+  Done (MkTableObj t Unlogged (MkNonEmpty (XactColumn xactCol (spell (LowerAlias 0))) own) (stageKeyName, PlainKey (MkNonEmpty xactCol [ordinalCol]) Refl) [])
+  where
+    natsFrom : Nat -> Nat -> List Nat
+    natsFrom _ Z = []
+    natsFrom k (S n) = k :: natsFrom (S k) n
+
+-- The write function's argument for one attribute of a staged input: its column's values over this transaction's
+-- surviving rows, distinct as tuples, in one order shared by every attribute of the input (the heading's cells), so
+-- the arrays are one row each: ARRAY(SELECT s.c FROM (SELECT DISTINCT <cells> FROM st AS g
+-- WHERE g.__xact = pg_current_xact_id()) AS s ORDER BY s.c_1, …), never NULL (an empty stage, the empty array).
+argsOfInput : InputStage r -> List (SqlExpr 0 NotNull)
+argsOfInput inp =
+  let g = spell (LowerAlias 41)
+      s = spell (LowerAlias 42)
+      cells = map (\sc => cellOf (sc.attr g)) inp.staged
+      labels = map (\i => spell (FenceColumn (cast i))) (natsBelow (length cells))
+      xact = EBinOp OpEq (ECol g xactCol) (EFnCall (Catalog FnPgCurrentXactId) [])
+      inner = MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll (items cells labels) [FromTable (Named inp.table) g]
+                (WhereExpr (Holds xact ::: [])) [] NoHaving)) [] NoLimit NoOffset
+      order = map (\l => MkOrderItem (ECol s l) SortAsc) labels in
+  map (\l => EArraySubquery (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol s l) DerivedLabel ::: [])
+                [FromSubquery NonLateral inner s] NoWhere [] NoHaving)) order NoLimit NoOffset)) labels
+  where
+    cellOf : StagedAttr -> SqlExpr 0 NotNull
+    cellOf (StagedBuiltin x) = x
+    cellOf (StagedDomain x d) = ECast x (TyNamed d)
+    cellOf (StagedSum x _) = x
+    natsBelow : Nat -> List Nat
+    natsBelow Z = []
+    natsBelow (S k) = natsBelow k ++ [k]
+    items : List (SqlExpr 0 NotNull) -> List SqlIdent -> List1 (SelectItem 0)
+    items (x :: xs) (l :: ls) = SelectExpr x (Labelled l) ::: zipWith (\y, m => SelectExpr y (Labelled m)) xs ls
+    items _ _ = SelectExpr (ELit (LitBool True)) DerivedLabel ::: []
+
+||| A load's stages, from its write and the installation's objects (its domains' and sums' checks): one stage a
+||| relation input, in parameter order. A scalar parameter of a load is refused at its node (a load stages rows alone).
+export
+loadStagesOf : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> SchemaObjects -> WriteIR (rosterOf (envOf cs))
+            -> Outcome (LoadStages (rosterOf (envOf cs)))
+loadStagesOf cs render objs w =
+  andThen (sumCells render.sqlNames cs) (\cells =>
+  andThen (gatherAll (inputOf cells) w.params) (\inps => case inps of
+    [] => Refused (MkNonEmpty (MkRefusal (InDescription w.at) (NotImplemented LoadWrite)) [])
+    (i :: is) =>
+      andThen (gatherAll (\x => stageTable render.sqlNames.root x.table x.keyIndex.name x.staged) (i :: is)) (\tabs => case tabs of
+        [] => ice (WasEmpty (EmptyOf MParameter) WholeInstallation)
+        (t :: ts) =>
+          let inputs = i ::: is
+              stageOf = \p => case findFirst (\x => x.param == p) (i :: is) of
+                Found x => Done (MkStage x.table (rowSpelling x) (\a => map (\sc => sc.attr a) x.staged))
+                Missing => ice (Missed (LookupMember MParameter WholeInstallation))
+              stages = MkStages documentCol ordinalCol settledCol render stageOf
+              copies = map (\x => MkStagingTableCopy x.table ((ordinalCol, TyBuiltin TInt8) ::: ((documentCol, TyBuiltin TInt4) :: (settledCol, TyBuiltin TBool) :: concatMap (.columns) x.staged))) inputs
+          in Done (MkLoadStages stages inputs (t ::: ts) copies (concatMap argsOfInput (i :: is))))))
+  where
+    inputOf : List (SumCell (rosterOf (envOf cs))) -> ParamSpec (rosterOf (envOf cs)) -> Outcome (InputStage (rosterOf (envOf cs)))
+    inputOf _ (ScalarParam n _) = Refused (MkNonEmpty (MkRefusal (InDescription w.at) (NotImplemented LoadWrite)) [])
+    inputOf cells (RowsParam n h) =
+      andThen (headingStaged cs render objs.domains objs.sums cells h.attributes 0) (\staged =>
+        let o = stageObj w.path n
+            k = stageKeyObj w.path n in
+        Done (MkInputStage n h (spellIn (InternalsSchema render.sqlNames.root) o) (Internals render.sqlNames.root o) (spellIn (InternalsSchema render.sqlNames.root) k) staged))
+    -- a stage row under an alias: attribute i of row 0 its staged cell; a load's laws read no parameter, claim or
+    -- transaction time
+    rowSpelling : InputStage (rosterOf (envOf cs)) -> SqlIdent -> StatementSpelling (rosterOf (envOf cs)) 0
+    rowSpelling x a =
+      MkStatementSpelling
+        (\row, i => case (row, drop i x.staged) of
+           (Z, sc :: _) => Done (cellOf (sc.attr a))
+           _ => ice (PastItsEnd MAttribute WholeInstallation))
+        (\_, _ => ice (Missed (LookupMember MParameter WholeInstallation)))
+        (\_ => ice (Missed (LookupMember MClaim WholeInstallation)))
+        (ice (Unproduced ShapeRowPredicate WholeInstallation))
+      where
+        cellOf : StagedAttr -> SqlExpr 0 NotNull
+        cellOf (StagedBuiltin y) = y
+        cellOf (StagedDomain y d) = ECast y (TyNamed d)
+        cellOf (StagedSum y _) = y
+
+||| A stage's key index (its primary key on (__xact, __o)): a load's statements read one transaction's rows by it.
+export
+stageKeyIndex : InputStage r -> QualIdent
+stageKeyIndex = (.keyIndex)
+
+||| Each relation input as the program's lock statement reads it (Lower.Locks' InputAt): its stage's rows of this
+||| transaction, each attribute its staged column. A sum attribute's parts are staged positionally, so a lock key over
+||| one is no column of the stage: Locks refuses it as it refuses a field no input holds.
+export
+lockInputs : LoadStages r -> List (String, InputAt r)
+lockInputs ls = map (\x => (x.param, StagingTableRows x.table x.heading.attributes)) (forget ls.inputs)

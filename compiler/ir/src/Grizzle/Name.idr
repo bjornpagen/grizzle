@@ -505,6 +505,8 @@ data FixedObj
   | GateFn | GateConstraint
   -- the call gate every call locks before its prologue (Migrate.AdminFunctions.callGate)
   | CallGateView
+  -- a load stage's columns (Lower.LoadStage): a row's document, its place in the stream, whether its document is settled
+  | LoadDocument | LoadOrdinal | LoadSettled
 
 public export
 fixedText : FixedObj -> String
@@ -592,6 +594,9 @@ fixedText NestOrdinal = "__ordinal"
 fixedText GateFn = "gate"
 fixedText GateConstraint = "grizzle__gate"
 fixedText CallGateView = "call_gate"
+fixedText LoadDocument = "__document"
+fixedText LoadOrdinal = "__o"
+fixedText LoadSettled = "__settled"
 
 ||| Every fixed object, each once.
 public export
@@ -608,7 +613,8 @@ allFixed =
   , GenerationTable, AcceptedContractTable, TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable
   , LoginColumn, GuardConstraint
   , LocalKeys, LocalTwice, LocalDiscard, LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId
-  , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal, GateFn, GateConstraint, CallGateView ]
+  , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal, GateFn, GateConstraint, CallGateView
+  , LoadDocument, LoadOrdinal, LoadSettled ]
 
 -- Whether no fixed name is `tag`, or begins with `tag` and `__`.
 public export
@@ -700,6 +706,9 @@ fixedTag NestOrdinal = 79
 fixedTag GateFn = 80
 fixedTag GateConstraint = 81
 fixedTag CallGateView = 82
+fixedTag LoadDocument = 83
+fixedTag LoadOrdinal = 84
+fixedTag LoadSettled = 85
 
 export
 Eq FixedObj where
@@ -1250,6 +1259,9 @@ fixedSpace GateFn = InternalFunctionSpace
 fixedSpace GateConstraint = ConstraintSpace
 fixedSpace CallGateView = InternalRelationSpace
 fixedSpace XactColumn = ColumnSpace
+fixedSpace LoadDocument = ColumnSpace
+fixedSpace LoadOrdinal = ColumnSpace
+fixedSpace LoadSettled = ColumnSpace
 fixedSpace MultiplicityColumn = ColumnSpace
 fixedSpace ClockHeadColumn = ColumnSpace
 fixedSpace WeightColumn = ColumnSpace
@@ -1537,6 +1549,9 @@ fixedLead GateFn = ByFixed GateFn Refl
 fixedLead GateConstraint = ByFixed GateConstraint Refl
 fixedLead CallGateView = ByFixed CallGateView Refl
 fixedLead XactColumn = ByFixed XactColumn Refl
+fixedLead LoadDocument = ByFixed LoadDocument Refl
+fixedLead LoadOrdinal = ByFixed LoadOrdinal Refl
+fixedLead LoadSettled = ByFixed LoadSettled Refl
 fixedLead MultiplicityColumn = ByFixed MultiplicityColumn Refl
 fixedLead ClockHeadColumn = ByFixed ClockHeadColumn Refl
 fixedLead WeightColumn = ByFixed WeightColumn Refl
