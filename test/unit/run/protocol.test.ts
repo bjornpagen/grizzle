@@ -470,3 +470,56 @@ export const aPatternTheServerRefusesIsTheInputsRefusal = property.exhaust(
 		]
 	}
 )
+
+/**
+ * A statement that meets a catalog it was not prepared against (42P01: here an undefined table the engine itself named
+ * wrongly) on an installation whose diagnosis accepts the binding while ready (`Behind`) is the engine's own fault, a
+ * typed EngineFault naming the SQLSTATE, never Stale: nothing about the binding is stale. Only the fence's confirmation
+ * that the binding is not served (Migrated, Migrating, NotInstalled) makes such a failure Stale (the model's drift case).
+ */
+export const aDriftCodeOnAServedContractIsAnEngineFaultNeverStale = property.exhaust(
+	finite((source) => source.draw(element(["read", "write"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (call) =>
+			Effect.gen(function* () {
+				const script = (sent: Sent): Reply =>
+					sent.name === ownStatement(call)
+						? {
+								tag: "Server",
+								code: "42P01",
+								schema: "",
+								dataType: "",
+								constraint: "",
+								detail: "",
+								fatal: false
+							}
+						: sent.name === "s_diagnose"
+							? { tag: "Ok", command: "SELECT", rows: [["Behind"]] }
+							: ordinary(sent)
+				const { outcome } = yield* runScripted(call, script, deadlineMillis)
+				assert.deepEqual(
+					outcome,
+					{ tag: "Error", error: "EngineFault", detail: "42P01" },
+					"an EngineFault naming 42P01, never Stale"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "qti-pie's report: a 42P01 from an emitter bug must not read as contract drift (Stale Behind)"
+		},
+		box: "both calls, read and write, whose own statement fails 42P01 on a binding the installation serves",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original:
+					'\t\t\t\tcase "Drifted":\n\t\t\t\t\treturn Effect.fail(\n\t\t\t\t\t\tnew EngineFault({ sqlstate: suspicion.sqlstate, message: suspicion.message })\n\t\t\t\t\t)\n',
+				replacement:
+					'\t\t\t\tcase "Drifted":\n\t\t\t\t\treturn Effect.fail(new Stale({ reason }))\n',
+				why: "An emitter bug's 42P01 reads as a stale contract, telling the caller to redeploy for grizzle's own fault."
+			}
+		]
+	}
+)

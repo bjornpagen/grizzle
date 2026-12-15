@@ -4,7 +4,7 @@
  * registered with them). Deployment layers (node.ts, vercel.ts, cloudflare.ts) build them; nothing else does.
  */
 import { Context, type Deferred, type Effect } from "effect"
-import { type Stale, Unavailable } from "#run/errors.ts"
+import { type EngineFault, type Stale, Unavailable } from "#run/errors.ts"
 import type { BackendKey, Connection } from "#run/pg.ts"
 import type { Login, PlanAdviceMode } from "#run/program.ts"
 import * as wire from "#run/wire.ts"
@@ -60,7 +60,7 @@ export type Learned<A, E> =
 
 /** What a deployment's sessions learned once and keep: mutable cells, written only by run.ts. */
 export interface SessionState {
-	facts: Learned<ServerFacts, Stale | Unavailable>
+	facts: Learned<ServerFacts, Stale | EngineFault | Unavailable>
 }
 
 /** A login's session over a transport. */

@@ -481,6 +481,8 @@ const detailOf = (error: WriteError<AlignKeys>): string => {
 			return Arr.join(error.fault.path, ".")
 		case "OverShare":
 			return `${error.taking} of ${error.share}`
+		case "EngineFault":
+			return error.sqlstate
 	}
 }
 

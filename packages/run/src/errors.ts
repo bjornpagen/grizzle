@@ -41,10 +41,25 @@ export type DomainCheck = "Bytes" | "Nfc" | "Pattern" | "Declared"
  */
 export type Law =
 	| { readonly tag: "Key"; readonly relation: QualName; readonly span: Span }
-	| { readonly tag: "Constraint"; readonly constraint: QualName; readonly rule: ConstraintRule; readonly span: Span }
+	| {
+			readonly tag: "Constraint"
+			readonly constraint: QualName
+			readonly rule: ConstraintRule
+			readonly span: Span
+	  }
 	| { readonly tag: "Guard"; readonly write: QualName; readonly span: Span }
-	| { readonly tag: "Computed"; readonly relation: QualName; readonly attribute: string; readonly span: Span }
-	| { readonly tag: "Domain"; readonly domain: QualName; readonly check: DomainCheck; readonly span: Span }
+	| {
+			readonly tag: "Computed"
+			readonly relation: QualName
+			readonly attribute: string
+			readonly span: Span
+	  }
+	| {
+			readonly tag: "Domain"
+			readonly domain: QualName
+			readonly check: DomainCheck
+			readonly span: Span
+	  }
 
 /**
  * Every physical constraint an installation can raise, to its law: a table's by `${schema}.${table}.${constraint}`
@@ -106,6 +121,17 @@ export class NoRowFits extends Data.TaggedError("NoRowFits")<{
 
 /** The installation does not serve this binding; `reason` says why (the fence's diagnosis). Retry after a deploy. */
 export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
+
+/**
+ * The engine broke its own contract: a call's statement failed with `sqlstate` (an undefined table, function or column, a
+ * plan that changed shape, ...) while the fence confirms the installation serves this very binding, so no catalog drift
+ * explains it. A grizzle bug, never Stale (which tells a caller to redeploy) and never a retry; `message` is the
+ * server's.
+ */
+export class EngineFault extends Data.TaggedError("EngineFault")<{
+	readonly sqlstate: string
+	readonly message: string
+}> {}
 
 /**
  * Where an Unavailable call stopped. `secretUnavailable`: the login's password could not be had (its password command
@@ -198,7 +224,13 @@ export const refused = <K extends string, Key>(
 	})
 
 /** Every error a read or page can answer. */
-export type ReadError = InputRefused | DomainRefused | NotPermitted | Stale | Unavailable
+export type ReadError =
+	| InputRefused
+	| DomainRefused
+	| NotPermitted
+	| Stale
+	| EngineFault
+	| Unavailable
 
 /** Every error a write or load of constraints Ks can answer. */
 export type WriteError<Ks extends RefusalKeys> =

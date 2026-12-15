@@ -16,6 +16,7 @@ import {
 	type RefusedFor,
 	type RefusedMap,
 	refused,
+	EngineFault,
 	Stale,
 	Unavailable,
 	type WriteError
@@ -235,21 +236,30 @@ export const sessionGone = (
 		? `the server ended the session (${sqlStateText(failure.code)}): ${failure.message}`
 		: failure.message
 
-/** A failure the binding's check raised: the fence's SQLSTATE and constraint, or a drift code (lease and prologue alike). */
-const fenced = (session: Session, failure: Failure): boolean => {
+/**
+ * Why a failure asks the fence's diagnosis, or none: the binding's own check refused it (the fence's SQLSTATE and
+ * constraint, `Fenced`), or a statement met a catalog it was not prepared against (an undefined table, function or
+ * column, a plan whose result changed, a statement or prepared name gone: `Drifted`, its SQLSTATE and message), which
+ * only the diagnosis can tell apart from the engine's own bug. Every other failure is classified without it.
+ */
+const suspicionOf = (session: Session, failure: Failure): Option.Option<Suspicion> => {
 	if (failure.tag !== "Server") {
-		return false
+		return Option.none()
 	}
 	const { fence } = session.login
 	switch (callClassOf(failure.code)) {
 		case "Fence":
-			return (
-				failure.code.tag === fence.sqlstate &&
+			return failure.code.tag === fence.sqlstate &&
 				failure.target.tag === "Constraint" &&
 				failure.target.constraint === fence.constraint
-			)
+				? Option.some({ tag: "Fenced" })
+				: Option.none()
 		case "Drift":
-			return true
+			return Option.some({
+				tag: "Drifted",
+				sqlstate: sqlStateText(failure.code),
+				message: failure.message
+			})
 		case "Gate":
 		case "LockShare":
 		case "Integrity":
@@ -257,7 +267,7 @@ const fenced = (session: Session, failure: Failure): boolean => {
 		case "Deadlock":
 		case "Pattern":
 		case "Server":
-			return false
+			return Option.none()
 	}
 }
 
@@ -267,11 +277,13 @@ const staleReasonOf = (text: string): Option.Option<StaleReason> =>
 		: Option.none()
 
 /**
- * Why a call asks the fence's diagnosis: its binding's check refused it or its catalog changed under it (`Fenced`), or
- * an integrity violation no refusal of the call claims (`Unclaimed`, its SQLSTATE and message).
+ * Why a call asks the fence's diagnosis: its binding's check refused it (`Fenced`), a statement met a catalog it was
+ * not prepared against (`Drifted`, its SQLSTATE and the server's message), or an integrity violation no refusal of the
+ * call claims (`Unclaimed`, its SQLSTATE and message).
  */
 type Suspicion =
 	| { readonly tag: "Fenced" }
+	| { readonly tag: "Drifted"; readonly sqlstate: string; readonly message: string }
 	| { readonly tag: "Unclaimed"; readonly violation: string }
 
 /**
@@ -285,16 +297,25 @@ class UnclaimedViolation extends Data.TaggedError("UnclaimedViolation")<{
 
 /**
  * What the diagnosis's reason means for the call that asked it. `Behind` is the diagnosis's answer for a binding the
- * installation accepts while ready: Stale for a fenced call (its catalog changed since it prepared), and for an
- * unclaimed violation nothing the binding's staleness explains, the defect UnclaimedViolation. Every other reason is
- * the binding's, whatever asked.
+ * installation accepts while ready: Stale for the binding's own check refusing it (a migration crossed it as it ran),
+ * and for a drifted statement or an unclaimed violation nothing the binding's staleness explains: the installation
+ * serves this very contract, so the failure is the engine's own, a typed EngineFault naming its SQLSTATE (a drift code)
+ * or the defect UnclaimedViolation. Every other reason is the binding's, whatever asked: only the fence's confirmation
+ * that the binding is not served makes a failure Stale.
  */
-const verdictOf = (suspicion: Suspicion, reason: StaleReason): Effect.Effect<never, Stale> => {
+const verdictOf = (
+	suspicion: Suspicion,
+	reason: StaleReason
+): Effect.Effect<never, Stale | EngineFault> => {
 	switch (reason) {
 		case "Behind":
 			switch (suspicion.tag) {
 				case "Fenced":
 					return Effect.fail(new Stale({ reason }))
+				case "Drifted":
+					return Effect.fail(
+						new EngineFault({ sqlstate: suspicion.sqlstate, message: suspicion.message })
+					)
 				case "Unclaimed":
 					return Effect.die(new UnclaimedViolation({ violation: suspicion.violation }))
 			}
@@ -312,12 +333,12 @@ const verdictOf = (suspicion: Suspicion, reason: StaleReason): Effect.Effect<nev
 const diagnose = (
 	session: Session,
 	suspicion: Suspicion
-): Effect.Effect<never, Stale | Unavailable, Deadline> => {
+): Effect.Effect<never, Stale | EngineFault | Unavailable, Deadline> => {
 	const d = session.login.fence.diagnose
 	return leased(session, (lease) =>
 		Effect.flatMap(
 			waitAll([lease.connection.statement(d.name, d.text, [memberOf(session)])], Duration.zero),
-			(ran): Effect.Effect<never, Stale | Unavailable> => {
+			(ran): Effect.Effect<never, Stale | EngineFault | Unavailable> => {
 				switch (ran.tag) {
 					case "Answered": {
 						const cell = ran.answers[0]?.rows[0]?.[0]
@@ -368,7 +389,7 @@ const unclaimed = (
 	failure: Failure
 ): Effect.Effect<
 	never,
-	DomainRefused | InputRefused | NotPermitted | Stale | Unavailable,
+	DomainRefused | InputRefused | NotPermitted | Stale | EngineFault | Unavailable,
 	Deadline
 > => {
 	if (failure.tag !== "Server") {
@@ -397,8 +418,9 @@ const unclaimed = (
 			new DomainRefused({ schema: domain.value.schema, domain: domain.value.domain })
 		)
 	}
-	if (fenced(session, failure)) {
-		return diagnose(session, { tag: "Fenced" })
+	const suspicion = suspicionOf(session, failure)
+	if (Option.isSome(suspicion)) {
+		return diagnose(session, suspicion.value)
 	}
 	const detail = `${sqlStateText(code)}: ${failure.message}`
 	switch (callClassOf(code)) {
@@ -504,7 +526,9 @@ export const probeCacheOf = <L extends string>(
 	})
 
 /** The server's facts, read once per session; a changed mode is logged and starts the verifier, never refusing. */
-const factsOf = (session: Session): Effect.Effect<ServerFacts, Stale | Unavailable, Deadline> =>
+const factsOf = (
+	session: Session
+): Effect.Effect<ServerFacts, Stale | EngineFault | Unavailable, Deadline> =>
 	Effect.suspend(() => {
 		const learned = session.state.facts
 		switch (learned.tag) {
@@ -516,18 +540,21 @@ const factsOf = (session: Session): Effect.Effect<ServerFacts, Stale | Unavailab
 					"the handshake did not finish by the deadline"
 				)
 			case "Unknown": {
-				const answer = Deferred.makeUnsafe<ServerFacts, Stale | Unavailable>()
+				const answer = Deferred.makeUnsafe<ServerFacts, Stale | EngineFault | Unavailable>()
 				session.state.facts = { tag: "Learning", answer }
 				return handshake(session).pipe(
 					Effect.onExit((exit) => {
-						const settled: Exit.Exit<ServerFacts, Stale | Unavailable> = Exit.isSuccess(exit)
-							? exit
-							: Exit.fail(
-									exit.cause.pipe(
-										Cause.findErrorOption,
-										Option.getOrElse(() => unavailable("handshake", "the handshake did not finish"))
+						const settled: Exit.Exit<ServerFacts, Stale | EngineFault | Unavailable> =
+							Exit.isSuccess(exit)
+								? exit
+								: Exit.fail(
+										exit.cause.pipe(
+											Cause.findErrorOption,
+											Option.getOrElse(() =>
+												unavailable("handshake", "the handshake did not finish")
+											)
+										)
 									)
-								)
 						session.state.facts = Exit.isSuccess(exit)
 							? { tag: "Known", value: exit.value }
 							: { tag: "Unknown" }
@@ -553,7 +580,7 @@ const loginRow = (
 			case "Silent":
 				return yield* unavailable("handshake", "the handshake did not answer by the deadline")
 			case "Failed":
-				if (fenced(session, ran.failure)) {
+				if (Option.isSome(suspicionOf(session, ran.failure))) {
 					return yield* new NotAnswered({ ran })
 				}
 				return yield* unavailable("handshake", ran.failure.message)
@@ -577,7 +604,9 @@ const loginRow = (
  * deadline cut short is Unavailable yet may have committed its lease, so a timeout never proves a deployment holds no
  * lease (its retry under the same deployment registers none more). One more round trip, once per cold session.
  */
-const handshake = (session: Session): Effect.Effect<ServerFacts, Stale | Unavailable, Deadline> =>
+const handshake = (
+	session: Session
+): Effect.Effect<ServerFacts, Stale | EngineFault | Unavailable, Deadline> =>
 	leased(session, (lease) =>
 		Effect.gen(function* () {
 			const row = yield* loginRow(session, lease, session.login.handshake, [])
@@ -604,7 +633,18 @@ const handshake = (session: Session): Effect.Effect<ServerFacts, Stale | Unavail
 			}
 			return facts
 		})
-	).pipe(Effect.catchTag("NotAnswered", () => diagnose(session, { tag: "Fenced" })))
+	).pipe(
+		Effect.catchTag("NotAnswered", (e) =>
+			diagnose(
+				session,
+				e.ran.tag === "Failed"
+					? Option.getOrElse(suspicionOf(session, e.ran.failure), (): Suspicion => ({
+							tag: "Fenced"
+						}))
+					: { tag: "Fenced" }
+			)
+		)
+	)
 
 /** One awaited message, as an Effect that never fails (its failure is a defect of the background work it serves). */
 const sent = (message: () => Promise<Answer>): Effect.Effect<Answer> => Effect.promise(message)
@@ -824,7 +864,7 @@ export const transact = (
 	statement: Statement,
 	params: ReadonlyArray<Param>,
 	end: TxEnd
-): Effect.Effect<Ran, Stale | Unavailable, Deadline> =>
+): Effect.Effect<Ran, Stale | EngineFault | Unavailable, Deadline> =>
 	Effect.zip(factsOf(session), prologueParams(session, who, statement.advice)).pipe(
 		Effect.tap(() => notPast),
 		Effect.flatMap(([, prologue]) =>
@@ -909,7 +949,7 @@ export const readAnswers = (
 	end: TxEnd
 ): Effect.Effect<
 	ReadonlyArray<Answer>,
-	DomainRefused | InputRefused | NotPermitted | Stale | Unavailable,
+	DomainRefused | InputRefused | NotPermitted | Stale | EngineFault | Unavailable,
 	Deadline
 > =>
 	Effect.flatMap(transact(session, who, form, gate, statement, params, end), (ran) => {
@@ -935,7 +975,7 @@ const readRows = (
 	params: ReadonlyArray<Param>
 ): Effect.Effect<
 	ReadonlyArray<ReadonlyArray<string>>,
-	DomainRefused | InputRefused | NotPermitted | Stale | Unavailable,
+	DomainRefused | InputRefused | NotPermitted | Stale | EngineFault | Unavailable,
 	Deadline
 > =>
 	Effect.map(
@@ -1369,7 +1409,13 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 	inputs: ReadonlyArray<I>
 ): Effect.Effect<
 	never,
-	RefusedMap<Ks>[K] | InputRefused | DomainRefused | NotPermitted | Stale | Unavailable,
+	| RefusedMap<Ks>[K]
+	| InputRefused
+	| DomainRefused
+	| NotPermitted
+	| Stale
+	| EngineFault
+	| Unavailable,
 	Deadline
 > => {
 	const w = refusal.violating
@@ -1458,15 +1504,7 @@ export const write = <
 		const params = yield* encoded(call.encode(input))
 		const facts = yield* factsOf(session)
 		yield* admit(program.footprint, facts.lockShare, input)
-		const ran = yield* transact(
-			session,
-			who,
-			"write",
-			ungated,
-			call.statement,
-			params,
-			"Commit"
-		)
+		const ran = yield* transact(session, who, "write", ungated, call.statement, params, "Commit")
 		switch (ran.tag) {
 			case "Answered": {
 				const rows = ran.answers[2]?.rows ?? []
@@ -1491,7 +1529,7 @@ export const write = <
 /** A transaction's share of the server's lock table, as the session's handshake read it: what `pack` packs a batch to. */
 export const lockShare = <L extends string>(
 	login: L
-): Effect.Effect<number, Stale | Unavailable, QueryDb<L> | Deadline> =>
+): Effect.Effect<number, Stale | EngineFault | Unavailable, QueryDb<L> | Deadline> =>
 	Effect.flatMap(QueryDb.of(login), (session) =>
 		Effect.map(factsOf(session), (facts) => facts.lockShare)
 	)
