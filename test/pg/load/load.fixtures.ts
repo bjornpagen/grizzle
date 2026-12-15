@@ -1085,8 +1085,9 @@ const stagedValue = (
 	switch (column) {
 		case "__o":
 			return at.o
+		// A stage numbers its documents from 1, as the client's COPY writes them (R.kit.copy: __document = index + 1).
 		case "__document":
-			return at.doc
+			return at.doc + 1
 		case "__settled":
 			return false
 		case "id":
@@ -1189,7 +1190,7 @@ export const loaded = (client: Pg.Client, l: LoadFunction, docs: ReadonlyArray<D
 		yield* query(client, "COMMIT")
 		const byDoc = new Map(Arr.map(refused.rows, (r) => [r[0], r] as const))
 		const verdicts = Arr.map(docs, (_, k): Verdict => {
-			const r = byDoc.get(k)
+			const r = byDoc.get(k + 1)
 			return r === undefined
 				? { kind: "Applied" }
 				: {
