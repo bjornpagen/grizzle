@@ -4,5 +4,6 @@ import type * as g from "@bjornpagen/grizzle"
 export default {
 	modules: ["shelves.schema.ts"],
 	planAdvice: "off",
-	installer: "bootstrapSuperuser"
+	installer: "bootstrapSuperuser",
+	retirements: []
 } satisfies g.Config

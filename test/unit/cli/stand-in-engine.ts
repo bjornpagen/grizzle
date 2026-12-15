@@ -96,7 +96,7 @@ const draftAnswer = (kind: "migrateNew" | "plan", request: unknown, mode: string
 			format: mode === "wrong-format" ? "grizzle.interface" : "grizzle.snapshot",
 			generation: { ordinal: mode === "wrong-generation" ? ordinal + 1 : ordinal },
 			root: mode === "wrong-root" || mode === "wrong-header" ? "Other" : root,
-			version: mode === "wrong-version" ? 3 : 4
+			version: mode === "wrong-version" ? 4 : 5
 		})
 		const same = textOf(field(previous, "description")) === textOf(description)
 		const files = same

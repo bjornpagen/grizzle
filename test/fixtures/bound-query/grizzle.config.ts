@@ -4,5 +4,6 @@ import type * as g from "@bjornpagen/grizzle"
 export default {
 	modules: ["qti/FilterStored.schema.ts", "qti/FilterReads.schema.ts"],
 	planAdvice: "off",
-	installer: "bootstrapSuperuser"
+	installer: "bootstrapSuperuser",
+	retirements: []
 } satisfies g.Config

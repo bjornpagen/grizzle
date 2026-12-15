@@ -162,6 +162,16 @@ export class Leased extends Data.TaggedError("Leased")<{
 	readonly deployments: Arr.NonEmptyReadonlyArray<string>
 }> {}
 
+/**
+ * A folder retiring contracts met a call past its call gate: the retirement barrier (the accepted contracts and the
+ * leases ACCESS EXCLUSIVE NOWAIT) was refused, so the migration's transaction ends with the history as it was; migrate
+ * again once the call ends (GZ0931).
+ */
+export class RetirementBusy extends Data.TaggedError("RetirementBusy")<{
+	readonly at: string
+	readonly contracts: Arr.NonEmptyReadonlyArray<string>
+}> {}
+
 /** The installer may not grant CONNECT on the database, which a first folder's logins need (GZ0919). */
 export class ConnectNotGrantable extends Data.TaggedError("ConnectNotGrantable")<{
 	readonly at: string
@@ -279,6 +289,7 @@ export type CliReason =
 	| Busy
 	| Diverged
 	| Leased
+	| RetirementBusy
 	| ConnectNotGrantable
 	| OwnerBridges
 	| ExtensionsAbsent
@@ -340,7 +351,8 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * GZ0927 migrate: the role running it lacks what its configured installer needs, naming each lack (1); GZ0928 migrate:
  * the database stores large objects, each named with its owner and the lo_unlink the operator runs; none removed (1);
  * GZ0929 migrate: planned under plan advice On, the database's sessions load no pg_plan_advice, naming the ALTER
- * DATABASE the operator runs (1); GZ0930 migrate: a first install's lock demand passes the server's whole lock table (1).
+ * DATABASE the operator runs (1); GZ0930 migrate: a first install's lock demand passes the server's whole lock table (1);
+ * GZ0931 migrate: a call holds the call gate while a folder retires contracts, nothing applied (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -462,6 +474,13 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			return {
 				lines: [
 					`${reason.at} GZ0918 ${Arr.join(reason.deployments, ", ")} still lease bindings no contract the folder accepts holds: each drains first`
+				],
+				status: 1
+			}
+		case "RetirementBusy":
+			return {
+				lines: [
+					`${reason.at} GZ0931 a call holds the call gate while this folder retires ${Arr.join(reason.contracts, ", ")}: nothing was applied; migrate again once the call ends`
 				],
 				status: 1
 			}

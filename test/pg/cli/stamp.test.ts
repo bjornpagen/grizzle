@@ -203,7 +203,7 @@ const projectOf = (checkoutRoot: string, inputs: ReadonlyArray<readonly [string,
 			`export default { modules: [${Arr.join(
 				Arr.map(inputs, ([root]) => `"${root}.schema.ts"`),
 				", "
-			)}], planAdvice: "off", installer: "bootstrapSuperuser" }\n`
+			)}], planAdvice: "off", installer: "bootstrapSuperuser", retirements: [] }\n`
 		)
 		yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 		return { dir, descs: Arr.map(inputs, ([root]) => `${dir}/${root}.desc`) }

@@ -46,7 +46,8 @@ const configText = (roots: ReadonlyArray<string>): string => `export default {
 		", "
 	)}],
 	planAdvice: "off",
-	installer: "bootstrapSuperuser"
+	installer: "bootstrapSuperuser",
+	retirements: []
 }
 `
 

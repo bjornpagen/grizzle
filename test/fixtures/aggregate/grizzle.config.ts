@@ -4,5 +4,6 @@ import type * as g from "@bjornpagen/grizzle"
 export default {
 	modules: ["tally.schema.ts"],
 	planAdvice: "on",
-	installer: "bootstrapSuperuser"
+	installer: "bootstrapSuperuser",
+	retirements: []
 } satisfies g.Config

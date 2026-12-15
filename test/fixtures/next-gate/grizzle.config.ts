@@ -4,5 +4,6 @@ import type * as g from "@bjornpagen/grizzle"
 export default {
 	modules: ["qti/TimebackStored.schema.ts", "qti/TimebackLists.schema.ts"],
 	planAdvice: "off",
-	installer: "bootstrapSuperuser"
+	installer: "bootstrapSuperuser",
+	retirements: []
 } satisfies g.Config

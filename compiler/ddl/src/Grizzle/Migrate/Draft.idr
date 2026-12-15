@@ -450,9 +450,10 @@ sameRoot : History Snapshot -> Target ev -> Bool
 sameRoot Fresh _ = True
 sameRoot (Installed s) t = snapshotRoot s == t.root
 
--- A refusal of the installation's declared retirement (its entry's retirePredecessor).
+-- A refusal of the installation's declared retirement (the configuration's `retirements` entry for its root, carried as
+-- its request entry's retirePredecessor), at the installation: its message names the entry and the fix.
 retireRefusal : RefusalKind -> Outcome a
-retireRefusal k = Refused (MkNonEmpty (MkRefusal (InAuthorization [AtKey "retirePredecessor"]) k) [])
+retireRefusal k = Refused (MkNonEmpty (MkRefusal (InDescription []) k) [])
 
 -- What checkAcross decides over a committed plan: its proof either way.
 data Across : {cat : Catalogue} -> Committed -> RobustPlan cat -> Type where

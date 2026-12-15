@@ -55,7 +55,8 @@ const config = `import type * as g from "@bjornpagen/grizzle"
 export default {
 	modules: ["consumer.schema.ts", "publisher.schema.ts"],
 	planAdvice: "off",
-	installer: "bootstrapSuperuser"
+	installer: "bootstrapSuperuser",
+	retirements: []
 } satisfies g.Config
 `
 

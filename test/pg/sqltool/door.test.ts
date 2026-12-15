@@ -62,7 +62,7 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 		Arr.join(
 			[
 				`import type * as g from "@bjornpagen/grizzle"`,
-				`export default { modules: ["review.schema.ts"], planAdvice: "off", installer: "bootstrapSuperuser" } satisfies g.Config`
+				`export default { modules: ["review.schema.ts"], planAdvice: "off", installer: "bootstrapSuperuser", retirements: [] } satisfies g.Config`
 			],
 			"\n"
 		)

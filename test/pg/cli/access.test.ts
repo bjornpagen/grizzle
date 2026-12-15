@@ -191,7 +191,7 @@ const projectOf = (checkoutRoot: string, module: string) =>
 		yield* fs.writeFileString(`${dir}/${module}`, schema)
 		yield* fs.writeFileString(
 			`${dir}/grizzle.config.ts`,
-			`export default { modules: ["${module}"], planAdvice: "off", installer: "bootstrapSuperuser" }\n`
+			`export default { modules: ["${module}"], planAdvice: "off", installer: "bootstrapSuperuser", retirements: [] }\n`
 		)
 		yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 		return dir

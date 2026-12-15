@@ -28,7 +28,7 @@ const beside = (listed: boolean) =>
 			const entry = listed ? "@t/lib/shop" : "src/shop.schema.ts"
 			yield* fs.writeFileString(
 				config,
-				`export default { modules: ["${entry}"], planAdvice: "off", installer: "bootstrapSuperuser" }\n`
+				`export default { modules: ["${entry}"], planAdvice: "off", installer: "bootstrapSuperuser", retirements: [] }\n`
 			)
 			const project = yield* loadProject(config)
 			const run = generate(project, engine("generate"))

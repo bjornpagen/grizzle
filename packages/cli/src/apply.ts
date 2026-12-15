@@ -58,7 +58,8 @@ import {
 	cliError,
 	DatabaseFault,
 	Diverged,
-	Leased
+	Leased,
+	RetirementBusy
 } from "#cli/errors.ts"
 import { fileFault, type Installation, installationsOf, textOrder } from "#cli/installations.ts"
 import type { Project } from "#cli/project.ts"
@@ -763,6 +764,26 @@ const applyFolder = (
 				recorded.rows,
 				"advance"
 			)
+			// A folder retiring a contract the previous generation accepts first takes the retirement barrier: the accepted
+			// contracts and the leases ACCESS EXCLUSIVE NOWAIT, so no call is past its call gate while it retires (one that is
+			// refuses this migration at once, GZ0931, and its transaction leaves the history as it was), and every call gated
+			// after it commits reads the retirement. The leases are read under the barrier.
+			const retired = Arr.filter(
+				previous.value.stated.accepted,
+				(c) => !Arr.some(stated.accepted, (n) => n.id === c.id)
+			)
+			if (Arr.isReadonlyArrayNonEmpty(retired)) {
+				yield* Effect.tryPromise({
+					try: () => db.utility(h.retirement.lock.utility),
+					catch: failureOf
+				}).pipe(
+					Effect.catch((failure) =>
+						failure.tag === "Server" && failure.code.tag === SqlStateCode.LockNotAvailable
+							? cliError(new RetirementBusy({ at, contracts: Arr.map(retired, (c) => c.id) }))
+							: Effect.fail(faultOf(`${root}: taking the retirement barrier`, failure))
+					)
+				)
+			}
 			const live = yield* statement(db, `${root}: reading the leases`, h.live.text, [])
 			const admitted = (login: string, member: string) =>
 				Arr.some(stated.accepted, (c) =>

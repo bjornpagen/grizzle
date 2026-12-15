@@ -4,7 +4,12 @@
  *
  *     import type * as g from "@bjornpagen/grizzle"
  *
- *     export default { modules: ["src/qti.schema.ts"], planAdvice: "off", installer: "bootstrapSuperuser" } satisfies g.Config
+ *     export default {
+ *       modules: ["src/qti.schema.ts"],
+ *       planAdvice: "off",
+ *       installer: "bootstrapSuperuser",
+ *       retirements: []
+ *     } satisfies g.Config
  *
  * - `modules`: the schema modules, at least one, each once: a `*.schema.ts` path inside the configuration's directory,
  *   or a scoped package specifier (`@metis/standards/level`) resolved from the configuration's directory through the
@@ -14,6 +19,10 @@
  *   statement's plan. Stated, never defaulted.
  * - `installer`: who installs the databases, `"bootstrapSuperuser"` (a local or self-hosted PostgreSQL 19) or
  *   `"managedAdministrator"` (a managed service's administrator). Stated, never defaulted.
+ * - `retirements`: each installation's declared retirement of its committed generation, `{ root, ordinal }` (a root at
+ *   most once, `ordinal` the committed generation it retires): an advance whose write functions cannot serve beside the
+ *   committed ones migrates only under its installation's declaration (the folder's window alone, breaking); an
+ *   installation it names none of declares none. Stated, never defaulted (`[]` declares none).
  *
  * The configuration's directory is the project root: every path the command line reads or writes, and every path a
  * span or a generated file names, is from there. Its migrations are `migrations/` there, fixed, so the key of the
@@ -24,12 +33,22 @@ import { type Installer, jsonString, type PlanAdvice } from "@bjornpagen/grizzle
 import { Array as Arr, Predicate, Record as Rec, String as Str } from "effect"
 
 /** The specifiers a schema module may import beside other schema modules: the authoring API at the umbrella's subpaths. */
-export const schemaImports: ReadonlyArray<string> = ["@bjornpagen/grizzle/schema", "@bjornpagen/grizzle/schema/flow"]
+export const schemaImports: ReadonlyArray<string> = [
+	"@bjornpagen/grizzle/schema",
+	"@bjornpagen/grizzle/schema/flow"
+]
+
+/** One installation's declared retirement: its root and the committed generation it retires. */
+export interface Retirement {
+	readonly root: string
+	readonly ordinal: number
+}
 
 export interface Config {
 	readonly modules: Arr.NonEmptyReadonlyArray<string>
 	readonly planAdvice: PlanAdvice
 	readonly installer: Installer
+	readonly retirements: ReadonlyArray<Retirement>
 }
 
 /** What is wrong with a configuration's default export, naming the setting. */
@@ -44,7 +63,7 @@ export type ConfigRead =
 	| { readonly kind: "read"; readonly config: Config }
 	| { readonly kind: "refused"; readonly fault: ConfigFault }
 
-const settings: ReadonlyArray<keyof Config> = ["installer", "modules", "planAdvice"]
+const settings: ReadonlyArray<keyof Config> = ["installer", "modules", "planAdvice", "retirements"]
 
 const refused = (fault: ConfigFault): ConfigRead => ({ kind: "refused", fault })
 
@@ -126,6 +145,43 @@ const readModules = (v: unknown): ModulesRead => {
 		: malformedModules("no schema module")
 }
 
+type RetirementsRead =
+	| { readonly kind: "read"; readonly retirements: ReadonlyArray<Retirement> }
+	| { readonly kind: "refused"; readonly fault: ConfigFault }
+
+const malformedRetirements = (detail: string): RetirementsRead => ({
+	kind: "refused",
+	fault: { kind: "malformedSetting", setting: "retirements", detail }
+})
+
+/** The declared retirements: each `{ root, ordinal }` exactly, `ordinal` a whole number, a root at most once. */
+const readRetirements = (v: unknown): RetirementsRead => {
+	if (!Arr.isArray(v)) {
+		return malformedRetirements("not an array of { root, ordinal }")
+	}
+	const read: Array<Retirement> = []
+	for (const r of v) {
+		if (
+			!isRecord(r) ||
+			!Arr.every(Rec.keys(r), (k) => k === "root" || k === "ordinal") ||
+			!Predicate.isString(r["root"]) ||
+			!Number.isSafeInteger(r["ordinal"]) ||
+			!Predicate.isNumber(r["ordinal"]) ||
+			r["ordinal"] < 0
+		) {
+			return malformedRetirements(
+				"each retirement is { root, ordinal }: the installation's root and the committed generation it retires, a whole number"
+			)
+		}
+		const root = r["root"]
+		if (Arr.some(read, (x) => x.root === root)) {
+			return malformedRetirements(`${jsonString(root)} declares two retirements`)
+		}
+		read.push({ root, ordinal: r["ordinal"] })
+	}
+	return { kind: "read", retirements: read }
+}
+
 /** Reads a configuration module's namespace: its default export, checked setting by setting. */
 export const readConfig = (namespace: unknown): ConfigRead => {
 	if (!isRecord(namespace) || !Rec.has(namespace, "default")) {
@@ -166,7 +222,19 @@ export const readConfig = (namespace: unknown): ConfigRead => {
 			detail: 'neither "bootstrapSuperuser" nor "managedAdministrator"'
 		})
 	}
-	return { kind: "read", config: { modules: modules.modules, planAdvice, installer } }
+	const retirements = readRetirements(value["retirements"])
+	if (retirements.kind === "refused") {
+		return retirements
+	}
+	return {
+		kind: "read",
+		config: {
+			modules: modules.modules,
+			planAdvice,
+			installer,
+			retirements: retirements.retirements
+		}
+	}
 }
 
 /** A fault's text, naming the setting. */

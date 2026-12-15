@@ -8,6 +8,7 @@
 import {
 	type Answer,
 	type Change,
+	jsonString,
 	type NonEmpty,
 	type RetireDeclaration,
 	requestLine
@@ -17,7 +18,7 @@ import type { ChildProcessSpawner } from "effect/process"
 import { argumentAt, type Declared } from "#cli/command.ts"
 import { isOwnedSegment } from "#cli/config.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
-import { Breaking, type CliError, cliError, FolderExists } from "#cli/errors.ts"
+import { Breaking, type CliError, cliError, ConfigMalformed, FolderExists } from "#cli/errors.ts"
 import {
 	fileFault,
 	installedOf,
@@ -131,11 +132,42 @@ export const commit = (
 	}).pipe(Effect.scoped)
 
 /**
- * The retirement each installation declares: none, until the configuration states one (the declaration and where the
- * project states it are the CLI's side of MG-HANDOFF/WINDOW.md's retirePredecessor wire). With none, an advance whose
- * write functions cannot serve beside the committed ones is refused GZ1016.
+ * The configuration's `retirements` checked against the project: an entry naming no installation of it is refused
+ * (GZ0902), so a stale or misspelt root is never silently ignored.
  */
-const noRetirement: RetireDeclaration = { kind: "none" }
+const strayRetirement = (
+	project: Project,
+	installations: ReadonlyArray<{ readonly root: string }>
+): Effect.Effect<void, CliError> => {
+	const stray = Arr.findFirst(
+		project.retirements,
+		(r) => !Arr.some(installations, (i) => i.root === r.root)
+	)
+	return stray._tag === "Some"
+		? cliError(
+				new ConfigMalformed({
+					file: project.configFile,
+					fault: {
+						kind: "malformedSetting",
+						setting: "retirements",
+						detail: `${jsonString(stray.value.root)} is no installation of this project`
+					}
+				})
+			)
+		: Effect.void
+}
+
+/**
+ * The retirement the configuration declares for the installation at `root`: the committed generation its entry names,
+ * or none where no entry names it. With none, an advance whose write functions cannot serve beside the committed ones
+ * is refused GZ1016; a declaration the engine has no use for, GZ1017 or GZ1018.
+ */
+const retirementOf = (project: Project, root: string): RetireDeclaration => {
+	const declared = Arr.findFirst(project.retirements, (r) => r.root === root)
+	return declared._tag === "Some"
+		? { kind: "predecessor", ordinal: declared.value.ordinal }
+		: { kind: "none" }
+}
 
 /** `grizzle migrate new`: drafts each changed installation's next folder; an unchanged one writes nothing. */
 export const migrateNew = (
@@ -147,11 +179,12 @@ export const migrateNew = (
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
 		const installed = yield* installedOf(project, installations)
+		yield* strayRetirement(project, installations)
 		const drafted = Arr.map(Arr.zip(installations, installed), ([i, inst]) => ({
 			installed: inst,
 			ordinal: i.folders.length,
 			folder: nextFolder(i, name),
-			retirePredecessor: noRetirement
+			retirePredecessor: retirementOf(project, i.root)
 		}))
 		const request = requestLine({
 			kind: "migrateNew",
@@ -196,9 +229,13 @@ export const plan = (
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
 		const planned = yield* installedOf(project, installations)
+		yield* strayRetirement(project, installations)
 		const request = requestLine({
 			kind: "plan",
-			installations: Arr.map(planned, (p) => ({ installed: p, retirePredecessor: noRetirement })),
+			installations: Arr.map(Arr.zip(installations, planned), ([i, p]) => ({
+				installed: p,
+				retirePredecessor: retirementOf(project, i.root)
+			})),
 			authorization: declared.authorization
 		})
 		const answer = yield* exchange(engine, request)

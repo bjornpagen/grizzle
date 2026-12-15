@@ -293,7 +293,9 @@ const run = (
 			`export default {\n\tmodules: [\n${split.modules
 				.filter((m) => m.startsWith("@") || existsSync(join(schema.configDir, m)))
 				.map((m) => `\t\t${JSON.stringify(m)}`)
-				.join(",\n")}\n\t],\n\tplanAdvice: "off",\n\tinstaller: "bootstrapSuperuser"\n}\n`
+				.join(
+					",\n"
+				)}\n\t],\n\tplanAdvice: "off",\n\tinstaller: "bootstrapSuperuser",\n\tretirements: []\n}\n`
 		)
 	}
 	if (schema.kind === "split") {

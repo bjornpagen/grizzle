@@ -1267,19 +1267,19 @@ refusalDoc (FillUnused c) = "--fill " <+> target c <+> " names no attribute this
 refusalDoc (RetireUndeclared n cs) =
   "this generation's write functions cannot serve beside the committed ones: "
     <+> joinDocs "; " (map besideDoc (neToList cs))
-    <+> "; declare the retirement of the committed generation in this installation's entry, retirePredecessor {kind: predecessor, ordinal: "
-    <+> numNat n <+> "}, so its bindings drain before this folder serves"
+    <+> "; declare the committed generation's retirement in the configuration's retirements, { root: <this installation>, ordinal: "
+    <+> numNat n <+> " }, so its bindings drain before this folder serves"
 refusalDoc (RetireStale d n) =
-  "retirePredecessor names generation " <+> numNat d <+> ", but the committed generation is " <+> numNat n
-    <+> "; name " <+> numNat n <+> " or declare none"
+  "this installation's retirements entry names generation " <+> numNat d <+> ", but the committed generation is " <+> numNat n
+    <+> "; name " <+> numNat n <+> " or remove the entry"
 refusalDoc (RetireUnused d NoCommittedGeneration) =
-  "retirePredecessor names generation " <+> numNat d <+> ", but this installation has no committed generation; declare none"
+  "this installation's retirements entry names generation " <+> numNat d <+> ", but it has no committed generation; remove the entry"
 refusalDoc (RetireUnused d ServesCommittedContract) =
-  "retirePredecessor names generation " <+> numNat d
-    <+> ", but this folder serves the committed contract, which retires its predecessor by itself; declare none"
+  "this installation's retirements entry names generation " <+> numNat d
+    <+> ", but this folder serves the committed contract, which retires its predecessor by itself; remove the entry"
 refusalDoc (RetireUnused d GenerationsRunTogether) =
-  "retirePredecessor names generation " <+> numNat d
-    <+> ", but this generation's write functions serve beside the committed ones, so both stay accepted; declare none"
+  "this installation's retirements entry names generation " <+> numNat d
+    <+> ", but this generation's write functions serve beside the committed ones, so both stay accepted; remove the entry"
 refusalDoc (AuthorizationNameTwice m t) =
   anyTarget (memberTarget m t) <+> " is given twice among the " <+> keyDoc (memberKey m) <+> "; give it once"
 refusalDoc (AuthorizationConflict c) = conflictDoc c

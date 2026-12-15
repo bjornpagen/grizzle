@@ -39,7 +39,7 @@ export const Tower = g.layer("Tower", [Levels], [Unit], [])
 `
 
 const configOf = (listing: Listing): string =>
-	`export default { modules: [${listing === "listed" ? `"app.schema.ts", "@t/lib/level"` : `"app.schema.ts"`}], planAdvice: "off", installer: "bootstrapSuperuser" }\n`
+	`export default { modules: [${listing === "listed" ? `"app.schema.ts", "@t/lib/level"` : `"app.schema.ts"`}], planAdvice: "off", installer: "bootstrapSuperuser", retirements: [] }\n`
 
 /** Lays out the tower, the project's configuration listing the package's module or not, and describes the project. */
 export const describedTower = (listing: Listing) =>

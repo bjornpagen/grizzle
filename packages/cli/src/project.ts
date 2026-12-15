@@ -25,6 +25,7 @@ export interface Project {
 	readonly configFile: string
 	readonly planAdvice: Config["planAdvice"]
 	readonly installer: Config["installer"]
+	readonly retirements: Config["retirements"]
 	readonly inputs: Inputs
 }
 
@@ -89,6 +90,7 @@ export const loadProject = (
 			configFile,
 			planAdvice: read.config.planAdvice,
 			installer: read.config.installer,
+			retirements: read.config.retirements,
 			inputs: { kind: "modules", modules: read.config.modules }
 		}
 	})

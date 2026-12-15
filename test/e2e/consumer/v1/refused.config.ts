@@ -5,5 +5,6 @@ import type * as g from "@bjornpagen/grizzle"
 export default {
 	modules: ["wide.schema.ts"],
 	planAdvice: "off",
-	installer: "bootstrapSuperuser"
+	installer: "bootstrapSuperuser",
+	retirements: []
 } satisfies g.Config

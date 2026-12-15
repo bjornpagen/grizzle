@@ -58,7 +58,7 @@ export const aCallLackingAnArgumentIsRefusedWhereItIsWritten = property.exhaust(
 				yield* fs.writeFileString(joinPath(dir, "app.schema.ts"), moduleOf(c))
 				yield* fs.writeFileString(
 					joinPath(dir, "grizzle.config.ts"),
-					`export default { modules: ["app.schema.ts"], planAdvice: "off", installer: "bootstrapSuperuser" }\n`
+					`export default { modules: ["app.schema.ts"], planAdvice: "off", installer: "bootstrapSuperuser", retirements: [] }\n`
 				)
 				const project = yield* loadProject(joinPath(dir, "grizzle.config.ts"))
 				if (project.inputs.kind !== "modules") {

@@ -85,7 +85,7 @@ const sequence = (
 			yield* copied(`${checkoutRoot}/test/fixtures/rows-binding/Web.desc`, `${dir}/Web.desc`)
 			yield* fs.writeFileString(
 				`${dir}/grizzle.config.ts`,
-				`export default { modules: ["Web.schema.ts"], planAdvice: "off", installer: "bootstrapSuperuser" }\n`
+				`export default { modules: ["Web.schema.ts"], planAdvice: "off", installer: "bootstrapSuperuser", retirements: [] }\n`
 			)
 			yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 			yield* Effect.forEach(
