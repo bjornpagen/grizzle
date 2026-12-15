@@ -45,6 +45,8 @@ import {
 	projectOf,
 	query,
 	readRole,
+	rowArraySql,
+	rowParamSpec,
 	stateOf,
 	writeFunction
 } from "#test/pg/cli/cli.fixtures.ts"
@@ -185,9 +187,13 @@ const ownClock = (checkoutRoot: string, member: PgMember, database: string) =>
 		const admin = yield* client(member, database)
 		yield* query(admin, `INSERT INTO "Web"."Item" (id, title) VALUES ('i1', 'one'), ('i2', 'two')`)
 		const write = yield* writeFunction(admin, "Web")
+		const spec = yield* rowParamSpec(admin, write)
 		const role = yield* readRole(admin, "Web")
-		const call = (items: string, tags: string) =>
-			`SELECT ${write}(ARRAY[${items}]::"Web"."ItemId"[], ARRAY[${tags}]::text[])`
+		const call = (pairs: ReadonlyArray<readonly [string, string]>) =>
+			`SELECT ${write}(${rowArraySql(
+				spec,
+				Arr.map(pairs, ([item, tag]) => ({ item: `'${item}'`, tag: `'${tag}'` }))
+			)})`
 
 		const once = yield* client(member, database)
 		yield* begin(once, role)
@@ -195,7 +201,14 @@ const ownClock = (checkoutRoot: string, member: PgMember, database: string) =>
 			once,
 			"SELECT (extract(epoch FROM pg_catalog.now()) * 1000000)::int8"
 		)
-		yield* query(once, call("'i1', 'i1', 'i2'", "'a', 'a', 'a'"))
+		yield* query(
+			once,
+			call([
+				["i1", "a"],
+				["i1", "a"],
+				["i2", "a"]
+			])
+		)
 		yield* query(once, "COMMIT")
 		const stamped = yield* query(
 			admin,
@@ -212,10 +225,10 @@ const ownClock = (checkoutRoot: string, member: PgMember, database: string) =>
 		yield* begin(b, role)
 		const [bNow] = yield* query(b, "SELECT (extract(epoch FROM pg_catalog.now()) * 1000000)::int8")
 		yield* begin(a, role)
-		yield* query(a, call("'i1'", "'b'"))
+		yield* query(a, call([["i1", "b"]]))
 		const pids = yield* query(b, "SELECT pg_catalog.pg_backend_pid()")
 		const bPid = defined(Arr.head(pids).pipe(Option.getOrUndefined), "b's pid")
-		const waiting = yield* Effect.forkChild(query(b, call("'i1'", "'b'")))
+		const waiting = yield* Effect.forkChild(query(b, call([["i1", "b"]])))
 		const blocked = yield* Effect.repeat(
 			query(admin, `SELECT cardinality(pg_catalog.pg_blocking_pids(${bPid}))`),
 			{ until: (n) => n[0] !== "0" }
@@ -262,8 +275,9 @@ const unitClock = (checkoutRoot: string, member: PgMember, database: string) =>
 		yield* installed(checkoutRoot, dir, descs, member, database)
 		const admin = yield* client(member, database)
 		const write = yield* writeFunction(admin, "Docs")
+		const spec = yield* rowParamSpec(admin, write)
 		const role = yield* readRole(admin, "Docs")
-		const call = `SELECT ${write}(ARRAY[7]::int8[], ARRAY[1]::int8[])`
+		const call = `SELECT ${write}(${rowArraySql(spec, [{ identifier: "7", kind: "1" }])})`
 		for (const _ of [1, 2]) {
 			const c = yield* client(member, database)
 			yield* begin(c, role)
@@ -290,8 +304,9 @@ const groupClock = (checkoutRoot: string, member: PgMember, database: string) =>
 		yield* installed(checkoutRoot, dir, descs, member, database)
 		const admin = yield* client(member, database)
 		const write = yield* writeFunction(admin, "Snaps")
+		const spec = yield* rowParamSpec(admin, write)
 		const role = yield* readRole(admin, "Snaps")
-		const call = (child: number) => `SELECT ${write}(ARRAY[${child}]::int8[])`
+		const call = (child: number) => `SELECT ${write}(${rowArraySql(spec, [{ child: String(child) }])})`
 		const nows: Array<bigint> = []
 		for (const child of [7, 7, 8]) {
 			const c = yield* client(member, database)

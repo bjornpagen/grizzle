@@ -176,22 +176,26 @@ loginDdl u = neToList (printDdl {ev = NoBodies} (DbRole (MkRoleObj (spell (UserR
 loginChecks : List (String, Bool)
 loginChecks = case identName "probe" of
   IsIdentName u =>
-    [ ("a login role is created with its CONNECTION LIMIT, then sets exactly its five session settings", loginDdl u ==
+    [ ("a login role is created with its CONNECTION LIMIT, then sets exactly its eight session settings", loginDdl u ==
         [ "CREATE ROLE \"probe\" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 12"
         , "ALTER ROLE \"probe\" SET plan_cache_mode = force_generic_plan"
+        , "ALTER ROLE \"probe\" SET default_transaction_isolation = 'read committed'"
         , "ALTER ROLE \"probe\" SET TimeZone = 'UTC'"
         , "ALTER ROLE \"probe\" SET DateStyle = 'ISO, YMD'"
         , "ALTER ROLE \"probe\" SET IntervalStyle = 'postgres'"
-        , "ALTER ROLE \"probe\" SET extra_float_digits = 1" ])
+        , "ALTER ROLE \"probe\" SET extra_float_digits = 1"
+        , "ALTER ROLE \"probe\" SET idle_session_timeout = 30000"
+        , "ALTER ROLE \"probe\" SET idle_in_transaction_session_timeout = 30000" ])
     , ("no other role kind sets a session setting", all (\r =>
         neToList (printDdl {ev = NoBodies} (DbRole r)) == ["CREATE ROLE \"probe\" NOLOGIN NOINHERIT NOBYPASSRLS"])
         (let n = spell (UserRelation u) in
            [ MkRoleObj n ReadRole (), MkRoleObj n WriterRole (), MkRoleObj n MaintainerRole (), MkRoleObj n PolicyReaderRole ()
            , MkRoleObj n InternalsRole () ]))
-    , ("a psql login is created with its CONNECTION LIMIT, its transactions read-only",
+    , ("a psql login is created with its CONNECTION LIMIT, its transactions read-only and READ COMMITTED",
         neToList (printDdl {ev = NoBodies} (DbRole (MkRoleObj (spell (UserRelation u)) PsqlLoginRole (MkConnLimit 3 Refl Refl))))
           == [ "CREATE ROLE \"probe\" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 3"
-             , "ALTER ROLE \"probe\" SET default_transaction_read_only = on" ]) ]
+             , "ALTER ROLE \"probe\" SET default_transaction_read_only = on"
+             , "ALTER ROLE \"probe\" SET default_transaction_isolation = 'read committed'" ]) ]
   _ => [("the probe login's name is an author name", False)]
 
 -- Every key over a few names chosen to tie on prefixes and on PUBLIC, in every shape: the typed order (Ord ObjKey) is

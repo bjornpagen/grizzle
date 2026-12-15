@@ -394,6 +394,52 @@ export const writeFunction = (c: Pg.Client, root: string) =>
 		(names) => defined(Arr.head(names).pipe(Option.getOrUndefined), `${root}'s write program`)
 	)
 
+/** A ROW-ABI write function's first parameter: its array type, its composite row element type, and its attribute names in attnum order. */
+export interface RowParamSpec {
+	readonly arrayType: string
+	readonly elemType: string
+	readonly attributes: ReadonlyArray<string>
+}
+
+/** Reads the ROW-ABI composite array parameter of write function `fn` from pg_proc / pg_type / pg_attribute. */
+export const rowParamSpec = (c: Pg.Client, fn: string) =>
+	Effect.map(
+		query(
+			c,
+			`SELECT pg_catalog.format_type(t.oid, NULL), pg_catalog.format_type(e.oid, NULL), coalesce((SELECT string_agg(a.attname, ',' ORDER BY a.attnum) FROM pg_catalog.pg_attribute a WHERE a.attrelid = e.typrelid AND a.attnum > 0 AND NOT a.attisdropped), '') FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_type t ON t.oid = (SELECT u.arg_oid FROM pg_catalog.unnest(p.proargtypes::oid[]) WITH ORDINALITY AS u(arg_oid, ord) WHERE u.ord = 1) JOIN pg_catalog.pg_type e ON e.oid = t.typelem WHERE p.oid = '${fn}'::regproc`
+		),
+		(found): RowParamSpec => {
+			const [arrayType = "", elemType = "", attrs = ""] = Str.split(
+				defined(Arr.head(found).pipe(Option.getOrUndefined), `${fn}'s ROW-ABI parameter`),
+				"|"
+			)
+			return {
+				arrayType,
+				elemType,
+				attributes: attrs === "" ? [] : Str.split(attrs, ",")
+			}
+		}
+	)
+
+/** Formats rows (each a map of attribute name -> SQL literal) as one ROW-ABI composite array argument for `spec`. */
+export const rowArraySql = (
+	spec: RowParamSpec,
+	items: ReadonlyArray<Readonly<Record<string, string>>>
+): string =>
+	items.length === 0
+		? `'{}'::${spec.arrayType}`
+		: `ARRAY[${Arr.join(
+				Arr.map(
+					items,
+					(item) =>
+						`ROW(${Arr.join(
+							Arr.map(spec.attributes, (a) => defined(item[a], `${spec.elemType}.${a}`)),
+							", "
+						)})::${spec.elemType}`
+				),
+				", "
+			)}]::${spec.arrayType}`
+
 /** The read role of the installation `root`'s one principal. */
 export const readRole = (c: Pg.Client, root: string) =>
 	Effect.map(

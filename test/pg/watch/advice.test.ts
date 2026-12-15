@@ -32,7 +32,9 @@ import {
 	installed,
 	projectOf,
 	query,
-	readRole
+	readRole,
+	rowArraySql,
+	rowParamSpec
 } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -191,11 +193,20 @@ const unmatched = (details: ReadonlyArray<string>, root: string): ReadonlyArray<
 		Str.Order
 	)
 
-const verbs = [
-	["add", "INSERT INTO", "ARRAY[1, 2]::int8[], ARRAY[10, 20]::int8[]"],
-	["bump", "UPDATE", "ARRAY[1]::int8[], ARRAY[30]::int8[]"],
-	["drop", "DELETE FROM", "ARRAY[2]::int8[]"]
-] as const
+const verbs: ReadonlyArray<
+	readonly [string, string, ReadonlyArray<Readonly<Record<string, string>>>]
+> = [
+	[
+		"add",
+		"INSERT INTO",
+		[
+			{ k: "1", x: "10" },
+			{ k: "2", x: "20" }
+		]
+	],
+	["bump", "UPDATE", [{ k: "1", x: "30" }]],
+	["drop", "DELETE FROM", [{ k: "2" }]]
+]
 
 const run = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.gen(function* () {
@@ -215,10 +226,15 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 		yield* installed(checkoutRoot, dir, descs, member, database)
 
 		/** A call of `root`'s write `verb` in a transaction of its own, under feedback warnings: its id and its details. */
-		const called = (root: string, verb: string, args: string) =>
+		const called = (
+			root: string,
+			verb: string,
+			items: ReadonlyArray<Readonly<Record<string, string>>>
+		) =>
 			Effect.gen(function* () {
 				const role = yield* readRole(admin, root)
 				const fn = yield* writeOf(admin, root, verb)
+				const spec = yield* rowParamSpec(admin, fn)
 				const session = yield* client(member, database)
 				const details: Array<string> = []
 				session.on("notice", (n) => {
@@ -227,7 +243,7 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 				yield* begin(session, role)
 				yield* query(session, "SET LOCAL pg_plan_advice.feedback_warnings = on")
 				const [xact] = yield* query(session, "SELECT pg_catalog.pg_current_xact_id()::text")
-				yield* query(session, `SELECT ${fn}(${args})`)
+				yield* query(session, `SELECT ${fn}(${rowArraySql(spec, items)})`)
 				yield* query(session, "COMMIT")
 				return {
 					xact: xact ?? "",

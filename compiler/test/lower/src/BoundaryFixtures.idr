@@ -25,6 +25,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Refusal
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
+import Grizzle.Sql.Advice
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Runtime
@@ -231,7 +232,7 @@ web : Outcome LoginSpec
 web =
   andThen (gatherAll author ["qti", "web", "ItemId", "pattern", "author", "reader"]) (\ns => case ns of
     [qti, w, itemId, pat, au, rd] =>
-      andThen (Done (mkLogin qti (MkLoginDecl w "f1" ir (MkConnLimit 2 Refl Refl) 1 (MkPositiveInt 5000 Refl) 42
+      andThen (Done (mkLogin AdviceOn qti (MkLoginDecl w "f1" ir (MkConnLimit 2 Refl Refl) 1 (MkPositiveInt 5000 Refl) 42
                 [MkDomainCheck (spell (UserSchema qti)) (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))]
                 [MkVerifyCase (spell (Content Statement (contentOf Statement (bytesFromUtf8 "nested")))) "PREPARE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq AS SELECT 1"
                    "EXPLAIN (FORMAT JSON) EXECUTE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq" "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq"

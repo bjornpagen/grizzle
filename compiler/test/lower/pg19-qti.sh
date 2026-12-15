@@ -1834,11 +1834,11 @@ if required "$g/jobs.ddl.sql"; then
 	race_err=$(mktemp)
 	rt=$(run "$d" -c "SELECT encode(sha256('b1-race-a'), 'hex'), encode(sha256('b1-race-b'), 'hex')")
 	IFS='|' read -r ra rb <<<"$rt"
-	jobs_call "two racing tasks arriving" "$tasks" "ARRAY[now() - interval '2 hours', now() - interval '2 hours'], '{0,0}', ARRAY[$(hex "$rh"), $(hex "$rh")], ARRAY[$(hex "$ra"), $(hex "$rb")]"
+	jobs_call "two racing tasks arriving" "$tasks" "$(rows_sql "ARRAY[now() - interval '2 hours', now() - interval '2 hours']" "'{0,0}'::int8[]" "ARRAY[$(hex "$rh"), $(hex "$rh")]" "ARRAY[$(hex "$ra"), $(hex "$rb")]")"
 	ca=$(run "$d" -c "SELECT encode($(framed "$(hex "$rh")" "$(hex "$ra")"), 'hex')"); cb=$(run "$d" -c "SELECT encode($(framed "$(hex "$rh")" "$(hex "$rb")"), 'hex')")
-	race "a claim, then a pause" "$claims" "EXECUTE $cname($(arr "$ca"), $(arr "$hh"), $(arr "$rh"), $(arr "$ra"), ARRAY[now() + interval '1 minute'])" "$pause" "EXECUTE $pname(0)"
+	race "a claim, then a pause" "$claims" "EXECUTE $cname($(rows_sql "$(arr "$ca")" "$(arr "$hh")" "$(arr "$rh")" "$(arr "$ra")" "ARRAY[now() + interval '1 minute']"))" "$pause" "EXECUTE $pname(0)"
 	jobs_call "the target resumed after the race" "$resume" "0"
-	race "a pause, then a claim" "$pause" "EXECUTE $pname(0)" "$claims" "EXECUTE $cname($(arr "$cb"), $(arr "$hh"), $(arr "$rh"), $(arr "$rb"), ARRAY[now() + interval '1 minute'])"
+	race "a pause, then a claim" "$pause" "EXECUTE $pname(0)" "$claims" "EXECUTE $cname($(rows_sql "$(arr "$cb")" "$(arr "$hh")" "$(arr "$rh")" "$(arr "$rb")" "ARRAY[now() + interval '1 minute']"))"
 	jobs_call "the target resumed after the second race" "$resume" "0"
 	[ -z "$(run "$d" -c "SELECT 1 FROM \"Jobs\".\"SweepsReadyFirst\" WHERE task IN ($(hex "$ra"), $(hex "$rb"))")" ] || { echo "pg19-qti: a task claimed in a race is still ready" >&2; exit 1; }
 	rm -f "$race_err" "$race_err.1" "$race_err.2"

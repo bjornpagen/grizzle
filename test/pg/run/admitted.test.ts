@@ -1,5 +1,5 @@
 /**
- * A role's admission on PostgreSQL 19, over lower-qti's gated golden (compiler/lower/test/golden/gated: staffItems
+ * A role's admission on PostgreSQL 19, over lower-qti's gated golden (compiler/test/lower/golden/gated: staffItems
  * gated on Staff.role = "admin", adminItems reading a derived relation gated so, addItem a write gated on role in
  * {admin, editor}, myItems open): `R.admittedAll` answers every program the member serves in one round trip, and for
  * each role a caller may hold, a program is Refused there exactly when its own call is refused NotPermitted, so a door
@@ -54,7 +54,7 @@ import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
  */
 const templateBudgetMillis = 30_000
 
-const ddlFile = new URL("../../../compiler/lower/test/golden/gated/web.ddl.sql", import.meta.url)
+const ddlFile = new URL("../../../compiler/test/lower/golden/gated/web.ddl.sql", import.meta.url)
 	.pathname
 
 /**
@@ -84,7 +84,7 @@ ALTER ROLE "${staff.name}" PASSWORD 'staff';
 const installed = Template.database({
 	declaredIn: import.meta,
 	name: "gated-admitted",
-	content: "compiler/lower/test/golden/gated/web.ddl.sql, its staff login's contract accepted",
+	content: "compiler/test/lower/golden/gated/web.ddl.sql, its staff login's contract accepted",
 	from: Template.cluster,
 	budget: templateBudgetMillis,
 	build: (target: TemplateDatabase) =>

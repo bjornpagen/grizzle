@@ -94,10 +94,12 @@ outputOf cs s =
 callOf : List (Served ev) -> Name -> List (Name, Name) -> Served ev -> Outcome TsExpr
 callOf ps ended cs s = exportedName (exportName s.spec) `andThen` \p =>
   case shape s.spec of
-    LoadCase _ _ _ _ =>
+    LoadCase _ _ _ [] =>
       let params' = EObject (map member (filter isField (input s.spec)))
-          doc' = EObject (map member (filter (not . isField) (input s.spec))) in
-      mapOutcome (\(q, _) => ERun DenBindLoad [EName p, params', doc', q]) (programIn ps ended)
+          doc' = EObject (map member (filter (not . isField) (input s.spec)))
+          noExpected = EArrow [tsNameLit "a"] (EName (tsNameLit "a")) in
+      mapOutcome (\(q, _) => ERun DenBindLoad [EName p, params', doc', q, noExpected]) (programIn ps ended)
+    LoadCase _ _ _ (_ :: _) => ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
     _ => Done (ERun DenBind [EName p, EObject (map member (input s.spec))])
   where
     isField : InputMember -> Bool

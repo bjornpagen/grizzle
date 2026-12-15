@@ -203,6 +203,9 @@ const items = (
 			item += ch
 		}
 	}
+	if (quoted) {
+		throw unreadable(`${what} has an unclosed quote`)
+	}
 	if (item === nullWord && !wasQuoted) {
 		throw unreadable(`${what} holds NULL`)
 	}
@@ -237,7 +240,13 @@ export const writeInt4 = (value: number): Uint8Array => fixed(4, (v) => v.setInt
 export const writeInt8 = (value: bigint): Uint8Array => fixed(8, (v) => v.setBigInt64(0, value))
 
 /** A `float4`'s binary form. */
-export const writeFloat4 = (value: number): Uint8Array => fixed(4, (v) => v.setFloat32(0, value))
+export const writeFloat4 = (value: number): Uint8Array => {
+	const rounded = Math.fround(value)
+	if ((Number.isFinite(value) && !Number.isFinite(rounded)) || (value !== 0 && rounded === 0)) {
+		throw unreadable(`float4 out of binary32 range: ${value}`)
+	}
+	return fixed(4, (v) => v.setFloat32(0, rounded))
+}
 
 /** A `date`'s binary form from days since the Unix epoch. */
 export const writeDate = (days: number): Uint8Array =>

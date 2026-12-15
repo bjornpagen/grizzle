@@ -33,7 +33,9 @@ import {
 	installed,
 	projectOf,
 	query,
-	readRole
+	readRole,
+	rowArraySql,
+	rowParamSpec
 } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -215,11 +217,18 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 				)
 			})
 
-		const added = "ARRAY[1, 2]::int8[], ARRAY[10, 20]::int8[]"
-		const bumped = "ARRAY[1]::int8[], ARRAY[30]::int8[]"
+		const addSpec = yield* rowParamSpec(admin, add)
+		const bumpSpec = yield* rowParamSpec(admin, bump)
+		const dropSpec = yield* rowParamSpec(admin, drop)
+		const added = rowArraySql(addSpec, [
+			{ k: "1", x: "10" },
+			{ k: "2", x: "20" }
+		])
+		const bumped = rowArraySql(bumpSpec, [{ k: "1", x: "30" }])
+		const dropped = rowArraySql(dropSpec, [{ k: "2" }])
 		yield* called(add, [added, added])
 		yield* called(bump, [bumped, bumped])
-		yield* called(drop, ["ARRAY[2]::int8[]"])
+		yield* called(drop, [dropped])
 		assert.deepEqual(
 			yield* query(admin, `SELECT k, x FROM "${root}"."Items" ORDER BY k`),
 			["1|30"],

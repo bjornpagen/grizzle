@@ -390,7 +390,7 @@ observes f = case fnCongruence f of
 -- A body with one relation parameter, one array of its row type: its guard comes before any statement.
 guardedBody : String
 guardedBody =
-  printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "align"))) 0)
+  printFnBody AdviceOn (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "align"))) 0)
     (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0))] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
       (ReturnsOut [])))
 
@@ -405,7 +405,7 @@ guardChecks =
 -- A body checking a scalar pattern (case-insensitive) and a relation parameter's pattern column (dot-all) before its lock.
 patternedBody : String
 patternedBody =
-  printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "filter"))) 0)
+  printFnBody AdviceOn (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "filter"))) 0)
     (MkFnBody [] [] [] [ MkPatternGuard (spell (ParamName 0)) OneSource (MkMatchMode True False) (pgText "pattern like")
                        , MkPatternGuard (spell (ParamName 1)) (EachSource (spell (attrColumn (Authored (user "title"))))) (MkMatchMode False True) (pgText "pattern clauses.title") ]
       [] (MkLockStatement [] 3 noAdvice ()) [] [] (ReturnsOut [])))
@@ -424,7 +424,7 @@ patternChecks =
 -- A body whose lock statement takes one key per element of its one int8 array parameter (`unnest(p__0)`), exclusive.
 lockedBody : String
 lockedBody =
-  printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "load"))) 0)
+  printFnBody AdviceOn (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "load"))) 0)
     (MkFnBody [] [] [] [] [] (MkLockStatement [MkLockKey 0 LockExclusive keys] 3 noAdvice ()) [] [] (ReturnsOut [])))
   where
     keys : SelectStmt 0
@@ -433,13 +433,21 @@ lockedBody =
         [FromUnnest (EVar (spell (ParamName 0)) ::: []) (spell (Alias 0)) (FnCols [spell (Fixed LocalV)])] NoWhere [] NoHaving))
       [] NoLimit NoOffset
 
+-- The same body printed under AdviceOff emits zero pg_plan_advice.advice SET LOCAL statements.
+lockedBodyAdviceOff : String
+lockedBodyAdviceOff =
+  printFnBody AdviceOff (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "load"))) 0)
+    (MkFnBody [] [] [] [] [] (MkLockStatement [] 3 noAdvice ()) [] [] (ReturnsOut [])))
+
 lockChecks : List (String, Bool)
 lockChecks =
   [ ("a lock statement counts its distinct ids before its first lock",
       isInfixOf "count(*) OVER () AS __ns" lockedBody)
   , ("a lock statement past its transaction's share of the lock table is refused GZ005 before any lock",
       isInfixOf "IF __lock.__ns + 3 > current_setting('max_locks_per_transaction')::int4 THEN" lockedBody
-        && isInfixOf "ERRCODE = 'GZ005'" lockedBody) ]
+        && isInfixOf "ERRCODE = 'GZ005'" lockedBody)
+  , ("AdviceOff emits no pg_plan_advice.advice in PL/pgSQL bodies",
+      not (isInfixOf "pg_plan_advice.advice" lockedBodyAdviceOff)) ]
 
 congruenceChecks : List (String, Bool)
 congruenceChecks =

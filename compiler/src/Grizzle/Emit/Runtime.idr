@@ -173,9 +173,10 @@ data RMember : Nat -> Type where
   DenKindTyped    : RMember 1
   ||| `R.den.bind(program, input)`: one end program's call with its input, bound where the module states its types.
   DenBind         : RMember 2
-  ||| `R.den.bindLoad(program, params, document, ended)`: one end program that is a load, bound with its scalars and its
-  ||| one document, its end read after it by the flow's Ended query.
-  DenBindLoad     : RMember 4
+  ||| `R.den.bindLoad(program, params, document, ended, onExpected)`: one end program that is a load, bound with its
+  ||| scalars and its one document, its end read after it by the flow's Ended query, and expected conflicts mapped by
+  ||| `onExpected`.
+  DenBindLoad     : RMember 5
 
 ||| A function of `R` passed as a value, never called by the module (its arity is the runtime's call of it).
 public export
@@ -335,8 +336,8 @@ data Method : Kit -> Nat -> Type where
   MParents    : Method EncodeKit 2
   ||| `c.limit(size)`: a page's size plus one.
   MLimit      : Method EncodeKit 1
-  ||| `c.after(from, k)`: part k of a page's cursor.
-  MAfter      : Method EncodeKit 2
+  ||| `c.after(from, k, total, validate)`: part k (of total) of a page's cursor, validated against its key column's codec.
+  MAfter      : Method EncodeKit 4
   ||| `c.position(from, first)`: a positioned page's start.
   MPosition   : Method EncodeKit 2
   ||| `c.at(payload, path)`.

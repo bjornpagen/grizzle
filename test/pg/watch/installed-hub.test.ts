@@ -1,6 +1,6 @@
 /**
  * The watch hub an installation's engine installs, on stock PostgreSQL 19: the e2e fixture
- * (compiler/core/test/desc-corpus/e2e-v1-0.desc) with a watch of itemsByTag (Tag routed by its tag, Item whole),
+ * (compiler/test/core/desc-corpus/e2e-v1-0.desc) with a watch of itemsByTag (Tag routed by its tag, Item whole),
  * drafted, generated and migrated by the built engine, its writes the generated tagItems called as its principal's read
  * role, and the hub's generated login `Web__hub` calling the installed watch_poll and watch_gc (Ddl.Objects.hubObjects):
  *
@@ -33,6 +33,8 @@ import {
 	projectOf,
 	query,
 	readRole,
+	rowArraySql,
+	rowParamSpec,
 	stateOf,
 	writeFunction
 } from "#test/pg/cli/cli.fixtures.ts"
@@ -134,7 +136,7 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const corpus = yield* fs.readFileString(
-			`${checkoutRoot}/compiler/core/test/desc-corpus/e2e-v1-0.desc`
+			`${checkoutRoot}/compiler/test/core/desc-corpus/e2e-v1-0.desc`
 		)
 		const { dir, descs } = yield* projectOf(checkoutRoot, [["Web", watchedInput(corpus)]])
 		yield* installed(checkoutRoot, dir, descs, member, database)
@@ -144,6 +146,7 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 			`INSERT INTO "Web"."Item" (id, title) VALUES ('i1', 'one'), ('i2', 'two'), ('i3', 'three'), ('i4', 'four')`
 		)
 		const write = yield* writeFunction(admin, "Web")
+		const spec = yield* rowParamSpec(admin, write)
 		const role = yield* readRole(admin, "Web")
 		/** A transaction of the read role tagging `item` with `tag`, left open: its id. */
 		const tagging = (c: Pg.Client, item: string, tag: string) =>
@@ -151,7 +154,7 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 				yield* begin(c, role)
 				yield* query(
 					c,
-					`SELECT ${write}(ARRAY['${item}']::"Web"."ItemId"[], ARRAY['${tag}']::text[])`
+					`SELECT ${write}(${rowArraySql(spec, [{ item: `'${item}'`, tag: `'${tag}'` }])})`
 				)
 				const [x] = yield* query(c, "SELECT pg_catalog.pg_current_xact_id()::text")
 				return x ?? "none"

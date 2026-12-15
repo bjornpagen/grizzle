@@ -1,6 +1,6 @@
 /**
  * A unique index's violation is a write's refusal, named, on PostgreSQL 19, over lower-qti's hierarchy golden
- * (compiler/lower/test/golden/hierarchy: Outline, Blueprint's outline tree, whose slots' partial unique index
+ * (compiler/test/lower/golden/hierarchy: Outline, Blueprint's outline tree, whose slots' partial unique index
  * Outline__Outline_tree__key holds no two siblings at one position). The insert skips every conflict and checks each
  * unique index beside the key after it, so a second child at a stored child's position is Refused for
  * "constraint Standards.Outline_tree", its violating row the second child's key, never an unclassified fault;
@@ -33,7 +33,7 @@ import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
 const templateBudgetMillis = 30_000
 
 const ddlFile = new URL(
-	"../../../compiler/lower/test/golden/hierarchy/standards.ddl.sql",
+	"../../../compiler/test/lower/golden/hierarchy/standards.ddl.sql",
 	import.meta.url
 ).pathname
 
@@ -62,7 +62,7 @@ const installed = Template.database({
 	declaredIn: import.meta,
 	name: "hierarchy-unique-refusal",
 	content:
-		"compiler/lower/test/golden/hierarchy/standards.ddl.sql, its loader login's contract accepted",
+		"compiler/test/lower/golden/hierarchy/standards.ddl.sql, its loader login's contract accepted",
 	from: Template.cluster,
 	budget: templateBudgetMillis,
 	build: (target: TemplateDatabase) =>
@@ -161,7 +161,7 @@ export const aSiblingAtAStoredSiblingsPositionIsRefusedByItsUniqueIndex = proper
 		kept: [],
 		kills: [
 			{
-				file: "compiler/lower/test/golden/hierarchy/standards.schema.g.ts",
+				file: "compiler/test/lower/golden/hierarchy/standards.schema.g.ts",
 				original: 'sqlstate: "23505", constraint: "Outline__Outline_tree__key"',
 				replacement: 'sqlstate: "23505", constraint: "Outline__Outline_tree__slots"',
 				why: "A unique index the refusal table misnames: its violation reaches the caller as an unclassified fault."

@@ -109,7 +109,9 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 				assert.deepEqual(
 					pipeline,
 					[
-						drawing.call === "read" ? "BEGIN READ ONLY" : "BEGIN",
+						drawing.call === "read"
+							? "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY"
+							: "BEGIN ISOLATION LEVEL READ COMMITTED",
 						login.callGate.utility,
 						"s_prologue",
 						statement,
@@ -158,9 +160,9 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 			{
 				file: "packages/run/src/run.ts",
 				original:
-					'\t\treturn Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))',
+					'\t\treturn Effect.fail(new CommitUnknown({ retry: "never", phase: endedPhase(failure) }))',
 				replacement:
-					'\t\treturn Effect.fail(\n\t\t\tfailure.tag === "Lost"\n\t\t\t\t? unavailable("connection", failure.message)\n\t\t\t\t: new CommitUnknown({ retry: "never", phase: "connection" })\n\t\t)',
+					'\t\treturn Effect.fail(\n\t\t\tfailure.tag === "Lost"\n\t\t\t\t? unavailable("connection", failure.message)\n\t\t\t\t: new CommitUnknown({ retry: "never", phase: endedPhase(failure) })\n\t\t)',
 				why: "A write whose connection was lost after its pipeline left reads as retry-safe, and a retry commits it twice."
 			},
 			{

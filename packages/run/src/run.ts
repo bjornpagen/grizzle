@@ -1885,28 +1885,32 @@ const documentRefusal = <S, D, A, Ks extends RefusalKeys>(
 		)
 	)
 
-/** A settled document's witness as the server failure its own call would have raised. */
-const witnessFailure = (
-	session: Session,
-	witness: { readonly sqlstate: string; readonly constraint: string; readonly detail: string }
-): Failure => {
-	const domain = Arr.findFirst(session.login.domains, (d) => d.constraint === witness.constraint)
-	return {
-		tag: "Server",
-		code: sqlStateOf(witness.sqlstate),
-		target: Option.match(domain, {
-			onNone: () => ({ tag: "Constraint", constraint: witness.constraint }),
-			onSome: (d) => ({
-				tag: "Domain",
-				schema: d.schema,
-				domain: d.domain,
-				constraint: d.constraint
-			})
-		}),
-		detail: witness.detail,
-		message: `${witness.sqlstate} ${witness.constraint}`
-	}
-}
+/**
+ * A settled document's witness as the server failure its own call would have raised. A domain witness carries its
+ * exact `(schema, domain, constraint)` triple so `unclaimed` matches all three against `session.login.domains`, never
+ * conflating same-named constraints across domains or between a table and a domain.
+ */
+const witnessFailure = (witness: {
+	readonly sqlstate: string
+	readonly schema: string
+	readonly domain: string
+	readonly constraint: string
+	readonly detail: string
+}): Failure => ({
+	tag: "Server",
+	code: sqlStateOf(witness.sqlstate),
+	target:
+		witness.schema !== "" && witness.domain !== ""
+			? {
+					tag: "Domain",
+					schema: witness.schema,
+					domain: witness.domain,
+					constraint: witness.constraint
+				}
+			: { tag: "Constraint", constraint: witness.constraint },
+	detail: witness.detail,
+	message: `${witness.sqlstate} ${witness.constraint}`
+})
 
 /**
  * Runs a load as `who` on a client out of pipeline mode: `BEGIN`, the prologue, each staging table's COPY of every
@@ -2015,7 +2019,7 @@ export const load = <
 				if (outcome.tag === "Applied") {
 					return Effect.succeed(outcome)
 				}
-				const failure = witnessFailure(session, outcome)
+				const failure = witnessFailure(outcome)
 				return Option.match(expectedOf(program.expected, failure), {
 					onSome: (answer) => Effect.succeed({ tag: "Expected", pass: outcome.pass, answer }),
 					onNone: () =>

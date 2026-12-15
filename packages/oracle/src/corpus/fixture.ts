@@ -28,15 +28,16 @@ export default g.defineConfig({
 /**
  * The installations: every login the program exports, and each installation they stand in, by its outermost schema (a login's
  * base no other login's base stands above), once each, as the README's own generate test derives them, so no list a
- * person keeps decides what is compiled.
+ * person keeps decides what is compiled. Emitted exclusively into a frozen v1 reference checkout (prepare.ts v1Inputs),
+ * importing v1's engine modules directly by checkout-relative path instead of the retired `#compiler/*` subpath map.
  */
 export const fixtureInstallationsText = (
 	entry: string,
 	program: string
 ): string => `import * as exported from "#${fixtureDirectory(entry)}/${program}"
-import { levelOrder } from "#compiler/ir/desc.ts"
-import { schemaDescOf } from "#compiler/schema/schema.ts"
-import { loginDescOf } from "#compiler/schema/world.ts"
+import { levelOrder } from "../../../packages/engine/src/ir/desc.ts"
+import { schemaDescOf } from "../../../packages/engine/src/schema/schema.ts"
+import { loginDescOf } from "../../../packages/engine/src/schema/world.ts"
 
 const values = Object.values(exported)
 export const logins = values.filter((value) => loginDescOf(value) !== undefined)

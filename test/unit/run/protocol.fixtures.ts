@@ -767,9 +767,10 @@ export const modelOf = (
 				return write ? commitUnknown : { tag: "Error", error: "Unavailable", detail: "connection" }
 			}
 			if (f.fatal) {
+				const detail = f.code === "25P04" ? "deadline" : "connection"
 				return write && Option.exists(at, (i) => i === 3)
-					? commitUnknown
-					: { tag: "Error", error: "Unavailable", detail: "connection" }
+					? { tag: "Error", error: "CommitUnknown", detail }
+					: { tag: "Error", error: "Unavailable", detail }
 			}
 			if (write && f.code === "23505" && f.constraint === "alignment_pkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.key Confirmed i_1" }

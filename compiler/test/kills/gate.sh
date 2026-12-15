@@ -242,7 +242,7 @@ mutate_pin-uncollapsed() {
 # Drop the founded-key proof of no leavers: an insert under a derived parent's antijoin asks the leavers' probe even at
 # keys the call founds (Analysis.Catalogue's definedProbes, leaversNone), so lane PU's leavers case is refused GZ0090.
 mutate_leavers-none-dropped() {
-	edit "$1/compiler/src/Grizzle/Analysis/Catalogue.idr" 's/Inserts => not (kept q parent);/Inserts => True;/' 'Inserts => True;'
+	edit "$1/compiler/src/Grizzle/Analysis/Catalogue.idr" 's/andB (inserts (effectsAt effects q)) (not (kept q parent))/andB (inserts (effectsAt effects q)) True/' 'andB (inserts (effectsAt effects q)) True'
 }
 
 # Drop a keyed aggregation's pin on sight: splitPins drops a conjunct the test's own key binding does not imply (no proof
@@ -261,7 +261,7 @@ mutate_groups-whole() {
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
 # orders unread (Plan.Node's methodViable, which both the enumeration and validatePlan read).
 mutate_merge-unordered() {
-	edit "$1/compiler/src/Grizzle/Plan/Node.idr" 's/HasEquiKeys ks => inKeyOrderOf rg o i (relsOf o) e ks/HasEquiKeys ks => True/' 'HasEquiKeys ks => True'
+	edit "$1/compiler/src/Grizzle/Plan/Node.idr" 's/HasEquiKeys ks => inKeyOrderOf rg o i (relsOf o) e (map (\\kp => (kp.keyLeft, kp.keyRight)) ks)/HasEquiKeys ks => True/' 'HasEquiKeys ks => True'
 }
 
 # Erase an output column: every printed SELECT block drops its first select-list item (Sql.Print's core).

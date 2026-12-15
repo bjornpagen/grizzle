@@ -30,6 +30,8 @@ import {
 	projectOf,
 	query,
 	readRole,
+	rowArraySql,
+	rowParamSpec,
 	writeFunction
 } from "#test/pg/cli/cli.fixtures.ts"
 
@@ -105,17 +107,27 @@ const run = (
 		const admin = yield* client(member, database)
 		yield* query(admin, `INSERT INTO "Web"."Item" (id, title) VALUES ('i1', 'one'), ('i2', 'two')`)
 		const write = yield* writeFunction(admin, "Web")
+		const spec = yield* rowParamSpec(admin, write)
 		const role = yield* readRole(admin, "Web")
-		const call = (items: string, tags: string) =>
-			`SELECT ${write}(ARRAY[${items}]::"Web"."ItemId"[], ARRAY[${tags}]::text[])`
+		const call = (pairs: ReadonlyArray<readonly [string, string]>) =>
+			`SELECT ${write}(${rowArraySql(
+				spec,
+				Arr.map(pairs, ([item, tag]) => ({ item: `'${item}'`, tag: `'${tag}'` }))
+			)})`
 		const changes = `SELECT __xact::text, tag FROM ${internals}."ch__Web__Tag" ORDER BY __xact, tag`
 
 		const first = yield* client(member, database)
 		yield* begin(first, role)
 		const [x1] = yield* query(first, "SELECT pg_catalog.pg_current_xact_id()::text")
-		yield* query(first, call("'i1', 'i2'", "'a', 'a'"))
-		yield* query(first, call("'i1'", "'b'"))
-		yield* query(first, call("'i2'", "'b'"))
+		yield* query(
+			first,
+			call([
+				["i1", "a"],
+				["i2", "a"]
+			])
+		)
+		yield* query(first, call([["i1", "b"]]))
+		yield* query(first, call([["i2", "b"]]))
 		yield* query(first, "COMMIT")
 		assert.deepEqual(
 			yield* query(admin, changes),
@@ -126,11 +138,11 @@ const run = (
 		const second = yield* client(member, database)
 		yield* begin(second, role)
 		const [x2] = yield* query(second, "SELECT pg_catalog.pg_current_xact_id()::text")
-		yield* query(second, call("'i1'", "'c'"))
+		yield* query(second, call([["i1", "c"]]))
 		yield* query(second, "COMMIT")
 		const third = yield* client(member, database)
 		yield* begin(third, role)
-		yield* query(third, call("'i2'", "'d'"))
+		yield* query(third, call([["i2", "d"]]))
 		yield* query(third, "ROLLBACK")
 		assert.deepEqual(
 			yield* query(admin, changes),

@@ -532,7 +532,12 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			value < 0n || value >= 2n ** 63n
 				? refuse(path, "a natural, at least 0")
 				: spend(value, 8, path),
-		float4: (value, path) => spend(value, 4, path),
+		float4: (value, path) => {
+			const rounded = Math.fround(value)
+			return (Number.isFinite(value) && !Number.isFinite(rounded)) || (value !== 0 && rounded === 0)
+				? refuse(path, "a float4 in IEEE-754 binary32 range")
+				: spend(rounded, 4, path)
+		},
 		float8: (value, path) => spend(value, 8, path),
 		numeric: (value, precision, scale, path) => {
 			const decimal = finiteDecimal(value, path)
@@ -664,8 +669,17 @@ export interface Check {
 	) => ReadonlyArray<string>
 	/** A page's row limit: its size and one more, so the runtime knows whether more follow. */
 	readonly limit: (size: number) => string
-	/** Part `k` of an After or Before page's cursor; a page start without a cursor is refused at `from`. */
-	readonly after: (from: BidirectionalFrom, k: number) => string
+	/**
+	 * Part `k` of an After or Before page's cursor (of `total` parts), validated by `validate` against its key column's
+	 * wire codec before any I/O; malformed cursors, wrong part counts, and unparseable parts refuse with InputRefused
+	 * at `["from", "cursor"]`.
+	 */
+	readonly after: (
+		from: BidirectionalFrom,
+		k: number,
+		total: number,
+		validate: (cell: string, c: Check, path: ReadonlyArray<string>) => string
+	) => string
 	/** A positioned page's first position to read: `first` for First, the cursor's position for After. */
 	readonly position: (from: BidirectionalFrom, first: bigint) => string
 }
@@ -813,13 +827,32 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		parents: (rows, columns) =>
 			Arr.map(columns, (j) => wire.arrayLiteral(Arr.map(rows, (row) => at(row, j)))),
 		limit: (size) => String(size + 1),
-		after: (from, k) =>
-			from.tag === "After" || from.tag === "Before"
-				? Option.getOrElse(Arr.get(cursorParts(from.cursor), k), () =>
-						refuse(["from"], `a cursor of part ${k}`)
-					)
-				: refuse(["from"], "a page start with a cursor"),
-		position: (from, first) => (from.tag === "First" ? first.toString() : c.after(from, 0))
+		after: (from, k, total, validate) => {
+			if (from.tag !== "After" && from.tag !== "Before") {
+				return refuse(["from"], "a page start with a cursor")
+			}
+			const path = ["from", "cursor"] as const
+			if (k === 0) {
+				v.charge(utf8Length(from.cursor), path)
+			}
+			const parts = decodeCursor(from.cursor, path)
+			if (parts.length !== total) {
+				return refuse(path, `a cursor of ${total} parts`)
+			}
+			const cell = Option.getOrElse(Arr.get(parts, k), () => refuse(path, `a cursor of part ${k}`))
+			try {
+				return validate(cell, c, path)
+			} catch (thrown) {
+				if (thrown instanceof wire.WireUnreadable) {
+					return refuse(path, `a cursor part matching column ${k}`)
+				}
+				throw thrown
+			}
+		},
+		position: (from, first) =>
+			from.tag === "First"
+				? first.toString()
+				: c.after(from, 0, 1, (cell, k, path) => k.natural(wire.natural(cell), path))
 	}
 	return c
 }
@@ -1004,6 +1037,8 @@ export type Settled =
 			readonly tag: "Refused"
 			readonly pass: number
 			readonly sqlstate: string
+			readonly schema: string
+			readonly domain: string
 			readonly constraint: string
 			readonly detail: string
 	  }
@@ -1011,17 +1046,18 @@ export type Settled =
 const applied: Settled = { tag: "Applied" }
 
 /**
- * Each of `count` documents' outcome, by the apply call's rows: one row per refused document, five cells by position
- * (its document's ordinal from 1, the pass that refused it, the SQLSTATE, the constraint and the DETAIL of the per-call
- * write's error for its first broken law), in document order; a document no row names was Applied. A row naming no
- * staged document, or a document twice, is a defect of the module.
+ * Each of `count` documents' outcome, by the apply call's rows: one row per refused document, seven cells by position
+ * (its document's ordinal from 1, the pass that refused it, the SQLSTATE, the domain schema, the domain name, the
+ * constraint and the DETAIL of the per-call write's error for its first broken law — schema and domain both empty for a
+ * table constraint, both non-empty for a domain CHECK), in document order; a document no row names was Applied. A row
+ * naming no staged document, or a document twice, is a defect of the module.
  */
 export const settled = (count: number, rows: ReadonlyArray<Cells>): ReadonlyArray<Settled> => {
 	const out: Array<Settled> = Array.from({ length: count }, () => applied)
 	let last = 0
 	for (const row of rows) {
-		if (row.length !== 5) {
-			throw wire.unreadable(`a load's refused row of ${row.length} cells, not 5`)
+		if (row.length !== 7) {
+			throw wire.unreadable(`a load's refused row of ${row.length} cells, not 7`)
 		}
 		const document = wire.int4(at(row, 0))
 		if (document <= last || document > count) {
@@ -1030,15 +1066,36 @@ export const settled = (count: number, rows: ReadonlyArray<Cells>): ReadonlyArra
 			)
 		}
 		last = document
+		const schema = at(row, 3)
+		const domain = at(row, 4)
+		if ((schema === "") !== (domain === "")) {
+			throw wire.unreadable(
+				"a load's refused row names a domain schema without a domain or vice versa"
+			)
+		}
 		out[document - 1] = {
 			tag: "Refused",
 			pass: wire.int4(at(row, 1)),
 			sqlstate: at(row, 2),
-			constraint: at(row, 3),
-			detail: at(row, 4)
+			schema,
+			domain,
+			constraint: at(row, 5),
+			detail: at(row, 6)
 		}
 	}
 	return out
+}
+
+/** Decodes a page cursor at the input boundary, turning malformed base64url, UTF-8 or array syntax into InputRefused. */
+const decodeCursor = (text: string, path: ReadonlyArray<string>): ReadonlyArray<string> => {
+	try {
+		return cursorParts(text)
+	} catch (thrown) {
+		if (thrown instanceof SyntaxError || thrown instanceof wire.WireUnreadable) {
+			return refuse(path, "a valid page cursor")
+		}
+		throw thrown
+	}
 }
 
 /** A positioned page's cursor after the row at `position`: the next position to read. */
