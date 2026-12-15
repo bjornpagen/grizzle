@@ -66,6 +66,10 @@ typedSeq positionType priorType expr text =
 numericSeq : String -> String -> String -> String
 numericSeq = typedSeq (fixed "4" "2")
 
+-- QTI ledger's PartClock.prior: cast(fn(cast(position - 1, int8), 0), natural), position a natural, fn greatest or least.
+clampedPrior : String -> String
+clampedPrior fn = "{\"arg\":{\"args\":[{\"arg\":{\"args\":[" ++ position ++ ",{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}}],\"fn\":\"sub\",\"kind\":\"compute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}},{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}],\"fn\":\"" ++ fn ++ "\",\"kind\":\"compute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"natural\"}}"
+
 -- A range over `endpoint`, and `fn` (lower or upper) of position.
 rangeOver : String -> String
 rangeOver endpoint = "{\"endpoint\":" ++ endpoint ++ ",\"kind\":\"range\"}"
@@ -137,7 +141,11 @@ main = do
         , ("lower of a range of dates is a date, admitted",
             (answer pg) (typedSeq (rangeOver "{\"kind\":\"date\"}") "{\"kind\":\"date\"}" (boundOf "lower") (trim sub)), "admitted")
         , ("negative control: upper of an int8 range is no date, refused GZ0205",
-            (answer pg) (typedSeq (rangeOver "{\"kind\":\"int8\"}") "{\"kind\":\"date\"}" (boundOf "upper") (trim sub)), "GZ0205") ]
+            (answer pg) (typedSeq (rangeOver "{\"kind\":\"int8\"}") "{\"kind\":\"date\"}" (boundOf "upper") (trim sub)), "GZ0205")
+        , ("greatest(position - 1, 0) is at least 0, so its cast to a natural is total: QTI ledger's PartClock.prior, admitted",
+            (answer pg) (typedSeq "{\"kind\":\"natural\"}" "{\"kind\":\"natural\"}" (clampedPrior "greatest") (trim sub)), "admitted")
+        , ("negative control: least(position - 1, 0) may be -1 (position 0), so its cast to a natural is refused GZ0520",
+            (answer pg) (typedSeq "{\"kind\":\"natural\"}" "{\"kind\":\"natural\"}" (clampedPrior "least") (trim sub)), "GZ0520") ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))
