@@ -169,6 +169,7 @@ export {
 	attested,
 	bulk,
 	checkedRefinement,
+	changesOf,
 	arms,
 	claims,
 	constant,
@@ -717,6 +718,14 @@ export const transactionTime = <T extends ClockType>(
 export const transactionTimestamp: Expr<Prim<"timestamp">, TransactionClock> = leaf(timestamp.ty, {
 	kind: "transactionTime"
 })
+
+/**
+ * The reading statement's snapshot's xmin as a term (`pg_snapshot_xmin(pg_current_snapshot())::text::int8`): every
+ * transaction its snapshot does not see has an xid at or above it. A change set's refresh keeps it as its next
+ * watermark, reading the keys whose `at` is at or above it (`g.changesOf`). It reads the variable every program binds
+ * (value.ts TransactionClock), so no tuple constraint, computed attribute, refinement or policy reads it.
+ */
+export const snapshotXmin: Expr<Prim<"int8">, TransactionClock> = leaf(int8.ty, { kind: "snapshotXmin" })
 
 /**
  * A position: one past its group's greatest, stamped by the insert that adds the tuple. The dense sequence, sequence

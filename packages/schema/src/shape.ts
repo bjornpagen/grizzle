@@ -347,7 +347,8 @@ const clockShape: Shape = sum({
 
 const writeModeShape: Shape = sum({
 	insertOnly: { clock: clockShape },
-	mutable: { lockGroup: str }
+	mutable: { lockGroup: str },
+	changesOf: { relation: str }
 })
 
 const derivedKeyShape: Shape = sum({
@@ -522,7 +523,8 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 		sumTag: { arg: ref("expr") },
 		sumAttribute: { arg: ref("expr"), attribute: str, tag: str },
 		sumMake: { attributes: set(ref("argument")), sum: str, tag: str },
-		cases: { arms: set1(ref("caseArm")), subject: ref("expr") }
+		cases: { arms: set1(ref("caseArm")), subject: ref("expr") },
+		snapshotXmin: {}
 	}),
 	binding: rec({ attribute: str, value: ref("expr") }),
 	argument: rec({ name: str, value: ref("expr") }),

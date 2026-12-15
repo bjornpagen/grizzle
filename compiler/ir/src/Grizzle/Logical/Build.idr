@@ -159,6 +159,7 @@ isBase s r = case definition s r of
   BaseMutable _ _ => True
   DerivedBody _ => False
   ImportedFrom _ => False
+  BaseChangesOf _ => True
 
 ||| A scope rule's policies: every base relation holding an attribute of its refinement, each such attribute bound to the
 ||| claim (through the mapping); the mapping relation itself is reached by its source, bound to the claim.
@@ -265,6 +266,7 @@ buildRelation s nt qs r = case definition s r of
   ImportedFrom _ => Done []
   BaseInsertOnly _ => extensional InsertOnly
   BaseMutable _ _ => extensional Mutable
+  BaseChangesOf _ => extensional Mutable
   where
     extensional : WriteMode -> Outcome (List (RelationIR s))
     extensional mode =

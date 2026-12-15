@@ -228,6 +228,9 @@ mutual
   exprSql r (EClaim c) = stmtClaim (statement r) c
   exprSql r (ELit t v) = sqlLit (catSpell (catalogue r)) (sqlNames (catalogue r)) t v
   exprSql r ETransactionTime = stmtTransactionTime (statement r)
+  -- the reading statement's snapshot's xmin, as int8: `pg_snapshot_xmin(pg_current_snapshot())::text::int8`
+  exprSql r ESnapshotXmin =
+    Done (ECast (ECast (EFnCall (Catalog FnPgSnapshotXmin) [EFnCall (Catalog FnPgCurrentSnapshot) []]) (TyBuiltin TText)) (TyBuiltin TInt8))
   exprSql r (EStamp k _ as) =
     mapOutcome (\(t, xs) => EFnCall (Installed (Internals (root (sqlNames (catalogue r))) (ClockStamp k))) (t :: xs))
       (both (stmtTransactionTime (statement r)) (argsSql r as))

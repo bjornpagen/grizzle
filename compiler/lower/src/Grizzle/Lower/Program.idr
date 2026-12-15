@@ -1852,6 +1852,11 @@ mutual
     let root = schemaRoot (envOf cs) in
     mapOutcome (MkImportViews (userNameText root) . mapFromList) (traverseO one (filter (\k => contractConsumer k == root) b.contracts))
     where
+      -- the import's own key, its columns' names in its order
+      importKey : ImportContract -> Lookup (List UserName)
+      importKey k = case relationNamed cs (contractRelation k) of
+        Found r => Found (map (columnName cs) (neToList (primaryKey cs r)))
+        Missing => Missing
       -- the import's columns, by name, as positions in its heading
       importColumns : ImportContract -> Lookup (List (String, Bits32))
       importColumns k = case relationNamed cs (contractRelation k) of
@@ -1880,7 +1885,6 @@ mutual
       -- how the publisher holds the publication's rows
       planOf : ImportContract -> Outcome ImportPlan
       planOf k =
-        let bound = map (\a => attrNameText a.columnName) (neToList (contractBinding k)) in
         case findFirst (\m => fst m == contractPublisher k) b.members of
           Missing => ice (Missed (LookupMember MInstallation WholeInstallation))
           Found (_, pi) =>
@@ -1888,20 +1892,20 @@ mutual
             case findFirst (\p => declName (envOf ps) p == contractPublication k) (declarations (envOf ps) KPublication) of
               Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractPublication k))))
               Found p =>
-                let rel = publicationRelation ps p
-                    named = \key => map (\c => userNameText (columnName ps c)) (neToList key) in
+                let rel = publicationRelation ps p in
                 case definition ps rel of
                   DerivedBody _ =>
                     derivedPlan k pi (map (\c => userNameText (columnName ps c)) (neToList (primaryKey ps rel)))
-                  _ => case findFirst (\key => andB (all (\n => elem n bound) (named key)) (length (named key) == length bound)) (neToList (publicationKeys ps p)) of
-                    Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
-                    Found key => case findFirst (\ix => ix.indexRel == rel && map columnPos (neToList ix.indexCols) == map columnPos (neToList key)) (keyIndexesOf ps) of
-                      Found ix => case (importColumns k, named key) of
-                        (Found cols, names) => case traverse (\n => lookup n cols) names of
+                  -- a table's rows are sought by the publisher's index of the import's own key, its columns in that
+                  -- index's order (a publication key's, or a change set's (at, key…))
+                  _ => case (importKey k, importColumns k) of
+                    (Found key, Found cols) =>
+                      case findFirst (\ix => ix.indexRel == rel && map (columnName ps) (neToList ix.indexCols) == key) (keyIndexesOf ps) of
+                        Found ix => case traverse (\n => lookup (userNameText n) cols) key of
                           Just ps' => mapOutcome (\q => SeeksKey q ps') (indexName ps ix)
                           Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
-                        (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
-                      Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
+                        Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
+                    _ => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
       one : ImportContract -> Outcome (QualName, ImportBarriers)
       one k = case barrierViews k of
         Left ice => Internal ice

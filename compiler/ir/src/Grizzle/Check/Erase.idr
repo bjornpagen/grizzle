@@ -38,6 +38,7 @@ under : Name -> WriteModeDesc -> Bool
 under g (WriteMutable h) = h.text == g.text
 under g (WriteInsertOnly (ClockUnderGroup h)) = h.text == g.text
 under _ (WriteInsertOnly ClockOwnRows) = False
+under _ (WriteChangesOf _) = False
 
 -- The delete of every row of a member under the group's key: its input one row, the program's parameters as the
 -- group's key columns, which lead the member's key (Check.Program reads it as a delete under that lead).

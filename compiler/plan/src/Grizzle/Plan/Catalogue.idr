@@ -2803,12 +2803,58 @@ callDemands : List (CallReady {r} cs) -> List (SeekDemand cs) -> List (SeekDeman
 callDemands [] ws = ws
 callDemands (c :: cs') ws = c.demands ++ callDemands cs' ws
 
+||| The change sets of the installation (WriteChangesOf), each with the relation whose changes it holds, at its node.
+changeSetsOf : (ls : LogicalSet) -> List (QualName, QualName, JsonPath)
+changeSetsOf ls =
+  concatMap (\d => case definition (schemaOf ls) d of
+                     BaseChangesOf o => [(declName (envOf (schemaOf ls)) d, declName (envOf (schemaOf ls)) o, declAt (envOf (schemaOf ls)) d)]
+                     _ => [])
+            (declarations (envOf (schemaOf ls)) KRelation)
+
+-- A relation's key heading and the keys of it a write's changes reach, as terms of that heading: a derived relation's
+-- as its stored maintenance reaches them (reachedKeys), a base relation's its changed rows' keys.
+reachedOf : (ls : LogicalSet) -> QualName -> JsonPath -> List (ChangeReady {r = SetRoster ls} (schemaOf ls))
+         -> Outcome (kh ** List (Rel {r = SetRoster ls} [] [] kh))
+reachedOf ls o at changes = case relationNamed (schemaOf ls) o of
+    Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation o))))
+    Found d => case definition (schemaOf ls) d of
+      DerivedBody _ =>
+        andThen (storedRel ls o at) $ \st =>
+        mapOutcome (\ts => (st.kh ** ts)) (mapOutcome concat (gatherAll (reachedKeys ls st) changes))
+      _ => let hd = heading (envOf (schemaOf ls)) d in
+           case keyHeadOf hd (map columnPos (neToList (primaryKey (schemaOf ls) d))) of
+             Found (kh ** _) => mapOutcome (\ts => (kh ** ts)) (mapOutcome concat (gatherAll (baseReached kh . changedRows) changes))
+             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation o)))
+  where
+    baseReached : (kh : Heading (SetRoster ls)) -> ChangedRows (SetRoster ls) -> Outcome (List (Rel {r = SetRoster ls} [] [] kh))
+    baseReached kh ch =
+      if ch.target /= o then Done []
+      else case projNamed (attributes kh) (\u => case lookupColNamed ch.head u of
+                 ColFound t ix => Found (MkAnyExpr t (ECol (MkRowIx 0 Refl) ix))
+                 ColMissing => Missing) of
+        Found proj => Done [probeOn ch.rows (mkJoin kh (AtomsSnoc AtomsNil (AtomLet ch.head (MkLetIx 0 Refl))) [] proj SetHead)]
+        Missing => refuseAt at (NotImplemented MaintainKeyUnread)
+
+||| A write's stamps of the change sets its changes reach: for each change set of a relation whose keys a change reaches,
+||| one call of the change set's function over every key reached, each once.
+changeSetCalls : Dependencies -> (ls : LogicalSet) -> (WriteIR (SetRoster ls)) -> List (ChangeReady {r = SetRoster ls} (schemaOf ls))
+              -> (QualName, QualName, JsonPath) -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
+changeSetCalls deps ls w changes (c, o, at) =
+  andThen (reachedOf ls o at changes) $ \(kh ** reached) =>
+  let one = \t => mapOutcome (\ds => [MkCallReady c kh t ds]) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at t) in
+  case reached of
+    [] => Done []
+    [t] => one t
+    (a :: b :: rest) => one (mkLet (mkFacetUnion a b rest) (mkJoin kh (AtomsSnoc AtomsNil (AtomLet kh (MkLetIx 0 Refl))) [] (identityProj {ctx = []} kh) SetHead))
+
 ||| A write's maintenance made ready (Analysis.Storage.maintenanceOf, in its order, dependencies first): for each keyed
 ||| stored relation it changes, a call of the relation's maintenance with the keys each of its changes reaches. A counted
 ||| relation's kernel and a denial constraint's delta check are refused at their node.
 callsReady : Dependencies -> (ls : LogicalSet) -> StoragePlan -> (WriteIR (SetRoster ls))
           -> List (ChangeReady {r = SetRoster ls} (schemaOf ls)) -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
-callsReady deps ls sp w changes = mapOutcome flatten (gatherAll action (maintenanceOf sp w.path))
+callsReady deps ls sp w changes =
+  andThen (mapOutcome flatten (gatherAll action (maintenanceOf sp w.path))) $ \stored =>
+  mapOutcome (\cs => stored ++ flatten cs) (gatherAll (changeSetCalls deps ls w changes) (changeSetsOf ls))
   where
     calls : StoredRel ls -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
     -- one call a relation, over every key its changes reach, each once (its locks then taken in one order)
@@ -3599,6 +3645,7 @@ kernelText InsertAdded = "insert-added"
 kernelText AddWeights = "add-weights"
 kernelText DropZeros = "drop-zeros"
 kernelText InsertNew = "insert-new"
+kernelText StampReached = "stamp-reached"
 
 maintenancesDemands : List (MaintenanceReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 maintenancesDemands [] ws = ws
@@ -3619,6 +3666,32 @@ planMaintenances names sp sz (m :: ms) ss =
                ++ concatMap (\(k, st) => kernelText k ++ "\n" ++ printAdvice st.advice ++ "\n" ++ printBody st.sql ++ "\n") sts
         planned = MkPlannedMaintenance m.relation m.keys lock (replace {p = \n => List (KernelStatement, Stmt {r = rosterOf (envOf cs)} ixp n)} (lengthMap {f = RowsField reachedParam} (attributes m.keys)) sts) (Content WriteFn (contentOf WriteFn (bytesFromUtf8 text))) in
     mapOutcome (\(ps, left) => (planned :: ps, left)) (planMaintenances names sp sz ms rest)
+
+-- A change set's function planned, as a stored relation's maintenance is: over the reached keys of its relation (its own
+-- key, the same attributes), their locks first, then its one upsert (changeSetUpsert), which reads no relation, so it
+-- has no advice; its name the digest of what it runs.
+planChangeSet : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> (Spelling (rosterOf (envOf cs))) -> (QualName, QualName, JsonPath)
+             -> Outcome (PlannedMaintenance {r = rosterOf (envOf cs)} ixp)
+planChangeSet sp (c, _, _) = case relationNamed cs c of
+    Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation c))))
+    Found d =>
+      let hd = heading (envOf cs) d
+          keyPos = map columnPos (neToList (primaryKey cs d)) in
+      case (keyHeadOf hd keyPos, findFirst (\a => not (elem a.attributeName (map (.attributeName) (keyAttrs hd keyPos)))) (attributes hd)) of
+        (Found (kh ** _), Found atAttr) =>
+          let at = catAttribute sp.catalogue atAttr.attributeName in
+          let len = lengthMap {f = \a => catAttribute sp.catalogue a.attributeName} (attributes kh) in
+          case (maintenanceLock c (fromList (map (\a => catAttribute sp.catalogue a.attributeName) (attributes kh))), replace {p = DmlProjection} len (changeSetUpsert (catTable sp.catalogue c) (fromList (map (\a => catAttribute sp.catalogue a.attributeName) (attributes kh))) at)) of
+            (Found lockStmt, DmlProjected body a advised) =>
+              let lock = replace {p = SelectStmt} len lockStmt
+                  text = "changes " ++ c.schema.schemaText ++ "." ++ c.name ++ "\n" ++ printSql (StmtSelect lock) ++ "\n" ++ printBody body ++ "\n"
+                  st = MkStmt {plan = ixp} body a advised [] [] in
+              Done (MkPlannedMaintenance c kh lock [(StampReached, st)] (Content WriteFn (contentOf WriteFn (bytesFromUtf8 text))))
+            _ => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation c)))
+        _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation c)))
+  where
+    keyAttrs : Heading (rosterOf (envOf cs)) -> List Nat -> List (Attribute (rosterOf (envOf cs)))
+    keyAttrs hd ps = concatMap (\p => case indexList p (attributes hd) of { Found a => [a]; Missing => [] }) ps
 
 -- A write's call of a stored relation's maintenance planned: its reached keys' query planned with its own seeks, the
 -- function (the relation's planned maintenance) called once over them.
@@ -3876,7 +3949,9 @@ planCatalogue ls ap sp indexName iv laws =
   andThen (planReleases names sp pubs afterReleases) $ \(published, afterPublished) =>
   andThen (planReleases names sp fls afterPublished) $ \(filled, afterFilled) =>
   andThen (planPubKeys names sp keyeds afterFilled) $ \(keyedAdvice, afterKeyed) =>
-  andThen (planMaintenances names sp sz mrs afterKeyed) $ \(maintained, rest) =>
+  andThen (planMaintenances names sp sz mrs afterKeyed) $ \(stored, rest) =>
+  andThen (gatherAll (planChangeSet sp) (changeSetsOf ls)) $ \stamped =>
+  let maintained = stored ++ stamped in
   mapOutcome (\(planned, left) => (MkPlannedCatalogue ixp names reads released published keyedAdvice filled cat rp maintained planned ** snd (splitSeeks {xs = ws} left)))
     (planWrites rp names sp sz (map (\m => (m.relation, m.name)) maintained) wrs rest)
   where

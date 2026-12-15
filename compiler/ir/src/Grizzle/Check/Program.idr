@@ -323,6 +323,7 @@ mutual
   sliceTerm env ctx x@(ExprCond _ _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprCast _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@ExprTransactionTime = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
+  sliceTerm env ctx x@ExprSnapshotXmin = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprSumTag _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprSumAttribute _ _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprSumMake _ _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
@@ -461,6 +462,7 @@ atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation (na
       Missing => Done (derivedAtomOf s r)
     BaseInsertOnly _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
     BaseMutable _ _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
+    BaseChangesOf _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
   Missing => refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
 atomOf env _ _ (SourceRelationParam n) = case lookupMap (nameText n) (envRowsParams env) of
   Found h => Done (MkSomeAtom h (AtomRows (RowsOfParam (nameText n)) h))
@@ -3691,6 +3693,7 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
     gates : Decl (envOf c) KRelation -> Outcome ChangeKind
     gates d = case definition c d of
      ImportedFrom _ => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "target", AtKey "name"]) (ImportNotHeld (declName (envOf c) d) WrittenTo)) [])
+     BaseChangesOf _ => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "target", AtKey "name"]) (ChangeSetWritten (declName (envOf c) d))) [])
      _ => case op of
       ChangeInsert => Done InsertingChange
       ChangeUpdate => if mutable d then Done UpdatingChange else notMutable d

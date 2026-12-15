@@ -57,13 +57,13 @@ encodeDesc : SemanticDesc -> String
 encodeDesc d = printJson (encodeDescJson d)
 
 ||| The domain of the digest: the format and its version (NUL-free, as a domain must be). The version it names is the
-||| format's own: domainVersion proves formatVersion is 42, so a format change that does not move this domain does not
+||| format's own: domainVersion proves formatVersion is 45, so a format change that does not move this domain does not
 ||| compile (format 4 had left it at v3, so the TypeScript writer's digest and this one disagreed).
 export
 descDigestDomain : DigestDomain
-descDigestDomain = digestDomain "grizzle.desc.v42" Refl
+descDigestDomain = digestDomain "grizzle.desc.v45" Refl
 
-0 domainVersion : Grizzle.Desc.Ast.formatVersion = 42
+0 domainVersion : Grizzle.Desc.Ast.formatVersion = 45
 domainVersion = Refl
 
 ||| The installation's identity: SHA-256 of `grizzle.desc.v42`, one 0x00 byte, and the

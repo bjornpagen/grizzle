@@ -3,6 +3,7 @@ module Grizzle.Plan.Dml
 
 import Data.List
 import Data.List1
+import Data.Vect
 import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -592,3 +593,29 @@ projectLawCore items stage key alias keeps probes =
         (p :: ps) => [JoinOrder (OrderRel x ::: orderItems (p :: ps))]
       items' = order ++ [IndexScanItem x key, NoGatherItem x] ++ probesAdvice probes in
   MkPrintedSelect stmt (MkAdvice items') FromItsPlan
+
+-- 0, 1, …, n - 1, as positions of n.
+paramFins : (n : Nat) -> List (Fin n)
+paramFins Z = []
+paramFins (S k) = FZ :: map FS (paramFins k)
+
+||| A change set's one statement over its reached keys (`$1 … $k`, one array a key attribute): each distinct key, in key
+||| order, upserted with the reaching transaction's xid as `at` (`pg_current_xact_id()::text::int8`), so a key a
+||| refresh's snapshot did not see carries an xid at or above that snapshot's xmin. It reads no relation (its rows are
+||| its parameters' unnest; its conflict arbiter is the table's primary key), so its plan has nothing to advise.
+||| `INSERT INTO <c> AS g__1 (k…, at) SELECT DISTINCT r.k…, xid FROM unnest($1, …) AS r(k…) ORDER BY r.k…
+|||  ON CONFLICT (k…) DO UPDATE SET at = excluded.at`
+export
+changeSetUpsert : QualIdent -> {n : Nat} -> Vect n SqlIdent -> (at : SqlIdent) -> DmlProjection n
+changeSetUpsert table {n} keys at = case (keys, paramFins n) of
+    (k :: ks, f :: fs) =>
+      let r = aliasIdent (MkOccId 0)
+          cols = k ::: toList ks
+          xid = ECast (ECast (EFnCall (Catalog FnPgCurrentXactId) []) (TyBuiltin TText)) (TyBuiltin TInt8)
+          items = SelectExpr (ECol r k) (Labelled k) ::: (map (\c => SelectExpr (ECol r c) (Labelled c)) (toList ks) ++ [SelectExpr xid (Labelled at)])
+          src = MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll items [FromUnnest (map EParam (f ::: fs)) r (FnCols (k :: toList ks))] NoWhere [] NoHaving))
+                  (map (\c => MkOrderItem (ECol r c) SortAsc) (k :: toList ks)) NoLimit NoOffset
+          ins = MkInsertStmt [] (Named table) (aliasIdent (MkOccId 1)) (k ::: (toList ks ++ [at])) (InsertSelect src)
+                  (ConflictUpdate (ConflictCols cols) (MkSetAssign at (EExcluded at) ::: []) NoWhere) NoRowsReturned in
+      DmlProjected (BodyInsert ins) noAdvice FromItsPlan
+    _ => DmlFailed NoOutputColumns

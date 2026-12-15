@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 42
+export const descVersion = 45
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -435,6 +435,7 @@ export type Expr =
 			readonly tag: string
 	  }
 	| { readonly kind: "cases"; readonly arms: NonEmpty<CaseArm>; readonly subject: Expr }
+	| { readonly kind: "snapshotXmin" }
 
 /** A value as written: typed by its context (text, integer, decimal, boolean), or by its stated type and text. */
 export type Value =
@@ -1373,10 +1374,15 @@ export type Writing =
 	| { readonly kind: "position" }
 	| { readonly kind: "accumulated"; readonly start: Value }
 
-/** Insert-only, keeping its clock, or mutable within its lock group (whose key the relation's key leads with). */
+/**
+ * Insert-only, keeping its clock; mutable within its lock group (whose key the relation's key leads with); or the change
+ * set of `relation`, written by grizzle alone: one row per key of it any write ever reached, its key and `at`, the xid of
+ * the last transaction that reached it.
+ */
 export type WriteMode =
 	| { readonly kind: "insertOnly"; readonly clock: Clock }
 	| { readonly kind: "mutable"; readonly lockGroup: string }
+	| { readonly kind: "changesOf"; readonly relation: string }
 
 /**
  * An insert-only relation's clock: its own rows', or its lock group's (whose key the relation's key leads with), so its

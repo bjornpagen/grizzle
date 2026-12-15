@@ -136,6 +136,7 @@ mutual
   keyClaims (KParam _ _) acc = acc
   keyClaims (KLit _ _) acc = acc
   keyClaims KTransactionTime acc = acc
+  keyClaims KSnapshotXmin acc = acc
 
   keysClaims : List (ExprKey r) -> List QualName -> List QualName
   keysClaims [] acc = acc

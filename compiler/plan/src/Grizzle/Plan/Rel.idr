@@ -1475,13 +1475,17 @@ planRegionOf {r} inp base facts hd atoms sel mp sob want limit sizes tests =
               fixed = (case atomAt f i of
                         Found ai => fixedColumns f [] ai
                         Missing => [])
+              -- the columns an order comparison of this atom alone bounds (a range of an index they lead)
+              ranged = (case atomAt f i of
+                         Found ai => rangedColumns f [] ai
+                         Missing => [])
               draft : ImportRead rel -> Either PlanRefusal (DraftRel {r} ip fv)
               draft rd = Right (MkDraftRel (ImportView occ rel t.view rd) h (map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes)
                          (MkNonEmpty (MkDraftAccess ViewScan [] visits []) [])) in
           -- a read binding a prefix of the import's key seeks the publisher's key index; any other scans the relation whole, written
           -- only under the program's declared scan of it (Analysis.Index refused every undeclared one already)
           case t.plan of
-            SeeksKey ix cols => if (case cols of { c :: _ => elem c fixed; [] => False }) then draft (KeyedImport ix) else case scanDecision inp.scans rel of
+            SeeksKey ix cols => if (case cols of { c :: _ => elem c (fixed ++ ranged); [] => False }) then draft (KeyedImport ix) else case scanDecision inp.scans rel of
               Declared declared => draft (WholeImport declared)
               Undeclared => Left (SeekNotPlanned i)
             -- a derived publication bound at a prefix of its key is read as its publisher planned the longest prefix

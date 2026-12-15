@@ -98,6 +98,7 @@ mutual
   colsOf (EClaim _) = []
   colsOf (ELit _ _) = []
   colsOf ETransactionTime = []
+  colsOf ESnapshotXmin = []
   colsOf (EStamp _ _ as) = argCols as
 
   argCols : Args {r} [h] ts -> List Nat

@@ -928,6 +928,10 @@ exprCasesA = arm "cases" (member "arms" (set1 (knot KCaseArm)) $ kind $ member "
   (\[as, s] => ExprCases s as)
 
 public export
+exprSnapshotXminA : ArmSpec Inner ExprDesc []
+exprSnapshotXminA = arm "snapshotXmin" (kind none) (\[] => ExprSnapshotXmin)
+
+public export
 bindingF : Fields Inner NoKind [Name, ExprDesc]
 bindingF = member "attribute" nameS $ member "value" (knot KExpr) none
 
@@ -1169,7 +1173,7 @@ KnotArms KExpr =
   , [ExprDesc, ExprDesc, ExprDesc], [ExprDesc, ExprDesc, ExprDesc], [ExprDesc, NonEmpty ValueDesc], [ExprDesc, TypeDesc]
   , [List BindingDesc, SourceDesc], [List BindingDesc, SourceDesc], [List ArgumentDesc, Name]
   , [Name, NonEmpty ExprDesc, Name], [NonEmpty ExprDesc, Name], [ExprDesc], [ExprDesc, Name, Name]
-  , [List ArgumentDesc, Name, Name], [NonEmpty CaseArmDesc, ExprDesc] ]
+  , [List ArgumentDesc, Name, Name], [NonEmpty CaseArmDesc, ExprDesc], [] ]
 KnotArms KBinding = [[Name, ExprDesc]]
 KnotArms KArgument = [[Name, ExprDesc]]
 KnotArms KRowsArgument = [[Name, RelationExprDesc]]
@@ -1213,7 +1217,7 @@ knotShape KExpr = Sum $
   ACons exprTransactionTimeA $ ACons exprLiteralA $ ACons exprComputeA $ ACons exprCompareA $ ACons exprAndA $
   ACons exprOrA $ ACons exprNotA $ ACons exprCondA $ ACons exprBetweenA $ ACons exprInA $ ACons exprCastA $
   ACons exprSemijoinA $ ACons exprAntijoinA $ ACons exprCallA $ ACons exprConstantAtA $ ACons exprConstantHasA $
-  ACons exprSumTagA $ ACons exprSumAttributeA $ ACons exprSumMakeA $ ALast exprCasesA
+  ACons exprSumTagA $ ACons exprSumAttributeA $ ACons exprSumMakeA $ ACons exprCasesA $ ALast exprSnapshotXminA
 knotShape KBinding = Record bindingF (\[a, v] => MkBinding a v)
 knotShape KArgument = Record argumentF (\[n, v] => MkArgument n v)
 knotShape KRowsArgument = Record rowsArgumentF (\[n, v] => MkRowsArgument n v)
@@ -1481,6 +1485,7 @@ mutual
   encodeExpr (ExprSumMake s t as) =
     armNode exprSumMakeA [encodeIn (setOf (knot KArgument)) as, encodeIn nameS s, encodeIn nameS t]
   encodeExpr (ExprCases s as) = armNode exprCasesA [encodeIn (set1 (knot KCaseArm)) as, encodeExpr s]
+  encodeExpr ExprSnapshotXmin = armNode exprSnapshotXminA []
 
   public export
   encodeBinding : BindingDesc -> Json
@@ -1684,7 +1689,9 @@ importSourceTs = descTs "ImportSource"
 public export
 writeModeTs : DescTsDecl
 writeModeTs = descTs "WriteMode"
-  [ "Insert-only, keeping its clock, or mutable within its lock group (whose key the relation's key leads with)." ]
+  [ "Insert-only, keeping its clock; mutable within its lock group (whose key the relation's key leads with); or the change"
+  , "set of `relation`, written by grizzle alone: one row per key of it any write ever reached, its key and `at`, the xid of"
+  , "the last transaction that reached it." ]
 
 public export
 clockingTs : DescTsDecl
@@ -2292,24 +2299,28 @@ clockingCovers ClockOwnRows = Refl
 clockingCovers (ClockUnderGroup _) = Refl
 
 public export
-writeModeArms : Arms Outer WriteModeDesc [[ClockingDesc], [Name]]
+writeModeArms : Arms Outer WriteModeDesc [[ClockingDesc], [Name], [Name]]
 writeModeArms =
   ACons (arm "insertOnly" (member "clock" (obj (sumObj clockingTs clockingArms clockingFrom clockingInj clockingCovers Refl)) $ kind none)
           (\[c] => WriteInsertOnly c))
-  $ ALast (arm "mutable" (kind $ member "lockGroup" nameS none) (\[g] => WriteMutable g))
+  $ ACons (arm "mutable" (kind $ member "lockGroup" nameS none) (\[g] => WriteMutable g))
+  $ ALast (arm "changesOf" (kind $ member "relation" nameS none) (\[r] => WriteChangesOf r))
 
 public export
-writeModeFrom : WriteModeDesc -> Choice [[ClockingDesc], [Name]]
+writeModeFrom : WriteModeDesc -> Choice [[ClockingDesc], [Name], [Name]]
 writeModeFrom (WriteInsertOnly c) = Here [c]
 writeModeFrom (WriteMutable g) = There (Here [g])
+writeModeFrom (WriteChangesOf r) = There (There (Here [r]))
 
-0 writeModeInj : (c : Choice [[ClockingDesc], [Name]]) -> writeModeFrom (injectArms writeModeArms c) = c
+0 writeModeInj : (c : Choice [[ClockingDesc], [Name], [Name]]) -> writeModeFrom (injectArms writeModeArms c) = c
 writeModeInj (Here [_]) = Refl
 writeModeInj (There (Here [_])) = Refl
+writeModeInj (There (There (Here [_]))) = Refl
 
 0 writeModeCovers : (x : WriteModeDesc) -> injectArms writeModeArms (writeModeFrom x) = x
 writeModeCovers (WriteInsertOnly _) = Refl
 writeModeCovers (WriteMutable _) = Refl
+writeModeCovers (WriteChangesOf _) = Refl
 
 public export
 positionOrderArms : Arms Outer PositionOrderDesc [[], [Name]]
@@ -3719,7 +3730,7 @@ agree KEnumSubset = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1] => Ref
 agree KPattern = AgreeRecord (\[x1, x2] => Refl)
 agree KAttribute = AgreeRecord (\[x1, x2] => Refl)
 agree KValue = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1, x2] => Refl)
-agree KExpr = AgreeSum $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeLast (\[x1, x2] => Refl)
+agree KExpr = AgreeSum $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeLast (\[] => Refl)
 agree KBinding = AgreeRecord (\[x1, x2] => Refl)
 agree KArgument = AgreeRecord (\[x1, x2] => Refl)
 agree KRowsArgument = AgreeRecord (\[x1, x2] => Refl)

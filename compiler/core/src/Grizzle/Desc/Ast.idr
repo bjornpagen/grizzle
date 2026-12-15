@@ -556,6 +556,9 @@ mutual
     ExprSumMake : (sum : Name) -> (tag : Name) -> (attributes : List ArgumentDesc) -> ExprDesc
     ||| `arms` a set.
     ExprCases : (subject : ExprDesc) -> (arms : NonEmpty CaseArmDesc) -> ExprDesc
+    ||| The xmin of the reading statement's snapshot, as int8 (`pg_snapshot_xmin(pg_current_snapshot())`): every
+    ||| transaction that snapshot does not see has an xid at or above it, the watermark a change set's refresh keeps.
+    ExprSnapshotXmin : ExprDesc
 
   ||| An attribute of a source equated to a term.
   public export
@@ -892,6 +895,8 @@ data WriteModeDesc : Type where
   WriteInsertOnly : (clocking : ClockingDesc) -> WriteModeDesc
   ||| Mutable within the lock group, whose key the relation's key leads with.
   WriteMutable : (lockGroup : Name) -> WriteModeDesc
+  ||| The change set of a relation of the schema, written by grizzle alone: its key and the reaching transaction's xid.
+  WriteChangesOf : (relation : Name) -> WriteModeDesc
 
 ||| How a migration that adds positions numbers the tuples it finds in each group: none may share one, or by an
 ||| attribute.
@@ -2030,7 +2035,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 42
+formatVersion = 45
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

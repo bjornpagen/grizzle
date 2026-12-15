@@ -219,6 +219,7 @@ rowChange : JsonPath -> ResolvedSide -> Verdict RowChange
 rowChange rule s = case s.desc.definition of
   DefinitionBase _ (WriteInsertOnly _) _ => Accepted (if holdsAccumulator s then AccumulatorMoves else OnlyArrive)
   DefinitionBase _ (WriteMutable _) _ => Accepted ArriveAndLeave
+  DefinitionBase _ (WriteChangesOf _) _ => Accepted OnlyArrive
   DefinitionDerived _ _ _ _ => Accepted AsDefined
   DefinitionImported _ _ _ => declinedAt rule (NotImplemented ConstraintSideOverImported)
 

@@ -96,6 +96,7 @@ parameters {0 rr : Roster}
     rowLocal (EParam _ _) = NotRowLocal (ReadsForeign ReadsParameter)
     rowLocal (EClaim _) = NotRowLocal (ReadsForeign ReadsClaim)
     rowLocal ETransactionTime = NotRowLocal (ReadsForeign ReadsTransactionTime)
+    rowLocal ESnapshotXmin = NotRowLocal (ReadsForeign ReadsSnapshot)
     rowLocal (EStamp _ _ _) = NotRowLocal (ReadsForeign ReadsTransactionTime)
     rowLocal (ECall _ _ _) = NotRowLocal CallsDeclared
     rowLocal (EApply f as) with (fnStability f) proof immutable

@@ -101,10 +101,27 @@ readsOf owner (q, as) =
     [] => Done []
     c :: cs => Done (reading (spellIn (UserSchema layer) (UserRelation table)) (MkNonEmpty c cs) owner)))
 
+-- The publication's derived read of a table its source view reads, where row security governs it (`governed`): the
+-- publisher role's FOR SELECT policy of every row, `<table>__published__read__policy`, over exactly the tables its
+-- SELECT grants reach (a derived source's reads, or a table publication's relation), so a principal's policies never
+-- hide a published row. It is that read's, never a second path.
+readPolicy : List QualIdent -> RoleRef PublisherRole -> QualName -> Outcome (List (DbObject ev))
+readPolicy governed owner q =
+  andThen (admitted (LayerOf q)) (\layer =>
+  andThen (admitted (NameOf q)) (\table =>
+  let t = spellIn (UserSchema layer) (UserRelation table) in
+  if not (elem t governed) then Done []
+  else case (userName "published", userName "read") of
+    (IsUserName pu, IsUserName ru) =>
+      Done [DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint table (PolicyOf pu ru))) t ForSelect PublisherRole ReadsAsPublisher owner
+                                        (SelectUsing (ELit (LitBool True))))]
+    _ => Internal (MkIce InDdlPublished (Unadmitted (AdmittedName (SubjectRelation q))))))
+
 -- One publication's source view, in its publisher's published schema, and the publisher role's grants that the view's
 -- creation reads through: on its relation's published columns, or (a derived relation's) on what its planned read reads.
-sourceOf : RootName -> (s : CheckedSchema) -> List DerivedSource -> Decl (envOf s) KPublication -> Outcome (List (DbObject ev))
-sourceOf root s derived p =
+-- On each of those tables row security governs, the publisher role's policy of every row (readPolicy).
+sourceOf : RootName -> (s : CheckedSchema) -> List DerivedSource -> List QualIdent -> Decl (envOf s) KPublication -> Outcome (List (DbObject ev))
+sourceOf root s derived governed p =
   let r = publicationRelation s p
       rel = declName (envOf s) r
       pub = declName (envOf s) p
@@ -116,14 +133,16 @@ sourceOf root s derived p =
     DerivedBody _ => case findFirst (\d => d.publication == pub) derived of
       Found d =>
         andThen (mapOutcome concat (traverseO (readsOf owner) d.reads)) (\reach =>
-          Done (granted reach ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) d.body)]))
+        andThen (mapOutcome concat (traverseO (readPolicy governed owner . fst) d.reads)) (\policies =>
+          Done (granted reach ++ policies ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) d.body)])))
       Missing => Internal (MkIce InDdlPublished (Missed (LookupDecl (MkDeclPath DeclPublication pub))))
     _ =>
       andThen (admitted (LayerOf rel)) (\layer =>
       andThen (admitted (NameOf rel)) (\table =>
       let base = spellIn (UserSchema layer) (UserRelation table)
           reach = reading base columns owner in
-      Done (granted reach ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting (spell (Alias 0)) base columns))]))))
+      andThen (readPolicy governed owner rel) (\policies =>
+      Done (granted reach ++ policies ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting (spell (Alias 0)) base columns))])))))
 
 -- One import's offer and barrier views: its import role's USAGE and SELECT on the imported columns of its publisher's
 -- source view (the reach every barrier view's creation reads through), and one barrier view per principal it is
@@ -153,10 +172,10 @@ bindingsOf k =
 ||| are those whose consumer it is) its import role, imports schema, offers and barrier views. Each USAGE grant once. An
 ||| installation that neither publishes nor imports has none.
 export
-publishedObjects : RootName -> CheckedSchema -> List DerivedSource -> List ImportContract -> Outcome (List (DbObject ev))
-publishedObjects root s derived contracts =
+publishedObjects : RootName -> CheckedSchema -> List DerivedSource -> (governed : List QualIdent) -> List ImportContract -> Outcome (List (DbObject ev))
+publishedObjects root s derived governed contracts =
   let mine = filter (\k => contractConsumer k == root) contracts in
-  andThen (traverseO (sourceOf root s derived) (declarations (envOf s) KPublication)) (\sources =>
+  andThen (traverseO (sourceOf root s derived governed) (declarations (envOf s) KPublication)) (\sources =>
   andThen (traverseO bindingsOf mine) (\bound =>
   let publisher = case sources of
         [] => []

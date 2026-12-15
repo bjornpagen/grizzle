@@ -931,7 +931,7 @@ casesSubject = shapeStep (knotShape KExpr)
   (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
-   ArmLast $ MThere $ MKind MHere)
+   ArmHere $ MThere $ MKind MHere)
 
 export
 casesArms : {s : ExprDesc} -> {as : NonEmpty CaseArmDesc} -> At (ExprCases s as) -> At as
@@ -942,7 +942,7 @@ casesArms = shapeStep (knotShape KExpr)
   (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
-   ArmLast MHere)
+   ArmHere MHere)
 
 export
 bindingAttribute : {a : Name} -> {v : ExprDesc} -> At (MkBinding a v) -> At a
@@ -1801,7 +1801,11 @@ writeInsertOnlyClock = shapeStep (Sum writeModeArms) (Here [c]) (InArm (ArmHere 
 
 export
 writeMutableLockGroup : {g : Name} -> At (WriteMutable g) -> At g
-writeMutableLockGroup = shapeStep (Sum writeModeArms) (There (Here [g])) (InArm (ArmThere (ArmLast (MKind MHere))))
+writeMutableLockGroup = shapeStep (Sum writeModeArms) (There (Here [g])) (InArm (ArmThere (ArmHere (MKind MHere))))
+
+export
+writeChangesOfRelation : {r : Name} -> At (WriteChangesOf r) -> At r
+writeChangesOfRelation = shapeStep (Sum writeModeArms) (There (There (Here [r]))) (InArm (ArmThere (ArmThere (ArmLast (MKind MHere)))))
 
 export
 positionByAttribute : {a : Name} -> At (PositionBy a) -> At a

@@ -50,6 +50,7 @@ mutual
   exprForeign (EClaim _) = []
   exprForeign (ELit _ _) = []
   exprForeign ETransactionTime = [AtClock]
+  exprForeign ESnapshotXmin = [AtClock]
   exprForeign (EStamp _ _ _) = [AtClock]
   exprForeign (EApply _ as) = argsForeign as
   exprForeign (ECall f _ as) = Calls f :: namedForeign as
@@ -248,6 +249,7 @@ basesOf s Z r = Internal (MkIce InCheckWatch (FuelRanOut FuelDerivedDepth))
 basesOf s (S fuel) r = case definition s r of
   BaseInsertOnly _ => Done (MkUnder [r] [])
   BaseMutable _ _ => Done (MkUnder [r] [])
+  BaseChangesOf _ => Done (MkUnder [r] [])
   ImportedFrom _ => Done (MkUnder [] [ImportedRows])
   DerivedBody _ =>
     let reads = derivedReadsOf s r in
@@ -379,6 +381,7 @@ checkWatch s vol w read = andThen (planReads read) (\nodes =>
         DerivedBody _ => mapOutcome (\(MkUnder bases fs) => (map (\b => MkScan b Whole) bases, fs)) (basesOf s fuel r)
         BaseInsertOnly _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf s r bs)
         BaseMutable _ _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf s r bs)
+        BaseChangesOf _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf s r bs)
         ImportedFrom _ => Done ([], [ImportedRows])
 
 ||| One relation that carries a change relation, with its route columns: every column some scan of some watch binds,

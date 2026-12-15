@@ -148,6 +148,7 @@ mutual
   claimLeaves _ ExprElement = []
   claimLeaves _ (ExprElementAttribute _) = []
   claimLeaves _ ExprTransactionTime = []
+  claimLeaves _ ExprSnapshotXmin = []
   claimLeaves _ (ExprLiteral _) = []
 
   leavesList : JsonPath -> Nat -> List ExprDesc -> List (JsonPath, Name, Name)

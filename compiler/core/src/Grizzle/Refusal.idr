@@ -297,6 +297,8 @@ data ForeignRead : LocalScope -> Type where
   ReadsParameter : {0 s : LocalScope} -> ForeignRead s
   ReadsClaim : {0 s : LocalScope} -> ForeignRead s
   ReadsTransactionTime : {0 s : LocalScope} -> ForeignRead s
+  ||| The reading statement's snapshot (its xmin).
+  ReadsSnapshot : {0 s : LocalScope} -> ForeignRead s
   ||| A rule's atom or a nested relation's parent row: a term of a query, not of a row.
   ReadsRuleTerm : {0 s : LocalScope} -> ForeignRead s
   ||| A flow's input, output or element.
@@ -743,8 +745,6 @@ data Unimplemented : Type where
   ImportReadTwice : Unimplemented
   ||| A publication of a derived relation stating a gate (its reader, another installation, holds none of its claims).
   PublicationOfGated : Unimplemented
-  ||| A read of an import of a derived relation binding its key (its publisher plans the relation read whole).
-  KeyedReadOfDerivedImport : Unimplemented
   ||| A read of an import of a derived relation whose publisher's plan has subplans of its own (their names could be the
   ||| reader's).
   DerivedImportWithSubplans : Unimplemented
@@ -1283,6 +1283,11 @@ data RefusalKind : Type where
   ||| An imported relation used as only a relation this installation holds may be: its rows are its publisher's, so
   ||| this installation neither writes nor constrains it.
   ImportNotHeld : (relation : QualName) -> (use : ImportUse) -> RefusalKind
+  ||| A change set whose heading is not its relation's key and `at` (int8), keyed by that key, or that names no relation
+  ||| of its schema with a declared key.
+  ChangeSetShape : (changes : QualName) -> (relation : QualName) -> RefusalKind
+  ||| A change set written by a program: grizzle writes it alone, from the writes that reach its relation.
+  ChangeSetWritten : (changes : QualName) -> RefusalKind
   ||| An import from an installation the request does not hold, each installation named by its root layer: a reader
   ||| is checked against its publisher's catalogue, never against one assumed.
   PublisherNotInRequest : (reader : SchemaName) -> (publisher : SchemaName) -> RefusalKind
@@ -1601,6 +1606,8 @@ data RefusalTag : Type where
   TagCannotRepublishImport : RefusalTag
   TagCannotImportSelf : RefusalTag
   TagImportNotHeld : RefusalTag
+  TagChangeSetShape : RefusalTag
+  TagChangeSetWritten : RefusalTag
   TagPublisherNotInRequest : RefusalTag
   TagDerivedNameTooLong : RefusalTag
   TagDuplicateAttribute : RefusalTag
@@ -1752,6 +1759,8 @@ tagCode TagPublicationHoldsNoKey = MkBelow32 1105 Refl
 tagCode TagCannotRepublishImport = MkBelow32 1106 Refl
 tagCode TagCannotImportSelf = MkBelow32 1107 Refl
 tagCode TagImportNotHeld = MkBelow32 1108 Refl
+tagCode TagChangeSetShape = MkBelow32 1111 Refl
+tagCode TagChangeSetWritten = MkBelow32 1112 Refl
 tagCode TagPublisherNotInRequest = MkBelow32 1109 Refl
 tagCode TagDerivedNameTooLong = MkBelow32 112 Refl
 tagCode TagDuplicateAttribute = MkBelow32 201 Refl
@@ -1902,6 +1911,8 @@ codeOwner 1101 = OwnedBy TagPrivateAcrossInstallations
 codeOwner 1102 = OwnedBy TagNotARecipient
 codeOwner 1103 = OwnedBy TagPublishedDomainChanged
 codeOwner 1110 = OwnedBy TagPublishedDefinitionChanged
+codeOwner 1111 = OwnedBy TagChangeSetShape
+codeOwner 1112 = OwnedBy TagChangeSetWritten
 codeOwner 1104 = OwnedBy TagPublishedKeyUnused
 codeOwner 1105 = OwnedBy TagPublicationHoldsNoKey
 codeOwner 1106 = OwnedBy TagCannotRepublishImport
@@ -2060,6 +2071,8 @@ codesDistinct TagPublicationHoldsNoKey = Refl
 codesDistinct TagCannotRepublishImport = Refl
 codesDistinct TagCannotImportSelf = Refl
 codesDistinct TagImportNotHeld = Refl
+codesDistinct TagChangeSetShape = Refl
+codesDistinct TagChangeSetWritten = Refl
 codesDistinct TagPublisherNotInRequest = Refl
 codesDistinct TagDerivedNameTooLong = Refl
 codesDistinct TagDuplicateAttribute = Refl
@@ -2215,6 +2228,8 @@ outsideCliBand TagPublicationHoldsNoKey = Refl
 outsideCliBand TagCannotRepublishImport = Refl
 outsideCliBand TagCannotImportSelf = Refl
 outsideCliBand TagImportNotHeld = Refl
+outsideCliBand TagChangeSetShape = Refl
+outsideCliBand TagChangeSetWritten = Refl
 outsideCliBand TagPublisherNotInRequest = Refl
 outsideCliBand TagDerivedNameTooLong = Refl
 outsideCliBand TagDuplicateAttribute = Refl
@@ -2366,6 +2381,8 @@ refusalTag (PublicationHoldsNoKey _ _) = TagPublicationHoldsNoKey
 refusalTag (CannotRepublishImport _ _) = TagCannotRepublishImport
 refusalTag (CannotImportSelf _) = TagCannotImportSelf
 refusalTag (ImportNotHeld _ _) = TagImportNotHeld
+refusalTag (ChangeSetShape _ _) = TagChangeSetShape
+refusalTag (ChangeSetWritten _) = TagChangeSetWritten
 refusalTag (PublisherNotInRequest _ _) = TagPublisherNotInRequest
 refusalTag (DerivedNameTooLong _ _) = TagDerivedNameTooLong
 refusalTag (DuplicateAttribute _ _) = TagDuplicateAttribute

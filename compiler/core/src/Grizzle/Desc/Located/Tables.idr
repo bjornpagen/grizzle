@@ -246,7 +246,7 @@ OuterArms OQuery = queryObj.arms
 OuterArms OSnapshotBody = snapshotBodyObj.arms
 OuterArms OSnapshot = snapshotObj.arms
 OuterArms OClocking = [[], [Name]]
-OuterArms OWriteMode = [[ClockingDesc], [Name]]
+OuterArms OWriteMode = [[ClockingDesc], [Name], [Name]]
 OuterArms OPositionOrder = [[], [Name]]
 OuterArms OWriting = [[], [], [], [ExprDesc], [], [ValueDesc]]
 OuterArms OSequenceWriting = [[], [PositionOrderDesc]]
@@ -636,6 +636,7 @@ knotSteps KEnumSubset FZ FZ impossible
 knotSteps KExpr (FS (FS (FS (FS FZ)))) FZ impossible
 knotSteps KExpr (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))) FZ impossible
 knotSteps KExpr (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))) FZ impossible
+knotSteps KExpr (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))))))))))))))))))))))) FZ impossible
 knotSteps KHead (FS FZ) FZ impossible
 knotSteps KNumericPrecision FZ FZ impossible
 knotSteps KNumericPrecision (FS FZ) FZ impossible
@@ -693,6 +694,7 @@ outerSteps OSnapshot FZ (FS (FS FZ)) = \[bs, n, ps] => snapshotParams {s = MkSna
 outerSteps OClocking (FS FZ) FZ = \[g] => clockUnderGroupLockGroup {g}
 outerSteps OWriteMode FZ FZ = \[c] => writeInsertOnlyClock {c}
 outerSteps OWriteMode (FS FZ) FZ = \[g] => writeMutableLockGroup {g}
+outerSteps OWriteMode (FS (FS FZ)) FZ = \[r] => writeChangesOfRelation {r}
 outerSteps OPositionOrder (FS FZ) FZ = \[a] => positionByAttribute {a}
 outerSteps OWriting (FS (FS (FS FZ))) FZ = \[e] => writingComputedExpr {e}
 outerSteps OWriting (FS (FS (FS (FS (FS FZ))))) FZ = \[v] => writingAccumulatedStart {v}
@@ -1106,7 +1108,7 @@ outerReach OQuery = ((), ((), ((), ((), ((OParam ** Refl), ((OPremise ** Refl), 
 outerReach OSnapshotBody = ((), ((), ((), ((), ()))))
 outerReach OSnapshot = ((OSnapshotBody ** Refl), ((), ((OParam ** Refl), ())))
 outerReach OClocking = ((), ((), ()))
-outerReach OWriteMode = (((OClocking ** Refl), ()), ((), ()))
+outerReach OWriteMode = (((OClocking ** Refl), ()), (((), ()), ((), ())))
 outerReach OPositionOrder = ((), ((), ()))
 outerReach OWriting = ((), ((), ((), (((), ()), ((), ((), ()))))))
 outerReach OSequenceWriting = ((), ((OPositionOrder ** Refl), ()))

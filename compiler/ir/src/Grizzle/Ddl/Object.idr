@@ -255,6 +255,9 @@ data PolicyGrantee : PolicyCommand -> RoleKind -> Type where
   ReadsAsPolicyReader : PolicyGrantee ForSelect PolicyReaderRole
   ||| The reader owner reads every row of a table a reader entry reads (Ddl.Reader): its entries state the rows.
   ReadsAsReaderOwner  : PolicyGrantee ForSelect ReaderOwnerRole
+  ||| The publisher role reads every row of a table a publication's source view reads (Ddl.Published): the publication
+  ||| states its rows (its projection, a derived one's definition), never a principal's view.
+  ReadsAsPublisher    : PolicyGrantee ForSelect PublisherRole
   WriterCommand       : PolicyGrantee c WriterRole
   MaintainerCommand   : PolicyGrantee c MaintainerRole
   ||| The internals role reads and writes what a stored relation's maintenance does (Lower.Program), every row.

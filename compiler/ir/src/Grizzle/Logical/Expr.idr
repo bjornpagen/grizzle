@@ -190,6 +190,8 @@ mutual
     ELit : (tp : (ScalarTy r)) -> Literal -> Expr {r} ctx tp
     ||| The writing transaction's transaction-time timestamp (one value per transaction, the database's clock).
     ETransactionTime : Expr ctx TyTimestamp
+    ||| The reading statement's snapshot's xmin, as int8: every transaction it does not see has an xid at or above it.
+    ESnapshotXmin : Expr ctx TyInt8
     ||| A stamp a write takes from its clock (Name.ClockStamp: the head of `clock` at the key `key` holds, advanced to
     ||| greatest(the transaction time in microseconds, head + 1), a transaction's second stamp there its first): a
     ||| write's own term, never a read's, of the stamped column's type.
@@ -240,6 +242,7 @@ exprTy (EParam _ t) = t
 exprTy (EClaim c) = claimType c
 exprTy (ELit t _) = t
 exprTy ETransactionTime = TyTimestamp
+exprTy ESnapshotXmin = TyInt8
 exprTy (EStamp _ t _) = t
 exprTy (EApply f _) = sigReturn (scalarSig f)
 exprTy (ECall _ t _) = t
@@ -332,6 +335,7 @@ mutual
     KClaim : (claims : QualName) -> (field : UserName) -> (ScalarTy r) -> (ExprKey r)
     KLit : (ScalarTy r) -> Literal -> (ExprKey r)
     KTransactionTime : (ExprKey r)
+    KSnapshotXmin : (ExprKey r)
     KStamp : ClockKey -> (ScalarTy r) -> List (ExprKey r) -> (ExprKey r)
     KApply : (ScalarFn r) -> List (ExprKey r) -> (ExprKey r)
     KCall : (fn : String) -> (ScalarTy r) -> List (NamedKey r) -> (ExprKey r)
@@ -374,6 +378,7 @@ keyTag (KSumField _ _ _ _) = 13
 keyTag (KSumMake _ _ _) = 14
 keyTag (KCases _ _) = 15
 keyTag (KStamp _ _ _) = 16
+keyTag KSnapshotXmin = 17
 
 mutual
   ||| The structural order of keys: by constructor, then by each part in order.
@@ -384,6 +389,7 @@ mutual
   keyCompare (KClaim q f t) (KClaim r g u) = thenCompare (compare q r) (thenCompare (compare f g) (compare t u))
   keyCompare (KLit t v) (KLit u w) = thenCompare (compare t u) (compare v w)
   keyCompare KTransactionTime KTransactionTime = EQ
+  keyCompare KSnapshotXmin KSnapshotXmin = EQ
   keyCompare (KStamp k t as) (KStamp j u bs) =
     thenCompare (compare (identText (spell (ClockStamp k))) (identText (spell (ClockStamp j)))) (thenCompare (compare t u) (keysCompare as bs))
   keyCompare (KApply f as) (KApply g bs) = thenCompare (compare f g) (keysCompare as bs)
@@ -452,6 +458,7 @@ mutual
   exprKey (EClaim c) = KClaim (claimDeclaration c) (claimField c) (claimType c)
   exprKey (ELit t v) = KLit t v
   exprKey ETransactionTime = KTransactionTime
+  exprKey ESnapshotXmin = KSnapshotXmin
   exprKey (EStamp k t as) = KStamp k t (argsKeys as)
   exprKey (EApply (FnCast a b) (ArgCons x ArgNil)) = if a == b then exprKey x else KApply (FnCast a b) [exprKey x]
   exprKey (EApply f as) = KApply f (argsKeys as)
@@ -580,6 +587,7 @@ mutual
   exprCols (EClaim _) = []
   exprCols (ELit _ _) = []
   exprCols ETransactionTime = []
+  exprCols ESnapshotXmin = []
   exprCols (EStamp _ _ as) = argsCols as
   exprCols (EApply _ as) = argsCols as
   exprCols (ECall _ _ as) = namedCols as
@@ -621,6 +629,7 @@ mutual
   exprParams (EClaim _) = []
   exprParams (ELit _ _) = []
   exprParams ETransactionTime = []
+  exprParams ESnapshotXmin = []
   exprParams (EStamp _ _ as) = argsParams as
   exprParams (EApply _ as) = argsParams as
   exprParams (ECall _ _ as) = namedParams as
@@ -669,6 +678,7 @@ mutual
   exprMask (EClaim _) = maskEmpty
   exprMask (ELit _ _) = maskEmpty
   exprMask ETransactionTime = maskEmpty
+  exprMask ESnapshotXmin = maskEmpty
   exprMask (EStamp _ _ as) = argsMask as
   exprMask (EApply _ as) = argsMask as
   exprMask (ECall _ _ as) = namedMask as
@@ -760,6 +770,7 @@ mutual
   thinExpr _ (EClaim c) = EClaim c
   thinExpr _ (ELit tp v) = ELit tp v
   thinExpr _ ETransactionTime = ETransactionTime
+  thinExpr _ ESnapshotXmin = ESnapshotXmin
   thinExpr t (EStamp k tp as) = EStamp k tp (thinArgs t as)
   thinExpr t (EApply f as) = EApply f (thinArgs t as)
   thinExpr t (ECall n tp as) = ECall n tp (thinNamed t as)
@@ -868,6 +879,7 @@ mutual
   strengthenExpr _ (EClaim c) = Strong (EClaim c)
   strengthenExpr _ (ELit tp v) = Strong (ELit tp v)
   strengthenExpr _ ETransactionTime = Strong ETransactionTime
+  strengthenExpr _ ESnapshotXmin = Strong ESnapshotXmin
   strengthenExpr t (EStamp k tp as) = case strengthenArgs t as of
     StrongArgs as' => Strong (EStamp k tp as')
     ArgsReadDropped => ReadsDropped
@@ -1079,6 +1091,7 @@ mutual
   substExpr _ (EClaim c) = EClaim c
   substExpr _ (ELit t v) = ELit t v
   substExpr _ ETransactionTime = ETransactionTime
+  substExpr _ ESnapshotXmin = ESnapshotXmin
   substExpr s (EStamp k t as) = EStamp k t (substArgs s as)
   substExpr s (EApply f as) = EApply f (substArgs s as)
   substExpr s (ECall n t as) = ECall n t (substNamed s as)
@@ -1155,6 +1168,7 @@ mutual
   instExprAt _ _ _ (EClaim c) = EClaim c
   instExprAt _ _ _ (ELit t v) = ELit t v
   instExprAt _ _ _ ETransactionTime = ETransactionTime
+  instExprAt _ _ _ ESnapshotXmin = ESnapshotXmin
   instExprAt s ps pt (EStamp k t as) = EStamp k t (instArgsAt s ps pt as)
   instExprAt s ps pt (EApply f as) = EApply f (instArgsAt s ps pt as)
   instExprAt s ps pt (ECall n t as) = ECall n t (instNamedAt s ps pt as)
@@ -1236,6 +1250,7 @@ mutual
   instNoParams s pt (EClaim c) = Refl
   instNoParams s pt (ELit t v) = Refl
   instNoParams s pt ETransactionTime = Refl
+  instNoParams s pt ESnapshotXmin = Refl
   instNoParams s pt (EStamp k t as) = cong (EStamp k t) (argsNoParams s pt as)
   instNoParams s pt (EApply f as) = cong (EApply f) (argsNoParams s pt as)
   instNoParams s pt (ECall n t as) = cong (ECall n t) (namedNoParams s pt as)
@@ -1363,6 +1378,7 @@ mutual
   keyTokens n (KClaim d f t) acc = "m" :: tok (schemaText d.schema) :: tok d.name :: tok (userNameText f) :: tok (spellingText (spellIn n t)) :: acc
   keyTokens n (KLit t v) acc = "l" :: tok (spellingText (spellIn n t)) :: (litTokens v ++ acc)
   keyTokens n KTransactionTime acc = "t" :: acc
+  keyTokens n KSnapshotXmin acc = "x" :: acc
   keyTokens n (KStamp k t as) acc = "z" :: tok (identText (spell (ClockStamp k))) :: tok (spellingText (spellIn n t)) :: argsTokens n as acc
   keyTokens n (KApply f as) acc = "a" :: tok (fnKey n f) :: argsTokens n as acc
   keyTokens n (KCall nm t as) acc = "f" :: tok nm :: tok (spellingText (spellIn n t)) :: namedTokens n as acc

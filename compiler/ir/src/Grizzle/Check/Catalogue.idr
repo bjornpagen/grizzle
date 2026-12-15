@@ -412,6 +412,8 @@ data RawDefinition : Counts -> Nat -> Type where
   RDerived : DerivedRelation -> List (RawBodyRead c) -> RawDefinition c n
   ||| An imported relation: the publication it reads.
   RImported : ImportSource -> RawDefinition c n
+  ||| A change set: the relation whose changes it holds.
+  RChangesOf : Fin c.nRelations -> RawDefinition c n
 
 ||| A declared key whose last term is an overlap: its declaration, its equality columns and its range column.
 public export
@@ -1089,6 +1091,9 @@ data Definition : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
   DerivedBody : DerivedRelation -> Definition s r
   ||| An imported relation: read-only here, its rows its publisher's publication's.
   ImportedFrom : ImportSource -> Definition s r
+  ||| A change set (WriteChangesOf): one row per key of `relation` a write ever reached, its key and `at`, the xid of
+  ||| the last transaction that reached it. Written by grizzle alone.
+  BaseChangesOf : (relation : Decl (envOf s) KRelation) -> Definition s r
 
 export
 definition : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Definition s r
@@ -1098,6 +1103,7 @@ definition s r = case (relEntry s r).definition of
   RMutable g lead => BaseMutable (slotDecl g) (columnsFrom r lead)
   RDerived d _ => DerivedBody d
   RImported src => ImportedFrom src
+  RChangesOf o => BaseChangesOf (slotDecl o)
 
 ||| What a derived relation's body reads, resolved at the check: a relation, a function by its name, or the clock.
 public export
@@ -1115,6 +1121,7 @@ derivedReadsOf s r = case (relEntry s r).definition of
   RInsertOnly _ => []
   RMutable _ _ => []
   RImported _ => []
+  RChangesOf _ => []
   where
     one : RawBodyRead s.envBase.roster.counts -> BodyReadOf s
     one (RReadsRel i) = ReadsRelationOf (slotDecl i)
@@ -1129,6 +1136,7 @@ lockGroup s r = case definition s r of
   BaseInsertOnly _ => Missing
   DerivedBody _ => Missing
   ImportedFrom _ => Missing
+  BaseChangesOf _ => Missing
 
 ||| A lock group's checked entry: its key, its first insert, how its writers lock it (`locking`, indexed by the key's
 ||| width) and its retention.
@@ -2763,6 +2771,7 @@ erasureRefusals sc groups rel p mode attrs key =
       WriteMutable g => g.text == e.groupName.text
       WriteInsertOnly (ClockUnderGroup g) => g.text == e.groupName.text
       WriteInsertOnly ClockOwnRows => False
+      WriteChangesOf _ => False
 
     -- the attribute is the key column at the group's identity position (the key leads with the group's key by name)
     belongs : ErasableGroup -> Name -> Bool
@@ -3133,6 +3142,7 @@ checkRelation h cx (MkLayered layer p r) =
                             WriteMutable g =>
                               lockGroupRefusals cx.lockGroups rel kp (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"]) as key g
                               ++ writeOnceRefusals cx.lockGroups rel (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"]) g
+                            WriteChangesOf o => changeSetRefusals o
       in case first of
          GatheredRefusals (MkNonEmpty r rs') => Refused (MkNonEmpty r (rs' ++ keyed.refusals ++ writings ++ groupRefusals))
          GatheredIce i => Internal i
@@ -3185,6 +3195,39 @@ checkRelation h cx (MkLayered layer p r) =
     definitionOf hd primary (WriteInsertOnly (ClockUnderGroup g)) =
       mapOutcome (\(slot, lead) => RInsertOnly (RUnderGroup slot lead)) (groupLead hd primary g)
     definitionOf hd primary (WriteMutable g) = mapOutcome (\(slot, lead) => RMutable slot lead) (groupLead hd primary g)
+    definitionOf _ _ (WriteChangesOf o) = mapOutcome RChangesOf (relationSlot h cx.declared o.text)
+
+    -- A change set's heading is exactly its relation's declared key, each attribute at its type and written by the
+    -- caller (grizzle's maintenance), and `at` (int8); its key is that key, in its order.
+    allFound : (a -> Lookup b) -> List a -> Lookup (List b)
+    allFound _ [] = Found []
+    allFound g (x :: xs) = case (g x, allFound g xs) of
+      (Found y, Found ys) => Found (y :: ys)
+      _ => Missing
+
+    changeSetRefusals : Name -> List Refusal
+    changeSetRefusals o =
+      let refused = [refuseAt (p ++ [AtKey "definition", AtKey "writeMode", AtKey "relation"]) (ChangeSetShape (MkQualName layer r.name.text) (MkQualName layer o.text))]
+          attrs = case r.definition of { DefinitionBase _ _ as => neToList as; _ => [] }
+          ownKey = case r.definition of { DefinitionBase k _ _ => map (.text) (neToList k); _ => [] }
+          typeOfAttr = \n => case findFirst (\a => a.name.text == n.text) attrs of { Found a => Found a.type; Missing => Missing }
+          ofKey : Lookup (List (Name, TypeDesc))
+          ofKey = case cx.relationsAt o of
+            Found (MkLayered _ _ od) => case od.definition of
+              DefinitionBase k _ oas => allFound (\n => case findFirst (\a => a.name.text == n.text) (neToList oas) of { Found a => Found (n, a.type); Missing => Missing }) (neToList k)
+              DefinitionDerived (DerivedKeyDeclared ks) hd _ _ => allFound (\n => case findFirst (\a => a.name.text == n.text) (neToList hd) of { Found a => Found (n, a.type); Missing => Missing }) (neToList ks)
+              _ => Missing
+            Missing => Missing
+      in case ofKey of
+           Found kts =>
+             let sized = length attrs == S (length kts)
+                 keyed = ownKey == map (\kt => (fst kt).text) kts
+                 typed = all (\(n, t) => case typeOfAttr n of { Found u => typeEq t u; Missing => False }) kts
+                 stamped = case (case findFirst (\a => a.name.text == "at") attrs of { Found a => Found a.type; Missing => Missing }) of { Found u => typeEq u (TypeScalar ScalarInt8); Missing => False }
+                 written = all (\a => case a.writing of { WritingCaller => True; _ => False }) attrs in
+             if sized && keyed && typed && stamped && written
+               then [] else refused
+           Missing => refused
 
 --------------------------------------------------------------------------------
 -- The check, pass 2: constraints, decided on their sides

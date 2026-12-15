@@ -337,6 +337,7 @@ clockOf r c = case splitAtFirst c (primaryColumns s r) of
       BaseInsertOnly ClockedOwn => ownRows (MkNonEmpty b bs) after split
       BaseInsertOnly (ClockedUnder _ _) => grouped clock
       BaseMutable _ _ => grouped clock
+      BaseChangesOf _ => Inconsistent (Disagreed DefinitionReadTwice (SubjectRelation (declName (envOf s) r)))
       DerivedBody _ => Inconsistent (Unproduced ShapeStampOnDerived (SubjectRelation (declName (envOf s) r)))
       ImportedFrom _ => Inconsistent (Unproduced ShapeStampOnImported (SubjectRelation (declName (envOf s) r)))
   where

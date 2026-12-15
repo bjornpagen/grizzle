@@ -1602,6 +1602,7 @@ mutual
   acceptExpr lw (ExprSumAttribute a t n) = armAccept lw exprSumAttributeA [a, n, t] (acceptExpr lw a, (acceptIn lw (nameS) n, (acceptIn lw (nameS) t, ())))
   acceptExpr lw (ExprSumMake s t as) = armAccept lw exprSumMakeA [as, s, t] (acceptIn lw ((setOf (knot KArgument))) as, (acceptIn lw (nameS) s, (acceptIn lw (nameS) t, ())))
   acceptExpr lw (ExprCases s as) = armAccept lw exprCasesA [as, s] (acceptIn lw ((set1 (knot KCaseArm))) as, (acceptExpr lw s, ()))
+  acceptExpr lw ExprSnapshotXmin = armAccept lw exprSnapshotXminA [] ()
 
   0 acceptBinding : PrimLaws -> (x : BindingDesc) -> Accepts (SKnot {v = Inner} KBinding) (encodeBinding x)
   acceptBinding lw (MkBinding a v) = recordAccept lw bindingF _ [a, v] (acceptIn lw (nameS) a, (acceptExpr lw v, ()))

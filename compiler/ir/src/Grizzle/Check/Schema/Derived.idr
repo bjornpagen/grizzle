@@ -201,6 +201,8 @@ mutual
   exprReads _ ExprElement = []
   exprReads _ (ExprElementAttribute _) = []
   exprReads _ ExprTransactionTime = [ReadsTransactionTime]
+  -- a body reading the snapshot reads the database's state as one reading the clock does
+  exprReads _ ExprSnapshotXmin = [ReadsTransactionTime]
   exprReads _ (ExprLiteral v) = valueReads v
 
   nonEmptyReads : JsonPath -> NonEmpty ExprDesc -> List BodyRead

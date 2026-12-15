@@ -1348,6 +1348,7 @@ constraintsOfSchema s d checks =
     primary r = case definition s r of
       BaseInsertOnly _ => [MkConstraintFacts (PrimaryKeyOf (declName (envOf s) r)) NativeKey]
       BaseMutable _ _ => [MkConstraintFacts (PrimaryKeyOf (declName (envOf s) r)) NativeKey]
+      BaseChangesOf _ => [MkConstraintFacts (PrimaryKeyOf (declName (envOf s) r)) NativeKey]
       DerivedBody dr => case dr.key of
         KeyedByProbe _ => let rs = sideReadsOf d (declName (envOf s) r) in derivedFacts (PrimaryKeyOf (declName (envOf s) r)) (rs ++ rs)
         KeyedByHeading => []
@@ -1653,6 +1654,7 @@ bindingOf s rows c r = case definition s r of
   BaseInsertOnly _ => Done []
   DerivedBody _ => Done []
   ImportedFrom _ => Done []
+  BaseChangesOf _ => Done []
   where
     -- a keyed group binds its key; a bulk group binds its grain at the key's grain, and its key beside it only where
     -- the key is one a call (its terms no row's): a key a batch's rows draw is never offered, so no plan locks a row
@@ -1740,6 +1742,7 @@ pairedGroupOf s rows c r at = case definition s r of
   BaseInsertOnly _ => Done []
   DerivedBody _ => Done []
   ImportedFrom _ => Done []
+  BaseChangesOf _ => Done []
 
 ||| The write-once lock group a change founds keys of (its relation clocked under a group whose first insert is
 ||| writeOnce, v1's sealed unit), with its relation's lead columns (the group's key) and the key its rows are written
@@ -2008,6 +2011,7 @@ arrivalsNone s d checks effects founded t q = case (findFirst (\f => f.relation 
       BaseMutable _ _ => True
       DerivedBody _ => False
       ImportedFrom _ => False
+      BaseChangesOf _ => True
 
     -- `l` holds no row at a fresh key of `f`'s group, at its columns `cs`
     freshEmpty : Founded s -> QualName -> NonEmpty Nat -> Bool

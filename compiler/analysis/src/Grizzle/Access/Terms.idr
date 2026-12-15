@@ -84,6 +84,7 @@ mutual
   effectsOf eq (EClaim _) = Pure
   effectsOf eq (ELit _ _) = Pure
   effectsOf eq ETransactionTime = Pure
+  effectsOf eq ESnapshotXmin = Pure
   effectsOf eq (EStamp _ _ _) = CallsFunction
   -- a term reading no row (a function of claims, parameters and literals) evaluates alike on every row, so whether it
   -- raises reveals nothing of a hidden one: `folded = lowerAscii(Session.email)` is pure for the reading's purpose; its

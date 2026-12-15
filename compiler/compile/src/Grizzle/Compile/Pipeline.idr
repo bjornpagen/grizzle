@@ -106,6 +106,10 @@ record Lowered where
   ||| module's migrationLocks states and `grizzle migrate` holds against the server's max_locks_per_transaction.
   migrationLocks : Nat
 
+-- The tables an installation's objects enable row security on.
+rowSecured : List (DbObject ev) -> List QualIdent
+rowSecured = concatMap (\o => case o of { DbRlsEnable t => [t]; _ => [] })
+
 -- A request's imports, as each of its installations is lowered.
 importsOf : CheckedBundle -> BundleImports
 importsOf b = MkBundleImports (bundleContracts b) (bundleMembers b)
@@ -118,7 +122,7 @@ loweredOf installer advice ks c =
         typed = objExtensions objects in
     mapOutcome (\crossing => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
                                (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing))))
-      (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) ks.contracts))
+      (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) (rowSecured (loweredObjects lp)) ks.contracts))
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -547,7 +551,7 @@ preparedOf : CheckedBundle -> Checked -> Outcome Prepared
 preparedOf b k@(MkChecked i prev c _ _) =
   let root = schemaRoot (envOf (installationSchema c)) in
   andThen (lower i.installer i.advice c (importsOf b)) (\lp =>
-  andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b)) (\crossing =>
+  andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (rowSecured (loweredObjects lp)) (bundleContracts b)) (\crossing =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] MigrationWithoutLoginContract
     m :: ms => case mkContract (m ::: ms) of

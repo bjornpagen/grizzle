@@ -670,7 +670,7 @@ const member = (
  * How a relation is written: insert-only, mutable within a lock group, or not at all (a derived or constant relation,
  * or one imported from another installation's publication).
  */
-export type Mode = "insertOnly" | "mutable" | "derived" | "imported"
+export type Mode = "insertOnly" | "mutable" | "changes" | "derived" | "imported"
 
 /**
  * What a change writes, and a source a rule's atom reads: a relation, or one of a den root's request relations
@@ -881,7 +881,7 @@ const baseLowering = <H extends Heading>(
 	}
 }
 
-const baseRelation = <N extends string, H extends Heading, M extends "insertOnly" | "mutable">(
+const baseRelation = <N extends string, H extends Heading, M extends "insertOnly" | "mutable" | "changes">(
 	span: SourceSpan,
 	name: N,
 	heading: H,
@@ -951,6 +951,28 @@ export const mutable = <const N extends string, const H extends StoredHeading>(
 	baseRelation(here(), name, heading, "mutable", key, (l) => ({
 		kind: "mutable",
 		lockGroup: l.ref(group)
+	}))
+
+/**
+ * `g.changesOf("BookAuthorChanges", BookAuthor, { book: g.int4, at: g.int8 }, (c) => [c.book])`: the change set of
+ * `relation`, written by grizzle alone. It holds one row per key of `relation` any write ever reached: that key, and `at`,
+ * the xid of the last transaction that reached it (`pg_current_xact_id()`). Its heading is exactly the relation's
+ * declared key's attributes at their types and `at` (`g.int8`), and its key is that key (the engine refuses any other,
+ * GZ1111). Its (at, key…) index is its own by definition, the range a refresh reads. Publish it beside the relation,
+ * declaring (at, key…) a key of it (`g.key(…, g.on(Changes, (c) => [c.at, c.book]))`, implied by its key, so no unique
+ * index of its own), and an importer keys its import by it: a refresh reads the keys whose `at` is at or above its last
+ * snapshot's xmin (`g.snapshotXmin`), a range of that index, then reads the relation at those keys. No program writes it
+ * (GZ1112).
+ */
+export const changesOf = <const N extends string, const H extends StoredHeading>(
+	name: N,
+	relation: Relation<string, Heading, Mode>,
+	heading: H,
+	key: KeyOf<H>
+): Relation<N, H, "changes"> =>
+	baseRelation(here(), name, heading, "changes", key, (l) => ({
+		kind: "changesOf",
+		relation: l.ref(relation)
 	}))
 
 /**

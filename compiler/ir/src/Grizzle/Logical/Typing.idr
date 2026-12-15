@@ -949,6 +949,9 @@ mutual
   inferRaw env _ ExprTransactionTime = case env.context of
     OnRow _ _ _ => foreign env ReadsTransactionTime
     InProgram _ => Done (Typed (MkAnyExpr TyTimestamp ETransactionTime))
+  inferRaw env _ ExprSnapshotXmin = case env.context of
+    OnRow _ _ _ => foreign env ReadsSnapshot
+    InProgram _ => Done (Typed (MkAnyExpr TyInt8 ESnapshotXmin))
   inferRaw env ctx (ExprCompute Desc.Ast.FnShard args) = shardTerm (under env [AtKey "args"]) ctx args
   -- A compute resolves at its arguments' own types; failing that, at their bases (each refinement-typed argument at
   -- its refinement's base, FnAtBase), sound since a refinement only narrows its base. No arithmetic or ordering is

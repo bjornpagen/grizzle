@@ -339,6 +339,7 @@ foreignReadDoc : ForeignRead s -> Doc
 foreignReadDoc ReadsParameter = "a parameter"
 foreignReadDoc ReadsClaim = "a claim"
 foreignReadDoc ReadsTransactionTime = "the transaction time"
+foreignReadDoc ReadsSnapshot = "the reading statement's snapshot"
 foreignReadDoc ReadsRuleTerm = "a rule's term"
 foreignReadDoc ReadsFlowTerm = "a term of another context (a flow's)"
 foreignReadDoc ReadsRefinementValue = "a term of another context (a refinement's value)"
@@ -656,7 +657,6 @@ unimplementedDoc ReadOfImported = "a read of an imported relation"
 unimplementedDoc PageOfImport = "a keyset page of a read of an imported relation"
 unimplementedDoc ImportReadTwice = "one imported relation read twice in one statement"
 unimplementedDoc PublicationOfGated = "a publication of a derived relation stating a gate"
-unimplementedDoc KeyedReadOfDerivedImport = "a read of an imported derived relation binding its key"
 unimplementedDoc DerivedImportWithSubplans = "a read of an imported derived relation whose publisher's plan has subplans"
 unimplementedDoc GatedSnapshotBody = "a snapshot body inheriting a gate"
 unimplementedDoc SnapshotBodyOfImport = "a snapshot body reading an imported relation"
@@ -1019,6 +1019,10 @@ refusalDoc (ImportNotHeld rel WrittenTo) =
   qual rel <+> " is imported: its rows are its publisher's, so no program of this installation writes it; write it in its publisher"
 refusalDoc (ImportNotHeld rel Constrained) =
   qual rel <+> " is imported: its rows are its publisher's, so no integrity constraint of this installation holds over it; state it in its publisher"
+refusalDoc (ChangeSetShape c rel) =
+  qual c <+> " is the change set of " <+> qual rel <+> ": its attributes are exactly that relation's declared key's, at their types, and an int8 attribute named at, and its key is that key; declare it so"
+refusalDoc (ChangeSetWritten c) =
+  qual c <+> " is a change set: grizzle writes it alone, from every write that reaches its relation's keys, so no program writes it"
 refusalDoc (PublisherNotInRequest r p) =
   "the installation " <+> Quote (QSchema r) <+> " imports from " <+> Quote (QSchema p)
     <+> ", which this request does not hold; generate or plan both installations in one request"

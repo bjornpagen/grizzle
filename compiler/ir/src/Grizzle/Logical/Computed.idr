@@ -168,6 +168,7 @@ mutual
   factOf _ (ELit t (LitInteger n)) = (MkArgFact (if integral t then point n else tyInterval t) True, [])
   factOf _ (ELit t _) = (MkArgFact (tyInterval t) True, [])
   factOf env ETransactionTime = (MkArgFact unbounded False, [])
+  factOf env ESnapshotXmin = (MkArgFact unbounded False, [])
   factOf env (EStamp _ t as) = (MkArgFact (tyInterval t) False, snd (argsFacts env as))
   -- a computed operand's interval within what its guards state of it (`cond(between(x, lo, hi), cast(t, x), …)`)
   factOf env e@(EApply f as) =

@@ -90,6 +90,8 @@ data KernelStatement : Type where
   DropZeros : KernelStatement
   ||| Counted: insert the positive rows no update reached, adding to a concurrent first inserter on conflict.
   InsertNew : KernelStatement
+  ||| A change set: stamp each reached key of its relation with the reaching transaction's xid, an upsert by key.
+  StampReached : KernelStatement
 
 ||| A stored relation's kernel, by its representation, in order.
 export

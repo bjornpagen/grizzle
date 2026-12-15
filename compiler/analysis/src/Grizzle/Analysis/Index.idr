@@ -449,7 +449,8 @@ chains shapes =
 
 ||| Every unique index the checked catalogue's DDL creates: each relation's primary key's, and each UNIQUE beside it
 ||| (Keys.uniquesOf: an indexed declared key's, or a native reference's target), as the catalogue holds them. A key the
-||| catalogue enforces by another key's index has none of its own, so no seek is planned on one.
+||| catalogue enforces by another key's index has none of its own, so no seek is planned on one. A change set
+||| (WriteChangesOf) has its (at, key…) index besides, by its definition: its refresh reads it as a range of `at`.
 export
 keyIndexesOf : (s : CheckedSchema) -> List (Index s)
 keyIndexesOf s = concatMap relationIndexes (filter own (declarations (envOf s) KRelation))
@@ -458,8 +459,18 @@ keyIndexesOf s = concatMap relationIndexes (filter own (declarations (envOf s) K
     own : Decl (envOf s) KRelation -> Bool
     own rg = case definition s rg of { ImportedFrom _ => False; _ => True }
 
+    -- a change set's refresh range: `at`, then its key
+    stamped : Decl (envOf s) KRelation -> List (Index s)
+    stamped rg = case definition s rg of
+      BaseChangesOf _ =>
+        let key = primaryKey s rg in
+        case filter (\c => not (elem c (neToList key))) (neToList (columns s rg)) of
+          [at] => [MkIndex rg (MkNonEmpty at (neToList key)) (PlannedIndex [MkDeclPath DeclRelation (declName (envOf s) rg)] [])]
+          _ => []
+      _ => []
+
     relationIndexes : Decl (envOf s) KRelation -> List (Index s)
-    relationIndexes rg = MkIndex rg (primaryKey s rg) PrimaryKeyIndex :: map (\u => MkIndex rg u.columns (UniqueKeyIndex u)) (relationUniques s rg)
+    relationIndexes rg = MkIndex rg (primaryKey s rg) PrimaryKeyIndex :: map (\u => MkIndex rg u.columns (UniqueKeyIndex u)) (relationUniques s rg) ++ stamped rg
 
 ||| Sorted so a chain only ever runs from an earlier shape to a later one: fewer equality columns first, then a
 ||| shorter order.
@@ -746,8 +757,9 @@ wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter 
         Found rd => let fixed = fixedColumns f given a in case rd.storage of
           OwnTable => any (\c => not (elem c rd.noByteBound)) fixed
           -- another installation's rows, read through its barrier view by its publisher's key indexes alone (it asks no
-          -- seek demand here): bound where a prefix of a declared key is fixed, a range of the publisher's key index
-          PublishedRows => any (\k => elem k.neHead fixed) (neToList rd.relKeys)
+          -- seek demand here): bound where a declared key's first column is fixed or ranged, a range of the publisher's key
+          -- index
+          PublishedRows => any (\k => elem k.neHead (fixed ++ rangedColumns f given a)) (neToList rd.relKeys)
         Missing => False
       _ => True
 
