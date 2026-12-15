@@ -1236,6 +1236,8 @@ data InsertArity : (0 r : Roster) -> Type where
   OneRowInsert : InsertArity r
   BatchInsert : BatchOrder r -> InsertArity r
 
+||| What an insert's input check holds: a computed attribute's given value is its computed one, or a tuple constraint.
+public export
 data InputRule = SuppliedComputed UserName | TupleRule ConstraintRef
 
 record InputCheckReady {0 r : Roster} (0 s : CheckedSchema) where
@@ -1314,6 +1316,16 @@ record KeyedReady {0 r : Roster} (0 s : CheckedSchema) where
 data ChangeReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
   InsertChange : InsertReady {r} s -> ChangeReady {r} s
   KeyedChange : KeyedReady {r} s -> ChangeReady {r} s
+
+||| The columns a replay of an insert compares with the row its key already holds: each caller-given column beyond the
+||| key, by its position in the relation's heading (a computed column follows them; the transaction time is the
+||| replay's own). None: the key is the row, and a replay is identical by its key alone.
+replayedColumns : {0 r : Roster} -> (th : Heading r) -> (given : List AttrName) -> (key : List Nat) -> List Nat
+replayedColumns th given key = map fst (filter (\(p, a) => not (elem p key) && elem (attributeName a) given) (zip (positions 0 th.attributes) th.attributes))
+  where
+    positions : Nat -> List a -> List Nat
+    positions _ [] = []
+    positions n (_ :: xs) = n :: positions (S n) xs
 
 -- A change made ready to plan as an insert of its input's rows, or its refusal: this slice plans an insert that
 -- refuses a key conflict, of one match region (a relation parameter's rows, its parameters, or a join), unguarded.
@@ -1470,19 +1482,13 @@ insertReady deps sc cs at path i fact c = case (c.op, c.guards, c.input) of
     -- transaction time is the replay's own
     replayOf : List AttrName -> Rel {r = rosterOf (envOf cs)} [] [] c.targetHeading -> List Nat -> Outcome (ConflictReady {r = rosterOf (envOf cs)} cs)
     replayOf given arrivals key =
-      let others = map fst (filter (\(p, a) => not (elem p key) && elem (attributeName a) given)
-                                   (zip (indexes 0 c.targetHeading.attributes) c.targetHeading.attributes))
-          ref = c.target in
-      case pairedWith CmpNe c.targetHeading c.targetHeading (map (\p => (p, p)) others) of
+      let ref = c.target in
+      case pairedWith CmpNe c.targetHeading c.targetHeading (map (\p => (p, p)) (replayedColumns c.targetHeading given key)) of
         Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName ref))))
         Found [] => Done KeyAlone
         Found (d :: ds) => mapOutcome ReplayProbe
           (readyProbe (SubjectRelation (relRefName ref))
              (probeTerm StoredRowDiffers c.targetHeading arrivals c.targetHeading ref (map (\p => (p, p)) key) [disjoin (MkNonEmpty d ds)] key))
-      where
-        indexes : Nat -> List a -> List Nat
-        indexes _ [] = []
-        indexes n (_ :: xs) = n :: indexes (S n) xs
 
     -- A put writes each key once. Its duplicate probe projects the submitted keys as a bag.
     conflictOf : List AttrName -> Rel {r = rosterOf (envOf cs)} [] [] c.targetHeading -> List Nat -> Outcome (ConflictReady {r = rosterOf (envOf cs)} cs)
@@ -1497,6 +1503,75 @@ insertReady deps sc cs at path i fact c = case (c.op, c.guards, c.input) of
         _ => Internal (MkIce InPlanCatalogue (Unproduced ShapeBag (SubjectRelation (relRefName c.target))))
       UpdateSite _ _ _ => refuseAt at (NotImplemented PlanUpdate)
       DeleteSite _ _ => refuseAt at (NotImplemented PlanDelete)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- A load's inserts, as Lower.LoadLaws judges them over the stage
+
+||| When an inclusion out of a load's relation is judged as the per-call write judges it: at its insert, by the native
+||| foreign key PostgreSQL checks (23503), or after the body, by its commit-time probe (23514, FK option 1).
+public export
+data LoadFkAt = FkAtInsert | FkAtCommit
+
+||| A native inclusion out of a load's relation: its constraint, when it is judged, its parent and each (child, parent)
+||| position pair, in the constraint's order.
+public export
+record LoadFk (0 r : Roster) where
+  constructor MkLoadFk
+  constraint : ConstraintRef
+  judged : LoadFkAt
+  parent : QualName
+  pairs : NonEmpty (Nat, Nat)
+
+||| A load's insert, read one row of its relation input `h` at a time (row 0 of `[h]`, a row of the load's stage), with
+||| the facts the per-call insert derives (insertReady, through the same InsertRow, tupleFailures and inclusions): the
+||| row its relation stores (`full`, a computed column by its term) and the row as the caller gave it (`given`, the
+||| keys an input check names), the selection its region keeps rows by, its relation's primary key and the columns a
+||| replay compares (replayedColumns; none, a replay is identical by its key), each input check in the order the
+||| per-call write runs them (each given computed value, then each tuple rule) and each native inclusion out of its
+||| relation, in declaration order.
+public export
+record LoadInsert {0 r : Roster} (h : Heading r) where
+  constructor MkLoadInsert
+  change : Nat
+  target : QualName
+  targetHeading : Heading r
+  full : Proj {r} [h] (attributes targetHeading)
+  given : Proj {r} [h] (attributes targetHeading)
+  selection : List (Expr {r} [h] TyBool)
+  key : NonEmpty Nat
+  replayed : List Nat
+  inputChecks : List (InputRule, Expr {r} [h] TyBool)
+  inclusions : List (LoadFk r)
+
+||| A load's change as Lower.LoadLaws judges it: an insert refusing a key conflict, unguarded, of one match region over
+||| its relation input's rows alone, into a relation no family appends to, holding no key beside its primary key (a
+||| UNIQUE, a key WITHOUT OVERLAPS: their per-call refusal is PostgreSQL's own) and no set-wise inclusion out. Any other
+||| change of a load is refused NotImplemented (LoadWrite) at the program's node, never judged otherwise.
+export
+loadInsertOf : (cs : CheckedSchema) -> JsonPath -> Nat -> Change (rosterOf (envOf cs)) -> Outcome (h ** LoadInsert {r = rosterOf (envOf cs)} h)
+loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
+  (InsertOp RefuseConflict, [], Join _ atoms@(AtomsSnoc AtomsNil (AtomRows (RowsOfParam _) h)) sel proj _ _) =>
+    let through = throughHead atoms proj in
+    andThen (relationAt cs (relRefName c.target)) $ \rg => case (sequenceOf cs rg, relationUniques cs rg, overlapKeys cs rg) of
+      (Missing, [], []) =>
+        andThen (insertRow cs rg c.inputHeading c.targetHeading c.assignment through) $ \found => case found of
+          Missing => refuseAt at (NotImplemented LoadWrite)
+          Found row =>
+            andThen (tupleFailures cs rg row) $ \rules =>
+            andThen (gatherAll inclusion (inclusionsOut cs rg)) $ \fks =>
+            let key = (relRefKeys c.target).neHead
+                checks = map (\(rule, e) => (rule, substExpr through e)) (map (\(a, e) => (SuppliedComputed a, e)) row.differs ++ rules) in
+            Done (h ** MkLoadInsert i (relRefName c.target) c.targetHeading (substProj through row.full) (substProj through row.given)
+                          sel key (replayedColumns c.targetHeading row.callerGiven (neToList key)) checks fks)
+      _ => refuseAt at (NotImplemented LoadWrite)
+  _ => refuseAt at (NotImplemented LoadWrite)
+  where
+    inclusion : CheckedInclusion cs -> Outcome (LoadFk (rosterOf (envOf cs)))
+    inclusion (NativeInclusion i) =
+      Done (MkLoadFk (declaredRef cs (nativePath i))
+              (case nativeEnforcement i of { Immediate _ => FkAtInsert; AtCommit => FkAtCommit })
+              (declName (envOf cs) (nativeParent i)) (neMap (\p => (childPos p, parentPos p)) (nativePairs i)))
+    inclusion (SetWise _) = refuseAt at (NotImplemented LoadWrite)
 
 -- An update or delete by key made ready: its input region over its relation parameter, unguarded, ordered by the key
 -- columns (named alike in the input, Check.Program), the columns an update sets (from its input, by name).
