@@ -28,6 +28,7 @@ import {
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { Jwk, Jws } from "effect/jose"
+import { documentOf, documentOfBytes } from "#edge-test/document.fixtures.ts"
 import {
 	author,
 	reviewer,
@@ -1539,7 +1540,54 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 								{
 									...qtiMcp,
 									resources: Arr.map(qtiMcp.resources, (r) =>
-										r.kind === "app" ? { ...r, html: "<ul></ul>" } : r
+										r.kind === "app" ? { ...r, html: documentOf("<ul></ul>") } : r
+									)
+								}
+							]
+						}
+					]
+				},
+				{
+					name: "an app whose document is not UTF-8",
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									resources: Arr.map(qtiMcp.resources, (r) =>
+										r.kind === "app"
+											? {
+													...r,
+													html: documentOfBytes(
+														Uint8Array.of(...new TextEncoder().encode("<!doctype html>"), 0xff)
+													)
+												}
+											: r
+									)
+								}
+							]
+						}
+					]
+				},
+				{
+					name: "an app whose document's base64 is in another spelling",
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									resources: Arr.map(qtiMcp.resources, (r) =>
+										r.kind === "app"
+											? {
+													...r,
+													html: {
+														...r.html,
+														base64: `${Str.slice(0, 4)(r.html.base64)}\n${Str.slice(4)(r.html.base64)}`
+													}
+												}
+											: r
 									)
 								}
 							]

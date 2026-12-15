@@ -63,6 +63,8 @@ refinedText DecimalDigits = "a decimal's digits"
 refinedText ProjectPathText = "a path from the project root"
 refinedText DigestHexText = "a digest's 64 lowercase hexadecimal digits"
 refinedText SeparatorText = "one Unicode scalar value but U+0000"
+refinedText DocumentBase64 = "a document's bytes in their one padded base64 spelling"
+refinedText DocumentUtf8 = "a document of well-formed UTF-8 bytes"
 
 wireMessage : WireFault -> String
 wireMessage NotObject = "is not an object"

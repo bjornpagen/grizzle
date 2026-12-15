@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 43
+export const descVersion = 44
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -780,6 +780,10 @@ export type McpResource =
 			readonly kind: "app"
 			readonly border: Border
 			readonly csp: Csp
+			/**
+			 * The HTML document as its build wrote it: its bytes in their one padded base64 spelling (RFC 4648 section 4),
+			 * well-formed UTF-8, with no normalization asked; the edge serves exactly these bytes.
+			 */
 			readonly html: string
 			readonly name: string
 	  }

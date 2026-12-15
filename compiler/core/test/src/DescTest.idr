@@ -30,6 +30,9 @@ import Grizzle.Desc.Encode
 import Grizzle.Desc.Decode
 import Grizzle.Desc.Located
 import Grizzle.Encoding.Sha256
+import Grizzle.Encoding.Text
+import Grizzle.Base.Ascii
+import Grizzle.Desc.Wire.Read
 
 %default total
 
@@ -560,6 +563,17 @@ placesOf file text t = case decodeText text of
 -- Every arm: a compile input holding every constructor of Desc.Ast at least once
 ------------------------------------------------------------------------------------------------------------------------
 
+||| A bundler's built HTML, as metis's Rolldown writes it: its regular expression classes spell U+F900 (a CJK
+||| compatibility ideograph, NFC U+8C48) and the U+2000 quads (NFC U+2002, U+2003), so the document is not NFC.
+bundle : String
+bundle = "<!doctype html><script>const r = /[" ++ pack [chr 0xF900, '-', chr 0xFAFF, chr 0x2000, chr 0x2001] ++ "]/u</script>"
+
+||| A document of a string's UTF-8 bytes (none where they are not well-formed, which a string's never are).
+documentsOf : String -> List Document
+documentsOf s = case documentOf (bytesFromUtf8 s) of
+  Right d => [d]
+  Left _ => []
+
 nm : String -> Name
 nm s = case mkName s of
   IsName n => n
@@ -858,7 +872,7 @@ schema n bases =
                                                         , FieldChoice (nm "k") "Kind" "" (ne (MkConfirmOption "b" "B") [MkConfirmOption "a" "A"]) ])
                (UiViewless VisibleModel) ])
         [MkSqlTool (nm "audit") (pos 40000) (nm "U"), MkSqlTool (nm "ops") (pos 1) (nm "U")]
-        [ResourceText (nm "doc") "hi", ResourceApp (nm "view") "<p>" csp BorderPrefers, ResourceApp (nm "v2") "<p>" csp BorderNone]
+        ([ResourceText (nm "doc") "hi"] ++ concatMap (\d => [ResourceApp (nm "view") d csp BorderPrefers, ResourceApp (nm "v2") d csp BorderNone]) (documentsOf bundle))
     , EndpointMcp (nm "m2") "" "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) [] []
     , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost (ne (PathLiteral (nm "u")) []) (nm "U")) [MkRoute MethodGet (ne (PathLiteral (nm "q")) [PathParam (nm "x")]) (nm "Q0")]) ]
     [flow]
@@ -911,7 +925,15 @@ sinkRoundTrip t = case sink of
         noChar = replaceFirst "\"separator\":\",\"" "\"separator\":\"\"" text
         t6 = check "a separator of two characters is refused" (twoChars /= text && refusedWith NonCanonical (decodeText twoChars)) t5
         t7 = check "the empty separator is refused" (noChar /= text && refusedWith NonCanonical (decodeText noChar)) t6
-    in check "login settings round-trip above 32 bits" (wide /= text && readsAs wide) t7
+        html = pack (asciiChars (base64 (bytesFromUtf8 bundle)))
+        t8 = check "a document that is not NFC is written as its bytes' base64 and reads back byte-identical"
+               (andB (length (documentsOf bundle) == 1)
+                 (andB (isInfixOf ("\"html\":\"" ++ html ++ "\"") text) (readsAs text))) t7
+        unpadded = replaceFirst ("\"html\":\"" ++ html) ("\"html\":\"" ++ html ++ "=") text
+        notUtf8 = replaceFirst ("\"html\":\"" ++ html) "\"html\":\"/w==" text
+        t9 = check "a document's base64 in another spelling is refused" (unpadded /= text && refusedWith NonCanonical (decodeText unpadded)) t8
+        t10 = check "a document that is not UTF-8 is refused" (notUtf8 /= text && refusedWith NonCanonical (decodeText notUtf8)) t9
+    in check "login settings round-trip above 32 bits" (wide /= text && readsAs wide) t10
   where
     readsAs : String -> Bool
     readsAs s = case decodeText s of

@@ -180,7 +180,7 @@ export type McpVisibility = readonly ["model"] | readonly ["app"] | readonly ["m
 
 /**
  * A resource of an MCP endpoint, by name: a `text` (`grizzle://<login>/<name>`, plain text), or an `app`, an MCP Apps
- * view (`ui://<login>/<name>`, `text/html;profile=mcp-app`): its HTML5 document, its content security policy's four
+ * view (`ui://<login>/<name>`, `text/html;profile=mcp-app`): its HTML5 document (McpDocument), its content security policy's four
  * lists of sources, the permissions it asks, and its border. A resource states no description: the schema gives it none.
  */
 export type McpResource =
@@ -192,11 +192,21 @@ export type McpResource =
 	| {
 			readonly kind: "app"
 			readonly name: string
-			readonly html: string
+			readonly html: McpDocument
 			readonly csp: McpCsp
 			readonly permissions: McpPermissions
 			readonly border: "visible" | "none" | "host"
 	  }
+
+/**
+ * A built document as the engine prints it: its bytes as its build wrote them, in their one padded base64 spelling
+ * (RFC 4648 section 4; well-formed UTF-8, never normalized: a bundle may hold text that is not NFC), beside their
+ * SHA-256 (64 lowercase hexadecimal digits). The edge serves exactly these bytes.
+ */
+export interface McpDocument {
+	readonly base64: string
+	readonly sha256: string
+}
 
 /** An app's content security policy (MCP Apps `_meta.ui.csp`): each list's sources, any list possibly empty. */
 export interface McpCsp {

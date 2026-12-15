@@ -28,6 +28,7 @@ import {
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Context, Duration, Effect, String as Str } from "effect"
+import { documentOf } from "#edge-test/document.fixtures.ts"
 import { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints, McpEndpoint, ToolCall } from "#edge/generated.ts"
 import { handlerOf } from "#edge/host.ts"
@@ -247,7 +248,7 @@ export const blueprintPreview: Endpoints<"blueprint_preview", Ledger> = {
 				{
 					kind: "app",
 					name: "test-view",
-					html: "<!doctype html><html><body></body></html>",
+					html: documentOf("<!doctype html><html><body></body></html>"),
 					csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] },
 					permissions: {
 						camera: false,

@@ -31,6 +31,10 @@ import Grizzle.Emit.Http
 import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
 import Grizzle.Sql.Print
+import Grizzle.Base.Bytes
+import Grizzle.Base.Ascii
+import Grizzle.Encoding.Text
+import Grizzle.Encoding.Sha256
 import Data.Nat
 
 %default total
@@ -146,7 +150,9 @@ public export
 record AppResource where
   constructor MkAppResource
   appName : UserName
-  html : String
+  ||| Its HTML document's bytes, as its build wrote them (the description's Document: well-formed UTF-8, never
+  ||| normalized), printed as their base64 beside their SHA-256.
+  html : Bytes
   csp : Csp
   permissions : Permissions
   border : Border
@@ -280,7 +286,7 @@ appValue r =
   let c = r.csp
       p = r.permissions in
   EObject [ ("kind", EString "app"), ("name", EString (userNameText r.appName))
-          , ("html", EString r.html)
+          , ("html", EObject [("base64", EString (pack (asciiChars (base64 r.html)))), ("sha256", EString (digestHex (sha256 r.html)))])
           , ("csp", EObject [ ("connectDomains", EArray (map sourceValue (connectDomains c)))
                             , ("resourceDomains", EArray (map sourceValue (resourceDomains c)))
                             , ("frameDomains", EArray (map sourceValue (frameDomains c)))

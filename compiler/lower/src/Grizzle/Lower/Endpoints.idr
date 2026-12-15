@@ -148,7 +148,7 @@ resourceOf ep at (j, ResourceText n t) =
   mapOutcome (\u => Left (MkTextResource u t)) (resourceName ep (at ++ [AtKey "resources", AtIndex j]) n)
 resourceOf ep at (j, ResourceApp n h c b) =
   mapOutcome
-    (\u => Right (MkAppResource u h
+    (\u => Right (MkAppResource u h.bytes
                     (Grizzle.Emit.Mcp.MkCsp (map OriginSource c.connect) (map OriginSource c.resource) (map OriginSource c.frame)
                                             (map OriginSource c.baseUri))
                     (MkPermissions False False False False)
