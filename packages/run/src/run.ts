@@ -1335,7 +1335,18 @@ const edgeAt = <Row>(
 		onSome: (r): Edge => ({ tag: "More", cursor: cursorOf(r) })
 	})
 
-const pagePrepared = <I>(form: PageForm<I>, from: BidirectionalFrom): Prepared<PageCall<I>> => {
+/** A positioned page's first position: 0 from its first row, else the cursor's (its one part, which the statement read as an int8). */
+const positionOf = (from: BidirectionalFrom): bigint =>
+	from.tag === "First" || from.tag === "Last"
+		? 0n
+		: BigInt(
+				Option.getOrThrowWith(
+					Arr.head(kit.cursorParts(from.cursor)),
+					() => new Error("a positioned page's cursor holds no position")
+				)
+			)
+
+const pagePrepared = <I, Row>(form: PageForm<I, Row>, from: BidirectionalFrom): Prepared<PageCall<I>> => {
 	if (form.tag === "Positioned") {
 		return form.at
 	}
@@ -1366,7 +1377,8 @@ export const page = <
 ): Effect.Effect<PageOf<Row>, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb.of(who.login)
-		const prepared = pagePrepared(program.form, call.from)
+		const form: PageForm<I, Row> = program.form
+		const prepared = pagePrepared(form, call.from)
 		const params = yield* encoded(prepared.encode(call))
 		const rows = yield* readRows(
 			session,
@@ -1380,14 +1392,17 @@ export const page = <
 		const backward = call.from.tag === "Last" || call.from.tag === "Before"
 		const kept = decodedRows.slice(0, call.size)
 		const inOrder = backward ? Arr.reverse(kept) : kept
+		// a positioned page's next page starts after its last row: its first position and its size
+		const start = form.tag === "Positioned" ? yield* decoded(() => positionOf(call.from)) : 0n
 		const beyond: Edge =
-			decodedRows.length > call.size
-				? edgeAt(inOrder, backward ? "first" : "last", program.cursorOf)
-				: { tag: "End" }
+			decodedRows.length <= call.size
+				? { tag: "End" }
+				: form.tag === "Positioned"
+					? { tag: "More", cursor: kit.nextPosition(start + BigInt(call.size) - 1n) }
+					: edgeAt(inOrder, backward ? "first" : "last", form.cursorOf)
 		const behind: Edge =
-			program.form.tag === "Bidirectional" &&
-			(call.from.tag === "After" || call.from.tag === "Before")
-				? edgeAt(inOrder, backward ? "last" : "first", program.cursorOf)
+			form.tag === "Bidirectional" && (call.from.tag === "After" || call.from.tag === "Before")
+				? edgeAt(inOrder, backward ? "last" : "first", form.cursorOf)
 				: { tag: "End" }
 		return backward
 			? { rows: inOrder, before: beyond, after: behind }

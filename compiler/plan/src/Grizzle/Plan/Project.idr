@@ -419,14 +419,24 @@ whereOf : {0 ar : Nat} -> List (Conjunct ar) -> WhereClause ar
 whereOf [] = NoWhere
 whereOf (c :: cs) = WhereExpr (c ::: cs)
 
-||| A predicate, spelled in `regions` (the region applying it first).
+||| A predicate as a term, spelled in `regions` (the region applying it first): a join edge's, a semi or anti join's,
+||| a probe's. A positioned anchor is a WHERE conjunct alone (predConjunct), never a term: the planner places it on its
+||| one scan, so one reaching a term is the planner's error.
 predExpr : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (PredRef r) -> Out (SqlExpr ar NotNull)
-predExpr st regions k = spellIn st regions k.spell
+predExpr st regions k = case k.spell of
+  Condition sp => spellIn st regions sp
+  RowAtOrPast _ _ _ => Left (TermInternal (MkIce InPlanRel (Rejected PlanNotProjecting WholeInstallation)))
+
+||| A predicate as its WHERE conjunct, spelled in `regions`: a condition holds; a positioned anchor is its AtOrPast.
+predConjunct : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (PredRef r) -> Out (Conjunct ar)
+predConjunct st regions k = case k.spell of
+  Condition sp => map Holds (spellIn st regions sp)
+  RowAtOrPast side reads spelling => map (\(cs, q) => AtOrPast side cs q) (spellAt regions reads (spelling st))
 
 ||| The predicates a region applies at the scan of its relation `rel` (its local predicates, unspelled: each spelled
 ||| only where a statement prints it), for the planned facts of that occurrence (Plan.Statement).
 export
-scanPredicates : {n : Nat} -> JoinRegion {r} ip fv n -> Fin n -> List (Spell r)
+scanPredicates : {n : Nat} -> JoinRegion {r} ip fv n -> Fin n -> List (PredSpell r)
 scanPredicates region rel = map (\l => l.pred.spell) (filter (\l => l.rel == rel) region.locals)
 
 ||| `SELECT 1 FROM <item> WHERE <conjuncts>`: the body of an EXISTS.
@@ -442,12 +452,17 @@ probedBody : {0 ar : Nat} -> Probed -> SelectStmt ar -> Conjunct ar
 probedBody ProbeHolds body = ExistsIn body
 probedBody ProbeAbsent body = NotExistsIn body
 
+-- A seek probe's predicate as a condition: a probe's predicate is its seek's equalities, never a positioned anchor.
+conditionSpelling : PredSpell r -> {0 a : Nat} -> (StatementSpelling r) a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
+conditionSpelling (Condition sp) st cols = sp.spelling st cols
+conditionSpelling (RowAtOrPast _ _ _) _ _ = Internal (MkIce InPlanRel (Rejected PlanNotProjecting WholeInstallation))
+
 ||| A constant probe: over one relation `[NOT] EXISTS (SELECT 1 FROM (SELECT 1 FROM t AS g_o WHERE pred OFFSET 0) AS q_o)`,
 ||| its relation planned under q_<its occurrence> (SeekProbe); over its sublink fence `[NOT] EXISTS (SELECT 1 FROM
 ||| <the fence's statement OFFSET 0 AS q_<fence>>)` (`sublink`, the statement printing it finds the fence).
 probeExpr : {0 ar : Nat} -> (StatementSpelling r) ar -> (Fin fv -> Out (SelectStmt ar)) -> ConstProbe {r} ip fv -> Out (Conjunct ar)
 probeExpr _ sublink (ByFence k f) = map (probedBody k) (sublink f)
-probeExpr st _ (BySeek p) = case p.pred.spell.spelling st (\_, _ => Internal (MkIce InPlanRel (Missed (LookupMember MAtom WholeInstallation)))) of
+probeExpr st _ (BySeek p) = case conditionSpelling p.pred.spell st (\_, _ => Internal (MkIce InPlanRel (Missed (LookupMember MAtom WholeInstallation)))) of
   Done w =>
     let seek = MkSelectStmt []
                  (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
@@ -461,7 +476,7 @@ probeExpr st _ (BySeek p) = case p.pred.spell.spelling st (\_, _ => Internal (Mk
 ||| A constant predicate as its WHERE conjunct: a condition, spelled in `regions`, or an existence test, its sub-select
 ||| spelled under the statement.
 constConjunct : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (ConstPred r) -> Out (Conjunct ar)
-constConjunct st regions (Holding p) = map Holds (predExpr st regions p)
+constConjunct st regions (Holding p) = predConjunct st regions p
 constConjunct st _ (Testing t) = case t.body st of
   Done q => Right (probedBody t.probed q)
   Refused rs => Left (TermRefused rs)
@@ -542,8 +557,8 @@ mutual
   fromOf st env sql outer rg (Scan k _) =
     case relItem st env sql outer rg k of
       Left why => Left why
-      Right item => map (\ws => (item, map Holds ws))
-                      (traverseOut (predExpr st (MkEnclosing rg :: outer)) (map (.pred) (filter (\l => l.rel == k) rg.locals)))
+      Right item => map (\ws => (item, ws))
+                      (traverseOut (predConjunct st (MkEnclosing rg :: outer)) (map (.pred) (filter (\l => l.rel == k) rg.locals)))
   fromOf st env sql outer rg (Join _ sh ps o i) =
     case (fromOf st env sql outer rg o, fromOf st env sql outer rg i, traverseOut (predExpr st (MkEnclosing rg :: outer)) ps) of
       (Right (fo, wo), Right (fi, wi), Right pe) =>

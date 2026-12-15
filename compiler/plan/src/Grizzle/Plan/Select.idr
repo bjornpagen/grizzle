@@ -75,6 +75,7 @@ data PlanRefusal
   | NoCompletePlan ProblemSpot
   | PlanInvalid ProblemSpot (List1 Mismatch)
   | FormNotPlanned Unimplemented
+  | PositionedNotBounded PositionedFault
   | RegionUnclosed
   | SeekNotPlanned Nat
   | PositionPastRegion Nat
@@ -138,7 +139,7 @@ regionFaults {r} statementFence spot rg =
     ||| never above a fence holding it: a local predicate of one occurrence is its relation's, and no edge reads one. A
     ||| statement fence's read holds no occurrence of its body's: the occurrence it exposes is the reading relation's own.
     ownLocal : LocalPred {r} n -> List ProblemFault
-    ownLocal l = case (l.pred.spell.reads, relReads (index l.rel rg.rels).source) of
+    ownLocal l = case (predReads l.pred.spell, relReads (index l.rel rg.rels).source) of
       ([(o, _)], OwnOccurrence o') => if o == o' then [] else [LocalAboveItsOccurrence spot l.pred.ord]
       ([(o, _)], ThroughFence k) => case (index l.rel rg.rels).source of
         FencedRel sig _ => if andB (statementFence k) (all (\e => fst e == o) sig.exposes) then [] else [LocalAboveItsOccurrence spot l.pred.ord]
@@ -146,7 +147,7 @@ regionFaults {r} statementFence spot rg =
       _ => []
 
     oneOccurrenceEdge : Edge {r} n -> List ProblemFault
-    oneOccurrenceEdge e = concatMap (\k => if length k.spell.reads == 1 then [LocalAboveItsOccurrence spot k.ord] else [])
+    oneOccurrenceEdge e = concatMap (\k => if length (predReads k.spell) == 1 then [LocalAboveItsOccurrence spot k.ord] else [])
                                     (edgePreds e)
 
     firstNeeds : Fin n -> RelSet n

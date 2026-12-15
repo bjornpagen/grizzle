@@ -247,6 +247,7 @@ paramText (AddedColumn q a) = "added." ++ q.name ++ "." ++ attrNameText a.attrib
 paramText (ParentField a) = "parent." ++ attrNameText a.attributeName
 paramText (PageArg PageRows) = "page.rows"
 paramText (PageArg (AnchorPart i _)) = "page.anchor." ++ show i
+paramText (PageArg PagePosition) = "page.position"
 
 childrenFacts : List IndexFacts -> List (PlannedChild {r} p) -> List ChildFacts
 childrenFacts _ [] = []
@@ -261,6 +262,7 @@ readsOf names = map (\rg => MkRead (case readRef rg of MkProgramRef (MkDeclPath 
                             (map (occurrenceText names) (readOccurrences rg)) (map paramText (readParams rg)) (planFacts (readPlan rg))
                             (case readPage rg of
                                NoPage => []
+                               PositionedPage _ _ => []
                                KeysetPage a cursor => [MkAfterFacts (printSelect (afterPrinted a).statement) (map paramText (afterParams a))
                                                          (planFacts (afterPlan a)) (map (\c => attrNameText c.attributeName) (forget cursor))])
                             (childrenFacts names (readChildren rg)))
@@ -342,7 +344,7 @@ planned pg d =
   andThen (entailConstraints cs ls) $ \cpl =>
   andThen (proveAccess cpl sp ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) [] noRowHooks))
+  mapOutcome (\pc => MkPlannedReads (readsOf (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
 
 constraintName : DeclPath -> String
 constraintName (MkDeclPath _ q) = q.name
@@ -382,7 +384,7 @@ releasesOf pg d =
   andThen (entailConstraints cs ls) $ \cpl =>
   andThen (proveAccess cpl sp ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
-  mapOutcome (\pc => map one (plannedDerivedReads pc)) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) [] noRowHooks))
+  mapOutcome (\pc => map one (plannedDerivedReads pc)) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
   where
     one : PlannedDerivedRead {r} ForRelease v p -> String
     one d = let rel = derivedReadReleased d in
@@ -965,6 +967,33 @@ pageChecks read order anchor (MkPlannedReads rs _ _) = case filter (\rg => isSuf
             _ => [which ++ " scans more than LiveOwner"])
     scanOnce which _ ps = [which ++ " is " ++ show (length ps) ++ " problems"]
 
+-- The owner's keys paged by position in identifier order (fixtures/liveowner-positioned.desc: the owner read under
+-- `page`, positioned, by identifier). The bound: a page at any position is its rank index's Select (O(log n) nodes, run
+-- once as an InitPlan) and one descent on (kind, owner, ownerDigest, identifier) from the row it finds, reading at most
+-- the page's rows (its size + 1), never OFFSET and never a sort. The plan holds it: one statement, one problem,
+-- unsorted, one scan of LiveOwner on that index delivering identifier, an anchored seek whose anchor
+-- `identifier >= (SELECT … FROM <rank select>(kind, owner, ownerDigest, $4))` is an index condition, under LIMIT the
+-- page's rows ($5); its parameters the read's, then the position, then the rows; no statement after an anchor.
+positionedChecks : Planned -> List String
+positionedChecks (MkPlannedReads rs _ _) = case filter (\rg => isSuffixOf "pageOwnerIdentifierAsc" rg.name) rs of
+  [rg] =>
+    (if rg.params == ["kind", "owner", "ownerDigest", "page.position", "page.rows"] then [] else [rg.name ++ ": binds " ++ show rg.params])
+    ++ (if isSuffixOf " ORDER BY g__0.\"identifier\" LIMIT $5" rg.sql then [] else [rg.name ++ ": is not its order under LIMIT $5: " ++ rg.sql])
+    ++ (if isInfixOf "g__0.\"identifier\" >= (SELECT l__0.c__0 FROM \"__grizzle__" rg.sql && isInfixOf ".rf__" rg.sql && isInfixOf "($1, $2, $3, $4) AS l__0(c__0))" rg.sql then []
+        else [rg.name ++ ": its anchor is not its rank index's Select at $4 of its scope: " ++ rg.sql])
+    ++ (if isInfixOf "OFFSET" rg.sql then [rg.name ++ ": states OFFSET: " ++ rg.sql] else [])
+    ++ (if isNil rg.after then [] else [rg.name ++ ": plans a statement after an anchor"])
+    ++ (case rg.plan of
+          [p] =>
+            (if p.sorted then [rg.name ++ " sorts"] else [])
+            ++ (case p.scans of
+                  [s] => (if s.relation == "LiveOwner" && s.indexCols == [1, 2, 3, 0] && s.ordered == 1 then []
+                            else [rg.name ++ " does not read LiveOwner by (kind, owner, ownerDigest, identifier) in order: " ++ show s.indexCols])
+                         ++ (if s.shape == Found RangeSeek then [] else [rg.name ++ " is not one range seek from its anchor"])
+                  _ => [rg.name ++ " scans more than LiveOwner"])
+          ps => [rg.name ++ " is " ++ show (length ps) ++ " problems"])
+  _ => ["pageOwnerIdentifierAsc is not planned once: " ++ show (map (.name) rs)]
+
 -- A result column the head computes (R6's GZ0090: a read projecting a sum's `cases` over Item.shape, or
 -- lowerAscii(title)), ordered by the canonical whole-heading order. fixtures/computed-after-key.desc (squareSides:
 -- id, then the cases term): the computed column follows Item's key, which determines it, so it breaks no tie and is
@@ -1479,7 +1508,7 @@ maintainedOf pg d =
   andThen (renderOf (schemaOf ls)) $ \cat =>
   mapOutcome (\pc => writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc)
                      ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements)) (plannedMaintenance pc))
-    (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) [] noRowHooks))
+    (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
 
 -- Each derived relation's storage decision as the pipeline decides it, by name: stored, computed (with its reason) or
 -- elided.
@@ -1965,6 +1994,10 @@ catalogueFailures = do
   zp <- (fixtureFailures pg) "fixtures/liveowner-page.desc" (pageChecks "pageOwnerIdentifierAsc" "g__0.\"identifier\"" "g__0.\"identifier\" > $5")
   -- descending: the same index read backward from its anchor, no sort
   zd <- (fixtureFailures pg) "fixtures/liveowner-page-desc.desc" (pageChecks "pageOwnerIdentifierDesc" "g__0.\"identifier\" DESC" "g__0.\"identifier\" < $5")
+  -- by position: its rank index's Select of its position, then one seek from the row it finds, never OFFSET, no sort
+  zq <- (fixtureFailures pg) "fixtures/liveowner-positioned.desc" positionedChecks
+  -- by position in two directions: no rank index counts one order of its rows, so it is refused at its page
+  zr <- (refusalFailures pg) "fixtures/positioned-mixed.desc" ["this positioned page is ordered by other than one direction of its relation's columns"]
   -- N7: one MCP door served on two logins, each tool on every login whose principal serves its program: the clerk's
   -- till serves products and addReviews, the auditor's desk products alone, each part proved under its own principal
   dr1 <- (doorFailures pg) "fixtures/door.desc" ["shopDoor on till as clerk: addReviews, products", "shopDoor on auditDesk as auditor: products"]
@@ -2052,4 +2085,4 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)

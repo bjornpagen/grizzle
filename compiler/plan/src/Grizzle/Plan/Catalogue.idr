@@ -90,6 +90,9 @@ import Grizzle.Sql.Print
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
 import Grizzle.Scalar.Registry
+import Grizzle.Sql.Rank
+import Grizzle.Sql.RankName
+import Grizzle.Plan.Positioned
 
 %default total
 
@@ -148,11 +151,15 @@ record AfterAnchorStmt {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s)
 
 ||| How a read is paged: not at all, its one statement its whole result; or by keyset, its statement the first page
 ||| (its read's parameters, then the page's rows) and `after` the page past an anchor, over its cursor: the result's
-||| columns the page's order reads, in that order, each anchor part one of them.
+||| columns the page's order reads, in that order, each anchor part one of them; or by position.
 public export
 data PlannedPage : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Type where
   NoPage : PlannedPage {r} plan
   KeysetPage : (after : AfterAnchorStmt {r} plan) -> (cursor : List1 (Attribute r)) -> PlannedPage {r} plan
+  ||| A positioned page: its one statement (the read's parameters, then its position and its rows) reads from the row
+  ||| at its position, which its rank index's Select finds (Sql.Rank: O(log n) nodes, then one seek of its order's
+  ||| index), so it reads O(log n + k) rows at any position, never OFFSET; the index is `rank`, in `direction`.
+  PositionedPage : (rank : RankShape) -> (direction : Grizzle.Logical.Rel.Direction) -> PlannedPage {r} plan
 
 export
 record PlannedRead {0 r : Roster} {0 s : CheckedSchema} (0 views : (PolicyViews r)) (plan : IndexPlan s) where
@@ -475,15 +482,6 @@ record RowHook where
   function : QualIdent
   columns : List1 Nat
 
-||| The row hooks of each stored relation, by its name: what an installation keeps beside its stored tables.
-public export
-RowHooks : Type
-RowHooks = QualName -> List RowHook
-
-||| No stored relation keeps anything beside its table.
-export
-noRowHooks : RowHooks
-noRowHooks _ = []
 
 ||| The hooks' columns, each once, in heading order.
 export
@@ -611,6 +609,7 @@ refuseAt p k = Refused (MkNonEmpty (MkRefusal (InDescription p) k) [])
 planned : JsonPath -> Either PlanRefusal a -> Outcome a
 planned _ (Right x) = Done x
 planned at (Left (FormNotPlanned what)) = refuseAt at (NotImplemented what)
+planned at (Left (PositionedNotBounded why)) = refuseAt at (PositionedUnbounded why)
 planned _ (Left (TermRefused rs)) = Refused rs
 planned _ (Left (TermBroken ice)) = Internal ice
 planned at (Left RegionUnclosed) = refuseAt at (NotImplemented PlanUnclosedSelection)
@@ -630,8 +629,9 @@ projected at st shape e = case projectSelect st shape e of
 topSizes : SizeEnv -> AtomSizes
 topSizes sz = MkAtomSizes (const (Unknown UnreadableView)) sz.callRows sz.relationRows
 
--- How a ready read is planned: as one statement, its whole result, or as a keyset page's two.
-data ReadPaging = WholeRead | KeysetRead
+-- How a ready read is planned: as one statement, its whole result, or as a keyset page's two, or as a positioned
+-- page's one, from the row its rank index finds at its position.
+data ReadPaging = WholeRead | KeysetRead | PositionedRead RankDemand
 
 -- A nested read's child made ready to plan as its own statement: its name and cardinality, the heading of the parent
 -- columns it is sent (those it reads) and their positions in its parent's result, its term (those rows dependently joined to its relation,
@@ -757,7 +757,12 @@ ready deps cs defs facts pr =
         (scansUsed path at scans tr.wholes)
     MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) (Paged _) _ _ _ => refuseAt at (NotImplemented PlanPagedNestedRead)
     MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ _ _ => refuseAt at (NotImplemented PlanBidirectionalPage)
-    MkReadIR _ at _ _ _ _ (Paged PagePositioned) _ _ _ => refuseAt at (NotImplemented PlanPositionedPage)
+    ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order NoChildren) (Paged PagePositioned) _ scans premise) =>
+      andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
+      andThen (rankDemandOf at root) $ \d =>
+      andThen (termReads cs deps scans path at root) $ \tr =>
+      mapOutcome (\_ => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root tr.demands [] (PositionedRead d))
+        (scansUsed path at scans tr.wholes)
   where
     boundPlan : NestedPlan {r = rosterOf (envOf cs)} [] [] t -> NestedPlan {r = rosterOf (envOf cs)} [] [] t
     boundPlan (MkNestedPlan root order kids) = MkNestedPlan (bindDerivedReads defs root) order kids
@@ -1028,6 +1033,12 @@ planReady names sp iv rd seeks =
                         MkPlannedRead rd.ref rd.ir proved first p.statement p.advice p.advised
                           (KeysetPage (MkAfterAnchorStmt after p' occs' rd.head pr'.entry) cursor) occs rd.head pr.entry [])
             (planOne imports after AfterAnchor)
+        PositionedRead d =>
+          let ps = base ++ [PageArg PagePosition, PageArg PageRows] in
+          andThen (rankShapeOf rd.at cs sp.catalogue d) $ \shape =>
+          let at = MkRankAt (rankFnName sp.catalogue.sqlNames.root shape (RankSelect (rankDirection d.direction))) d.scope in
+          andThen (planOne imports ps (AtPosition at)) $ \(p, occs, pr) =>
+          Done (MkPlannedRead rd.ref rd.ir proved ps p.statement p.advice p.advised (PositionedPage shape d.direction) occs rd.head pr.entry [])
 
 -- Every read's demands, then the writes': the one demand list the installation's index plan is planned over, each-- read's own seeks split off its front in order (Analysis.Index.splitSeeks).
 allDemands : List ((Ready {r} cs) v) -> List (SeekDemand cs) -> List (SeekDemand cs)
@@ -4130,6 +4141,29 @@ planPubKeys names sp (x :: xs) ss =
 storedRelations : LogicalSet -> List QualName
 storedRelations ls = map (.name) (filter (\d => case d.storage of { Stored _ => True; _ => False }) (storagePlanOf ls).decisions)
 
+||| Each positioned page's rank index as its stored relation's row hook (Plan.Positioned): its Apply, called with the
+||| removed and added rows' scope columns, then its order columns, so every write that changes the relation keeps the
+||| counts its pages read. The hooks are the reads': a relation keeps a rank exactly where a page reads one, once however
+||| many pages read it.
+rankHooksOf : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> Spelling (rosterOf (envOf cs))
+           -> List ((Ready {r = rosterOf (envOf cs)} cs) v) -> Outcome (List (QualName, RowHook))
+rankHooksOf cs sp rds = mapOutcome (nubBy (\(a, h), (b, g) => andB (a == b) (h.function == g.function)) . concat) (gatherAll hookOf rds)
+  where
+    hookOf : (Ready {r = rosterOf (envOf cs)} cs) v -> Outcome (List (QualName, RowHook))
+    hookOf rd = case rd.paged of
+      PositionedRead d =>
+        let root = sp.catalogue.sqlNames.root in
+        mapOutcome (\shape => [(d.relation, MkRowHook (rankFnName root shape (RankApply (rankFnName root shape RankInsert) (rankFnName root shape RankDelete)))
+                                                      (case d.scope of
+                                                         [] => d.order
+                                                         (s :: ss) => s ::: (ss ++ forget d.order)))])
+          (rankShapeOf rd.at cs sp.catalogue d)
+      _ => Done []
+
+||| A stored relation's row hooks.
+hooksOn : List (QualName, RowHook) -> QualName -> List RowHook
+hooksOn hs rel = map snd (filter (\(q, _) => q == rel) hs)
+
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
 ||| run (the reads' ready terms, the writes' inserted queries, the writes' own target reads), then each read and each||| write planned against it with the seeks that plan made for it.
 ||| Each stored relation some write maintains (the logical set's storage plan, storagePlanOf) has its maintenance function
@@ -4139,9 +4173,8 @@ storedRelations ls = map (.name) (filter (\d => case d.storage of { Stored _ => 
 export
 planCatalogue : (ls : LogicalSet) -> (ap : AccessProofs (SetRoster ls)) -> Spelling (SetRoster ls)
              -> (indexName : Index (schemaOf ls) -> Outcome QualIdent) -> ImportViews -> (laws : List (SeekDemand (schemaOf ls)))
-             -> (rowHooks : RowHooks)
              -> Outcome (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws)
-planCatalogue ls ap sp indexName iv laws rowHooks =
+planCatalogue ls ap sp indexName iv laws =
   let storage = storagePlanOf ls
       sz = catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls)) in
   andThen (dependenciesOf (schemaOf ls)) $ \deps =>
@@ -4153,13 +4186,14 @@ planCatalogue ls ap sp indexName iv laws rowHooks =
       -- a release or a publication is read in a session of its own, under whatever that transaction wrote
       anyTx = atStatement inst AnyTransaction in
   andThen (gatherAll (ready deps (schemaOf ls) (definitionsOf ls) (atStatement inst ReadCall)) (provedReads ap)) $ \rds =>
+  andThen (rankHooksOf (schemaOf ls) sp rds) $ \rowHooks =>
   andThen (gatherAll (writeReady deps ls inst cat checks) (provedWrites ap)) $ \wrs =>
   andThen (andThen (provedReleases (proofViews ap)) (gatherAll (\rl => releaseReady deps ls anyTx ForRelease rl (releasedPrincipal rl) (releasedRelation rl)))) $ \rels =>
   andThen (gatherAll (\(p, q) => releaseReady deps ls anyTx ForPublication (MkPublishedDerived p q) (MkDeclPath DeclPublication p) q) derivedPublications) $ \pubs =>
   -- a fill runs in the migration's transaction, under whatever it wrote before: read as in any transaction
   andThen (gatherAll (\q => releaseReady deps ls anyTx ForFill q (MkDeclPath DeclRelation q) q) (storedRelations ls)) $ \fls =>
   andThen (mapOutcome concat (gatherAll (pubKeyReady deps ls anyTx) derivedPublications)) $ \keyeds =>
-  andThen (gatherAll (\(rel, at) => andThen (storedRel ls rel at) (\st => maintenanceReady deps ls ({ hooks := rowHooks rel } st))) (maintainedRelations storage)) $ \mrs =>
+  andThen (gatherAll (\(rel, at) => andThen (storedRel ls rel at) (\st => maintenanceReady deps ls ({ hooks := hooksOn rowHooks rel } st))) (maintainedRelations storage)) $ \mrs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   andThen (mapOutcome concat (gatherAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)))) $ \ws =>
   andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))) $ \(MkPlanned ixp seeks) =>

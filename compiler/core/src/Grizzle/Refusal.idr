@@ -883,7 +883,10 @@ data Unimplemented : Type where
   PlanChildReadsAncestor : Unimplemented
   PlanPagedRead : Unimplemented
   PlanBidirectionalPage : Unimplemented
-  PlanPositionedPage : Unimplemented
+  ||| A positioned page over a base relation a write program changes: its rank index's upkeep in the write function is
+  ||| not lowered yet (a stored relation's maintenance keeps it, by its row hook), and a rank its writes do not keep would
+  ||| place rows wrongly.
+  PositionedPageOverWrites : Unimplemented
   PageOfAtMostOneRow : Unimplemented
   PageOrderOfNoColumn : Unimplemented
   PageOrderAcrossRelations : Unimplemented
@@ -1037,6 +1040,24 @@ data BesideFault : Type where
 
 ||| Why a query read as an atom of another rule (a bound query) is refused, at that atom's source: it must be a union
 ||| of rules over what the reader can bind (unfolded into a reader of terms, bound as a set where either aggregates).
+||| Why a positioned page (a page addressed by its position, Plan.Catalogue) cannot be read in O(log n + k): a rank
+||| index (Sql.Rank) counts one relation's rows in one order within the values its read binds by equality, so a position
+||| is found by its counts only where the read is exactly that.
+public export
+data PositionedFault : Type where
+  ||| The read tests its rows by a condition other than its scope's equalities (a pattern, an existence test, an
+  ||| inequality): no count holds the rows it keeps, so a position past them is found only by reading them, O(offset).
+  PositionedResidual : PositionedFault
+  ||| The read joins two relations or more.
+  PositionedJoin : PositionedFault
+  ||| The read's relation is derived and not stored, so no table holds its rows for a count to rank.
+  PositionedOverComputed : PositionedFault
+  ||| The read's order is not one direction of columns of its relation (two directions, a computed key).
+  PositionedOrderOffRelation : PositionedFault
+  ||| The read bounds its order's leading column by a range (a time-range driver's `from` and `before`): a position within
+  ||| the range is the rank of its start plus the position, which a positioned page does not plan yet.
+  PositionedRange : PositionedFault
+
 public export
 data BoundQueryFault : Type where
   ||| The bound query is a relation expression other than a union of rules or an order or take of one (a nesting, a
@@ -1435,6 +1456,8 @@ data RefusalKind : Type where
   -- GZ05xx: queries
   ||| A query read as an atom of another rule, refused at that atom.
   BoundQueryRefused : (query : Name) -> (fault : BoundQueryFault) -> RefusalKind
+  ||| A positioned page its read cannot serve in O(log n + k), refused at the page (PositionedFault).
+  PositionedUnbounded : (fault : PositionedFault) -> RefusalKind
   -- GZ06xx: writes
   ||| Two members of one write over one relation's key.
   TwoMembersOneKey : (relation : QualName) -> RefusalKind
@@ -1694,6 +1717,7 @@ data RefusalTag : Type where
   TagClaimArmRefused : RefusalTag
   TagArmClaimOutsideConjunct : RefusalTag
   TagBoundQueryRefused : RefusalTag
+  TagPositionedUnbounded : RefusalTag
   TagDropNotAuthorized : RefusalTag
   TagDropUnused : RefusalTag
   TagFillUnused : RefusalTag
@@ -1845,6 +1869,7 @@ tagCode TagArmClaimOutsideConjunct = MkBelow32 717 Refl
 tagCode TagPolicyRefused = MkBelow32 718 Refl
 tagCode TagParameterOfScope = MkBelow32 719 Refl
 tagCode TagBoundQueryRefused = MkBelow32 501 Refl
+tagCode TagPositionedUnbounded = MkBelow32 502 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
 tagCode TagFillUnused = MkBelow32 1004 Refl
@@ -1972,6 +1997,7 @@ codeOwner 406 = OwnedBy TagConstraintCheckNotIncremental
 codeOwner 407 = OwnedBy TagTupleNotRowLocal
 codeOwner 408 = OwnedBy TagErasureRefused
 codeOwner 501 = OwnedBy TagBoundQueryRefused
+codeOwner 502 = OwnedBy TagPositionedUnbounded
 codeOwner 601 = OwnedBy TagTwoMembersOneKey
 codeOwner 602 = OwnedBy TagNotRobust
 codeOwner 603 = OwnedBy TagExpectedConflictRefused
@@ -2153,6 +2179,7 @@ codesDistinct TagArmClaimOutsideConjunct = Refl
 codesDistinct TagPolicyRefused = Refl
 codesDistinct TagParameterOfScope = Refl
 codesDistinct TagBoundQueryRefused = Refl
+codesDistinct TagPositionedUnbounded = Refl
 codesDistinct TagDropNotAuthorized = Refl
 codesDistinct TagDropUnused = Refl
 codesDistinct TagFillUnused = Refl
@@ -2308,6 +2335,7 @@ outsideCliBand TagArmClaimOutsideConjunct = Refl
 outsideCliBand TagPolicyRefused = Refl
 outsideCliBand TagParameterOfScope = Refl
 outsideCliBand TagBoundQueryRefused = Refl
+outsideCliBand TagPositionedUnbounded = Refl
 outsideCliBand TagDropNotAuthorized = Refl
 outsideCliBand TagDropUnused = Refl
 outsideCliBand TagFillUnused = Refl
@@ -2460,6 +2488,7 @@ refusalTag (ClaimArmRefused _ _) = TagClaimArmRefused
 refusalTag (ArmClaimOutsideConjunct _ _) = TagArmClaimOutsideConjunct
 refusalTag (PolicyRefused _ _ _) = TagPolicyRefused
 refusalTag (BoundQueryRefused _ _) = TagBoundQueryRefused
+refusalTag (PositionedUnbounded _) = TagPositionedUnbounded
 refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
 refusalTag (DropUnused _) = TagDropUnused
 refusalTag (FillUnused _) = TagFillUnused

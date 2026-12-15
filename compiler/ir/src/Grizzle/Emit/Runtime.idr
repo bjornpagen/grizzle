@@ -130,8 +130,6 @@ data RMember : Nat -> Type where
   KitKeyText      : RMember 1
   ||| `R.kit.keyPart.<tag>(value)`: a decoded key member's text.
   KitKeyPart      : ReadTag -> RMember 1
-  ||| `R.kit.nextPosition(position)`: a positioned page's cursor.
-  KitNextPosition : RMember 1
   ||| `R.kit.verdictOf(expected)`: a verifier case's judgement of an EXPLAIN document.
   KitVerdictOf    : RMember 1
   ||| `R.kit.handleOf(cell, names)`: an enumeration code's handle, by the code's text (a code no live handle holds is a defect).
@@ -191,7 +189,6 @@ memberRef KitCopy         = (Runtime, ["kit", "copy"])
 memberRef KitCursor       = (Runtime, ["kit", "cursor"])
 memberRef KitKeyText      = (Runtime, ["kit", "keyText"])
 memberRef (KitKeyPart t)  = (Runtime, ["kit", "keyPart", readName t])
-memberRef KitNextPosition = (Runtime, ["kit", "nextPosition"])
 memberRef KitVerdictOf    = (Runtime, ["kit", "verdictOf"])
 memberRef KitHandleOf     = (Runtime, ["kit", "handleOf"])
 memberRef KitDetailKeys   = (Runtime, ["kit", "detailKeys"])
@@ -470,7 +467,7 @@ export
 allMembers : List SurfaceEntry
 allMembers =
   [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
-  , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member KitHandleOf, member WireArray
+  , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonCanonicalArm, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead

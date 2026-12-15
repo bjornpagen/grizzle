@@ -133,14 +133,14 @@ nested =
        , col "parts" (TyArray (qtiType "part")), col "at" tTimestamp]
        input (everyMember input))
 
-||| A positioned page: a seek on a natural position from the first position or the cursor's, never OFFSET.
+||| A positioned page: its rows from the first position or the cursor's, never OFFSET; its next cursor the runtime's.
 itemsAt : Outcome (ProgramSpec NoBodies)
 itemsAt =
   let input = [FieldInput "org" (text 64)] in
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" input
       [("position", Scalar WNatural), ("title", text 128)]
-      Columns 256 (PageCase (PositionedSpec st "position" (ScalarOf WNatural) NaturalPosition)) (readers ["reader"]) Ungated)
+      Columns 256 (PageCase (PositionedSpec st)) (readers ["reader"]) Ungated)
     (prepared [tText, tInt8, tInt8] [col "position" tInt8, col "title" tText]
        input (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
 

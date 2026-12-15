@@ -9,6 +9,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
+import Grizzle.Sql.Rank
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Role
@@ -132,6 +133,11 @@ sourceRefs (DeclaredBody _ _ _) acc = acc
 sourceRefs (CursorSource _ _) acc = acc
 sourceRefs (MaintainSource m) acc = foldr (\(b, _, _) => sqlBodyRefs b) acc (forget m.statements)
 sourceRefs (JudgeSource v _ _) acc = selectRefs v acc
+sourceRefs (RankSource sh f) acc = OnObject (typeRelKey sh.table) :: OnObject (typeRelKey sh.nodes) :: rankCalls f acc
+  where
+    rankCalls : RankFn -> Acc
+    rankCalls (RankApply ins del) a = OnObject (fnKey ins) :: OnObject (fnKey del) :: a
+    rankCalls _ a = a
 
 securityRefs : FnSecurity -> Acc
 securityRefs (DefinerOwnedBy o _) acc = OnObject (roleKey o) :: acc

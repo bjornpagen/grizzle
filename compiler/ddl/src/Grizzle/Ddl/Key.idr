@@ -512,6 +512,7 @@ mutual
   conjunctRefs (Holds e)       acc = exprRefs e acc
   conjunctRefs (ExistsIn q)    acc = selectRefs q acc
   conjunctRefs (NotExistsIn q) acc = selectRefs q acc
+  conjunctRefs (AtOrPast _ (c ::: cs) q) acc = exprRefs c (exprsRefs cs (selectRefs q acc))
 
   conjunctsRefs : List (Conjunct ar) -> Acc
   conjunctsRefs []        acc = acc

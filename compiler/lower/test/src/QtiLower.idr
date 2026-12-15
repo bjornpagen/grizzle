@@ -97,6 +97,7 @@ cases =
   , MkCase "fixtures/derived-union.desc" "golden/derived-union/" "shop"
   , MkCase "fixtures/child-derived.desc" "golden/child-derived/" "shop"
   , MkCase "fixtures/owner-page.desc" "golden/owner-page/" "owned"
+  , MkCase "fixtures/owner-positioned.desc" "golden/owner-positioned/" "owned"
   , MkCase "fixtures/constant-parent.desc" "golden/constant-parent/" "shop"
   , MkCase "fixtures/gated.desc" "golden/gated/" "web"
   , MkCase "fixtures/sums.desc" "golden/sums/" "sums"
@@ -122,7 +123,7 @@ cases =
   , MkCase "fixtures/mutable-cycle.desc" "golden/mutable-cycle/" "shop"
   , MkCase "fixtures/stored-derived.desc" "golden/stored-derived/" "shop"
   , MkCase "fixtures/stored-fill.desc" "golden/stored-fill/" "shop"
-  , MkCase "fixtures/stored-derived.desc" "golden/stored-hooked/" "shop"
+  , MkCase "fixtures/stored-positioned.desc" "golden/stored-positioned/" "shop"
   , MkCase "fixtures/greatest.desc" "golden/greatest/" "shop"
   , MkCase "fixtures/derived-write.desc" "golden/derived-write/" "shop"
   , MkCase "fixtures/marks.desc" "golden/marks/" "owned"
@@ -143,16 +144,6 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
     at (InDescription p) = printJsonPath p
     at _ = "?"
 
--- The row hooks a case's stored relations feed: golden/stored-hooked's Listed one hook over (sku, name), its rows'
--- removals and additions performed into `__grizzle__Shop.v_9` (pg19-qti.sh creates it, recording each call); none else.
-hooksOf : Case -> RowHooks
-hooksOf c = if c.golden == "golden/stored-hooked/"
-  then (\q => if q.name == "Listed" then [MkRowHook (MkQualIdent (spell (InternalsSchema shop)) (spell (Variable 9))) (1 ::: [0])] else [])
-  else noRowHooks
-  where
-    shop : UserName
-    shop = case userName "Shop" of { IsUserName u => u; NotUserName _ _ => assert_total (idris_crash "Shop") }
-
 failure : Outcome a -> List String
 failure (Done _) = []
 failure (Refused rs) = map refusalLine (neToList rs)
@@ -161,7 +152,7 @@ failure (Internal m) = ["ICE " ++ (renderDoc (iceDoc m))]
 ||| Every golden file of a case, or why it has none.
 filesOf : (0 pg : Pg19Assumed) -> Case -> CompileInput -> Either (List String) (List (String, String))
 filesOf pg c i = case (checkInstallation pg) Fresh authorsOnly i of
-  Done ci => case lowerWith (hooksOf c) BootstrapSuperuser AdviceOff ci noBundleImports of
+  Done ci => case lower BootstrapSuperuser AdviceOff ci noBundleImports of
     Done lp =>
       let eps = loweredEndpoints lp
           moduleO = andThen (moduleTypes (loweredPrograms lp) (loweredLogins lp)) (\types =>

@@ -210,6 +210,9 @@ tableSql t =
     <~> qual t.name
     <~> parens (commaSep (map columnDef (neToList t.columns) ++ primaryKey t.primaryKey :: map tableConstraint t.constraints))
     <~> kws [KUsing, KHeap]
+    <+> (case t.pages of
+           FullPages => neutral
+           FillTo n _ _ => sp <+> kw KWith <~> parens (assign (kw KFillfactor) (nat n)))
 
 ||| A stored derived relation's fill: its definition's rows (its planned read of every row) inserted into its table,
 ||| every column named in heading order.
@@ -392,6 +395,7 @@ sourceWords (DeclaredBody SqlLanguage t p)     = (KSqlLanguage, esc (EscText (Mk
 sourceWords (CursorSource b _)                 = (KPlpgsql, esc (EscSql (cursorSql (natToInteger b))))
 sourceWords (MaintainSource m)                  = (KPlpgsql, esc (EscSql (maintainSql m)))
 sourceWords (JudgeSource v a ks)                = (KPlpgsql, esc (EscSql (judgeSql v a ks)))
+sourceWords (RankSource sh f)                  = (KPlpgsql, esc (EscSql (rankSql sh f)))
 
 securityWords : FnSecurity -> Sql
 securityWords (DefinerOwnedBy _ advice) = definerConfig advice

@@ -712,18 +712,6 @@ export
 keyEncoder : List1 (PropKey, ScalarWire) -> TsExpr
 keyEncoder key = EArrow [param PRow] (ERun KitCursor [EArray (map (\(k, w) => keyPart w (EProp (local PRow) k)) (forget key))])
 
-||| What a positioned page seeks by: a natural position, or a refinement type over one.
-public export
-data PositionWire : ScalarWire -> Type where
-  NaturalPosition : PositionWire (ScalarOf WNatural)
-  DomainPosition : PositionWire w -> PositionWire (DomainOf d w)
-
-||| A positioned page's cursor: the position after the row's, `R.kit.nextPosition(r.position)` (the cursor names the
-||| next position to read); the member is a natural position by type.
-export
-positionCursor : (member : PropKey) -> (w : ScalarWire) -> (0 _ : PositionWire w) -> TsExpr
-positionCursor member _ _ = EArrow [param PRow] (ERun KitNextPosition [EProp (local PRow) member])
-
 ||| Violating keys from DETAIL, each typed by its key's columns: `(d) => R.kit.detailKeys(d).map((t) => R.kit.composite(t, …))`,
 ||| the keys a refusal raised in its error's DETAIL (one array literal of their composite texts), each read as a composite
 ||| of its columns by their wires.
@@ -995,15 +983,14 @@ preparedOf st ms ps = case decEq (paramsWidth (widthsOf ms) ps) (length (stmtPar
   No _ => Internal (MkIce InEmitCodecs (LengthsDiffer PairStatementParameters WholeInstallation))
 
 ||| A page's statements, one per start (docs/generated-module.md "Page").
-||| Each form with its cursor: a keyset page's key (at least one member, each a scalar wire), a positioned page's one
-||| int8 position member.
+||| Each form with its cursor: a keyset page's key (at least one member, each a scalar wire); a positioned page's cursor
+||| is its next position, the runtime's own (its start and its rows), which no row carries.
 public export
 data PageSpec : (0 ev : Evidence) -> Nat -> Type where
   KeysetSpec        : (first, after : PreparedSpec ev k PageInput) -> (cursor : List1 (PropKey, ScalarWire)) -> PageSpec ev k
   BidirectionalSpec : (first, after, last, before : PreparedSpec ev k PageInput) -> (cursor : List1 (PropKey, ScalarWire))
                    -> PageSpec ev k
-  PositionedSpec    : (at : PreparedSpec ev k PageInput) -> (position : PropKey) -> (w : ScalarWire) -> (0 _ : PositionWire w)
-                   -> PageSpec ev k
+  PositionedSpec    : (at : PreparedSpec ev k PageInput) -> PageSpec ev k
 
 ||| One COPY of a load: its staging table and columns (Program's StagingTableCopy, which prints the COPY statement and its
 ||| columns' JSON) and the relation input it streams (by position), whose fields its encoder writes as the stage's
@@ -1359,7 +1346,7 @@ programType p logins =
        RoleReadCase AtLeastOne => TRun TyRoleRead [i, TRun TyNonEmpty [row], ls, rs]
        PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", ls, rs]
        PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
-       PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
+       PageCase (PositionedSpec _) => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
        WriteCase refusals _ _ => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
        LoadCase _ refusals _  => TRun TyLoad [i, refusalKeys refusals, ls, rs]
        SnapshotCase _         => TRun TySnapshot [i, row, ls, rs]

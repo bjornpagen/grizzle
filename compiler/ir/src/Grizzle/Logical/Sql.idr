@@ -59,17 +59,21 @@ record CatalogRender (0 r : Roster) where
   ||| A statement-local alias by its number (a name class no table's name can be).
   catAlias : Nat -> SqlIdent
 
-||| A keyset page statement's own parameter, which no term of its read names: the rows it asks (the page's size + 1),
-||| or part `part` of its anchor, the cursor's value of the page order's column of that position, at the column's type.
+||| A page statement's own parameter, which no term of its read names: the rows it asks (the page's size + 1),
+||| part `part` of a keyset page's anchor, the cursor's value of the page order's column of that position, at the column's
+||| type, or a positioned page's position.
 public export
 data PageParam : (0 r : Roster) -> Type where
   PageRows : (PageParam r)
   AnchorPart : (part : Nat) -> (ScalarTy r) -> (PageParam r)
+  ||| A positioned page's position: the first row it reads, from 0, in the page's order.
+  PagePosition : (PageParam r)
 
 export
 Eq (PageParam r) where
   PageRows == PageRows = True
   AnchorPart i t == AnchorPart j u = andB (i == j) (t == u)
+  PagePosition == PagePosition = True
   _ == _ = False
 
 ||| What a parameter of a statement is: a scalar of its type, bound as one `$n`; a relation parameter of its heading,

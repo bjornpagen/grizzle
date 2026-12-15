@@ -1602,51 +1602,53 @@ if required "$g/shop.ddl.sql"; then
 	echo "pg19-qti: a failing maintenance aborts its write, its SQLSTATE kept, no row in its message"
 fi
 
-# A stored relation's row hook (lane B1-HALFB, R4-POS's rank index upkeep; golden/stored-hooked: stored-derived.desc
-# lowered with one row hook on Listed over (sku, name), QtiLower's hooksOf): its maintenance appends each kernel's
-# RETURNING to the hooked columns' arrays (the DELETE's rows removed, the INSERT's added, an UPDATE's before as removed and
-# after as added) and performs the hook once, after the kernels, over (removed sku, removed name, added sku, added
-# name). Here the hook records each call; after each write it was called exactly once with exactly the rows that left
-# and arrived in Listed, and Listed equals its definition.
-g="$here/golden/stored-hooked"
+# A stored relation's rank index kept by its row hook (lanes B1-HALFB and R4-POS; golden/stored-positioned:
+# stored-derived.desc with its page over Listed positioned): Listed's maintenance appends each kernel's RETURNING to the
+# hooked columns' arrays (the DELETE's rows removed, the INSERT's added, an UPDATE's before as removed and after as
+# added) and performs the rank index's Apply once, after the kernels. After each write Listed equals its definition, every
+# node of the rank index counts exactly the rows of its range, and the page at every position answers OFFSET's rows.
+g="$here/golden/stored-positioned"
 if required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
-	install stored_hooked "$g/shop.ddl.sql"
-	maint=$(grep '^CREATE FUNCTION "__grizzle__Shop".w__.*DELETE FROM "Shop"."Listed"' "$g/shop.ddl.sql" | sed -n 's/^CREATE FUNCTION "__grizzle__Shop".\(w__[a-z0-9]*\)(.*/\1/p')
-	grep -q 'PERFORM "__grizzle__Shop".x__9(' "$g/shop.ddl.sql" || { echo "pg19-qti: stored-hooked's maintenance performs no row hook" >&2; exit 1; }
-	# the hook: records its arrays as `-sku:name` and `+sku:name` lines in call order
-	run "$d" -c "CREATE TABLE \"__grizzle__Shop\".hook_calls (n serial PRIMARY KEY, removed text, added text)" \
-		-c "CREATE FUNCTION \"__grizzle__Shop\".x__9(rs \"Shop\".\"Sku\"[], rn text[], ads \"Shop\".\"Sku\"[], adn text[]) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS \$\$
-			INSERT INTO \"__grizzle__Shop\".hook_calls (removed, added) SELECT
-				coalesce((SELECT string_agg(s::text || ':' || nm, ' ' ORDER BY s, nm) FROM unnest(rs, rn) AS r(s, nm)), ''),
-				coalesce((SELECT string_agg(s::text || ':' || nm, ' ' ORDER BY s, nm) FROM unnest(ads, adn) AS a(s, nm)), '')
-		\$\$"
-	hook_write() { # hook_write <what> <statement> <args> <removed> <added>: one hook call, exactly these rows, Listed its definition
-		local name out got want
-		run "$d" -c "TRUNCATE \"__grizzle__Shop\".hook_calls"
+	install stored_positioned "$g/shop.ddl.sql"
+	nodes=$(sed -n 's/^CREATE TABLE \("__grizzle__Shop"\.rk__[a-z0-9]*\) .*/\1/p' "$g/shop.ddl.sql")
+	[ -n "$nodes" ] || { echo "pg19-qti: stored-positioned holds no rank index" >&2; exit 1; }
+	grep '^CREATE FUNCTION "__grizzle__Shop".w__.*DELETE FROM "Shop"."Listed"' "$g/shop.ddl.sql" | grep -q 'PERFORM "__grizzle__Shop".rf__' \
+		|| { echo "pg19-qti: Listed's maintenance performs no rank Apply" >&2; exit 1; }
+	text=$(grep -o 'text: "SELECT [^"]*\(\\"[^"]*\)*__grizzle__Shop\\"\.rf__[^"]*\(\\"[^"]*\)*"' "$g/shop.schema.g.ts" | head -1 | sed 's/^text: "//; s/"$//; s/\\"/"/g')
+	[ -n "$text" ] || { echo "pg19-qti: stored-positioned's page statement is missing from its module" >&2; exit 1; }
+	pname=positioned_page
+	page="PREPARE $pname AS $text"
+	rank_write() { # rank_write <what> <statement> <args>: the write, then Listed its definition, its rank exact, each page OFFSET's
+		local name out n p got want
 		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$2")
 		out=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET grizzle_r.claims = '{}'" -c "$2" -c "EXECUTE $name($3)" 2>&1 || true)
 		grep -q ERROR <<<"$out" && { printf 'pg19-qti: %s failed:\n%s\n' "$1" "$out" >&2; exit 1; }
-		got=$(run "$d" -c "SELECT removed || '|' || added FROM \"__grizzle__Shop\".hook_calls ORDER BY n")
-		want="$4|$5"
-		[ "$got" = "$want" ] || { printf 'pg19-qti: after %s the hook saw:\n%s\nnot:\n%s\n' "$1" "$got" "$want" >&2; exit 1; }
 		[ "$(run "$d" -c "SELECT count(*) FROM ((SELECT name, sku FROM \"Shop\".\"Listed\" EXCEPT SELECT name, sku FROM \"Shop\".\"Product\" WHERE name <> 'hidden') UNION ALL (SELECT name, sku FROM \"Shop\".\"Product\" WHERE name <> 'hidden' EXCEPT SELECT name, sku FROM \"Shop\".\"Listed\")) x")" = 0 ] \
 			|| { echo "pg19-qti: after $1 Listed differs from its definition" >&2; exit 1; }
+		n=$(run "$d" -c "SELECT count(*) FROM \"Shop\".\"Listed\"")
+		[ "$(run "$d" -c "SELECT coalesce(sum(__count), 0) FROM $nodes WHERE __level = 0")" = "$n" ] \
+			|| { echo "pg19-qti: after $1 the rank index's leaves do not count Listed's $n rows" >&2; exit 1; }
+		for p in $(seq 0 "$n"); do
+			got=$(run "$d" -c "SET plan_cache_mode = force_generic_plan" -c "$page" -c "EXECUTE $pname($p, 2)")
+			want=$(run "$d" -c "SELECT name, sku FROM \"Shop\".\"Listed\" ORDER BY name, sku OFFSET $p LIMIT 2" | tr '\t' '|')
+			[ "$got" = "$want" ] || { printf 'pg19-qti: after %s the page at %s answered:\n%s\nnot:\n%s\n' "$1" "$p" "$got" "$want" >&2; exit 1; }
+		done
 	}
-	hwrite_by() {
+	rwrite_by() {
 		local fn
 		fn=$(grep "^CREATE FUNCTION \"__grizzle__Shop\".w__.*$1" "$g/shop.ddl.sql" | grep -v "\"Shop\".\"Listed\"" | sed -n 's/^CREATE FUNCTION "__grizzle__Shop".\(w__[a-z0-9]*\)(.*/\1/p')
 		grep "$fn(" "$g/shop.statements.sql"
 	}
-	hadd=$(hwrite_by 'INSERT INTO "Shop"."Product"'); hrename=$(hwrite_by 'UPDATE "Shop"."Product"'); hdrop=$(hwrite_by 'DELETE FROM "Shop"."Product"')
-	[ -n "$hadd" ] && [ -n "$hrename" ] && [ -n "$hdrop" ] || { echo "pg19-qti: stored-hooked's writes are missing from the goldens" >&2; exit 1; }
-	hook_write "adding Tea, a hidden row and Cake" "$hadd" "'{\"Tea\",\"hidden\",\"Cake\"}', '{\"s1\",\"s2\",\"s3\"}'" "" "s1:Tea s3:Cake"
-	hook_write "renaming Tea (a row changed)" "$hrename" "'{\"Teapot\"}', '{\"s1\"}'" "s1:Tea" "s1:Teapot"
-	hook_write "hiding Cake (a row removed)" "$hrename" "'{\"hidden\"}', '{\"s3\"}'" "s3:Cake" ""
-	hook_write "naming the hidden s2 (a row added by an update)" "$hrename" "'{\"Vase\"}', '{\"s2\"}'" "" "s2:Vase"
-	hook_write "renaming Vase to itself (nothing changed)" "$hrename" "'{\"Vase\"}', '{\"s2\"}'" "" ""
-	hook_write "dropping Teapot" "$hdrop" "'{\"s1\"}'" "s1:Teapot" ""
-	echo "pg19-qti: Listed's row hook is performed once per write, over exactly the rows that left and arrived, Listed its definition"
+	radd=$(rwrite_by 'INSERT INTO "Shop"."Product"'); rrename=$(rwrite_by 'UPDATE "Shop"."Product"'); rdrop=$(rwrite_by 'DELETE FROM "Shop"."Product"')
+	[ -n "$radd" ] && [ -n "$rrename" ] && [ -n "$rdrop" ] || { echo "pg19-qti: stored-positioned's writes are missing from the goldens" >&2; exit 1; }
+	rank_write "adding Tea, a hidden row and Cake" "$radd" "'{\"Tea\",\"hidden\",\"Cake\"}', '{\"s1\",\"s2\",\"s3\"}'"
+	rank_write "renaming Tea (a row moved in the order)" "$rrename" "'{\"Teapot\"}', '{\"s1\"}'"
+	rank_write "hiding Cake (a row removed)" "$rrename" "'{\"hidden\"}', '{\"s3\"}'"
+	rank_write "naming the hidden s2 (a row added by an update)" "$rrename" "'{\"Vase\"}', '{\"s2\"}'"
+	rank_write "renaming Vase to itself (nothing changed)" "$rrename" "'{\"Vase\"}', '{\"s2\"}'"
+	rank_write "dropping Teapot" "$rdrop" "'{\"s1\"}'"
+	echo "pg19-qti: Listed's rank index is kept by its maintenance's row hook: every write leaves each page at each position OFFSET's rows"
 fi
 # A bulk lock group (lane N-BULKLOCK; fixture bulk.desc, QTI's TimebackKey: keyed by (identifier text, kind), bulk by
 # kind). patchMany, a batch put, holds one advisory lock per kind it writes, exclusive, whatever its row count; patchOne,

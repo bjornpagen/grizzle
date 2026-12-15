@@ -304,13 +304,15 @@ export type Edge = { readonly tag: "End" } | { readonly tag: "More"; readonly cu
 
 /**
  * A page's statements, one per start; each asks for `size + 1` rows so the runtime knows whether more follow.
- * `last` and `before` answer rows in descending key order; the runtime reverses them.
+ * `last` and `before` answer rows in descending key order; the runtime reverses them. A keyset page's cursor is its
+ * edge row's key (`cursorOf`); a positioned page's is the position after its last row, which the runtime counts.
  */
-export type PageForm<I> =
+export type PageForm<I, Row> =
 	| {
 			readonly tag: "Keyset"
 			readonly first: Prepared<PageCall<I>>
 			readonly after: Prepared<PageCall<I>>
+			readonly cursorOf: (row: Row) => string
 	  }
 	| {
 			readonly tag: "Bidirectional"
@@ -318,11 +320,13 @@ export type PageForm<I> =
 			readonly after: Prepared<PageCall<I>>
 			readonly last: Prepared<PageCall<I>>
 			readonly before: Prepared<PageCall<I>>
+			readonly cursorOf: (row: Row) => string
 	  }
 	| {
 			/**
-			 * A seek on a dense position column (`position >= $n`, then `size + 1`, after the input's parameters), never
-			 * OFFSET: `First` binds the first position, `After c` the position the cursor names.
+			 * The rows from the one at a position of the page's order (from 0), which its rank index finds, then `size + 1`
+			 * (after the input's parameters, the position, then the rows), never OFFSET: `First` reads from position 0,
+			 * `After c` from the position the cursor names.
 			 */
 			readonly tag: "Positioned"
 			readonly at: Prepared<PageCall<I>>
@@ -337,10 +341,9 @@ export interface Page<I, Row, F extends PageFormTag, L extends string, R extends
 	readonly roles: ReadonlyArray<R>
 	/** Its caller patterns, in input order: a refusal of one names its input (InputRefused). */
 	readonly patterns: ReadonlyArray<PatternInput>
-	readonly form: Extract<PageForm<I>, { readonly tag: F }>
+	readonly form: Extract<PageForm<I, Row>, { readonly tag: F }>
 	readonly gate: Gate
 	readonly decode: (cells: Cells) => Row
-	readonly cursorOf: (row: Row) => string
 }
 
 /** A page answered: its rows in key order and its two edges (a keyset page's `before` is always `End`). */

@@ -666,6 +666,23 @@ Eq JoinType where
   JoinAnti == JoinAnti = True
   _ == _ = False
 
+||| A predicate's SQL: a condition (a boolean term), or a positioned page's anchor, its order's columns at or past the
+||| row its rank index's Select finds (Sql.Ast's AtOrPast conjunct, which holds for no row where the Select finds none):
+||| `reads` the occurrences it reads, as a (Spell r)'s, and its spelling the side, the columns and the Select.
+public export
+data PredSpell : (0 r : Roster) -> Type where
+  Condition : (Spell r) -> PredSpell r
+  RowAtOrPast : RowSide -> (reads : List (OccId, List SqlIdent))
+             -> (spelling : {0 a : Nat} -> (StatementSpelling r) a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull))
+                           -> Outcome (List1 (SqlExpr a NotNull), SelectStmt a))
+             -> PredSpell r
+
+||| The occurrences a predicate reads.
+public export
+predReads : PredSpell r -> List (OccId, List SqlIdent)
+predReads (Condition sp) = sp.reads
+predReads (RowAtOrPast _ rs _) = rs
+
 ||| A predicate of a statement where it is applied: its ordinal in the statement (its identity, by which a plan's
 ||| applications are counted) and its SQL. The predicate is held by the edge, local predicate or constant applying it,
 ||| so it is spelled from there, never looked up in a table by its ordinal.
@@ -673,7 +690,7 @@ public export
 record PredRef (0 r : Roster) where
   constructor MkPredRef
   ord : Nat
-  spell : (Spell r)
+  spell : PredSpell r
 
 export
 Eq (PredRef r) where

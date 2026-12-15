@@ -104,6 +104,9 @@ import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.TsAst
 import Grizzle.Lower.Endpoints
+import Grizzle.Sql.Rank
+import Grizzle.Sql.RankName
+import Grizzle.Ddl.Rank
 
 %default total
 
@@ -415,12 +418,13 @@ paramIdent : Fin n -> SqlIdent
 paramIdent k = spell (ParamName (cast (S (finToNat k))))
 
 ||| A sent parameter's SQL type: a scalar's, a relation parameter's field as the array of the field's type, a page's
-||| rows an int8, an anchor part its column's.
+||| rows an int8, an anchor part its column's, a position an int8.
 stmtParamType : RosterSpell r -> SqlNames -> SentParam r -> SqlType
 stmtParamType n ns (ScalarArg _ t ** SentScalar) = sqlTypeOf n ns t
 stmtParamType n ns (RowsField _ a ** SentField) = TyArray (sqlTypeOf n ns a.attributeTy)
 stmtParamType n ns (PageArg PageRows ** SentPage) = sqlTypeOf n ns TyInt8
 stmtParamType n ns (PageArg (AnchorPart _ t) ** SentPage) = sqlTypeOf n ns t
+stmtParamType n ns (PageArg PagePosition ** SentPage) = sqlTypeOf n ns TyInt8
 stmtParamType n ns (ParentField a ** SentParent) = TyArray (sqlTypeOf n ns a.attributeTy)
 
 ||| An input member by name, with its position.
@@ -488,13 +492,14 @@ noOwn : Outcome (RootParam k root)
 noOwn = ice (Missed (LookupMember MParameter WholeInstallation))
 
 ||| A page's own parameters as a page statement binds them (Codecs' RootParam): its rows the page's size + 1, an
-||| anchor part the cursor's part of its position; no parent rows.
+||| anchor part the cursor's part of its position, a position the first (0) or the cursor's; no parent rows.
 pageRoot : OwnParams r k PageInput
 pageRoot = MkOwnParams own noOwn
   where
     own : PageParam r -> Outcome (RootParam k PageInput)
     own PageRows = Done LimitPlusOne
     own (AnchorPart j _) = Done (CursorPart j)
+    own PagePosition = Done (PositionFrom 0)
 
 ||| A child statement's parent rows, bound at the parent columns' positions in its parent's result (PlannedChild's
 ||| parentPositions); no page parameter.
@@ -610,7 +615,11 @@ lowerRead cs admitted env root cr pr =
               andThen (preparedFor members cols pageRoot (afterParams after) (afterPrinted after)) (\next =>
               mapOutcome (\wires => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
                                       (PageCase (KeysetSpec first next wires)) roles gate, imports))
-                (cursorWires outs cursor))))))
+                (cursorWires outs cursor)))
+            PositionedPage _ _ =>
+              mapOutcome (\at => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+                                      (PageCase (PositionedSpec at)) roles gate, imports))
+                (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)))))
       (_, Missing) => ice (Missed (LookupDecl path))
   where
     -- The read's call gate: none for an ungated read, else its one gate statement, `SELECT <internals>.gate(<its
@@ -1716,6 +1725,108 @@ maintenanceObjects cs root cr authority prior fns judges =
     once _ [] = []
     once seen (o :: os) = if elem (keyOf o) seen then once seen os else o :: once (keyOf o :: seen) os
 
+||| One positioned page's rank index as the installation keeps it: its shape (Sql.Rank), the Select direction it reads
+||| and the read roles of its principals, which call that Select.
+public export
+record RankUse where
+  constructor MkRankUse
+  shape : RankShape
+  direction : SortDir
+  readers : List (RoleRef ReadRole)
+
+||| Each positioned page's rank index (Plan.Catalogue's PositionedPage), by its read's principals' read roles.
+rankUsesOf : DdlRoles -> List (PlannedRead {r} v p) -> List RankUse
+rankUsesOf rs = concatMap useOf
+  where
+    readersOf : PlannedRead {r} v p -> List (RoleRef ReadRole)
+    readersOf pr = concatMap (\rp => case rolesOf rs (readPrincipal rp) of
+                                       Found (reader, _) => [reader]
+                                       Missing => []) (neToList (readProofs pr))
+    useOf : PlannedRead {r} v p -> List RankUse
+    useOf pr = case readPage pr of
+      PositionedPage shape Asc => [MkRankUse shape SortAsc (readersOf pr)]
+      PositionedPage shape Desc => [MkRankUse shape SortDesc (readersOf pr)]
+      _ => []
+
+||| Each rank index the installation's positioned pages read, once however many pages read it: its node table
+||| (Ddl.Rank.rankTable, filled from its table in the transaction that creates it), its Insert, Delete and Apply (kept by
+||| the stored relation's maintenance), and the Select of each direction a page reads, every function SECURITY DEFINER
+||| owned by the internals role; the internals role's privileges they run with (USAGE on each schema, SELECT on the
+||| ranked table's scope and order columns, every privilege the upkeep takes on the node table) and, where row security
+||| governs the ranked table (`authority`'s), its policy over every row for the internals role, so no caller's view
+||| hides a row its positions count; each Select callable by its pages' read roles, through the internals schema. A
+||| stored relation's rank is kept by its maintenance (its row hook, Apply); a rank over a base table a write program
+||| changes is refused (PositionedPageOverWrites) until a write function keeps it.
+rankObjects : RootName -> AdviceMode -> (tables : List TableObj) -> (authority : List (DbObject ev)) -> (writes : List (DbObject ev)) -> List RankUse
+           -> Outcome (List (DbObject ev))
+rankObjects root advice tables authority writes uses =
+  andThen (traverseO typed (nubBy (\a, b => a.nodes == b.nodes) (map (.shape) uses))) (\shapes => mapOutcome concat (traverseO objectsOf shapes))
+  where
+    retype : TableObj -> RankColumn -> Lookup RankColumn
+    retype t c = case findFirst (\o => columnName o == c.name) (neToList t.columns) of
+      Found (StoredColumn _ ty _ _) => Found ({ type := ty } c)
+      _ => Missing
+    traverseL : (RankColumn -> Lookup RankColumn) -> List RankColumn -> Lookup (List RankColumn)
+    traverseL _ [] = Found []
+    traverseL g (x :: xs) = case g x of
+      Found y => mapLookup (y ::) (traverseL g xs)
+      Missing => Missing
+    -- a rank index's columns at its table's own column types (a refinement's column holds its base type, which a
+    -- stored relation's maintenance hands the row hook)
+    typed : RankShape -> Outcome RankShape
+    typed sh = case findFirst (\t => t.name == sh.table) tables of
+      Found t => case (traverseL (retype t) sh.scope, traverseL (retype t) (forget sh.order)) of
+        (Found sc, Found (o :: os)) => Done ({ scope := sc, order := o ::: os } sh)
+        _ => ice (Missed (LookupMember MColumn WholeInstallation))
+      Missing => ice (Missed (LookupMember MColumn WholeInstallation))
+    -- a table a write program writes itself (its writer roles' grants); a stored relation's maintenance keeps its
+    -- ranks through its row hooks (Plan.Catalogue.rankHooksOf)
+    written : QualIdent -> Bool
+    written t = any (\o => case o of
+      DbGrant WriterRole (GrantInsert _ q _ _) => q == t
+      DbGrant WriterRole (GrantUpdate _ q _ _) => q == t
+      DbGrant WriterRole (GrantDelete _ q _) => q == t
+      _ => False) writes
+    owner : RoleRef InternalsRole
+    owner = roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())
+    internals : SqlIdent
+    internals = spell (InternalsSchema root)
+    fnOf : RankShape -> RankFn -> List SqlIdent -> Outcome FunctionObj
+    fnOf sh f callers = case decEq (length (rankParams sh f) + outColumns (rankResult sh f) <= 100) True of
+      Yes fits => Done (mintRank (rankFnName root sh f) sh f fits owner callers advice)
+      No _ => ice (Unadmitted (AdmittedWidth MParameter (SubjectNode [])))
+    governed : QualIdent -> Bool
+    governed t = any (\o => case o of { DbRlsEnable u => u == t; _ => False }) authority
+    selectsOf : RankShape -> List (SortDir, List (RoleRef ReadRole))
+    selectsOf sh = concatMap (\d => case concatMap (.readers) (filter (\u => andB (u.shape.nodes == sh.nodes) (sameDir u.direction d)) uses) of
+                                      [] => []
+                                      rs => [(d, nubBy (\a, b => roleIdent a == roleIdent b) rs)]) (the (List SortDir) [SortAsc, SortDesc])
+      where
+        sameDir : SortDir -> SortDir -> Bool
+        sameDir SortAsc SortAsc = True
+        sameDir SortDesc SortDesc = True
+        sameDir _ _ = False
+    objectsOf : RankShape -> Outcome (List (DbObject ev))
+    objectsOf sh = if written sh.table then Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented PositionedPageOverWrites)) []) else
+      let t = sh.table
+          tableCols = map (.name) (sh.scope ++ forget sh.order)
+          nodeCols = tableCols ++ [spell (Fixed RankLevel), spell (Fixed RankCount)]
+          fenceAndCount = map (.name) (forget sh.order) ++ [spell (Fixed RankCount)] in
+      andThen (rankTable sh) $ \nodes =>
+      andThen (fnOf sh RankInsert []) $ \ins =>
+      andThen (fnOf sh RankDelete []) $ \del =>
+      andThen (fnOf sh (RankApply (rankFnName root sh RankInsert) (rankFnName root sh RankDelete)) []) $ \app =>
+      andThen (traverseO (\(d, rs) => mapOutcome (\fn => (fn, rs)) (fnOf sh (RankSelect d) (map roleIdent rs))) (selectsOf sh)) $ \sels =>
+      Done ([DbTable nodes, DbGrant InternalsRole (GrantUsage t.schema owner), DbGrant InternalsRole (GrantUsage internals owner)]
+            ++ map (\c => DbGrant InternalsRole (GrantSelect t c owner)) tableCols
+            ++ map (\c => DbGrant InternalsRole (GrantSelect sh.nodes c owner)) nodeCols
+            ++ map (\c => DbGrant InternalsRole (GrantInsert InternalsWrites sh.nodes c owner)) nodeCols
+            ++ map (\c => DbGrant InternalsRole (GrantUpdate InternalsWrites sh.nodes c owner)) fenceAndCount
+            ++ [DbGrant InternalsRole (GrantDelete InternalsWrites sh.nodes owner)]
+            ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj (spell (Content RankTable (contentOf RankTable (bytesFromUtf8 ("rank-policy\n" ++ printQual sh.nodes))))) t ForSelect InternalsRole InternalsCommand owner (SelectUsing (ELit (LitBool True))))] else [])
+            ++ [DbFunction ins, DbFunction del, DbFunction app]
+            ++ concatMap (\(fn, rs) => DbFunction fn :: map (\r => DbGrant ReadRole (GrantUsage internals r)) rs) sels)
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- An installation
 
@@ -1735,6 +1846,8 @@ record Parts where
   maintained : List MaintainedFn
   ||| Each write's commit-time law judges.
   judged : List JudgedFn
+  ||| Each positioned page's rank index, by its pages' read roles.
+  ranks : List RankUse
 
 -- Every planned read and write of an installation lowered, every refusal gathered.
 lowerParts : (ls : LogicalSet) -> Codebook -> Spelling (SetRoster ls) -> SchemaObjects -> AdviceMode -> {0 ap : AccessProofs (SetRoster ls)} -> (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap)
@@ -1752,7 +1865,7 @@ lowerParts ls cb sp objs advice pc loads =
         Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ map (\(s, _, _) => s) writes) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
                 (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap (\(_, os, _) => os) writes) root maintained
-                (concatMap (\(_, _, js) => js) writes))))))
+                (concatMap (\(_, _, js) => js) writes) (rankUsesOf rs (plannedReads pc)))))))
   where
     -- A snapshot's body is a read of the snapshot's path: lowered with its snapshot's other bodies (lowerSnapshot),
     -- never as a program of its own.
@@ -1865,9 +1978,11 @@ objectsOf ls views privileges schema render installer advice released ps =
   andThen (claimAccessors (schemaOf ls) render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
   andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
-  andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged) (\maintenance =>
+  andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged) (\maintained =>
+  andThen (rankObjects ps.root advice schema.tables authority ps.functions ps.ranks) (\ranked =>
+  let maintenance = maintained ++ ranked in
   Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions))
-          schema clocks claims authority maintenance (surface ++ tools) ps.functions))))))))
+          schema clocks claims authority maintenance (surface ++ tools) ps.functions)))))))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation
@@ -2065,13 +2180,13 @@ importViewsOf cs b =
 
 ||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
 ||| storage, access proofs, spelling and planned catalogue, handed to `k`.
-planWith : (i : CheckedInstallation) -> RowHooks -> BundleImports
+planWith : (i : CheckedInstallation) -> BundleImports
         -> ((plans : ConstraintPlans) -> (sp : StoragePlan) -> (proofs : AccessProofs (SetRoster (installationLogical i)))
             -> (spelling : Spelling (SetRoster (installationLogical i)))
             -> (pc : PlannedCatalogue {r = SetRoster (installationLogical i)} (schemaOf (installationLogical i)) proofs)
             -> List (LoadSeeks (schemaOf (installationLogical i)) (catalogueIndexes pc)) -> Outcome a)
         -> Outcome a
-planWith i hooks imports k =
+planWith i imports k =
   andThen (importViewsOf (schemaOf (installationLogical i)) imports) (\iv =>
   andThen (entailConstraints (schemaOf (installationLogical i)) (installationLogical i)) (\plans =>
   let sp = storagePlanOf (installationLogical i) in
@@ -2079,11 +2194,10 @@ planWith i hooks imports k =
   andThen (spellingOf (schemaOf (installationLogical i)) (installationCodebook i)) (\spelling =>
   -- a load's law probes are demands of the index plan: its laws are built first
   andThen (loadPlansOf (installationLogical i) (installationCodebook i) spelling) (\loads =>
-  andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads) hooks) (\(pc ** seeks) =>
+  andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
   k plans sp proofs spelling pc (loadSeeksOf loads seeks)))))))
 
-||| The one lowering of a checked installation (under `hooks`, the row hooks each stored relation's maintenance feeds),
-||| the one the CLI's generate answers from and every test lowers by: its
+||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
 ||| then its programs, objects and logins. The codebook is read once, before anything is spelled, so the plan's
 ||| literals, the domains' CHECKs and the wire codecs read the same live codes: the checked installation's
@@ -2091,10 +2205,10 @@ planWith i hooks imports k =
 ||| request's import contracts (Check.Published): a program reading an import of this installation reads it through
 ||| each calling principal's barrier view.
 export
-lowerWith : RowHooks -> InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
-lowerWith hooks installer advice i imports =
+lower : InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
+lower installer advice i imports =
   let cb = installationCodebook i in
-  planWith i hooks imports (\plans, sp, proofs, spelling, pc, loads =>
+  planWith i imports (\plans, sp, proofs, spelling, pc, loads =>
   -- the installation's schema objects, once: its tables and domains, which a load's stages read, and its DDL
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
   andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
@@ -2103,11 +2217,6 @@ lowerWith hooks installer advice i imports =
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived (publisherPlansOf pc))
     (loginEndpointsOf (installationLogical i) proofs ps.programs logins)))))))
-
-||| An installation lowered with no row hook on any stored relation (lowerWith).
-export
-lower : InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
-lower = lowerWith noRowHooks
 
 ||| The DDL of an installation, one statement per object, in its order.
 export

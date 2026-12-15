@@ -258,7 +258,7 @@ nameTags =
   [ ("w", "WriteFn"), ("a", "ApplyFn"), ("t", "CompositeType"), ("st", "StagingTable"), ("d", "StoredTable")
   , ("s", "Statement"), ("v", "VerifyPrepared"), ("cr", "ClaimReader"), ("cw", "ClaimWriter"), ("cd", "ClaimDomain")
   , ("ch", "ChangeTable"), ("pd", "ParameterDomain"), ("pc", "ParameterCheck"), ("kh", "ClockHead")
-  , ("ks", "ClockStamp"), ("fd", "Founding"), ("i", "IndexContent"), ("j", "JudgeFn"), ("pb", "BarrierContent") ]
+  , ("ks", "ClockStamp"), ("fd", "Founding"), ("i", "IndexContent"), ("j", "JudgeFn"), ("pb", "BarrierContent"), ("rk", "RankTable"), ("rf", "RankFunction") ]
 
 public export
 tagListed : String -> String -> List (String, String) -> Bool
@@ -297,6 +297,7 @@ data ContentKind = WriteFn | ApplyFn | CompositeType | StagingTable | StoredTabl
                  | IndexContent
                  | JudgeFn
                  | BarrierContent
+                 | RankTable | RankFunction
 
 ||| A content kind's leading tag.
 export
@@ -313,6 +314,8 @@ contentNameTag ParameterCheck = MkNameTag "pc" "ParameterCheck" Refl
 contentNameTag IndexContent = MkNameTag "i" "IndexContent" Refl
 contentNameTag JudgeFn = MkNameTag "j" "JudgeFn" Refl
 contentNameTag BarrierContent = MkNameTag "pb" "BarrierContent" Refl
+contentNameTag RankTable = MkNameTag "rk" "RankTable" Refl
+contentNameTag RankFunction = MkNameTag "rf" "RankFunction" Refl
 
 export
 contentPrefix : ContentKind -> String
@@ -320,7 +323,7 @@ contentPrefix k = (contentNameTag k).word
 
 ||| Every content kind, each once.
 allContentKinds : List ContentKind
-allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn, BarrierContent]
+allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn, BarrierContent, RankTable, RankFunction]
 
 ||| The leading tags of the classes of author-named internals objects.
 claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : NameTag
@@ -351,6 +354,8 @@ contentTag ParameterCheck = 8
 contentTag IndexContent = 9
 contentTag JudgeFn = 10
 contentTag BarrierContent = 11
+contentTag RankTable = 12
+contentTag RankFunction = 13
 
 -- Equality by constructor, independent of the spelling, so the round-trip and collision checks test the speller.
 export
@@ -563,6 +568,8 @@ data FixedObj
   | CallGateView
   -- a load stage's columns (Lower.LoadStage): a row's document, its place in the stream, whether its document is settled
   | LoadDocument | LoadOrdinal | LoadSettled
+  -- a rank index's node table's own columns (Ddl.Rank): a node's level, and how many rows of its table its range holds
+  | RankLevel | RankCount
 
 public export
 fixedText : FixedObj -> String
@@ -638,6 +645,8 @@ fixedText CallGateView = "call_gate"
 fixedText LoadDocument = "__document"
 fixedText LoadOrdinal = "__o"
 fixedText LoadSettled = "__settled"
+fixedText RankLevel = "__level"
+fixedText RankCount = "__count"
 
 ||| Every fixed object, each once.
 public export
@@ -652,7 +661,7 @@ allFixed =
   , LoginColumn, GuardConstraint
   , LocalKeys, LocalTwice, LocalDiscard, LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId
   , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal, GateFn, GateConstraint, CallGateView
-  , LoadDocument, LoadOrdinal, LoadSettled ]
+  , LoadDocument, LoadOrdinal, LoadSettled, RankLevel, RankCount ]
   ++ map FixedHelper allHelpers
 
 -- Whether no fixed name is `tag`, or begins with `tag` and `__`.
@@ -733,6 +742,8 @@ fixedTag CallGateView = 82
 fixedTag LoadDocument = 83
 fixedTag LoadOrdinal = 84
 fixedTag LoadSettled = 85
+fixedTag RankLevel = 86
+fixedTag RankCount = 87
 
 export
 Eq FixedObj where
@@ -1273,6 +1284,8 @@ fixedSpace XactColumn = ColumnSpace
 fixedSpace LoadDocument = ColumnSpace
 fixedSpace LoadOrdinal = ColumnSpace
 fixedSpace LoadSettled = ColumnSpace
+fixedSpace RankLevel = ColumnSpace
+fixedSpace RankCount = ColumnSpace
 fixedSpace MultiplicityColumn = ColumnSpace
 fixedSpace ClockHeadColumn = ColumnSpace
 fixedSpace WeightColumn = ColumnSpace
@@ -1327,6 +1340,8 @@ contentSpace ParameterCheck = ConstraintSpace
 contentSpace IndexContent = RelationSpace
 contentSpace JudgeFn = InternalFunctionSpace
 contentSpace BarrierContent = ImportsSpace
+contentSpace RankTable = InternalRelationSpace
+contentSpace RankFunction = InternalFunctionSpace
 
 derivedSpace : DerivedKind -> Space
 derivedSpace PrimaryKeyName = RelationSpace
@@ -1521,6 +1536,8 @@ contentLead ParameterCheck = ByTag (contentNameTag ParameterCheck) Refl
 contentLead IndexContent = ByTag (contentNameTag IndexContent) Refl
 contentLead JudgeFn = ByTag (contentNameTag JudgeFn) Refl
 contentLead BarrierContent = ByTag (contentNameTag BarrierContent) Refl
+contentLead RankTable = ByTag (contentNameTag RankTable) Refl
+contentLead RankFunction = ByTag (contentNameTag RankFunction) Refl
 
 fixedLead : (f : FixedObj) -> Lead (fixedSpace f)
 fixedLead FenceFn = ByFixed FenceFn Refl
@@ -1552,6 +1569,8 @@ fixedLead XactColumn = ByFixed XactColumn Refl
 fixedLead LoadDocument = ByFixed LoadDocument Refl
 fixedLead LoadOrdinal = ByFixed LoadOrdinal Refl
 fixedLead LoadSettled = ByFixed LoadSettled Refl
+fixedLead RankLevel = ByFixed RankLevel Refl
+fixedLead RankCount = ByFixed RankCount Refl
 fixedLead MultiplicityColumn = ByFixed MultiplicityColumn Refl
 fixedLead ClockHeadColumn = ByFixed ClockHeadColumn Refl
 fixedLead WeightColumn = ByFixed WeightColumn Refl
@@ -1791,6 +1810,8 @@ contentOf k bs = contentNameOf (sha256Domain (kindDomain k) bs)
     kindDomain IndexContent = digestDomain "grizzle.name.i" Refl
     kindDomain JudgeFn = digestDomain "grizzle.name.j" Refl
     kindDomain BarrierContent = digestDomain "grizzle.name.pb" Refl
+    kindDomain RankTable = digestDomain "grizzle.name.rk" Refl
+    kindDomain RankFunction = digestDomain "grizzle.name.rf" Refl
 
 ||| A planned index's name, with the proof it fits: minted by `plannedIndexName` alone, so no index is named past
 ||| NAMEDATALEN (where PostgreSQL would keep another name than the one plan advice states).

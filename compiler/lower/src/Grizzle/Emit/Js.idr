@@ -111,20 +111,15 @@ programValue p logins = valueOf (shape p) (roles p)
     byRole : TotalMap String (PreparedSpec ev (length (input p)) WholeInput) -> TsExpr
     byRole calls = EObject (map (\(r, ps) => (propKey r, prepared m ms ps)) (mapToList calls))
 
-    ||| A keyset page's cursor holds its key; a positioned page's the next position.
-    pageCursor : PageSpec ev (length (input p)) -> TsExpr
-    pageCursor (KeysetSpec _ _ key) = keyEncoder key
-    pageCursor (BidirectionalSpec _ _ _ _ key) = keyEncoder key
-    pageCursor (PositionedSpec _ position w isPosition) = positionCursor position w isPosition
-
-    ||| `{ tag: "Keyset", first, after }`, the bidirectional form, or `{ tag: "Positioned", at }`.
+    ||| `{ tag: "Keyset", first, after, cursorOf }` (its cursor its edge row's key), the bidirectional form, or
+    ||| `{ tag: "Positioned", at }` (its cursor the position after its last row, which the runtime counts).
     pageForm : PageSpec ev (length (input p)) -> TsExpr
-    pageForm (KeysetSpec first after _) =
-      EObject [("tag", str "Keyset"), ("first", prepared m ms first), ("after", prepared m ms after)]
-    pageForm (BidirectionalSpec first after last before _) =
+    pageForm (KeysetSpec first after key) =
+      EObject [("tag", str "Keyset"), ("first", prepared m ms first), ("after", prepared m ms after), ("cursorOf", keyEncoder key)]
+    pageForm (BidirectionalSpec first after last before key) =
       EObject [ ("tag", str "Bidirectional"), ("first", prepared m ms first), ("after", prepared m ms after)
-              , ("last", prepared m ms last), ("before", prepared m ms before) ]
-    pageForm (PositionedSpec at _ _ _) = EObject [("tag", str "Positioned"), ("at", prepared m ms at)]
+              , ("last", prepared m ms last), ("before", prepared m ms before), ("cursorOf", keyEncoder key) ]
+    pageForm (PositionedSpec at) = EObject [("tag", str "Positioned"), ("at", prepared m ms at)]
 
     ||| A refusal: `{ sqlstate, constraint, id, violating, keyJson }`, its violating keys, typed by its key's columns, from
     ||| DETAIL or by a read after the rollback under the same principal, and its key's JSON (each column by its wire).
@@ -248,7 +243,7 @@ programValue p logins = valueOf (shape p) (roles p)
       Done (EObject (common "RoleRead" ++
         [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
     valueOf (PageCase form) _ =
-      Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
+      Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out)]))
     valueOf (WriteCase refusals backs fp) calls =
       Done (EObject (common "Write" ++
           [ ("calls", byRole calls), ("outcome", writeOutcome backs)

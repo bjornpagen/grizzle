@@ -25,6 +25,7 @@ ddl/test/grizzle-ddl-sqltool.ipkg built
 ddl/test/grizzle-ddl-refinement.ipkg run
 ddl/test/grizzle-ddl-temporal.ipkg run
 ddl/test/grizzle-ddl-tuple.ipkg built
+ddl/test/grizzle-ddl-rank.ipkg built
 ddl/test/grizzle-ddl-crossing.ipkg run
 den/test/grizzle-den-request.ipkg run
 ir/test/grizzle-catalogue-test.ipkg run

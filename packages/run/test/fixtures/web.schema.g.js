@@ -441,10 +441,10 @@ export const itemsPage = Object.freeze({
 			}),
 			encode: (call) =>
 				encoded([call.from.tag === "After" ? call.from.cursor : "", String(call.size + 1)])
-		})
+		}),
+		cursorOf: (row) => row.id
 	}),
-	decode: (cells) => Object.freeze({ id: text(cells[0]), title: text(cells[1]) }),
-	cursorOf: (row) => row.id
+	decode: (cells) => Object.freeze({ id: text(cells[0]), title: text(cells[1]) })
 })
 
 /** Items loaded by COPY into the staging table, then one call of the apply function. */

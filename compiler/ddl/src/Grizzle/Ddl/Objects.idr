@@ -564,7 +564,7 @@ relationTable s cb render r kind =
     andThen (gatherNe (columnOf s r cb render kind t) (columnsOf kind)) (\cols =>
     andThen (keyShape (columnIdents s (primaryKey s r))) (\pkShape =>
     mapOutcome (\(keys, fks) =>
-        (MkTableObj tq Logged (neMap (.colObj) cols) (primaryKeyIdent t, pkShape) (keys ++ concatMap (.colChecks) (neToList cols)) (fillOf kind), fks))
+        (MkTableObj tq Logged (neMap (.colObj) cols) (primaryKeyIdent t, pkShape) (keys ++ concatMap (.colChecks) (neToList cols)) (fillOf kind) FullPages, fks))
       (constraintsFor kind t tq)))))
   where
     columnsOf : TableOf s r -> NonEmpty (Column s r)
@@ -813,7 +813,7 @@ foundingObjects cs names render authority = mapOutcome concat (gatherAll objects
             grants = concatMap (\w => map (\c => DbGrant WriterRole (GrantSelect q c w)) (k0 :: ks ++ [founder])
                                       ++ map (\c => DbGrant WriterRole (GrantInsert WriterWrites q c w)) (k0 :: ks ++ [founder])
                                       ++ [DbGrant WriterRole (GrantUsage (spell (InternalsSchema names.root)) w)]) writers in
-        mapOutcome (\shape => DbTable (MkTableObj q Logged cols (spell (FoundingKey l n), shape) [] Written) :: grants) (keyShape (MkNonEmpty k0 ks))
+        mapOutcome (\shape => DbTable (MkTableObj q Logged cols (spell (FoundingKey l n), shape) [] Written FullPages) :: grants) (keyShape (MkNonEmpty k0 ks))
 
 ||| The objects of every clock of the installation (Check.Schema.Stamp's heads): its head table in the internals schema
 ||| (the clock's key, the last stamp taken there and the transaction that took it; its primary key on the clock's key),
@@ -904,7 +904,7 @@ clockObjects cs names render owner authority advice =
           usage = map (\w => DbGrant WriterRole (GrantUsage internals w)) p.writers in
       andThen (keyShape keyIdents) $ \shape =>
       andThen (stampFunction p headQ headC xactC (spell (UserColumn k0)) (map (spell . UserColumn) ks)) $ \fn =>
-      Done (DbTable (MkTableObj headQ Logged cols (spell (ClockHeadKey p.key), shape) [] Written) :: grants ++ usage ++ [DbFunction fn])
+      Done (DbTable (MkTableObj headQ Logged cols (spell (ClockHeadKey p.key), shape) [] Written FullPages) :: grants ++ usage ++ [DbFunction fn])
       where
         appendList : NonEmpty a -> List a -> NonEmpty a
         appendList (MkNonEmpty x xs) ys = MkNonEmpty x (xs ++ ys)

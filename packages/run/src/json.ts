@@ -74,7 +74,7 @@ export interface JsonCheck {
 		arms: Readonly<Record<string, (e: JsonObject, c: JsonCheck) => A>>
 	) => A
 	/** A keyset or positioned page's request: `{ input, size, from: First | After cursor }`. */
-	readonly page: <I>(json: Json, read: (e: Json, c: JsonCheck) => I) => PageRequest<I, "Keyset">
+	readonly page: <I, F extends "Keyset" | "Positioned">(json: Json, read: (e: Json, c: JsonCheck) => I) => PageRequest<I, F>
 	/**
 	 * A claims sum's value: each arm read in order (its name and its reader), the first whose every member reads is the
 	 * value, decided once; the input bytes a refused arm read are not charged. No arm reading is refused, naming them.

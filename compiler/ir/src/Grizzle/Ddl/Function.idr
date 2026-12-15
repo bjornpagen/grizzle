@@ -12,6 +12,7 @@ import Grizzle.Types
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Advice
+import Grizzle.Sql.Rank
 import Grizzle.Name
 import Grizzle.Ddl.Role
 import Grizzle.Scalar.Helpers
@@ -66,6 +67,8 @@ data FnSource : (arity : Nat) -> Type where
   ||| A write's commit-time law judge (Sql.Print.judgeSql): PL/pgSQL running the law's violation query under its plan's
   ||| advice, binding its own parameters, answering the violating keys' texts.
   JudgeSource : SelectStmt arity -> Advice -> List1 SqlIdent -> FnSource arity
+  ||| A rank index's function (Sql.Print.rankSql): PL/pgSQL of its shape and kind, reading its node table and table.
+  RankSource : RankShape -> RankFn -> FnSource arity
 
 ||| The plan-advice mode an installation's plans were made under: pg_plan_advice off (plans as PostgreSQL makes
 ||| them, the verifier checking each; the server loads no pg_plan_advice, as PlanetScale's does not yet) or on (each
@@ -291,3 +294,42 @@ mintJudge : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps + 0 <
          -> AdviceMode -> FunctionObj
 mintJudge n ps fits owner v a ks ws advice =
   MkFunctionObj n ps (ResultType (TyArray (TyBuiltin TText))) fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (JudgeSource v a ks) (map roleIdent ws)
+
+
+||| A rank index's function's parameters: Insert's and Delete's a row's scope then order columns, Select's the scope's
+||| then the position (from 0), Apply's an array of each of those of the removed rows, then of the added rows.
+export
+rankParams : RankShape -> RankFn -> List FnParam
+rankParams sh f = zipWith (\j, t => MkFnParam (spell (ParamName (cast j))) t) (placesBelow (length (types f))) (types f)
+  where
+    keyTypes : List SqlType
+    keyTypes = map (.type) sh.scope ++ map (.type) (forget sh.order)
+    types : RankFn -> List SqlType
+    types RankInsert = keyTypes
+    types RankDelete = keyTypes
+    types (RankSelect _) = map (.type) sh.scope ++ [TyBuiltin TInt8]
+    types (RankApply _ _) = map TyArray keyTypes ++ map TyArray keyTypes
+
+||| A rank index's function's result: Select's the row at the position as its order's columns (`c_0` …, never a name
+||| its body reads), none of the others'.
+export
+rankResult : RankShape -> RankFn -> FnResult
+rankResult sh (RankSelect _) =
+  case zipWith (\j, c => MkCompositeField (spell (FenceColumn (cast j))) c.type) (placesBelow (length (forget sh.order))) (forget sh.order) of
+    (c :: more) => ResultTable (MkNonEmpty c more)
+    [] => ResultVoid
+rankResult _ _ = ResultVoid
+
+||| A rank index's function (Sql.Rank), SECURITY DEFINER owned by the internals role, as a stored relation's
+||| maintenance is (its node table is a fact of the installation, read and kept whatever its caller holds), callable
+||| by `callers`: Insert, Delete and Apply VOLATILE, Select STABLE.
+export
+mintRank : (name : QualIdent) -> (sh : RankShape) -> (f : RankFn)
+        -> (0 argsFit : (length (rankParams sh f) + outColumns (rankResult sh f) <= 100) = True)
+        -> RoleRef InternalsRole -> (callers : List SqlIdent) -> AdviceMode -> FunctionObj
+mintRank n sh f fits owner callers advice =
+  MkFunctionObj n (rankParams sh f) (rankResult sh f) fits (volatility f) (DefinerOwnedBy (roleIdent owner) advice) (RankSource sh f) callers
+  where
+    volatility : RankFn -> Volatility
+    volatility (RankSelect _) = Stable
+    volatility _ = Volatile

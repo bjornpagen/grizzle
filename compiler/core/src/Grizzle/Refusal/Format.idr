@@ -283,6 +283,15 @@ boundQueryDoc (RowsOfAnotherHeading p) = "has its relation parameter " <+> named
 boundQueryDoc (ArgumentOfAnotherType p) = "has its parameter " <+> named p <+> " bound to a term of another type"
 boundQueryDoc (ArgumentReadsItsAtom p) = "has its parameter " <+> named p <+> " bound to a term reading the atom that binds it (any atom of its rule, where the query aggregates, orders or takes), or a parent's attribute"
 
+||| A positioned page's refusal, after "this positioned page".
+public export
+positionedDoc : PositionedFault -> Doc
+positionedDoc PositionedResidual = "tests its rows by a condition beside the equalities its rank index counts within (a pattern, an existence test, an inequality), so a position past them is found only by reading them; read it as a keyset page, or page a stored relation holding exactly the rows the condition keeps"
+positionedDoc PositionedJoin = "reads two relations or more; page a stored relation holding the joined rows"
+positionedDoc PositionedOverComputed = "reads a derived relation that is not stored, so no table holds its rows for a rank index to count"
+positionedDoc PositionedOrderOffRelation = "is ordered by other than one direction of its relation's columns"
+positionedDoc PositionedRange = "bounds its order's leading column by a range, and a position within a range (its start's rank plus the position) is not planned yet; read it as a keyset page"
+
 keyedUseDoc : KeyedUse -> Doc
 keyedUseDoc Awaited = " awaits "
 keyedUseDoc FoundedOn = " is founded on "
@@ -765,7 +774,7 @@ unimplementedDoc PlanChildBelowTop = "planning a nested child that reads its par
 unimplementedDoc PlanChildReadsAncestor = "planning a nested child that reads a row above its parent"
 unimplementedDoc PlanPagedRead = "planning a paged read"
 unimplementedDoc PlanBidirectionalPage = "planning a bidirectional page"
-unimplementedDoc PlanPositionedPage = "planning a positioned page"
+unimplementedDoc PositionedPageOverWrites = "a positioned page over a base relation a write program changes (its rank index kept by the write function)"
 unimplementedDoc PageOfAtMostOneRow = "a page of a read of at most one row"
 unimplementedDoc PageOrderOfNoColumn = "a page whose order is no column of its relations"
 unimplementedDoc PageOrderAcrossRelations = "a page whose order spans two relations, two directions or a computed column"
@@ -1247,6 +1256,7 @@ refusalDoc (MutableUnderWriteOnceGroup r g) =
   qual r <+> " is mutable under the write-once lock group " <+> qual g <+> ", whose first insert of a key is its only one; declare it insert-only"
 refusalDoc (ErasureRefused f) = erasureDoc f
 refusalDoc (BoundQueryRefused q f) = "the bound query " <+> named q <+> " " <+> boundQueryDoc f
+refusalDoc (PositionedUnbounded f) = "this positioned page " <+> positionedDoc f <+> ": a position is read in O(log n + k) only from a rank index of one stored relation's rows within its equalities"
 refusalDoc (PsqlReadClaimBound p r c field) =
   declDoc p <+> " reads " <+> qual r <+> " bound to the claim " <+> quoted (c.name ++ "." ++ userNameText field)
     <+> ", and a psql login holds no verified claim, so no psql entry reads it; give the psql login a principal that reads whole relations"

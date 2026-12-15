@@ -35,7 +35,7 @@ formJson : PageSpec ev k -> Json
 formJson (KeysetSpec f a _) = JObject [("tag", jstr "Keyset"), ("first", prepared f), ("after", prepared a)]
 formJson (BidirectionalSpec f a l b _) =
   JObject [("tag", jstr "Bidirectional"), ("first", prepared f), ("after", prepared a), ("last", prepared l), ("before", prepared b)]
-formJson (PositionedSpec at _ _ _) = JObject [("tag", jstr "Positioned"), ("at", prepared at)]
+formJson (PositionedSpec at) = JObject [("tag", jstr "Positioned"), ("at", prepared at)]
 
 violatingJson : ViolatingSpec ev k -> Json
 violatingJson ViolatingFromDetail = JObject [("tag", jstr "Detail")]

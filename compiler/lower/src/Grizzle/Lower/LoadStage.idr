@@ -195,7 +195,7 @@ stageTable root t stageKeyName staged =
   -- each column's NOT NULL named by its place (a stage is internal: no refusal names one)
   let cols = [(ordinalCol, TyBuiltin TInt8), (documentCol, TyBuiltin TInt4), (settledCol, TyBuiltin TBool)] ++ concatMap (.columns) staged
       own = zipWith (\i, (n, ty) => StoredColumn n ty (spell (LowerAlias (cast (S i)))) Supplied) (natsFrom 0 (length cols)) cols in
-  Done (MkTableObj t Unlogged (MkNonEmpty (XactColumn xactCol (spell (LowerAlias 0))) own) (stageKeyName, PlainKey (MkNonEmpty xactCol [ordinalCol]) Refl) [] Written)
+  Done (MkTableObj t Unlogged (MkNonEmpty (XactColumn xactCol (spell (LowerAlias 0))) own) (stageKeyName, PlainKey (MkNonEmpty xactCol [ordinalCol]) Refl) [] Written FullPages)
   where
     natsFrom : Nat -> Nat -> List Nat
     natsFrom _ Z = []

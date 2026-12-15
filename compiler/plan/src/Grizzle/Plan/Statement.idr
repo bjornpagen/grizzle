@@ -61,7 +61,7 @@ data LockMode = Unlocked | KeyShare | Share | NoKeyUpdate | Update
 public export
 record ScanPredicate (0 r : Roster) where
   constructor MkScanPredicate
-  predicate : (Spell r)
+  predicate : PredSpell r
 
 ||| One relation occurrence of a statement of the chosen plan.
 public export

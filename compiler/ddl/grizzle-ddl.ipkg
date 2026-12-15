@@ -24,6 +24,7 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Ddl.Key
         , Grizzle.Ddl.Graph
         , Grizzle.Ddl.Print
+        , Grizzle.Ddl.Rank
         , Grizzle.Ddl.Functions
         , Grizzle.Ddl.Claims
         , Grizzle.Ddl.Codec

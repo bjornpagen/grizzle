@@ -577,6 +577,11 @@ data ExplainAdvice = ExplainPlain | ExplainWithAdvice
 -- Expressions, queries and data-changing statements, indexed by `p`: how many positional parameters (`$1` … `$p`) the
 -- statement holding them binds. A parameter is a `Fin p`, so `$0` and a `$n` past the statement's own parameters
 -- cannot be written, and a statement with none (a PL/pgSQL statement, a CHECK, DDL) is at `p = 0`, where no `$n` exists.
+||| Which side of a row a positioned page's rows stand on, in its order: at or after it ascending, at or before it
+||| descending.
+public export
+data RowSide = AtOrAfter | AtOrBefore
+
 -- A subquery shares its statement's parameters.
 
 mutual
@@ -588,6 +593,11 @@ mutual
     Holds : SqlExpr p NotNull -> Conjunct p
     ExistsIn : SelectStmt p -> Conjunct p
     NotExistsIn : SelectStmt p -> Conjunct p
+    ||| The rows whose order columns stand at or after (AtOrAfter), or at or before (AtOrBefore), the one row a subquery
+    ||| finds, as one row comparison: `ROW(a, …) >= (SELECT …)`. It holds for no row where the subquery finds none (a
+    ||| positioned page past its scope's last row reads nothing), so it is a conjunct of a WHERE, never a value. Plan.Rel's
+    ||| positioned anchor: PostgreSQL runs the subquery once as an InitPlan and seeks its index from the row.
+    AtOrPast : RowSide -> (columns : List1 (SqlExpr p NotNull)) -> SelectStmt p -> Conjunct p
 
   ||| A WHERE: its conjuncts, AND-ed.
   public export
@@ -993,6 +1003,7 @@ mutual
   wConj (Holds e) = wExpr e
   wConj (ExistsIn q) = wSelect q
   wConj (NotExistsIn q) = wSelect q
+  wConj (AtOrPast _ (c ::: cs) q) = join (wExpr c) (join (wExprs cs) (wSelect q))
 
   public export
   wConjs : List (Conjunct p) -> Walk

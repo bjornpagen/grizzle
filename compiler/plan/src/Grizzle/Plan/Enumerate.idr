@@ -807,7 +807,7 @@ buildFence {r} rg cl cs land lift nm ms =
 
     -- whether predicate `p` reads a column of relation `i`
     readsOf : PredRef r -> Fin n -> Bool
-    readsOf p i = any (\ro => any (\col => fst col == fst ro) (index i rg.rels).columns) p.spell.reads
+    readsOf p i = any (\ro => any (\col => fst col == fst ro) (index i rg.rels).columns) (predReads p.spell)
 
     -- a tested fence's test, applied inside it over the relations of the fence it reads (every one where it reads none):
     -- on its relation where it reads one, else as an inner edge among them, its outer columns its providers'

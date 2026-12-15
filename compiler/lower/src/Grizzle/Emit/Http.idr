@@ -321,7 +321,8 @@ bodyBytesOf p = case shape p of
     cursorOf : PageSpec ev k -> List (PropKey, ScalarWire)
     cursorOf (KeysetSpec _ _ k) = forget k
     cursorOf (BidirectionalSpec _ _ _ _ k) = forget k
-    cursorOf (PositionedSpec _ m w _) = [(m, w)]
+    -- a positioned page's cursor is its next position, one natural
+    cursorOf (PositionedSpec _) = [("position", ScalarOf WNatural)]
 
 ||| How the edge reads a path segment's text as the member's JSON: a JSON number, a boolean, or a string (Emit.Http's
 ||| JSON Schema of the same wire).

@@ -10,6 +10,7 @@ module Grizzle.Ddl.Object
 
 import Data.List
 import Data.List1
+import Data.Nat
 import Grizzle.Base.Prelude
 import Grizzle.PgAxiom
 import Grizzle.Types
@@ -115,6 +116,14 @@ record PlannedFill where
   reads : List QualName
   select : SelectStmt 0
 
+||| How full a table's pages are filled before a row goes to a new one: PostgreSQL's default (every page full), or
+||| to a fillfactor below it, leaving room on each page for a new version of its rows (a rank index's node table, Sql.Rank,
+||| whose counts change in place), at least HEAP_MIN_FILLFACTOR (10) and below 100.
+public export
+data PageFill : Type where
+  FullPages : PageFill
+  FillTo : (percent : Nat) -> (0 least : LTE 10 percent) -> (0 below : LT percent 100) -> PageFill
+
 -- Every table is a heap table (the printer prints USING heap).
 public export
 record TableObj where
@@ -125,6 +134,7 @@ record TableObj where
   primaryKey  : (SqlIdent, KeyShape)
   constraints : List TableConstraint
   fill        : TableFill
+  pages       : PageFill
 
 public export
 data OnDelete = NoAction | Cascade
