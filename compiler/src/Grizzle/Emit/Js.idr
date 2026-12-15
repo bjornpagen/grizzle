@@ -282,6 +282,7 @@ programValue p logins = valueOf (shape p) (roles p)
         -- a role's apply call `{ statement }`, which binds nothing (ApplyCall)
         applyCall : (UserName, ApplyCall ev) -> (PropKey, TsExpr)
         applyCall (r, a) = (propKey r.userNameText, EObject [("statement", jsonExpr (statementJson a.statement))])
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Js.idr
 =======
         (\tables => EObject (common "Load" ++
            [ ("stagingTables", EArray tables), ("calls", byRole calls)
@@ -289,6 +290,8 @@ programValue p logins = valueOf (shape p) (roles p)
            , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
         (gatherAll copyTable (forget copies))
 >>>>>>> f82796458ea80a16b08b2c0d5ece4f05b5174b86:compiler/lower/src/Grizzle/Emit/Js.idr
+=======
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Js.idr
     valueOf (SnapshotCase bodies) _ =
       Done (EObject (common (EString "Snapshot") ++
         [ ("bodies", EArray (map body (forget bodies)))
@@ -316,6 +319,7 @@ programDecl s =
 ||| it serves (R.admittedAll): `{ tag: "AllOpen", open }` or `{ tag: "Batched", open, statement, gated }`.
 roleValue : LoginSpec -> (UserName, RoleSpec) -> (PropKey, TsExpr)
 roleValue l (name, r) =
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Js.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Emit/Js.idr
   ( propKey name
   , EObject [ ("login", EString (loginName l)), ("name", EString name), ("dbRole", EString (identText (dbRole r)))
@@ -323,15 +327,23 @@ roleValue l (name, r) =
   ( propKey name.userNameText
   , EObject [ ("login", str (loginName l)), ("name", str name.userNameText), ("dbRole", str (identText (dbRole r)))
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Emit/Js.idr
+=======
+  ( propKey name.userNameText
+  , EObject [ ("login", str (loginName l)), ("name", str name.userNameText), ("dbRole", str (identText (dbRole r)))
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Js.idr
             , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r))
             , ("admission", admissionValue (admission r)) ] )
   where
     names : List DeclPath -> TsExpr
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Js.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Emit/Js.idr
     names ns = EArray (map (\p => EString p.declName.name) ns)
 =======
     names ns = EArray (map (\p => str p.declName.name.userNameText) ns)
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Emit/Js.idr
+=======
+    names ns = EArray (map (\p => str p.declName.name.userNameText) ns)
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Js.idr
     admissionValue : RoleAdmission -> TsExpr
     admissionValue (AllOpen os) = EObject [("tag", EString "AllOpen"), ("open", names os)]
     admissionValue (Batched os st gated) =

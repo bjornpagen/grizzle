@@ -183,12 +183,15 @@ scalarType WSha256    = TBytes
 export
 domainType : DomainRef -> TsType
 domainType d = TRef (tsIdent d.decl.name.userNameText) []
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Codecs.idr
 
 ||| A union of string literals, `never` when empty (an uninhabited enumeration's handles).
 export
 literals : List String -> TsType
 literals [] = TNever
 literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
+=======
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Codecs.idr
 
 mutual
   ||| The TypeScript type of a wire value. Composites and sums print inline here; Emit.Dts names the composites of
@@ -1360,6 +1363,7 @@ rowTypeName p = derivedName (ProgramType (exportName p) PartRow)
 
 ||| A load's `<prog>$Params`, its scalars, which a call binds once, and `<prog>$Document`, one document's relation inputs.
 export
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Codecs.idr
 paramsTypeName : (ProgramSpec ev) -> TsName
 paramsTypeName p = derivedName (ProgramType (exportName p) PartParams)
 
@@ -1368,6 +1372,8 @@ documentTypeName : (ProgramSpec ev) -> TsName
 documentTypeName p = derivedName (ProgramType (exportName p) PartDocument)
 
 export
+=======
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Codecs.idr
 claimsTypeName : LoginSpec -> (role : UserName) -> TsName
 claimsTypeName l r = derivedName (RoleClaims (loginExport l) r.userNameText)
 

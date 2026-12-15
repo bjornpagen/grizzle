@@ -46,8 +46,15 @@ item : QualName
 item = MkQualName (MkSchemaName "qti") (userNameLit "Item")
 
 -- A published column: its name, its spelling and its type definition's pin.
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ddl/test/src/CoordinatedTest.idr
 col : (n : String) -> {auto 0 named : isIdentName n = True} -> TypeSpelling -> PublishedColumn
 col n t = MkPublishedColumn (Authored (identNameLit n)) t (sha256Utf8 n)
+=======
+col : (n : String) -> {auto 0 named : IsIdent (identName n)} -> TypeSpelling -> PublishedColumn
+col n t with (identName n)
+  col n t | IsIdentName i = MkPublishedColumn (Authored i) t (sha256Utf8 n)
+  col n t | NotIdentName _ = void named
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/test/src/CoordinatedTest.idr
 
 wide : List PublishedColumn
 wide = [col "id" SpellInt4, col "label" SpellText]

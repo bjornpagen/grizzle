@@ -34,6 +34,12 @@ testName s = case textUserName s of
   Found u => u
   Missing => assert_total (idris_crash ("not an author's name: " ++ s))
 
+-- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
+testName : String -> UserName
+testName s = case textUserName s of
+  Found u => u
+  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
+
 %default total
 
 su : PatternFlags
@@ -83,11 +89,19 @@ col n t = MkPublishedColumn (Authored n) t (builtinPin t)
 
 -- QTI's offer of Item(id, title) keyed by id.
 publications : Names -> TypeSpelling -> List PublishedRelation
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/ir/src/CheckRun.idr
 publications ns titleTy = [Publish ns.metis ns.reader (sha256 emptyBytes) (MkPublishedRef itemName [col (identNameLit "id") SpellText, col (identNameLit "title") titleTy] (MkNonEmpty (MkNonEmpty 0 []) []))]
 
 readTitle : Names -> Occurrence
 readTitle ns = MkOccurrence (MkDeclPath DeclQuery (MkQualName (MkSchemaName "metis") (userNameLit "titles"))) ns.metis ns.reader
                  ns.qti itemName (MkNonEmpty (col (identNameLit "title") SpellText) []) UnkeyedScan
+=======
+publications ns titleTy = [Publish ns.metis ns.reader (sha256 emptyBytes) (MkPublishedRef itemName [col (identLit (userNameLit "id")) SpellText, col (identLit (userNameLit "title")) titleTy] (MkNonEmpty (MkNonEmpty 0 []) []))]
+
+readTitle : Names -> Occurrence
+readTitle ns = MkOccurrence (MkDeclPath DeclQuery (MkQualName (MkSchemaName "metis") (userNameLit "titles"))) ns.metis ns.reader
+                 ns.qti itemName (MkNonEmpty (col (identLit (userNameLit "title")) SpellText) []) UnkeyedScan
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/CheckRun.idr
 
 -- The read resolved against a publisher's catalog of these offers (False when the offers repeat, which the fixture's
 -- do not).
@@ -133,12 +147,21 @@ publishedChecks = case names of
     , ("a principal the relation is not published to is refused",
         resolvedBy ns.qti v1 ({ principal := ns.writer } read) (refusedWith isNotRecipient))
     , ("a read binding no key of the publication is refused",
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/ir/src/CheckRun.idr
         resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identNameLit "title") SpellText) []) } read) (not . resolves))
     , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identNameLit "id") SpellText) []) } read) resolves)
     , ("the right key name at a different domain is refused",
         resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identNameLit "id") SpellInt8) []) } read) (not . resolves))
     , ("a repeated key column cannot stand for one occurrence",
         let k = col (identNameLit "id") SpellText in
+=======
+        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identLit (userNameLit "title")) SpellText) []) } read) (not . resolves))
+    , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identLit (userNameLit "id")) SpellText) []) } read) resolves)
+    , ("the right key name at a different domain is refused",
+        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identLit (userNameLit "id")) SpellInt8) []) } read) (not . resolves))
+    , ("a repeated key column cannot stand for one occurrence",
+        let k = col (identLit (userNameLit "id")) SpellText in
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/CheckRun.idr
         resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty k [k]) } read) (not . resolves))
     , ("the same publication granted to another principal cannot witness this projection",
         case v1 of

@@ -98,10 +98,13 @@ enumerationOf :
   {q : QualName} -> (st : OrderState) -> (vs : List String) -> Enumeration q st vs
 enumerationOf st vs =
   let at = pathOf DeclEnumeration q
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Edsl/Schema.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Edsl/Schema.idr
       s = name q
       values = gatherAll (nameOf at BearsEnumeratedValue) vs
 =======
+=======
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/edsl/src/Grizzle/Edsl/Schema.idr
       s = (name q).userNameText
       values = case vs of
                  [] => refuseAt at (NothingGiven (EnumeratedValues q))

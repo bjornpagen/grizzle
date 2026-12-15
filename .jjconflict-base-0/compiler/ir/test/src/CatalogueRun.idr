@@ -209,7 +209,7 @@ roleText Accumulated = "accumulated"
 roleText Maintained = "maintained"
 roleText ReadFromPublisher = "from its publisher"
 
-roleOfColumn : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UserName -> String
+roleOfColumn : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> IdentName -> String
 roleOfColumn s r n = case column s r n of
   Found c => roleText (columnRole s c)
   Missing => "missing"
@@ -365,10 +365,10 @@ withPublication relation attributes installation =
 publicationOfText : (0 pg : Pg19Assumed) -> String -> String
 publicationOfText pg text = case (checked pg) text of
   Right (s ** _) => case declarations (envOf s) KPublication of
-    [p] => (declName (envOf s) (publicationRelation s p)).name
-           ++ " " ++ joinBy "," (map (userNameText . columnName s) (neToList (publicationColumns s p)))
-           ++ " " ++ joinBy ";" (map (\k => joinBy "," (map (userNameText . columnName s) (neToList k))) (neToList (publicationKeys s p)))
-           ++ " " ++ joinBy "," (map (\(r, u) => userNameText r ++ "." ++ userNameText u) (neToList (publicationRecipients s p)))
+    [p] => (declName (envOf s) (publicationRelation s p)).name.userNameText
+           ++ " " ++ joinBy "," (map (identNameText . columnName s) (neToList (publicationColumns s p)))
+           ++ " " ++ joinBy ";" (map (\k => joinBy "," (map (identNameText . columnName s) (neToList k))) (neToList (publicationKeys s p)))
+           ++ " " ++ joinBy "," (map (\(r, u) => identNameText r ++ "." ++ identNameText u) (neToList (publicationRecipients s p)))
     _ => "not one publication"
   Left e => e
 
@@ -385,8 +385,8 @@ importOfText : (0 pg : Pg19Assumed) -> String -> String
 importOfText pg text = case (checked pg) text of
   Right (s ** adm) => case lookupName (admissionNames adm) KRelation "Zone" of
     Found r => case definition s r of
-      ImportedFrom src => userNameText src.installation ++ " " ++ src.publication.schema.schemaText ++ "." ++ src.publication.name
-                          ++ " " ++ joinBy "," (map (\c => userNameText (columnName s c) ++ " " ++ roleText (columnRole s c)) (neToList (columns s r)))
+      ImportedFrom src => identNameText src.installation ++ " " ++ src.publication.schema.schemaText ++ "." ++ src.publication.name.userNameText
+                          ++ " " ++ joinBy "," (map (\c => identNameText (columnName s c) ++ " " ++ roleText (columnRole s c)) (neToList (columns s r)))
       _ => "not imported"
     Missing => "no Zone"
   Left e => e
@@ -403,7 +403,7 @@ digestOfText pg text = case (checked pg) text of
 psqlAndWatch : (0 pg : Pg19Assumed) -> String -> String
 psqlAndWatch pg text = case (checked pg) text of
   Right (s ** _) => case (declarations (envOf s) KPsqlLogin, declarations (envOf s) KWatch) of
-    ([l], [w]) => joinBy "," (map (\d => (declName (envOf s) d).name) (neToList (psqlLoginPrincipals s l))) ++ " " ++ (declName (envOf s) (watchQuery s w)).name
+    ([l], [w]) => joinBy "," (map (\d => (declName (envOf s) d).name.userNameText) (neToList (psqlLoginPrincipals s l))) ++ " " ++ (declName (envOf s) (watchQuery s w)).name.userNameText
                   ++ " " ++ show (fst (watchFreshnessMillis s w))
     _ => "not one psql login and one watch"
   Left e => e
@@ -465,7 +465,7 @@ denseCheckOf pg name text = case (checked pg) text of
   Right (s ** adm) => case lookupName (admissionNames adm) KConstraint name of
     Found k => case constraintRole s k of
       InclusionOf _ (SetWise sw) =>
-        sw.child.name ++ " into " ++ sw.parent.name ++ " "
+        sw.child.name.userNameText ++ " into " ++ sw.parent.name.userNameText ++ " "
           ++ joinBy "," (map (\p => p.childAttribute ++ readWord p.childRead ++ "=" ++ p.parentAttribute ++ readWord p.parentRead) (neToList sw.columns))
           ++ (case sw.probes of { ProbeArrivals d => " arrivals by " ++ show (map (\b => the Nat (cast b)) (neToList d.leading)); _ => " other probes" })
       DenseSequenceOf _ _ => "owned position"
@@ -557,13 +557,13 @@ withFold monoid step end = replaceFirst "\"constraints\":["
 
 -- A family's ordering, as text: its position, or `-` for a counted family.
 orderingText : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> FamilyOrdering s r -> String
-orderingText s (PositionedAt c) = userNameText (columnName s c)
+orderingText s (PositionedAt c) = identNameText (columnName s c)
 orderingText _ Unpositioned = "-"
 
 -- A fold's step, as text.
 stepText : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> FoldStep s r m -> String
 stepText _ StepOneEach = "one"
-stepText s (StepOf _ c) = userNameText (columnName s c)
+stepText s (StepOf _ c) = identNameText (columnName s c)
 
 -- The fold lineSum's and the sequence lines' checked roles, as text.
 familyOfText : (0 pg : Pg19Assumed) -> String -> String
@@ -572,11 +572,11 @@ familyOfText pg text = case (checked pg) text of
   Right (s ** adm) => case (lookupName (admissionNames adm) KConstraint "lines", lookupName (admissionNames adm) KConstraint "lineSum") of
     (Found l, Found f) => case (constraintRole s l, constraintRole s f) of
       (SequenceOf q, FoldOf fd) =>
-        joinBy " " [ (declName (envOf s) q.member).name, (declName (envOf s) q.owner).name, orderingText s q.ordering, userNameText (columnName s q.count)
-                   , (declName (envOf s) fd.family).name, (monoidWords.text fd.monoid), show (identity fd.admits)
+        joinBy " " [ (declName (envOf s) q.member).name.userNameText, (declName (envOf s) q.owner).name.userNameText, orderingText s q.ordering, identNameText (columnName s q.count)
+                   , (declName (envOf s) fd.family).name.userNameText, (monoidWords.text fd.monoid), show (identity fd.admits)
                    , stepText s fd.step
-                   , case fd.pair of { NoRunning => "-"; Running b a => userNameText (columnName s b) ++ "," ++ userNameText (columnName s a) }
-                   , userNameText (columnName s fd.end)
+                   , case fd.pair of { NoRunning => "-"; Running b a => identNameText (columnName s b) ++ "," ++ identNameText (columnName s a) }
+                   , identNameText (columnName s fd.end)
                    , show (length (checkedFolds s)), show (length (checkedSequences s))
                    , case lookupName (admissionNames adm) KRelation "Line" of
                        Found r => show (length (inclusionsOut s r))

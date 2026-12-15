@@ -395,10 +395,13 @@ observes f = case fnCongruence f of
 -- A body with one relation parameter, one array of its row type: its guard comes before any statement.
 guardedBody : String
 guardedBody =
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/ir/src/IrTest.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/ir/src/IrTest.idr
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
     (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0))] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
 =======
+=======
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/IrTest.idr
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "align"))) 0)
     (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/IrTest.idr

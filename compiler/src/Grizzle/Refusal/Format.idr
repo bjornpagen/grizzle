@@ -620,12 +620,17 @@ emptySubjectDoc RelationParameterAttributes = "the attributes of a relation para
 emptySubjectDoc (UpdateProgramChanges q) = "the changes of the update program " <+> Quote (QName q.name.userNameText)
 emptySubjectDoc (AtomBindingVariable v) = "an atom binding the variable " <+> Quote (QName v.text)
 emptySubjectDoc RuleProjection = "the projection of a rule"
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Refusal/Format.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Refusal/Format.idr
 emptySubjectDoc (SumArms q) = "the arms of the sum type " <+> Quote (QName q.name)
 =======
 emptySubjectDoc (EnumeratedValues q) = "the values of the enumerated type " <+> Quote (QName q.name.userNameText)
 emptySubjectDoc (SumArms q) = "the arms of the sum type " <+> Quote (QName q.name.userNameText)
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/core/src/Grizzle/Refusal/Format.idr
+=======
+emptySubjectDoc (EnumeratedValues q) = "the values of the enumerated type " <+> Quote (QName q.name.userNameText)
+emptySubjectDoc (SumArms q) = "the arms of the sum type " <+> Quote (QName q.name.userNameText)
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/core/src/Grizzle/Refusal/Format.idr
 emptySubjectDoc RelationAttributes = "the attributes of a relation"
 emptySubjectDoc ConstantHeading = "the heading of a constant relation"
 emptySubjectDoc LockGroupKey = "the key of a lock group"

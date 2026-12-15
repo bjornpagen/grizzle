@@ -162,6 +162,7 @@ tagItem =
     MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/lower/src/BoundaryFixtures.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/lower/src/BoundaryFixtures.idr
                             [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []) [])
 <<<<<<< 37393afaa677886ae424005ae85143ba9222d181:compiler/test/lower/src/BoundaryFixtures.idr
@@ -173,6 +174,10 @@ tagItem =
                             [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []))
       (singletonMap (userNameLit "author") call) Ungated Open)
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/test/src/BoundaryFixtures.idr
+=======
+                            [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []))
+      (singletonMap (userNameLit "author") call) Ungated Open)
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/test/src/BoundaryFixtures.idr
     (prepared [(qtiType "ItemId"), (TyArray tText)]
        [col "o_0" (TyBuiltin TXid8), col "o_1" (TyArray (qtiType "ItemId")), col "o_2" (TyArray tText)] input (everyMember input))
 
@@ -218,7 +223,10 @@ loadItems =
       refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
   in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
     [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/lower/src/BoundaryFixtures.idr
 <<<<<<< d948c57c90a577196ab04d6c250f0aabf2617d8a:compiler/test/lower/src/BoundaryFixtures.idr
+=======
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/test/src/BoundaryFixtures.idr
     Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap (userNameLit "author") apply) Ungated Open)
        (applyCallOf (mkStmt selectOne (Planned noAdvice ()) [] refused))
 =======

@@ -72,8 +72,8 @@ export
 checkVerified : IO ()
 checkVerified = do
   pg <- assumePg19
-  case (userName "LiveOwner", userName "Analytics") of
-    (IsUserName live, IsUserName root) =>
+  case (identName "LiveOwner", identName "Analytics") of
+    (IsIdentName live, IsIdentName root) =>
       let a = spellIn (UserSchema root) (UserRelation live)
           b = spellIn (UserSchema root) (UserRelation root)
           r = spell (Grizzle.Name.ReadRole root live)

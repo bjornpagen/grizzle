@@ -15,15 +15,15 @@ import Grizzle.Logical.Rel
 
 -- The left row: one int8.
 hL : Heading r
-hL = MkHeading [MkAttribute (Authored (userNameLit "n")) TyInt8] Refl
+hL = MkHeading [MkAttribute (Authored (identLit (userNameLit "n"))) TyInt8] Refl
 
 -- A row of one boolean that is no mark's.
 hX : Heading r
-hX = MkHeading [MkAttribute (Authored (userNameLit "flag")) TyBool] Refl
+hX = MkHeading [MkAttribute (Authored (identLit (userNameLit "flag"))) TyBool] Refl
 
 -- The marked row: the left row's column and the mark.
 hB : Heading r
-hB = MkHeading [MkAttribute (Authored (userNameLit "n")) TyInt8, MkAttribute (Positional 1 0) TyBool] Refl
+hB = MkHeading [MkAttribute (Authored (identLit (userNameLit "n"))) TyInt8, MkAttribute (Positional 1 0) TyBool] Refl
 
 -- The control: the marked row read over the mark's own row (row 0) above the left row.
 fromMark : Proj {r} [Rel.markRow, MarkUnwritable.hL] (attributes MarkUnwritable.hB) -> DOut {r} DMark [] MarkUnwritable.hL MarkUnwritable.hL MarkUnwritable.hB

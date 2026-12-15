@@ -68,12 +68,16 @@ installed s = singleContract (MkMember (testLogin "l__q__app") (contract s))
 book : Codebook
 book = MkCodebook [MkEnumCodes (MkQualName (MkSchemaName "s") (userNameLit "Mode")) Ordered [Live "draft", Retired, Live "live"]]
 
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/ddl/src/DdlTest.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/ddl/src/DdlTest.idr
 built : UserName -> List StoredObject -> SnapshotBuild
 <<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 =======
 built : IdentName -> List StoredObject -> SnapshotBuild
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ddl/test/src/DdlTest.idr
+=======
+built : IdentName -> List StoredObject -> SnapshotBuild
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/test/src/DdlTest.idr
 built r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") (KeepsPrevious (installed "a")) os book
 =======
 built r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") [installed "a"] os emptyRecorded book

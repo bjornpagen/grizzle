@@ -372,11 +372,14 @@ sampleTys : List TypeSpelling
 sampleTys =
   [ SpellBool, SpellInt2, SpellInt4, SpellInt8, SpellNatural, SpellFloat4, SpellFloat8, SpellMoney, SpellDate, SpellTimestamp, SpellUuid, SpellBytea
   , SpellSha256, SpellInet, SpellCidr, SpellNumeric NumericAny, SpellNumeric NumericIntegral, SpellNumeric (NumericFixed 1000 (-1000) Refl), SpellNumeric (NumericFixed 1 0 Refl)
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/core/src/CoreTest.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/core/src/CoreTest.idr
   , SpellText, SpellRange (RangeSpellBuiltin AnyExtent RangeInt4), SpellRange (RangeSpellBuiltin AnyExtent RangeNumeric), SpellRange (RangeSpellBuiltin BoundedExtent RangeTimestamp), SpellVector 1 Refl, SpellVector 16000 Refl
   , SpellSearch SearchSimple, SpellSearch SearchEnglish, SpellRefinement sampleQual, SpellSum (MkQualName (MkSchemaName "") "")
   , SpellEnum sampleQual Ordered, SpellEnum sampleQual Unordered, SpellSet sampleQual, SpellRange (RangeSpellRefined AnyExtent sampleQual RangeDate), SpellRange (RangeSpellRefined BoundedExtent sampleQual RangeInt8)
 =======
+=======
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/core/test/CoreTest.idr
   , SpellText, SpellRange (RangeSpellBuiltin RangeInt4), SpellRange (RangeSpellBuiltin RangeNumeric), SpellRange (RangeSpellBuiltin RangeTimestamp), SpellVector 1 Refl, SpellVector 16000 Refl
   , SpellSearch SearchSimple, SpellSearch SearchEnglish, SpellRefinement sampleQual, SpellSum (MkQualName (MkSchemaName "") (userNameLit ""))
   , SpellEnum sampleQual Ordered, SpellEnum sampleQual Unordered, SpellSet sampleQual, SpellRange (RangeSpellRefined sampleQual RangeDate)

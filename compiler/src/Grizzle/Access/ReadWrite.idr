@@ -133,6 +133,25 @@ authoredOf : QualName -> String -> Outcome AttrName
 authoredOf q t = case identName t of
   IsIdentName u => Done (Authored u)
   NotIdentName _ => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclRelation q)))))
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Access/ReadWrite.idr
+=======
+
+||| The touch a set-wise check's locking probe makes of its parent (Plan.Catalogue's locking probe, where the parent may
+||| lose rows or an append moves its paired accumulator): PostgreSQL locks a row FOR KEY SHARE or FOR SHARE only for a
+||| role holding UPDATE on a column of its table, under the table's UPDATE policy's USING (the view's rows, which the
+||| probe's reads already hold), so the writer role takes UPDATE on the parent's paired columns. A check whose parent
+||| only gains rows, or is derived, locks nothing.
+lockTouches : CheckedInclusion cs -> Outcome (List Touch)
+lockTouches (NativeInclusion _) = Done []
+lockTouches (SetWise sw) = case sw.probes of
+  ProbeBothWays _ _ _ => locked
+  ProbeAdvances _ _ => locked
+  ProbeArrivals _ => Done []
+  ProbeDefinitions => Done []
+  where
+    locked : Outcome (List Touch)
+    locked = mapOutcome (\cs => [TouchUpdate sw.parent (nub cs)]) (gatherAll (authoredOf sw.parent . (.parentAttribute)) (neToList sw.columns))
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
 
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Access/ReadWrite.idr
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/src/Grizzle/Access/ReadWrite.idr

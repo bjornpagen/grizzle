@@ -46,20 +46,20 @@ each _ [] = Done []
 each f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (each f xs))
 
 -- An author's name the catalogue admitted (its declaration's check refuses any other).
-admitted : String -> Outcome UserName
-admitted t = case userName t of
-  IsUserName u => Done u
-  NotUserName _ _ => Internal (MkIce InWatchTables (Unadmitted (AdmittedName WholeInstallation)))
+admitted : String -> Outcome IdentName
+admitted t = case identName t of
+  IsIdentName u => Done u
+  NotIdentName _ => Internal (MkIce InWatchTables (Unadmitted (AdmittedName WholeInstallation)))
 
 ||| The change table of a relation that carries one, in installation `root`'s internals schema.
 export
 changeTableOf : (s : CheckedSchema) -> RootName -> ChangeRelation s -> Outcome (ChangeTable s)
 changeTableOf s root (MkChangeRelation r cols) =
-  andThen (admitted (declName (envOf s) r).schema.schemaText) (\layer => andThen (admitted (declName (envOf s) r).name) (\rel =>
+  andThen (admitted (declName (envOf s) r).schema.schemaText) (\layer => let rel = declIdent (envOf s) r in
     mapOutcome (\route => MkChangeTable r (spellIn (InternalsSchema root) (Grizzle.Name.ChangeTable layer rel)) (spell (Fixed XactColumn))
                             (spell (ChangeNotNull layer rel ChangeXactColumn)) route (spell (ChangeTableKey layer rel)))
       (each (\c => Done (MkRouteColumn (spell (UserColumn (columnName s c)))
-                                       (spell (ChangeNotNull layer rel (ChangeRouteColumn (columnName s c)))) c)) cols)))
+                                       (spell (ChangeNotNull layer rel (ChangeRouteColumn (columnName s c)))) c)) cols))
 
 ||| The installation's change tables, one per relation that carries one.
 export

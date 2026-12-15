@@ -121,21 +121,21 @@ failing "Mismatch between: ExprOr as and ExprCompare ?op ?l ?r"
 -- position 1: two names, whatever either spells.
 bindingBesideAuthor : Heading r
 bindingBesideAuthor =
-  MkHeading [MkAttribute (Authored (userNameLit "a0_1")) TyInt8, MkAttribute (Positional 0 1) TyInt8] Refl
+  MkHeading [MkAttribute (Authored (identLit (userNameLit "a0_1"))) TyInt8, MkAttribute (Positional 0 1) TyInt8] Refl
 
 -- bug B23 (control bindingBesideAuthor): a binding row's column was minted as an author's name, `a<i>_<j>`, so a
 -- parameter an author named `a0_1` was the same name as atom 0's column 1 in one heading and reached headingNamed's
 -- internal error; a column's place is Positional, which is never an author's name.
-failing "Mismatch between: Authored (userNameLit \"a0_1\") and Positional 0 1"
-  bindingIsAuthor : Positional 0 1 = Authored (userNameLit "a0_1")
+failing "Mismatch between: Authored (identLit (userNameLit \"a0_1\")) and Positional 0 1"
+  bindingIsAuthor : Positional 0 1 = Authored (identLit (userNameLit "a0_1"))
   bindingIsAuthor = Refl
 
 -- bug B23 (control bindingBesideAuthor): a binding row's column was spelled from the author's attribute, `a<i>_<attr>`,
 -- which passed PostgreSQL's 63 bytes for a 62-byte attribute and reached an internal error; a place takes positions,
 -- so the author's name is no argument it accepts.
-failing "Mismatch between: UserName and Nat"
+failing "Mismatch between: IdentName and Nat"
   placeOfAuthorText : AttrName
-  placeOfAuthorText = Positional 1 (userNameLit "title")
+  placeOfAuthorText = Positional 1 (identLit (userNameLit "title"))
 
 -- Control: a relation's definition at its place, its member derived from the spec (relationObj's first field).
 relationDefinitionPlace : {n : Name} -> {d : DefinitionDesc} -> At (MkRelation n d) -> At d

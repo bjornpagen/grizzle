@@ -324,6 +324,7 @@ resolve s _ render p (TyRefinement sl) _ = case refinementResolved s render d of
     q = declName (envOf s) d
 resolve s _ render p (TyRange (RangeRefined x sl rb _)) _ =
   andThen (rangeChecks q b (refinementCheck s d)) (\cs =>
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Ddl/Objects.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Ddl/Objects.idr
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
   mapOutcome (\qi => MkResolved (TyBuiltin b) (("bounded", rangeShape rb) :: cs) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name))
@@ -333,6 +334,9 @@ resolve s _ render p (TyRange (RangeRefined x sl rb _)) _ =
 =======
   mapOutcome (\qi => MkResolved (TyBuiltin b) (("bounded", rangeShape rb) :: cs) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name.userNameText))
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ddl/src/Grizzle/Ddl/Objects.idr
+=======
+  mapOutcome (\qi => MkResolved (TyBuiltin b) (("bounded", rangeShape rb) :: cs) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name.userNameText))
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/src/Grizzle/Ddl/Objects.idr
   where
     d : Decl (envOf s) KRefinement
     d = MkDecl sl
@@ -585,6 +589,7 @@ foreignKeysOf s t tq (NativeInclusion i) = case nativeEnforcement i of
               (spellIn (UserSchema psch) (UserRelation (declIdent (envOf s) (nativeParent i)))) shape]))
 
 -- The relation's UNIQUE constraints beside its primary key, its tuple CHECKs (each the check's own typed predicate
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Ddl/Objects.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Ddl/Objects.idr
 -- over the relation's heading, spelled under the catalogue render, named as its constraint: ConstraintName.constraintIdent,
 -- a hierarchy's row law as its slots' key), and its foreign keys to its parents.
@@ -593,6 +598,10 @@ constraintsOf : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> (
 -- over the relation's heading, spelled under the catalogue render), and its foreign keys to its parents.
 constraintsOf : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> IdentName -> QualIdent
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ddl/src/Grizzle/Ddl/Objects.idr
+=======
+-- over the relation's heading, spelled under the catalogue render), and its foreign keys to its parents.
+constraintsOf : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> IdentName -> QualIdent
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/src/Grizzle/Ddl/Objects.idr
              -> Outcome (List TableConstraint, List ForeignKeyObj)
 constraintsOf s render r t tq =
   andThen (traverseO (uniqueConstraint s r) (relationUniques s r)) (\us =>
@@ -610,11 +619,15 @@ constraintsOf s render r t tq =
     tupleCheck : (Decl (envOf s) KConstraint, TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) r)) -> Outcome TableConstraint
     tupleCheck (k, c) =
       andThen (tupleCheckSql render (heading (envOf s) r) c) (\sql =>
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Ddl/Objects.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Ddl/Objects.idr
       mapOutcome (\n => RowCheck n sql) (constraintIdent s k))
 =======
       mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql) (Done (declIdent (envOf s) k)))
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ddl/src/Grizzle/Ddl/Objects.idr
+=======
+      mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql) (Done (declIdent (envOf s) k)))
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/src/Grizzle/Ddl/Objects.idr
 
 -- Each element of a non-empty list, every refusal gathered.
 gatherNe : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
@@ -692,7 +705,10 @@ partialKeyIndex : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) ->
 partialKeyIndex s render n r cols sel =
   let q = declName (envOf s) r
       keys = neMap (\i => KeyColumn i DefaultOpClass SortAsc) (columnIdents s cols) in
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Ddl/Objects.idr
 <<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/src/Grizzle/Ddl/Objects.idr
+=======
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/src/Grizzle/Ddl/Objects.idr
   andThen (user q.schema.schemaText) (\l => andThen (user q.name.userNameText) (\t =>
   andThen (declaredKeyIdent s r k) (\n =>
 =======

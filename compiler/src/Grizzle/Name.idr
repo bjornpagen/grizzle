@@ -1208,6 +1208,7 @@ data Obj : Type where
   ||| publication, heading, keys), each named by its content (`Content BarrierContent`): `__grizzle__<root>__imports`.
   ImportsSchema : RootName -> Obj
   ||| One publication's source view in its publisher's published schema, named by the publication.
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Name.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Name.idr
   SourceView : (publication : UserName) -> Obj
 <<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
@@ -1220,6 +1221,9 @@ data Obj : Type where
 =======
   SourceView : (publication : IdentName) -> Obj
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/src/Grizzle/Name.idr
+=======
+  SourceView : (publication : IdentName) -> Obj
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Name.idr
   Fixed : FixedObj -> Obj
   Content : ContentKind -> ContentName -> Obj
   Derived : DerivedKind -> DerivedOn -> Obj
@@ -1918,6 +1922,7 @@ spelling (PublisherRole r) = (Quoted, underscored (render (shapeOf PublisherRole
 spelling (ImportRole r) = (Quoted, underscored (render (shapeOf ImportRoleShape) [r]))
 spelling (PublishedSchema r) = (Quoted, underscored (render (shapeOf PublishedSchemaShape) [r]))
 spelling (ImportsSchema r) = (Quoted, underscored (render (shapeOf ImportsSchemaShape) [r]))
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Name.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Name.idr
 <<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 spelling (SourceView p) = (Quoted, userNameText p)
@@ -1929,6 +1934,9 @@ spelling (SourceView p) = (Quoted, userNameText p)
 =======
 spelling (SourceView p) = (Quoted, identNameText p)
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/src/Grizzle/Name.idr
+=======
+spelling (SourceView p) = (Quoted, identNameText p)
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Name.idr
 spelling (Fixed f) = (Bare, fixedText f)
 spelling (Content k n) = (Bare, underscored [contentPrefix k, contentText n])
 spelling (Derived k on) = (Quoted, underscored [derivedOnText on, derivedSuffix k])

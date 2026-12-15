@@ -57,7 +57,11 @@ qn : Nat -> QualName
 qn i = MkQualName (MkSchemaName "S") (testName ("T" ++ show i))
 
 headingOf : Nat -> (Heading r)
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/plan/src/PlanSearchTest.idr
 headingOf i = MkHeading [MkAttribute (Authored (identNameLit "a_column_named_by_a_very_long_attribute_of_sixty_two_bytes_xyz")) TyInt8] Refl
+=======
+headingOf i = MkHeading [MkAttribute (Authored (identLit (userNameLit "a_column_named_by_a_very_long_attribute_of_sixty_two_bytes_xyz"))) TyInt8] Refl
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/plan/test/src/PlanSearchTest.idr
 
 ||| Table i's occurrence.
 occOf : Nat -> OccId

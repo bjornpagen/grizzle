@@ -147,10 +147,17 @@ parameters (fx : Fixture)
 parameters {0 r : Roster}
   -- Regions as Logical.Rel builds them, over the fixture's Item and Tag.
   HeadItem : (Heading r)
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/analysis/src/IndexTest.idr
   HeadItem = MkHeading [MkAttribute (Authored (identNameLit "id")) TyInt8, MkAttribute (Authored (identNameLit "sku")) TyText, MkAttribute (Authored (identNameLit "title")) TyText] Refl
 
   HeadTag : (Heading r)
   HeadTag = MkHeading [MkAttribute (Authored (identNameLit "item")) TyInt8, MkAttribute (Authored (identNameLit "tid")) TyInt8] Refl
+=======
+  HeadItem = MkHeading [MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "sku"))) TyText, MkAttribute (Authored (identLit (userNameLit "title"))) TyText] Refl
+
+  HeadTag : (Heading r)
+  HeadTag = MkHeading [MkAttribute (Authored (identLit (userNameLit "item"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "tid"))) TyInt8] Refl
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/analysis/test/src/IndexTest.idr
 
   RefItem : RelRef {r} HeadItem
   RefItem = MkRelRef item HeadItem (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 1 []]) []

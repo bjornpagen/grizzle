@@ -178,7 +178,11 @@ importedScans pg text = case decodeInputBytes (bytesFromUtf8 text) of
 
 -- A read of one row projecting the transaction time as `now`.
 nowHeading : Heading r
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/WatchRun.idr
 nowHeading = MkHeading [MkAttribute (Authored (identNameLit "now")) TyTimestamp] Refl
+=======
+nowHeading = MkHeading [MkAttribute (Authored (identLit (userNameLit "now"))) TyTimestamp] Refl
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/WatchRun.idr
 
 nowRead : ReadIR r
 nowRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") (userNameLit "nowRead"))) [] One []
@@ -238,7 +242,11 @@ withCopies =
 
 -- A read of the rows echo(t) returns for a parameter t, on the e2e fixture declaring echo at the given volatility.
 echo : Heading r
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/WatchRun.idr
 echo = MkHeading [MkAttribute (Authored (identNameLit "t")) TyText] Refl
+=======
+echo = MkHeading [MkAttribute (Authored (identLit (userNameLit "t"))) TyText] Refl
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/WatchRun.idr
 
 echoRead : ReadIR r
 echoRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") (userNameLit "echoRead"))) [] Many []

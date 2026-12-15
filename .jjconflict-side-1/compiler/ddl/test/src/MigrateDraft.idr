@@ -316,9 +316,9 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
           d@(Done (WritesFolder _ _)) => isInfixOf "CREATE TABLE \"TimebackStored\".\"MediaFile\"" (allText d)
                                           && not (isInfixOf "CREATE SCHEMA \"TimebackStored\"" (allText d))
           _ => False)
-    , ("losing MediaFile with no --drop is refused (DropNotAuthorized)", refusedWith (codeText (refusalCodeNumber (DropNotAuthorized (MkTarget (RelTarget (MkQualName (MkSchemaName "") "")))))) lose)
+    , ("losing MediaFile with no --drop is refused (DropNotAuthorized)", refusedWith (codeText (refusalCodeNumber (DropNotAuthorized (MkTarget (RelTarget (MkQualName (MkSchemaName "S") (userNameLit "x"))))))) lose)
     , ("losing MediaFile with its --drop drops it", isDrafted lost && isInfixOf "DROP TABLE \"TimebackStored\".\"MediaFile\"" (allText lost))
-    , ("a --drop the plan never uses is refused", refusedWith (codeText (refusalCodeNumber (DropUnused (MkTarget (RelTarget (MkQualName (MkSchemaName "") "")))))) unused)
+    , ("a --drop the plan never uses is refused", refusedWith (codeText (refusalCodeNumber (DropUnused (MkTarget (RelTarget (MkQualName (MkSchemaName "S") (userNameLit "x"))))))) unused)
     , ("a slice without either relation still drafts", isDrafted (draftOf pg Fresh neither noAuthorization))
     , ("growing MediaFile while dropping ModulePath creates first and drops last",
         case (onlyMedia, authOf ["TimebackStored.ModulePath"]) of
@@ -418,6 +418,7 @@ installText t =
 -- slice, then one dropping it while ModulePath stays (index-drop, migrate/pg19.sh).
 pathIndex : DbObject NoLocks
 pathIndex =
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-1/compiler/ddl/test/src/MigrateDraft.idr
   let layer = userNameLit "TimebackStored"
       rel = userNameLit "ModulePath" in
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -426,6 +427,12 @@ pathIndex =
   DbIndex (MkIndexObj (spell (ChangeTableKey layer rel)) (spellIn (UserSchema layer) (UserRelation rel))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn (spell (UserColumn (userNameLit "path"))) DefaultOpClass SortAsc) []) [] Refl) AllRows)
+=======
+  let layer = identLit (userNameLit "TimebackStored")
+      rel = identLit (userNameLit "ModulePath") in
+  DbIndex (MkIndexObj (spell (ChangeTableKey layer rel)) (spellIn (UserSchema layer) (UserRelation rel))
+    (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn (spell (UserColumn (identLit (userNameLit "path")))) DefaultOpClass SortAsc) []) [] Refl) AllRows)
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/test/src/MigrateDraft.idr
 
 covering
 main : IO ()

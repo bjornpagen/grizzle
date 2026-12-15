@@ -79,7 +79,7 @@ record TypeResolver (0 r : Roster) where
   ||| A declared type as a scalar type (a refinement, enumeration, set or sum by its checked name).
   scalarOf : TypeDesc -> Outcome (ScalarTy r)
   ||| A declared type name's entry.
-  typeEntry : String -> Lookup (TypeEntry r)
+  typeEntry : UserName -> Lookup (TypeEntry r)
   ||| A declared function by its name.
   functionOf : String -> Lookup (FunctionSig r)
   ||| A relation name as a constant lookup reads it.
@@ -100,16 +100,16 @@ data AttrAt : (0 r : Roster) -> Type where
   ||| leaf of a held atom reads its row; one of an atom the rule states after them (a builtin's or a bound query's
   ||| argument reads only the atoms before its own) is refused; a leaf past the rule's atoms reads `beyond`'s atom n
   ||| fewer (a bound query's arm under the reading rule's row).
-  RegionAtoms : (n : Nat) -> (base : Nat) -> (atoms : List (QualName, Heading r)) -> (beyond : AttrAt r) -> AttrAt r
+  RegionAtoms : (n : Nat) -> (base : Nat) -> (atoms : List (RuleSubject, Heading r)) -> (beyond : AttrAt r) -> AttrAt r
   ||| A rule's atoms flattened into one binding row; a leaf past them reads `beyond`'s atom. `marks` are the nodes of the
   ||| rule's head where a test stands as a value (a mark, Logical.Rel's DMark), in order: mark j is the row's boolean
   ||| column `Positional (length atoms + j) 0`, which a semijoin at that node reads and an antijoin reads negated.
-  BindingRow : (row : Nat) -> (atoms : List (QualName, Heading r)) -> (marks : List JsonPath) -> (beyond : AttrAt r) -> AttrAt r
+  BindingRow : (row : Nat) -> (atoms : List (RuleSubject, Heading r)) -> (marks : List JsonPath) -> (beyond : AttrAt r) -> AttrAt r
   NoAtoms : AttrAt r
 
 ||| How a locally checked term's faults are refused, by the construct it belongs to, at its scope: a leaf naming an
 ||| attribute its row lacks, and a leaf reading what its scope does not hold. A tuple constraint or a side's selection
-||| passes UnknownAttribute and TupleNotRowLocal c (RowScope); a computed attribute ComputedNotRowLocal (StoredRowScope);
+||| passes UnknownAttribute (OfDecl and) TupleNotRowLocal c (RowScope); a computed attribute ComputedNotRowLocal (StoredRowScope);
 ||| a refinement RefinementNotValueLocal (ValueScope). A program's terms have none: a leaf a program may not read was
 ||| refused by the checker at its node.
 public export
@@ -163,9 +163,6 @@ record TermEnv (0 r : Roster) where
 
 nameText : Name -> String
 nameText n = n.text
-
-qualText : QualName -> String
-qualText q = q.name
 
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InLogicalTyping f)
@@ -427,15 +424,17 @@ sourceRead env _ (SourceRequest _) = Internal (MkIce InLogicalTyping (Missed (Lo
 sourceRead env _ (SourceRequestSequence _ _) = Internal (MkIce InLogicalTyping (Missed (LookupKind DeclFlow)))
 
 ||| A sum type's qualified name.
-sumQual : TypeResolver r -> String -> Outcome (Slot r KSum)
-sumQual res n = case res.typeEntry n of
-  Found (SumType d _ _) => Done d
-  _ => ice (Missed (LookupKind DeclSum))
+sumQual : TypeResolver r -> Name -> Outcome (Slot r KSum)
+sumQual res n = case textUserName n.text of
+  Found u => case res.typeEntry u of
+    Found (SumType d _ _) => Done d
+    _ => ice (Missed (LookupKind DeclSum))
+  Missing => ice (Missed (LookupKind DeclSum))
 
 ||| The name of a refinement's checked value.
 public export
-valueName : UserName
-valueName = MkUserName "value" Refl
+valueName : IdentName
+valueName = identLit (userNameLit "value")
 
 ||| The heading of a refinement's checked value: one attribute, `value`, at its base type.
 public export
@@ -444,10 +443,10 @@ valueHeading base = MkHeading [MkAttribute (Authored valueName) base] Refl
 
 ||| An attribute's name as the description spells it, as an author's name (the checker refused every other spelling).
 export
-attrName : String -> Outcome UserName
-attrName a = case userName a of
-  IsUserName u => Done u
-  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
+attrName : String -> Outcome IdentName
+attrName a = case identName a of
+  IsIdentName u => Done u
+  NotIdentName _ => ice (Unadmitted (AdmittedName WholeInstallation))
 
 -- A term not yet at a type: a literal waits for its context's type.
 -- A literal written without a type, waiting for its context's (a typed literal states its own).
@@ -731,16 +730,16 @@ colNamedAt ctx row a = andThen (attrName a) (colAt ctx row . Authored)
 
 ||| Atom i's attribute a, and its position j in the atom's heading: refused at the term's node when the rule has no
 ||| atom i, or its atom (the relation it reads) lacks the attribute.
-atomAttr : (TermEnv r) -> List (QualName, (Heading r)) -> Nat -> String -> Outcome (UserName, Nat)
+atomAttr : (TermEnv r) -> List (RuleSubject, (Heading r)) -> Nat -> String -> Outcome (IdentName, Nat)
 atomAttr env hs i a = case indexList i hs of
   Missing => notYet env AttributeOfUnheldAtom
-  Found (q, h) => case userName a of
-    IsUserName u => case positionOf u Z (attributes h) of
+  Found (q, h) => case identName a of
+    IsIdentName u => case positionOf u Z (attributes h) of
       Found j => Done (u, j)
       Missing => refuse env (UnknownAttribute q a NoNearest)
-    NotUserName _ _ => refuse env (UnknownAttribute q a NoNearest)
+    NotIdentName _ => refuse env (UnknownAttribute q a NoNearest)
   where
-    positionOf : UserName -> Nat -> List (Attribute r) -> Lookup Nat
+    positionOf : IdentName -> Nat -> List (Attribute r) -> Lookup Nat
     positionOf _ _ [] = Missing
     positionOf u j (f :: fs) = if isAuthored u (attributeName f) then Found j else positionOf u (S j) fs
 
@@ -916,13 +915,13 @@ boundByAtom env c (MkNonEmpty x xs) = case x of
     sameAtom i (ExprAttribute j n :: rest) (k :: ks) =
       i == j.value && n.text == attrNameText (attributeName (index' (attributes c.heading) k)) && sameAtom i rest ks
     sameAtom _ _ _ = False
-    atomsOf : AttrAt r -> List (QualName, Heading r)
+    atomsOf : AttrAt r -> List (RuleSubject, Heading r)
     atomsOf (RegionAtoms _ _ hs _) = hs
     atomsOf (BindingRow _ hs _ _) = hs
     atomsOf NoAtoms = []
     overConstant : Nat -> Bool
     overConstant i = case indexList i (atomsOf env.atoms) of
-      Found (q, _) => q == c.constantName
+      Found (q, _) => q == OfDecl c.constantName
       Missing => False
 
 ||| A test standing as a value at the term's node: the mark the binding row holds for that node (its boolean column,
@@ -1113,7 +1112,7 @@ mutual
       mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) (nameText tag) na))) (typedNamed (env.resolver) as raw)))
 =======
       mapOutcome (\e => Typed (MkAnyExpr t (ESumField e tag a t))) (termAt st x'))))
-  inferRaw env ctx (ExprSumMake s tag args) = andThen (both (sumQual env.resolver (nameText s)) (inferNamed (under env [AtKey "attributes"]) 0 ctx args)) (\(q, raw) =>
+  inferRaw env ctx (ExprSumMake s tag args) = andThen (both (sumQual env.resolver s) (inferNamed (under env [AtKey "attributes"]) 0 ctx args)) (\(q, raw) =>
     andThen (sumArmAttrs env (TySum q) (nameText tag)) (\as =>
       mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) tag na))) (typedNamed (env.resolver) as raw)))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
@@ -1144,7 +1143,7 @@ mutual
     OnRow _ _ _ => foreignNamed env DeclRelation r (\q => ReadsRelation q)
     InProgram _ => andThen (constantNamed env r) (\c =>
       case slotNamed (attributes c.heading) a of
-        Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute c.constantName (nameText a) NoNearest)
+        Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute (OfDecl c.constantName) (nameText a) NoNearest)
         Found j => andThen (keyTerms env ctx c k0 ks0) (\ks =>
           let t = attributeTy (index' (attributes c.heading) j) in
           case literalKey ks of

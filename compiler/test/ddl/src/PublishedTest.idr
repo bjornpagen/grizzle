@@ -105,7 +105,7 @@ objectsOf pg texts = case traverse (installation pg) texts of
   Right [] => Left "no installation"
   Right (c :: cs) => case checkBundle (MkNonEmpty c cs) of
     Bundled b => traverse (\(root, i) => case publishedObjects root (installationSchema i) [] (bundleContracts b) of
-                            Done o => Right (userNameText root, o)
+                            Done o => Right (identNameText root, o)
                             Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
                             Internal ice => Left (renderDoc (iceDoc ice))) (bundleMembers b)
     BundleRefused rs => Left ("bundle refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs)))
@@ -190,11 +190,11 @@ checkPublished pg = do
       two = objectsOf pg [publisher ["Web", "Wex"], consumer "Web" e2e, consumer "Wex" e2e]
   case (one, two) of
     (Right os, Right ts) => do
-      let qti = userNameLit "Qti"
-          wbr = userNameLit "Wbr"
-          web = userNameLit "Web"
-          wex = userNameLit "Wex"
-          visitor = userNameLit "visitor"
+      let qti = identLit (userNameLit "Qti")
+          wbr = identLit (userNameLit "Wbr")
+          web = identLit (userNameLit "Web")
+          wex = identLit (userNameLit "Wex")
+          visitor = identLit (userNameLit "visitor")
           checks =
             [ ("the publisher role alone reads the publisher's relation",
                 selectorsOn (UserSchema qti) os == [spell (PublisherRole qti)])

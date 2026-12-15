@@ -98,12 +98,21 @@ derivedRefName (MkDerivedRef q _ _) = q
 ||| The builtins' attribute names (their headings', and the column names their FROM items print).
 public export
 atName, pieceName, restName, afterName, beforeName, tokenName : IdentName
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Logical/Rel.idr
 atName = identNameLit "at"
 pieceName = identNameLit "piece"
 restName = identNameLit "rest"
 afterName = identNameLit "after"
 beforeName = identNameLit "before"
 tokenName = identNameLit "token"
+=======
+atName = identLit (userNameLit "at")
+pieceName = identLit (userNameLit "piece")
+restName = identLit (userNameLit "rest")
+afterName = identLit (userNameLit "after")
+beforeName = identLit (userNameLit "before")
+tokenName = identLit (userNameLit "token")
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Logical/Rel.idr
 
 ||| r.rest's heading: the text past the prefix.
 public export

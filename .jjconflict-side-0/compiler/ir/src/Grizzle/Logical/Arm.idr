@@ -32,6 +32,7 @@ denArms = [ResourceBusy]
 
 ||| A den arm's name: the tag its outcome carries on the wire.
 public export
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/src/Grizzle/Logical/Arm.idr
 denArmName : DenArm -> UserName
 denArmName ResourceBusy = userNameLit "resourceBusy"
 
@@ -42,12 +43,25 @@ denArmNamed : String -> Lookup DenArm
 denArmNamed n = findFirst (\d => (denArmName d).userNameText == n) denArms
 =======
 denArmNamed : UserName -> Lookup DenArm
+=======
+denArmName : DenArm -> IdentName
+denArmName AlreadyClaimed = identLit (userNameLit "alreadyClaimed")
+denArmName AlreadyEnded = identLit (userNameLit "alreadyEnded")
+denArmName AlreadyResulted = identLit (userNameLit "alreadyResulted")
+denArmName SeatTaken = identLit (userNameLit "seatTaken")
+denArmName ResourceBusy = identLit (userNameLit "resourceBusy")
+
+||| Den's arm of a name, if den names one so.
+export
+denArmNamed : IdentName -> Lookup DenArm
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Logical/Arm.idr
 denArmNamed n = findFirst (\d => denArmName d == n) denArms
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The tag a call answers when it committed and states no outcome arm (`{tag: "committed", row}`, `row` its read-backs): no arm
 ||| takes it.
 public export
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/src/Grizzle/Logical/Arm.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 committedTag : String
 committedTag = "committed"
@@ -55,22 +69,30 @@ committedTag = "committed"
 committedTag : UserName
 committedTag = userNameLit "committed"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+committedTag : IdentName
+committedTag = identLit (userNameLit "committed")
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Logical/Arm.idr
 
 ||| An arm's name, indexed by who wrote its program: an author names arms with its own names, den with its vocabulary
 ||| alone, so a den arm in an author's program, or an author's name in den's, is no term; and no author's arm is named
 ||| `committed` (its erased proof), the tag of a call that states no arm.
 public export
 data ArmTag : Writer -> Type where
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/src/Grizzle/Logical/Arm.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ArmAuthored : (u : UserName) -> (0 notCommitted : (u.userNameText == Arm.committedTag) = False) -> ArmTag ByAuthor
 =======
   ArmAuthored : (u : UserName) -> (0 notCommitted : (u == Arm.committedTag) = False) -> ArmTag ByAuthor
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ArmAuthored : (u : IdentName) -> (0 notCommitted : (u == Arm.committedTag) = False) -> ArmTag ByAuthor
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Logical/Arm.idr
   ArmInternal : DenArm -> ArmTag ByDen
 
 ||| An arm's name as its outcome's tag spells it.
 export
-armTagName : ArmTag w -> UserName
+armTagName : ArmTag w -> IdentName
 armTagName (ArmAuthored u _) = u
 armTagName (ArmInternal d) = denArmName d
 

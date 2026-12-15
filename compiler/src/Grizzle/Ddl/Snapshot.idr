@@ -427,12 +427,16 @@ fieldJson s FFormat = snapshotFormat
 fieldJson s FGeneration =
   JObject [("contract", JString (digestHex s.generation.contract)), ("ordinal", JInt (natToInteger s.generation.ordinal))]
 fieldJson s FObjects = JArray (map storedJson s.objects)
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Ddl/Snapshot.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Ddl/Snapshot.idr
 fieldJson s FRecorded = recordedGenerationJson s.recorded
 fieldJson s FRoot = JString (userNameText s.root)
 =======
 fieldJson s FRoot = JString (identNameText s.root)
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ddl/src/Grizzle/Ddl/Snapshot.idr
+=======
+fieldJson s FRoot = JString (identNameText s.root)
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/src/Grizzle/Ddl/Snapshot.idr
 fieldJson s FVersion = JInt snapshotVersion
 fieldJson s FWindow = windowJson s.window
 

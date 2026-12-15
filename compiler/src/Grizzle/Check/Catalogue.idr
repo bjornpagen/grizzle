@@ -2628,6 +2628,7 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
         handlesOf : Slot r KEnum -> Lookup (NonEmpty Name)
         handlesOf sl =
           let q = tn.spell.slotName sl in
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Check/Catalogue.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Check/Catalogue.idr
           case findFirst (\x => andB (x.lLayer == q.schema) (x.lDesc.name.text == q.name)) tn.enumerations of
             Found x => case x.lDesc.values of
@@ -2635,6 +2636,8 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
               ValuesUnordered (v :: vs) => Found (MkNonEmpty v vs)
               _ => Missing
 =======
+=======
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Check/Catalogue.idr
           case findFirst (\x => andB (x.lLayer == q.schema) (x.lName == q.name)) tn.enumerations of
             Found x => Found (case x.lDesc.values of
               ValuesOrdered vs => vs
@@ -3788,6 +3791,7 @@ checkConstraint kl keys declared layers refs keyed sequences l cn p k =
           else case aligned of
             -- into a constant parent: the child's own CHECK (its members known at compile time), no probe
             [] => case memberOfConstant fs ts of
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Check/Catalogue.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Check/Catalogue.idr
               Found member => Done (DTuple fs.relation (MkQualName l k.name.text) rp member)
               Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l k.name.text)) SoleLaw refs rp fs ts of
@@ -3795,6 +3799,10 @@ checkConstraint kl keys declared layers refs keyed sequences l cn p k =
               Found member => Done (DTuple fs.relation (MkQualName l cn) rp member)
               Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l cn)) refs rp fs ts of
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/src/Grizzle/Check/Catalogue.idr
+=======
+              Found member => Done (DTuple fs.relation (MkQualName l cn) rp member)
+              Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l cn)) refs rp fs ts of
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Check/Catalogue.idr
                 Accepted sw => Done (DSetWise fs.relation ts.relation sw)
                 Declined rs => Refused rs
             rs => refuse rs

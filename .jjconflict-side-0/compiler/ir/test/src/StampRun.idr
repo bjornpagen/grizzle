@@ -190,6 +190,7 @@ installed pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
 -- How the logical builder writes `column` of `relation`: its fill, or the refusals of the builder's relations.
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/StampRun.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:.jjconflict-side-0/compiler/ir/test/src/StampRun.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 written : (0 pg : Pg19Assumed) -> Name -> UserName -> String -> String
@@ -199,6 +200,9 @@ written : (0 pg : Pg19Assumed) -> String -> UserName -> String -> String
 =======
 written : (0 pg : Pg19Assumed) -> Name -> IdentName -> String -> String
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/StampRun.idr
+=======
+written : (0 pg : Pg19Assumed) -> Name -> IdentName -> String -> String
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/StampRun.idr
 written pg relation column text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkSchema pg) i of

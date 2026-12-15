@@ -15,31 +15,31 @@ import Grizzle.TypeSpelling
 
 ||| One table per slotted kind, each as long as its kind's count: first-order, read by `kindTable`.
 public export
-record KindTables (c : Counts) (a : Type) where
+record KindTables (c : Counts) (a : SlotKind -> Type) where
   constructor MkKindTables
-  layers : Vect c.nLayers a
-  refinements : Vect c.nRefinements a
-  enumerations : Vect c.nEnumerations a
-  sums : Vect c.nSums a
-  relations : Vect c.nRelations a
-  constraints : Vect c.nConstraints a
-  lockGroups : Vect c.nLockGroups a
-  functions : Vect c.nFunctions a
-  claims : Vect c.nClaims a
-  queries : Vect c.nQueries a
-  updates : Vect c.nUpdates a
-  principals : Vect c.nPrincipals a
-  logins : Vect c.nLogins a
-  endpoints : Vect c.nEndpoints a
-  flows : Vect c.nFlows a
-  psqlLogins : Vect c.nPsqlLogins a
-  watches : Vect c.nWatches a
-  publications : Vect c.nPublications a
-  snapshots : Vect c.nSnapshots a
+  layers : Vect c.nLayers (a KLayer)
+  refinements : Vect c.nRefinements (a KRefinement)
+  enumerations : Vect c.nEnumerations (a KEnum)
+  sums : Vect c.nSums (a KSum)
+  relations : Vect c.nRelations (a KRelation)
+  constraints : Vect c.nConstraints (a KConstraint)
+  lockGroups : Vect c.nLockGroups (a KLockGroup)
+  functions : Vect c.nFunctions (a KFunction)
+  claims : Vect c.nClaims (a KClaims)
+  queries : Vect c.nQueries (a KQuery)
+  updates : Vect c.nUpdates (a KUpdate)
+  principals : Vect c.nPrincipals (a KPrincipal)
+  logins : Vect c.nLogins (a KLogin)
+  endpoints : Vect c.nEndpoints (a KEndpoint)
+  flows : Vect c.nFlows (a KFlow)
+  psqlLogins : Vect c.nPsqlLogins (a KPsqlLogin)
+  watches : Vect c.nWatches (a KWatch)
+  publications : Vect c.nPublications (a KPublication)
+  snapshots : Vect c.nSnapshots (a KSnapshot)
 
 ||| A kind's table.
 public export
-kindTable : KindTables c a -> (k : SlotKind) -> Vect (countOf c k) a
+kindTable : KindTables c a -> (k : SlotKind) -> Vect (countOf c k) (a k)
 kindTable t KLayer = t.layers
 kindTable t KRefinement = t.refinements
 kindTable t KEnum = t.enumerations
@@ -62,13 +62,42 @@ kindTable t KSnapshot = t.snapshots
 
 
 
-||| A declaration's identity: its qualified name and where it was written (the print and refusal boundary).
+||| What a declaration name carries beside the name, by whether its kind is an identifier kind (identKind): the proof
+||| that the name is within PostgreSQL's 63 bytes, or nothing.
 public export
-record Named where
+BoundIf : Bool -> UserName -> Type
+BoundIf True u = fits u = True
+BoundIf False _ = ()
+
+||| A declaration's identity: its qualified name and where it was written (the print and refusal boundary), and, of a
+||| kind PostgreSQL holds by its names (identKind), the proof that its name is an identifier (within 63 bytes).
+public export
+record Named (k : SlotKind) where
   constructor MkNamed
   namedName : QualName
   namedAt : JsonPath
+  0 namedBound : BoundIf (identKind k) namedName.name
 
+||| An identifier kind's declaration name, as the identifier PostgreSQL holds.
+public export
+namedIdent : {k : SlotKind} -> (0 held : identKind k = True) -> Named k -> IdentName
+namedIdent held n = MkIdentName n.namedName.name (boundOf held n.namedBound)
+  where
+    0 boundOf : {k : SlotKind} -> identKind k = True -> BoundIf (identKind k) u -> fits u = True
+    boundOf h b = replace {p = \t => BoundIf t u} h b
+
+
+||| A declaration's identity admitted from its author's name: of an identifier kind, where it is an identifier, or none.
+export
+admitNamed : (k : SlotKind) -> SchemaName -> JsonPath -> UserName -> Lookup (Named k)
+admitNamed k l p t = go (identKind k) Refl
+  where
+    go : (b : Bool) -> identKind k = b -> Lookup (Named k)
+    go True h = case userIdent t of
+      IsIdentName i =>
+        Found (MkNamed (MkQualName l i.identUser) p (replace {p = \x => BoundIf x i.identUser} (sym h) i.fitsBytes))
+      NotIdentName _ => Missing
+    go False h = Found (MkNamed (MkQualName l t) p (replace {p = \x => BoundIf x t} (sym h) ()))
 
 ||| A roster with every declaration's name: what spelling a type reads.
 public export
@@ -134,14 +163,38 @@ spellIn n (TySum d) = SpellSum (n.slotName d)
 spellIn n (TyEnum d) = SpellEnum (n.slotName d) (n.enumOrder d)
 spellIn n (TySet d) = SpellSet (n.slotName d)
 
-||| The speller an internal error's payload is spelt by where no env is in scope: a user type by its slot's number (an
-||| internal error names the slot it found, never a name it would have to look up).
+||| A slotted kind's word, an author's name: what an internal error's speller names a slot of the kind by.
+public export
+slotKindWord : SlotKind -> UserName
+slotKindWord KLayer = userNameLit "layer"
+slotKindWord KRefinement = userNameLit "refinement"
+slotKindWord KEnum = userNameLit "enumeration"
+slotKindWord KSum = userNameLit "sum"
+slotKindWord KRelation = userNameLit "relation"
+slotKindWord KConstraint = userNameLit "constraint"
+slotKindWord KLockGroup = userNameLit "lockGroup"
+slotKindWord KFunction = userNameLit "function"
+slotKindWord KClaims = userNameLit "claims"
+slotKindWord KQuery = userNameLit "query"
+slotKindWord KUpdate = userNameLit "updateProgram"
+slotKindWord KPrincipal = userNameLit "principal"
+slotKindWord KLogin = userNameLit "login"
+slotKindWord KEndpoint = userNameLit "endpoint"
+slotKindWord KFlow = userNameLit "flow"
+slotKindWord KPsqlLogin = userNameLit "psqlLogin"
+slotKindWord KWatch = userNameLit "watch"
+slotKindWord KPublication = userNameLit "publication"
+slotKindWord KSnapshot = userNameLit "snapshot"
+
+||| The speller an internal error's payload is spelt by where no env is in scope: a user type by its slot, its kind's
+||| word qualified by its slot's number (`3.refinement`: an internal error names the slot it found, never a name it would
+||| have to look up).
 public export
 slotSpeller : RosterSpell r
 slotSpeller = MkRosterSpell name (\_ => Unordered)
   where
     name : {k : SlotKind} -> Slot r k -> QualName
-    name d = MkQualName (MkSchemaName "") ("slot " ++ show (finToNat d.slotIx))
+    name d = MkQualName (MkSchemaName (show (finToNat d.slotIx))) (slotKindWord k)
 
 ||| A type as an internal error spells it (`slotSpeller`).
 public export

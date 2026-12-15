@@ -256,23 +256,31 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ir/src/Grizzle/Watch/Tables.idr", 1],
 	["compiler/lower/src/Grizzle/Emit/Admin.idr", 1],
 	["compiler/lower/src/Grizzle/Emit/Codecs.idr", 23],
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba
 	["compiler/lower/src/Grizzle/Emit/Dts.idr", 1],
 	["compiler/lower/src/Grizzle/Emit/Http.idr", 17],
 =======
 	["compiler/lower/src/Grizzle/Emit/Http.idr", 15],
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80
+=======
+	["compiler/lower/src/Grizzle/Emit/Http.idr", 15],
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed
 	["compiler/lower/src/Grizzle/Emit/Js.idr", 8],
 	["compiler/lower/src/Grizzle/Emit/LoginData.idr", 4],
 	["compiler/lower/src/Grizzle/Emit/Mcp.idr", 14],
 	["compiler/lower/src/Grizzle/Emit/OpenApi.idr", 5],
 	["compiler/lower/src/Grizzle/Lower/Locks.idr", 5],
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba
 	["compiler/lower/src/Grizzle/Lower/Login.idr", 2],
 	["compiler/lower/src/Grizzle/Lower/Prepared.idr", 3],
 =======
 	["compiler/lower/src/Grizzle/Lower/Login.idr", 1],
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80
+=======
+	["compiler/lower/src/Grizzle/Lower/Login.idr", 1],
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed
 	["compiler/lower/src/Grizzle/Lower/Program.idr", 17],
 	["compiler/plan/src/Grizzle/Opt/Passes.idr", 4],
 	["compiler/plan/src/Grizzle/Plan/Catalogue.idr", 1],

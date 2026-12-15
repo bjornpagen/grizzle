@@ -162,7 +162,11 @@ rowQ : QualName
 rowQ = MkQualName (MkSchemaName "T") (userNameLit "Row")
 
 rowHeading : Lookup (Heading EmptyRoster)
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
 rowHeading = case mkHeading [MkAttribute (Authored (identNameLit "a")) TyInt8, MkAttribute (Authored (identNameLit "b")) TyText] of
+=======
+rowHeading = case mkHeading [MkAttribute (Authored (identLit (userNameLit "a"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "b"))) TyText] of
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/SideRun.idr
   HeadingOk h _ => Found h
   _ => Missing
 
@@ -332,6 +336,7 @@ sideChecks = do
              _ => False)
   s12 <- check "an admitted inclusion's child waits for its parent in the write order, read off the checked schema"
           (case (checkSchema pg) (inputOf (describe [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])])) of
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
              Done (c ** _) => map (\(a, b) => (a.name, b.name)) (waitsFor (inclusionOrderOf c)) == [("Child", "Parent")]
@@ -341,6 +346,9 @@ sideChecks = do
 =======
              Done (c ** _) => map (\(a, b) => (a.name.userNameText, b.name.userNameText)) (waitsFor (inclusionOrderOf c)) == [("Child", "Parent")]
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/SideRun.idr
+=======
+             Done (c ** _) => map (\(a, b) => (a.name.userNameText, b.name.userNameText)) (waitsFor (inclusionOrderOf c)) == [("Child", "Parent")]
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/SideRun.idr
              _ => False)
   s13 <- check "negative control: no inclusion, no order"
           (case (checkSchema pg) (inputOf (describe [])) of
@@ -349,6 +357,7 @@ sideChecks = do
   s14 <- check "a set-wise inclusion's sides are typed once, by its path: the child's selection, every parent row"
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
           (case (logicalOf pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] of
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -361,6 +370,9 @@ sideChecks = do
 =======
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") (userNameLit "ChildWhere"))) of
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/SideRun.idr
+=======
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") (userNameLit "ChildWhere"))) of
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/SideRun.idr
                Found sides => case (sides.childRows, sides.parentRows) of
                  (SelectedIR _, EveryRowIR) => True
                  _ => False
@@ -376,6 +388,7 @@ sideChecks = do
   s16 <- check "a parent selection of two conjuncts is typed over the parent's heading, its child every row"
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
           (case (logicalOf pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind a])] of
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -388,6 +401,9 @@ sideChecks = do
 =======
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") (userNameLit "ParentWhere"))) of
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/SideRun.idr
+=======
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") (userNameLit "ParentWhere"))) of
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/SideRun.idr
                Found sides => case (sides.childRows, sides.parentRows) of
                  (EveryRowIR, SelectedIR _) => True
                  _ => False

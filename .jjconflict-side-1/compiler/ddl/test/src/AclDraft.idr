@@ -37,7 +37,7 @@ NoLocks = NoBodies
 
 data Projection = IdOnly | IdAndTitle | IdAndTitleTwice | TitleDropped
 
-target : RootName -> UserName -> UserName -> UserName -> UserName -> Projection -> Target NoLocks
+target : RootName -> IdentName -> IdentName -> IdentName -> IdentName -> Projection -> Target NoLocks
 target root rel user key title projection =
   let schema = spell (UserSchema root)
       table = spellIn (UserSchema root) (UserRelation rel)
@@ -93,7 +93,7 @@ columnDropRefused pg mk = case draftText pg Fresh (mk IdAndTitle) of
   Left _ => False
 
 -- The column changes as Ddl.Alter states them, over the grants a target holds on the item table.
-columnChanges : RootName -> UserName -> UserName -> UserName -> Target NoLocks -> List (List String)
+columnChanges : RootName -> IdentName -> IdentName -> IdentName -> Target NoLocks -> List (List String)
 columnChanges root rel title headline goal =
   let stored = map storedOf goal.objects
       t = spellIn (UserSchema root) (UserRelation rel)
@@ -160,9 +160,9 @@ main : IO ()
 main = do
   pg <- assumePg19
   args <- getArgs
-  case the (UserNameCheck, UserNameCheck, UserNameCheck, UserNameCheck, UserNameCheck, UserNameCheck)
-         (userName "aclproof", userName "item", userName "reader", userName "id", userName "title", userName "headline") of
-    (IsUserName root, IsUserName rel, IsUserName reader, IsUserName key, IsUserName title, IsUserName headline) =>
+  case the (IdentNameCheck, IdentNameCheck, IdentNameCheck, IdentNameCheck, IdentNameCheck, IdentNameCheck)
+         (identName "aclproof", identName "item", identName "reader", identName "id", identName "title", identName "headline") of
+    (IsIdentName root, IsIdentName rel, IsIdentName reader, IsIdentName key, IsIdentName title, IsIdentName headline) =>
       case cases pg (target root rel reader key title) of
         Left err => do putStrLn ("grizzle-ddl-acl: " ++ err); exitFailure
         Right cs => case drop 1 args of
