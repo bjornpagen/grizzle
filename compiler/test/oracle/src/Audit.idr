@@ -29,7 +29,7 @@ import Grizzle.Check.Access
 detail : RefusalKind -> Doc
 detail (NotImplemented construct) = unimplementedDoc construct
 detail (UnknownDeclaration k n _) = EngineText (declKindText k) <+> " " <+> quoted n
-detail (UnknownAttribute r a _) = qual r <+> " " <+> quoted a
+detail (UnknownAttribute r a _) = Quote (QSubject r) <+> " " <+> quoted a
 detail (DeclaredTwice k n first) = EngineText (declKindText k) <+> " " <+> qual n <+> " first in " <+> quoted first.schemaText
 detail (InclusionDependencyUnindexed f t) = qual f <+> " in " <+> qual t
 detail (InclusionDependencyTypes f t a) = qual f <+> " in " <+> qual t <+> " at " <+> quoted a

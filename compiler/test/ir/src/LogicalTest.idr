@@ -357,7 +357,7 @@ dayRange = TyRange (RangeRefined daySlot RangeDate Refl)
 rangeCases : List (String, Bool)
 rangeCases =
   [ ("a range of a refinement over date is a daterange, as its column's DDL states", case identName "Web" of
-      IsIdentName root => printType (sqlTypeOf spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)) dayRange) == "daterange"
+      IsIdentName root => printType (sqlTypeOf spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing) InStatement) dayRange) == "daterange"
       NotIdentName _ => False) ]
 
 -- N-SWEEP's silent wrong answers, held: a compute outside its domain (add of two texts; a timestamp range's width,
