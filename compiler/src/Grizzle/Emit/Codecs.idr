@@ -1013,6 +1013,7 @@ data ViolatingSpec : (0 ev : Evidence) -> Nat -> Type where
   ViolatingFromDetail : ViolatingSpec ev k
   ViolatingFromRead   : PreparedSpec ev k WholeInput -> ViolatingSpec ev k
 
+<<<<<<< 37393afaa677886ae424005ae85143ba9222d181:compiler/src/Grizzle/Emit/Codecs.idr
 ||| An expected conflict a write answers itself: a unique violation (23505) of `constraint`, the compiler's own name of
 ||| the key it minted (Ddl.ConstraintName.constraintIdent), rolls the call back whole and answers its arm `{ tag: arm }`
 ||| as the call's outcome, never a refusal (WriteIR.expected: only a key's conflict, Check.Program). Both are spelt as
@@ -1022,6 +1023,16 @@ record ExpectedArmSpec where
   constructor MkExpectedArmSpec
   constraint : SqlIdent
   arm : UserName
+=======
+||| An expected conflict a write answers itself: a unique violation (23505) of `constraintName`, the compiler's own name
+||| of the key it minted (Ddl.ConstraintName.constraintIdent), rolls the call back whole and answers its arm `{ tag: arm }`
+||| as the call's outcome, never a refusal (WriteIR.expected: only a key's conflict, Check.Program).
+public export
+record ExpectedArmSpec where
+  constructor MkExpectedArmSpec
+  constraintName : String
+  arm : String
+>>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/lower/src/Grizzle/Emit/Codecs.idr
 
 public export
 record RefusalSpec (0 ev : Evidence) (k : Nat) where
@@ -1382,7 +1393,11 @@ programType p logins =
        -- a program answering expected conflicts: its committed answer (tag `committed`, its read-backs its `row`) or an arm's
        WriteCase refusals _ _ (a :: as) =>
          TRun TyWrite [ i, TUnion (TRecord [MkTsField (propKey "tag") (TLitString "committed"), MkTsField (propKey "row") row]
+<<<<<<< 37393afaa677886ae424005ae85143ba9222d181:compiler/src/Grizzle/Emit/Codecs.idr
                                   ::: map (\x => TRecord [MkTsField (propKey "tag") (TLitString (userNameText x.arm))]) (a :: as))
+=======
+                                  ::: map (\x => TRecord [MkTsField (propKey "tag") (TLitString x.arm)]) (a :: as))
+>>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/lower/src/Grizzle/Emit/Codecs.idr
                       , refusalKeys refusals, ls, rs]
        LoadCase _ refusals _  => TRun TyLoad [i, refusalKeys refusals, ls, rs]
        SnapshotCase _         => TRun TySnapshot [i, row, ls, rs]

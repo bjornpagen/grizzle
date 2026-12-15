@@ -213,7 +213,11 @@ programValue p logins = valueOf (shape p) (roles p)
     ||| An expected conflict: the key's constraint name (the compiler's own), and the answer the call gives when a unique
     ||| violation of it rolled the call back.
     expectedArm : ExpectedArmSpec -> TsExpr
+<<<<<<< 37393afaa677886ae424005ae85143ba9222d181:compiler/src/Grizzle/Emit/Js.idr
     expectedArm a = EObject [("constraint", str (identText a.constraint)), ("answer", EObject [("tag", str (userNameText a.arm))])]
+=======
+    expectedArm a = EObject [("constraint", str a.constraintName), ("answer", EObject [("tag", str a.arm)])]
+>>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/lower/src/Grizzle/Emit/Js.idr
 
     ||| A program answering expected conflicts answers its committed call as `{ tag: "committed", row }`, `row` its
     ||| read-backs; one answering none, its read-backs alone.

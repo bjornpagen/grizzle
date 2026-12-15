@@ -130,8 +130,12 @@ data DenConstraint
   | CRequeueNext | CRootAdmitted | CGroupOfRoot | CGroupParent | CGroupFinish | CMemberOfTask | CMemberOfGroup | CResultKind
   | CSeatOfRoot | CSeatTurn | CSeatAfterRelease | CReleaseOfSeat | CReleaseNext | CReleaseNextKey
   | CResumptionOfPausing | CPausingAfterResumption | CResumptionNext | CResumptionNextKey
+<<<<<<< 37393afaa677886ae424005ae85143ba9222d181:.jjconflict-side-0/compiler/den/src/Den/Lower/Names.idr
   | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CClaimOnce | CLeaseOfClaim | CLeaseKind | CLeaseOnce | CRequeueKind | CPausedPausing
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CLeaseOfClaim | CLeaseKind | CRequeueKind | CPausedPausing
+>>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/den/src/Den/Lower/Names.idr
 
 public export
 denConstraints : List DenConstraint
@@ -143,8 +147,12 @@ denConstraints =
   , CRootAdmitted, CGroupOfRoot, CGroupParent, CGroupFinish, CMemberOfTask, CMemberOfGroup, CResultKind
   , CSeatOfRoot, CSeatTurn, CSeatAfterRelease, CReleaseOfSeat, CReleaseNext, CReleaseNextKey
   , CResumptionOfPausing, CPausingAfterResumption, CResumptionNext, CResumptionNextKey
+<<<<<<< 37393afaa677886ae424005ae85143ba9222d181:.jjconflict-side-0/compiler/den/src/Den/Lower/Names.idr
   , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CClaimOnce, CLeaseOfClaim, CLeaseKind, CLeaseOnce, CRequeueKind, CPausedPausing ]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CLeaseOfClaim, CLeaseKind, CRequeueKind, CPausedPausing ]
+>>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/den/src/Den/Lower/Names.idr
 
 public export
 constraintWord : DenConstraint -> String
@@ -190,10 +198,8 @@ constraintWord CHoldReleaseOf = "HoldReleaseOf"
 constraintWord CHoldReleaseNext = "HoldReleaseNext"
 constraintWord CHoldReleaseNextKey = "HoldReleaseNextKey"
 constraintWord CHoldOfClaim = "HoldOfClaim"
-constraintWord CClaimOnce = "ClaimOnce"
 constraintWord CLeaseOfClaim = "LeaseOfClaim"
 constraintWord CLeaseKind = "LeaseKind"
-constraintWord CLeaseOnce = "LeaseOnce"
 constraintWord CRequeueKind = "RequeueKind"
 constraintWord CPausedPausing = "PausedPausing"
 
@@ -357,6 +363,7 @@ inConstraints CHoldReleaseOf = There (There (There (There (There (There (There (
 inConstraints CHoldReleaseNext = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))
 inConstraints CHoldReleaseNextKey = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))
 inConstraints CHoldOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))
+<<<<<<< 37393afaa677886ae424005ae85143ba9222d181:.jjconflict-side-0/compiler/den/src/Den/Lower/Names.idr
 inConstraints CClaimOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
 inConstraints CLeaseOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
 inConstraints CLeaseKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
@@ -364,6 +371,12 @@ inConstraints CPausedPausing = There (There (There (There (There (There (There (
 inConstraints CRequeueKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))
 inConstraints CLeaseOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+inConstraints CLeaseOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
+inConstraints CLeaseKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
+inConstraints CPausedPausing = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))
+inConstraints CRequeueKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
+>>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/den/src/Den/Lower/Names.idr
 
 export
 inPrograms : (p : DenProgram) -> Elem p Names.denPrograms

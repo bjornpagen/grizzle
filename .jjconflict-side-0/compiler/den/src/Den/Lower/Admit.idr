@@ -44,7 +44,8 @@ windowGuards (UtcHours opens closes _) =
 ||| seat's first turn where it has none (no Seat at turn 0), else the next its freed turn names (SeatFreed: a release
 ||| whose next no root took); an open seat (SeatOpen: a turn not released), or a contender of another root, leaves it
 ||| pending (wait) or writes its Admission skipped (skip). Two
-||| admissions taking one turn meet on SeatTurn, the expected conflict SeatTaken.
+||| admissions never take one turn: each deletes Unadmitted under its lock group exclusively, which every request
+||| takes shared, so admissions serialize and SeatTurn is never met.
 rowsOf : JsonPath -> FlowNames -> (f : Flow) -> FlowInputs f.sigs -> Request f.sigs -> Outcome Rows
 rowsOf at ns f inputs q =
   let r = q.rootKind in
@@ -118,8 +119,8 @@ rowsOf at ns f inputs q =
       DefinitionDerived _ _ _ _ => []
       DefinitionImported _ _ _ => []
 
-||| The flow's admission program, if it has a commanded root: one change a relation it writes; two admissions taking
-||| one turn of a seat meet on SeatTurn, read back as SeatTaken.
+||| The flow's admission program, if it has a commanded root: one change a relation it writes, expecting no conflict
+||| (admissions serialize on Unadmitted's lock group).
 export
 admissionOf : JsonPath -> FlowNames -> (f : Flow) -> FlowInputs f.sigs -> List (Request f.sigs) -> Outcome (List UpdateProgramDesc)
 admissionOf _ _ _ _ [] = Done []
@@ -129,7 +130,7 @@ admissionOf at ns f inputs (q :: qs) = gatherAll (rowsOf at ns f inputs) (q :: q
     -- admission reads each root kind's Unadmitted rows by the kind and each request by its root, then (its second
     -- stratum) deletes the Unadmitted row of every root an Admission now names: it states no scan
     (c :: cs) => Done [{ strata $= (\(MkNonEmpty s0 _) => MkNonEmpty s0 [MkStratumDesc [] (MkNonEmpty settled [])]) }
-                         (oneStratumProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] (seatTaken (seatingOf f)) [])]
+                         (oneStratumProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] [] [])]
   where
     settledOf : Request f.sigs -> RuleDesc
     settledOf x = let root = attrOf (Fixed RUnadmitted) (safeNat 0) ColRoot in
@@ -138,6 +139,3 @@ admissionOf at ns f inputs (q :: qs) = gatherAll (rowsOf at ns f inputs) (q :: q
     -- each root kind's Unadmitted rows whose root has an Admission: admitted or skipped by this call, or a replay's
     settled : ChangeDesc
     settled = oneBranch ChangeDelete (ns.relation RUnadmitted) (TuplesExpr (RelRules (neMap settledOf (MkNonEmpty q qs)))) []
-    seatTaken : Seating -> List ExpectedDesc
-    seatTaken Unseated = []
-    seatTaken Seated = [expected ns CSeatTurn]

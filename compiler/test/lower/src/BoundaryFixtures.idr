@@ -156,7 +156,11 @@ tagItem =
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
                             [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []) [])
+<<<<<<< 37393afaa677886ae424005ae85143ba9222d181:compiler/test/lower/src/BoundaryFixtures.idr
       (singletonMap "author" call) Ungated Open)
+=======
+      (singletonMap "author" call) Ungated)
+>>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/lower/test/src/BoundaryFixtures.idr
     (prepared [(qtiType "ItemId"), (TyArray tText)]
        [col "o_0" (TyBuiltin TXid8), col "o_1" (TyArray (qtiType "ItemId")), col "o_2" (TyArray tText)] input (everyMember input))
 
