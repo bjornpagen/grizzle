@@ -131,7 +131,7 @@ data ClaimLookup : (0 r : Roster) -> Type where
 ||| refused NotImplemented, never read as no restriction).
 public export
 data TermClaims : (0 r : Roster) -> Type where
-  HeldClaims : (String -> String -> ClaimLookup r) -> TermClaims r
+  HeldClaims : (Name -> Name -> ClaimLookup r) -> TermClaims r
   ReadsNoClaim : TermClaims r
 
 ||| Where a term stands: in a program (its parameters, clock, rule atoms and nested rows are its own, and the claims it
@@ -938,7 +938,7 @@ mutual
   inferRaw env ctx (ExprClaim c a) = case env.context of
    OnRow _ _ _ => foreign env ReadsClaim
    InProgram ReadsNoClaim => notYet env ClaimReadByProgram
-   InProgram (HeldClaims held) => case held (nameText c) (nameText a) of
+   InProgram (HeldClaims held) => case held c a of
     ClaimHeld spec => case claimPresence spec of
       InEveryArm => Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
       ArmName => Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))

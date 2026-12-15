@@ -1737,6 +1737,8 @@ record Declared where
   dLayer : SchemaName
   dPath : JsonPath
   dSlot : Nat
+  ||| The name the declaration states, as the description writes it (the name table keys by it).
+  dName : Name
 
 Declarations : Type
 Declarations = TotalMap (Namespace, String) Declared
@@ -1766,7 +1768,7 @@ declare sc k n p st =
       slot = case lookupMap k st.taken of { Found m => m; Missing => 0 }
       taken' = insertMap k (S slot) st.taken
   in case lookupMap key st.declared of
-       Missing => MkIndexing (insertMap key (MkDeclared k sc p slot) st.declared) taken' st.refusals
+       Missing => MkIndexing (insertMap key (MkDeclared k sc p slot n) st.declared) taken' st.refusals
        Found d => MkIndexing st.declared taken' (refuseAt p (DeclaredTwice k (MkQualName sc n.text) d.dLayer) :: st.refusals)
 
 endpointName : EndpointDesc -> Name
@@ -4209,8 +4211,8 @@ exportOf c ds e = case (slottedKind e.kind, lookupKind e.kind e.name.text ds) of
   (Found k, Found d) => mapOutcome (MkRawExport e.modulePath.text e.exportName.text k) (finOf (countOf c k) d.dSlot)
   _ => Refused (MkNonEmpty (refuseAt [] (UnknownDeclaration e.kind e.name.text NoNearest)) [])
 
-nameEntriesOf : Declarations -> List ((DeclKind, String), Nat)
-nameEntriesOf ds = map (\((_, n), d) => ((d.dKind, n), d.dSlot)) (mapToList ds)
+nameEntriesOf : Declarations -> List ((DeclKind, Name), Nat)
+nameEntriesOf ds = map (\(_, d) => ((d.dKind, d.dName), d.dSlot)) (mapToList ds)
 
 --------------------------------------------------------------------------------
 -- The one mint
@@ -4461,7 +4463,7 @@ typeIn s nt p t = case t of
     unranged : ScalarTy (rosterOf (envOf s)) -> Outcome (ScalarTy (rosterOf (envOf s)))
     unranged x = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellTy (envOf s) x))) [])
     named : (k : SlotKind) -> Name -> (Decl (envOf s) k -> (ScalarTy (rosterOf (envOf s)))) -> Outcome (ScalarTy (rosterOf (envOf s)))
-    named k n f = mapOutcome f (resolve nt k p n.text)
+    named k n f = mapOutcome f (resolve nt k p n)
 
 ||| A program node's type's refusals and internal errors (typeIn's), gathered.
 export

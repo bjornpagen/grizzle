@@ -190,14 +190,14 @@ installed pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
 -- How the logical builder writes `column` of `relation`: its fill, or the refusals of the builder's relations.
-written : (0 pg : Pg19Assumed) -> String -> UserName -> String -> String
+written : (0 pg : Pg19Assumed) -> Name -> UserName -> String -> String
 written pg relation column text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkSchema pg) i of
     Refused rs => "the catalogue refused: " ++ shownRefusals rs
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
     Done (s ** adm) => case lookupName (admissionNames adm) KRelation relation of
-      Missing => "no " ++ relation
+      Missing => "no " ++ relation.text
       Found r => case columnModes s r of
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
         Internal m => "internal: " ++ (renderDoc (iceDoc m))
@@ -284,12 +284,12 @@ main = do
         , ("a stamp carried into a parent stamp that is no clock reaches nothing: both refused",
             (answer pg) (edits ([itemAt, tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text), "refused GZ0219 GZ0221")
         , ("the builder writes a clock from its own clock's head at the row's child",
-            (written pg) "Tag" "when" (edits [tagWhen "[\"item\",\"tag\",\"when\"]"] text), "stamped at child Web.Tag.when by [\"item\", \"tag\"]")
+            (written pg) (MkName "Tag" Refl) "when" (edits [tagWhen "[\"item\",\"tag\",\"when\"]"] text), "stamped at child Web.Tag.when by [\"item\", \"tag\"]")
         , ("the builder writes a reference from its parent clock's head at the key its inclusion carries",
-            (written pg) "Tag" "when" (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
+            (written pg) (MkName "Tag" Refl) "when" (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
             "stamped at child Web.Item.at by [\"item\"]")
         , ("the builder refuses a stamp the stamp check refuses, as it refuses it",
-            (written pg) "Tag" "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
+            (written pg) (MkName "Tag" Refl) "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
         , ("Codex 09:53: the installation holds two heads, one per clock (Independent.at's and AccountKey's, which the two stamped relations share)",
             (installed pg) accounts, "child Independent.at keyed [\"int4\", \"int8\", \"int8\"] of int8; group AccountKey keyed [\"int4\", \"int8\"] of int8") ] ++ fixtures
   results <- traverse (\(l, t, want) => do

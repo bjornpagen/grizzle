@@ -441,7 +441,7 @@ derivedAtomOf s r = MkSomeAtom (heading (envOf s) r) (AtomDerived (MkDerivedRef 
 ||| the environment points: a relation of the schema or a relation parameter, in every rule; a function's rows, or the
 ||| relation's own rows inside a recursive arm, in a derived relation's rule and a row predicate's.
 atomOf : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> SourceDesc -> Outcome (SomeAtom {r = rosterOf (envOf s)} renv cenv)
-atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation (nameText n) of
+atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation n of
   Found r => case definition s r of
     -- a program reads an import through its principal's barrier view; a derived relation's or a row predicate's read of
     -- one waits on a plan of its own
@@ -476,7 +476,7 @@ atomOf env renv _ (SourceLet n) = case lookupAssoc (nameText n) env.envLets of
 -- the tuples the program's own change inserted into a stored relation (`added R`), read where a change the rule follows
 -- inserts into it (envAdded: a read-back's are every change's of its program), refused at its node elsewhere: no statement
 -- before the read adds a tuple to it, so it names no rows. Its heading is the relation's own.
-atomOf env _ _ (SourceAdded n) = case lookupName (envNames env) KRelation (nameText n) of
+atomOf env _ _ (SourceAdded n) = case lookupName (envNames env) KRelation n of
   Found r =>
     if any (\a => case decEqDecl a r of { Yes _ => True; No _ => False }) env.envAdded
       then Done (MkSomeAtom (heading (envOf s) r) (AtomRows (RowsAdded (declName (envOf s) r)) (heading (envOf s) r)))
@@ -492,7 +492,7 @@ atomOf env renv cenv src = case envSite env of
       RowFound h (MkRowIx q prf) => Done (MkSomeAtom h (AtomLet h (MkLetIx q prf)))
       RowMissing => ice (Unproduced ShapeRecursionOutside (SubjectNode env.term.at))
     wider NotRecursive SourceSelf = notYet env OwnRowsOutsideRecursion
-    wider _ (SourceCall fn args) = case lookupName (envNames env) KFunction (nameText fn) of
+    wider _ (SourceCall fn args) = case lookupName (envNames env) KFunction fn of
       Found d => case fnSig (envOf s) d of
         MkFunctionSig ps (ReturnsRows h) =>
           mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env.term cenv ps args)
@@ -1758,7 +1758,7 @@ record DerivedAtom (s : CheckedSchema) where
 -- refused by its name by the planner), and outside a program's rule.
 derivedRules : {s : CheckedSchema} -> (Env s) -> Name -> Lookup (Decl (envOf s) KRelation, NonEmpty RuleDesc)
 derivedRules env n = case envSite env of
-  ProgramRule qs => case lookupName (envNames env) KRelation (nameText n) of
+  ProgramRule qs => case lookupName (envNames env) KRelation n of
     Found r => case (definition s r, storageOf qs.storage (declName (envOf s) r)) of
       (_, Found (Stored _)) => Missing
       (DerivedBody dr, _) => case dr.body of
@@ -3278,7 +3278,7 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
 
     atomFacts : AtomDesc -> List (AttrName, (ResultFact (rosterOf (envOf cs))))
     atomFacts a = case a.source of
-      SourceRelation n => case lookupName nt KRelation n.text of
+      SourceRelation n => case lookupName nt KRelation n of
         Found rel => map (\col => (Authored (columnName cs col), Stated (columnType cs col) (columnWire cs col))) (neToList (columns cs rel))
         Missing => []
       SourceRelationParam n => concatMap (rowsFacts n.text) params
@@ -3413,8 +3413,10 @@ namedRelations qs (S f) ss = concatMap one ss
 export
 inheritedGates : (c : CheckedSchema) -> NameTable (envOf c) -> (named : List Name) -> (LogicalProgram (rosterOf (envOf c))) -> List (JsonPath, List ExprDesc)
 inheritedGates c nt named prog =
-  let roots = map (.name) (concatMap (\(MkSomeRel _ _ _ r) => relationsRead r) (programTerms prog)) ++ map nameText named in
-  gatedFrom c (concatMap (\q => case lookupName nt KRelation q of { Found d => [d]; Missing => [] }) roots)
+  let readRoots = concatMap (\q => case relationNamed c q of { Found d => [d]; Missing => [] })
+                    (concatMap (\(MkSomeRel _ _ _ r) => relationsRead r) (programTerms prog))
+      namedRoots = concatMap (\n => case lookupName nt KRelation n of { Found d => [d]; Missing => [] }) named in
+  gatedFrom c (readRoots ++ namedRoots)
 
 ||| A relation's gates as a release serves it: its own (a derived relation's) and those of every derived relation its body
 ||| reads, transitively, each with its `definition` node: the set a program reading it inherits.
@@ -3478,7 +3480,7 @@ scansAt c nt at ns = mapOutcome (declaredScans . map declared) (gatherAll relati
     declared : Decl (envOf c) KRelation -> ScanDeclaration
     declared r = MkScanDeclaration (declName (envOf c) r) (map (declName (envOf c)) (through (declarationCount (envOf c) KRelation) r))
     relationAt : (Nat, Name) -> Outcome (Decl (envOf c) KRelation)
-    relationAt (j, n) = case lookupName nt KRelation (nameText n) of
+    relationAt (j, n) = case lookupName nt KRelation n of
       Found r => Done r
       Missing => Refused (neSingleton (refuseAt (at ++ [AtKey "scans", AtIndex j]) (UnknownDeclaration DeclRelation (nameText n) NoNearest)))
 
@@ -3529,7 +3531,7 @@ queryProgram c nt qs p at (MkQuery n card params body gates scans premise) =
     -- the row the call holds, by its relation's name resolved at the premise's node (its proof is the planner's)
     premiseOf : PremiseDesc -> Outcome ReadPremise
     premiseOf PremiseNone = Done NoPremise
-    premiseOf (PremiseHeld rel) = case lookupName nt KRelation (nameText rel) of
+    premiseOf (PremiseHeld rel) = case lookupName nt KRelation rel of
       Found d => Done (HeldRow (declName (envOf c) d))
       Missing => Refused (neSingleton (refuseAt (at ++ [AtKey "premise", AtKey "relation"]) (UnknownDeclaration DeclRelation (nameText rel) NoNearest)))
 
@@ -3738,7 +3740,7 @@ inputOf _ _ at _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at UpdateOfExp
 guardsOf : {s : CheckedSchema} -> (Env s) -> JsonPath -> (ih : (Heading (rosterOf (envOf s)))) -> List ExprDesc -> Outcome (List (RowPred {r = rosterOf (envOf s)} ih))
 guardsOf _ _ _ [] = Done []
 guardsOf env at ih [g@(ExprSemijoin (SourceRelation src) (b :: bs))] =
-  case lookupName (envNames env) KRelation (nameText src) of
+  case lookupName (envNames env) KRelation src of
     Missing => Refused (MkNonEmpty (refuseAt (at ++ [AtIndex 0, AtKey "source"]) (UnknownDeclaration DeclRelation (nameText src) NoNearest)) [])
     Found r => case definition s r of
       DerivedBody _ => Refused (MkNonEmpty (notYetAt at GuardOnDerived) [])
@@ -3763,7 +3765,7 @@ buildChange : (c : CheckedSchema) -> NameTable (envOf c) -> (Env c) -> (ls : Lis
 buildChange c nt env ls erasing at (MkChange _ (TargetRequest _) _) = ice (Missed (LookupKind DeclFlow))
 buildChange c nt env ls erasing at (MkChange _ (TargetRequestSequence _ _) _) = ice (Missed (LookupKind DeclFlow))
 buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
-  case lookupName nt KRelation (nameText rel) of
+  case lookupName nt KRelation rel of
     Missing => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "target", AtKey "name"]) (UnknownDeclaration DeclRelation (nameText rel) NoNearest)) [])
     Found d => mapOutcome (\ch => (d, ch)) (change d)
   where
@@ -4185,8 +4187,8 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
         -- a relation an insert or a put of the change writes; a den request target is expanded to its relation before
         -- this check (buildChange holds none), so it adds no relation here
         inserted : ChangeDesc -> List (Decl (envOf c) KRelation)
-        inserted (MkChange ChangeInsert (TargetRelation n) _) = case lookupName nt KRelation n.text of { Found r => [r]; Missing => [] }
-        inserted (MkChange ChangePut (TargetRelation n) _) = case lookupName nt KRelation n.text of { Found r => [r]; Missing => [] }
+        inserted (MkChange ChangeInsert (TargetRelation n) _) = case lookupName nt KRelation n of { Found r => [r]; Missing => [] }
+        inserted (MkChange ChangePut (TargetRelation n) _) = case lookupName nt KRelation n of { Found r => [r]; Missing => [] }
         inserted _ = []
 
     -- Whether a change can meet a conflict on a relation's key (it writes rows of it) or on an inclusion out of a child
@@ -4225,7 +4227,7 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
         one : (Nat, ExpectedDesc) -> Outcome (Name, QualName, ExpectedConflict (rosterOf (envOf c)) wr)
         one (j, MkExpected cn arm) =
           let ea = at ++ [AtKey "expected", AtIndex j] in
-          case lookupName nt KConstraint cn.text of
+          case lookupName nt KConstraint cn of
             Missing => Refused (MkNonEmpty (refuseAt (ea ++ [AtKey "constraint"]) (UnknownDeclaration DeclConstraint cn.text NoNearest)) [])
             Found d => let q = declName (envOf c) d in case sitesOf cs d of
               Left f => Refused (MkNonEmpty (refuseExpected j q f) [])
@@ -4505,7 +4507,7 @@ programQueries c adm sp = MkProgramQueries called (declarationCount (envOf c) KQ
   where
     called : Name -> Lookup CalledQuery
     called n = mapLookup (\d => let (p, q) = queryNode adm d in MkCalledQuery (layerOf (declPath (envOf c) d)) p q)
-                         (lookupName (admissionNames adm) KQuery (nameText n))
+                         (lookupName (admissionNames adm) KQuery n)
 
 ||| Every program refusal of s, or its admitted programs: each declared query and update program checked and built
 ||| once, in one walk through its declaration and its node (Admission s: only checkInstallation runs this, before it
@@ -4526,7 +4528,7 @@ admitPrograms c dens adm sp =
     (mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn (readByPrograms nt)) (both qs (both ws ss)))
   where
     readByPrograms : NameTable (envOf c) -> List DeclPath
-    readByPrograms nt = concatMap (\n => case lookupName nt KQuery (nameText n) of
+    readByPrograms nt = concatMap (\n => case lookupName nt KQuery n of
                                          Found q => [declPath (envOf c) q]
                                          Missing => [])
                                (concatMap (\d => exprQueries (snd (queryNode adm d)).body) (declarations (envOf c) KQuery)

@@ -77,14 +77,14 @@ elemOfClaims c (x :: xs) = case decEqDecl c x of
 ||| (UnknownDeclaration), declared but not among p's (ClaimsNotHeld), or held but lacking the field (ClaimNotDeclared).
 ||| No outcome reads as "no restriction".
 export
-holdClaim : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (claims : String) -> (field : String)
+holdClaim : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (claims : Name) -> (field : String)
          -> Either RefusalKind (HeldClaim s p)
 holdClaim s nt p c f = case lookupName nt KClaims c of
-  Missing => Left (UnknownDeclaration DeclClaims c NoNearest)
+  Missing => Left (UnknownDeclaration DeclClaims c.text NoNearest)
   Found d => case elemOfClaims d (principalClaims s p) of
     Missing => Left (ClaimsNotHeld (declPath (envOf s) p) (declName (envOf s) d))
     Found e => case fieldNamed s d f of
-      Missing => Left (ClaimNotDeclared c f)
+      Missing => Left (ClaimNotDeclared c.text f)
       Found fd => Right (MkHeldClaim d e fd)
 
 ||| What a principal may read: nothing (anonymous: it names no claims), or every field of every claims it names
@@ -195,7 +195,7 @@ export
 heldBy : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> JsonPath -> ExprDesc -> Outcome (List (HeldClaim s p))
 heldBy s nt p at e =
   let leaves = claimLeaves at e
-      decided = map (\(q, c, f) => case holdClaim s nt p c.text f.text of
+      decided = map (\(q, c, f) => case holdClaim s nt p c f.text of
                        Right h => Done h
                        Left k => Refused (MkNonEmpty (MkRefusal (InDescription q) k) [])) leaves
   in mapOutcome distinct (gather decided)
@@ -222,9 +222,9 @@ heldBy s nt p at e =
 ||| reaches the typer), refused as an undeclared claim rather than read as anything. No name is resolved here.
 export
 heldTermClaims : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> List (HeldClaim s p) -> (TermClaims (rosterOf (envOf s)))
-heldTermClaims s hs = HeldClaims (\c, f => case findFirst (\h => (declName (envOf s) h.claims).name == c && userNameText h.field.entry.name == f) hs of
+heldTermClaims s hs = HeldClaims (\c, f => case findFirst (\h => (declName (envOf s) h.claims).name == c.text && userNameText h.field.entry.name == f.text) hs of
   Found h => ClaimHeld (heldSpec s h)
-  Missing => ClaimRefused (ClaimNotDeclared c f))
+  Missing => ClaimRefused (ClaimNotDeclared c.text f.text))
 
 ||| A claim leaf `claims.field` read by a program's term: its claims declaration and its ClaimSpec, or the refusal its
 ||| node takes (claims not declared, or a field they lack), the claims resolved by the admission's name table. A program
@@ -232,12 +232,12 @@ heldTermClaims s hs = HeldClaims (\c, f => case findFirst (\h => (declName (envO
 ||| program's claims read), so no principal lacking them is bound to the program, and the claim is read through its
 ||| accessor, callable by the holders' roles alone.
 export
-programClaim : (s : CheckedSchema) -> NameTable (envOf s) -> (claims : String) -> (field : String)
+programClaim : (s : CheckedSchema) -> NameTable (envOf s) -> (claims : Name) -> (field : String)
             -> Either RefusalKind (Decl (envOf s) KClaims, (ClaimSpec (rosterOf (envOf s))))
 programClaim s nt c f = case lookupName nt KClaims c of
-  Missing => Left (UnknownDeclaration DeclClaims c NoNearest)
+  Missing => Left (UnknownDeclaration DeclClaims c.text NoNearest)
   Found d => case fieldNamed s d f of
-    Missing => Left (ClaimNotDeclared c f)
+    Missing => Left (ClaimNotDeclared c.text f)
     Found fd =>
       let e = claimsSig (envOf s) d
           fe = fd.entry in
@@ -247,7 +247,7 @@ programClaim s nt c f = case lookupName nt KClaims c of
 ||| as each binding decides.
 export
 programTermClaims : (s : CheckedSchema) -> NameTable (envOf s) -> (TermClaims (rosterOf (envOf s)))
-programTermClaims s nt = HeldClaims (\c, f => case programClaim s nt c f of
+programTermClaims s nt = HeldClaims (\c, f => case programClaim s nt c f.text of
   Left k => ClaimRefused k
   Right (_, spec) => ClaimHeld spec)
 
@@ -256,7 +256,7 @@ programTermClaims s nt = HeldClaims (\c, f => case programClaim s nt c f of
 export
 programClaimsRead : (s : CheckedSchema) -> NameTable (envOf s) -> List ExprDesc -> List (Decl (envOf s) KClaims)
 programClaimsRead s nt es =
-  reverse (foldl (\acc, (_, c, f) => case programClaim s nt c.text f.text of
+  reverse (foldl (\acc, (_, c, f) => case programClaim s nt c f.text of
                       Left _ => acc
                       Right (d, _) => case elemOfClaims d acc of
                         Found _ => acc
