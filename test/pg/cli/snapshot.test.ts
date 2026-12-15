@@ -16,8 +16,18 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Option, Schema } from "effect"
-import { asSuperuser, copied, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { Array as Arr, Effect, FileSystem } from "effect"
+import {
+	asSuperuser,
+	copied,
+	dropRoles,
+	grizzle,
+	jsonOf,
+	node,
+	type Printed,
+	printedJson,
+	rows
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -61,7 +71,10 @@ const names: ReadonlyArray<readonly [number, string]> = [
 	[2, "grace"]
 ]
 
-/** The model's answer for `learner` over `written`, as the client prints it (bigints as text): each body's rows. */
+/**
+ * The model's answer for `learner` over `written`, as the client prints it (bigints as text): each body's rows. A grouped
+ * read leaves the database ordered by its group key (the week): the days are in order, so their weeks are.
+ */
 const model = (written: ReadonlyArray<Day>, learner: number) => {
 	const own = Arr.filter(written, (d) => d.learner === learner)
 	const byDay = Arr.sort(own, (a: Day, b: Day) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
@@ -72,7 +85,6 @@ const model = (written: ReadonlyArray<Day>, learner: number) => {
 			Arr.filter(names, ([l]) => l === learner),
 			([, name]) => ({ name })
 		),
-		// a grouped read leaves the database ordered by its group key (the week): the days are in order, so their weeks are
 		weeks: Arr.map(weeks, (w) => {
 			const inWeek = Arr.filter(own, (d) => Math.trunc(d.day / 7) === w)
 			return {
@@ -91,15 +103,13 @@ const committed: Day = { learner: 1, day: 15, xp: 2 }
  * The answers the client prints: learners 1, 2 and 3, learner 1 while the client commits a day between the call's
  * snapshot and its later bodies, and learner 1 after.
  */
-const expected = [
+const expected: ReadonlyArray<Printed> = [
 	model(days, 1),
 	model(days, 2),
 	model(days, 3),
 	model(days, 1),
 	model([...days, committed], 1)
 ]
-
-const JsonValue = Schema.fromJsonString(Schema.Unknown)
 
 /** The project (test/fixtures/snapshot) in `dir`: its configuration and schema, the checkout's packages. */
 const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: string) {
@@ -180,12 +190,9 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof node>[3], data
 			)
 			const answered = yield* node(dir, clientProgram, [], member, database, asSuperuser)
 			assert.equal(answered.status, 0, `the client: ${Arr.join(answered.lines, "; ")}`)
-			const printed = yield* Schema.decodeEffect(JsonValue)(
-				Arr.last(answered.lines).pipe(Option.getOrElse(() => ""))
-			).pipe(Effect.orDie)
 			assert.deepEqual(
-				printed,
-				expected,
+				printedJson(answered),
+				jsonOf(expected),
 				"each learner's snapshot answers each body's rows, in its order and at its types"
 			)
 		})

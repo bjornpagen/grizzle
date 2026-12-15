@@ -19,7 +19,8 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem } from "effect"
+import { regex } from "arkregex"
+import { Array as Arr, Effect, FileSystem, Option } from "effect"
 import { asSuperuser, dropRoles, gateProjectAt, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -43,6 +44,9 @@ const empty = Template.database({
 })
 
 const root = "TimebackLists"
+
+/** The admin module's stated lock demand of its migration, its count captured. */
+const MIGRATION_LOCKS = regex("migrationLocks: (\\d+)")
 
 /** The probe, statement by statement: an event trigger recording the backend's distinct lock tags at the end of every DDL command. */
 const probe: ReadonlyArray<string> = [
@@ -96,7 +100,10 @@ export const aMigrationHoldsExactlyItsStatedLocks = property.exhaust(
 						const generated = yield* run(["generate", "grizzle.config.ts"])
 						assert.equal(generated.status, 0, `generate: ${Arr.join(generated.lines, "; ")}`)
 						const admin = yield* fs.readFileString(`${dir}/admin/${root}.ts`)
-						const stated = Number(/migrationLocks: (\d+)/.exec(admin)?.[1] ?? "-1")
+						const stated = Option.match(Option.fromNullishOr(MIGRATION_LOCKS.exec(admin)), {
+							onNone: () => assert.fail("the admin module states its migration's lock demand"),
+							onSome: ([, locks]) => Number(locks)
+						})
 						assert.ok(stated > 0, "the admin module states its migration's lock demand")
 						yield* Effect.forEach(probe, (sql) => rows(db.member, db.name, sql), { discard: true })
 						const measured = yield* Effect.gen(function* () {

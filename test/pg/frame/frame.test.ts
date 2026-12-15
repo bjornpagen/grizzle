@@ -32,6 +32,7 @@ import {
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { regex } from "arkregex"
 import {
 	Array as Arr,
 	DateTime,
@@ -96,9 +97,16 @@ const printed: Effect.Effect<
 	})
 )
 
-// -- The forms, as PostgreSQL's send functions define them ----------------------------------------------------------
+/** A decimal's base-10000 digit groups, four decimal digits each. */
+const FOUR_DIGITS = regex(".{4}", "g")
 
-/** `n` as `width` bytes, big-endian two's complement. */
+/** A fraction's trailing zeros, which trim_scale drops. */
+const TRAILING_ZEROS = regex("0+$")
+
+/** An integer part's leading zeros. */
+const LEADING_ZEROS = regex("^0+")
+
+/** `n` as `width` bytes, big-endian two's complement: the form of PostgreSQL's intNsend. */
 const bigEndian = (n: bigint, width: number): Uint8Array => {
 	const out = new Uint8Array(width)
 	let v = BigInt.asUintN(width * 8, n)
@@ -111,14 +119,17 @@ const bigEndian = (n: bigint, width: number): Uint8Array => {
 
 /** A decimal's numeric_send form after trim_scale: ndigits, weight, sign and dscale as int2s, then its base-10000 digits. */
 const fours = (digits: string): ReadonlyArray<string> =>
-	Option.match(Str.match(/.{4}/g)(digits), { onNone: () => [], onSome: (m) => Arr.fromIterable(m) })
+	Option.match(Str.match(FOUR_DIGITS)(digits), {
+		onNone: () => [],
+		onSome: (m) => Arr.fromIterable(m)
+	})
 
 const numericForm = (decimal: string): Uint8Array => {
 	const negative = Str.startsWith("-")(decimal)
-	const [whole = "0", fraction = ""] = Str.split(".")(negative ? Str.slice(1)(decimal) : decimal)
-	const trimmed = Str.replace(/0+$/, "")(fraction)
+	const [whole, fraction = ""] = Str.split(".")(negative ? Str.slice(1)(decimal) : decimal)
+	const trimmed = Str.replace(TRAILING_ZEROS, "")(fraction)
 	const dscale = trimmed.length
-	const intPart = Str.replace(/^0+/, "")(whole)
+	const intPart = Str.replace(LEADING_ZEROS, "")(whole)
 	const intGroups =
 		intPart === "" ? [] : fours(Str.padStart(Math.ceil(intPart.length / 4) * 4, "0")(intPart))
 	const fracGroups =

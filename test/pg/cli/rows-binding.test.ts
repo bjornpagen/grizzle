@@ -15,13 +15,23 @@
  * Oracle: the specification, the items whose tag the bound rows hold, stated by hand over the written rows.
  */
 
+import { writeJson } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Option } from "effect"
-import { asSuperuser, copied, dropRoles, grizzleDescribed, node, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { Array as Arr, Effect, FileSystem } from "effect"
+import {
+	asSuperuser,
+	copied,
+	dropRoles,
+	grizzleDescribed,
+	jsonOf,
+	node,
+	printedJson,
+	rows
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -66,7 +76,7 @@ const clientProgram = (p: ReadonlyArray<string>, q: ReadonlyArray<string>) =>
 			`import * as T from "./test/fixtures/e2e-v1/web.schema.g.js"`,
 			`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.site, deploymentId: "rows-binding", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }))))`,
 			`const v = G.principal(T.site.roles.visitor, {})`,
-			`const r = await call(G.read(T.tagged, { p: ${JSON.stringify(p.map((tag) => ({ tag })))}, q: ${JSON.stringify(q.map((tag) => ({ tag })))} }, v))`,
+			`const r = await call(G.read(T.tagged, { p: ${writeJson(jsonOf(Arr.map(p, (tag) => ({ tag }))))}, q: ${writeJson(jsonOf(Arr.map(q, (tag) => ({ tag }))))} }, v))`,
 			`console.log(JSON.stringify(r._tag === "Success" ? r.success.map((row) => row.id) : [r.failure._tag, JSON.stringify(r.failure, (k, v) => (typeof v === "bigint" ? String(v) : v)).slice(0, 600)]))`
 		],
 		"\n"
@@ -95,11 +105,21 @@ const sequence = (
 					["migrate", "grizzle.config.ts", "--lock-wait", "2"]
 				],
 				(argv) =>
-					Effect.map(grizzleDescribed(checkoutRoot, dir, [`${dir}/Web.desc`], argv, member, database), (ran) =>
-						assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`)
+					Effect.map(
+						grizzleDescribed(checkoutRoot, dir, [`${dir}/Web.desc`], argv, member, database),
+						(ran) =>
+							assert.equal(
+								ran.status,
+								0,
+								`grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`
+							)
 					)
 			)
-			yield* rows(member, database, `INSERT INTO "${root}"."Item" (id, title) VALUES ('1', 'one'), ('2', 'two'), ('3', 'three')`)
+			yield* rows(
+				member,
+				database,
+				`INSERT INTO "${root}"."Item" (id, title) VALUES ('1', 'one'), ('2', 'two'), ('3', 'three')`
+			)
 			yield* rows(
 				member,
 				database,
@@ -108,9 +128,9 @@ const sequence = (
 			const c = cases[which]
 			const answered = yield* node(dir, clientProgram(c.p, c.q), [], member, database, asSuperuser)
 			assert.equal(answered.status, 0, `the client: ${Arr.join(answered.lines, "; ")}`)
-			assert.equal(
-				Arr.last(answered.lines).pipe(Option.getOrElse(() => "")),
-				JSON.stringify(c.ids),
+			assert.deepEqual(
+				printedJson(answered),
+				jsonOf(c.ids),
 				"tagged answers the items whose tags q holds (but zzz) and its own p does not, matching reading q, never the reader's p"
 			)
 		})

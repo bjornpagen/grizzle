@@ -908,7 +908,6 @@ const hubRound = (
 			const h = yield* loginSession(member, database, hub)
 			const pid = yield* pidOf(h)
 			for (const [form, begin] of hubForms) {
-				// admin first: the retirement of A holds its barrier, uncommitted
 				yield* Effect.forEach(
 					["BEGIN", stmt(p, "retirementLock"), stmt(p, "withdraw")],
 					(sql) => rows(c, sql, [], `${form}: ${sql}`),
@@ -939,7 +938,6 @@ const hubRound = (
 				)
 				yield* ran(h, "ROLLBACK", [])
 				yield* accept("A")
-				// round first: a round holding the gate refuses the retirement's barrier at once
 				yield* rows(h, begin, [], `${form}: ${begin}`)
 				yield* is(sh(h, stmt(p, "callGate"), []), "", `${form}: the round takes the gate`)
 				yield* rows(c, "BEGIN", [], `${form}: BEGIN`)
@@ -995,7 +993,6 @@ const gateRace = (p: Printed, member: PgMember, database: string) =>
 					Effect.andThen(rows(c, "COMMIT", [], "COMMIT"))
 				)
 			for (const [form, begin] of callForms) {
-				// admin first: the retirement of A holds its barrier, uncommitted
 				yield* Effect.forEach(
 					["BEGIN", stmt(p, "retirementLock"), stmt(p, "withdraw")],
 					(sql) => rows(c, sql, [], `${form}: ${sql}`),
@@ -1018,7 +1015,6 @@ const gateRace = (p: Printed, member: PgMember, database: string) =>
 				)
 				yield* ran(w, "ROLLBACK", [])
 				yield* accept("A")
-				// call first: a call holding the gate refuses the retirement's barrier at once
 				yield* rows(w, begin, [], `${form}: ${begin}`)
 				yield* is(sh(w, stmt(p, "callGate"), []), "", `${form}: the call takes the gate`)
 				yield* rows(c, "BEGIN", [], `${form}: BEGIN`)

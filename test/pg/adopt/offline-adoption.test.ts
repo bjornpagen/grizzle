@@ -4,6 +4,7 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { regex } from "arkregex"
 /**
  * The crossing of QTI's v1 installation into Next (AGENTS.md, "Format crossings carry the data"; compiler/ddl
  * Migrate.Crossing, `grizzle migrate cross`), on a fresh PostgreSQL 19 database of its own, one case per declared
@@ -43,8 +44,27 @@ import * as Pg from "pg"
 import { dropRoles, gateProjectAt, rows } from "#test/pg/cli/cli.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 
+/** A snapshot.json's format member, its value captured. */
+const SNAPSHOT_FORMAT = regex('"format": "([^"]*)"', "u")
+
 /** The installation's root, as test/fixtures/next-gate declares it. */
 const root = "TimebackLists"
+
+/**
+ * Every row of v1's `table` deleted inside v1's own data-step bracket (its physical/ddl/immutable.ts guardBracket):
+ * every trigger of the table that is no constraint's dropped, the rows deleted, and each trigger created again by its own
+ * definition, all in one DO block, so no committed state and no other transaction sees the table unguarded, and the
+ * DELETE fires no guard and logs no capture.
+ */
+const emptiedInBracket = (table: string): string =>
+	`DO $$ DECLARE defs text[]; t name; d text; BEGIN
+	SELECT pg_catalog.array_agg(pg_catalog.pg_get_triggerdef(oid)) INTO defs FROM pg_catalog.pg_trigger WHERE tgrelid = '${table}'::regclass AND NOT tgisinternal;
+	FOR t IN SELECT tgname FROM pg_catalog.pg_trigger WHERE tgrelid = '${table}'::regclass AND NOT tgisinternal LOOP
+		EXECUTE pg_catalog.format('DROP TRIGGER %I ON %s', t, '${table}'::regclass);
+	END LOOP;
+	DELETE FROM ${table};
+	FOREACH d IN ARRAY COALESCE(defs, '{}') LOOP EXECUTE d; END LOOP;
+END $$`
 
 /** The input naming the archived QTI checkout (a directory holding packages/timeback, as `git archive` of qti-pie wrote it). */
 const archiveInput = "GRIZZLE_QTI_V1_ARCHIVE"
@@ -647,12 +667,7 @@ const phases: ReadonlyArray<Phase> = [
 					r.database,
 					`SELECT count(*) FROM "TimebackStored"."MediaAddress"`
 				)
-				// test setup only: v1's row taken back under the replica role, so v1's own triggers stand aside
-				yield* rows(
-					r.member,
-					r.database,
-					`DO $$ BEGIN SET LOCAL session_replication_role = replica; DELETE FROM ${r.source.media}.raw_xml_bytes; END $$`
-				)
+				yield* rows(r.member, r.database, emptiedInBracket(`${r.source.media}.raw_xml_bytes`))
 				const text = Arr.join(refused.lines, "\n")
 				return refused.status !== 0 &&
 					Str.includes("raw_xml_bytes")(text) &&
@@ -672,25 +687,30 @@ const phases: ReadonlyArray<Phase> = [
 				const verify = yield* fs.readFileString(`${folder}/02-verify.sql`).pipe(Effect.orDie)
 				const url = `"TimebackStored"."MediaUrl"`
 				const one = `(SELECT ctid FROM ${url} ORDER BY "urlDigest" LIMIT 1)`
-				// test setup only: each tamper under the replica role, so no foreign key stands in for the verification
-				const tamper = (sql: string) =>
-					`SET LOCAL session_replication_role = replica; ${sql}; SET LOCAL session_replication_role = origin;`
+				/**
+				 * The crossing, `sql` and the verification as one simple query: one implicit transaction, which its first error
+				 * rolls back whole, and an error of its own where the verification refused nothing.
+				 */
+				const tampered = (sql: string): string =>
+					`${cross}\n${sql};\n${verify}\nDO $$ BEGIN RAISE EXCEPTION 'the tamper was not refused'; END $$`
 				const tampers: ReadonlyArray<readonly [string, string]> = [
 					["a lost row", `DELETE FROM ${url} WHERE ctid = ${one}`],
 					[
 						"an invented row",
 						`INSERT INTO ${url} ("extension", "mediaDigest", "urlDigest") SELECT "extension", "mediaDigest", pg_catalog.sha256("urlDigest") FROM ${url} WHERE ctid = ${one}`
 					],
-					["a changed field", `UPDATE ${url} SET "mediaDigest" = pg_catalog.sha256("mediaDigest") WHERE ctid = ${one}`]
+					[
+						"a changed field",
+						`UPDATE ${url} SET "mediaDigest" = pg_catalog.sha256("mediaDigest") WHERE ctid = ${one}`
+					]
 				]
 				const missed: Array<string> = []
 				for (const [what, sql] of tampers) {
-					// one simple query: one implicit transaction, which its first error rolls back whole
-					const ran = yield* Effect.exit(
-						rows(r.member, r.database, `${cross}\n${tamper(sql)}\n${verify}\nDO $$ BEGIN RAISE EXCEPTION 'the tamper was not refused'; END $$`)
-					)
+					const ran = yield* Effect.exit(rows(r.member, r.database, tampered(sql)))
 					const text = Exit.isFailure(ran) ? Cause.pretty(ran.cause) : "(no error)"
-					if (!(Str.includes("MediaUrl")(text) && Str.includes("does not hold exactly the rows")(text))) {
+					if (!(
+						Str.includes("MediaUrl")(text) && Str.includes("does not hold exactly the rows")(text)
+					)) {
 						missed.push(`${what}: ${text}`)
 					}
 				}
@@ -785,7 +805,7 @@ const phases: ReadonlyArray<Phase> = [
 					const fs = yield* FileSystem.FileSystem
 					const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cross-undeclared-" })
 					const text = yield* fs.readFileString(`${r.source.snapshotDir(r)}/snapshot.json`)
-					const format = /"format": "([^"]*)"/u.exec(text)?.[1] ?? ""
+					const format = SNAPSHOT_FORMAT.exec(text)?.[1] ?? ""
 					yield* fs.writeFileString(
 						`${dir}/snapshot.json`,
 						Str.replace(format, "14:undeclared")(text)

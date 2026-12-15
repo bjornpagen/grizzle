@@ -26,19 +26,13 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import {
-	Array as Arr,
-	Effect,
-	FileSystem,
-	Option,
-	Number as Num,
-	Record as Rec,
-	String as Str
-} from "effect"
+import { regex } from "arkregex"
+import { Array as Arr, Effect, FileSystem, Option, Number as Num, String as Str } from "effect"
 import {
 	asSuperuser,
 	copied,
 	dropRoles,
+	generatedReads,
 	grizzle,
 	rows,
 	rowsAdvised
@@ -66,11 +60,36 @@ const empty = Template.database({
 
 const root = "Tallies"
 
-/** A read of the generated module: its prepared statement's text, and each nested child's, in its nesting's order. */
-interface Prepared {
-	readonly prepared: { readonly statement: { readonly text: string; readonly advice: string } }
-	readonly children: ReadonlyArray<Prepared>
-}
+/**
+ * A plan line that deduplicates, a Unique or an Aggregate. The plan contract: each count reads its set deduplicated
+ * below its own grouping, by a Unique or an Aggregate (DISTINCT or the inner GROUP BY) under the outer one, never the
+ * bag of the set's rows.
+ */
+const DEDUPLICATING = regex("(Aggregate|Unique)")
+
+/** An ORDER BY naming `value`, the grouped child's result key. */
+const ORDER_BY_VALUE = regex('"value"')
+
+/** An ORDER BY naming `count`, a member of the grouped child's heading outside its result key. */
+const ORDER_BY_COUNT = regex('"count"')
+
+/** A plan line scanning Tally, by any scan. */
+const TALLY_SCAN = regex('Scan.* on "Tally"')
+
+/** A plan's SubPlan: a read run once per outer row. */
+const SUBPLAN = regex("SubPlan")
+
+/** A plan's full Sort node, at its root or under an arrow; an Incremental Sort is none. */
+const WHOLE_SORT = regex("(^|->\\s+)Sort\\b", "m")
+
+/** An Incremental Sort's presorted key, the parent-row number. */
+const ORDINAL_PRESORTED = regex("Presorted Key: \\S+\\.__ordinal\\b")
+
+/** A seek of Tally by one of its indexes. */
+const TALLY_INDEX_SEEK = regex('Index (Only )?Scan using "Tally__')
+
+/** Any sort in a plan. */
+const SORT = regex("Sort")
 
 /** One drawn row of Tally. */
 interface Row {
@@ -194,7 +213,11 @@ const tallied = (rs: ReadonlyArray<Row>): ReadonlyArray<string> =>
 		)
 	)
 
-/** The model's `amountsCounted`: each group's distinct amounts, `amounts|grp` (its heading's order), by group. */
+/**
+ * The model's `amountsCounted`: each group's distinct amounts, `amounts|grp` (its heading's order), by group: a grouped
+ * read leaves the database ordered by its result key, its grouping attributes, never by its whole heading in label order
+ * (amounts first).
+ */
 const amountsCounted = (rs: ReadonlyArray<Row>): ReadonlyArray<string> =>
 	Arr.flatMap(groups, (g) =>
 		Arr.match(
@@ -208,7 +231,10 @@ const amountsCounted = (rs: ReadonlyArray<Row>): ReadonlyArray<string> =>
 		)
 	)
 
-/** The model's `groupsByRows`: each row count some group holds and how many groups hold it, `groups|rows`, by rows. */
+/**
+ * The model's `groupsByRows`: each row count some group holds and how many groups hold it, `groups|rows`, by rows, its
+ * grouping attribute, never by its whole heading in label order (groups first).
+ */
 const groupsByRows = (rs: ReadonlyArray<Row>): ReadonlyArray<string> => {
 	const sizes = Arr.filter(
 		Arr.map(groups, (g) => Arr.filter(rs, (r) => r.grp === g).length),
@@ -275,18 +301,24 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 					`INSERT INTO "${root}"."Tally" (id, grp, amount, big, ratio, score, at) VALUES ${Arr.join(Arr.map(d.rows, insertOf), ", ")}`
 				)
 			}
-			const module: Readonly<Record<string, Prepared>> = yield* Effect.promise(
-				() => import(`${dir}/tally.schema.g.js`)
+			const read = yield* generatedReads(
+				dir,
+				"tally.schema.g.js",
+				[
+					"tallied",
+					"counted",
+					"greatest",
+					"amountsCounted",
+					"groupsByRows",
+					"groupAmounts",
+					"amountsIn"
+				],
+				member,
+				database
 			)
-			// a statement's text with its one parameter, an int4, written in: rows runs one statement, unprepared
+			/** A read's text with its one parameter, an int4, written in: rows runs one statement, unprepared. */
 			const statement = (name: string, above: number): string =>
-				Str.replaceAll(
-					"$1",
-					`(${above})`
-				)(
-					Option.getOrElse(Rec.get(module, name), () => assert.fail(`the read ${name}`)).prepared
-						.statement.text
-				)
+				Str.replaceAll("$1", `(${above})`)(read(name).statement.text)
 			const groupsRead = yield* q(
 				`SELECT grp, rows, total, "bigTotal", round("meanRatio"::numeric, 6), round("meanScore", 6), least, extract(epoch FROM latest)::int8 FROM (${statement("tallied", 0)}) AS r ORDER BY grp`
 			)
@@ -310,22 +342,16 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 				),
 				"a max with no group key: a row where one is, none elsewhere"
 			)
-			// each grouped read leaves the database ordered by its result key, its grouping attributes (grp here, rows below),
-			// never by its whole heading in label order (amounts first, groups first)
 			const amountsRead = yield* q(statement("amountsCounted", 0))
 			assert.deepEqual(
 				amountsRead,
 				[...amountsCounted(d.rows)],
 				"a count over a bound query counts each of its rows once: rows of one group and amount are one"
 			)
-			// the plan contract: each count reads its set deduplicated below its own grouping, by a Unique or an Aggregate
-			// (DISTINCT or the inner GROUP BY) under the outer one, never the bag of the set's rows
 			for (const name of ["amountsCounted", "groupsByRows"]) {
 				const explained = yield* q(`EXPLAIN (COSTS OFF) ${statement(name, 0)}`)
 				const plan = Arr.join(explained, "\n")
-				const dedups = Arr.filter(Str.split(plan, "\n"), (line) =>
-					/(Aggregate|Unique)/.test(line)
-				).length
+				const dedups = Arr.filter(Str.split(plan, "\n"), (line) => DEDUPLICATING.test(line)).length
 				assert.ok(dedups >= 2, `${name} groups a deduplicated set: ${plan}`)
 			}
 			const tiersRead = yield* q(statement("groupsByRows", 0))
@@ -334,27 +360,22 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 				[...groupsByRows(d.rows)],
 				"a count over a grouped bound query: each group once, by its row count"
 			)
-			const child = Arr.match(
-				Option.getOrElse(Rec.get(module, "groupAmounts"), () =>
-					assert.fail("the read groupAmounts")
-				).children,
-				{
-					onEmpty: () => assert.fail("groupAmounts nests amounts"),
-					onNonEmpty: (cs) => cs[0].prepared.statement
-				}
-			)
+			const child = Arr.match(read("groupAmounts").children, {
+				onEmpty: () => assert.fail("groupAmounts nests amounts"),
+				onNonEmpty: (cs) => cs[0].statement
+			})
 			const childOrder = Option.match(Str.lastIndexOf("ORDER BY")(child.text), {
 				onNone: () => assert.fail(`groupAmounts' child is ordered: ${child.text}`),
 				onSome: (at) => Str.slice(at)(child.text)
 			})
 			assert.match(
 				childOrder,
-				/"value"/,
+				ORDER_BY_VALUE,
 				"a grouped child is ordered by its result key, its grouping attribute"
 			)
 			assert.doesNotMatch(
 				childOrder,
-				/"count"/,
+				ORDER_BY_COUNT,
 				"a grouped child is not ordered by its whole heading"
 			)
 			const parents = Arr.dedupe(
@@ -384,7 +405,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 			)
 			const childPlan = Arr.join(explainedChild, "\n")
 			const tallyReads = Arr.filter(Str.split(childPlan, "\n"), (line) =>
-				/Scan.* on "Tally"/.test(line)
+				TALLY_SCAN.test(line)
 			).length
 			assert.equal(
 				tallyReads,
@@ -393,24 +414,22 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 			)
 			assert.doesNotMatch(
 				childPlan,
-				/SubPlan/,
+				SUBPLAN,
 				`groupAmounts' child reads Tally once per parent row: ${childPlan}`
 			)
 			assert.doesNotMatch(
 				childPlan,
-				/(^|->\s+)Sort\b/m,
+				WHOLE_SORT,
 				`groupAmounts' child sorts no whole join, only each parent's rows: ${childPlan}`
 			)
-			if (/Incremental Sort/.test(childPlan)) {
+			if (Str.includes("Incremental Sort")(childPlan)) {
 				assert.match(
 					childPlan,
-					/Presorted Key: \S+\.__ordinal\b/,
+					ORDINAL_PRESORTED,
 					`groupAmounts' child's sort runs one parent's rows at a time, the parent-row number presorted: ${childPlan}`
 				)
 			}
-			const one = Option.getOrElse(Rec.get(module, "amountsIn"), () =>
-				assert.fail("the read amountsIn")
-			).prepared.statement
+			const one = read("amountsIn").statement
 			for (const grp of groups) {
 				const inGroup = Str.replaceAll("$1", `('${grp}')`)(one.text)
 				const inGroupRead = yield* q(inGroup)
@@ -428,12 +447,12 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 				const inGroupPlan = Arr.join(explainedInGroup, "\n")
 				assert.match(
 					inGroupPlan,
-					/Index (Only )?Scan using "Tally__/,
+					TALLY_INDEX_SEEK,
 					`amountsIn seeks Tally by an index: ${inGroupPlan}`
 				)
 				assert.doesNotMatch(
 					inGroupPlan,
-					/Sort/,
+					SORT,
 					`amountsIn's groups come off its index walk, no sort: ${inGroupPlan}`
 				)
 			}
@@ -504,9 +523,9 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 			{
 				file: "compiler/ir/src/Grizzle/Check/Program.idr",
 				original:
-					"    else mapOutcome (\\p => MkSetOut hd (MkSetRel (mkJoin hd atoms sel p SetHead) Refl)) (projFrom (attributes hd) (keyed items)))",
+					"    else mapOutcome (\\p => MkSetOut hd (MkSetRel (mkJoin hd atoms sel p SetHead) Refl)) (projFrom (attributes hd) (keyedItems items)))",
 				replacement:
-					"    else mapOutcome (\\p => MkSetOut hd (MkSetRel (mkJoin hd atoms sel p BagHead) Refl)) (projFrom (attributes hd) (keyed items)))",
+					"    else mapOutcome (\\p => MkSetOut hd (MkSetRel (mkJoin hd atoms sel p BagHead) Refl)) (projFrom (attributes hd) (keyedItems items)))",
 				why: "The bound query's let is a bag: its proof `rowsOf rel = SetHead` no longer holds, so the compiler does not build; bound so, the count would count each row of a merged (group, amount)."
 			},
 			{

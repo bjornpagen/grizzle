@@ -4,9 +4,27 @@
  * the command line from the checkout with the engine the Idris gate built.
  */
 
+import {
+	itemsOf,
+	type Json,
+	jsonArray,
+	jsonNumber,
+	jsonObject,
+	member as memberAt,
+	parseJson
+} from "@bjornpagen/grizzle-oracle/json"
+import { assert } from "@bjornpagen/testing/assert"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import type { PgMember } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Stream, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Option,
+	Record as Rec,
+	Stream,
+	String as Str
+} from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
 
@@ -244,3 +262,90 @@ export const grizzle = (
 	database: string,
 	runner: Runner
 ) => node(dir, driver(checkoutRoot), argv, member, database, runner)
+
+/** The last line a run printed, read as JSON (numbers kept as their text); a run that printed no JSON fails the case. */
+export const printedJson = (ran: Ran): Json =>
+	Arr.last(ran.lines).pipe(
+		Option.flatMap(parseJson),
+		Option.getOrElse(() => assert.fail(`the run printed no JSON: ${Arr.join(ran.lines, "; ")}`))
+	)
+
+/** A value a case states as the JSON a client prints. */
+export type Printed = string | number | ReadonlyArray<Printed> | { readonly [key: string]: Printed }
+
+/** Whether a printed value is a list. */
+const isList = (value: Printed): value is ReadonlyArray<Printed> => Arr.isArray(value)
+
+/** `value` as the JSON a client printing it prints, read back: a number as its text, an object's members in order. */
+export const jsonOf = (value: Printed): Json => {
+	if (typeof value === "string") {
+		return value
+	}
+	if (typeof value === "number") {
+		return jsonNumber(`${value}`)
+	}
+	if (isList(value)) {
+		return jsonArray(Arr.map(value, jsonOf))
+	}
+	return jsonObject(Arr.map(Rec.toEntries(value), ([key, v]) => [key, jsonOf(v)] as const))
+}
+
+/** A read's prepared statement as a generated module states it: its text and its plan advice. */
+export interface Statement {
+	readonly text: string
+	readonly advice: string
+}
+
+/** A read of a generated module: its prepared statement, and each nested child's, in its nesting's order. */
+export interface Read {
+	readonly statement: Statement
+	readonly children: ReadonlyArray<Read>
+}
+
+/** The text a value's member `key` holds; a member that is absent or no text fails the case. */
+const textAt = (value: Json, key: string): string =>
+	memberAt(value, key).pipe(
+		Option.filter((v): v is string => typeof v === "string"),
+		Option.getOrElse(() => assert.fail(`no text member ${key}`))
+	)
+
+/** A read as the module printer prints it (readsPrinter). */
+const readOf = (value: Json): Read => ({
+	statement: { text: textAt(value, "text"), advice: textAt(value, "advice") },
+	children: Arr.map(
+		Option.match(memberAt(value, "children"), { onNone: () => [], onSome: itemsOf }),
+		readOf
+	)
+})
+
+/** The module `./<file>` imported, each read `process.argv.slice(1)` names printed as one JSON line (readOf's form). */
+const readsPrinter = (file: string): string =>
+	Arr.join(
+		[
+			`import * as m from "./${file}"`,
+			`const readOf = (r) => ({ text: r.prepared.statement.text, advice: r.prepared.statement.advice, children: r.children.map(readOf) })`,
+			`console.log(JSON.stringify(Object.fromEntries(process.argv.slice(1).map((n) => [n, readOf(m[n])]))))`
+		],
+		"\n"
+	)
+
+/**
+ * The reads `names` of the module `file` that `grizzle generate` wrote in `dir`, as a child of this process's own Node
+ * imports it (`node`): each by its name; a name the module exports no read of fails the case.
+ */
+export const generatedReads = (
+	dir: string,
+	file: string,
+	names: ReadonlyArray<string>,
+	member: PgMember,
+	database: string
+) =>
+	Effect.map(node(dir, readsPrinter(file), names, member, database, asSuperuser), (ran) => {
+		assert.equal(ran.status, 0, `importing ${file}: ${Arr.join(ran.lines, "; ")}`)
+		const printed = printedJson(ran)
+		return (name: string): Read =>
+			memberAt(printed, name).pipe(
+				Option.getOrElse(() => assert.fail(`the read ${name}`)),
+				readOf
+			)
+	})

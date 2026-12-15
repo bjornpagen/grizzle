@@ -529,7 +529,7 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 									Arr.findFirst(acceptedOf(text), (c) => idOf(c) === servingOf(text)),
 									() => assert.fail("a snapshot accepts the contract it serves")
 								)
-							// `current` restated adjacent to `prior`: accepting the contract each serves, its window naming prior's.
+							/** `current` restated adjacent to `prior`: accepting the contract each serves, its window naming prior's. */
 							const windowed = (prior: string, current: string) =>
 								textOf({
 									...parsed(current),
@@ -628,15 +628,13 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								["GZ1013 Web"],
 								"W2 cannot keep W0 when its real predecessor is W1"
 							)
-							// W2 restated alone (same) over W1 though it serves another contract: a changed singleton is no window
-							const changedAlone = yield* held(
-								w1,
-								textOf({
-									...parsed(w2),
-									accepted: [ownOf(w2)],
-									window: { kind: "alone", why: "same" }
-								})
-							)
+							/** W2 restated alone (same) though it serves another contract than W1: a changed singleton is no window. */
+							const w2Alone = textOf({
+								...parsed(w2),
+								accepted: [ownOf(w2)],
+								window: { kind: "alone", why: "same" }
+							})
+							const changedAlone = yield* held(w1, w2Alone)
 							assert.deepEqual(
 								refusedAt(changedAlone),
 								["GZ1013 Web"],

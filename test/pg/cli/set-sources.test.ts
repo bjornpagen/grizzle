@@ -20,8 +20,16 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Option, Record as Rec, String as Str } from "effect"
-import { asSuperuser, copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { regex } from "arkregex"
+import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
+import {
+	asSuperuser,
+	copied,
+	dropRoles,
+	generatedReads,
+	grizzle,
+	rows
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -45,10 +53,14 @@ const empty = Template.database({
 
 const root = "Lines"
 
-/** A read of the generated module: its prepared statement's text. */
-interface Prepared {
-	readonly prepared: { readonly statement: { readonly text: string } }
-}
+/** Runs of blanks, each one space in a token's text. */
+const BLANKS = regex("[\\t\\n\\r ]+", "gu")
+
+/** A text's one leading space. */
+const LEADING_SPACE = regex("^ ", "u")
+
+/** A text's one trailing space. */
+const TRAILING_SPACE = regex(" $", "u")
 
 /** One row of Line. */
 interface Line {
@@ -58,7 +70,12 @@ interface Line {
 	readonly high: number
 }
 
-const line = (id: number, text: string, low: number, high: number): Line => ({ id, text, low, high })
+const line = (id: number, text: string, low: number, high: number): Line => ({
+	id,
+	text,
+	low,
+	high
+})
 
 /** Lines holding every edge each builtin has. */
 const edges: ReadonlyArray<Line> = [
@@ -86,7 +103,10 @@ const drawn: Readonly<Record<Situation, ReadonlyArray<Line>>> = {
 /** The prefixes `startingWith` is read with: present, the empty prefix, absent, multibyte. */
 const prefixes = ["a/", "", "zz", "é"] as const
 
-// The model: each builtin as JavaScript states it, its rows in the read's order (by id, then place).
+/**
+ * The model, each builtin as JavaScript states it, its rows in the read's order (by id, then place): `t` past `p`, where
+ * it starts with it.
+ */
 const restOf = (t: string, p: string): ReadonlyArray<string> =>
 	Str.startsWith(p)(t) ? [Str.slice(p.length)(t)] : []
 const halvesOf = (t: string, s: string): ReadonlyArray<readonly [string, string]> =>
@@ -96,11 +116,14 @@ const halvesOf = (t: string, s: string): ReadonlyArray<readonly [string, string]
 	})
 const piecesOf = (t: string, s: string): ReadonlyArray<string> => Str.split(s)(t)
 const tokensOf = (t: string): ReadonlyArray<string> => {
-	const collapsed = Str.replace(/ $/u, "")(Str.replace(/^ /u, "")(Str.replaceAll(/[\t\n\r ]+/gu, " ")(t)))
+	const collapsed = Str.replace(
+		TRAILING_SPACE,
+		""
+	)(Str.replace(LEADING_SPACE, "")(Str.replaceAll(BLANKS, " ")(t)))
 	return collapsed === "" ? [] : Str.split(" ")(collapsed)
 }
 const seriesOf = (low: number, high: number): ReadonlyArray<number> =>
-	low > high ? [] : Arr.makeBy(high - low + 1, (k) => low + k)
+	Array.from({ length: high - low + 1 }, (_, k) => low + k)
 
 /** A text as PostgreSQL's to_json(text)::text prints it: quoted, its backslashes, quotes, tabs, line feeds and carriage
  * returns escaped (the lines hold no other control character). */
@@ -110,7 +133,12 @@ const json = (t: string): string =>
 const insertOf = (l: Line): string =>
 	`(${l.id}, '${Str.replaceAll("'", "''")(l.text)}', ${l.low}, ${l.high})`
 
-const sequence = (checkoutRoot: string, member: PgMember, database: string, ls: ReadonlyArray<Line>) =>
+const sequence = (
+	checkoutRoot: string,
+	member: PgMember,
+	database: string,
+	ls: ReadonlyArray<Line>
+) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
@@ -133,12 +161,14 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, ls: 
 					`INSERT INTO "${root}"."Line" (id, text, low, high) VALUES ${Arr.join(Arr.map(ls, insertOf), ", ")}`
 				)
 			}
-			const module: Readonly<Record<string, Prepared>> = yield* Effect.promise(
-				() => import(`${dir}/lines.schema.g.js`)
+			const read = yield* generatedReads(
+				dir,
+				"lines.schema.g.js",
+				["rests", "startingWith", "halves", "pieces", "tokens", "series", "steps"],
+				member,
+				database
 			)
-			const statement = (name: string): string =>
-				Option.getOrElse(Rec.get(module, name), () => assert.fail(`the read ${name}`)).prepared.statement
-					.text
+			const statement = (name: string): string => read(name).statement.text
 			const restsRead = yield* q(
 				`SELECT id, to_json(rest)::text FROM (${statement("rests")}) AS r ORDER BY id`
 			)
@@ -163,7 +193,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, ls: 
 			assert.deepEqual(
 				halvesRead,
 				Arr.flatMap(ls, (l) =>
-					Arr.map(halvesOf(l.text, "/"), ([before, after]) => `${l.id}|${json(before)}|${json(after)}`)
+					Arr.map(
+						halvesOf(l.text, "/"),
+						([before, after]) => `${l.id}|${json(before)}|${json(after)}`
+					)
 				),
 				"halves: the text before and after its last `/`, none where it holds none"
 			)
@@ -172,7 +205,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, ls: 
 			)
 			assert.deepEqual(
 				piecesRead,
-				Arr.flatMap(ls, (l) => Arr.map(piecesOf(l.text, ","), (piece, at) => `${l.id}|${at}|${json(piece)}`)),
+				Arr.flatMap(ls, (l) =>
+					Arr.map(piecesOf(l.text, ","), (piece, at) => `${l.id}|${at}|${json(piece)}`)
+				),
 				"pieces: n commas n + 1 pieces from place 0, the empty text one empty piece"
 			)
 			const tokensRead = yield* q(
@@ -180,10 +215,14 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, ls: 
 			)
 			assert.deepEqual(
 				tokensRead,
-				Arr.flatMap(ls, (l) => Arr.map(tokensOf(l.text), (token, at) => `${l.id}|${at}|${json(token)}`)),
+				Arr.flatMap(ls, (l) =>
+					Arr.map(tokensOf(l.text), (token, at) => `${l.id}|${at}|${json(token)}`)
+				),
 				"tokens: the collapsed text's tokens from place 0, none of whitespace alone"
 			)
-			const seriesRead = yield* q(`SELECT id, at FROM (${statement("series")}) AS r ORDER BY id, at`)
+			const seriesRead = yield* q(
+				`SELECT id, at FROM (${statement("series")}) AS r ORDER BY id, at`
+			)
 			assert.deepEqual(
 				seriesRead,
 				Arr.flatMap(ls, (l) => Arr.map(seriesOf(l.low, l.high), (at) => `${l.id}|${at}`)),
@@ -192,7 +231,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, ls: 
 			const stepsRead = yield* q(`SELECT id, at FROM (${statement("steps")}) AS r ORDER BY id, at`)
 			assert.deepEqual(
 				stepsRead,
-				Arr.flatMap(ls, (l) => Arr.map(seriesOf(l.low, Math.min(l.high, 99)), (at) => `${l.id}|${at}`)),
+				Arr.flatMap(ls, (l) =>
+					Arr.map(seriesOf(l.low, Math.min(l.high, 99)), (at) => `${l.id}|${at}`)
+				),
 				"steps: the derived relation over a series, read by a program, its body unfolded"
 			)
 		})
@@ -223,8 +264,10 @@ export const eachBuiltinAnswersItsRowsOnPostgres = property.exhaust(
 		kills: [
 			{
 				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
-				original: "      placed pieceName (ECase ((EBinOp OpEq x (builtinText \"\"), EArray (TyBuiltin TText) [builtinText \"\"]) ::: [])",
-				replacement: "      placed pieceName (ECase ((EBinOp OpEq x (builtinText \"\"), ELit (LitEmptyArray (TyBuiltin TText))) ::: [])",
+				original:
+					'      placed pieceName (ECase ((EBinOp OpEq x (builtinText ""), EArray (TyBuiltin TText) [builtinText ""]) ::: [])',
+				replacement:
+					'      placed pieceName (ECase ((EBinOp OpEq x (builtinText ""), ELit (LitEmptyArray (TyBuiltin TText))) ::: [])',
 				why: "The empty text splits into no piece, where JavaScript's split reads one empty piece."
 			},
 			{

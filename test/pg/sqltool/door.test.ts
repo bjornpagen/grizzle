@@ -26,6 +26,7 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
 import { asSuperuser, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
 
@@ -51,12 +52,23 @@ const empty = Template.database({
 
 const root = "Door"
 
-/** The door's project: the review schema and a configuration naming it, the checkout's packages beside them. */
+/** A pseudonym the door answers: a SHA-256 digest as PostgreSQL prints a bytea. */
+const DIGEST = regex("^\\\\x[0-9a-f]{64}$")
+
+/**
+ * The door's project: the review schema, rooted `Door` so its cluster-wide roles stand apart from the SQL tool test's
+ * `Review` on a shared cluster, and a configuration naming it, the checkout's packages beside them.
+ */
 const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: string) {
 	const fs = yield* FileSystem.FileSystem
-	// rooted `Door`, so its cluster-wide roles stand apart from the SQL tool test's `Review` on a shared cluster
 	const schema = yield* fs.readFileString(`${checkoutRoot}/test/pg/sqltool/review.schema.ts`)
-	yield* fs.writeFileString(`${dir}/review.schema.ts`, Str.replaceAll('\t"Review",\n', '\t"Door",\n')(Str.replace('g.schema("Review",', 'g.schema("Door",')(schema)))
+	yield* fs.writeFileString(
+		`${dir}/review.schema.ts`,
+		Str.replaceAll(
+			'\t"Review",\n',
+			'\t"Door",\n'
+		)(Str.replace('g.schema("Review",', 'g.schema("Door",')(schema))
+	)
 	yield* fs.writeFileString(
 		`${dir}/grizzle.config.ts`,
 		Arr.join(
@@ -84,7 +96,8 @@ const jsonOf = (text: string, what: string): Json => {
 }
 
 /** A JSON value's member `key`, or false where it is no object holding one. */
-const at = (value: Json, key: string): Json => (isObject(value) ? (value.members.get(key) ?? false) : false)
+const at = (value: Json, key: string): Json =>
+	isObject(value) ? (value.members.get(key) ?? false) : false
 
 /** A JSON value's items, or none where it is no array. */
 const itemsOf = (value: Json): ReadonlyArray<Json> => (isArray(value) ? value.items : [])
@@ -137,14 +150,21 @@ const agentProgram = (checkoutRoot: string, tooLong: string) =>
 
 /** The rows of a tools/call answer's first statement, as JSON; none for a tool error. */
 const answeredRows = (answer: Json): ReadonlyArray<Json> =>
-	itemsOf(at(Arr.head(itemsOf(at(at(at(answer, "result"), "structuredContent"), "statements"))).pipe(
-		Option.getOrElse((): Json => false)
-	), "rows"))
+	itemsOf(
+		at(
+			Arr.head(itemsOf(at(at(at(answer, "result"), "structuredContent"), "statements"))).pipe(
+				Option.getOrElse((): Json => false)
+			),
+			"rows"
+		)
+	)
 
 /** A tools/call answer's tool error: its SQLSTATE or its tag, or none where the call answered. */
 const errorOf = (answer: Json): string => {
 	const content = at(at(answer, "result"), "structuredContent")
-	return at(at(answer, "result"), "isError") === true ? `${textOf(at(content, "_tag"))} ${textOf(at(content, "code"))}` : ""
+	return at(at(answer, "result"), "isError") === true
+		? `${textOf(at(content, "_tag"))} ${textOf(at(content, "code"))}`
+		: ""
 }
 
 const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
@@ -153,24 +173,48 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const fs = yield* FileSystem.FileSystem
 			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-reviewer-door-" })
 			yield* projectAt(checkoutRoot, dir)
-			const run = (argv: ReadonlyArray<string>) => grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
+			const run = (argv: ReadonlyArray<string>) =>
+				grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
 			const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
-			assert.deepEqual([drafted.status, ...drafted.lines], [0, `migrations/${root}/1_init`], "migrate new drafts the first folder")
+			assert.deepEqual(
+				[drafted.status, ...drafted.lines],
+				[0, `migrations/${root}/1_init`],
+				"migrate new drafts the first folder"
+			)
 			const generated = yield* run(["generate", "grizzle.config.ts"])
 			assert.equal(generated.status, 0, `generate: ${Arr.join(generated.lines, "; ")}`)
 			const applied = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
-			assert.deepEqual([applied.status, ...applied.lines], [0, `migrations/${root}/1_init applied`], "migrate applies it")
+			assert.deepEqual(
+				[applied.status, ...applied.lines],
+				[0, `migrations/${root}/1_init applied`],
+				"migrate applies it"
+			)
 			for (const sql of seeded) {
 				yield* rows(member, database, sql)
 			}
 			const tooLong = `SELECT 1 -- ${Arr.join(Arr.replicate("x", 2_100), "")}`
-			const answered = yield* node(dir, agentProgram(checkoutRoot, tooLong), [], member, database, asSuperuser)
+			const answered = yield* node(
+				dir,
+				agentProgram(checkoutRoot, tooLong),
+				[],
+				member,
+				database,
+				asSuperuser
+			)
 			assert.equal(answered.status, 0, `the agent: ${Arr.join(answered.lines, "; ")}`)
-			const answer = jsonOf(Arr.last(answered.lines).pipe(Option.getOrElse(() => "")), "the agent's answer")
+			const answer = jsonOf(
+				Arr.last(answered.lines).pipe(Option.getOrElse(() => "")),
+				"the agent's answer"
+			)
 
-			const audited = Arr.map(answeredRows(at(answer, "audited")), (row) => textOf(Arr.head(itemsOf(row)).pipe(Option.getOrElse((): Json => ""))))
+			const audited = Arr.map(answeredRows(at(answer, "audited")), (row) =>
+				textOf(Arr.head(itemsOf(row)).pipe(Option.getOrElse((): Json => "")))
+			)
 			assert.ok(
-				Arr.contains(audited, 'SELECT statement FROM "__grizzle__Door__read"."reviewer__ReviewRead"() ORDER BY statement'),
+				Arr.contains(
+					audited,
+					'SELECT statement FROM "__grizzle__Door__read"."reviewer__ReviewRead"() ORDER BY statement'
+				),
 				`the call's read finds its own statement audited, so the audit committed before it: ${writeJson(at(answer, "audited"))}`
 			)
 
@@ -179,25 +223,50 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				refusedBy !== "" && !Str.startsWith("StatementRefused")(refusedBy),
 				`a statement past the audit's bound is refused by the audit, before any read: ${refusedBy}`
 			)
-			assert.equal(errorOf(at(answer, "probe")), "StatementRefused 22012", "the division-by-zero probe fails in its read")
+			assert.equal(
+				errorOf(at(answer, "probe")),
+				"StatementRefused 22012",
+				"the division-by-zero probe fails in its read"
+			)
 			const probeAudited = yield* rows(
 				member,
 				database,
 				`SELECT count(*) FROM "Door"."ReviewRead" WHERE statement = $$${divisionProbe}$$`
 			)
-			assert.deepEqual(probeAudited, ["1"], "the failing probe's audit row stays committed: its error undoes no audit")
-			const auditedTooLong = yield* rows(member, database, `SELECT count(*) FROM "Door"."ReviewRead" WHERE length(statement) > 2000`)
+			assert.deepEqual(
+				probeAudited,
+				["1"],
+				"the failing probe's audit row stays committed: its error undoes no audit"
+			)
+			const auditedTooLong = yield* rows(
+				member,
+				database,
+				`SELECT count(*) FROM "Door"."ReviewRead" WHERE length(statement) > 2000`
+			)
 			assert.deepEqual(auditedTooLong, ["0"], "no row of the refused call is audited")
 
-			const read = Arr.map(answeredRows(at(answer, "read")), (row) => textOf(Arr.head(itemsOf(row)).pipe(Option.getOrElse((): Json => ""))))
+			const read = Arr.map(answeredRows(at(answer, "read")), (row) =>
+				textOf(Arr.head(itemsOf(row)).pipe(Option.getOrElse((): Json => "")))
+			)
 			assert.equal(read.length, 2, `one pseudonym a learner: ${Arr.join(read, ", ")}`)
-			assert.ok(Arr.every(read, (p) => /^\\x[0-9a-f]{64}$/.test(p)), `each a SHA-256 digest: ${Arr.join(read, ", ")}`)
+			assert.ok(
+				Arr.every(read, (p) => DIGEST.test(p)),
+				`each a SHA-256 digest: ${Arr.join(read, ", ")}`
+			)
 			assert.ok(!Arr.some(read, Str.includes("learner")), "no pseudonym is a learner's identity")
 			assert.equal(errorOf(at(answer, "key")), "StatementRefused 42501", "the key table is refused")
-			assert.equal(errorOf(at(answer, "identity")), "StatementRefused 42501", "the learners' identities are refused")
+			assert.equal(
+				errorOf(at(answer, "identity")),
+				"StatementRefused 42501",
+				"the learners' identities are refused"
+			)
 
 			const peerRows = Arr.map(itemsOf(at(answer, "peer")), textOf)
-			assert.deepEqual(peerRows, read, "a second reviewer reads the same pseudonyms: one space for the installation")
+			assert.deepEqual(
+				peerRows,
+				read,
+				"a second reviewer reads the same pseudonyms: one space for the installation"
+			)
 		})
 	)
 

@@ -193,6 +193,12 @@ const installerDropped = (database: string, role: string): ReadonlyArray<string>
 	`DROP ROLE "${role}"`
 ]
 
+/**
+ * The module's sequence, steps 1 to 6 and the configuration's retirements after them. Each installation is installed
+ * by an installer of its own, since one role owns one installation (the owner fence, GZ0924): the stationary one
+ * generated, drafted and migrated by the command line, and QTI's a then b applied together (adjacent, both contracts
+ * accepted) before c, b's contract again alone and the same, retires a's.
+ */
 const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -203,7 +209,6 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const q = (sql: string) => rows(member, database, sql)
 			const holds = (sql: string, expected: ReadonlyArray<string>, what: string) =>
 				Effect.map(q(sql), (got) => assert.deepEqual(got, [...expected], what))
-			// each installation by an installer of its own: one role owns one installation (the owner fence, GZ0924)
 			for (const role of [qtiInstaller(database), tallyInstaller(database)]) {
 				yield* Effect.acquireRelease(
 					Effect.forEach(installerSetup(database, role), q, { discard: true }),
@@ -235,7 +240,6 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				assert.fail("migrate new wrote b's folder")
 			)
 
-			// the stationary installation: generated, drafted and migrated by the command line, as its own installer
 			const asTallyInstaller: Runner = {
 				kind: "installer",
 				role: tallyInstaller(database),
@@ -263,7 +267,6 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 					assert.deepEqual(now, tallyBefore, `the stationary installation, ${what}`)
 				)
 
-			// QTI: a, then b (adjacent: both contracts accepted)
 			const first = yield* migrate
 			assert.equal(first.status, 0, `a and b apply: ${Arr.join(first.lines, "; ")}`)
 			const aText = yield* fs.readFileString(`${folders}/1_init/snapshot.json`)
@@ -293,7 +296,6 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				`a and b, both contracts accepted: ${Arr.join(before, "; ")}`
 			)
 
-			// c: b's contract again (alone, same): retires a's contract
 			yield* fs.makeDirectory(`${folders}/3_c`)
 			yield* fs.writeFileString(
 				`${folders}/3_c/snapshot.json`,
@@ -307,7 +309,6 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			yield* fs.writeFileString(`${folders}/3_c/001.sql`, "SELECT 1;\n")
 			const c3 = `migrations/${root}/3_c`
 
-			// 1, 2: a call holding the gate refuses the retirement at once; the history is unchanged
 			const call = yield* sessionOf(member, database, reader)
 			yield* is(answer(call, "BEGIN", []), "", "the call opens")
 			yield* is(
@@ -333,7 +334,6 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			yield* stationary("while a call holds QTI's gate")
 			yield* is(answer(call, "ROLLBACK", []), "", "the call ends")
 
-			// 3: a live lease no contract of the folder admits refuses it; the history again unchanged
 			yield* q(
 				`INSERT INTO ${internals}.binding_lease VALUES ('dep-a', '${reader}', decode('${readerOfA}', 'hex'))`
 			)
@@ -352,7 +352,6 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"a lease's refusal leaves the history as it was"
 			)
 
-			// 4: drained, the folder retires exactly a's contract
 			yield* q(`DELETE FROM ${internals}.binding_lease WHERE deployment = 'dep-a'`)
 			const retired = yield* migrate
 			assert.equal(
@@ -375,7 +374,6 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"b's contract alone accepted: a's retired, nothing else"
 			)
 
-			// 5, 6: the stationary installation unchanged; a late call of a's reader refused a's member
 			yield* stationary("after QTI's retirement")
 			const late = yield* sessionOf(member, database, reader)
 			yield* is(answer(late, "BEGIN READ ONLY", []), "", "a late call opens")
@@ -391,7 +389,6 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			yield* Effect.promise(() => late.query("ROLLBACK"))
 
-			// the configuration's retirements reach the engine
 			const config = yield* fs.readFileString(`${dir}/grizzle.config.ts`)
 			yield* fs.writeFileString(
 				`${dir}/grizzle.config.ts`,

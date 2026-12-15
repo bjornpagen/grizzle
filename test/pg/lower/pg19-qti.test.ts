@@ -42,7 +42,7 @@ const empty = Template.database({
 })
 
 /** Every golden case the script reads, each its DDL and its statements. */
-const goldenCases = [
+const goldenCases: ReadonlyArray<string> = [
 	"pantry-packageof/pantry",
 	"qti-modulepaths/timeback",
 	"shop/shop",
@@ -61,7 +61,7 @@ const goldenCases = [
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
-const finalLines = [
+const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: author_app_author_packageOf (no such package) answers its rows",
 	"pg19-qti: timeback's pattern CHECK refuses an extension outside it",
 	"pg19-qti: shop's read role cannot insert directly",

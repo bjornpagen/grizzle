@@ -130,7 +130,7 @@ SELECT short, relname, col, priv FROM privileges ORDER BY 1, 2, 3, 4`
  * DO NOTHING` (an insert of a tuple already held is no change), and PostgreSQL 19 requires SELECT on a conflict
  * target's columns (42501 without it), so the writer reads Tag's key and nothing else of it.
  */
-const derived = [
+const derived: ReadonlyArray<string> = [
 	"r__browser|Item|id|SELECT",
 	"r__browser|Item|title|SELECT",
 	"w__tagger|Tag|item|INSERT",
@@ -159,7 +159,7 @@ WHERE (pg_catalog.has_any_column_privilege(r.oid, t.oid, 'SELECT, INSERT, UPDATE
 ORDER BY 1`
 
 /** What the scoped learner's read role holds: what myAnswers and itemTitles read. */
-const derivedOpened = [
+const derivedOpened: ReadonlyArray<string> = [
 	"r__learner|Answer|child|SELECT",
 	"r__learner|Answer|item|SELECT",
 	"r__learner|Answer|value|SELECT",
@@ -227,14 +227,16 @@ const refused = (
 ) =>
 	Effect.gen(function* () {
 		const dir = yield* projectOf(checkoutRoot, module)
-		const lines: Array<string> = []
+		let lines: ReadonlyArray<string> = []
 		let failed = false
 		for (const argv of steps) {
-			if (!failed) {
-				const ran = yield* grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
-				failed = ran.status !== 0
-				if (failed) lines.push(...ran.lines)
+			const ran = yield* grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
+			if (ran.status === 0) {
+				continue
 			}
+			failed = true
+			lines = ran.lines
+			break
 		}
 		assert.ok(failed, `${module} is refused`)
 		assert.ok(
@@ -309,7 +311,7 @@ const run = (which: Case, checkoutRoot: string, member: PgMember, database: stri
 				assert.deepEqual(bare, [], "no role holds a grant on a table without a policy to it")
 				assert.deepEqual(
 					held,
-					derived,
+					[...derived],
 					"each principal role holds exactly what its served programs touch"
 				)
 				return
@@ -369,7 +371,7 @@ const run = (which: Case, checkoutRoot: string, member: PgMember, database: stri
 				assert.deepEqual(bare, [], "no role holds a grant on a table without a policy to it")
 				assert.deepEqual(
 					held,
-					derivedOpened,
+					[...derivedOpened],
 					"the learner's read role holds exactly what its reads touch"
 				)
 				yield* query(

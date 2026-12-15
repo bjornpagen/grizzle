@@ -1,3 +1,4 @@
+import { isObject, itemsOf, type Json, member, parseJson } from "@bjornpagen/grizzle-oracle/json"
 import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
@@ -6,6 +7,7 @@ import { array, boolean, characterOf, type Gen, int, string } from "@bjornpagen/
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { regex } from "arkregex"
 /**
  * The crossing's fuzz property (AGENTS.md, "Format crossings carry the data": "an installation at the old format holding
  * data, crossed, has the catalog and rows a fresh install at the new format holding the same data has"). Each case
@@ -24,9 +26,7 @@ import {
 	Effect,
 	FileSystem,
 	Option,
-	Record as Rec,
 	Redacted,
-	Schema,
 	Stream,
 	String as Str
 } from "effect"
@@ -133,15 +133,18 @@ const shaOf = (text: string): string => hex(sha256(new TextEncoder().encode(text
 const bytea = (digest: string): string => `'\\x${digest}'::bytea`
 const text = (t: string): string => `'${Str.replaceAll("'", "''")(t)}'`
 
-/** Codes by handle: each enumeration's handles in code order, as one side's own codebook states them. */
-type Codes = ReadonlyMap<string, ReadonlyArray<string>>
+/**
+ * Codes by handle: each enumeration's handles in code order, as one side's own codebook states them, a retired code
+ * naming none.
+ */
+type Codes = ReadonlyMap<string, ReadonlyArray<Option.Option<string>>>
 
+/** The code of `handle` in `enumeration` by one side's codebook; a handle its codebook does not hold fails the case. */
 const codeOf = (codes: Codes, enumeration: string, handle: string): string =>
-	String(
-		Arr.findFirstIndex(codes.get(enumeration) ?? [], (h) => h === handle).pipe(
-			Option.getOrElse(() => -1)
-		)
-	)
+	Option.match(Arr.findFirstIndex(codes.get(enumeration) ?? [], Option.contains(handle)), {
+		onNone: () => assert.fail(`the codebook holds no code of ${enumeration} ${handle}`),
+		onSome: (code) => `${code}`
+	})
 
 /** The media facts as rows of one side: its table names and its codes. */
 interface Spelling {
@@ -193,11 +196,13 @@ const insertsOf = (m: Media, sp: Spelling): string => {
 	return Arr.join(statements, "\n")
 }
 
-/** v1's spelling of a declared name (grizzle 2248ec04 core/identity.ts nameSegments) for the names these facts use. */
-const snake = (name: string): string =>
-	Str.toLowerCase(Str.replace(/([a-z0-9])([A-Z])/gu, "$1_$2")(name))
+/** A lower letter or digit before an upper letter, each captured: where v1's snake case puts an underscore. */
+const CASE_BOUNDARY = regex("([a-z0-9])([A-Z])", "gu")
 
-const nextSchemas = ["TimebackStored", "TimebackLists", `__grizzle__${root}`]
+/** v1's spelling of a declared name (grizzle 2248ec04 core/identity.ts nameSegments) for the names these facts use. */
+const snake = (name: string): string => Str.toLowerCase(Str.replace(CASE_BOUNDARY, "$1_$2")(name))
+
+const nextSchemas: ReadonlyArray<string> = ["TimebackStored", "TimebackLists", `__grizzle__${root}`]
 
 /** The catalogue of Next's schemas: relations and columns, constraints, indexes and functions, sorted. */
 const catalogueSql = `
@@ -328,50 +333,41 @@ const report = await Effect.runPromise(d.migrate({ connection, rolePrefixBytes: 
 console.log(JSON.stringify(report))
 `
 
-const JsonValue = Schema.fromJsonString(Schema.Unknown)
-
-/** A JSON file's value. */
-const jsonFile = (path: string): Effect.Effect<unknown, never, FileSystem.FileSystem> =>
+/** A JSON file's value, read as grizzle's endpoints read JSON; a file that is no JSON fails the case. */
+const jsonFile = (path: string): Effect.Effect<Json, never, FileSystem.FileSystem> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const t = yield* Effect.orDie(fs.readFileString(path))
-		return yield* Effect.orDie(Schema.decodeEffect(JsonValue)(t))
+		return Option.getOrElse(parseJson(t), () => assert.fail(`${path} holds no JSON`))
 	})
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
-	typeof v === "object" && v !== null && !Arr.isArray(v)
+/** The handle a codebook's slot names: none for a retired code, whose slot names no handle. */
+const handleOf = (slot: Json): Option.Option<string> =>
+	Option.filter(member(slot, "handle"), (h): h is string => typeof h === "string")
+
+/** The items of a value's member `key`, where it holds an array; none where it holds no such member. */
+const itemsAt = (value: Json, key: string): ReadonlyArray<Json> =>
+	Option.match(member(value, key), { onNone: () => [], onSome: itemsOf })
 
 /** v1's rosters (snapshot.json `rosters`): each enumeration's handles in code order. */
-const v1Codes = (snapshot: unknown): Codes => {
-	const rosters = isRecord(snapshot) ? snapshot["rosters"] : undefined
-	const codes = new Map<string, ReadonlyArray<string>>()
-	if (isRecord(rosters)) {
-		for (const [name, slots] of Rec.toEntries(rosters)) {
-			codes.set(
-				name,
-				Arr.isArray(slots)
-					? Arr.map(slots, (s: unknown) =>
-							isRecord(s) && typeof s["handle"] === "string" ? s["handle"] : ""
-						)
-					: []
-			)
+const v1Codes = (snapshot: Json): Codes => {
+	const codes = new Map<string, ReadonlyArray<Option.Option<string>>>()
+	for (const rosters of Option.toArray(member(snapshot, "rosters"))) {
+		for (const name of isObject(rosters) ? rosters.members.keys() : []) {
+			codes.set(name, Arr.map(itemsAt(rosters, name), handleOf))
 		}
 	}
 	return codes
 }
 
 /** Next's codebook (snapshot.json `codebook`): each enumeration's handles in code order, a retired code none. */
-const nextCodes = (snapshot: unknown): Codes => {
-	const book = isRecord(snapshot) ? snapshot["codebook"] : undefined
-	const codes = new Map<string, ReadonlyArray<string>>()
-	for (const e of Arr.isArray(book) ? book : []) {
-		if (isRecord(e) && typeof e["name"] === "string" && Arr.isArray(e["codes"])) {
-			codes.set(
-				e["name"],
-				Arr.map(e["codes"], (s: unknown) =>
-					isRecord(s) && typeof s["handle"] === "string" ? s["handle"] : ""
-				)
-			)
+const nextCodes = (snapshot: Json): Codes => {
+	const codes = new Map<string, ReadonlyArray<Option.Option<string>>>()
+	for (const e of itemsAt(snapshot, "codebook")) {
+		for (const name of Option.toArray(member(e, "name"))) {
+			if (typeof name === "string") {
+				codes.set(name, Arr.map(itemsAt(e, "codes"), handleOf))
+			}
 		}
 	}
 	return codes
@@ -498,7 +494,10 @@ const managedProjectAt = (checkoutRoot: string, dir: string) =>
 		)
 	}).pipe(Effect.orDie)
 
-/** `installer` made able to install Next in `database`: LOGIN CREATEROLE, CREATE and CONNECT WITH GRANT OPTION. */
+/**
+ * `installer` made able to install Next in `database`: LOGIN CREATEROLE, CREATE and CONNECT WITH GRANT OPTION. Granted
+ * again on both sides after dropNext, whose DROP OWNED takes the installer's grants on every database with it.
+ */
 const installerIn = (member: PgMember, database: string, installer: string) =>
 	rows(
 		member,
@@ -558,7 +557,6 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 							}
 						})
 					)
-					// The crossed side: v1 at T1 holding the facts, Next beside it, the crossing applied.
 					const installed = yield* exec(
 						workspace,
 						process.execPath,
@@ -620,10 +618,8 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 					yield* run(crossedProject, a.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
 					const crossedImage = yield* imageOf(a.member, a.name)
 					yield* dropNext(a.member, a.name, installer)
-					// DROP OWNED took the installer's grants on every database with it: the fresh side grants its own.
 					yield* installerIn(a.member, a.name, installer)
 					yield* installerIn(b.member, b.name, installer)
-					// The fresh side: Next alone, the same facts inserted in its own form.
 					const freshProject = yield* Effect.orDie(
 						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-fresh-" })
 					)

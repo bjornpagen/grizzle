@@ -32,6 +32,7 @@ import {
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { regex } from "arkregex"
 import {
 	Array as Arr,
 	DateTime,
@@ -114,11 +115,18 @@ const printed: Effect.Effect<
 	})
 )
 
-// -- v1's identity image (packages/engine/src/scalar/variant-digest.ts at grizzle v1) -------------------------------
+/** A fraction's trailing zeros, which trim_scale drops. */
+const TRAILING_ZEROS = regex("0+$")
+
+/** An integer part's leading zeros. */
+const LEADING_ZEROS = regex("^0+")
 
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text)
 
-/** A text's image, and a handle's: the SHA-256 of its UTF-8. */
+/**
+ * A text's image, and a handle's: the SHA-256 of its UTF-8, as v1's identity image takes it
+ * (packages/engine/src/scalar/variant-digest.ts at grizzle v1).
+ */
 const textImage = (text: string): Uint8Array => sha256(utf8(text))
 
 /** `n` as `width` bytes, big-endian two's complement: intNsend's. */
@@ -145,9 +153,9 @@ const floatImage = (value: number): Uint8Array => {
 /** numeric_out of trim_scale(value): no trailing fraction zero, no leading integer zero, `0` for zero. */
 const numericText = (decimal: string): string => {
 	const negative = Str.startsWith("-")(decimal)
-	const [whole = "0", fraction = ""] = Str.split(".")(negative ? Str.slice(1)(decimal) : decimal)
-	const digits = Str.replace(/^0+/, "")(whole)
-	const trimmed = Str.replace(/0+$/, "")(fraction)
+	const [whole, fraction = ""] = Str.split(".")(negative ? Str.slice(1)(decimal) : decimal)
+	const digits = Str.replace(LEADING_ZEROS, "")(whole)
+	const trimmed = Str.replace(TRAILING_ZEROS, "")(fraction)
 	const body = `${digits === "" ? "0" : digits}${trimmed === "" ? "" : `.${trimmed}`}`
 	return negative && body !== "0" ? `-${body}` : body
 }
@@ -159,8 +167,6 @@ const concat = (parts: ReadonlyArray<Uint8Array>): Uint8Array =>
  * handles are ASCII, whose code point order is their order as strings). */
 const membersImage = (members: ReadonlyArray<string>): Uint8Array =>
 	sha256(concat(Arr.map(Arr.sort(members, Order.String), textImage)))
-
-// -- The values ------------------------------------------------------------------------------------------------------
 
 /** A generated value of one type: its SQL parameter text, under the printed codebook (a colour's is its code), and v1's
  * image of it. */

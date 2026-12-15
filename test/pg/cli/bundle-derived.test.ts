@@ -21,7 +21,8 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Predicate, String as Str } from "effect"
+import { regex } from "arkregex"
+import { Array as Arr, Effect, FileSystem, Option, Predicate, String as Str } from "effect"
 import * as Pg from "pg"
 import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
@@ -165,6 +166,15 @@ const stateAs = (client: Pg.Client, role: string, sql: string) =>
 		return state
 	})
 
+/** A JSON string literal at the start of a text, its escapes whole. */
+const JSON_STRING_LITERAL = regex('^"(?:[^"\\\\]|\\\\.)*"', "u")
+
+/**
+ * The relations of a plan's generated NO_GATHER, captured: every relation PostgreSQL planned is named there, each one
+ * the advice must state too.
+ */
+const NO_GATHER = regex("NO_GATHER\\(([^)]*)\\)", "u")
+
 /** One string member of a generated program's text, after `key: "` past `from`: the JSON string's value. */
 const stringAfter = (text: string, from: string, key: string): string => {
 	const at = Str.indexOf(from)(text)
@@ -172,7 +182,7 @@ const stringAfter = (text: string, from: string, key: string): string => {
 	const rest = Str.slice(at.value)(text)
 	const start = Str.indexOf(`${key}: "`)(rest)
 	assert.ok(start._tag === "Some", `${from} states ${key}`)
-	const literal = /^"(?:[^"\\]|\\.)*"/u.exec(Str.slice(start.value + key.length + 2)(rest))
+	const literal = JSON_STRING_LITERAL.exec(Str.slice(start.value + key.length + 2)(rest))
 	assert.ok(literal !== null, `${from}'s ${key} is a string`)
 	const value = readCanonical(literal[0])
 	return value.kind === "read" && Predicate.isString(value.value)
@@ -212,14 +222,13 @@ const advised = (client: Pg.Client, module: string, program: string) =>
 		)
 		const generatedAt = Arr.findFirstIndex(lines, Str.includes("Generated Plan Advice"))
 		assert.ok(generatedAt._tag === "Some", "PostgreSQL states the plan's advice")
-		// every relation PostgreSQL planned is named in its generated NO_GATHER, each one the advice must state too
 		const generatedText = Arr.join(Arr.map(Arr.drop(lines, generatedAt.value + 1), Str.trim), " ")
-		const planned = /NO_GATHER\(([^)]*)\)/u.exec(generatedText)
+		const planned = NO_GATHER.exec(generatedText)
 		assert.ok(planned !== null, `PostgreSQL names the relations it planned: ${generatedText}`)
 		const suppliedText = Arr.join(Arr.map(supplied, Str.trim), " ")
 		assert.ok(
 			Arr.every(
-				Arr.filter(Str.split(" ")(planned[1] ?? ""), (w) => w !== ""),
+				Arr.filter(Str.split(" ")(planned[1]), (w) => w !== ""),
 				(w) => Str.includes(`NO_GATHER(${w})`)(suppliedText)
 			),
 			`${program}: nothing PostgreSQL planned is unadvised: ${Arr.join(lines, "\n")}`
@@ -297,11 +306,22 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			const module = Arr.findFirst(texts, Str.includes('name: "shelves"'))
 			assert.ok(module._tag === "Some", "a generated module holds shelves")
+			/** The primary key index of `table`, as the installation named it and a plan prints it. */
+			const keyIndexOf = (table: string) =>
+				Effect.map(
+					q(
+						`SELECT pg_catalog.quote_ident(i.relname) FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid WHERE x.indrelid = '${table}'::regclass AND x.indisprimary`
+					),
+					(names) =>
+						Option.getOrElse(Arr.head(names), () => assert.fail(`${table} has a primary key`))
+				)
+			const bookKey = yield* keyIndexOf(`"Pdb"."Book"`)
+			const editionKey = yield* keyIndexOf(`"Pdb"."Edition"`)
 			yield* Effect.promise(() => client.query(`LOAD 'pg_plan_advice'`))
 			const shelves = yield* advised(client, module.value, "shelves")
 			const shelf = yield* advised(client, module.value, "shelf")
 			assert.ok(
-				Arr.some(shelf, (l) => Str.includes('Index Scan using "Book__pkey"')(l)) &&
+				Arr.some(shelf, (l) => Str.includes(`Index Scan using ${bookKey}`)(l)) &&
 					Arr.some(shelf, (l) => Str.includes("Index Cond")(l)),
 				`the keyed read seeks Book's key index: ${Arr.join(shelf, "\n")}`
 			)
@@ -311,7 +331,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			const printings = yield* advised(client, module.value, "printings")
 			assert.ok(
-				Arr.some(printings, (l) => Str.includes('Index Scan using "Edition__pkey"')(l)) &&
+				Arr.some(printings, (l) => Str.includes(`Index Scan using ${editionKey}`)(l)) &&
 					Arr.some(printings, (l) => Str.includes("Index Cond")(l)) &&
 					!Arr.some(printings, (l) => Str.includes("Seq Scan")(l)),
 				`a read binding a prefix of the key walks Edition's key index as a range: ${Arr.join(printings, "\n")}`

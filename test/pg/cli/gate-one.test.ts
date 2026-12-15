@@ -191,7 +191,7 @@ const managedDropped = (database: string): ReadonlyArray<string> => [
 ]
 
 /**
- * A managed installation's second folder, served through the state transition, then what `grizzle migrate` refuses
+ * A managed installation's second folder (the reader's deadline restamped), served through the state transition, then what `grizzle migrate` refuses
  * before any folder: a large object a login stored (one no grizzle program writes) is refused, named with its owner and
  * the statement that removes it, and stands after (GZ0928), and once the operator runs that statement the next run is clean; a role that holds no ADMIN OPTION on the installation's roles is refused,
  * naming each (GZ0927); and a configuration stating the bootstrap superuser, run by a role that is none, is refused
@@ -218,7 +218,6 @@ const refusals = (
 			)
 		const run = (argv: ReadonlyArray<string>) =>
 			grizzle(checkoutRoot, dir, argv, member, database, runner)
-		// a second folder (the reader's deadline restamped), served through the state transition the installer runs
 		const schema = `${dir}/qti/TimebackLists.schema.ts`
 		const schemaText = yield* fs.readFileString(schema)
 		yield* fs.writeFileString(schema, Str.replace("16_929", "16_931")(schemaText))

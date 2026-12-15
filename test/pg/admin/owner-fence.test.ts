@@ -143,7 +143,9 @@ export const theOwnerFenceNamesEverySchemaTheMigratingRoleBridgesTo = property.e
 						const a = quoted(`${clone.name}_a`)
 						const b = quoted(`${clone.name}_b`)
 						yield* Effect.acquireRelease(
-							Effect.promise(() => client.query(`CREATE ROLE ${a} NOLOGIN; CREATE ROLE ${b} NOLOGIN`)),
+							Effect.promise(() =>
+								client.query(`CREATE ROLE ${a} NOLOGIN; CREATE ROLE ${b} NOLOGIN`)
+							),
 							() =>
 								Effect.promise(() =>
 									client.query(
@@ -151,8 +153,12 @@ export const theOwnerFenceNamesEverySchemaTheMigratingRoleBridgesTo = property.e
 									)
 								)
 						)
-						for (const s of placing(reach, a, b)) yield* Effect.promise(() => client.query(s))
-						if (reach !== "Superuser") yield* Effect.promise(() => client.query(`SET ROLE ${a}`))
+						for (const s of placing(reach, a, b)) {
+							yield* Effect.promise(() => client.query(s))
+						}
+						if (reach !== "Superuser") {
+							yield* Effect.promise(() => client.query(`SET ROLE ${a}`))
+						}
 						const s = admin.history.ownerForeign
 						const fenced = yield* Effect.promise(() =>
 							client.query<Array<string>>({
@@ -184,9 +190,11 @@ export const theOwnerFenceNamesEverySchemaTheMigratingRoleBridgesTo = property.e
 		kills: [
 			{
 				file: "compiler/lower/test/golden/boundary/admin.Shop.g.ts",
-				original: "'MEMBER'",
-				replacement: "'USAGE'",
-				why: "A fence asking privilege, not membership, admits a role that is a NOINHERIT member of the other installation's owner."
+				original:
+					"__ns.nspowner, 'MEMBER') AND __ns.nspname NOT IN (E'__grizzle__Shop', E'Shop') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND __ns.nspname <> 'public' AND NOT EXISTS (SELECT FROM pg_catalog.pg_extension AS __e WHERE __e.extnamespace = __ns.oid) AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 2615 AND __d.objid = __ns.oid AND __d.deptype IN ('e')) UNION SELECT __ns.nspname FROM pg_catalog.pg_class AS __c JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __c.relnamespace WHERE pg_catalog.pg_has_role(CURRENT_USER, __c.relowner, 'MEMBER')",
+				replacement:
+					"__ns.nspowner, 'USAGE') AND __ns.nspname NOT IN (E'__grizzle__Shop', E'Shop') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND __ns.nspname <> 'public' AND NOT EXISTS (SELECT FROM pg_catalog.pg_extension AS __e WHERE __e.extnamespace = __ns.oid) AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 2615 AND __d.objid = __ns.oid AND __d.deptype IN ('e')) UNION SELECT __ns.nspname FROM pg_catalog.pg_class AS __c JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __c.relnamespace WHERE pg_catalog.pg_has_role(CURRENT_USER, __c.relowner, 'USAGE')",
+				why: "A fence asking privilege, not membership, of a schema's owner and of its tables' owners admits a role that is a NOINHERIT member of the other installation's owner."
 			}
 		]
 	}
