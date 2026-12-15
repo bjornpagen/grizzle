@@ -371,12 +371,22 @@ export const integral: Typed<Numeric, bigint> = numericType({ kind: "integral" }
 export const numericOf = (precision: number, scale: number): Typed<Numeric, Decimal> =>
 	numericType({ kind: "fixed", precision, scale })
 
+/** Each line terminator and the escape a pattern source writes for it. */
+const lineTerminatorEscapes: ReadonlyMap<string, string> = new Map([
+	["\n", "\\n"],
+	["\r", "\\r"],
+	["\u2028", "\\u2028"],
+	["\u2029", "\\u2029"]
+])
+
 /**
- * A pattern's source as its author wrote it: RegExp's `source` writes each `/` as `\/` (a regular expression literal's
- * delimiter), which PostgreSQL's ARE reads as the same `/`; the description holds the `/` itself, so a pattern written
- * with a `/` is one description however its RegExp spells it.
+ * A pattern's source as the description holds it, one text however its author spelled it: an escaped `/` (a regular
+ * expression literal's delimiter, `\/`) is the `/` itself, which PostgreSQL's ARE reads alike; a line terminator is its
+ * escape (`\n`, `\r`, `\u2028`, `\u2029`), never the character; and the empty source is `(?:)`. Never parsed here:
+ * the engine's ARE checker parses every pattern once, at its node, and refuses one it cannot read there.
  */
-const writtenSource = (source: string): string => {
+const writtenSource = (written: string): string => {
+	const source = written === "" ? "(?:)" : written
 	let out = ""
 	for (let i = 0; i < source.length; i += 1) {
 		const c = source[i] ?? ""
@@ -388,7 +398,7 @@ const writtenSource = (source: string): string => {
 			out += c + next
 			i += 1
 		} else {
-			out += c
+			out += lineTerminatorEscapes.get(c) ?? c
 		}
 	}
 	return out
@@ -419,7 +429,7 @@ const patternOf = <P extends string>(
 	src: string,
 	flags: D.NonEmpty<D.PatternFlag>
 ): Pattern<P> => ({
-	pattern: { source: writtenSource(new RegExp(src, flags.join("")).source), flags },
+	pattern: { source: writtenSource(src), flags },
 	of: (value) => textLiteral(value)
 })
 
@@ -432,6 +442,16 @@ export const regex = <const S extends string>(
 export const regexDotAll = <const S extends string>(
 	src: arkRegex.validate<S, "su">
 ): Pattern<arkRegex.infer<S, "su">> => patternOf(src, ["s", "u"])
+
+/**
+ * `g.regexOf(source)`: a pattern in Unicode mode from a source a program computes (a class over Unicode data, too long
+ * for tsc to read as a literal), the same pattern `g.regex` makes of that text: tsc checks nothing of it, and the
+ * engine's ARE checker parses it at describe, refusing one it cannot read at its node, never PostgreSQL.
+ */
+export const regexOf = (source: string): Pattern<string> => patternOf(source, ["u"])
+
+/** `g.regexDotAllOf(source)`: `g.regexOf` whose `.` also matches a line break, the same pattern `g.regexDotAll` makes. */
+export const regexDotAllOf = (source: string): Pattern<string> => patternOf(source, ["s", "u"])
 
 /**
  * `g.base64`: RFC 4648's canonical base64 (sections 4 and 3.5), the standard alphabet, padded: whole quanta of four
