@@ -126,27 +126,15 @@ readsColumns s v rel = case readGrant v rel of
   -- a write runs as its writer role, which reads no barrier view: an import is read by programs alone
   ReadThroughImport => refuse s (NoReadPolicy rel)
 
-||| The touch a set-wise check's locking probe makes of its parent (Plan.Catalogue's locking probe, where the parent may
-||| lose rows or an append moves its paired accumulator): PostgreSQL locks a row FOR KEY SHARE or FOR SHARE only for a
-||| role holding UPDATE on a column of its table, under the table's UPDATE policy's USING (the view's rows, which the
-||| probe's reads already hold), so the writer role takes UPDATE on the parent's paired columns. A check whose parent
-||| only gains rows, or is derived, locks nothing.
-lockTouches : CheckedInclusion cs -> List Touch
-lockTouches (NativeInclusion _) = []
-lockTouches (SetWise sw) = case sw.probes of
-  ProbeBothWays _ _ _ => [TouchUpdate sw.parent (nub (map (.parentAttribute) (neToList sw.columns)))]
-  ProbeAdvances _ _ => [TouchUpdate sw.parent (nub (map (.parentAttribute) (neToList sw.columns)))]
-  ProbeArrivals _ => []
-  ProbeDefinitions => []
-
 ||| What an insert's statements read beside the rows it writes (Plan.Catalogue): its relation whole (ON CONFLICT on its
 ||| key, and the replay probe comparing the stored row of a submitted key), and each parent's columns a probe of an
 ||| inclusion out of it reads (a native foreign key's paired columns; a set-wise check's, with the parent's
-||| selection), each a read touch; and each parent a set-wise check's probe locks (lockTouches).
+||| selection), each a read touch. A set-wise check's probe locks its parent in the law's judge, the internals role's
+||| (Lower.Program's maintenanceObjects grants it the row mark's UPDATE), so the writer touches no lock.
 insertReads : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> List String -> Outcome (List Touch)
 insertReads s cs v r heading =
   let reads = (declName (envOf cs) r, heading) :: concatMap parentReads (inclusionsOut cs r) in
-  mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads ++ concatMap lockTouches (inclusionsOut cs r)))
+  mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads))
     (allOf (map (\(q, _) => readsColumns s v q) reads))
   where
     selectionReads : SideFilter -> List String
@@ -158,18 +146,19 @@ insertReads s cs v r heading =
 
 ||| What a delete's commit-time probes read and lock beside its own relation, for each set-wise check into it whose probes
 ||| lock it (Plan.Catalogue's leavers' probe): the child's paired and key columns, its rows at the values the delete
-||| removes, and the parent's rows still at them, locked (lockTouches); the child a relation the principal reads.
+||| removes; the child a relation the principal reads. The parent rows the probe locks it locks in the law's judge,
+||| never as the writer.
 leaverTouches : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> Outcome (List Touch)
 leaverTouches s cs v r = mapOutcome concat (gatherAll one (inclusionsIn cs r))
   where
     one : CheckedInclusion cs -> Outcome (List Touch)
     one (NativeInclusion _) = Done []
-    one i@(SetWise sw) = case sw.probes of
+    one (SetWise sw) = case sw.probes of
       ProbeBothWays _ _ _ => case relationNamed cs sw.child of
         Found c =>
           let keyCols = map (\col => userNameText (columnName cs col)) (neToList (primaryKey cs c))
               cols = nub (map (.childAttribute) (neToList sw.columns) ++ keyCols) in
-          mapOutcome (const (TouchRead sw.child cols :: lockTouches i)) (readsColumns s v sw.child)
+          mapOutcome (const [TouchRead sw.child cols]) (readsColumns s v sw.child)
         Missing => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation sw.child))))
       _ => Done []
 
