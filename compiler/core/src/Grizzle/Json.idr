@@ -148,10 +148,31 @@ export
 printJson : Json -> String
 printJson v = fastConcat (reverse (printOnto (canonicalOrder v) []))
 
-||| Two JSON values are one exactly when they print alike: members in any order (printJson writes them sorted).
+mutual
+  -- two values in canonical order compared constructor by constructor, an object's members pairwise in their order
+  alike : Json -> Json -> Bool
+  alike (JObject xs) (JObject ys) = membersAlike xs ys
+  alike (JArray xs) (JArray ys) = elementsAlike xs ys
+  alike (JString a) (JString b) = a == b
+  alike (JInt a) (JInt b) = a == b
+  alike (JBool a) (JBool b) = a == b
+  alike _ _ = False
+
+  membersAlike : Eq k => List (k, Json) -> List (k, Json) -> Bool
+  membersAlike [] [] = True
+  membersAlike ((k, x) :: xs) ((l, y) :: ys) = k == l && alike x y && membersAlike xs ys
+  membersAlike _ _ = False
+
+  elementsAlike : List Json -> List Json -> Bool
+  elementsAlike [] [] = True
+  elementsAlike (x :: xs) (y :: ys) = alike x y && elementsAlike xs ys
+  elementsAlike _ _ = False
+
+||| Two JSON values are one exactly when they are alike in canonical order (canonicalOrder: every object's members
+||| sorted by name), so members built in any order compare equal, constructor by constructor, with nothing printed.
 export
 Eq Json where
-  a == b = printJson a == printJson b
+  a == b = alike (canonicalOrder a) (canonicalOrder b)
 
 ||| The canonical text's UTF-8 bytes.
 export
