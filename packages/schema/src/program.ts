@@ -32,6 +32,7 @@ import {
 import {
 	type Joins,
 	joinsOf,
+	type Rule,
 	type Projected,
 	type ProjectedHeading,
 	projectionHeading,
@@ -217,9 +218,59 @@ export interface QueryBody<N extends string, P extends ParamSpecs> {
 	) => Nested<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>>
 }
 
+/** A query another reads the rows of at its own parameters (`.over`): its parameters, and its head's tags. */
+export type Served<P extends ParamSpecs, Tags extends object> = QueryProgram<P> & RelExpr<Tags>
+
+/** Any served query, whatever its parameters and head. */
+export type AnyServed = Served<ParamSpecs, object>
+
+/** Each of a union's members, intersected: the parameters of every served query a reader declares as its own. */
+type Intersected<U> = (U extends unknown ? (u: U) => void : never) extends (i: infer I) => void
+	? I
+	: never
+
+/** The parameters of a reader over served queries: each served query's, and its own. */
+export type OverParams<Ss extends ReadonlyArray<AnyServed>, Own extends ParamSpecs> = Intersected<
+	Ss[number]["params"]
+> &
+	Own
+
+/**
+ * Each served query's rows at the reader's parameters, as its rule's atoms read them: a source of its head, at the
+ * head its reader states of it (a factory's bound, `S extends g.Served<g.ParamSpecs, SittingTags>`), never a head
+ * a type parameter defers.
+ */
+export type ServedRows<Ts extends ReadonlyArray<object>> = {
+	readonly [I in keyof Ts]: Source<never, ProjectedHeading<Ts[I]>, never>
+}
+
+/**
+ * A reader's first rule over served queries: given the rule with its joins, its own parameters and each served query's
+ * rows (bound at the reader's parameters of the same names), its projection.
+ */
+export interface QueryOver<N extends string, P extends ParamSpecs, Own extends ParamSpecs, Rows> {
+	readonly rule: <Tags extends object>(
+		body: (r: Rule<N, never, never> & Joins<N>, p: ParamsOf<Own>, rows: Rows) => Projected<Tags>
+	) => Rules<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>>
+}
+
 /** A query's start past its gates: its parameters, then its rules; or its rules, with no parameters. */
 export interface QueryGated<N extends string> extends QueryBody<N, NoParams> {
 	readonly params: <const P extends ParamSpecs>(params: P) => QueryBody<N, P>
+	/**
+	 * `g.query("catInputs", Delivery).over([source.sittings], { extra: g.int8 }).rule((r, p, [sittings]) => ...)`: a
+	 * read over served queries, generic over them as a factory is: its parameters are each served query's and its own
+	 * (a name two declare is refused GZ0103), its rule reads its own parameters and each served query's rows bound at
+	 * the reader's parameters of the same names, so no caller spreads, binds or names a served query's parameters.
+	 */
+	readonly over: <
+		const Ss extends readonly [AnyServed, ...Array<AnyServed>],
+		const Ts extends readonly [object, ...Array<object>],
+		const Own extends ParamSpecs
+	>(
+		served: Ss & { readonly [I in keyof Ts]: Served<ParamSpecs, Ts[I]> },
+		own: Own
+	) => QueryOver<N, OverParams<Ss, Own>, Own, ServedRows<Ts>>
 }
 
 /**
@@ -366,8 +417,56 @@ const queryScanned = <N extends string>(
 			recursiveOf(params.scope, arms, (first) => finishing(specs, params, first))
 	})
 	const none: NoParams = {}
+	const over: QueryGated<N>["over"] = <
+		const Ss extends readonly [AnyServed, ...Array<AnyServed>],
+		const Ts extends readonly [object, ...Array<object>],
+		const Own extends ParamSpecs
+	>(
+		served: Ss,
+		own: Own
+	): QueryOver<N, OverParams<Ss, Own>, Own, ServedRows<Ts>> => {
+		const at = here()
+		const declared = [
+			...served.map((q): readonly [string, ParamSpecs] => [`query ${q.name}`, q.params]),
+			["the reader", own] as const
+		]
+		const names = declared.flatMap(([who, ps]) => Object.keys(ps).map((n) => [n, who] as const))
+		const twice = names.flatMap(([n, who], i) => {
+			const first = names.findIndex(([m]) => m === n)
+			const [, before] = names[first] ?? [n, who]
+			return first < i
+				? [
+						{
+							code: "GZ0103",
+							span: at,
+							message: `query ${name}'s parameter ${n} is ${before}'s and ${who}'s: name each once`
+						}
+					]
+				: []
+		})
+		const specs = recordAs<OverParams<Ss, Own>>(
+			Object.assign({}, ...served.map((q) => q.params), own)
+		)
+		const made = paramsOf(specs, span)
+		const params: Params<OverParams<Ss, Own>> = { ...made, refusals: [...made.refusals, ...twice] }
+		const terms: Readonly<Record<string, unknown>> = params.scope.terms
+		const rows = recordAs<ServedRows<Ts>>(
+			served.map((q) =>
+				Reflect.apply(Reflect.get(q, "bind"), q, [
+					Object.fromEntries(Object.keys(q.params).map((n) => [n, terms[n]]))
+				])
+			)
+		)
+		return {
+			rule: (body) => {
+				const first = runRule(params.scope, (r, p) => body(r, recordAs<ParamsOf<Own>>(p), rows))
+				return rulesOf(params.scope, `query ${name}`, first, finishing(specs, params, first))
+			}
+		}
+	}
 	return {
 		params: (p) => start(p, paramsOf(p, span)),
+		over,
 		...start(none, noParams)
 	}
 }
