@@ -74,15 +74,20 @@ rankDemandOf at rg = andThen (decompose rg) (\rs => case rs.regions of
   _ => refuse at PositionedResidual)
 
 -- A column's widest datum and alignment, by the one sizing a key's is (Check.Schema.KeySize.scalarTyDatum), a
--- refinement at its base: a column no key could hold is the planner's error, the order's index holding it already.
+-- refinement at its base, a sum as its cell: a column no key could hold is the planner's error, the order's index holding it already.
 datumOf : (cs : CheckedSchema) -> ScalarTy (rosterOf (envOf cs)) -> ByteBound -> Outcome (Nat, Align)
-datumOf cs ty bytes = case scalarTyDatum (based ty) bytes of
+datumOf cs ty bytes = case sized (S (sumCount cs)) ty bytes of
   Datum b al => Done (b, al)
   _ => Internal (MkIce InPlanCatalogue (Unadmitted (AdmittedWidth MColumn WholeInstallation)))
   where
     based : ScalarTy (rosterOf (envOf cs)) -> ScalarTy (rosterOf (envOf cs))
     based (TyRefinement sl) = refinementBaseTy cs (MkDecl sl)
     based t = t
+    -- a sum's cell by its arms' fields, each sized the same way; `fuel` bounds the sums nested in its arms (the
+    -- checker refuses a sum holding itself)
+    sized : Nat -> ScalarTy (rosterOf (envOf cs)) -> ByteBound -> KeyDatum
+    sized Z _ _ = Unresolved
+    sized (S k) t b = scalarTyDatum (\sl => cellOf (map (map (\f => sized k f.ty f.bytes)) (sumArmTypes cs (MkDecl sl)))) (based t) b
 
 -- One column of a relation as a rank index holds it.
 rankColumn : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> {0 rel : Decl (envOf cs) KRelation} -> Column cs rel -> Outcome RankColumn

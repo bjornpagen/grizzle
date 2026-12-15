@@ -234,7 +234,7 @@ indexDemandOf : QualName -> NonEmpty Bits32 -> IndexDemand
 indexDemandOf rel ps = MkIndexDemand rel (positionSet ps)
 
 -- A side's demand: its columns lead an index, refused at the side where their btree entry cannot fit.
-demandOf : (0 kl : KeyLimits) -> List RefinementDesc -> JsonPath -> (child : QualName) -> (parent : QualName) -> ResolvedSide
+demandOf : (0 kl : KeyLimits) -> KeyTypes -> JsonPath -> (child : QualName) -> (parent : QualName) -> ResolvedSide
         -> Verdict IndexDemand
 demandOf kl refs at c p s =
   if probeIndexFits kl refs (map (.type) (neToList s.columns))
@@ -323,7 +323,7 @@ readsAPredecessor rs = any (\r => case r of { AsPredecessor => True; AsValue => 
 ||| A parent side holding an accumulator its family's appends move (AccumulatorMoves) is probed both ways (ProbeAdvances);
 ||| a child side holding one is refused (AccumulatorOnChildSide).
 export
-checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (from : ResolvedSide)
+checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> (keyTypes : KeyTypes) -> (rule : JsonPath) -> (from : ResolvedSide)
             -> (to : ResolvedSide) -> Verdict SetWiseInclusion
 checkSetWise kl k refs rule c p =
   case both (rowChange rule c) (rowChange rule p) of

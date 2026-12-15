@@ -627,22 +627,29 @@ compareAt : (TypeResolver r) -> CmpOp -> Term {r} ctx -> Term ctx -> Outcome (Ex
 compareAt cat op l rt = compareAtTy op (unifyTy cat [l, rt]) l rt
 
 ||| Whether PostgreSQL's `=` at a type is value identity (what an equality fact needs): never a float's (-0 = 0), a
-||| refinement type's by its base (Check.Schema's `baseIdentity`, recorded in the catalogue), and not decided for a
-||| range, a vector, a search document, a sum or a set.
+||| refinement type's by its base (Check.Schema's `baseIdentity`, recorded in the catalogue), a sum's where every field
+||| of every arm has it (its cell's `=` is its tag's and its fields', record by record), and not decided for a range, a
+||| vector, a search document or a set.
 export
 eqIdentity : (TypeResolver r) -> (ScalarTy r) -> Bool
-eqIdentity _ TyFloat4 = False
-eqIdentity _ TyFloat8 = False
-eqIdentity _ (TyRange _) = False
-eqIdentity _ (TyVector _ _) = False
-eqIdentity _ (TySearch _) = False
-eqIdentity _ (TySum _) = False
-eqIdentity _ (TySet _) = False
-eqIdentity _ (TyPattern _) = False
-eqIdentity res (TyRefinement q) = case res.typeEntry (res.spell.slotName q).name of
-  Found (RefinementType _ identity _ _ _) => identity
-  _ => False
-eqIdentity _ _ = True
+eqIdentity res = go (S res.sumLayout.sums)
+  where
+    go : Nat -> ScalarTy r -> Bool
+    go _ TyFloat4 = False
+    go _ TyFloat8 = False
+    go _ (TyRange _) = False
+    go _ (TyVector _ _) = False
+    go _ (TySearch _) = False
+    go _ (TySet _) = False
+    go _ (TyPattern _) = False
+    go _ (TyRefinement q) = case res.typeEntry (res.spell.slotName q).name of
+      Found (RefinementType _ identity _ _ _) => identity
+      _ => False
+    go Z (TySum _) = False
+    go (S k) (TySum q) = case res.typeEntry (res.spell.slotName q).name of
+      Found (SumType _ _ arms) => all (\(_, fs) => all (\(_, t) => go k t) fs) arms
+      _ => False
+    go _ _ = True
 
 isEquality : CmpOp -> Bool
 isEquality CmpEq = True

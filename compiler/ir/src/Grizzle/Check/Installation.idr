@@ -59,7 +59,7 @@ rowFitOf pg d q =
       refs = concatMap (.refinements) layers in
   case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\r => r.name.text == q.name) l.relations else []) layers of
     (MkRelation _ (DefinitionDerived _ hd _ _) :: _) =>
-      if probeIndexFits (keyLimits pg) refs (map (.type) (neToList hd)) then RowFits else RowTooWide
+      if probeIndexFits (keyLimits pg) (MkKeyTypes refs (concatMap (.sums) layers)) (map (.type) (neToList hd)) then RowFits else RowTooWide
     _ => RowTooWide
 
 ||| A checked schema's relations in logical IR and its one storage plan (Analysis.Storage), decided before any program is
@@ -110,8 +110,8 @@ changeKeysFit pg d s ws =
     [] => Done ()
     (r :: rs) => Refused (MkNonEmpty r rs)
   where
-    refinements : List RefinementDesc
-    refinements = concatMap (.refinements) (neToList (layerList d))
+    keyTypes : KeyTypes
+    keyTypes = MkKeyTypes (concatMap (.refinements) (neToList (layerList d))) (concatMap (.sums) (neToList (layerList d)))
 
     -- a watched column's type as the description states it, read by the column's own checked name
     attributeType : (r : Decl (envOf s) KRelation) -> Column s r -> Lookup TypeDesc
@@ -133,7 +133,7 @@ changeKeysFit pg d s ws =
       let q = declName (envOf s) r
           key = MkNonEmpty (fixedText XactColumn, Found (TypeScalar ScalarInt8))
                   (map (\c => (userNameText (columnName s c), attributeType r c)) cols) in
-      concatMap (\w => if binds r w then keyRefusals (keyLimits pg) refinements q (declAt (envOf s) (watchDecl w)) key else []) ws
+      concatMap (\w => if binds r w then keyRefusals (keyLimits pg) keyTypes q (declAt (envOf s) (watchDecl w)) key else []) ws
 
 ||| Every refusal of the installation, or the installation checked, given its history. Policies, programs and the
 ||| codebook carried from the history are decided side by side, so no refusal of one hides another's; bindings and

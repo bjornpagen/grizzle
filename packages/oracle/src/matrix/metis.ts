@@ -446,10 +446,14 @@ export const metisRequirements: ReadonlyArray<Requirement> = [
 	{
 		id: "METIS-043",
 		consumer: "metis",
-		need: "key over a sum-typed attribute (an index over its canonical bytes)",
+		need: "key over a sum-typed attribute (keyed as its cell, its tag and its arm's fields, within the B-tree bound)",
 		caller: "metis@2d2ed40e:Analytics: 24 keys over sums",
 		owner: "C-CHECK + C-DDL",
-		coverage: { kind: "open", status: "open: GZ0090 a key over a sum type" }
+		coverage: {
+			kind: "tested",
+			proof: "pg19",
+			tests: ["test/pg/cli/sum-key.test.ts#aKeyOverASumColumnIsItsCell"]
+		}
 	},
 	{
 		id: "METIS-044",
