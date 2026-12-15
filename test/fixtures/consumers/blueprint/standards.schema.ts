@@ -9,7 +9,7 @@
  *   start/end/parent/at/children) are naturals the load computes (its normalize.ts already does), held by the
  *   integrity constraints below (BLUEPRINT-012);
  * - v1's hierarchy statement over Outline (BLUEPRINT-013) is left to its integrity constraints: OutlineArity,
- *   OutlineSlot and the dense sequences.
+ *   OutlineSlot and each parent's gapless children (childrenDense, outlineChildrenDense).
  * The person's claims are two declarations, the grant's subject and the staff role the server attests. The first
  * end-to-end program, currentRelease, is the slice `currentReleaseExports` names in the schema tests.
  */
@@ -271,12 +271,13 @@ const itemStandardsAreItems = g.inclusion(
 	g.on(Items, (i) => [i.release, i.id]),
 	g.on(StandardItem, (i) => [i.release, i.id])
 )
-const childrenDense = g.denseSequence(
+/** Each parent's children at 0, 1, 2, ... with no gap: every position above 0 holds its predecessor sibling, the key
+ * (release, parent, at) holding no position twice. */
+const childrenDense = g.inclusion(
 	"childrenDense",
 	g.hidden,
-	StandardChild,
-	(c) => c.at,
-	() => g.callerWritten
+	g.on(StandardChild, (c) => [c.release, c.parent, g.pred(c.at)]),
+	g.on(StandardChild, (c) => [c.release, c.parent, c.at])
 )
 const edgeOnce = g.key(
 	"edgeOnce",
@@ -316,12 +317,18 @@ const codeOfItem = g.inclusion(
 	g.on(StandardItemCode, (c) => [c.release, c.item]),
 	g.on(StandardItem, (i) => [i.release, i.id])
 )
-const outlineChildrenDense = g.denseSequence(
+/** No outline row's two children at one position. */
+const outlineSiblings = g.key(
+	"outlineSiblings",
+	g.hidden,
+	g.on(OutlineMember, (m) => [m.release, m.framework, m.parent, m.at])
+)
+/** Each outline row's children at 0, 1, 2, ... with no gap: every position above 0 holds its predecessor sibling. */
+const outlineChildrenDense = g.inclusion(
 	"outlineChildrenDense",
 	g.hidden,
-	OutlineMember,
-	(m) => m.at,
-	() => g.callerWritten
+	g.on(OutlineMember, (m) => [m.release, m.framework, m.parent, g.pred(m.at)]),
+	g.on(OutlineMember, (m) => [m.release, m.framework, m.parent, m.at])
 )
 const outlineOfFramework = g.inclusion(
 	"outlineOfFramework",
@@ -489,6 +496,7 @@ export const LearningCommons = g.schema(
 		EdgesDescend,
 		descriptionOfItem,
 		codeOfItem,
+		outlineSiblings,
 		outlineChildrenDense,
 		outlineOfFramework,
 		frameworkHasRoot,
