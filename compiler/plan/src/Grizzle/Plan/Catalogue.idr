@@ -3072,15 +3072,15 @@ callDemands [] ws = ws
 callDemands (c :: cs') ws = c.reached.demands ++ callDemands cs' ws
 
 ||| The rows a stored relation's maintenance captured, as a dependent's maintenance reads them: the rows its kernels
-||| removed (an update's rows before it) under `removedParam`, those they added (after it) under `addedParam`, each one
-||| array a captured column, named by rows names no author's parameter can spell (`#` is no name character).
-export
-removedParam : String
-removedParam = "#removed"
+||| removed (an update's rows before it), and those they added (after it), each one array a captured column, each a rows
+||| parameter of a name no author's parameter can spell (`#` is no name character).
+public export
+data CapturedRows = RemovedRows | AddedRows
 
 export
-addedParam : String
-addedParam = "#added"
+Show CapturedRows where
+  show RemovedRows = "#removed"
+  show AddedRows = "#added"
 
 ||| A maintenance function's statement parameters: the reached keys' arrays, then the captured rows' (each captured
 ||| column's removed array, then its added one, in `hooked`'s order: the function's locals).
@@ -3088,7 +3088,7 @@ maintenanceParams : (kh : Heading r) -> (hd : Heading r) -> (hooked : List Nat) 
 maintenanceParams kh hd hooked =
   map (RowsField reachedParam) (attributes kh)
     ++ concatMap (\pos => case indexList pos (attributes hd) of
-                            Found a => [RowsField removedParam a, RowsField addedParam a]
+                            Found a => [RowsField (show RemovedRows) a, RowsField (show AddedRows) a]
                             Missing => []) hooked
 
 -- The reached keys of one relation, each once: none, one term, or the union of several read once.
@@ -3189,10 +3189,10 @@ cascadesOf deps ls facts sts st = mapOutcome flatten (gatherAll cascade (filter 
   where
     readsIt : StoredRel ls -> Bool
     readsIt d = any (\(q, _) => q == st.rel) (sideReadsOf (definitionsOf ls) d.rel)
-    captured : String -> Rel {r = SetRoster ls} [] [] st.hd
-    captured p = mkJoin st.hd (AtomsSnoc AtomsNil (AtomRows (RowsOfParam p) st.hd)) [] (identityProj {ctx = []} st.hd) BagHead
+    captured : CapturedRows -> Rel {r = SetRoster ls} [] [] st.hd
+    captured c = mkJoin st.hd (AtomsSnoc AtomsNil (AtomRows (RowsOfParam (show c)) st.hd)) [] (identityProj {ctx = []} st.hd) BagHead
     changes : List (ChangedRows (SetRoster ls))
-    changes = [MkChangedRows st.rel st.hd (captured removedParam) Leave, MkChangedRows st.rel st.hd (captured addedParam) Arrive]
+    changes = [MkChangedRows st.rel st.hd (captured RemovedRows) Leave, MkChangedRows st.rel st.hd (captured AddedRows) Arrive]
     cascade : StoredRel ls -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
     cascade d =
       andThen (mapOutcome flatten (gatherAll (reachedKeys ls d) changes)) $ \reached =>
