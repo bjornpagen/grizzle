@@ -3,5 +3,6 @@
  * round trip against PostgreSQL's own reading of the same array.
  */
 import { kit } from "@bjornpagen/grizzle-run"
+import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 
-console.log(JSON.stringify(kit.detailKeys(process.argv[2] ?? "")))
+console.log(jsonText(kit.detailKeys(process.argv[2] ?? "")))
