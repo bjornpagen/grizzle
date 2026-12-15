@@ -259,16 +259,13 @@ programValue p logins = valueOf (shape p) (roles p)
           [ ("calls", byRole calls), ("outcome", writeOutcome arms backs)
           , ("expected", EArray (map expectedArm arms))
           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
-    valueOf (LoadCase copies refusals fp) calls =
+    valueOf (LoadCase copies refusals fp arms) calls =
       mapOutcome
         (\tables => EObject (common "Load" ++
-           [ ("stagingTables", EArray tables), ("calls", EObject (map applyCall (mapToList calls)))
+           [ ("stagingTables", EArray tables), ("calls", byRole calls)
+           , ("expected", EArray (map expectedArm arms))
            , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
         (gatherAll copyTable (forget copies))
-      where
-        -- a role's apply call `{ statement }`, which binds nothing (ApplyCall)
-        applyCall : (String, ApplyCall ev) -> (PropKey, TsExpr)
-        applyCall (r, a) = (propKey r, EObject [("statement", jsonExpr (statementJson a.statement))])
     valueOf (SnapshotCase bodies) _ =
       Done (EObject (common "Snapshot" ++
         [ ("bodies", EArray (map body (forget bodies)))
