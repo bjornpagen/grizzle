@@ -36,6 +36,11 @@ export interface Project {
 	readonly closedKeysOf: (file: string, local: string) => ReadonlyArray<string> | undefined
 	/** Whether a name a module reads is a named type (an enumeration, a domain, a sum): one no Next layer lists. */
 	readonly isNamedType: (file: string, local: string) => boolean
+	/**
+	 * Whether a v1 sum (`g.variant(n, E, arms)`) holds a range in an arm: Next's sumDigest digests no range, so its
+	 * digest stays a gap. A range is an arm attribute written as a range type (`g.tstzrange`, `g.range(...)`).
+	 */
+	readonly sumHoldsRange: (file: string, local: string) => boolean
 	/** A v1 role a module reads (`g.role(L, "name", reads, options)`): its name and its declaration's place. */
 	readonly roleOf: (
 		file: string,
@@ -226,6 +231,7 @@ export const noProject: Project = {
 	kindOf: () => undefined,
 	closedKeysOf: () => undefined,
 	isNamedType: () => false,
+	sumHoldsRange: () => false,
 	roleOf: () => undefined,
 	workloadOf: () => undefined,
 	isWorkload: () => false,
@@ -482,6 +488,8 @@ const chainHead = (n: AstNode): AstNode => {
 
 const NON_WORD = regex("[^\\w$]", "gu")
 const WHITESPACE_RUN = regex("\\s+", "gu")
+/** A range type as a v1 sum arm writes it (`g.tstzrange`, `g.range(...)`, `g.int8range`): Next digests no range. */
+const RANGE_TYPE = regex("\\bg\\.[a-z0-9]*range\\b", "u")
 
 /** The v1 declarations a program names without reading what they hold: its role (every relation it grants), a layer, a workload, a login. */
 const OPAQUE: ReadonlySet<string> = new Set([
@@ -1432,6 +1440,13 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 					? undefined
 					: gPathOf(m.ns, child(init, "callee"))
 			return path !== undefined && NAMED_TYPES.has(path)
+		},
+		sumHoldsRange: (file, local) => {
+			const at = modules.has(file) ? declared(file, local, 0) : undefined
+			const m = at === undefined ? undefined : modules.get(at[0])
+			const init = at === undefined ? undefined : m?.bindings.get(at[1])
+			const arms = init?.type === "CallExpression" ? childList(init, "arguments")[2] : undefined
+			return arms !== undefined && m !== undefined && RANGE_TYPE.test(m.text.slice(arms.start, arms.end))
 		},
 		roleOf: (file, local) => {
 			const at = modules.has(file) ? declared(file, local, 0) : undefined

@@ -195,3 +195,6 @@ export const Placements = g.schema(
 	[AdaptivePoolItemPlacementHistory, AdaptiveSectionPlacementRowHistory],
 	[g.contained(g.on(AdaptivePoolItemPlacementHistory, "pkg", "section"), g.on(AdaptiveSectionPlacementRowHistory, "pkg", "section"))]
 )
+
+/** A source's digest, by the sum's own SHA-256 image. */
+export const sourceDigest = OrderSource.digest(resold)
