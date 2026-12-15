@@ -1641,17 +1641,30 @@ maintenanceObjects : (cs : CheckedSchema) -> RootName -> CatalogRender (rosterOf
                   -> (prior : List (DbObject ev)) -> List MaintainedFn -> List JudgedFn -> Outcome (List (DbObject ev))
 maintenanceObjects cs root cr authority prior fns judges =
   andThen (traverseO objectsOf fns) $ \per =>
-  andThen (traverseO reading (nub (concatMap (.reads) judges))) $ \judging =>
-  andThen (traverseO locking (nub (concatMap (.locks) judges))) $ \locked =>
-  Done (map (DbFunction . (.function)) fns ++ map (DbFunction . (.function)) judges
+  andThen (traverseO reading (nub (concatMap (.reads) merged))) $ \judging =>
+  andThen (traverseO locking (nub (concatMap (.locks) merged))) $ \locked =>
+  Done (map (DbFunction . (.function)) fns ++ map (DbFunction . (.function)) merged
           ++ once (map keyOf prior) (concat per ++ concat judging ++ concat locked ++ judgeCallers))
   where
+    -- A judge is named by its content (its query, advice and parameter types), so two writes checking one law over
+    -- the same probe mint one function: created once, EXECUTE to every write's writer role, reading and locking what
+    -- each reads and locks (PostgreSQL refuses a second CREATE FUNCTION of one signature, 42723).
+    oneJudgeEach : List JudgedFn -> List JudgedFn
+    oneJudgeEach [] = []
+    oneJudgeEach (j :: js) =
+      let (same, rest) = partition (\k => fnName k.function == fnName j.function) js
+          callers = nubBy (\a, b => roleIdent a == roleIdent b) (j.callers ++ concatMap (.callers) same) in
+      MkJudgedFn (calledAlsoBy (map roleIdent callers) j.function)
+        (nub (j.reads ++ concatMap (.reads) same)) (nub (j.locks ++ concatMap (.locks) same)) callers
+        :: oneJudgeEach (assert_smaller (j :: js) rest)
+    merged : List JudgedFn
+    merged = oneJudgeEach judges
     owner : RoleRef InternalsRole
     owner = roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())
     -- each writer role calling a judge reaches the internals schema holding it
     judgeCallers : List (DbObject ev)
     judgeCallers = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w))
-                  (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap (.callers) judges))
+                  (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap (.callers) merged))
     yes : SqlExpr 0 NotNull
     yes = ELit (LitBool True)
     governed : QualIdent -> Bool

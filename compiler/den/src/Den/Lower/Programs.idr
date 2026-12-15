@@ -744,7 +744,10 @@ spendProgram ns b r =
         let guards = [holds, absent ns RRequeue theAttempt, unresulted ns] ++ kindSelection ns g
             counted = into RRequeue [atom ns RClaim heldAttempt, atom ns RTask theTask, atom ns RSpent theTask] guards
                         (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) (safeNat 2) ColSpent))))
-            first = into RRequeue [atom ns RClaim heldAttempt, atom ns RTask theTask] (absent ns RSpent theTask :: guards)
+            -- a task with no spent end yet: no AttemptEnd of it ended spent, a seek of AttemptEnd's key prefix (Spent, its
+            -- count, is read only where it has a row)
+            first = into RRequeue [atom ns RClaim heldAttempt, atom ns RTask theTask]
+                      (absent ns RAttemptEnd (withTask [Bind ColHow (ExprLiteral (howValue ns (Requeued Spent)))]) :: guards)
                       (requeueRow (plusMillis now (rungOf (literalInt8 0)))) in
         MkNonEmpty counted [first] in
   oneStratumProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)

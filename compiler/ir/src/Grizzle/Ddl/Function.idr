@@ -91,6 +91,12 @@ data FunctionObj : Type where
                -> (0 argsFit : (length params + outColumns result <= 100) = True) -> Volatility -> FnSecurity
                -> FnSource (length params) -> (callers : List SqlIdent) -> FunctionObj
 
+||| One function's callers widened by `more` (each once): the same function, granted EXECUTE to each, for a
+||| content-named function two writes mint alike.
+export
+calledAlsoBy : List SqlIdent -> FunctionObj -> FunctionObj
+calledAlsoBy more (MkFunctionObj n ps r fits v sec src cs) = MkFunctionObj n ps r fits v sec src (nub (cs ++ more))
+
 export fnName : FunctionObj -> QualIdent
 fnName (MkFunctionObj n _ _ _ _ _ _ _) = n
 export fnParams : FunctionObj -> List FnParam
