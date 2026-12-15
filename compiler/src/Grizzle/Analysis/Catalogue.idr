@@ -1308,6 +1308,7 @@ nativeAtCommit : {s : CheckedSchema} -> SetWiseCheck s -> Bool
 nativeAtCommit k = case constraintRole s (checkPath k) of
   InclusionOf _ (NativeInclusion _) => True
   InclusionOf _ (SetWise _) => False
+  ImportReferenceOf _ _ _ => False
   KeyOf _ _ => False
   OverlapKeyOf _ _ => False
   PartialKeyOf _ _ _ => False
@@ -1368,6 +1369,8 @@ constraintsOfSchema s d checks =
         Immediate _ => { native $= (MkConstraintFacts (declaredRef s k) NativeInclusion ::) } gs
         AtCommit => { native $= (setWiseFacts d (atCommitCheck i) ++) } gs
       InclusionOf _ (SetWise _) => gs
+      -- held by its foreign key onto the publisher's key, whose rows no program here writes
+      ImportReferenceOf _ _ _ => gs
       TupleOf _ _ => { tuple $= (MkConstraintFacts (declaredRef s k) NativeTuple ::) } gs
       DenseSequenceOf _ _ => gs
       ProvedTupleOf _ => gs

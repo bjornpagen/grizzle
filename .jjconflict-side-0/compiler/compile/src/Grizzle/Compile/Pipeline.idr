@@ -376,12 +376,16 @@ loweredOf installer advice ks c =
 =======
     mapOutcome (\crossing => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
                                (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
+<<<<<<< c31a3b6e75e42da6be28bbd046c3c13290a8aeec:.jjconflict-side-0/compiler/compile/src/Grizzle/Compile/Pipeline.idr
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
     mapOutcome (\crossing => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
                                (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) ks.contracts))
+=======
+      (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) ks.contracts ks.references))
+>>>>>>> e653f52e61779138dd1c32f740a54202dff13309:compiler/compile/src/Grizzle/Compile/Pipeline.idr
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -919,7 +923,7 @@ lowerAll b inst rootOf f xs =
       Missing => walk rs lowered done
       Found x =>
         if any (\p => not (any (\(q, _) => q == p) lowered)) (publishers r) then walk rs lowered done
-        else case f (MkBundleImports (bundleContracts b) lowered) x of
+        else case f (MkBundleImports (bundleContracts b) (bundleReferences b) lowered) x of
           Done (pub, a) => walk rs ((r, pub) :: lowered) (insertMap r (Computed a) done)
           Refused rs' => do
             ls <- locatedIn (inst x) rs'
@@ -1047,11 +1051,15 @@ preparedOf : CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Pr
 preparedOf b ks k@(MkChecked i prev c _ _) =
   let root = schemaRoot (envOf (installationSchema c)) in
   andThen (lower i.installer i.advice c ks) (\lp =>
+<<<<<<< c31a3b6e75e42da6be28bbd046c3c13290a8aeec:.jjconflict-side-0/compiler/compile/src/Grizzle/Compile/Pipeline.idr
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b)) (\crossing =>
+=======
+  andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
+>>>>>>> e653f52e61779138dd1c32f740a54202dff13309:compiler/compile/src/Grizzle/Compile/Pipeline.idr
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] MigrationWithoutLoginContract
     m :: ms => case mkContract (m ::: ms) of

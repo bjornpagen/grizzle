@@ -1432,8 +1432,11 @@ data Reserved : Type where
   SystemColumn : PgSystemColumn -> Reserved
 
 ||| A use only a relation the installation holds may be put to, which an imported relation is refused: a write's
-||| target, a side of an integrity constraint.
+||| target, a side of an integrity constraint other than an inclusion of a local relation into it; or the inclusion
+||| into it that names other than its key, or whose publisher's relation is no closed base relation (a row it names
+||| could leave it).
 public export
+<<<<<<< c31a3b6e75e42da6be28bbd046c3c13290a8aeec:.jjconflict-base-0/compiler/core/src/Grizzle/Refusal.idr
 data ImportUse = WrittenTo | Constrained
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -1442,6 +1445,9 @@ data ImportUse = WrittenTo | Constrained
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data ImportUse = WrittenTo | Constrained | ReferencedOffKey | ReferencedOpen
+>>>>>>> e653f52e61779138dd1c32f740a54202dff13309:compiler/core/src/Grizzle/Refusal.idr
 
 ||| The precondition a partial operation needs of an operand: what nothing in a read proved.
 public export

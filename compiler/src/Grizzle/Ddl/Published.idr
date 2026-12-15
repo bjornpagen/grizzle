@@ -29,6 +29,8 @@ import Grizzle.Desc.Interface
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Outcomes
+import Grizzle.Ddl.Objects
+import Grizzle.Ddl.ConstraintName
 
 %default total
 
@@ -155,15 +157,32 @@ bindingsOf k =
                  :: granted (reading (barrierViewName v) columns (principalRole (principalRead (contractConsumer k) u))))
                views)))
 
+-- One inclusion into an import's key as its foreign key: on the child's table, named by its constraint as a native
+-- inclusion's is (ConstraintName.foreignKeyIdent), onto the publisher's relation's primary key, NO ACTION, so
+-- PostgreSQL refuses a child row naming no published row and a DELETE (or key change) of a published row a child names,
+-- whoever runs it (23503), and a DROP of a referenced column (2BP01).
+referenceOf : BundleReference -> Outcome (DbObject ev)
+referenceOf b =
+  andThen (admitted (LayerOf (referenceChild b))) (\cl =>
+  andThen (admitted (NameOf (referenceChild b))) (\cn =>
+  andThen (admitted (LayerOf (referenceTarget b))) (\pl =>
+  andThen (admitted (NameOf (referenceTarget b))) (\pn =>
+  andThen (admitted (NameOf (referenceConstraint b))) (\kn =>
+  andThen (pairsShape (neMap (\(c, p) => (spell (UserColumn c), spell (UserColumn p))) (referencePairs b)) NoAction) (\shape =>
+    Done (DbForeignKey (MkForeignKeyObj (foreignKeyIdent cn kn) (spellIn (UserSchema cl) (UserRelation cn))
+                          (spellIn (UserSchema pl) (UserRelation pn)) shape)))))))
+
 ||| An installation's cross-installation objects: its publications' source views (with its publisher role and published
-||| schema), and for the bundle's contracts it consumes (`contracts`, every contract of the bundle; this installation's
-||| are those whose consumer it is) its import role, imports schema, offers and barrier views. Each USAGE grant once. An
-||| installation that neither publishes nor imports has none.
+||| schema), for the bundle's contracts it consumes (`contracts`, every contract of the bundle; this installation's
+||| are those whose consumer it is) its import role, imports schema, offers and barrier views, and the foreign key of
+||| each inclusion of its own into an import's key (`references`, the bundle's; this installation's those it consumes).
+||| Each USAGE grant once. An installation that neither publishes nor imports has none.
 export
-publishedObjects : RootName -> CheckedSchema -> List DerivedSource -> List ImportContract -> Outcome (List (DbObject ev))
-publishedObjects root s derived contracts =
+publishedObjects : RootName -> CheckedSchema -> List DerivedSource -> List ImportContract -> List BundleReference -> Outcome (List (DbObject ev))
+publishedObjects root s derived contracts references =
   let mine = filter (\k => contractConsumer k == root) contracts in
   andThen (traverseO (sourceOf root s derived) (declarations (envOf s) KPublication)) (\sources =>
+  andThen (traverseO referenceOf (filter (\b => referenceConsumer b == root) references)) (\keys =>
   andThen (traverseO bindingsOf mine) (\bound =>
   let publisher = case sources of
         [] => []
@@ -171,4 +190,4 @@ publishedObjects root s derived contracts =
       importer = case mine of
         [] => []
         _ :: _ => [DbRole (importRoleObj root), DbSchema (spell (ImportsSchema root))] ++ concat bound
-  in Done (onceEach (publisher ++ importer))))
+  in Done (onceEach (publisher ++ importer ++ keys)))))

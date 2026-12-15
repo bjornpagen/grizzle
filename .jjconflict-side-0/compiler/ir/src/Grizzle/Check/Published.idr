@@ -361,14 +361,49 @@ barrierViews imp = views (neToList (contractOfferedTo imp)) (\p => p)
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
-||| A request's installations checked together: each installation once by its root, each publisher's catalog, and every
-||| import's contract. Built only by checkBundle.
+||| An inclusion of a consumer's base relation into an import's key, laid as a foreign key onto its publisher's relation:
+||| the consumer, its constraint (whose name the foreign key takes, on the child's table), the child relation, the
+||| publisher's relation, and each child column with the publisher's key column it names. Minted only by checkBundle,
+||| once the publisher's relation is proved a closed base relation (insert-only, no erasable group: no row it holds
+||| ever leaves it) keyed by exactly those columns, so the foreign key lands on its primary key.
+export
+record BundleReference where
+  constructor MkBundleReference
+  consumer : RootName
+  constraint : QualName
+  child : QualName
+  publisherRelation : QualName
+  pairs : NonEmpty (UserName, UserName)
+
+export
+referenceConsumer : BundleReference -> RootName
+referenceConsumer = (.consumer)
+
+export
+referenceConstraint : BundleReference -> QualName
+referenceConstraint = (.constraint)
+
+export
+referenceChild : BundleReference -> QualName
+referenceChild = (.child)
+
+export
+referenceTarget : BundleReference -> QualName
+referenceTarget = (.publisherRelation)
+
+export
+referencePairs : BundleReference -> NonEmpty (UserName, UserName)
+referencePairs = (.pairs)
+
+||| A request's installations checked together: each installation once by its root, each publisher's catalog, every
+||| import's contract, and every inclusion into an import's key as the foreign key it lays. Built only by checkBundle.
 export
 record CheckedBundle where
   constructor MkCheckedBundle
   members : List (RootName, CheckedInstallation)
   catalogs : List TargetCatalog
   contracts : List ImportContract
+  references : List BundleReference
 
 export
 bundleMembers : CheckedBundle -> List (RootName, CheckedInstallation)
@@ -381,6 +416,10 @@ bundleCatalogs = (.catalogs)
 export
 bundleContracts : CheckedBundle -> List ImportContract
 bundleContracts = (.contracts)
+
+export
+bundleReferences : CheckedBundle -> List BundleReference
+bundleReferences = (.references)
 
 ||| A refusal of one installation of the request, at a node of its description.
 public export
@@ -487,6 +526,44 @@ importsOf catalogs i =
        [] => Right (concatMap (\x => case x of { Right c => [c]; Left _ => [] }) results)
        rs => Left rs
 
+-- What one inclusion into an import's key comes to: its foreign key, or its refusal.
+data Referenced = ReferenceLaid BundleReference | ReferenceRefused BundleRefusal | ReferenceBroken Ice
+
+-- Every inclusion into an import's key of one installation, against its publisher's relation: the publication the
+-- import's contract binds, whose relation must be a closed base relation (ReferencedOpen otherwise) whose primary key is
+-- exactly the columns the inclusion names (ReferencedOffKey otherwise). Each import has its contract by now (checkBundle
+-- runs this once every import resolved), so one missing is the engine's bug.
+referencesOf : List (RootName, CheckedInstallation) -> List ImportContract -> CheckedInstallation -> List Referenced
+referencesOf members contracts i =
+  let s = installationSchema i
+      root = rootOf i in
+  map (one s root) (importReferences s)
+  where
+    one : (s : CheckedSchema) -> RootName -> ImportReference s -> Referenced
+    one s root ref =
+      let q = declName (envOf s) ref.parent
+          at = declAt (envOf s) ref.constraint ++ [AtKey "rule", AtKey "to", AtKey "relation"]
+          refused = \k => ReferenceRefused (MkBundleRefusal root (refuseAt at (ImportNotHeld q k)))
+          named = map (\pr => (columnName s pr.childColumn, columnName s pr.parentColumn)) ref.pairs in
+      case findFirst (\k => contractConsumer k == root && contractRelation k == q) contracts of
+        Missing => ReferenceBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+        Found k => case findFirst (\(r, _) => r == contractPublisher k) members of
+          Missing => ReferenceBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+          Found (_, pi) =>
+            let ps = installationSchema pi in
+            case findFirst (\p => declName (envOf ps) p == contractPublication k) (declarations (envOf ps) KPublication) of
+              Missing => ReferenceBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclPublication (contractPublication k)))))
+              Found p =>
+                let r = publicationRelation ps p
+                    closed = case (definition ps r, erasableGroupOf ps r) of
+                               (BaseInsertOnly _, Missing) => True
+                               _ => False
+                    keyNames = map (userNameText . columnName ps) (neToList (primaryKey ps r))
+                    namedKeys = map (userNameText . snd) (neToList named) in
+                if not closed then refused ReferencedOpen
+                else if not (andB (length keyNames == length namedKeys) (all (\c => elem c namedKeys) keyNames)) then refused ReferencedOffKey
+                else ReferenceLaid (MkBundleReference root (declName (envOf s) ref.constraint) (declName (envOf s) ref.child) (declName (envOf ps) r) named)
+
 ||| A request's installations checked together: each root once (two installations of one root is the request's bug,
 ||| an internal error), each installation's catalog of what it publishes, and every import's contract, its refusals
 ||| gathered across every installation.
@@ -504,4 +581,11 @@ checkBundle is =
           contracts = concatMap (\x => case x of { Right cs => cs; Left _ => [] }) results in
       case refusals of
         (r :: rs) => BundleRefused (MkNonEmpty r rs)
-        [] => Bundled (MkCheckedBundle members catalogs contracts)
+        [] =>
+          let referenced = concatMap (referencesOf members contracts) (neToList is) in
+          case findFirst (\x => case x of { ReferenceBroken _ => True; _ => False }) referenced of
+            Found (ReferenceBroken ice) => BundleIce ice
+            _ => case concatMap (\x => case x of { ReferenceRefused r => [r]; _ => [] }) referenced of
+              (r :: rs) => BundleRefused (MkNonEmpty r rs)
+              [] => Bundled (MkCheckedBundle members catalogs contracts
+                               (concatMap (\x => case x of { ReferenceLaid b => [b]; _ => [] }) referenced))

@@ -108,8 +108,13 @@ objectsOf pg texts = case traverse (installation pg) texts of
   Left e => Left e
   Right [] => Left "no installation"
   Right (c :: cs) => case checkBundle (MkNonEmpty c cs) of
+<<<<<<< c31a3b6e75e42da6be28bbd046c3c13290a8aeec:compiler/test/ddl/src/PublishedTest.idr
     Bundled b => traverse (\(root, i) => case publishedObjects root (installationSchema i) [] (bundleContracts b) of
                             Done o => Right (identNameText root, o)
+=======
+    Bundled b => traverse (\(root, i) => case publishedObjects root (installationSchema i) [] (bundleContracts b) (bundleReferences b) of
+                            Done o => Right (userNameText root, o)
+>>>>>>> e653f52e61779138dd1c32f740a54202dff13309:compiler/ddl/test/src/PublishedTest.idr
                             Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
                             Internal ice => Left (renderDoc (iceDoc ice))) (bundleMembers b)
     BundleRefused rs => Left ("bundle refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs)))
