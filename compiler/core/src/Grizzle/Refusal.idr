@@ -962,7 +962,7 @@ data Unimplemented : Type where
   GroupingTermBeyondColumn : Unimplemented
   AggregateTermBeyondColumn : Unimplemented
   AggregationOverSplitSemijoin : Unimplemented
-  RuleReadingNoRelation : Unimplemented
+  AggregationOverNoRelation : Unimplemented
   UnionOrderKeyPastOutput : Unimplemented
   UnionOrderKeyNotOutput : Unimplemented
   -- lowering

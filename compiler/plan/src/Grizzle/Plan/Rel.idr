@@ -418,12 +418,11 @@ atWidth {r} {fv} ds es ls ks =
       (Left why, _) => Left why
       (_, Left why) => Left why
 
-||| A draft region of at least one relation at its width (`S w`): a region of none is no join problem (Plan.Node's
-||| OneRow plans a rule of no atom; inside a union or beside an existence test one is not planned yet).
-regionAtWidth : List (DraftRel {r} ip fv) -> List (DraftEdge {r}) -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
+||| A draft region of at least one relation (`d`, then `ds`) at its width (`S w`): a region of none is no join problem
+||| (planRegionOf plans it as one row, Plan.Node's ConstRow).
+regionAtWidth : DraftRel {r} ip fv -> List (DraftRel {r} ip fv) -> List (DraftEdge {r}) -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
               -> Either PlanRefusal (w : Nat ** AtWidth {r} ip fv (S w))
-regionAtWidth [] _ _ _ = Left (FormNotPlanned RuleReadingNoRelation)
-regionAtWidth (d :: ds) es ls ks = map (\a => (length ds ** a)) (atWidth (d :: ds) es ls ks)
+regionAtWidth d ds es ls ks = map (\a => (length ds ** a)) (atWidth (d :: ds) es ls ks)
 
 -- A walk in its demand's order: restricted where the demand states one (a read reaching its first rows alone).
 walkedInOrder : (d : SeekDemand cs) -> List (Restricted d)
@@ -1117,8 +1116,8 @@ finishRegion region sqlParts next d laid =
   case partitionFences next region laid of
     FenceRefused why => Left (FenceUnbuilt why)
     Fenced p kind out =>
-      Right (MkPrepared (MkArmInput (MkPlanName (next.planNumber + toB32 p.fenceCount)) p out sqlParts
-                                    (replace {p = RowsDistinct {r} q} (sym kind) d)))
+      Right (MkPrepared (MkArmInput (MkPlanName (next.planNumber + toB32 p.fenceCount))
+                                    (ProblemBody (MkProblemInput p out sqlParts (replace {p = RowsDistinct {r} q} (sym kind) d)))))
 
 ||| A region's head over its rows and its marks': the marks' rows `mctx` above the region's (mark j row j), each mark's
 ||| test over the region's rows, and the head's terms. A head of no mark is its terms over the region's rows.
@@ -1156,7 +1155,9 @@ markPrintOf _ _ _ _ _ _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
 
 ||| Plan one match region: its atoms (tables and relation parameters), its conjuncts as local predicates, join edges
 ||| (an equality of two atoms' columns a hashable, mergeable key) and constant predicates, its accesses from the planned
-||| seeks, its row bounds from Analysis.Bounds, then fences and selection.
+||| seeks, its row bounds from Analysis.Bounds, then fences and selection. A region whose atoms and tests read no
+||| relation (its tests each a constant probe or test) is one row (ConstRow), never a join problem: a rule alone, beside
+||| its tests, or a union's arm.
 planRegionOf :
   {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
   PlanInputs {r} ip -> Nat -> Facts q at -> (hd : (Heading r)) -> Atoms renv cenv out -> List (Expr out TyBool) -> MarkedProj out hd ->
@@ -1196,9 +1197,13 @@ planRegionOf {r} inp base facts hd atoms sel mp sob want limit sizes tests =
                                 allRels = rels ++ added.rels
                                 allEdges = edges ++ added.edges
                                 allConstants = constants ++ added.constants
-                             in case map (predLocals ++) (anchorLocal took.pred occOf columnsOf) >>= (\ls => regionAtWidth allRels allEdges ls want) of
+                             in case map (predLocals ++) (anchorLocal took.pred occOf columnsOf) of
                               Left why => Left why
-                              Right (_ ** pl) => case sob of
+                              Right ls => case allRels of
+                               [] => Right (MkPrepared (MkArmInput next (RowBody (MkConstRow sqlParts allConstants added.probes limit))))
+                               (d :: ds) => case regionAtWidth d ds allEdges ls want of
+                                Left why => Left why
+                                Right (_ ** pl) => case sob of
                                   BagHead =>
                                         finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
                                       sqlParts next RowsMayRepeat lf.fences
@@ -1769,7 +1774,7 @@ freeAfter sh = (lastArm (shapeArms sh)).name.planNumber + 1
 ||| removing the duplicates two arms' projections may share.
 splitOf : RowLimit r -> SetOrBag -> List1 (Prepared {r} ip h) -> Shape {r} ip h
 splitOf lim BagHead ps = Split (map (.arm) ps) [] lim ArmBag
-splitOf lim SetHead ps = Split (map (.arm) ps) [] lim (if all (\q => isSet q.arm.problem.top.rowsKind) (forget ps) then ArmSet else RuleSet)
+splitOf lim SetHead ps = Split (map (.arm) ps) [] lim (if all (\q => isSet (armInputRows q.arm)) (forget ps) then ArmSet else RuleSet)
   where
     isSet : RowsKind -> Bool
     isSet SetRows = True
@@ -1937,17 +1942,6 @@ orderedBy rg ob (Split as _ lim rk) = case headingOfRel rg of
   MkHeadingOf hd => map (\o => Split as o lim rk) (traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys))
 orderedBy _ _ sh = Right sh
 
-||| A rule of no atom: the one row of its head's terms where its conjuncts (each constant: there is no atom to read)
-||| hold, up to its limit, planned as OneRow over no relation, never as a join problem. Its bound is one row.
-oneRow : PlanInputs {r} ip -> (hd : (Heading r)) -> List (Expr {r} out TyBool) -> Proj {r} out (attributes hd) -> (RowLimit r)
-      -> Either PlanRefusal (PlannedRel {r} ip hd)
-oneRow inp hd sel proj limit =
-  let occOf = \i => MkOccId (inp.firstFree + toB32 i)
-      conjs = concatMap conjuncts sel
-      constants = zipWith (\k, c => Holding (MkPredRef k (termSpell inp.catalogue 0 occOf [] c))) (natsBelow (length conjs)) conjs in
-  map (\(select, marked) => MkPlannedRel (MkPlanEntry (OneRow (MkRegionSql select marked) constants limit)) inp.firstFree)
-      (selectList inp.catalogue 0 occOf [] hd [] [] proj)
-
 ||| The rows a statement of a read asks of its ordered root: all for its whole result, a page's rows (Logical.Sql's
 ||| PageRows, the page's size + 1, so the runtime learns whether a next page exists) for a page.
 pageLimit : PageStmt -> (RowLimit r)
@@ -2061,12 +2055,13 @@ planGrouped inp hd whole input items order limit = case headingOfRel input of
  MkHeadingOf _ => do
   (sh, _) <- prepareRegionIn inp inp.regionBase whole input
   case sh of
-    OneRegion (MkPrepared (MkArmInput next p out sql d)) => do
+    OneRegion (MkPrepared (MkArmInput next (ProblemBody (MkProblemInput p out sql d)))) => do
       entry <- selectPlan p sql d
       let entry' = replace {p = PlanEntry ip} out entry
       case entry'.node of
         OneProblem pp => Right (MkPlannedRel (MkPlanEntry (Grouped pp items order limit)) next.planNumber)
         _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
+    OneRegion (MkPrepared (MkArmInput _ (RowBody _))) => Left (FormNotPlanned AggregationOverNoRelation)
     Split _ _ _ _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
 
 ||| One grouped item, the item at some position of a grouping's head: a key's inner column, a count, or an aggregate
@@ -2201,8 +2196,6 @@ planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) =
 -- them under its own order and limit
 planRel inp (OrderLimit (FacetUnion a b rest _) spec@(ExactOrder ob (LimitTo e)) _) =
   planUnion inp (map (\x => mkOrderLimit x spec) (a ::: b :: rest)) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
-planRel inp (Join hd AtomsNil sel proj _ _) = oneRow inp hd sel proj AllRows
-planRel inp (OrderLimit (Join hd AtomsNil sel proj _ _) (ExactOrder _ lim) _) = oneRow inp hd sel proj (rowLimitOf inp.catalogue lim)
 planRel inp q@(GroupBy hd input g _) = do
   items <- groupItems (attributes hd) g
   planGrouped inp hd q input items [] AllRows
@@ -2247,8 +2240,9 @@ planRel inp q = planRegions inp q
 planRegions inp q = do
   (sh, _) <- prepareRegion inp inp.regionBase q
   case sh of
-    OneRegion (MkPrepared (MkArmInput next p out sql d)) => do
+    OneRegion (MkPrepared (MkArmInput next (ProblemBody (MkProblemInput p out sql d)))) => do
       entry <- selectPlan p sql d
       Right (MkPlannedRel (replace {p = PlanEntry ip} out entry) next.planNumber)
+    OneRegion (MkPrepared (MkArmInput next (RowBody row))) => Right (MkPlannedRel (MkPlanEntry (OneRow row)) next.planNumber)
     Split arms order lim rk => case headingOfRel q of
       MkHeadingOf hd => map (\e => MkPlannedRel e (freeAfter sh)) (selectArms hd arms order lim rk)

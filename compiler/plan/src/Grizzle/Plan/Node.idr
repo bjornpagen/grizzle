@@ -1340,6 +1340,19 @@ groupKeyColumns (GroupKeyItem _ c rest) = colPos c :: groupKeyColumns rest
 groupKeyColumns (GroupCountItem _ _ rest) = groupKeyColumns rest
 groupKeyColumns (GroupAggItem _ _ _ _ rest) = groupKeyColumns rest
 
+||| A rule reading no relation: the one row of its select list's terms (parameters, literals and functions of them),
+||| kept where its constant conjuncts hold and its constant probes find (or miss) their rows, up to its limit, printed
+||| with no FROM. It is no join problem (a problem of no relation has no plan: no Scan of a Fin 0 exists), so none is
+||| built of it: Plan.Rel's planRegionOf builds this where a region and its tests read no relation, a rule standing
+||| alone, beside its existence tests or as a union's arm.
+public export
+record ConstRow {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
+  constructor MkConstRow
+  rowSql : RegionSql r
+  rowConstants : List (ConstPred r)
+  rowProbes : List (ConstProbe {r} ip)
+  rowLimit : RowLimit r
+
 ||| What a union's kind of rows asks of each arm's: a set for a union of disjoint sets, nothing for a deduplicated
 ||| union or a bag.
 public export
@@ -1400,13 +1413,12 @@ mutual
     sql : (RegionSql r)
     fences : Tele (FencePlan {r} ip) fenceCount
 
-  ||| One arm of a union, planned under its own plan name, with its rows as the union's kind asks of them (ArmFits).
+  ||| One arm of a union, planned under its own plan name, with its rows as the union's kind asks of them (ArmFits): a
+  ||| join problem, or a rule reading no relation, one row, which is a set (so it fits every kind).
   public export
-  record ArmPlan {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : Heading r) (0 rk : ArmRows) where
-    constructor MkArmPlan
-    armName : PlanName
-    armProblem : ProblemPlan {r} ip h
-    0 armRows : ArmFits rk armProblem.top.region.rowsKind
+  data ArmPlan : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (h : Heading r) -> (0 rk : ArmRows) -> Type where
+    ProblemArm : (armName : PlanName) -> (pp : ProblemPlan {r} ip h) -> (0 fits : ArmFits rk pp.top.region.rowsKind) -> ArmPlan {r} ip h rk
+    RowArm : (armName : PlanName) -> (row : ConstRow {r} ip) -> (0 fits : ArmFits rk SetRows) -> ArmPlan {r} ip h rk
 
   ||| A statement's plan with output heading h: one problem, a union of rules, or the disjoint arms of a semijoin (C-OPT's
   ||| split: `σ_p1 L; σ_¬p1∧p2 L; ...; σ_¬p.. (L ⋉ A); σ_¬p.. ((L ▷ A) ⋉ B); ...`, each left row in exactly one arm with
@@ -1418,11 +1430,8 @@ mutual
     OneProblem : ProblemPlan {r} ip h -> PlanNode {r} ip h
     UnionArms : (rowsKind : ArmRows) -> (arms : List1 (ArmPlan {r} ip h rowsKind)) -> (order : List (SqlIdent, SortDir))
                 -> (limit : RowLimit r) -> PlanNode {r} ip h
-    ||| A statement that reads no relation: the one row of its select list's terms (parameters, literals and functions
-    ||| of them), kept where its constant conjuncts hold, up to its limit, printed with no FROM. A rule of no atom is
-    ||| planned as this, never as a join problem: a problem of no relation has no plan (no Scan of a Fin 0 exists), and
-    ||| none is built (Plan.Rel's finishRegion takes a region of at least one relation).
-    OneRow : (sql : (RegionSql r)) -> (constants : List (ConstPred r)) -> (limit : (RowLimit r)) -> PlanNode {r} ip h
+    ||| A statement that reads no relation (ConstRow).
+    OneRow : ConstRow {r} ip -> PlanNode {r} ip h
     ||| An aggregation (γ) over one planned problem: its rows grouped by the group key items' inner columns (GROUP BY
     ||| them, in the statement's own SELECT over the problem's FROM and WHERE, so a key read stays index-covered), each
     ||| output column a key, a count or an aggregate, ordered by `order` (output labels) and limited by `limit`. A set a
@@ -1462,41 +1471,41 @@ record Problem {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   0 topFits : LeNat width Grizzle.Plan.Node.joinProblemCap
   fences : Tele (Fence {r} ip) fenceCount
 
-||| A planned problem of some output heading: a grouped statement's inner problem has its own heading, not the
-||| statement's.
+||| One planned part of a statement: a join problem of some output heading (a grouped statement's inner problem has its
+||| own heading, not the statement's), or a rule reading no relation.
 public export
-record SomeProblem {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
-  constructor MkSomeProblem
-  {0 output : (Heading r)}
-  problem : ProblemPlan {r} ip output
+data PlanPart : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
+  ProblemPart : {0 output : Heading r} -> ProblemPlan {r} ip output -> PlanPart {r} ip
+  RowPart : ConstRow {r} ip -> PlanPart {r} ip
 
-||| Every problem of a plan, each with the plan name it is planned under: none for a single problem, its arm's for an
-||| arm, a statement fence's for the problems of the statement it fences.
+||| Every part of a plan, each with the plan name it is planned under: none for a single problem or row, its arm's for
+||| an arm, a statement fence's for the parts of the statement it fences.
 public export
 data ArmName = NoArm | ArmNamed PlanName
 
 mutual
-  ||| Every problem of a statement, in the order PostgreSQL plans them: each statement fence's first (a CTE is planned
+  ||| Every part of a statement, in the order PostgreSQL plans them: each statement fence's first (a CTE is planned
   ||| before the query reading it), under the fence's plan name, then its own.
   export
-  problemsOf : PlanNode {r} ip h -> List (ArmName, SomeProblem {r} ip)
+  problemsOf : PlanNode {r} ip h -> List (ArmName, PlanPart {r} ip)
   problemsOf (OneProblem p) = withFences NoArm p
   problemsOf (UnionArms _ (a ::: as) _ _) = armProblems a ++ armsProblems as
-  problemsOf (OneRow _ _ _) = []
+  problemsOf (OneRow row) = [(NoArm, RowPart row)]
   problemsOf (Grouped p _ _ _) = withFences NoArm p
 
-  armsProblems : List (ArmPlan {r} ip h rk) -> List (ArmName, SomeProblem {r} ip)
+  armsProblems : List (ArmPlan {r} ip h rk) -> List (ArmName, PlanPart {r} ip)
   armsProblems [] = []
   armsProblems (a :: rest) = armProblems a ++ armsProblems rest
 
-  armProblems : ArmPlan {r} ip h rk -> List (ArmName, SomeProblem {r} ip)
-  armProblems (MkArmPlan nm p _) = withFences (ArmNamed nm) p
+  armProblems : ArmPlan {r} ip h rk -> List (ArmName, PlanPart {r} ip)
+  armProblems (ProblemArm nm p _) = withFences (ArmNamed nm) p
+  armProblems (RowArm nm row _) = [(ArmNamed nm, RowPart row)]
 
-  withFences : ArmName -> ProblemPlan {r} ip h -> List (ArmName, SomeProblem {r} ip)
+  withFences : ArmName -> ProblemPlan {r} ip h -> List (ArmName, PlanPart {r} ip)
   withFences a (MkProblemPlan top heads distinct sql fences) =
-    statementProblems fences ++ [(a, MkSomeProblem (MkProblemPlan top heads distinct sql fences))]
+    statementProblems fences ++ [(a, ProblemPart (MkProblemPlan top heads distinct sql fences))]
 
-  statementProblems : Tele (FencePlan {r} ip) k -> List (ArmName, SomeProblem {r} ip)
+  statementProblems : Tele (FencePlan {r} ip) k -> List (ArmName, PlanPart {r} ip)
   statementProblems Lin = []
   statementProblems (fs :< MkFencePlan (MkFence _ nm (StatementBody (MkPlanEntry node)) _) _) =
     statementProblems fs ++ map (\(a, p) => (under nm a, p)) (problemsOf node)
@@ -1511,7 +1520,13 @@ public export
 topRowsKind : PlanNode {r} ip h -> RowsKind
 topRowsKind (OneProblem p) = p.top.region.rowsKind
 topRowsKind (UnionArms rk _ _ _) = armRowsKind rk
-topRowsKind (OneRow _ _ _) = BagRows
+topRowsKind (OneRow _) = BagRows
 topRowsKind (Grouped _ _ _ _) = DedupedRows
+
+||| The plan name an arm is planned under.
+public export
+armNameOf : ArmPlan {r} ip h rk -> PlanName
+armNameOf (ProblemArm nm _ _) = nm
+armNameOf (RowArm nm _ _) = nm
 
 

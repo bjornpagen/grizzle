@@ -282,10 +282,20 @@ planAlternatives {r} spot rg fits fenceAlts =
           (Left why, _) => Left why
           (_, Left why) => Left why
 
-||| A statement fence's cost, as a reader of it costs it: its problems' worst top cost (one row's for a statement of none).
+||| A rule reading no relation's cost: one row, of no work beyond its constant probes (each one key seek, run once).
+export
+rowCost : PlanCost
+rowCost = MkPlanCost OConst (atMost 1) 0 0 0 0 0 (ArmsKey [])
+
+||| A part's cost: its problem's top cost, or a row's.
+partCost : PlanPart {r} ip -> PlanCost
+partCost (ProblemPart pp) = pp.top.cost
+partCost (RowPart _) = rowCost
+
+||| A statement fence's cost, as a reader of it costs it: its parts' worst cost.
 statementCost : PlanEntry {r} ip h -> PlanCost
-statementCost e = case map (\(_, MkSomeProblem pp) => pp.top.cost) (problemsOf e.node) of
-  [] => MkPlanCost OConst (atMost 1) 0 0 0 0 0 (ArmsKey [])
+statementCost e = case map (\(_, p) => partCost p) (problemsOf e.node) of
+  [] => rowCost
   (c :: cs) => foldl (\b, y => if compareCost y b == GT then y else b) c cs
 
 ||| One alternative plan of a fence body: its chosen plan, its cost, and the alternatives of the fences below it that it
@@ -388,12 +398,10 @@ selectPlan p sql d =
       let pp = leastOf (\x => x.planned.top.cost) pps
        in Right (MkPlanEntry (OneProblem pp.planned))
 
-||| One arm of a union, as the region builder states it: its plan name, its problem (whose output is
-||| the statement's) and its SQL.
+||| A join problem as the region builder states it: its problem (whose output is the statement's) and its SQL.
 public export
-record ArmInput {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (Heading r)) where
-  constructor MkArmInput
-  name : PlanName
+record ProblemInput {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (Heading r)) where
+  constructor MkProblemInput
   problem : Problem {r} ip
   0 outIs : problem.top.output = h
   sql : (RegionSql r)
@@ -401,22 +409,79 @@ record ArmInput {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (
   {0 query : (SomeRel r)}
   0 distinct : RowsDistinct {r} query problem.top.rowsKind
 
+||| What an arm reads: a join problem, or no relation (one row, ConstRow).
+public export
+data ArmBody : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (h : Heading r) -> Type where
+  ProblemBody : ProblemInput {r} ip h -> ArmBody {r} ip h
+  RowBody : ConstRow {r} ip -> ArmBody {r} ip h
+
+||| One arm of a union (or a statement's one region), as the region builder states it: its plan name and its body.
+public export
+record ArmInput {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (Heading r)) where
+  constructor MkArmInput
+  name : PlanName
+  body : ArmBody {r} ip h
+
+||| An arm's select list.
+export
+armSql : ArmInput {r} ip h -> RegionSql r
+armSql a = case a.body of
+  ProblemBody p => p.sql
+  RowBody row => row.rowSql
+
+||| An arm's kind of rows: its problem's, or a set (one row).
+export
+armInputRows : ArmInput {r} ip h -> RowsKind
+armInputRows a = case a.body of
+  ProblemBody p => p.problem.top.rowsKind
+  RowBody _ => SetRows
+
+||| Whether an arm orders its own rows: its problem's wanted order; a row orders nothing.
+ordersItself : ArmInput {r} ip h -> Bool
+ordersItself a = case a.body of
+  ProblemBody p => not (isNil p.problem.top.want)
+  RowBody _ => False
+
+||| One row is a set: it fits every union's kind.
+rowFits : (rk : ArmRows) -> ArmFits rk SetRows
+rowFits ArmSet = Refl
+rowFits RuleSet = ()
+rowFits ArmBag = ()
+
+||| One arm's chosen plan: its problem's, or its row.
+data ArmChoice : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (h : Heading r) -> Type where
+  ChoseProblem : ProblemPlan {r} ip h -> ArmChoice {r} ip h
+  ChoseRow : ConstRow {r} ip -> ArmChoice {r} ip h
+
+choiceCost : ArmChoice {r} ip h -> PlanCost
+choiceCost (ChoseProblem pp) = pp.top.cost
+choiceCost (ChoseRow _) = rowCost
+
+choiceRows : ArmChoice {r} ip h -> CardBound
+choiceRows (ChoseProblem pp) = pp.top.rows
+choiceRows (ChoseRow _) = atMost 1
+
+choiceFences : ArmChoice {r} ip h -> List PlanName
+choiceFences (ChoseProblem pp) = map (\t => t.item.fence.name) (teleItems pp.fences)
+choiceFences (ChoseRow _) = []
+
 ||| Whether a kind of rows is a set.
 isSetRows : (k : RowsKind) -> Lookup (k = SetRows)
 isSetRows SetRows = Found Refl
 isSetRows _ = Missing
 
 ||| One planned arm with its rows as the union's kind asks of them: a set for a union of disjoint sets (refused ArmNotSet
-||| where its rows are no set, by its own problem), nothing for a deduplicated union or a bag.
-armPlan : (rk : ArmRows) -> (PlanName, ProblemPlan {r} ip h) -> Either PlanRefusal (ArmPlan {r} ip h rk)
-armPlan ArmSet (nm, p) = case isSetRows p.top.region.rowsKind of
-  Found isSet => Right (MkArmPlan nm p isSet)
+||| where its rows are no set, by its own problem; one row is a set), nothing for a deduplicated union or a bag.
+armPlan : (rk : ArmRows) -> (PlanName, ArmChoice {r} ip h) -> Either PlanRefusal (ArmPlan {r} ip h rk)
+armPlan rk (nm, ChoseRow row) = Right (RowArm nm row (rowFits rk))
+armPlan ArmSet (nm, ChoseProblem p) = case isSetRows p.top.region.rowsKind of
+  Found isSet => Right (ProblemArm nm p isSet)
   Missing => Left ArmNotSet
-armPlan RuleSet (nm, p) = Right (MkArmPlan nm p ())
-armPlan ArmBag (nm, p) = Right (MkArmPlan nm p ())
+armPlan RuleSet (nm, ChoseProblem p) = Right (ProblemArm nm p ())
+armPlan ArmBag (nm, ChoseProblem p) = Right (ProblemArm nm p ())
 
 ||| Every planned arm with its rows as the union's kind asks of them.
-armPlans : (rk : ArmRows) -> List1 (PlanName, ProblemPlan {r} ip h) -> Either PlanRefusal (List1 (ArmPlan {r} ip h rk))
+armPlans : (rk : ArmRows) -> List1 (PlanName, ArmChoice {r} ip h) -> Either PlanRefusal (List1 (ArmPlan {r} ip h rk))
 armPlans rk (a ::: as) = case (armPlan rk a, traverse (armPlan rk) as) of
   (Right x, Right xs) => Right (x ::: xs)
   (Left why, _) => Left why
@@ -465,21 +530,21 @@ selectArms {r} h arms order limit rk =
     [] => case planArms arms of
         Left why => Left why
         Right (firstArm ::: restArms) =>
-          let rowsOfArm = \fr : List1 (PlanName, ProblemPlan ip h) => (snd (head fr)).top.rows
+          let rowsOfArm = \fr : List1 (PlanName, ArmChoice ip h) => choiceRows (snd (head fr))
               bound = foldl (\b, fr => boundSum b (rowsOfArm fr)) (rowsOfArm firstArm) restArms
-              combos = foldl extend (map (\np => (np ::: [], (snd np).top.cost)) firstArm) restArms
-              finalCost = \combo : (List1 (PlanName, ProblemPlan ip h), PlanCost) =>
-                            unionCost (map (\np => (snd np).top.cost) (forget (fst combo))) bound
+              combos = foldl extend (map (\np => (np ::: [], choiceCost (snd np))) firstArm) restArms
+              finalCost = \combo : (List1 (PlanName, ArmChoice ip h), PlanCost) =>
+                            unionCost (map (\np => choiceCost (snd np)) (forget (fst combo))) bound
                               (unionSortOf (unionKind rk) order)
               best = leastOf finalCost combos
               planned = fst best
-              names = concatMap (\np => fst np :: map (\t => t.item.fence.name) (teleItems (snd np).fences)) (forget planned)
+              names = concatMap (\np => fst np :: choiceFences (snd np)) (forget planned)
            in case filter (\nm => length (filter (== nm) names) > 1) names of
                 (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
                 [] => map (\aps => MkPlanEntry (UnionArms rk aps order limit)) (armPlans rk planned)
   where
     labelsOf : ArmInput {r} ip h -> List SqlIdent
-    labelsOf a = map fst a.sql.select
+    labelsOf a = map fst (armSql a).select
 
     ||| Every arm selects the first arm's labels in its order, no arm of an unlimited union orders itself (the union is
     ||| sorted once, above the append; a limited union's arms are ordered and cut, merged by their order), and the union
@@ -488,28 +553,30 @@ selectArms {r} h arms order limit rk =
     armFaults =
       let first = labelsOf (head arms)
        in concatMap (\a => (if labelsOf a == first then [] else [ArmLabelsDiffer a.name])
-                            ++ (case (a.problem.top.want, limit) of
-                                  ([], _) => []
-                                  (_, FirstRows _) => []
-                                  (_ :: _, AllRows) => [ArmOrdered a.name])) (forget arms)
+                            ++ (case (ordersItself a, limit) of
+                                  (False, _) => []
+                                  (True, FirstRows _) => []
+                                  (True, AllRows) => [ArmOrdered a.name])) (forget arms)
           ++ (if all (\od => elem (fst od) first) order then [] else [OrderLabelUnknown])
 
-    ||| One arm's frontier of plans.
-    planArm : ArmInput {r} ip h -> Either PlanRefusal (List1 (PlanName, ProblemPlan {r} ip h))
-    planArm a = map (map (\pp => (a.name, replace {p = ProblemPlan ip} a.outIs pp.planned))) (planProblem a.problem a.sql a.distinct)
+    ||| One arm's frontier of plans: its problem's, or its one row.
+    planArm : ArmInput {r} ip h -> Either PlanRefusal (List1 (PlanName, ArmChoice {r} ip h))
+    planArm a = case a.body of
+      ProblemBody p => map (map (\pp => (a.name, ChoseProblem (replace {p = ProblemPlan ip} p.outIs pp.planned)))) (planProblem p.problem p.sql p.distinct)
+      RowBody row => Right ((a.name, ChoseRow row) ::: [])
 
     ||| Each arm's frontier of plans, in the arms' order.
-    planArms : List1 (ArmInput {r} ip h) -> Either PlanRefusal (List1 (List1 (PlanName, ProblemPlan {r} ip h)))
+    planArms : List1 (ArmInput {r} ip h) -> Either PlanRefusal (List1 (List1 (PlanName, ArmChoice {r} ip h)))
     planArms (a ::: as) = case planArm a of
       Left why => Left why
       Right p => map (p :::) (traverse planArm as)
 
     ||| The combinations of the arms so far extended by one more arm's frontier, each combination's cost the arms' side
     ||| by side, those another dominates dropped (addArm is monotone, and the union's sort depends only on its rows).
-    extend : List1 (List1 (PlanName, ProblemPlan {r} ip h), PlanCost) -> List1 (PlanName, ProblemPlan {r} ip h)
-          -> List1 (List1 (PlanName, ProblemPlan {r} ip h), PlanCost)
+    extend : List1 (List1 (PlanName, ArmChoice {r} ip h), PlanCost) -> List1 (PlanName, ArmChoice {r} ip h)
+          -> List1 (List1 (PlanName, ArmChoice {r} ip h), PlanCost)
     extend combos arm =
-      let (x ::: xs) = map (\cn => (snoc1 (fst (fst cn)) (snd cn), addArm (snd (fst cn)) (snd (snd cn)).top.cost))
+      let (x ::: xs) = map (\cn => (snoc1 (fst (fst cn)) (snd cn), addArm (snd (fst cn)) (choiceCost (snd (snd cn)))))
                            (combos `cross` arm)
        in foldl keep (x ::: []) xs
       where
@@ -520,8 +587,8 @@ selectArms {r} h arms order limit rk =
         cross (b ::: bs) cs = case map (\c => (b, c)) cs of
           (p ::: ps) => p ::: (ps ++ [ (b', c) | b' <- bs, c <- forget cs ])
 
-        keep : List1 (List1 (PlanName, ProblemPlan {r} ip h), PlanCost) -> (List1 (PlanName, ProblemPlan {r} ip h), PlanCost)
-            -> List1 (List1 (PlanName, ProblemPlan {r} ip h), PlanCost)
+        keep : List1 (List1 (PlanName, ArmChoice {r} ip h), PlanCost) -> (List1 (PlanName, ArmChoice {r} ip h), PlanCost)
+            -> List1 (List1 (PlanName, ArmChoice {r} ip h), PlanCost)
         keep fr x = if any (\y => costDominates (snd y) (snd x)) (forget fr) then fr
                     else x ::: filter (\y => not (costDominates (snd x) (snd y))) (forget fr)
 

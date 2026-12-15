@@ -451,12 +451,18 @@ constConjunct st _ (Testing t) = case t.body st of
   Refused rs => Left (TermRefused rs)
   Internal ice => Left (TermInternal ice)
 
-||| A region's constant predicates, spelled in `regions` (the region first), then its constant probes.
-constantsIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> JoinRegion {r} ip fv n -> Out (List (Conjunct ar))
-constantsIn st regions rg = case (traverseOut (constConjunct st regions) rg.constants, traverseOut (probeExpr st) rg.probes) of
+||| Constant predicates, spelled in `regions`, then constant probes: a region's (the region first in `regions`) or a
+||| row's (no region).
+constantConjuncts : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> List (ConstPred r) -> List (ConstProbe {r} ip)
+                 -> Out (List (Conjunct ar))
+constantConjuncts st regions constants probes = case (traverseOut (constConjunct st regions) constants, traverseOut (probeExpr st) probes) of
   (Right cs, Right ps) => Right (cs ++ ps)
   (Left why, _) => Left why
   (_, Left why) => Left why
+
+||| A region's constant predicates, spelled in `regions` (the region first), then its constant probes.
+constantsIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> JoinRegion {r} ip fv n -> Out (List (Conjunct ar))
+constantsIn st regions rg = constantConjuncts st regions rg.constants rg.probes
 
 mutual
   ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence,
@@ -541,15 +547,15 @@ shapedOver DuplicateItems items order = Right (forget items, HavingExpr (EBinOp 
 shapedOver (OrderedByItems by) items order = map (\es => ([], NoHaving, order ++ map (\e => MkOrderItem e SortAsc) (forget es))) (by items)
 shapedOver UnderParents _ _ = Left ParentRowsBelowTop
 
-||| A statement reading no relation (OneRow): its select list over no FROM, its constant conjuncts as its WHERE, its
-||| limit, and the shape its caller states over its items.
-oneRowStatement : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> (RegionSql r) -> List (ConstPred r)
-               -> (RowLimit r) -> OffsetClause
+||| A statement reading no relation (ConstRow): its select list over no FROM, its constant conjuncts and probes as its
+||| WHERE, its limit, and the shape its caller states over its items.
+oneRowStatement : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> ConstRow {r} ip
+               -> OffsetClause
                -> Out (SelectStmt ar)
-oneRowStatement {r} st shape sql cs lim offset =
-  case ( traverseOut (constConjunct {ip = ip} st []) cs
-       , traverseOut (\lc => map (\e => (e, fst lc)) (spellIn {ip = ip} st [] (snd lc))) sql.select
-       , limitOf lim ) of
+oneRowStatement {r} st shape row offset =
+  case ( constantConjuncts {ip = ip} st [] row.rowConstants row.rowProbes
+       , traverseOut (\lc => map (\e => (e, fst lc)) (spellIn {ip = ip} st [] (snd lc))) row.rowSql.select
+       , limitOf row.rowLimit ) of
     (Right ws, Right (t :: ts), Right limit) =>
       map (\(gb, hv, order) => MkSelectStmt []
             (BodySingle (MkSelectCore SelectAll (map (\(e, l) => SelectExpr e (Labelled l)) (t ::: ts)) [] (whereOf ws) gb hv))
@@ -769,10 +775,15 @@ mutual
   ||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
   ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
   armCore : {0 ar : Nat} -> (StatementSpelling r) ar -> ArmPlan {r} ip h rk -> Out (SelectCore ar)
-  armCore st (MkArmPlan nm pp _) =
-    case problemStatement st AsPlanned pp OffsetFence of
+  armCore st (ProblemArm nm pp _) = armOver nm pp.sql (problemStatement st AsPlanned pp OffsetFence)
+  armCore st (RowArm nm row _) = armOver nm row.rowSql (oneRowStatement {ip = ip} st AsPlanned row OffsetFence)
+
+  ||| An arm's core over its statement `q` (fenced by OFFSET 0), read under its plan name.
+  armOver : {0 ar : Nat} -> PlanName -> RegionSql r -> Out (SelectStmt ar) -> Out (SelectCore ar)
+  armOver nm sql stmt =
+    case stmt of
       Left why => Left why
-      Right q => case map (\lc => SelectExpr (ECol (fenceIdent nm) (fst lc)) (Labelled (fst lc))) pp.sql.select of
+      Right q => case map (\lc => SelectExpr (ECol (fenceIdent nm) (fst lc)) (Labelled (fst lc))) sql.select of
         [] => Left NoOutputColumns
         (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery NonLateral q (fenceIdent nm)] NoWhere [] NoHaving)
 
@@ -787,7 +798,7 @@ mutual
   ||| ordered by the wanted output labels (a union's items are no one SELECT's, so it takes no shape).
   nodeStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanNode {r} ip h -> Out (SelectStmt ar)
   nodeStatement st shape offset (OneProblem pp) = problemStatement st shape pp offset
-  nodeStatement st shape offset (OneRow sql cs lim) = oneRowStatement {ip = ip} st shape sql cs lim offset
+  nodeStatement st shape offset (OneRow row) = oneRowStatement {ip = ip} st shape row offset
   nodeStatement st shape offset (Grouped pp items order lim) = groupedStatement st shape pp items order lim offset
   nodeStatement st AsPlanned offset (UnionArms rk (a0 ::: as) order lim) =
     case (armCore st a0, armCores st as, unionLimit lim) of
@@ -997,10 +1008,10 @@ marksAdvice : Bits32 -> List MarkSql -> (List AdviceItem, Bits32)
 marksAdvice k [] = ([], k)
 marksAdvice k (m :: ms) = let (rest, k') = marksAdvice (k + 1) ms in (markAdvice k m ++ rest, k')
 
-||| A region's constant sublinks' advice, in the order its WHERE states them (its constant tests, then its probes:
-||| constantsIn), numbered on from `k`, and the next number.
-sublinksAdvice : Bits32 -> JoinRegion {r} ip fv n -> (List AdviceItem, Bits32)
-sublinksAdvice {r} k rg = numbered k (concatMap testOf rg.constants ++ map (\p => \j => probeAdvice j p) rg.probes)
+||| Constant sublinks' advice, in the order a WHERE states them (constant tests, then probes: constantConjuncts),
+||| numbered on from `k`, and the next number.
+constSublinks : Bits32 -> List (ConstPred r) -> List (ConstProbe {r} ip) -> (List AdviceItem, Bits32)
+constSublinks {r} k constants probes = numbered k (concatMap testOf constants ++ map (\p => \j => probeAdvice j p) probes)
   where
     testOf : ConstPred r -> List (Bits32 -> List AdviceItem)
     testOf (Holding _) = []
@@ -1008,6 +1019,10 @@ sublinksAdvice {r} k rg = numbered k (concatMap testOf rg.constants ++ map (\p =
     numbered : Bits32 -> List (Bits32 -> List AdviceItem) -> (List AdviceItem, Bits32)
     numbered j [] = ([], j)
     numbered j (f :: fs) = let (rest, j') = numbered (j + 1) fs in (f j ++ rest, j')
+
+||| A region's constant sublinks' advice (constSublinks).
+sublinksAdvice : Bits32 -> JoinRegion {r} ip fv n -> (List AdviceItem, Bits32)
+sublinksAdvice k rg = constSublinks k rg.constants rg.probes
 
 ||| One join problem's advice.
 problemAdvice : {n : Nat} -> PlanOf -> RegionPlan {r} ip fv n -> Out (List AdviceItem)
@@ -1043,8 +1058,9 @@ adviceUnder {r} outer e =
     fenceViews : TeleAt (FencePlan {r} ip) -> List String
     fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp))) = viewsIn rp.region
     fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _) _) ChosenStatement)) = []
-    importViews : (ArmName, SomeProblem {r} ip) -> List String
-    importViews (_, MkSomeProblem pp) = viewsIn pp.top.region ++ concatMap fenceViews (teleItems pp.fences)
+    importViews : (ArmName, PlanPart {r} ip) -> List String
+    importViews (_, ProblemPart pp) = viewsIn pp.top.region ++ concatMap fenceViews (teleItems pp.fences)
+    importViews (_, RowPart _) = []
     -- A region fence's join advice; a statement fence's own problems are walked by problemsOf, under its fence's name.
     fenceAdvice : TeleAt (FencePlan {r} ip) -> Out (List AdviceItem)
     fenceAdvice (MkTeleAt _ (MkFencePlan (MkFence _ nm (RegionBody _ _) _) (ChosenRegion rp))) = problemAdvice (Subplan (fenceIdent nm)) rp
@@ -1059,9 +1075,15 @@ adviceUnder {r} outer e =
 
     -- A problem's join advice, then its constant probes', numbered on from `k` in planning order: its materialized
     -- fences' (PostgreSQL plans a CTE before the query reading it), its top region's, its lateral fences'.
-    problemsFrom : Bits32 -> List (ArmName, SomeProblem {r} ip) -> Out (List AdviceItem)
+    -- A row's advice is its sublinks' alone (it reads no relation), numbered on from `k`: its marks' (its select list,
+    -- planned first), then its constant tests' and probes'.
+    problemsFrom : Bits32 -> List (ArmName, PlanPart {r} ip) -> Out (List AdviceItem)
     problemsFrom _ [] = Right []
-    problemsFrom k ((arm, MkSomeProblem pp) :: rest) =
+    problemsFrom k ((_, RowPart row) :: rest) =
+      let (marked, kM) = marksAdvice k row.rowSql.marks
+          (probed, k') = constSublinks kM row.rowConstants row.rowProbes in
+      map ((marked ++ probed) ++) (problemsFrom k' rest)
+    problemsFrom k ((arm, ProblemPart pp) :: rest) =
       let topPlanOf = case arm of
                         NoArm => outer
                         ArmNamed nm => Subplan (fenceIdent nm)
@@ -1085,8 +1107,8 @@ adviceUnder {r} outer e =
     unionItems : PlanNode {r} ip h -> List AdviceItem
     unionItems (UnionArms rk arms _ _) = case unionKind rk of
       UnionAll => NoGatherItem (MkAdviceTarget (spell UnnamedSubquery) outer)
-                  :: map (\ap => NoGatherItem (MkAdviceTarget (fenceIdent ap.armName) outer)) (forget arms)
-      UnionDistinct => zipWith (\i, ap => NoGatherItem (MkAdviceTarget (fenceIdent ap.armName) (Subplan (spell (PlannerPlan SetopPlan i)))))
+                  :: map (\ap => NoGatherItem (MkAdviceTarget (fenceIdent (armNameOf ap)) outer)) (forget arms)
+      UnionDistinct => zipWith (\i, ap => NoGatherItem (MkAdviceTarget (fenceIdent (armNameOf ap)) (Subplan (spell (PlannerPlan SetopPlan i)))))
                                (numbersFrom 1 (length (forget arms))) (forget arms)
     unionItems _ = []
 

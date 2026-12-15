@@ -152,7 +152,7 @@ problemFacts pp =
                  pp.fenceCount (scansOf pp.top.region pp.top.plan) pp.top.rows
 
 planFacts : PlanEntry {r} ip h -> List ProblemFacts
-planFacts e = map (\(_, MkSomeProblem pp) => problemFacts pp) (problemsOf e.node)
+planFacts e = concatMap (\(_, p) => case p of { ProblemPart pp => [problemFacts pp]; RowPart _ => [] }) (problemsOf e.node)
 
 ||| A keyset page's statement after its anchor, as a Read's own statement is held: its SQL, its parameters, its plan
 ||| and its cursor's columns.
@@ -1539,6 +1539,32 @@ ruledProbeChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "a
         else ["addReviews' insert does not read its split read's rows alone: " ++ ins])
   _ => ["addReviews is not planned as a split read and an insert: " ++ show ws]
 
+-- The no-relation case (den's SweepsPause: a union one of whose rules reads no relation, guarded by the absence of a
+-- row its parameters name): addReviewArms is the union of a row of its parameters where no Review of the author and sku
+-- is stored and the named Product's row; addReviewRow is that rule alone. A rule reading no relation is one row, never a
+-- join problem: its arm (or its statement) has no FROM of its own, its absence a constant probe, NOT EXISTS over
+-- Review's key seek in its own subquery, advised by Review's key index under that name and run once (exists_1), its
+-- occurrence Review's own key seek; the Product arm one key seek of its own. Each statement is printed whole on failure.
+armNoRelationChecks : Planned -> List String
+armNoRelationChecks (MkPlannedReads _ _ ws) =
+  let probe = "NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Shop\".\"Review\" AS g__"
+      advised = "\"Shop\".\"Review__pkey\") NO_GATHER("
+      once = "@exists_1)"
+      seek = "\"own Review seek Review__pkey prefix at-scan 1\""
+   in (case filter (\(w, _) => isSuffixOf "addReviewArms" w) ws of
+        [(_, read :: _)] =>
+          if isInfixOf probe read && isInfixOf advised read && isInfixOf once read && isInfixOf seek read
+               && isInfixOf " UNION " read && isInfixOf "FROM \"Shop\".\"Product\" AS g__" read
+               && isInfixOf "\"own Product seek Product__pkey" read then []
+            else ["addReviewArms' read is not a union of a row under Review's probe and Product's seek: " ++ read]
+        _ => ["addReviewArms is not planned: " ++ show ws])
+      ++ (case filter (\(w, _) => isSuffixOf "addReviewRow" w) ws of
+        [(_, read :: _)] =>
+          if isInfixOf probe read && isInfixOf advised read && isInfixOf once read && isInfixOf seek read
+               && not (isInfixOf " UNION " read) && not (isInfixOf "\"Shop\".\"Product\"" read) then []
+            else ["addReviewRow's read is not one row under Review's probe: " ++ read]
+        _ => ["addReviewRow is not planned: " ++ show ws])
+
 -- The guard case (QTI's recordFollow: an insert of Follow proposals each of which must match a stored ChangeRevision):
 -- the write's first statement is its one guard decision, the submitted keys no ChangeRevision matches (an antijoin over
 -- ChangeRevision's key seek), refused under grizzle__guard before any change; its insert then follows unguarded.
@@ -1784,6 +1810,9 @@ catalogueFailures = do
   -- names, guarded by the absence of its own key, which reads no relation of the split read: one constant probe
   rg <- (fixtureFailures pg) "fixtures/ruled-correlated.desc" ruledChecks
   q <- (fixtureFailures pg) "fixtures/ruled.desc" ruledProbeChecks
+  -- den's SweepsPause: a rule reading no relation beside an existence test, alone and as a union's arm, is one row
+  -- under its constant probe, never a join problem (Plan.Node's ConstRow)
+  anr <- (fixtureFailures pg) "fixtures/arm-no-relation.desc" armNoRelationChecks
   -- a Read policy on a derived relation (Reviewer, over Review) is implied by the clerk's Review grant, which reads all its
   -- body reads, so the clerk's reviewers query plans; with no policy over Review the derived grant is refused, its body
   -- reading Review outside every view (derived-read-hidden.desc)
@@ -1910,4 +1939,4 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-  pure (cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
