@@ -1,0 +1,62 @@
+module Grizzle.Sql.RankName
+
+-- A rank index's names (Sql.Rank): its node table and its functions, each content-named in the installation's
+-- internals schema by the index it keeps (the table it ranks, its scope's and its order's columns, by name), so the
+-- planner's page statement and the DDL that creates the index name one object. A name is the digest of its identity's
+-- bytes, each part spelled by the SQL printer (printQual, printIdent), never a text of its own.
+
+import Data.List
+import Data.List1
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Print
+import Grizzle.Sql.Rank
+
+%default total
+
+-- Bytes one after another.
+joined : List Bytes -> Bytes
+joined = foldr concatBytes (bytesFromUtf8 "")
+
+-- A line's end.
+newline : Bytes
+newline = bytesFromUtf8 "\n"
+
+-- A column of a rank index's identity: its name on a line of its own (a column's SQL type is its table's,
+-- Lower.Program.rankObjects reads it there).
+columnLine : RankColumn -> Bytes
+columnLine c = concatBytes (bytesFromUtf8 (printIdent c.name)) newline
+
+-- What names a rank index: the table it ranks and its columns, scope then order, the scope's apart from the order's.
+identity : QualIdent -> List RankColumn -> List1 RankColumn -> Bytes
+identity t scope order =
+  joined ([bytesFromUtf8 (printQual t), newline] ++ map columnLine scope ++ [bytesFromUtf8 "|\n"] ++ map columnLine (forget order))
+
+||| A rank index of `table` in `order` within each `scope`: its node table content-named in the internals schema of
+||| `root`, its caps from its columns' widths (Sql.Rank.rankCaps).
+export
+rankShape : RootName -> (table : QualIdent) -> List RankColumn -> List1 RankColumn -> RankShape
+rankShape root t scope order =
+  MkRankShape t (spellIn (InternalsSchema root) (Content RankTable (contentOf RankTable (concatBytes (bytesFromUtf8 "rank\n") (identity t scope order)))))
+    scope order (rankCaps scope order)
+
+-- A rank function's kind, as its name's digest reads it.
+kindBytes : RankFn -> Bytes
+kindBytes RankInsert = bytesFromUtf8 "insert"
+kindBytes RankDelete = bytesFromUtf8 "delete"
+kindBytes (RankSelect SortAsc) = bytesFromUtf8 "select-asc"
+kindBytes (RankSelect SortDesc) = bytesFromUtf8 "select-desc"
+kindBytes (RankApply _ _) = bytesFromUtf8 "apply"
+
+||| A rank function's name: its kind beside its index's identity, in the internals schema.
+export
+rankFnName : RootName -> RankShape -> RankFn -> QualIdent
+rankFnName root sh f =
+  spellIn (InternalsSchema root) (Content RankFunction (contentOf RankFunction (joined [kindBytes f, newline, identity sh.table sh.scope sh.order])))
+
+||| The node table's key's index name, content-named beside the table (a schema holds one index of a name).
+export
+rankKeyName : RankShape -> SqlIdent
+rankKeyName sh = spell (Content RankTable (contentOf RankTable (concatBytes (bytesFromUtf8 "rank-key\n") (identity sh.table sh.scope sh.order))))

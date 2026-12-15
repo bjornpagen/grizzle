@@ -1,0 +1,75 @@
+/**
+ * A function's language and volatility as an untyped caller gives them (metis's port passed the texts "sql" and
+ * "volatile" to g.fn): a value of no language or volatility of the surface is refused GZ0102, naming the function, the
+ * argument and what was given, never written as a word the description does not hold (describe's GZ0001 at the
+ * layer's line).
+ *
+ * Oracle: the specification, schema.ts givenWord's JSDoc.
+ */
+
+import * as g from "@bjornpagen/grizzle-schema"
+import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
+import { assert } from "@bjornpagen/testing/assert"
+import { element, finite } from "@bjornpagen/testing/gen"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, String as Str } from "effect"
+import { repoRoot } from "#test/support/files.ts"
+
+const cases = ["a language as a text", "a volatility as a text", "both of the surface"] as const
+type Case = (typeof cases)[number]
+
+/** g.fn as an untyped caller calls it: the language and volatility each case gives. */
+const fnOf = (
+	c: Case
+): ReturnType<typeof g.fn<"keyed", { readonly key: typeof g.str.any }, g.Prim<"sha256">>> =>
+	Reflect.apply(g.fn, undefined, [
+		"keyed",
+		{ key: g.str.any },
+		g.sha256,
+		c === "a language as a text" ? "sql" : g.sql,
+		c === "a volatility as a text" ? "volatile" : g.immutable,
+		"select sha256(convert_to(key, 'UTF8'))"
+	])
+
+export const aFunctionsWordsAreTheSurfaces = property.exhaust(
+	finite((source) => source.draw(element(cases))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (c: Case) =>
+			Effect.sync(() => {
+				const R = g.relation("R", { id: g.int8 }, (r) => [r.id])
+				const keyed = fnOf(c)
+				const described = descOf(repoRoot, [
+					{ module: "fn.schema.ts", export: "L", value: g.schema("Fns", [R], [keyed]) },
+					{ module: "fn.schema.ts", export: "keyed", value: keyed }
+				])
+				if (c === "both of the surface") {
+					assert.ok(described.kind !== "refused", "a function of the surface's words is described")
+					return
+				}
+				const argument = c === "a language as a text" ? "language" : "volatility"
+				assert.ok(
+					described.kind === "refused" &&
+						Arr.some(
+							described.refusals,
+							(r) =>
+								r.code === "GZ0102" &&
+								Str.includes(`function keyed's ${argument} is the text`)(r.message)
+						),
+					`${c} is refused GZ0102, naming the function and the argument`
+				)
+			}),
+		oracle: { kind: "specification", name: "schema.ts givenWord's JSDoc" },
+		box: "a function given a bare language text, a bare volatility text, and the surface's own values",
+		kept: [],
+		kills: [
+			{
+				file: "packages/schema/src/schema.ts",
+				original: "!words.some((w) => w === word),",
+				replacement: "false,",
+				why: "A bare text is written as the function's language, a word the description refuses at the layer's line."
+			}
+		]
+	}
+)
