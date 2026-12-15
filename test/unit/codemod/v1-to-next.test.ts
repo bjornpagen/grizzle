@@ -14,10 +14,12 @@
  * Oracle: the ports, written from the two APIs and checked by the type checker where they hold no gap.
  */
 
+import { regex } from "arkregex"
 import { assert } from "@bjornpagen/testing/assert"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
+import { declaredName, NAME_BYTES, uniqueName } from "#scripts/codemod/physical-names.ts"
 import { noProject, projectOf } from "#scripts/codemod/project.ts"
 import { rewrite } from "#scripts/codemod/rewrite.ts"
 import { nextSurface } from "#scripts/codemod/surface.ts"
@@ -27,6 +29,31 @@ import { directoryEntries, fileText, repoRoot } from "#test/support/files.ts"
 const fixtures = `${repoRoot}test/unit/codemod/fixtures/`
 
 /** The fixtures' layers by their Next names, as layers.ts names metis's. */
+/**
+ * Every physical name grizzle spells for each law an emitted module declares (physical-names.ts, Name.idr's spell): an
+ * inclusion's own name and its target table's UNIQUE, a key's table's UNIQUE, a tuple CHECK's own name.
+ */
+const physicalNamesOf = (code: string): ReadonlyArray<readonly [string, string]> => [
+	...Arr.flatMap(Arr.fromIterable(Str.matchAll(INCLUSION_LAW)(code)), (m) => {
+		const [, law = "", target = ""] = m
+		return [[law, declaredName(law)] as const, [law, uniqueName(target, law)] as const]
+	}),
+	...Arr.map(Arr.fromIterable(Str.matchAll(KEY_LAW)(code)), (m) => {
+		const [, law = "", table = ""] = m
+		return [law, uniqueName(table, law)] as const
+	}),
+	...Arr.map(Arr.fromIterable(Str.matchAll(CHECK_LAW)(code)), (m) => {
+		const [, law = ""] = m
+		return [law, declaredName(law)] as const
+	})
+]
+const INCLUSION_LAW = regex(
+	'g\\.inclusion\\("(\\w+)", g\\.hidden, g\\.on\\([^,]+, \\([^)]*\\) => \\[[^\\]]*\\]\\), g\\.on\\((?:g\\.select\\()?(\\w+)',
+	"gu"
+)
+const KEY_LAW = regex('g\\.key\\("(\\w+)", g\\.hidden, g\\.on\\((\\w+)', "gu")
+const CHECK_LAW = regex('g\\.tupleConstraint\\("(\\w+)"', "gu")
+
 const FIXTURE_LAYERS: ReadonlyMap<string, string> = new Map([
 	["Shop", "shop"],
 	["Till", "till"],
@@ -75,11 +102,18 @@ export const eachV1ModuleRewritesToItsPort = property.exhaust(
 					read.tree,
 					nextSurface,
 					projectOf([read]),
-					FIXTURE_LAYERS
+					FIXTURE_LAYERS,
+					new Map()
 				)
 				assert.equal(out.code, port, `${name}: the rewrite is not its port`)
+				for (const [law, physical] of physicalNamesOf(out.code)) {
+					assert.ok(
+						Buffer.byteLength(physical) <= NAME_BYTES,
+						`${name}: law ${law} yields ${physical}, past PostgreSQL's ${String(NAME_BYTES)} bytes`
+					)
+				}
 				assert.equal(
-					rewrite(`${name}.ts`, port, reread.tree, nextSurface, noProject, FIXTURE_LAYERS).changed,
+					rewrite(`${name}.ts`, port, reread.tree, nextSurface, noProject, FIXTURE_LAYERS, new Map()).changed,
 					false,
 					`${name}: rewriting the port changes it`
 				)

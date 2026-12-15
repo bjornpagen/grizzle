@@ -189,6 +189,8 @@ const run = (
 	for (const out of report) {
 		writeFileSync(out, grantsReport(trees, project))
 	}
+	/** The law names the run gives, across its modules: an installation holds each name once (law-names.ts). */
+	const lawNamesUsed = new Map<string, number>()
 	const outcomes = trees.flatMap(({ file, text, tree }): ReadonlyArray<Outcome> => {
 		if (!rewritten.has(file)) {
 			return []
@@ -200,7 +202,7 @@ const run = (
 			return []
 		}
 		try {
-			const out = rewrite(file, text, tree, nextSurface, project, LAYER_NAMES)
+			const out = rewrite(file, text, tree, nextSurface, project, LAYER_NAMES, lawNamesUsed)
 			if (out.changed) {
 				write(file, out.code)
 			}
@@ -224,7 +226,7 @@ const run = (
 			) {
 				continue
 			}
-			const code = rewrite(file, text, tree, nextSurface, project, LAYER_NAMES).code
+			const code = rewrite(file, text, tree, nextSurface, project, LAYER_NAMES, new Map()).code
 			const snippet = loginSnippet(code)
 			if (!PRINCIPAL_SNIPPET.test(snippet)) {
 				unwritten.push(file)
@@ -250,7 +252,7 @@ const run = (
 			: treesOf(project.groupModules.map((g) => ({ file: g.module, text: g.v1 })))
 	for (const { file, text, tree } of groupTrees) {
 		if (tree !== undefined) {
-			writeFileSync(file, rewrite(file, text, tree, nextSurface, noProject, LAYER_NAMES).code)
+			writeFileSync(file, rewrite(file, text, tree, nextSurface, noProject, LAYER_NAMES, lawNamesUsed).code)
 		}
 	}
 	const split =
