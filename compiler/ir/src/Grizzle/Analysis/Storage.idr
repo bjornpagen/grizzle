@@ -259,6 +259,7 @@ storageInput s adm rowFit shaped =
   MkStorageInput (map derivedInput shaped)
                  (map (programInput s adm) (declarations (envOf s) KUpdate))
                  []
+                 (map (declName (envOf s)) (filter (\r => case definition s r of { ImportedFrom _ => True; _ => False }) (declarations (envOf s) KRelation)))
   where
     reads : List (DeclPath, RuleRead)
     reads = allReads s adm
