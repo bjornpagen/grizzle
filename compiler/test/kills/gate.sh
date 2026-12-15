@@ -28,7 +28,8 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted own-row-residual utf8-surrogate utf8-overlong utf8-beyond-max
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
-	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread)
+	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread
+	self-equality-kept pin-uncollapsed)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -223,6 +224,20 @@ mutate_work-inverted() {
 # Refusal alone where the filter could hold no row.
 mutate_own-row-residual() {
 	edit "$1/compiler/plan/src/Grizzle/Opt/Rules/Existence.idr" 's/^  (Found x, Found xs) => Found (x :: xs)$/  (Found x, Found xs) => Found (x :: xs)\n  (Missing, rest) => rest/' '  (Missing, rest) => rest'
+}
+
+# A column equated with itself stays: SelectTrue drops the literal true alone, so the equality a merge of two reads of
+# one row leaves (SelfJoinCollapse's g__0."person" = g__0."person" in qti-pie's bnd2, plan-test's self-joined-pin.desc)
+# and the fence's tag = tag (lower-qti's self-joined-test) reach the SQL.
+mutate_self-equality-kept() {
+	edit "$1/compiler/plan/src/Grizzle/Opt/Rules/Simplify.idr" 's/^  EqualityOf a b => exprEq a b && plain a$/  EqualityOf a b => False/' 'EqualityOf a b => False'
+}
+
+# Two reads of one row stay two: SelfJoinCollapse finds no pair, so qti-pie's bnd2 insert (plan-test's
+# self-joined-pin.desc) reads the claim-pinned LamAccount once per bound query, and PostgreSQL's self-join elimination
+# drops an alias the advice names.
+mutate_pin-uncollapsed() {
+	edit "$1/compiler/plan/src/Grizzle/Opt/Rules/Region.idr" 's/^       HasCandidate c => pairOf atoms (force c.later) (force c.earlier)$/       HasCandidate c => NoPair/' 'HasCandidate c => NoPair'
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered

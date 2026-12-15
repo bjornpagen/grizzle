@@ -101,13 +101,45 @@ isConst b e = case exprConst e of
   Found v => v == b
   Missing => False
 
-||| SelectTrue: a region's selection without its conjuncts that are the literal true. Measure: one conjunct fewer at
-||| least.
+||| Whether row `n` of a region's row context is an atom whose every column is never NULL: a table's row (every column
+||| NOT NULL, Ddl's one column form), a rows parameter's (its prologue refuses a NULL element, 22023) or the rows a write
+||| added (a table's), or a VALUES row (literals; no literal is NULL). A let, a derived relation, a call, a set-returning
+||| builtin, a nested read's parent rows and a correlation row are not judged: their columns are terms of a head a
+||| declared function may compute.
+neverNull : Atoms {r} renv cenv out -> Nat -> Bool
+neverNull AtomsNil _ = False
+neverNull (AtomsSnoc _ (AtomRel _)) Z = True
+neverNull (AtomsSnoc _ (AtomRows (RowsOfParam _) _)) Z = True
+neverNull (AtomsSnoc _ (AtomRows (RowsAdded _) _)) Z = True
+neverNull (AtomsSnoc _ (AtomValues _ _)) Z = True
+neverNull (AtomsSnoc _ _) Z = False
+neverNull (AtomsSnoc rest _) (S k) = neverNull rest k
+neverNull (AtomsBuiltin _ _ _) Z = False
+neverNull (AtomsBuiltin rest _ _) (S k) = neverNull rest k
+
+||| Whether a conjunct holds in every row of a region over `atoms`: the literal true, or a literal, or a column of an
+||| atom no column of which is NULL (`neverNull`), equated with itself. Sound only because such a column is never NULL:
+||| `x = x` over a NULL is NULL, which a filter reads as false, so a column of any other row is not judged; and its two
+||| operands are a column or a literal alone, so no aggregate, call or other term (grizzle has no scalar subquery) reaches
+||| it, and reading one column or literal twice raises nothing. A merge of two reads of one row (SelfJoinCollapse) or a
+||| constant row read through its terms (ConstantRow) leaves such an equality.
+holdsAlways : Atoms {r} renv cenv out -> Expr {r} out TyBool -> Bool
+holdsAlways atoms e = isConst True e || case equalityRead e of
+  EqualityOf a b => exprEq a b && plain a
+  NotAnEquality => False
+  where
+    plain : Expr out t -> Bool
+    plain (ECol row _) = neverNull atoms (rowPos row)
+    plain (ELit _ _) = True
+    plain _ = False
+
+||| SelectTrue: a region's selection without its conjuncts that hold in every row (`holdsAlways`). Measure: one
+||| conjunct fewer at least.
 export
 selectTrue : (q : Rel {r} renv cenv h) -> Contract SelectTrue q
-selectTrue (Join hd atoms sel p sb _) = case filterKept (not . isConst True) sel of
+selectTrue (Join hd atoms sel p sb _) = case filterKept (not . holdsAlways atoms) sel of
   NoneDropped   => NoRedex
-  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsLiteralTrue
+  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsAlwaysTrue
                         (SameRows Refl) (SameKeys Refl) (SameLinks Refl)
 selectTrue _ = NoRedex
 
