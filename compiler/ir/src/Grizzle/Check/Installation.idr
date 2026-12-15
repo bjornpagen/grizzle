@@ -113,10 +113,12 @@ changeKeysFit pg d s ws =
     refinements : List RefinementDesc
     refinements = concatMap (.refinements) (neToList (layerList d))
 
-    attributeType : QualName -> String -> Lookup TypeDesc
-    attributeType q a =
-      case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\r => r.name.text == q.name) l.relations else []) (neToList (layerList d)) of
-        (MkRelation _ (DefinitionBase _ _ as) :: _) => case findFirst (\x => x.name.text == a) (neToList as) of
+    -- a watched column's type as the description states it, read by the column's own checked name
+    attributeType : (r : Decl (envOf s) KRelation) -> Column s r -> Lookup TypeDesc
+    attributeType r c =
+      let q = declName (envOf s) r in
+      case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\x => x.name.text == q.name) l.relations else []) (neToList (layerList d)) of
+        (MkRelation _ (DefinitionBase _ _ as) :: _) => case findFirst (\x => x.name.text == userNameText (columnName s c)) (neToList as) of
           Found x => Found x.type
           Missing => Missing
         _ => Missing
@@ -130,7 +132,7 @@ changeKeysFit pg d s ws =
     refusalsOf (MkChangeRelation r cols) =
       let q = declName (envOf s) r
           key = MkNonEmpty (fixedText XactColumn, Found (TypeScalar ScalarInt8))
-                  (map (\c => let a = userNameText (columnName s c) in (a, attributeType q a)) cols) in
+                  (map (\c => (userNameText (columnName s c), attributeType r c)) cols) in
       concatMap (\w => if binds r w then keyRefusals (keyLimits pg) refinements q (declAt (envOf s) (watchDecl w)) key else []) ws
 
 ||| Every refusal of the installation, or the installation checked, given its history. Policies, programs and the

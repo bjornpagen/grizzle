@@ -255,6 +255,7 @@ mutual
   rConflict : OnConflict p -> Reads
   rConflict NoConflict = None
   rConflict (ConflictNothing _) = None
+  rConflict ConflictSkip = None
   rConflict (ConflictDoSelect _ _) = None
   rConflict (ConflictUpdate _ (MkSetAssign _ e ::: ss) wh) = Both (rExpr e) (Both (rSets ss) (rWhere wh))
 
