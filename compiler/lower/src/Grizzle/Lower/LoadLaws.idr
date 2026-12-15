@@ -469,9 +469,18 @@ rowOf (MkNonEmpty e es) = ERow (e ::: es)
 int4 : Nat -> SqlExpr 0 NotNull
 int4 k = ECast (ELit (LitInt (natToInteger k))) (TyBuiltin TInt4)
 
--- A key row's text, as the per-call write names a violating row in DETAIL (`ROW(k, …)::text`).
-keyText : NonEmpty (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
-keyText ks = ECast (rowOf ks) (TyBuiltin TText)
+-- A key row's text, as the per-call write names a violating row in DETAIL (`ROW(k, …)::text`): its columns (at `ps`,
+-- their terms `ks`) in its heading's order, as the per-call probe's key heading holds them (Plan.Catalogue's keyHeadOf
+-- builds a Heading of the key's attributes, which a heading keeps in name order, its relation's own: ascending
+-- position), never the key's declared order.
+keyText : NonEmpty Nat -> NonEmpty (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
+keyText (MkNonEmpty p ps) (MkNonEmpty k ks) = let MkNonEmpty x xs = foldl insert (MkNonEmpty (p, k) []) (zip ps ks) in ECast (ERow (snd x ::: map snd xs)) (TyBuiltin TText)
+  where
+    into : List (Nat, SqlExpr 0 NotNull) -> (Nat, SqlExpr 0 NotNull) -> List (Nat, SqlExpr 0 NotNull)
+    into [] x = [x]
+    into (y :: ys) x = if fst x < fst y then x :: y :: ys else y :: into ys x
+    insert : NonEmpty (Nat, SqlExpr 0 NotNull) -> (Nat, SqlExpr 0 NotNull) -> NonEmpty (Nat, SqlExpr 0 NotNull)
+    insert (MkNonEmpty y ys) x = if fst x < fst y then MkNonEmpty x (y :: ys) else MkNonEmpty y (into ys x)
 
 -- A DETAIL as the per-call write raises it: a law's keys of the document, distinct and sorted, as one array's text
 -- (Print's keysInto); a domain's coercion error and PostgreSQL's own unique violation on a row-secured table have none
@@ -727,7 +736,7 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
   RowRule h w fails =>
     andThen (xOf sts (h ** w)) $ \(st, keeps) =>
     andThen (rowAt sts st aliasX (h ** w) Given w.key) $ \ks =>
-    mapOutcome (\f => [MkCore grp unranked law True (keyText ks) st (keeps ++ [f]) []]) (exprSql (render sts st aliasX) fails)
+    mapOutcome (\f => [MkCore grp unranked law True (keyText w.key ks) st (keeps ++ [f]) []]) (exprSql (render sts st aliasX) fails)
   -- each arriving child row no parent row holds: certain where no table row and no staged row up to its document
   -- does; lower where none does in the table, a settled document up to its own or its own, but an unsettled earlier
   -- one may
@@ -748,9 +757,9 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
     andThen (gatherAll (\(i, y) => differingNeed cs sts [3, i] dx replayed ks qs OwnDocument y) (numberedFrom 0 writers)) $ \own =>
     andThen (gatherAll (\(i, y) => differingNeed cs sts [4, i] dx replayed ks qs SettledEarlier y) (numberedFrom 0 writers)) $ \settledBefore =>
     andThen (gatherAll (\(i, y) => differingNeed cs sts [5, i] dx replayed ks qs UnsettledEarlier y) (numberedFrom 0 writers)) $ \awaited =>
-    Done (MkCore grp unranked law True (keyText ks) st keeps [tDiffers]
-          :: map (\n => MkCore grp unranked law True (keyText ks) st keeps [tNone, n]) (own ++ settledBefore)
-          ++ map (\n => MkCore grp unranked law False (keyText ks) st keeps [tNone, n]) awaited)
+    Done (MkCore grp unranked law True (keyText (insKey ins) ks) st keeps [tDiffers]
+          :: map (\n => MkCore grp unranked law True (keyText (insKey ins) ks) st keeps [tNone, n]) (own ++ settledBefore)
+          ++ map (\n => MkCore grp unranked law False (keyText (insKey ins) ks) st keeps [tNone, n]) awaited)
   -- x is inserted where its primary key is held nowhere before it; it breaks the key where the table, or a row
   -- inserted before it, holds the key's value under another primary key (each row one the key's condition keeps).
   -- Certain: x certainly inserted, and the holder the table, a settled earlier document's inserted row, or its own
@@ -793,15 +802,15 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
             andThen (gatherAll (\(i, p) => holdingNeed cs sts [2, i] Lacking dx (if ownCounts judged p then UpToOwn else Earlier) (neMap snd pairs) vals p) (numberedFrom 0 writersIn)) $ \none =>
             andThen (gatherAll (\(i, p) => holdingNeed cs sts [3, i] Lacking dx (if ownCounts judged p then SettledOrOwn else SettledEarlier) (neMap snd pairs) vals p) (numberedFrom 0 writersIn)) $ \lowNone =>
             andThen (gatherAll (\(i, p) => holdingNeed cs sts [4, i] Holding dx UnsettledEarlier (neMap snd pairs) vals p) (numberedFrom 0 writersIn)) $ \awaited =>
-            Done (MkCore grp unranked law True (keyText ks) st keeps (inTables ++ none)
-                  :: map (\a => MkCore grp unranked law False (keyText ks) st keeps (inTables ++ lowNone ++ [a])) awaited)
+            Done (MkCore grp unranked law True (keyText childKey ks) st keeps (inTables ++ none)
+                  :: map (\a => MkCore grp unranked law False (keyText childKey ks) st keeps (inTables ++ lowNone ++ [a])) awaited)
       _ => Done []
     rejected : (dh : Heading (rosterOf (envOf cs))) -> NonEmpty Nat -> Expr {r = rosterOf (envOf cs)} [dh] TyBool -> Source (rosterOf (envOf cs)) dh -> Outcome (List (Core cs))
     rejected dh key rejects (FromWriter hw w keep cols) =
         andThen (sourceAt sts aliasX (FromWriter hw w keep cols)) $ \s => case s of
           StagedAt st keeps cs' =>
             andThen (atEach WholeInstallation cs' key) $ \ks =>
-            mapOutcome (\f => [MkCore grp unranked law True (keyText ks) st (keeps ++ [f]) []])
+            mapOutcome (\f => [MkCore grp unranked law True (keyText key ks) st (keeps ++ [f]) []])
               (exprSql (render sts st aliasX) (substExpr (SubstRow cols (SubstThin (Drop ThinId))) rejects))
           TableAt _ _ _ _ _ => Done []
     rejected _ _ _ (FromTable _ _ _ _ _) = Done []
@@ -817,8 +826,8 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
           andThen (gatherAll (\(i, src) => otherNeed cs sts [2, i] dx OwnDocument key others ks qs src) (numberedFrom 0 (filter isWriter rows))) $ \own =>
           andThen (gatherAll (\(i, src) => otherNeed cs sts [3, i] dx SettledEarlier key others ks qs src) (numberedFrom 0 (filter isWriter rows))) $ \settledBefore =>
           andThen (gatherAll (\(i, src) => otherNeed cs sts [4, i] dx UnsettledEarlier key others ks qs src) (numberedFrom 0 (filter isWriter rows))) $ \awaited =>
-          Done (map (\n => MkCore grp unranked law True (keyText ks) st keeps [n]) (inTables ++ own ++ settledBefore)
-                ++ map (\n => MkCore grp unranked law False (keyText ks) st keeps [n]) awaited)
+          Done (map (\n => MkCore grp unranked law True (keyText key ks) st keeps [n]) (inTables ++ own ++ settledBefore)
+                ++ map (\n => MkCore grp unranked law False (keyText key ks) st keeps [n]) awaited)
     -- writer y's staged rows (at `path`) holding the key's value `us` under another primary key than x's (`ks`), kept
     -- by its condition, inserted, at `at`: a settled earlier document's (certainly inserted), x's own document's before
     -- x in key order (certainly inserted), or any document's up to x (inserted as far as the settled documents say)
