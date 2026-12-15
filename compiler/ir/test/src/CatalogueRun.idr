@@ -678,10 +678,9 @@ main = do
         , ("a publication of an imported relation is refused GZ1106 at its relation",
             (refusedOnce pg) (withPublication "Zone" "\"id\"" "Other" (withImport "Qti" "id" text))
                         (webAt "publications" 0 ++ [AtKey "relation"]) "GZ1106")
-        , ("a publication of a derived relation is refused at its relation until its grants derive from its bases",
-            (refusedOnce pg) (withPublication "Drafts" "\"id\",\"mode\"" "Other"
-                           (replaceFirst "\"reads\":[\"Item\",\"Mode\"]" "\"reads\":[\"Item\"]" principalReadsEnum))
-                        [AtKey "schemas", AtIndex 0, AtKey "publications", AtIndex 0, AtKey "relation"] "GZ0090") ]
+        , ("a publication of a derived relation is admitted: its rows are its definition's, read through its publisher's source view",
+            (admitted pg) (withPublication "Drafts" "\"id\",\"mode\"" "Other"
+                           (replaceFirst "\"reads\":[\"Item\",\"Mode\"]" "\"reads\":[\"Item\"]" principalReadsEnum))) ]
       erasure =
         [ ("a learner's key held by a kept relation, outside its erasable group, is refused GZ0408 at that attribute",
             (refusedWith pg) (withItems "any" (erasableBy "ItemId") text) itemIdAt "GZ0408")
