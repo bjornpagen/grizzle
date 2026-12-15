@@ -1697,7 +1697,8 @@ mutual
 
   chainBelow : TestKind -> Nat -> Rel {r} renv (b :: cenv) l -> Rel {r} renv (l :: b :: cenv) rg -> Either PlanRefusal (Lookup (List (Lit {r} cenv b)))
   chainBelow k reg l inner = case chainLits reg l of
-    Right (Found lits) => case innerSide k (reg + regionCount l) inner of
+    -- a closed inner side (a bound query's union by the reader's parameters): one closed test, its own statement
+    Right (Found lits) => if closedBelow inner then Right (Found (lits ++ [LitClosed k (reg + regionCount l)])) else case innerSide k (reg + regionCount l) inner of
       Left why => Left why
       -- the chain's one row has no column, so its inner side reads only the binding's row
       Right t => case strengthenTest (Thinned (Drop ThinId)) t of
@@ -1713,12 +1714,27 @@ mutual
   ||| and it is more than one relation alone (that is a constant probe over its key seek, testAt's `constant`) and no
   ||| union (each arm is a test of its own, stepsOf).
   closedSide : Rel {r} renv (b :: cenv) h -> Bool
-  closedSide (FacetUnion _ _ _ _) = False
-  closedSide rg = case (strengthenRel (Thinned (Drop ThinId)) rg, innerSide MustExist 0 rg) of
-    (StrongRel _, Right t) => case (innerReads t.atoms, t.nested) of
+  closedSide rg = case strengthenRel (Thinned (Drop ThinId)) rg of
+    StrongRel _ => ownStatement rg
+    _ => False
+
+  ||| Whether a closed arm chain's inner side (over the chain's row of no column, `l`, and the binding's, `b`) reads
+  ||| neither row and is planned as a statement of its own (ownStatement).
+  closedBelow : Rel {r} renv (l :: b :: cenv) h -> Bool
+  closedBelow rg = case strengthenRel (Thinned (Drop (Drop ThinId))) rg of
+    StrongRel _ => ownStatement rg
+    _ => False
+
+  ||| Whether a closed inner side is a statement of its own: a union (one statement, its arms' UNION), or a match region
+  ||| of more than one relation or nesting tests; one relation alone is a constant probe over its key seek (testAt's
+  ||| `constant`).
+  ownStatement : Rel {r} renv ctx h -> Bool
+  ownStatement (FacetUnion _ _ _ _) = True
+  ownStatement rg = case innerSide MustExist 0 rg of
+    Right t => case (innerReads t.atoms, t.nested) of
       ([_], []) => False
       _ => True
-    _ => False
+    Left _ => False
 
   ||| A union arm's conjunction: a chain's (Missing: the arm itself as one inner side, the facts that it holds a row).
   armConj : Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (List1 (Lit {r} cenv b))
@@ -1737,13 +1753,14 @@ mutual
 
   -- A test's steps: over a union, its arms'; over any other inner side, that side's.
   stepsOf : TestKind -> Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (List (Step {r} cenv b))
-  stepsOf k reg (FacetUnion a c rest _) =
-    case (armConj reg a, armConj (reg + regionCount a) c, armConjs (reg + regionCount a + regionCount c) rest) of
-      (Right x, Right y, Right zs) => Right (armSteps k (x ::: y :: zs))
-      (Left why, _, _) => Left why
-      (_, Left why, _) => Left why
-      (_, _, Left why) => Left why
-  stepsOf k reg rg = map (\c => armSteps k (c ::: [])) (armConj reg rg)
+  stepsOf k reg rg = if closedSide rg then Right (armSteps k ((LitClosed MustExist reg ::: []) ::: [])) else case rg of
+    FacetUnion a c rest _ =>
+      case (armConj reg a, armConj (reg + regionCount a) c, armConjs (reg + regionCount a + regionCount c) rest) of
+        (Right x, Right y, Right zs) => Right (armSteps k (x ::: y :: zs))
+        (Left why, _, _) => Left why
+        (_, Left why, _) => Left why
+        (_, _, Left why) => Left why
+    _ => map (\c => armSteps k (c ::: [])) (armConj reg rg)
 
   -- The binding region at region `start` under its chain of existence tests, innermost (first applied) first, and the
   -- region after those it holds.
@@ -2303,11 +2320,44 @@ mutual
   sideUnder inp free start l rg = case chainSides inp free start l of
     Left why => Left why
     Right (sides, next, free') =>
-      if closedSide rg
-        then case headingOfRel rg of
-          MkHeadingOf hh => map (\pr => (sides ++ [(next, MkLetBody {bodyHeading = hh} pr.entry)], next + regionCount rg, pr.nextFree))
-                                (planRel ({ firstFree := free', regionBase := inp.regionBase + next, closed := [] } inp) rg)
-        else Right (sides, next + regionCount rg, free')
+      if closedSide rg then closedStatement inp free' sides next rg
+        else case rg of
+          -- a union over the binding (a disjunction's arms): each arm chain's closed sides
+          FacetUnion a c rest _ => case armChain inp free' next a of
+            Left why => Left why
+            Right (sa, _, f1) => case armChain inp f1 (next + regionCount a) c of
+              Left why => Left why
+              Right (sc, _, f2) => map (\(sr, _, f3) => (sides ++ sa ++ sc ++ sr, next + regionCount rg, f3))
+                                       (armChains inp f2 (next + regionCount a + regionCount c) rest)
+          _ => Right (sides, next + regionCount rg, free')
+
+  ||| A closed side planned as a statement of its own at inner region `next`, after the sides before it.
+  closedStatement : PlanInputs {r} ip -> Bits32 -> List (Nat, LetBody {r} ip) -> Nat -> Rel {r} renv ctx h
+                 -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
+  closedStatement inp free sides next rg = case headingOfRel rg of
+    MkHeadingOf hh => map (\pr => (sides ++ [(next, MkLetBody {bodyHeading = hh} pr.entry)], next + regionCount rg, pr.nextFree))
+                          (planRel ({ firstFree := free, regionBase := inp.regionBase + next, closed := [] } inp) rg)
+
+  ||| A union's arms' closed sides, each arm's regions after the arms' before it: an arm a chain of tests over a row of no
+  ||| column (Check's chainArm), each test's inner side reading neither that row nor the binding's planned alone
+  ||| (closedBelow, chainBelow's numbering).
+  armChains : PlanInputs {r} ip -> Bits32 -> Nat -> List (Rel {r} renv (b :: cenv) h) -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
+  armChains _ free start [] = Right ([], start, free)
+  armChains inp free start (q :: qs) = case armChain inp free start q of
+    Left why => Left why
+    Right (sides, _, free') => map (\(more, next, free'') => (sides ++ more, next, free'')) (armChains inp free' (start + regionCount q) qs)
+
+  armChain : PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv (b :: cenv) h -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
+  armChain inp free start (DJoin DSemi l inner SemiOut _) = armBelow inp free start l inner
+  armChain inp free start (DJoin DAnti l inner AntiOut _) = armBelow inp free start l inner
+  armChain _ free start q = Right ([], start + regionCount q, free)
+
+  armBelow : PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv (b :: cenv) l -> Rel {r} renv (l :: b :: cenv) h
+          -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
+  armBelow inp free start l inner = case armChain inp free start l of
+    Left why => Left why
+    Right (sides, next, free') =>
+      if closedBelow inner then closedStatement inp free' sides next inner else Right (sides, next + regionCount inner, free')
 
   ||| A term's closed test sides: its binding's (a tested let's bound, or a bare chain), under its order; none for any
   ||| other term.
