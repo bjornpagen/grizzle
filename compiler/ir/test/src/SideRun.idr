@@ -245,7 +245,7 @@ typingChecks =
   , ("a rule term on a row is refused even when the row's environment carries atoms (OnRow decides, never atoms)",
       case rowHeading of
         Found h => isForeign (\w => case w of { ReadsRuleTerm => True; _ => False })
-                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(rowQ, h)] NoAtoms } (MkTermEnv (OnRow rowQ RowScope rowFaults) scalarsOnly "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root []))
+                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(rowQ, h)] [] NoAtoms } (MkTermEnv (OnRow rowQ RowScope rowFaults) scalarsOnly "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root []))
                                    [h] TyInt8 (ExprAttribute (safeNat 0) a)))
                      root
         Missing => False)

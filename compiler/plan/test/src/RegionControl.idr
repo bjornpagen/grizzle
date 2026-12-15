@@ -57,9 +57,9 @@ NoAtom = MkSomeRel [] [] (MkHeading [] Refl) (mkJoin (MkHeading [] Refl) AtomsNi
 
 ||| A region of one relation is a join problem.
 oneRelation : {0 s : CheckedSchema} -> Either PlanRefusal (Prepared {r} (NoIndexes {s}) Out)
-oneRelation = finishRegion {q = NoAtom} (Over [Delta]) (MkRegionSql []) (MkPlanName 0) RowsMayRepeat Lin
+oneRelation = finishRegion {q = NoAtom} (Over [Delta]) (MkRegionSql [] []) (MkPlanName 0) RowsMayRepeat Lin
 
 -- bug B23 (control oneRelation): a rule of no atom made a join problem of no relation, which the enumerator has no plan of, so the planner's internal error reached the author ("the planner failed a read")
 failing "Mismatch between: 0 and S ?w."
   noRelation : {0 s : CheckedSchema} -> Either PlanRefusal (Prepared {r} (NoIndexes {s}) Out)
-  noRelation = finishRegion {q = NoAtom} (Over {n = 0} Data.Vect.Nil) (MkRegionSql []) (MkPlanName 0) RowsMayRepeat Lin
+  noRelation = finishRegion {q = NoAtom} (Over {n = 0} Data.Vect.Nil) (MkRegionSql [] []) (MkPlanName 0) RowsMayRepeat Lin

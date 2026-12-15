@@ -483,7 +483,7 @@ parameters (fx : Fixture)
 
   ||| The chain's SQL: its equijoins, and relation 0's column as its output.
   chainSql : Nat -> (RegionSql R0)
-  chainSql n = MkRegionSql [(spell (FenceColumn 0), MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0))]
+  chainSql n = MkRegionSql [(spell (FenceColumn 0), MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0))] []
 
   -- A parameter as a placeholder variable: a scalar x__1, a relation parameter's one array x__4.
   placeholderParam : {0 a : Nat} -> (k : (ParamKind R0)) -> Outcome (ParamSql a k)
@@ -535,7 +535,7 @@ parameters (fx : Fixture)
      in MkJoinRegion (headingOf 0) unbounded [importRel 0 "a", importRel 1 "b"] [e] [] [] [] [] AllRows BagRows
 
   importsSql : (RegionSql R0)
-  importsSql = MkRegionSql [(spell (FenceColumn 0), MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0))]
+  importsSql = MkRegionSql [(spell (FenceColumn 0), MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0))] []
 
   printedImports : Bool -> Either String String
   printedImports anti =

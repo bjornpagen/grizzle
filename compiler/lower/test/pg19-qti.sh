@@ -947,6 +947,60 @@ if required "$g/owned.ddl.sql"; then
 	echo "pg19-qti: claimThenFirstVisible's read-back, after its call wrote EntryOwner, keeps the semijoin"
 fi
 
+# The marks (golden/marks, lane MARK: QTI's putAdvanced heads `g.cond(r.semijoin(..), ..)`, here keyed by the outer
+# row): a head stating a test as a value prints it in its select list as `EXISTS (SELECT 1 FROM t AS g_o WHERE .. OFFSET
+# 0)`, its own SubPlan. The contract, on each generated statement under its generic plan: its rows are the reference
+# query's; each mark is a SubPlan exists_k run once per output row, its inner relation one Index Scan by its key with an
+# Index Cond, as many loops and index searches as rows; never a hashed SubPlan, an AlternativeSubPlan (the OFFSET 0
+# fence: PostgreSQL's simplify_EXISTS_query declines it, so no exists_to_any alternative is planned) or a Seq Scan. The
+# bound: one B-tree descent per output row per mark.
+g="$here/golden/marks"
+if required "$g/owned.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install marks "$g/owned.ddl.sql"
+	# 2,000 entries over 10 kinds; every fifth owned, every third blocked, every seventh flagged
+	run "$d" -c "INSERT INTO \"Owned\".\"Entry\" (\"flagged\", \"identifier\", \"kind\") SELECT i % 7 = 0, 'e' || lpad(i::text, 5, '0'), i % 10 FROM generate_series(1, 2000) i" \
+		-c "INSERT INTO \"Owned\".\"EntryOwner\" (\"identifier\", \"owner\") SELECT \"identifier\", 'o' || (substr(\"identifier\", 2)::int % 20) FROM \"Owned\".\"Entry\" WHERE substr(\"identifier\", 2)::int % 5 = 0" \
+		-c "INSERT INTO \"Owned\".\"Blocked\" (\"identifier\") SELECT \"identifier\" FROM \"Owned\".\"Entry\" WHERE substr(\"identifier\", 2)::int % 3 = 0" \
+		-c "ANALYZE"
+	marked() {
+		local name=$1 marks=$2 reference=$3 n stmt sname want got plan rows k
+		n=$(grep "^export const owned_reader_app_reader_$name:" "$g/owned.schema.g.ts" | grep -o 's__[a-z0-9]*' | tail -1)
+		stmt=$(grep "PREPARE $n(" "$g/owned.statements.sql")
+		sname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$stmt")
+		want=$(run "$d" -c "$reference" | sort)
+		gen=(-c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$stmt")
+		got=$(run "$d" "${gen[@]}" -c "EXECUTE $sname(5)" | sort)
+		if [ -z "$want" ] || [ "$got" != "$want" ]; then
+			printf 'pg19-qti: %s answered:\n%s\nthe reference answers:\n%s\n' "$name" "$got" "$want" >&2
+			exit 1
+		fi
+		rows=$(wc -l <<<"$want")
+		plan=$(run "$d" "${gen[@]}" -c "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF) EXECUTE $sname(5)")
+		if grep -qiE 'hashed|Alternative|Seq Scan' <<<"$plan"; then
+			printf 'pg19-qti: %s plans a mark as a hashed or whole read:\n%s\n%s\n' "$name" "$stmt" "$plan" >&2
+			exit 1
+		fi
+		for k in $(seq "$marks"); do
+			grep -qE "SubPlan exists_$k\b" <<<"$plan" || { printf 'pg19-qti: %s has no SubPlan exists_%s:\n%s\n' "$name" "$k" "$plan" >&2; exit 1; }
+		done
+		# each mark's probe: one Index Scan of its relation by its key with an Index Cond, one index search a loop, at most
+		# one loop an output row (a CASE's later conjunct runs only where the earlier holds)
+		probes=$(awk -v rows="$rows" '/Index (Only )?Scan using "?(EntryOwner|Blocked)__pkey"?/ {
+			match($0, /loops=[0-9]+/); l = substr($0, RSTART + 6, RLENGTH - 6); getline; c = $0; getline; s = $0
+			sub(/.*Index Searches: /, "", s); if (c ~ /Index Cond: / && s == l && l + 0 <= rows + 0) n++ } END { print n + 0 }' <<<"$plan")
+		if [ "$probes" != "$marks" ]; then
+			printf 'pg19-qti: %s does not probe each mark'"'"'s key at most once per row (%s rows):\n%s\n%s\n' "$name" "$rows" "$stmt" "$plan" >&2
+			exit 1
+		fi
+		echo "pg19-qti: $name prints $marks mark(s), each at most one keyed probe per row ($rows rows); its plan:"
+		echo "$plan"
+	}
+	marked ownedMark 1 "SELECT e.\"identifier\", EXISTS (SELECT 1 FROM \"Owned\".\"EntryOwner\" o WHERE o.\"identifier\" = e.\"identifier\") FROM \"Owned\".\"Entry\" e WHERE e.\"kind\" = 5"
+	marked unblockedMark 1 "SELECT e.\"identifier\", e.\"flagged\" AND NOT EXISTS (SELECT 1 FROM \"Owned\".\"Blocked\" b WHERE b.\"identifier\" = e.\"identifier\") FROM \"Owned\".\"Entry\" e WHERE e.\"kind\" = 5"
+	marked twoMarks 3 "SELECT e.\"identifier\", EXISTS (SELECT 1 FROM \"Owned\".\"EntryOwner\" o WHERE o.\"identifier\" = e.\"identifier\"), EXISTS (SELECT 1 FROM \"Owned\".\"EntryOwner\" o WHERE o.\"identifier\" = e.\"identifier\") AND NOT EXISTS (SELECT 1 FROM \"Owned\".\"Blocked\" b WHERE b.\"identifier\" = e.\"identifier\") FROM \"Owned\".\"Entry\" e WHERE e.\"kind\" = 5"
+fi
+
 # A key over selected rows (golden/partial-key, lane R4-SCAN, E3: QTI's ChoiceRename shape): Product's featuredName is
 # its name unique among its featured rows alone. Its DDL is a partial unique index, CREATE UNIQUE INDEX ... WHERE its
 # selection; two featured products of one name are refused 23505 under the index's name, and products of one name of

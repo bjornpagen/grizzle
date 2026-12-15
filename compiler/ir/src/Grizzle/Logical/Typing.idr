@@ -92,8 +92,10 @@ data AttrAt : (0 r : Roster) -> Type where
   ||| argument reads only the atoms before its own) is refused; a leaf past the rule's atoms reads `beyond`'s atom n
   ||| fewer (a bound query's arm under the reading rule's row).
   RegionAtoms : (n : Nat) -> (base : Nat) -> (atoms : List (QualName, Heading r)) -> (beyond : AttrAt r) -> AttrAt r
-  ||| A rule's atoms flattened into one binding row; a leaf past them reads `beyond`'s atom.
-  BindingRow : (row : Nat) -> (atoms : List (QualName, Heading r)) -> (beyond : AttrAt r) -> AttrAt r
+  ||| A rule's atoms flattened into one binding row; a leaf past them reads `beyond`'s atom. `marks` are the nodes of the
+  ||| rule's head where a test stands as a value (a mark, Logical.Rel's DMark), in order: mark j is the row's boolean
+  ||| column `Positional (length atoms + j) 0`, which a semijoin at that node reads and an antijoin reads negated.
+  BindingRow : (row : Nat) -> (atoms : List (QualName, Heading r)) -> (marks : List JsonPath) -> (beyond : AttrAt r) -> AttrAt r
   NoAtoms : AttrAt r
 
 ||| How a locally checked term's faults are refused, by the construct it belongs to, at its scope: a leaf naming an
@@ -199,7 +201,7 @@ shiftRows k e = { atoms := attr e.atoms, outer := shiftPos k e.outer, row := shi
   where
     attr : AttrAt r -> AttrAt r
     attr (RegionAtoms n b hs beyond) = RegionAtoms n (k + b) hs (attr beyond)
-    attr (BindingRow r hs beyond) = BindingRow (k + r) hs (attr beyond)
+    attr (BindingRow r hs ms beyond) = BindingRow (k + r) hs ms (attr beyond)
     attr NoAtoms = NoAtoms
 
 outcomeList : (a -> Outcome b) -> List a -> Outcome (List b)
@@ -719,7 +721,7 @@ attrRef env ctx i a = case env.context of
       (False, NoAtoms) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus (length hs) j) 1) (Authored u))
       (False, _) => at beyond (minus j n)
       (True, _) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus (length hs) j) 1) (Authored u))
-    at (BindingRow row hs beyond) j = case (j < length hs, beyond) of
+    at (BindingRow row hs _ beyond) j = case (j < length hs, beyond) of
       (False, NoAtoms) => andThen (atomAttr env hs j a) (\(_, c) => colAt ctx row (Positional j c))
       (False, _) => at beyond (minus j (length hs))
       (True, _) => andThen (atomAttr env hs j a) (\(_, c) => colAt ctx row (Positional j c))
@@ -877,12 +879,29 @@ boundByAtom env c (MkNonEmpty x xs) = case x of
     sameAtom _ _ _ = False
     atomsOf : AttrAt r -> List (QualName, Heading r)
     atomsOf (RegionAtoms _ _ hs _) = hs
-    atomsOf (BindingRow _ hs _) = hs
+    atomsOf (BindingRow _ hs _ _) = hs
     atomsOf NoAtoms = []
     overConstant : Nat -> Bool
     overConstant i = case indexList i (atomsOf env.atoms) of
       Found (q, _) => q == c.constantName
       Missing => False
+
+||| A test standing as a value at the term's node: the mark the binding row holds for that node (its boolean column,
+||| `Positional (length atoms + j) 0` for mark j), through `via` (the semijoin's mark itself, the antijoin's negated). A
+||| node no mark names (a test in a rule of no binding row, a derived relation's or a row predicate's, or under a term
+||| the head's marks do not reach) is refused as the construct not lowered (`no`).
+markRef : (TermEnv r) -> (ctx : List (Heading r)) -> Unimplemented -> (Expr {r} ctx TyBool -> Expr ctx TyBool) -> Outcome (Term {r} ctx)
+markRef env ctx no via = case env.atoms of
+  BindingRow row hs ms _ => case findIndexOf env.at 0 ms of
+    Found j => andThen (colAt ctx row (Positional (length hs + j) 0)) (\a => case asTyped TyBool a of
+      IsTyped e => Done (Typed (MkAnyExpr TyBool (via e)))
+      NotTyped _ => ice (Mistyping (ReturnKindDiffers (SubjectNode env.at))))
+    Missing => notYet env no
+  _ => notYet env no
+  where
+    findIndexOf : JsonPath -> Nat -> List JsonPath -> Lookup Nat
+    findIndexOf _ _ [] = Missing
+    findIndexOf p j (q :: qs) = if p == q then Found j else findIndexOf p (S j) qs
 
 mutual
   ||| A Desc term in a row context, at its own type (a literal stays untyped until its context types it).
@@ -1057,12 +1076,12 @@ mutual
       andThen (armsFor armsEnv t ordered) (\arms' => case arms' of
         (first :: rest) => Done (Typed (MkAnyExpr t (ECases subject first rest)))
         [] => ice (WasEmpty (EmptyOf MArm) (SubjectNode env.at))))))
-  inferRaw env _ (ExprSemijoin src _) = case env.context of
+  inferRaw env ctx (ExprSemijoin src _) = case env.context of
     OnRow rel _ _ => sourceRead env rel src
-    InProgram _ => notYet env SemijoinInScalar
-  inferRaw env _ (ExprAntijoin src _) = case env.context of
+    InProgram _ => markRef env ctx SemijoinInScalar (\m => m)
+  inferRaw env ctx (ExprAntijoin src _) = case env.context of
     OnRow rel _ _ => sourceRead env rel src
-    InProgram _ => notYet env AntijoinInScalar
+    InProgram _ => markRef env ctx AntijoinInScalar ENot
   -- The attribute of the constant's one tuple of a key, accepted only where the key is proved held (GZ0235 else): a
   -- literal key is matched against the constant's tuples here (the tuple's value is the term), and a key bound by one
   -- atom over the constant reads that atom's attribute.

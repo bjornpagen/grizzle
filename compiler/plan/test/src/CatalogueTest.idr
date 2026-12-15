@@ -1205,6 +1205,64 @@ letTestedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "tagged
             , ("WHERE EXISTS (SELECT 1 FROM q__4 AS q__4 WHERE q__4.c__0 = g__2.\"tag\")", "does not test the fence by its column") ]
   _ => ["taggedItems is not planned once: " ++ show (map (.name) rs)]
 
+-- The marks (fixtures/marked.desc, QTI's putAdvanced heads `g.cond(r.semijoin(..), ..)`, here keyed by the outer row:
+-- Entry, EntryOwner and Blocked each keyed by identifier). A head stating a test as a value prints it in its select list
+-- as `EXISTS (SELECT 1 FROM t AS g_o WHERE .. OFFSET 0)` (fenced, so PostgreSQL plans no hashed alternative), each its
+-- own SubPlan exists_k advised INDEX_SCAN under it, numbered in the select list's order; the join problem holds Entry
+-- alone and the WHERE no sublink. The bound: one index descent of the inner relation per output row per mark.
+markedChecks : Planned -> List String
+markedChecks (MkPlannedReads rs _ _) =
+  mark "ownedMark" 1 ++ mark "unblockedMark" 1 ++ mark "twoMarks" 3
+  ++ exact "ownedMark" "CASE WHEN EXISTS (SELECT 1 FROM \"Owned\".\"EntryOwner\" AS g__1 WHERE g__1.\"identifier\" = g__0.\"identifier\" OFFSET 0) THEN true ELSE false END AS \"owned\""
+  ++ exact "unblockedMark" "CASE WHEN NOT EXISTS (SELECT 1 FROM \"Owned\".\"Blocked\" AS g__1 WHERE g__1.\"identifier\" = g__0.\"identifier\" OFFSET 0) THEN g__0.\"flagged\" ELSE false END AS \"open\""
+  where
+    count : String -> String -> Nat
+    count needle hay = go (unpack hay) 0
+      where
+        go : List Char -> Nat -> Nat
+        go [] k = k
+        go cs@(_ :: rest) k = if isPrefixOf (unpack needle) cs then go rest (S k) else go rest k
+
+    exact : String -> String -> List String
+    exact suffix part = case filter (\rg => isSuffixOf suffix rg.name) rs of
+      [rg] => if isInfixOf part rg.sql then [] else [suffix ++ ": does not print its mark as " ++ part ++ ": " ++ rg.sql]
+      _ => []
+
+    -- the statement past its FROM Entry: its WHERE
+    whereOf : String -> String
+    whereOf s = pack (snd (breakOn (unpack " FROM \"Owned\".\"Entry\" AS ") (unpack s)))
+      where
+        breakOn : List Char -> List Char -> (List Char, List Char)
+        breakOn _ [] = ([], [])
+        breakOn n hay@(c :: cs) = if isPrefixOf n hay then ([], hay) else let (a, b) = breakOn n cs in (c :: a, b)
+
+    -- the relations a problem scans
+    scanned : ProblemFacts -> List String
+    scanned p = map (\s : ScanFacts => s.relation) p.scans
+
+    -- 1 .. n
+    marksBelow : Nat -> List Nat
+    marksBelow Z = []
+    marksBelow (S k) = marksBelow k ++ [S k]
+
+    advised : Read -> Nat -> List String
+    advised rg k =
+      let sub = "@exists_" ++ show k ++ " " in
+      if any (\i => isPrefixOf "INDEX_SCAN(" i && isInfixOf sub i) rg.items then []
+      else [rg.name ++ ": exists_" ++ show k ++ " is not advised an index scan: " ++ rg.advice]
+
+    mark : String -> Nat -> List String
+    mark suffix n = case filter (\rg => isSuffixOf suffix rg.name) rs of
+      [rg] =>
+        (if map scanned rg.plan == [["Entry"]] then []
+         else [suffix ++ ": its join problem is not Entry alone: " ++ show (map scanned rg.plan)])
+        ++ (if count "EXISTS (SELECT 1 FROM " rg.sql == n then [] else [suffix ++ ": does not print " ++ show n ++ " marks: " ++ rg.sql])
+        ++ (if count " OFFSET 0)" rg.sql == n then [] else [suffix ++ ": a mark is not fenced: " ++ rg.sql])
+        ++ (if isInfixOf "EXISTS" (whereOf rg.sql) then [suffix ++ ": tests in its WHERE: " ++ rg.sql] else [])
+        ++ (if isPrefixOf "SELECT DISTINCT" rg.sql then [suffix ++ ": deduplicates rows Entry's key keeps distinct: " ++ rg.sql] else [])
+        ++ concatMap (advised rg) (marksBelow n)
+      _ => [suffix ++ " is not planned once: " ++ show (map (.name) rs)]
+
 -- The den-standing case (den's commit-through fixture expanded, its reads alone): den's standing Roots reads are an
 -- unlimited result-key order over a union of arms (antijoins and joins over declared whole reads), its Due reads a
 -- limited union, its Expired reads one ordered, limited range. Every read plans; an unlimited order sorts the union
@@ -1796,6 +1854,8 @@ catalogueFailures = do
   -- an atom no inclusion reaches are refused, each naming the half that fails
   -- an existence test over a let (a bound query's stated rows): the let's statement fence, read by the test once
   lt <- (fixtureFailures pg) "fixtures/let-tested.desc" letTestedChecks
+  -- a head stating a test as a value: a keyed EXISTS per row in its select list, its own advised SubPlan
+  mk <- (fixtureFailures pg) "fixtures/marked.desc" markedChecks
   -- den's standing, due and expired reads: an unlimited ordered union sorts itself alone, a limited one orders each arm
   ds <- (fixtureFailures pg) "fixtures/den-standing.desc" denStandingChecks
   -- update programs testing derived relations by name (rules, nested tests, lists of values): each test read through its
@@ -1836,4 +1896,4 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-  pure (cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)
+  pure (cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)

@@ -43,6 +43,7 @@ ir/test/grizzle-builtin-unwritable.ipkg proved
 ir/test/grizzle-arm-unwritable.ipkg proved
 ir/test/grizzle-set-let-unwritable.ipkg proved
 ir/test/grizzle-helper-unwritable.ipkg proved
+ir/test/grizzle-mark-unwritable.ipkg proved
 ir/test/grizzle-refinement-test.ipkg run
 ir/test/grizzle-stamp-test.ipkg run
 lower/test/grizzle-lower-qti.ipkg run

@@ -595,7 +595,7 @@ mutual
   relSig (Fix base arm _) = "F(" ++ relSig base ++ relSig arm ++ ")"
   relSig (Let bound body _) = "T(" ++ relSig bound ++ relSig body ++ ")"
   relSig (DJoin k left right out _) =
-    "D" ++ (case k of { DInner => "i"; DSemi => "s"; DAnti => "a" }) ++ "(" ++ relSig left ++ relSig right
+    "D" ++ (case k of { DInner => "i"; DSemi => "s"; DAnti => "a"; DMark => "m" }) ++ "(" ++ relSig left ++ relSig right
     ++ (case out of { InnerOut _ p => projSpelling spellR p; _ => "" }) ++ ")"
 
   relsSig : List (Rel {r = R} renv cenv h) -> String

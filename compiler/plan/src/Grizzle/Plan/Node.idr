@@ -1078,11 +1078,23 @@ largerBound a b = case compareBound a b of
   LT => b
   _ => a
 
-||| The output columns a statement prints, each a (Spell r) (its predicates are held where they are applied, (PredRef r)).
+||| A mark its select list prints (Plan.Rel's mark sublinks): PostgreSQL's SubPlan exists_<n>, its relation read under its
+||| occurrence by the index seek `index`.
+public export
+record MarkSql where
+  constructor MkMarkSql
+  occurrence : OccId
+  index : QualIdent
+
+||| The output columns a statement prints, each a (Spell r) (its predicates are held where they are applied, (PredRef r)),
+||| and the marks they print, in the order they print them (the select list's, each term's in its own: a term reading a
+||| mark twice prints it twice, each a SubPlan of its own): PostgreSQL plans the select list before the WHERE, so these
+||| are the first sublinks of their problem.
 public export
 record RegionSql (0 r : Roster) where
   constructor MkRegionSql
   select : List (SqlIdent, (Spell r))
+  marks : List MarkSql
 
 ||| Why a join plan is not a lowering of its region (Plan.Select's validatePlan reports these; any one is an internal
 ||| compiler error, since the enumeration only builds valid plans).

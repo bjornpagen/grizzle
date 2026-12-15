@@ -605,6 +605,61 @@ applyCorrelation : Rel {r} renv cenv b -> Correlation {r} renv cenv b -> Rel ren
 applyCorrelation cur (MkCorrelation CorrSemi _ inner) = mkDJoin DSemi cur inner SemiOut
 applyCorrelation cur (MkCorrelation CorrAnti _ inner) = mkDJoin DAnti cur inner AntiOut
 
+||| A test a rule's head states as a value (a mark): its node, relative to the rule's, and its source and bindings. Its
+||| inner side is the one a conjunct test over that source and those bindings has; a semijoin reads its mark, an antijoin
+||| its mark negated (Typing.markRef).
+record MarkSite where
+  constructor MkMarkSite
+  siteAt : List JsonSegment
+  markSource : SourceDesc
+  markBindings : List BindingDesc
+
+mutual
+  -- The marks of a term the head's typing reads as a term (Typing.inferRaw).
+  termMarks : List JsonSegment -> ExprDesc -> List MarkSite
+  termMarks at (ExprSemijoin s bs) = [MkMarkSite at s bs]
+  termMarks at (ExprAntijoin s bs) = [MkMarkSite at s bs]
+  termMarks at (ExprNot x) = termMarks (at ++ [AtKey "arg"]) x
+  termMarks at (ExprAnd (MkNonEmpty x xs)) = termMarks (at ++ [AtKey "args", AtIndex 0]) x ++ argsMarks at 1 xs
+  termMarks at (ExprOr (MkNonEmpty x xs)) = termMarks (at ++ [AtKey "args", AtIndex 0]) x ++ argsMarks at 1 xs
+  termMarks at (ExprCond p a b) = termMarks (at ++ [AtKey "pred"]) p ++ termMarks (at ++ [AtKey "whenTrue"]) a ++ termMarks (at ++ [AtKey "whenFalse"]) b
+  termMarks at (ExprCast _ x) = termMarks (at ++ [AtKey "arg"]) x
+  termMarks _ _ = []
+
+  argsMarks : List JsonSegment -> Nat -> List ExprDesc -> List MarkSite
+  argsMarks _ _ [] = []
+  argsMarks at k (x :: xs) = termMarks (at ++ [AtKey "args", AtIndex k]) x ++ argsMarks at (S k) xs
+
+||| The marks of a rule's head, in the order its heads state them: each test standing as a value inside a head's term,
+||| where the term's typing reaches it as a term (a conditional's parts, a negation's, a conjunction's or disjunction's
+||| arguments, a cast's argument). A program's head is a conditional or a cast typed as a term (sliceTerm); a predicate
+||| is no head (PredicateAsTerm), so a test under one is no mark. A test the walk does not reach stays refused at its
+||| node (Typing.markRef).
+headMarks : List ProjectedDesc -> List MarkSite
+headMarks ps = go 0 ps
+  where
+    sliced : List JsonSegment -> ExprDesc -> List MarkSite
+    sliced at x@(ExprCond _ _ _) = termMarks at x
+    sliced at x@(ExprCast _ _) = termMarks at x
+    sliced _ _ = []
+    go : Nat -> List ProjectedDesc -> List MarkSite
+    go _ [] = []
+    go j (MkProjected _ (HeadTerm v) :: rest) = sliced [AtKey "projection", AtIndex j, AtKey "head", AtKey "value"] v ++ go (S j) rest
+    go j (_ :: rest) = go (S j) rest
+
+||| A mark of a rule's head, built: its inner side under the binding row `b`.
+record Mark {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) (b : Heading r) where
+  constructor MkMark
+  markHeading : Heading r
+  markRel : Rel {r} renv (b :: cenv) markHeading
+
+||| A head's marks over its binding row `b`: none (its terms read `b`), or at least one, its terms reading `b'`, the
+||| binding row with mark j its boolean column `Positional (atoms + j) 0` after every column of `b` (`atoms` the
+||| region's atom count), each a dependent join (DMark) over the binding row so far.
+data Marks : List (Heading r) -> List (Heading r) -> Heading r -> Heading r -> Type where
+  NoMarks : Marks {r} renv cenv b b
+  SomeMarks : (atoms : Nat) -> List1 (Mark {r} renv cenv b) -> (b' : Heading r) -> Marks renv cenv b b'
+
 ||| Whether a term stands as written or negated (`not` pushed to the tests and predicates under it).
 data Polarity = AsWritten | Negated
 
@@ -780,6 +835,23 @@ projFrom fs named = projFromTable fs (foldl (\m, (n, a) => insertWithMap (\_, ol
         IsTyped e => mapOutcome (ProjCons e) (projFromTable gs table)
         NotTyped t => ice (Mistyping (TermType (icedTy (attributeTy g)) (icedTy t)))
       Missing => ice (Missed (LookupMember MTerm WholeInstallation))
+
+||| The binding row `b` of a region of `atoms` atoms with `k` marks beside it: mark j its boolean column
+||| `Positional (atoms + j) 0`, after every column of `b`.
+markedRow : QualName -> Heading r -> (atoms : Nat) -> (k : Nat) -> Outcome (Heading r)
+markedRow q b atoms k = headingNamed q (attributes b ++ marks Z k)
+  where
+    marks : Nat -> Nat -> List (Attribute r)
+    marks _ Z = []
+    marks j (S n) = MkAttribute (Positional (atoms + j) 0) TyBool :: marks (S j) n
+
+||| Each column of `h` read by name from row 0, of heading `b`, every other row kept: the move of a term over `h` to one
+||| over `b`, where `b` holds every column of `h` (a binding row to its marked row, or a marked row to a larger one).
+rowByName : (h : Heading r) -> (b : Heading r) -> Outcome (Subst {r} (h :: cenv) (b :: cenv))
+rowByName h b = mapOutcome (\p => SubstRow p (SubstThin (Drop ThinId)))
+  (projFrom (attributes h) (concatMap (\f => case lookupColNamed b (attributeName f) of
+    ColFound t c => [(attributeName f, MkAnyExpr t (ECol (MkRowIx Z Refl) c))]
+    ColMissing => []) (attributes h)))
 
 aggOf : AggregateFn -> AggFn
 aggOf AggregateSum = AggSum
@@ -1070,13 +1142,13 @@ paramSubOf args = MkParamSub (\n, t => findArg n t args)
                                  No _ => Missing)
                          else findArg n t rest
 
-||| A rule's head, typed: over its region (no conjunct of the rule is correlated), or over its binding row `b` (each
-||| atom's attributes at its place, `Positional i j`, projected from the region by `pb`), the correlated conjuncts
-||| dependent joins over that row.
+||| A rule's head, typed: over its region (no conjunct of the rule is correlated and its head states no mark), or over
+||| its binding row `b` (each atom's attributes at its place, `Positional i j`, projected from the region by `pb`), the
+||| correlated conjuncts dependent joins over that row, its heads over that row marked by its marks (`b'`).
 data TypedHead : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
   OverRegion : List (HeadItem {r} out) -> TypedHead renv cenv out
-  OverRow : (b : Heading r) -> Proj {r} out (attributes b) -> List (Correlation {r} renv cenv b) -> List (HeadItem {r} (b :: cenv))
-         -> TypedHead renv cenv out
+  OverRow : (b : Heading r) -> Proj {r} out (attributes b) -> List (Correlation {r} renv cenv b) -> Marks {r} renv cenv b b'
+         -> List (HeadItem {r} (b' :: cenv)) -> TypedHead renv cenv out
 
 mutual
   ||| A rule's atoms as its region types them, from `start` (its correlation rows): each an atom over the correlation
@@ -1290,30 +1362,59 @@ moveCorrelation : Subst (b :: c) (b' :: c') -> ParamSub (b' :: c') -> RowsSub re
                -> Correlation renv c' b'
 moveCorrelation s ps rs (MkCorrelation k h inner) = MkCorrelation k h (instRel ThinId s ps rs inner)
 
+moveMark : Subst (b :: c) (b' :: c') -> ParamSub (b' :: c') -> RowsSub renv (b' :: c') -> Mark {r} renv c b -> Mark renv c' b'
+moveMark s ps rs (MkMark h inner) = MkMark h (instRel ThinId s ps rs inner)
+
+||| A reader's head moved to the merged region's binding row `b`: its marks, its heads over `b` as they mark it, and its
+||| correlated conjuncts.
+data Moved : List (Heading r) -> List (Heading r) -> Heading r -> Type where
+  MkMoved : Marks {r} renv cenv b b' -> List (HeadItem {r} (b' :: cenv)) -> List (Correlation {r} renv cenv b) -> Moved renv cenv b
+
+||| A projection's terms, each by its attribute's name.
+projNamed : (fs : List (Attribute r)) -> Proj {r} ctx fs -> List (AttrName, AnyExpr {r} ctx)
+projNamed [] ProjNil = []
+projNamed (f :: fs) (ProjCons e rest) = (attributeName f, MkAnyExpr (attributeTy f) e) :: projNamed fs rest
+
+||| Marks `j` .. `j + k - 1` of a marked row of `from` atoms, each read from row 0, the marked row of `to` atoms.
+markCols : (bM : Heading r) -> (from : Nat) -> (to : Nat) -> (j : Nat) -> (k : Nat) -> List (AttrName, AnyExpr {r} (bM :: cenv))
+markCols _ _ _ _ Z = []
+markCols bM from to j (S k) = (case lookupColNamed bM (Positional (to + j) 0) of
+    ColFound t c => [(Positional (from + j) 0, MkAnyExpr t (ECol (MkRowIx Z Refl) c))]
+    ColMissing => []) ++ markCols bM from to (S j) k
+
 -- The arm's term for each attribute of its callee's heading, over the placed rows.
 armProjection : (outP : List (Heading r)) -> Thin outA outP -> ParamSub {r} outP -> ArmHead renv outA hq -> Proj outP (attributes hq)
 armProjection _ ta ps (HeadOverRegion p) = instProj (SubstThin ta) ps p
 armProjection outP ta ps (HeadOverRow _ pb _ p) = instProj (SubstRow (thinProj ta pb) (SubstThin (thinNilOf outP))) ps p
 
--- The merged region's head: the reader's over the region, where neither side has a correlated conjunct; else over the
--- merged atoms' binding row, the reader's correlated conjuncts then the arm's moved to it.
+-- The merged region's head: the reader's over the region, where neither side has a correlated conjunct or a mark; else
+-- over the merged atoms' binding row, the reader's correlated conjuncts then the arm's moved to it, the reader's marks
+-- moved to it beside the merged atoms (an arm states none: a callee whose head states a mark is bound as a set).
 mergedHead : {s : CheckedSchema} -> {0 renv, outR, outA : List (Heading (rosterOf (envOf s)))} -> {0 hq : Heading (rosterOf (envOf s))} -> Env s -> (cenv : List (Heading (rosterOf (envOf s)))) -> (outM : List (Heading (rosterOf (envOf s))))
           -> RegionAtoms {r = rosterOf (envOf s)} renv cenv cenv outM n -> Subst outR outM -> Thin outA outM -> ParamSub outM
           -> List (RowsArg renv) -> TypedHead renv cenv outR -> ArmHead renv outA hq -> Outcome (TypedHead renv cenv outM)
 mergedHead _ _ _ _ sR _ _ _ (OverRegion items) (HeadOverRegion _) = Done (OverRegion (map (substItem sR) items))
 mergedHead env cenv outM atomsM sR thA psM rows headR headA =
-  mapOutcome (\(MkBindingRowOf b pb up) =>
+  andThen (bindingRowOver env cenv outM atomsM) (\(MkBindingRowOf b pb up) =>
     let psB = MkParamSub (\n, t => mapLookup (substExpr up) (argOf psM n t)) in
-    case readerSide b up headR of
-      (items, corrR) => OverRow b pb (corrR ++ armSide b up psB headA) items)
-    (bindingRowOver env cenv outM atomsM)
+    mapOutcome (\(MkMoved marks items corrR) => OverRow b pb (corrR ++ armSide b up psB headA) marks items)
+      (readerSide b up headR))
   where
-    readerSide : (b : Heading (rosterOf (envOf s))) -> Subst outM (b :: cenv) -> TypedHead renv cenv outR
-              -> (List (HeadItem (b :: cenv)), List (Correlation renv cenv b))
-    readerSide _ up (OverRegion items) = (map (\i => substItem up (substItem sR i)) items, [])
-    readerSide _ up (OverRow _ pbR corr items) =
+    readerSide : (b : Heading (rosterOf (envOf s))) -> Subst outM (b :: cenv) -> TypedHead renv cenv outR -> Outcome (Moved renv cenv b)
+    readerSide _ up (OverRegion items) = Done (MkMoved NoMarks (map (\i => substItem up (substItem sR i)) items) [])
+    readerSide _ up (OverRow _ pbR corr NoMarks items) =
       let sB = SubstRow (substProj up (substProj sR pbR)) (SubstThin (Drop ThinId)) in
-      (map (substItem sB) items, map (moveCorrelation sB NoParams NoRows) corr)
+      Done (MkMoved NoMarks (map (substItem sB) items) (map (moveCorrelation sB NoParams NoRows) corr))
+    readerSide b up (OverRow bR pbR corr (SomeMarks atomsR ms bR') items) =
+      let sB = SubstRow (substProj up (substProj sR pbR)) (SubstThin (Drop ThinId))
+          atomsM' = regionCount atomsM
+          k = length (forget ms) in
+      andThen (markedRow (MkQualName (MkSchemaName (envLayer env)) "binding") b atomsM' k) (\bM' =>
+      andThen (rowByName b bM') (\toM =>
+      andThen (projFrom (attributes bR') (projNamed (attributes bR) (substProj toM (substProj up (substProj sR pbR))) ++ markCols bM' atomsR atomsM' Z k)) (\pM =>
+        let sM = SubstRow pM (SubstThin (Drop ThinId)) in
+        Done (MkMoved (SomeMarks atomsM' (map (moveMark sB NoParams NoRows) ms) bM') (map (substItem sM) items)
+                      (map (moveCorrelation sB NoParams NoRows) corr)))))
     armSide : (b : Heading (rosterOf (envOf s))) -> Subst outM (b :: cenv) -> ParamSub (b :: cenv) -> ArmHead renv outA hq
            -> List (Correlation renv cenv b)
     armSide _ _ _ (HeadOverRegion _) = []
@@ -1404,9 +1505,47 @@ wrapSetsRows (SetLet sets t set) body = wrapSetsRows sets (mkLet (thinLets t set
 letsCorrelation : Thin renv renv' -> Correlation {r} renv cenv b -> Correlation renv' cenv b
 letsCorrelation t (MkCorrelation k h inner) = MkCorrelation k h (thinLets t inner)
 
+letsMarks : Thin renv renv' -> Marks {r} renv cenv b b' -> Marks renv' cenv b b'
+letsMarks _ NoMarks = NoMarks
+letsMarks t (SomeMarks n ms b') = SomeMarks n (map (\(MkMark h inner) => MkMark h (thinLets t inner)) ms) b'
+
+||| The marked row a head's marks give its binding row.
+markedOf : (b : Heading r) -> Marks {r} renv cenv b b' -> HeadingOf b'
+markedOf b NoMarks = MkHeadingOf b
+markedOf _ (SomeMarks _ _ b') = MkHeadingOf b'
+
+||| The current relation (the binding row `b` under its correlated conjuncts) marked by each mark in turn: mark j a
+||| dependent join (DMark) of the row so far over the mark's inner side, its output that row and the mark's boolean,
+||| `Positional (atoms + j) 0`.
+markChain : {s : CheckedSchema} -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 b' : Heading (rosterOf (envOf s))} -> Env s -> (b : Heading (rosterOf (envOf s))) -> Rel {r = rosterOf (envOf s)} renv cenv b
+         -> Marks renv cenv b b' -> Outcome (Rel renv cenv b')
+markChain _ _ cur NoMarks = Done cur
+markChain env b cur (SomeMarks atoms (m ::: ms) b') = go Z b cur (m :: ms)
+  where
+    q : QualName
+    q = MkQualName (MkSchemaName (envLayer env)) "binding"
+    -- the marked row so far's columns from row 1 and mark j's from row 0, the mark's own
+    markedCols : (bj : Heading (rosterOf (envOf s))) -> Nat -> List (AttrName, AnyExpr {r = rosterOf (envOf s)} (Rel.markRow :: bj :: cenv))
+    markedCols bj j =
+      concatMap (\f => case lookupColNamed bj (attributeName f) of
+                         ColFound t c => [(attributeName f, MkAnyExpr t (ECol (MkRowIx 1 Refl) c))]
+                         ColMissing => []) (attributes bj)
+      ++ (case lookupColNamed Rel.markRow (Positional 0 0) of
+            ColFound t c => [(Positional (atoms + j) 0, MkAnyExpr t (ECol (MkRowIx Z Refl) c))]
+            ColMissing => [])
+    go : Nat -> (bj : Heading (rosterOf (envOf s))) -> Rel renv cenv bj -> List (Mark renv cenv b) -> Outcome (Rel renv cenv b')
+    go _ bj curj [] = case decEq bj b' of
+      Yes Refl => Done curj
+      No _ => ice (Mistyping (TwoHeadings WholeInstallation))
+    go j bj curj (MkMark _ inner :: rest) =
+      andThen (markedRow q b atoms (S j)) (\bj1 =>
+      andThen (rowByName b bj) (\toJ =>
+      andThen (projFrom (attributes bj1) (markedCols bj j)) (\p =>
+        go (S j) bj1 (mkDJoin DMark curj (instRel ThinId toJ NoParams NoRows inner) (MarkOut bj1 p)) rest)))
+
 ||| A typed rule as a set: one match region of its bindings' then its plain conjuncts, its head projected or aggregated
-||| over it; with correlated conjuncts, the region's binding row (a bag), each dependent join over it, let-bound under
-||| the head; the region's sets let-bound around it, the first outermost.
+||| over it; with correlated conjuncts or marks, the region's binding row (a bag), each correlated conjunct's dependent
+||| join over it, then each mark's, let-bound under the head; the region's sets let-bound around it, the first outermost.
 finishRegion : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s))))
             -> (Target (rosterOf (envOf s))) -> TypedRegion {r = rosterOf (envOf s)} renv cenv Z -> Outcome (SetOut renv cenv)
 finishRegion env renv cenv target (MkTypedRegion out ratoms bs cs th) = case lowerAtoms renv ratoms of
@@ -1414,23 +1553,27 @@ finishRegion env renv cenv target (MkTypedRegion out ratoms bs cs th) = case low
     mapOutcome (\(MkSetOut hd body) => MkSetOut hd (MkSetRel (wrapSets sets body.setRel) (trans (wrapSetsRows sets body.setRel) body.isSet)))
       (case th of
          OverRegion items => buildHead env renv' cenv out atoms (concat bs ++ cs) target items
-         OverRow b pb djs items =>
-           let cur = foldl applyCorrelation (mkJoin b atoms (concat bs ++ cs) pb BagHead) (map (letsCorrelation t) djs) in
-           mapOutcome (\(MkSetOut hd body) => MkSetOut hd (MkSetRel (mkLet cur body.setRel) body.isSet))
-             (buildHead env (b :: renv') cenv (b :: cenv) (AtomsSnoc AtomsNil (AtomLet b (MkLetIx 0 Refl))) [] target items))
+         OverRow b pb djs marks items => case markedOf b marks of
+           MkHeadingOf bm =>
+             let cur = foldl applyCorrelation (mkJoin b atoms (concat bs ++ cs) pb BagHead) (map (letsCorrelation t) djs) in
+             andThen (markChain env b cur (letsMarks t marks)) (\curM =>
+               mapOutcome (\(MkSetOut hd body) => MkSetOut hd (MkSetRel (mkLet curM body.setRel) body.isSet))
+                 (buildHead env (bm :: renv') cenv (bm :: cenv) (AtomsSnoc AtomsNil (AtomLet bm (MkLetIx 0 Refl))) [] target items)))
 
-||| A callee's typed arm as its reader reads it: its head's terms at the callee's heading `hq`.
+||| A callee's typed arm as its reader reads it: its head's terms at the callee's heading `hq`. A callee whose head states
+||| a mark is bound as a set, never placed (bindsOf), so no arm holds one.
 armOf : (hq : Heading r) -> TypedRegion {r} renv [] Z -> Outcome (Arm renv hq)
 armOf hq (MkTypedRegion out atoms bs cs (OverRegion items)) =
   mapOutcome (\p => MkArm out atoms bs cs (HeadOverRegion p)) (projFrom (attributes hq) (keyedItems items))
-armOf hq (MkTypedRegion out atoms bs cs (OverRow b pb djs items)) =
+armOf hq (MkTypedRegion out atoms bs cs (OverRow b pb djs NoMarks items)) =
   mapOutcome (\p => MkArm out atoms bs cs (HeadOverRow b pb djs p)) (projFrom (attributes hq) (keyedItems items))
+armOf _ (MkTypedRegion _ _ _ _ (OverRow _ _ _ (SomeMarks _ _ _) _)) = ice (Unproduced ShapeExistsWithoutRegion WholeInstallation)
 
 ||| A typed region's head's heading at its target.
 regionHeading : Target r -> TypedRegion {r} renv cenv n -> Outcome (Heading r)
 regionHeading target t = case t.regionHead of
   OverRegion items => targetHeading target items
-  OverRow _ _ _ items => targetHeading target items
+  OverRow _ _ _ _ items => targetHeading target items
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Bound queries: a program's rule reading a query or a derived relation as an atom, its callee's arms placed in it
@@ -1593,13 +1736,18 @@ shapedRules (RelOrder input by) = mapLookup (\(arms, ls) => (arms, ls ++ [ShapeO
 shapedRules (RelTake input n) = mapLookup (\(arms, ls) => (arms, ls ++ [ShapeTake n])) (shapedRules input)
 shapedRules _ = Missing
 
+||| Whether a rule of the arms states a test as a value in its head (a mark): a callee whose head does is bound as a set
+||| before its reader's region (bindsOf), its marks dependent joins of its own binding row, never placed in another.
+markingArms : NonEmpty RuleDesc -> Bool
+markingArms arms = any (\a => not (isNil (headMarks (neToList a.projection)))) (neToList arms)
+
 ||| Whether a rule reading a program's named query binds it as a set before its region (a let its atom reads), never
-||| places its arms: the query aggregates in any of its rules, or orders or takes its rules' union (its rows are no
-||| rule's).
+||| places its arms: the query aggregates in any of its rules, or states a test as a value in any rule's head (a mark),
+||| or orders or takes its rules' union (its rows are no rule's).
 setBoundQuery : {s : CheckedSchema} -> (Env s) -> Name -> Bool
 setBoundQuery env n = case queryIn env n of
   Found callee => case shapedRules callee.desc.body of
-    Found (arms, []) => any (\r => isAggregating (neToList r.projection)) (neToList arms)
+    Found (arms, []) => any (\r => isAggregating (neToList r.projection)) (neToList arms) || markingArms arms
     Found (_, _ :: _) => True
     Missing => False
   Missing => False
@@ -1793,7 +1941,7 @@ bindsOf env mode (MkRule atoms _ proj) = case envSite env of
   where
     placeable : Unfolded s -> Bool
     placeable (ByQuery b) = not (setBoundQuery env b.query)
-    placeable (ByDerived d) = not (aggregatingArms d.arms)
+    placeable (ByDerived d) = not (aggregatingArms d.arms || markingArms d.arms)
     places : Unfolded s -> Bool
     places u = case mode of
       Unfolds => not (isAggregating (neToList proj)) && placeable u
@@ -2194,7 +2342,9 @@ mutual
           headTerms : List (AttrName, AnyExpr {r = rosterOf (envOf s)} out)
           headTerms = case th of
             OverRegion items => keyedItems items
-            OverRow _ pb _ items => map (\(n, MkAnyExpr t e) => (n, MkAnyExpr t (substExpr (SubstRow pb (SubstThin (thinNilOf out))) e))) (keyedItems items)
+            OverRow _ pb _ NoMarks items => map (\(n, MkAnyExpr t e) => (n, MkAnyExpr t (substExpr (SubstRow pb (SubstThin (thinNilOf out))) e))) (keyedItems items)
+            -- a derived relation's rule states no mark (typeRegion); a marked head pins nothing
+            OverRow _ _ _ (SomeMarks _ _ _) _ => []
           pin : (String, ExprDesc) -> Outcome (List (Expr {r = rosterOf (envOf s)} out TyBool))
           pin (a, v) = case termOfItem a headTerms of
             Found e => andThen (operandAt at out v) (\x => mapOutcome (\c => [c]) (bindingEquality at e x))
@@ -2254,15 +2404,27 @@ mutual
           envR = { term.atoms := RegionAtoms n 0 hs (shiftRows n env).term.atoms } (shiftRows n env)
           ps = neToList projection
           names = projectionNames env ps
-          region = both (bindingConjuncts envR out ads) (plains envR out plain) in
-      andThen (case corr of
-        [] => mapOutcome (\(_, ((bs, cs), items)) => MkTypedRegion out atoms bs cs (OverRegion items))
+          region = both (bindingConjuncts envR out ads) (plains envR out plain)
+          -- a program's head may state a test as a value (a mark); a derived relation's or a row predicate's states none
+          marks = case envSite env of
+            ProgramRule _ => headMarks ps
+            _ => []
+          envB = { term.atoms := BindingRow 0 hs [] (shiftRows 1 env).term.atoms } (shiftRows 1 env) in
+      andThen (case (corr, marks) of
+        ([], []) => mapOutcome (\(_, ((bs, cs), items)) => MkTypedRegion out atoms bs cs (OverRegion items))
                 (both names (both region (declaredHead envR target ps (headItems envR target out Z ps))))
-        _ => andThen (bindingRowOver env cenv out atoms) (\(MkBindingRowOf b pb _) =>
-              let envB = { term.atoms := BindingRow 0 hs (shiftRows 1 env).term.atoms } (shiftRows 1 env)
-                  envF = shiftLet envB in
-              mapOutcome (\(_, ((bs, cs), (djs, items))) => MkTypedRegion out atoms bs cs (OverRow b pb djs items))
-                (both names (both region (both (correlations fuel envB renv cenv b corr) (declaredHead envF target ps (headItems envF target (b :: cenv) Z ps)))))))
+        (_, []) => andThen (bindingRowOver env cenv out atoms) (\(MkBindingRowOf b pb _) =>
+              mapOutcome (\(_, ((bs, cs), (djs, items))) => MkTypedRegion out atoms bs cs (OverRow b pb djs NoMarks items))
+                (both names (both region (both (correlations fuel envB renv cenv b corr) (declaredHead (shiftLet envB) target ps (headItems (shiftLet envB) target (b :: cenv) Z ps))))))
+        (_, m :: ms) => andThen (bindingRowOver env cenv out atoms) (\(MkBindingRowOf b pb _) =>
+              andThen (markedRow (MkQualName (MkSchemaName (envLayer env)) "binding") b n (length (m :: ms))) (\b' =>
+              -- the head's terms read its marks from the marked row: mark j at the node of the j-th
+              let envF = shiftLet ({ term.atoms := BindingRow 0 hs (map (\x => env.term.at ++ x.siteAt) (m :: ms)) (shiftRows 1 env).term.atoms } (shiftRows 1 env))
+                  markOf : MarkSite -> Outcome (Mark {r = rosterOf (envOf s)} renv cenv b)
+                  markOf x = mapOutcome (\(MkRelOut h inner) => MkMark h inner) (innerAt fuel (under envB x.siteAt) renv cenv b x.markSource x.markBindings) in
+              mapOutcome (\(_, ((bs, cs), (djs, ((mk, mks), items)))) => MkTypedRegion out atoms bs cs (OverRow b pb djs (SomeMarks n (mk ::: mks) b') items))
+                (both names (both region (both (correlations fuel envB renv cenv b corr)
+                  (both (both (markOf m) (gatherAll markOf ms)) (declaredHead envF target ps (headItems envF target (b' :: cenv) Z ps)))))))))
         (expandAll env cenv slots))
 
   ||| Every atom of a rule, each refused at its own `source` node, every refusal of an atom built on its own gathered; then

@@ -985,6 +985,18 @@ probeAdvice k p =
 testAdvice : Bits32 -> ConstTest r -> List AdviceItem
 testAdvice k t = [NoGatherItem (MkAdviceTarget (aliasIdent t.occurrence) (sublinkPlan k))]
 
+||| A mark's advice, its sublink the `k`th PostgreSQL plans in the statement (its SubPlan exists_<k>, run per row, or its
+||| InitPlan where it reads no outer row): its relation's key seek and NO_GATHER, under exists_<k>.
+markAdvice : Bits32 -> MarkSql -> List AdviceItem
+markAdvice k m =
+  let t = MkAdviceTarget (aliasIdent m.occurrence) (sublinkPlan k) in
+  [IndexScanItem t m.index, NoGatherItem t]
+
+||| A select list's marks' advice, numbered on from `k` in the order it prints them, and the next number.
+marksAdvice : Bits32 -> List MarkSql -> (List AdviceItem, Bits32)
+marksAdvice k [] = ([], k)
+marksAdvice k (m :: ms) = let (rest, k') = marksAdvice (k + 1) ms in (markAdvice k m ++ rest, k')
+
 ||| A region's constant sublinks' advice, in the order its WHERE states them (its constant tests, then its probes:
 ||| constantsIn), numbered on from `k`, and the next number.
 sublinksAdvice : Bits32 -> JoinRegion {r} ip fv n -> (List AdviceItem, Bits32)
@@ -1055,9 +1067,11 @@ adviceUnder {r} outer e =
                         ArmNamed nm => Subplan (fenceIdent nm)
           fences = teleItems pp.fences
           (beforeTop, k1) = fencesSublinks k (filter (\t => not (isLateral t.item.fence.kind)) fences)
-          (atTop, k2) = sublinksAdvice k1 pp.top.region
+          -- PostgreSQL plans the select list before the WHERE: its marks are the top region's first sublinks
+          (marked, kM) = marksAdvice k1 pp.sql.marks
+          (atTop, k2) = sublinksAdvice kM pp.top.region
           (afterTop, k') = fencesSublinks k2 (filter (\t => isLateral t.item.fence.kind) fences)
-          probed = beforeTop ++ atTop ++ afterTop
+          probed = beforeTop ++ marked ++ atTop ++ afterTop
        in case ( traverseOut fenceAdvice fences
                , problemAdvice topPlanOf pp.top
                , problemsFrom k' rest ) of

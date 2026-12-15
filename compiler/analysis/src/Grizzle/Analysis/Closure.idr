@@ -1315,6 +1315,7 @@ mutual
       leftWant SemiOut v = v
       leftWant AntiOut v = v
       leftWant (InnerOut _ _) _ = Wants []
+      leftWant (MarkOut _ _) _ = Wants []
 
   moreArms : (0 q : (SomeRel r)) -> (cs : List (Rel r' c' h')) -> Want HeadKey -> ({0 c : Rel r' c' h'} -> Elem c cs -> RegionAt {r} q (MkSomeRel r' c' h' c))
           -> Outcome (List (RegionEntry {r} q))

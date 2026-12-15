@@ -542,14 +542,98 @@ callOf cat k occOf earlier (BTokens t) = CallTokens (termSpell cat k occOf earli
 callOf cat k occOf earlier (BSeries l h) = CallSeries (termSpell cat k occOf earlier l) (termSpell cat k occOf earlier h)
 callOf cat k occOf earlier (BSumArm ty c g _) = CallSumArm (termSpell cat k occOf earlier c) (sumArmUnnest cat.catSums ty g)
 
-||| The select list of a region: each output attribute labelled by its name (columnIdent), its term a (Spell r).
-selectList : (CatalogRender r) -> Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> (Heading r) -> Proj {r} out fs
-          -> Either PlanRefusal (List (SqlIdent, (Spell r)))
-selectList {r} cat n occOf columnsOf hd p = go hd.attributes p
+||| A mark of a region's head as its select list prints it (a mark sublink): its relation's occurrence, its table, its
+||| columns' names in its heading's order, the index its planned seek reads, and its conjuncts over its own row (row 0)
+||| and the region's.
+public export
+record MarkPrint {0 r : Roster} (out : List (Heading r)) where
+  constructor MkMarkPrint
+  {0 own : Heading r}
+  occurrence : OccId
+  table : QualIdent
+  names : List SqlIdent
+  index : QualIdent
+  conj : List (Expr {r} (own :: out) TyBool)
+
+mutual
+  ||| The marks a term prints, in the order it prints them (each read of mark j, of the `k` mark rows above the
+  ||| region's, its row j): a mark stands as a predicate, under negation, conjunction, disjunction and a conditional's
+  ||| parts, each printed in its order once (Logical.Sql.exprSql); a mark read inside any other term is not planned.
+  markOrder : Nat -> Expr {r} ctx tp -> Either PlanRefusal (List Nat)
+  markOrder k (ECol rw _) = Right (if rowPos rw < k then [rowPos rw] else [])
+  markOrder k (EAnd x y ys) = [| markOrder k x ++ [| markOrder k y ++ markOrders k ys |] |]
+  markOrder k (EOr x y ys) = [| markOrder k x ++ [| markOrder k y ++ markOrders k ys |] |]
+  markOrder k (ENot x) = markOrder k x
+  markOrder k (ECond c a b) = [| markOrder k c ++ [| markOrder k a ++ markOrder k b |] |]
+  markOrder k e = if maskReadsBelow k (exprMask e) then Left (FormNotPlanned ExistenceOverOtherTerm) else Right []
+
+  markOrders : Nat -> List (Expr {r} ctx TyBool) -> Either PlanRefusal (List Nat)
+  markOrders _ [] = Right []
+  markOrders k (z :: zs) = [| markOrder k z ++ markOrders k zs |]
+
+||| The select list of a region of `n` atoms, its head over the region's rows and its marks' (`mctx`, mark j row j):
+||| each output attribute labelled by its name (columnIdent), its term a (Spell r) reading the occurrences it and the
+||| marks it prints read; each mark printed where the term reads it as `EXISTS (SELECT 1 FROM t AS g_o WHERE conj
+||| OFFSET 0)` (Sql.Ast's EMark), and the marks the list prints, in its order.
+selectList : (CatalogRender r) -> Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> (Heading r) -> (mctx : List (Heading r))
+          -> List (MarkPrint {r} out) -> Proj {r} (mctx ++ out) fs -> Either PlanRefusal (List (SqlIdent, (Spell r)), List MarkSql)
+selectList {r} cat n occOf columnsOf hd mctx marks p = go hd.attributes p
   where
-    go : List (Attribute r) -> Proj {r} out gs -> Either PlanRefusal (List (SqlIdent, (Spell r)))
-    go (a :: as) (ProjCons e rest) = map ((columnIdent a.attributeName, termSpell cat n occOf columnsOf e) ::) (go as rest)
-    go _ _ = Right []
+    k : Nat
+    k = length mctx
+
+    -- the region's occurrences a term over rows `d` deep reads, its atoms from row `d - n`
+    readsAt : Nat -> ThinMask -> List (OccId, List SqlIdent)
+    readsAt d m = map (\ac => (occOf (fst ac), snd ac)) (filter (\ac => maskHas m (minus d (S (fst ac)))) columnsOf)
+
+    markAt : Nat -> Lookup (MarkPrint {r} out)
+    markAt j = indexList j marks
+
+    markReads : Nat -> List (OccId, List SqlIdent)
+    markReads j = case markAt j of
+      Found m => readsAt (S n) (exprMask (conjoin m.conj))
+      Missing => []
+
+    -- the term's columns: a mark row its EXISTS, a region row its occurrence's column, any other row the statement's
+    rendered : {0 ar : Nat} -> (StatementSpelling r) ar -> (OccId -> Nat -> Outcome (SqlExpr ar NotNull)) -> (SqlRender r) ar
+    rendered st cols = MkSqlRender cat ({ stmtColumn := col } st)
+      where
+        markSql : MarkPrint {r} out -> Outcome (SqlExpr ar NotNull)
+        markSql m =
+          let own = \i, q => if i == Z
+                               then (case indexList q m.names of
+                                       Found c => Done (ECol (aliasIdent m.occurrence) c)
+                                       Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation)))
+                               else if minus i 1 < n then cols (occOf (minus n (S (minus i 1)))) q
+                               else stmtColumn st (minus (minus i 1) n) q
+              r' = MkSqlRender cat ({ stmtColumn := own } st) in
+          mapOutcome (\ws => EMark (MkSelectStmt []
+                         (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+                            [FromTable (Named m.table) (aliasIdent m.occurrence)]
+                            (case ws of { [] => NoWhere; (w :: rest) => WhereExpr (map Holds (w ::: rest)) }) [] NoHaving))
+                         [] NoLimit OffsetFence))
+            (gatherAll (exprSql r') m.conj)
+        col : Nat -> Nat -> Outcome (SqlExpr ar NotNull)
+        col j q = if j < k then (case markAt j of
+                                   Found m => markSql m
+                                   Missing => Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
+                  else if minus j k < n then cols (occOf (minus n (S (minus j k)))) q
+                  else stmtColumn st (minus (minus j k) n) q
+
+    itemOf : Expr {r} (mctx ++ out) tp -> Either PlanRefusal (Spell r, List MarkSql)
+    itemOf e = case markOrder k e of
+      Left why => Left why
+      Right order =>
+        let reads = nubBy (\x, y => fst x == fst y) (readsAt (k + n) (exprMask e) ++ concatMap markReads order)
+            printed = concatMap (\j => case markAt j of { Found m => [MkMarkSql m.occurrence m.index]; Missing => [] }) order in
+        Right (MkSpell reads (\st, cols => exprSql (rendered st cols) e), printed)
+
+    go : List (Attribute r) -> Proj {r} (mctx ++ out) gs -> Either PlanRefusal (List (SqlIdent, (Spell r)), List MarkSql)
+    go (a :: as) (ProjCons e rest) = case (itemOf e, go as rest) of
+      (Right (sp, ms), Right (items, more)) => Right ((columnIdent a.attributeName, sp) :: items, ms ++ more)
+      (Left why, _) => Left why
+      (_, Left why) => Left why
+    go _ _ = Right ([], [])
 
 ||| A relation parameter's columns as its `unnest` names them.
 ||| Rows read as column arrays as a region relation: a relation parameter's, spelled under the statement that binds
@@ -1036,18 +1120,54 @@ finishRegion region sqlParts next d laid =
       Right (MkPrepared (MkArmInput (MkPlanName (next.planNumber + toB32 p.fenceCount)) p out sqlParts
                                     (replace {p = RowsDistinct {r} q} (sym kind) d)))
 
+||| A region's head over its rows and its marks': the marks' rows `mctx` above the region's (mark j row j), each mark's
+||| test over the region's rows, and the head's terms. A head of no mark is its terms over the region's rows.
+public export
+record MarkedProj {0 r : Roster} (out : List (Heading r)) (hd : Heading r) where
+  constructor MkMarkedProj
+  mctx : List (Heading r)
+  marks : List (RawTest {r} out)
+  proj : Proj {r} (mctx ++ out) (attributes hd)
+
+||| A head of no mark.
+plainProj : Proj {r} out (attributes hd) -> MarkedProj {r} out hd
+plainProj p = MkMarkedProj [] [] p
+
+||| A mark as its select list prints it, under occurrence `occ`: a test of one relation (its inner side's one atom over a
+||| table, nesting no test), its relation read by its planned key seek in its region (RawTest.region), bound by the
+||| region's row alone (inside its SubPlan the region's columns are parameters), as a constant probe's is: one keyed
+||| probe per row its select list prints it for, O(log n). A test of any other inner side is not planned yet.
+markPrintOf : PlanInputs {r} ip -> (base : Nat) -> List RegionSize -> (n : Nat) -> (i : Nat) -> OccId -> RawTest {r} out -> Either PlanRefusal (MarkPrint {r} out)
+markPrintOf inp base sizes n i occ (MkRawTest _ [h] (InnerLast (InnerTable rel _) InnerNone) _ conj [] reg) =
+  case indexList (pred reg) sizes of
+    Missing => Left (TermBroken (MkIce InPlanRel (Unproduced ShapeExistsWithoutRegion WholeInstallation)))
+    Found sz => case sz.seekRows 0 of
+      Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
+      Found visits =>
+        let tbl = catTable inp.catalogue rel
+            names = map (\a => catAttribute inp.catalogue a.attributeName) h.attributes
+            in
+        case tableAccesses {fv = 0} {tbl = tbl} inp (base + reg) 0 visits [] id 0 rel occ (filtersSeek (S n) n 1 conj 0) [] SortAsc of
+          Left why => Left why
+          Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (MkMarkPrint {own = h} occ tbl names seek.spelled conj)
+          Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (MkMarkPrint {own = h} occ tbl names seek.spelled conj)
+          Right _ => Left (SeekNotPlanned i)
+markPrintOf _ _ _ _ _ _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
+
 ||| Plan one match region: its atoms (tables and relation parameters), its conjuncts as local predicates, join edges
 ||| (an equality of two atoms' columns a hashable, mergeable key) and constant predicates, its accesses from the planned
 ||| seeks, its row bounds from Analysis.Bounds, then fences and selection.
 planRegionOf :
   {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
-  PlanInputs {r} ip -> Nat -> Facts q at -> (hd : (Heading r)) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) ->
+  PlanInputs {r} ip -> Nat -> Facts q at -> (hd : (Heading r)) -> Atoms renv cenv out -> List (Expr out TyBool) -> MarkedProj out hd ->
   SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> Either PlanRefusal (Prepared ip hd)
-planRegionOf {r} inp base facts hd atoms sel proj sob want limit sizes tests =
+planRegionOf {r} inp base facts hd atoms sel mp sob want limit sizes tests =
   let reads = atomReads atoms
       n = length reads
    in     let occOf = \i => MkOccId (inp.firstFree + toB32 i)
-              next = MkPlanName (inp.firstFree + toB32 (n + testsOccurrences tests))
+              -- the tests' occurrences after the region's, then the marks'
+              markBase = n + testsOccurrences tests
+              next = MkPlanName (inp.firstFree + toB32 (markBase + length mp.marks))
               conjs = concatMap conjuncts sel
               classified = zip (natsBelow (length conjs)) conjs
               locals = concatMap (localOf n) classified
@@ -1069,10 +1189,10 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit sizes tests =
                     Right want =>
                        case addTests inp lf base sizes n occOf columnsOf (length conjs) (length rels) tests of
                         Left why => Left why
-                        Right (added, took) => case selectList inp.catalogue n occOf columnsOf hd proj of
+                        Right (added, took) => case traverseE (\(j, t) => markPrintOf inp base sizes n (markBase + j) (occOf (markBase + j)) t) (zip (natsBelow (length mp.marks)) mp.marks) >>= (\prints => selectList inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
                          Left why => Left why
-                         Right select =>
-                            let sqlParts = MkRegionSql select
+                         Right (select, marked) =>
+                            let sqlParts = MkRegionSql select marked
                                 allRels = rels ++ added.rels
                                 allEdges = edges ++ added.edges
                                 allConstants = constants ++ added.constants
@@ -1084,7 +1204,7 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit sizes tests =
                                       sqlParts next RowsMayRepeat lf.fences
                                   SetHead =>
                                     -- the region's own head (the closure's) when no test reads it through a binding
-                                    case (if isNil tests then Found (headTerms facts) else headOf n proj) of
+                                    case headTermsOf mp of
                                      Missing =>
                                         finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
                                           sqlParts next RowsDeduped lf.fences
@@ -1116,6 +1236,25 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit sizes tests =
             (Found t, Found ts) => Found (t :: ts)
             _ => Missing
           _ => Missing
+
+    -- The head's terms among the region's where they are known: the region's own head, a head of no test and no mark;
+    -- one read through a binding of tests, headOf; a marked one, its columns that read no mark (a mark is a function of
+    -- its row, so a key among them keeps the marked rows distinct), Missing where another term reads no mark.
+    headTermsOf : MarkedProj {r} out hd -> Lookup (List (RegionTerm q at))
+    headTermsOf (MkMarkedProj [] _ p) = if isNil tests then Found (headTerms facts) else headOf (length (atomReads atoms)) p
+    headTermsOf (MkMarkedProj mctx _ p) = markedHeadOf (length mctx) (length (atomReads atoms)) p
+      where
+        markedHeadOf : Nat -> Nat -> Proj {r} ctx gs -> Lookup (List (RegionTerm q at))
+        markedHeadOf _ _ ProjNil = Found []
+        markedHeadOf km k (ProjCons e rest) = case (plainCols e, markedHeadOf km k rest) of
+          (_, Missing) => Missing
+          ([(row, col)], Found ts) =>
+            if row < km then Found ts
+            else if minus row km < k then (case atomAt facts (minus k (S (minus row km))) of
+                   Found a => mapLookup (:: ts) (indexList col (atomColumns a))
+                   Missing => Missing)
+            else Missing
+          (_, Found ts) => if maskReadsBelow km (exprMask e) then Found ts else Missing
 
     rowsIn : {w : Nat} -> RelSet w -> RelSet w -> CardBound
     rowsIn s p = boundOf inp.sizes facts (filterMapLookup (atomAt facts) (map finToNat (members s)))
@@ -1636,25 +1775,78 @@ splitOf lim SetHead ps = Split (map (.arm) ps) [] lim (if all (\q => isSet q.arm
     isSet SetRows = True
     isSet _ = False
 
--- A rule with existence tests as its regions: the body's selection and head read through the binding region's head
--- (Opt.Rules.Region.throughHead), each test's conjuncts too (under its inner row), so every term stands over the
--- binding region's own row context, and each test is a semijoin or antijoin edge of its region. A chain of no
--- disjunction is one region; a disjunction splits the binding into its disjoint arms, each one region whose tests are
--- AND-ed edges, so no test stands under an OR.
-planTested :
+||| A mark's inner side over the binding row it marks.
+data MarkSide : {0 r : Roster} -> List (Heading r) -> List (Heading r) -> Heading r -> Type where
+  MkMarkSide : {0 h : Heading r} -> Rel {r} renv (b :: cenv) h -> MarkSide {r} renv cenv b
+
+||| A binding chain under its marks: the binding row `bound` under its tests (`chain`), the marks' rows `mctx` (the last
+||| mark row 0), each mark's inner side over the binding row, in that order, and the move of a term over the marked row
+||| `b'` to one over the marks' rows above the binding row.
+record Peeled {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) (b' : Heading r) where
+  constructor MkPeeled
+  bound : Heading r
+  chain : Rel {r} renv cenv bound
+  mctx : List (Heading r)
+  marks : List (MarkSide {r} renv cenv bound)
+  sub : Subst {r} (b' :: cenv) (mctx ++ (bound :: cenv))
+
+-- A context under the rows `ins` and the thinning `t` beneath them.
+dropInto : (ins : List (Heading r)) -> Thin {r} xs ys -> Thin xs (ins ++ ys)
+dropInto [] t = t
+dropInto (_ :: hs) t = Drop (dropInto hs t)
+
+-- A column of `l` as the column of its name in `p` (a marked row's column as its binding row's), where `p` keeps it.
+byName : {l : Heading r} -> (p : Heading r) -> {0 tp : ScalarTy r} -> ColIx l tp -> Lookup (ColIx p tp)
+byName {l} p (MkColIx pos tp _) = case indexList pos l.attributes of
+  Found a => case lookupColNamed p a.attributeName of
+    ColFound t c => case decEq t tp of
+      Yes Refl => Found c
+      No _ => Missing
+    ColMissing => Missing
+  Missing => Missing
+
+||| A binding chain's marks peeled off it, the last outermost (Check.Program's markChain): each a dependent join (DMark)
+||| of the row so far over its inner side, which reads the binding row's columns alone (a mark's inner side reading
+||| another mark is not planned).
+peel : Rel {r} renv cenv b' -> Either PlanRefusal (Peeled {r} renv cenv b')
+peel (DJoin DMark l inner (MarkOut _ p) _) = case (peel l, headingOfRel l) of
+  (Left why, _) => Left why
+  (Right (MkPeeled bb chain mctx ms sub), MkHeadingOf lh) => case strengthenRel (Narrow (byName {l = lh} bb) (Thinned ThinId)) inner of
+    RelReadsDropped => Left (FormNotPlanned ExistenceOverOtherTerm)
+    StrongRel inner' =>
+      Right (MkPeeled bb chain (Rel.markRow :: mctx) (MkMarkSide inner' :: ms)
+               (SubstRow (substProj (SubstKeep sub) p) (SubstThin (Drop (dropInto mctx (Drop ThinId))))))
+peel rel = case headingOfRel rel of
+  MkHeadingOf h => Right (MkPeeled h rel [] [] (SubstThin ThinId))
+
+||| A tested binding under its marks (peeled off it, planTested): its chain of tests as its regions, the marks printed in
+||| each region's select list.
+planPeeled :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
   (PlanInputs {r} ip) -> Nat -> Facts {r} q at -> List RegionSize -> Rel {r} renv cenv b -> (hd : (Heading r)) -> List (Expr {r} (b :: cenv) TyBool)
-  -> Proj {r} (b :: cenv) (attributes hd) -> SetOrBag -> Want WantedKey -> (RowLimit r)
+  -> (mctx : List (Heading r)) -> List (MarkSide {r} renv cenv b) -> Proj {r} (mctx ++ (b :: cenv)) (attributes hd) -> SetOrBag -> Want WantedKey -> (RowLimit r)
   -> Either PlanRefusal (Shape {r} ip hd)
-planTested {r} inp base facts sizes bound hd selB projB sob want limit = case tested 0 bound of
+planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit = case tested 0 bound of
   Left why => Left why
-  Right (_, [], _) => Left (FormNotPlanned LetBindingPlanned)
-  Right (MkBase _ atoms sel proj, steps, _) =>
-    let s = throughHead atoms proj in
-    case live (expand steps) of
-      a ::: [] => map OneRegion (region atoms sel s inp a want limit)
-      a ::: (a' :: as) => map (splitOf limit sob) (planArms atoms sel s inp (a ::: a' :: as))
+  Right (MkBase _ atoms sel proj, steps, next) =>
+    if isNil steps && isNil ms then Left (FormNotPlanned LetBindingPlanned) else
+    case markTests next (reverse ms) of
+      Left why => Left why
+      Right applied =>
+        let s = throughHead atoms proj
+            marked = MkMarkedProj mctx (map (substTest s) (reverse applied)) (substProj (keepAll mctx s) projB) in
+        case live (expand steps) of
+          a ::: [] => map OneRegion (region atoms sel s marked inp a want limit)
+          a ::: (a' :: as) => map (splitOf limit sob) (planArms atoms sel s marked inp (a ::: a' :: as))
   where
+    -- Each mark's test over the binding row, in the order its chain applies them (the first innermost), its inner side
+    -- the region after the ones before it (as Analysis.Closure's walk numbers a dependent join's right side).
+    markTests : Nat -> List (MarkSide {r} renv cenv b) -> Either PlanRefusal (List (RawTest {r} (b :: cenv)))
+    markTests _ [] = Right []
+    markTests reg (MkMarkSide inner :: rest) = case innerSide MustExist reg inner of
+      Left why => Left why
+      Right t => map (t ::) (markTests (reg + regionCount inner) rest)
+
     -- The arms that can hold a row, each with its implied tests dropped (pruneTests); every arm empty is one arm
     -- planned as written, which holds none.
     live : List1 (ArmSteps {r} cenv b) -> List1 (ArmSteps {r} cenv b)
@@ -1667,11 +1859,12 @@ planTested {r} inp base facts sizes bound hd selB projB sob want limit = case te
           ArmTests ts => [{ tests := ts } a]
           ArmEmpty => []
 
-    -- One arm's region: the binding's conjuncts, the body's and the arm's predicates, the arm's tests its edges.
-    region : Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> Subst {r} (b :: cenv) out -> PlanInputs {r} ip -> ArmSteps {r} cenv b
-          -> Want WantedKey -> (RowLimit r) -> Either PlanRefusal (Prepared {r} ip hd)
-    region atoms sel s i a w l =
-      planRegionOf i base facts hd atoms (sel ++ map (substExpr s) (selB ++ a.preds)) (substProj s projB) sob w l sizes (map (substTest s) a.tests)
+    -- One arm's region: the binding's conjuncts, the body's and the arm's predicates, the arm's tests its edges, the
+    -- head's marks printed in its select list.
+    region : Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> Subst {r} (b :: cenv) out -> MarkedProj {r} out hd -> PlanInputs {r} ip
+          -> ArmSteps {r} cenv b -> Want WantedKey -> (RowLimit r) -> Either PlanRefusal (Prepared {r} ip hd)
+    region atoms sel s marked i a w l =
+      planRegionOf i base facts hd atoms (sel ++ map (substExpr s) (selB ++ a.preds)) marked sob w l sizes (map (substTest s) a.tests)
 
     -- Each arm planned alone, its occurrences and plan name after the arm before it: unordered under a union of no
     -- limit (the union is sorted once); under a limited union, in the read's order and cut to its limit (an ordered
@@ -1681,17 +1874,34 @@ planTested {r} inp base facts sizes bound hd selB projB sob want limit = case te
       AllRows => Wants []
       FirstRows _ => want
 
-    planArms : Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> Subst {r} (b :: cenv) out -> PlanInputs {r} ip -> List1 (ArmSteps {r} cenv b)
-            -> Either PlanRefusal (List1 (Prepared {r} ip hd))
-    planArms atoms sel s i (a ::: as) = case region atoms sel s i a armWant limit of
+    planArms : Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> Subst {r} (b :: cenv) out -> MarkedProj {r} out hd -> PlanInputs {r} ip
+            -> List1 (ArmSteps {r} cenv b) -> Either PlanRefusal (List1 (Prepared {r} ip hd))
+    planArms atoms sel s marked i (a ::: as) = case region atoms sel s marked i a armWant limit of
       Left why => Left why
       Right p => map (p :::) (more ({ firstFree := p.arm.name.planNumber + 1 } i) as)
       where
         more : PlanInputs {r} ip -> List (ArmSteps {r} cenv b) -> Either PlanRefusal (List (Prepared {r} ip hd))
         more _ [] = Right []
-        more j (x :: xs) = case region atoms sel s j x armWant limit of
+        more j (x :: xs) = case region atoms sel s marked j x armWant limit of
           Left why => Left why
           Right q => map (q ::) (more ({ firstFree := q.arm.name.planNumber + 1 } j) xs)
+
+-- A rule with existence tests as its regions: the body's selection and head read through the binding region's head
+-- (Opt.Rules.Region.throughHead), each test's conjuncts too (under its inner row), so every term stands over the
+-- binding region's own row context, and each test is a semijoin or antijoin edge of its region. A chain of no
+-- disjunction is one region; a disjunction splits the binding into its disjoint arms, each one region whose tests are
+-- AND-ed edges, so no test stands under an OR. Its marks (peel) are its head's: each a test of the binding row read
+-- through its head as the region's tests are, printed in every arm's select list (MarkedProj); its selection reads none.
+planTested :
+  {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
+  (PlanInputs {r} ip) -> Nat -> Facts {r} q at -> List RegionSize -> Rel {r} renv cenv b' -> (hd : (Heading r)) -> List (Expr {r} (b' :: cenv) TyBool)
+  -> Proj {r} (b' :: cenv) (attributes hd) -> SetOrBag -> Want WantedKey -> (RowLimit r)
+  -> Either PlanRefusal (Shape {r} ip hd)
+planTested inp base facts sizes bound hd selB projB sob want limit = case peel bound of
+  Left why => Left why
+  Right (MkPeeled bb chain mctx ms sub) => case strengthenList (Thinned (dropInto mctx ThinId)) (map (substExpr sub) selB) of
+    ListReadDropped => Left (FormNotPlanned ExistenceOverOtherTerm)
+    StrongList selB' => planPeeled inp base facts sizes chain hd selB' mctx ms (substProj sub projB) sob want limit
 
 unionOrder : (hd : (Heading r)) -> OrderKey {r} (hd :: cenv) -> Either PlanRefusal (SqlIdent, SortDir)
 unionOrder hd (MkOrderKey e dir) = case plainCols e of
@@ -1714,7 +1924,7 @@ planChain inp base facts sizes chain want limit = case headingOfRel chain of
 planOrdered :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List RegionSize -> Rel {r} renv cenv h ->
   Want WantedKey -> (RowLimit r) -> Either PlanRefusal (Shape {r} ip h)
-planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms sel proj sob o l [] [])
+planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms sel (plainProj proj) sob o l [] [])
 planOrdered inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) o l =
   planTested inp base facts vs bound hd selB projB sob o l
 planOrdered inp base facts vs q@(DJoin DSemi _ _ SemiOut _) o l = planChain inp base facts vs q o l
@@ -1735,8 +1945,8 @@ oneRow inp hd sel proj limit =
   let occOf = \i => MkOccId (inp.firstFree + toB32 i)
       conjs = concatMap conjuncts sel
       constants = zipWith (\k, c => Holding (MkPredRef k (termSpell inp.catalogue 0 occOf [] c))) (natsBelow (length conjs)) conjs in
-  map (\select => MkPlannedRel (MkPlanEntry (OneRow (MkRegionSql select) constants limit)) inp.firstFree)
-      (selectList inp.catalogue 0 occOf [] hd proj)
+  map (\(select, marked) => MkPlannedRel (MkPlanEntry (OneRow (MkRegionSql select marked) constants limit)) inp.firstFree)
+      (selectList inp.catalogue 0 occOf [] hd [] [] proj)
 
 ||| The rows a statement of a read asks of its ordered root: all for its whole result, a page's rows (Logical.Sql's
 ||| PageRows, the page's size + 1, so the runtime learns whether a next page exists) for a page.
@@ -1750,7 +1960,7 @@ pageLimit AfterAnchor = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey (P
 planShape :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List RegionSize -> Want WantedKey ->
   Rel renv cenv h -> Either PlanRefusal (Shape {r} ip h)
-planShape inp base facts _ want (Join hd atoms sel proj sob _) = map OneRegion (planRegionOf inp base facts hd atoms sel proj sob want AllRows [] [])
+planShape inp base facts _ want (Join hd atoms sel proj sob _) = map OneRegion (planRegionOf inp base facts hd atoms sel (plainProj proj) sob want AllRows [] [])
 planShape inp base facts vs want (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) =
   planTested inp base facts vs bound hd selB projB sob want AllRows
 planShape inp base facts vs want q@(DJoin DSemi _ _ SemiOut _) = planChain inp base facts vs q want AllRows
@@ -2021,9 +2231,11 @@ planRel inp (OrderLimit (Let bound gb@(GroupBy hd input g _) _) (ExactOrder ob l
 planRel inp q@(Let (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = planRegions inp q
 planRel inp q@(Let (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = planRegions inp q
 planRel inp q@(Let (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = planRegions inp q
+planRel inp q@(Let (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = planRegions inp q
 planRel inp q@(OrderLimit (Let (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = planRegions inp q
 planRel inp q@(OrderLimit (Let (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = planRegions inp q
 planRel inp q@(OrderLimit (Let (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = planRegions inp q
+planRel inp q@(OrderLimit (Let (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = planRegions inp q
 planRel inp (Let bound body _) = do
   set <- planRel inp bound
   planRel (underLet inp bound set) body

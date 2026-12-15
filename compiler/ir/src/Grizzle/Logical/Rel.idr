@@ -532,7 +532,7 @@ specMask (NearestFirst o n) = maskUnion (maskDrop 1 (orderMask o)) (exprMask n)
 -- Dependent joins
 ------------------------------------------------------------------------------------------------------------------------
 
-||| The three dependent joins: the right side is evaluated once per left row, which it may read as row 0.
+||| The four dependent joins: the right side is evaluated once per left row, which it may read as row 0.
 public export
 data DKind : Type where
   ||| ⋈ over the pairs (LATERAL).
@@ -541,24 +541,36 @@ data DKind : Type where
   DSemi : DKind
   ||| ▷: the left rows for which the right side is empty (NOT EXISTS; stratified negation).
   DAnti : DKind
+  ||| The left rows each marked with whether the right side is non-empty for it (EXISTS as a value): a rule's head
+  ||| that states a test as a term.
+  DMark : DKind
 
 export
 Eq DKind where
   DInner == DInner = True
   DSemi == DSemi = True
   DAnti == DAnti = True
+  DMark == DMark = True
   _ == _ = False
 
-||| A dependent join's output: the left heading for ⋉ and ▷, a projection over the pair for ⋈.
+||| A mark's row: its one boolean, whether the right side holds a row for the left row (row 0 of a mark's projection).
+public export
+markRow : {0 r : Roster} -> Heading r
+markRow = MkHeading [MkAttribute (Positional 0 0) TyBool] Refl
+
+||| A dependent join's output: the left heading for ⋉ and ▷, a projection over the pair for ⋈, over the mark and the left
+||| row for a mark.
 public export
 data DOut : DKind -> List (Heading r) -> (Heading r) -> (Heading r) -> (Heading r) -> Type where
   SemiOut : DOut DSemi cenv l rh l
   AntiOut : DOut DAnti cenv l rh l
   InnerOut : (hd : (Heading r)) -> Proj {r} (rh :: l :: cenv) (attributes hd) -> DOut DInner cenv l rh hd
+  MarkOut : (hd : (Heading r)) -> Proj {r} (Rel.markRow :: l :: cenv) (attributes hd) -> DOut DMark cenv l rh hd
 
 export
 doutMask : DOut k cenv l rh h -> ThinMask
 doutMask (InnerOut _ p) = maskDrop 2 (projMask p)
+doutMask (MarkOut _ p) = maskDrop 2 (projMask p)
 doutMask _ = maskEmpty
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -677,6 +689,7 @@ rowsOf (Let _ body _)           = rowsOf body
 rowsOf (DJoin DSemi left _ _ _) = rowsOf left
 rowsOf (DJoin DAnti left _ _ _) = rowsOf left
 rowsOf (DJoin DInner _ _ _ _)   = BagHead
+rowsOf (DJoin DMark _ _ _ _)    = BagHead
 
 ||| A relation its form proves a set (`rowsOf` is SetHead): what a rule that aggregates binds a query it reads as, so
 ||| its aggregate reads each of that query's rows once. A bag (a region keeping one row per binding) has no SetRel: its
@@ -1026,6 +1039,7 @@ thinDOut : Thin c c' -> DOut k c l rh h -> DOut k c' l rh h
 thinDOut _ SemiOut = SemiOut
 thinDOut _ AntiOut = AntiOut
 thinDOut t (InnerOut hd p) = InnerOut hd (thinProj (Keep (Keep t)) p)
+thinDOut t (MarkOut hd p) = MarkOut hd (thinProj (Keep (Keep t)) p)
 
 mutual
   ||| A term moved to a larger correlation context (masks recomputed).
@@ -1143,6 +1157,9 @@ strengthenDOut _ SemiOut = StrongDOut SemiOut
 strengthenDOut _ AntiOut = StrongDOut AntiOut
 strengthenDOut t (InnerOut hd p) = case strengthenProj (NKeep (NKeep t)) p of
   StrongProj p' => StrongDOut (InnerOut hd p')
+  ProjReadsDropped => DOutReadsDropped
+strengthenDOut t (MarkOut hd p) = case strengthenProj (NKeep (NKeep t)) p of
+  StrongProj p' => StrongDOut (MarkOut hd p')
   ProjReadsDropped => DOutReadsDropped
 
 mutual
@@ -1379,6 +1396,7 @@ iDOut : Subst c c' -> Maps renv' c' -> DOut k c l rh h -> DOut k c' l rh h
 iDOut _ _ SemiOut = SemiOut
 iDOut _ _ AntiOut = AntiOut
 iDOut s m (InnerOut hd p) = InnerOut hd (iProj (SubstKeep (SubstKeep s)) (underRow (underRow m)) p)
+iDOut s m (MarkOut hd p) = MarkOut hd (iProj (SubstKeep (SubstKeep s)) (underRow (underRow m)) p)
 
 mutual
   iRel : Thin renv renv' -> Subst c c' -> Maps renv' c' -> Rel renv c h -> Rel renv' c' h
@@ -1535,6 +1553,7 @@ unletsRows t (DJoin k left right out m) eq with ((unlets t left, unlets t right)
   unletsRows t (DJoin DSemi left right out m) Refl | (Found _, Found _) = unletsRows t left (cong fst e)
   unletsRows t (DJoin DAnti left right out m) Refl | (Found _, Found _) = unletsRows t left (cong fst e)
   unletsRows t (DJoin DInner left right out m) Refl | (Found _, Found _) = Refl
+  unletsRows t (DJoin DMark left right out m) Refl | (Found _, Found _) = Refl
   unletsRows t (DJoin k left right out m) eq | (Missing, _) = absurd eq
   unletsRows t (DJoin k left right out m) eq | (Found _, Missing) = absurd eq
 
@@ -1619,6 +1638,7 @@ letSubRows s (Let _ body _) = letSubRows (LetSubUnder s) body
 letSubRows s (DJoin DSemi left _ _ _) = letSubRows s left
 letSubRows s (DJoin DAnti left _ _ _) = letSubRows s left
 letSubRows _ (DJoin DInner _ _ _ _) = Refl
+letSubRows _ (DJoin DMark _ _ _ _) = Refl
 
 ||| A let's body with its binding replaced by a closed atom has the body's rows.
 export
@@ -1744,6 +1764,7 @@ mutual
   headDigests (DJoin DAnti left _ AntiOut _) = headDigests left
   headDigests (DJoin DInner left right (InnerOut hd p) _) =
     mint (projCopies p) (asRow (headDigests right) ++ map deeper (asRow (headDigests left)))
+  headDigests (DJoin DMark left _ (MarkOut hd p) _) = mint (projCopies p) (map deeper (asRow (headDigests left)))
 
   -- The links of `acc` every arm carries too.
   public export
@@ -1843,3 +1864,4 @@ mutual
   doutHeading left SemiOut = headingOfRel left
   doutHeading left AntiOut = headingOfRel left
   doutHeading _ (InnerOut hd _) = MkHeadingOf hd
+  doutHeading _ (MarkOut hd _) = MkHeadingOf hd
