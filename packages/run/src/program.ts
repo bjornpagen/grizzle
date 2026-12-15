@@ -347,7 +347,13 @@ export type PageForm<I, Row> =
 			readonly at: Prepared<PageCall<I>>
 	  }
 
-/** A keyset page. Needs QueryDb. */
+/**
+ * A page: its statement for its start, then each depth of its children's statements over the page's rows (each child
+ * of one depth in one round trip, after the rows of its parents), in one READ ONLY transaction, REPEATABLE READ when it
+ * has children so every statement reads one snapshot. Its children's parents are the page's own rows (never the row
+ * past its size its statement reads to learn whether more follow). Needs QueryDb. `decode` reads row `n` of the page's
+ * level, its children's rows of that row by their cardinalities.
+ */
 export interface Page<I, Row, F extends PageFormTag, L extends string, R extends string> {
 	readonly tag: "Page"
 	readonly name: string
@@ -358,7 +364,8 @@ export interface Page<I, Row, F extends PageFormTag, L extends string, R extends
 	readonly patterns: ReadonlyArray<PatternInput>
 	readonly form: Extract<PageForm<I, Row>, { readonly tag: F }>
 	readonly gate: Gate
-	readonly decode: (cells: Cells) => Row
+	readonly children: ReadonlyArray<Child<I>>
+	readonly decode: (cells: Cells, n: number, level: Level) => Row
 }
 
 /** A page answered: its rows in key order and its two edges (a keyset page's `before` is always `End`). */
@@ -384,7 +391,7 @@ export interface Write<I, O, Ks extends RefusalKeys, L extends string, R extends
 	readonly patterns: ReadonlyArray<PatternInput>
 	/** Each role's call: each role's writer role owns its own function, with that role's row security. */
 	readonly calls: RoleCalls<I, R>
-	/** The outcome: the call's one row decoded, each read-back's rows read from its arrays (kit.back). */
+	/** The outcome: the call's one row decoded, each read-back's rows and its children's read from its arrays (kit.backRead). */
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
 	/**
 	 * Each expected conflict the program answers itself: a unique violation (23505) of `constraint`, the key's name as

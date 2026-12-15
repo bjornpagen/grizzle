@@ -1070,14 +1070,22 @@ record RefusalSpec (0 ev : Evidence) (k : Nat) where
   key : List1 (PropKey, Wire)
   violating : ViolatingSpec ev k
 
-||| A write's read-back as its module states it: its field of the write's outcome and its rows' wires. Its rows are
-||| answered by the write function itself, in the call's one row: each column an array of its values, after the commit
-||| mark and the read-backs before it (Lower.Program), so the module reads its rows from the call's row.
+||| A nested level's child as its rows decode: its field of its parent's row, its cardinality, its rows' wires and its
+||| own children. A read's child (ChildSpec's shape) and a write's read-back's child decode alike.
+public export
+data ChildShape : Type where
+  MkChildShape : (field : PropKey) -> Cardinality -> (output : List (PropKey, Wire)) -> List ChildShape -> ChildShape
+
+||| A write's read-back as its module states it: its field of the write's outcome, its rows' wires and its children.
+||| Its rows are answered by the write function itself, in the call's one row: each column an array of its values, after
+||| the commit mark and the read-backs before it (Lower.Program), then each child's (its parent row's ordinal first,
+||| then its columns), depth first, so the module reads its rows and its children's from the call's row.
 public export
 record ReadBackSpec where
   constructor MkReadBackSpec
   readKey : PropKey
   output : List (PropKey, Wire)
+  children : List ChildShape
 
 ||| A nested read's child as its module states it: its field of its parent's row, its cardinality (a Many child an array
 ||| of its rows, a One child its one row itself, never absent), its prepared statement (over the call's input and its
@@ -1086,6 +1094,20 @@ public export
 data ChildSpec : (0 ev : Evidence) -> Nat -> Type where
   MkChildSpec : (field : PropKey) -> Cardinality -> PreparedSpec ev k ChildInput -> (output : List (PropKey, Wire))
              -> List (ChildSpec ev k) -> ChildSpec ev k
+
+||| Each child's shape, its children's within it.
+export
+shapesOf : List (ChildSpec ev k) -> List ChildShape
+shapesOf [] = []
+shapesOf (MkChildSpec key card _ out grand :: rest) = MkChildShape key card out (shapesOf grand) :: shapesOf rest
+
+||| Each child at its field of its parent's row as a wire, as the module delivers it: a One child its row, any other an
+||| array of its rows, each its fields, then its children's.
+export
+childWires : List ChildShape -> List (PropKey, Wire)
+childWires [] = []
+childWires (MkChildShape key One out grand :: more) = (key, Record (out ++ childWires grand)) :: childWires more
+childWires (MkChildShape key _ out grand :: more) = (key, Array (Record (out ++ childWires grand))) :: childWires more
 
 ||| A write's or load's lock footprint as its caller packs a batch (Grizzle.LockTable): `fixed`, the entries one call's
 ||| transaction takes in the shared lock table whatever its relation inputs' sizes, and per relation input, by its index
@@ -1117,7 +1139,8 @@ data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   ||| A flat read whose statement is each role's own (the program's `roles`, `CallOf`): it reads an imported relation,
   ||| which each principal reads through its own barrier view.
   RoleReadCase : Cardinality -> CaseSpec ev k
-  PageCase  : PageSpec ev k -> CaseSpec ev k
+  ||| A page: its statements, one per start, and its children, each run after the page's rows (none for a flat page).
+  PageCase  : PageSpec ev k -> List (ChildSpec ev k) -> CaseSpec ev k
   ||| A write: its refusals, its read-backs and its lock footprint (each role's call of its own write function is the
   ||| program's `roles`, `CallOf`).
   WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> List ExpectedArmSpec -> CaseSpec ev k
@@ -1136,7 +1159,7 @@ CallOf (WriteCase _ _ _ _)  = PreparedSpec ev k WholeInput
 CallOf (LoadCase _ _ _ _) = PreparedSpec ev k WholeInput
 CallOf (ReadCase _ _ _) = ()
 CallOf (RoleReadCase _) = PreparedSpec ev k WholeInput
-CallOf (PageCase _)    = ()
+CallOf (PageCase _ _)  = ()
 CallOf (SnapshotCase _) = ()
 
 ||| A child's rows of one parent row as its cardinality delivers them: `R.kit.many` (an array) or `R.kit.single` (the
@@ -1149,17 +1172,17 @@ childRun AtLeastOne = KitSome
 mutual
   ||| A nested row's object: its fields read off `r`, then each child (the `j`th of the level `l`) at its field, its
   ||| rows of the row at `ix`.
-  nodeObject : List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr -> TsExpr
+  nodeObject : List (PropKey, Wire) -> List ChildShape -> TsExpr -> TsExpr
   nodeObject fs kids ix = EObject (readFields fs (local PRow) ++ childFields 0 kids ix)
 
-  childFields : Integer -> List (ChildSpec ev k) -> TsExpr -> List (PropKey, TsExpr)
+  childFields : Integer -> List ChildShape -> TsExpr -> List (PropKey, TsExpr)
   childFields _ [] _ = []
-  childFields j (MkChildSpec key card _ out kids :: rest) ix =
+  childFields j (MkChildShape key card out kids :: rest) ix =
     (key, ERun (childRun card) [local PLevel, EInteger j, ix, childRow out kids]) :: childFields (j + 1) rest ix
 
   ||| A child's row decoder: `(r) => ({ ... })`, or with children of its own `(r, n, l) => ({ ... })`, `n` its position
   ||| in its level `l`.
-  childRow : List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr
+  childRow : List (PropKey, Wire) -> List ChildShape -> TsExpr
   childRow out [] = rowDecoder Columns out
   childRow out kids@(_ :: _) = EArrow [paramFor out PRow, param PIndex, param PLevel] (nodeObject out kids (local PIndex))
 
@@ -1171,10 +1194,17 @@ levelDecoder One fs level = ERun KitOne [EProp level "rows", rowDecoder Columns 
 levelDecoder Many fs level = EMap (EProp level "rows") (rowDecoder Columns fs)
 levelDecoder AtLeastOne fs level = ERun KitNonEmpty [EProp level "rows", rowDecoder Columns fs]
 
+||| A page's row decoder, `Page.decode`: a flat page's `(r) => ({ ... })`; a nested page's `(r, n, l) => ({ ... })`, `n`
+||| the row's position in the page's level `l`, each child at its field, its rows of row `n` (childRow).
+export
+pageDecoder : RowSource -> List (PropKey, Wire) -> List ChildShape -> TsExpr
+pageDecoder src fs [] = rowDecoder src fs
+pageDecoder _ fs kids@(_ :: _) = childRow fs kids
+
 ||| A read's decoder over its rows and its children's (`l`, the runtime's Level): its one row (`R.kit.one`, exactly one,
 ||| else a defect) or its rows in result-key order, each with its children by their cardinalities.
 export
-readDecoder : Cardinality -> List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr
+readDecoder : Cardinality -> List (PropKey, Wire) -> List ChildShape -> TsExpr
 readDecoder card fs [] = EArrow [param PLevel] (levelDecoder card fs (local PLevel))
 readDecoder One fs kids@(_ :: _) =
   EArrow [param PLevel] (ERun KitOne [EProp (local PLevel) "rows", EArrow [paramFor fs PRow] (nodeObject fs kids (EInteger 0))])
@@ -1406,9 +1436,9 @@ programType p logins =
        RoleReadCase One       => TRun TyRoleRead [i, row, ls, rs]
        RoleReadCase Many      => TRun TyRoleRead [i, TArray row, ls, rs]
        RoleReadCase AtLeastOne => TRun TyRoleRead [i, TRun TyNonEmpty [row], ls, rs]
-       PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", ls, rs]
-       PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
-       PageCase (PositionedSpec _) => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
+       PageCase (KeysetSpec _ _ _) _ => TRun TyPage [i, row, TLitString "Keyset", ls, rs]
+       PageCase (BidirectionalSpec _ _ _ _ _) _ => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
+       PageCase (PositionedSpec _) _ => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
        WriteCase refusals _ _ [] => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
        -- a program answering expected conflicts: its committed answer (tag `committed`, its read-backs its `row`) or an arm's
        WriteCase refusals _ _ (a :: as) =>

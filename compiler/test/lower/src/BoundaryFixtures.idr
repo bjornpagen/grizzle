@@ -147,7 +147,7 @@ itemsAt =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" input
       [("position", Scalar WNatural), ("title", text 128)]
-      Columns 256 (PageCase (PositionedSpec st)) (readers ["reader"]) Ungated Open)
+      Columns 256 (PageCase (PositionedSpec st) []) (readers ["reader"]) Ungated Open)
     (prepared [tText, tInt8, tInt8] [col "position" tInt8, col "title" tText]
        input (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
 
@@ -162,10 +162,14 @@ tagItem =
     MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
+<<<<<<< d7e78bdbbc9db9f10742799df54215fc4a60da62:compiler/test/lower/src/BoundaryFixtures.idr
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/lower/src/BoundaryFixtures.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/lower/src/BoundaryFixtures.idr
                             [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []) [])
 <<<<<<< 37393afaa677886ae424005ae85143ba9222d181:compiler/test/lower/src/BoundaryFixtures.idr
+=======
+                            [MkReadBackSpec "tagged" taggedRow []] (MkCallFootprint 3 []) [])
+>>>>>>> 768857ba1df8a7f67d18b61f3a28735223d46206:compiler/lower/test/src/BoundaryFixtures.idr
       (singletonMap "author" call) Ungated Open)
 =======
       (singletonMap "author" call) Ungated)

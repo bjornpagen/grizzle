@@ -249,16 +249,56 @@ record ResultColumn where
   name : SqlIdent
   type : SqlType
 
+||| What a read-back child's statement parameter is in the write function: one of the function's own statement
+||| parameters (`ar` of them), or a column of its parent's rows, the OUT array its parent's rows were answered into, row
+||| for row in its parent's order.
+public export
+data ChildBind : (ar : Nat) -> Type where
+  OwnParam : Fin ar -> ChildBind ar
+  ParentArray : SqlIdent -> ChildBind ar
+
+||| A read-back's child the write function answers after its parent: its SELECT, of `width` parameters each bound as
+||| `binds` says, run under its advice, each row (its parent row's 1-based ordinal first, then its columns) appended to
+||| its OUT arrays as a read-back's are, then its own children, each over its rows. Each column is its label in the
+||| query's select list, its OUT parameter and its element type.
+public export
+record BackChild (0 ev : Evidence) (ar : Nat) where
+  constructor MkBackChild
+  width : Nat
+  query : SelectStmt width
+  advice : Advised ev (BodySelect query)
+  binds : Vect width (ChildBind ar)
+  columns : List1 (SqlIdent, SqlIdent, SqlType)
+  children : List (BackChild ev ar)
+
 ||| A read-back a write function answers: its SELECT, run after every statement and check under its advice, each row's
 ||| columns appended in the order the query delivers them to their OUT arrays (`FOR __r IN <query> LOOP o_k := o_k ||
-||| __r.<label>; … END LOOP`), so the arrays stand row for row in the query's own order. Each column is its label in the
-||| query's select list, its OUT parameter and its element type.
+||| __r.<label>; … END LOOP`), so the arrays stand row for row in the query's own order, then its children, each over
+||| its rows (BackChild). Each column is its label in the query's select list, its OUT parameter and its element type.
 public export
 record BackOut (0 ev : Evidence) (ar : Nat) where
   constructor MkBackOut
   query : SelectStmt ar
   advice : Advised ev (BodySelect query)
   columns : List1 (SqlIdent, SqlIdent, SqlType)
+  children : List (BackChild ev ar)
+
+mutual
+  ||| A read-back child's OUT arrays and their element types, then its children's, depth first.
+  export
+  childOuts : BackChild ev ar -> List (SqlIdent, SqlType)
+  childOuts (MkBackChild _ _ _ _ cs kids) = map (\(_, v, t) => (v, t)) (forget cs) ++ childrenOuts kids
+
+  export
+  childrenOuts : List (BackChild ev ar) -> List (SqlIdent, SqlType)
+  childrenOuts [] = []
+  childrenOuts (c :: cs) = childOuts c ++ childrenOuts cs
+
+||| A read-back's OUT arrays and their element types: its own columns', then its children's, depth first, the order the
+||| function fills them in.
+export
+backOuts : BackOut ev ar -> List (SqlIdent, SqlType)
+backOuts b = map (\(_, v, t) => (v, t)) (forget b.columns) ++ childrenOuts b.children
 
 ||| What a function answers. Its header is derived from this, so the two cannot disagree.
 public export
@@ -357,7 +397,7 @@ markOut = spell (OutColumn 0)
 export
 fnReturns : FnBody ev dp ar -> FnReturns
 fnReturns b = case result b of
-  ReturnsOut bs => ReturnsOuts ((markOut, TyBuiltin TXid8) ::: concatMap (\o => map (\(_, v, t) => (v, TyArray t)) (forget o.columns)) bs)
+  ReturnsOut bs => ReturnsOuts ((markOut, TyBuiltin TXid8) ::: concatMap (\o => map (\(v, t) => (v, TyArray t)) (backOuts o)) bs)
   ReturnsTable cs _ _ => ReturnsTableOf cs
 
 ||| The columns a function's one call answers, each its name and type, in order: a write's OUT parameters, a load
@@ -434,8 +474,16 @@ mutual
   carryStmts _ [] = []
   carryStmts c (s :: ss) = carryStmt c s :: carryStmts c ss
 
+mutual
+  carryChild : (0 c : Carry a b) -> BackChild a ar -> BackChild b ar
+  carryChild c (MkBackChild w q adv bs cols kids) = MkBackChild w q (carryAdvised c adv) bs cols (carryChildren c kids)
+
+  carryChildren : (0 c : Carry a b) -> List (BackChild a ar) -> List (BackChild b ar)
+  carryChildren _ [] = []
+  carryChildren c (k :: ks) = carryChild c k :: carryChildren c ks
+
 carryBack : (0 c : Carry a b) -> BackOut a ar -> BackOut b ar
-carryBack c (MkBackOut q adv cols) = MkBackOut q (carryAdvised c adv) cols
+carryBack c (MkBackOut q adv cols kids) = MkBackOut q (carryAdvised c adv) cols (carryChildren c kids)
 
 carryResult : (0 c : Carry a b) -> PlResult a ar -> PlResult b ar
 carryResult c (ReturnsOut bs) = ReturnsOut (map (carryBack c) bs)

@@ -80,9 +80,13 @@ programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _ g _) =
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls g _) =
   JObject (header "RoleRead" p ++ [ ("calls", JObject (map (\(r, sp) => (r.userNameText, prepared sp)) (mapToList calls)))
                                   , ("gate", gateJson g), ("cardinality", cardinalityJson card) ])
+<<<<<<< d7e78bdbbc9db9f10742799df54215fc4a60da62:compiler/src/Grizzle/Emit/LoginData.idr
 <<<<<<< 37393afaa677886ae424005ae85143ba9222d181:compiler/src/Grizzle/Emit/LoginData.idr
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _ g _) = JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g)])
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Emit/LoginData.idr
+=======
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f kids) _ g _) = JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g), ("children", JArray (childrenJson kids))])
+>>>>>>> 768857ba1df8a7f67d18b61f3a28735223d46206:compiler/lower/src/Grizzle/Emit/LoginData.idr
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp _) calls _ _) =
 =======
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _ g) = JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g)])

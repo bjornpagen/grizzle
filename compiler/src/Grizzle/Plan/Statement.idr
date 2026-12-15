@@ -125,6 +125,26 @@ data StmtParam : (0 r : Roster) -> Type where
   ||| A keyset page statement's own parameter (Logical.Sql's (PageParam r)): its rows, or a part of its anchor.
   PageArg : (PageParam r) -> (StmtParam r)
 
+-- Two maintained row sets are one set.
+sameRows : MaintainedRows -> MaintainedRows -> Bool
+sameRows ReachedKeys ReachedKeys = True
+sameRows RemovedCaptured RemovedCaptured = True
+sameRows AddedCaptured AddedCaptured = True
+sameRows _ _ = False
+
+||| Two parameters are one when they bind the same value: a read-back child's own parameters are found among its write's
+||| (Lower.Program), so the function binds each once.
+export
+Eq (StmtParam r) where
+  ScalarArg n t == ScalarArg m u = n == m && t == u
+  RowsArg n h == RowsArg m g = n == m && h == g
+  ColumnOf x a == ColumnOf y b = sameRows x y && a == b
+  SplitColumn n a == SplitColumn m b = n == m && a == b
+  AddedColumn q a == AddedColumn p b = q == p && a == b
+  ParentField a == ParentField b = a == b
+  PageArg x == PageArg y = x == y
+  _ == _ = False
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- Writes: each statement of a write function, in Analysis.Catalogue's order (catalogueOf): its split reads, one
 -- statement per change in strata order (with the native foreign keys PostgreSQL checks as it writes), its read-back,

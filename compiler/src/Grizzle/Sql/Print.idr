@@ -1843,12 +1843,12 @@ declLines : (SqlIdent, SqlType) -> List Line
 declLines (v, t@(TyArray _)) = line (ident v <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
 declLines (v, t) = line (ident v <~> sqlType t <+> semi)
 
--- One read-back answered: its OUT arrays started empty (an OUT parameter starts NULL), then its rows, in the order its
--- query delivers them, each column appended to its array. Its query is opened as the cursor `__p`, which plans it, under
--- its advice alone; the rows are fetched after the advice is cleared, so the loop's own expressions (the fetch's
--- test, each append) are planned under none (a FOR loop would plan them under the query's).
-backLines : (pr : Fin ar -> (Sql, SqlPrec)) -> BackOut ev ar -> List Line
-backLines pr (MkBackOut q a cs) =
+-- One statement's rows answered into OUT arrays: its arrays started empty (an OUT parameter starts NULL), then its rows,
+-- in the order its query delivers them, each column appended to its array. Its query is opened as the cursor `__p`,
+-- which plans it, under its advice alone; the rows are fetched after the advice is cleared, so the loop's own
+-- expressions (the fetch's test, each append) are planned under none (a FOR loop would plan them under the query's).
+answeredLines : (pr : Fin n -> (Sql, SqlPrec)) -> (q : SelectStmt n) -> Advised ev (BodySelect q) -> List1 (SqlIdent, SqlIdent, SqlType) -> List Line
+answeredLines pr q a cs =
   concatMap (\(_, v, _) => line (ident v <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) (forget cs)
     ++ advised (adviceOf a) (line (kw KOpen <~> local LocalP <~> kws [KNo, KScroll, KFor] <~> selectWith pr q <+> semi))
     ++ line (kw KLoop)
@@ -1857,6 +1857,25 @@ backLines pr (MkBackOut q a cs) =
          ++ concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) (forget cs))
     ++ line (kws [KEnd, KLoop] <+> semi)
     ++ line (kw KClose <~> local LocalP <+> semi)
+
+-- A read-back child's parameter as its statement reads it: the function's own (`pr`), or its parent's OUT array.
+childParam : (pr : Fin ar -> (Sql, SqlPrec)) -> Vect w (ChildBind ar) -> Fin w -> (Sql, SqlPrec)
+childParam pr bs k = case index k bs of
+  OwnParam j => pr j
+  ParentArray v => (ident v, PAtom)
+
+mutual
+  -- A read-back child answered after its parent's rows, then its own children, each after it.
+  childLines : (pr : Fin ar -> (Sql, SqlPrec)) -> BackChild ev ar -> List Line
+  childLines pr (MkBackChild _ q a bs cs kids) = answeredLines (childParam pr bs) q a cs ++ childrenLines pr kids
+
+  childrenLines : (pr : Fin ar -> (Sql, SqlPrec)) -> List (BackChild ev ar) -> List Line
+  childrenLines _ [] = []
+  childrenLines pr (k :: ks) = childLines pr k ++ childrenLines pr ks
+
+-- One read-back answered: its rows (answeredLines), then its children, each over the rows before it.
+backLines : (pr : Fin ar -> (Sql, SqlPrec)) -> BackOut ev ar -> List Line
+backLines pr (MkBackOut q a cs kids) = answeredLines pr q a cs ++ childrenLines pr kids
 
 -- The answer: a write's every read-back's arrays, then the commit mark, then RETURN of the OUT parameters' one row; a
 -- load apply's query, returned as its table.

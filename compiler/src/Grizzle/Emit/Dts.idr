@@ -59,13 +59,18 @@ programInterfaces p = case shape p of
     [ namedRecord (inputTypeName p) (fieldTypes (inputFields (input p)))
     , namedRecord (rowTypeName p) (rowFields sh) ]
   where
+<<<<<<< d7e78bdbbc9db9f10742799df54215fc4a60da62:compiler/src/Grizzle/Emit/Dts.idr
     isField : InputMember -> Bool
     isField (FieldInput _ _) = True
     isField (RowsInput _ _) = False
     -- A read's children are fields of its row (a Many child an array of its rows, a One child its row); a snapshot's
+=======
+    -- A read's or a page's children are fields of its row (a Many child an array of its rows, a One child its row); a snapshot's
+>>>>>>> 768857ba1df8a7f67d18b61f3a28735223d46206:compiler/lower/src/Grizzle/Emit/Dts.idr
     -- row is its bodies' results, each delivered as its read's.
     rowFields : CaseSpec ev k -> List TsField
     rowFields (ReadCase _ _ kids) = fieldTypes (output p) ++ childFieldTypes kids
+    rowFields (PageCase _ kids) = fieldTypes (output p) ++ childFieldTypes kids
     rowFields (SnapshotCase bs) = map (\b => MkTsField b.bodyKey (deliveredType b.cardinality b.output b.children)) (forget bs)
     rowFields _ = fieldTypes (output p)
 

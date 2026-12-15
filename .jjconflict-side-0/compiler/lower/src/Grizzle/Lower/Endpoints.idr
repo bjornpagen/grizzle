@@ -71,7 +71,7 @@ data Routable : CaseSpec ev k -> Type where
 routable : (c : CaseSpec ev k) -> Routable c
 routable (ReadCase _ _ _) = IsRoute RouteRead
 routable (RoleReadCase _) = IsRoute RouteRoleRead
-routable (PageCase _) = IsRoute RoutePage
+routable (PageCase _ _) = IsRoute RoutePage
 routable (WriteCase _ _ _ _) = IsRoute RouteWrite
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 routable (LoadCase _ _ _ _) = IsLoad
@@ -120,7 +120,7 @@ routeOf s specs r =
   andThen (specOf specs prog) $ \spec => case (routable (shape spec), methodOf (routeCheckedPath r), shape spec) of
     (IsLoad, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented LoadServedByRoute)))
     (IsSnapshot, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
-    (IsRoute _, MethodGet, PageCase _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
+    (IsRoute _, MethodGet, PageCase _ _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
     (IsRoute _, MethodGet, WriteCase _ _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
     (IsRoute ok, m, _) =>
       mapOutcome (\segs => MkRoute spec ok (Declared m segs))

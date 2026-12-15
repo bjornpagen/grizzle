@@ -304,7 +304,9 @@ data Decision : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Robust
 ||| A write's read-back planned: a read of the state after its changes, run inside the write function after its last
 ||| statement (Lower.Program), so it reads the write's rows and the tuples its changes added (`added R`, the function's
 ||| AddedColumn arrays) in the call's one round trip. Its parameters are the write's own (`ar`, every statement's), and
-||| it reads under the writer side's claims, the caller's, as every statement of the function does.
+||| it reads under the writer side's claims, the caller's, as every statement of the function does. Its children are
+||| planned as a read's are (planChildren), each over its parent's rows, which the function sends it as its parent's
+||| answered arrays.
 public export
 record PlannedReadBack {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) (ar : Nat) where
   constructor MkPlannedReadBack
@@ -316,6 +318,7 @@ record PlannedReadBack {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s)
   0 advised : PlanAdvised (BodySelect statement) advice
   ||| Each relation occurrence of the chosen plan.
   occurrences : List ((Occurrence {r}) plan)
+  children : List (PlannedChild {r} plan)
 
 ||| A write planned: the program (its reference, its IR), its position in the installation's catalogue (the index its lock
 ||| statement is proved for), the proofs of every principal serving it, the parameters every statement of it binds (one
@@ -872,37 +875,38 @@ readyChildren cs deps scans facts path at p above (Child n card (MkNestedPlan {h
           mapOutcome (\(others, ow) => (MkReadyChild n card sent read ch term tr.demands grandkids :: others, tr.wholes ++ gw ++ ow))
             (readyChildren cs deps scans facts path at p above more)
 
--- One proved read made ready: optimized (Opt.Passes), an unpaged root and its children or a flat keyset page, its
--- demands read off the terms that run (so the installation's index plan serves exactly what runs), and each scan it
--- declares read whole by one of them (scansUsed). Its proofs are its own by their type.
+-- One proved read made ready: optimized (Opt.Passes), its root and its children, each child read keyed by its parent's
+-- rows (readyChildren) whether the root is read whole or as a page (a keyset page's or a positioned page's rows are
+-- the parent rows its children are sent), its demands read off the terms that run (so the installation's index plan
+-- serves exactly what runs), and each scan it declares read whole by one of them (scansUsed). Its proofs are its own
+-- by their type.
 ready : Dependencies -> (cs : CheckedSchema) -> Definitions (rosterOf (envOf cs)) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> OptFacts (rosterOf (envOf cs)) -> ProvedRead {r = rosterOf (envOf cs)} v -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
 ready deps cs defs facts pr =
   -- a derived relation the read still reads by its name (a test's inner side) is read through its definition, bound
   -- once as a let of its own statement, before the read is optimized
   andThen (optimizeRead (declaredCallBounds cs) facts ({ readPlan $= boundPlan } (provedReadIR pr))) $ \o =>
   case optimizedRead o of
-    ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order kids) Unpaged _ scans premise) =>
-      andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
-      andThen (termReads cs deps scans path at root) $ \tr =>
-      andThen (readyChildren cs deps scans facts path at h [] kids) $ \(children, cw) =>
-      mapOutcome (\_ => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root tr.demands children WholeRead)
-        (scansUsed path at scans (tr.wholes ++ cw))
-    ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order NoChildren) (Paged PageKeyset) _ scans premise) =>
-      andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
-      andThen (termReads cs deps scans path at root) $ \tr =>
-      mapOutcome (\_ => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root tr.demands [] KeysetRead)
-        (scansUsed path at scans tr.wholes)
-    MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) (Paged _) _ _ _ => refuseAt at (NotImplemented PlanPagedNestedRead)
+    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root _ kids) Unpaged _ _ _) =>
+      readyAs o ir h root kids (Done WholeRead)
+    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root _ kids) (Paged PageKeyset) _ _ _) =>
+      readyAs o ir h root kids (Done KeysetRead)
     MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ _ _ => refuseAt at (NotImplemented PlanBidirectionalPage)
-    ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order NoChildren) (Paged PagePositioned) _ scans premise) =>
-      andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
-      andThen (rankDemandOf at root) $ \d =>
-      andThen (termReads cs deps scans path at root) $ \tr =>
-      mapOutcome (\_ => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root tr.demands [] (PositionedRead d))
-        (scansUsed path at scans tr.wholes)
+    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root _ kids) (Paged PagePositioned) _ _ _) =>
+      readyAs o ir h root kids (mapOutcome PositionedRead (rankDemandOf ir.readAt root))
   where
     boundPlan : NestedPlan {r = rosterOf (envOf cs)} [] [] t -> NestedPlan {r = rosterOf (envOf cs)} [] [] t
     boundPlan (MkNestedPlan root order kids) = MkNestedPlan (bindDerivedReads defs root) order kids
+
+    -- the read's root of heading `h` and its children made ready, its root read as `paging` reads it
+    readyAs : OptimizedRead (rosterOf (envOf cs)) -> (ir : ReadIR (rosterOf (envOf cs))) -> (h : Heading (rosterOf (envOf cs))) -> Rel {r = rosterOf (envOf cs)} [] [] h
+           -> {kids : List (OutChild (rosterOf (envOf cs)))} -> Children {r = rosterOf (envOf cs)} [] [h] kids -> Outcome ReadPaging -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
+    readyAs o ir h root kids paging =
+      andThen (provedCardinality cs ir.readPath.declName ir.readAt ir.readCardinality ir.readPremise root) $ \_ =>
+      andThen paging $ \pg =>
+      andThen (termReads cs deps ir.readScans ir.readPath ir.readAt root) $ \tr =>
+      andThen (readyChildren cs deps ir.readScans facts ir.readPath ir.readAt h [] kids) $ \(children, cw) =>
+      mapOutcome (\_ => MkReady (provedReadRef pr) (provedReadProofs pr) ir ir.readAt (optimizedSizes o) h root tr.demands children pg)
+        (scansUsed ir.readPath ir.readAt ir.readScans (tr.wholes ++ cw))
 
 -- A read's parameters in $n order: each scalar parameter one, each relation parameter one array of its row type.
 stmtParamsOf : List (ParamSpec r) -> List (StmtParam r)
@@ -1175,6 +1179,29 @@ export
 noImports : String -> ImportViews
 noImports root = MkImportViews root emptyMap
 
+-- Each child of a nested statement planned over its parent's rows, a read's (whole or paged) and a write's read-back's
+-- alike: its statement binds the parameters of `own` its term reads (readBy: the read's, or the write's), then a
+-- ParentField per parent column it is sent (at their positions in its parent's result), under `side`'s claims, and leads
+-- with its parent-row number (Project's UnderParents); its own children likewise, over its rows. Each is planned at the
+-- program `path`'s node `at`, reading the relations it declares read whole (`scans`), `imports` through their views.
+planChildren : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> Spelling (rosterOf (envOf cs)) -> ClaimSide
+            -> DeclPath -> DeclaredScans -> JsonPath -> SizeEnv -> TotalMap QualName ImportTarget -> List (StmtParam (rosterOf (envOf cs)))
+            -> (kids : List (ReadyChild {r = rosterOf (envOf cs)} cs)) -> Seeks ixp (childDemands kids)
+            -> Outcome (List (PlannedChild {r = rosterOf (envOf cs)} ixp))
+planChildren _ _ _ _ _ _ _ _ _ [] _ = Done []
+planChildren names sp side path scans at sizes imports own (MkReadyChild n card p positions ch term ds grand :: more) ss =
+  let (mine, rest1) = splitSeeks {xs = ds} ss
+      (theirs, rest) = splitSeeks {xs = childDemands grand} rest1
+      ps = readBy term own ++ map ParentField p.attributes
+      statement = paramSpelling sp side ps
+      inputs = MkPlanInputs (Val cs) path scans ds mine (topSizes sizes) sp.catalogue (nameAt names) 0 WholeResult imports [] 0 [] in
+  andThen (planned at (planRel inputs term)) $ \pr =>
+  andThen (occurrencesOf ixp pr.entry) $ \occs =>
+  andThen (projected at statement UnderParents pr.entry) $ \printed =>
+  andThen (planChildren names sp side path scans at sizes imports own grand theirs) $ \grandkids =>
+  mapOutcome (\others => MkPlannedChild n card p positions ps printed occs ch pr.entry grandkids :: others)
+    (planChildren names sp side path scans at sizes imports own more rest)
+
 -- One ready read planned against the installation's index plan with its own seeks there: its statement and advice
 -- projected, its parameters bound $1.. by the planner, and the facts of every occurrence of the chosen plan. A keyset
 -- page is two statements: its first page (the read's parameters, then the page's rows) and its page after an anchor
@@ -1207,24 +1234,6 @@ planReady names sp iv rd seeks =
     rootSeeks = fst (splitSeeks {xs = rd.rootDemands} seeks)
     childSeeks : Seeks ixp (childDemands rd.children)
     childSeeks = snd (splitSeeks {xs = rd.rootDemands} seeks)
-    -- each child planned over its parent's rows: its statement binds the read's parameters, then a ParentField per
-    -- parent column (sent at their positions in the parent's result), and leads with its parent-row number (Project's
-    -- UnderParents); its own children likewise, over its rows
-    planChildren : TotalMap QualName ImportTarget -> (kids : List (ReadyChild {r = rosterOf (envOf cs)} cs)) -> Seeks ixp (childDemands kids)
-                -> Outcome (List (PlannedChild {r = rosterOf (envOf cs)} ixp))
-    planChildren _ [] _ = Done []
-    planChildren imports (MkReadyChild n card p positions ch term ds grand :: more) ss =
-      let (mine, rest1) = splitSeeks {xs = ds} ss
-          (theirs, rest) = splitSeeks {xs = childDemands grand} rest1
-          ps = readBy term (stmtParamsOf rd.ir.readParams) ++ map ParentField p.attributes
-          statement = paramSpelling sp ReaderClaims ps
-          inputs = MkPlanInputs (Val cs) rd.ref.path rd.ir.readScans ds mine (topSizes rd.sizes) sp.catalogue (nameAt names) 0 WholeResult imports [] 0 [] in
-      andThen (planned rd.at (planRel inputs term)) $ \pr =>
-      andThen (occurrencesOf ixp pr.entry) $ \occs =>
-      andThen (projected rd.at statement UnderParents pr.entry) $ \printed =>
-      andThen (planChildren imports grand theirs) $ \grandkids =>
-      mapOutcome (\others => MkPlannedChild n card p positions ps printed occs ch pr.entry grandkids :: others)
-        (planChildren imports more rest)
     planOne : TotalMap QualName ImportTarget -> (ps : List (StmtParam (rosterOf (envOf cs)))) -> PageStmt
            -> Outcome (PrintedSelect (length ps), List ((Occurrence {r = rosterOf (envOf cs)}) ixp), PlannedRel {r = rosterOf (envOf cs)} ixp rd.head)
     planOne imports ps page =
@@ -1233,23 +1242,24 @@ planReady names sp iv rd seeks =
       andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
       andThen (occurrencesOf ixp pr.entry) $ \occs =>
       mapOutcome (\p => (p, occs, pr)) (projected rd.at statement AsPlanned pr.entry)
+    -- the read's statements: its root's, whole or as its page's, then its children's, one per child over its parent's
+    -- rows whatever reads the root (planChildren)
     planFor : TotalMap QualName ImportTarget -> NonEmpty (ReadProof v rd.ref) -> Outcome (PlannedRead {r = rosterOf (envOf cs)} v ixp)
     planFor imports proved =
-      let base = readBy rd.term (stmtParamsOf rd.ir.readParams) in
+      let base = readBy rd.term (stmtParamsOf rd.ir.readParams)
+          kids = planChildren names sp ReaderClaims rd.ref.path rd.ir.readScans rd.at rd.sizes imports (stmtParamsOf rd.ir.readParams) rd.children childSeeks in
       case rd.paged of
         WholeRead =>
           andThen (planOne imports base WholeResult) $ \(p, occs, pr) =>
-          mapOutcome (MkPlannedRead rd.ref rd.ir proved base p.statement p.advice p.advised NoPage occs rd.head pr.entry)
-            (planChildren imports rd.children childSeeks)
+          mapOutcome (MkPlannedRead rd.ref rd.ir proved base p.statement p.advice p.advised NoPage occs rd.head pr.entry) kids
         KeysetRead =>
           let first = base ++ [PageArg PageRows] in
           andThen (cursorOf rd.at rd.head rd.term) $ \cursor =>
           let after = first ++ zipWith (\j, a => PageArg (AnchorPart j a.attributeTy)) (natsBelow (length (forget cursor))) (forget cursor) in
           andThen (planOne imports first FirstPage) $ \(p, occs, pr) =>
-          mapOutcome (\(p', occs', pr') =>
-                        MkPlannedRead rd.ref rd.ir proved first p.statement p.advice p.advised
-                          (KeysetPage (MkAfterAnchorStmt after p' occs' rd.head pr'.entry) cursor) occs rd.head pr.entry [])
-            (planOne imports after AfterAnchor)
+          andThen (planOne imports after AfterAnchor) $ \(p', occs', pr') =>
+          mapOutcome (MkPlannedRead rd.ref rd.ir proved first p.statement p.advice p.advised
+                        (KeysetPage (MkAfterAnchorStmt after p' occs' rd.head pr'.entry) cursor) occs rd.head pr.entry) kids
         PositionedRead d =>
           let ps = base ++ [PageArg PagePosition, PageArg PageRows] in
           andThen (rankShapeOf rd.at cs sp.catalogue d) $ \shape =>
@@ -1257,7 +1267,7 @@ planReady names sp iv rd seeks =
               at = MkRankAt (rankFnName root shape (RankSelect (rankDirection d.direction))) (rankFnName root shape (RankSelect SortAsc))
                      (rankFnName root shape (RankCount Below)) (rankFnName root shape (RankCount AtOrBelow)) d.scope in
           andThen (planOne imports ps (AtPosition at)) $ \(p, occs, pr) =>
-          Done (MkPlannedRead rd.ref rd.ir proved ps p.statement p.advice p.advised (PositionedPage shape d.direction) occs rd.head pr.entry [])
+          mapOutcome (MkPlannedRead rd.ref rd.ir proved ps p.statement p.advice p.advised (PositionedPage shape d.direction) occs rd.head pr.entry) kids
 
 -- Every read's demands, then the writes': the one demand list the installation's index plan is planned over, each-- read's own seeks split off its front in order (Analysis.Index.splitSeeks).
 allDemands : List ((Ready {r} cs) v) -> List (SeekDemand cs) -> List (SeekDemand cs)
@@ -4353,8 +4363,8 @@ splitChanges deps cs facts w split changes = go 0 changes
           mapOutcome (\(ss, cs') => (MkSplitReady (FeedsChange i) (MkProbeTerm ih query) :: ss, MkChange op th target ih fed [] asg :: cs'))
             (go (S i) rest)
 
-||| A write's read-back made ready: optimized as a read is (Opt.Passes.optimizeRead), a flat root, its demands read off
-||| the term that runs.
+||| A write's read-back made ready: optimized as a read is (Opt.Passes.optimizeRead), its root, its demands read off
+||| the term that runs, and its children, each read keyed by its parent's rows as a read's are (readyChildren).
 record ReadBackReady {0 r : Roster} (0 s : CheckedSchema) where
   constructor MkReadBackReady
   name : UserName
@@ -4362,14 +4372,20 @@ record ReadBackReady {0 r : Roster} (0 s : CheckedSchema) where
   head : (Heading r)
   term : Rel {r} [] [] head
   demands : List (SeekDemand s)
+  children : List (ReadyChild {r} s)
+
+-- A read-back's demands: its root's, then its children's.
+backDemands : ReadBackReady {r} s -> List (SeekDemand s)
+backDemands rb = rb.demands ++ childDemands rb.children
 
 readBackReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (w : WriteIR (rosterOf (envOf cs))) -> Vect (length w.letEnv) Nat -> (ReadBack (rosterOf (envOf cs)) w.letEnv) -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
 readBackReady deps cs facts w ns (MkReadBack n ty plan) =
   andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty (closePlan w.letEnv ns plan) Unpaged [] noScans NoPremise)) $ \o =>
   case optimizedRead o of
-    MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ _ _ _ =>
-      mapOutcome (MkReadBackReady n (optimizedSizes o) h root) (demandsOfRel cs deps noScans path at root)
-    _ => refuseAt w.at (NotImplemented PlanNestedReadBack)
+    MkReadIR path at _ _ _ (MkNestedPlan {h} root _ kids) _ _ _ _ =>
+      andThen (demandsOfRel cs deps noScans path at root) $ \ds =>
+      mapOutcome (\(children, _) => MkReadBackReady n (optimizedSizes o) h root ds children)
+        (readyChildren cs deps noScans facts path at h [] kids)
 
 ||| An update program's outcome arm (its `j`-th) made ready as a read-back is, its optimized term proved to yield at most
 ||| one row (Analysis.Cardinality.atMostOneRow), else refused at the arm.
@@ -4381,12 +4397,12 @@ armReady deps cs facts w (j, MkOutcomeArm n h t) =
     MkReadIR path at _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
       andThen (atMostOneRow root) $ \one => case one of
         Left f => refuseAt (w.at ++ [AtKey "outcome", AtIndex j]) (OutcomeArmRefused (armTagName n) f)
-        Right () => mapOutcome (MkReadBackReady (armTagName n) (optimizedSizes o) h' root) (demandsOfRel cs deps noScans path at root)
+        Right () => mapOutcome (\ds => MkReadBackReady (armTagName n) (optimizedSizes o) h' root ds []) (demandsOfRel cs deps noScans path at root)
     _ => Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode w.at)))
 
 readBackDemands : List (ReadBackReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 readBackDemands [] ws = ws
-readBackDemands (rb :: rbs) ws = rb.demands ++ readBackDemands rbs ws
+readBackDemands (rb :: rbs) ws = backDemands rb ++ readBackDemands rbs ws
 
 -- A proved write made ready: the post-lock decision, its changes, then the commit-time probes.
 record WriteReady {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r)) where
@@ -4970,13 +4986,16 @@ planSplits names sp sz w params (s :: rest) seeks =
 -- occurrences.
 planReadBack : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> (WriteIR (rosterOf (envOf cs)))
             -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (rb : (ReadBackReady {r = rosterOf (envOf cs)} cs))
-            -> Seeks ixp rb.demands -> Outcome (PlannedReadBack {r = rosterOf (envOf cs)} ixp (length params))
+            -> Seeks ixp (backDemands rb) -> Outcome (PlannedReadBack {r = rosterOf (envOf cs)} ixp (length params))
 planReadBack names sp w params rb seeks =
-  let statement = paramSpelling sp WriterClaims params
-      inputs = MkPlanInputs (Val cs) w.path noScans rb.demands seeks (topSizes rb.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
+  let (mine, theirs) = splitSeeks {xs = rb.demands} seeks
+      statement = paramSpelling sp WriterClaims params
+      inputs = MkPlanInputs (Val cs) w.path noScans rb.demands mine (topSizes rb.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
   andThen (planned w.at (planRel inputs rb.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  mapOutcome (\p => MkPlannedReadBack rb.name rb.head p.statement p.advice p.advised occs) (projected w.at statement AsPlanned pr.entry)
+  andThen (projected w.at statement AsPlanned pr.entry) $ \p =>
+  mapOutcome (MkPlannedReadBack rb.name rb.head p.statement p.advice p.advised occs)
+    (planChildren names sp WriterClaims w.path noScans w.at rb.sizes emptyMap params rb.children theirs)
 
 planReadBacks : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> (WriteIR (rosterOf (envOf cs)))
              -> (params : List (StmtParam (rosterOf (envOf cs))))
@@ -4984,7 +5003,7 @@ planReadBacks : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.i
              -> Seeks ixp (readBackDemands rbs ws) -> Outcome (List (PlannedReadBack {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
 planReadBacks _ _ _ _ [] ss = Done ([], ss)
 planReadBacks names sp w params (rb :: rbs) ss =
-  let (mine, rest) = splitSeeks {xs = rb.demands} ss in
+  let (mine, rest) = splitSeeks {xs = backDemands rb} ss in
   andThen (planReadBack names sp w params rb mine) $ \b =>
   mapOutcome (\(bs, left) => (b :: bs, left)) (planReadBacks names sp w params rbs rest)
 
