@@ -1618,6 +1618,7 @@ fi
 # (GENERIC_PLAN, PLAN_ADVICE) of its statement under its own advice reports every supplied item matched.
 g="$here/golden/greatest-correlated"
 if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
 	install greatestcorr "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Version\" (\"identifier\", \"number\") VALUES ('a', 0), ('a', 5), ('b', 2)"
 	call=$(sed -n 3p "$g/shop.statements.sql")
@@ -1904,18 +1905,26 @@ if required "$g/branches.ddl.sql"; then
 	fi
 	echo "pg19-qti: attempt's three disjoint branches write one Attempt row each: allowed, forbidden, missing"
 	# Each branch is a rule reading no relation (Plan.Node's ConstRow): its arm one row under its tests, each a keyed
-	# probe run once (exists_<k>). The split read under the write function's own advice: every item matched, every
-	# relation read by its key index, no Seq Scan.
-	split=$(sed -n "s/.*SET LOCAL pg_plan_advice.advice = E''\(NO_GATHER(q__[^']*\)'';.*SELECT coalesce(array_agg(__c.p__2), ''{}''), coalesce(array_agg(__c.p__3), ''{}'') INTO p__2, p__3 FROM (\(.*\)) AS __c(p__2, p__3);.*/\1\t\2/p" "$g/branches.ddl.sql")
+	# probe run once (exists_<k>). The split read runs as the write function runs it: wrapped as __c, under the advice the
+	# function sets for it (the read's 18 items under their plans, the wrapper's NO_GATHER(__c) beside them), so EXPLAIN
+	# states the wrapped statement whole: every item matched, every relation read by its key index, no Seq Scan.
+	split=$(sed -n "s/.*SET LOCAL pg_plan_advice.advice = E''\(NO_GATHER(q__[^']*\)'';.*\(SELECT coalesce(array_agg(__c.p__2), ''{}''), coalesce(array_agg(__c.p__3), ''{}'')\) INTO p__2, p__3 \(FROM (.*) AS __c(p__2, p__3)\);.*/\1\t\2 \3/p" "$g/branches.ddl.sql")
 	advice=$(cut -f1 <<<"$split")
 	read=$(cut -f2 <<<"$split" | sed "s/''/'/g; s/\$1/'a'::text/g")
 	[ -n "$advice" ] && [ -n "$read" ] || { echo "pg19-qti: attempt's split read is not one advised SELECT of the write function" >&2; exit 1; }
 	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET pg_plan_advice.advice = '$advice'" -c "EXPLAIN (COSTS OFF) $read")
-	if grep -q "Seq Scan\|/\* \(not matched\|failed\|partially matched\|conflicting\)" <<<"$plan" || [ "$(grep -c "/\* matched \*/" <<<"$plan")" != 18 ]; then
+	if grep -q "Seq Scan\|/\* \(not matched\|failed\|partially matched\|conflicting\)" <<<"$plan" || [ "$(grep -c "/\* matched \*/" <<<"$plan")" != 19 ]; then
 		printf 'pg19-qti: attempt'"'"'s split read is not planned as its advice states:\n%s\n' "$plan" >&2
 		exit 1
 	fi
-	echo "pg19-qti: attempt's split read: three FROM-less arms, five keyed probes (exists_1..5), 18 advice items matched, no Seq Scan"
+	# And the write itself, called under pg_plan_advice's feedback: no statement or PL/pgSQL expression of it plans under
+	# advice it does not match (a warning for any item not fully matched, contrib/pg_plan_advice).
+	feedback=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "${as[@]}" -c "SET pg_plan_advice.feedback_warnings = on" -c "$call" -c "EXECUTE $cname('a')" 2>&1 >/dev/null)
+	if [ -n "$feedback" ]; then
+		printf 'pg19-qti: attempt plans under advice it does not match:\n%s\n' "$feedback" >&2
+		exit 1
+	fi
+	echo "pg19-qti: attempt's split read: three FROM-less arms, five keyed probes (exists_1..5), its 18 advice items and its wrapper's matched, no Seq Scan; the write called under feedback warnings raises none"
 	# Concurrent calls: two sessions attempt the same 300 keys in opposite orders (Item holds k1..k200, Banned the even
 	# ones; m1..m100 are missing), so every key is written while the other session writes it. Each key lands exactly once,
 	# in exactly its branch: none in two, none lost, and no call fails (the replay check finds the same outcome).
