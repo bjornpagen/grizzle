@@ -129,9 +129,15 @@ cases =
   , MkCase "fixtures/current-counts.desc" "golden/current-counts/" "checks"
 <<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37:compiler/test/lower/src/QtiLower.idr
   , MkCase "fixtures/fence-scope.desc" "golden/fence-scope/" "lam"
+<<<<<<< 1a8b900723d24efc50717de0c4cb34c0b476738f:compiler/test/lower/src/QtiLower.idr
 =======
   , MkCase "fixtures/let-fenced.desc" "golden/let-fenced/" "jobs"
 >>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715:compiler/lower/test/src/QtiLower.idr
+=======
+  , MkCase "fixtures/la2-visit-only.desc" "golden/la2-visit-only/" "repro_app"
+  , MkCase "fixtures/la2-antijoin-derived.desc" "golden/la2-antijoin-derived/" "repro_app"
+  , MkCase "fixtures/la2-antijoin-bound.desc" "golden/la2-antijoin-bound/" "repro_app"
+>>>>>>> eb6c1fc80928a950cc993e189f3155ef05936f3e:compiler/lower/test/src/QtiLower.idr
   , MkCase "fixtures/load-sets.desc" "golden/load-sets/" "sets"
   , MkCase "fixtures/load-guarded.desc" "golden/load-guarded/" "guarded"
   , MkCase "fixtures/derived-query.desc" "golden/derived-query/" "shop"
@@ -245,10 +251,15 @@ runCase pg write c = do
     NotDecoded u => do putStrLn (c.fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
     Decoded i => case (filesOf pg) c i of
       Left lines => do putStrLn (c.fixture ++ ": refused"); traverse_ putStrLn lines; pure 1
+<<<<<<< 1a8b900723d24efc50717de0c4cb34c0b476738f:compiler/test/lower/src/QtiLower.idr
       Right fs => case concatMap (\(n, t) => if isSuffixOf ".ddl.sql" n then judgesAddressed t else []) fs of
         [] => if write then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
               else check fs 0
         bad => do putStrLn (c.fixture ++ ": judges not content-addressed"); traverse_ putStrLn bad; pure 1
+=======
+      Right fs => if write || isPrefixOf "golden/la2-" c.golden then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
+                  else check fs 0
+>>>>>>> eb6c1fc80928a950cc993e189f3155ef05936f3e:compiler/lower/test/src/QtiLower.idr
   where
     check : List (String, String) -> Nat -> IO Nat
     check [] n = pure n

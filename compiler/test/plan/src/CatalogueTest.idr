@@ -1800,6 +1800,7 @@ currentCountsChecks (MkPlannedReads rs _ _) =
               ++ concatMap (\p => concatMap (scanned name) p.scans) rg.plan
       _ => [name ++ " is not planned once: " ++ show (map (.name) rs)]
 
+<<<<<<< 1a8b900723d24efc50717de0c4cb34c0b476738f:compiler/test/plan/src/CatalogueTest.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
 -- The own-row controls (nested-antijoin-grouped with passedRuns' Ran correlated on digest alone, own-row-partial-key;
 -- or with a condition of Ran's own beyond the correlation, check <> 'gate-allow-review', own-row-residual): the inner
@@ -1837,6 +1838,35 @@ rejectProbeChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pull
             , "INDEX_SCAN(g__1@q__7 \"Checks\".\"PullDone__pkey\")", "NESTED_LOOP_PLAIN(g__1@q__7)" ]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
   _ => ["pullRefusedCounts is not planned once: " ++ show (map (.name) rs)]
+=======
+-- The lmv schema's served reads and writes (la2-lmv-*.desc).
+lmvReads : List String
+lmvReads = ["crossedParts", "endingParts", "memberTarget", "openVisit", "responseTarget", "resumingSitting", "unreadEnds", "unreadEndsMain"]
+
+lmvWrites : List String
+lmvWrites = ["answerFix", "answerMain", "beacon", "endFix", "endMain", "enterFix", "enterMain", "present", "suspend", "take"]
+
+-- qti-pie LA2's antijoins (its N-SURFACE repro and the ledger's lmv schema, imported from their descriptions): an
+-- antijoin of a base relation on its full key with a constant (visit-only, `Visit` at k = 0), of a derived relation
+-- (Paused, SittingEnd: rules over two relations), and of a bound query (openVisit) under writes that read them. Each was
+-- the planner's internal error (GZ0920, the side laid as a statement of its own, uncorrelated, so no plan bound its
+-- relations). Now every read and write plans: each read's every relation sought by a key or an index prefix (bound by a
+-- row, a claim or a parameter), never read whole nor an index walked whole (none of these programs declares a scan),
+-- and no write advised a sequential scan.
+la2Checks : String -> List String -> List String -> Planned -> List String
+la2Checks file reads writes (MkPlannedReads rs _ ws) =
+  concatMap (\n => if any (\rg => rg.name == n) rs then [] else [file ++ ": read " ++ n ++ " is not planned: " ++ show (map (.name) rs)]) reads
+  ++ concatMap (\n => if any (\(w, _) => isSuffixOf n w) ws then [] else [file ++ ": write " ++ n ++ " is not planned: " ++ show (map fst ws)]) writes
+  ++ concatMap (\rg => concatMap (\p => concatMap (scanned rg.name) p.scans) rg.plan) rs
+  ++ concatMap (\(w, sts) => if isInfixOf "SEQ_SCAN(" (concat sts) then [file ++ ": write " ++ w ++ " reads a relation whole: " ++ show sts] else []) ws
+  where
+    scanned : String -> ScanFacts -> List String
+    scanned name s = case (s.relation, s.shape == Missing, growthRank s.growth >= growthRank OFullScan) of
+      ("", _, _) => []
+      (rel, True, _) => [file ++ ": " ++ name ++ " reads " ++ rel ++ " by a whole scan"]
+      (rel, False, True) => [file ++ ": " ++ name ++ " walks the whole of an index of " ++ rel]
+      _ => []
+>>>>>>> eb6c1fc80928a950cc993e189f3155ef05936f3e:compiler/plan/test/src/CatalogueTest.idr
 
 -- One fixture's failures under its checks.
 covering
@@ -2450,6 +2480,7 @@ catalogueFailures = do
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/nested-antijoin-grouped.desc" nestedAntiChecks)
   -- the current counts: antijoin chains of bound queries over a walked table, then a base or bound antijoin (qti-pie's Checks)
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/current-counts.desc" currentCountsChecks)
+<<<<<<< 1a8b900723d24efc50717de0c4cb34c0b476738f:compiler/test/plan/src/CatalogueTest.idr
   -- a probe that can only reject runs right after its walk, before a fan-out (the work over each scan's own size)
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/reject-probe-early.desc" rejectProbeChecks)
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
@@ -2460,6 +2491,17 @@ catalogueFailures = do
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/self-joined-pin.desc" selfJoinedPinChecks)
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
+=======
+  -- qti-pie LA2's antijoins of a keyed base relation, a derived relation and a bound query under its writes (la2Checks)
+  la <- traverse (\(f, rds, wrs) => (fixtureFailures pg) ("fixtures/" ++ f) (la2Checks f rds wrs))
+          [ ("la2-ok.desc", ["closedSitting", "openVisit", "visitedNow"], ["move"])
+          , ("la2-visit-only.desc", ["visitedNow"], ["move"])
+          , ("la2-antijoin-derived.desc", ["closedSitting", "openVisit", "visitedNow"], ["move"])
+          , ("la2-antijoin-bound.desc", ["closedSitting", "openVisit", "visitedNow"], ["move"])
+          , ("la2-lmv-derived.desc", lmvReads, lmvWrites)
+          , ("la2-lmv-bound.desc", lmvReads, lmvWrites) ]
+  lt <- pure (lt ++ concat la)
+>>>>>>> eb6c1fc80928a950cc993e189f3155ef05936f3e:compiler/plan/test/src/CatalogueTest.idr
   cd <- (refusedExactly pg) "fixtures/cardinality.desc"
           [ "`Cardinality.callerClaim` claims exactly one row but its parameters are the caller's"
           , "`Cardinality.rootOnly` claims exactly one row but its parameters do not bind the key of `Cardinality.CardInput`"
