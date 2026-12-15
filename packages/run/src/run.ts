@@ -1771,7 +1771,7 @@ export const write = <
 	P extends L
 >(
 	program: Write<I, O, Ks, L, R>,
-	input: I,
+	input: NoInfer<I>,
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<O, WriteError<Ks>, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
