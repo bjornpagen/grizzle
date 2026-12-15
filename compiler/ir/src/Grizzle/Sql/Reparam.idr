@@ -218,6 +218,7 @@ mutual
   rConflict : (Fin p -> Re q (Fin q)) -> OnConflict p -> Re q (OnConflict q)
   rConflict _ NoConflict = pure NoConflict
   rConflict _ (ConflictNothing t) = pure (ConflictNothing t)
+  rConflict _ ConflictSkip = pure ConflictSkip
   rConflict f (ConflictUpdate t ss w) = ConflictUpdate t <$> rSets1 f ss <*> rWhere f w
   rConflict _ (ConflictDoSelect t l) = pure (ConflictDoSelect t l)
 

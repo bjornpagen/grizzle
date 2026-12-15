@@ -635,20 +635,20 @@ if required "$g/ledger.ddl.sql"; then
 			exit 1
 		fi
 	}
-	out=$(dense_call Published "$pn" "$pw" "'{2,0,1}', '{\"c\",\"a\",\"b\"}'")
+	out=$(dense_call Published "$pn" "$pw" "$(rows_of '{2,0,1}' '{"c","a","b"}')")
 	dense_accepted Published "publications 0..2 in one call, out of order" "$out" 3
-	out=$(dense_call Published "$pn" "$pw" "'{3}', '{\"d\"}'")
+	out=$(dense_call Published "$pn" "$pw" "$(rows_of '{3}' '{"d"}')")
 	dense_accepted Published "publication 3 onto a stored 2" "$out" 1
-	out=$(dense_call Published "$pn" "$pw" "'{5}', '{\"f\"}'" || true)
+	out=$(dense_call Published "$pn" "$pw" "$(rows_of '{5}' '{"f"}')" || true)
 	dense_refused "publication 5 with 4 absent" "$out" 23514 Published_publication_dense '{(5)}'
-	out=$(dense_call Published "$pn" "$pw" "'{3}', '{\"e\"}'" || true)
+	out=$(dense_call Published "$pn" "$pw" "$(rows_of '{3}' '{"e"}')" || true)
 	dense_refused "publication 3 twice" "$out" 23505 Published__pkey '{(3)}'
 	[ "$(numbers Published publication)" = "0 1 2 3" ] || { printf 'pg19-qti: the refused publications left %s\n' "$(numbers Published publication)" >&2; exit 1; }
 	# a Change travels as its int2 code (0, 1, 2), as the generated module encodes it
-	out=$(dense_call Revision "$rn" "$rw" "'{0}', '{1}'" || true)
+	out=$(dense_call Revision "$rn" "$rw" "$(rows_of '{0}' '{1}')" || true)
 	dense_refused "a first revision 1 with no 0" "$out" 23514 Revision_revision_dense '{(1)}'
 	k=64
-	out=$(dense_call Revision "$rn" "$rw" "'{$(printf '1,%.0s' $(seq $k) | sed 's/,$//')}', '{$(seq -s, $((k - 1)) -1 0)}'")
+	out=$(dense_call Revision "$rn" "$rw" "$(rows_of "{$(printf '1,%.0s' $(seq $k) | sed 's/,$//')}" "{$(seq -s, $((k - 1)) -1 0)}")")
 	dense_accepted Revision "$k revisions in one call, descending" "$out" $k
 	[ "$(numbers Revision revision)" = "$(seq -s' ' 0 $((k - 1)))" ] || { printf 'pg19-qti: the revisions wrote %s\n' "$(numbers Revision revision)" >&2; exit 1; }
 	echo "pg19-qti: caller-written dense sequences: numbers in one call out of order, an append onto the greatest and $k at once are accepted, each probe seeking its relation's key ($(sed -n 's/^seeks //p' <<<"$out") seeks for $k rows, no scan); a gap and a first number past 0 are refused whole under the sequence's name, a number twice under the key"
@@ -675,10 +675,12 @@ if required "$g/standards.ddl.sql"; then
 		while read -r s p a st e; do
 			starts+="$s,"; parents+="$p,"; ats+="$a,"; ends+="$e,"; standards+="\"$(u "$st")\","; frames+="\"$1\","; releases+="0,"
 		done <<<"$2"
+		local rows
+		rows=$(rows_of "{${ats%,}}" "{${ends%,}}" "{${frames%,}}" "{${parents%,}}" "{${releases%,}}" "{${standards%,}}" "{${starts%,}}") || return 1
 		psql -X -q -A -t -F ' ' -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
 			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
 			-c 'SET ROLE "l__Standards__standards_loader_app"' -c 'SET ROLE "r__Standards__standardsLoader"' -c "SET grizzle_r.claims = '{}'" -c "$hw" \
-			-c BEGIN -c "EXECUTE $hn('{${ats%,}}', '{${ends%,}}', '{${frames%,}}', '{${parents%,}}', '{${releases%,}}', '{${standards%,}}', '{${starts%,}}')" \
+			-c BEGIN -c "EXECUTE $hn($rows)" \
 			-c "SET client_min_messages = warning" \
 			-c "SELECT 'seeks', pg_stat_get_xact_numscans('\"Standards\".\"Outline__pkey\"'::regclass) + pg_stat_get_xact_numscans('\"Standards\".\"Outline__Outline_tree__key\"'::regclass)" \
 			-c "SELECT 'scans', coalesce(sum(seq_scan), 0) FROM pg_stat_xact_user_tables WHERE schemaname = 'Standards'" -c COMMIT 2>&1
@@ -1469,7 +1471,7 @@ if required "$g/owned.ddl.sql"; then
 	out=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
 		-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
 		-c 'SET ROLE "l__Owned__owned_reader_app"' -c 'SET ROLE "r__Owned__owned_reader_app_reader"' -c "SET grizzle_r.claims = '{}'" \
-		-c "$claim" -c "EXECUTE $cn(1, 'o9', '{\"e00001\",\"e00011\"}', '{1,1}', '{\"o9\",\"o9\"}')" 2>&1)
+		-c "$claim" -c "EXECUTE $cn(1, 'o9', $(rows_of '{"e00001","e00011"}' '{1,1}' '{"o9","o9"}'))" 2>&1)
 	if grep -q "ERROR" <<<"$out" || grep -q "Seq Scan" <<<"$out" \
 		|| ! grep -q 'Index.*Scan using "\{0,1\}LiveOwner__pkey"\{0,1\} on "\{0,1\}LiveOwner"\{0,1\} ' <<<"$out"; then
 		printf 'pg19-qti: claimThenFirstVisible did not keep LiveOwner by its key:\n%s\n' "$out" >&2
@@ -1668,16 +1670,16 @@ if required "$g/jobs.ddl.sql"; then
 	arr() { echo "ARRAY[$(hex "$1")]"; }
 	seen=
 	ready_equal "the fill"
-	jobs_call "two tasks arriving" "$tasks" "ARRAY[now() - interval '1 hour', now() - interval '1 hour'], '{0,0}', ARRAY[$(hex "$rh"), $(hex "$rh")], ARRAY[$(hex "$ta"), $(hex "$tb")]"
+	jobs_call "two tasks arriving" "$tasks" "$(rows_sql "ARRAY[now() - interval '1 hour', now() - interval '1 hour']" "'{0,0}'::int8[]" "ARRAY[$(hex "$rh"), $(hex "$rh")]" "ARRAY[$(hex "$ta"), $(hex "$tb")]")"
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Jobs\".\"SweepsReadyFirst\" WHERE task IN ($(hex "$ta"), $(hex "$tb"))")" = 2 ] || { echo "pg19-qti: the new tasks are not ready" >&2; exit 1; }
-	jobs_call "their first claims" "$claims" "ARRAY[$(hex "$a1"), $(hex "$b1")], ARRAY[$(hex "$hh"), $(hex "$hh")], ARRAY[$(hex "$rh"), $(hex "$rh")], ARRAY[$(hex "$ta"), $(hex "$tb")], ARRAY[now() + interval '1 minute', now() + interval '1 minute']"
+	jobs_call "their first claims" "$claims" "$(rows_sql "ARRAY[$(hex "$a1"), $(hex "$b1")]" "ARRAY[$(hex "$hh"), $(hex "$hh")]" "ARRAY[$(hex "$rh"), $(hex "$rh")]" "ARRAY[$(hex "$ta"), $(hex "$tb")]" "ARRAY[now() + interval '1 minute', now() + interval '1 minute']")"
 	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsAttemptEnd\" VALUES (now(), $(hex "$a1"), 3, $(hex "$rh"), $(hex "$ta")), (now(), $(hex "$b1"), 3, $(hex "$rh"), $(hex "$tb"))"
-	jobs_call "both lapsed attempts requeued" "$requeues" "ARRAY[$(hex "$a1"), $(hex "$b1")], ARRAY[now() - interval '1 hour', now() - interval '1 hour'], '{0,0}', ARRAY[$(hex "$rh"), $(hex "$rh")], ARRAY[$(hex "$ta"), $(hex "$tb")]"
+	jobs_call "both lapsed attempts requeued" "$requeues" "$(rows_sql "ARRAY[$(hex "$a1"), $(hex "$b1")]" "ARRAY[now() - interval '1 hour', now() - interval '1 hour']" "'{0,0}'::int8[]" "ARRAY[$(hex "$rh"), $(hex "$rh")]" "ARRAY[$(hex "$ta"), $(hex "$tb")]")"
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Jobs\".\"SweepsReadyAgain\" WHERE attempt IN ($(hex "$a2"), $(hex "$b2"))")" = 2 ] || { echo "pg19-qti: the requeues are not ready at their next attempts" >&2; exit 1; }
-	jobs_call "a's requeued attempt claimed" "$claims" "$(arr "$a2"), $(arr "$hh"), $(arr "$rh"), $(arr "$ta"), ARRAY[now() + interval '1 minute']"
-	jobs_call "b's requeued attempt claimed" "$claims" "$(arr "$b2"), $(arr "$hh"), $(arr "$rh"), $(arr "$tb"), ARRAY[now() + interval '1 minute']"
+	jobs_call "a's requeued attempt claimed" "$claims" "$(rows_sql "$(arr "$a2")" "$(arr "$hh")" "$(arr "$rh")" "$(arr "$ta")" "ARRAY[now() + interval '1 minute']")"
+	jobs_call "b's requeued attempt claimed" "$claims" "$(rows_sql "$(arr "$b2")" "$(arr "$hh")" "$(arr "$rh")" "$(arr "$tb")" "ARRAY[now() + interval '1 minute']")"
 	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsAttemptEnd\" VALUES (now(), $(hex "$b2"), 0, $(hex "$rh"), $(hex "$tb"))"
-	jobs_call "b's result, naming its task alone" "$results" "$(arr "$b2"), '{0}', '{0}', $(arr "$rh"), $(arr "$tb")"
+	jobs_call "b's result, naming its task alone" "$results" "$(rows_sql "$(arr "$b2")" "'{0}'::int8[]" "'{0}'::int8[]" "$(arr "$rh")" "$(arr "$tb")")"
 	[ -z "$(run "$d" -c "SELECT 1 FROM \"Jobs\".\"SweepsReadyAgain\" WHERE task IN ($(hex "$ta"), $(hex "$tb"))")" ] || { echo "pg19-qti: a claimed or finished attempt is still ready" >&2; exit 1; }
 	for rel in SweepsReadyFirst SweepsReadyAgain; do
 		grep -q "Index.*Scan using \"\{0,1\}${rel}__pkey\"\{0,1\} on \"\{0,1\}$rel\"\{0,1\} " <<<"$seen" || { printf 'pg19-qti: no maintenance statement sought %s by its key:\n%s\n' "$rel" "$seen" >&2; exit 1; }
@@ -1910,12 +1912,12 @@ if required "$g/shop.ddl.sql"; then
 	}
 	radd=$(rwrite_by 'INSERT INTO "Shop"."Product"'); rrename=$(rwrite_by 'UPDATE "Shop"."Product"'); rdrop=$(rwrite_by 'DELETE FROM "Shop"."Product"')
 	[ -n "$radd" ] && [ -n "$rrename" ] && [ -n "$rdrop" ] || { echo "pg19-qti: stored-positioned's writes are missing from the goldens" >&2; exit 1; }
-	rank_write "adding Tea, a hidden row and Cake" "$radd" "'{\"Tea\",\"hidden\",\"Cake\"}', '{\"s1\",\"s2\",\"s3\"}'"
-	rank_write "renaming Tea (a row moved in the order)" "$rrename" "'{\"Teapot\"}', '{\"s1\"}'"
-	rank_write "hiding Cake (a row removed)" "$rrename" "'{\"hidden\"}', '{\"s3\"}'"
-	rank_write "naming the hidden s2 (a row added by an update)" "$rrename" "'{\"Vase\"}', '{\"s2\"}'"
-	rank_write "renaming Vase to itself (nothing changed)" "$rrename" "'{\"Vase\"}', '{\"s2\"}'"
-	rank_write "dropping Teapot" "$rdrop" "'{\"s1\"}'"
+	rank_write "adding Tea, a hidden row and Cake" "$radd" "$(rows_of '{"Tea","hidden","Cake"}' '{"s1","s2","s3"}')"
+	rank_write "renaming Tea (a row moved in the order)" "$rrename" "$(rows_of '{"Teapot"}' '{"s1"}')"
+	rank_write "hiding Cake (a row removed)" "$rrename" "$(rows_of '{"hidden"}' '{"s3"}')"
+	rank_write "naming the hidden s2 (a row added by an update)" "$rrename" "$(rows_of '{"Vase"}' '{"s2"}')"
+	rank_write "renaming Vase to itself (nothing changed)" "$rrename" "$(rows_of '{"Vase"}' '{"s2"}')"
+	rank_write "dropping Teapot" "$rdrop" "$(rows_of '{"s1"}')"
 	echo "pg19-qti: Listed's rank index is kept by its maintenance's row hook: every write leaves each page at each position OFFSET's rows"
 fi
 
@@ -1966,18 +1968,18 @@ if required "$g/shop.ddl.sql"; then
 		seen=$seen$out
 	}
 	seen=
-	le_call "two documents' keys" "$keys" "'{d1,d2}', '{item,item}'"
-	le_call "their first versions" "$versions" "'{d1,d2}', '{item,item}', '{1,1}', '{T1,T2}'"
-	le_call "their subjects" "$facets" "'{subject,subject}', '{d1,d2}', '{item,item}', '{math,art}'"
+	le_call "two documents' keys" "$keys" "$(rows_of '{d1,d2}' '{item,item}')"
+	le_call "their first versions" "$versions" "$(rows_of '{d1,d2}' '{item,item}' '{1,1}' '{T1,T2}')"
+	le_call "their subjects" "$facets" "$(rows_of '{subject,subject}' '{d1,d2}' '{item,item}' '{math,art}')"
 	[ -z "$(run "$d" -c "SELECT 1 FROM \"Shop\".\"LiveFacetSubject\"")" ] || { echo "pg19-qti: LiveFacetSubject holds a document no live change states" >&2; exit 1; }
-	le_call "their first live changes" "$changes" "'{10,20}', '{d1,d2}', '{item,item}', '{0,0}', '{1,1}', '{live,live}', '{1,1}'"
+	le_call "their first live changes" "$changes" "$(rows_of '{10,20}' '{d1,d2}' '{item,item}' '{0,0}' '{1,1}' '{live,live}' '{1,1}')"
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Shop\".\"LiveEntry\"")" = 2 ] || { echo "pg19-qti: LiveEntry lacks the live documents" >&2; exit 1; }
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Shop\".\"LiveFacetSubject\"")" = 2 ] || { echo "pg19-qti: LiveFacetSubject lacks the documents LiveEntry gained" >&2; exit 1; }
-	le_call "d1's second version" "$versions" "'{d1}', '{item}', '{2}', '{T1b}'"
-	le_call "d1's change to it (the earlier change superseded)" "$changes" "'{15}', '{d1}', '{item}', '{1}', '{2}', '{live}', '{2}'"
+	le_call "d1's second version" "$versions" "$(rows_of '{d1}' '{item}' '{2}' '{T1b}')"
+	le_call "d1's change to it (the earlier change superseded)" "$changes" "$(rows_of '{15}' '{d1}' '{item}' '{1}' '{2}' '{live}' '{2}')"
 	[ "$(run "$d" -c "SELECT \"createdAt\" FROM \"Shop\".\"LiveFacetSubject\" WHERE identifier = 'd1'")" = 15 ] || { echo "pg19-qti: LiveFacetSubject kept d1's superseded change" >&2; exit 1; }
 	[ "$(run "$d" -c "SELECT title || ':' || version FROM \"Shop\".\"LiveEntry\" WHERE identifier = 'd1'")" = "T1b:2" ] || { echo "pg19-qti: LiveEntry kept d1's superseded version" >&2; exit 1; }
-	le_call "d2 withdrawn" "$changes" "'{20}', '{d2}', '{item}', '{1}', '{2}', '{withdrawn}', '{1}'"
+	le_call "d2 withdrawn" "$changes" "$(rows_of '{20}' '{d2}' '{item}' '{1}' '{2}' '{withdrawn}' '{1}')"
 	[ -z "$(run "$d" -c "SELECT 1 FROM \"Shop\".\"LiveEntry\" WHERE identifier = 'd2'")" ] || { echo "pg19-qti: LiveEntry kept a withdrawn document" >&2; exit 1; }
 	[ -z "$(run "$d" -c "SELECT 1 FROM \"Shop\".\"LiveFacetSubject\" WHERE identifier = 'd2'")" ] || { echo "pg19-qti: LiveFacetSubject kept a withdrawn document" >&2; exit 1; }
 	grep -q 'Index.*Scan using "\{0,1\}LiveFacetSubject__pkey"\{0,1\} on "\{0,1\}LiveFacetSubject"\{0,1\} ' <<<"$seen" || { printf 'pg19-qti: no cascade statement sought LiveFacetSubject by its key:\n%s\n' "$seen" >&2; exit 1; }
@@ -2188,10 +2190,10 @@ if required "$g/checks.ddl.sql"; then
 	probe_plan() { awk '/Query Text: .*WITH q__/ {on = 1; print; next} /Query Text:/ {on = 0} on' <<<"$1"; }
 	# PullTest__pkey's index searches in the probe, summed over its nodes
 	searches() { probe_plan "$1" | awk '/Index.*Scan using "PullTest__pkey"/ {s = 1; next} s && /Index Searches:/ {n += $NF; s = 0} END {print n + 0}'; }
-	keys() { # keys <first> <count> <tests>: closePull's four arrays for count closings of store st from source first
+	keys() { # keys <first> <count> <tests>: closePull's one row array for count closings of store st from source first
 		local refused="" source="" store="" tests="" i
 		for i in $(seq "$1" $(($1 + $2 - 1))); do refused+="0,"; source+="$i,"; store+="st,"; tests+="$3,"; done
-		echo "'{${refused%,}}', '{${source%,}}', '{${store%,}}', '{${tests%,}}'"
+		rows_of "{${refused%,}}" "{${source%,}}" "{${store%,}}" "{${tests%,}}"
 	}
 	out=$(tally_call "$(keys 7 1 50)")
 	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a closing of its count was refused:\n%s\n' "$out" >&2; exit 1; }
