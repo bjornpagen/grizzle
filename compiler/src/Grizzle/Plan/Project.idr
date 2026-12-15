@@ -392,6 +392,7 @@ colExpr {r} (MkScope {fv} {width} rg _) m occ col =
         Found n => Right (ECol (fenceIdent sig.name) (case sig.labels of
                                                          ByOrdinal => spell (FenceColumn (fromInteger (natToInteger n)))
                                                          ByOwnLabel => col))
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Project.idr
 =======
       FencedRel sig _ => case positionOf (c.occurrence, c.col) sig.exposes of
         Missing => Left (ColumnNotExposed c.occurrence)
@@ -399,6 +400,8 @@ colExpr {r} (MkScope {fv} {width} rg _) m occ col =
                                                          ByOrdinal => spell (FenceColumn (fromInteger (natToInteger n)))
                                                          ByOwnLabel => c.col))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Project.idr
+=======
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Project.idr
       TableRel o _ _ => own o rr
       ArrayRows o _ => own o rr
       ImportView o _ _ _ => own o rr
@@ -567,8 +570,11 @@ sides (Left why) _ _ = Left why
 sides _ (Left why) _ = Left why
 sides _ _ (Left why) = Left why
 
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Project.idr
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Project.idr
+=======
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Project.idr
 -- A select item's term as an expression where it prints no mark: a shape reading the items' terms reads it again.
 plainItem : {0 ar : Nat} -> ItemExpr ar -> Out (SqlExpr ar NotNull)
 plainItem (ItemPlain e) = Right e
@@ -673,7 +679,10 @@ rowRead cols st = { stmtColumn := col } st
     col (S j) p = st.stmtColumn j p
 
 mutual
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Project.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Project.idr
+=======
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Project.idr
   ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence's own
   ||| scope, then in `outer`, the scopes of the FROM a lateral fence stands in; none for a materialized one), and OFFSET 0
   ||| when it is lateral. Each exposed column is found among the relations the fence's FROM holds (its scope), never one
@@ -704,6 +713,7 @@ mutual
   ||| arguments, and a lateral or tested fence's correlation with its providers.
   relItem : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> JoinRegion {r} ip fv n -> Fin n -> Out (FromItem ar)
   relItem st env sql here rg k =
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Project.idr
 =======
   ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence,
   ||| then in `outer`, the regions enclosing a lateral fence; none for a materialized one), and OFFSET 0 when it is
@@ -735,18 +745,24 @@ mutual
   relItem : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Enclosing {r} ip) -> JoinRegion {r} ip fv n -> Fin n -> Out (FromItem ar)
   relItem st env sql outer rg k =
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Project.idr
+=======
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Project.idr
     let rr = index k rg.rels in
       case rr.source of
         TableRel o _ q => Right (FromTable (Named q) (aliasIdent o))
         -- read as itself, never under OFFSET 0: PostgreSQL pushes the read's predicates into the barrier view (Plan.Node)
         ImportView o _ v _ => Right (FromTable (Named v) (aliasIdent o))
         ArrayRows o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Project.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Project.idr
+=======
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Project.idr
         BuiltinRows o call => builtinItem (spellIn st here) (aliasIdent o) call
         FencedRel sig f => case sig.kind of
           MaterializedCte => Right (FromCte (fenceIdent sig.name) (fenceIdent sig.name))
           LateralOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here f)
           TestedOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here f)
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Project.idr
 =======
         BuiltinRows o call => builtinItem (spellIn st (MkEnclosing rg :: outer)) (aliasIdent o) call
         FencedRel sig f => case sig.kind of
@@ -754,15 +770,21 @@ mutual
           LateralOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql (MkEnclosing rg :: outer) f)
           TestedOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql (MkEnclosing rg :: outer) f)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Project.idr
+=======
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Project.idr
           SublinkExists => Left SublinkFenceMisread
 
   ||| A lateral fence's sub-select, the fence found by walking the fences before the region reading it, each move into a
   ||| shorter telescope.
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Project.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Project.idr
   fenceItem : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> Fin fv
 =======
   fenceItem : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Enclosing {r} ip) -> Fin fv
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Project.idr
+=======
+  fenceItem : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> Fin fv
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Project.idr
               -> Out (SelectStmt ar)
   fenceItem {fv = Z} _ Lin _ _ f = absurd f
   fenceItem {fv = S j} st (t :< fp) sql outer f = case peel f of
@@ -773,7 +795,10 @@ mutual
       MkFencePlan (MkFence _ _ (StatementBody NoRow _) _) _ => Left StatementFenceLateral
     Earlier e => fenceItem st t sql outer e
 
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Project.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Project.idr
+=======
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Project.idr
   ||| The FROM item of a join plan of region `rg` and the conjuncts its WHERE takes: each scanned relation's own
   ||| predicates and each semijoin's EXISTS and antijoin's NOT EXISTS. Its terms are spelled in `here`, the scope of the
   ||| FROM it is printed into first; an EXISTS body's in its own scope (scopeOf the side it prints) pushed onto `here`, so
@@ -804,6 +829,7 @@ mutual
     map (\(fo, wo, fi, wi, pe) => (fi, wi ++ [ExistsIn (existsBody fo (wo ++ map Holds pe))]))
         (sides (fromOf st env sql (scopeAt rg o :: here) rg o) (fromOf st env sql here rg i)
                (traverseOut (predExpr st (scopeAt rg o :: here)) ps))
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Project.idr
 =======
   ||| The FROM item of a join plan of region `r` (inside `outer`) and the conjuncts its WHERE takes: each scanned
   ||| relation's own predicates and each semijoin's EXISTS and antijoin's NOT EXISTS, each spelled in `r`.
@@ -827,6 +853,8 @@ mutual
       (_, Left why, _) => Left why
       (_, _, Left why) => Left why
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Project.idr
+=======
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Project.idr
 
   ||| One problem's statement: its materialized fences as CTEs, its top region's FROM and WHERE (with the constant
   ||| predicates), its output columns and its wanted order (always written: the order is the statement's contract, a sort
@@ -1000,7 +1028,10 @@ mutual
   sublinkItem {fv = Z} _ Lin f = absurd f
   sublinkItem {fv = S j} st (t :< fp) f = case peel f of
     LastOne => case fp of
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Project.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Project.idr
+=======
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Project.idr
       MkFencePlan (MkFence SublinkExists nm (StatementBody _ (MkPlanEntry node)) _) _ =>
         map (\q => FromSubquery NonLateral q (fenceIdent nm)) (nodeStatement st AsPlanned OffsetFence node)
 =======
@@ -1361,9 +1392,12 @@ adviceUnder {r} outer e =
     fenceViews : TeleAt (FencePlan {r} ip) -> List SqlIdent
     fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp))) = viewsIn rp.region
     fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _ _) _) ChosenStatement)) = []
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Project.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Project.idr
     importViews : (ArmName, PlanPart {r} ip) -> List SqlIdent
 =======
+=======
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Project.idr
     importViews : (ArmName, PlanPart {r} ip) -> List String
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Project.idr
     importViews (_, ProblemPart pp) = viewsIn pp.top.region ++ concatMap fenceViews (teleItems pp.fences)

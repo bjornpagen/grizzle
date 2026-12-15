@@ -2644,6 +2644,7 @@ mutual
           -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
           -> Outcome (SetOut renv cenv)
   boundSet fuel at renv cenv q bs rs readsItsAtom reads =
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Check/Program.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Check/Program.idr
 =======
     andThen (unplacedSet fuel at renv q bs rs readsItsAtom reads) (\u =>
@@ -2658,6 +2659,8 @@ mutual
   unplacedSet Z at _ q _ _ _ _ = refuse at (BoundQueryRefused q ReadsItself)
   unplacedSet (S fuel) at renv q bs rs readsItsAtom reads =
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/ir/src/Grizzle/Check/Program.idr
+=======
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/ir/src/Grizzle/Check/Program.idr
     andThen (calleeChecked at [] q bs rs readsItsAtom reads) (\c =>
     andThen (unplacedSet fuel at renv q bs c) (\u =>
       andThen (gatherAll (argAt at cenv) u.unplacedParams) (\args => placedSet cenv args u.unplacedRows u.unplaced)))
@@ -2671,11 +2674,15 @@ mutual
   unplacedSet (S fuel) at renv q bs c =
     andThen (checkedCallee fuel [] at renv q bs c c.checkedArms) (\(MkCalleeRegions hq regions ps rows _ subject) =>
       andThen (andThen (neGather (\t => finishRegion at renv [] (Declared subject hq) t) regions) (unionOfSets at)) (\(MkSetOut h set) =>
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Check/Program.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Check/Program.idr
         mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey)))
 =======
         mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey))))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/ir/src/Grizzle/Check/Program.idr
+=======
+        mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey)))
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/ir/src/Grizzle/Check/Program.idr
 
   ||| A union of rules as a set, each rule at its own node, every other one at the heading of the first whose head states no
   ||| bare literal (headingFirst). A union of rules
@@ -2774,6 +2781,7 @@ mutual
       atomFrom at (Found (PlacedAt u)) _ = mapOutcome (SlotAt at) (andThen (calleeOf fuel visited at renv rule u) calleeArmsOf)
       atomFrom _ (Found (SetBound u)) _ = mapOutcome SetAt (setOf fuel env renv cenv rule u)
       atomFrom at (Found (LateralBound b)) _ =
+<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Check/Program.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Check/Program.idr
         mapOutcome (LateralAt at) (andThen (calleeChecked at [] b.query b.scalars b.rowsArgs
                                                (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
@@ -2782,6 +2790,11 @@ mutual
         mapOutcome (LateralAt at) (unplacedSet fuel at renv b.query b.scalars b.rowsArgs
                                      (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/ir/src/Grizzle/Check/Program.idr
+=======
+        mapOutcome (LateralAt at) (andThen (calleeChecked at [] b.query b.scalars b.rowsArgs
+                                               (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
+                                     (unplacedSet fuel at renv b.query b.scalars))
+>>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/ir/src/Grizzle/Check/Program.idr
       atomFrom at Missing src = case (src, envSite at) of
         (SourceBuiltin c, ProgramRule _) => Done (BuiltinAt at c)
         (SourceBuiltin c, DerivedRule _ _) => Done (BuiltinAt at c)
