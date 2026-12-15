@@ -1350,10 +1350,11 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 
     -- A load's stages and their privileges: each principal's read role COPYs into a stage (INSERT on its COPY's columns,
     -- its transaction by the default), and its writer role, which owns the apply function, reads every column, settles a
-    -- row and drops a refused document's rows.
+    -- row and drops a refused document's rows, reaching the stages through USAGE on the internals schema that holds them.
     stageObjects : List TableObj -> List StagingTableCopy -> List (RoleWrite (installationEvidence rp) k) -> List (DbObject (installationEvidence rp))
     stageObjects tables copies calls =
-      map DbTable tables ++ concatMap (\rw => concatMap (grantsOf rw) copies) calls
+      map DbTable tables
+        ++ concatMap (\rw => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) rw.writer) :: concatMap (grantsOf rw) copies) calls
       where
         grantsOf : RoleWrite (installationEvidence rp) k -> StagingTableCopy -> List (DbObject (installationEvidence rp))
         grantsOf rw (MkStagingTableCopy t cols) =
