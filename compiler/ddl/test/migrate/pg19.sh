@@ -78,7 +78,7 @@ if [ "$rows" = 1 ]; then echo "ok: ModulePath's rows stand"; else echo "FAILED: 
 # index still standing; applied, the catalog is the slice's.
 mkdir -p "$work/ixa" "$work/ixb"
 "$exe" index-drop "$work/full.desc" "$work/ixa" "$work/ixb" > /dev/null
-has_index() { sql "$1" -Atc "SELECT count(*) FROM pg_indexes WHERE schemaname = 'TimebackStored' AND indexname = 'ch__TimebackStored__ModulePath__xid'"; }
+has_index() { sql "$1" -Atc "SELECT count(*) FROM pg_indexes WHERE schemaname = 'TimebackStored' AND indexname = 'ch__TimebackStored__ModulePath__pkey'"; }
 if grep -q '^DROP INDEX "TimebackStored"' "$work"/ixb/*.sql; then echo "ok: the dropping folder states a plain DROP INDEX"; else echo "FAILED: no plain DROP INDEX in $(cat "$work"/ixb/*.sql)"; fail=1; fi
 indexed=$(newdb indexed)
 apply "$indexed" "$work/ixa"

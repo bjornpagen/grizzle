@@ -1,8 +1,10 @@
 ||| A watched relation's change table, as names: the table in the installation's internals schema, its transaction
 ||| column, its route columns (each with the watched relation's column it copies, so the DDL types it as that column),
-||| and its one index, on the transaction alone. The rows are insert-only and need no key: two statements of one
-||| transaction may append the same route tuple, and a route column may be a text of no byte bound, which no index key
-||| holds. The round reads a range of the index; gc deletes below the installation's floor by it.
+||| and its primary key, on the transaction and then the route columns. A transaction appends a route once however many
+||| of its statements change it (ON CONFLICT DO NOTHING under the key); writers of two transactions never contend on a
+||| key, as their transactions differ. The round reads a range of the key by its leading transaction; gc deletes below
+||| the installation's floor by it. A route column is a key column, so a route no key entry can hold is refused at its
+||| watch (Check.Installation's changeKeysFit).
 module Grizzle.Watch.Tables
 
 import Data.List
@@ -17,11 +19,12 @@ import Grizzle.Watch.Append
 
 %default total
 
-||| One route column of a change table: its name there, and the watched relation's column it copies.
+||| One route column of a change table: its name there, its NOT NULL's name, and the watched relation's column it copies.
 public export
 record RouteColumn (s : CheckedSchema) (r : Decl (envOf s) KRelation) where
   constructor MkRouteColumn
   name : SqlIdent
+  notNull : SqlIdent
   copies : Column s r
 
 ||| A watched relation's change table, named.
@@ -31,8 +34,9 @@ record ChangeTable (s : CheckedSchema) where
   relation : Decl (envOf s) KRelation
   table : QualIdent
   xidColumn : SqlIdent
+  xidNotNull : SqlIdent
   route : List (RouteColumn s relation)
-  xidIndex : SqlIdent
+  key : SqlIdent
 
 -- Each done, in order; else the first internal error or refusal.
 each : (a -> Outcome b) -> List a -> Outcome (List b)
@@ -51,8 +55,9 @@ changeTableOf : (s : CheckedSchema) -> RootName -> ChangeRelation s -> Outcome (
 changeTableOf s root (MkChangeRelation r cols) =
   andThen (admitted (declName (envOf s) r).schema.schemaText) (\layer => andThen (admitted (declName (envOf s) r).name) (\rel =>
     mapOutcome (\route => MkChangeTable r (spellIn (InternalsSchema root) (Grizzle.Name.ChangeTable layer rel)) (spell (Fixed XactColumn))
-                            route (spell (Grizzle.Name.ChangeTableIndex layer rel)))
-      (each (\c => Done (MkRouteColumn (spell (UserColumn (columnName s c))) c)) cols)))
+                            (spell (ChangeNotNull layer rel ChangeXactColumn)) route (spell (ChangeTableKey layer rel)))
+      (each (\c => Done (MkRouteColumn (spell (UserColumn (columnName s c)))
+                                       (spell (ChangeNotNull layer rel (ChangeRouteColumn (columnName s c)))) c)) cols)))
 
 ||| The installation's change tables, one per relation that carries one.
 export

@@ -1398,6 +1398,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     onConflict : OnConflict p -> Sql
     onConflict NoConflict = neutral
     onConflict (ConflictNothing t) = sp <+> kws [KOn, KConflict] <~> conflictTarget t <~> kws [KDo, KNothing]
+    onConflict ConflictSkip = sp <+> kws [KOn, KConflict, KDo, KNothing]
     onConflict (ConflictUpdate t ss wh) =
       sp <+> kws [KOn, KConflict] <~> conflictTarget t <~> kws [KDo, KUpdate, KSet] <~> commaSep (sets1 ss)
         <+> whereSql wh

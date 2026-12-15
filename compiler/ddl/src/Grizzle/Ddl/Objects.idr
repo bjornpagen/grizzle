@@ -57,6 +57,8 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Write
 import Grizzle.Check.Schema.Stamp
+import Grizzle.Check.Watch
+import Grizzle.Watch.Tables
 
 %default total
 
@@ -908,3 +910,40 @@ clockObjects cs names render owner authority advice =
       where
         appendList : NonEmpty a -> List a -> NonEmpty a
         appendList (MkNonEmpty x xs) ys = MkNonEmpty x (xs ++ ys)
+
+||| The change table of every relation the installation's watches scan (Check.Watch.watchedRelations; Watch.Tables names
+||| it), in the internals schema: the transaction that appended a row and each route column at its watched column's
+||| type, its primary key on both (a transaction appends a route once). The writer roles of the watched relation
+||| (`authority`'s INSERT, UPDATE and DELETE grants on its table name them: every change appends) insert every column, reaching it through USAGE on the
+||| internals schema, and read none (an append skips a route its transaction appended already without naming an
+||| arbiter, Sql.Ast's ConflictSkip); the internals role, which owns the hub's functions, reads every column and deletes
+||| (watch_gc). An installation no watch scans has none.
+export
+changeObjects : (cs : CheckedSchema) -> SqlNames -> (CatalogRender (rosterOf (envOf cs))) -> RoleRef InternalsRole
+             -> (authority : List (DbObject ev)) -> List (WatchProgram cs) -> Outcome (List (DbObject ev))
+changeObjects cs names render owner authority ws =
+  andThen (changeTablesOf cs names.root (watchedRelations ws)) (\ts => mapOutcome concat (gatherAll objectsOf ts))
+  where
+    writersOn : Decl (envOf cs) KRelation -> List (RoleRef WriterRole)
+    writersOn r = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer authority)
+      where
+        on : QualIdent -> RoleRef WriterRole -> List (RoleRef WriterRole)
+        on q w = if q == render.catTable (declName (envOf cs) r) then [w] else []
+        writer : DbObject ev -> List (RoleRef WriterRole)
+        writer (DbGrant WriterRole (GrantInsert _ q _ w)) = on q w
+        writer (DbGrant WriterRole (GrantUpdate _ q _ w)) = on q w
+        writer (DbGrant WriterRole (GrantDelete _ q w)) = on q w
+        writer _ = []
+
+    objectsOf : ChangeTable cs -> Outcome (List (DbObject ev))
+    objectsOf t =
+      let route = map (\c => StoredColumn c.name (sqlTypeOf render.catSpell names (columnType cs c.copies)) c.notNull Supplied) t.route
+          cols = MkNonEmpty (XactColumn t.xidColumn t.xidNotNull) route
+          idents = t.xidColumn :: map (.name) t.route
+          writers = writersOn t.relation
+          appends = concatMap (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema names.root)) w)
+                                     :: map (\c => DbGrant WriterRole (GrantInsert WriterWrites t.table c w)) idents) writers
+          reads = map (\c => DbGrant InternalsRole (GrantSelect t.table c owner)) idents
+                  ++ [DbGrant InternalsRole (GrantDelete InternalsWrites t.table owner)] in
+      mapOutcome (\shape => DbTable (MkTableObj t.table Logged cols (t.key, shape) [] Written FullPages) :: appends ++ reads)
+        (keyShape (MkNonEmpty t.xidColumn (map (.name) t.route)))

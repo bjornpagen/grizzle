@@ -1,8 +1,8 @@
 /**
  * A watched relation's write appends exactly its changes, on stock PostgreSQL 19: the statements Grizzle.Watch.Append
  * prints (the watch test's `print-appends`, the text its own checks hold) run against `app."Tag"(item key, tag)` routed
- * by `tag`, its change table `__grizzle__app."Tag"(__xact xid8, tag)`. An INSERT appends its new rows' distinct route
- * tuples and an identical replay (ON CONFLICT DO NOTHING, inside the write) appends nothing; an UPDATE appends its old
+ * by `tag`, its change table `__grizzle__app."Tag"(__xact xid8, tag)` keyed on both. An INSERT appends its new rows'
+ * distinct route tuples, each once per transaction however many of its statements write it, and an identical replay (ON CONFLICT DO NOTHING, inside the write) appends nothing; an UPDATE appends its old
  * and its new tuples; a DELETE its removed rows'; a write returning its program's items returns them by position; a
  * relation no scan binds appends one row when its write changed any and none when it changed none. A keyed UPDATE or
  * DELETE that already stands as its own CTE (N-PLANAUTH's planKeyed) gains only the append reading it (appendReading).
@@ -25,10 +25,8 @@ import { ChildProcess } from "effect/process"
 import * as Pg from "pg"
 
 /** The watch test the Idris gate builds, run from the checkout under test. */
-const watchTest = new URL(
-	"../../../compiler/test/build/tools/grizzle-watch-test",
-	import.meta.url
-).pathname
+const watchTest = new URL("../../../compiler/test/build/tools/grizzle-watch-test", import.meta.url)
+	.pathname
 const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname
 
 /** The printed statements, by name. */
@@ -142,7 +140,7 @@ type ScenarioName = (typeof scenarioNames)[number]
 
 const scenarios: Readonly<Record<ScenarioName, Scenario>> = {
 	insert: {
-		what: "an INSERT appends its new rows' route tuples; its identical replay appends nothing",
+		what: "an INSERT appends its new rows' route tuples, once per transaction: a second statement appending the same route, and an identical replay, append nothing",
 		statement: "insert",
 		routed: true,
 		check: (client, sql) =>
@@ -155,7 +153,7 @@ const scenarios: Readonly<Record<ScenarioName, Scenario>> = {
 				const after = yield* allChanges(client)
 				assert.equal(after, before, "the replay skipped by its key appends nothing")
 				const appended = yield* changesOfThisTransaction(client, true)
-				assertThat(appended, multisetOf(["10", "10"]))
+				assertThat(appended, multisetOf(["10"]))
 				yield* run(client, "COMMIT")
 			})
 	},
@@ -322,9 +320,8 @@ export const aWatchedWriteAppendsExactlyItsChanges = property.exhaust(
 							`CREATE TABLE app."Tag" (item int8 PRIMARY KEY, tag int8 NOT NULL)`,
 							`CREATE SCHEMA __grizzle__app`,
 							scenario.routed
-								? `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, tag int8 NOT NULL)`
-								: `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL)`,
-							`CREATE INDEX ON __grizzle__app."Tag" (__xact)`
+								? `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, tag int8 NOT NULL, PRIMARY KEY (__xact, tag))`
+								: `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, PRIMARY KEY (__xact))`
 						]) {
 							yield* run(client, ddl)
 						}

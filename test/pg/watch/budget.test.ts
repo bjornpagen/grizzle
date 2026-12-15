@@ -28,10 +28,8 @@ import { Array as Arr, Effect, Stream, String as Str } from "effect"
 import { ChildProcess } from "effect/process"
 import * as Pg from "pg"
 
-const watchTest = new URL(
-	"../../../compiler/test/build/tools/grizzle-watch-test",
-	import.meta.url
-).pathname
+const watchTest = new URL("../../../compiler/test/build/tools/grizzle-watch-test", import.meta.url)
+	.pathname
 const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname
 
 /** The printed INSERT routed by `tag`. */
@@ -171,8 +169,7 @@ export const anAppendTouchesTheBTreeDepthAndReadsNoChangeRow = property.exhaust(
 							`CREATE SCHEMA app`,
 							`CREATE TABLE app."Tag" (item int8 PRIMARY KEY, tag int8 NOT NULL)`,
 							`CREATE SCHEMA __grizzle__app`,
-							`CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, tag int8 NOT NULL)`,
-							`CREATE INDEX "ch__Web__Tag__xid" ON __grizzle__app."Tag" (__xact)`,
+							`CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, tag int8 NOT NULL, PRIMARY KEY (__xact, tag))`,
 							`PREPARE ins(int8, int8) AS ${sql}`
 						]) {
 							yield* run(client, ddl)
@@ -192,7 +189,7 @@ export const anAppendTouchesTheBTreeDepthAndReadsNoChangeRow = property.exhaust(
 						)
 						const depth = yield* firstCell(
 							client,
-							`SELECT (${inspect}.bt_metap('__grizzle__app."ch__Web__Tag__xid"')).level::text`
+							`SELECT (${inspect}.bt_metap('__grizzle__app."Tag_pkey"')).level::text`
 						)
 						assert.deepEqual(
 							onEmpty.changeScans,
