@@ -1643,18 +1643,13 @@ insertReady deps sc cs at path i fact c = case (c.op, c.guards, c.input) of
 -- ---------------------------------------------------------------------------------------------------------------
 -- A load's inserts, as Lower.LoadLaws judges them over the stage
 
-||| When an inclusion out of a load's relation is judged as the per-call write judges it: at its insert, by the native
-||| foreign key PostgreSQL checks (23503), or after the body, by its commit-time probe (23514, FK option 1).
-public export
-data LoadFkAt = FkAtInsert | FkAtCommit
-
-||| A native inclusion out of a load's relation: its constraint, when it is judged, its parent and each (child, parent)
-||| position pair, in the constraint's order.
+||| A native inclusion out of a load's relation that PostgreSQL checks at its insert (a FOREIGN KEY, 23503): its
+||| constraint, its parent and each (child, parent) position pair, in the constraint's order. An inclusion checked at
+||| commit, set-wise or native, is the load's commit-time probe (loadProbesOf), as it is the per-call write's.
 public export
 record LoadFk (0 r : Roster) where
   constructor MkLoadFk
   constraint : ConstraintRef
-  judged : LoadFkAt
   parent : QualName
   pairs : NonEmpty (Nat, Nat)
 
@@ -1663,8 +1658,8 @@ record LoadFk (0 r : Roster) where
 ||| row its relation stores (`full`, a computed column by its term) and the row as the caller gave it (`given`, the
 ||| keys an input check names), the selection its region keeps rows by, its relation's primary key and the columns a
 ||| replay compares (replayedColumns; none, a replay is identical by its key), each input check in the order the
-||| per-call write runs them (each given computed value, then each tuple rule) and each native inclusion out of its
-||| relation, in declaration order.
+||| per-call write runs them (each given computed value, then each tuple rule) and each foreign key out of its relation
+||| PostgreSQL checks at the insert, in declaration order.
 public export
 record LoadInsert {0 r : Roster} (h : Heading r) where
   constructor MkLoadInsert
@@ -1682,8 +1677,7 @@ record LoadInsert {0 r : Roster} (h : Heading r) where
   inclusions : List (LoadFk r)
 
 ||| A load's change as Lower.LoadLaws judges it: an insert refusing a key conflict, unguarded, of one match region over
-||| its relation input's rows alone, into a relation no family appends to, holding no key WITHOUT OVERLAPS and no
-||| set-wise inclusion out. Any other
+||| its relation input's rows alone, into a relation no family appends to, holding no key WITHOUT OVERLAPS. Any other
 ||| change of a load is refused NotImplemented (LoadWrite) at the program's node, never judged otherwise.
 export
 loadInsertOf : (cs : CheckedSchema) -> JsonPath -> Nat -> Change (rosterOf (envOf cs)) -> Outcome (h ** LoadInsert {r = rosterOf (envOf cs)} h)
@@ -1696,7 +1690,7 @@ loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
           Missing => refuseAt at (NotImplemented LoadWrite)
           Found row =>
             andThen (tupleFailures cs rg row) $ \rules =>
-            andThen (gatherAll inclusion (inclusionsOut cs rg)) $ \fks =>
+            andThen (mapOutcome concat (gatherAll inclusion (inclusionsOut cs rg))) $ \fks =>
             let key = (relRefKeys c.target).neHead
                 checks = map (\(rule, e) => (rule, substExpr through e)) (map (\(a, e) => (SuppliedComputed a, e)) row.differs ++ rules) in
             Done (h ** MkLoadInsert i p (relRefName c.target) c.targetHeading (substProj through row.full) (substProj through row.given)
@@ -1704,12 +1698,12 @@ loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
       _ => refuseAt at (NotImplemented LoadWrite)
   _ => refuseAt at (NotImplemented LoadWrite)
   where
-    inclusion : CheckedInclusion cs -> Outcome (LoadFk (rosterOf (envOf cs)))
-    inclusion (NativeInclusion i) =
-      Done (MkLoadFk (declaredRef cs (nativePath i))
-              (case nativeEnforcement i of { Immediate _ => FkAtInsert; AtCommit => FkAtCommit })
-              (declName (envOf cs) (nativeParent i)) (neMap (\p => (childPos p, parentPos p)) (nativePairs i)))
-    inclusion (SetWise _) = refuseAt at (NotImplemented LoadWrite)
+    inclusion : CheckedInclusion cs -> Outcome (List (LoadFk (rosterOf (envOf cs))))
+    inclusion (NativeInclusion i) = case nativeEnforcement i of
+      Immediate _ => Done [MkLoadFk (declaredRef cs (nativePath i)) (declName (envOf cs) (nativeParent i))
+                                    (neMap (\p => (childPos p, parentPos p)) (nativePairs i))]
+      AtCommit => Done []
+    inclusion (SetWise _) = Done []
 
 -- An update or delete by key made ready: its input region over its relation parameter, unguarded, ordered by the key
 -- columns (named alike in the input, Check.Program), the columns an update sets (from its input, by name).
@@ -2542,6 +2536,97 @@ callsReady deps ls sp w changes = mapOutcome flatten (gatherAll action (maintena
     action (Maintain _ at GroupCount _) = refuseAt at (NotImplemented MaintainCountedRelation)
     action (Maintain _ at Multiplicity _) = refuseAt at (NotImplemented MaintainCountedRelation)
     action (CheckDenial _ at _ _) = refuseAt at (NotImplemented MaintainDenialCheck)
+
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- A load's commit-time probes, as Lower.LoadLaws judges them over its stages
+
+||| One base relation's rows as a relation's (h) rows: the stored rows of `base` that `keep` holds of, each read as h's
+||| row through `cols`. A table's own rows are one arm of itself (no keep, its identity); a derived relation's are its
+||| definition's arms, each one selection and projection of one table (the arms the per-call probe tests,
+||| singleArms); a selected side's arm keeps its selection.
+public export
+record LoadArm {0 r : Roster} (h : Heading r) where
+  constructor MkLoadArm
+  base : QualName
+  baseHeading : Heading r
+  keep : List (Expr {r} [baseHeading] TyBool)
+  cols : Proj {r} [baseHeading] (attributes h)
+
+||| One commit-time probe of a load, read off the per-call write's own (commitProbesOf, in its order), over arms:
+||| - an inclusion `child ⊆ parent` at its pairs: each arriving child row (an arm of the child over a relation the load
+|||   inserts into) no parent row holds (an arm of the parent: a table's rows, or a staged row), named by the child's
+|||   key;
+||| - a probed tuple constraint over a derived relation: each arriving row it rejects, named by the relation's key;
+||| - a derived relation's probed key: each arriving row another row of the relation agrees with on the key and differs
+|||   from at `others`, named by the key.
+public export
+data LoadProbe : (0 r : Roster) -> Type where
+  ProbeIncludes : (ref : ConstraintRef) -> (ch : Heading r) -> (child : List1 (LoadArm {r} ch)) -> (childKey : NonEmpty Nat)
+               -> (ph : Heading r) -> (parent : List1 (LoadArm {r} ph)) -> (pairs : NonEmpty (Nat, Nat)) -> LoadProbe r
+  ProbeRejects : (ref : ConstraintRef) -> (dh : Heading r) -> (arms : List1 (LoadArm {r} dh)) -> (key : NonEmpty Nat)
+              -> (rejects : Expr {r} [dh] TyBool) -> LoadProbe r
+  ProbeKeyHeld : (ref : ConstraintRef) -> (dh : Heading r) -> (arms : List1 (LoadArm {r} dh)) -> (key : NonEmpty Nat)
+              -> (others : List Nat) -> LoadProbe r
+
+||| A load's commit-time probes, in the order the per-call write runs them (commitProbesOf over the same checks), each
+||| over the arms the per-call probe tests: a table side its own rows (its selection kept), a derived side its
+||| definition's arms (singleArms). What the per-call planner refuses here, a load refuses alike: a selected derived
+||| side, a derived parent arm reading several relations, a probe of leavers or of rows gained otherwise (no insert
+||| makes them, but the probe stands), each NotImplemented (LoadWrite) at the program's node.
+export
+loadProbesOf : (ls : LogicalSet) -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (List (LoadProbe (SetRoster ls)))
+loadProbesOf ls checks w = gatherAll one (commitProbesOf (definitionsOf ls) checks w)
+  where
+    0 R : Roster
+    R = SetRoster ls
+
+    refused : Outcome a
+    refused = refuseAt w.at (NotImplemented LoadWrite)
+
+    arm : (h : Heading R) -> Rel {r = R} [] [] h -> Outcome (LoadArm {r = R} h)
+    arm h (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef q th _ _))) sel proj _ _) = Done (MkLoadArm q th sel proj)
+    arm _ _ = refused
+
+    -- a side's arms: a table's own rows under its selection, or a derived relation's definition's arms (a selection on
+    -- a derived side is refused, as the per-call probe refuses it)
+    sideArms : QualName -> (h : Heading R) -> List (Expr {r = R} [h] TyBool) -> Outcome (List1 (LoadArm {r = R} h))
+    sideArms q h sel = case lookupMap q (definitionsOf ls) of
+      Missing => Done (MkLoadArm q h sel (identityProj {ctx = []} h) ::: [])
+      Found _ => case sel of
+        (_ :: _) => refused
+        [] => andThen (definitionAt (definitionsOf ls) q h) $ \body => case singleArms body of
+          Found (a :: as) => andThen (arm h a) (\x => mapOutcome (x :::) (gatherAll (arm h) as))
+          _ => refused
+
+    -- an inclusion of child into parent: the arriving child rows sought in the parent's arms
+    includes : SetWiseCheck (schemaOf ls) -> (ch : Heading R) -> (ph : Heading R) -> Outcome (LoadProbe R)
+    includes k ch ph =
+      andThen (selectionsOf ls ch ph (declPath (envOf (schemaOf ls)) (checkPath k)) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(cs, ps) =>
+      andThen (sideArms (declName (envOf (schemaOf ls)) (checkChild k)) ch cs) $ \carms =>
+      mapOutcome (\parms => ProbeIncludes (declaredRef (schemaOf ls) (checkPath k)) ch carms (keyPositions (schemaOf ls) (checkChild k)).neHead ph parms (pairedPositions k))
+        (sideArms (declName (envOf (schemaOf ls)) (checkParent k)) ph ps)
+
+    -- a probed tuple constraint over a derived relation: its arriving rows it rejects
+    rejecting : (rg : Decl (envOf (schemaOf ls)) KRelation) -> ConstraintRef -> TupleCheck (heading (envOf (schemaOf ls)) rg) -> Outcome (LoadProbe R)
+    rejecting rg ref t =
+      mapOutcome (\arms => ProbeRejects ref (heading (envOf (schemaOf ls)) rg) arms (keyPositions (schemaOf ls) rg).neHead (exprNot (tupleCheckPred t)))
+        (sideArms (declName (envOf (schemaOf ls)) rg) (heading (envOf (schemaOf ls)) rg) [])
+
+    -- a derived relation's probed key: its arriving rows another row agrees with on the key and differs from elsewhere
+    keyHeld : (rg : Decl (envOf (schemaOf ls)) KRelation) -> Outcome (LoadProbe R)
+    keyHeld rg =
+      mapOutcome (\arms => ProbeKeyHeld (PrimaryKeyOf (declName (envOf (schemaOf ls)) rg)) (heading (envOf (schemaOf ls)) rg) arms (keyPositions (schemaOf ls) rg).neHead
+                                        (filter (\j => not (elem j (neToList (keyPositions (schemaOf ls) rg).neHead))) (positionsOf (heading (envOf (schemaOf ls)) rg))))
+        (sideArms (declName (envOf (schemaOf ls)) rg) (heading (envOf (schemaOf ls)) rg) [])
+
+    one : CommitProbe (schemaOf ls) -> Outcome (LoadProbe R)
+    one (MkCommitProbe k SeekParentOfArrivals) = includes k (heading (envOf (schemaOf ls)) (checkChild k)) (heading (envOf (schemaOf ls)) (checkParent k))
+    one (MkCommitProbe _ SeekChildrenOfLeavers) = refused
+    one (DerivedTupleProbe c RowsArrive _) = rejecting (tupleCheckRelation c) (ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))) (tupleCheckOf c)
+    one (DerivedTupleProbe _ RowsGainedOtherwise _) = refused
+    one (DerivedKeyProbe c RowsArrive _) = keyHeld (keyCheckRelation c)
+    one (DerivedKeyProbe _ RowsGainedOtherwise _) = refused
 
 -- A semijoin required of every submitted row holds exactly when its antijoin is empty.
 -- Substitute away the predicate's one-row term, retaining every typed equality.

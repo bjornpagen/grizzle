@@ -33,6 +33,7 @@ module Grizzle.Lower.LoadLaws
 
 import Data.List
 import Data.List1
+import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
@@ -41,6 +42,9 @@ import Grizzle.Sql.Ast
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Write
+import Grizzle.Logical.Tuple
+import Grizzle.Logical.Build
+import Grizzle.Logical.SetWiseCheck
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Keys
 import Grizzle.Check.Catalogue
@@ -115,37 +119,62 @@ insKey (_ ** w) = w.key
 ------------------------------------------------------------------------------------------------------------------------
 -- The laws
 
+||| One source of a relation's (h) rows a law reads: the stored rows of a table that `keep` holds of, each read through
+||| `cols` (a table's own rows, or one arm of a derived relation over it, Plan.Catalogue's LoadArm); or a load insert's
+||| staged rows `keep` holds of, read through `cols` over its input row (the rows the load adds).
+public export
+data Source : (0 r : Roster) -> Heading r -> Type where
+  FromTable : (table : QualIdent) -> (bh : Heading r) -> (keep : List (Expr {r} [bh] TyBool)) -> (cols : Proj {r} [bh] (attributes h))
+           -> Source r h
+  FromWriter : (hw : Heading r) -> (w : LoadInsert {r} hw) -> (keep : List (Expr {r} [hw] TyBool)) -> (cols : Proj {r} [hw] (attributes h))
+            -> Source r h
+
+||| The rows a load adds of a relation: its sources' staged ones.
+arrivalsOf : List (Source r h) -> List (Source r h)
+arrivalsOf = filter staged
+  where
+    staged : Source r h -> Bool
+    staged (FromWriter _ _ _ _) = True
+    staged (FromTable _ _ _ _) = False
+
 ||| What a law judges, over one staged row of a load's insert:
 ||| - a row rule: an input check of the insert (a computed value given, a tuple constraint), its failure over the row;
-||| - an inclusion out of the insert's relation (its (child, parent) position pairs), its parent's table and the parent
-|||   columns the pairs land on, met by a table row or by a staged row of any of `writers` (the load's inserts into the
-|||   parent);
+||| - an inclusion `child ⊆ parent` at its (child, parent) position pairs: each arriving child row (of `children`, the
+|||   load's staged sources of the child) that no parent row holds (of `parents`: the parent's stored rows and the
+|||   load's staged ones), named by its `childKey`: a foreign key PostgreSQL checks at an insert (the insert's rows its
+|||   children), or an inclusion probed at commit, set-wise or native, over tables or derived relations' arms;
+||| - a probed tuple constraint over a derived relation: each arriving row of it that `rejects`, named by its key;
+||| - a derived relation's probed key: each arriving row another row of it (stored, or staged) agrees with on the key and
+|||   differs from at `others`, named by the key;
 ||| - the insert's key, replayed with `replayed` compared (at least one: a key that is the whole row replays identically
 |||   by its key), its table, the table's key and compared columns, its competitors every staged row of `writers` (the
-|||   load's inserts into its relation, itself among them).
-||| - a UNIQUE key beside the primary key (its columns' positions, its table, the table's columns of it and of the primary
-|||   key), broken where a row its insert does not skip (its primary key held nowhere before it) holds the key's value
-|||   with another primary key, in the table or in a row inserted before it (an earlier document's, or its own earlier in
-|||   the insert's primary-key order), its competitors every staged row of `writers`.
+|||   load's inserts into its relation, itself among them);
+||| - a UNIQUE key beside the primary key, or a partial key (its rows those `keep` holds of; none for a UNIQUE), its
+|||   columns' positions, its table, the table's columns of it and of the primary key, broken where a row its insert
+|||   does not skip (its primary key held nowhere before it) holds the key's value with another primary key, in the
+|||   table or in a row inserted before it (an earlier document's, or its own earlier in the insert's primary-key order),
+|||   its competitors every staged row of `writers`.
 public export
 data LawShape : (0 r : Roster) -> Type where
   RowRule : (h : Heading r) -> (ins : LoadInsert {r} h) -> (fails : Expr {r} [h] TyBool) -> LawShape r
-  Included : (child : Ins r) -> (pairs : NonEmpty (Nat, Nat)) -> (parent : QualIdent) -> (parentCols : NonEmpty SqlIdent)
-          -> (writers : List (Ins r)) -> LawShape r
+  Included : (ch : Heading r) -> (children : List (Source r ch)) -> (childKey : NonEmpty Nat) -> (ph : Heading r)
+          -> (parents : List (Source r ph)) -> (pairs : NonEmpty (Nat, Nat)) -> LawShape r
+  Rejected : (dh : Heading r) -> (arrivals : List (Source r dh)) -> (key : NonEmpty Nat) -> (rejects : Expr {r} [dh] TyBool) -> LawShape r
+  KeyHeld : (dh : Heading r) -> (rows : List (Source r dh)) -> (key : NonEmpty Nat) -> (others : NonEmpty Nat) -> LawShape r
   KeyReplay : (ins : Ins r) -> (replayed : NonEmpty Nat) -> (table : QualIdent) -> (keyCols : NonEmpty SqlIdent)
            -> (replayedCols : NonEmpty SqlIdent) -> (writers : List (Ins r)) -> LawShape r
-  UniqueKey : (ins : Ins r) -> (cols : NonEmpty Nat) -> (table : QualIdent) -> (uniqueCols : NonEmpty SqlIdent)
-           -> (keyCols : NonEmpty SqlIdent) -> (writers : List (Ins r)) -> LawShape r
+  UniqueKey : (ins : Ins r) -> (th : Heading r) -> (keep : List (Expr {r} [th] TyBool)) -> (cols : NonEmpty Nat) -> (table : QualIdent)
+           -> (uniqueCols : NonEmpty SqlIdent) -> (keyCols : NonEmpty SqlIdent) -> (writers : List (Ins r)) -> LawShape r
 
 ||| Where a law stands in the per-call write's order: on its own, or beside the law before it, both met row by row in
-||| one statement (an insert's UNIQUE keys: PostgreSQL checks each row's keys in index order as it inserts the rows in
-||| primary-key order, so the first broken row's first broken key raises).
+||| one statement (an insert's UNIQUE and partial keys: PostgreSQL checks each row's keys in index order as it inserts
+||| the rows in primary-key order, so the first broken row's first broken key raises).
 public export
 data Grouping = OwnGroup | WithPrevious
 
 ||| One law of a load, with the per-call witness its violation raises, its DETAIL its keys (a check's, a foreign key's,
-||| a replay's) or none (PostgreSQL's own unique violation, whose DETAIL a row-secured table withholds), and its
-||| grouping.
+||| a replay's, a probe's) or none (PostgreSQL's own unique violation, whose DETAIL a row-secured table withholds), and
+||| its grouping.
 public export
 record Law (0 r : Roster) where
   constructor MkLaw
@@ -189,66 +218,100 @@ tableCols cat q hd ps = mapOutcome (neMap (\a => cat.catAttribute a.attributeNam
 writersOf : QualName -> List (Ins r) -> List (Ins r)
 writersOf q = filter (\w => insTarget w == q)
 
-||| A load's laws, in the order the per-call write runs them: each insert's input checks and the inclusions PostgreSQL
-||| checks at its insert (in the order its table's foreign keys are created, inclusionsOut's), in change order; then each
-||| insert's key replay; then the inclusions probed at commit. Each witness is the per-call error's: an input check 23514
-||| under its rule's name, a native inclusion 23503 under its foreign key's, a commit-time inclusion 23514 under the
-||| same name, a key replay 23505 under the primary key's.
+-- A term over a relation's row (`th`) read over an insert's input row, through its stored row (the insert's target
+-- is that relation, so its heading is `th`).
+throughRow : (hw : Heading r) -> LoadInsert {r} hw -> (th : Heading r) -> Outcome (Subst {r} [th] [hw])
+throughRow hw w th = case decEq w.targetHeading th of
+  Yes prf => Done (SubstRow (rewrite sym prf in w.full) (SubstThin (Drop ThinId)))
+  No _ => ice (Mistyping (TwoHeadings (SubjectRelation w.target)))
+
+||| An arm's sources: its table's rows, then each insert of the load into its base, the arm read through the insert's
+||| stored row.
+armSources : CatalogRender r -> List (Ins r) -> LoadArm {r} h -> Outcome (List (Source r h))
+armSources cat ins a =
+  mapOutcome (\ws => FromTable (cat.catTable a.base) a.baseHeading a.keep a.cols :: ws) (gatherAll onWriter (writersOf a.base ins))
+  where
+    onWriter : Ins r -> Outcome (Source r h)
+    onWriter (hw ** w) = mapOutcome (\sigma => FromWriter hw w (map (substExpr sigma) a.keep) (substProj sigma a.cols)) (throughRow hw w a.baseHeading)
+
+-- A relation's own rows as one arm of itself.
+tableArm : QualName -> (h : Heading r) -> LoadArm {r} h
+tableArm q h = MkLoadArm q h [] (identityProj {ctx = []} h)
+
+-- Each partial key of a relation: its constraint, its columns and its condition.
+partialKeysOf : (cs : CheckedSchema) -> (rg : Decl (envOf cs) KRelation)
+             -> List (Decl (envOf cs) KConstraint, NonEmpty (Column cs rg), TupleCheck (heading (envOf cs) rg))
+partialKeysOf cs rg = concatMap one (declarations (envOf cs) KConstraint)
+  where
+    one : Decl (envOf cs) KConstraint -> List (Decl (envOf cs) KConstraint, NonEmpty (Column cs rg), TupleCheck (heading (envOf cs) rg))
+    one k = case constraintRole cs k of
+      PartialKeyOf r cols t => case decEqDecl r rg of
+        Yes Refl => [(k, cols, t)]
+        No _ => []
+      _ => []
+
+||| A load's laws, in the order the per-call write runs them: each insert's input checks, its UNIQUE and partial keys
+||| and the foreign keys PostgreSQL checks at it (in the order its table's foreign keys are created, inclusionsOut's),
+||| in change order; then each insert's key replay; then the commit-time probes (Plan.Catalogue.loadProbesOf, the
+||| per-call write's own, in its order). Each witness is the per-call error's: an input check 23514 under its rule's
+||| name, a UNIQUE or partial key 23505 under its index's, no DETAIL, a foreign key 23503 under its own name, a key
+||| replay 23505 under the primary key's, a commit-time probe 23514 under its constraint's.
 export
-loadLaws : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List (Ins (rosterOf (envOf cs))) -> Outcome (List (Law (rosterOf (envOf cs))))
-loadLaws cs cat ins =
+loadLaws : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List (Ins (rosterOf (envOf cs))) -> List (LoadProbe (rosterOf (envOf cs)))
+        -> Outcome (List (Law (rosterOf (envOf cs))))
+loadLaws cs cat ins probes =
   andThen (gatherAll atInsert ins) $ \early =>
   andThen (gatherAll replay ins) $ \replays =>
-  mapOutcome (\late => concat early ++ concat replays ++ concat late) (gatherAll (inclusions FkAtCommit) ins)
+  mapOutcome (\late => concat early ++ concat replays ++ late) (gatherAll probe probes)
   where
     0 R : Roster
     R = rosterOf (envOf cs)
-
-    sameAt : LoadFkAt -> LoadFkAt -> Bool
-    sameAt FkAtInsert FkAtInsert = True
-    sameAt FkAtCommit FkAtCommit = True
-    sameAt _ _ = False
 
     rule : (h : Heading R) -> LoadInsert {r = R} h -> (InputRule, Expr {r = R} [h] TyBool) -> Outcome (Law R)
     rule h w (SuppliedComputed a, e) = mapOutcome (\n => MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (RowRule h w e)) (computedCheckIdent w.target a)
     rule h w (TupleRule c, e) = mapOutcome (\n => MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (RowRule h w e)) (constraintRefIdent cs c)
 
-    inclusion : Ins R -> LoadFk R -> Outcome (Law R)
-    inclusion w fk = case relationNamed cs fk.parent of
+    -- a foreign key: the insert's rows sought in the parent's table and the load's staged parent rows
+    foreignKey : Ins R -> LoadFk R -> Outcome (Law R)
+    foreignKey (hw ** w) fk = case relationNamed cs fk.parent of
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation fk.parent)))
       Found p =>
+        let ph = heading (envOf cs) p in
         andThen (constraintRefIdent cs fk.constraint) $ \n =>
-        mapOutcome (\cols => MkLaw (MkWitness (case fk.judged of { FkAtInsert => SqlForeignKeyViolation; FkAtCommit => SqlCheckViolation }) n) True OwnGroup
-                                  (Included w fk.pairs (cat.catTable fk.parent) cols (writersOf fk.parent ins)))
-          (tableCols cat fk.parent (heading (envOf cs) p) (neMap snd fk.pairs))
-
-    inclusions : LoadFkAt -> Ins R -> Outcome (List (Law R))
-    inclusions at w = case w of
-      (_ ** i) => gatherAll (inclusion w) (filter (\fk => sameAt fk.judged at) i.inclusions)
+        mapOutcome (\parents => MkLaw (MkWitness SqlForeignKeyViolation n) True OwnGroup
+                                  (Included w.targetHeading [FromWriter hw w [] w.full] w.key ph parents fk.pairs))
+          (armSources cat ins (tableArm fk.parent ph))
 
     grouped : List (Law R) -> List (Law R)
     grouped [] = []
     grouped (l :: ls) = l :: map (\m => { grouping := WithPrevious } m) ls
-    unique : (rg : Decl (envOf cs) KRelation) -> NonEmpty SqlIdent -> Ins R -> UniqueEntry (Column cs rg) (Decl (envOf cs) KConstraint) -> Outcome (Law R)
-    unique rg ks w@(_ ** i) u =
-      let cols = neMap columnPos u.columns in
-      andThen (uniqueOf cs rg u) $ \n =>
-      mapOutcome (\ucols => MkLaw (MkWitness SqlUniqueViolation n) False OwnGroup (UniqueKey w cols (cat.catTable i.target) ucols ks (writersOf i.target ins)))
-        (tableCols cat i.target i.targetHeading cols)
-    -- an insert's UNIQUE keys, in the order their indexes are created (relationUniques'), one group: a unique violation
-    -- PostgreSQL raises itself, 23505 under the UNIQUE's name, its DETAIL withheld (the table is row-secured)
+
+    keyLaw : (hw : Heading R) -> (w : LoadInsert {r = R} hw) -> NonEmpty SqlIdent -> SqlIdent -> List (Expr {r = R} [w.targetHeading] TyBool) -> NonEmpty Nat -> Outcome (Law R)
+    keyLaw hw w ks n keep cols =
+      mapOutcome (\ucols => MkLaw (MkWitness SqlUniqueViolation n) False OwnGroup
+                              (UniqueKey (hw ** w) w.targetHeading keep cols (cat.catTable w.target) ucols ks (writersOf w.target ins)))
+        (tableCols cat w.target w.targetHeading cols)
+
+    -- an insert's UNIQUE keys, then its partial keys, in the order their indexes are created (the table's UNIQUEs,
+    -- then the partial keys' indexes), one group: a unique violation PostgreSQL raises itself, 23505 under the index's
+    -- name, its DETAIL withheld (the table is row-secured)
     uniqueLaws : Ins R -> Outcome (List (Law R))
-    uniqueLaws w = case w of
-      (_ ** i) => case relationNamed cs i.target of
-        Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation i.target)))
-        Found rg =>
-          andThen (tableCols cat i.target i.targetHeading i.key) $ \ks =>
-          mapOutcome grouped (gatherAll (unique rg ks w) (relationUniques cs rg))
+    uniqueLaws (hw ** w) = case relationNamed cs w.target of
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation w.target)))
+      Found rg => case decEq (heading (envOf cs) rg) w.targetHeading of
+        No _ => ice (Mistyping (TwoHeadings (SubjectRelation w.target)))
+        Yes prf =>
+          andThen (tableCols cat w.target w.targetHeading w.key) $ \ks =>
+          andThen (gatherAll (\u => andThen (uniqueOf cs rg u) (\n => keyLaw hw w ks n [] (neMap columnPos u.columns))) (relationUniques cs rg)) $ \us =>
+          mapOutcome (\ps => grouped (us ++ ps))
+            (gatherAll (\(k, cols, t) => andThen (partialKeyIdent cs rg k) (\n =>
+                          keyLaw hw w ks n [rewrite sym prf in tupleCheckPred t] (neMap columnPos cols)))
+                       (partialKeysOf cs rg))
 
     atInsert : Ins R -> Outcome (List (Law R))
     atInsert w = case w of
-      (h ** i) => mapOutcome (\(rs, us, fs) => rs ++ us ++ fs) (both (gatherAll (rule h i) i.inputChecks) (both (uniqueLaws w) (inclusions FkAtInsert w)))
-
+      (h ** i) => mapOutcome (\(rs, us, fs) => rs ++ us ++ fs)
+                    (both (gatherAll (rule h i) i.inputChecks) (both (uniqueLaws w) (gatherAll (foreignKey w) i.inclusions)))
 
     replay : Ins R -> Outcome (List (Law R))
     replay w = case w of
@@ -260,18 +323,43 @@ loadLaws cs cat ins =
           mapOutcome (\qcols => [MkLaw (MkWitness SqlUniqueViolation n) True OwnGroup (KeyReplay w (MkNonEmpty q qs) (cat.catTable i.target) ks qcols (writersOf i.target ins))])
             (tableCols cat i.target i.targetHeading (MkNonEmpty q qs))
 
+    sources : List1 (LoadArm {r = R} h) -> Outcome (List (Source R h))
+    sources arms = mapOutcome concat (gatherAll (armSources cat ins) (forget arms))
+
+    -- a commit-time probe, as the per-call write runs it: 23514 under its constraint's name
+    probe : LoadProbe R -> Outcome (Law R)
+    probe p = case p of
+      ProbeIncludes ref ch child key ph parent pairs =>
+        andThen (constraintRefIdent cs ref) $ \n =>
+        andThen (sources child) $ \cs' =>
+        mapOutcome (\ps => MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (Included ch (arrivalsOf cs') key ph ps pairs)) (sources parent)
+      ProbeRejects ref dh arms key rejects =>
+        andThen (constraintRefIdent cs ref) $ \n =>
+        mapOutcome (\ss => MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (Rejected dh (arrivalsOf ss) key rejects)) (sources arms)
+      ProbeKeyHeld ref dh arms key others => case others of
+        -- a key that is the whole row: no row agrees on it and differs elsewhere, so nothing to judge, as a probe of no
+        -- column finds nothing
+        [] => andThen (constraintRefIdent cs ref) (\n => Done (MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (Rejected dh [] key (ELit TyBool (LitBool False)))))
+        (o :: os) =>
+          andThen (constraintRefIdent cs ref) $ \n =>
+          mapOutcome (\ss => MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (KeyHeld dh ss key (MkNonEmpty o os))) (sources arms)
+
 ||| A load program: each of its changes an insert over one of its relation inputs (Plan.Catalogue.loadInsertOf, in
-||| change order), and their laws (loadLaws). A load writing nothing is refused NotImplemented (LoadWrite) at its node.
+||| change order), its commit-time probes (Plan.Catalogue.loadProbesOf over the installation's set-wise checks), and
+||| their laws (loadLaws). A load writing nothing, or reading back, is refused NotImplemented (LoadWrite) at its node.
 export
-programLaws : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> WriteIR (rosterOf (envOf cs)) -> Outcome (LoadProgram (rosterOf (envOf cs)))
-programLaws cs cat w =
-  andThen (gatherAll (\(i, c) => loadInsertOf cs w.at i c) (numbered 0 (writeChanges w))) $ \ins => case (inputs w.params, ins, w.readBacks) of
+programLaws : (ls : LogicalSet) -> CatalogRender (SetRoster ls) -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls)
+           -> Outcome (LoadProgram (SetRoster ls))
+programLaws ls cat checks w =
+  andThen (gatherAll (\(i, c) => loadInsertOf (schemaOf ls) w.at i c) (numbered 0 (writeChanges w))) $ \ins => case (inputs w.params, ins, w.readBacks) of
     -- a load answers its refused documents, never a read-back: one is refused, never dropped (what a load added is
     -- read back by N-ADDED's form)
-    (n :: ns, i :: is, []) => mapOutcome (MkLoadProgram (n ::: ns) (i ::: is)) (loadLaws cs cat ins)
+    (n :: ns, i :: is, []) =>
+      andThen (loadProbesOf ls checks w) $ \probes =>
+      mapOutcome (MkLoadProgram (n ::: ns) (i ::: is)) (loadLaws (schemaOf ls) cat ins probes)
     _ => Refused (MkNonEmpty (MkRefusal (InDescription w.at) (NotImplemented LoadWrite)) [])
   where
-    inputs : List (ParamSpec (rosterOf (envOf cs))) -> List String
+    inputs : List (ParamSpec (SetRoster ls)) -> List String
     inputs [] = []
     inputs (RowsParam n _ :: ps) = n :: inputs ps
     inputs (ScalarParam _ _ :: ps) = inputs ps
@@ -401,14 +489,14 @@ stagedRows sts a (_ ** w) =
 -- One core of a law's rows: the judged row x's document, its law's group and its rank there (its place in its
 -- statement's order, for a law met row by row; 0 for every other), the law's place, the key's text and whether it is
 -- certain, over x's staged rows (unsettled ones: a settled document is judged no more) and the core's own conjuncts.
-coreOf : Stages r -> (grp : Nat) -> (rank : SqlExpr 0 NotNull) -> Nat -> Bool -> SqlExpr 0 NotNull -> Staged r -> List (Conjunct 0) -> SelectCore 0
-coreOf sts grp rank law certain key x more =
+coreOf : Stages r -> (grp : Nat) -> (rank : SqlExpr 0 NotNull) -> Nat -> Bool -> SqlExpr 0 NotNull -> FromItem 0 -> List (Conjunct 0) -> List (Conjunct 0) -> SelectCore 0
+coreOf sts grp rank law certain key from keeps more =
   MkSelectCore SelectAll
     ( SelectExpr (col aliasX sts.document) (Labelled docLabel)
     ::: [ SelectExpr (int4 grp) (Labelled groupLabel), SelectExpr rank (Labelled rankLabel), SelectExpr (int4 law) (Labelled lawLabel)
         , SelectExpr key (Labelled keyLabel), SelectExpr (ELit (LitBool certain)) (Labelled certainLabel) ])
-    [x.from]
-    (WhereExpr (Holds (notE (col aliasX sts.settled)) ::: x.keeps ++ more))
+    [from]
+    (WhereExpr (Holds (notE (col aliasX sts.settled)) ::: keeps ++ more))
     [] NoHaving
 
 -- No rank: a law met over the whole statement.
@@ -431,11 +519,53 @@ amongOf sts among =
     SettledEarlier => [Holds (lt dy dx), Holds sy]
     OwnDocument => [Holds (eq dy dx)]
 
--- Writer y's staged rows holding the parent key `vals` at the parent positions `ps`, among x's documents.
-parentAmong : Stages r -> NonEmpty Nat -> NonEmpty (SqlExpr 0 NotNull) -> Among -> Ins r -> Outcome (SelectStmt 0)
-parentAmong sts ps vals among y =
-  andThen (stagedRows sts aliasY y) $ \sy =>
-  mapOutcome (\pv => oneWhere [sy.from] (sy.keeps ++ equalAll pv vals ++ amongOf sts among)) (rowAt sts sy.stage aliasY y Stored ps)
+-- A table's row under an alias: attribute i of its heading its column; it reads no parameter, claim or time (a source's
+-- keep and columns are a stored relation's, row-local).
+tableRow : CatalogRender r -> Heading r -> SqlIdent -> StatementSpelling r 0
+tableRow cat bh a = MkStatementSpelling column (\_, _ => ice (Missed (LookupMember MParameter WholeInstallation)))
+                      (\_ => ice (Missed (LookupMember MBinding WholeInstallation))) (ice (Missed (LookupMember MBinding WholeInstallation)))
+  where
+    column : Nat -> Nat -> Outcome (SqlExpr 0 NotNull)
+    column Z i = mapOutcome (\at => ECol a (cat.catAttribute at.attributeName)) (atPos WholeInstallation bh.attributes i)
+    column (S _) _ = ice (PastItsEnd MColumn WholeInstallation)
+
+||| A source's rows under an alias: its FROM item, the conjuncts keeping them (this transaction's staged rows its region
+||| keeps, then the source's keep), each column's term, and whether they are staged (a document condition applies).
+record Read where
+  constructor MkRead
+  from : FromItem 0
+  keeps : List (Conjunct 0)
+  cols : List (SqlExpr 0 NotNull)
+  isStaged : Bool
+
+readSource : Stages r -> SqlIdent -> Source r h -> Outcome Read
+readSource sts a (FromTable t bh keep cols) =
+  let rd = MkSqlRender sts.catalogue (tableRow sts.catalogue bh a) in
+  mapOutcome (\(ks, cs) => MkRead (FromTable (Named t) a) (map Holds ks) cs False) (both (gatherAll (exprSql rd) keep) (projSql rd cols))
+readSource sts a (FromWriter hw w keep cols) =
+  andThen (stagedRows sts a (hw ** w)) $ \x =>
+  let rd = render sts x.stage a in
+  mapOutcome (\(ks, cs) => MkRead x.from (x.keeps ++ map Holds ks) cs True) (both (gatherAll (exprSql rd) keep) (projSql rd cols))
+
+-- A read's columns at positions.
+readAt : Read -> NonEmpty Nat -> Outcome (NonEmpty (SqlExpr 0 NotNull))
+readAt rd ps = atEach WholeInstallation rd.cols ps
+
+-- A source's rows (under y) holding `vals` at positions `ps`: a table's whatever the documents, a staged one's among x's.
+holding : Stages r -> NonEmpty Nat -> NonEmpty (SqlExpr 0 NotNull) -> Among -> Source r h -> Outcome (SelectStmt 0)
+holding sts ps vals among src =
+  andThen (readSource sts aliasY src) $ \y =>
+  mapOutcome (\yv => oneWhere [y.from] (y.keeps ++ equalAll yv vals ++ (if y.isStaged then amongOf sts among else []))) (readAt y ps)
+
+-- A source's rows (under y) holding `ks` at the key with another row at `others` (x's there: `qs`): a table's
+-- whatever the documents, a staged one's among x's.
+otherwise : Stages r -> NonEmpty Nat -> NonEmpty Nat -> NonEmpty (SqlExpr 0 NotNull) -> NonEmpty (SqlExpr 0 NotNull) -> Among -> Source r h
+         -> Outcome (SelectStmt 0)
+otherwise sts key others ks qs among src =
+  andThen (readSource sts aliasY src) $ \y =>
+  andThen (readAt y key) $ \yk =>
+  mapOutcome (\yq => oneWhere [y.from] (y.keeps ++ equalAll yk ks ++ [Holds (ne (rowOf yq) (rowOf qs))] ++ (if y.isStaged then amongOf sts among else [])))
+    (readAt y others)
 
 -- Writer y's staged rows holding x's key `ks` with another row at the compared positions `qps` (x's there: `qs`),
 -- among x's documents.
@@ -479,6 +609,47 @@ heldNowhereBefore sts table kcols writers doc pk settledOnly =
 -- any document up to x.
 data UniqueHolder = Settled | Before | UpTo
 
+-- A key's condition over an insert's row (under alias a), through its stored row: none for a UNIQUE, a partial key's.
+keptOver : Stages r -> Stage r -> SqlIdent -> Ins r -> (th : Heading r) -> List (Expr {r} [th] TyBool) -> Outcome (List (Conjunct 0))
+keptOver _ _ _ _ _ [] = Done []
+keptOver sts st a (hw ** w) th keep =
+  andThen (throughRow hw w th) $ \sigma => mapOutcome (map Holds) (gatherAll (exprSql (render sts st a) . substExpr sigma) keep)
+
+isWriter : Source r h -> Bool
+isWriter (FromWriter _ _ _ _) = True
+isWriter (FromTable _ _ _ _) = False
+
+-- An inclusion's cores for one arriving child source: each of its rows no parent row holds. Certain where no table
+-- row and no staged row up to its document does; lower where none does in the table, a settled document up to its own
+-- or its own, but an unsettled earlier one may.
+includedCores : Stages r -> Nat -> Nat -> List (Conjunct 0) -> NonEmpty Nat -> List (Source r ph) -> NonEmpty (Nat, Nat) -> Source r ch
+             -> Outcome (List (SelectCore 0))
+includedCores sts law grp docsIn childKey parents pairs c =
+  andThen (readSource sts aliasX c) $ \x =>
+  andThen (readAt x childKey) $ \ks =>
+  andThen (readAt x (neMap fst pairs)) $ \vals =>
+  let at = holding sts (neMap snd pairs) vals
+      tablesIn = filter (not . isWriter) parents
+      writersIn = filter isWriter parents in
+  andThen (gatherAll (at UpToOwn) tablesIn) $ \inTables =>
+  andThen (gatherAll (at UpToOwn) writersIn) $ \none =>
+  andThen (gatherAll (at SettledOrOwn) writersIn) $ \lowNone =>
+  andThen (gatherAll (at UnsettledEarlier) writersIn) $ \awaited =>
+  let tables = map NotExistsIn inTables in
+  Done (coreOf sts grp unranked law True (keyText ks) x.from x.keeps (docsIn ++ tables ++ map NotExistsIn none)
+        :: map (\a => coreOf sts grp unranked law False (keyText ks) x.from x.keeps (docsIn ++ tables ++ map NotExistsIn lowNone ++ [ExistsIn a])) awaited)
+
+-- A probed tuple constraint's core for one arriving source: each of its rows the constraint rejects, certain.
+rejectedCores : Stages r -> Nat -> Nat -> List (Conjunct 0) -> NonEmpty Nat -> Expr {r} [dh] TyBool -> Source r dh -> Outcome (List (SelectCore 0))
+rejectedCores sts law grp docsIn key rejects (FromWriter hw w keep cols) =
+  andThen (readSource sts aliasX (FromWriter hw w keep cols)) $ \x =>
+  andThen (readAt x key) $ \ks =>
+  andThen (stagedRows sts aliasX (hw ** w)) $ \st =>
+  mapOutcome (\f => [coreOf sts grp unranked law True (keyText ks) x.from x.keeps (docsIn ++ [Holds f])])
+    (exprSql (render sts st.stage aliasX) (substExpr (SubstRow cols (SubstThin (Drop ThinId))) rejects))
+-- no stored row arrives
+rejectedCores _ _ _ _ _ _ (FromTable _ _ _ _) = Done []
+
 ||| A law's rows over the stages, one SELECT core per case it is broken in (`docsIn` restricting the judged documents,
 ||| the key step's): each judged row violating it under the lower bound, its key and whether it is certain.
 lawCores : Stages r -> (law : Nat) -> (grp : Nat) -> Law r -> List (Conjunct 0) -> Outcome (List (SelectCore 0))
@@ -486,18 +657,28 @@ lawCores sts law grp (MkLaw _ _ _ shape) docsIn = case shape of
   RowRule h w fails =>
     andThen (stagedRows sts aliasX (h ** w)) $ \x =>
     andThen (rowAt sts x.stage aliasX (h ** w) Given w.key) $ \ks =>
-    mapOutcome (\f => [coreOf sts grp unranked law True (keyText ks) x (docsIn ++ [Holds f])]) (exprSql (render sts x.stage aliasX) fails)
-  Included child pairs parent pcols writers =>
-    andThen (stagedRows sts aliasX child) $ \x =>
-    andThen (rowAt sts x.stage aliasX child Stored (insKey child)) $ \ks =>
-    andThen (rowAt sts x.stage aliasX child Stored (neMap fst pairs)) $ \vals =>
-    let inTable = NotExistsIn (oneWhere [FromTable (Named parent) aliasT] (equalAll (neMap (col aliasT) pcols) vals))
-        parents = parentAmong sts (neMap snd pairs) vals in
-    andThen (gatherAll (parents UpToOwn) writers) $ \none =>
-    andThen (gatherAll (parents SettledOrOwn) writers) $ \lowNone =>
-    andThen (gatherAll (parents UnsettledEarlier) writers) $ \awaited =>
-    Done (coreOf sts grp unranked law True (keyText ks) x (docsIn ++ inTable :: map NotExistsIn none)
-          :: map (\a => coreOf sts grp unranked law False (keyText ks) x (docsIn ++ inTable :: map NotExistsIn lowNone ++ [ExistsIn a])) awaited)
+    mapOutcome (\f => [coreOf sts grp unranked law True (keyText ks) x.from x.keeps (docsIn ++ [Holds f])]) (exprSql (render sts x.stage aliasX) fails)
+  -- each arriving child row no parent row holds: certain where no table row and no staged row up to its document
+  -- does; lower where none does in the table, a settled document up to its own or its own, but an unsettled earlier
+  -- one may
+  Included ch children childKey ph parents pairs => mapOutcome concat (gatherAll (includedCores sts law grp docsIn childKey parents pairs) children)
+  -- each arriving row the constraint rejects: certain
+  Rejected dh arrivals key rejects => mapOutcome concat (gatherAll (rejectedCores sts law grp docsIn key rejects) arrivals)
+  -- each arriving row another row of the relation agrees with on the key and differs from elsewhere: certain against a
+  -- table's row, a settled earlier document's or its own document's; lower against an unsettled earlier one's
+  KeyHeld dh rows key others =>
+    mapOutcome concat (gatherAll (\c =>
+      andThen (readSource sts aliasX c) $ \x =>
+      andThen (readAt x key) $ \ks =>
+      andThen (readAt x others) $ \qs =>
+      let differs = otherwise sts key others ks qs in
+      andThen (gatherAll (differs OwnDocument) (filter (not . isWriter) rows)) $ \inTables =>
+      andThen (gatherAll (differs OwnDocument) (filter isWriter rows)) $ \own =>
+      andThen (gatherAll (differs SettledEarlier) (filter isWriter rows)) $ \settledBefore =>
+      andThen (gatherAll (differs UnsettledEarlier) (filter isWriter rows)) $ \awaited =>
+      Done (map (\d => coreOf sts grp unranked law True (keyText ks) x.from x.keeps (docsIn ++ [ExistsIn d])) (inTables ++ own ++ settledBefore)
+            ++ map (\d => coreOf sts grp unranked law False (keyText ks) x.from x.keeps (docsIn ++ [ExistsIn d])) awaited))
+      (arrivalsOf rows))
   KeyReplay ins replayed table kcols qcols writers =>
     andThen (stagedRows sts aliasX ins) $ \x =>
     andThen (rowAt sts x.stage aliasX ins Stored (insKey ins)) $ \ks =>
@@ -509,40 +690,44 @@ lawCores sts law grp (MkLaw _ _ _ shape) docsIn = case shape of
     andThen (gatherAll (others OwnDocument) writers) $ \own =>
     andThen (gatherAll (others SettledEarlier) writers) $ \settledBefore =>
     andThen (gatherAll (others UnsettledEarlier) writers) $ \awaited =>
-    Done (coreOf sts grp unranked law True (keyText ks) x (docsIn ++ [tDiffers])
-          :: map (\c => coreOf sts grp unranked law True (keyText ks) x (docsIn ++ [tNone, ExistsIn c])) (own ++ settledBefore)
-          ++ map (\c => coreOf sts grp unranked law False (keyText ks) x (docsIn ++ [tNone, ExistsIn c])) awaited)
-  -- x is inserted where its primary key is held nowhere before it; it breaks the UNIQUE where the table, or a row
-  -- inserted before it, holds the UNIQUE's value under another primary key. Certain: x certainly inserted, and the
-  -- holder the table, a settled earlier document's inserted row, or its own document's row before it in key order,
-  -- certainly inserted. Lower: x inserted as far as the settled documents say, and any such holder up to x.
-  UniqueKey ins cols table ucols kcols writers =>
+    Done (coreOf sts grp unranked law True (keyText ks) x.from x.keeps (docsIn ++ [tDiffers])
+          :: map (\c => coreOf sts grp unranked law True (keyText ks) x.from x.keeps (docsIn ++ [tNone, ExistsIn c])) (own ++ settledBefore)
+          ++ map (\c => coreOf sts grp unranked law False (keyText ks) x.from x.keeps (docsIn ++ [tNone, ExistsIn c])) awaited)
+  -- x is inserted where its primary key is held nowhere before it; it breaks the key where the table, or a row
+  -- inserted before it, holds the key's value under another primary key (each row one the key's condition keeps).
+  -- Certain: x certainly inserted, and the holder the table, a settled earlier document's inserted row, or its own
+  -- document's row before it in key order, certainly inserted. Lower: x inserted as far as the settled documents say,
+  -- and any such holder up to x.
+  UniqueKey ins th keep cols table ucols kcols writers =>
     andThen (rankedRows sts ins) $ \x =>
     andThen (rowAt sts x.stage aliasX ins Stored (insKey ins)) $ \ks =>
     andThen (rowAt sts x.stage aliasX ins Stored cols) $ \us =>
+    andThen (keptOver sts x.stage aliasX ins th keep) $ \xKept =>
+    andThen (mapOutcome (map Holds) (gatherAll (exprSql (MkSqlRender sts.catalogue (tableRow sts.catalogue th aliasT))) keep)) $ \tKept =>
     let dx = col aliasX sts.document
         rank = col aliasX rankLabel
         tHolds = ExistsIn (oneWhere [FromTable (Named table) aliasT]
-                             (equalAll (neMap (col aliasT) ucols) us ++ [Holds (ne (rowOf (neMap (col aliasT) kcols)) (rowOf ks))])) in
+                             (equalAll (neMap (col aliasT) ucols) us ++ [Holds (ne (rowOf (neMap (col aliasT) kcols)) (rowOf ks))] ++ tKept)) in
     andThen (heldNowhereBefore sts table kcols writers dx ks False) $ \xCertain =>
     andThen (heldNowhereBefore sts table kcols writers dx ks True) $ \xLower =>
-    andThen (gatherAll (holder ins cols table kcols writers us ks Settled) writers) $ \settledBefore =>
-    andThen (gatherAll (holder ins cols table kcols writers us ks Before) writers) $ \ownBefore =>
-    andThen (gatherAll (holder ins cols table kcols writers us ks UpTo) writers) $ \upTo =>
-    Done (coreOf sts grp rank law True noDetail x (docsIn ++ xCertain ++ [tHolds])
-          :: coreOf sts grp rank law False noDetail x (docsIn ++ xLower ++ [tHolds])
-          :: map (\c => coreOf sts grp rank law True noDetail x (docsIn ++ xCertain ++ [ExistsIn c])) (settledBefore ++ ownBefore)
-          ++ map (\c => coreOf sts grp rank law False noDetail x (docsIn ++ xLower ++ [ExistsIn c])) upTo)
+    andThen (gatherAll (holder th keep cols table kcols writers us ks Settled) writers) $ \settledBefore =>
+    andThen (gatherAll (holder th keep cols table kcols writers us ks Before) writers) $ \ownBefore =>
+    andThen (gatherAll (holder th keep cols table kcols writers us ks UpTo) writers) $ \upTo =>
+    Done (coreOf sts grp rank law True noDetail x.from x.keeps (docsIn ++ xKept ++ xCertain ++ [tHolds])
+          :: coreOf sts grp rank law False noDetail x.from x.keeps (docsIn ++ xKept ++ xLower ++ [tHolds])
+          :: map (\c => coreOf sts grp rank law True noDetail x.from x.keeps (docsIn ++ xKept ++ xCertain ++ [ExistsIn c])) (settledBefore ++ ownBefore)
+          ++ map (\c => coreOf sts grp rank law False noDetail x.from x.keeps (docsIn ++ xKept ++ xLower ++ [ExistsIn c])) upTo)
   where
-    -- writer y's staged rows holding the UNIQUE's value `us` under another primary key than x's (`ks`), inserted, at
-    -- `at`: a settled earlier document's (certainly inserted), x's own document's before x in key order (certainly
-    -- inserted), or any document's up to x (inserted as far as the settled documents say)
-    holder : Ins r -> NonEmpty Nat -> QualIdent -> NonEmpty SqlIdent -> List (Ins r) -> NonEmpty (SqlExpr 0 NotNull) -> NonEmpty (SqlExpr 0 NotNull)
-          -> UniqueHolder -> Ins r -> Outcome (SelectStmt 0)
-    holder _ cols table kcols writers us ks at y =
+    -- writer y's staged rows holding the key's value `us` under another primary key than x's (`ks`), kept by its
+    -- condition, inserted, at `at`: a settled earlier document's (certainly inserted), x's own document's before x in
+    -- key order (certainly inserted), or any document's up to x (inserted as far as the settled documents say)
+    holder : (th : Heading r) -> List (Expr {r} [th] TyBool) -> NonEmpty Nat -> QualIdent -> NonEmpty SqlIdent -> List (Ins r)
+          -> NonEmpty (SqlExpr 0 NotNull) -> NonEmpty (SqlExpr 0 NotNull) -> UniqueHolder -> Ins r -> Outcome (SelectStmt 0)
+    holder th keep cols table kcols writers us ks at y =
       andThen (stagedRows sts aliasY y) $ \sy =>
       andThen (rowAt sts sy.stage aliasY y Stored cols) $ \yu =>
       andThen (rowAt sts sy.stage aliasY y Stored (insKey y)) $ \yk =>
+      andThen (keptOver sts sy.stage aliasY y th keep) $ \yKept =>
       let dy = col aliasY sts.document
           dx = col aliasX sts.document
           before = EBinOp OpLt (rowOf yk) (rowOf ks)
@@ -550,7 +735,7 @@ lawCores sts law grp (MkLaw _ _ _ shape) docsIn = case shape of
             Settled => [Holds (lt dy dx), Holds (col aliasY sts.settled)]
             Before => [Holds (eq dy dx), Holds before]
             UpTo => [Holds (EBinOp OpOr (lt dy dx) (EBinOp OpAnd (eq dy dx) before))] in
-      mapOutcome (\inserted => oneWhere [sy.from] (sy.keeps ++ equalAll yu us ++ [Holds (ne (rowOf yk) (rowOf ks))] ++ place ++ inserted))
+      mapOutcome (\inserted => oneWhere [sy.from] (sy.keeps ++ yKept ++ equalAll yu us ++ [Holds (ne (rowOf yk) (rowOf ks))] ++ place ++ inserted))
         (heldNowhereBefore sts table kcols writers dy yk (case at of { UpTo => True; _ => False }))
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -655,7 +840,7 @@ record LoadPass (0 r : Roster) where
 -- A key law: one the key step judges again against the documents just settled (a replay, a UNIQUE).
 isKey : Law r -> Bool
 isKey (MkLaw _ _ _ (KeyReplay _ _ _ _ _ _)) = True
-isKey (MkLaw _ _ _ (UniqueKey _ _ _ _ _ _)) = True
+isKey (MkLaw _ _ _ (UniqueKey _ _ _ _ _ _ _ _)) = True
 isKey _ = False
 
 numberedFrom : Nat -> List a -> List (Nat, a)
