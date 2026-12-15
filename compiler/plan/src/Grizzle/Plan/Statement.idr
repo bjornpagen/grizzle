@@ -107,11 +107,13 @@ data WriteArity = OneRowWritten | InKeyOrder (List1 SqlIdent)
 public export
 data Arbiter = OnPrimaryKey | OnUnique ConstraintRef (List1 SqlIdent)
 
-||| What a probe's refusal says was violated: a constraint of the catalogue, a write's guard (by its write program),
+||| What a probe's refusal says was violated: a constraint of the catalogue, a unique index of the catalogue (by the constraint it
+||| stands for: a write meeting it refused 23505 under its own identity, beside any other refusal its constraint has), a write's guard (by its write program),
 ||| or a computed attribute's check of a submitted value (by its relation and attribute).
 public export
 data Violated : Type where
   ViolatesConstraint : ConstraintRef -> Violated
+  ViolatesUnique : ConstraintRef -> Violated
   ViolatesGuard : (write : QualName) -> Violated
   ViolatesComputed : (relation : QualName) -> (attribute : UserName) -> Violated
 
@@ -216,6 +218,10 @@ data PlannedStmt : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat
   ||| every change of the write and before its commit-time probes, over the keys one of its changes reaches: the stored
   ||| table's rows at those keys set equal to its definition's there.
   MaintainCall : (relation : QualName) -> Stmt {r} plan ar -> PlannedStmt {r} plan ar
+  ||| A check of an insert's rows against one unique index of its relation beside its primary key, run after every
+  ||| statement: the inserted rows the index skipped (its insert skips any conflict), each a row its index already holds
+  ||| under another primary key, refusing the call 23505 under the index's name with their keys.
+  UniqueCheck : (change : Nat) -> NativeProbe {r} UniqueViolation plan ar -> PlannedStmt {r} plan ar
 
 ||| A split read: the stored rows a change writes from, read by their own statement (Analysis.Catalogue's SplitRead,
 ||| numbered in change order), before the write's lock statement where its lock point is late and right after it

@@ -871,6 +871,8 @@ plStmtOf _ _ (AppendCheck _ v st) =
   mapOutcome (\pk => [PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))]) (probeKeys "a family's positions' check" st)
 -- a call of a stored relation's maintenance: run for its effect, after every change, under its plan's advice
 plStmtOf _ _ (MaintainCall _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
+-- a unique index's check of an insert is one of the body's checks (checksOf), run after every statement
+plStmtOf _ _ (UniqueCheck _ _) = Done []
 
 ||| The body's checks the function runs itself, after every statement, each raising when its SELECT answers any row,
 ||| every violating row's key (its select list's columns, named by the planner) in DETAIL: each replayed insert's probe
@@ -883,6 +885,8 @@ checksOf sts = mapOutcome concat (traverseO one sts)
     one : PlannedStmt {r} p ar -> Outcome (List (CheckSpec (installationEvidence rp) ar))
     one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _ _) _ _) =
       mapOutcome (\pk => [MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)]) (probeKeys "a replayed insert's probe" pr.probe)
+    one (UniqueCheck _ pr) =
+      mapOutcome (\pk => [MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)]) (probeKeys "a unique index's check" pr.probe)
     one _ = Done []
 
 stmtOfPlanned : PlannedStmt {r} p ar -> Grizzle.Plan.Statement.Stmt {r} p ar
@@ -891,6 +895,7 @@ stmtOfPlanned (ChangeStmt _ _ s _) = s
 stmtOfPlanned (AppendRun _ s) = s
 stmtOfPlanned (AppendCheck _ _ s) = s
 stmtOfPlanned (MaintainCall _ s) = s
+stmtOfPlanned (UniqueCheck _ pr) = pr.probe
 
 ||| A relation input's guard: its field arrays, each the function's parameter `p_k` of its `$k`, checked before any
 ||| statement (one-dimensional, of one cardinality, holding no NULL).
@@ -967,6 +972,7 @@ fillsOf ps rs =
 ||| constraintId), `guard s.w` for a write's guard, `computed s.r.a` for a computed attribute's check.
 violatedId : Violated -> String
 violatedId (ViolatesConstraint c) = constraintId c
+violatedId (ViolatesUnique c) = "unique " ++ constraintId c
 violatedId (ViolatesGuard q) = "guard " ++ q.schema.schemaText ++ "." ++ q.name
 violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++ q.name ++ "." ++ userNameText a
 
@@ -976,7 +982,8 @@ RefusalEntry = (SqlState, String, String, List1 (PropKey, Wire))
 
 ||| A write's refusals, one per constraint its call can raise, each its SQLSTATE, the constraint's name and identity, its
 ||| key (its probe's columns, each typed by its relation's attribute's wire) and its violating keys from DETAIL (its
-||| probe's): each commit-time probe (23514), each native foreign key (23503), each replayed insert's key (23505) and
+||| probe's): each commit-time probe (23514), each native foreign key (23503), each replayed insert's key (23505), each
+||| unique index beside it an insert can meet (23505, its UniqueCheck: each one Check.Catalogue.uniqueIndexesOf lists) and
 ||| each write-once group's founding (23503, `founded`). A constraint reachable from two statements is one refusal; one
 ||| identity (the write's refusal record's key) under two SQLSTATEs, names or keys is an internal error, so every case names
 ||| one constraint unambiguously.
@@ -1024,6 +1031,7 @@ refusalsOf cs env sts probes founded =
     one : PlannedStmt {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
     one (GuardBeforeEffects v st) = mapOutcome (\e => [e]) (entry "a required row's guard" (checkSqlstate CheckViolation) v st)
     one (AppendCheck _ v st) = mapOutcome (\e => [e]) (entry "a family's positions' check" (checkSqlstate CheckViolation) v st)
+    one (UniqueCheck _ pr) = mapOutcome (\e => [e]) (entry "a unique index's check" (checkSqlstate KeyConflict) pr.violation pr.probe)
     one (ChangeStmt _ access _ checks) =
       andThen (traverseO (\c => entry "a foreign key's probe" (conditionSqlstate ForeignKeyViolation) c.probe.violation c.probe.probe) checks)
         (\fks => andThen (input access) (\ccs => mapOutcome (\rs => ccs ++ fks ++ rs) (replay access)))
@@ -1375,6 +1383,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     changeOf (AppendCheck i _ _) = [i]
     changeOf (GuardBeforeEffects _ _) = []
     changeOf (MaintainCall _ _) = []
+    changeOf (UniqueCheck i _) = [i]
 
     -- The body: each statement's parts in order, each later stratum's fills placed right before the first statement of
     -- a change of that stratum (or one after it), so that stratum's changes read what the strata before it wrote. A
