@@ -4,7 +4,9 @@
 # the generated module states it (golden/<case>/<m>.statements.sql), answers the expected rows in the canonical order
 # under a generic plan that reads its table by the planned index (no sequential scan). Usage (after grizzle-lower-qti
 # built and its goldens hold), with PGHOST/PGPORT naming a PostgreSQL 19 server: `pg19-qti.sh`.
-set -euo pipefail
+set -Eeuo pipefail
+# a command that stops the script says where, never silently (functions and substitutions inherit the trap: -E)
+trap 'echo "pg19-qti: stopped at line $LINENO (status $?): $BASH_COMMAND" >&2' ERR
 # Only the server PGHOST, PGPORT, PGUSER and PGDATABASE name is spoken to, as itself: no other libpq setting, startup
 # file or locale from the caller's environment reaches a connection or the output this script compares.
 unset PGHOSTADDR PGOPTIONS PGSERVICE PGSERVICEFILE PGSSLMODE PGTARGETSESSIONATTRS PGCLIENTENCODING PGDATESTYLE PGTZ PSQLRC CDPATH
