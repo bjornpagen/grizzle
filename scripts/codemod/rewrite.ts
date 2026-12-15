@@ -3664,13 +3664,6 @@ export const rewrite = (
 					)
 					.join("")
 			)
-			const policies = named.flatMap((p) => policiesOf(p.local, p.role, call))
-			if (policies.length > 0) {
-				ms.appendLeft(
-					at.end,
-					`\n\n/** ${original(loginName)}'s principals' policies, one per relation and operation each role granted: no other access. */\nexport const ${binding}Policies = [\n\t${policies.join(",\n\t")}\n]`
-				)
-			}
 			return true
 		}
 		if (key === "role" && args.length === 4 && args[0] !== undefined) {
@@ -3957,13 +3950,13 @@ export const rewrite = (
 	 * disagree. Each relation a policy names is imported where the login's module does not already read it by its name. A
 	 * grant naming nothing known is a gap.
 	 */
-	const policiesOf = (principal: string, role: RoleRef, call: AstNode): ReadonlyArray<string> => {
+	const policiesOf = (role: RoleRef, at: AstNode): ReadonlyArray<string> => {
 		const granted = project.grantsOf(role.file, role.binding)
 		if (granted === undefined) {
 			gaps.push({
 				construct: "g.role.grants",
 				awaits: awaitsOf("g.role.grants"),
-				line: lineOf(call.start)
+				line: lineOf(at.start)
 			})
 			return []
 		}
@@ -3974,7 +3967,7 @@ export const rewrite = (
 			gaps.push({
 				construct: "g.role.grant",
 				awaits: awaitsOf("g.role.grant"),
-				line: lineOf(call.start)
+				line: lineOf(at.start)
 			})
 		)
 		const grants = granted.grants.flatMap((gr) => {
@@ -3983,13 +3976,13 @@ export const rewrite = (
 				gaps.push({
 					construct: "g.role.grant",
 					awaits: awaitsOf("g.role.grant"),
-					line: lineOf(call.start)
+					line: lineOf(at.start)
 				})
 				return []
 			}
 			return [{ relation: relationLocal(gr), kind: gr.kind, attributes: [first, ...rest] as const }]
 		})
-		return policiesOfGrants(principal, grants).map((p) => policyText(G, p))
+		return policiesOfGrants(role.name, grants).map((p) => policyText(G, p))
 	}
 
 	/** The name the module reads a relation by: its own, or an import of it this rewrite adds. */
@@ -4085,9 +4078,12 @@ export const rewrite = (
 					}
 				}
 			}
+			// A principal that reads and updates nothing touches no relation: a policy of it would be dead.
+			const policies =
+				readable.length + updates.length === 0 ? [] : policiesOf(role, layer)
 			out.push({
 				role,
-				text: `${G}.principal(${JSON.stringify(role.name)}, ${slice(layer)}, [], [${readable.join(", ")}], [${updates.join(", ")}], [], [])`
+				text: `${G}.principal(${JSON.stringify(role.name)}, ${slice(layer)}, [], [${readable.join(", ")}], [${updates.join(", ")}], [], [], [${policies.join(", ")}], [], [])`
 			})
 		}
 		unknownEntries.forEach(() =>

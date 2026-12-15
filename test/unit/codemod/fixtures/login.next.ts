@@ -25,4 +25,3 @@ export const clerkPrincipal = g.principal("clerk", Till, [], [ClerkWork.sales], 
 
 /** The till's one login. */
 export const TillLogin = g.loginRole("till_app", Till, [clerkPrincipal], 2, (SLA).millis)
-

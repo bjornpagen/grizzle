@@ -358,27 +358,22 @@ const run = (
 
 /**
  * A hand-ported login module's principals and policies as the codemod would write them (`--login-snippets <dir>`): its
- * imports, each `export const <role>Principal` and each `<Login>Policies` list, for the owner to paste, so the
+ * imports and each `export const <role>Principal`, its policies in its arguments, for the owner to paste, so the
  * grant-to-policy mapping stays the codemod's alone.
  */
 const loginSnippet = (code: string): string => {
 	const lines = code.split("\n")
 	const imports = lines.filter((l) => l.startsWith("import "))
 	const blocks: Array<string> = []
-	lines.forEach((l, i) => {
+	lines.forEach((l) => {
 		if (PRINCIPAL_LINE.test(l)) {
 			blocks.push(l)
-		}
-		if (POLICIES_LINE.test(l)) {
-			const end = lines.findIndex((x, j) => j > i && x === "]")
-			blocks.push(lines.slice(i, end + 1).join("\n"))
 		}
 	})
 	return `${imports.join("\n")}\n\n${blocks.join("\n\n")}\n`
 }
 const PRINCIPAL_SNIPPET = regex("^export const [A-Za-z_$][\\w$]*Principal = ", "mu")
 const PRINCIPAL_LINE = regex("^export const [A-Za-z_$][\\w$]*Principal = ", "u")
-const POLICIES_LINE = regex("^export const [A-Za-z_$][\\w$]*Policies = \\[", "u")
 
 /**
  * The substitutions `--substitute` names, by v1 module: `<v1>[:<name>]=<module>[:<name>]`, merged per module, each
