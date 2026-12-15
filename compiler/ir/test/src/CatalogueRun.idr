@@ -71,13 +71,13 @@ failing "MkHolds"
 
 -- Control: a probe index judged under the entry's btree limits.
 probeUnderAssumption : (0 pg : Pg19Assumed) -> Bool
-probeUnderAssumption pg = probeIndexFits (keyLimits pg) [] []
+probeUnderAssumption pg = probeIndexFits (keyLimits pg) (MkKeyTypes [] []) []
 
 -- bug B28 (control probeUnderAssumption): a key or probe index sized against PostgreSQL's btree limits without their
 -- axioms (KeySize read pgBtreeMaxItemBytes and pgIndexMaxKeys with no witness that PostgreSQL holds them).
 failing "MkHolds"
   probeUnassumed : Bool
-  probeUnassumed = probeIndexFits (MkKeyLimits MkHolds MkHolds) [] []
+  probeUnassumed = probeIndexFits (MkKeyLimits MkHolds MkHolds) (MkKeyTypes [] []) []
 
 -- Control: names checked under the entry's NAMEDATALEN axiom.
 namesUnderAssumption : (0 pg : Pg19Assumed) -> NamesCheck []

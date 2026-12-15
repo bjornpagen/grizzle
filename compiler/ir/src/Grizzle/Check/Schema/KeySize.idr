@@ -100,7 +100,8 @@ mutual
   plainDatum beside (TypeBytea BytesUnbounded _) = Unsized KeyOverUnboundedBytea
   plainDatum beside (TypeBytea (BytesBeside fs) _) = beside fs
   plainDatum beside (TypeSearch _) = Unsized KeyOverSearchDocument
-  plainDatum beside (TypeSum _) = Unsized KeyOverSum
+  -- a sum is sized by its declaration (datumWith's sumDatum), never here
+  plainDatum beside (TypeSum _) = Unresolved
   plainDatum beside (TypeSet _) = Unsized KeyOverSet
   -- never a relation's attribute: typeOf refuses it (PatternOutsideParameter)
   plainDatum beside (TypePattern _) = Unresolved
@@ -142,15 +143,102 @@ mutual
     PatternsUnbounded => UnboundedText
     PatternsRefused => Unresolved
 
--- A column's datum, a refinement type's by its base, a byte bound beside fields sized by `beside`.
-datumWith : (beside : NonEmpty TypeDesc -> KeyDatum) -> List RefinementDesc -> TypeDesc -> KeyDatum
-datumWith beside rs (TypeRefinement n) = case refinementNamed n.text rs of
-  Found r => plainDatum beside r.base
-  Missing => Unresolved
-datumWith beside rs (TypeRange (TypeRefinement n)) = case refinementNamed n.text rs of
-  Found r => plainDatum beside (TypeRange r.base)
-  Missing => Unresolved
-datumWith beside _ t = plainDatum beside t
+||| The declarations a key's datums are sized over: the refinements (a refinement's datum is its base's) and the sums
+||| (a sum's datum is its cell's, by its arms).
+public export
+record KeyTypes where
+  constructor MkKeyTypes
+  refinements : List RefinementDesc
+  sums : List SumTypeDesc
+
+-- A sum's declaration by its name.
+sumNamed : String -> List SumTypeDesc -> Lookup SumTypeDesc
+sumNamed _ [] = Missing
+sumNamed n (d :: ds) = if d.name.text == n then Found d else sumNamed n ds
+
+-- PostgreSQL's composite datum header (HeapTupleHeaderData, MAXALIGNed, no null bitmap: a cell holds no NULL), which
+-- a sum's cell and each arm's composite carry.
+compositeHeader : Nat
+compositeHeader = 24
+
+-- An array of one dimension's header: its varlena length, ndim, data offset and element type, and for a nonempty array
+-- its one dimension's length and lower bound (ARR_OVERHEAD_NONULLS, already MAXALIGNed at 24).
+emptyArrayBytes : Nat
+emptyArrayBytes = 16
+
+oneElementArrayHeader : Nat
+oneElementArrayHeader = 24
+
+||| A sum's cell at its widest arm, from each arm's fields' datums in its tags' order, as PostgreSQL stores the
+||| composite: its tuple header, its tag (its enumeration's datum, after its worst padding), then one array per arm with
+||| fields, each after 7 bytes of padding at worst (an array of composites aligns to 8): an empty array's 16 bytes, or,
+||| for the tagged arm, the one-element array's 24 bytes of header and the arm's composite (its own tuple header and
+||| each field's datum after its worst padding). The cell is keyed as itself, its tag and its arm's fields, never
+||| through a digest. The one sizing of a cell, by a key's description (sumDatum) and by a rank index's column
+||| (scalarTyDatum) alike.
+export
+cellDatum : List (List (Nat, Align)) -> KeyDatum
+cellDatum arms =
+  let fielded = filter (\fs => not (null fs)) arms
+      composite = \fs => compositeHeader + sum (map (\(b, a) => b + alignPad a) fs)
+      -- every arm with fields empty, then the tagged one's array holding its composite in place of its empty one
+      base = compositeHeader + 4 + alignPad Align4 + sum (map (\_ => alignPad Align8 + emptyArrayBytes) fielded)
+      tagged = map (\fs => minus (oneElementArrayHeader + alignPad Align8 + composite fs) emptyArrayBytes) fielded
+  in Datum (base + foldl max 0 tagged) Align8
+
+||| A cell's datum from its arms' fields' datums: the first field of no size sizes no cell (cellDatum's otherwise).
+export
+cellOf : List (List KeyDatum) -> KeyDatum
+cellOf arms = case traverse (traverse sized) arms of
+  Right ok => cellDatum ok
+  Left bad => bad
+  where
+    sized : KeyDatum -> Either KeyDatum (Nat, Align)
+    sized (Datum b a) = Right (b, a)
+    sized bad = Left bad
+
+mutual
+  -- A column's datum, a refinement type's by its base, a sum's by its cell (sumDatum), a byte bound beside fields sized
+  -- by `beside`; `fuel` bounds the sums nested in a sum's arms (the checker refuses a sum holding itself).
+  datumAt : Nat -> (beside : NonEmpty TypeDesc -> KeyDatum) -> KeyTypes -> TypeDesc -> KeyDatum
+  datumAt _ beside kt (TypeRefinement n) = case refinementNamed n.text kt.refinements of
+    Found r => plainDatum beside r.base
+    Missing => Unresolved
+  datumAt _ beside kt (TypeRange (TypeRefinement n)) = case refinementNamed n.text kt.refinements of
+    Found r => plainDatum beside (TypeRange r.base)
+    Missing => Unresolved
+  datumAt Z _ _ (TypeSum _) = Unresolved
+  datumAt (S k) beside kt (TypeSum n) = case sumNamed n.text kt.sums of
+    Found d => sumDatum k beside kt d
+    Missing => Unresolved
+  datumAt _ beside _ t = plainDatum beside t
+
+  -- A sum's cell (Logical.SumCell) at its widest arm (cellDatum); a field of no size an entry holds (an unbounded
+  -- text) sizes no cell.
+  sumDatum : Nat -> (beside : NonEmpty TypeDesc -> KeyDatum) -> KeyTypes -> SumTypeDesc -> KeyDatum
+  sumDatum fuel beside kt d =
+    case armsSized fuel beside kt (neToList d.arms) of
+      Left bad => bad
+      Right arms => cellDatum arms
+
+  -- Each arm's fields' datums, or the first that sizes none.
+  armsSized : Nat -> (beside : NonEmpty TypeDesc -> KeyDatum) -> KeyTypes -> List SumArmDesc -> Either KeyDatum (List (List (Nat, Align)))
+  armsSized _ _ _ [] = Right []
+  armsSized fuel beside kt (a :: as) = case (fieldsSized fuel beside kt a.attributes, armsSized fuel beside kt as) of
+    (Left bad, _) => Left bad
+    (_, Left bad) => Left bad
+    (Right fs, Right rest) => Right (fs :: rest)
+
+  fieldsSized : Nat -> (beside : NonEmpty TypeDesc -> KeyDatum) -> KeyTypes -> List AttributeDesc -> Either KeyDatum (List (Nat, Align))
+  fieldsSized _ _ _ [] = Right []
+  fieldsSized fuel beside kt (f :: fs) = case (datumAt fuel beside kt f.type, fieldsSized fuel beside kt fs) of
+    (Datum b a, Right rest) => Right ((b, a) :: rest)
+    (Datum _ _, Left bad) => Left bad
+    (bad, _) => Left bad
+
+-- A column's datum (datumAt), its nesting bounded by the sums declared.
+datumWith : (beside : NonEmpty TypeDesc -> KeyDatum) -> KeyTypes -> TypeDesc -> KeyDatum
+datumWith beside kt = datumAt (S (length kt.sums)) beside kt
 
 -- The name of the widest sized column.
 widestName : List (String, Nat, Align) -> String
@@ -170,11 +258,19 @@ isFloat (TypeScalar ScalarFloat4) = True
 isFloat (TypeScalar ScalarFloat8) = True
 isFloat _ = False
 
-isFloatBased : List RefinementDesc -> TypeDesc -> Bool
-isFloatBased rs (TypeRefinement n) = case refinementNamed n.text rs of
-  Found r => isFloat r.base
-  Missing => False
-isFloatBased _ t = isFloat t
+-- A float, a refinement type over one, or a sum an arm of which holds one (its cell's `=` holds -0 equal to 0).
+isFloatBased : KeyTypes -> TypeDesc -> Bool
+isFloatBased kt = go (S (length kt.sums))
+  where
+    go : Nat -> TypeDesc -> Bool
+    go _ (TypeRefinement n) = case refinementNamed n.text kt.refinements of
+      Found r => isFloat r.base
+      Missing => False
+    go (S k) (TypeSum n) = case sumNamed n.text kt.sums of
+      Found d => any (\a => any (\f => go k f.type) a.attributes) (neToList d.arms)
+      Missing => False
+    go Z (TypeSum _) = False
+    go _ t = isFloat t
 
 ||| The entry's bytes in its worst column order: the 8-byte index tuple header, each datum after at most its
 -- alignment's padding, the whole MAXALIGNed to 8.
@@ -195,9 +291,9 @@ textHeaderAndPad = 4 + alignPad Align4
 ||| a key of the text beside those fields fits by construction). A field of no size an entry holds (an unbounded text,
 ||| a byte bound beside fields of its own) is refused by its index; fields leaving no byte, by what they take.
 export
-besideRoom : List RefinementDesc -> NonEmpty TypeDesc -> Either BesideFault Nat
-besideRoom rs fs =
-  let datums = indexed (map (datumWith (\_ => Unresolved) rs) (neToList fs))
+besideRoom : KeyTypes -> NonEmpty TypeDesc -> Either BesideFault Nat
+besideRoom kt fs =
+  let datums = indexed (map (datumWith (\_ => Unresolved) kt) (neToList fs))
       unsized = concatMap (\(j, d) => case d of { Datum _ _ => []; _ => [j] }) datums
       sized = concatMap (\(_, d) => case d of { Datum b a => [(b, a)]; _ => [] }) datums
       limit = the Nat (cast pgBtreeMaxItemBytes)
@@ -210,22 +306,22 @@ besideRoom rs fs =
 
 -- A byte bound beside fields as a datum: the text at its room, with its header; Unresolved where it sizes none (the
 -- type's own node refuses it, Catalogue.typeOf).
-besideDatum : List RefinementDesc -> NonEmpty TypeDesc -> KeyDatum
-besideDatum rs fs = case besideRoom rs fs of
+besideDatum : KeyTypes -> NonEmpty TypeDesc -> KeyDatum
+besideDatum kt fs = case besideRoom kt fs of
   Right n => Datum (4 + n) Align4
   Left _ => Unresolved
 
 ||| A key column's datum: a refinement type's by its base, a byte bound beside fields at its room.
 export
-keyDatum : List RefinementDesc -> TypeDesc -> KeyDatum
-keyDatum rs = datumWith (besideDatum rs) rs
+keyDatum : KeyTypes -> TypeDesc -> KeyDatum
+keyDatum kt = datumWith (besideDatum kt) kt
 
 ||| A stated byte bound: a bound beside fields at its room, none where it sizes none (refused at its node).
 export
-statedBound : List RefinementDesc -> ByteBoundDesc -> ByteBound
+statedBound : KeyTypes -> ByteBoundDesc -> ByteBound
 statedBound _ BytesUnbounded = NoByteBound
 statedBound _ (BytesAtMost n) = AtMostBytes (integerToNat (cast n.value))
-statedBound rs (BytesBeside fs) = either (const NoByteBound) AtMostBytes (besideRoom rs fs)
+statedBound kt (BytesBeside fs) = either (const NoByteBound) AtMostBytes (besideRoom kt fs)
 
 ||| An admitted key column over a float: its relation, its attribute and its index in the key.
 public export
@@ -250,7 +346,7 @@ record KeyCheck where
 ||| A key of the relation, `at` its node: each column by name with its type, Missing when the relation holds no such
 ||| attribute; each column's refusals at `at ++ [AtIndex j]`.
 export
-keyCheck : (0 _ : KeyLimits) -> List RefinementDesc -> QualName -> (at : JsonPath) -> NonEmpty (String, Lookup TypeDesc) -> KeyCheck
+keyCheck : (0 _ : KeyLimits) -> KeyTypes -> QualName -> (at : JsonPath) -> NonEmpty (String, Lookup TypeDesc) -> KeyCheck
 keyCheck _ rs rel at key =
   let found = indexed (neToList key)
       unknown = concatMap (\(j, k, l) => case l of
@@ -285,13 +381,13 @@ keyCheck _ rs rel at key =
 
 ||| A key's refusals (keyCheck's).
 export
-keyRefusals : (0 kl : KeyLimits) -> List RefinementDesc -> QualName -> (at : JsonPath) -> NonEmpty (String, Lookup TypeDesc) -> List Refusal
+keyRefusals : (0 kl : KeyLimits) -> KeyTypes -> QualName -> (at : JsonPath) -> NonEmpty (String, Lookup TypeDesc) -> List Refusal
 keyRefusals kl rs rel at key = (keyCheck kl rs rel at key).refusals
 
 ||| Whether an index leading with the target's attributes can exist: their btree entry fits, so the inclusion is checked
 ||| by probing it (FK option 1).
 export
-probeIndexFits : (0 _ : KeyLimits) -> List RefinementDesc -> List TypeDesc -> Bool
+probeIndexFits : (0 _ : KeyLimits) -> KeyTypes -> List TypeDesc -> Bool
 probeIndexFits _ rs ts =
   let datums = map (keyDatum rs) ts
       sized = concatMap (\d => case d of { Datum b a => [(b, a)]; _ => [] }) datums
@@ -299,34 +395,35 @@ probeIndexFits _ rs ts =
 
 ||| A checked column's widest datum and alignment, by the one sizing a key's description is sized by (scalarDatum's
 ||| table): a fixed-width scalar its own, a text or bytes its checked byte bound with its varlena header, an enumeration's
-||| code; a refinement is sized at its base (the caller resolves it). A rank index (Plan.Positioned) sizes its entries
+||| code; a refinement is sized at its base (the caller resolves it), a sum as its cell, `cell` sizing it by its arms'
+||| fields (cellOf). A rank index (Plan.Positioned) sizes its entries
 ||| by it, so no type is sized one way for a key and another for a rank.
 export
-scalarTyDatum : ScalarTy r -> ByteBound -> KeyDatum
-scalarTyDatum TyBool _ = scalarDatum ScalarBool
-scalarTyDatum TyInt2 _ = scalarDatum ScalarInt2
-scalarTyDatum TyInt4 _ = scalarDatum ScalarInt4
-scalarTyDatum TyInt8 _ = scalarDatum ScalarInt8
-scalarTyDatum TyNatural _ = scalarDatum ScalarNatural
-scalarTyDatum TyFloat4 _ = scalarDatum ScalarFloat4
-scalarTyDatum TyFloat8 _ = scalarDatum ScalarFloat8
-scalarTyDatum TyMoney _ = scalarDatum ScalarMoney
-scalarTyDatum TyDate _ = scalarDatum ScalarDate
-scalarTyDatum TyTimestamp _ = scalarDatum ScalarTimestamp
-scalarTyDatum TyUuid _ = scalarDatum ScalarUuid
-scalarTyDatum TySha256 _ = scalarDatum ScalarSha256
-scalarTyDatum TyInet _ = scalarDatum ScalarInet
-scalarTyDatum TyCidr _ = scalarDatum ScalarCidr
-scalarTyDatum TyText (AtMostBytes n) = Datum (4 + n) Align4
-scalarTyDatum TyText NoByteBound = UnboundedText
-scalarTyDatum TyBytea (AtMostBytes n) = Datum (4 + n) Align4
-scalarTyDatum TyBytea NoByteBound = Unsized KeyOverUnboundedBytea
-scalarTyDatum (TyEnum _) _ = Datum 4 Align4
-scalarTyDatum (TyNumeric _) _ = Unsized KeyOverUnprecisedNumeric
-scalarTyDatum (TyRefinement _) _ = Unsized KeyOverNestedRefinement
-scalarTyDatum (TyRange _) _ = Unsized KeyOverUnfixedRange
-scalarTyDatum (TyVector _ _) _ = Unsized KeyOverVector
-scalarTyDatum (TySearch _) _ = Unsized KeyOverSearchDocument
-scalarTyDatum (TySum _) _ = Unsized KeyOverSum
-scalarTyDatum (TySet _) _ = Unsized KeyOverSet
-scalarTyDatum (TyPattern _) _ = Unresolved
+scalarTyDatum : (cell : Slot r KSum -> KeyDatum) -> ScalarTy r -> ByteBound -> KeyDatum
+scalarTyDatum _ TyBool _ = scalarDatum ScalarBool
+scalarTyDatum _ TyInt2 _ = scalarDatum ScalarInt2
+scalarTyDatum _ TyInt4 _ = scalarDatum ScalarInt4
+scalarTyDatum _ TyInt8 _ = scalarDatum ScalarInt8
+scalarTyDatum _ TyNatural _ = scalarDatum ScalarNatural
+scalarTyDatum _ TyFloat4 _ = scalarDatum ScalarFloat4
+scalarTyDatum _ TyFloat8 _ = scalarDatum ScalarFloat8
+scalarTyDatum _ TyMoney _ = scalarDatum ScalarMoney
+scalarTyDatum _ TyDate _ = scalarDatum ScalarDate
+scalarTyDatum _ TyTimestamp _ = scalarDatum ScalarTimestamp
+scalarTyDatum _ TyUuid _ = scalarDatum ScalarUuid
+scalarTyDatum _ TySha256 _ = scalarDatum ScalarSha256
+scalarTyDatum _ TyInet _ = scalarDatum ScalarInet
+scalarTyDatum _ TyCidr _ = scalarDatum ScalarCidr
+scalarTyDatum _ TyText (AtMostBytes n) = Datum (4 + n) Align4
+scalarTyDatum _ TyText NoByteBound = UnboundedText
+scalarTyDatum _ TyBytea (AtMostBytes n) = Datum (4 + n) Align4
+scalarTyDatum _ TyBytea NoByteBound = Unsized KeyOverUnboundedBytea
+scalarTyDatum _ (TyEnum _) _ = Datum 4 Align4
+scalarTyDatum _ (TyNumeric _) _ = Unsized KeyOverUnprecisedNumeric
+scalarTyDatum _ (TyRefinement _) _ = Unsized KeyOverNestedRefinement
+scalarTyDatum _ (TyRange _) _ = Unsized KeyOverUnfixedRange
+scalarTyDatum _ (TyVector _ _) _ = Unsized KeyOverVector
+scalarTyDatum _ (TySearch _) _ = Unsized KeyOverSearchDocument
+scalarTyDatum cell (TySum sl) _ = cell sl
+scalarTyDatum _ (TySet _) _ = Unsized KeyOverSet
+scalarTyDatum _ (TyPattern _) _ = Unresolved

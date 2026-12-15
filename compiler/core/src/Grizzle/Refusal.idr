@@ -787,7 +787,6 @@ data Unimplemented : Type where
   KeyOverVector : Unimplemented
   KeyOverUnboundedBytea : Unimplemented
   KeyOverSearchDocument : Unimplemented
-  KeyOverSum : Unimplemented
   KeyOverSet : Unimplemented
   KeyOverUnfixedRange : Unimplemented
   ||| An inferred head attribute over a body other than rules of relation atoms (a recursive rule, values, a nested
