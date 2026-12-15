@@ -17,6 +17,8 @@ import Grizzle.Refusal
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Build
 import Grizzle.Logical.Definitions
+import Grizzle.Logical.Write
+import Grizzle.Schema.Names
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Access.Views
@@ -56,6 +58,9 @@ record PrincipalPrivileges where
   constructor MkPrincipalPrivileges
   byRelation : TotalMap QualName Privileges
   touched : TotalMap QualName ()
+  ||| The schemas holding a type its programs' parameters name: a call casts each argument to its parameter's type, so
+  ||| its roles need USAGE there.
+  typeSchemas : TotalMap SchemaName ()
 
 ||| Every principal's derived privileges.
 export
@@ -68,6 +73,30 @@ privilegesOf : DerivedPrivileges -> DeclPath -> List (QualName, Privileges)
 privilegesOf d p = case lookupMap p d.principals of
   Found pp => mapToList pp.byRelation
   Missing => []
+
+||| The schemas holding a type a principal's programs' parameters name.
+export
+usageOf : DerivedPrivileges -> DeclPath -> List SchemaName
+usageOf d p = case lookupMap p d.principals of
+  Found pp => map fst (mapToList pp.typeSchemas)
+  Missing => []
+
+||| The schemas holding the user types of a list of parameters (a rows parameter's attributes' types): a refinement's,
+||| an enumeration's or set's, a sum's, a range over a refinement's.
+export
+paramSchemas : RosterSpell r -> List (ParamSpec r) -> List SchemaName
+paramSchemas sp ps = concatMap param ps
+  where
+    ty : ScalarTy r -> List SchemaName
+    ty (TyRefinement d) = [(sp.slotName d).schema]
+    ty (TyEnum d) = [(sp.slotName d).schema]
+    ty (TySet d) = [(sp.slotName d).schema]
+    ty (TySum d) = [(sp.slotName d).schema]
+    ty (TyRange (RangeRefined d _ _)) = [(sp.slotName d).schema]
+    ty _ = []
+    param : ParamSpec r -> List SchemaName
+    param (ScalarParam _ t) = ty t
+    param (RowsParam _ h) = concatMap (ty . attributeTy) (attributes h)
 
 export
 touchedBy : DerivedPrivileges -> DeclPath -> QualName -> Bool
@@ -90,6 +119,7 @@ record ServedTouches where
   servedPrincipal : DeclPath
   runsAs : RunsAs
   touches : List Touch
+  typeSchemas : List SchemaName
 
 ||| Every principal's privileges from the touches of the programs it serves, each derived relation standing for its
 ||| body's reads (to the depth of the derived relations, each body read once), imports dropped.
@@ -137,15 +167,16 @@ derivePrivileges ls served =
     touchName (TouchInsert q _) = q
     touchName (TouchUpdate q _) = q
     touchName (TouchDelete q) = q
-    expanded : ServedTouches -> Outcome (DeclPath, RunsAs, List Touch, List QualName)
-    expanded sv = mapOutcome (\ts => (sv.servedPrincipal, sv.runsAs, concat ts, map touchName sv.touches ++ map touchName (concat ts)))
+    expanded : ServedTouches -> Outcome (DeclPath, RunsAs, List Touch, List QualName, List SchemaName)
+    expanded sv = mapOutcome (\ts => (sv.servedPrincipal, sv.runsAs, concat ts, map touchName sv.touches ++ map touchName (concat ts), sv.typeSchemas))
                     (gatherAll (expandOne sv.servedPrincipal) sv.touches)
-    add : TotalMap DeclPath PrincipalPrivileges -> (DeclPath, RunsAs, List Touch, List QualName) -> TotalMap DeclPath PrincipalPrivileges
-    add m (p, as, ts, names) =
-      let pp = case lookupMap p m of { Found x => x; Missing => MkPrincipalPrivileges emptyMap emptyMap }
+    add : TotalMap DeclPath PrincipalPrivileges -> (DeclPath, RunsAs, List Touch, List QualName, List SchemaName) -> TotalMap DeclPath PrincipalPrivileges
+    add m (p, as, ts, names, schemas) =
+      let pp = case lookupMap p m of { Found x => x; Missing => MkPrincipalPrivileges emptyMap emptyMap emptyMap }
           byRel = foldl (\acc, t => let (q, pv) = privilegeOf as t in insertWithMap joinPrivileges q pv acc) pp.byRelation ts
-          seen = foldl (\acc, q => insertMap q () acc) pp.touched names in
-      insertMap p (MkPrincipalPrivileges byRel seen) m
+          seen = foldl (\acc, q => insertMap q () acc) pp.touched names
+          used = foldl (\acc, sc => insertMap sc () acc) pp.typeSchemas schemas in
+      insertMap p (MkPrincipalPrivileges byRel seen used) m
 
 ||| The principals some psql login of the installation serves: their policies grant the read surface's entries.
 psqlPrincipals : (ls : LogicalSet) -> List DeclPath

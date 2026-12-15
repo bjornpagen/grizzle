@@ -116,7 +116,7 @@ authorityObjects cat roles views privileges =
   andThen (gatherAll principalObjects (principalPolicies views)) $ \per =>
   let objs = concat per
       tables = nubTables [] (concatMap tableOf objs) in
-  Done (map DbRlsEnable tables ++ usage [] objs ++ objs)
+  Done (map DbRlsEnable tables ++ usage (explicitUsage objs) objs ++ objs)
   where
     -- a family's members a principal inserts: its writer's functions advance their owners, each owner's key and
     -- accumulators read and its accumulators updated, and read the members' keys (the new members), under policies of
@@ -160,10 +160,13 @@ authorityObjects cat roles views privileges =
     principalObjects : (DeclPath, List (QualName, (RelationPolicy (rosterOf (envOf sch))))) -> Outcome (List (DbObject ev))
     principalObjects (p, pols) = case rolesOf roles p of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupMember MPrincipal (SubjectDecl p))))
-      Found rs =>
+      Found (readRole, writerRole) =>
         let pvs = privilegesOf privileges p in
-        andThen (gatherAll (oneRelation p rs pols) pvs) (\objs =>
-          mapOutcome (\appends => concat objs ++ concat appends) (gatherAll (appendObjects p rs) pvs))
+        andThen (gatherAll (oneRelation p (readRole, writerRole) pols) pvs) (\objs =>
+        andThen (gatherAll (\sc => mapOutcome (\u => let i = spell (UserSchema u) in
+                                     [DbGrant ReadRole (GrantUsage i readRole), DbGrant WriterRole (GrantUsage i writerRole)])
+                                   (user (schemaText sc))) (usageOf privileges p)) (\typeUsage =>
+          mapOutcome (\appends => concat objs ++ concat appends ++ concat typeUsage) (gatherAll (appendObjects p (readRole, writerRole)) pvs)))
     tableOf : DbObject ev -> List QualIdent
     tableOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = [t]
     tableOf _ = []
@@ -171,7 +174,13 @@ authorityObjects cat roles views privileges =
     nubTables _ [] = []
     nubTables seen (t :: ts) =
       if any (\u => u.schema == t.schema && u.name == t.name) seen then nubTables seen ts else t :: nubTables (t :: seen) ts
-    -- USAGE on a schema to exactly the roles holding a grant on one of its tables, once each.
+    -- The USAGE grants a principal's call parameters' types already state, each (schema, role) once.
+    explicitUsage : List (DbObject ev) -> List (SqlIdent, SqlIdent)
+    explicitUsage [] = []
+    explicitUsage (DbGrant _ (GrantUsage sch role) :: rest) = (sch, roleIdent role) :: explicitUsage rest
+    explicitUsage (_ :: rest) = explicitUsage rest
+    -- USAGE on a schema to exactly the roles holding a grant on one of its tables, once each (none a parameter's type
+    -- already granted).
     usage : List (SqlIdent, SqlIdent) -> List (DbObject ev) -> List (DbObject ev)
     usage _ [] = []
     usage seen (DbGrant k g :: rest) = case grantOn g of

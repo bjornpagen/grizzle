@@ -282,9 +282,11 @@ proveAccess _ _ ls =
   where
     -- each proof's touches, by the role its program runs as
     touchesOf : {0 v : PolicyViews (SetRoster ls)} -> Proved v -> List ServedTouches
-    touchesOf (ProvedReadOf r) = map (\p => MkServedTouches (readPrincipal p) AsReader (readReport p).readTouches) (neToList r.proofs)
+    spell : RosterSpell (rosterOf (envOf (schemaOf ls)))
+    spell = spellerOf (rosterNames (envOf (schemaOf ls)))
+    touchesOf (ProvedReadOf r) = map (\p => MkServedTouches (readPrincipal p) AsReader (readReport p).readTouches (paramSchemas spell r.read.readParams)) (neToList r.proofs)
     touchesOf (ProvedWriteOf w) = map (\p => let plan = writePlan p in
-                                         MkServedTouches (writePrincipal p) AsWriter (plan.report.readTouches ++ plan.changeTouches)) (neToList w.proofs)
+                                         MkServedTouches (writePrincipal p) AsWriter (plan.report.readTouches ++ plan.changeTouches) (paramSchemas spell w.write.params)) (neToList w.proofs)
     readsOf : {0 v : PolicyViews (SetRoster ls)} -> List (Proved v) -> List (ProvedRead v)
     readsOf [] = []
     readsOf (ProvedReadOf r :: rest) = r :: readsOf rest
