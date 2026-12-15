@@ -4,6 +4,7 @@
  * it here, in this one module, and the harness runs that flow unchanged.
  */
 export {
+	bytesOf,
 	type CallTimed,
 	endedCount,
 	flowOf,
@@ -11,7 +12,8 @@ export {
 	outputCount,
 	type Scope,
 	seedOf,
-	seedRootsOf
+	seedRootsOf,
+	textOf
 } from "#test/pg/run/den-job.flow.ts"
 
 /** The flow's install SQL, run as a superuser after the web fixture's. */

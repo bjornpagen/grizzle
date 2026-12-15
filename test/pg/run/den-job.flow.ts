@@ -8,16 +8,30 @@
  *
  * The stand-in for the Flow module Den.Emit generates for a real flow, which replaces it through den-lease.job.ts.
  */
-import { type den, Deadline, QueryDb, Unavailable } from "@bjornpagen/grizzle-run"
+import { type den, Deadline, type Principal, QueryDb, Unavailable } from "@bjornpagen/grizzle-run"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
+import { assert } from "@bjornpagen/testing/assert"
 import { Clock, Duration, Effect, Exit } from "effect"
+import { Hex } from "effect/encoding"
 
 /** The calls' environment: a session's service and the call's deadline. */
 type Env = QueryDb<"l_qti_web"> | Deadline
 
+/**
+ * A stand-in task's id from its text, and back: the stand-in's table holds readable text (`r0001`, `t0001`, an attempt's
+ * count), den's programs hold bytes; a holder is stored as its hex.
+ */
+export const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text)
+export const textOf = (bytes: Uint8Array): string =>
+	utf8Text(bytes) ?? assert.fail("a fixture's id is its own UTF-8 text")
+
+/** The web fixture's author on its login: the writer every program of the flow runs as. */
+type Author = Principal<"l_qti_web", "author">
+
 /** The kind's programs and the flow's, every one run as the web fixture's role "author" (the case's login holds it). */
 export type JobFlow = den.Flow<
-	"author",
-	{ readonly job: den.KindPrograms<"author", string, string, den.Bare, Env> },
+	Author,
+	{ readonly job: den.KindPrograms<Author, string, string, den.Bare, Env> },
 	Env
 >
 
@@ -113,7 +127,13 @@ export const flowOf = (
 			called(
 				"end",
 				`WITH e AS (INSERT INTO den_job.ended (root, task, how) SELECT t.root, t.task, $5 FROM den_job.task t WHERE t.root = $1 AND t.task = $2 AND t.attempt = $3::int8 AND t.holder = $4 ON CONFLICT (root, task) DO NOTHING RETURNING root, task, how), o AS (INSERT INTO den_job.output (root, task, n, body) SELECT e.root, e.task, n, 'standard ' || n FROM e JOIN den_job.task t ON t.root = e.root AND t.task = e.task CROSS JOIN generate_series(1, t.rows) AS n WHERE e.how = 'done' RETURNING 1) SELECT count(*)::text FROM e`,
-				[attempt.root, attempt.task, attempt.attempt, attempt.holder, how]
+				[
+					textOf(attempt.root),
+					textOf(attempt.task),
+					textOf(attempt.attempt),
+					Hex.encode(attempt.holder),
+					how
+				]
 			),
 			(rows): den.EndOutcome =>
 				rows[0]?.[0] === "1" ? { tag: "ended", how } : { tag: "leaseLost" }
@@ -142,7 +162,11 @@ export const flowOf = (
 							? { tag: "Idle" }
 							: {
 									tag: "Due",
-									task: { root: row[0] ?? "", task: row[1] ?? "", input: row[2] ?? "" }
+									task: {
+										root: bytesOf(row[0] ?? ""),
+										task: bytesOf(row[1] ?? ""),
+										input: row[2] ?? ""
+									}
 								}
 					}),
 				done: (attempt) => () => ending(attempt, "done"),
@@ -154,13 +178,13 @@ export const flowOf = (
 				called(
 					"claim",
 					`UPDATE den_job.task t SET attempt = t.attempt + 1, holder = $3, claimed_until = ${nowMillis} + $4::int8 WHERE t.root = $1 AND t.task = $2 AND t.claimed_until < ${nowMillis} AND NOT EXISTS (SELECT 1 FROM den_job.ended e WHERE e.root = t.root AND e.task = t.task) RETURNING t.attempt::text, t.claimed_until::text`,
-					[task.root, task.task, holder, String(leaseMillis)]
+					[textOf(task.root), textOf(task.task), Hex.encode(holder), String(leaseMillis)]
 				),
 				(rows): den.ClaimOutcome => {
 					const [row] = rows
 					return row === undefined
 						? { tag: "held" }
-						: { tag: "claimed", attempt: row[0] ?? "", untilMillis: Number(row[1]) }
+						: { tag: "claimed", attempt: bytesOf(row[0] ?? ""), untilMillis: Number(row[1]) }
 				}
 			),
 		requeue: (attempt, how, delayMillis) => () =>
@@ -168,7 +192,13 @@ export const flowOf = (
 				called(
 					"requeue",
 					`UPDATE den_job.task t SET claimed_until = ${nowMillis} + $5::int8 WHERE t.root = $1 AND t.task = $2 AND t.attempt = $3::int8 AND t.holder = $4 RETURNING t.task`,
-					[attempt.root, attempt.task, attempt.attempt, attempt.holder, String(delayMillis)]
+					[
+						textOf(attempt.root),
+						textOf(attempt.task),
+						textOf(attempt.attempt),
+						Hex.encode(attempt.holder),
+						String(delayMillis)
+					]
 				),
 				(rows): den.EndOutcome => (rows.length === 1 ? { tag: "ended", how } : { tag: "leaseLost" })
 			),

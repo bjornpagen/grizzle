@@ -24,7 +24,7 @@ import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/r
 import { Deferred, Duration, Effect, FileSystem, HashMap, Layer, Option } from "effect"
 import * as Pg from "pg"
 import { author, web } from "#run-fixtures/web.schema.g.js"
-import { flowOf, installUrl, seedOf } from "#test/pg/run/den-lease.job.ts"
+import { bytesOf, flowOf, installUrl, seedOf, textOf } from "#test/pg/run/den-lease.job.ts"
 
 const histories = ["success", "failure", "wait", "retry", "reclaim", "sameHolder"] as const
 type History = (typeof histories)[number]
@@ -202,17 +202,17 @@ const exercise = (target: TemplateDatabase, history: History) =>
 		const client = yield* admin(target)
 		const flow = flowOf({ tag: "Root", root }, () => Effect.void)
 		const who = principal(author, { sub: "member" })
-		const task = { root, task: "t0001" }
+		const task = { root: bytesOf(root), task: bytesOf("t0001") }
 		/** Advance the fixture's one deadline only after observing it. No worker sleeps for a lease or retry. */
-		const advance = (attempt: string) =>
+		const advance = (attempt: Uint8Array) =>
 			Effect.gen(function* () {
 				const moved = yield* Effect.promise(() =>
 					client.query<{ holder: string }>(
 						"UPDATE den_job.task SET claimed_until = 0 WHERE root = $1 AND task = $2 AND attempt = $3::int8 RETURNING holder",
-						[root, task.task, attempt]
+						[root, "t0001", textOf(attempt)]
 					)
 				)
-				return moved.rows[0]?.holder ?? assert.fail("claim no longer held")
+				return Uint8Array.fromHex(moved.rows[0]?.holder ?? assert.fail("claim no longer held"))
 			})
 		const read = Effect.gen(function* () {
 			const result = yield* Effect.promise(() =>
@@ -225,7 +225,7 @@ const exercise = (target: TemplateDatabase, history: History) =>
 					how: string | null
 				}>(
 					`SELECT t.input, t.attempt::int AS claims, t.holder, t.claimed_until AS until, ${clockMillis} AS now, e.how FROM den_job.task t LEFT JOIN den_job.ended e USING (root, task) WHERE t.root = $1 AND t.task = $2`,
-					[root, task.task]
+					[root, "t0001"]
 				)
 			)
 			assert.equal(result.rows.length, 1)
@@ -244,7 +244,7 @@ const exercise = (target: TemplateDatabase, history: History) =>
 						case "reclaim": {
 							/** Reclaim inside the first handler, before den.work submits its now-stale success. */
 							const original = yield* advance(current.attempt)
-							const holder = history === "sameHolder" ? original : "replacement"
+							const holder = history === "sameHolder" ? original : bytesOf("replacement")
 							const won = yield* flow
 								.claim(
 									task,
@@ -262,7 +262,7 @@ const exercise = (target: TemplateDatabase, history: History) =>
 							return { tag: "Failed", failure: den.bare } as const
 						case "wait":
 						case "retry":
-							if (current.attempt === "1") {
+							if (textOf(current.attempt) === "1") {
 								return history === "wait"
 									? ({ tag: "Later", delayMillis: waitMillis } as const)
 									: ({ tag: "Transient", delayMillis: retryMillis } as const)
@@ -294,7 +294,7 @@ const exercise = (target: TemplateDatabase, history: History) =>
 			const committed = yield* Effect.promise(() =>
 				client.query<{ key: string; value: string }>(
 					'SELECT n::text AS "key", body AS value FROM den_job.output WHERE root = $1 AND task = $2 ORDER BY n',
-					[root, task.task]
+					[root, "t0001"]
 				)
 			)
 			const output: ReadonlyArray<Row> = committed.rows
@@ -304,8 +304,8 @@ const exercise = (target: TemplateDatabase, history: History) =>
 			)
 			if (expected.report === "leaseLost") {
 				const winner = yield* Deferred.await(replacement).pipe(Effect.timeout("10 seconds"))
-				assert.equal(after.holder, winner.holder)
-				assert.equal(after.claims, Number(winner.attempt))
+				assert.equal(after.holder, winner.holder.toHex())
+				assert.equal(after.claims, Number(textOf(winner.attempt)))
 				finish = flow.kinds.job.failed(winner, den.bare)(who).pipe(within)
 			}
 			if ("delay" in expected) {
@@ -313,11 +313,11 @@ const exercise = (target: TemplateDatabase, history: History) =>
 				assert.ok(Number(after.until) <= Number(after.now) + expected.delay)
 				const early = yield* work
 				assert.deepEqual(early, [])
-				yield* advance(String(after.claims))
+				yield* advance(bytesOf(String(after.claims)))
 			}
 			before = after
 		}
-		yield* advance(String(before.claims))
+		yield* advance(bytesOf(String(before.claims)))
 		const extra = yield* work
 		assert.deepEqual(extra, [])
 		const final = yield* read

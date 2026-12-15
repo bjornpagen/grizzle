@@ -159,7 +159,7 @@ modulesOf es den lw =
       Missing => m
     -- The manifests of the flows a module exports, each named by the flow's export (Den.Emit).
     manifestsIn : ProjectPath -> List (ProgramSpec ev) -> Outcome (List TsDecl)
-    manifestsIn mo ps = andThen (gatherAll (servedBy lw.logins) ps) $ \ss => gatherAll (\(e, fm) => manifestDecl ss e.exportName fm)
+    manifestsIn mo ps = andThen (gatherAll (servedBy lw.logins) ps) $ \ss => mapOutcome concat $ gatherAll (\(e, fm) => manifestDecl ss e.exportName fm)
       (concatMap (\fm => case flowExport fm of { Found e => if e.modulePath == mo then [(e, fm)] else []; Missing => [] }) den)
     -- A module's logins' endpoints exports (Emit.Http), each login's beside its value.
     endpointsIn : List LoginSpec -> Outcome (List TsDecl)
