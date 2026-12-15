@@ -1,0 +1,8 @@
+{
+	"subject_files": [
+		"packages/engine/src/write/insert/stamp.ts",
+		"packages/engine/src/write/insert/input.ts",
+		"packages/engine/src/write/insert/unique.ts"
+	],
+	"reference_files": []
+}

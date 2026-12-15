@@ -90,7 +90,7 @@ importRole root = MkRoleRef (spell (Grizzle.Name.ImportRole root))
 ||| An installation's login role and psql login where their kind matters (a CONNECT grant read back from its key, a
 ||| function's callers), spelled as their objects create them: a reference names the role, never its CONNECTION LIMIT.
 export
-loginRoleRef : RootName -> UserName -> RoleRef LoginRole
+loginRoleRef : RootName -> IdentName -> RoleRef LoginRole
 loginRoleRef root u = MkRoleRef (spell (Grizzle.Name.LoginRole root u))
 
 ||| The watch hub's login of the installation `root` (Ddl.Objects.hubObjects), a login as a declared one is.
@@ -99,22 +99,22 @@ hubRoleRef : RootName -> RoleRef LoginRole
 hubRoleRef root = MkRoleRef (spell (Grizzle.Name.HubRole root))
 
 export
-psqlLoginRef : RootName -> UserName -> RoleRef PsqlLoginRole
+psqlLoginRef : RootName -> IdentName -> RoleRef PsqlLoginRole
 psqlLoginRef root u = MkRoleRef (spell (Grizzle.Name.PsqlLoginRole root u))
 
 ||| A principal's role of kind k in installation `root` (Neon barrier-1 verdict Q1.1): minted only from the root and the
 ||| principal's name by the spelling the install creates that role under, so a grant or a barrier view naming it names
 ||| that principal's role of that installation, never another's.
 export
-data PrincipalRoleRef : (0 root : RootName) -> (0 u : UserName) -> RoleKind -> Type where
+data PrincipalRoleRef : (0 root : RootName) -> (0 u : IdentName) -> RoleKind -> Type where
   MkPrincipalRoleRef : RoleRef k -> PrincipalRoleRef root u k
 
 export
-principalRead : (root : RootName) -> (u : UserName) -> PrincipalRoleRef root u ReadRole
+principalRead : (root : RootName) -> (u : IdentName) -> PrincipalRoleRef root u ReadRole
 principalRead root u = MkPrincipalRoleRef (MkRoleRef (spell (Grizzle.Name.ReadRole root u)))
 
 export
-principalWriter : (root : RootName) -> (u : UserName) -> PrincipalRoleRef root u WriterRole
+principalWriter : (root : RootName) -> (u : IdentName) -> PrincipalRoleRef root u WriterRole
 principalWriter root u = MkPrincipalRoleRef (MkRoleRef (spell (Grizzle.Name.WriterRole root u)))
 
 export

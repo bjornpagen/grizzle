@@ -1,0 +1,10 @@
+package grizzle-ddl-connect
+
+-- A login's CONNECT across a Draft (ConnectDraft): its stored object read back strictly, kept out of column changes,
+-- revoked before its login is dropped, and withdrawn back to the snapshot it was added to.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = ConnectDraft
+executable = grizzle-ddl-connect
+modules = ConnectDraft

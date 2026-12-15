@@ -15,10 +15,10 @@ import Grizzle.Scalar.Helpers
 
 %default total
 
-rootName : UserName
-rootName = case userName "xsdprobe" of
-  IsUserName u => u
-  NotUserName _ _ => assert_total (idris_crash "xsdprobe is a user name")
+rootName : IdentName
+rootName = case identName "xsdprobe" of
+  IsIdentName u => u
+  NotIdentName _ => assert_total (idris_crash "xsdprobe is a user name")
 
 helper : QualIdent
 helper = spellIn (InternalsSchema rootName) (Fixed (FixedHelper HelperIsXsdPattern))

@@ -1,6 +1,6 @@
 import { type Json, type JsonObject, jsonArray, jsonObject } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Number as Num, Record as Rec, Result, String as Str } from "effect"
-import type { CspSource, McpCsp, McpResource, McpToolUi } from "#edge/generated.ts"
+import type { CspSource, McpCsp, McpDocument, McpResource, McpToolUi } from "#edge/generated.ts"
 import { canonicalOrigin } from "#edge/oauth/resource.ts"
 
 /** The MCP Apps view's MIME type (ext-apps specification 2026-01-26). */
@@ -55,6 +55,28 @@ const isDnsHost = (host: string): boolean => {
 /** A resource's URI: `ui://<login>/<name>` for an app, `grizzle://<login>/<name>` for a text. */
 const resourceUri = (login: string, resource: McpResource): string =>
 	`${resource.kind === "app" ? "ui" : "grizzle"}://${login}/${resource.name}`
+
+/** The fatal UTF-8 reader of a document: a byte order mark is kept, and bytes that are not UTF-8 are refused. */
+const utf8Document = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+
+/**
+ * A document's bytes as the text the edge serves: its base64 read in its one spelling, then its bytes read as UTF-8
+ * whole, so the text's UTF-8 is exactly the bytes the build wrote (the JSON answer encodes it back to them); or why
+ * not, which is no engine's output.
+ */
+const documentText = (document: McpDocument): Result.Result<string, string> => {
+	const bytes = Result.try({
+		try: () => Uint8Array.fromBase64(document.base64),
+		catch: () => "is no base64"
+	})
+	if (Result.isFailure(bytes) || bytes.success.toBase64() !== document.base64) {
+		return Result.fail("is no base64 in its one spelling")
+	}
+	return Result.try({
+		try: () => utf8Document.decode(bytes.success),
+		catch: () => "is no well-formed UTF-8"
+	})
+}
 
 /** Whether a text is an HTML5 document: its doctype first, after any whitespace. */
 const isHtmlDocument = (html: string): boolean =>
@@ -151,7 +173,11 @@ export const mountedResource = (
 			])
 		})
 	}
-	if (!isHtmlDocument(resource.html)) {
+	const html = documentText(resource.html)
+	if (Result.isFailure(html)) {
+		return Result.fail(`app ${resource.name}'s document ${html.failure}`)
+	}
+	if (!isHtmlDocument(html.success)) {
 		return Result.fail(`app ${resource.name}'s HTML is no HTML5 document`)
 	}
 	return Result.map(boundCsp(resource.name, resource.csp, settings), (csp) => {
@@ -190,7 +216,7 @@ export const mountedResource = (
 				jsonObject([
 					["uri", uri],
 					["mimeType", appMimeType],
-					["text", resource.html],
+					["text", html.success],
 					["_meta", jsonObject([["ui", ui]])]
 				])
 			])

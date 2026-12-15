@@ -1,13 +1,9 @@
-import { isObject, itemsOf, type Json, member, parseJson } from "@bjornpagen/grizzle-oracle/json"
-import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, boolean, characterOf, type Gen, int, string } from "@bjornpagen/testing/gen"
-import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { regex } from "arkregex"
 /**
  * The crossing's fuzz property (AGENTS.md, "Format crossings carry the data": "an installation at the old format holding
  * data, crossed, has the catalog and rows a fresh install at the new format holding the same data has"). Each case
@@ -20,24 +16,38 @@ import { regex } from "arkregex"
  * same rows in each media relation. Each side's codes are its own codebook's (v1's rosters, Next's snapshot codebook),
  * read by this test, never the crossing's mapping.
  */
+import { Array as Arr, Config, Effect, FileSystem, Option, Redacted } from "effect"
 import {
-	Array as Arr,
-	Config,
-	Effect,
-	FileSystem,
-	Option,
-	Redacted,
-	Stream,
-	String as Str
-} from "effect"
-import { ChildProcess, type ChildProcessSpawner } from "effect/process"
-import * as Pg from "pg"
-import { dropRoles, gateProjectAt, rows } from "#test/pg/cli/cli.fixtures.ts"
-import { repoRoot } from "#test/support/files.ts"
+	archiveInput,
+	buildPin,
+	bytea,
+	type Codes,
+	codeOf,
+	dropNext,
+	dropRolesSince,
+	exec,
+	imageOf,
+	installerIn,
+	installerOf,
+	jsonFile,
+	linesText,
+	makeInstaller,
+	managedProjectAt,
+	nextCli,
+	nextCodes,
+	pinDir,
+	prefixOf,
+	shaOfText as shaOf,
+	snake,
+	sqlText as text,
+	t1Driver,
+	t1Pin,
+	transact,
+	v1Codes
+} from "#test/pg/adopt/adopt.fixtures.ts"
+import { dropRoles, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 const root = "TimebackLists"
-const archiveInput = "GRIZZLE_QTI_V1_ARCHIVE"
-const t1Pin = "2248ec0478533597a0b77370a3ed01324da669e2"
 
 /** QTI media facts: files by their content, addresses each answered by a file (named or not) or absent, module paths. */
 interface Media {
@@ -124,28 +134,6 @@ const mediaGen: Gen<Media> = (s) => {
 	return { files, addresses, modules }
 }
 
-const hex = (bytes: Uint8Array): string =>
-	Arr.join(
-		Arr.map(Array.from(bytes), (b) => Str.padStart(2, "0")(b.toString(16))),
-		""
-	)
-const shaOf = (text: string): string => hex(sha256(new TextEncoder().encode(text)))
-const bytea = (digest: string): string => `'\\x${digest}'::bytea`
-const text = (t: string): string => `'${Str.replaceAll("'", "''")(t)}'`
-
-/**
- * Codes by handle: each enumeration's handles in code order, as one side's own codebook states them, a retired code
- * naming none.
- */
-type Codes = ReadonlyMap<string, ReadonlyArray<Option.Option<string>>>
-
-/** The code of `handle` in `enumeration` by one side's codebook; a handle its codebook does not hold fails the case. */
-const codeOf = (codes: Codes, enumeration: string, handle: string): string =>
-	Option.match(Arr.findFirstIndex(codes.get(enumeration) ?? [], Option.contains(handle)), {
-		onNone: () => assert.fail(`the codebook holds no code of ${enumeration} ${handle}`),
-		onSome: (code) => `${code}`
-	})
-
 /** The media facts as rows of one side: its table names and its codes. */
 interface Spelling {
 	readonly table: (relation: string) => string
@@ -196,31 +184,7 @@ const insertsOf = (m: Media, sp: Spelling): string => {
 	return Arr.join(statements, "\n")
 }
 
-/** A lower letter or digit before an upper letter, each captured: where v1's snake case puts an underscore. */
-const CASE_BOUNDARY = regex("([a-z0-9])([A-Z])", "gu")
-
-/** v1's spelling of a declared name (grizzle 2248ec04 core/identity.ts nameSegments) for the names these facts use. */
-const snake = (name: string): string => Str.toLowerCase(Str.replace(CASE_BOUNDARY, "$1_$2")(name))
-
-const nextSchemas: ReadonlyArray<string> = ["TimebackStored", "TimebackLists", `__grizzle__${root}`]
-
-/** The catalogue of Next's schemas: relations and columns, constraints, indexes and functions, sorted. */
-const catalogueSql = `
-SELECT n.nspname || '.' || c.relname || ' ' || c.relkind::text || ' ' ||
-       coalesce((SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull::text || ':' || a.attgenerated::text, ',' ORDER BY a.attnum)
-                   FROM pg_catalog.pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped), '')
-  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
- WHERE n.nspname IN (${Arr.join(Arr.map(nextSchemas, text), ", ")})
-UNION ALL
-SELECT n.nspname || '.' || x.conname || ' ' || pg_catalog.pg_get_constraintdef(x.oid)
-  FROM pg_catalog.pg_constraint x JOIN pg_catalog.pg_namespace n ON n.oid = x.connamespace
- WHERE n.nspname IN (${Arr.join(Arr.map(nextSchemas, text), ", ")})
-UNION ALL
-SELECT indexdef FROM pg_catalog.pg_indexes WHERE schemaname IN (${Arr.join(Arr.map(nextSchemas, text), ", ")})
-UNION ALL
-SELECT n.nspname || '.' || p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')'
-  FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
- WHERE n.nspname IN (${Arr.join(Arr.map(nextSchemas, text), ", ")})`
+const nextSchemas = ["TimebackStored", "TimebackLists", `__grizzle__${root}`] as const
 
 const mediaRelations = [
 	"MediaAddress",
@@ -230,157 +194,6 @@ const mediaRelations = [
 	"MediaContentName",
 	"ModulePath"
 ] as const
-
-/** Next's catalogue and each media relation's rows, sorted, as one text. */
-const imageOf = (member: PgMember, database: string) =>
-	Effect.gen(function* () {
-		const catalogue = yield* rows(member, database, catalogueSql)
-		const tables = yield* Effect.forEach(mediaRelations, (r) =>
-			Effect.map(
-				rows(member, database, `SELECT t::text FROM "TimebackStored"."${r}" t`),
-				(rs) => `${r}: ${Arr.join(Arr.sort(rs, Str.Order), " ")}`
-			)
-		)
-		return `${Arr.join(Arr.sort(catalogue, Str.Order), "\n")}\n${Arr.join(tables, "\n")}`
-	})
-
-interface Ran {
-	readonly exit: number
-	readonly stdout: string
-	readonly stderr: string
-}
-
-const exec = (
-	cwd: string,
-	command: string,
-	args: ReadonlyArray<string>,
-	env: Readonly<Record<string, string>>
-): Effect.Effect<Ran, never, ChildProcessSpawner.ChildProcessSpawner> =>
-	Effect.scoped(
-		Effect.gen(function* () {
-			const handle = yield* ChildProcess.make(command, args, {
-				cwd,
-				env,
-				extendEnv: true,
-				stdin: "ignore"
-			})
-			const [stdout, stderr, exit] = yield* Effect.all(
-				[
-					handle.stdout.pipe(Stream.decodeText, Stream.mkString),
-					handle.stderr.pipe(Stream.decodeText, Stream.mkString),
-					handle.exitCode
-				],
-				{ concurrency: "unbounded" }
-			)
-			return { exit: Number(exit), stdout, stderr }
-		}).pipe(Effect.orDie)
-	)
-
-/** Runs `sql` in one transaction as `user` (the member's owner, or the cluster's superuser), failing the case with its error. */
-const inTransaction = (
-	member: PgMember,
-	database: string,
-	user: "owner" | "superuser",
-	sql: string
-): Effect.Effect<void> =>
-	Effect.scoped(
-		Effect.acquireRelease(
-			Effect.promise(() => {
-				const client = new Pg.Client({
-					host: member.socket,
-					port: member.port,
-					user: user === "owner" ? member.owner : bootstrapSuperuser(),
-					password: Redacted.value(member.password),
-					database
-				})
-				return client.connect().then(() => client)
-			}),
-			(client) => Effect.promise(() => client.end())
-		).pipe(
-			Effect.flatMap((client) => Effect.promise(() => client.query(`BEGIN;\n${sql}\nCOMMIT;`)))
-		)
-	).pipe(Effect.asVoid)
-
-const buildScript = `set -euo pipefail
-repo=$1 pin=$2 dir=$3
-[ -d "$dir" ] && exit 0
-mkdir -p "$(dirname "$dir")"
-own=$(mktemp -d "$dir.build-XXXXXX")
-trap 'rm -r "$own"' EXIT
-git -C "$repo" archive "$pin" | tar -x -C "$own"
-link=$(git -C "$repo" rev-parse --verify "$pin:vendor/toolchain")
-mkdir -p "$own/vendor/toolchain"
-git -C "$repo/vendor/toolchain" archive "$link" | tar -x -C "$own/vendor/toolchain"
-(cd "$own" && pnpm install --frozen-lockfile --offline 1>&2)
-if mv -T "$own" "$dir"; then trap - EXIT; else [ -d "$dir" ]; fi
-`
-
-const t1Driver = `import { Effect, Redacted } from "effect"
-import * as NodeServices from "@effect/platform-node/NodeServices"
-import pg from "pg"
-import * as d from "@bjornpagen/grizzle/deploy"
-const [migrations, socket, port, database, role, prefix, password] = process.argv.slice(2)
-const signIn = () => Effect.succeed({ kind: "password", password: Redacted.make(password) })
-const connection = Effect.succeed({
-	driver: pg,
-	transport: { kind: "unixSocket", directory: socket, port: Number(port) },
-	database,
-	roleSpace: { kind: "prefixed", prefix },
-	role,
-	signIn
-})
-const report = await Effect.runPromise(d.migrate({ connection, rolePrefixBytes: 23, planAdvice: "absent", migrations }, "qti").pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
-console.log(JSON.stringify(report))
-`
-
-/** A JSON file's value, read as grizzle's endpoints read JSON; a file that is no JSON fails the case. */
-const jsonFile = (path: string): Effect.Effect<Json, never, FileSystem.FileSystem> =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const t = yield* Effect.orDie(fs.readFileString(path))
-		return Option.getOrElse(parseJson(t), () => assert.fail(`${path} holds no JSON`))
-	})
-
-/** The handle a codebook's slot names: none for a retired code, whose slot names no handle. */
-const handleOf = (slot: Json): Option.Option<string> =>
-	Option.filter(member(slot, "handle"), (h): h is string => typeof h === "string")
-
-/** The items of a value's member `key`, where it holds an array; none where it holds no such member. */
-const itemsAt = (value: Json, key: string): ReadonlyArray<Json> =>
-	Option.match(member(value, key), { onNone: () => [], onSome: itemsOf })
-
-/** v1's rosters (snapshot.json `rosters`): each enumeration's handles in code order. */
-const v1Codes = (snapshot: Json): Codes => {
-	const codes = new Map<string, ReadonlyArray<Option.Option<string>>>()
-	for (const rosters of Option.toArray(member(snapshot, "rosters"))) {
-		for (const name of isObject(rosters) ? rosters.members.keys() : []) {
-			codes.set(name, Arr.map(itemsAt(rosters, name), handleOf))
-		}
-	}
-	return codes
-}
-
-/** Next's codebook (snapshot.json `codebook`): each enumeration's handles in code order, a retired code none. */
-const nextCodes = (snapshot: Json): Codes => {
-	const codes = new Map<string, ReadonlyArray<Option.Option<string>>>()
-	for (const e of itemsAt(snapshot, "codebook")) {
-		for (const name of Option.toArray(member(e, "name"))) {
-			if (typeof name === "string") {
-				codes.set(name, Arr.map(itemsAt(e, "codes"), handleOf))
-			}
-		}
-	}
-	return codes
-}
-
-const prefixLetters = "abcdefghijklmnopqrstuvwxyz0123456789"
-const prefixOf = (database: string): string =>
-	`a${Str.slice(-12)(
-		Arr.join(
-			Arr.filter(Str.split(database, ""), (c) => Str.includes(c)(prefixLetters)),
-			""
-		)
-	)}`
 
 /**
  * The CPU a worker may spend opening the empty template a case's databases clone.
@@ -415,43 +228,15 @@ const situations: ReadonlyArray<Reached<Situation>> = [
 	"no fact at all"
 ]
 
-/**
- * Next's installation in `database` taken down whole, so the next one on the cluster can create its roles again: what
- * its roles and its installer own there dropped in one statement, then its roles in one (memberships among them hold
- * each other, so one at a time is refused).
- */
-const dropNext = (member: PgMember, database: string, installer: string) =>
-	Effect.gen(function* () {
-		const roles = yield* rows(
-			member,
-			database,
-			`SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE '%${root}%'`
-		)
-		const quoted = Arr.map(roles, (r) => `"${r}"`)
-		yield* rows(
-			member,
-			database,
-			`DROP OWNED BY ${Arr.join([...quoted, `"${installer}"`], ", ")} CASCADE`
-		)
-		if (Arr.isReadonlyArrayNonEmpty(quoted)) {
-			yield* rows(member, database, `DROP ROLE ${Arr.join(quoted, ", ")}`)
-		}
-	})
-
-/** The Next installer's password: a role of the case's own, owning only Next's installation (the owner fence refuses a superuser beside v1). */
-const installerPassword = "next"
-
-/** The command line's run of `argv`: the checkout's main.ts with the engine the Idris gate built. */
-const nextDriver = (checkoutRoot: string): string =>
-	Arr.join(
-		[
-			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
-			`import { Effect } from "effect"`,
-			`import { runCli } from "${checkoutRoot}/packages/cli/src/main.ts"`,
-			`const executable = "${checkoutRoot}/compiler/compile/build/exec/grizzle-compile"`,
-			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] })).pipe(Effect.provide(NodeServices.layer)))`
-		],
-		"\n"
+/** Runs `sql` in one transaction as `user`, failing the case with its error. */
+const inTransaction = (
+	member: PgMember,
+	database: string,
+	user: "owner" | "superuser",
+	sql: string
+): Effect.Effect<void> =>
+	Effect.map(transact(member, database, user, sql), (error) =>
+		assert.ok(Option.isNone(error), `${user}: ${Option.getOrElse(error, () => "")}`)
 	)
 
 /** Next's command line on `project`, against `database`, as `installer`; the case fails unless it exits 0. */
@@ -463,47 +248,9 @@ const next = (
 	installer: string,
 	argv: ReadonlyArray<string>
 ) =>
-	Effect.map(
-		exec(
-			project,
-			process.execPath,
-			["--input-type=module", "-e", nextDriver(checkout), "--", ...argv],
-			{
-				PGHOST: member.socket,
-				PGPORT: String(member.port),
-				PGUSER: installer,
-				PGPASSWORD: installerPassword,
-				PGDATABASE: database
-			}
-		),
-		(ran) => {
-			assert.equal(ran.exit, 0, `grizzle ${Arr.join(argv, " ")}: ${ran.stdout}${ran.stderr}`)
-			return ran.stdout
-		}
-	)
-
-/** The project at `dir` (test/fixtures/next-gate), installed by a managed administrator. */
-const managedProjectAt = (checkoutRoot: string, dir: string) =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		yield* gateProjectAt(checkoutRoot, dir)
-		const config = yield* fs.readFileString(`${dir}/grizzle.config.ts`)
-		yield* fs.writeFileString(
-			`${dir}/grizzle.config.ts`,
-			Str.replace(`installer: "bootstrapSuperuser"`, `installer: "managedAdministrator"`)(config)
-		)
-	}).pipe(Effect.orDie)
-
-/**
- * `installer` made able to install Next in `database`: LOGIN CREATEROLE, CREATE and CONNECT WITH GRANT OPTION. Granted
- * again on both sides after dropNext, whose DROP OWNED takes the installer's grants on every database with it.
- */
-const installerIn = (member: PgMember, database: string, installer: string) =>
-	rows(
-		member,
-		database,
-		`GRANT CREATE, CONNECT ON DATABASE "${database}" TO "${installer}" WITH GRANT OPTION`
-	)
+	Effect.map(nextCli(checkout, project, member, database, installer, argv), (ran) => {
+		assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${linesText(ran)}`)
+	})
 
 /** A v1 installation holding the facts, crossed, holds Next's catalogue and rows of a fresh install holding them. */
 export const crossedEqualsFresh = property.explore(mediaGen, {
@@ -533,35 +280,23 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 					const archive = yield* Config.String(archiveInput).pipe(Effect.orDie)
 					const timeback = `${archive}/packages/timeback`
 					const home = yield* Config.String("HOME").pipe(Effect.orDie)
-					const pinDir = `${home}/.cache/grizzle/pins/${t1Pin}`
-					const built = yield* exec(
-						repoRoot,
-						"bash",
-						["-c", buildScript, "bash", repoRoot, t1Pin, pinDir],
-						{}
-					)
+					const t1Dir = pinDir(home, t1Pin)
+					const built = yield* buildPin(t1Pin, t1Dir)
 					assert.equal(built.exit, 0, `building grizzle ${t1Pin}: ${built.stderr}`)
 					const workspace = yield* Effect.orDie(
-						fs.makeTempDirectoryScoped({ directory: `${pinDir}/test`, prefix: ".fuzz-" })
+						fs.makeTempDirectoryScoped({ directory: `${t1Dir}/test`, prefix: ".fuzz-" })
 					)
 					yield* Effect.orDie(fs.writeFileString(`${workspace}/v1.mjs`, t1Driver))
 					const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
-					const before = new Set(roles)
 					yield* Effect.addFinalizer(() =>
-						Effect.gen(function* () {
-							const now = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
-							for (const role of Arr.filter(now, (r) => !before.has(r) && !Str.includes(root)(r))) {
-								yield* Effect.ignore(rows(a.member, a.name, `DROP OWNED BY "${role}" CASCADE`))
-								yield* Effect.ignore(rows(b.member, b.name, `DROP OWNED BY "${role}" CASCADE`))
-								yield* Effect.ignore(rows(a.member, a.name, `DROP ROLE "${role}"`))
-							}
-						})
+						dropRolesSince(a.member, [a.name, b.name], new Set(roles))
 					)
 					const installed = yield* exec(
 						workspace,
 						process.execPath,
 						[
 							`${workspace}/v1.mjs`,
+							"migrate",
 							`${timeback}/migrations`,
 							a.member.socket,
 							String(a.member.port),
@@ -588,20 +323,10 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 					const crossedProject = yield* Effect.orDie(
 						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-crossed-" })
 					)
-					yield* managedProjectAt(checkoutRoot, crossedProject)
+					yield* managedProjectAt(checkoutRoot, "next-gate", crossedProject)
 					yield* dropRoles(a.member, a.name, root)
-					const installer = `${prefixOf(a.name)}_next`
-					yield* rows(
-						a.member,
-						a.name,
-						`CREATE ROLE "${installer}" LOGIN CREATEROLE PASSWORD '${installerPassword}'`
-					)
-					yield* installerIn(a.member, a.name, installer)
-					yield* rows(
-						a.member,
-						a.name,
-						`DO $$ DECLARE s text; BEGIN FOR s IN SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema', 'public') LOOP EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', s, '${installer}'); EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO %I', s, '${installer}'); END LOOP; END $$`
-					)
+					const installer = installerOf(a.name)
+					yield* makeInstaller(a.member, a.name, installer)
 					const run = (project: string, db: string, argv: ReadonlyArray<string>) =>
 						next(checkoutRoot, project, a.member, db, installer, argv)
 					yield* run(crossedProject, a.name, ["migrate", "new", "grizzle.config.ts", "init"])
@@ -616,14 +341,20 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 						`${timeback}/migrations/qti`
 					])
 					yield* run(crossedProject, a.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
-					const crossedImage = yield* imageOf(a.member, a.name)
-					yield* dropNext(a.member, a.name, installer)
+					const crossedImage = yield* imageOf(
+						a.member,
+						a.name,
+						nextSchemas,
+						"TimebackStored",
+						mediaRelations
+					)
+					yield* dropNext(a.member, a.name, root, installer)
 					yield* installerIn(a.member, a.name, installer)
 					yield* installerIn(b.member, b.name, installer)
 					const freshProject = yield* Effect.orDie(
 						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-fresh-" })
 					)
-					yield* managedProjectAt(checkoutRoot, freshProject)
+					yield* managedProjectAt(checkoutRoot, "next-gate", freshProject)
 					yield* run(freshProject, b.name, ["migrate", "new", "grizzle.config.ts", "init"])
 					yield* run(freshProject, b.name, ["generate", "grizzle.config.ts"])
 					yield* run(freshProject, b.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
@@ -641,8 +372,14 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 							storesUrlDigest: false
 						})
 					)
-					const freshImage = yield* imageOf(b.member, b.name)
-					yield* dropNext(b.member, b.name, installer)
+					const freshImage = yield* imageOf(
+						b.member,
+						b.name,
+						nextSchemas,
+						"TimebackStored",
+						mediaRelations
+					)
+					yield* dropNext(b.member, b.name, root, installer)
 					assert.equal(
 						crossedImage,
 						freshImage,

@@ -1,0 +1,9 @@
+package grizzle-mark-unwritable
+
+-- A mark (Logical.Rel's DMark) whose output reads another row than the mark's boolean (MarkOut's row 0) written out,
+-- asserted not to type-check (a `failing` block) beside its control: building the package is the check (tests.list
+-- `proved`).
+depends = grizzle-core, grizzle-ir
+opts = "--total"
+sourcedir = "src"
+modules = MarkUnwritable

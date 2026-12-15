@@ -18,6 +18,7 @@
 		"./wire": "./src/wire.ts",
 		"./shape": "./src/shape.ts",
 		"./desc-of": "./src/desc-of.ts",
+		"./pattern-source": "./src/pattern-source.ts",
 		"./surface": "./src/surface.ts",
 		"./package.json": "./package.json"
 	},

@@ -23,6 +23,7 @@ import Grizzle.Edsl.Type
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
+%hide Language.Reflection.TT.UserName
 %default total
 
 ||| Where an expression stands: a rule (scope `s`, which no other rule shares, and parameters `ps`: its variables,
@@ -240,8 +241,8 @@ lit : Literal ty -> Expr ctx ty
 lit (MkLiteral v ts) = MkExpr (MkBuilt (\at, _ => mapOutcome ExprLiteral (v at)) (typesUsed ts) IsTerm)
 
 export
-textValue : String -> Literal EText
-textValue s = MkLiteral (\_ => Done (ValueText s)) []
+textValue : (s : String) -> {auto 0 ok : hasNul s = False} -> Literal EText
+textValue s = MkLiteral (\_ => Done (ValueText (pgText s))) []
 
 export
 boolValue : Bool -> Literal EBool
@@ -282,7 +283,7 @@ typed t s = MkLiteral (\at => mapOutcome (\d => ValueTyped d s) (typeDesc at t))
 
 -- A value typed by `d`, its PostgreSQL input text the value's own (the TypeScript API's valueText).
 typedAs : TypeDesc -> ValueDesc -> ValueDesc
-typedAs d (ValueText s) = ValueTyped d s
+typedAs d (ValueText s) = ValueTyped d s.raw
 typedAs d (ValueInteger i) = ValueTyped d i.text
 typedAs d (ValueDecimal x) = ValueTyped d x.text
 typedAs d (ValueBoolean b) = ValueTyped d (if b then "true" else "false")
@@ -312,7 +313,7 @@ baseBytes r = case refinementBase r of
 
 export
 memberValue : (r : Refinement q EText) -> MemberText (basePatterns r) (baseBytes r) -> Literal (ERefinement q)
-memberValue r m = typedBy r (\_ => Done (ValueText (memberText m))) []
+memberValue r m = typedBy r (\_ => Done (ValueTyped (TypeText [] BytesUnbounded) (memberText m))) []
 
 ||| `ofText UserId "user_1"`: a literal of a text refinement type, its membership in the type's patterns and byte
 ||| bound decided here with the engine's own automaton (the TypeScript API's `UserId.of("user_1")`, which arkregex's

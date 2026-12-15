@@ -176,7 +176,7 @@ record Scan (s : CheckedSchema) where
 bindingOf : (ViewTerm r) -> List (Binding r)
 bindingOf (ViewParam n _) = [ToParam n]
 bindingOf (ViewConst _ t v) = [ToConst t v]
-bindingOf (ViewClaim c) = [ToClaim (userNameText (claimClaims c)) (userNameText (claimField c))]
+bindingOf (ViewClaim c) = [ToClaim (identNameText (claimClaims c)) (identNameText (claimField c))]
 bindingOf (ViewSlot _ _) = []
 bindingOf (ViewOuter _ _) = []
 bindingOf (ViewApp _ _ _ _) = []

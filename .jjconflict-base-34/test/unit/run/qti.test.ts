@@ -1,0 +1,57 @@
+/** The public runtime's relation input codec on the digest rows of modulePathsOf. */
+import * as gRun from "@bjornpagen/grizzle/run"
+import { assert, assertVariant } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
+import { array, finite, int } from "@bjornpagen/testing/gen"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option } from "effect"
+
+type Shape = "empty" | "single" | "multiple" | "too short" | "too long"
+
+/** SHA-256 is 256 bits, addressed by byte. */
+const width = 256 / 8
+
+/** Each wire row carries its exact digest. A refusal locates the first wrong width in the input. */
+export const modulePathsDigestsRoundTripOrNameTheFirstBadRow = property.exhaust(
+	finite(array(int(width - 1, width + 1), { min: 0, max: 3 })),
+	{
+		needs: {},
+		situations: ["empty", "single", "multiple", "too short", "too long"] satisfies ReadonlyArray<
+			Reached<Shape>
+		>,
+		check: (_, c) => (widths) =>
+			Effect.sync(() => {
+				const digests = Arr.map(widths, (length, i) => ({
+					configDigest: Uint8Array.from({ length }, (_, j) => i + j)
+				}))
+				const encoded = gRun.kit.encode(Number.MAX_SAFE_INTEGER, (k) =>
+					k.rows(digests, ["digests"], (row, field, path) => [
+						field.sha256Text(row.configDigest, Arr.append(path, "configDigest"))
+					])
+				)
+				const bad = Arr.findFirstIndex(widths, (length) => length !== width)
+				if (Option.isSome(bad)) {
+					assertVariant(encoded, "tag", "InputRefused")
+					assert.deepEqual(encoded.fault.path, ["digests", String(bad.value), "configDigest"])
+					c.note(Arr.getUnsafe(widths, bad.value) < width ? "too short" : "too long")
+					return
+				}
+				assertVariant(encoded, "tag", "Encoded")
+				const rows: Array<Uint8Array> = Arr.map(gRun.wire.array(encoded.value), (row) =>
+					gRun.wire.sha256(gRun.kit.at(gRun.wire.record(row), 0))
+				)
+				assert.deepEqual(
+					rows,
+					Arr.map(digests, (row) => row.configDigest)
+				)
+				c.note(Arr.isArrayEmpty(rows) ? "empty" : rows.length === 1 ? "single" : "multiple")
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "SHA-256 width and the PostgreSQL wire reader against the encoder"
+		},
+		box: "zero to three rows, each a byte short, exact or a byte long, including an interior refusal",
+		kept: [],
+		kills: []
+	}
+)

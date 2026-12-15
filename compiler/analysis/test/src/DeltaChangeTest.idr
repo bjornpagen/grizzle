@@ -70,10 +70,10 @@ sch : SchemaName
 sch = MkSchemaName "t"
 
 relR : QualName
-relR = MkQualName sch "R"
+relR = MkQualName sch (userNameLit "R")
 
 relS : QualName
-relS = MkQualName sch "S"
+relS = MkQualName sch (userNameLit "S")
 
 keys01 : NonEmpty (NonEmpty Col)
 keys01 = MkNonEmpty (MkNonEmpty 0 [1]) []

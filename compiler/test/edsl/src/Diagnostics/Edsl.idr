@@ -20,11 +20,12 @@ import Grizzle.Edsl.Query
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
+%hide Language.Reflection.TT.UserName
 %default total
 
 public export
-qti : String -> QualName
-qti = MkQualName (MkSchemaName "Qti")
+qti : (s : String) -> {auto 0 named : followsNameRule (nameRule s) = True} -> QualName
+qti s = MkQualName (MkSchemaName "Qti") (MkUserName s named)
 
 public export
 ItemId : Refinement (qti "ItemId") EText

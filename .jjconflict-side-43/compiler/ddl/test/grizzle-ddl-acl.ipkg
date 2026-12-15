@@ -1,0 +1,10 @@
+package grizzle-ddl-acl
+
+-- Column grants across a Draft: narrowing and widening a reader's SELECT columns grants or revokes the changed column
+-- alone (AclDraft); acl/pg19.sh runs both drafts on PostgreSQL 19.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = AclDraft
+executable = grizzle-ddl-acl
+modules = AclDraft

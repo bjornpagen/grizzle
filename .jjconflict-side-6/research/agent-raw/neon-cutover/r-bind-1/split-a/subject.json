@@ -1,0 +1,4 @@
+{
+	"subject_files": ["packages/engine/src/sql/bind.ts@1/8"],
+	"reference_files": ["packages/engine/src/sql/plan.ts"]
+}

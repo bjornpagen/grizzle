@@ -46,7 +46,7 @@ termAt : QualName -> List (String, (Bits32, TypeDesc)) -> JsonPath -> (Nat, Term
 termAt rel cols at (j, t) = case t of
   TermAttribute a => column a.text (\_ => False)
   TermOverlap a => case lookupAssoc a.text cols of
-    Found (_, TypeRange _) => column a.text (\_ => True)
+    Found (_, TypeRange _ _) => column a.text (\_ => True)
     Found _ => declinedAt (at ++ [AtIndex j]) (OverlapNotRange rel a.text)
     Missing => column a.text (\_ => True)
   TermPred _ => declinedAt (at ++ [AtIndex j]) (NotImplemented PredecessorBesideOverlap)
@@ -54,7 +54,7 @@ termAt rel cols at (j, t) = case t of
     column : String -> (() -> Bool) -> Verdict (SideColumn, Bool)
     column a overlap = case lookupAssoc a cols of
       Found (k, ty) => Accepted (MkSideColumn a k ty, overlap ())
-      Missing => declinedAt (at ++ [AtIndex j]) (UnknownAttribute rel a NoNearest)
+      Missing => declinedAt (at ++ [AtIndex j]) (UnknownAttribute (OfDecl rel) a NoNearest)
 
 ||| A side holding an overlap term: each term's column in the side's order, and the indices of its overlap terms (each
 ||| over a range attribute; any other term an attribute). Refused at each term that names no attribute, reads for

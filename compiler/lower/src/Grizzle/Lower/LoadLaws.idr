@@ -84,6 +84,15 @@ record Stage (0 r : Roster) where
   row : SqlIdent -> StatementSpelling r 0
   attrs : SqlIdent -> List StagedAttr
 
+||| The load's parameters as the guards reading them alone read them (Plan.Catalogue's LoadGuard, OverParameters):
+||| unstaged, where no insert of the load has such a guard; or the parameter stage (Lower.LoadStage), which the apply
+||| function fills with one row of this transaction, a column a parameter, so each such guard's seek is correlated with
+||| that row (an uncorrelated EXISTS would be no join of its statement's plan).
+public export
+data ParamsStage : (0 r : Roster) -> Type where
+  NoParamsStage : ParamsStage r
+  ParamsRow : Stage r -> ParamsStage r
+
 ||| A load's stages: one a relation input, by its parameter's name (Lower.LoadStage's stageOf: a name no input holds is
 ||| an internal error), every one holding a row's document, its place among its document's rows of that input (`ordinal`,
 ||| the element of the per-call write's parameter arrays it is) and its settled flag in the same three columns, and its
@@ -96,6 +105,7 @@ record Stages (0 r : Roster) where
   settled : SqlIdent
   catalogue : CatalogRender r
   stageOf : String -> Outcome (Stage r)
+  params : ParamsStage r
 
 ||| What a refused document reports, exactly as the per-call write's error for the same violation: its SQLSTATE and its
 ||| CONSTRAINT (the constraint's spelled name, the message too). Its DETAIL is the document's keys, gathered by the pass.
@@ -364,19 +374,57 @@ loadLaws cs cat ins probes =
           andThen (constraintRefIdent cs ref) $ \n =>
           mapOutcome (\ss => MkLaw (MkWitness SqlCheckViolation n) True OwnGroup (KeyHeld dh ss key (MkNonEmpty o os))) (sources arms)
 
-||| A load program: each of its changes an insert over one of its relation inputs (Plan.Catalogue.loadInsertOf, in
-||| change order), its commit-time probes (Plan.Catalogue.loadProbesOf over the installation's set-wise checks), and
-||| their laws (loadLaws). A load writing nothing, or reading back, is refused NotImplemented (LoadWrite) at its node.
+||| Whether a guard of the program reads the load's parameters alone (OverParameters): its apply function then fills the
+||| parameter stage (Lower.LoadStage), which those guards' seeks read.
+export
+guardsOverParams : LoadProgram r -> Bool
+guardsOverParams prog = any (\(_ ** i) => any (\g => case g.scope of { OverParameters => True; OverInputRow => False }) i.guards) (forget prog.inserts)
+
+-- The relations a law reads (its sources' and the insert it judges), and whether it judges rows a load stages (a
+-- commit-time probe over relations no insert of the load writes judges none).
+lawRelations : Law r -> (Bool, List QualName)
+lawRelations (MkLaw _ _ _ shape) = case shape of
+  RowRule _ w _ => (True, [w.target])
+  Included _ children _ _ parents _ _ => (any isStaged children, map sourceName children ++ map sourceName parents)
+  Rejected _ arrivals _ _ => (any isStaged arrivals, map sourceName arrivals)
+  KeyHeld _ rows _ _ => (any isStaged rows, map sourceName rows)
+  KeyReplay ins _ _ _ _ _ => (True, [insTarget ins])
+  UniqueKey ins _ _ _ _ _ _ _ => (True, [insTarget ins])
+  where
+    sourceName : Source r h -> QualName
+    sourceName (FromTable base _ _ _ _) = base
+    sourceName (FromWriter _ w _ _) = w.target
+    isStaged : Source r h -> Bool
+    isStaged (FromWriter _ _ _ _) = True
+    isStaged (FromTable _ _ _ _ _) = False
+
+||| A load program: each change reading a relation input an insert over it (Plan.Catalogue.loadChangeOf, in change
+||| order), each reading none the load's once (run by the write function as a call's), its commit-time probes
+||| (Plan.Catalogue.loadProbesOf over the installation's set-wise checks), and their laws (loadLaws). Its guards are read
+||| in the state before the load, as its write function's one stratum reads them, so they are the same for every
+||| document: a guard reading a relation an insert over a relation input writes, a guarded insert of a later stratum,
+||| and a law judging a relation a change of the load's once writes are refused NotImplemented (LoadRead) at its node,
+||| as is a load inserting over no relation input, or reading back (LoadWrite).
 export
 programLaws : (ls : LogicalSet) -> CatalogRender (SetRoster ls) -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls)
            -> Outcome (LoadProgram (SetRoster ls))
 programLaws ls cat checks w =
-  andThen (gatherAll (\(i, c) => loadInsertOf (schemaOf ls) w.at i c) (numbered 0 (writeChanges w))) $ \ins => case (inputs w.params, ins, w.readBacks) of
+  andThen (gatherAll (\(i, c) => loadChangeOf (schemaOf ls) w.at i c) (numbered 0 (writeChanges w))) $ \changes =>
+  let ins = concatMap staged changes
+      once = concatMap onceTarget changes
+      guarded = concatMap (\(_ ** i) => map (.relation) i.guards) ins in
+  case (inputs w.params, ins, w.readBacks) of
     -- a load answers its refused documents, never a read-back: one is refused, never dropped (what a load added is
     -- read back by N-ADDED's form)
-    (n :: ns, i :: is, []) =>
-      andThen (loadProbesOf ls checks w) $ \probes =>
-      mapOutcome (MkLoadProgram w.path w.at (n ::: ns) (i ::: is)) (loadLaws (schemaOf ls) cat ins probes)
+    (n :: ns, i :: is, []) => case (findFirst (\q => any (\(_ ** x) => x.target == q) ins) guarded, guarded, w.strata) of
+      (Found q, _, _) => loadRefused (ReadOfStagedWrite q)
+      (Missing, _ :: _, _ :: _ :: _) => loadRefused ReadAfterFirstStratum
+      _ =>
+        andThen (loadProbesOf ls (map (\(_ ** x) => x.target) ins) checks w) $ \probes =>
+        andThen (loadLaws (schemaOf ls) cat ins probes) $ \laws =>
+        case findFirst (\q => elem q once) (concatMap judged laws) of
+          Found q => loadRefused (LawOverLoadWrite q)
+          Missing => Done (MkLoadProgram w.path w.at (n ::: ns) (i ::: is) laws)
     _ => Refused (MkNonEmpty (MkRefusal (InDescription w.at) (NotImplemented LoadWrite)) [])
   where
     inputs : List (ParamSpec (SetRoster ls)) -> List String
@@ -386,6 +434,18 @@ programLaws ls cat checks w =
     numbered : Nat -> List a -> List (Nat, a)
     numbered _ [] = []
     numbered n (x :: xs) = (n, x) :: numbered (S n) xs
+    staged : LoadChange (SetRoster ls) -> List (Ins (SetRoster ls))
+    staged (StagedInsert h i) = [(h ** i)]
+    staged (OnceALoad _) = []
+    onceTarget : LoadChange (SetRoster ls) -> List QualName
+    onceTarget (OnceALoad q) = [q]
+    onceTarget (StagedInsert _ _) = []
+    judged : Law (SetRoster ls) -> List QualName
+    judged l = case lawRelations l of
+      (True, qs) => qs
+      (False, _) => []
+    loadRefused : LoadReadFault -> Outcome a
+    loadRefused f = Refused (MkNonEmpty (MkRefusal (InDescription w.at) (NotImplemented (LoadRead f))) [])
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Spelling over the stages
@@ -612,7 +672,7 @@ plainAt cols (MkNonEmpty p ps) = mapOutcome (\(q, qs) => MkNonEmpty q qs) (both 
 data SourceAt : (0 r : Roster) -> Type where
   TableAt : (base : QualName) -> (table : QualIdent) -> (keep : List (SqlExpr 0 NotNull)) -> (cols : List (SqlExpr 0 NotNull))
          -> (plain : NonEmpty Nat -> Outcome (NonEmpty Nat)) -> SourceAt r
-  StagedAt : (stage : Stage r) -> (keeps : List (SqlExpr 0 NotNull)) -> (cols : List (SqlExpr 0 NotNull)) -> SourceAt r
+  StagedAt : (stage : Stage r) -> (keeps : List (SqlExpr 0 NotNull)) -> (cols : List (SqlExpr 0 NotNull)) -> (writer : Ins r) -> SourceAt r
 
 sourceAt : Stages r -> SqlIdent -> Source r h -> Outcome (SourceAt r)
 sourceAt sts a (FromTable q t bh keep cols) =
@@ -621,11 +681,61 @@ sourceAt sts a (FromTable q t bh keep cols) =
 sourceAt sts a (FromWriter hw w keep cols) =
   andThen (stagedRows sts a (hw ** w)) $ \x =>
   let rd = render sts x.stage a in
-  mapOutcome (\(ks, cs) => StagedAt x.stage (map holdsOf x.keeps ++ ks) cs) (both (gatherAll (exprSql rd) keep) (projSql rd cols))
+  mapOutcome (\(ks, cs) => StagedAt x.stage (map holdsOf x.keeps ++ ks) cs (hw ** w)) (both (gatherAll (exprSql rd) keep) (projSql rd cols))
   where
     holdsOf : Conjunct 0 -> SqlExpr 0 NotNull
     holdsOf (Holds e) = e
     holdsOf _ = ELit (LitBool True)
+
+-- A guard term's spelling: its probed row the guarded relation's table row under `probe`, the input row (or a binding
+-- row's input column) the staged row `input` spells, every parameter, claim and the transaction time as `over` spells
+-- them (the staged row's spelling for a guard over the input row, the parameter stage's for one over the parameters).
+guardRender : Stages r -> (over : StatementSpelling r 0) -> (input : StatementSpelling r 0) -> SqlIdent -> Heading r -> List GuardRow -> SqlRender r 0
+guardRender sts over input probe ph rows =
+  MkSqlRender sts.catalogue (MkStatementSpelling column over.stmtParam over.stmtClaim over.stmtTransactionTime)
+  where
+    column : Nat -> Nat -> Outcome (SqlExpr 0 NotNull)
+    column row j = case indexList row rows of
+      Found ProbedRow => mapOutcome (\a => ECol probe (sts.catalogue.catAttribute a.attributeName)) (atPos WholeInstallation ph.attributes j)
+      Found InputRow => input.stmtColumn 0 j
+      Found (BindingRow cols) => case indexList j cols of
+        Found (InputColumn k) => input.stmtColumn 0 k
+        Found ReadColumn => ice (Missed (LookupMember MColumn WholeInstallation))
+        Missing => ice (PastItsEnd MColumn WholeInstallation)
+      Found UnreadRow => ice (PastItsEnd MRow WholeInstallation)
+      Missing => ice (PastItsEnd MRow WholeInstallation)
+
+-- A guard as a table need under `probe`: its relation sought by its bound key columns, kept by its residual.
+guardNeed : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> (over, input : StatementSpelling (rosterOf (envOf cs)) 0) -> SqlIdent
+         -> LoadGuard (rosterOf (envOf cs)) -> Outcome (Need cs)
+guardNeed cs sts over input probe g = case relationNamed cs g.relation of
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation g.relation)))
+  Found rg =>
+    let rd = guardRender sts over input probe g.heading g.rows in
+    andThen (gatherAll (\(p, MkAnyExpr _ e) => both (columnAtPos cs rg p) (exprSql rd e)) (neToList g.bound)) $ \bound =>
+    mapOutcome (\res => TableNeed g.ask rg (sts.catalogue.catTable g.relation) probe bound res) (gatherAll (exprSql rd) g.residual)
+
+||| The guards of an insert's staged row under `a` (Plan.Catalogue's LoadGuard), as the needs of the statement reading
+||| that row: each over the input row a table need sought by the row's terms; those over the load's parameters below
+||| one need of the parameter stage's row of this transaction (aliases from `path`), each sought by that row's columns,
+||| so every seek is a join of the statement's plan. An unguarded insert's rows need none.
+guardNeeds : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> List Nat -> SqlIdent -> Ins (rosterOf (envOf cs)) -> Outcome (List (Need cs))
+guardNeeds cs sts path a (_ ** w) = case w.guards of
+  [] => Done []
+  gs@(_ :: _) =>
+    andThen (sts.stageOf w.rows) $ \st =>
+    let input = st.row a
+        overRow = filter (\g => case g.scope of { OverInputRow => True; OverParameters => False }) gs
+        overParams = filter (\g => case g.scope of { OverInputRow => False; OverParameters => True }) gs in
+    andThen (gatherAll (\(i, g) => guardNeed cs sts input input (aliasAt (path ++ [70 + i])) g) (numberedFrom 0 overRow)) $ \rows =>
+    case (overParams, sts.params) of
+      ([], _) => Done rows
+      (_ :: _, NoParamsStage) => ice (Missed (LookupMember MParameter WholeInstallation))
+      (_ :: _, ParamsRow ps) =>
+        let s = aliasAt (path ++ [80])
+            xact = spell (Fixed XactColumn) in
+        mapOutcome (\below => rows ++ [StageNeed Holding ps s [eq (col s xact) (col a xact)] below])
+          (gatherAll (\(i, g) => guardNeed cs sts (ps.row s) input (aliasAt (path ++ [80, i])) g) (numberedFrom 0 overParams))
 
 -- A table need of relation `q` at an alias: its key columns at positions bound to `vals`, then `residual`.
 tableNeed : (cs : CheckedSchema) -> LawAsk -> QualName -> QualIdent -> SqlIdent -> NonEmpty Nat -> NonEmpty (SqlExpr 0 NotNull)
@@ -642,7 +752,9 @@ holdingNeed cs sts path k dx among ps vals src =
   let a = aliasAt path in
   andThen (sourceAt sts a src) $ \s => case s of
     TableAt q t keep _ plain => andThen (plain ps) (\pp => tableNeed cs k q t a pp vals keep)
-    StagedAt st keeps cols => mapOutcome (\yv => StageNeed k st a (keeps ++ eqAll yv vals ++ amongOf sts a dx among) []) (atEach WholeInstallation cols ps)
+    StagedAt st keeps cols y =>
+      andThen (guardNeeds cs sts path a y) $ \gs =>
+      mapOutcome (\yv => StageNeed k st a (keeps ++ eqAll yv vals ++ amongOf sts a dx among) gs) (atEach WholeInstallation cols ps)
   where
     eqAll : NonEmpty (SqlExpr 0 NotNull) -> NonEmpty (SqlExpr 0 NotNull) -> List (SqlExpr 0 NotNull)
     eqAll (MkNonEmpty a as) (MkNonEmpty b bs) = eq a b :: zipWith eq as bs
@@ -657,9 +769,10 @@ otherNeed cs sts path dx among key others ks qs src =
     TableAt q t keep cols plain =>
       andThen (plain key) $ \pk => andThen (atEach WholeInstallation cols others) $ \tq =>
       tableNeed cs Holding q t a pk ks (keep ++ [ne (rowOf tq) (rowOf qs)])
-    StagedAt st keeps cols =>
+    StagedAt st keeps cols y =>
+      andThen (guardNeeds cs sts path a y) $ \gs =>
       andThen (atEach WholeInstallation cols key) $ \yk => mapOutcome (\yq =>
-        StageNeed Holding st a (keeps ++ eqAll yk ks ++ [ne (rowOf yq) (rowOf qs)] ++ amongOf sts a dx among) [])
+        StageNeed Holding st a (keeps ++ eqAll yk ks ++ [ne (rowOf yq) (rowOf qs)] ++ amongOf sts a dx among) gs)
         (atEach WholeInstallation cols others)
   where
     eqAll : NonEmpty (SqlExpr 0 NotNull) -> NonEmpty (SqlExpr 0 NotNull) -> List (SqlExpr 0 NotNull)
@@ -675,8 +788,9 @@ differingNeed : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> List Nat
 differingNeed cs sts path dx qps ks qs among y =
   let a = aliasAt path in
   andThen (stagedRows sts a y) $ \sy =>
+  andThen (guardNeeds cs sts path a y) $ \gs =>
   andThen (rowAt sts sy.stage a y Stored (insKey y)) $ \yk =>
-  mapOutcome (\yq => StageNeed Holding sy.stage a (map holdsOf sy.keeps ++ eqs yk ks ++ [ne (rowOf yq) (rowOf qs)] ++ amongOf sts a dx among) [])
+  mapOutcome (\yq => StageNeed Holding sy.stage a (map holdsOf sy.keeps ++ eqs yk ks ++ [ne (rowOf yq) (rowOf qs)] ++ amongOf sts a dx among) gs)
     (rowAt sts sy.stage a y Stored qps)
   where
     holdsOf : Conjunct 0 -> SqlExpr 0 NotNull
@@ -696,8 +810,9 @@ heldNowhereBefore cs sts path q table keyPos writers doc pk settledOnly =
     held (i, z) =
       let a = aliasAt (path ++ [i]) in
       andThen (stagedRows sts a z) $ \sz =>
+      andThen (guardNeeds cs sts (path ++ [i]) a z) $ \gs =>
       mapOutcome (\zk => StageNeed Lacking sz.stage a (map holdsOf sz.keeps ++ eqs zk pk ++ [lt (col a sts.document) doc]
-                                                         ++ (if settledOnly then [col a sts.settled] else [])) [])
+                                                         ++ (if settledOnly then [col a sts.settled] else [])) gs)
         (rowAt sts sz.stage a z Stored (insKey z))
       where
         holdsOf : Conjunct 0 -> SqlExpr 0 NotNull
@@ -737,20 +852,20 @@ xOf sts w = mapOutcome (\x => (x.stage, map holdsOf x.keeps)) (stagedRows sts al
 ||| lower bound, its key and whether it is certain.
 lawCores : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> (law : Nat) -> (grp : Nat) -> Law (rosterOf (envOf cs)) -> Outcome (List (Core cs))
 lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
-  RowRule h w fails =>
+  RowRule h w fails => andThen (guardsOf (h ** w)) $ \gs => mapOutcome (map (withNeeds gs)) $
     andThen (xOf sts (h ** w)) $ \(st, keeps) =>
     andThen (rowAt sts st aliasX (h ** w) Given w.key) $ \ks =>
     mapOutcome (\f => [MkCore grp unranked law True (keyText w.key ks) st (keeps ++ [f]) []]) (exprSql (render sts st aliasX) fails)
   -- each arriving child row no parent row holds: certain where no table row and no staged row up to its document
   -- does; lower where none does in the table, a settled document up to its own or its own, but an unsettled earlier
   -- one may
-  Included _ children childKey _ parents pairs _ => mapOutcome concat (gatherAll child children)
+  Included _ children childKey _ parents pairs _ => mapOutcome concat (gatherAll (\c => andThen (child c) (guardedBy c)) children)
   -- each arriving row the constraint rejects: certain
-  Rejected dh arrivals key rejects => mapOutcome concat (gatherAll (rejected dh key rejects) arrivals)
+  Rejected dh arrivals key rejects => mapOutcome concat (gatherAll (\c => andThen (rejected dh key rejects c) (guardedBy c)) arrivals)
   -- each arriving row another row of the relation agrees with on the key and differs from elsewhere: certain against a
   -- table's row, a settled earlier document's or its own document's; lower against an unsettled earlier one's
-  KeyHeld _ rows key others => mapOutcome concat (gatherAll (keyHeld rows key others) (arrivalsOf rows))
-  KeyReplay ins replayed table kcols qcols writers =>
+  KeyHeld _ rows key others => mapOutcome concat (gatherAll (\c => andThen (keyHeld rows key others c) (guardedBy c)) (arrivalsOf rows))
+  KeyReplay ins replayed table kcols qcols writers => andThen (guardsOf ins) $ \gs => mapOutcome (map (withNeeds gs)) $
     andThen (xOf sts ins) $ \(st, keeps) =>
     andThen (rowAt sts st aliasX ins Stored (insKey ins)) $ \ks =>
     andThen (rowAt sts st aliasX ins Stored replayed) $ \qs =>
@@ -769,7 +884,7 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
   -- Certain: x certainly inserted, and the holder the table, a settled earlier document's inserted row, or its own
   -- document's row before it in key order, certainly inserted. Lower: x inserted as far as the settled documents say,
   -- and any such holder up to x. Its rank is x's ordinal, which the judge ranks in the insert's key order.
-  UniqueKey ins th keep cols table ucols kcols writers =>
+  UniqueKey ins th keep cols table ucols kcols writers => andThen (guardsOf ins) $ \gs => mapOutcome (map (withNeeds gs)) $
     andThen (xOf sts ins) $ \(st, keeps) =>
     andThen (rowAt sts st aliasX ins Stored (insKey ins)) $ \ks =>
     andThen (rowAt sts st aliasX ins Stored cols) $ \us =>
@@ -791,12 +906,20 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
           :: map (\n => MkCore grp rank law True noDetail st kept (xCertain ++ [n])) (settledBefore ++ ownBefore)
           ++ map (\n => MkCore grp rank law False noDetail st kept (xLower ++ [n])) upTo)
   where
+    -- the judged row x's guards (guardNeeds), needs of every statement judging it
+    guardsOf : Ins (rosterOf (envOf cs)) -> Outcome (List (Need cs))
+    guardsOf = guardNeeds cs sts [70] aliasX
+    withNeeds : List (Need cs) -> Core cs -> Core cs
+    withNeeds gs c = { needs $= (++ gs) } c
+    guardedBy : Source (rosterOf (envOf cs)) h -> List (Core cs) -> Outcome (List (Core cs))
+    guardedBy (FromWriter hw w _ _) cores = mapOutcome (\gs => map (withNeeds gs) cores) (guardsOf (hw ** w))
+    guardedBy (FromTable _ _ _ _ _) cores = Done cores
     child : Source (rosterOf (envOf cs)) ch -> Outcome (List (Core cs))
     child c = case shape of
       Included _ _ childKey _ parents pairs judged =>
         andThen (sourceAt sts aliasX c) $ \s => case s of
           TableAt _ _ _ _ _ => Done []
-          StagedAt st keeps cols =>
+          StagedAt st keeps cols _ =>
             andThen (atEach WholeInstallation cols childKey) $ \ks =>
             andThen (atEach WholeInstallation cols (neMap fst pairs)) $ \vals =>
             let dx = col aliasX sts.document
@@ -813,7 +936,7 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
     rejected : (dh : Heading (rosterOf (envOf cs))) -> NonEmpty Nat -> Expr {r = rosterOf (envOf cs)} [dh] TyBool -> Source (rosterOf (envOf cs)) dh -> Outcome (List (Core cs))
     rejected dh key rejects (FromWriter hw w keep cols) =
         andThen (sourceAt sts aliasX (FromWriter hw w keep cols)) $ \s => case s of
-          StagedAt st keeps cs' =>
+          StagedAt st keeps cs' _ =>
             andThen (atEach WholeInstallation cs' key) $ \ks =>
             mapOutcome (\f => [MkCore grp unranked law True (keyText key ks) st (keeps ++ [f]) []])
               (exprSql (render sts st aliasX) (substExpr (SubstRow cols (SubstThin (Drop ThinId))) rejects))
@@ -823,7 +946,7 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
     keyHeld rows key others c =
       andThen (sourceAt sts aliasX c) $ \s => case s of
         TableAt _ _ _ _ _ => Done []
-        StagedAt st keeps cols =>
+        StagedAt st keeps cols _ =>
           andThen (atEach WholeInstallation cols key) $ \ks =>
           andThen (atEach WholeInstallation cols others) $ \qs =>
           let dx = col aliasX sts.document in
@@ -852,7 +975,8 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
             Settled => [lt dy dx, col a sts.settled]
             Before => [eq dy dx, before]
             UpTo => [EBinOp OpOr (lt dy dx) (EBinOp OpAnd (eq dy dx) before)] in
-      mapOutcome (\inserted => StageNeed Holding sy.stage a (map holdsOf sy.keeps ++ yKept ++ eqs yu us ++ [ne (rowOf yk) (rowOf ks)] ++ place) inserted)
+      andThen (guardNeeds cs sts path a y) $ \gs =>
+      mapOutcome (\inserted => StageNeed Holding sy.stage a (map holdsOf sy.keeps ++ yKept ++ eqs yu us ++ [ne (rowOf yk) (rowOf ks)] ++ place) (inserted ++ gs))
         (heldNowhereBefore cs sts (path ++ [9]) q table (insKey y) writers dy yk (case at of { UpTo => True; _ => False }))
       where
         holdsOf : Conjunct 0 -> SqlExpr 0 NotNull
@@ -871,7 +995,7 @@ probeFetch = ReadsColumns (MkReadProbe 0 0 BoundAlone []) []
 export
 needDemands : DeclPath -> JsonPath -> List (Need cs) -> List (SeekDemand cs)
 needDemands _ _ [] = []
-needDemands o at (TableNeed _ rg _ _ bound _ :: ns) = MkSeekDemand rg (map fst bound) NoRange [] probeFetch o at :: needDemands o at ns
+needDemands o at (TableNeed _ rg _ _ bound _ :: ns) = MkSeekDemand rg (map fst bound) NoRange [] probeFetch o at [] :: needDemands o at ns
 needDemands o at (StageNeed _ _ _ _ below :: ns) = needDemands o at below ++ needDemands o at ns
 
 ||| Every table probe of a load's law statements, as the demands of the index plan they ask (its seeks, Seeks, come
@@ -882,19 +1006,22 @@ coresDemands _ _ [] = []
 coresDemands o at (c :: cs) = needDemands o at c.needs ++ coresDemands o at cs
 
 -- Each need with its seek: a table need the plan's seek of its demand (the index named by its place in the plan), a
--- stage's with its own probes'.
+-- stage's with its own probes'. A law probe is its statement's own seek, never a candidate: one the pruned plan lost
+-- (Analysis.Index.reseek) is the usage walk's miss, an internal error.
 bindNeeds : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> (cat : CatalogRender (rosterOf (envOf cs))) -> IndexNames ip.indexes -> (o : DeclPath) -> (at : JsonPath)
-         -> (ns : List (Need cs)) -> Seeks ip (needDemands o at ns) -> List (LawProbe ip)
-bindNeeds _ _ _ _ [] [] = []
+         -> (ns : List (Need cs)) -> Seeks ip (needDemands o at ns) -> Outcome (List (LawProbe ip))
+bindNeeds _ _ _ _ [] [] = Done []
 bindNeeds cat names o at (TableNeed k rg t a bound residual :: ns) (sk :: sks) =
-  TableProbe k t sk (nameAt names (seekIndex sk) (seekMember sk)) a (map (\(c, v) => eq (ECol a (cat.catAttribute (Authored (columnNameOf c)))) v) bound ++ residual)
-    :: bindNeeds cat names o at ns sks
+  mapOutcome (TableProbe k t sk (nameAt names (seekIndex sk) (seekMember sk)) a (map (\(c, v) => eq (ECol a (cat.catAttribute (Authored (columnNameOf c)))) v) bound ++ residual) ::)
+    (bindNeeds cat names o at ns sks)
   where
-    columnNameOf : Column cs rg -> UserName
+    columnNameOf : Column cs rg -> IdentName
     columnNameOf c = columnName cs c
+bindNeeds _ _ o _ (TableNeed _ _ _ _ _ _ :: _) (Lost _) = Internal (MkIce InLowerProgram (Disagreed SeekPruned (SubjectDecl o)))
 bindNeeds cat names o at (StageNeed k st a conj below :: ns) sks =
   let (b, rest) = splitSeeks {xs = needDemands o at below} sks in
-  StageProbe k st.table st.keyIndex a conj (bindNeeds cat names o at below b) :: bindNeeds cat names o at ns rest
+  andThen (bindNeeds cat names o at below b) $ \probes =>
+  mapOutcome (StageProbe k st.table st.keyIndex a conj probes ::) (bindNeeds cat names o at ns rest)
 ------------------------------------------------------------------------------------------------------------------------
 -- A pass
 
@@ -1178,11 +1305,12 @@ lawDemands lc = coresDemands lc.origin lc.at (coresOnly lc.cores)
 
 -- Each core with its probes' seeks, in order.
 bindCores : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> CatalogRender (rosterOf (envOf cs)) -> IndexNames ip.indexes -> (o : DeclPath) -> (at : JsonPath)
-         -> (cores : List (Bool, Core cs)) -> Seeks ip (coresDemands o at (coresOnly cores)) -> List (Bool, Core cs, List (LawProbe ip))
-bindCores _ _ _ _ [] _ = []
+         -> (cores : List (Bool, Core cs)) -> Seeks ip (coresDemands o at (coresOnly cores)) -> Outcome (List (Bool, Core cs, List (LawProbe ip)))
+bindCores _ _ _ _ [] _ = Done []
 bindCores cat names o at ((k, c) :: rest) sks =
   let (mine, others) = splitSeeks {xs = needDemands o at c.needs} sks in
-  (k, c, bindNeeds cat names o at c.needs mine) :: bindCores cat names o at rest others
+  andThen (bindNeeds cat names o at c.needs mine) $ \probes =>
+  mapOutcome ((k, c, probes) ::) (bindCores cat names o at rest others)
 
 -- A law statement printed with its plan's advice: its rows appended to the pass's six row arrays.
 printCore : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> Stages (rosterOf (envOf cs)) -> PassVars -> (Core cs, List (LawProbe ip)) -> PrintedSelect 0
@@ -1311,9 +1439,9 @@ loadPass sts doms vars names prog lc seeks =
       numbered = numberedLaws doms stages prog
       keyLaws = map fst (filter (\(_, _, l) => isKey l) numbered)
       silent = map fst (filter (\(_, _, l) => not l.detailed) numbered)
-      groups = numberedFrom 0 (rowGroups numbered)
-      bound = bindCores sts.catalogue names lc.origin lc.at lc.cores seeks
-      printed = map (\(k, c, ps) => (k, printCore sts vars (c, ps))) bound in
+      groups = numberedFrom 0 (rowGroups numbered) in
+  andThen (bindCores sts.catalogue names lc.origin lc.at lc.cores seeks) $ \bound =>
+  let printed = map (\(k, c, ps) => (k, printCore sts vars (c, ps))) bound in
   andThen (judgeOf sts vars silent keyLaws groups stages) $ \judge =>
   andThen (keyJudgeOf sts vars silent groups) $ \keyJudge =>
   Done (MkLoadPass (map (.witness) domainLaws ++ map (.witness) prog.laws) (prepassOf sts (numberedFrom 0 domainLaws))

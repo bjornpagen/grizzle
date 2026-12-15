@@ -1,0 +1,565 @@
+#!/bin/bash
+# Real QTI reads on PostgreSQL 19 (QtiLower's goldens, lane N-EMIT): for each case whose goldens exist, the generated
+# DDL installs whole on a fresh database, rows are loaded as the owner, and each read's statement, prepared exactly as
+# the generated module states it (golden/<case>/<m>.statements.sql), answers the expected rows in the canonical order
+# under a generic plan that reads its table by the planned index (no sequential scan). Usage (after grizzle-lower-qti
+# built and its goldens hold), with PGHOST/PGPORT naming a PostgreSQL 19 server: `pg19-qti.sh`.
+set -euo pipefail
+# Only the server PGHOST, PGPORT, PGUSER and PGDATABASE name is spoken to, as itself: no other libpq setting, startup
+# file or locale from the caller's environment reaches a connection or the output this script compares.
+unset PGHOSTADDR PGOPTIONS PGSERVICE PGSERVICEFILE PGSSLMODE PGTARGETSESSIONATTRS PGCLIENTENCODING PGDATESTYLE PGTZ PSQLRC CDPATH
+export LC_ALL=C.UTF-8
+here=$(cd "$(dirname "$0")" && pwd)
+hex() { printf '\\x'; printf "$1%.0s" $(seq 64); }
+
+# install <name> <ddl file>: a fresh database for one case holding its generated DDL, its name in $d. The DDL creates the
+# installation's roles, which are cluster-wide: each must not exist yet (another run holds it), and at exit every
+# database is dropped, then every role. Both lists are global here, never filled in a subshell.
+dbs=()
+roles=()
+cleanup() {
+	for d in "${dbs[@]}"; do psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $d"; done
+	for r in "${roles[@]}"; do psql -X -q -d postgres -c "DROP ROLE IF EXISTS \"$r\""; done
+}
+trap cleanup EXIT
+install() {
+	local r
+	d="grizzle_nemit_$1_$$"
+	for r in $(sed -n 's/^CREATE ROLE "\([^"]*\)".*/\1/p' "$2"); do
+		if [ -n "$(psql -X -q -A -t -d postgres -c "SELECT 1 FROM pg_roles WHERE rolname = '$r'")" ]; then
+			echo "pg19-qti: the role $r already exists on this cluster; another run holds it" >&2
+			exit 1
+		fi
+		roles+=("$r")
+	done
+	psql -X -q -d postgres -c "CREATE DATABASE $d"
+	dbs+=("$d")
+	run "$d" -f "$2" >/dev/null
+}
+run() { local d=$1; shift; psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "$@"; }
+# required <file>: a case's golden must exist; a missing one fails the run, never skips its case.
+required() { [ -f "$1" ] || { echo "pg19-qti: $1 is missing" >&2; exit 1; }; }
+
+# expect <case> <db> <statement line> <execute args> <expected rows> <index>: the rows, then the generic plan's scan.
+expect() {
+	local c=$1 d=$2 prepare=$3 args=$4 want=$5 index=$6 name got plan
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$prepare")
+	got=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXECUTE $name($args)")
+	if [ "$got" != "$want" ]; then
+		printf 'pg19-qti: %s answered:\n%s\nexpected:\n%s\n' "$c" "$got" "$want" >&2
+		exit 1
+	fi
+	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXPLAIN (COSTS OFF) EXECUTE $name($args)")
+	if grep -q "Seq Scan" <<<"$plan" || ! grep -q "Index.*Scan using \"\{0,1\}$index\"\{0,1\} " <<<"$plan"; then
+		printf 'pg19-qti: %s does not seek %s:\n%s\n' "$c" "$index" "$plan" >&2
+		exit 1
+	fi
+	echo "pg19-qti: $c answers its rows; its generic plan:"
+	echo "$plan"
+}
+
+# pantry's author_app_author_packageOf: a seek by the whole key, so at most one row and no ORDER BY.
+g="$here/golden/pantry-packageof"
+if required "$g/pantry.ddl.sql"; then
+	install pantry "$g/pantry.ddl.sql"
+	run "$d" -c "INSERT INTO \"Qti\".\"Package\" VALUES ('$(hex a)'::bytea, '$(hex 1)'::bytea), ('$(hex b)'::bytea, '$(hex 2)'::bytea)"
+	prepare=$(sed -n 1p "$g/pantry.statements.sql")
+	expect "author_app_author_packageOf" "$d" "$prepare" "'$(hex 2)'::bytea" "$(hex b)|$(hex 2)" "Package__pkey"
+	expect "author_app_author_packageOf (no such package)" "$d" "$prepare" "'$(hex 3)'::bytea" "" "Package__pkey"
+fi
+
+# timeback's modulePathsOf: a key set, unnested, each key sought in ModulePath's key; the rows by the whole heading.
+g="$here/golden/qti-modulepaths"
+if required "$g/timeback.ddl.sql"; then
+	install timeback "$g/timeback.ddl.sql"
+	run "$d" -c "INSERT INTO \"TimebackStored\".\"MediaFile\" VALUES ('json', '$(hex 1)'::bytea), ('json', '$(hex 2)'::bytea), ('json', '$(hex 3)'::bytea)" \
+		-c "INSERT INTO \"TimebackStored\".\"ModulePath\" VALUES ('$(hex 1)'::bytea, 'b', '/b'), ('$(hex 1)'::bytea, 'a', '/a'), ('$(hex 2)'::bytea, 'c', '/c'), ('$(hex 3)'::bytea, 'z', '/z')"
+	prepare=$(sed -n 1p "$g/timeback.statements.sql")
+	expect "timeback_reader_app_reader_modulePathsOf" "$d" "$prepare" "ARRAY['$(hex 2)'::bytea, '$(hex 1)'::bytea]" \
+		"$(printf '%s\n' "$(hex 1)|a|/a" "$(hex 1)|b|/b" "$(hex 2)|c|/c")" "ModulePath__pkey"
+	# MediaFile's extension is a text of a pattern some text fails: its CHECK (VALUE ~ its ARE) refuses one outside it.
+	bad=$(run "$d" -c "INSERT INTO \"TimebackStored\".\"MediaFile\" VALUES ('JSON!', '$(hex 4)'::bytea)" 2>&1 || true)
+	if ! grep -q 'extension__pattern__check' <<<"$bad"; then
+		printf 'pg19-qti: an extension outside its pattern was not refused by its CHECK:\n%s\n' "$bad" >&2
+		exit 1
+	fi
+	echo "pg19-qti: timeback's pattern CHECK refuses an extension outside it"
+fi
+
+# Shop v1 (the e2e consumer, test/e2e/consumer/v1): the generated DDL installs whole, roles and authority included; the
+# login, as its principal's read role, adds products through the generated write function and reads them back by the
+# generated read, in the canonical order; a duplicate sku is refused by Product__pkey inside the function; the read
+# role cannot insert directly.
+g="$here/golden/shop"
+if required "$g/shop.ddl.sql"; then
+	install shop "$g/shop.ddl.sql"
+	read=$(sed -n 1p "$g/shop.statements.sql")
+	call=$(sed -n 2p "$g/shop.statements.sql")
+	rname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$read")
+	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$call")
+	# As the runtime's prologue leaves a call: its role the principal's read role, its claims (none) in grizzle_r.claims.
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET plan_cache_mode = force_generic_plan"
+		-c "SET grizzle_r.claims = '{}'")
+	run "$d" "${as[@]}" -c "$call" -c "EXECUTE $cname('{\"Tea\",\"Cake\"}', '{\"s2\",\"s1\"}')" >/dev/null
+	got=$(run "$d" "${as[@]}" -c "$read" -c "EXECUTE $rname")
+	want=$(printf '%s\n' "Cake|s1" "Tea|s2")
+	if [ "$got" != "$want" ]; then
+		printf 'pg19-qti: shop added and read:\n%s\nexpected:\n%s\n' "$got" "$want" >&2
+		exit 1
+	fi
+	echo "pg19-qti: shop's addProducts and products answer, as the login's principal"
+	dup=$(run "$d" "${as[@]}" -c "$call" -c "EXECUTE $cname('{\"Tea again\"}', '{\"s2\"}')" 2>&1 || true)
+	if ! grep -q 'Product__pkey' <<<"$dup"; then
+		printf 'pg19-qti: a duplicate sku was not refused by Product__pkey:\n%s\n' "$dup" >&2
+		exit 1
+	fi
+	echo "pg19-qti: shop's duplicate sku is refused by Product__pkey"
+	direct=$(run "$d" "${as[@]}" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('x', 's9')" 2>&1 || true)
+	if ! grep -q 'permission denied' <<<"$direct"; then
+		printf 'pg19-qti: the read role inserted directly:\n%s\n' "$direct" >&2
+		exit 1
+	fi
+	echo "pg19-qti: shop's read role cannot insert directly"
+fi
+
+# Erasure (fixtures/erase.desc, N-KEYS): Learner and Note belong to the erasable group Learners, Course is kept. As the
+# login's principal, two learners and their notes and a course are added; eraseLearners(bob) leaves no row of bob in
+# any table and every row of alice and the course; a second erase of bob changes nothing and is no refusal; the read
+# role cannot delete directly.
+g="$here/golden/erase"
+if required "$g/learning.ddl.sql"; then
+	install learning "$g/learning.ddl.sql"
+	courses=$(sed -n 1p "$g/learning.statements.sql")
+	learners=$(sed -n 2p "$g/learning.statements.sql")
+	notes=$(sed -n 3p "$g/learning.statements.sql")
+	erase=$(sed -n 4p "$g/learning.statements.sql")
+	name() { sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1"; }
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Learning__till"' -c 'SET ROLE "r__Learning__clerk"' -c "SET plan_cache_mode = force_generic_plan"
+		-c "SET grizzle_r.claims = '{}'")
+	run "$d" "${as[@]}" -c "$courses" -c "EXECUTE $(name "$courses")('{\"algebra\"}')" \
+		-c "$learners" -c "EXECUTE $(name "$learners")('{\"alice\",\"bob\"}', '{\"Alice\",\"Bob\"}')" \
+		-c "$notes" -c "EXECUTE $(name "$notes")('{\"alice\",\"bob\",\"bob\"}', '{\"a1\",\"b1\",\"b2\"}')" >/dev/null
+	left() { run "$d" -c "SELECT (SELECT string_agg(learner::text, ',' ORDER BY learner) FROM \"Learning\".\"Learner\") || ' ' || (SELECT string_agg(learner::text || '/' || note, ',' ORDER BY learner, note) FROM \"Learning\".\"Note\") || ' ' || (SELECT string_agg(course, ',') FROM \"Learning\".\"Course\")"; }
+	before=$(left)
+	if [ "$before" != "alice,bob alice/a1,bob/b1,bob/b2 algebra" ]; then
+		printf 'pg19-qti: erase seeded:\n%s\n' "$before" >&2
+		exit 1
+	fi
+	run "$d" "${as[@]}" -c "$erase" -c "EXECUTE $(name "$erase")('bob')" >/dev/null
+	after=$(left)
+	if [ "$after" != "alice alice/a1 algebra" ]; then
+		printf 'pg19-qti: eraseLearners(bob) left:\n%s\nexpected:\nalice alice/a1 algebra\n' "$after" >&2
+		exit 1
+	fi
+	run "$d" "${as[@]}" -c "$erase" -c "EXECUTE $(name "$erase")('bob')" >/dev/null
+	if [ "$(left)" != "alice alice/a1 algebra" ]; then
+		echo "pg19-qti: a second eraseLearners(bob) changed rows" >&2
+		exit 1
+	fi
+	echo "pg19-qti: eraseLearners(bob) leaves no row of bob in any table, alice's and the course's whole, and erases again as nothing"
+	direct=$(run "$d" "${as[@]}" -c "DELETE FROM \"Learning\".\"Note\"" 2>&1 || true)
+	if ! grep -q 'permission denied' <<<"$direct"; then
+		printf 'pg19-qti: the read role deleted directly:\n%s\n' "$direct" >&2
+		exit 1
+	fi
+	echo "pg19-qti: learning's read role cannot delete directly"
+fi
+
+# Two same-shape writes of one principal on one lock group (fixtures/lock-pair.desc, a fixture of this directory): each
+# is its own program's write function (two functions, never one name installed twice), each locking as the robust plan
+# orders for its own program, and each, called as the login's principal, writes its own rows.
+g="$here/golden/lock-pair"
+if required "$g/shelves.ddl.sql"; then
+	install shelves "$g/shelves.ddl.sql"
+	fns=$(run "$d" -c "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__Shelves' AND p.proname LIKE 'w\_\_%'")
+	if [ "$fns" != 2 ]; then
+		printf 'pg19-qti: the two writes installed %s write functions, not 2\n' "$fns" >&2
+		exit 1
+	fi
+	a=$(sed -n 1p "$g/shelves.statements.sql"); b=$(sed -n 2p "$g/shelves.statements.sql")
+	an=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$a"); bn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$b")
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Shelves__till"' -c 'SET ROLE "r__Shelves__clerk"' -c "SET grizzle_r.claims = '{}'")
+	run "$d" "${as[@]}" -c "$a" -c "EXECUTE $an('{\"top\"}', '{\"s1\"}')" >/dev/null
+	run "$d" "${as[@]}" -c "$b" -c "EXECUTE $bn('{\"low\"}', '{\"s2\"}')" >/dev/null
+	got=$(run "$d" -c "SELECT shelf || '|' || sku FROM \"Shelves\".\"Stock\" ORDER BY 1")
+	if [ "$got" != "$(printf '%s\n' "low|s2" "top|s1")" ]; then
+		printf 'pg19-qti: the two writes wrote:\n%s\n' "$got" >&2
+		exit 1
+	fi
+	echo "pg19-qti: two same-shape writes are two functions, each writing its own rows; their lock statements:"
+	run "$d" -c "SELECT p.proname || ': ' || (regexp_match(pg_get_functiondef(p.oid), 'FOR __lock IN [^;]*'))[1] FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__Shelves' AND p.proname LIKE 'w\_\_%' ORDER BY 1"
+fi
+
+# QTI's mediaVerdictsWrite (N-PLANAUTH's two-table slice: MediaFile, then ModulePath under its native foreign key onto
+# MediaFile) and modulePathsOf, all from the generated DDL and statements, each called as its login's principal:
+# a write is accepted; its identical replay with a fresh sibling is accepted and adds only the sibling; a different
+# path under a stored (configDigest, module) is refused whole (23505 ModulePath__pkey, its key in DETAIL, the call's
+# fresh MediaFile absent); a ModulePath with no MediaFile is refused whole (23503 under the inclusion's own constraint,
+# exactly the orphan's whole child key in DETAIL, nothing written); the reader answers exactly the requested configuration's paths.
+g="$here/golden/qti-media"
+if required "$g/timeback.ddl.sql"; then
+	# The modulePaths case holds the same installation's roles (cluster-wide): it is retired first.
+	cleanup; dbs=(); roles=()
+	install media "$g/timeback.ddl.sql"
+	w=$(sed -n 3p "$g/timeback.statements.sql"); wn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$w")
+	r=$(sed -n 1p "$g/timeback.statements.sql"); rn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$r")
+	loader=(-v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__TimebackLists__timeback_loader_app"'
+		-c 'SET ROLE "r__TimebackLists__timeback_loader_app_loader"' -c "SET grizzle_r.claims = '{}'" -c "$w")
+	reader=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__TimebackLists__timeback_reader_app"'
+		-c 'SET ROLE "r__TimebackLists__timeback_reader_app_reader"' -c "SET grizzle_r.claims = '{}'" -c "$r")
+	b() { printf "'\\\\x%s'" "$(printf "$1%.0s" $(seq 64))"; }
+	call() { psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "${loader[@]}" -c "EXECUTE $wn($1)" 2>&1; }
+	rows() { run "$d" -c "SELECT encode(\"mediaDigest\", 'hex') || '|' || extension FROM \"TimebackLists\".\"MediaFile\" ORDER BY 1" -c "SELECT encode(\"configDigest\", 'hex') || '|' || module || '|' || path FROM \"TimebackLists\".\"ModulePath\" ORDER BY 1"; }
+	refused() { # refused <what> <out> <sqlstate> <constraint> <detail>
+		if ! grep -q "ERROR:  $3:" <<<"$2" || ! grep -q "CONSTRAINT NAME:  $4\$" <<<"$2" || ! grep -qF "DETAIL:  $5" <<<"$2"; then
+			printf 'pg19-qti: %s was not refused %s %s with DETAIL %s:\n%s\n' "$1" "$3" "$4" "$5" "$2" >&2
+			exit 1
+		fi
+	}
+	a=$(b a); c=$(b c); f=$(b f); z=$(b 9)
+	call "ARRAY['json','json'], ARRAY[$a::bytea, $c::bytea], ARRAY[$a::bytea, $a::bytea], ARRAY['graph','equation'], ARRAY['modules/graph','modules/equation']" >/dev/null
+	before=$(rows)
+	out=$(call "ARRAY['json','json'], ARRAY[$a::bytea, $f::bytea], ARRAY[$a::bytea], ARRAY['graph'], ARRAY['modules/graph']")
+	after=$(rows)
+	if [ "$after" != "$(printf '%s\n' "$before" | sed '2a '"$(printf 'f%.0s' $(seq 64))"'|json')" ]; then
+		printf 'pg19-qti: the identical replay with a fresh sibling did not add exactly the sibling:\n%s\nafter:\n%s\n%s\n' "$before" "$after" "$out" >&2
+		exit 1
+	fi
+	echo "pg19-qti: mediaVerdictsWrite is accepted, and its identical replay adds only its fresh sibling"
+	before=$(rows)
+	out=$(call "ARRAY['json'], ARRAY[$(b d)::bytea], ARRAY[$a::bytea], ARRAY['graph'], ARRAY['unexpected']" || true)
+	refused "a different path under a stored key" "$out" 23505 ModulePath__pkey '{"(\"\\\\x'"$(printf 'a%.0s' $(seq 64))"'\",graph)"}'
+	[ "$(rows)" = "$before" ] || { echo "pg19-qti: the refused conflict left rows behind" >&2; exit 1; }
+	echo "pg19-qti: a different path under a stored key is refused whole by ModulePath__pkey, its key in DETAIL"
+	out=$(call "ARRAY['json'], ARRAY[$(b e)::bytea], ARRAY[$a::bytea, $z::bytea], ARRAY['table', 'bad'], ARRAY['modules/table', 'modules/bad']" || true)
+	refused "an orphan ModulePath" "$out" 23503 TimebackStored_in_ModulePath_112 '{"(\"\\\\x'"$(printf '9%.0s' $(seq 64))"'\",bad)"}'
+	[ "$(rows)" = "$before" ] || { echo "pg19-qti: the refused orphan left rows behind" >&2; exit 1; }
+	echo "pg19-qti: an orphan ModulePath is refused whole under TimebackStored_in_ModulePath_112, exactly its key in DETAIL"
+	got=$(run "$d" "${reader[@]}" -c "EXECUTE $rn(ARRAY[$a::bytea, $c::bytea, $z::bytea])" | sort)
+	want=$(printf '%s\n' "\\x$(printf 'a%.0s' $(seq 64))|equation|modules/equation" "\\x$(printf 'a%.0s' $(seq 64))|graph|modules/graph")
+	if [ "$got" != "$want" ]; then
+		printf 'pg19-qti: modulePathsOf answered:\n%s\nexpected:\n%s\n' "$got" "$want" >&2
+		exit 1
+	fi
+	echo "pg19-qti: modulePathsOf answers exactly the requested configuration's paths, as its reader"
+fi
+
+# The document write's budget (lane N-ONETRIP, the PlanetScale triage of 14 Dec: v1's document write ran about 76 law
+# and upkeep statements for 22 ms against a bound near 2 ms). QTI's whole media write (qti-media-whole: six relations,
+# six laws) is called once as its login's principal with k = 4 file addresses and k absent ones, each address's url,
+# absence, content name, file and module path, every key fresh, on a stored address, in one transaction that then
+# reads its own counters. Bound: each submitted row is one seek of its relation's key to write it (the insert's arbiter)
+# and one to accept its identical replay (ReplayIdentical's probe), and each law one seek of its parent per child row
+# (MediaAbsent and MediaUrl into MediaAddress, MediaAddress's two verdicts into MediaAbsent and MediaUrl, the native
+# keys of MediaContentName into MediaAddress and of ModulePath into MediaFile): MediaAddress__pkey 7k (2k + 2k + k + k
+# + k), MediaAbsent__pkey, MediaUrl__pkey and MediaFile__pkey 3k, MediaContentName__pkey and ModulePath__pkey 2k, and
+# no sequential scan. The function runs at most 34 statements whatever k is: 14 parameter guards, the claims, the lock
+# set and its 2 locks, 6 inserts, 10 probes (auto_explain's nested statements). Each budget is a bound that only goes
+# down: a fused probe set lowers it, and any extra seek or statement fails here.
+g="$here/golden/qti-media-whole"
+if required "$g/timeback.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install whole "$g/timeback.ddl.sql"
+	w=$(sed -n 3p "$g/timeback.statements.sql"); wn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$w")
+	k=4
+	# EXECUTE takes no subquery: each argument is an array literal the server prints first, of its parameter's type.
+	url() { printf "ARRAY(SELECT convert_to('https://%s/' || i, 'UTF8') FROM generate_series(1, $k) AS i)" "$1"; }
+	digest() { printf "ARRAY(SELECT sha256(convert_to('https://%s/' || i, 'UTF8')) FROM generate_series(1, $k) AS i)" "$1"; }
+	media="ARRAY(SELECT sha256(convert_to('m/' || i, 'UTF8')) FROM generate_series(1, $k) AS i)"
+	names="ARRAY(SELECT 'example.invalid/' || repeat('a', 39) || i || '.png' FROM generate_series(1, $k) AS i)"
+	texts() { printf "array_fill('%s'::text, ARRAY[$k])" "$1"; }
+	lit() { printf "quote_literal((%s)::text) || '::%s'" "$1" "$2"; }
+	args=$(run "$d" -c "SELECT concat_ws(', ', $(lit "array_fill(2::smallint, ARRAY[$k])" '"TimebackStored"."MediaAbsentStatus"[]'), $(lit "$(digest a)" 'bytea[]'), $(lit "$(url f) || $(url a)" 'bytea[]'), $(lit "array_fill(1::smallint, ARRAY[$k]) || array_fill(0::smallint, ARRAY[$k])" '"TimebackStored"."MediaVerdict"[]'), $(lit "$names" 'text[]'), $(lit "$(digest f)" 'bytea[]'), $(lit "$(texts json)" 'text[]'), $(lit "$media" 'bytea[]'), $(lit "$(texts json)" 'text[]'), $(lit "$media" 'bytea[]'), $(lit "$(digest f)" 'bytea[]'), $(lit "$media" 'bytea[]'), $(lit "$(texts mod)" 'text[]'), $(lit "$(texts /p)" 'text[]'))")
+	run "$d" -c "INSERT INTO \"TimebackStored\".\"MediaAddress\" (url, verdict) VALUES (convert_to('https://stored/0', 'UTF8'), 0)" \
+		-c "INSERT INTO \"TimebackStored\".\"MediaAbsent\" VALUES (2, sha256(convert_to('https://stored/0', 'UTF8')))"
+	out=$(psql -X -q -A -t -F ' ' -d "$d" -v ON_ERROR_STOP=1 -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+		-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+		-c 'SET ROLE "l__TimebackLists__timeback_loader_app"' -c 'SET ROLE "r__TimebackLists__timeback_loader_app_loader"' \
+		-c "SET grizzle_r.claims = '{}'" -c "$w" -c BEGIN -c "EXECUTE $wn($args)" -c "SET client_min_messages = warning" \
+		-c "SELECT 'seeks', c.relname, pg_stat_get_xact_numscans(c.oid) FROM pg_index AS i JOIN pg_class AS c ON c.oid = i.indexrelid JOIN pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = 'TimebackStored' ORDER BY 2" \
+		-c "SELECT 'scans', coalesce(sum(seq_scan), 0) FROM pg_stat_xact_user_tables WHERE schemaname = 'TimebackStored'" -c COMMIT 2>&1 || true)
+	if grep -q "ERROR" <<<"$out"; then
+		printf 'pg19-qti: the whole media write was refused:\n%s\n' "$out" >&2
+		exit 1
+	fi
+	statements=$(grep -c 'LOG:  duration:' <<<"$out")
+	# auto_explain logs each nested statement and the EXECUTE itself (the call's own statement)
+	if [ $((statements - 1)) -gt 34 ]; then
+		printf 'pg19-qti: the whole media write ran %d statements, over its budget of 34:\n%s\n' $((statements - 1)) "$out" >&2
+		exit 1
+	fi
+	for budget in MediaAddress__pkey:7 MediaAbsent__pkey:3 MediaUrl__pkey:3 MediaFile__pkey:3 MediaContentName__pkey:2 ModulePath__pkey:2; do
+		ix=${budget%%:*}; most=$((${budget##*:} * k))
+		got=$(sed -n "s/^seeks $ix \([0-9]*\)\$/\1/p" <<<"$out")
+		if [ -z "$got" ] || [ "$got" -gt "$most" ]; then
+			printf 'pg19-qti: the whole media write sought %s %s times, over its budget of %d:\n%s\n' "$ix" "${got:-no}" "$most" "$out" >&2
+			exit 1
+		fi
+	done
+	grep -q '^scans 0$' <<<"$out" || { printf 'pg19-qti: the whole media write scanned a table:\n%s\n' "$out" >&2; exit 1; }
+	echo "pg19-qti: the whole media write ran $((statements - 1)) statements and $(awk '$1 == "seeks" { s += $3 } END { print s }' <<<"$out") seeks for 7k rows (k = $k), within its budgets, scanning no table"
+fi
+
+# An installed helper (Scalar.Helpers, minted by Lower.Program's helperObjects): MediaAddress's urlDigest is computed
+# from a text url, sha256 over the helper utf8_bytes, which PostgreSQL runs as the role writing the row and checks
+# EXECUTE on. The loader's writer role writes a row and its digest is SHA-256 of the url's UTF-8 bytes; the same write
+# with the writer's EXECUTE revoked is refused 42501, so the grant the lowering minted is the one the write needs.
+g="$here/golden/helper"
+if [ -f "$g/timeback.ddl.sql" ]; then
+	# The media cases hold the same installation's roles (cluster-wide): they are retired first.
+	cleanup; dbs=(); roles=()
+	install helper "$g/timeback.ddl.sql"
+	writer='SET ROLE "w__TimebackLists__timeback_loader_app_loader"'
+	add() { psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c "$writer" -c "INSERT INTO \"TimebackStored\".\"MediaAddress\" (url, verdict) VALUES ('$1', 0)" 2>&1; }
+	add 'https://example.test/é' >/dev/null
+	got=$(run "$d" -c "SELECT (\"urlDigest\" = sha256(convert_to(url, 'UTF8')))::text FROM \"TimebackStored\".\"MediaAddress\"")
+	if [ "$got" != "true" ]; then
+		printf 'pg19-qti: the writer wrote no row whose digest is its url'"'"'s SHA-256: %s\n' "$got" >&2
+		exit 1
+	fi
+	run "$d" -c 'REVOKE EXECUTE ON FUNCTION "__grizzle__TimebackLists".utf8_bytes(text) FROM "w__TimebackLists__timeback_loader_app_loader"'
+	out=$(add 'https://example.test/b' || true)
+	if ! grep -q "permission denied for function utf8_bytes" <<<"$out"; then
+		printf 'pg19-qti: a writer without EXECUTE on the helper was not refused:\n%s\n' "$out" >&2
+		exit 1
+	fi
+	echo "pg19-qti: the loader's writer computes a text url's digest through the installed helper, and needs its EXECUTE"
+fi
+
+# A refusal's DETAIL round trip: the keys a write function gathers (Sql.Print's keysInto, its composite texts sorted,
+# raised as `__keys::text`), one row and six rows holding bytea, commas, quotes, a newline, a backslash, parentheses and
+# braces, read by packages/run's kit.detailKeys exactly as PostgreSQL reads that array back (unnest).
+db=grizzle_nemit_detail_$$
+psql -X -q -d postgres -c "CREATE DATABASE $db"
+dbs+=("$db")
+for rowsql in "VALUES ('only', '\\x00'::bytea)" \
+	"VALUES ('a,b', '\\x00ff'::bytea), ('q\"uote', '\\x01'::bytea), (E'new\\nline', '\\x02'::bytea), (E'back\\\\slash', '\\x03'::bytea), ('(paren)', '\\x04'::bytea), ('{brace}', '\\x05'::bytea)"; do
+	keys="SELECT coalesce(array_agg(ROW(v.k, v.b)::text ORDER BY ROW(v.k, v.b)::text), '{}') AS k FROM ($rowsql) AS v(k, b)"
+	detail=$(run "$db" -c "SELECT ($keys)::text")
+	want=$(run "$db" -c "SELECT json_agg(e ORDER BY o) FROM ($keys) AS s, unnest(s.k) WITH ORDINALITY AS u(e, o)")
+	got=$(cd "$here/../../../packages/run" && node "$here/detail-keys.ts" "$detail")
+	if [ "$(jq -c . <<<"$got")" != "$(jq -c . <<<"$want")" ]; then
+		printf 'pg19-qti: kit.detailKeys read DETAIL %s as %s, PostgreSQL as %s\n' "$detail" "$got" "$want" >&2
+		exit 1
+	fi
+done
+echo "pg19-qti: a refusal's DETAIL keys read back exactly as PostgreSQL reads them (one row; six rows of bytea, commas, quotes, a newline)"
+
+# Set-wise checks over derived relations (lane N-SETDERIVED; fixtures parent-derived.desc and child-derived.desc), each
+# write called as the login's principal: a derived relation has no table, so each commit-time probe reads it through
+# its definition. Reviewer is derived from Review (its author and sku). Mention[sku, author] ⊆ Reviewer[sku, author]
+# probes Review by its key; Fan[author] ⊆ Reviewer[author] by the index on Review's author the probe's demand planned;
+# Reviewer[sku] ⊆ Product[sku] (a derived child) probes Product by its key for each Review row the write adds. A
+# violating write is refused whole, 23514 under the inclusion's own name, exactly its counterexamples' keys in DETAIL; a
+# valid one is accepted; and each probe, run by the write function, seeks its relation by the index (auto_explain of
+# the function's nested statements), never scanning it.
+# write_of <golden dir> <relation>: the PREPARE line of the write inserting into <relation>.
+write_of() {
+	local fn
+	fn=$(grep "^CREATE FUNCTION \"__grizzle__Shop\".w__.*INSERT INTO \"Shop\".\"$2\"" "$1/shop.ddl.sql" | sed -n 's/^CREATE FUNCTION "__grizzle__Shop".\(w__[a-z0-9]*\)(.*/\1/p')
+	grep "$fn(" "$1/shop.statements.sql"
+}
+derived_call() { # derived_call <write PREPARE line> <args>
+	local name
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+	# auto_explain, loaded and set by the superuser before the role changes, logs each nested statement's plan to the client
+	psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+		-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+		-c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET grizzle_r.claims = '{}'" -c "$1" -c "EXECUTE $name($2)" 2>&1
+}
+derived_refused() { # derived_refused <what> <out> <constraint> <detail>
+	if ! grep -q "ERROR:  23514:" <<<"$2" || ! grep -q "CONSTRAINT NAME:  $3\$" <<<"$2" || ! grep -qF "DETAIL:  $4" <<<"$2"; then
+		printf 'pg19-qti: %s was not refused 23514 %s with DETAIL %s:\n%s\n' "$1" "$3" "$4" "$2" >&2
+		exit 1
+	fi
+}
+derived_seeks() { # derived_seeks <what> <out> <relation> <index>: the probe's nested plan seeks <relation> by <index>
+	if grep -q "Seq Scan on \"\{0,1\}$3\"\{0,1\} " <<<"$2" || ! grep -q "Index.*Scan using \"\{0,1\}$4\"\{0,1\} on \"\{0,1\}$3\"\{0,1\} " <<<"$2"; then
+		printf 'pg19-qti: %s does not seek %s by %s:\n%s\n' "$1" "$3" "$4" "$2" >&2
+		exit 1
+	fi
+}
+g="$here/golden/parent-derived"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install derived_parent "$g/shop.ddl.sql"
+	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Tea', 's1')" \
+		-c "INSERT INTO \"Shop\".\"Review\" VALUES (now(), 'ann', 'good', 'Tea', 's1')"
+	mention=$(write_of "$g" Mention); fan=$(write_of "$g" Fan)
+	out=$(derived_call "$mention" "'{\"ann\"}', '{\"s1\"}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a reviewer'"'"'s mention was refused:\n%s\n' "$out" >&2; exit 1; }
+	derived_seeks "Mention's probe of Reviewer" "$out" Review Review__pkey
+	out=$(derived_call "$mention" "'{\"bob\",\"cat\"}', '{\"s1\",\"s1\"}'" || true)
+	derived_refused "a mention of no reviewer" "$out" mentionReviewed '{"(bob,s1)","(cat,s1)"}'
+	[ "$(run "$d" -c "SELECT author || '|' || sku FROM \"Shop\".\"Mention\" ORDER BY 1")" = "ann|s1" ] \
+		|| { echo "pg19-qti: the refused mention left rows behind" >&2; exit 1; }
+	out=$(derived_call "$fan" "'{\"ann\"}', '{\"tea\"}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a reviewer fan was refused:\n%s\n' "$out" >&2; exit 1; }
+	derived_seeks "Fan's probe of Reviewer" "$out" Review Review__author__idx
+	out=$(derived_call "$fan" "'{\"dan\"}', '{\"tea\"}'" || true)
+	derived_refused "a fan of no review" "$out" fanReviews '{"(dan,tea)"}'
+	echo "pg19-qti: set-wise checks into a derived parent admit valid writes and refuse violating ones, each probe seeking Review by its index"
+fi
+g="$here/golden/child-derived"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install derived_child "$g/shop.ddl.sql"
+	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Tea', 's1')"
+	review=$(write_of "$g" Review)
+	out=$(derived_call "$review" "'{\"ann\"}', '{\"good\"}', '{\"Tea\"}', '{\"s1\"}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a review of a product was refused:\n%s\n' "$out" >&2; exit 1; }
+	derived_seeks "Reviewer's probe of Product" "$out" Product Product__pkey
+	out=$(derived_call "$review" "'{\"bob\",\"cat\"}', '{\"x\",\"y\"}', '{\"Tea\",\"Cake\"}', '{\"s1\",\"s9\"}'" || true)
+	derived_refused "a review of no product" "$out" reviewerProduct '{"(cat,s9)"}'
+	[ "$(run "$d" -c "SELECT author FROM \"Shop\".\"Review\" ORDER BY 1")" = "ann" ] \
+		|| { echo "pg19-qti: the refused review left rows behind" >&2; exit 1; }
+	echo "pg19-qti: a set-wise check out of a derived child refuses a write whose added reviewer has no product, seeking Product by its key"
+fi
+# An inclusion into a constant parent (fixture constant-parent.desc: Tag[kind, colour] ⊆ KindColour[kind, colour],
+# KindColour a VALUES list) is Tag's own CHECK, its members known at compile time: no probe. The write refuses a pair
+# no row of the list holds, 23514 under the inclusion's name with the row's key in DETAIL, before inserting it; the
+# table's CHECK refuses the same pair from any other writer.
+g="$here/golden/constant-parent"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install constant_parent "$g/shop.ddl.sql"
+	tag=$(write_of "$g" Tag)
+	out=$(derived_call "$tag" "'{\"red\",\"blue\"}', '{\"fruit\",\"berry\"}', '{\"s1\",\"s2\"}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: tags the list holds were refused:\n%s\n' "$out" >&2; exit 1; }
+	grep -q "NOT EXISTS" <<<"$out" && { printf 'pg19-qti: the constant parent was probed:\n%s\n' "$out" >&2; exit 1; }
+	out=$(derived_call "$tag" "'{\"red\"}', '{\"berry\"}', '{\"s3\"}'" || true)
+	derived_refused "a tag the list does not hold" "$out" tagColour '{"(berry,s3)"}'
+	[ "$(run "$d" -c "SELECT sku FROM \"Shop\".\"Tag\" ORDER BY 1")" = "$(printf '%s\n' s1 s2)" ] \
+		|| { echo "pg19-qti: the refused tag left rows behind" >&2; exit 1; }
+	direct=$(run "$d" -c "INSERT INTO \"Shop\".\"Tag\" VALUES ('red', 'berry', 's4')" 2>&1 || true)
+	grep -q 'tagColour' <<<"$direct" || { printf 'pg19-qti: the CHECK did not refuse a direct write:\n%s\n' "$direct" >&2; exit 1; }
+	echo "pg19-qti: an inclusion into a VALUES list is the child's CHECK: valid tags accepted, others refused, no probe"
+fi
+
+# Sums (fixtures/sums.desc, N-SUMS): Person holds an ExtendedTime (fixedMinutes {minutes: Minutes}, none, multiplier
+# {factor}, unlimited) and a Validity (invalid {change, note}, valid), each one typed cell (Logical.SumCell). As the
+# login's principal, addPeople writes every arm of both sums from its relation parameter; people reads each cell back,
+# longExtra selects by arm (fixedMinutes = 30, multiplier >= 2, unlimited) and invalidPeople by tag. The sum's domain
+# refuses (23514) every cell that is not exactly one arm: another arm's field present, two arms, a tag disagreeing
+# with its present arm, a missing field, two elements, a NULL field, a field breaking its own type's check, a text
+# past its bound or not NFC, an unknown tag.
+g="$here/golden/sums"
+if required "$g/sums.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install sums "$g/sums.ddl.sql"
+	stmt() { # stmt <program>: its PREPARE line, by the statement name the generated module gives it
+		local s
+		s=$(grep -o "name: \"$1\", roles: \[[^]]*\], [a-z]*: { [a-z]*: { statement: { name: \"s__[a-z0-9]*\"\|name: \"$1\", roles: \[[^]]*\], prepared: { statement: { name: \"s__[a-z0-9]*\"" "$g/sums.schema.g.ts" | sed -n 's/.*name: "\(s__[a-z0-9]*\)"$/\1/p' | head -1)
+		grep "PREPARE $s" "$g/sums.statements.sql"
+	}
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Sums__till"' -c 'SET ROLE "r__Sums__clerk"' -c "SET grizzle_r.claims = '{}'")
+	add=$(stmt addPeople); an=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$add")
+	q() { local p n; p=$(stmt "$1"); n=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$p"); run "$d" "${as[@]}" -c "$p" -c "EXECUTE $n"; }
+	et='{"(fixedMinutes,\"{\"\"(30)\"\"}\",{})","(none,{},{})","(multiplier,{},\"{\"\"(2)\"\"}\")","(unlimited,{},{})","(fixedMinutes,\"{\"\"(10)\"\"}\",{})"}'
+	va='{"(valid,{})","(invalid,\"{\"\"(3,late)\"\"}\")","(valid,{})","(invalid,\"{\"\"(0,x)\"\"}\")","(valid,{})"}'
+	run "$d" "${as[@]}" -c "$add" -c "EXECUTE $an('$et', '{ada,bo,cy,di,ed}', '$va')" >/dev/null
+	got=$(q people)
+	want=$(printf '%s\n' '(fixedMinutes,"{(10)}",{})|ed|(valid,{})' '(fixedMinutes,"{(30)}",{})|ada|(valid,{})' \
+		'(multiplier,{},"{(2)}")|cy|(valid,{})' '(none,{},{})|bo|(invalid,"{""(3,late)""}")' '(unlimited,{},{})|di|(invalid,"{""(0,x)""}")')
+	[ "$got" = "$want" ] || { printf 'pg19-qti: people answered:\n%s\nexpected:\n%s\n' "$got" "$want" >&2; exit 1; }
+	[ "$(q longExtra | tr '\n' ' ')" = "ada cy di " ] || { echo "pg19-qti: longExtra did not select ada, cy, di by arm: $(q longExtra)" >&2; exit 1; }
+	[ "$(q invalidPeople | tr '\n' ' ')" = "bo di " ] || { echo "pg19-qti: invalidPeople did not select bo, di by tag: $(q invalidPeople)" >&2; exit 1; }
+	echo "pg19-qti: sums' addPeople writes every arm, people reads each cell back, longExtra and invalidPeople select by arm and tag"
+	refused() { # refused <what> <ExtendedTime cell> <Validity cell>
+		local out
+		out=$(run "$d" "${as[@]}" -c "$add" -c "EXECUTE $an('{\"$(sed 's/"/\\"/g' <<<"$2")\"}', '{zz}', '{\"$(sed 's/"/\\"/g' <<<"$3")\"}')" 2>&1 || true)
+		grep -q 'violates check constraint "arms__check"' <<<"$out" || { printf 'pg19-qti: %s was not refused by its domain:\n%s\n' "$1" "$out" >&2; exit 1; }
+	}
+	refused "a none cell holding fixedMinutes' field" '(none,"{""(5)""}",{})' '(valid,{})'
+	refused "a cell holding two arms" '(fixedMinutes,"{""(5)""}","{""(2)""}")' '(valid,{})'
+	refused "a tag disagreeing with its present arm" '(multiplier,"{""(5)""}",{})' '(valid,{})'
+	refused "an arm missing its field" '(fixedMinutes,{},{})' '(valid,{})'
+	refused "an arm of two elements" '(fixedMinutes,"{""(5)"",""(6)""}",{})' '(valid,{})'
+	refused "a NULL field" '(fixedMinutes,"{""()""}",{})' '(valid,{})'
+	refused "a field breaking its refinement" '(fixedMinutes,"{""(-1)""}",{})' '(valid,{})'
+	refused "an unknown tag" '(bogus,{},{})' '(valid,{})'
+	refused "a valid Validity holding invalid's fields" '(none,{},{})' '(valid,"{""(1,x)""}")'
+	refused "a note past 40 bytes" '(none,{},{})' "(invalid,\"{\"\"(1,$(printf 'x%.0s' $(seq 41)))\"\"}\")"
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Sums\".\"Person\"")" = "5" ] || { echo "pg19-qti: a refused cell left a row behind" >&2; exit 1; }
+	echo "pg19-qti: every cell that is not exactly one arm is refused by its sum's domain"
+fi
+
+# A write-once lock group (fixtures/founded.desc: lock-pair's Shelf, writeOnce, Stock insert-only under it), each call
+# as the login's principal: the transaction that founds a shelf may write there as often as it likes; a later
+# transaction writing there is refused whole, 23503 under the founding table's key, the shelf in DETAIL; a writer racing
+# a founder in flight waits for it, and is refused when it commits, or founds the shelf itself when it rolls back.
+g="$here/golden/founded"
+if required "$g/shelves.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install founded "$g/shelves.ddl.sql"
+	a=$(sed -n 1p "$g/shelves.statements.sql"); an=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$a")
+	# founded_call <sql after the PREPARE>: one session as the login's principal, its errors verbose.
+	founded_call() {
+		psql -X -q -A -t -d "$d" -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Shelves__till"' \
+			-c 'SET ROLE "r__Shelves__clerk"' -c "SET grizzle_r.claims = '{}'" -c "$a" -c "$1" 2>&1 || true
+	}
+	put() { echo "EXECUTE $an('{\"$1\"}', '{\"$2\"}');"; }
+	skus() { run "$d" -c "SELECT coalesce(string_agg(sku, ',' ORDER BY sku), '') FROM \"Shelves\".\"Stock\" WHERE shelf = '$1'"; }
+	founded_refused() {
+		if ! grep -q "ERROR:  23503: fd__Shelves__Shelf__pkey" <<<"$2" || ! grep -q "DETAIL:  {($3)}" <<<"$2"; then
+			printf 'pg19-qti: %s is not refused at %s:\n%s\n' "$1" "$3" "$2" >&2
+			exit 1
+		fi
+	}
+	founded_accepted() {
+		if grep -q "ERROR" <<<"$2"; then printf 'pg19-qti: %s was refused:\n%s\n' "$1" "$2" >&2; exit 1; fi
+	}
+	founded_accepted "the founding transaction" "$(founded_call "BEGIN; $(put s1 a) $(put s1 b) COMMIT;")"
+	founded_refused "a later transaction" "$(founded_call "$(put s1 c)")" s1
+	[ "$(skus s1)" = "a,b" ] || { printf 'pg19-qti: the founded shelf holds %s\n' "$(skus s1)" >&2; exit 1; }
+	founded_accepted "a new shelf" "$(founded_call "$(put s2 a)")"
+	founded_call "BEGIN; $(put s3 a) SELECT pg_sleep(2); COMMIT;" >/dev/null &
+	first=$!; sleep 0.5
+	out=$(founded_call "$(put s3 b)"); wait $first
+	founded_refused "a writer racing a founder that commits" "$out" s3
+	[ "$(skus s3)" = "a" ] || { printf 'pg19-qti: the race left %s\n' "$(skus s3)" >&2; exit 1; }
+	founded_call "BEGIN; $(put s4 a) SELECT pg_sleep(2); ROLLBACK;" >/dev/null &
+	first=$!; sleep 0.5
+	out=$(founded_call "$(put s4 b)"); wait $first
+	founded_accepted "a writer after a founder that rolled back" "$out"
+	[ "$(skus s4)" = "b" ] || { printf 'pg19-qti: the rolled-back race left %s\n' "$(skus s4)" >&2; exit 1; }
+	echo "pg19-qti: a founded shelf holds its founding transaction's rows alone; a racing writer waits, then is refused or founds"
+fi
+# Keyed restriction (metis's PlanetScale triage, 14 Dec: the cutover loader read 581 million rows to answer a few
+# hundred keys). The bound: a read restricted by its keys is O(keys * log n + rows returned), one btree descent per key;
+# a declared scan reads all n. golden/scan: reviewsOfSkus, the loader's shape, reads Review for a set of skus; with
+# 200,000 reviews stored and 300 skus asked, its generic plan seeks Review by its key once per sku (the index scan's
+# loops are exactly the keys) and no node reads a table sequentially; products, its program's declared scan of
+# Product, reads Product's rows once.
+g="$here/golden/scan"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install scan "$g/shop.ddl.sql"
+	seq 1 40000 | awk '{ print "p" $1 "\ts" $1 }' | run "$d" -c "COPY \"Shop\".\"Product\" FROM STDIN"
+	seq 1 40000 | awk '{ for (j = 1; j <= 5; j++) print "a" j "\tb\tp" $1 "\ts" $1 }' \
+		| run "$d" -c "COPY \"Shop\".\"Review\" FROM STDIN"
+	run "$d" -c "ANALYZE"
+	keyed=$(grep "PREPARE [^(]*(\"Shop\".\"Sku\"\[\])" "$g/shop.statements.sql" | grep -v "SELECT \"__grizzle__" | head -1)
+	whole=$(sed -n 1p "$g/shop.statements.sql")
+	kname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$keyed")
+	wname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$whole")
+	skus="'{$(seq -s, -f '"s%g"' 1 133 40000 | cut -d, -f1-300)}'"
+	asked=$(tr -cd , <<<"$skus" | wc -c); asked=$((asked + 1))
+	as=(-c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan")
+	plan=$(run "$d" "${as[@]}" -c "$keyed" -c "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) EXECUTE $kname($skus)")
+	rows=$(run "$d" "${as[@]}" -c "$keyed" -c "EXECUTE $kname($skus)" | wc -l)
+	if grep -q "Seq Scan" <<<"$plan" || ! grep -q "Index.*Scan using \"\{0,1\}Review__pkey\"\{0,1\} .*loops=$asked)" <<<"$plan" \
+		|| [ "$rows" != $((asked * 5)) ]; then
+		printf 'pg19-qti: reviewsOfSkus over %s skus is not one seek of Review__pkey per sku (%s rows):\n%s\n' "$asked" "$rows" "$plan" >&2
+		exit 1
+	fi
+	echo "pg19-qti: reviewsOfSkus seeks Review__pkey once per key ($asked keys, $rows rows), no sequential scan"
+	plan=$(run "$d" "${as[@]}" -c "$whole" -c "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) EXECUTE $wname")
+	# Its cost is the one it states: Product's 40,000 rows read once. (The plan's advised walk of Product__pkey is no
+	# path PostgreSQL builds for an order the index does not serve, so it runs as a sequential scan; R4 has it.)
+	if ! grep -q "Scan.* on \"Product\" .*(actual rows=40000.00 loops=1)" <<<"$plan"; then
+		printf 'pg19-qti: products'"'"' declared scan does not read Product once, whole:\n%s\n' "$plan" >&2
+		exit 1
+	fi
+	echo "pg19-qti: products' declared scan reads Product's 40000 rows once"
+fi

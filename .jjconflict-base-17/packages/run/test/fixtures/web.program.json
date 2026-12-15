@@ -1,0 +1,243 @@
+{
+	"login": {
+		"bindingFormatVersion": 1,
+		"cacheProbe": {
+			"bump": {
+				"advice": "",
+				"columns": [{ "name": "cache_probe_bump", "type": "int8" }],
+				"name": "s_7cynf2tvitydkirnqjop4g6eeb4d7fbj3agsis6ljqfazvmlki6q",
+				"params": [],
+				"text": "SELECT \"__grizzle_qti\".cache_probe_bump()"
+			},
+			"read": {
+				"advice": "",
+				"columns": [{ "name": "n", "type": "int8" }],
+				"name": "s_47zexgmyrgmdx7yg5onhau5rfy2ru3rh4wgoy76hga6sjmjjemta",
+				"params": [],
+				"text": "SELECT g_0.n FROM \"__grizzle_qti\".cache_probe AS g_0"
+			}
+		},
+		"callGate": { "utility": "LOCK TABLE \"__grizzle_qti\".call_gate IN ACCESS SHARE MODE" },
+		"connections": 2,
+		"contractId": "ae0441790229890a6f78821490becdd1792035b06232752c2c0b7b55035bb2e7",
+		"domains": [
+			{ "constraint": "ItemId_check", "domain": "ItemId" },
+			{ "constraint": "StandardId_check", "domain": "StandardId" }
+		],
+		"fence": {
+			"constraint": "grizzle__fence",
+			"diagnose": {
+				"advice": "",
+				"columns": [{ "name": "diagnose", "type": "text" }],
+				"name": "s_n5d447kugnbokm32ypngbfxuf7ymkmd3uvsaly7uqwdz4q57yoaa",
+				"params": ["bytea"],
+				"text": "SELECT \"__grizzle_qti\".diagnose($1)"
+			},
+			"sqlstate": "GZ001"
+		},
+		"fingerprint": "f_1",
+		"handshake": {
+			"advice": "",
+			"columns": [
+				{ "name": "mode", "type": "text" },
+				{ "name": "recorded", "type": "text" },
+				{ "name": "server_version_num", "type": "int4" },
+				{ "name": "plan_cache_mode", "type": "text" },
+				{ "name": "jit", "type": "bool" },
+				{ "name": "geqo", "type": "bool" },
+				{ "name": "geqo_threshold", "type": "int4" },
+				{ "name": "join_collapse_limit", "type": "int4" },
+				{ "name": "from_collapse_limit", "type": "int4" },
+				{ "name": "stash", "type": "text" },
+				{ "name": "max_locks_per_transaction", "type": "int4" }
+			],
+			"name": "s_dcrn7o6hamnxyvbgmzchhxvtqeoqzzexjolwmzr3c4oqvbhdegkq",
+			"params": [],
+			"text": "SELECT * FROM \"__grizzle_qti\".handshake() AS g_0"
+		},
+		"lease": {
+			"advice": "",
+			"columns": [{ "name": "lease_binding", "type": "bool" }],
+			"name": "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq",
+			"params": ["text", "bytea"],
+			"text": "SELECT \"__grizzle_qti\".lease_binding($1, $2)"
+		},
+		"loadConnections": 1,
+		"name": "l_qti_web",
+		"prologue": {
+			"advice": "",
+			"columns": [
+				{ "name": "set_config", "type": "text" },
+				{ "name": "set_config", "type": "text" },
+				{ "name": "set_config", "type": "text" },
+				{ "name": "set_config", "type": "text" },
+				{ "name": "set_config", "type": "text" },
+				{ "name": "fence", "type": "bool" }
+			],
+			"name": "s_tekc4xop4xeii7rqko46y4xupropgqidltdjuuh25rg2d5ku7ebq",
+			"params": ["text", "text", "text", "text", "bytea"],
+			"text": "SELECT set_config(E'role', $1, true), set_config(E'statement_timeout', $2, true), set_config(E'lock_timeout', $2, true), set_config(E'grizzle_r.claims', $3, true), set_config(E'pg_plan_advice.advice', $4, true), \"__grizzle_qti\".fence($5)"
+		},
+		"roles": { "author": { "dbRole": "r_qti_author", "name": "author" } },
+		"slaMillis": 2000,
+		"verifier": {
+			"cases": [
+				{
+					"explain": {
+						"Off": "EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')",
+						"On": "EXPLAIN (COSTS OFF, FORMAT JSON, PLAN_ADVICE) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')"
+					},
+					"prepare": "PREPARE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(\"qti\".\"StandardId\") AS SELECT g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 WHERE g_0.\"standard\" = $1::\"qti\".\"StandardId\" ORDER BY g_0.\"id\"",
+					"statement": "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa"
+				}
+			],
+			"lockKey": "7368",
+			"record": {
+				"advice": "",
+				"columns": [{ "name": "record_plan_verdict", "type": "bool" }],
+				"name": "s_puq5m4xhhdl6awacgy7v7b7kvlb37lfpah2t5pbvss5ausxyximq",
+				"params": ["text", "text", "text", "text[]"],
+				"text": "SELECT \"__grizzle_qti\".record_plan_verdict($1, $2, $3, $4::text[])"
+			}
+		}
+	},
+	"programs": [
+		{
+			"cardinality": "Many",
+			"name": "titles",
+			"prepared": {
+				"statement": {
+					"advice": "NO_GATHER(g_0)",
+					"columns": [{ "name": "title", "type": "text" }],
+					"name": "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa",
+					"params": ["\"qti\".\"StandardId\""],
+					"text": "SELECT g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 WHERE g_0.\"standard\" = $1::\"qti\".\"StandardId\" ORDER BY g_0.\"id\""
+				}
+			},
+			"roles": ["author"],
+			"tag": "Read"
+		},
+		{
+			"calls": {
+				"author": {
+					"statement": {
+						"advice": "",
+						"columns": [
+							{ "name": "item", "type": "\"qti\".\"ItemId\"" },
+							{ "name": "standard", "type": "\"qti\".\"StandardId\"" }
+						],
+						"name": "s_p5v266tbli2xtnh6iy67nwvgfwpzo45qbo2wgturf25dx5jqqera",
+						"params": [
+							"\"__grizzle_qti\".\"t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa\"[]"
+						],
+						"text": "SELECT * FROM \"__grizzle_qti\".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq($1::\"__grizzle_qti\".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]) AS g_0"
+					}
+				}
+			},
+			"name": "align",
+			"refusals": [
+				{
+					"constraint": "Alignment_pkey",
+					"id": "Alignment.key",
+					"sqlstate": "23505",
+					"violating": { "tag": "Detail" }
+				},
+				{
+					"constraint": "Alignment_item_fkey",
+					"id": "Alignment.item",
+					"sqlstate": "23503",
+					"violating": {
+						"prepared": {
+							"statement": {
+								"advice": "",
+								"columns": [{ "name": "item", "type": "\"qti\".\"ItemId\"" }],
+								"name": "s_y2cagt53476cbmiho37uoqfwb6t4rhrg55jzfugog4dvrg52qwlq",
+								"params": ["\"qti\".\"ItemId\""],
+								"text": "SELECT g_0.\"item\" FROM \"qti\".\"Alignment\" AS g_0 WHERE g_0.\"item\" = $1::\"qti\".\"ItemId\""
+							}
+						},
+						"tag": "Read"
+					}
+				}
+			],
+			"roles": ["author"],
+			"tag": "Write"
+		},
+		{
+			"children": [],
+			"form": {
+				"after": {
+					"statement": {
+						"advice": "NO_GATHER(g_0)",
+						"columns": [
+							{ "name": "id", "type": "\"qti\".\"ItemId\"" },
+							{ "name": "title", "type": "text" }
+						],
+						"name": "s_augbaizixptdimgzacluabrd6pzmkk6kcbe2olqpolvt3qkbqpiq",
+						"params": ["\"qti\".\"ItemId\"", "int8"],
+						"text": "SELECT g_0.\"id\", g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 WHERE g_0.\"id\" > $1::\"qti\".\"ItemId\" ORDER BY g_0.\"id\" LIMIT $2::int8"
+					}
+				},
+				"first": {
+					"statement": {
+						"advice": "NO_GATHER(g_0)",
+						"columns": [
+							{ "name": "id", "type": "\"qti\".\"ItemId\"" },
+							{ "name": "title", "type": "text" }
+						],
+						"name": "s_yc2o25bi6jo3eaztpwiymh7w3qowe5qio3o2w72gws4a2umrgq3q",
+						"params": ["int8"],
+						"text": "SELECT g_0.\"id\", g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 ORDER BY g_0.\"id\" LIMIT $1::int8"
+					}
+				},
+				"tag": "Keyset"
+			},
+			"name": "itemsPage",
+			"roles": ["author"],
+			"tag": "Page"
+		},
+		{
+			"calls": {
+				"author": {
+					"statement": {
+						"advice": "",
+						"columns": [
+							{ "name": "l_document", "type": "int4" },
+							{ "name": "l_pass", "type": "int4" },
+							{ "name": "l_sqlstate", "type": "text" },
+							{ "name": "l_constraint", "type": "text" },
+							{ "name": "l_detail", "type": "text" }
+						],
+						"name": "s_d6hj7xycisyqkizbplstbhrzl7b4gsez5peaupusmjusho53yoma",
+						"params": [],
+						"text": "SELECT * FROM \"__grizzle_qti\".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()"
+					}
+				}
+			},
+			"name": "loadItems",
+			"refusals": [
+				{
+					"constraint": "Item_pkey",
+					"id": "Item.key",
+					"sqlstate": "23505",
+					"violating": { "tag": "Detail" }
+				}
+			],
+			"roles": ["author"],
+			"stagingTables": [
+				{
+					"columns": [
+						{ "name": "__o", "type": "int8" },
+						{ "name": "__document", "type": "int4" },
+						{ "name": "__settled", "type": "bool" },
+						{ "name": "id", "type": "text" },
+						{ "name": "title", "type": "text" },
+						{ "name": "standard", "type": "text" }
+					],
+					"copy": "COPY \"__grizzle_qti\".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (\"__o\", \"__document\", \"__settled\", \"id\", \"title\", \"standard\") FROM STDIN (FORMAT binary)"
+				}
+			],
+			"tag": "Load"
+		}
+	]
+}

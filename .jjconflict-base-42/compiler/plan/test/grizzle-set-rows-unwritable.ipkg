@@ -1,0 +1,8 @@
+package grizzle-set-rows-unwritable
+
+-- A statement whose rows drop DISTINCT (SetRows) with no proof a key fixes its head written out, asserted not to
+-- type-check (a `failing` block) beside its control: building the package is the check (tests.list `proved`).
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan
+opts = "--total"
+sourcedir = "src"
+modules = SetRowsUnwritable

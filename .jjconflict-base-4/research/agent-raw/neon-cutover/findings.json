@@ -1,0 +1,1182 @@
+[
+	{
+		"slice": "mig-diff-2",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "A stored generated field made caller-written is dropped and re-added at the reviewer's placeholder instead of keeping its values",
+		"files": ["packages/engine/src/deploy/diff/diff.ts", "packages/engine/src/sql/ast.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "mig-declared",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "data",
+		"title": "A stored relation moved to another level of its schema is dropped with its rows and created empty, with no declared drop",
+		"files": [
+			"packages/engine/src/deploy/diff/declared.ts",
+			"packages/engine/src/deploy/diff/diff.ts",
+			"packages/engine/src/deploy/diff/aside.ts",
+			"packages/engine/src/deploy/snapshot/build.ts"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "mig-ledger",
+		"id": "ref-mig-apply-own-1",
+		"verdict": "PROVED",
+		"severity": "data",
+		"title": "Within-file resume reruns committed person-written statements (filed under mig-apply#own-1)",
+		"files": ["packages/engine/src/deploy/ledger/decide.ts"],
+		"disposition": "Land"
+	},
+	{
+		"slice": "mig-apply",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "data",
+		"title": "A rerun after a stop within a no-transaction file reruns its person-written statements that committed",
+		"files": [
+			"packages/engine/src/deploy/ledger/decide.ts",
+			"packages/grizzle/src/adapter/migrate/errors.ts"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "mig-apply",
+		"id": "neon-Q1a",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "Head marked complete (Dbs admitted) before applySignIns and grantReplicationRight",
+		"files": [
+			"packages/grizzle/src/adapter/migrate/apply.ts",
+			"packages/engine/src/deploy/ledger/ledger.ts"
+		],
+		"disposition": "Record"
+	},
+	{
+		"slice": "mig-apply",
+		"id": "neon-Q1b",
+		"verdict": "PROVED",
+		"severity": "data",
+		"title": "runApart partial commit reruns from statement 0",
+		"files": ["packages/engine/src/deploy/ledger/decide.ts"],
+		"disposition": "Land"
+	},
+	{
+		"slice": "mig-apply",
+		"id": "neon-Q2",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "Apply lock lost so two runners apply concurrently",
+		"files": [],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "mig-apply",
+		"id": "neon-Q3",
+		"verdict": "OPEN",
+		"severity": "refusal",
+		"title": "No lock_timeout: fence LOCK waits unbounded while served Dbs are refused",
+		"files": [
+			"packages/grizzle/src/adapter/migrate/apply.ts",
+			"packages/engine/src/physical/ddl/ledger.ts"
+		],
+		"disposition": "Owner decision"
+	},
+	{
+		"slice": "mig-apply",
+		"id": "neon-Q4",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "Failure reported when everything committed; unlock failure ignored",
+		"files": [],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "mig-apply",
+		"id": "neon-Q5",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "Runner role/settings not verified; drift without survey; reviewer SET persists",
+		"files": [],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "mig-apply",
+		"id": "neon-A1",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "databaseEnsured never preloads pg_plan_advice on a database that stands",
+		"files": ["packages/grizzle/src/adapter/migrate/database.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "mig-apply",
+		"id": "neon-A2",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "Every COMMIT refusal worded as deferred laws; recordAlone skips refusalOf",
+		"files": ["packages/grizzle/src/adapter/migrate/apply.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "mig-apply",
+		"id": "neon-A3",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "Multi-schema try-locks in target order",
+		"files": [],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "mig-input-errors",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "Uninstall drops any publication listing an installation table, a foreign one included",
+		"files": ["packages/grizzle/src/adapter/migrate/uninstall.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "mig-drift",
+		"id": "own-1",
+		"verdict": "OPEN",
+		"severity": "data",
+		"title": "A constant's SQL body is never compared: a hand-replaced constant passes drift",
+		"files": [
+			"packages/grizzle/src/adapter/admission/drift.ts",
+			"packages/engine/src/deploy/snapshot/recorded.ts"
+		],
+		"disposition": "Owner decision"
+	},
+	{
+		"slice": "mig-drift",
+		"id": "own-2",
+		"verdict": "OPEN",
+		"severity": "security",
+		"title": "Grant on an installation object to a role outside the snapshot is not drift",
+		"files": [
+			"packages/grizzle/src/adapter/admission/drift.ts",
+			"packages/grizzle/src/adapter/admission/roles.ts"
+		],
+		"disposition": "Owner decision"
+	},
+	{
+		"slice": "mig-admission-roles",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "Admission tolerates any extra membership WITH INHERIT TRUE, SET FALSE: a login or theory role inheriting a predefined role whose power is not an object privilege on the judged schemas (pg_execute_server_program, pg_read_server_files, pg_write_server_files, pg_signal_backend) or a role holding privileges outside the installation is admitted",
+		"files": [
+			"packages/grizzle/src/adapter/admission/roles.ts",
+			"packages/engine/src/deploy/admission/roles.ts"
+		],
+		"disposition": "Record"
+	},
+	{
+		"slice": "mig-roles-ddl",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "security",
+		"title": "A filtered deleter of a place's relation holds table-wide SELECT and DELETE on the place's head table (no row security): it reads every group's head and deletes any, so another group's next lawful insert is answered `unchanged` (lost) or refused",
+		"files": [
+			"packages/engine/src/physical/ddl/roles.ts",
+			"packages/engine/src/physical/ddl/stamps.ts",
+			"packages/engine/src/write/insert/stamp.ts"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "mig-roles-ddl",
+		"id": "own-2",
+		"verdict": "PROVED",
+		"severity": "data",
+		"title": "A role holding INSERT on a place's (or clock's) relation through a filtered entry may call the head's SECURITY DEFINER stamp function at any key: it advances a group outside its filter and the next lawful insert stores a place past a gap (places are gapless by construction, no law checks it)",
+		"files": [
+			"packages/engine/src/physical/ddl/roles.ts",
+			"packages/engine/src/physical/ddl/stamps.ts",
+			"packages/engine/src/write/insert/stamp.ts"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "mig-roles-ddl",
+		"id": "own-3",
+		"verdict": "PROVED",
+		"severity": "refusal",
+		"title": "A role whose owner update rewrites a member's copies holds column UPDATE/SELECT on the member (copyGrants) but no row policy on it: where another role's filtered entry puts the member under row security, the copy UPDATE matches no row and the lawful update is refused at COMMIT",
+		"files": [
+			"packages/engine/src/physical/ddl/roles.ts",
+			"packages/engine/src/program/isolation/member-facts.ts"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "w-frontend-1",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "An insert appending to two families with immutable owners is checked against the first family only",
+		"files": ["packages/engine/src/write/frontend/compile.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "w-frontend-rest",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "refusal",
+		"title": "An insert that stamps a clock is refused (stampedApart statements) for any role whose claims bind the relation's unit",
+		"files": [
+			"packages/engine/src/write/frontend/instants.ts",
+			"packages/engine/src/write/schedule/plan.ts"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "w-schedule",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "refusal",
+		"title": "A later part's bound rows that read what an earlier single stratum writes crash compile when that stratum's share is keyed at them",
+		"files": [
+			"packages/engine/src/write/schedule/plan.ts",
+			"packages/engine/src/lower/shapes/share/keys.ts"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "w-borrow",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "refusal",
+		"title": "A call drawn in shares takes its unit locks share by share, in the caller's fact order, so two concurrent calls deadlock (40P01) and a lock taken shared in one share is upgraded to exclusive in a later one",
+		"files": [
+			"packages/grizzle/src/adapter/apply/run.ts",
+			"packages/grizzle/src/adapter/apply/shares.ts",
+			"packages/engine/src/write/borrow/statement.ts",
+			"packages/engine/src/write/borrow/plan.ts",
+			"packages/engine/src/runtime/write/steps.ts",
+			"docs/errors-and-concurrency.md"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "w-insert",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "Relation input with an unheld stamped pk field elides the same-key check",
+		"files": [
+			"packages/engine/src/write/insert/protocol.ts",
+			"packages/engine/src/write/insert/input.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-insert",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "Rows of one write stamped with different instants",
+		"files": ["packages/engine/src/write/insert/stamp.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-put-delete",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "Re-placement of an owner (buildReplace) could remove its members by an ON DELETE action or trip the owner axis",
+		"files": ["packages/engine/src/write/put/statement.ts", "packages/engine/src/sql/print.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-put-delete",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "Re-placement's INSERT could run before its DELETE completes and meet the old row at a unique object (23505 on a lawful swap)",
+		"files": ["packages/engine/src/write/put/statement.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-put-delete",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "UPDATE ... FROM's same-key check refuses a described member repeating one fact",
+		"files": [
+			"packages/engine/src/write/put/statement.ts",
+			"packages/engine/src/write/insert/input.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-put-delete",
+		"id": "own-4",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "An upsert's DO UPDATE overwrites a stamp, drawn count or accumulated end with EXCLUDED's default",
+		"files": [
+			"packages/engine/src/write/put/statement.ts",
+			"packages/engine/src/write/frontend/targets.ts",
+			"packages/engine/src/write/put/choose.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-put-delete",
+		"id": "own-5",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "UPDATE ... FROM silently drops a put row whose key is not stored (lost insertion)",
+		"files": ["packages/engine/src/write/put/choose.ts", "packages/engine/src/write/put/proof.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-put-delete",
+		"id": "own-6",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "Unit delete by ctid deletes a different row version or skips one, leaving members",
+		"files": ["packages/engine/src/write/delete/unit.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-family-additions",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "A kept family's copy of an owner column another family's append recounts in the same statement reads the stored, pre-recount value",
+		"files": [
+			"packages/engine/src/write/family/additions.ts",
+			"packages/engine/src/analysis/theory/fill.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-family-additions",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "(hint from w-family-rest) a seam update and another update of the same member row in one statement lose one write",
+		"files": [
+			"packages/engine/src/write/family/written.ts",
+			"packages/engine/src/sql/regions.ts",
+			"packages/engine/src/write/family/removals.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-family-additions",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "Two folded puts of one owner collide in the merged puts map (new Map(folded by relation name)), dropping one payload",
+		"files": [
+			"packages/engine/src/write/family/additions.ts",
+			"packages/engine/src/write/frontend/compile.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-family-additions",
+		"id": "own-4",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "A put that moves a stored member into a fresh owner's group is dropped by candidatesOf's inner join with a scan that skips fresh groups",
+		"files": [
+			"packages/engine/src/write/family/additions.ts",
+			"packages/engine/src/runtime/write/bind.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-family-additions",
+		"id": "own-5",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "One key from two sources (a slot and nested rows) is inserted twice",
+		"files": [
+			"packages/engine/src/write/family/additions.ts",
+			"packages/engine/src/write/family/statements.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-family-additions",
+		"id": "own-6",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "A multi-family recount keys its sides by owner.primary positionally from each family's group, misaligned where a group's order differs",
+		"files": ["packages/engine/src/write/family/additions.ts", "packages/engine/src/ir/family.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-family-removals",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "data",
+		"title": "A family member's delete removes the stored row at its key even where the stored row is a different fact",
+		"files": [
+			"packages/engine/src/write/family/removals.ts",
+			"packages/engine/src/write/delete/exact.ts"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "w-family-removals",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "Put and delete of one member key in one stratum loses the put (UPDATE of a row the statement deletes)",
+		"files": [],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-family-removals",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "A put moving a member's counted group re-appends it at the end of its unchanged ordered group",
+		"files": [],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-family-removals",
+		"id": "own-4",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "A merged write's source holds two rows for one stored row (UPDATE ... FROM applies an arbitrary one)",
+		"files": [],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-family-rest",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "Scan drops a group whose seed probe finds no stored member",
+		"files": [
+			"packages/engine/src/write/family/scan.ts",
+			"packages/engine/src/write/family/written.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-family-rest",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "nestingOf layouts keyed by relation name collapse two positions",
+		"files": ["packages/engine/src/write/family/nesting.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-family-rest",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "keyedOf merges two rows of one call under one place child",
+		"files": ["packages/engine/src/write/family/nesting.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-bind",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "Batched executions misalign member slots across cuts",
+		"files": [
+			"packages/engine/src/runtime/write/bind.ts",
+			"packages/engine/src/runtime/write/normalize.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-bind",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "Declared parameter re-read between admission and each statement's encode",
+		"files": [
+			"packages/engine/src/runtime/write/bind.ts",
+			"packages/grizzle/src/adapter/apply/run.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-bind",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "Fresh-fill write-back overwrites an entry head field named like an owner count",
+		"files": ["packages/engine/src/write/frontend/compile.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-bind",
+		"id": "own-4",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "refilledSlot keeps stale bytea[] arrays",
+		"files": ["packages/engine/src/runtime/write/normalize.ts", "packages/engine/src/ir/monoid.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-bind",
+		"id": "own-5",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "keepMembers pairs a family's members with another family's group",
+		"files": [
+			"packages/engine/src/runtime/write/fill.ts",
+			"packages/engine/src/runtime/write/bind.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-fill",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "refusal",
+		"title": "An insert computing a field a key generation reads compiles and is refused at every call (factShape)",
+		"files": [
+			"packages/engine/src/write/frontend/compile.ts",
+			"packages/engine/src/runtime/write/normalize.ts",
+			"packages/engine/src/write/normalize/normalize.ts"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "w-runtime-fill",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "A host-generated value differs from PostgreSQL's and is stored",
+		"files": ["packages/engine/src/runtime/write/fill.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-fill",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "A host-drawn index or count collides with a stored member",
+		"files": [
+			"packages/engine/src/runtime/write/bind.ts",
+			"packages/engine/src/write/family/additions.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-fill",
+		"id": "own-4",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "collect() merges facts whose distinct bytes share a digest",
+		"files": ["packages/engine/src/scalar/values/bytes.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-fill",
+		"id": "own-5",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "sameKey's unsorted fast path misses a non-adjacent same-key pair",
+		"files": ["packages/engine/src/runtime/write/normalize.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-outcome",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "A unique object's refusal through a query entry names the target relation and its fields, not the entry",
+		"files": ["packages/engine/src/runtime/write/witness.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "w-runtime-outcome",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "Refused write reported committed when the guard's outer scan is empty",
+		"files": ["packages/engine/src/write/refusal.ts", "packages/grizzle/src/adapter/wire/batch.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-outcome",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "A DETAIL key text with quotes, backslashes, controls or non-ASCII misreads",
+		"files": [
+			"packages/engine/src/core/json-strings.ts",
+			"packages/engine/src/runtime/write/refusal.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-flight",
+		"id": "neon-A1",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "countOf breaks added - deleted = |R'| - |R|",
+		"files": ["packages/engine/src/runtime/write/net.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-flight",
+		"id": "neon-A2",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "relationChange returns shared module-level noChange",
+		"files": ["packages/engine/src/runtime/write/net.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-runtime-flight",
+		"id": "neon-A3",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "splitAddition maps the caller's member array outside hostRead; a sparse array crashes levelOrder",
+		"files": ["packages/engine/src/runtime/write/addition.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "w-runtime-flight",
+		"id": "neon-A4",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "hostNodes copies decode's un-remapped family ids",
+		"files": [
+			"packages/engine/src/runtime/write/nesting.ts",
+			"packages/engine/src/runtime/write/fill.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-adapter-apply",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "data",
+		"title": "A call drawn in shares returns a read-back over only its last share's carried delta",
+		"files": [
+			"packages/engine/src/write/program/decide.ts",
+			"packages/engine/src/write/schedule/plan.ts",
+			"packages/grizzle/src/adapter/apply/run.ts"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "w-adapter-apply",
+		"id": "own-2",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "A defect while binding a later share or reading a share's rows leaves the transaction open on a session the pool reuses",
+		"files": [
+			"packages/grizzle/src/adapter/wire/session.ts",
+			"packages/grizzle/src/adapter/wire/pool.ts",
+			"packages/grizzle/src/adapter/wire/batch.ts"
+		],
+		"disposition": "Record"
+	},
+	{
+		"slice": "w-rules-ddl-1",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "Docs describe a removed judge mechanism: per-session temporary tables and a stand-up function (55Z03), which the code no longer has",
+		"files": ["docs/schema.md", "docs/access.md", "packages/engine/src/sql/build.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "w-rules-ddl-1",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "A probe or guard compiled `none` silently drops a law's block",
+		"files": ["packages/engine/src/physical/ddl/rules.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-rules-ddl-1",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "security",
+		"title": "The judge's SECURITY DEFINER functions resolve names through pg_temp a caller controls",
+		"files": ["packages/engine/src/physical/ddl/definer.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-rules-ddl-1",
+		"id": "own-4",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "A migration's check of a new rule starts only from anchor tables, missing violations a rule finds with them empty",
+		"files": ["packages/engine/src/physical/ddl/rules.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-rules-ddl-2",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "An UPDATE that swaps two rows' keys (or images) captures nothing",
+		"files": ["packages/engine/src/physical/ddl/deltas.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-rules-ddl-2",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "olds not netted where a part claims olds without news lets the judge probe rows the transaction put and removed",
+		"files": ["packages/engine/src/physical/ddl/rules.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-rules-ddl-2",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "Row probes miss a column a BEFORE trigger changes (UPDATE OF fires on the SET list only)",
+		"files": ["packages/engine/src/physical/ddl/rules.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-rules-ddl-2",
+		"id": "own-4",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "The log's tuple-id chain breaks when a head row is updated",
+		"files": ["packages/engine/src/physical/ddl/rules.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-ddl-stored",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "data",
+		"title": "TRUNCATE of a mutable table bypasses every judged law and stored-relation upkeep over it (a data step can commit stale derived rows and unmet containments)",
+		"files": [
+			"packages/engine/src/physical/ddl/immutable.ts",
+			"packages/engine/src/physical/ddl/rules.ts",
+			"packages/engine/src/sql/ast.ts",
+			"docs/schema.md"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "w-ddl-stored",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "security",
+		"title": "A role with EXECUTE on a stamp function chooses the instant (any value for a key's first stamp, any future value later)",
+		"files": ["packages/engine/src/physical/ddl/stamps.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-ddl-stored",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "security",
+		"title": "A role holding DELETE on a place's head table can reset a group's head while rows remain",
+		"files": ["packages/engine/src/physical/ddl/stamps.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-ddl-stored",
+		"id": "own-4",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "The immutable guard's UPDATE test skips fields grizzle writes in place, so a closed row's drawn/accumulated field could change",
+		"files": ["packages/engine/src/physical/ddl/immutable.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-laws-model-1",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "A ranged projected key implied by a scalar key on equality the overlap does not give",
+		"files": ["packages/engine/src/laws/model/plan.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-laws-model-1",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "A containment into a stored derived relation discharged as an FK that misses the upkeep's deletes",
+		"files": ["packages/engine/src/laws/model/plan.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-laws-model-1",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "A plain containment into a superkey target refuses rows the law admits",
+		"files": ["packages/engine/src/laws/model/plan.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-laws-model-2",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "rosterDischarges skips the containment for a field typed by a subset of the roster",
+		"files": ["packages/engine/src/laws/model/plan.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-adapter-witness",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "A transient failure in the hidden-occupant diagnosis flight is reported as the first flight's non-retryable 42501 ExecutionFailure",
+		"files": [
+			"packages/grizzle/src/adapter/apply/run.ts",
+			"packages/grizzle/src/adapter/outcomes/index.ts"
+		],
+		"disposition": "Record"
+	},
+	{
+		"slice": "w-adapter-witness",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "Truncated or colliding constraint identifiers attribute a refusal to another law",
+		"files": ["packages/engine/src/core/identity.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-adapter-witness",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "A transient error classified as a law refusal",
+		"files": [
+			"packages/grizzle/src/adapter/outcomes/index.ts",
+			"packages/grizzle/src/adapter/wire/batch.ts"
+		],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-adapter-witness",
+		"id": "own-4",
+		"verdict": "DISPROVED",
+		"severity": "refusal",
+		"title": "Quotes, non-ASCII or long key texts break DETAIL decoding",
+		"files": ["packages/engine/src/core/json-strings.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "w-adapter-witness",
+		"id": "own-5",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "Same target written through two entries names the witness by the wrong entry",
+		"files": ["packages/engine/src/schema/own.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-served-engine",
+		"id": "neon-A1",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "servedMatchers omits patterns of role contexts and page headings",
+		"files": [],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-served-engine",
+		"id": "neon-A2",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "rosterOf accepts a '~roster:' payload without ':' (lastIndexOf -1), naming a roster by the payload less its last character",
+		"files": ["packages/engine/src/served/json.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "r-served-engine",
+		"id": "neon-A3",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "ServedReader.value takes a record whose '~map'/'~set'/'~a' member is no list as a plain record, and ignores keys beside the markers",
+		"files": ["packages/engine/src/served/json.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "r-served-engine",
+		"id": "neon-A4",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "fileRoles does not check each role's members is a list; a role without one throws TypeError in servedDifference / loadRole",
+		"files": ["packages/engine/src/served/json.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "r-bind-1",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "contradictoryClass and gatedBinding read a class's `=` and a `<>` point as exact across operand types (a float compared with a numeric would fold a satisfiable WHERE to false)",
+		"files": ["packages/engine/src/sql/bind.ts", "packages/engine/src/sql/uncast.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-bind-2",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "takenThrough's one-row fold drops a projection's DISTINCT under LIMIT 1 whatever the take's OFFSET, so LIMIT 1 OFFSET n would read the n-th row instead of the n-th distinct row (latent: no lowering emits a literal LIMIT 1 with an OFFSET)",
+		"files": ["packages/engine/src/sql/bind.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "r-bind-2",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "Pushing a reader's conjunct into the arms of an EXCEPT or INTERSECT changes its rows",
+		"files": ["packages/engine/src/sql/bind.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-bind-3",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "A key probe's LIMIT 1 drops a second matching row when its key equality compares across types (numeric column = float8 value)",
+		"files": ["packages/engine/src/sql/bind.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-bind-4",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "A write target read at a tuple id can miss a row a concurrent transaction moved between the probe and the write",
+		"files": ["packages/engine/src/sql/bind.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-decode-order",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "core/order.ts compareStrings orders by UTF-16 code unit, not C.UTF-8 code point",
+		"files": ["packages/engine/src/core/order.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-runtime-lower",
+		"id": "own-1",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "A fused child column correlated to a parent float column delivers the parent's zero sign",
+		"files": ["packages/engine/src/lower/shapes/attach/index.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-runtime-lower",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "oneOf binding ties to the second arm when two arms deliver headings of one size",
+		"files": ["packages/engine/src/runtime/read/record.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-optimize",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "data",
+		"title": "R07 drops the key check of a one-fact closed relation fixed by a parameter: a read returns rows at a key the relation does not hold",
+		"files": [
+			"packages/engine/src/lower/optimize/closed/index.ts",
+			"test/unit/lower/rewrite/closed.fixtures.ts",
+			"test/unit/lower/rewrite/closed.test.ts"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "r-optimize",
+		"id": "own-2",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "R03 elimination/containedEquality trust a containment a transaction may have broken",
+		"files": ["packages/engine/src/lower/optimize/eliminate/index.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-optimize",
+		"id": "own-3",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "propagate replaces a float column held by equality with the parameter, losing the stored zero sign",
+		"files": ["packages/engine/src/lower/optimize/propagate/index.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-optimize",
+		"id": "own-4",
+		"verdict": "DISPROVED",
+		"severity": "data",
+		"title": "A selective containment (selection on either side) used as elimination evidence",
+		"files": ["packages/engine/src/laws/model/catalog.ts"],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-http-client",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "The handler reads a request body whole, with no bound and before the token is verified: an unauthenticated client can hold any amount of memory",
+		"files": ["packages/grizzle/src/http/handler.ts", "packages/grizzle/src/http/request.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "r-http-client",
+		"id": "neon-Q2",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "Oversized/stalled body OOM or hang; duplicate keys and over-precise numbers altered by JSON.parse",
+		"files": ["packages/grizzle/src/http/request.ts", "packages/grizzle/src/http/handler.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "r-http-client",
+		"id": "neon-A1",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "writeAnswer: a synchronous throw from writeHead/write/end is a defect Effect.catch does not catch, so response.destroy() is skipped",
+		"files": ["packages/grizzle/src/http/node.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "r-http-client",
+		"id": "neon-A2",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "new URL normalizes dot-segments and a bare trailing '?', so non-canonical targets match routes",
+		"files": ["packages/grizzle/src/http/request.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "r-http-client",
+		"id": "neon-A3",
+		"verdict": "DISPROVED",
+		"severity": "other",
+		"title": "200 and heartbeats are sent while the POST body is still being read, breaking half-duplex clients/proxies",
+		"files": [],
+		"disposition": "Drop"
+	},
+	{
+		"slice": "r-http-client",
+		"id": "neon-A4",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "answerProgress: a routeCall interrupted before it resolves leaves read 'unasked', so HttpAnswer.pending waits forever",
+		"files": ["packages/grizzle/src/http/handler.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "r-http-client",
+		"id": "neon-A5",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "clientCalls keeps a query string of options.url, so every call is RouteUnserved",
+		"files": ["packages/grizzle/src/client/client.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "r-http-client",
+		"id": "neon-A6",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "credentialOf uses 'token' in options, so {url, token: undefined} from JavaScript becomes a bearer of undefined",
+		"files": ["packages/grizzle/src/client/client.ts"],
+		"disposition": "Record"
+	},
+	{
+		"slice": "c-batch",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "refusal",
+		"title": "An interruption between flights of a call drawn in shares leaves its transaction open on a pooled session; the next lawful call on it fails",
+		"files": [
+			"packages/grizzle/src/adapter/wire/session.ts",
+			"packages/grizzle/src/adapter/wire/pool.ts",
+			"packages/grizzle/src/adapter/wire/batch.ts"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "c-pool",
+		"id": "own-1",
+		"verdict": "OPEN",
+		"severity": "other",
+		"title": "A connection a middlebox drops silently within the reap window is leased as live; a write on it answers CommitUnknown though nothing reached the server",
+		"files": [
+			"packages/grizzle/src/adapter/wire/reap.ts",
+			"packages/grizzle/src/adapter/wire/pool.ts"
+		],
+		"disposition": "Owner decision"
+	},
+	{
+		"slice": "c-pool",
+		"id": "own-2",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "Every lease of a Unix-socket or WebSocket pool probes its session first: the reap window reads as 0",
+		"files": [
+			"packages/grizzle/src/adapter/wire/reap.ts",
+			"packages/grizzle/src/adapter/wire/pool.ts",
+			"packages/engine/src/program/session.ts"
+		],
+		"disposition": "Record"
+	},
+	{
+		"slice": "c-errors",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "FATAL/PANIC told from a refusal by the localized severity, so under a translated lc_messages a PANIC answering COMMIT reads as CommitRefused",
+		"files": [
+			"packages/grizzle/src/adapter/wire/failure.ts",
+			"packages/grizzle/src/adapter/wire/batch.ts"
+		],
+		"disposition": "Record"
+	},
+	{
+		"slice": "t-text-nfc",
+		"id": "own-1",
+		"verdict": "PROVED",
+		"severity": "data",
+		"title": "No database NFC check: a generated, derived or direct write stores text in no NFC, which grizzle then refuses to take back",
+		"files": [
+			"packages/engine/src/physical/ddl/column-checks.ts",
+			"packages/engine/src/physical/ddl/value-check.ts",
+			"packages/engine/src/physical/ddl/tables.ts",
+			"packages/engine/src/text/membership.ts",
+			"packages/engine/src/core/identity.ts",
+			"docs/schema.md"
+		],
+		"disposition": "Land"
+	},
+	{
+		"slice": "t-text-nfc",
+		"id": "own-2",
+		"verdict": "PROVED",
+		"severity": "other",
+		"title": "The host judges NFC by the runtime's ICU tables, PostgreSQL by its own: equal only while the two Unicode versions are",
+		"files": ["packages/engine/src/core/text.ts", "packages/engine/src/physical/ddl/roles.ts"],
+		"disposition": "Record"
+	}
+]

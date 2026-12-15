@@ -271,7 +271,7 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 			if (!isUndefined(at(desc, "width"))) {
 				gap(g, "a range of a fixed width")
 			}
-			return { kind: "range", endpoint: typeOf(g, named, at(desc, "endpoint")) }
+			return { kind: "range", endpoint: typeOf(g, named, at(desc, "endpoint")), extent: "any" }
 		case "closedId": {
 			const only = at(desc, "only")
 			const values = isArray(only)

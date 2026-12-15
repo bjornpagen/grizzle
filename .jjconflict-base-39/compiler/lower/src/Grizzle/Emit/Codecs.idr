@@ -1,0 +1,1567 @@
+||| The generated codecs: the function half of a generated module (docs/generated-module.md "Codecs"), printed as
+||| TypeScript expressions from the wire layouts Grizzle.Emit.Contract states.
+|||
+||| Every codec is straight-line: a decoder is one object literal of runtime wire readers over a row's cells, an encoder
+||| one call of the runtime's encode kit whose checks (NFC, byte bounds, the input's byte budget) refuse with the
+||| member's path before any I/O. No codec checks a pattern or a value domain (PostgreSQL's domain CHECK does), keeps
+||| state, or holds a DFA table. Each wire type has exactly one TypeScript type (`wireType`), one cell reader
+||| (`readCell`), one parameter writer (`writeParam`) and one tag (`fixedOf`, Grizzle.Emit.Runtime) shared by keys, claims and JSON, so the
+||| declarations (Emit.Dts), the values (Emit.Js) and the endpoints (Emit.Http) cannot disagree on a member.
+module Grizzle.Emit.Codecs
+
+import Data.List
+import Data.List1
+import Data.String
+import Data.Nat
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.TypeSpelling
+import Grizzle.Desc.Ast
+import Grizzle.Emit.TsAst
+import Grizzle.Emit.Runtime
+import Grizzle.Refusal
+import Data.Vect
+import Data.Fin
+import Decidable.Equality
+import Grizzle.Sql.Ast
+import Grizzle.Name
+import Grizzle.Emit.Contract
+import Grizzle.Program
+import public Grizzle.Sql.PlPgSql
+import Grizzle.Json
+import Grizzle.Base.Collections
+import Grizzle.Encoding.Sha256
+
+%default total
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Names
+
+||| Which of a program's types a name derives: its input's or its row's.
+public export
+data ProgramPart = PartInput | PartRow
+
+||| A TypeScript declaration a module derives from declared names, a closed set: a program's input and row types (by
+||| its export name), a role's claims type (by its login's export name and the role's name), a pattern refinement
+||| type's guard (by its name).
+public export
+data DerivedName : Type where
+  ProgramType  : (program : String) -> ProgramPart -> DerivedName
+  RoleClaims   : (login, role : String) -> DerivedName
+  DomainGuard  : (domain : String) -> DerivedName
+
+||| A derived name's spelling: its declared names verbatim, each followed by `$`, then its kind's tag
+||| (`titles$Input`, `web$author$Claims`, `ItemId$Guard`). Injective: a declared name holds no `$` (the checker's
+||| naming rule), so the `$`s split a spelling back into its names and its tag, and the tags are distinct; no case is
+||| folded; and no declared name, which holds no `$`, spells a derived one.
+public export
+derivedText : DerivedName -> String
+derivedText (ProgramType p PartInput) = p ++ "$Input"
+derivedText (ProgramType p PartRow) = p ++ "$Row"
+derivedText (RoleClaims l r) = l ++ "$" ++ r ++ "$Claims"
+derivedText (DomainGuard d) = d ++ "$Guard"
+
+export
+derivedName : DerivedName -> TsName
+derivedName d = tsIdent (derivedText d)
+
+||| A codec's fixed parameters, a closed set, each spelled once: `a` a sum arm, `d` an error's DETAIL, `e` an element,
+||| `f` a composite's fields, `i` an input, `j` a JSON body, `k` claims, `o` an output, `p` a payload, `q` an element's
+||| path, `r` a row, `rows` every row, `t` a key's text, `v` a value, `l` a nested read's level, `levels` a snapshot's levels
+||| by body, `n` a row's position in
+||| it, `documents` a load's documents (`c`, the kit, is TsAst's `EKitArrow`'s alone).
+public export
+data CodecParam = PArm | PDetail | PElem | PFields | PInput | PJson | PClaims | POut | PPayload | PPath | PRow
+                | PRows | PText | PValue | PLevel | PIndex | PLevels | PDocuments
+
+||| A parameter's name, each a name by its literal's proof.
+public export
+param : CodecParam -> TsName
+param PArm     = tsNameLit "a"
+param PDetail  = tsNameLit "d"
+param PElem    = tsNameLit "e"
+param PFields  = tsNameLit "f"
+param PInput   = tsNameLit "i"
+param PJson    = tsNameLit "j"
+param PClaims  = tsNameLit "k"
+param POut     = tsNameLit "o"
+param PPayload = tsNameLit "p"
+param PPath    = tsNameLit "q"
+param PRow     = tsNameLit "r"
+param PRows    = tsNameLit "rows"
+param PText    = tsNameLit "t"
+param PValue   = tsNameLit "v"
+param PLevel   = tsNameLit "l"
+param PIndex   = tsNameLit "n"
+param PLevels  = tsNameLit "levels"
+param PDocuments = tsNameLit "documents"
+
+||| A parameter its arrow never reads: `_x`, which `noUnusedParameters` admits.
+export
+unread : CodecParam -> TsName
+unread PArm     = tsNameLit "_a"
+unread PDetail  = tsNameLit "_d"
+unread PElem    = tsNameLit "_e"
+unread PFields  = tsNameLit "_f"
+unread PInput   = tsNameLit "_i"
+unread PJson    = tsNameLit "_j"
+unread PClaims  = tsNameLit "_k"
+unread POut     = tsNameLit "_o"
+unread PPayload = tsNameLit "_p"
+unread PPath    = tsNameLit "_q"
+unread PRow     = tsNameLit "_r"
+unread PRows    = tsNameLit "_rows"
+unread PText    = tsNameLit "_t"
+unread PValue   = tsNameLit "_v"
+unread PLevel   = tsNameLit "_l"
+unread PIndex   = tsNameLit "_n"
+unread PLevels  = tsNameLit "_levels"
+unread PDocuments = tsNameLit "_documents"
+
+public export
+local : CodecParam -> TsExpr
+local p = EName (param p)
+
+||| A generated export's value: `R.frozen(e)`, the runtime's deep freeze typed as the identity, so the value's object
+||| literal keeps its contextual type (an arrow's parameters are typed by the export's declared type; `Object.freeze`
+||| would type them `any` and widen literal members).
+public export
+frozen : TsExpr -> TsExpr
+frozen e = ERun Frozen [e]
+
+||| A path's keys as the array of texts a refusal carries (`["a", "b"]`).
+public export
+keyStrings : List PropKey -> TsExpr
+keyStrings ks = EArray (map (EString . keyText) ks)
+
+||| A sum cell's slots (Logical.SumCell): its arms with fields, in order, by tag.
+sumSlots : List (PropKey, List (PropKey, Wire)) -> TsExpr
+sumSlots arms = keyStrings (map fst (filter (\(_, fs) => not (isNil fs)) arms))
+
+public export
+natExpr : Nat -> TsExpr
+natExpr n = EInteger (natToInteger n)
+
+public export
+bits64Expr : Bits64 -> TsExpr
+bits64Expr b = EInteger (cast b)
+
+||| The expression an input path names under `root` (`i.a.b`).
+public export
+pathOf : TsExpr -> List PropKey -> TsExpr
+pathOf = foldl EProp
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Types: one TypeScript type per wire type
+
+||| A scalar's TypeScript type: exact integers `bigint`, numerics their canonical decimal text, digests their 32 bytes,
+||| transaction-time timestamps `bigint` epoch microseconds, dates `number` epoch days, bytes `Uint8Array`; network
+||| addresses and money their PostgreSQL text.
+export
+scalarType : WireScalar -> TsType
+scalarType WBool      = TBoolean
+scalarType WInt2      = TNumber
+scalarType WInt4      = TNumber
+scalarType WInt8      = TBigint
+scalarType WNatural   = TBigint
+scalarType WFloat4    = TNumber
+scalarType WFloat8    = TNumber
+scalarType (WNumeric NumericIntegral) = TBigint
+scalarType (WNumeric _) = TString
+scalarType WTimestamp = TBigint
+scalarType WDate      = TNumber
+scalarType WUuid      = TString
+scalarType WInet      = TString
+scalarType WCidr      = TString
+scalarType WMoney     = TString
+scalarType WSha256    = TBytes
+
+||| A domain's TypeScript type: its alias by name (Emit.Dts declares `export type <Name> = R.Pattern<"...">` for a
+||| pattern domain, its base type otherwise), so tsc evaluates each pattern once, wherever the domain is used.
+export
+domainType : DomainRef -> TsType
+domainType d = TRef (tsIdent d.decl.name) []
+
+mutual
+  ||| The TypeScript type of a wire value. Composites and sums print inline here; Emit.Dts names the composites of
+  ||| a program's input and output (`<Prog>Input`, `<Prog>Row` and their members) and refers to them by name.
+  export
+  wireType : Wire -> TsType
+  wireType (Scalar s)     = scalarType s
+  wireType (Text _)       = TString
+  wireType (Bytea _ _)    = TBytes
+  wireType (Domain d _)   = domainType d
+  wireType (Record fs)  = TRecord (fieldTypes fs)
+  wireType (Array w)      = TArray (wireType w)
+  wireType (Sum _ (a ::: as)) = TUnion (armType a ::: armTypes as)
+  wireType (EnumCodes _ hs)  = TUnion (map (TLitString . keyText . snd) hs)
+
+  export
+  fieldTypes : List (PropKey, Wire) -> List TsField
+  fieldTypes [] = []
+  fieldTypes ((k, w) :: fs) = MkTsField k (wireType w) :: fieldTypes fs
+
+  armType : (PropKey, List (PropKey, Wire)) -> TsType
+  armType (tag, fs) = TRecord (MkTsField "tag" (TLitString (keyText tag)) :: fieldTypes fs)
+
+  armTypes : List (PropKey, List (PropKey, Wire)) -> List TsType
+  armTypes [] = []
+  armTypes (a :: as) = armType a :: armTypes as
+
+||| A scalar wire: a scalar, a text, bytes, or a refinement type over one. What a key member and a COPY column are by
+||| type, so a composite, array or sum key or column cannot be stated.
+public export
+data ScalarWire : Type where
+  ScalarOf  : WireScalar -> ScalarWire
+  TextOf    : TextFacts -> ScalarWire
+  ByteaOf   : (maxBytes : Bits64) -> ByteContent -> ScalarWire
+  DomainOf  : DomainRef -> ScalarWire -> ScalarWire
+
+||| A scalar wire as the wire it is.
+export
+scalarWire : ScalarWire -> Wire
+scalarWire (ScalarOf s)   = Scalar s
+scalarWire (TextOf f)     = Text f
+scalarWire (ByteaOf b c)  = Bytea b c
+scalarWire (DomainOf d w) = Domain d (scalarWire w)
+
+||| A wire read as a scalar wire, or the kind it is instead (the adapter's one check, naming what it met).
+public export
+data ScalarRead : Type where
+  IsScalar  : ScalarWire -> ScalarRead
+  NotScalar : (kind : NonScalarWire) -> ScalarRead
+
+export
+readScalar : Wire -> ScalarRead
+readScalar (Scalar s)   = IsScalar (ScalarOf s)
+readScalar (Text f)     = IsScalar (TextOf f)
+readScalar (Bytea b c)  = IsScalar (ByteaOf b c)
+readScalar (Domain d w) = case readScalar w of
+  IsScalar sw => IsScalar (DomainOf d sw)
+  NotScalar k => NotScalar k
+readScalar (Record _) = NotScalar WireComposite
+readScalar (Array _)    = NotScalar WireArray
+readScalar (Sum _ _)    = NotScalar WireSum
+readScalar (EnumCodes _ _) = NotScalar WireEnumeration
+
+||| A scalar's tag in every kit (Grizzle.Emit.Runtime): `c.int8`, `R.wire.int8`, `R.kit.keyPart.int8`, `R.json.of.int8`.
+public export
+fixedOf : WireScalar -> FixedTag
+fixedOf WBool      = TagBool
+fixedOf WInt2      = TagInt2
+fixedOf WInt4      = TagInt4
+fixedOf WInt8      = TagInt8
+fixedOf WNatural   = TagNatural
+fixedOf WFloat4    = TagFloat4
+fixedOf WFloat8    = TagFloat8
+fixedOf (WNumeric NumericIntegral) = TagNumericIntegral
+fixedOf (WNumeric _) = TagNumeric
+fixedOf WTimestamp = TagTimestamp
+fixedOf WDate      = TagDate
+fixedOf WUuid      = TagUuid
+fixedOf WInet      = TagInet
+fixedOf WCidr      = TagCidr
+fixedOf WMoney     = TagMoney
+fixedOf WSha256    = TagSha256
+
+||| A scalar wire's tag in every kit.
+public export
+readTagOf : ScalarWire -> ReadTag
+readTagOf (ScalarOf s)   = Fixed (fixedOf s)
+readTagOf (TextOf _)     = ReadText
+readTagOf (ByteaOf _ _)  = ReadBytea
+readTagOf (DomainOf _ w) = readTagOf w
+
+||| An enumerated type's live handles by their codes' texts (`R.kit.handleOf`'s names): `{ "0": "a", "2": "c" }`.
+export
+handleNames : List1 (Nat, PropKey) -> TsExpr
+handleNames hs = EObject (map (\(c, h) => (propKey (show c), EString (keyText h))) (forget hs))
+
+||| An enumerated type's live codes by their handles (`c.handle`'s codes): `{ a: 0, c: 2 }`.
+export
+handleCodes : List1 (Nat, PropKey) -> TsExpr
+handleCodes hs = EObject (map (\(c, h) => (h, natExpr c)) (forget hs))
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Decoders: a row's text cells to fixed-shape object literals
+
+cellOf : TsExpr -> Nat -> TsExpr
+cellOf row i = ERun KitAt [row, natExpr i]
+
+||| A parameter that may go unread: an arrow over fields that may be none (a sum arm with no field, an empty heading) names its
+||| parameter `_x` when it reads nothing, which `noUnusedParameters` admits.
+public export
+paramFor : List a -> CodecParam -> TsName
+paramFor [] p = unread p
+paramFor _  p = param p
+
+||| An arrow handed a kit over fields that may be none reads its kit only when there is a field.
+public export
+kitUseFor : List a -> KitUse
+kitUseFor [] = IgnoresKit
+kitUseFor _  = UsesKit
+
+||| A pattern refinement type's guard, declared once per module (Emit.Js `DLocal`): `<Name>$Guard`.
+export
+guardName : DomainRef -> TsName
+guardName d = derivedName (DomainGuard d.decl.name)
+
+mutual
+  ||| The value of one text cell: `R.wire.<reader>(cell)`; a pattern refinement type's text narrowed once by
+  ||| `R.kit.narrow` and the module's guard for it (sound: the column is the domain, whose CHECK held when the row was
+  ||| written); a refinement type without a pattern is its base's value; a composite parsed once (`R.kit.composite`) and
+  ||| read into its fields by position; an array element-wise; a sum by its tag (`R.kit.sum`: field 0 the tag, the
+  ||| arm's fields after it).
+  export
+  readCell : Wire -> TsExpr -> TsExpr
+  readCell (Domain d w) cell = case pattern d of
+    Pattern _ => ERun KitNarrow [readCell w cell, EName (guardName d)]
+    NoPattern => readCell w cell
+  readCell (Scalar s)       cell = ERun (WireRead (Fixed (fixedOf s))) [cell]
+  readCell (Text _)         cell = ERun (WireRead ReadText) [cell]
+  readCell (Bytea _ _)      cell = ERun (WireRead ReadBytea) [cell]
+  readCell (Record fs)    cell =
+    ERun KitComposite [cell, EArrow [paramFor fs PFields] (EObject (readFields fs (local PFields)))]
+  readCell (Array w)        cell =
+    EMap (ERun WireArray [cell]) (EArrow [param PElem] (readCell w (local PElem)))
+  readCell (Sum hs (a ::: as)) cell = ERun KitSum [cell, handleNames hs, sumSlots (a :: as), EObject (armReader a :: armReaders as)]
+  readCell (EnumCodes _ hs)    cell = ERun KitHandleOf [cell, handleNames hs]
+
+  ||| The members of `fields`, member n read from cell n of `row` (an expression of `Cells`).
+  export
+  readFields : List (PropKey, Wire) -> TsExpr -> List (PropKey, TsExpr)
+  readFields fs row = go 0 fs
+    where
+      go : Nat -> List (PropKey, Wire) -> List (PropKey, TsExpr)
+      go _ [] = []
+      go i ((k, w) :: rest) = (k, readCell w (cellOf row i)) :: go (S i) rest
+
+  ||| An arm's reader: the arm's fields, the sum's fields after its tag.
+  armReader : (PropKey, List (PropKey, Wire)) -> (PropKey, TsExpr)
+  armReader (tag, fs) = (tag, EArrow [paramFor fs PArm] (EObject (("tag", EString (keyText tag)) :: readFields fs (local PArm))))
+
+  armReaders : List (PropKey, List (PropKey, Wire)) -> List (PropKey, TsExpr)
+  armReaders [] = []
+  armReaders (a :: as) = armReader a :: armReaders as
+
+||| Where a result row's fields come from: one column per field, or one composite column holding them all (a write's
+||| read-back, a load's apply result).
+public export
+data RowSource : Type where
+  Columns   : RowSource
+  OneRecord : RowSource
+
+||| One row's decoder: `(r) => ({ ... })`, what `Page.decode` is.
+export
+rowDecoder : RowSource -> List (PropKey, Wire) -> TsExpr
+rowDecoder Columns   fs = EArrow [paramFor fs PRow] (EObject (readFields fs (local PRow)))
+rowDecoder OneRecord fs =
+  EArrow [param PRow]
+    (ERun KitComposite [cellOf (local PRow) 0, EArrow [paramFor fs PFields] (EObject (readFields fs (local PFields)))])
+
+||| A read's decoder over every row: `R.kit.one(rows, f)` (exactly one row, else a defect) or `rows.map(f)` (the
+||| rows in result-key order, which the statement's ORDER BY fixed).
+export
+rowsDecoder : Cardinality -> RowSource -> List (PropKey, Wire) -> TsExpr
+rowsDecoder One  src fs = EArrow [param PRows] (ERun KitOne [local PRows, rowDecoder src fs])
+rowsDecoder Many src fs = EArrow [param PRows] (EMap (local PRows) (rowDecoder src fs))
+rowsDecoder AtLeastOne src fs = EArrow [param PRows] (ERun KitNonEmpty [local PRows, rowDecoder src fs])
+
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Encoders: an input to its parameters, checked before any I/O
+
+||| Where a written value goes: a statement's own parameter (bytes bound in binary), or a field or element of a
+||| composite or array literal (bytes as their `\\x` hex text, since a literal is text).
+public export
+data ValueSite : Type where
+  AsParam   : ValueSite
+  InLiteral : ValueSite
+
+||| A refused member's path: known when the encoder is printed, or under an element whose index only the runtime
+||| knows (`c.rows` and `c.array` hand their element writer its path, `q`, the outer path and the index).
+public export
+data MemberPath : Type where
+  Static : List PropKey -> MemberPath
+  Under  : TsName -> List PropKey -> MemberPath
+
+public export
+pathExpr : MemberPath -> TsExpr
+pathExpr (Static p)  = keyStrings p
+pathExpr (Under q p) = case p of
+  [] => EName q
+  _  => EConcat (EName q) (keyStrings p)
+
+child : MemberPath -> PropKey -> MemberPath
+child (Static p)  k = Static (p ++ [k])
+child (Under q p) k = Under q (p ++ [k])
+
+||| A scalar's check on any kit: a text by its byte bound and, unless the compiler proved it NFC-closed, NFC
+||| (`c.text`; `c.textNfc` checks the bound alone), bytes by their bound and content, or a fixed scalar by its tag.
+public export
+data ScalarCall : Kit -> Type where
+  Bounded     : Method k 3 -> Bits64 -> ScalarCall k
+  BytesCall   : Bits64 -> ByteContent -> ScalarCall k
+  ||| A numeric of a declared typmod: `c.numeric(value, precision, scale, path)`.
+  NumericCall : (precision : Bits32) -> (scale : Int32) -> ScalarCall k
+  FixedCall   : FixedTag -> ScalarCall k
+
+public export
+scalarCall : ScalarWire -> ScalarCall k
+scalarCall (TextOf (MkTextFacts bytes CheckNfc _))  = Bounded MText bytes
+scalarCall (TextOf (MkTextFacts bytes ProvedNfc _)) = Bounded MTextNfc bytes
+scalarCall (ByteaOf bytes content) = BytesCall bytes content
+scalarCall (ScalarOf (WNumeric (NumericFixed p sc _))) = NumericCall p sc
+scalarCall (ScalarOf s)    = FixedCall (fixedOf s)
+scalarCall (DomainOf _ w)  = scalarCall w
+
+public export
+byteCall : Method k 4 -> Bits64 -> ByteContent -> TsExpr -> MemberPath -> TsExpr
+byteCall method bytes content v p = EKit method [v, bits64Expr bytes, EString (kind content), pathExpr p]
+  where
+    kind : ByteContent -> String
+    kind ContentUtf8 = "utf8"
+    kind ContentOpaque = "opaque"
+
+||| A scalar's check and value on an encoder's or a JSON reader's kit, which check every fixed scalar
+||| (`c.<tag>(value, path)`). Every byte counts toward the input's budget, which `R.kit.encode` and `R.json.decode` hold.
+public export
+writeScalar : (k : Kit) -> (0 _ : NotCopy k) -> ScalarWire -> TsExpr -> MemberPath -> TsExpr
+writeScalar k nc w v p = case scalarCall {k} w of
+  Bounded m bytes  => EKit m [v, bits64Expr bytes, pathExpr p]
+  BytesCall b c    => byteCall (MBytea {k}) b c v p
+  NumericCall pr sc => EKit {k} MNumeric [v, EInteger (cast pr), EInteger (cast sc), pathExpr p]
+  FixedCall t      => EKit (MScalar t (EveryScalar nc)) [v, pathExpr p]
+
+||| A COPY column's check and binary form (`c.<tag>(value, path)` on CopyCheck), under the budget `R.kit.copy` holds; a
+||| fixed scalar the runtime writes in no binary form is an ICE naming it (inet, cidr, money).
+public export
+copyScalar : ScalarWire -> TsExpr -> MemberPath -> Outcome TsExpr
+copyScalar w v p = case scalarCall {k = CopyKit} w of
+  Bounded m bytes  => Done (EKit m [v, bits64Expr bytes, pathExpr p])
+  BytesCall b c    => Done (byteCall (MBytea {k = CopyKit}) b c v p)
+  NumericCall pr sc => Done (EKit {k = CopyKit} MNumeric [v, EInteger (cast pr), EInteger (cast sc), pathExpr p])
+  FixedCall t      => case binaryWriter t of
+    Writes b     => Done (EKit (MScalar t (Binary b)) [v, pathExpr p])
+    NoBinary     => Internal (MkIce InEmitCodecs (Mistyping (NoBinaryForm (fixedSpelling t))))
+  where
+    -- The spelling of the type a fixed tag writes, for the ICE naming it.
+    fixedSpelling : FixedTag -> TypeSpelling
+    fixedSpelling TagBool = SpellBool
+    fixedSpelling TagInt2 = SpellInt2
+    fixedSpelling TagInt4 = SpellInt4
+    fixedSpelling TagInt8 = SpellInt8
+    fixedSpelling TagNatural = SpellNatural
+    fixedSpelling TagFloat4 = SpellFloat4
+    fixedSpelling TagFloat8 = SpellFloat8
+    fixedSpelling TagNumeric = SpellNumeric NumericAny
+    fixedSpelling TagNumericIntegral = SpellNumeric NumericIntegral
+    fixedSpelling TagTimestamp = SpellTimestamp
+    fixedSpelling TagDate = SpellDate
+    fixedSpelling TagUuid = SpellUuid
+    fixedSpelling TagInet = SpellInet
+    fixedSpelling TagCidr = SpellCidr
+    fixedSpelling TagMoney = SpellMoney
+    fixedSpelling TagSha256 = SpellSha256
+
+mutual
+  ||| One member's check and parameter text on an encoder's kit: a scalar's (`writeScalar`), but bytes and a digest
+  ||| inside a literal are their `\\x` text (`c.byteaText`, `c.sha256Text`). A composite is the literal of its fields'
+  ||| texts, an array of its elements' (`c.array` hands each element its path), a sum of its tag and its arm's fields
+  ||| (`c.sumOf` dispatches on the value's tag). Every refusal carries the member's path.
+  public export
+  writeParam : ValueSite -> Wire -> TsExpr -> MemberPath -> TsExpr
+  writeParam InLiteral (Bytea b c)      v p = byteCall MByteaText b c v p
+  writeParam InLiteral (Scalar WSha256) v p = EKit MSha256Text [v, pathExpr p]
+  writeParam _ (Text f)         v p = writeScalar EncodeKit EncodeNotCopy (TextOf f) v p
+  writeParam AsParam (Bytea b c) v p = writeScalar EncodeKit EncodeNotCopy (ByteaOf b c) v p
+  writeParam _ (Scalar s)       v p = writeScalar EncodeKit EncodeNotCopy (ScalarOf s) v p
+  writeParam pl (Domain _ w)    v p = writeParam pl w v p
+  writeParam _ (Record fs)    v p = EKit MRecord [EArray (writeFields p fs v)]
+  writeParam _ (Array w)        v p =
+    EKit MArray
+      [v, pathExpr p, EKitArrow [param PValue] UsesKit [param PPath] (writeParam InLiteral w (local PValue) (Under (param PPath) []))]
+  writeParam _ (Sum hs (a ::: as)) v p = EKit MSumOf [v, handleCodes hs, sumSlots (a :: as), EObject (armWriter p a :: armWriters p as)]
+  writeParam _ (EnumCodes _ hs)    v p = EKit {k = EncodeKit} MHandle [v, handleCodes hs, pathExpr p]
+
+  ||| A composite's fields, each in a literal, its path the composite's and the field's name.
+  public export
+  writeFields : MemberPath -> List (PropKey, Wire) -> TsExpr -> List TsExpr
+  writeFields _ [] _ = []
+  writeFields p ((k, w) :: fs) v = writeParam InLiteral w (EProp v k) (child p k) :: writeFields p fs v
+
+  armWriter : MemberPath -> (PropKey, List (PropKey, Wire)) -> (PropKey, TsExpr)
+  armWriter p (tag, fs) = (tag, EKitArrow [paramFor fs PArm] (kitUseFor fs) [] (EArray (writeFields p fs (local PArm))))
+
+  armWriters : MemberPath -> List (PropKey, List (PropKey, Wire)) -> List (PropKey, TsExpr)
+  armWriters _ [] = []
+  armWriters p (a :: as) = armWriter p a :: armWriters p as
+
+||| Where a prepared statement's input members live: the call's input itself, a page call's `input` member, or a nested
+||| read's child statement's `input` member (beside its `parents`, its parent level's rows).
+public export
+data InputRoot : Type where
+  WholeInput   : InputRoot
+  PageInput    : InputRoot
+  ChildInput   : InputRoot
+
+rootExpr : InputRoot -> TsExpr
+rootExpr WholeInput   = local PInput
+rootExpr PageInput    = EProp (local PInput) "input"
+rootExpr ChildInput   = EProp (local PInput) "input"
+
+||| One member of a program's input: a field of its wire, or a relation input (its fields, in its heading's order), which a
+||| statement binds as one array a field (`c.columns`, the statement unnesting them together) and a load streams by COPY.
+||| A program states each member once; every statement parameter that reads one names it by its position
+||| (`FromInput`), so no parameter can restate a member's path or wire differently.
+public export
+data InputMember = FieldInput PropKey Wire | RowsInput PropKey (List (PropKey, Wire))
+
+export
+memberName : InputMember -> PropKey
+memberName (FieldInput n _) = n
+memberName (RowsInput n _) = n
+
+||| A member's wire as the input's type states it: a relation input is an array of its rows.
+export
+memberWire : InputMember -> Wire
+memberWire (FieldInput _ w) = w
+memberWire (RowsInput _ fs) = Array (Record fs)
+
+||| How many `$n` a member binds: a field one, a relation input one a field.
+export
+memberWidth : InputMember -> Nat
+memberWidth (FieldInput _ _) = 1
+memberWidth (RowsInput _ fs) = length fs
+
+||| Each member's width, by position.
+export
+widthsOf : (ms : List InputMember) -> Vect (length ms) Nat
+widthsOf [] = []
+widthsOf (m :: ms) = memberWidth m :: widthsOf ms
+
+||| An input's members as `(name, wire)`, in order (the `<Prog>Input` type's fields).
+export
+inputFields : List InputMember -> List (PropKey, Wire)
+inputFields = map (\m => (memberName m, memberWire m))
+
+||| One `$n`, indexed by the program's input length `k` and by where the statement's input lives, so a page's own
+||| parameter cannot be stated in another statement: input member `i` (by position, the member itself the one source of
+||| its path and wire); a page's size + 1, part k of its cursor or its start position.
+public export
+data RootParam : Nat -> InputRoot -> Type where
+  FromInput    : Fin k -> RootParam k root
+  LimitPlusOne : RootParam k PageInput
+  CursorPart   : Nat -> RootParam k PageInput
+  PositionFrom : Int64 -> RootParam k PageInput
+  ||| A child statement's parent columns: one array a column, each the column (by its position in the parent's rows)
+  ||| over every parent row, in order.
+  FromParents  : List1 Nat -> RootParam k ChildInput
+
+||| How many `$n` a parameter binds: an input member its width, a page's own parameter one.
+export
+paramWidth : Vect k Nat -> RootParam k root -> Nat
+paramWidth ws (FromInput i) = index i ws
+paramWidth _ LimitPlusOne = 1
+paramWidth _ (CursorPart _) = 1
+paramWidth _ (PositionFrom _) = 1
+paramWidth _ (FromParents cs) = length (forget cs)
+
+||| How many `$n` parameters bind, in all.
+export
+paramsWidth : Vect k Nat -> List (RootParam k root) -> Nat
+paramsWidth _ [] = 0
+paramsWidth ws (p :: ps) = paramWidth ws p + paramsWidth ws ps
+
+||| Every member of an input in order, each its statement's next `$n` (a read's and a write call's parameters).
+export
+everyMember : (ms : List a) -> List (RootParam (length ms) root)
+everyMember ms = map FromInput (allFins ms)
+  where
+    allFins : (xs : List a) -> List (Fin (length xs))
+    allFins [] = []
+    allFins (_ :: xs) = FZ :: map FS (allFins xs)
+
+||| A parameter's writers (`c.columns`, a relation input's one array a field, spread in their order; `c.limit`,
+||| `c.after`, `c.position`): the server resolves each one's type from the statement's or function's signature.
+export
+paramExpr : {root : InputRoot} -> (ms : List InputMember) -> RootParam (length ms) root -> ParamItem
+paramExpr ms (FromInput i) = case index' ms i of
+  FieldInput n w => OneParam (writeParam AsParam w (pathOf (rootExpr root) [n]) (Static [n]))
+  RowsInput n fs =>
+    SpreadParams (EKit MColumns
+      [ pathOf (rootExpr root) [n], keyStrings [n], natExpr (length fs)
+      , EKitArrow [paramFor fs PElem] (kitUseFor fs) [paramFor fs PPath] (EArray (writeFields (Under (param PPath) []) fs (local PElem))) ])
+paramExpr _ LimitPlusOne     = OneParam (EKit MLimit [EProp (local PInput) "size"])
+paramExpr _ (CursorPart k)   = OneParam (EKit MAfter [EProp (local PInput) "from", natExpr k])
+paramExpr _ (PositionFrom f) = OneParam (EKit MPosition [EProp (local PInput) "from", EBigint (cast f)])
+paramExpr _ (FromParents cs) = SpreadParams (EKit MParents [EProp (local PInput) "parents", EArray (map natExpr (forget cs))])
+
+||| A prepared statement's encoder: `(i) => R.kit.encode(max, (c) => [$1, $2, ...])`, refusing with the member's
+||| path, the input's byte budget held across every writer. A statement with no parameters takes `R.kit.noParams`
+||| (an encoder that reads nothing names no parameter, which `noUnusedParameters` refuses).
+export
+preparedEncoder : {root : InputRoot} -> Bits64 -> (ms : List InputMember) -> List (RootParam (length ms) root) -> TsExpr
+preparedEncoder _        _  [] = ERunValue NoParams
+preparedEncoder maxBytes ms ps =
+  EArrow [param PInput] (ERun KitEncode [bits64Expr maxBytes, EKitArrow [] UsesKit [] (EParams (map (paramExpr ms) ps))])
+
+||| What a staged array of a sum's arm field holds per element: a scalar's binary form, or an enumeration's code.
+public export
+data ElementWire : Type where
+  ElementScalar : ScalarWire -> ElementWire
+  ElementHandle : (handles : List1 (Nat, PropKey)) -> ElementWire
+
+||| One column a load's COPY writes for each row of its relation input, past the stage's own `__o`, `__document` and
+||| `__settled` (Lower.LoadStage lays them out; packages/run's `kit.copy` writes those three): a scalar field its own
+||| column; an enumeration's field its code (int2); a sum field its tag's code (int2), then one array per field of each
+||| arm with fields, in the wire's order, holding the field where the value is in that arm and nothing otherwise, its
+||| elements of the built-in type `oid` (the stage column's element type, so COPY reads exactly that array type).
+public export
+data CopyCell : Type where
+  CopyScalar   : (field : PropKey) -> ScalarWire -> CopyCell
+  CopyHandle   : (field : PropKey) -> (handles : List1 (Nat, PropKey)) -> CopyCell
+  CopySumTag   : (field : PropKey) -> (tags : List1 (Nat, PropKey)) -> CopyCell
+  CopySumField : (field : PropKey) -> (arm : PropKey) -> (armField : PropKey) -> ElementWire -> (oid : Bits32) -> CopyCell
+
+||| A built-in type's OID, fixed by PostgreSQL's catalog (pg_type.dat): what a binary array names its elements by.
+export
+builtinOid : BuiltinType -> Bits32
+builtinOid TBool = 16
+builtinOid TInt2 = 21
+builtinOid TInt4 = 23
+builtinOid TInt8 = 20
+builtinOid TFloat4 = 700
+builtinOid TFloat8 = 701
+builtinOid TNumeric = 1700
+builtinOid TMoney = 790
+builtinOid TText = 25
+builtinOid TBytea = 17
+builtinOid TUuid = 2950
+builtinOid TDate = 1082
+builtinOid TTime = 1083
+builtinOid TTimestamp = 1114
+builtinOid TTimestamptz = 1184
+builtinOid TInterval = 1186
+builtinOid TJson = 114
+builtinOid TJsonb = 3802
+builtinOid TXml = 142
+builtinOid TTsvector = 3614
+builtinOid TTsquery = 3615
+builtinOid TInet = 869
+builtinOid TCidr = 650
+builtinOid TOid = 26
+builtinOid TXid8 = 5069
+builtinOid TTid = 27
+builtinOid TPgSnapshot = 5038
+builtinOid TPgLsn = 3220
+builtinOid TInt4Range = 3904
+builtinOid TInt8Range = 3926
+builtinOid TNumRange = 3906
+builtinOid TDateRange = 3912
+builtinOid TTsRange = 3908
+builtinOid TTstzRange = 3910
+builtinOid TInt4Multirange = 4451
+builtinOid TInt8Multirange = 4536
+builtinOid TNumMultirange = 4532
+builtinOid TDateMultirange = 4535
+builtinOid TTsMultirange = 4533
+builtinOid TTstzMultirange = 4534
+builtinOid TRegconfig = 3734
+
+||| A load's COPY encoder of one stage: `(documents) => R.kit.copy(documents, (i) => i.<member>, ["<member>"], max,
+||| (e, c, q) => [cells])`, the PGCOPY binary stream of every document's rows of the relation input `member`, one tuple a
+||| row, its cells in the stage's column order (`kit.copy` numbers `__o` and `__document` and writes `__settled` false),
+||| each document under its own byte budget, each refusal at its document's, row's and field's path.
+export
+copyEncoder : Bits64 -> PropKey -> List1 CopyCell -> Outcome TsExpr
+copyEncoder maxBytes member cs =
+  mapOutcome
+    (\cells => EArrow [param PDocuments]
+       (ERun KitCopy
+          [ local PDocuments, EArrow [param PInput] (EProp (local PInput) member), keyStrings [member], bits64Expr maxBytes
+          , EKitArrow [param PElem] UsesKit [param PPath] (EArray cells) ]))
+    (gatherAll cell (forget cs))
+  where
+    at : List PropKey -> MemberPath
+    at ks = Under (param PPath) ks
+    element : ElementWire -> TsExpr -> MemberPath -> Outcome TsExpr
+    element (ElementScalar w) v p = copyScalar w v p
+    element (ElementHandle hs) v p = Done (EKit {k = CopyKit} MHandle [v, handleCodes hs, pathExpr p])
+    cell : CopyCell -> Outcome TsExpr
+    cell (CopyScalar k w) = copyScalar w (EProp (local PElem) k) (at [k])
+    cell (CopyHandle k hs) = Done (EKit {k = CopyKit} MHandle [EProp (local PElem) k, handleCodes hs, pathExpr (at [k])])
+    cell (CopySumTag k hs) = Done (EKit {k = CopyKit} MHandle [EProp (EProp (local PElem) k) "tag", handleCodes hs, pathExpr (at [k, "tag"])])
+    cell (CopySumField k arm f el oid) =
+      mapOutcome
+        (\e => EKit MArmField [EProp (local PElem) k, EString (keyText arm), EInteger (cast oid), EKitArrow [param PArm] UsesKit [] e])
+        (element el (EProp (local PArm) f) (at [k, f]))
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Keys: page cursors and violating rows
+
+||| A key member's parameter text, from its decoded value: `R.kit.keyPart.<tag>(v)` (a cursor is computed from a
+||| row, outside any encoder).
+keyPart : ScalarWire -> TsExpr -> TsExpr
+keyPart w v = ERun (KitKeyPart (readTagOf w)) [v]
+
+||| `cursorOf`: `(r) => R.kit.cursor([the key members' texts, in key order])` (`R.kit.cursor`, opaque and URL-safe). A
+||| key is at least one member, each named with its scalar wire (Check.Schema's `KeyFits`), so an empty or composite
+||| key cannot be stated.
+export
+keyEncoder : List1 (PropKey, ScalarWire) -> TsExpr
+keyEncoder key = EArrow [param PRow] (ERun KitCursor [EArray (map (\(k, w) => keyPart w (EProp (local PRow) k)) (forget key))])
+
+||| Violating keys from DETAIL, each typed by its key's columns: `(d) => R.kit.detailKeys(d).map((t) => R.kit.composite(t, …))`,
+||| the keys a refusal raised in its error's DETAIL (one array literal of their composite texts), each read as a composite
+||| of its columns by their wires.
+export
+violatingDetail : List1 (PropKey, Wire) -> TsExpr
+violatingDetail ks =
+  EArrow [param PDetail]
+    (EMap (ERun KitDetailKeys [local PDetail]) (EArrow [param PText] (readCell (Record (forget ks)) (local PText))))
+
+||| Violating keys from a read: one key per row, its key columns' cells read by their wires.
+export
+violatingRow : List1 (PropKey, Wire) -> TsExpr
+violatingRow ks = rowDecoder Columns (forget ks)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- JSON: claims, and an endpoint's body and answer
+
+||| Where a claim is read in the payload every role decodes (packages/edge oauth/attest.ts `principalPayload`,
+||| `{ token, attested }`): the credential's verified claims, or the server's attestation (Desc ClaimsSource
+||| `attested`, the caller's Clerk memberships read on every call), so nothing a token states can pass for an attested
+||| fact.
+public export
+data ClaimSource : Type where
+  FromToken    : ClaimSource
+  FromAttested : ClaimSource
+
+||| The payload member a claim source reads.
+export
+sourceMember : ClaimSource -> PropKey
+sourceMember FromToken    = "token"
+sourceMember FromAttested = "attested"
+
+||| A claim, by its member name in the claims record (a role's `TotalMap`, so each name once): its source, its JSON
+||| path under that source's member, and its wire type, a scalar, a text, bytes or a refinement type over one, so the
+||| claims' canonical JSON is flat by type. The path names at least the attribute, so a claim never reads its source's
+||| whole member.
+public export
+record Claim where
+  constructor MkClaim
+  source : ClaimSource
+  jsonPath : List1 PropKey
+  wire : ScalarWire
+
+mutual
+  ||| The JSON reader of a wire type: `c.<tag>(json, path)`, refusing with the member's whole path (strict: a number
+  ||| is read from its text, a text is checked as its parameter would be). Composites and sums read their members, an
+  ||| array its elements. A pattern refinement type's text is narrowed by `R.kit.narrow` and the module's guard.
+  export
+  jsonRead : Wire -> TsExpr -> List PropKey -> TsExpr
+  jsonRead (Text f) v p = writeScalar JsonKit JsonNotCopy (TextOf f) v (Static p)
+  jsonRead (Bytea b c)    v p = writeScalar JsonKit JsonNotCopy (ByteaOf b c) v (Static p)
+  jsonRead (Domain d w) v p = case pattern d of
+    Pattern _ => ERun KitNarrow [jsonRead w v p, EName (guardName d)]
+    NoPattern => jsonRead w v p
+  jsonRead (Record fs) v p =
+    EKit JRecord [v, keyStrings p, EKitArrow [paramFor fs PElem] (kitUseFor fs) [] (EObject (jsonMembers p fs))]
+  jsonRead (Array w) v p = EKit JArray [v, keyStrings p, EKitArrow [param PElem] UsesKit [] (jsonRead w (local PElem) p)]
+  jsonRead (Sum _ (a ::: as)) v p = EKit JSum [v, keyStrings p, EObject (jsonArm p a :: jsonArms p as)]
+  jsonRead (Scalar s) v p = writeScalar JsonKit JsonNotCopy (ScalarOf s) v (Static p)
+  jsonRead (EnumCodes _ hs) v p = EKit {k = JsonKit} MHandle [v, handleCodes hs, keyStrings p]
+
+  ||| The members of a JSON object `e` (the kit's element parameter) read as `fs`, each path under `p`.
+  export
+  jsonMembers : List PropKey -> List (PropKey, Wire) -> List (PropKey, TsExpr)
+  jsonMembers _ [] = []
+  jsonMembers p ((k, w) :: fs) =
+    (k, jsonRead w (EKit JMember [local PElem, EString (keyText k), keyStrings p]) (p ++ [k])) :: jsonMembers p fs
+
+  jsonArm : List PropKey -> (PropKey, List (PropKey, Wire)) -> (PropKey, TsExpr)
+  jsonArm p (tag, fs) =
+    (tag, EKitArrow [paramFor fs PElem] (kitUseFor fs) [] (EObject (("tag", EString (keyText tag)) :: jsonMembers p fs)))
+
+  jsonArms : List PropKey -> List (PropKey, List (PropKey, Wire)) -> List (PropKey, TsExpr)
+  jsonArms _ [] = []
+  jsonArms p (a :: as) = jsonArm p a :: jsonArms p as
+
+mutual
+  ||| The JSON writer of a wire type: `R.json.of.<tag>(v)`; composites and sums as objects with every member, arrays
+  ||| element-wise. Exact integers and numerics are JSON numbers written from their exact text.
+  export
+  jsonWrite : Wire -> TsExpr -> TsExpr
+  jsonWrite (Domain _ w)   v = jsonWrite w v
+  jsonWrite (Record fs)  v = ERun JsonObject [EArray (jsonFields fs v)]
+  jsonWrite (Array w)      v =
+    ERun JsonList [EMap v (EArrow [param PElem] (jsonWrite w (local PElem)))]
+  jsonWrite (Sum _ (a ::: as)) v = ERun JsonSumOf [v, EObject (jsonArmWriter a :: jsonArmWriters as)]
+  jsonWrite (Scalar s)     v = ERun (JsonOf (Fixed (fixedOf s))) [v]
+  jsonWrite (Text _)       v = ERun (JsonOf ReadText) [v]
+  jsonWrite (Bytea _ _)    v = ERun (JsonOf ReadBytea) [v]
+  jsonWrite (EnumCodes _ _)   v = ERun (JsonOf ReadText) [v]
+
+  export
+  jsonFields : List (PropKey, Wire) -> TsExpr -> List TsExpr
+  jsonFields [] _ = []
+  jsonFields ((k, w) :: fs) v = EArray [EString (keyText k), jsonWrite w (EProp v k)] :: jsonFields fs v
+
+  ||| An arm's object: its `tag` (a JSON string, which a JS string is) and its fields.
+  jsonArmWriter : (PropKey, List (PropKey, Wire)) -> (PropKey, TsExpr)
+  jsonArmWriter (tag, fs) =
+    (tag, EArrow [paramFor fs PArm] (ERun JsonObject [EArray (EArray [EString "tag", EString (keyText tag)] :: jsonFields fs (local PArm))]))
+
+  jsonArmWriters : List (PropKey, List (PropKey, Wire)) -> List (PropKey, TsExpr)
+  jsonArmWriters [] = []
+  jsonArmWriters (a :: as) = jsonArmWriter a :: jsonArmWriters as
+
+||| A claim's JSON reader: its scalar wire's, but a claim text is NFC-checked here whatever its refinement type proves,
+||| since a verified token's claims are bound as no statement's domain parameter (a body's texts are checked by PostgreSQL
+||| when the call binds them: the domain CHECK, DomainRefused).
+claimRead : ScalarWire -> TsExpr -> List PropKey -> TsExpr
+claimRead (TextOf (MkTextFacts bytes _ _)) v p = EKit {k = JsonKit} MText [v, bits64Expr bytes, keyStrings p]
+claimRead (DomainOf d w) v p = case pattern d of
+  Pattern _ => ERun KitNarrow [claimRead w v p, EName (guardName d)]
+  NoPattern => claimRead w v p
+claimRead w@(ScalarOf _)  v p = writeScalar JsonKit JsonNotCopy w v (Static p)
+claimRead w@(ByteaOf _ _) v p = writeScalar JsonKit JsonNotCopy w v (Static p)
+
+||| A record's JSON decoder, under the input's byte budget:
+||| `(j) => R.json.decode(max, (c) => c.record(j, [], (e, c) => ({ member: c.<tag>(c.member(e, "member", path), path) })))`.
+export
+jsonRecordDecoder : Bits64 -> List (PropKey, Wire) -> TsExpr
+jsonRecordDecoder maxBytes fs =
+  EArrow [param PJson]
+    (ERun JsonDecode
+       [ bits64Expr maxBytes
+       , EKitArrow [] UsesKit [] (EKit JRecord [local PJson, keyStrings [], EKitArrow [paramFor fs PElem] (kitUseFor fs) [] (EObject (jsonMembers [] fs))]) ])
+
+||| A record's JSON encoder: `(o) => R.json.object([["member", ...], ...])`.
+export
+jsonRecordEncoder : List (PropKey, Wire) -> TsExpr
+jsonRecordEncoder fs = EArrow [paramFor fs POut] (ERun JsonObject [EArray (jsonFields fs (local POut))])
+
+
+||| The most bytes a verified Clerk token holds: the edge refuses a longer one before verifying it (docs/edge.md,
+||| packages/edge clerk.ts), so a payload's claims are within it.
+export
+clerkTokenBytes : Bits64
+clerkTokenBytes = 4096
+
+||| One arm of a claims sum a role holds: its name (the decoded claims' `tag`), the claims it alone carries, and each
+||| sum's `arm` member it fixes (a role holding two sums decodes a combination of one arm of each) with that sum's arm
+||| name, which the prologue's JSON states beside the claims the token carried.
+public export
+record ClaimsArm where
+  constructor MkClaimsArm
+  armName : String
+  armClaims : TotalMap PropKey Claim
+  armNames : List (PropKey, String)
+
+||| A role's claims: those every call holds, and the arms of its claims sum (none: a product, decoded as one record),
+||| each in the order the decoder tries them (Check.Catalogue's ClaimsArms, the first whose every member reads).
+public export
+data RoleClaimSet = ProductRole (TotalMap PropKey Claim) | SumRole (TotalMap PropKey Claim) (List1 ClaimsArm)
+
+||| Every claim a role may hold, each once: the common ones and every arm's.
+export
+everyClaim : RoleClaimSet -> List (PropKey, Claim)
+everyClaim (ProductRole cs) = mapToList cs
+everyClaim (SumRole cs as) = mapToList cs ++ concatMap (mapToList . (.armClaims)) (forget as)
+
+-- One claim read from the payload, at its source's member and JSON path.
+claimMember : (PropKey, Claim) -> (PropKey, TsExpr)
+claimMember (m, MkClaim src path w) =
+  let at = sourceMember src :: forget path in
+  (m, claimRead w (EKit JAt [local PPayload, keyStrings at]) at)
+
+||| A role's claims decoder: the edge's principal payload (`JsonObject`, `{ token, attested }`) to the role's typed
+||| claims, each claim read at its source's member and JSON path by its wire type's reader and refused with that path,
+||| under the token's byte bound. A sum's claims are decided once (`c.firstArm`): the first arm whose every member reads,
+||| its value `{ tag, ...common, ...its own }` (the kit tags it by the arm's name), so a member of another arm is never
+||| present and none is maybe.
+export
+claimsDecoder : RoleClaimSet -> TsExpr
+claimsDecoder (ProductRole claims) =
+  let cs = mapToList claims in
+  EArrow [paramFor cs PPayload]
+    (ERun JsonDecode [bits64Expr clerkTokenBytes, EKitArrow [] (kitUseFor cs) [] (EObject (map claimMember cs))])
+claimsDecoder (SumRole claims arms) =
+  EArrow [param PPayload]
+    (ERun JsonDecode [bits64Expr clerkTokenBytes, EKitArrow [] UsesKit [] (EKit JFirstArm [EArray (map armReader (forget arms))])])
+  where
+    armReader : ClaimsArm -> TsExpr
+    armReader a =
+      let cs = mapToList claims ++ mapToList a.armClaims in
+      EArray [EString a.armName, EKitArrow [] (kitUseFor cs) [] (EObject (map claimMember cs))]
+
+-- A claim's canonical JSON entry, read off `v`.
+claimEntry : TsExpr -> (PropKey, Claim) -> TsExpr
+claimEntry v (m, MkClaim _ _ w) = EArray [EString (keyText m), ERun (JsonOf (readTagOf w)) [EProp v m]]
+
+||| The claims' canonical JSON for the prologue (`grizzle_r.claims`): members in ascending order of their UTF-8 bytes
+||| (the map's own order, code points ordering as UTF-8 bytes do), as docs/desc.md's canonical JSON
+||| (`R.json.canonical` writes them without whitespace). A sum's is its decoded arm's (`R.json.canonicalArm`, dispatched
+||| by `tag`): the common members, that arm's own (never another arm's) and each sum's `arm`, the name of its decoded arm.
+export
+claimsJson : RoleClaimSet -> TsExpr
+claimsJson (ProductRole claims) =
+  let cs = mapToList claims in
+  EArrow [paramFor cs PClaims] (ERun JsonCanonical [EArray (map (claimEntry (local PClaims)) cs)])
+claimsJson (SumRole claims arms) =
+  EArrow [param PClaims] (ERun JsonCanonicalArm [local PClaims, EObject (map armWriter (forget arms))])
+  where
+    armWriter : ClaimsArm -> (PropKey, TsExpr)
+    armWriter a =
+      let cs = mapToList claims ++ mapToList a.armClaims in
+      (propKey a.armName, EArrow [paramFor cs PArm]
+        (EArray (map (claimEntry (local PArm)) cs ++ map (\(m, n) => EArray [EString (keyText m), EString n]) a.armNames)))
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- The program view Emit.Dts and Emit.Js print from
+
+||| A JSON value (Emit.Contract's data half: statements, columns) as the JavaScript literal of the same
+||| value. Generated values are the contract's JSON with the codecs beside it, so the data half cannot drift from
+||| `packages/run/test/fixtures/*.program.json`.
+export
+jsonExpr : Json -> TsExpr
+jsonExpr (JBool b)    = EBool b
+jsonExpr (JString s)  = EString s
+jsonExpr (JInt n)     = EInteger n
+jsonExpr (JArray xs)  = EArray (items xs)
+  where
+    items : List Json -> List TsExpr
+    items [] = []
+    items (y :: ys) = jsonExpr y :: items ys
+jsonExpr (JObject ms) = EObject (members ms)
+  where
+    members : List (String, Json) -> List (PropKey, TsExpr)
+    members [] = []
+    members ((k, v) :: rest) = (propKey k, jsonExpr v) :: members rest
+
+||| A JSON value as the edge holds it (`@bjornpagen/grizzle-text/json`'s Json): objects, arrays and numbers built by
+||| the runtime's JSON writers (`R.json.object`, `R.json.list`, `R.json.of.int8` from the exact integer), strings and
+||| booleans as themselves. An endpoint's schemas are JsonObjects, never plain object literals.
+export
+jsonValue : Json -> TsExpr
+jsonValue (JString t)  = EString t
+jsonValue (JBool b)    = EBool b
+jsonValue (JInt n)     = ERun (JsonOf (Fixed TagInt8)) [EBigint n]
+jsonValue (JArray xs)  = ERun JsonList [EArray (items xs)]
+  where
+    items : List Json -> List TsExpr
+    items [] = []
+    items (y :: ys) = jsonValue y :: items ys
+jsonValue (JObject ms) = ERun JsonObject [EArray (members ms)]
+  where
+    members : List (String, Json) -> List TsExpr
+    members [] = []
+    members ((k, v) :: rest) = EArray [EString k, jsonValue v] :: members rest
+
+||| A prepared statement as a program holds it: the opaque statement (Program.mkStmt's, printed to the contract's JSON
+||| only by Emit.Js) and where each `$n` comes from, one per parameter the statement states (the erased `arity`,
+||| minted by `preparedOf`), indexed by the program's input length and where its input lives.
+public export
+record PreparedSpec (0 ev : Evidence) (k : Nat) (root : InputRoot) where
+  constructor MkPreparedSpec
+  statement : Stmt ev
+  params : List (RootParam k root)
+  ||| Each input member's width (how many `$n` it binds), by position.
+  0 widths : Vect k Nat
+  0 arity : paramsWidth widths params = length (stmtParams statement)
+
+||| A prepared statement whose parameters bind exactly as many `$n` as its statement has parameter types (a relation
+||| input one a field); any other count is an internal error. Its text states no `$n` past them: a statement's body is
+||| indexed by its parameters (Program.Stmt).
+export
+preparedOf : Stmt ev -> (ms : List InputMember) -> (ps : List (RootParam (length ms) root))
+          -> Outcome (PreparedSpec ev (length ms) root)
+preparedOf st ms ps = case decEq (paramsWidth (widthsOf ms) ps) (length (stmtParams st)) of
+  Yes ok => Done (MkPreparedSpec st ps (widthsOf ms) ok)
+  No _ => Internal (MkIce InEmitCodecs (LengthsDiffer PairStatementParameters WholeInstallation))
+
+||| A page's statements, one per start (docs/generated-module.md "Page").
+||| Each form with its cursor: a keyset page's key (at least one member, each a scalar wire); a positioned page's cursor
+||| is its next position, the runtime's own (its start and its rows), which no row carries.
+public export
+data PageSpec : (0 ev : Evidence) -> Nat -> Type where
+  KeysetSpec        : (first, after : PreparedSpec ev k PageInput) -> (cursor : List1 (PropKey, ScalarWire)) -> PageSpec ev k
+  BidirectionalSpec : (first, after, last, before : PreparedSpec ev k PageInput) -> (cursor : List1 (PropKey, ScalarWire))
+                   -> PageSpec ev k
+  PositionedSpec    : (at : PreparedSpec ev k PageInput) -> PageSpec ev k
+
+||| One COPY of a load: its staging table and columns (Program's StagingTableCopy, which prints the COPY statement and its
+||| columns' JSON) and the relation input it streams (by position), whose fields its encoder writes as the stage's
+||| columns lay them out (Emit.Js copyFields' CopyCells).
+public export
+record CopySpec (k : Nat) where
+  constructor MkCopySpec
+  table : StagingTableCopy
+  from : Fin k
+
+||| How a refusal's violating keys are learned: from the error's DETAIL, or by a read after the rollback.
+public export
+data ViolatingSpec : (0 ev : Evidence) -> Nat -> Type where
+  ViolatingFromDetail : ViolatingSpec ev k
+  ViolatingFromRead   : PreparedSpec ev k WholeInput -> ViolatingSpec ev k
+
+public export
+record RefusalSpec (0 ev : Evidence) (k : Nat) where
+  constructor MkRefusalSpec
+  sqlstate : SqlState
+  constraintName : String
+  constraintId : String
+  ||| The constraint's key: the columns a violating row is named by, each with its wire.
+  key : List1 (PropKey, Wire)
+  violating : ViolatingSpec ev k
+
+||| A write's read-back as its module states it: its field of the write's outcome and its rows' wires. Its rows are
+||| answered by the write function itself, in the call's one row: each column an array of its values, after the commit
+||| mark and the read-backs before it (Lower.Program), so the module reads its rows from the call's row.
+public export
+record ReadBackSpec where
+  constructor MkReadBackSpec
+  readKey : PropKey
+  output : List (PropKey, Wire)
+
+||| A nested read's child as its module states it: its field of its parent's row, its cardinality (a Many child an array
+||| of its rows, a One child its one row itself, never absent), its prepared statement (over the call's input and its
+||| parent level's rows, each answered row led by its parent row's ordinal), its rows' wires and its own children.
+public export
+data ChildSpec : (0 ev : Evidence) -> Nat -> Type where
+  MkChildSpec : (field : PropKey) -> Cardinality -> PreparedSpec ev k ChildInput -> (output : List (PropKey, Wire))
+             -> List (ChildSpec ev k) -> ChildSpec ev k
+
+||| A write's or load's lock footprint as its caller packs a batch (Grizzle.LockTable): `fixed`, the entries one call's
+||| transaction takes in the shared lock table whatever its relation inputs' sizes, and per relation input, by its index
+||| among the program's inputs, the entries one of its rows adds. A split read's rows no caller knows: the function's
+||| lock statement admits those itself (GZ005 lock_share_exceeded, before its first lock).
+public export
+record CallFootprint (k : Nat) where
+  constructor MkCallFootprint
+  fixed : Nat
+  perRow : List (Fin k, Nat)
+
+||| A snapshot's body as its module states it: its field of the snapshot's result, its read's cardinality, statement (over
+||| the snapshot's whole input) and children, as a read's case holds them, and its rows' wires. Every body runs in the
+||| snapshot's one transaction, at one snapshot.
+public export
+record BodySpec (0 ev : Evidence) (k : Nat) where
+  constructor MkBodySpec
+  bodyKey : PropKey
+  cardinality : Cardinality
+  prepared : PreparedSpec ev k WholeInput
+  children : List (ChildSpec ev k)
+  output : List (PropKey, Wire)
+
+||| What a program is, by its case, with what each case alone holds.
+public export
+data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
+  ||| A read: its cardinality, its statement and its children, each run after its parents' rows (none for a flat read).
+  ReadCase  : Cardinality -> PreparedSpec ev k WholeInput -> List (ChildSpec ev k) -> CaseSpec ev k
+  ||| A flat read whose statement is each role's own (the program's `roles`, `CallOf`): it reads an imported relation,
+  ||| which each principal reads through its own barrier view.
+  RoleReadCase : Cardinality -> CaseSpec ev k
+  PageCase  : PageSpec ev k -> CaseSpec ev k
+  ||| A write: its refusals, its read-backs and its lock footprint (each role's call of its own write function is the
+  ||| program's `roles`, `CallOf`).
+  WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> CaseSpec ev k
+  ||| A load: its COPYs, its refusals and its lock footprint (each role's call of its own apply function is the program's
+  ||| `roles`).
+  LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CallFootprint k -> CaseSpec ev k
+  ||| A snapshot: its bodies, each a read, every one run in one READ ONLY REPEATABLE READ transaction.
+  SnapshotCase : List1 (BodySpec ev k) -> CaseSpec ev k
+
+||| A load's apply call: its statement (`SELECT * FROM a__…()`), which binds no parameter, its function reading this
+||| transaction's stages, and answers one row per refused document (packages/run's kit.settled reads them by position).
+public export
+record ApplyCall (0 ev : Evidence) where
+  constructor MkApplyCall
+  statement : Stmt ev
+  0 bindsNothing : stmtParams statement = []
+
+||| A statement as a load's apply call: one that binds a parameter is no apply call (an internal error of its producer).
+export
+applyCallOf : Stmt ev -> Outcome (ApplyCall ev)
+applyCallOf s with (stmtParams s) proof eq
+  _ | [] = Done (MkApplyCall s eq)
+  _ | (_ :: _) = Internal (MkIce InEmitCodecs (LengthsDiffer PairStatementParameters WholeInstallation))
+
+||| What a role holds in a program of a case: a write's or a load's role its call of its own function (the role's
+||| writer owns it), any other case's role nothing.
+public export
+CallOf : {k : Nat} -> CaseSpec ev k -> Type
+CallOf (WriteCase _ _ _)  = PreparedSpec ev k WholeInput
+CallOf (LoadCase _ _ _) = ApplyCall ev
+CallOf (ReadCase _ _ _) = ()
+CallOf (RoleReadCase _) = PreparedSpec ev k WholeInput
+CallOf (PageCase _)    = ()
+CallOf (SnapshotCase _) = ()
+
+||| A child's rows of one parent row as its cardinality delivers them: `R.kit.many` (an array) or `R.kit.single` (the
+||| row itself; a count other than one is the runtime's typed defect).
+childRun : Cardinality -> RMember 4
+childRun One  = KitSingle
+childRun Many = KitMany
+childRun AtLeastOne = KitSome
+
+mutual
+  ||| A nested row's object: its fields read off `r`, then each child (the `j`th of the level `l`) at its field, its
+  ||| rows of the row at `ix`.
+  nodeObject : List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr -> TsExpr
+  nodeObject fs kids ix = EObject (readFields fs (local PRow) ++ childFields 0 kids ix)
+
+  childFields : Integer -> List (ChildSpec ev k) -> TsExpr -> List (PropKey, TsExpr)
+  childFields _ [] _ = []
+  childFields j (MkChildSpec key card _ out kids :: rest) ix =
+    (key, ERun (childRun card) [local PLevel, EInteger j, ix, childRow out kids]) :: childFields (j + 1) rest ix
+
+  ||| A child's row decoder: `(r) => ({ ... })`, or with children of its own `(r, n, l) => ({ ... })`, `n` its position
+  ||| in its level `l`.
+  childRow : List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr
+  childRow out [] = rowDecoder Columns out
+  childRow out kids@(_ :: _) = EArrow [paramFor out PRow, param PIndex, param PLevel] (nodeObject out kids (local PIndex))
+
+||| A flat read's rows of the level `level` decoded: its one row (`R.kit.one`, exactly one, else a defect) or its rows in
+||| result-key order. A read's decoder of no children and each of a snapshot's bodies decode a level by it.
+export
+levelDecoder : Cardinality -> List (PropKey, Wire) -> (level : TsExpr) -> TsExpr
+levelDecoder One fs level = ERun KitOne [EProp level "rows", rowDecoder Columns fs]
+levelDecoder Many fs level = EMap (EProp level "rows") (rowDecoder Columns fs)
+levelDecoder AtLeastOne fs level = ERun KitNonEmpty [EProp level "rows", rowDecoder Columns fs]
+
+||| A read's decoder over its rows and its children's (`l`, the runtime's Level): its one row (`R.kit.one`, exactly one,
+||| else a defect) or its rows in result-key order, each with its children by their cardinalities.
+export
+readDecoder : Cardinality -> List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr
+readDecoder card fs [] = EArrow [param PLevel] (levelDecoder card fs (local PLevel))
+readDecoder One fs kids@(_ :: _) =
+  EArrow [param PLevel] (ERun KitOne [EProp (local PLevel) "rows", EArrow [paramFor fs PRow] (nodeObject fs kids (EInteger 0))])
+readDecoder Many fs kids@(_ :: _) =
+  EArrow [param PLevel] (EMap (EProp (local PLevel) "rows") (EArrow [paramFor fs PRow, param PIndex] (nodeObject fs kids (local PIndex))))
+readDecoder AtLeastOne fs kids@(_ :: _) =
+  EArrow [param PLevel] (ERun KitNonEmpty [EProp (local PLevel) "rows", EArrow [paramFor fs PRow, param PIndex] (nodeObject fs kids (local PIndex))])
+
+mutual
+  ||| A read's rows as their type states them, by its cardinality: a Many read's a readonly array of its rows, a One
+  ||| read's its row, each row its fields and its children's (a nested read's child, a snapshot's body).
+  export
+  deliveredType : Cardinality -> List (PropKey, Wire) -> List (ChildSpec ev k) -> TsType
+  deliveredType One out kids = TRecord (fieldTypes out ++ childFieldTypes kids)
+  deliveredType Many out kids = TArray (TRecord (fieldTypes out ++ childFieldTypes kids))
+  deliveredType AtLeastOne out kids = TRun TyNonEmpty [TRecord (fieldTypes out ++ childFieldTypes kids)]
+
+  ||| A nested read's child fields as its row type states them: each child at its field, its rows delivered by its
+  ||| cardinality.
+  export
+  childFieldTypes : List (ChildSpec ev k) -> List TsField
+  childFieldTypes [] = []
+  childFieldTypes (MkChildSpec key card _ out kids :: rest) = MkTsField key (deliveredType card out kids) :: childFieldTypes rest
+
+||| A nested read's row as JSON: its fields, then each child at its field, a Many child's rows a list, a One child's row
+||| an object.
+export
+nestedJsonEncoder : List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr
+nestedJsonEncoder fs [] = jsonRecordEncoder fs
+nestedJsonEncoder fs kids@(_ :: _) = EArrow [param POut] (nodeJson fs kids (local POut))
+  where
+    mutual
+      nodeJson : List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr -> TsExpr
+      nodeJson out grand v = ERun JsonObject [EArray (jsonFields out v ++ kidsJson grand v)]
+
+      kidsJson : List (ChildSpec ev k) -> TsExpr -> List TsExpr
+      kidsJson [] _ = []
+      kidsJson (MkChildSpec key One _ out grand :: rest) v =
+        EArray [EString (keyText key), nodeJson out grand (EProp v key)] :: kidsJson rest v
+      kidsJson (MkChildSpec key Many _ out grand :: rest) v =
+        EArray [EString (keyText key), ERun JsonList [EMap (EProp v key) (EArrow [param PElem] (nodeJson out grand (local PElem)))]]
+          :: kidsJson rest v
+      kidsJson (MkChildSpec key AtLeastOne _ out grand :: rest) v =
+        EArray [EString (keyText key), ERun JsonList [EMap (EProp v key) (EArrow [param PElem] (nodeJson out grand (local PElem)))]]
+          :: kidsJson rest v
+
+||| What a call runs after its prologue and before its own statements: nothing, or its gate statement,
+||| `SELECT <internals>.gate(<its gates over the read side's claim accessors>)`, which refuses the call (GZ004,
+||| NotPermitted) before any of its statements runs. A read's or a page's; a write's gates run inside its function.
+public export
+data CallGate : (0 ev : Evidence) -> Type where
+  Ungated : CallGate ev
+  GatedBy : Stmt ev -> CallGate ev
+
+||| Whether a caller is admitted to a program, as its role's admission statement reads it: always (an ungated program),
+||| or where the conjunction of its gates over the read side's claim accessors holds. A read's call gate is
+||| `SELECT <internals>.gate(<this conjunction>)` and a role's admission statement selects it as one column, both
+||| printed from this one term (Lower.Program), so the list of a role's admitted programs and the refusals of its calls
+||| cannot disagree; a write's function checks the same gates over the writer side's accessors.
+public export
+data Admission : Type where
+  Open : Admission
+  GatedOn : SqlExpr 0 NotNull -> Admission
+
+||| A role's admission of every program it serves, by one statement: every program open (no statement), or the open
+||| programs and one read-only statement (its JSON, Emit.Contract's) selecting, per gated program in order, whether the
+||| caller's claims meet its gates (R.admittedAll).
+public export
+data RoleAdmission : Type where
+  AllOpen : (openNames : List DeclPath) -> RoleAdmission
+  Batched : (openNames : List DeclPath) -> (statement : Json) -> (gated : List1 DeclPath) -> RoleAdmission
+
+||| One program of a generated module: its declaration (its program name is the declaration's) and (erased) the digest
+||| of the IR it was lowered from (the access proofs' index), its export name, its input's members (each once; every
+||| statement parameter that reads one names it by position) and output fields, where its result fields come from, its
+||| input's byte budget, its case, and the roles that may run it, each once by the map, a write's or load's each with
+||| its call, so a role without a call or a call without a role is not expressible.
+public export
+record ProgramSpec (0 ev : Evidence) where
+  constructor MkProgramSpec
+  programPath : DeclPath
+  0 programDigest : Digest
+  exportName : String
+  input : List InputMember
+  output : List (PropKey, Wire)
+  source : RowSource
+  maxInputBytes : Bits64
+  shape : CaseSpec ev (length input)
+  roles : TotalMap String (CallOf shape)
+  gate : CallGate ev
+  admission : Admission
+
+||| Each caller pattern of an input (a member, or a relation member's field, whose wire is a pattern's source), in
+||| input order: its constraint as the write function's pattern guard raises it (`pattern <param>`, `pattern
+||| <param>.<attribute>`), and its path in the input.
+export
+inputPatterns : List InputMember -> List (String, List1 String)
+inputPatterns = concatMap one
+  where
+    isPattern : Wire -> Bool
+    isPattern (Text f) = case f.role of { PatternSource => True; PlainText => False }
+    isPattern _ = False
+    one : InputMember -> List (String, List1 String)
+    one (FieldInput n w) = if isPattern w then [("pattern " ++ keyText n, keyText n ::: [])] else []
+    one (RowsInput n fs) =
+      concatMap (\(a, w) => if isPattern w then [("pattern " ++ keyText n ++ "." ++ keyText a, keyText n ::: [keyText a])] else []) fs
+
+||| A program's name: its declaration's.
+export
+programName : (ProgramSpec ev) -> String
+programName p = p.programPath.declName.name
+
+||| The names of the roles that may run a program, ascending.
+export
+roleNames : (ProgramSpec ev) -> List String
+roleNames p = mapKeys (roles p)
+
+||| A role of a login, by its name (the login's `TotalMap`): the PostgreSQL role its calls `SET ROLE` to, its claims.
+public export
+record RoleSpec where
+  constructor MkRoleSpec
+  dbRole : SqlIdent
+  claims : RoleClaimSet
+  admission : RoleAdmission
+
+||| A login as the module states it: Program's Login (its declared and PostgreSQL names, its members, its verifier's
+||| statements and cases, its roles) and each of its roles' claims, in the login's role order (empty for a role that
+||| reads none), so every role has its claims and no claims stand for a role the login lacks. Every member the module
+||| prints is read from the Login, so the module and the login's data file (Emit.Contract.loginJson) cannot disagree.
+public export
+record LoginSpec where
+  constructor MkLoginSpec
+  login : Login
+  roleClaims : Vect (length login.roles) RoleClaimSet
+  roleAdmissions : Vect (length login.roles) RoleAdmission
+
+||| Each of a login's roles' claims, by the role, in the roles' order.
+export
+claimsPerRole : (rs : List RoleBinding) -> (RoleBinding -> RoleClaimSet) -> Vect (length rs) RoleClaimSet
+claimsPerRole [] _ = []
+claimsPerRole (r :: rs) f = f r :: claimsPerRole rs f
+
+||| The login's export name: its declared name.
+export
+loginExport : LoginSpec -> String
+loginExport l = userNameText l.login.declared
+
+||| The login role's name, the role the runtime connects as.
+export
+loginName : LoginSpec -> String
+loginName l = identText l.login.name
+
+||| The login's members but `name`, `verifier` and `roles`, as the contract states them (Emit.Contract.loginMembers).
+export
+loginDataMembers : LoginSpec -> List (String, Json)
+loginDataMembers l = loginMembers l.login
+
+||| The verifier's advisory lock key, as its decimal text.
+export
+lockKeyText : LoginSpec -> String
+lockKeyText l = show l.login.verifierLockKey
+
+||| The verifier's record statement.
+export
+verifierRecordJson : LoginSpec -> Json
+verifierRecordJson l = statementJson l.login.recordVerdict
+
+||| Each role the login serves, by its name: its read role, its claims (none when it reads none) and its admission.
+export
+loginRoles : LoginSpec -> TotalMap String RoleSpec
+loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims l.roleAdmissions)
+  where
+    withClaims : (rs : List RoleBinding) -> Vect (length rs) RoleClaimSet -> Vect (length rs) RoleAdmission -> List (String, RoleSpec)
+    withClaims [] [] [] = []
+    withClaims (r :: rs) (c :: cs) (a :: as) = (userNameText r.role, MkRoleSpec r.dbRole c a) :: withClaims rs cs as
+
+||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
+||| Emit.Http's `RouteCase`).
+public export
+caseWrites : CaseSpec ev k -> Bool
+caseWrites (WriteCase _ _ _)  = True
+caseWrites (LoadCase _ _ _) = True
+caseWrites _                = False
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- The names and types Emit.Dts declares and Emit.Js's values are typed by
+
+||| `<prog>$Input`, `<prog>$Row`, `<login>$<role>$Claims` (derivedName: injective, so no two declarations print one
+||| name).
+export
+inputTypeName : (ProgramSpec ev) -> TsName
+inputTypeName p = derivedName (ProgramType (exportName p) PartInput)
+
+export
+rowTypeName : (ProgramSpec ev) -> TsName
+rowTypeName p = derivedName (ProgramType (exportName p) PartRow)
+
+export
+claimsTypeName : LoginSpec -> (role : String) -> TsName
+claimsTypeName l r = derivedName (RoleClaims (loginExport l) r)
+
+named : TsName -> TsType
+named n = TRef n []
+
+||| A union of string literals, `never` when empty.
+export
+literals : List String -> TsType
+literals [] = TNever
+literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
+
+||| The type of a program's export: `R.Read<I, O, L, R>`, `R.Page<I, Row, F, L, R>`, `R.Write<I, O, Ks, L, R>`,
+||| `R.Load<I, Ks, L, R>` (I one document, Ks each refusal's constraint id with its key's type), `R.Snapshot<I, O, L, R>`, L the logins
+||| that serve it, by name (O its bodies' results by
+||| name, its Row), with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
+||| a readonly array of rows by cardinality, a write's `O` the read-back row.
+export
+programType : (ProgramSpec ev) -> List1 String -> TsType
+programType p logins =
+  let i = named (inputTypeName p)
+      row = named (rowTypeName p)
+      ls = literals (forget logins)
+      rs = literals (roleNames p)
+  in case shape p of
+       ReadCase One _ _       => TRun TyRead [i, row, ls, rs]
+       ReadCase Many _ _      => TRun TyRead [i, TArray row, ls, rs]
+       ReadCase AtLeastOne _ _ => TRun TyRead [i, TRun TyNonEmpty [row], ls, rs]
+       RoleReadCase One       => TRun TyRoleRead [i, row, ls, rs]
+       RoleReadCase Many      => TRun TyRoleRead [i, TArray row, ls, rs]
+       RoleReadCase AtLeastOne => TRun TyRoleRead [i, TRun TyNonEmpty [row], ls, rs]
+       PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", ls, rs]
+       PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
+       PageCase (PositionedSpec _) => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
+       WriteCase refusals _ _ => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
+       LoadCase _ refusals _  => TRun TyLoad [i, refusalKeys refusals, ls, rs]
+       SnapshotCase _         => TRun TySnapshot [i, row, ls, rs]
+  where
+    -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.
+    refusalKeys : List (RefusalSpec ev k) -> TsType
+    refusalKeys rs = TRecord (map (\r => MkTsField (propKey r.constraintId) (TRecord (map (\(c, w) => MkTsField c (wireType w)) (forget r.key)))) rs)
+
+||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"name", "role", <Login><Role>Claims>; ... }>`.
+export
+loginType : LoginSpec -> TsType
+loginType l =
+  TRun TyLogin [TLitString (loginName l), TRecord (map roleField (mapKeys (loginRoles l)))]
+  where
+    roleField : String -> TsField
+    roleField r = MkTsField (propKey r) (TRun TyRole [TLitString (loginName l), TLitString r, named (claimsTypeName l r)])
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Refinement types a module names
+
+||| What a module's refinement types are, by their guard's name (`is<Name>`, which two refinement types share whenever
+||| their TypeScript types `<name>` do): each its refinement type and base wire. Two refinement types of one guard in one
+||| module (two schemas' `Id`s, or an `id` and an `Id`), which TypeScript cannot tell apart, are a conflict, which the
+||| caller reports as an ICE.
+public export
+data Refinements : Type where
+  Distinct   : TotalMap TsName (DomainRef, Wire) -> Refinements
+  NameShared : Refinements
+
+-- A schema and a name are one declaration: one refinement type, whose pattern and base wire follow from it.
+sameDeclaration : DomainRef -> DomainRef -> Bool
+sameDeclaration a b = a.decl == b.decl
+
+addRefinement : Refinements -> (DomainRef, Wire) -> Refinements
+addRefinement NameShared _ = NameShared
+addRefinement (Distinct m) r =
+  let key = guardName (fst r) in
+  case lookupMap key m of
+    Missing => Distinct (insertMap key r m)
+    Found old => if sameDeclaration (fst old) (fst r) then Distinct m else NameShared
+
+mutual
+  ||| Every refinement type a wire value names, outermost first, gathered into `acc`.
+  export
+  refinementsOf : Refinements -> Wire -> Refinements
+  refinementsOf acc (Domain d w)   = refinementsOf (addRefinement acc (d, w)) w
+  refinementsOf acc (Record fs)  = fieldRefinements acc fs
+  refinementsOf acc (Array w)      = refinementsOf acc w
+  refinementsOf acc (Sum _ ((_, fs) ::: as)) = armRefinements (fieldRefinements acc fs) as
+  refinementsOf acc (Scalar _)     = acc
+  refinementsOf acc (Text _)       = acc
+  refinementsOf acc (Bytea _ _)    = acc
+  refinementsOf acc (EnumCodes _ _)   = acc
+
+  export
+  fieldRefinements : Refinements -> List (PropKey, Wire) -> Refinements
+  fieldRefinements acc [] = acc
+  fieldRefinements acc ((_, w) :: fs) = fieldRefinements (refinementsOf acc w) fs
+
+  armRefinements : Refinements -> List (PropKey, List (PropKey, Wire)) -> Refinements
+  armRefinements acc [] = acc
+  armRefinements acc ((_, fs) :: rest) = armRefinements (fieldRefinements acc fs) rest
+
+||| The refinement types a module's programs and claims name, each once, in guard-name order; two of one guard are the
+||| engine's own fault (Check.Codebook keeps refinement names apart across layers).
+export
+moduleRefinements : List (ProgramSpec ev) -> List LoginSpec -> Outcome (List (DomainRef, Wire))
+moduleRefinements ps ls = case gathered of
+  Distinct m => Done (map snd (mapToList m))
+  NameShared => Internal (MkIce InEmitCodecs (TwoWhereOne TwiceRefinementName WholeInstallation))
+  where
+    roleRefinements : Refinements -> RoleSpec -> Refinements
+    roleRefinements acc r = foldl (\a, (_, c) => refinementsOf a (scalarWire (wire c))) acc (everyClaim (claims r))
+
+    gathered : Refinements
+    gathered =
+      foldl (\acc, l => foldl roleRefinements acc (map snd (mapToList (loginRoles l))))
+            (foldl (\acc, p => fieldRefinements (fieldRefinements acc (inputFields (input p))) (output p)) (Distinct emptyMap) ps)
+            ls
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- An endpoint body's bound
+
+mutual
+  ||| The most bytes one value's parameter text can hold, for values whose text the budget does not see (a cursor's
+  ||| key parts): a text or bytes its bound (bytes as `\x` hex), every other scalar its type's longest output text.
+  export
+  paramTextBytes : Wire -> Nat
+  paramTextBytes (Text f)       = cast (maxBytes f)
+  paramTextBytes (Bytea b _)    = 2 + 2 * cast b
+  paramTextBytes (Domain _ w)   = paramTextBytes w
+  paramTextBytes (Scalar WBool)      = 1
+  paramTextBytes (Scalar WInt2)      = 6
+  paramTextBytes (Scalar WInt4)      = 11
+  paramTextBytes (Scalar WInt8)      = 20
+  paramTextBytes (Scalar WNatural)   = 19
+  paramTextBytes (Scalar WFloat4)    = 15
+  paramTextBytes (Scalar WFloat8)    = 24
+  paramTextBytes (Scalar (WNumeric _)) = 147457   -- 131072 digits before the point, 16383 after, sign and point
+  paramTextBytes (Scalar WTimestamp) = 32   -- six-digit years and " BC": 294276-12-31 23:59:59.999999 BC
+  paramTextBytes (Scalar WDate)      = 16   -- seven-digit years and " BC": 5874897-12-31 BC
+  paramTextBytes (Scalar WUuid)      = 36
+  paramTextBytes (Scalar WInet)      = 43
+  paramTextBytes (Scalar WCidr)      = 43
+  paramTextBytes (Scalar WMoney)     = 28
+  paramTextBytes (Scalar WSha256)    = 66
+  paramTextBytes (Record fs)  = 2 + fieldTextBytes fs
+  paramTextBytes (Array _)      = 2
+  paramTextBytes (Sum _ _)      = 2
+  paramTextBytes (EnumCodes _ _)   = 5   -- a code is a smallint of at least 0
+
+  fieldTextBytes : List (PropKey, Wire) -> Nat
+  fieldTextBytes [] = 0
+  fieldTextBytes ((_, w) :: fs) = 3 + 2 * paramTextBytes w + fieldTextBytes fs
+
+mutual
+  ||| The JSON bytes one value holds beyond what its parameter text is charged (its structure: quotes, braces, keys,
+  ||| colons and commas), arrays counting only their brackets (each element is charged on its own).
+  export
+  jsonOverhead : Wire -> Nat
+  jsonOverhead (Record fs)  = 2 + fieldsOverhead fs
+  jsonOverhead (Sum _ (a ::: as)) = max (armOverhead a) (armsOverhead as)
+  jsonOverhead (Array _)      = 2
+  jsonOverhead (Domain _ w)   = jsonOverhead w
+  jsonOverhead _              = 2
+
+  fieldsOverhead : List (PropKey, Wire) -> Nat
+  fieldsOverhead [] = 0
+  fieldsOverhead ((k, w) :: fs) = length (keyText k) + 4 + jsonOverhead w + fieldsOverhead fs
+
+  armOverhead : (PropKey, List (PropKey, Wire)) -> Nat
+  armOverhead (tag, fs) = 2 + 10 + length (keyText tag) + fieldsOverhead fs   -- {"tag":"<tag>",...}
+
+  armsOverhead : List (PropKey, List (PropKey, Wire)) -> Nat
+  armsOverhead [] = 0
+  armsOverhead (a :: as) = max (armOverhead a) (armsOverhead as)
+
+mutual
+  ||| Every array element's JSON overhead inside a value: what each element adds beyond its charged text (its comma
+  ||| included). Each element is charged at least 2 budget bytes (its literal's own punctuation, which the kit
+  ||| charges), which bounds how many there can be.
+  elementOverheads : Wire -> List Nat
+  elementOverheads (Array w)      = (jsonOverhead w + 1) :: elementOverheads w
+  elementOverheads (Record fs)  = fieldsElements fs
+  elementOverheads (Sum _ ((_, fs) ::: as)) = fieldsElements fs ++ armsElements as
+  elementOverheads (Domain _ w)   = elementOverheads w
+  elementOverheads _              = []
+
+  fieldsElements : List (PropKey, Wire) -> List Nat
+  fieldsElements [] = []
+  fieldsElements ((_, w) :: fs) = elementOverheads w ++ fieldsElements fs
+
+  armsElements : List (PropKey, List (PropKey, Wire)) -> List Nat
+  armsElements [] = []
+  armsElements ((_, fs) :: as) = fieldsElements fs ++ armsElements as
+
+||| The most bytes a JSON body holding an input within `maxBytes` can hold, so the edge's body bound never refuses a
+||| body the encoder admits: each charged byte is at most 6 JSON bytes (a `\u` escape; base64 and numbers expand
+||| less), each element adds at most its overhead per 2 charged bytes, and the input's own object adds its fixed
+||| structure. A relation input (`rows`) is an array of its rows' composites. `extra` is a page request's envelope.
+export
+maxBodyBytes : (maxBytes : Bits64) -> (input : List (PropKey, Wire)) -> (extra : Nat) -> Bits64
+maxBodyBytes maxBytes fs extra =
+  let budget = the Integer (cast maxBytes)
+      perElement = the Integer (cast (foldl max 0 (fieldsElements fs)))
+  in cast (2 + cast (fieldsOverhead fs) + cast extra + 6 * budget + perElement * ((budget + 1) `div` 2))
+
+||| A page request's envelope around its input: `{"input":…,"size":<int>,"from":{"tag":"Before","cursor":"…"}}`, the
+||| cursor base64url of its key parts' array literal (each part quoted, escaped at most twice over, comma-separated).
+export
+pageEnvelopeBytes : List (PropKey, ScalarWire) -> Nat
+pageEnvelopeBytes cursorKey =
+  let literal = 2 + sum (map (\(_, w) => 3 + 2 * paramTextBytes (scalarWire w)) cursorKey)
+  in length "{\"input\":,\"size\":,\"from\":{\"tag\":\"Before\",\"cursor\":\"\"}}" + 20 + 4 * cast ((the Integer (cast (literal + 2))) `div` 3)
+
+mutual
+  ||| Whether a sum arm anywhere in a wire has a field named `tag`, which would overwrite the arm's discriminant in the
+  ||| generated object (an ICE: Check.Schema refuses it).
+  export
+  armShadowsTag : Wire -> Bool
+  armShadowsTag (Domain _ w)  = armShadowsTag w
+  armShadowsTag (Record fs) = fieldsShadowTag fs
+  armShadowsTag (Array w)     = armShadowsTag w
+  armShadowsTag (Sum _ ((_, fs) ::: as)) = elem "tag" (map fst fs) || fieldsShadowTag fs || armsShadowTag as
+  armShadowsTag (Scalar _)    = False
+  armShadowsTag (Text _)      = False
+  armShadowsTag (Bytea _ _)   = False
+  armShadowsTag (EnumCodes _ _)  = False
+
+  export
+  fieldsShadowTag : List (PropKey, Wire) -> Bool
+  fieldsShadowTag [] = False
+  fieldsShadowTag ((_, w) :: fs) = armShadowsTag w || fieldsShadowTag fs
+
+  armsShadowTag : List (PropKey, List (PropKey, Wire)) -> Bool
+  armsShadowTag [] = False
+  armsShadowTag ((_, fs) :: as) = elem "tag" (map fst fs) || fieldsShadowTag fs || armsShadowTag as

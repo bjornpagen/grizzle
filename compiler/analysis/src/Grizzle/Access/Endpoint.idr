@@ -205,7 +205,7 @@ reachesRefinement e d = go (declarationCount e KSum) []
   where
     go : Nat -> List (Slot (rosterOf e) KSum) -> ScalarTy (rosterOf e) -> Bool
     go _ _ (TyRefinement d') = d == d'
-    go _ _ (TyRange (RangeRefined d' _ _)) = d == d'
+    go _ _ (TyRange (RangeRefined _ d' _ _)) = d == d'
     go (S k) seen (TySum s) =
       if elem s seen then False
       else any (\(_, fs) => any (\(_, ft) => go k (s :: seen) ft) fs) (neToList (sumArms e (MkDecl s)))

@@ -1,0 +1,2542 @@
+/**
+ * Programs and access: what names the layer it reads as its argument, and belongs to it (value.ts Locus
+ * `reads`). Queries (`g.query("recordedForm", Published)`), update programs, principals and their policies, login roles,
+ * psql logins, watches and endpoints. Every option is a value (`g.call`, `g.GET`, `g.guarded`), never a string.
+ */
+
+import { allReadingAs, recordAs } from "#schema/claim.ts"
+import type * as D from "#schema/desc.ts"
+import {
+	type Finish,
+	type Nested,
+	noParams,
+	type ParamSpec,
+	type Params,
+	type ParamsOf,
+	type ReadScope,
+	paramsOf,
+	type AnyServed,
+	type RuleArms,
+	binders,
+	type OverBody,
+	type OverRead,
+	overRead,
+	type Served,
+	type ServedRows,
+	type Read,
+	type ReadLayer,
+	type RecursiveArms,
+	recursiveOf,
+	readOf,
+	relationParam,
+	type RelationParamType,
+	type RelExpr,
+	type RelationParam,
+	type RuleBody,
+	type Rules,
+	rulesOf,
+	runRule,
+	servedGiven
+} from "#schema/query.ts"
+import {
+	type Joins,
+	joinsOf,
+	type Projected,
+	type ProjectedHeading,
+	projectionHeading,
+	type Source
+} from "#schema/rule.ts"
+import type {
+	AnyRelation,
+	Claims,
+	Constraint,
+	RelationsOf,
+	Refinement,
+	Relation,
+	TagTy,
+	Target
+} from "#schema/schema.ts"
+import type { SourceSpan } from "#schema/span.ts"
+import {
+	attributesOf,
+	type BaseField,
+	type Bool,
+	type Decl,
+	type DeclInfo,
+	declInfo,
+	type DeclKindOf,
+	type Expr,
+	type Field,
+	type FieldType,
+	type Heading,
+	headingOf,
+	type HeadingOf,
+	here,
+	isBaseField,
+	type Lower,
+	type Lowered,
+	type Lowering,
+	lowers,
+	nonEmptyOf,
+	type Refusal,
+	refusedLowering,
+	refusedWhen,
+	addedOrigin,
+	foreignOrigins,
+	foreignFields,
+	givenKind,
+	givenTerm,
+	isTerm,
+	type Row,
+	rowOfHeading,
+	type SchemaInfo,
+	thenLower,
+	type TransactionClock,
+	type Ty,
+	type Valued,
+	type WriteKind
+} from "#schema/value.ts"
+import { compareCodePoints } from "#schema/wire.ts"
+
+const reads = (
+	kind: DeclKindOf,
+	layer: SchemaInfo,
+	name: string,
+	span: SourceSpan,
+	refusals: ReadonlyArray<Refusal>,
+	lowering: Lowering<Lowered>
+): DeclInfo => declInfo(kind, { kind: "reads", layer }, name, span, refusals, lowering)
+
+/** A program's parameter declarations: each key a parameter's name, each value its type or relation heading. */
+export type ParamSpecs = Readonly<Record<string, ParamSpec>>
+
+/** No parameters. */
+export type NoParams = Record<never, never>
+
+/**
+ * A program: a query or an update program, which principals, watches, endpoints and flows name. `params` is the record
+ * its `.params` was given (none: `{}`), so a caller binding its parameters (a flow's read, a commit's clock) names
+ * each by its key, typed by its declaration.
+ */
+export interface Program<P extends ParamSpecs> extends Decl {
+	readonly name: string
+	readonly layer: SchemaInfo
+	readonly params: P
+}
+
+/** Any program, whatever its parameters: what principals, watches and endpoints take. */
+export type AnyProgram = Program<ParamSpecs>
+
+// ---------------------------------------------------------------------------------------------------------------
+// Queries
+
+/** What a query's stages hold: the query's declaration. */
+export interface QueryProgram<P extends ParamSpecs> extends Program<P> {
+	readonly query: true
+}
+
+/** Any query, whatever its parameters. */
+export type AnyQueryProgram = QueryProgram<ParamSpecs>
+
+/**
+ * A bound query's arguments: a term of each scalar parameter's type, and for each relation parameter a relation
+ * parameter of the reading program of the same heading, whose tuples the bound query reads.
+ */
+export type BindArgs<P extends ParamSpecs> = {
+	readonly [K in keyof P]: P[K] extends RelationParamType<infer H>
+		? RelationParam<H>
+		: P[K] extends FieldType<infer T>
+			? Expr<T, string>
+			: never
+}
+
+type BindValue = Expr<Ty, string> | RelationParam<Heading>
+
+/** Whether a caller's value is a relation parameter's rows (a program's own, bound through), not a term. */
+const isRows = (v: unknown): v is RelationParam<Heading> =>
+	typeof v === "object" &&
+	v !== null &&
+	typeof Reflect.get(v, "source") === "function" &&
+	!isTerm(v)
+
+/** A column's tag as text: two headings agree where each names the same attributes at the same tags. */
+const tagsText = (h: Heading): string =>
+	JSON.stringify(
+		Object.entries(h)
+			.map(([a, t]) => [a, t.ty] as const)
+			.toSorted(([a], [b]) => compareCodePoints(a, b))
+	)
+
+/** A bound argument of the wrong kind for its parameter, or a relation parameter of another heading. */
+const bindRefusals = (
+	query: string,
+	param: string,
+	spec: ParamSpec,
+	value: BindValue,
+	span: SourceSpan
+): ReadonlyArray<Refusal> => {
+	if ("relationParam" in spec) {
+		return "source" in value
+			? refusedWhen(
+					tagsText(value.heading) !== tagsText(spec.relationParam),
+					"GZ0103",
+					span,
+					`the bound query ${query}'s relation parameter ${param} is of another heading than ${value.param}`
+				)
+			: [
+					{
+						code: "GZ0103",
+						span,
+						message: `the bound query ${query}'s relation parameter ${param} takes a relation parameter of the reading program`
+					}
+				]
+	}
+	return "expr" in value
+		? []
+		: [
+				{
+					code: "GZ0103",
+					span,
+					message: `the bound query ${query}'s parameter ${param} takes a term of its type`
+				}
+			]
+}
+
+type ArgVars<G> = { [K in keyof G]: G[K] extends Expr<Ty, infer V> ? V : never }[keyof G]
+
+type NoStrayArgs<G, P> = { readonly [K in Exclude<keyof G, keyof P>]: never }
+
+/**
+ * A query as a source an atom reads (`r.atom(itemsOf.bind({ standard: s.id }), { item: i.id })`): its parameters bound
+ * to terms of the reading rule, its tuples the query's, of its projection's heading. The bound terms' variables are
+ * read by the atom, so the rule must bind them.
+ */
+export interface Bindable<P extends ParamSpecs, Tags> {
+	readonly bind: <const G extends BindArgs<P>>(
+		args: G & NoStrayArgs<G, P>
+	) => Source<never, ProjectedHeading<Tags>, ArgVars<G>>
+}
+
+/** A query's first stage over parameters P: a union of rules, or a recursive rule. */
+export interface QueryBody<N extends string, P extends ParamSpecs> {
+	readonly rule: <Tags extends object>(
+		body: RuleBody<N, P, Tags>
+	) => Rules<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>>
+	/** `g.query("walk", L).recursiveRule({ base: [(r) => ...], inductive: [(r, p, self) => ...] })`: its least fixpoint. */
+	readonly recursiveRule: <Tags extends object>(
+		arms: RecursiveArms<N, P, Tags>
+	) => Nested<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>>
+}
+
+/** Each of a union's members, intersected: the parameters of every served query a reader declares as its own. */
+type Intersected<U> = (U extends unknown ? (u: U) => void : never) extends (i: infer I) => void
+	? I
+	: never
+
+/** The parameters of a reader over served queries: each served query's, and its own. */
+export type OverParams<Ss extends ReadonlyArray<AnyServed>, Own extends ParamSpecs> = Intersected<
+	Ss[number]["params"]
+> &
+	Own
+
+/**
+ * A reader's first rule over served queries: given the rule with its joins, its own parameters and each served query's
+ * rows (bound at the reader's parameters of the same names), its projection.
+ */
+export interface QueryOver<N extends string, P extends ParamSpecs, Own extends ParamSpecs, Rows> {
+	/** Its first rule; every further arm of its union reads the same served rows (`.rule` of the result). */
+	readonly rule: <Tags extends object>(
+		body: OverBody<N, Own, Rows, Tags>
+	) => RuleArms<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>, OverBody<N, Own, Rows, Tags>>
+}
+
+/**
+ * A query bound with every one of its parameters to its reader's parameter of the same name, refused GZ0103: that is
+ * `.over`'s binding, the one way to write it; a partial or renamed binding is `.bind`'s.
+ */
+const identityRefusals = (
+	name: string,
+	specs: ParamSpecs,
+	given: object,
+	at: SourceSpan
+): ReadonlyArray<Refusal> => {
+	const names = Object.keys(specs)
+	const identity =
+		names.length > 0 &&
+		names.every((n) => {
+			const v: unknown = Reflect.get(given, n)
+			return typeof v === "object" && v !== null && Reflect.get(v, "param") === n
+		})
+	return refusedWhen(
+		identity,
+		"GZ0103",
+		at,
+		`query ${name} is bound at its reader's parameters of the same names: read it with .over([${name}], own)`
+	)
+}
+
+/** A reader's parameters over served queries, its own as its body reads them, and each served query's rows. */
+interface OverOf<P, Own extends ParamSpecs, Rows> {
+	readonly specs: P
+	readonly params: Params<P>
+	readonly own: ParamsOf<Own>
+	readonly rows: Rows
+}
+
+/** A lowering of a parameter's type alone: its references by name, nothing else a type reads. */
+const typeLower = (expanding: ReadonlySet<object>): Lower => ({
+	// a declared type by its definition, as describe compares two declarations of one name (desc-of
+	// sameDeclarations): two refinements of one name and two definitions are two types; one it is expanding, by name
+	ref: (decl) =>
+		expanding.has(decl.decl) || decl.decl.lowering.kind === "refused"
+			? `${decl.decl.kind} ${decl.decl.name}`
+			: `${decl.decl.kind} ${decl.decl.name} ${JSON.stringify(
+					decl.decl.lowering.lower(typeLower(new Set([...expanding, decl.decl])))
+				)}`,
+	foreign: () => ({ root: "", layer: "" }),
+	recipients: () => [{ installation: "", principal: "" }],
+	spanned: (node) => node,
+	rows: (name) => ({ kind: "param", name }),
+	fresh: (base) => base
+})
+
+/**
+ * A parameter's declaration as its description writes it (its type, a relation parameter's heading): two of one key
+ * are one parameter's, wherever two declare one name (a reader over served queries, transitions composed).
+ */
+const specKey = (spec: ParamSpec): string =>
+	"relationParam" in spec
+		? JSON.stringify(
+				Object.entries(spec.relationParam)
+					.map(([a, t]) => [a, t.type(typeLower(new Set()))] as const)
+					.toSorted(([a], [b]) => compareCodePoints(a, b))
+			)
+		: JSON.stringify(spec.type(typeLower(new Set())))
+
+/**
+ * The one binding of served queries at their reader's parameters (a query's `.over`, a transition's): the reader's
+ * parameters each served query's and its own (a name several declare at one type one parameter, at two refused GZ0103 at
+ * `at`, naming both, each declaration's refusals kept), and each
+ * served query bound at the reader's parameters of the same names.
+ */
+const overOf = <
+	Ss extends ReadonlyArray<AnyServed>,
+	Ts extends ReadonlyArray<object>,
+	Own extends ParamSpecs
+>(
+	served: Ss,
+	own: Own,
+	span: SourceSpan,
+	at: SourceSpan,
+	site: string
+): OverOf<OverParams<Ss, Own>, Own, ServedRows<Ts>> => {
+	const given = servedGiven<Ts>(served, at, site)
+	// the reader's own parameters as its JavaScript caller gave them: a record, or none, refused GZ0102 at the read
+	const ownGiven: unknown = own
+	const owned: ParamSpecs = typeof ownGiven === "object" && ownGiven !== null ? own : {}
+	const unowned = refusedWhen(
+		owned !== ownGiven,
+		"GZ0102",
+		at,
+		`${site}'s own parameters are ${givenKind(ownGiven)}, no record: write .over([q], {}) or .over([q], { n: g.int8 })`
+	)
+	const declared = [
+		...given.queries.map((q): readonly [string, ParamSpecs] => [`query ${q.name}`, q.params]),
+		["the reader", owned] as const
+	]
+	const names = declared.flatMap(([who, ps]) =>
+		Object.entries(ps).map(([n, spec]) => [n, who, specKey(spec)] as const)
+	)
+	// A name two declare at one type is one parameter, bound once; at two types it is refused, naming both.
+	const twice = names.flatMap(([n, who, key], i) => {
+		const first = names.findIndex(([m]) => m === n)
+		const [, before, firstKey] = names[first] ?? [n, who, key]
+		return first < i && key !== firstKey
+			? [
+					{
+						code: "GZ0103",
+						span: at,
+						message: `${site}'s parameter ${n} is ${before}'s and ${who}'s at two types: declare it at one`
+					}
+				]
+			: []
+	})
+	const specs = recordAs<OverParams<Ss, Own>>(
+		Object.assign({}, ...given.queries.map((q) => q.params), owned)
+	)
+	const made = paramsOf(specs, span)
+	// every declaration's refusals, the coalesced ones' too (the merged record keeps one spec of each name)
+	const coalesced = declared.flatMap(([, ps]) =>
+		Object.entries(ps).flatMap(([n, spec]) => (Reflect.get(specs, n) === spec ? [] : spec.refusals))
+	)
+	const terms: Readonly<Record<string, unknown>> = made.scope.terms
+	const rows = given.rows(terms)
+	return {
+		specs,
+		params: {
+			...made,
+			refusals: [...made.refusals, ...coalesced, ...twice, ...given.refusals, ...unowned]
+		},
+		own: recordAs<ParamsOf<Own>>(made.scope.terms),
+		rows
+	}
+}
+
+/** A query's start past its gates: its parameters, then its rules; or its rules, with no parameters. */
+export interface QueryGated<N extends string> extends QueryBody<N, NoParams> {
+	readonly params: <const P extends ParamSpecs>(params: P) => QueryBody<N, P>
+	/**
+	 * `g.query("catInputs", Delivery).over([source.sittings], { extra: g.int8 }).rule((r, p, [sittings]) => ...)`: a
+	 * read over served queries, generic over them as a factory is: its parameters are each served query's and its own
+	 * (a name several declare at one type one parameter, at two refused GZ0103 naming both), and every arm of its union
+	 * reads its own parameters and each served query's rows bound at the reader's parameters of the same names, so no
+	 * caller spreads, binds or names a served query's parameters.
+	 */
+	readonly over: <
+		const Ss extends readonly [AnyServed, ...Array<AnyServed>],
+		const Ts extends readonly [object, ...Array<object>],
+		const Own extends ParamSpecs
+	>(
+		served: Ss & { readonly [I in keyof Ts]: Served<ParamSpecs, Ts[I]> },
+		own: Own
+	) => QueryOver<N, OverParams<Ss, Own>, Own, ServedRows<Ts>>
+}
+
+/**
+ * A program's gate: a condition over the caller's claims, literals and the transaction's clock alone (no row, no
+ * parameter: an `Expr<Bool, TransactionClock>` binds no other variable, so tsc refuses a term reading one), which the
+ * call meets before its statements run; a call failing any gate is refused NotPermitted (GZ004), never answered with
+ * fewer rows. A principal serving a gated program holds every claims declaration its gates read (else GZ0713).
+ */
+export type Gate = Expr<Bool, TransactionClock>
+
+/**
+ * A query's start past its declared scans: its gates (`.gated(holdsAdmin, ...)`, each a call must meet), then its
+ * parameters and rules; or those, gated by none.
+ */
+export interface QueryScanned<N extends string> extends QueryGated<N> {
+	readonly gated: (first: Gate, ...rest: ReadonlyArray<Gate>) => QueryGated<N>
+}
+
+/**
+ * A query's start: the relations it reads whole (`scans`), then its parameters and rules; or those, scanning
+ * none. A read binding no column of a relation (no key, no index prefix) reads every row; a query does so only of a
+ * relation it declares here, which states that cost (Next refuses any other as GZ0307).
+ */
+export interface QueryStart<N extends string> extends QueryScanned<N> {
+	readonly scans: (first: AnyRelation, ...rest: ReadonlyArray<AnyRelation>) => QueryScanned<N>
+}
+
+const queryStart = <N extends string>(
+	name: string,
+	layer: ReadLayer<N>,
+	cardinality: D.Query["cardinality"]
+): QueryStart<N> => {
+	const span = here()
+	const scanned = (scans: ReadonlyArray<AnyRelation>): QueryScanned<N> => ({
+		...queryScanned(name, layer, cardinality, span, scans, []),
+		gated: (first, ...rest) => queryScanned(name, layer, cardinality, span, scans, [first, ...rest])
+	})
+	return { ...scanned([]), scans: (first, ...rest) => scanned([first, ...rest]) }
+}
+
+const queryScanned = <N extends string>(
+	name: string,
+	layer: ReadLayer<N>,
+	cardinality: D.Query["cardinality"],
+	span: SourceSpan,
+	scans: ReadonlyArray<AnyRelation>,
+	gates: ReadonlyArray<Gate>
+): QueryGated<N> => {
+	const finishing =
+		<P extends ParamSpecs, Tags>(
+			specs: P,
+			params: Params<P>,
+			first: Projected<Tags>
+		): Finish<QueryProgram<P> & Bindable<P, Tags>> =>
+		(e) => {
+			const program: QueryProgram<P> & Bindable<P, Tags> = {
+				query: true,
+				name,
+				layer: layer.info,
+				params: specs,
+				decl: reads(
+					"query",
+					layer.info,
+					name,
+					span,
+					[...params.refusals, ...e.refusals, ...gates.flatMap((g) => g.refusals)],
+					thenLower(e.body, (l, body) => ({
+						kind: "query",
+						node: l.spanned(
+							{
+								name,
+								cardinality,
+								params: params.lower(l),
+								body,
+								gates: gates.map((g) => g.expr(l)),
+								scans: scans.map((r) => l.ref(r)),
+								premise: { kind: "none" }
+							},
+							span
+						)
+					}))
+				),
+				bind: (given) => {
+					const at = here()
+					const bound = boundAt(given, at)
+					return {
+						...bound,
+						refusals: [...bound.refusals, ...identityRefusals(name, specs, given, at)]
+					}
+				}
+			}
+			/** The query bound at `given`, as `.bind` reads it and `.over` binds it at its reader's parameters. */
+			const boundAt = (
+				given: Readonly<Record<string, unknown>>,
+				at: SourceSpan
+			): Source<never, ProjectedHeading<Tags>, never> => {
+				const entries: ReadonlyArray<readonly [string, unknown]> = Object.entries(given)
+				const scalars = entries.flatMap(([p, v]) => (isTerm(v) ? [[p, v] as const] : []))
+				const rows = entries.flatMap(([p, v]) => (isRows(v) ? [[p, v] as const] : []))
+				// A JavaScript caller's value that is neither (a host literal, a cell): refused where it is bound.
+				const strays = entries.flatMap(([p, v]) =>
+					isTerm(v) || isRows(v)
+						? []
+						: givenTerm(v, at, `parameter ${p} of the bound query ${name}`).refusals
+				)
+				const terms = scalars.map(([, t]) => t)
+				const heading = projectionHeading(first)
+				return {
+					relations: [],
+					heading,
+					reads: allReadingAs(terms),
+					origins: [...terms.flatMap((t) => t.origins), ...rows.flatMap(([, r]) => r.origins)],
+					refusals: [
+						...strays,
+						...terms.flatMap((t) => t.refusals),
+						...Object.entries(specs).flatMap(([p, spec]) => {
+							const v: unknown = given[p]
+							return v === undefined
+								? [
+										{
+											code: "GZ0103",
+											span: at,
+											message: `the bound query ${name} lacks its parameter ${p}`
+										}
+									]
+								: isTerm(v) || isRows(v)
+									? bindRefusals(name, p, spec, v, at)
+									: []
+						}),
+						...entries.flatMap(([p]) =>
+							refusedWhen(
+								!Object.hasOwn(specs, p),
+								"GZ0103",
+								at,
+								`query ${name} takes no parameter ${p}`
+							)
+						)
+					],
+					source: (l) => ({
+						kind: "query",
+						name: l.ref(program),
+						bind: scalars.map(([p, t]) => ({ name: p, value: t.expr(l) })),
+						rows: rows.flatMap(([p, r]) => wholeRows(p, r.source(l), r.heading))
+					})
+				}
+			}
+			binders.set(program.decl, boundAt)
+			return program
+		}
+	const start = <P extends ParamSpecs>(specs: P, params: Params<P>): QueryBody<N, P> => ({
+		rule: (body) => {
+			const first = runRule(params.scope, body)
+			return rulesOf(
+				params.scope,
+				`query ${name}`,
+				first,
+				finishing(specs, params, first),
+				(b: typeof body) => runRule(params.scope, b)
+			)
+		},
+		recursiveRule: (arms) =>
+			recursiveOf(params.scope, arms, (first) => finishing(specs, params, first))
+	})
+	const none: NoParams = {}
+	const over: QueryGated<N>["over"] = <
+		const Ss extends readonly [AnyServed, ...Array<AnyServed>],
+		const Ts extends readonly [object, ...Array<object>],
+		const Own extends ParamSpecs
+	>(
+		served: Ss,
+		own: Own
+	): QueryOver<N, OverParams<Ss, Own>, Own, ServedRows<Ts>> => {
+		const o = overOf<Ss, Ts, Own>(served, own, span, here(), `query ${name}`)
+		return {
+			rule: (body) => {
+				const run = (b: typeof body) => runRule(o.params.scope, (r) => b(r, o.own, o.rows))
+				const first = run(body)
+				return rulesOf(
+					o.params.scope,
+					`query ${name}`,
+					first,
+					finishing(o.specs, o.params, first),
+					run
+				)
+			}
+		}
+	}
+	return {
+		params: (p) => start(p, paramsOf(p, span)),
+		over,
+		...start(none, noParams)
+	}
+}
+
+/** `g.query("itemsByStandard", Qti)`: a read of many tuples over `layer`. */
+export const query = <N extends string>(name: string, layer: ReadLayer<N>): QueryStart<N> =>
+	queryStart(name, layer, "many")
+
+/** A read of at least one tuple, proved where it is compiled (desc.ts Cardinality), else refused. */
+export const queryNonEmpty = <N extends string>(name: string, layer: ReadLayer<N>): QueryStart<N> =>
+	queryStart(name, layer, "nonEmpty")
+
+/** A read of exactly one tuple, proved where it is compiled (desc.ts Cardinality), else refused. */
+export const queryOne = <N extends string>(name: string, layer: ReadLayer<N>): QueryStart<N> =>
+	queryStart(name, layer, "one")
+
+// ---------------------------------------------------------------------------------------------------------------
+// Snapshots
+
+/**
+ * What each stage of a snapshot body's read holds: its cardinality (every tuple, or exactly one) and the relations it
+ * declares it reads whole (`q.scans(R)`, as a query declares them).
+ */
+export interface BodyCardinality {
+	readonly bodyCardinality: D.SnapshotBody["cardinality"]
+	readonly bodyScans: ReadonlyArray<AnyRelation>
+}
+
+/** A body of a snapshot: its read, holding its cardinality. */
+export type SnapshotBody<Tags extends object> = RelExpr<Tags> & BodyCardinality
+
+/** A read of a body: its first rule, or a recursive rule, each stage holding the body's cardinality. */
+export interface BodyRead<N extends string, P> {
+	readonly rule: <Tags extends object>(
+		body: RuleBody<N, P, Tags>
+	) => Rules<N, P, Tags, BodyCardinality>
+	/** The body over served queries, bound at the snapshot's parameters of the same names. */
+	readonly over: OverRead<N, P, BodyCardinality>
+	readonly recursiveRule: <Tags extends object>(
+		arms: RecursiveArms<N, P, Tags>
+	) => Nested<N, P, Tags, BodyCardinality>
+}
+
+/**
+ * What a snapshot's bodies are read with: `q.rule(...)` a body of many tuples, `q.one.rule(...)` one of exactly one,
+ * `q.scans(R).rule(...)` a body declaring the relations it reads whole (each a read of every row it states it pays).
+ */
+export interface SnapshotReads<N extends string, P> extends BodyRead<N, P> {
+	readonly one: BodyRead<N, P>
+	readonly scans: (first: AnyRelation, ...rest: ReadonlyArray<AnyRelation>) => SnapshotReads<N, P>
+}
+
+/** A snapshot's bodies, by name: each name the field of the snapshot's result its body answers. */
+export type SnapshotBodies = Readonly<Record<string, SnapshotBody<object>>>
+
+/** Each body's result heading, by the body's name. */
+export type BodyTags<B extends SnapshotBodies> = { readonly [K in keyof B]: B[K]["tags"] }
+
+/**
+ * A snapshot's declaration: its parameters and its bodies' headings. A principal reads it as it reads a query
+ * (`g.principal(..., [learnerActivity], ...)`); its call answers a record of its bodies' results, every body read at
+ * one snapshot of the database.
+ */
+export interface SnapshotProgram<
+	P extends ParamSpecs,
+	B extends SnapshotBodies
+> extends Program<P> {
+	readonly snapshot: true
+	readonly tags: BodyTags<B>
+}
+
+/** Any snapshot, whatever its parameters and bodies. */
+export type AnySnapshotProgram = SnapshotProgram<ParamSpecs, SnapshotBodies>
+
+/** A snapshot's bodies over parameters P: a record of reads, at least one, each over P. */
+export interface SnapshotBodiesOf<N extends string, P extends ParamSpecs> {
+	readonly bodies: <const B extends SnapshotBodies>(
+		bodies: (q: SnapshotReads<N, P>, p: ParamsOf<P>) => B
+	) => SnapshotProgram<P, B>
+}
+
+/** A snapshot's start: its parameters, then its bodies; or its bodies, with no parameters. */
+export interface SnapshotStart<N extends string> extends SnapshotBodiesOf<N, NoParams> {
+	readonly params: <const P extends ParamSpecs>(params: P) => SnapshotBodiesOf<N, P>
+}
+
+/** A read of a body in `scope`, each stage holding `cardinality` and the body's declared `scans`. */
+const bodyRead = <N extends string, P>(
+	scope: ReadScope<P>,
+	cardinality: D.SnapshotBody["cardinality"],
+	scans: ReadonlyArray<AnyRelation>
+): BodyRead<N, P> => {
+	const held: BodyCardinality = { bodyCardinality: cardinality, bodyScans: scans }
+	return {
+		rule: (body) =>
+			rulesOf(
+				scope,
+				"a snapshot's body",
+				runRule(scope, body),
+				() => held,
+				(b: typeof body) => runRule(scope, b)
+			),
+		over: overRead<N, P, BodyCardinality>(scope, "a snapshot's body", () => held),
+		recursiveRule: (arms) => recursiveOf(scope, arms, () => () => held)
+	}
+}
+
+/** Each item's lowering's node, or none where one is refused. */
+const lowerEach = <X, A>(
+	[head, ...tail]: D.NonEmpty<X>,
+	lowering: (x: X) => Lowering<A>
+): Lowering<D.NonEmpty<A>> =>
+	tail.map(lowering).reduce<Lowering<D.NonEmpty<A>>>(
+		(acc, x) =>
+			acc.kind === "lowers" && x.kind === "lowers"
+				? ((
+						sofar: (l: Lower) => D.NonEmpty<A>,
+						next: (l: Lower) => A
+					): Lowering<D.NonEmpty<A>> => ({
+						kind: "lowers",
+						lower: (l) => {
+							const [h, ...t] = sofar(l)
+							return [h, ...t, next(l)]
+						}
+					}))(acc.lower, x.lower)
+				: { kind: "refused" },
+		thenLower(lowering(head), (_, a): D.NonEmpty<A> => [a])
+	)
+
+/**
+ * `g.snapshot("learnerActivity", Warehouse).params({ user: User.fields.user }).bodies((q) => ({ courseDays:
+ * q.rule(...), labels: q.rule(...).rule(...) }))`: named bodies over shared parameters, every body read at one snapshot
+ * of the database (one READ ONLY REPEATABLE READ transaction), its call answering a record of the bodies' results,
+ * each typed by its body. A body is any read a query's body is (rules, a recursive rule, nested relations, an order,
+ * a take, a search); `q.one` reads exactly one tuple. Its name is in the queries' namespace.
+ */
+export const snapshot = <N extends string>(name: string, layer: ReadLayer<N>): SnapshotStart<N> => {
+	const span = here()
+	const start = <P extends ParamSpecs>(specs: P, params: Params<P>): SnapshotBodiesOf<N, P> => ({
+		bodies: (make) => {
+			const readsOf = (scans: ReadonlyArray<AnyRelation>): SnapshotReads<N, P> => ({
+				...bodyRead<N, P>(params.scope, "many", scans),
+				one: bodyRead<N, P>(params.scope, "one", scans),
+				scans: (first, ...rest) => readsOf([first, ...rest])
+			})
+			const made = make(readsOf([]), params.scope.terms)
+			const entries: ReadonlyArray<readonly [string, SnapshotBody<object>]> = Object.entries(made)
+			const listed = nonEmptyOf(entries)
+			const refusals = [
+				...params.refusals,
+				...entries.flatMap(([, e]) => e.refusals),
+				...refusedWhen(
+					listed.kind === "empty",
+					"GZ0102",
+					span,
+					`snapshot ${name} reads at least one body`
+				)
+			]
+			const lowering: Lowering<Lowered> =
+				listed.kind === "empty"
+					? refusedLowering
+					: thenLower(
+							lowerEach(listed.items, ([body, e]) =>
+								thenLower(e.body, (l, read): D.SnapshotBody => ({
+									name: body,
+									cardinality: e.bodyCardinality,
+									body: read,
+									scans: e.bodyScans.map((r) => l.ref(r))
+								}))
+							),
+							(l, bodies) => ({
+								kind: "snapshot",
+								node: l.spanned({ name, params: params.lower(l), bodies }, span)
+							})
+						)
+			return {
+				snapshot: true,
+				name,
+				layer: layer.info,
+				params: specs,
+				tags: recordAs<BodyTags<typeof made>>(
+					Object.fromEntries(entries.map(([body, e]) => [body, e.tags]))
+				),
+				decl: reads("snapshot", layer.info, name, span, refusals, lowering)
+			}
+		}
+	})
+	const none: NoParams = {}
+	return {
+		params: (p) => start(p, paramsOf(p, span)),
+		...start(none, noParams)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Update programs
+
+/** How an update program is called: once per call, or its relation parameters loaded by COPY then applied in one call. */
+export interface ProgramMode {
+	readonly mode: D.UpdateProgram["mode"]
+}
+export const call: ProgramMode = { mode: "call" }
+export const load: ProgramMode = { mode: "load" }
+
+/** A change of an update program: its refusals, and its lowering where it holds none. */
+export interface Change {
+	readonly change: Lowering<D.Change>
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
+/** A change with guards: `.where((row, j) => pred)` adds a guard over each tuple written, a conjunct. */
+export interface GuardedChange<N extends string, H extends Heading> extends Change {
+	readonly where: (
+		guard: (row: Row<H>, joins: Joins<N>) => Expr<Bool, TransactionClock>
+	) => GuardedChange<N, H>
+}
+
+/** A read-back: a read the program answers with after its changes. */
+export interface ReadBack {
+	readonly readBack: RelExpr<object>
+	readonly name: string
+	readonly span: SourceSpan
+}
+
+/** A change's tuples: a relation parameter of the program, or a rule's. */
+export type Tuples<N extends string, P, H extends Heading> =
+	| RelationParam<Heading>
+	| RuleBody<N, P, object>
+	| LiteralTuples<H>
+
+/** A literal tuple of a relation of heading H: a value of each attribute its caller writes, a term or a host literal. */
+export type LiteralTuple<H extends Heading> = {
+	readonly [K in keyof CallerHeading<H>]:
+		| Valued<CallerHeading<H>[K]["ty"]>
+		| HostLiteral<CallerHeading<H>[K]>
+}
+
+type HostLiteral<F> = F extends { readonly of: (value: infer V) => unknown } ? V : never
+
+/** A host value of an attribute of type F: a sum's tagged union (SumValueOf), any other type's host literal. */
+type HostValue<F> = F extends SumOf<infer A> ? ArmsValue<A> : HostLiteral<F>
+
+/** A sum by its arms (its tag and arms alone: a sum's methods are generic, so it is matched by these members). */
+type SumOf<A> = { readonly ty: readonly ["sum", string, TagTy]; readonly arms: A }
+
+/** One of `A`'s arms as the host holds it: its tag under `tag`, each of its attributes' host values under its name. */
+type ArmsValue<A> = {
+	readonly [K in keyof A & string]: { readonly tag: K } & {
+		readonly [F in keyof A[K]]: HostValue<A[K][F]>
+	}
+}[keyof A & string]
+
+/**
+ * `g.SumValueOf<typeof QtiValue>`: a value of a sum as the host holds it (v1's VariantValueOf), a tagged union: one arm's
+ * tag under `tag`, and that arm's attributes' host values (`{ tag: "pair", least: "A", greatest: "B" }`).
+ */
+export type SumValueOf<S> = S extends SumOf<infer A> ? ArmsValue<A> : never
+
+/**
+ * `g.CallerRow<typeof Product>`: one row its caller writes to a relation, as the host holds it: the host value of each
+ * attribute the caller writes (every attribute but those the database writes). The host arm of `g.tuples`' row, so a
+ * program's literal rows and the host's rows are one type.
+ */
+export type CallerRow<R> =
+	R extends Relation<string, infer H, Writable>
+		? { readonly [K in keyof CallerHeading<H>]: HostValue<CallerHeading<H>[K]> }
+		: never
+
+/** `g.CallerRows<typeof Qti>`: each relation a layer (and its bases) holds that its caller writes, by name, its CallerRow. */
+export type CallerRows<L> = {
+	readonly [
+		Q in RelationsOf<L> as Q extends Relation<string, Heading, Writable> ? Q["name"] : never
+	]: CallerRow<Q>
+}
+
+/** A change's literal tuples (`g.tuples(R, [...])`): at least one, written as the description's `values`. */
+export interface LiteralTuples<H extends Heading> {
+	readonly literalTuples: H
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly body: Lowering<D.RelationExpr>
+}
+
+/**
+ * `u.insert(Grade, g.tuples(Grade, [{ level: "a", points: 4n }, { level: "b", points: 3n }]))`: tuples a program
+ * states itself, each a value of every attribute its relation's caller writes (a term or the attribute type's host
+ * literal), at least one; a relation parameter is the caller's tuples, a rule's the database's.
+ */
+export const tuples = <H extends Heading>(
+	relation: Target<string, H, Writable>,
+	rows: readonly [LiteralTuple<H>, ...ReadonlyArray<LiteralTuple<H>>]
+): LiteralTuples<H> => {
+	const span = here()
+	const written = Object.entries(relation.heading)
+		.filter(([, spec]) => !isBaseField(spec))
+		.toSorted(([a], [b]) => compareCodePoints(a, b))
+	const heading = Object.fromEntries(written)
+	const cells = rows.map((row) =>
+		written.map(([a, spec]): Valued<Ty> => {
+			const v: unknown = Reflect.get(row, a)
+			return isValued(v) ? v : literalOf(spec, v, span, a)
+		})
+	)
+	const h = headingOf(heading, span, `the tuples of ${relation.name}`)
+	const refusals = [...h.refusals, ...cells.flatMap((row) => row.flatMap((c) => c.refusals))]
+	return {
+		literalTuples: relation.heading,
+		refusals,
+		body:
+			h.entries.kind === "nonEmpty"
+				? ((entries: HeadingOf) => ({
+						kind: "lowers" as const,
+						lower: (l: Lower): D.RelationExpr =>
+							l.spanned(
+								{
+									kind: "values",
+									heading: attributesOf(entries, l),
+									tuples: cells.map((row) => row.map((c) => c.value(l)))
+								},
+								span
+							)
+					}))(h.entries.items)
+				: { kind: "refused" }
+	}
+}
+
+const isValued = (v: unknown): v is Valued<Ty> =>
+	typeof v === "object" && v !== null && "value" in v && "expr" in v
+
+/** A host value as its attribute type's literal, or refused where the type has none. */
+const literalOf = (
+	spec: FieldType<Ty>,
+	value: unknown,
+	span: SourceSpan,
+	attribute: string
+): Valued<Ty> => {
+	if ("of" in spec && typeof spec.of === "function") {
+		const made: unknown = spec.of(value)
+		if (isValued(made)) {
+			return made
+		}
+	}
+	return {
+		ty: ["prim", "text"],
+		type: () => ({ kind: "text", patterns: [], bytes: { kind: "unbounded" } }),
+		value: () => ({ kind: "text", text: "" }),
+		expr: () => ({ kind: "literal", value: { kind: "text", text: "" } }),
+		vars: [],
+		origins: [],
+		fields: [],
+		refusals: [
+			{
+				code: "GZ0102",
+				span,
+				message: `attribute ${attribute} takes no host literal: write a value of its type`
+			}
+		]
+	}
+}
+
+type Writable = "insertOnly" | "mutable"
+
+/** The changes and read-backs an update program's body states. */
+export interface Update<N extends string, P> {
+	readonly insert: <H extends Heading>(
+		r: Target<N, H, Writable>,
+		tuples: Tuples<N, P, H>
+	) => GuardedChange<N, H>
+	/**
+	 * `...u.insertEach(relations, p)`: an insert of each relation from its own relation parameter of
+	 * `g.tuplesOfEach(relations)`, by its name, so a transition generic over its relations reads none by name.
+	 */
+	readonly insertEach: <const Rs extends ReadonlyArray<Target<N, Heading, Writable>>>(
+		relations: Rs,
+		rows: ParamsOf<TuplesOfEach<Rs>>
+	) => ReadonlyArray<GuardedChange<N, Heading>>
+	readonly put: <H extends Heading>(
+		r: Target<N, H, Writable>,
+		tuples: Tuples<N, P, H>
+	) => GuardedChange<N, H>
+	readonly update: <H extends Heading>(
+		r: Target<N, H, "mutable">,
+		tuples: Tuples<N, P, H>
+	) => GuardedChange<N, H>
+	readonly delete: <H extends Heading>(
+		r: Target<N, H, "mutable">,
+		tuples: Tuples<N, P, H>
+	) => GuardedChange<N, H>
+	readonly readBack: (name: string, read: (q: Read<N, P>) => RelExpr<object>) => ReadBack
+}
+
+/** A heading's attributes its caller writes: every attribute but those written otherwise (a stamp, computed, ...). */
+export type CallerHeading<H extends Heading> = {
+	readonly [K in keyof H as H[K] extends BaseField<Ty, WriteKind> ? never : K]: H[K]
+}
+
+/**
+ * Whether a caller's value is a target this surface made, a relation of a layer or a root's request relation: a
+ * source with its heading, its mode and its target, as opposed to anything a JavaScript caller passes where one goes
+ * (a member its root lacks, a query, a cell).
+ */
+const isTarget = (v: unknown): v is object =>
+	typeof v === "object" &&
+	v !== null &&
+	typeof Reflect.get(v, "heading") === "object" &&
+	Reflect.get(v, "heading") !== null &&
+	typeof Reflect.get(v, "mode") === "string" &&
+	typeof Reflect.get(v, "source") === "function" &&
+	typeof Reflect.get(v, "target") === "function"
+
+/** Whether a caller's value is a target with its key: a relation of a layer, whose keys a delete names. */
+const isKeyed = (v: unknown): boolean => isTarget(v) && Array.isArray(Reflect.get(v, "key"))
+
+/**
+ * A relation parameter over `r`'s heading, or, where `r` is not what `held` admits, one of no attribute refused GZ0102
+ * where `site` was called, naming what was given: never a TypeError on a member the value lacks.
+ */
+const relationGiven = <H extends Heading>(
+	r: unknown,
+	held: (v: unknown) => boolean,
+	site: string,
+	param: () => RelationParamType<H>
+): RelationParamType<H> =>
+	held(r)
+		? param()
+		: {
+				...relationParam(recordAs<H>({})),
+				refusals: [
+					{
+						code: "GZ0102",
+						span: here(),
+						message: `${site} takes a relation, and was given ${r === null ? "null" : isTarget(r) ? "a relation of no key (a root's request relation)" : typeof r === "object" ? "an object that is no relation" : typeof r}: write a relation of a layer`
+					}
+				]
+			}
+
+/**
+ * `g.tuplesOf(Product)`: a relation parameter of the tuples an insert, put or update writes to `r`, its heading the
+ * attributes `r`'s caller writes.
+ */
+export const tuplesOf = <H extends Heading>(
+	r: Target<string, H, Writable>
+): RelationParamType<CallerHeading<H>> =>
+	relationGiven(r, isTarget, "g.tuplesOf", () =>
+		relationParam(
+			recordAs<CallerHeading<H>>(
+				Object.fromEntries(Object.entries(r.heading).filter(([, spec]) => !isBaseField(spec)))
+			)
+		)
+	)
+
+/** Each relation's caller tuples as a relation parameter, under the relation's name (`g.tuplesOfEach`). */
+export type TuplesOfEach<Rs extends ReadonlyArray<Target<string, Heading, Writable>>> = {
+	readonly [R in Rs[number] as R["name"]]: RelationParamType<CallerHeading<R["heading"]>>
+}
+
+/**
+ * `g.transition(L).params(g.tuplesOfEach([Package, Item])).changes((u, p) => [...u.insertEach([Package, Item], p)])`:
+ * each relation's caller tuples as a relation parameter under the relation's name, its `g.tuplesOf`.
+ */
+export const tuplesOfEach = <const Rs extends ReadonlyArray<Target<string, Heading, Writable>>>(
+	relations: Rs
+): TuplesOfEach<Rs> => recordAs(Object.fromEntries(relations.map((r) => [r.name, tuplesOf(r)])))
+
+/** `g.keysOf(Product)`: a relation parameter of the keys a delete removes from `r`. */
+export const keysOf = <H extends Heading>(
+	r: Relation<string, H, "mutable">
+): RelationParamType<Pick<H, (typeof r.key)[number]>> =>
+	relationGiven(r, isKeyed, "g.keysOf", () =>
+		relationParam(
+			recordAs<Pick<H, (typeof r.key)[number]>>(
+				Object.fromEntries(Object.entries(r.heading).filter(([a]) => r.key.some((k) => k === a)))
+			)
+		)
+	)
+
+/** A key or inclusion constraint a program's changes may raise, answered as the named success arm, not refused. */
+export interface ExpectedOutcome {
+	readonly constraint: Constraint
+	readonly arm: string
+}
+
+/** `g.expected(alignedItem, "unknownItem")`. */
+export const expected = (constraint: Constraint, arm: string): ExpectedOutcome => ({
+	constraint,
+	arm
+})
+
+export type ProgramBody<N extends string, P> = (
+	u: Update<N, P>,
+	p: ParamsOf<P>
+) => ReadonlyArray<Change | ReadBack>
+
+const isChange = (item: Change | ReadBack): item is Change => "change" in item
+
+const updateOf = <N extends string, P>(stratum: ReadScope<P>): Update<N, P> => {
+	// a stratum's changes and read-backs read the tuples the call added (g.added), which no query reads
+	const scope: ReadScope<P> = { terms: stratum.terms, allowed: [...stratum.allowed, addedOrigin] }
+	const changeOf =
+		(op: D.ChangeOp) =>
+		<H extends Heading>(
+			r: Target<N, H, Writable>,
+			tuples: Tuples<N, P, H>
+		): GuardedChange<N, H> => {
+			const span = here()
+			const t: { readonly refusals: ReadonlyArray<Refusal>; readonly tuples: Lowering<D.Tuples> } =
+				"literalTuples" in tuples
+					? {
+							refusals: tuples.refusals,
+							tuples: thenLower(tuples.body, (_, body): D.Tuples => ({ kind: "expr", body }))
+						}
+					: "param" in tuples
+						? {
+								refusals: foreignOrigins([tuples], scope.allowed, span, `a change of ${r.name}`),
+								tuples: { kind: "lowers", lower: (l) => l.rows(tuples.param) }
+							}
+						: ((p) => ({
+								refusals: p.refusals,
+								tuples: thenLower(p.rule, (_, rule): D.Tuples => ({
+									kind: "expr",
+									body: { kind: "rules", arms: [rule] }
+								}))
+							}))(runRule(scope, tuples))
+			const row = rowOfHeading(r.heading, (attribute) => ({ kind: "row", attribute }))
+			const guarded = (
+				guards: ReadonlyArray<Expr<Bool, TransactionClock>>,
+				guardRefusals: ReadonlyArray<Refusal>
+			): GuardedChange<N, H> => ({
+				refusals: [...t.refusals, ...guards.flatMap((g) => g.refusals), ...guardRefusals],
+				change: thenLower(t.tuples, (l, ts) =>
+					l.spanned(
+						{
+							op,
+							target: r.target(l),
+							branches: [{ tuples: ts, guards: guards.map((g) => g.expr(l)) }]
+						},
+						span
+					)
+				),
+				where: (guard) => {
+					const g = guard(row, joinsOf<N>())
+					return guarded(
+						[...guards, g],
+						[
+							...guardRefusals,
+							...foreignFields(g, row, here(), `a guard of ${r.name}`),
+							...foreignOrigins([g], scope.allowed, here(), `a guard of ${r.name}`)
+						]
+					)
+				}
+			})
+			return guarded([], [])
+		}
+	const insert = changeOf("insert")
+	return {
+		insert,
+		insertEach: (relations, rows) => {
+			const byName = recordAs<Readonly<Record<string, RelationParam<Heading>>>>(rows)
+			return relations.flatMap((r) => {
+				const tuples = byName[r.name]
+				return tuples === undefined ? [] : [insert(r, tuples)]
+			})
+		},
+		put: changeOf("put"),
+		update: changeOf("update"),
+		delete: changeOf("delete"),
+		readBack: (name, read) => ({ name, span: here(), readBack: read(readOf<N, P>(scope)) })
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Transitions: what an update program applies, composed
+
+/** A stratum as a transition lowers it: its lets in order, then its changes (each of one branch until a program merges them). */
+interface LoweredStratum {
+	readonly lets: ReadonlyArray<D.Let>
+	readonly changes: D.NonEmpty<D.Change>
+}
+
+/** A transition lowered: its strata in order, and its read-backs. */
+interface LoweredTransition {
+	readonly strata: D.NonEmpty<LoweredStratum>
+	readonly reads: ReadonlyArray<D.ReadBack>
+}
+
+/**
+ * A transition over the layers whose relations `N` names, of the free parameters `P`: strata of changes, each stratum
+ * a transition from the state the one before it left, its changes reading that state and never each other's writes,
+ * and read-backs over the state after the last. `g.transition(L).params({...}).changes((u, p) => [...])` is one
+ * stratum; `g.parallel` runs transitions side by side, stratum by stratum; `g.sequential` runs them one after another;
+ * `t.bind({ r: q })` binds the relation parameter `r` to the query `q`, read once where `t` starts. An update program
+ * is a transition, named and served (`g.updateProgram`).
+ */
+export interface Transition<N extends string, P extends ParamSpecs> {
+	/** The layers its relations belong to, so a program over a layer reaching none of them is refused by tsc. */
+	readonly layers: ReadonlyArray<ReadLayer<N>>
+	readonly params: P
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly lowering: Lowering<LoweredTransition>
+	/**
+	 * `t.bind({ sittings: ownOpenSitting })`: each relation parameter named bound to a query of its heading, read once
+	 * before `t`'s first stratum, after every stratum before `t` (a let); the query's own parameters become `t`'s, a
+	 * parameter of one name one parameter.
+	 */
+	readonly bind: <const B extends Binds<P, B>>(
+		bindings: B & NonEmptyBinds<B>
+	) => Transition<N, Rebound<P, B>>
+}
+
+/** Any transition, whatever its layers and parameters. */
+export type AnyTransition = Transition<string, ParamSpecs>
+
+type RelationKeys<P> = {
+	[K in keyof P]: P[K] extends RelationParamType<Heading> ? K : never
+}[keyof P]
+
+/** A relation parameter's heading as a query's projection states it: each attribute's type tag. */
+type TagsOfHeading<H> = {
+	readonly [A in keyof H]: H[A] extends FieldType<infer T> ? T : never
+}
+
+/** A query a relation parameter of heading H may be bound to: of H's heading, of any parameters of its own. */
+type QueryOfHeading<H> = QueryProgram<ParamSpecs> & Bindable<never, TagsOfHeading<H>>
+
+/** What `bind` takes: under each relation parameter of P it names, a query of its heading; a scalar parameter or a name of none is never. */
+type Binds<P, B> = {
+	readonly [K in keyof B]: K extends RelationKeys<P>
+		? P[K] extends RelationParamType<infer H>
+			? QueryOfHeading<H>
+			: never
+		: never
+}
+
+type NonEmptyBinds<B> = [keyof B] extends [never]
+	? { readonly "bind names at least one relation parameter": never }
+	: unknown
+
+type UnionToIntersection<U> = (U extends unknown ? (u: U) => void : never) extends (
+	i: infer I
+) => void
+	? I
+	: never
+
+/** The parameters of the queries a `bind` reads, one record. */
+type QueryParams<B> = UnionToIntersection<
+	{ [K in keyof B]: B[K] extends Program<infer Q> ? Q : never }[keyof B]
+>
+
+/** P less the parameters `bind` closed, with the bound queries' own. */
+type Rebound<P, B> =
+	Flat<Omit<P, keyof B> & QueryParams<B>> extends infer X extends ParamSpecs ? X : never
+
+type Flat<T> = { readonly [K in keyof T]: T[K] }
+
+type ParamsOfAll<Ts extends ReadonlyArray<AnyTransition>> =
+	Flat<UnionToIntersection<Ts[number]["params"]>> extends infer X extends ParamSpecs ? X : never
+type LayersOfAll<Ts extends ReadonlyArray<AnyTransition>> =
+	Ts[number] extends Transition<infer N, ParamSpecs> ? N : never
+
+/** Two parameters of one name are one: of one type, or of one relation heading's tags. */
+type SameSpec<A, B> = [A, B] extends [RelationParamType<infer HA>, RelationParamType<infer HB>]
+	? [TagsOfHeading<HA>, TagsOfHeading<HB>] extends [TagsOfHeading<HB>, TagsOfHeading<HA>]
+		? true
+		: false
+	: [A, B] extends [FieldType<infer TA>, FieldType<infer TB>]
+		? [TA, TB] extends [TB, TA]
+			? true
+			: false
+		: false
+
+type Conflicts<Ts extends ReadonlyArray<AnyTransition>> = {
+	[I in keyof Ts]: {
+		[J in keyof Ts]: {
+			[K in keyof Ts[I]["params"] & keyof Ts[J]["params"]]: SameSpec<
+				Ts[I]["params"][K],
+				Ts[J]["params"][K]
+			> extends true
+				? never
+				: K
+		}[keyof Ts[I]["params"] & keyof Ts[J]["params"]]
+	}[number]
+}[number]
+
+/** Transitions composed: a parameter of one name in two of them is of one type in both. */
+type Compatible<Ts extends ReadonlyArray<AnyTransition>> = [Conflicts<Ts>] extends [never]
+	? unknown
+	: { readonly "a parameter of two types": Conflicts<Ts> }
+
+type Transitions = readonly [AnyTransition, AnyTransition, ...ReadonlyArray<AnyTransition>]
+
+/** The parameters of transitions composed, one record, a name of two specs refused. */
+const mergedParams = (
+	parts: ReadonlyArray<{ readonly params: ParamSpecs }>,
+	span: SourceSpan
+): { readonly params: ParamSpecs; readonly refusals: ReadonlyArray<Refusal> } => {
+	const params: Record<string, ParamSpec> = {}
+	const refusals: Array<Refusal> = []
+	for (const part of parts) {
+		for (const [name, spec] of Object.entries(part.params)) {
+			const held = params[name]
+			if (held === undefined) {
+				params[name] = spec
+			} else if (specKey(held) !== specKey(spec)) {
+				refusals.push({
+					code: "GZ0104",
+					span,
+					message: `the parameter ${name} is of two types in the transitions composed`
+				})
+			}
+		}
+	}
+	return { params, refusals }
+}
+
+/** The lowerings of parts, all of them, or refused where any is. */
+const allLowered = <T>(xs: ReadonlyArray<Lowering<T>>): Lowering<ReadonlyArray<T>> =>
+	xs.every((x) => x.kind === "lowers")
+		? {
+				kind: "lowers",
+				lower: (l) => xs.flatMap((x) => (x.kind === "lowers" ? [x.lower(l)] : []))
+			}
+		: { kind: "refused" }
+
+const transitionOf = <N extends string, P extends ParamSpecs>(
+	layers: ReadonlyArray<ReadLayer<N>>,
+	params: P,
+	refusals: ReadonlyArray<Refusal>,
+	lowering: Lowering<LoweredTransition>
+): Transition<N, P> => ({
+	layers,
+	params,
+	refusals,
+	lowering,
+	// bind's record is its parameter's, B, which the signature's refinements (Binds, NonEmptyBinds) only check: claim.ts recordAs.
+	bind: (bindings) => recordAs(bindOf(transitionOf(layers, params, refusals, lowering), bindings))
+})
+
+/**
+ * The identity rule over a query read with its own parameters, every attribute of its projection: a let's body. Its
+ * arguments are the query's parameter scope (paramsOf), every parameter, scalar or relation, read as itself, so the
+ * bind sees each one the query declares and none can be dropped.
+ */
+const queryRows = (q: AnyQueryProgram & Bindable<never, object>): Projected<object> => {
+	const at = here()
+	const params = paramsOf(q.params, at)
+	const bind = binders.get(q.decl)
+	const source =
+		bind === undefined
+			? recordAs<Source<never, Heading, never>>(q.bind(recordAs<never>(params.scope.terms)))
+			: bind(params.scope.terms, at)
+	return runRule(params.scope, (r) => {
+		const { rows: vars } = r.vars({ rows: source })
+		return r.atom(source, recordAs<never>(vars)).project(recordAs<never>(vars))
+	})
+}
+
+/** A binding as a let lowers it: a query's rows. */
+interface LetBinding {
+	readonly param: string
+	readonly params: ParamSpecs
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly body: Lowering<D.RelationExpr>
+}
+
+const boundOf = (param: string, q: AnyQueryProgram & Bindable<never, object>): LetBinding => {
+	const rows = queryRows(q)
+	return {
+		param,
+		params: q.params,
+		refusals: rows.refusals,
+		body: thenLower(rows.rule, (_, rule): D.RelationExpr => ({ kind: "rules", arms: [rule] }))
+	}
+}
+
+/**
+ * A bound query's relation parameter `name` bound to the reading program's relation parameter read as `source`: the
+ * one-atom rule over it projecting its whole heading. A heading of no attribute binds nothing: its declaration is
+ * refused (query.ts headingOf).
+ */
+const wholeRows = (
+	name: string,
+	source: D.Source,
+	heading: Heading
+): ReadonlyArray<D.RowsArgument> => {
+	const attributes = nonEmptyOf(Object.keys(heading).toSorted())
+	const projected = (attribute: string): D.Projected => ({
+		name: attribute,
+		head: { kind: "term", value: { kind: "attribute", atom: 0, attribute } }
+	})
+	return attributes.kind === "nonEmpty"
+		? [
+				{
+					name,
+					value: {
+						kind: "rules",
+						arms: [
+							{
+								atoms: [{ source, bindings: [] }],
+								selection: [],
+								projection: [
+									projected(attributes.items[0]),
+									...attributes.items.slice(1).map(projected)
+								]
+							}
+						]
+					}
+				}
+			]
+		: []
+}
+
+const bindOf = <N extends string, P extends ParamSpecs, B extends object>(
+	t: Transition<N, P>,
+	bindings: B
+): Transition<N, Rebound<P, B>> => {
+	const span = here()
+	const bound = Object.entries(
+		recordAs<Readonly<Record<string, AnyQueryProgram & Bindable<never, object>>>>(bindings)
+	)
+	const bodies = bound.map(([name, v]) => boundOf(name, v))
+	const kept = Object.fromEntries(
+		Object.entries(t.params).filter(([name]) => !Object.hasOwn(bindings, name))
+	)
+	const merged = mergedParams(
+		[{ params: kept }, ...bodies.map((b) => ({ params: b.params }))],
+		span
+	)
+	const lets = bodies.flatMap((b) =>
+		b.body.kind === "lowers" ? [{ param: b.param, body: b.body.lower }] : []
+	)
+	const inner = t.lowering
+	const lowering: Lowering<LoweredTransition> =
+		inner.kind === "lowers" && lets.length === bodies.length
+			? {
+					kind: "lowers",
+					lower: (l) => {
+						const named = lets.map((x) => ({
+							param: x.param,
+							name: l.fresh(x.param),
+							body: x.body
+						}))
+						const under: Lower = {
+							...l,
+							rows: (name) => {
+								const found = named.find((x) => x.param === name)
+								return found === undefined ? l.rows(name) : { kind: "let", name: found.name }
+							}
+						}
+						const lowered = inner.lower(under)
+						const [first, ...rest] = lowered.strata
+						return {
+							strata: [
+								{
+									lets: [
+										...named.map((x) => l.spanned({ name: x.name, body: x.body(l) }, span)),
+										...first.lets
+									],
+									changes: first.changes
+								},
+								...rest
+							],
+							reads: lowered.reads
+						}
+					}
+				}
+			: { kind: "refused" }
+	return transitionOf(
+		t.layers,
+		recordAs<Rebound<P, B>>(merged.params),
+		[
+			...t.refusals,
+			...merged.refusals,
+			...bodies.flatMap((b) => b.refusals),
+			...bound.flatMap(([name]) => {
+				const spec = t.params[name]
+				return refusedWhen(
+					spec === undefined || !("relationParam" in spec),
+					"GZ0103",
+					span,
+					`bind names ${name}, no relation parameter of the transition`
+				)
+			})
+		],
+		lowering
+	)
+}
+
+/** A transition's start: its parameters, then its changes; or its changes, with no parameters. */
+export interface TransitionStart<N extends string> {
+	readonly params: <const P extends ParamSpecs>(
+		params: P
+	) => { readonly changes: (body: ProgramBody<N, P>) => Transition<N, P> }
+	/**
+	 * `g.transition(L).over([sittings], { rows: g.tuplesOf(R) }).changes((u, p, [sittings]) => [...])`: a transition
+	 * over served queries, as a query's `.over`: its parameters each served query's and its own, its body its own
+	 * parameters and each served query's rows bound at its parameters of the same names.
+	 */
+	readonly over: <
+		const Ss extends readonly [AnyServed, ...Array<AnyServed>],
+		const Ts extends readonly [object, ...Array<object>],
+		const Own extends ParamSpecs
+	>(
+		served: Ss & { readonly [I in keyof Ts]: Served<ParamSpecs, Ts[I]> },
+		own: Own
+	) => {
+		readonly changes: (
+			body: (
+				u: Update<N, OverParams<Ss, Own>>,
+				p: ParamsOf<Own>,
+				rows: ServedRows<Ts>
+			) => ReadonlyArray<Change | ReadBack>
+		) => Transition<N, OverParams<Ss, Own>>
+	}
+	readonly changes: (body: ProgramBody<N, NoParams>) => Transition<N, NoParams>
+}
+
+/**
+ * `g.transition(Qti).params({ tuples: g.tuplesOf(Alignment) }).changes((u, p) => [u.insert(Alignment, p.tuples)])`:
+ * one stratum of changes over `layer`, and its read-backs.
+ */
+export const transition = <N extends string>(layer: ReadLayer<N>): TransitionStart<N> => {
+	const span = here()
+	const stratum =
+		<P extends ParamSpecs>(specs: P, params: Params<P>) =>
+		(body: ProgramBody<N, P>): Transition<N, P> => {
+			const items = body(updateOf<N, P>(params.scope), params.scope.terms)
+			const changes = items.filter(isChange)
+			const readBacks = items.filter((i): i is ReadBack => !isChange(i))
+			const changesLowered = nonEmptyOf(
+				changes.flatMap((c) => (c.change.kind === "lowers" ? [c.change.lower] : []))
+			)
+			const readsLowered = readBacks.flatMap((r) =>
+				r.readBack.body.kind === "lowers"
+					? [{ name: r.name, span: r.span, lower: r.readBack.body.lower }]
+					: []
+			)
+			return transitionOf(
+				[layer],
+				specs,
+				[
+					...items.flatMap((i) => (isChange(i) ? i.refusals : i.readBack.refusals)),
+					...params.refusals,
+					...refusedWhen(
+						changes.length === 0,
+						"GZ0101",
+						span,
+						"a transition needs at least one change"
+					)
+				],
+				changesLowered.kind === "nonEmpty"
+					? {
+							kind: "lowers",
+							lower: (l) => {
+								const [first, ...rest] = changesLowered.items
+								return {
+									strata: [{ lets: [], changes: [first(l), ...rest.map((c) => c(l))] }],
+									reads: readsLowered.map((r) =>
+										l.spanned({ name: r.name, body: r.lower(l) }, r.span)
+									)
+								}
+							}
+						}
+					: { kind: "refused" }
+			)
+		}
+	const none: NoParams = {}
+	const over: TransitionStart<N>["over"] = <
+		const Ss extends readonly [AnyServed, ...Array<AnyServed>],
+		const Ts extends readonly [object, ...Array<object>],
+		const Own extends ParamSpecs
+	>(
+		served: Ss,
+		own: Own
+	) => {
+		const o = overOf<Ss, Ts, Own>(served, own, span, here(), "the transition")
+		return {
+			changes: (
+				body: (
+					u: Update<N, OverParams<Ss, Own>>,
+					p: ParamsOf<Own>,
+					rows: ServedRows<Ts>
+				) => ReadonlyArray<Change | ReadBack>
+			) => stratum(o.specs, o.params)((u) => body(u, o.own, o.rows))
+		}
+	}
+	return {
+		params: (p) => ({ changes: stratum(p, paramsOf(p, span)) }),
+		over,
+		changes: stratum(none, noParams)
+	}
+}
+
+/** Transitions composed by `combine` over their lowerings, their parameters merged. */
+const composed = <const Ts extends Transitions>(
+	parts: Ts,
+	combine: (lowered: D.NonEmpty<LoweredTransition>) => LoweredTransition
+): Transition<LayersOfAll<Ts>, ParamsOfAll<Ts>> => {
+	const span = here()
+	const merged = mergedParams(parts, span)
+	const lowerings = allLowered(parts.map((p) => p.lowering))
+	return transitionOf(
+		parts.flatMap((p): ReadonlyArray<ReadLayer<LayersOfAll<Ts>>> => recordAs(p.layers)),
+		recordAs<ParamsOfAll<Ts>>(merged.params),
+		[...parts.flatMap((p) => p.refusals), ...merged.refusals],
+		thenLower(lowerings, (_, ls) => {
+			const [first, ...rest] = ls
+			return first === undefined
+				? { strata: [{ lets: [], changes: [] as never }], reads: [] }
+				: combine([first, ...rest])
+		})
+	)
+}
+
+/**
+ * `g.parallel(a, b, ...)`, their parallel composition: the transitions side by side, stratum by stratum: the k-th stratum of the union holds the
+ * k-th of each (its lets, then its changes), a transition of fewer strata adding none to the later ones. Two changes
+ * of one operation on one relation in one stratum are one, of both's branches.
+ */
+export const parallel = <const Ts extends Transitions>(
+	...parts: Ts & Compatible<Ts>
+): Transition<LayersOfAll<Ts>, ParamsOfAll<Ts>> =>
+	composed(parts, (ls) => {
+		const height = Math.max(...ls.map((x) => x.strata.length))
+		const strata = Array.from({ length: height }, (_, k) =>
+			ls.flatMap((x) => {
+				const s = x.strata[k]
+				return s === undefined ? [] : [s]
+			})
+		)
+		const [first, ...rest] = strata.map((ss): LoweredStratum => {
+			const [c, ...cs] = ss.flatMap((s) => s.changes)
+			return {
+				lets: ss.flatMap((s) => s.lets),
+				changes: c === undefined ? ls[0].strata[0].changes : [c, ...cs]
+			}
+		})
+		return {
+			strata: [first ?? ls[0].strata[0], ...rest],
+			reads: ls.flatMap((x) => x.reads)
+		}
+	})
+
+/**
+ * `g.sequential(a, b, ...)`, their sequential composition: the transitions one after another: every stratum of `a`, then every stratum of `b`, each
+ * reading the state the one before it left; their read-backs read the state after the last.
+ */
+export const sequential = <const Ts extends Transitions>(
+	...parts: Ts & Compatible<Ts>
+): Transition<LayersOfAll<Ts>, ParamsOfAll<Ts>> =>
+	composed(parts, (ls) => {
+		const [first, ...rest] = ls.flatMap((x) => x.strata)
+		return { strata: [first ?? ls[0].strata[0], ...rest], reads: ls.flatMap((x) => x.reads) }
+	})
+
+/** Whether two changes write one target: one relation, one root's requests, or one sequence field's of one root. */
+const sameTarget = (a: D.Change["target"], b: D.Change["target"]): boolean => {
+	switch (a.kind) {
+		case "relation":
+			return b.kind === "relation" && b.name === a.name
+		case "request":
+			return b.kind === "request" && b.root === a.root
+		case "requestSequence":
+			return b.kind === "requestSequence" && b.root === a.root && b.field === a.field
+	}
+}
+
+/**
+ * A lowered stratum's changes as the program states them: the changes of one operation on one target one change, of
+ * every branch they hold.
+ */
+const mergedChanges = (changes: D.NonEmpty<D.Change>): D.NonEmpty<D.Change> => {
+	const merged: Array<D.Change> = []
+	for (const c of changes) {
+		const i = merged.findIndex((m) => m.op === c.op && sameTarget(m.target, c.target))
+		const held = merged[i]
+		if (held === undefined) {
+			merged.push(c)
+		} else {
+			merged[i] = { ...held, branches: [...held.branches, ...c.branches] }
+		}
+	}
+	const [first, ...rest] = merged
+	return first === undefined ? changes : [first, ...rest]
+}
+
+/** One arm of an update program's outcome: its name and its body, a read of the call's final state of at most one tuple. */
+export interface OutcomeArm {
+	readonly arm: string
+	readonly body: RelExpr<object>
+	readonly span: SourceSpan
+}
+
+/** `g.outcomeArm("bound", q.rule(...))`. */
+export const outcomeArm = (arm: string, body: RelExpr<object>): OutcomeArm => ({
+	arm,
+	body,
+	span: here()
+})
+
+/**
+ * `g.updateProgram("align", Qti, g.call, t, [], [holdsEditor], (q) => [g.outcomeArm("bound", q.rule(...)), ...])`: the
+ * transition `t`, served as the update program `name` over `layer`, its parameters `t`'s; a transition over a layer
+ * `layer` does not reach does not type-check. Its gates (`[]` for none) are conditions every call meets before its
+ * statements run, else it is refused NotPermitted (Gate). Its outcome is the first arm whose body yields a tuple in the call's final state, each
+ * read over the program's parameters, the last arm's total (the engine checks both); none (`() => []`) for a program
+ * whose result is its commit and read-backs alone.
+ */
+export const updateProgram = <N extends string, P extends ParamSpecs>(
+	name: string,
+	layer: ReadLayer<N>,
+	mode: ProgramMode,
+	body: Transition<NoInfer<N>, P>,
+	expected: ReadonlyArray<ExpectedOutcome>,
+	gates: ReadonlyArray<Gate>,
+	outcome: (read: Read<N, P>) => ReadonlyArray<OutcomeArm>
+): Program<P> => {
+	const span = here()
+	const params = paramsOf(body.params, span)
+	const arms = outcome(readOf<N, P>(params.scope))
+	const armsLowered = arms.flatMap((a) =>
+		a.body.body.kind === "lowers" ? [{ arm: a.arm, span: a.span, lower: a.body.body.lower }] : []
+	)
+	const lowering = body.lowering
+	return {
+		name,
+		layer: layer.info,
+		params: body.params,
+		decl: reads(
+			"updateProgram",
+			layer.info,
+			name,
+			span,
+			[
+				...body.refusals,
+				...params.refusals,
+				...gates.flatMap((g) => g.refusals),
+				...arms.flatMap((a) => a.body.refusals),
+				...arms.flatMap((a, i) =>
+					refusedWhen(
+						arms.some((o, j) => j < i && o.arm === a.arm) || expected.some((e) => e.arm === a.arm),
+						"GZ0104",
+						a.span,
+						`update program ${name} names the outcome arm ${JSON.stringify(a.arm)} twice`
+					)
+				),
+				...expected.flatMap((e, i) =>
+					refusedWhen(
+						expected.some((o, j) => j < i && (o.arm === e.arm || o.constraint === e.constraint)),
+						"GZ0104",
+						span,
+						`update program ${name} names the arm ${JSON.stringify(e.arm)} or its constraint twice`
+					)
+				)
+			],
+			lowering.kind === "lowers" && armsLowered.length === arms.length
+				? lowers((l) => {
+						const lowered = lowering.lower(l)
+						const [first, ...rest] = lowered.strata
+						const stratumOf = (s: LoweredStratum): D.Stratum => ({
+							lets: s.lets,
+							changes: mergedChanges(s.changes)
+						})
+						return {
+							kind: "updateProgram",
+							node: l.spanned(
+								{
+									name,
+									mode: mode.mode,
+									params: params.lower(l),
+									strata: [stratumOf(first), ...rest.map(stratumOf)],
+									reads: lowered.reads,
+									expected: expected.map((e) => ({ constraint: l.ref(e.constraint), arm: e.arm })),
+									gates: gates.map((g) => g.expr(l)),
+									outcome: armsLowered.map((a) =>
+										l.spanned({ arm: a.arm, body: a.lower(l) }, a.span)
+									)
+								},
+								span
+							)
+						}
+					})
+				: refusedLowering
+		)
+	}
+}
+// ---------------------------------------------------------------------------------------------------------------
+// Principals and policies
+
+/** A principal: the claims its callers bring and what it may call, belonging to the layer it names. */
+export interface Principal extends Decl {
+	readonly name: string
+	readonly layer: SchemaInfo
+}
+
+/** A derived relation a principal may read beyond its policies' views: guarded or interactive. */
+export interface Release {
+	readonly relation: AnyRelation
+	readonly kind: D.Release["kind"]
+}
+export const guarded = (relation: AnyRelation): Release => ({ relation, kind: "guarded" })
+export const interactive = (relation: AnyRelation): Release => ({ relation, kind: "interactive" })
+
+/**
+ * A root's request: the root itself, whose one declaring flow's generated request program a principal listing it among
+ * its updates may call. The checked schema resolves the root to its flow; nothing here names the program.
+ */
+export interface RequestOf {
+	readonly request: true
+	readonly root: { readonly name: string }
+}
+
+const isRequest = (u: AnyProgram | RequestOf): u is RequestOf => "request" in u
+
+/** A policy's tuples: every tuple, or those meeting a predicate over the tuple, its joins and the claims. */
+export type PolicyTuples<H extends Heading> =
+	| { readonly kind: "all" }
+	| {
+			readonly kind: "where"
+			readonly predicate: (row: Row<H>, joins: Joins<string>) => Expr<Bool, never>
+	  }
+
+export const allTuples: { readonly kind: "all" } = { kind: "all" }
+export const tuplesWhere = <P>(
+	predicate: P
+): { readonly kind: "where"; readonly predicate: P } => ({
+	kind: "where",
+	predicate
+})
+
+/**
+ * A policy: the rows of one relation its principal reaches, every tuple or those meeting a predicate. It states rows
+ * alone: the operations and attributes the principal's roles hold are derived from the programs its logins serve. Held
+ * by its principal (`g.principal`'s policies), never declared alone.
+ */
+export interface Policy {
+	readonly relation: AnyRelation
+	readonly span: SourceSpan
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly rows: (l: Lower) => D.PolicyTuples
+}
+
+/** `g.policy(Item, g.allTuples)`, in its principal's policies. */
+export const policy = <H extends Heading>(
+	r: Relation<string, H, "insertOnly" | "mutable" | "derived">,
+	rows: PolicyTuples<H>
+): Policy => {
+	const span = here()
+	if (rows.kind === "all") {
+		return { relation: r, span, refusals: [], rows: () => ({ kind: "all" }) }
+	}
+	const predicate = rows.predicate(r.row, joinsOf())
+	return {
+		relation: r,
+		span,
+		refusals: [
+			...predicate.refusals,
+			...foreignFields(predicate, r.row, span, `a policy over ${r.name}`),
+			...foreignOrigins([predicate], [], span, `a policy over ${r.name}`)
+		],
+		rows: (l) => ({ kind: "where", predicate: predicate.expr(l) })
+	}
+}
+
+/**
+ * A scope rule of a principal: every base relation with an attribute of `refinement` that the principal's programs
+ * touch is reached only in its rows whose every such attribute equals the claim (or the value a mapping gives for it).
+ * Held by its principal (`g.principal`'s scopes).
+ */
+export interface Scope {
+	readonly span: SourceSpan
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly scope: (l: Lower) => D.Scope
+}
+
+/** `g.scope(PersonId, Session, "sub")`: every attribute of refinement PersonId equals the claim `Session.sub`. */
+export const scope = <C extends Heading>(
+	refinement: Refinement<string, Ty, never>,
+	claims: Claims<C, string>,
+	attribute: keyof C & string
+): Scope => ({
+	span: here(),
+	refusals: [],
+	scope: (l) => ({
+		refinement: l.ref(refinement),
+		claims: l.ref(claims),
+		attribute,
+		through: { kind: "claim" }
+	})
+})
+
+/**
+ * `g.scopeThrough(TimebackUser, Session, "sub", ClerkAccount, (a) => [a.clerk, a.person])`: every attribute of refinement
+ * TimebackUser equals the `person` of the one ClerkAccount row whose `clerk`, its key, equals the claim `Session.sub`.
+ */
+export const scopeThrough = <C extends Heading, H extends Heading>(
+	refinement: Refinement<string, Ty, never>,
+	claims: Claims<C, string>,
+	attribute: keyof C & string,
+	mapping: Relation<string, H, "insertOnly" | "mutable">,
+	columns: (row: Row<H>) => readonly [Field<Ty, keyof H & string>, Field<Ty, keyof H & string>]
+): Scope => {
+	const span = here()
+	const [source, target] = columns(mapping.row)
+	return {
+		span,
+		refusals: [source, target].flatMap((f) =>
+			refusedWhen(
+				!Object.values(mapping.row).includes(f),
+				"GZ0103",
+				span,
+				`a scope through ${mapping.name} names ${f.attribute}, an attribute of another relation`
+			)
+		),
+		scope: (l) => ({
+			refinement: l.ref(refinement),
+			claims: l.ref(claims),
+			attribute,
+			through: {
+				kind: "mapping",
+				relation: l.ref(mapping),
+				source: source.attribute,
+				target: target.attribute
+			}
+		})
+	}
+}
+
+/**
+ * `g.principal("author", Qti, [Session], [itemsByStandard], [align], [], [], [g.policy(Item, g.allTuples)], [], [])`: its
+ * policies and scope rules state the rows it reaches; `opens` the layers whose relations its programs touch and no rule
+ * covers, reached at every tuple. Any other touched relation is refused at the program.
+ */
+export const principal = (
+	name: string,
+	layer: ReadLayer<string>,
+	claims: ReadonlyArray<Claims<Heading, string>>,
+	readable: ReadonlyArray<AnyProgram | AnyRelation>,
+	updates: ReadonlyArray<AnyProgram | RequestOf>,
+	releases: ReadonlyArray<Release>,
+	hiddenReads: ReadonlyArray<AnyRelation>,
+	policies: ReadonlyArray<Policy>,
+	scopes: ReadonlyArray<Scope>,
+	opens: ReadonlyArray<ReadLayer<string>>
+): Principal => {
+	const span = here()
+	return {
+		name,
+		layer: layer.info,
+		decl: reads(
+			"principal",
+			layer.info,
+			name,
+			span,
+			[...policies.flatMap((p) => p.refusals), ...scopes.flatMap((s) => s.refusals)],
+			lowers((l) => ({
+				kind: "principal",
+				node: l.spanned(
+					{
+						name,
+						claims: claims.map((c) => l.ref(c)),
+						reads: readable.map((r) => l.ref(r)),
+						updates: updates.flatMap((u) => (isRequest(u) ? [] : [l.ref(u)])),
+						requests: [...new Set(updates.flatMap((u) => (isRequest(u) ? [u.root.name] : [])))],
+						releases: releases.map((r) => ({ relation: l.ref(r.relation), kind: r.kind })),
+						hiddenReads: hiddenReads.map((r) => l.ref(r)),
+						scopes: scopes.map((s) => l.spanned(s.scope(l), s.span)),
+						opens: opens.map((o) => o.info.name)
+					},
+					span
+				),
+				policies: policies.map((p) =>
+					l.spanned({ principal: name, relation: l.ref(p.relation), rows: p.rows(l) }, p.span)
+				)
+			}))
+		)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Logins, watches
+
+export interface LoginRole extends Decl {
+	readonly name: string
+}
+
+/** A login role: the principals it serves (at least one), its most connections, and its calls' deadline. */
+export const loginRole = (
+	name: string,
+	layer: ReadLayer<string>,
+	principals: readonly [Principal, ...Array<Principal>],
+	connections: number,
+	slaMillis: number
+): LoginRole => {
+	const span = here()
+	const [first, ...rest] = principals
+	return {
+		name,
+		decl: reads(
+			"loginRole",
+			layer.info,
+			name,
+			span,
+			[
+				...refusedWhen(
+					!Number.isSafeInteger(connections) || connections < 1,
+					"GZ0102",
+					span,
+					"a login role holds at least one connection"
+				),
+				...refusedWhen(
+					!Number.isSafeInteger(slaMillis) || slaMillis < 1,
+					"GZ0102",
+					span,
+					"a login role's deadline is at least one millisecond"
+				)
+			],
+			lowers((l) => ({
+				kind: "loginRole",
+				node: l.spanned(
+					{
+						name,
+						principals: [l.ref(first), ...rest.map((p) => l.ref(p))],
+						connections,
+						slaMillis
+					},
+					span
+				)
+			}))
+		)
+	}
+}
+
+export interface PsqlLogin extends Decl {
+	readonly name: string
+}
+
+/**
+ * A psql login: a login for a person at a psql prompt (or an MCP endpoint's SQL tool), reading as each of its
+ * principals (at least one) reads, and opening at most `connections` sessions at once.
+ */
+export const psqlLogin = (
+	name: string,
+	layer: ReadLayer<string>,
+	principals: readonly [Principal, ...Array<Principal>],
+	connections: number
+): PsqlLogin => {
+	const span = here()
+	const [first, ...rest] = principals
+	return {
+		name,
+		decl: reads(
+			"psqlLogin",
+			layer.info,
+			name,
+			span,
+			refusedWhen(
+				!Number.isSafeInteger(connections) || connections < 1,
+				"GZ0102",
+				span,
+				"a psql login holds at least one connection"
+			),
+			lowers((l) => ({
+				kind: "psqlLogin",
+				node: l.spanned(
+					{ name, principals: [l.ref(first), ...rest.map((p) => l.ref(p))], connections },
+					span
+				)
+			}))
+		)
+	}
+}
+
+export interface Watch extends Decl {
+	readonly name: string
+}
+
+/** A watch: `query`, whose readers re-read it at most every `freshnessMillis` milliseconds, belonging to its layer. */
+export const watch = (name: string, query: AnyQueryProgram, freshnessMillis: number): Watch => {
+	const span = here()
+	return {
+		name,
+		decl: reads(
+			"watch",
+			query.layer,
+			name,
+			span,
+			refusedWhen(
+				!Number.isSafeInteger(freshnessMillis) || freshnessMillis < 1,
+				"GZ0230",
+				span,
+				`watch ${name}'s freshness is a positive count of milliseconds`
+			),
+			lowers((l) => ({
+				kind: "watch",
+				node: l.spanned({ name, query: l.ref(query), freshnessMillis }, span)
+			}))
+		)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Endpoints
+
+export interface Endpoint extends Decl {
+	readonly name: string
+}
+
+/** Whether an MCP endpoint's apps may call reads alone, or writes too. */
+export interface Apps {
+	readonly apps: "reads" | "readsAndWrites"
+}
+export const appsRead: Apps = { apps: "reads" }
+export const appsReadAndWrite: Apps = { apps: "readsAndWrites" }
+
+/** Who may call a tool: the model, the endpoint's app views, or both. */
+export interface Visibility {
+	readonly visibility: D.Visibility
+}
+export const forModel: Visibility = { visibility: "model" }
+export const forApp: Visibility = { visibility: "app" }
+export const forModelAndApp: Visibility = { visibility: "both" }
+
+/** Whether an app view draws its host's border around itself. */
+export interface Border {
+	readonly border: "prefers" | "none"
+}
+export const prefersBorder: Border = { border: "prefers" }
+export const borderless: Border = { border: "none" }
+
+/** An MCP text resource: its name and its text. */
+export interface TextResource {
+	readonly text: { readonly kind: "text"; readonly name: string; readonly text: string }
+}
+
+/** `g.textResource("guide", "...")`. */
+export const textResource = (name: string, text: string): TextResource => ({
+	text: { kind: "text", name, text }
+})
+
+/** An MCP App view (SEP-1865): its name, its HTML document, its content security policy and its border. */
+export interface AppResource {
+	readonly app: Extract<D.McpResource, { readonly kind: "app" }>
+}
+
+/** `g.appResource("align", html, { connect: [], resource: [], frame: [], baseUri: [] }, g.prefersBorder)`. */
+export const appResource = (
+	name: string,
+	html: string,
+	csp: D.Csp,
+	border: Border
+): AppResource => ({
+	app: { kind: "app", name, html, csp, border: border.border }
+})
+
+/** What a tool shows: nothing, an app view of a resource the tool names by its value, or no view but a visibility. */
+export type View =
+	| { readonly kind: "none" }
+	| { readonly kind: "app"; readonly resource: AppResource; readonly visibility: Visibility }
+	| { readonly kind: "viewless"; readonly visibility: Visibility }
+
+export const noView: View = { kind: "none" }
+export const appView = (resource: AppResource, visibility: Visibility): View => ({
+	kind: "app",
+	resource,
+	visibility
+})
+export const viewless = (visibility: Visibility): View => ({ kind: "viewless", visibility })
+
+/** A field a confirmation form asks, every one required. */
+export interface ConfirmField {
+	readonly field: D.ConfirmField
+}
+
+/** A yes or no. */
+export const yesNoField = (name: string, title: string, description: string): ConfirmField => ({
+	field: { kind: "boolean", name, title, description }
+})
+
+/** A text. */
+export const textField = (name: string, title: string, description: string): ConfirmField => ({
+	field: { kind: "text", name, title, description }
+})
+
+/** One of its options, each the value it answers and its title. */
+export const choiceField = (
+	name: string,
+	title: string,
+	description: string,
+	options: D.NonEmpty<D.ConfirmOption>
+): ConfirmField => ({ field: { kind: "choice", name, title, description, options } })
+
+/** Whether a person confirms each call of a tool before it runs. */
+export interface Unconfirmed {
+	readonly confirm: { readonly kind: "none" }
+}
+export interface Elicited {
+	readonly confirm: Extract<D.Confirm, { readonly kind: "elicit" }>
+}
+
+/** A tool whose calls run unconfirmed. */
+export const unconfirmed: Unconfirmed = { confirm: { kind: "none" } }
+
+/**
+ * A write tool whose every call a person confirms first, over MCP's form elicitation: its message and its fields. A
+ * query's tool takes none (tsc refuses it: `g.tool`'s confirmation of a query is `Unconfirmed`).
+ */
+export const elicit = (message: string, fields: ReadonlyArray<ConfirmField>): Elicited => ({
+	confirm: { kind: "elicit", message, fields: fields.map((f) => f.field) }
+})
+
+/** An MCP tool: a program and the view it shows. */
+export interface Tool {
+	readonly program: AnyProgram
+	readonly title: string
+	readonly confirm: D.Confirm
+	readonly view: View
+}
+
+/** `g.tool(align, "Align an item", g.elicit(...), g.noView)`: a query's calls are never confirmed. */
+export const tool = <Pr extends AnyProgram>(
+	program: Pr,
+	title: string,
+	confirm: Pr extends AnyQueryProgram ? Unconfirmed : Unconfirmed | Elicited,
+	view: View
+): Tool => ({
+	program,
+	title,
+	confirm: confirm.confirm,
+	view
+})
+
+/**
+ * A read-only SQL tool of an MCP endpoint (`g.sqlTool(Reviewers, 40_000, auditRead)`), named by its psql login: an
+ * agent's statements, run under that login (which holds only its principals' reads), its answer cut at `budget`
+ * characters of rows, after `audit` (an update program of the endpoint's principal taking one relation of one
+ * text attribute, the call's statements) committed them.
+ */
+export interface SqlTool {
+	readonly login: PsqlLogin
+	readonly budget: number
+	readonly audit: AnyProgram
+}
+
+export const sqlTool = (login: PsqlLogin, budget: number, audit: AnyProgram): SqlTool => ({
+	login,
+	budget,
+	audit
+})
+
+/** A resource's name. */
+const resourceName = (r: D.McpResource): string => r.name
+
+/**
+ * `g.mcp("qti", Qti, "QTI items", "...", g.appsReadAndWrite, tools, sqlTools, texts)`: its resources are its text
+ * resources and the app views its tools show (each once, by value), so no tool names a view the endpoint lacks. A door
+ * names no login: each tool runs on every login whose principal serves its program, the caller's claims choosing one.
+ */
+export const mcp = (
+	name: string,
+	layer: ReadLayer<string>,
+	title: string,
+	description: string,
+	apps: Apps,
+	tools: readonly [Tool, ...Array<Tool>],
+	sqlTools: ReadonlyArray<SqlTool>,
+	texts: ReadonlyArray<TextResource>
+): Endpoint => {
+	const span = here()
+	const views = tools.flatMap((t) => (t.view.kind === "app" ? [t.view.resource] : []))
+	const distinctViews = views.filter((v, i) => views.indexOf(v) === i)
+	const resources: ReadonlyArray<D.McpResource> = [
+		...texts.map((t) => t.text),
+		...distinctViews.map((v) => v.app)
+	]
+	const names = resources.map(resourceName)
+	const nameRefusals = names.flatMap((n, i) =>
+		refusedWhen(
+			names.indexOf(n) < i,
+			"GZ0104",
+			span,
+			`endpoint ${name} holds two resources named ${JSON.stringify(n)}`
+		)
+	)
+	const budgetRefusals = sqlTools.flatMap((q) => [
+		...refusedWhen(
+			!Number.isSafeInteger(q.budget) || q.budget < 1,
+			"GZ0102",
+			span,
+			`SQL tool ${q.login.name}'s budget is at least one character`
+		),
+		...refusedWhen(
+			q.audit.decl.kind !== "updateProgram",
+			"GZ0805",
+			span,
+			`SQL tool ${q.login.name} is audited by a query: an audit is an update program`
+		)
+	])
+	const confirmRefusals = tools.flatMap((t) => {
+		const fields = t.confirm.kind === "elicit" ? t.confirm.fields : []
+		return [
+			...refusedWhen(
+				t.confirm.kind === "elicit" && t.program.decl.kind !== "updateProgram",
+				"GZ0103",
+				span,
+				`tool ${t.title} confirms a call that only reads: a write's calls alone are confirmed`
+			),
+			...fields.flatMap((f, i) => [
+				...refusedWhen(
+					fields.some((o, j) => j < i && o.name === f.name),
+					"GZ0104",
+					span,
+					`tool ${t.title}'s confirmation asks ${JSON.stringify(f.name)} twice`
+				),
+				...(f.kind === "choice"
+					? f.options.flatMap((o, i2) =>
+							refusedWhen(
+								f.options.some((p, j) => j < i2 && p.value === o.value),
+								"GZ0104",
+								span,
+								`choice ${JSON.stringify(f.name)} offers ${JSON.stringify(o.value)} twice`
+							)
+						)
+					: [])
+			])
+		]
+	})
+	const [first, ...rest] = tools
+	return {
+		name,
+		decl: reads(
+			"endpoint",
+			layer.info,
+			name,
+			span,
+			[...nameRefusals, ...budgetRefusals, ...confirmRefusals],
+			lowers((l) => {
+				const uiOf = (v: View): D.Tool["ui"] =>
+					v.kind === "none"
+						? { kind: "none" }
+						: v.kind === "app"
+							? { kind: "app", resource: v.resource.app.name, visibility: v.visibility.visibility }
+							: { kind: "viewless", visibility: v.visibility.visibility }
+				const toolOf = (t: Tool): D.Tool => ({
+					program: l.ref(t.program),
+					title: t.title,
+					confirm: t.confirm,
+					ui: uiOf(t.view)
+				})
+				return {
+					kind: "endpoint",
+					node: l.spanned(
+						{
+							kind: "mcp",
+							name,
+							title,
+							description,
+							apps: apps.apps,
+							tools: [toolOf(first), ...rest.map(toolOf)],
+							sqlTools: sqlTools.map((q) => ({
+								login: l.ref(q.login),
+								budget: q.budget,
+								audit: l.ref(q.audit)
+							})),
+							resources
+						},
+						span
+					)
+				}
+			})
+		)
+	}
+}
+
+/** An HTTP method. */
+export interface Method<M extends D.Route["method"]> {
+	readonly method: M
+}
+export const GET: Method<"GET"> = { method: "GET" }
+export const POST: Method<"POST"> = { method: "POST" }
+
+/** The types a path segment's text can state: a primitive but a search document, a refinement, an enumeration value. */
+type Prim<K extends string> = readonly ["prim", K]
+
+export type PathTy =
+	| readonly ["prim", string]
+	| readonly ["refinement", string, Ty]
+	| readonly ["enum", string, "ordered" | "unordered"]
+
+/** A scalar parameter of a route's program as a path segment, its text binding it. */
+export interface PathParam<K extends string, T extends Ty> {
+	readonly pathParam: K
+	readonly ty: T
+}
+
+/** A segment of a path: its literal text, or a parameter of the route's program. */
+export type Segment = string | PathParam<string, Ty>
+
+/** A program's scalar parameters of a path type, as path segments: what a route's path binds. */
+export type PathParams<P extends ParamSpecs> = {
+	readonly [K in keyof P & string as PathKey<K, P[K]>]: P[K] extends FieldType<infer T>
+		? PathParam<K, T>
+		: never
+}
+
+/** `K` where its spec is a field type of a path type, none otherwise. */
+type PathKey<K extends string, Spec> =
+	Spec extends FieldType<infer T>
+		? T extends Prim<"search">
+			? never
+			: T extends PathTy
+				? K
+				: never
+		: never
+
+type Bound<S> =
+	S extends ReadonlyArray<infer X> ? (X extends PathParam<infer K, Ty> ? K : never) : never
+
+type TwiceIn<S> = S extends readonly [infer X, ...infer Rest]
+	? X extends PathParam<infer K, Ty>
+		? K extends Bound<Rest>
+			? K | TwiceIn<Rest>
+			: TwiceIn<Rest>
+		: TwiceIn<Rest>
+	: never
+
+/** A program's parameters, every one of which a GET's path binds. */
+type Unbound<M, P extends ParamSpecs, S> = M extends "GET"
+	? Exclude<keyof P & string, Bound<S>>
+	: never
+
+/**
+ * What a path must also be: nothing more where it binds each parameter at most once and, for a GET, every parameter of
+ * its program (a GET has no body); otherwise a member naming what it misses, which no path has, so tsc refuses it.
+ */
+export type PathCheck<M, P extends ParamSpecs, S> = [TwiceIn<S> | Unbound<M, P, S>] extends [never]
+	? unknown
+	: { readonly "a GET binds every parameter once": TwiceIn<S> | Unbound<M, P, S> }
+
+/** An HTTP route: its method, its path, and the program it calls. */
+export interface Route {
+	readonly method: D.Route["method"]
+	readonly path: D.NonEmpty<D.PathSegment>
+	readonly program: AnyProgram
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
+const segmentOf = (s: Segment): D.PathSegment =>
+	typeof s === "string" ? { kind: "literal", text: s } : { kind: "param", name: s.pathParam }
+
+/**
+ * `g.route(g.GET, orderById, (p) => ["orders", p.order])`: a path of literal texts (none empty, none holding `/`) and
+ * parameters of the program, its scalar parameters of a path type as handles.
+ */
+export const route = <
+	M extends D.Route["method"],
+	P extends ParamSpecs,
+	const S extends readonly [Segment, ...Array<Segment>]
+>(
+	method: Method<M>,
+	program: Program<P>,
+	path: (params: PathParams<P>) => S & PathCheck<M, P, S>
+): Route => {
+	const span = here()
+	const handles = Object.entries(program.params).flatMap(([name, spec]) =>
+		"ty" in spec ? [[name, { pathParam: name, ty: spec.ty }] as const] : []
+	)
+	const handleValues: ReadonlyArray<unknown> = handles.map(([, h]) => h)
+	const [first, ...rest] = path(recordAs(Object.fromEntries(handles)))
+	const segments = [first, ...rest]
+	const bound = segments.flatMap((s) => (typeof s === "string" ? [] : [s.pathParam]))
+	const names = Object.keys(program.params)
+	return {
+		method: method.method,
+		path: [segmentOf(first), ...rest.map(segmentOf)],
+		program,
+		refusals: [
+			...segments.flatMap((s) =>
+				typeof s === "string"
+					? refusedWhen(
+							s === "" || s.includes("/"),
+							"GZ0102",
+							span,
+							`a path's literal segment ${JSON.stringify(s)} is empty or holds a /`
+						)
+					: refusedWhen(
+							!handleValues.includes(s),
+							"GZ0103",
+							span,
+							`path parameter ${s.pathParam} is no parameter of the route's program`
+						)
+			),
+			...bound.flatMap((b, i) =>
+				refusedWhen(bound.indexOf(b) < i, "GZ0104", span, `a path binds parameter ${b} twice`)
+			),
+			...(method.method === "GET"
+				? names.flatMap((n) =>
+						refusedWhen(
+							!bound.includes(n),
+							"GZ0103",
+							span,
+							`a GET's path leaves parameter ${n} of its program unbound`
+						)
+					)
+				: [])
+		]
+	}
+}
+
+/** `g.http("api", Shop, Web, Buyer, [g.route(g.GET, myOrders, () => ["orders"])])`. */
+export const http = (
+	name: string,
+	layer: ReadLayer<string>,
+	loginRole: LoginRole,
+	principal: Principal,
+	routes: readonly [Route, ...Array<Route>]
+): Endpoint => {
+	const span = here()
+	const [first, ...rest] = routes
+	return {
+		name,
+		decl: reads(
+			"endpoint",
+			layer.info,
+			name,
+			span,
+			routes.flatMap((r) => r.refusals),
+			lowers((l) => {
+				const routeOf = (r: Route): D.Route => ({
+					method: r.method,
+					path: r.path,
+					program: l.ref(r.program)
+				})
+				return {
+					kind: "endpoint",
+					node: l.spanned(
+						{
+							kind: "http",
+							name,
+							loginRole: l.ref(loginRole),
+							principal: l.ref(principal),
+							routes: [routeOf(first), ...rest.map(routeOf)]
+						},
+						span
+					)
+				}
+			})
+		)
+	}
+}
+
+export type { Finish, Read, Rules }

@@ -122,7 +122,7 @@ policyClaims s cp who = concatMap one (policies cp)
       AllOf => "every row"
       Restricted _ _ hs => joinBy ", " (map (claimMember . heldSpec s) hs)
     one : SomePolicy s -> List String
-    one (MkSomePolicy p _ pol) = if (declName (envOf s) p).name /= who then [] else [rowsText (policyRows pol)]
+    one (MkSomePolicy p _ pol) = if (declName (envOf s) p).name.userNameText /= who then [] else [rowsText (policyRows pol)]
 
 -- The fixture's checks: its principals' slices and its policies' held claims, and the whole installation admitted.
 fixtureChecks : (0 pg : Pg19Assumed) -> String -> List (String, Either String ())
@@ -132,13 +132,14 @@ fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Refused rs => [("the fixture is admitted", Left (shownRefusals rs))]
     Internal m => [("the fixture is admitted", Left (renderDoc (iceDoc m)))]
     Done (s ** adm) =>
-      let slice = \n => case lookupName (admissionNames adm) KPrincipal n of
+      let slice : Name -> String
+          slice = \n => case lookupName (admissionNames adm) KPrincipal n of
                           Found p => sliceText s (principalSlice s p)
-                          Missing => "no principal " ++ n
+                          Missing => "no principal " ++ n.text
           is = \want, got => if got == want then Right () else Left ("got [" ++ got ++ "]") in
-      [ ("an anonymous principal holds no claim (Anonymous, never an empty slice)", is "anonymous" (slice "visitor"))
+      [ ("an anonymous principal holds no claim (Anonymous, never an empty slice)", is "anonymous" (slice (MkName "visitor" Refl)))
       , ("a principal holds every field of every claims it names, each with its origin, edge path and type",
-          is "Org__id token.org org.id text, Session__sub token sub refinement(3:Web6:UserId)" (slice "member"))
+          is "Org__id token.org org.id text, Session__sub token sub refinement(3:Web6:UserId)" (slice (MkName "member" Refl)))
       , ("each policy's rows hold exactly the claims its predicate reads, each its principal's",
           case checkPolicies s adm of
             Done cp => is "Org__id, Session__sub" (joinBy " | " (policyClaims s cp "member"))
@@ -150,13 +151,13 @@ fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
           Internal m => Left (renderDoc (iceDoc m))) ]
 
 -- A principal's contract as checked from a description, or why there is none.
-contractOf : (0 pg : Pg19Assumed) -> String -> String -> Either String String
+contractOf : (0 pg : Pg19Assumed) -> Name -> String -> Either String String
 contractOf pg who text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
   Decoded i => case (checkSchema pg) i of
     Done (s ** adm) => case (checkPolicies s adm, lookupName (admissionNames adm) KPrincipal who) of
       (Done cp, Found p) => Right (printJson (principalContract cp p))
-      (Done _, Missing) => Left ("no principal " ++ who)
+      (Done _, Missing) => Left ("no principal " ++ who.text)
       (Refused rs, _) => Left (shownRefusals rs)
       (Internal m, _) => Left (renderDoc (iceDoc m))
     Refused rs => Left (shownRefusals rs)
@@ -236,23 +237,23 @@ main = do
             let twice = replaceFirst "\"claims\":[\"Org\",\"Session\"]" "\"claims\":[\"Org\",\"Session\",\"Session\"]" text in
             if decodes twice == "not decoded at $.description.schemas[0].principals[0].claims[2]" then Right () else Left (decodes twice))
         , ("a claim's type changing changes its principal's contract, its policies the same",
-            case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}"
+            case ((contractOf pg) (MkName "member" Refl) text, (contractOf pg) (MkName "member" Refl) (replaceFirst "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}"
                                                                           "{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}" text)) of
               (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
               (Left e, _) => Left e
               (_, Left e) => Left e)
         , ("a policy moved from Session.sub to Org.id changes its principal's contract, its claims held the same",
-            case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst readsSub (readsClaim "Org" "id") text)) of
+            case ((contractOf pg) (MkName "member" Refl) text, (contractOf pg) (MkName "member" Refl) (replaceFirst readsSub (readsClaim "Org" "id") text)) of
               (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
               (Left e, _) => Left e
               (_, Left e) => Left e)
         , ("a claim's origin moving from the payload to a token claim changes the contract, its policies the same",
-            case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst "\"name\":\"Session\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"}" "\"name\":\"Session\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"claim\":\"sess\",\"kind\":\"claim\"}" text)) of
+            case ((contractOf pg) (MkName "member" Refl) text, (contractOf pg) (MkName "member" Refl) (replaceFirst "\"name\":\"Session\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"}" "\"name\":\"Session\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"claim\":\"sess\",\"kind\":\"claim\"}" text)) of
               (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
               (Left e, _) => Left e
               (_, Left e) => Left e)
         , ("the contract of one description is one text, and another principal's is another",
-            case ((contractOf pg) "member" text, (contractOf pg) "member" text, (contractOf pg) "visitor" text) of
+            case ((contractOf pg) (MkName "member" Refl) text, (contractOf pg) (MkName "member" Refl) text, (contractOf pg) (MkName "visitor" Refl) text) of
               (Right a, Right b, Right v) => if a == b && a /= v then Right () else Left "not deterministic, or not the principal's"
               _ => Left "a contract is refused") ]
         ++ [ ("a derived relation's gate is inherited by every program reading it: the anonymous visitor's itemsByTag, reading the gated GatedTag, is refused GZ0713 at its principal (it lacks Org), never answered fewer rows",

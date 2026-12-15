@@ -1,0 +1,12 @@
+package grizzle-ddl-sqltool
+
+-- An MCP endpoint's SQL tool's driver: a compile input's schema checked and its DDL printed, the schema objects, the
+-- psql surface and each SQL tool's cursor function (Ddl.SqlTool), one statement a line, or the description's refusals
+-- (`build/exec/grizzle-ddl-sqltool <superuser|managed> <file.desc>`). test/pg/sqltool/sql-tool.test.ts installs it on
+-- PostgreSQL 19 and runs agents' statements through the tool.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = SqlToolDdl
+executable = grizzle-ddl-sqltool
+modules = SqlToolDdl

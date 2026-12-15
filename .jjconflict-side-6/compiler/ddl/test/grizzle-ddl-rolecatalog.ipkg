@@ -1,0 +1,9 @@
+package grizzle-ddl-rolecatalog
+
+-- Migrate.RoleCatalog's checks (Bjorn's role test): every role order, inverse-use subset and catalog case.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = RoleCatalogTest
+executable = grizzle-ddl-rolecatalog
+modules = RoleCatalogTest

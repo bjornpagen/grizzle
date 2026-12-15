@@ -1,0 +1,11 @@
+package grizzle-core-axioms
+
+-- Every PostgreSQL assumption's probe (Grizzle.PgAxiom.axiomTest) as one JSON text on stdout, which
+-- test/pg/axioms/pg-axioms.test.ts runs on stock PostgreSQL 19.0: `idris2 --build grizzle-core-axioms.ipkg &&
+-- build/exec/grizzle-core-axioms`.
+depends = grizzle-core
+opts = "--total"
+sourcedir = "."
+main = AxiomProbes
+executable = grizzle-core-axioms
+modules = AxiomProbes

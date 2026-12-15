@@ -147,17 +147,17 @@ stands (SKnot _) = OwnNode
 stands (SObj _) = OwnNode
 
 -- A member's name, where it stands, and the objects of the members before it.
-facts : {v : Stratum} -> {fs : Fields v h ts} -> Member fs t -> All ts -> (String, Stands, Nat)
-facts {fs = FMember n _ s _} MHere _ = (n.text, stands s, 0)
+facts : {v : Stratum} -> {fs : Fields v h ts} -> Member fs t -> All ts -> (WireName, Stands, Nat)
+facts {fs = FMember n _ s _} MHere _ = (n, stands s, 0)
 facts {fs = FMember _ _ s _} (MThere m) (x :: xs) = let (k, d, c) = facts m xs in (k, d, objectCount (encodeAt s x) + c)
 facts {fs = FKind _} (MKind m) xs = facts m xs
 
 -- The facts of a member of the arm a choice picks.
-shapeFacts : {v : Stratum} -> {sh : Shape v a tss} -> {c : Choice tss} -> ShapeMember sh c t -> (String, Stands, Nat)
+shapeFacts : {v : Stratum} -> {sh : Shape v a tss} -> {c : Choice tss} -> ShapeMember sh c t -> (WireName, Stands, Nat)
 shapeFacts {sh = Record fs _} {c = Here hs} (InRecord m) = facts m hs
 shapeFacts {sh = Sum as} (InArm m) = go m
   where
-    go : {as' : Arms v a uss} -> {c' : Choice uss} -> ArmMember as' c' t -> (String, Stands, Nat)
+    go : {as' : Arms v a uss} -> {c' : Choice uss} -> ArmMember as' c' t -> (WireName, Stands, Nat)
     go {as' = ALast arm} {c' = Here hs} (ArmLast m') = facts m' hs
     go {as' = ACons arm _} {c' = Here hs} (ArmHere m') = facts m' hs
     go {as' = ACons _ rest} {c' = There c''} (ArmThere m') = go m'
@@ -170,7 +170,7 @@ shapeStep : {v : Stratum} -> (sh : Shape v a tss) -> (c : Choice tss) -> (m : Sh
          -> At (injectOf sh c) -> At (memberValue m)
 shapeStep sh c m (MkAt tr ns) =
   let (k, d, n) = shapeFacts m in
-  MkAt (AtKey k :: tr) (let o = fst (Force ns) in case d of
+  MkAt (AtKey k.text :: tr) (let o = fst (Force ns) in case d of
     OwnNode => (S o + n, S (S o + n))
     AtParent => (o, S o + n))
 
@@ -196,20 +196,6 @@ StepInto sh a i = (hs : All (ArmAt tss a)) -> At (injectOf sh (pick a hs)) -> At
 public export
 Exhaustive : {tss : List (List Type)} -> Shape v x tss -> Type
 Exhaustive sh = (a : Fin (length tss)) -> (i : Fin (length (ArmAt tss a))) -> StepInto sh a i
-
--- The objects of the members of an object before member `m`, in the canonical order of names.
-before : String -> Json -> Nat
-before m (JObject ms) = go ms
-  where
-    go : List (String, Json) -> Nat
-    go [] = Z
-    go ((k, j) :: rest) = if compareNames k m == LT then objectCount j + go rest else Z
-before _ _ = Z
-
--- A list member named by its wire name, for the members no `Member` reaches: a constant relation's `heading` and
--- `tuples` (FValues, read as one value), their names held to the spec by `valuesStep`.
-namedStep : Encoded p => {parent : p} -> String -> At parent -> At child
-namedStep m (MkAt t ns) = MkAt (AtKey m :: t) (let o = fst (Force ns) in (o, S o + before m (encoding parent)))
 
 -- The place a value takes at preorder index `here`, inside the object at `owner`: its own when it is an object.
 placeAt : (owner : Nat) -> (here : Nat) -> Json -> (Nat, Nat)
@@ -390,12 +376,20 @@ textBytes = shapeStep (knotShape KType)
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
-rangeEndpoint : {e : TypeDesc} -> At (TypeRange e) -> At e
+rangeEndpoint : {e : TypeDesc} -> {x : RangeExtent} -> At (TypeRange x e) -> At e
 rangeEndpoint = shapeStep (knotShape KType)
   (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
-   There $ There $ Here [e])
+   There $ There $ Here [e, x])
   (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
+
+export
+rangeExtentOf : {e : TypeDesc} -> {x : RangeExtent} -> At (TypeRange x e) -> At x
+rangeExtentOf = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ Here [e, x])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 vectorDimensions : {d : SafeInt} -> At (TypeVector d) -> At d
@@ -484,11 +478,11 @@ patternTypeFlags = shapeStep (knotShape KType)
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
-patternSource : {s : String} -> {f : PatternFlags} -> At (MkPattern s f) -> At s
+patternSource : {s : PatternSource} -> {f : PatternFlags} -> At (MkPattern s f) -> At s
 patternSource = shapeStep (knotShape KPattern) (Here [f, s]) (InRecord (MThere MHere))
 
 export
-patternFlags : {s : String} -> {f : PatternFlags} -> At (MkPattern s f) -> At f
+patternFlags : {s : PatternSource} -> {f : PatternFlags} -> At (MkPattern s f) -> At f
 patternFlags = shapeStep (knotShape KPattern) (Here [f, s]) (InRecord MHere)
 
 export
@@ -504,7 +498,7 @@ attributeType = shapeStep (knotShape KAttribute) (Here [n, t]) (InRecord (MThere
 ------------------------------------------------------------------------------------------------------------------------
 
 export
-valueTextText : {t : String} -> At (ValueText t) -> At t
+valueTextText : {t : PgText} -> At (ValueText t) -> At t
 valueTextText = shapeStep (knotShape KValue) (Here [t]) (InArm (ArmHere (MKind MHere)))
 
 export
@@ -1193,26 +1187,35 @@ relValuesBody : {h : NonEmpty AttributeDesc} -> {0 o : keysAscend (attributeKeys
              -> {ts : List (Vect (neLength h) ValueDesc)} -> At (RelValues h o ts) -> At (MkValuesBody h o ts)
 relValuesBody (MkAt t ns) = MkAt t ns
 
--- A constant relation's body, encoded as its arm.
-Encoded ValuesBody where
-  encoding (MkValuesBody h o ts) = encodeKnot KRelation (RelValues h o ts)
+-- The members of FValues that hold a list, which no `Member` reaches (FValues reads the body as one value).
+data ValuesMember = ValuesHeading | ValuesTuples
 
--- FValues' members are the heading, the kind and the tuples: a spec change to them breaks this.
-0 valuesNames : fieldNames FValues = ["heading", "kind", "tuples"]
+valuesName : ValuesMember -> WireName
+valuesName ValuesHeading = wire "heading"
+valuesName ValuesTuples = wire "tuples"
+
+-- FValues' members are the heading, the kind and the tuples, in this (canonical) order: a spec change to them breaks
+-- this, and with it `valuesBefore`.
+0 valuesNames : fieldNames FValues = [Named (valuesName ValuesHeading), KindKey, Named (valuesName ValuesTuples)]
 valuesNames = Refl
 
--- A member of FValues by its name, which no `Member` reaches (FValues reads the body as one value): only a name FValues
--- holds is accepted.
-valuesStep : {parent : ValuesBody} -> (m : String) -> {auto 0 _ : elem m (fieldNames FValues) = True} -> At parent -> At child
-valuesStep m = namedStep m
+-- The objects of the body's members before member `m` (valuesNames' order): none before the heading; the heading's
+-- attributes before the tuples (the kind, a text, holds none).
+valuesBefore : ValuesMember -> ValuesBody -> Nat
+valuesBefore ValuesHeading _ = Z
+valuesBefore ValuesTuples (MkValuesBody (MkNonEmpty a as) _ _) = objectCount (JArray (encodeAttribute a :: encodeHeading as))
+
+-- A list member of a constant relation's body, at the body's object: its path segment is the member's name.
+valuesStep : {parent : ValuesBody} -> ValuesMember -> At parent -> At child
+valuesStep m (MkAt t ns) = MkAt (AtKey (valuesName m).text :: t) (let o = fst (Force ns) in (o, S o + valuesBefore m parent))
 
 export
 relValuesHeading : {b : ValuesBody} -> At b -> At b.heading
-relValuesHeading = valuesStep "heading"
+relValuesHeading = valuesStep ValuesHeading
 
 export
 relValuesTuples : {b : ValuesBody} -> At b -> At b.tuples
-relValuesTuples = valuesStep "tuples"
+relValuesTuples = valuesStep ValuesTuples
 
 
 export
@@ -1686,11 +1689,11 @@ refinementName {r = MkRefinement n b c} = shapeStep refinementObj.shape
   (InRecord $ MThere $ MThere MHere)
 
 export
-valuesOrderedValues : {vs : NonEmpty Name} -> At (ValuesOrdered vs) -> At vs
+valuesOrderedValues : {vs : List Name} -> At (ValuesOrdered vs) -> At vs
 valuesOrderedValues = shapeStep (Sum enumValuesArms) (Here [vs]) (InArm (ArmHere (MKind MHere)))
 
 export
-valuesUnorderedValues : {vs : NonEmpty Name} -> At (ValuesUnordered vs) -> At vs
+valuesUnorderedValues : {vs : List Name} -> At (ValuesUnordered vs) -> At vs
 valuesUnorderedValues = shapeStep (Sum enumValuesArms) (There (Here [vs])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
@@ -2618,63 +2621,63 @@ confirmOptionValue : {o : ConfirmOptionDesc} -> At o -> At o.value
 confirmOptionValue {o = MkConfirmOption v t} = shapeStep confirmOptionObj.shape (Here [t, v]) (InRecord (MThere MHere))
 
 export
-fieldBooleanDescription : {n : Name} -> {t, d : String} -> At (FieldBoolean n t d) -> At d
+fieldBooleanDescription : {n : Name} -> {t, d : Wording} -> At (FieldBoolean n t d) -> At d
 fieldBooleanDescription = shapeStep (Sum confirmFieldArms) (Here [d, n, t]) (InArm (ArmHere MHere))
 
 export
-fieldBooleanName : {n : Name} -> {t, d : String} -> At (FieldBoolean n t d) -> At n
+fieldBooleanName : {n : Name} -> {t, d : Wording} -> At (FieldBoolean n t d) -> At n
 fieldBooleanName = shapeStep (Sum confirmFieldArms) (Here [d, n, t]) (InArm (ArmHere (MThere (MKind MHere))))
 
 export
-fieldBooleanTitle : {n : Name} -> {t, d : String} -> At (FieldBoolean n t d) -> At t
+fieldBooleanTitle : {n : Name} -> {t, d : Wording} -> At (FieldBoolean n t d) -> At t
 fieldBooleanTitle = shapeStep (Sum confirmFieldArms) (Here [d, n, t]) (InArm (ArmHere (MThere (MKind (MThere MHere)))))
 
 export
-fieldTextDescription : {n : Name} -> {t, d : String} -> At (FieldText n t d) -> At d
+fieldTextDescription : {n : Name} -> {t, d : Wording} -> At (FieldText n t d) -> At d
 fieldTextDescription = shapeStep (Sum confirmFieldArms) (There (Here [d, n, t])) (InArm (ArmThere (ArmHere MHere)))
 
 export
-fieldTextName : {n : Name} -> {t, d : String} -> At (FieldText n t d) -> At n
+fieldTextName : {n : Name} -> {t, d : Wording} -> At (FieldText n t d) -> At n
 fieldTextName = shapeStep (Sum confirmFieldArms)
   (There $ Here [d, n, t])
   (InArm $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
-fieldTextTitle : {n : Name} -> {t, d : String} -> At (FieldText n t d) -> At t
+fieldTextTitle : {n : Name} -> {t, d : Wording} -> At (FieldText n t d) -> At t
 fieldTextTitle = shapeStep (Sum confirmFieldArms)
   (There $ Here [d, n, t])
   (InArm $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
 
 export
-fieldChoiceDescription : {n : Name} -> {t, d : String} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At d
+fieldChoiceDescription : {n : Name} -> {t, d : Wording} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At d
 fieldChoiceDescription = shapeStep (Sum confirmFieldArms)
   (There $ There $ Here [d, n, o, t])
   (InArm $ ArmThere $ ArmThere $ ArmLast MHere)
 
 export
-fieldChoiceName : {n : Name} -> {t, d : String} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At n
+fieldChoiceName : {n : Name} -> {t, d : Wording} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At n
 fieldChoiceName = shapeStep (Sum confirmFieldArms)
   (There $ There $ Here [d, n, o, t])
   (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
-fieldChoiceOptions : {n : Name} -> {t, d : String} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At o
+fieldChoiceOptions : {n : Name} -> {t, d : Wording} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At o
 fieldChoiceOptions = shapeStep (Sum confirmFieldArms)
   (There $ There $ Here [d, n, o, t])
   (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind $ MThere MHere)
 
 export
-fieldChoiceTitle : {n : Name} -> {t, d : String} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At t
+fieldChoiceTitle : {n : Name} -> {t, d : Wording} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At t
 fieldChoiceTitle = shapeStep (Sum confirmFieldArms)
   (There $ There $ Here [d, n, o, t])
   (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind $ MThere $ MThere MHere)
 
 export
-confirmElicitFields : {m : String} -> {fs : List ConfirmFieldDesc} -> At (ConfirmElicit m fs) -> At fs
+confirmElicitFields : {m : Wording} -> {fs : List ConfirmFieldDesc} -> At (ConfirmElicit m fs) -> At fs
 confirmElicitFields = shapeStep (Sum confirmArms) (There (Here [fs, m])) (InArm (ArmThere (ArmLast MHere)))
 
 export
-confirmElicitMessage : {m : String} -> {fs : List ConfirmFieldDesc} -> At (ConfirmElicit m fs) -> At m
+confirmElicitMessage : {m : Wording} -> {fs : List ConfirmFieldDesc} -> At (ConfirmElicit m fs) -> At m
 confirmElicitMessage = shapeStep (Sum confirmArms)
   (There $ Here [fs, m])
   (InArm $ ArmThere $ ArmLast $ MThere $ MKind MHere)
@@ -2726,29 +2729,29 @@ cspResource {c = MkCsp c0 r f b} = shapeStep cspObj.shape
   (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
-resourceTextName : {n : Name} -> {t : String} -> At (ResourceText n t) -> At n
+resourceTextName : {n : Name} -> {t : PgText} -> At (ResourceText n t) -> At n
 resourceTextName = shapeStep (Sum resourceArms) (Here [n, t]) (InArm (ArmHere (MKind MHere)))
 
 export
-resourceTextText : {n : Name} -> {t : String} -> At (ResourceText n t) -> At t
+resourceTextText : {n : Name} -> {t : PgText} -> At (ResourceText n t) -> At t
 resourceTextText = shapeStep (Sum resourceArms) (Here [n, t]) (InArm (ArmHere (MKind (MThere MHere))))
 
 export
-resourceAppBorder : {n : Name} -> {h : String} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At b
+resourceAppBorder : {n : Name} -> {h : Document} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At b
 resourceAppBorder = shapeStep (Sum resourceArms) (There (Here [b, c, h, n])) (InArm (ArmThere (ArmLast MHere)))
 
 export
-resourceAppCsp : {n : Name} -> {h : String} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At c
+resourceAppCsp : {n : Name} -> {h : Document} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At c
 resourceAppCsp = shapeStep (Sum resourceArms) (There (Here [b, c, h, n])) (InArm (ArmThere (ArmLast (MThere MHere))))
 
 export
-resourceAppHtml : {n : Name} -> {h : String} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At h
+resourceAppHtml : {n : Name} -> {h : Document} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At h
 resourceAppHtml = shapeStep (Sum resourceArms)
   (There $ Here [b, c, h, n])
   (InArm $ ArmThere $ ArmLast $ MThere $ MThere MHere)
 
 export
-resourceAppName : {n : Name} -> {h : String} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At n
+resourceAppName : {n : Name} -> {h : Document} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At n
 resourceAppName = shapeStep (Sum resourceArms)
   (There $ Here [b, c, h, n])
   (InArm $ ArmThere $ ArmLast $ MThere $ MThere $ MThere $ MKind MHere)
@@ -2774,45 +2777,45 @@ routeProgram : {r : RouteDesc} -> At r -> At r.program
 routeProgram {r = MkRoute m pa pr} = shapeStep routeObj.shape (Here [m, pa, pr]) (InRecord (MThere (MThere MHere)))
 
 export
-endpointMcpApps : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpApps : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At a
 endpointMcpApps = shapeStep (Sum endpointArms) (Here [a, d, n, rs, qs, t, ts]) (InArm (ArmHere MHere))
 
 export
-endpointMcpDescription : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpDescription : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                       -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At d
 endpointMcpDescription = shapeStep (Sum endpointArms) (Here [a, d, n, rs, qs, t, ts]) (InArm (ArmHere (MThere MHere)))
 
 export
-endpointMcpName : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpName : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At n
 endpointMcpName = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
   (InArm $ ArmHere $ MThere $ MThere $ MKind MHere)
 
 export
-endpointMcpResources : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpResources : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                     -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At rs
 endpointMcpResources = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
   (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere MHere)
 
 export
-endpointMcpSqlTools : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpSqlTools : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                    -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At qs
 endpointMcpSqlTools = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
   (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere $ MThere MHere)
 
 export
-endpointMcpTitle : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpTitle : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                 -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At t
 endpointMcpTitle = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
   (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere $ MThere $ MThere MHere)
 
 export
-endpointMcpTools : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpTools : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                 -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At ts
 endpointMcpTools = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
@@ -2933,14 +2936,26 @@ clockEntryResolution : {c : ClockEntryDesc} -> At c -> At c.resolution
 clockEntryResolution {c = MkClockEntry p r} = shapeStep clockEntryObj.shape (Here [p, r]) (InRecord (MThere MHere))
 
 export
-commitThroughClock : {u : Name} -> {c : List ClockEntryDesc} -> At (CommitThrough u c) -> At c
-commitThroughClock = shapeStep (Sum commitArms) (There (Here [c, u])) (InArm (ArmThere (ArmLast MHere)))
+conflictArm : {c : ConflictDesc} -> At c -> At c.arm
+conflictArm {c = MkConflict a e} = shapeStep conflictObj.shape (Here [a, e]) (InRecord MHere)
 
 export
-commitThroughUpdateProgram : {u : Name} -> {c : List ClockEntryDesc} -> At (CommitThrough u c) -> At u
+conflictEnd : {c : ConflictDesc} -> At c -> At c.end
+conflictEnd {c = MkConflict a e} = shapeStep conflictObj.shape (Here [a, e]) (InRecord (MThere MHere))
+
+export
+commitThroughClock : {u : Name} -> {c : List ClockEntryDesc} -> {cf : List ConflictDesc} -> At (CommitThrough u c cf) -> At c
+commitThroughClock = shapeStep (Sum commitArms) (There (Here [c, cf, u])) (InArm (ArmThere (ArmLast MHere)))
+
+export
+commitThroughConflicts : {u : Name} -> {c : List ClockEntryDesc} -> {cf : List ConflictDesc} -> At (CommitThrough u c cf) -> At cf
+commitThroughConflicts = shapeStep (Sum commitArms) (There (Here [c, cf, u])) (InArm (ArmThere (ArmLast (MThere MHere))))
+
+export
+commitThroughUpdateProgram : {u : Name} -> {c : List ClockEntryDesc} -> {cf : List ConflictDesc} -> At (CommitThrough u c cf) -> At u
 commitThroughUpdateProgram = shapeStep (Sum commitArms)
-  (There $ Here [c, u])
-  (InArm $ ArmThere $ ArmLast $ MThere $ MKind MHere)
+  (There $ Here [c, cf, u])
+  (InArm $ ArmThere $ ArmLast $ MThere $ MThere $ MKind MHere)
 
 export
 flowRowsParam : {r : FlowRowsDesc} -> At r -> At r.param

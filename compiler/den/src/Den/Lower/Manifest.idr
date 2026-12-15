@@ -68,6 +68,9 @@ record FlowManifest where
   lapse        : Name
   admit        : Name
   finishGroups : Name
+  ||| The attempt's end by its key, which a commit through a load (it reads nothing back) is answered by
+  ||| (`<stem>Ended`, declared where a kind commits through a load).
+  ended        : Name
   ||| Each scheduled root kind, in root order.
   schedules    : List ScheduleManifest
   kinds        : List KindManifest
@@ -102,7 +105,7 @@ manifestOf at ns f outputs declared =
   both (gatherAll kindOf (kinds f.sigs)) (gatherAll scheduleOf (scheduled (rootsIndexed f.sigs)))
   `andThen` \(ks, schedules) =>
   Done (MkFlowManifest f.stem f.writer (ns.program PClaim) (ns.program PSpend) (ns.program PRequeue)
-          (ns.program PLapse) (ns.program PAdmit) (ns.program PFinish) schedules ks declared [] [])
+          (ns.program PLapse) (ns.program PAdmit) (ns.program PFinish) (ns.relation REnded) schedules ks declared [] [])
   where
     scheduled : List (Fin (S f.sigs.nExtraRoots), RootKind) -> List (Fin (S f.sigs.nExtraRoots), Name, Schedule)
     scheduled [] = []

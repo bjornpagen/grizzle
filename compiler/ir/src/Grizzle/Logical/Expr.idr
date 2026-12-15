@@ -99,9 +99,9 @@ lookupColNamed h nm = case fieldPosOf nm (attributes h) Z of
 ||| The field of a heading by its name as the description spells it: a text that is no author's name names none.
 export
 lookupNamed : (h : (Heading r)) -> String -> ColLookup {r} h
-lookupNamed h s = case userName s of
-  IsUserName u => lookupColNamed h (Authored u)
-  NotUserName _ _ => ColMissing
+lookupNamed h s = case identName s of
+  IsIdentName u => lookupColNamed h (Authored u)
+  NotIdentName _ => ColMissing
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Free-row masks
@@ -349,7 +349,7 @@ mutual
   data ExprKey : (0 r : Roster) -> Type where
     KCol : (row : Nat) -> (col : Nat) -> (ExprKey r)
     KParam : (name : String) -> (ScalarTy r) -> (ExprKey r)
-    KClaim : (claims : QualName) -> (field : UserName) -> (ScalarTy r) -> (ExprKey r)
+    KClaim : (claims : QualName) -> (field : IdentName) -> (ScalarTy r) -> (ExprKey r)
     KLit : (ScalarTy r) -> Literal -> (ExprKey r)
     KTransactionTime : (ExprKey r)
     KStamp : ClockKey -> (ScalarTy r) -> List (ExprKey r) -> (ExprKey r)
@@ -1380,7 +1380,7 @@ mutual
   keyTokens : (n : RosterSpell r) -> ExprKey r -> List String -> List String
   keyTokens n (KCol r c) acc = "c" :: natTok r :: natTok c :: acc
   keyTokens n (KParam nm t) acc = "p" :: tok nm :: tok (spellingText (spellIn n t)) :: acc
-  keyTokens n (KClaim d f t) acc = "m" :: tok (schemaText d.schema) :: tok d.name :: tok (userNameText f) :: tok (spellingText (spellIn n t)) :: acc
+  keyTokens n (KClaim d f t) acc = "m" :: tok (schemaText d.schema) :: tok d.name.userNameText :: tok (identNameText f) :: tok (spellingText (spellIn n t)) :: acc
   keyTokens n (KLit t v) acc = "l" :: tok (spellingText (spellIn n t)) :: (litTokens v ++ acc)
   keyTokens n KTransactionTime acc = "t" :: acc
   keyTokens n (KStamp k t as) acc = "z" :: tok (identText (spell (ClockStamp k))) :: tok (spellingText (spellIn n t)) :: argsTokens n as acc

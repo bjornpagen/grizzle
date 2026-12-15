@@ -1,0 +1,1 @@
+GZ0105 $.schemas[0].flows[0] no query is named `depthOf`

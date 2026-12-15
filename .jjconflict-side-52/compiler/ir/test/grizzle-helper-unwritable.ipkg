@@ -1,0 +1,8 @@
+package grizzle-helper-unwritable
+
+-- A helper left undefined (Scalar.Helpers' helperDefinition, total over Name's Helper) written out, asserted not to
+-- type-check (`failing` blocks) beside its control: building the package is the check (tests.list `proved`).
+depends = grizzle-core, grizzle-ir
+opts = "--total"
+sourcedir = "src"
+modules = HelperUnwritable

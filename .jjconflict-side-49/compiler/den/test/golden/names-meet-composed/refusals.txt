@@ -1,0 +1,2 @@
+GZ0810 $.schemas[0].flows[0] the flow `Sweeps`: den name `SweepsScanOutputBarBaz` is declared twice
+GZ0810 $.schemas[0].flows[0] the flow `Sweeps`: den name `SweepsScanOutputBarBazOf` is declared twice

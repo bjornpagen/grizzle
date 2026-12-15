@@ -1,0 +1,12 @@
+package grizzle-den-request
+
+-- Lane N-KEYS (den for Blueprint): a den flow's request through the one lowering. Each fixture's description is
+-- expanded by Den.Lower.Programs' expandFlows (the expansion checkSchema will run, N-SCHEMA3), then checked, lowered
+-- and emitted exactly as any installation (Check.Installation, Lower.Program, Emit, Ddl): its generated module, DDL
+-- and statements are goldens under golden/. Run from compiler/den/test; `… write` rewrites the goldens.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan, grizzle-ddl, grizzle-lower, grizzle-den
+opts = "--total"
+sourcedir = "src"
+main = DenRequest
+executable = grizzle-den-request
+modules = DenRequest

@@ -1,0 +1,11 @@
+package grizzle-ddl-temporal
+
+-- A key whose last term is an overlap (Check.Schema.Temporal admits its terms, Keys its shape, Ddl.Objects prints it
+-- UNIQUE ... WITHOUT OVERLAPS), run: `idris2 --build grizzle-ddl-temporal.ipkg && build/exec/grizzle-ddl-temporal` (in
+-- compiler/ddl/test); exits 1 on any failure.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = TemporalDdl
+executable = grizzle-ddl-temporal
+modules = TemporalDdl, TupleDdl

@@ -87,8 +87,12 @@ leafTs LIntegerText = ("string", [])
 leafTs LDecimalText = ("string", [])
 leafTs LProjectPath = ("string", [])
 leafTs LDigest = ("string", [])
+leafTs LDocument = ("string", [])
 leafTs LPatternFlags = ("ReadonlyArray<" ++ patternFlagsTs.name.text ++ ">", [DPatternFlags])
 leafTs LSeparator = ("string", [])
+leafTs LPgText = ("string", [])
+leafTs LWording = ("string", [])
+leafTs LPatternSource = ("string", [])
 leafTs LNameSet = ("ReadonlyArray<string>", [])
 
 ||| A spec's TypeScript type and the declarations it names.

@@ -1,0 +1,37 @@
+{
+	"name": "@bjornpagen/grizzle-edge",
+	"private": true,
+	"description": "grizzle's HTTP server: mount({ modules, clerk, mcpResources, mcpSettings, kind, host }) serves on Cloudflare Workers, Node or Vercel every HTTP and MCP endpoint its generated modules (one per login) list, the MCP endpoints of one name as one door, each caller a verified Clerk session whose typed claims are its role's, each call run by grizzle's runtime over node-postgres",
+	"license": "0BSD",
+	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
+	"type": "module",
+	"engines": {
+		"node": ">=26"
+	},
+	"imports": {
+		"#edge/*": "./src/*",
+		"#edge-test/*": "./test/*"
+	},
+	"exports": {
+		".": "./src/index.ts",
+		"./deploy": "./src/deploy.ts",
+		"./oracle": "./src/oracle.ts",
+		"./package.json": "./package.json"
+	},
+	"sideEffects": false,
+	"scripts": {
+		"typecheck": "toolchain-typecheck -p tsconfig.json",
+		"oxlint": "toolchain-oxlint"
+	},
+	"dependencies": {
+		"@bjornpagen/grizzle-run": "workspace:*",
+		"@bjornpagen/grizzle-text": "workspace:*",
+		"@effect/platform-node": "catalog:",
+		"arkregex": "catalog:",
+		"effect": "catalog:",
+		"pg": "catalog:"
+	},
+	"devDependencies": {
+		"@types/pg": "catalog:"
+	}
+}

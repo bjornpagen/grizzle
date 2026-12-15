@@ -88,7 +88,7 @@ public export
 data Fixed : (0 r : Roster) -> Type where
   FConst : (Constant r) -> (Fixed r)
   FParam : (name : String) -> (ScalarTy r) -> (Fixed r)
-  FClaim : (claims : QualName) -> (field : UserName) -> (Fixed r)
+  FClaim : (claims : QualName) -> (field : IdentName) -> (Fixed r)
   FOuter : (row : Bits32) -> (col : Bits32) -> (Fixed r)
   FApply : (ViewTerm r) -> (Fixed r)
 
@@ -226,6 +226,9 @@ record Region (0 r : Roster) where
   equalities : List ((Term r), (Term r))
   mentioned : List (Term r)
   ranges : List ((Term r), (Term r))
+  ||| Each comparison its selection states of a term with a literal, the term first: a seek's literal bounds, which a
+  ||| partial index's selection is implied by (Analysis.Index).
+  literals : List ((Term r), CmpOp, (Constant r))
 
 ||| What binds a class for one evaluation of the region: a fixed term, or nothing. A class holding several fixed terms
 ||| takes the first of a constant, a parameter, a claim and an outer column (`fixedRank`); any of them fixes the class
@@ -710,6 +713,7 @@ cast32 : Nat -> Bits32
 cast32 = cast
 
 ||| A literal at its type as the closure's constant, by what its key identifies there.
+export
 constantOf : (ScalarTy r) -> Literal -> (Constant r)
 constantOf t v = case litIdentity t v of
   ValueClass   => Canonical t v
@@ -807,6 +811,13 @@ rangesOf _ [] = []
 rangesOf atoms (c :: cs) = case comparisonRead c of
   ComparisonOf a b => (termOfExpr atoms a, termOfExpr atoms b) :: rangesOf atoms cs
   NotAComparison => rangesOf atoms cs
+
+||| Each comparison of a term with a literal a region's conjuncts state, the term first, in order.
+literalsOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> List ((Term r), CmpOp, (Constant r))
+literalsOf _ [] = []
+literalsOf atoms (c :: cs) = case literalComparisonRead c of
+  AgainstLiteral a op t v => (termOfExpr atoms a, op, constantOf t v) :: literalsOf atoms cs
+  NotAgainstLiteral => literalsOf atoms cs
 
 ||| The terms a region's head states, in attribute order.
 headTermsOf : Atoms {r} renv cenv out -> Proj out fs -> List (Term r)
@@ -1113,9 +1124,13 @@ data HeadKey : Type where
 ||| predicate under an order and a constant limit (a take of an order, `TopReview`), which a walk of an index serving its
 ||| order reads for exactly its limit's rows, O(limit · log n), never the relation whole. Or its first row in any
 ||| order: an existence test's inner side of one relation, no predicate and nothing bound, which asks only whether a
-||| row exists (`ReadsAny`), read as a walk of the relation's key index that stops at its first entry, O(log n).
+||| row exists (`ReadsAny`), read as a walk of the relation's key index that stops at its first entry, O(log n). Or
+||| whether any row its predicates choose exists: an existence test's inner side of one relation under predicates
+||| (`ReadsExists`), sought by them as any read is, returning no column but the ones its predicates read of the
+||| relation, so an index covering what it binds and tests answers it alone (Analysis.Index's `returned`, Plan.Rel's
+||| indexOnlyCovers), its heap never visited; a predicate reading a column past the index sends it to the heap.
 public export
-data Reach = ReadsAll | ReadsFirst | ReadsAny
+data Reach = ReadsAll | ReadsFirst | ReadsAny | ReadsExists (List Nat)
 
 ||| One region of a term: its path, its closure, and the order the term wants its rows in (`regionWant`): the one
 ||| derivation both the index plan (Analysis.Index, so an index delivering it is planned) and the planner (Plan.Rel,
@@ -1153,7 +1168,7 @@ closedOf _ (KeyPastArity _ _) =
 regionOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (Region r)
 regionOf atoms sel p =
   MkRegion (map atomOfView (viewAtoms atoms)) (equalitiesOf atoms (concatMap conjuncts sel)) (headTermsOf atoms p)
-           (rangesOf atoms (concatMap conjuncts sel))
+           (rangesOf atoms (concatMap conjuncts sel)) (literalsOf atoms (concatMap conjuncts sel))
 
 ||| The closure of one match region of `q`, at its path: for a pass that walks `q` itself (a Join where a rule stands,
 ||| at `AtRoot` of the Join's own term, or a region a structural walk reaches). The same facts `decompose` gives there.
@@ -1327,13 +1342,17 @@ mutual
   regionsUnder q (DJoin k l rh o m) at w =
     andThen (regionsUnder q l (AtDJoinLeft at) (leftWant o w)) (\xs => mapOutcome (\ys => xs ++ existence ys) (regionsUnder q rh (AtDJoinRight at) (Wants [])))
     where
-      -- an existence test over one relation, nothing bound and no predicate reading a column (a constant one, `true`,
-      -- may stand), asks only whether a row exists: its one region reaches any first row (ReadsAny); every other right
-      -- side keeps its regions' reach
+      -- an existence test over one relation asks only whether a row exists: with nothing bound and no predicate reading
+      -- a column (a constant one, `true`, may stand) its one region reaches any first row (ReadsAny); under predicates,
+      -- any row they choose (ReadsExists), returning no column either way; every other right side keeps its regions'
+      -- reach
+      -- the predicates' columns of the test's one relation (row 0 of their context)
+      exists : List (List (Nat, Nat)) -> Reach
+      exists sel = if all isNil sel then ReadsAny else ReadsExists (nub (map snd (filter (\(row, _) => row == 0) (concat sel))))
       existence : List (RegionEntry {r} q) -> List (RegionEntry {r} q)
       existence ys = case (o, rh) of
-        (SemiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) => if all (isNil . exprCols) sel then map (\e => { reach := ReadsAny } e) ys else ys
-        (AntiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) => if all (isNil . exprCols) sel then map (\e => { reach := ReadsAny } e) ys else ys
+        (SemiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) => map (\e => { reach := exists (map exprCols sel) } e) ys
+        (AntiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) => map (\e => { reach := exists (map exprCols sel) } e) ys
         _ => ys
       leftWant : DOut {r} dk dc dl dr dh -> Want HeadKey -> Want HeadKey
       leftWant SemiOut v = v
@@ -1421,6 +1440,20 @@ columnsIn fs s a = map fst (filter (\(_, c) => memberOf c s) (zip (range32 0 (at
 export
 fixedColumns : Facts {r} q at -> (given : List (ClassAt {r} q at)) -> AtomAt {r} q at -> List Bits32
 fixedColumns fs given a = columnsIn fs (availableFrom fs given) a
+
+||| The literal bounds of atom `a`'s columns, by position: each comparison the region states of one of its columns with a
+||| literal, then each column whose class a constant binds, as `= c`. What a seek of `a` knows of its rows before it
+||| reads them, from the statement's text alone (a partial index's selection is implied by these, Analysis.Index).
+export
+literalBounds : Facts {r} q at -> AtomAt {r} q at -> List (Bits32, CmpOp, (Constant r))
+literalBounds fs@(MkFacts f _ _) a =
+  let stated = concatMap (\(t, op, c) => case t of
+                 TSlot sl => if sl.slotAtom == atomPosition a then [(sl.slotCol, op, c)] else []
+                 _ => []) f.region.literals
+      bound = concatMap (\(col, k) => case boundOfClass fs k of
+                BoundBy (FConst c) => [(col, CmpEq, c)]
+                _ => []) (zip (range32 0 (atomOf a).arity) (columnClasses fs a)) in
+  stated ++ bound
 
 ||| The columns of atom `a` an order comparison bounds by a value available from `given` (and the bound classes)
 ||| before `a` is read: the columns an index seek on `a` can range over after its equality prefix.

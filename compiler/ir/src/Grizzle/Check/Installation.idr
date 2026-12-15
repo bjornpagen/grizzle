@@ -57,7 +57,7 @@ rowFitOf : (0 pg : Pg19Assumed) -> SemanticDesc -> QualName -> RowFit
 rowFitOf pg d q =
   let layers = neToList (layerList d)
       refs = concatMap (.refinements) layers in
-  case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\r => r.name.text == q.name) l.relations else []) layers of
+  case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\r => r.name.text == q.name.userNameText) l.relations else []) layers of
     (MkRelation _ (DefinitionDerived _ hd _ _) :: _) =>
       if probeIndexFits (keyLimits pg) (MkKeyTypes refs (concatMap (.sums) layers)) (map (.type) (neToList hd)) then RowFits else RowTooWide
     _ => RowTooWide
@@ -117,8 +117,8 @@ changeKeysFit pg d s ws =
     attributeType : (r : Decl (envOf s) KRelation) -> Column s r -> Lookup TypeDesc
     attributeType r c =
       let q = declName (envOf s) r in
-      case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\x => x.name.text == q.name) l.relations else []) (neToList (layerList d)) of
-        (MkRelation _ (DefinitionBase _ _ as) :: _) => case findFirst (\x => x.name.text == userNameText (columnName s c)) (neToList as) of
+      case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\x => x.name.text == q.name.userNameText) l.relations else []) (neToList (layerList d)) of
+        (MkRelation _ (DefinitionBase _ _ as) :: _) => case findFirst (\x => x.name.text == identNameText (columnName s c)) (neToList as) of
           Found x => Found x.type
           Missing => Missing
         _ => Missing
@@ -132,7 +132,7 @@ changeKeysFit pg d s ws =
     refusalsOf (MkChangeRelation r cols) =
       let q = declName (envOf s) r
           key = MkNonEmpty (fixedText XactColumn, Found (TypeScalar ScalarInt8))
-                  (map (\c => (userNameText (columnName s c), attributeType r c)) cols) in
+                  (map (\c => (identNameText (columnName s c), attributeType r c)) cols) in
       concatMap (\w => if binds r w then keyRefusals (keyLimits pg) keyTypes q (declAt (envOf s) (watchDecl w)) key else []) ws
 
 ||| Every refusal of the installation, or the installation checked, given its history. Policies, programs and the

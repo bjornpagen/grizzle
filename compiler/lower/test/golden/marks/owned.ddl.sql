@@ -107,7 +107,9 @@ CREATE SCHEMA "Owned";
 CREATE TABLE "Owned"."Entry" ("flagged" bool CONSTRAINT "flagged__not_null" NOT NULL, "identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "kind" int8 CONSTRAINT "kind__not_null" NOT NULL, CONSTRAINT "Entry__pkey" PRIMARY KEY ("identifier"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 256), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED)) USING heap;
 CREATE TABLE "Owned"."EntryOwner" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "owner" text CONSTRAINT "owner__not_null" NOT NULL, CONSTRAINT "EntryOwner__pkey" PRIMARY KEY ("identifier"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 256), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED), CONSTRAINT "owner__bytes__check" CHECK (pg_catalog.octet_length("owner") <= 256), CONSTRAINT "owner__nfc__check" CHECK ("owner" IS NFC NORMALIZED)) USING heap;
 CREATE TABLE "Owned"."Blocked" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, CONSTRAINT "Blocked__pkey" PRIMARY KEY ("identifier"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 256), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED)) USING heap;
+CREATE INDEX "Entry__flagged__idx" ON "Owned"."Entry" USING btree ("flagged");
 CREATE INDEX "Entry__kind__idx" ON "Owned"."Entry" USING btree ("kind");
+CREATE INDEX "EntryOwner__owner__idx" ON "Owned"."EntryOwner" USING btree ("owner");
 ALTER TABLE "Owned"."Blocked" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Owned"."Entry" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Owned"."EntryOwner" ENABLE ROW LEVEL SECURITY;
@@ -119,4 +121,5 @@ GRANT SELECT ("identifier") ON TABLE "Owned"."Entry" TO "r__Owned__owned_reader_
 GRANT SELECT ("kind") ON TABLE "Owned"."Entry" TO "r__Owned__owned_reader_app_reader";
 CREATE POLICY "owned_reader_app_reader__select__policy" ON "Owned"."Entry" AS PERMISSIVE FOR SELECT TO "r__Owned__owned_reader_app_reader" USING (true);
 GRANT SELECT ("identifier") ON TABLE "Owned"."EntryOwner" TO "r__Owned__owned_reader_app_reader";
+GRANT SELECT ("owner") ON TABLE "Owned"."EntryOwner" TO "r__Owned__owned_reader_app_reader";
 CREATE POLICY "owned_reader_app_reader__select__policy" ON "Owned"."EntryOwner" AS PERMISSIVE FOR SELECT TO "r__Owned__owned_reader_app_reader" USING (true);

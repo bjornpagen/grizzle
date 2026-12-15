@@ -59,11 +59,12 @@ export const layerRenames = (
 const literal = (s: string): string => `'${Str.replaceAll("'", "''")(s)}'`
 
 /**
- * Each column of the tables of `schemas`, in attribute order: schema, table, column, the domain's schema and name (empty
+ * Each column of the tables of `schemas`, in attribute order: schema, table, column, its generation (pg_attribute's
+ * attgenerated: 's' for a generated column, empty otherwise), the domain's schema and name (empty
  * for a column of a base type), and the base type its chain of domains ends at.
  */
 const columnsSql = (schemas: ReadonlyArray<string>): string => `
-SELECT n.nspname, c.relname, a.attname,
+SELECT n.nspname, c.relname, a.attname, a.attgenerated::text,
        CASE WHEN t.typtype = 'd' THEN tn.nspname ELSE '' END,
        CASE WHEN t.typtype = 'd' THEN t.typname ELSE '' END,
        b.typname
@@ -106,6 +107,7 @@ const relationsOf = (
 			schema = "",
 			table = "",
 			column = "",
+			generated = "",
 			dSchema = "",
 			dName = "",
 			base = ""
@@ -116,7 +118,7 @@ const relationsOf = (
 					? { kind: "base", base }
 					: { kind: "domain", schema: dSchema, name: dName, base }
 			const held = byTable.get(table) ?? []
-			held.push({ column, stored })
+			held.push({ column, generation: generated === "s" ? "generated" : "plain", stored })
 			byTable.set(table, held)
 			bySchema.set(schema, byTable)
 		}

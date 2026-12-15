@@ -1,0 +1,13 @@
+flow Sweeps writer app
+  claim SweepsClaimAttempt
+  spend SweepsSpendAttempt
+  requeue SweepsRequeueAttempt
+  lapse SweepsLapseAttempt
+  admit SweepsAdmitRoots
+  finishGroups SweepsFinishGroups
+  kind SweepFinish
+    due SweepsDueSweepFinish
+    expired SweepsExpiredSweepFinish
+    done SweepsCommitSweepFinish
+    failed bare SweepsFailAttempt
+  standing Sweep SweepsStandingSweep roots SweepsRootsSweep

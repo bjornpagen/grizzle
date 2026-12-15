@@ -1,0 +1,11 @@
+package grizzle-ddl-refinement
+
+-- A refinement type's predicate as DDL (Check.Catalogue refinementOf types it, Ddl.Objects domainOf prints it): its
+-- domain's CHECK over VALUE and each column of the type's restated CHECK, run: `idris2 --build
+-- grizzle-ddl-refinement.ipkg && build/exec/grizzle-ddl-refinement` (in compiler/ddl/test); exits 1 on any failure.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = RefinementDdl
+executable = grizzle-ddl-refinement
+modules = RefinementDdl, TupleDdl

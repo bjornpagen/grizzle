@@ -1,0 +1,9 @@
+package grizzle-own-row-unwritable
+
+-- An own-row test's evidence (Opt.Rewrite's OwnRow, Opt OwnRowTest) written without the closure's proof that the test's
+-- atom is one row with an atom of the left region (Analysis.Closure's SameRow), asserted not to type-check (a `failing`
+-- block) beside its control: building the package is the check (tests.list `proved`).
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan
+opts = "--total"
+sourcedir = "src"
+modules = OwnRowUnwritable

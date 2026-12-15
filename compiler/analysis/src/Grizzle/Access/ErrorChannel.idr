@@ -154,32 +154,38 @@ data SchemaConstraint : Type where
 ||| error here, never a constraint whose violation goes unclassified.
 relationConstraints : (cs : CheckedSchema) -> Decl (envOf cs) KRelation -> List SchemaConstraint
 relationConstraints cs r =
-  KeyOf (declPath (envOf cs) r) Hidden (map (userNameText . columnName cs) (neToList (primaryKey cs r)))
+  KeyOf (declPath (envOf cs) r) Hidden (map (identNameText . columnName cs) (neToList (primaryKey cs r)))
     :: concatMap ofRole (declarations (envOf cs) KConstraint)
   where
     names : (i : ResolvedInclusion cs) -> List (String, String)
-    names i = map (\pr => (userNameText (columnName cs pr.childColumn), userNameText (columnName cs pr.parentColumn))) (neToList (nativePairs i))
+    names i = map (\pr => (identNameText (columnName cs pr.childColumn), identNameText (columnName cs pr.parentColumn))) (neToList (nativePairs i))
     mine : Decl (envOf cs) KRelation -> Bool
     mine r' = r == r'
     path : Decl (envOf cs) KConstraint -> DeclPath
     path = declPath (envOf cs)
     ofRole : Decl (envOf cs) KConstraint -> List SchemaConstraint
     ofRole d = case constraintRole cs d of
-      KeyOf r' k => if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (userNameText . columnName cs) (neToList (keyColumns k)))] else []
+      KeyOf r' k => if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList (keyColumns k)))] else []
       OverlapKeyOf r' k =>
         -- an overlap key (23P01) reveals the rows agreeing on its equality columns and its range, as a key its columns;
         -- no ON CONFLICT names it (it determines no row), so no conflict key ever absorbs it
-        if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (userNameText . columnName cs) (neToList k.equal) ++ [userNameText (columnName cs k.period)])] else []
+        if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList k.equal) ++ [identNameText (columnName cs k.period)])] else []
       PartialKeyOf r' cols _ =>
         -- a key over selected rows (23505 under its partial unique index's name) reveals the selected rows agreeing on its
         -- columns; no ON CONFLICT names it (its index holds only the selected rows), so no conflict key absorbs it
-        if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (userNameText . columnName cs) (neToList cols))] else []
+        if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList cols))] else []
       -- a self-referencing inclusion is both out of and into its relation
       InclusionOf _ (NativeInclusion i) =>
         (if mine (nativeChild i) then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeParent i)) (names i)] else [])
         ++ (if mine (nativeParent i) then [InclusionIn (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeChild i)) (map (\(a, b) => (b, a)) (names i))] else [])
       -- a set-wise inclusion is judged by its commit probe (Plan.Catalogue), its violation the probe's own refusal
       InclusionOf _ (SetWise _) => []
+      -- an inclusion into an import's key: its foreign key onto the publisher's key, violated as 23503 by a child row
+      -- naming no published row (the import is never written here, so never the parent side of a change)
+      ImportReferenceOf c p ps =>
+        if mine c then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) p)
+                          (map (\pr => (userNameText (columnName cs pr.childColumn), userNameText (columnName cs pr.parentColumn))) (neToList ps))]
+        else []
       TupleOf r' _ => if mine r' then [TupleOf (path d)] else []
       -- a dense sequence owning a position is held by the stamp and the primary key: no write violates it
       DenseSequenceOf _ _ => []
@@ -284,8 +290,8 @@ classify s cs v it = case it.reveal of
   SelectedRow holder key pins => case definition cs holder of
     BaseMutable _ lead =>
       let q = declName (envOf cs) holder in
-      if not (startsWith (map (userNameText . columnName cs) (neToList lead)) key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
-      else if andB (inView v q key pins) (inView v q (map (userNameText . columnName cs) (neToList (writtenColumns cs holder))) pins)
+      if not (startsWith (map (identNameText . columnName cs) (neToList lead)) key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
+      else if andB (inView v q key pins) (inView v q (map (identNameText . columnName cs) (neToList (writtenColumns cs holder))) pins)
         then within
         else refuse s (ConflictSelectUnsafe it.constraint SelectDisclosed)
     _ => refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)

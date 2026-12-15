@@ -151,18 +151,18 @@ shownRefusals : NonEmpty Refusal -> String
 shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ renderDoc (refusalMessage r)) (neToList rs))
 
 clockText : (s : CheckedSchema) -> Clock s -> String
-clockText s (GroupClock g) = "group " ++ (declName (envOf s) g).name
-clockText s (ChildClock r c) = "child " ++ (declName (envOf s) r).name ++ "." ++ userNameText (columnName s c)
+clockText s (GroupClock g) = "group " ++ (declName (envOf s) g).name.userNameText
+clockText s (ChildClock r c) = "child " ++ (declName (envOf s) r).name.userNameText ++ "." ++ identNameText (columnName s c)
 
 sourceText : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> {0 c : Column s r} -> {0 sc : Clock s} -> {0 k : NonEmpty (Column s r)} -> StampSource s r c sc k -> String
 sourceText _ (OwnClock _) = "clock"
-sourceText s (Reference k pc src _) = "reference to " ++ (declName (envOf s) (incParent k)).name ++ "." ++ userNameText (columnName s pc)
+sourceText s (Reference k pc src _) = "reference to " ++ (declName (envOf s) (incParent k)).name.userNameText ++ "." ++ identNameText (columnName s pc)
                                     ++ " (" ++ sourceText s src ++ ")"
 
 stampText : (s : CheckedSchema) -> Stamped s -> String
-stampText s st = (declName (envOf s) (stampRelation st)).name ++ "." ++ userNameText (columnName s (stampColumn st)) ++ ": "
+stampText s st = (declName (envOf s) (stampRelation st)).name.userNameText ++ "." ++ identNameText (columnName s (stampColumn st)) ++ ": "
                ++ sourceText s (stampSource st) ++ " in " ++ clockText s (stampClock st)
-               ++ " at " ++ show (map (userNameText . columnName s) (neToList (stampKey st)))
+               ++ " at " ++ show (map (identNameText . columnName s) (neToList (stampKey st)))
 
 headText : (s : CheckedSchema) -> (sc : Clock s ** ClockHead s sc) -> String
 headText s (sc ** h) = clockText s sc ++ " keyed " ++ show (map (\k => spellingText (spellTy (envOf s) k)) (neToList (headKeyTypes h)))
@@ -190,39 +190,39 @@ installed pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
 -- How the logical builder writes `column` of `relation`: its fill, or the refusals of the builder's relations.
-written : (0 pg : Pg19Assumed) -> String -> UserName -> String -> String
+written : (0 pg : Pg19Assumed) -> Name -> IdentName -> String -> String
 written pg relation column text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkSchema pg) i of
     Refused rs => "the catalogue refused: " ++ shownRefusals rs
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
     Done (s ** adm) => case lookupName (admissionNames adm) KRelation relation of
-      Missing => "no " ++ relation
+      Missing => "no " ++ relation.text
       Found r => case columnModes s r of
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
         Internal m => "internal: " ++ (renderDoc (iceDoc m))
-        Done modes => case lookupMap (userNameText column) modes of
+        Done modes => case lookupMap (Authored column) modes of
           Found (FilledStamped (MkStampFill sc key)) => "stamped at " ++ clockName sc ++ " by " ++ show (neToList key)
           Found _ => "not stamped"
-          Missing => "no " ++ userNameText column
+          Missing => "no " ++ identNameText column
   where
     clockName : ClockName -> String
-    clockName (GroupClockName g) = "group " ++ g.schema.schemaText ++ "." ++ g.name
-    clockName (ChildClockName r c) = "child " ++ r.schema.schemaText ++ "." ++ r.name ++ "." ++ c
+    clockName (GroupClockName g) = "group " ++ g.schema.schemaText ++ "." ++ g.name.userNameText
+    clockName (ChildClockName r c) = "child " ++ r.schema.schemaText ++ "." ++ r.name.userNameText ++ "." ++ c
 
 -- The installation's stamps, each as its clock and the columns holding its key, or the refusals' codes.
 stampsOf : (0 pg : Pg19Assumed) -> String -> String
 stampsOf pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
-    Done c => joinBy "; " (map (\st => clockShown (clockNameOf (stampClock st)) ++ " by " ++ show (map (userNameText . columnName (installationSchema c)) (neToList (stampKey st))))
+    Done c => joinBy "; " (map (\st => clockShown (clockNameOf (stampClock st)) ++ " by " ++ show (map (identNameText . columnName (installationSchema c)) (neToList (stampKey st))))
                                  (installationStamps c))
     Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
   where
     clockShown : ClockName -> String
-    clockShown (GroupClockName q) = "group " ++ q.name
-    clockShown (ChildClockName q c) = "child " ++ q.name ++ "." ++ c
+    clockShown (GroupClockName q) = "group " ++ q.name.userNameText
+    clockShown (ChildClockName q c) = "child " ++ q.name.userNameText ++ "." ++ c
 
 -- QTI's DocumentChange.at under each lock key (fixtures in compiler/ir/test/stamp, from the 07:27 corrections): a lock group's key
 -- leads a relation's key only where each of its columns is the relation's, of the same type, and no stamp.
@@ -284,12 +284,12 @@ main = do
         , ("a stamp carried into a parent stamp that is no clock reaches nothing: both refused",
             (answer pg) (edits ([itemAt, tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text), "refused GZ0219 GZ0221")
         , ("the builder writes a clock from its own clock's head at the row's child",
-            (written pg) "Tag" "when" (edits [tagWhen "[\"item\",\"tag\",\"when\"]"] text), "stamped at child Web.Tag.when by [\"item\", \"tag\"]")
+            (written pg) (MkName "Tag" Refl) "when" (edits [tagWhen "[\"item\",\"tag\",\"when\"]"] text), "stamped at child Web.Tag.when by [\"item\", \"tag\"]")
         , ("the builder writes a reference from its parent clock's head at the key its inclusion carries",
-            (written pg) "Tag" "when" (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
+            (written pg) (MkName "Tag" Refl) "when" (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
             "stamped at child Web.Item.at by [\"item\"]")
         , ("the builder refuses a stamp the stamp check refuses, as it refuses it",
-            (written pg) "Tag" "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
+            (written pg) (MkName "Tag" Refl) "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
         , ("Codex 09:53: the installation holds two heads, one per clock (Independent.at's and AccountKey's, which the two stamped relations share)",
             (installed pg) accounts, "child Independent.at keyed [\"int4\", \"int8\", \"int8\"] of int8; group AccountKey keyed [\"int4\", \"int8\"] of int8") ] ++ fixtures
   results <- traverse (\(l, t, want) => do

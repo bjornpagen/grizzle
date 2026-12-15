@@ -165,7 +165,7 @@ dependenciesOf c =
     relDeps : Decl (envOf c) KRelation -> RelDeps
     relDeps r =
       let cols = neToList (columns c r) in
-      MkRelDeps (map (userNameText . columnName c) cols) (neMap (\k => neMap pos (keyColumns k)) (keys c r))
+      MkRelDeps (map (identNameText . columnName c) cols) (neMap (\k => neMap pos (keyColumns k)) (keys c r))
                 (map pos (filter (\col => andB (isText (columnType c col)) (case columnBytes c col of { NoByteBound => True; AtMostBytes _ => False })) cols))
                 (case definition c r of { ImportedFrom _ => PublishedRows; _ => OwnTable })
 

@@ -2,7 +2,7 @@
  * A pattern from a computed source (`g.regexOf`, analytics' TextWord shape: a class over Unicode data too long for tsc
  * to read as a literal) on stock PostgreSQL 19, through the public command line and the module it generates: a text
  * of a word's type holds words of the computed class (its CHECK installed from the description), and a computed
- * source the engine's ARE checker cannot read is refused at describe, GZ0208, at the attribute's span, never at
+ * source outside grizzle's pattern grammar is refused where it is written, GZ0208, at the `g.regexOf` call, never at
  * PostgreSQL.
  *
  * It runs the engine the Idris gate built in the checkout, so it states no kill: a mutant's copy has no engine.
@@ -175,7 +175,7 @@ export const aComputedPatternSourceMatchesOnPostgres = property.exhaust(
 	}
 )
 
-/** A computed source the engine's ARE checker cannot read is refused at describe, at the attribute's span. */
+/** A computed source outside grizzle's pattern grammar is refused at describe, at its `g.regexOf` call. */
 export const anUnreadableComputedSourceIsRefusedAtItsSpan = property.exhaust(
 	finite((source) => source.draw(element(["an unclosed class"]))),
 	{
@@ -205,14 +205,14 @@ export const anUnreadableComputedSourceIsRefusedAtItsSpan = property.exhaust(
 								(l) =>
 									Str.slice(0, Str.indexOf(" GZ0208 ")(l).pipe(Option.getOrElse(() => 0)) + 7)(l)
 							),
-							["qti/Words.schema.ts:6:23 GZ0208"],
-							"the unclosed class is refused GZ0208 at the relation's span, once"
+							["qti/Words.schema.ts:5:37 GZ0208"],
+							"the unclosed class is refused GZ0208 at its g.regexOf call, once"
 						)
 					})
 				),
 		oracle: {
 			kind: "specification",
-			name: "index.ts regexOf's JSDoc: the engine's ARE checker refuses at describe"
+			name: "index.ts regexOf's JSDoc: grizzle's pattern grammar refuses at the call"
 		},
 		box: "a computed source with an unclosed bracket",
 		kept: [],

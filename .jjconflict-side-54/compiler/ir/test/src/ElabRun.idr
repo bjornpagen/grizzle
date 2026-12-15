@@ -1,0 +1,211 @@
+||| The elaborator is the one typing of a program's terms (Logical.Build): the e2e fixture's query (Web.itemsByTag),
+||| and edits of its one selection conjunct and its one binding, each run through the checker and the elaborator,
+||| each answer checked: admitted, or refused at the term's node with the refusal the type makes.
+module ElabRun
+
+import Data.List
+import Data.String
+import System.File
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
+import Grizzle.Check.Schema
+import Grizzle.Check.Program
+import Grizzle.Check.Access
+import Grizzle.Logical.Build
+
+%default total
+
+-- The fixture's selection conjunct as the canonical description writes it.
+conjunct : String
+conjunct = "{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"tag\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"kind\":\"param\",\"name\":\"tag\"}}"
+
+-- The text with its first occurrence of `old` replaced (the whole text when there is none).
+replaceFirst : String -> String -> String -> String
+replaceFirst old new s = pack (go (unpack s))
+  where
+    pre : List Char
+    pre = unpack old
+    go : List Char -> List Char
+    go [] = []
+    go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ drop (length pre) cs else c :: go rest
+
+-- What the checker and the elaborator answer: admitted, or each refusal as its path and message.
+data Answer = Admitted | RefusedWith (List (JsonPath, String)) | Failed String
+
+answer : String -> Answer
+answer text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded _ => Failed "the description does not decode"
+  Decoded i => case checkSchema i of
+    Refused rs => RefusedWith (shown rs)
+    Internal _ => Failed "the schema check failed internally"
+    Done (cs ** adm) => case (checkPolicies cs adm, admitPrograms cs adm) of
+      (Done cp, Done ap) => case checkBindings adm cp ap of
+        Done cb => case buildLogical cs cp ap cb of
+          Done _ => Admitted
+          Refused rs => RefusedWith (shown rs)
+          Internal m => Failed (formatIce m)
+        _ => Failed "the bindings were refused"
+      (_, Refused rs) => RefusedWith (shown rs)
+      _ => Failed "the policies were refused"
+  where
+    shown : NonEmpty Refusal -> List (JsonPath, String)
+    shown rs = map (\r => case r of
+      MkRefusal (InDescription p) _ => (p, formatRefusal r)
+      MkRefusal _ _ => ([], formatRefusal r)) (neToList rs)
+
+selection : JsonPath
+selection = [AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
+             AtKey "selection", AtIndex 0]
+
+-- The fixture's one binding (Item.id to Tag.item) as the canonical description writes it.
+binding : String
+binding = "{\"attribute\":\"id\",\"value\":{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}}"
+
+-- Item's attributes as the canonical description opens them, and the same with an attribute `at` of the given type
+-- written as the transaction time put first (`at` sorts before `id`).
+itemAttributes : String
+itemAttributes = "\"definition\":{\"attributes\":[{\"name\":\"id\""
+
+transactionTimeAt : String -> String
+transactionTimeAt ty =
+  "\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":" ++ ty ++ ",\"writing\":{\"kind\":\"transactionTime\"}},{\"name\":\"id\""
+
+record Case where
+  constructor MkCase
+  label : String
+  -- the fixture's text it replaces, and the text it puts there
+  replaced : String
+  replacement : String
+  -- Admitted, or the one refusal's path and a text its message holds
+  expected : Lookup (JsonPath, String)
+
+cases : List Case
+cases =
+  [ MkCase "the fixture: an equality of a text attribute and a text parameter" conjunct conjunct Missing
+  , MkCase "an ordering of a text attribute and a text parameter (ordered under C.UTF-8)" conjunct
+      (replaceFirst "\"op\":\"eq\"" "\"op\":\"lt\"" conjunct) Missing
+  , MkCase "an attribute its atom lacks" conjunct
+      (replaceFirst "\"attribute\":\"tag\"" "\"attribute\":\"tagz\"" conjunct)
+      (Found (selection ++ [AtKey "left"], "tagz"))
+  , MkCase "a parameter the query does not declare" conjunct
+      (replaceFirst "\"name\":\"tag\"" "\"name\":\"other\"" conjunct)
+      (Found (selection ++ [AtKey "right"], "other"))
+  , MkCase "a comparison of a text and an ItemId" conjunct
+      (replaceFirst "{\"kind\":\"param\",\"name\":\"tag\"}" "{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}" conjunct)
+      (Found (selection, "a comparison of two types"))
+  , MkCase "an ordering of a refinement type (compared at its base, not here)" conjunct
+      (replaceFirst "\"op\":\"eq\"" "\"op\":\"lt\""
+        (replaceFirst "{\"atom\":0,\"attribute\":\"tag\",\"kind\":\"attribute\"}" "{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}"
+          (replaceFirst "{\"kind\":\"param\",\"name\":\"tag\"}" "{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}" conjunct)))
+      (Found (selection, "an ordering of this type"))
+  , MkCase "a binding of an ItemId to a text" binding
+      (replaceFirst "\"attribute\":\"item\"" "\"attribute\":\"tag\"" binding)
+      (Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
+               AtKey "atoms", AtIndex 1, AtKey "bindings", AtIndex 0], "a binding of two types"))
+  , MkCase "a bool written as the transaction time is refused at its attribute" itemAttributes
+      (transactionTimeAt "{\"kind\":\"bool\"}")
+      (Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 0, AtKey "definition", AtKey "attributes", AtIndex 0],
+              "is written as the transaction time"))
+  , MkCase "a timestamp written as the transaction time is admitted" itemAttributes
+      (transactionTimeAt "{\"kind\":\"timestamp\"}") Missing
+  ]
+
+-- Whole descriptions, each answered as it stands: a derived relation whose heading types an attribute as an enumeration
+-- and whose head projects a text literal there (the literal is the enumeration's handle: admitted, never an ICE), and a
+-- principal reading an enumeration by name (refused at that read, its refusal never lost to an ICE).
+derivedEnumHead : String
+derivedEnumHead = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"kind\":\"derived\"},\"key\":[\"id\",\"mode\"],\"name\":\"Drafts\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
+
+principalReadsEnum : String
+principalReadsEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"reads\":[\"Item\",\"Mode\"],\"releases\":[],\"updates\":[]}],\"psqlLogins\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"kind\":\"derived\"},\"key\":[\"id\",\"mode\"],\"name\":\"Drafts\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
+
+-- A derived relation Sharded projecting `shard(count, id)` (or another compute) into its int4 attribute shard.
+shardTyped : String
+shardTyped = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"16\",\"type\":{\"kind\":\"int4\"}}},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"shard\",\"kind\":\"compute\"}},\"name\":\"shard\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"shard\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"derived\"},\"key\":[\"id\",\"shard\"],\"name\":\"Sharded\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
+
+shardBare : String
+shardBare = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"kind\":\"literal\",\"value\":{\"integer\":\"16\",\"kind\":\"integer\"}},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"shard\",\"kind\":\"compute\"}},\"name\":\"shard\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"shard\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"derived\"},\"key\":[\"id\",\"shard\"],\"name\":\"Sharded\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
+
+shardZero : String
+shardZero = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"shard\",\"kind\":\"compute\"}},\"name\":\"shard\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"shard\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"derived\"},\"key\":[\"id\",\"shard\"],\"name\":\"Sharded\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
+
+shardNotLiteral : String
+shardNotLiteral = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"shard\",\"kind\":\"compute\"}},\"name\":\"shard\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"shard\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"derived\"},\"key\":[\"id\",\"shard\"],\"name\":\"Sharded\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
+
+shardNothing : String
+shardNothing = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"kind\":\"literal\",\"value\":{\"integer\":\"4\",\"kind\":\"integer\"}}],\"fn\":\"shard\",\"kind\":\"compute\"}},\"name\":\"shard\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"shard\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"derived\"},\"key\":[\"id\",\"shard\"],\"name\":\"Sharded\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
+
+computeAtTypes : String
+computeAtTypes = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"plusMillis\",\"kind\":\"compute\"}},\"name\":\"shard\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"shard\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"derived\"},\"key\":[\"id\",\"shard\"],\"name\":\"Sharded\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
+
+shardHead : JsonPath
+shardHead = [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0,
+             AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"]
+
+-- A derived relation Lowered projecting lowerAscii(slug), slug of the refinement Slug over text: lowerAscii takes a
+-- text, and a refinement only narrows its base, so it applies at the base.
+refinedTextFn : String
+refinedTextFn = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"queries\":[],\"refinements\":[{\"base\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"check\":{\"kind\":\"none\"},\"name\":\"Slug\"}],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"slug\",\"type\":{\"kind\":\"refinement\",\"name\":\"Slug\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"atom\":0,\"attribute\":\"slug\",\"kind\":\"attribute\"}],\"fn\":\"lowerAscii\",\"kind\":\"compute\"}},\"name\":\"low\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"low\",\"type\":{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}}],\"kind\":\"derived\"},\"key\":[\"id\",\"low\"],\"name\":\"Lowered\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
+
+-- A derived relation Union over two rules projecting one attribute: an enumeration's handles (a set union, its
+-- equality value identity), and float8s (whose `=` is not value identity, so no set union of them is sound).
+unionEnum : String
+unionEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"v\"}],\"selection\":[]},{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"live\"}}},\"name\":\"v\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"v\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"kind\":\"derived\"},\"key\":[\"v\"],\"name\":\"Union\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
+
+unionFloat : String
+unionFloat = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"f\",\"type\":{\"kind\":\"float8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"f\",\"kind\":\"attribute\"}},\"name\":\"v\"}],\"selection\":[]},{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"decimal\":\"1.5\",\"kind\":\"decimal\"}}},\"name\":\"v\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"v\",\"type\":{\"kind\":\"float8\"}}],\"kind\":\"derived\"},\"key\":[\"v\"],\"name\":\"Union\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
+
+wholeCases : List (String, String, Lookup (JsonPath, String))
+wholeCases =
+  [ ("a derived head's text literal at its heading's enumeration is that enumeration's handle", derivedEnumHead, Missing)
+  , ("a compute at argument types no function of its name takes is refused at its node, never an ICE", computeAtTypes,
+      Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0,
+              AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"], "no plusMillis takes (int4, int4)"))
+  , ("a principal reading an enumeration is refused at that read", principalReadsEnum,
+      Found ([AtKey "schemas", AtIndex 0, AtKey "principals", AtIndex 0, AtKey "reads", AtIndex 1], "no query is named `Mode`"))
+  , ("a text function over a refinement over text applies at the refinement's base", refinedTextFn, Missing)
+  , ("a union of rules over an enumeration's handles is a set union", unionEnum, Missing)
+  , ("a union of rules over float8s is refused: its equality is not value identity", unionFloat,
+      Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms"],
+             "not value identity"))
+  , ("shard over a typed int4 count is admitted, its count the function's own", shardTyped, Missing)
+  , ("shard over a bare integer count is admitted", shardBare, Missing)
+  , ("a shard count of 0 is refused at the count", shardZero, Found (shardHead ++ [AtKey "args", AtIndex 0], "not 0"))
+  , ("a shard count that is no literal is refused at the count", shardNotLiteral,
+      Found (shardHead ++ [AtKey "args", AtIndex 0], "an int4 literal"))
+  , ("a shard with nothing after its count is refused at its arguments", shardNothing,
+      Found (shardHead ++ [AtKey "args"], "nothing to shard by"))
+ ]
+
+holds : Answer -> Lookup (JsonPath, String) -> Bool
+holds Admitted Missing = True
+holds (RefusedWith [(p, m)]) (Found (q, t)) = p == q && isInfixOf t m
+holds _ _ = False
+
+describe : Answer -> String
+describe Admitted = "admitted"
+describe (RefusedWith rs) = "refused: " ++ joinBy "; " (map snd rs)
+describe (Failed m) = "failed: " ++ m
+
+||| Each case's answer checked against its expectation; True when every one holds.
+export covering
+elabChecks : IO Bool
+elabChecks = do
+  Right text <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
+    | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); pure False
+  results <- traverse (\c => do
+      let a = answer (replaceFirst c.replaced c.replacement text)
+          ok = holds a c.expected
+      putStrLn ((if ok then "ok   " else "FAIL ") ++ c.label ++ " (" ++ describe a ++ ")")
+      pure ok) cases
+  wholes <- traverse (\(label, text, expected) => do
+      let a = answer text
+          ok = holds a expected
+      putStrLn ((if ok then "ok   " else "FAIL ") ++ label ++ " (" ++ describe a ++ ")")
+      pure ok) wholeCases
+  pure (all id (results ++ wholes))

@@ -1,0 +1,19 @@
+node_modules
+*.tsbuildinfo
+bench/results/
+test/pg/cli/.ws-*/
+.probe-*/
+packages/*/types/
+.fallow/
+.turbo/
+/.agents/skills/local/*
+/.agents/skills/local-*
+packages/*/out/
+# A test's report (test/pg/run/den-lease.test.ts writes out/den-load.json): output, never source.
+/out/
+packages/cli-generator/work/
+test/*/.layering/
+
+# Idris build outputs
+compiler/**/build/
+packages/engine/targets/

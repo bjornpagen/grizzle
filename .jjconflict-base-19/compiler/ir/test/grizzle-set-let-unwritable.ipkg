@@ -1,0 +1,8 @@
+package grizzle-set-let-unwritable
+
+-- A bag bound where a rule that aggregates reads a query (Logical.Rel's SetRel) written out, asserted not to
+-- type-check (a `failing` block) beside its control: building the package is the check (tests.list `proved`).
+depends = grizzle-core, grizzle-ir
+opts = "--total"
+sourcedir = "src"
+modules = SetLetUnwritable

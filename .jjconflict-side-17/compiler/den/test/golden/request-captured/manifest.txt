@@ -1,0 +1,19 @@
+flow LoadStandards writer standardsLoader
+  claim LoadStandardsClaimAttempt
+  spend LoadStandardsSpendAttempt
+  requeue LoadStandardsRequeueAttempt
+  lapse LoadStandardsLapseAttempt
+  admit LoadStandardsAdmitRoots
+  finishGroups LoadStandardsFinishGroups
+  kind Load
+    due LoadStandardsDueLoad
+    expired LoadStandardsExpiredLoad
+    done LoadStandardsCommitLoad
+    failed bare LoadStandardsFailAttempt
+  kind ReleaseFinish
+    due LoadStandardsDueReleaseFinish
+    expired LoadStandardsExpiredReleaseFinish
+    done LoadStandardsCommitReleaseFinish
+    failed bare LoadStandardsFailAttempt
+  endings ReleaseFinish Load by root LoadStandardsEndingsReleaseFinishLoad
+  standing Release LoadStandardsStandingRelease roots LoadStandardsRootsRelease

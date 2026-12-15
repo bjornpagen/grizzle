@@ -55,6 +55,9 @@ const stringText = (v: string, path: string): Written => {
 	if (v.normalize("NFC") !== v) {
 		return refused(path, "a string is not NFC")
 	}
+	if (v.includes("\u0000")) {
+		return refused(path, "a string holds U+0000, which no text of PostgreSQL's holds")
+	}
 	return text(JSON.stringify(v))
 }
 

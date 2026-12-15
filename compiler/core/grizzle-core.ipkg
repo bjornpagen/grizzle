@@ -16,6 +16,9 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Encoding.UnicodeTables
         , Grizzle.Json
         , Grizzle.PgAxiom
+        , Grizzle.PgText
+        , Grizzle.Regex.Source
+        , Grizzle.Regex.Ir
         , Grizzle.LockTable
         , Grizzle.Doc
         , Grizzle.Doc.Prose

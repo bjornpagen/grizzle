@@ -25,7 +25,7 @@ import Grizzle.Check.Schema.DerivedKey
 
 -- An attribute the predicate reads: one its row holds.
 rowAttribute : QualName -> List String -> JsonPath -> Name -> List Refusal
-rowAttribute rel hd p a = if elem a.text hd then [] else [refuseAt (p ++ [AtKey "attribute"]) (UnknownAttribute rel a.text NoNearest)]
+rowAttribute rel hd p a = if elem a.text hd then [] else [refuseAt (p ++ [AtKey "attribute"]) (UnknownAttribute (OfDecl rel) a.text NoNearest)]
 
 ||| The declarations a term names, by kind and name, each qualified by the layer that declares it.
 public export

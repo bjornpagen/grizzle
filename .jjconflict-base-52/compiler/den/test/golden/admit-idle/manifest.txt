@@ -1,0 +1,26 @@
+flow Others writer app
+  claim OthersClaimAttempt
+  spend OthersSpendAttempt
+  requeue OthersRequeueAttempt
+  lapse OthersLapseAttempt
+  admit OthersAdmitRoots
+  finishGroups OthersFinishGroups
+  kind OtherFinish
+    due OthersDueOtherFinish
+    expired OthersExpiredOtherFinish
+    done OthersCommitOtherFinish
+    failed bare OthersFailAttempt
+  standing Other OthersStandingOther roots OthersRootsOther
+flow Sweeps writer app
+  claim SweepsClaimAttempt
+  spend SweepsSpendAttempt
+  requeue SweepsRequeueAttempt
+  lapse SweepsLapseAttempt
+  admit SweepsAdmitRoots
+  finishGroups SweepsFinishGroups
+  kind SweepFinish
+    due SweepsDueSweepFinish
+    expired SweepsExpiredSweepFinish
+    done SweepsCommitSweepFinish
+    failed bare SweepsFailAttempt
+  standing Sweep SweepsStandingSweep roots SweepsRootsSweep

@@ -77,6 +77,8 @@ public export
 data Subject : Type where
   SubjectDecl : DeclPath -> Subject
   SubjectRelation : QualName -> Subject
+  ||| What a rule reads or builds (a relation, or a part of the rule).
+  SubjectRule : RuleSubject -> Subject
   ||| A node of the description, by its path.
   SubjectNode : JsonPath -> Subject
   ||| The installation as a whole.
@@ -166,8 +168,6 @@ data IceShape : Type where
   ShapeExistsWithoutRegion : IceShape
   ShapeSplitRead : IceShape
   ShapeNoStatement : IceShape
-  ||| An installed generation's migration target stating no committed lock plan.
-  ShapeUncommittedTarget : IceShape
   ShapeNestedRead : IceShape
   ShapeRecursionOutside : IceShape
   ShapeRefusalOutside : IceShape
@@ -296,6 +296,10 @@ public export
 data IceContract : Type where
   ||| No planned index serves a demand.
   IndexMissesDemand : IceContract
+  ||| A planned index no planned statement seeks: every write pays to maintain it.
+  IndexUnused : IceContract
+  ||| A seek a statement needs was pruned from the index plan as unused: the usage walk missed a statement.
+  SeekPruned : IceContract
   ||| A demand reads what no dependency holds.
   DemandUnheld : IceContract
   ||| The admission and the access proofs disagree.
@@ -413,6 +417,7 @@ passDoc InTestDriver = "a test driver"
 subjectDoc : Subject -> Doc
 subjectDoc (SubjectDecl p) = declDoc p
 subjectDoc (SubjectRelation q) = "relation " <+> Quote (QQual q)
+subjectDoc (SubjectRule q) = "relation " <+> Quote (QSubject q)
 subjectDoc (SubjectNode p) = "the node " <+> NodePath p
 subjectDoc WholeInstallation = "the installation"
 
@@ -482,7 +487,6 @@ shapeDoc ShapeBag = "a bag of another shape"
 shapeDoc ShapeExistsWithoutRegion = "an existence test without its region"
 shapeDoc ShapeSplitRead = "a split read's column"
 shapeDoc ShapeNoStatement = "a statement that is no query and no data-changing statement"
-shapeDoc ShapeUncommittedTarget = "a migration target over an installed generation stating no committed lock plan"
 shapeDoc ShapeNestedRead = "a nested or paged relation where a flat one is read"
 shapeDoc ShapeRecursionOutside = "a recursion's own rows outside its recursive relation"
 shapeDoc ShapeRefusalOutside = "a refusal outside the node that refused"
@@ -565,6 +569,8 @@ fuelDoc (FuelCycle (MkNonEmpty s ss)) = "a cycle the checker admitted, through "
 
 contractDoc : IceContract -> Doc
 contractDoc IndexMissesDemand = "no planned index serves a demand"
+contractDoc IndexUnused = "a planned index no planned statement seeks"
+contractDoc SeekPruned = "a seek a statement needs was pruned from the index plan as unused"
 contractDoc DemandUnheld = "a demand reads what no dependency holds"
 contractDoc AdmissionAccess = "the admission and the access proofs disagree"
 contractDoc PrincipalViewless = "a principal serving a program has no views"

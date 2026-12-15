@@ -144,13 +144,13 @@ export const Plan = den.task("Plan", {
 		snapshot: den.flat(g.str.any),
 		planned: den.tagged({ build: {}, publish: {}, retired: {}, abandoned: {}, superseded: {} })
 	}),
-	commit: den.commitsThrough(headerOf, () => []),
+	commit: den.commitsThrough(headerOf, () => [], {}),
 	...step
 })
 export const Publish = den.task("Publish", {
 	input: due,
 	output: den.nothing,
-	commit: den.commitsThrough(publishOf, () => []),
+	commit: den.commitsThrough(publishOf, () => [], {}),
 	...step
 })
 
@@ -167,7 +167,7 @@ export const Globals = den.task("Globals", {
 		silentDays: days,
 		historySteps
 	}),
-	commit: den.commitsThrough(globalsOf, () => []),
+	commit: den.commitsThrough(globalsOf, () => [], {}),
 	...step
 })
 export const Apps = den.task("Apps", {
@@ -180,13 +180,13 @@ export const Apps = den.task("Apps", {
 		schools,
 		toDay: den.flat(g.float8)
 	}),
-	commit: den.commitsThrough(appsOf, () => []),
+	commit: den.commitsThrough(appsOf, () => [], {}),
 	...step
 })
 
 const partitionStep = {
 	output: den.payload({ built }),
-	commit: den.commitsThrough(partitionOf, () => []),
+	commit: den.commitsThrough(partitionOf, () => [], {}),
 	...step
 } as const
 
@@ -317,7 +317,7 @@ export const Students = den.task("Students", {
 	output: den.payload({
 		walked: den.tagged({ Full: { last: g.str.any }, Last: {}, Superseded: {} })
 	}),
-	commit: den.commitsThrough(signalInserts, () => []),
+	commit: den.commitsThrough(signalInserts, () => [], {}),
 	...step
 })
 export const History = den.task("History", {
@@ -350,7 +350,7 @@ export const Chunk = den.task("Chunk", {
 	output: den.payload({
 		chunked: den.tagged({ Next: { depth: g.float8, from: g.str.any }, Done: {}, Superseded: {} })
 	}),
-	commit: den.commitsThrough(chunkInserts, () => []),
+	commit: den.commitsThrough(chunkInserts, () => [], {}),
 	...step
 })
 
@@ -491,7 +491,7 @@ export const AnalyticsRefreshRoot = den.root("AnalyticsRefresh", {
 	finish: {
 		reads: [Plan],
 		output: den.nothing,
-		commit: den.commitsThrough(closeInserts, () => []),
+		commit: den.commitsThrough(closeInserts, () => [], {}),
 		...finishing
 	},
 	exclusive: () => den.exclusiveBy(g.str.any.of("AnalyticsRefresh"), den.wait),

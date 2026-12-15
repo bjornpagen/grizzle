@@ -1,0 +1,82 @@
+{
+	"slice": "w-adapter-witness",
+	"status": "none (Neon v2 exhausted)",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "Natives read only under their reported owner in the installation's schemas (keylaw.ts reportedOwner, tableLaws/domainLaws); naming door keeps names within NAMEDATALEN-1 with a DigestCollision census; 23000 read by law id; shared domains narrowed to the failing statement's tables, some where undecided; one entry per target (schema/own.ts writeTwice)."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "40P01 and gated 23505/23P01 decided before the classifier as TransientFailure; 40Z01 TransientFailure; non-class-23 SQLSTATEs (timeouts, 40001, 53xxx) are ExecutionFailure, lost connections Transport/CommitUnknown; no classifier answer is success. Ungated 23505 stays a law refusal, concurrency there excluded by borrows."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "Only grizzle's JSON DETAILs are read; JsonStrings decodes every escape_json escape, non-ASCII raw, no clip by PostgreSQL; unknown relation/field gives undefined (ExecutionFailure), never a guessed law; native DETAIL prose never read."
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "A transient failure in the hidden-occupant diagnosis flight is reported as the first flight's non-retryable 42501 ExecutionFailure",
+			"location": "packages/grizzle/src/adapter/apply/run.ts :: hiddenOccupant",
+			"verdict": "PROVED",
+			"severity": "other",
+			"evidence": "hiddenOccupant classifies the diagnosis refusal; a 40P01/UnseenOccupant/40Z01 is kind failed, hiddenOccupantRefusal returns undefined for non-rejected, so unconfirmed (ExecutionFailure 42501) is returned; nothing committed, no wrong law.",
+			"disposition": "Record",
+			"files": [
+				"packages/grizzle/src/adapter/apply/run.ts",
+				"packages/grizzle/src/adapter/outcomes/index.ts"
+			],
+			"fix": "Make the diagnosis answer a variant confirmed-refusal | transient | unconfirmed and return a transient diagnosis's TransientFailure, deleting the fall-through of every non-rejected classification to unconfirmed.",
+			"witness": "test/schedules interleave case: A writes through a filtered entry at k, B commits a hidden fact at k after A's precheck and forms a lock cycle with A's diagnosis; assert TransientFailure. Red at main (ExecutionFailure 42501)."
+		},
+		{
+			"id": "own-2",
+			"title": "Truncated or colliding constraint identifiers attribute a refusal to another law",
+			"location": "packages/grizzle/src/adapter/witness/keylaw.ts :: keyLawsOf",
+			"verdict": "DISPROVED",
+			"severity": "refusal",
+			"evidence": "core/identity.ts naming door keeps every name within maxIdentifierBytes, refuses longer readable names, censusOf refuses digest collisions; 23000's constraint is RAISE text, never clipped.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/core/identity.ts"]
+		},
+		{
+			"id": "own-3",
+			"title": "A transient error classified as a law refusal",
+			"location": "packages/grizzle/src/adapter/witness/classify.ts :: violationClassifier",
+			"verdict": "DISPROVED",
+			"severity": "refusal",
+			"evidence": "Every SQLSTATE outside class 23 but 40Z01/42Z01 returns undefined, mapped to ExecutionFailure by outcomes/index.ts classifyServerError; 40P01 decided first as Deadlock; batch.ts failureAt maps lost connections to ConnectionLost/CommitLost.",
+			"disposition": "Drop",
+			"files": [
+				"packages/grizzle/src/adapter/outcomes/index.ts",
+				"packages/grizzle/src/adapter/wire/batch.ts"
+			]
+		},
+		{
+			"id": "own-4",
+			"title": "Quotes, non-ASCII or long key texts break DETAIL decoding",
+			"location": "packages/engine/src/core/json-strings.ts :: JsonStrings",
+			"verdict": "DISPROVED",
+			"severity": "refusal",
+			"evidence": "Decodes every escape_json escape; non-ASCII raw; PostgreSQL clips neither DETAIL nor RAISE CONSTRAINT; keys bounded by the B-tree limit.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/core/json-strings.ts"]
+		},
+		{
+			"id": "own-5",
+			"title": "Same target written through two entries names the witness by the wrong entry",
+			"location": "packages/grizzle/src/adapter/served/refusals.ts :: writtenEntries",
+			"verdict": "DISPROVED",
+			"severity": "other",
+			"evidence": "schema/own.ts refuses a role writing one base relation twice (writeTwice), so entries by target is a function.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/schema/own.ts"]
+		}
+	]
+}

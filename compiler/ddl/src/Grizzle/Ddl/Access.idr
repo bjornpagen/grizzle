@@ -60,10 +60,10 @@ rowsCondition cat side (ClaimBound (MkNonEmpty b bs)) = Done (foldl (\acc, x => 
                 (WhereExpr (Holds (EBinOp OpEq (ECol a (catAttribute cat src)) (claimOf x)) ::: [])) [] NoHaving))
              [] NoLimit NoOffset))
 
-user : String -> Outcome UserName
-user s = case userName s of
-  IsUserName u => Done u
-  NotUserName _ _ => Internal (MkIce InDdlAccess (Unadmitted (AdmittedName WholeInstallation)))
+user : String -> Outcome IdentName
+user s = case identName s of
+  IsIdentName u => Done u
+  NotIdentName _ => Internal (MkIce InDdlAccess (Unadmitted (AdmittedName WholeInstallation)))
 
 -- One relation's objects for one principal: each privilege its served programs need, granted to the role that runs
 -- them (a read program's reads to the read role; a write program's reads, inserts, updates and deletes to the writer
@@ -74,8 +74,8 @@ relationObjects : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))
 relationObjects cat principal (readRole, writerRole) rows (rel, pv) =
   let table = catTable cat rel
       cols = \ns => Done (map (catAttribute cat) ns) in
-  andThen (user rel.name) $ \t =>
-  andThen (user principal.declName.name) $ \p =>
+  andThen (user rel.name.userNameText) $ \t =>
+  andThen (user principal.declName.name.userNameText) $ \p =>
   let policyName = \op => andThen (user op) (\o => Done (spell (TableConstraint t (PolicyOf p o)))) in
   andThen (rowsCondition cat ReaderClaims rows) $ \readerCond =>
   andThen (rowsCondition cat WriterClaims rows) $ \cond =>
@@ -159,11 +159,11 @@ authorityObjects cat roles views privileges =
           readTables = nub (concatMap (\(o, m, _, _, _) => [o, m]) fams)
           ownerTables = nub (map (\(o, _, _, _, _) => o) fams)
           yes = ELit (LitBool True) in
-      andThen (user p.declName.name) $ \pu =>
+      andThen (user p.declName.name.userNameText) $ \pu =>
       andThen (user "append_select") $ \sel =>
       andThen (user "append") $ \app =>
-      andThen (gatherAll (\(q, t) => mapOutcome (\tu => DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint tu (PolicyOf pu sel))) t ForSelect WriterRole WriterCommand w (SelectUsing yes))) (user q.name)) readTables) $ \selPolicies =>
-      andThen (gatherAll (\(q, t) => mapOutcome (\tu => DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint tu (PolicyOf pu app))) t ForUpdate WriterRole WriterCommand w (UpdateUsingCheck yes yes))) (user q.name)) ownerTables) $ \updPolicies =>
+      andThen (gatherAll (\(q, t) => mapOutcome (\tu => DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint tu (PolicyOf pu sel))) t ForSelect WriterRole WriterCommand w (SelectUsing yes))) (user q.name.userNameText)) readTables) $ \selPolicies =>
+      andThen (gatherAll (\(q, t) => mapOutcome (\tu => DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint tu (PolicyOf pu app))) t ForUpdate WriterRole WriterCommand w (UpdateUsingCheck yes yes))) (user q.name.userNameText)) ownerTables) $ \updPolicies =>
       Done (map (\(t, c) => DbGrant WriterRole (GrantSelect t c w)) selects
             ++ map (\(t, c) => DbGrant WriterRole (GrantUpdate WriterWrites t c w)) updates
             ++ selPolicies ++ updPolicies)

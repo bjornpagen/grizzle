@@ -1,0 +1,10 @@
+package grizzle-lower-locks
+
+-- The cutover's negative controls, each checked at compile time: LockSwapTest builds only while swapping two writes'
+-- lock statements (or plans) is ill-typed; ProgramControl only while the deleted second representations stay undefined.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan, grizzle-lower
+sourcedir = "src"
+opts = "--total"
+modules = ProgramControl, AdviceControl
+main = LockSwapTest
+executable = grizzle-lower-locks

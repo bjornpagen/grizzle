@@ -149,8 +149,11 @@ export interface Enumeration<N extends string, Vs extends string, O extends Orde
 	readonly name: N
 	/** Each value of the enumerated type, by its name: `Kind.value.element`. */
 	readonly value: { readonly [V in Vs]: Valued<readonly ["enum", N, O]> }
-	/** Its values' names in declared order (v1's `handles`), as the host holds them: `Kind.values.includes(text)`. */
-	readonly values: readonly [Vs, ...Array<Vs>]
+	/**
+	 * Its values' names in declared order, as the host holds them: `Kind.values.includes(text)`. None for an uninhabited
+	 * type, whose attributes hold no value, so a relation with one holds no row.
+	 */
+	readonly values: ReadonlyArray<Vs>
 	/**
 	 * One value of the enumerated type, as an attribute's type; its literals are its values' names, so an atom binds an
 	 * attribute of it to `"draft"` as it binds it to `Kind.value.draft`, a name of no value refused by tsc.
@@ -317,10 +320,9 @@ export const checkedRefinement = <
 const enumerationOf = <const N extends string, const Vs extends string, O extends Order>(
 	span: SourceSpan,
 	name: N,
-	values: readonly [Vs, ...Array<Vs>],
+	values: ReadonlyArray<Vs>,
 	order: O
 ): Enumeration<N, Vs, O> => {
-	const [first, ...rest] = values
 	const decl = declInfo(
 		"enumeration",
 		typeLocus,
@@ -339,8 +341,8 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 					name,
 					values:
 						order === "ordered"
-							? { kind: "ordered", values: [first, ...rest] }
-							: { kind: "unordered", values: [first, ...rest] }
+							? { kind: "ordered", values: [...values] }
+							: { kind: "unordered", values: [...values] }
 				},
 				span
 			)
@@ -428,16 +430,16 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 	}
 }
 
-/** An enumerated type whose values are ordered as listed. */
+/** An enumerated type whose values are ordered as listed; of no value, a type no value inhabits. */
 export const enumeration = <const N extends string, const Vs extends string>(
 	name: N,
-	values: readonly [Vs, ...Array<Vs>]
+	values: ReadonlyArray<Vs>
 ): Enumeration<N, Vs, "ordered"> => enumerationOf(here(), name, values, "ordered")
 
-/** An enumerated type whose values have no order. */
+/** An enumerated type whose values have no order; of no value, a type no value inhabits. */
 export const unorderedEnumeration = <const N extends string, const Vs extends string>(
 	name: N,
-	values: readonly [Vs, ...Array<Vs>]
+	values: ReadonlyArray<Vs>
 ): Enumeration<N, Vs, "unordered"> => enumerationOf(here(), name, values, "unordered")
 
 /**

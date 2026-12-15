@@ -80,7 +80,7 @@ adminJson : RootName -> Nat -> List1 SqlIdent -> List Extension -> Nat -> Json
 adminJson r position own es locks = JObject
   [ ("format", JString "grizzle.admin")
   , ("version", JInt 3)
-  , ("root", JString (userNameText r))
+  , ("root", JString (identNameText r))
   , ("internals", JString (identText (spell (InternalsSchema r))))
   , ("position", JInt (cast position))
   , ("history", historyJson r own es locks) ]
@@ -94,7 +94,7 @@ ownSchemas s =
   let e = envOf s
       r = schemaRoot e in
   mapOutcome (\layers => spell (InternalsSchema r) ::: spell (ReaderSchema r) :: spell (PublishedSchema r) :: spell (ImportsSchema r) :: layers)
-    (traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt e d ++ [AtKey "name"]) (declName e d).name))
+    (traverseO (\d => Done (spell (UserSchema (declIdent e d))))
                (declarations e KLayer))
 
 ||| `admin/<root>.ts`: the runtime's import and `export const admin: R.Admin = R.frozen({...})`.

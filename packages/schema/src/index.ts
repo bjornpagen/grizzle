@@ -10,6 +10,7 @@ import { Sha256, type Sha256Fault, type Sha256Read } from "@bjornpagen/grizzle-t
 import { regex as arkRegex } from "arkregex"
 import { recordAs, resultAs, readingAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
+import { patternFaultMessage, readSource } from "#schema/pattern-source.ts"
 import type { Accumulated, Claims, Constant, NoExtra, Plane, ReadOf } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
@@ -382,8 +383,9 @@ const lineTerminatorEscapes: ReadonlyMap<string, string> = new Map([
 /**
  * A pattern's source as the description holds it, one text however its author spelled it: an escaped `/` (a regular
  * expression literal's delimiter, `\/`) is the `/` itself, which PostgreSQL's ARE reads alike; a line terminator is its
- * escape (`\n`, `\r`, `\u2028`, `\u2029`), never the character; and the empty source is `(?:)`. Never parsed here:
- * the engine's ARE checker parses every pattern once, at its node, and refuses one it cannot read there.
+ * escape (`\n`, `\r`, `\u2028`, `\u2029`), never the character; and the empty source is `(?:)`. Read by grizzle's
+ * pattern grammar where it is written (pattern-source.ts, the description reader's own): one outside it is refused
+ * GZ0208 at that call, so no description holds a source its reader refuses.
  */
 const writtenSource = (written: string): string => {
 	const source = written === "" ? "(?:)" : written
@@ -421,37 +423,49 @@ const textLiteral = (value: string): Valued<Text> =>
  */
 export interface Pattern<P extends string> {
 	readonly pattern: D.Pattern
+	/** A source outside grizzle's pattern grammar, refused GZ0208 at the call that wrote it. */
+	readonly refusals: ReadonlyArray<Refusal>
 	/** The literal of a text the pattern matches, `P` its inferred type, so tsc refuses one it does not match. */
 	readonly of: (value: P) => Valued<Text>
 }
 
 const patternOf = <P extends string>(
 	src: string,
-	flags: D.NonEmpty<D.PatternFlag>
-): Pattern<P> => ({
-	pattern: { source: writtenSource(src), flags },
-	of: (value) => textLiteral(value)
-})
+	flags: D.NonEmpty<D.PatternFlag>,
+	span: SourceSpan
+): Pattern<P> => {
+	const source = writtenSource(src)
+	const read = readSource(source)
+	return {
+		pattern: { source, flags },
+		refusals:
+			read.kind === "refused"
+				? [{ code: "GZ0208", span, message: patternFaultMessage(source, read.fault) }]
+				: [],
+		of: (value) => textLiteral(value)
+	}
+}
 
 /** `g.regex("^i_[0-9a-z]{1,32}$")`: a pattern in Unicode mode, tsc refusing a source arkregex cannot parse. */
 export const regex = <const S extends string>(
 	src: arkRegex.validate<S, "u">
-): Pattern<arkRegex.infer<S, "u">> => patternOf(src, ["u"])
+): Pattern<arkRegex.infer<S, "u">> => patternOf(src, ["u"], here())
 
 /** A pattern in Unicode mode whose `.` also matches a line break. */
 export const regexDotAll = <const S extends string>(
 	src: arkRegex.validate<S, "su">
-): Pattern<arkRegex.infer<S, "su">> => patternOf(src, ["s", "u"])
+): Pattern<arkRegex.infer<S, "su">> => patternOf(src, ["s", "u"], here())
 
 /**
  * `g.regexOf(source)`: a pattern in Unicode mode from a source a program computes (a class over Unicode data, too long
- * for tsc to read as a literal), the same pattern `g.regex` makes of that text: tsc checks nothing of it, and the
- * engine's ARE checker parses it at describe, refusing one it cannot read at its node, never PostgreSQL.
+ * for tsc to read as a literal), the same pattern `g.regex` makes of that text: tsc checks nothing of it, and
+ * grizzle's pattern grammar reads it here, refusing one outside it GZ0208 at this call, never the engine or PostgreSQL.
  */
-export const regexOf = (source: string): Pattern<string> => patternOf(source, ["u"])
+export const regexOf = (source: string): Pattern<string> => patternOf(source, ["u"], here())
 
 /** `g.regexDotAllOf(source)`: `g.regexOf` whose `.` also matches a line break, the same pattern `g.regexDotAll` makes. */
-export const regexDotAllOf = (source: string): Pattern<string> => patternOf(source, ["s", "u"])
+export const regexDotAllOf = (source: string): Pattern<string> =>
+	patternOf(source, ["s", "u"], here())
 
 /**
  * `g.base64`: RFC 4648's canonical base64 (sections 4 and 3.5), the standard alphabet, padded: whole quanta of four
@@ -505,13 +519,13 @@ export const pattern = (...flags: ReadonlyArray<D.MatchFlag>): Typed<PatternTy, 
 }
 
 const textType = <V extends string>(
-	patterns: ReadonlyArray<D.Pattern>,
+	patterns: ReadonlyArray<PatternOf>,
 	bytes: Bound,
 	of: (value: V) => Valued<Text>
 ): Typed<Text, V> => ({
 	ty: textTy,
-	type: (l) => ({ kind: "text", patterns, bytes: bytes.bound(l) }),
-	refusals: bytes.refusals,
+	type: (l) => ({ kind: "text", patterns: patterns.map((p) => p.pattern), bytes: bytes.bound(l) }),
+	refusals: [...bytes.refusals, ...patterns.flatMap((p) => p.refusals)],
 	of
 })
 
@@ -520,7 +534,7 @@ const textType = <V extends string>(
  * consumer's type requires is the bound the engine sizes keys by.
  */
 const boundedText = <V extends string, const B extends TextBytes>(
-	patterns: ReadonlyArray<D.Pattern>,
+	patterns: ReadonlyArray<PatternOf>,
 	bytes: B,
 	span: SourceSpan,
 	of: (value: V) => Valued<Text>
@@ -649,28 +663,17 @@ export const str: {
 } = {
 	any: textType([], unbounded, textLiteral),
 	bytes: (bytes) => boundedText([], bytes, here(), textLiteral),
-	matching: (pattern) => textType([pattern.pattern], unbounded, pattern.of),
-	matchingWithin: (pattern, bytes) => boundedText([pattern.pattern], bytes, here(), pattern.of),
-	matchingAll: (patterns) =>
-		textType(
-			patterns.map((p) => p.pattern),
-			unbounded,
-			textLiteral
-		),
-	matchingAllWithin: (patterns, bytes) =>
-		boundedText(
-			patterns.map((p) => p.pattern),
-			bytes,
-			here(),
-			textLiteral
-		)
+	matching: (pattern) => textType([pattern], unbounded, pattern.of),
+	matchingWithin: (pattern, bytes) => boundedText([pattern], bytes, here(), pattern.of),
+	matchingAll: (patterns) => textType(patterns, unbounded, textLiteral),
+	matchingAllWithin: (patterns, bytes) => boundedText(patterns, bytes, here(), textLiteral)
 }
 
 /** Two or more patterns a text type conjoins. */
 type Patterns = readonly [PatternOf, PatternOf, ...ReadonlyArray<PatternOf>]
 
 /** A pattern whatever its literals' type (Pattern is invariant in them). */
-type PatternOf = { readonly pattern: D.Pattern }
+type PatternOf = { readonly pattern: D.Pattern; readonly refusals: ReadonlyArray<Refusal> }
 
 /** The literals every one of `Ps` matches: the intersection of their inferred types. */
 type LiteralOfAll<Ps extends Patterns> = (
@@ -686,11 +689,24 @@ type LiteralOfAll<Ps extends Patterns> = (
 export type RangeEnd = Prim<"int4" | "int8" | "numeric" | "date" | "timestamp">
 export type RangeEndpoint = RangeEnd | readonly ["refinement", string, RangeEnd]
 
+/** A range of `endpoint`: any range of it, an empty one or one unbounded at an end included. */
 export const range = <E extends RangeEndpoint>(
 	endpoint: FieldType<E>
 ): FieldType<readonly ["range", E]> => ({
 	ty: ["range", endpoint.ty],
-	type: (l) => ({ kind: "range", endpoint: endpoint.type(l) }),
+	type: (l) => ({ kind: "range", endpoint: endpoint.type(l), extent: "any" }),
+	refusals: endpoint.refusals
+})
+
+/**
+ * A bounded range of `endpoint`: never empty, both its bounds finite (its column is checked so), so `g.lower`,
+ * `g.upper` and `g.width` of it are values with no proof beside them. What `g.rangeOf(lo, hi)` builds.
+ */
+export const boundedRange = <E extends RangeEndpoint>(
+	endpoint: FieldType<E>
+): FieldType<readonly ["range", E]> => ({
+	ty: ["range", endpoint.ty],
+	type: (l) => ({ kind: "range", endpoint: endpoint.type(l), extent: "bounded" }),
 	refusals: endpoint.refusals
 })
 
@@ -1815,6 +1831,22 @@ export const allen = <
 		[a, "poly"],
 		[mask, "int4"],
 		[b, "poly"]
+	])
+
+/**
+ * The range [lo, hi) of two endpoints of one type (a refinement's, `g.range(Moment)`, or a base's), never empty: lo is
+ * proved below hi where the term stands, by a conjunct `g.lt(lo, hi)` (or `g.gt(hi, lo)`) of its rule's selection or
+ * of the condition a `g.cond` arm is taken under, each side seen through casts that keep its value
+ * (`g.lt(g.cast(g.int8, lo), g.cast(g.int8, hi))`), or by hi being `g.add(lo, k)` of an integer literal k of at least
+ * 1. Anywhere else the engine refuses it.
+ */
+export const rangeOf = <E extends RangeEndpoint, V1 extends string = never, V2 extends string = never>(
+	lo: Expr<E, V1>,
+	hi: Operand<NoInfer<E>, V2>
+): Expr<RangeTy<E>, NoInfer<V1 | V2>> =>
+	apply<RangeTy<E>, V1 | V2>("rangeOf", ["range", lo.ty], lo.ty, [
+		[lo, "poly"],
+		[hi, "poly"]
 	])
 
 type TimestampArg<V extends string> = Term<Prim<"timestamp">, V>

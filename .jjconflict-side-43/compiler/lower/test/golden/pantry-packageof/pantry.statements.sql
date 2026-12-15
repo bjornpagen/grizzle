@@ -1,0 +1,1 @@
+SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Qti"."Package__pkey") NO_GATHER(g__0)'; PREPARE s__lm2yc52xdpqfjsbf6cxfeywcwp3llik6a3anteigj6ooojhs3aba(bytea) AS SELECT g__0."digest" AS "digest", g__0."package" AS "package" FROM "Qti"."Package" AS g__0 WHERE g__0."package" = $1::bytea;

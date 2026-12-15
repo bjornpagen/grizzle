@@ -250,6 +250,50 @@ export const back = (
 }
 
 /**
+ * Where a write's read-back stands in its call's row: its own columns' count (`width`), then each child's, depth first,
+ * a child's columns its parent row's 1-based ordinal, then its own `width`.
+ */
+export interface BackShape {
+	readonly width: number
+	readonly kids: ReadonlyArray<BackShape>
+}
+
+/** Each child's rows of `shape`, from column `at` on, grouped under its parents' `parents` rows, and the column after them. */
+const backKids = (
+	rows: ReadonlyArray<Cells>,
+	parents: number,
+	at: number,
+	kids: ReadonlyArray<BackShape>
+): { readonly kids: ReadonlyArray<Nest>; readonly next: number } =>
+	Arr.reduce(
+		kids,
+		{ kids: Arr.empty<Nest>(), next: at },
+		(done: { readonly kids: ReadonlyArray<Nest>; readonly next: number }, kid) => {
+			const g = grouped(parents, back(rows, done.next, 1 + kid.width))
+			const below = backKids(rows, g.rows.length, done.next + 1 + kid.width, kid.kids)
+			return {
+				kids: [...done.kids, { starts: g.starts, level: { rows: g.rows, kids: below.kids } }],
+				next: below.next
+			}
+		}
+	)
+
+/**
+ * A write's read-back as a read's level, decoded by `decode`: its rows (back) from column `at` of its call's row, then
+ * each child's rows from the columns after them, depth first, grouped under their parents (grouped), as a nested
+ * read's children are.
+ */
+export const backRead = <A>(
+	rows: ReadonlyArray<Cells>,
+	at: number,
+	shape: BackShape,
+	decode: (level: Level) => A
+): A => {
+	const own = back(rows, at, shape.width)
+	return decode({ rows: own, kids: backKids(rows, own.length, at + shape.width, shape.kids).kids })
+}
+
+/**
  * The rows of a snapshot's body `name` (a read's own, by its empty name), answered in its call's pipeline, decoded by
  * `decode`; a body the pipeline did not answer is a defect.
  */

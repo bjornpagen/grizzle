@@ -1,0 +1,10 @@
+package grizzle-refinement-test
+
+-- A refinement type's predicate (Check.Catalogue refinementOf, Ddl.Objects domainOf), run: `idris2 --build grizzle-refinement-test.ipkg &&
+-- build/exec/grizzle-refinement-test` (in compiler/ir/test); exits 1 on any failure.
+depends = grizzle-core, grizzle-ir
+opts = "--total"
+sourcedir = "src"
+main = RefinementRun
+executable = grizzle-refinement-test
+modules = RefinementRun

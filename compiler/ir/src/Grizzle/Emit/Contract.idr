@@ -79,7 +79,7 @@ data Wire : Type where
   Sum : (tags : List1 (Nat, PropKey)) -> List1 (PropKey, List (PropKey, Wire)) -> Wire
   ||| An enumeration's value: its handle on the wire, its enumeration code (a smallint of the enumerated type's domain, `"schema"."name"`)
   ||| in the database; each live handle with its code (Grizzle.Check.Codebook's Codebook).
-  EnumCodes : (domain : String) -> (handles : List1 (Nat, PropKey)) -> Wire
+  EnumCodes : (domain : String) -> (handles : List (Nat, PropKey)) -> Wire
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The Program JSON
@@ -144,6 +144,6 @@ loginJson l =
     [ ("verifier", JObject
         [ ("lockKey", jstr (show (verifierLockKey l))), ("record", statementJson (recordVerdict l))
         , ("cases", JArray (map caseJson (cases l))) ])
-    , ("roles", JObject (map (\r => (userNameText (role r), JObject [("name", jstr (userNameText (role r))), ("dbRole", jstr (identText (dbRole r)))])) (roles l)))
+    , ("roles", JObject (map (\r => (identNameText (role r), JObject [("name", jstr (identNameText (role r))), ("dbRole", jstr (identText (dbRole r)))])) (roles l)))
     ])
 

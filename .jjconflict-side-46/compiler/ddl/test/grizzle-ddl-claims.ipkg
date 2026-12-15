@@ -1,0 +1,11 @@
+package grizzle-ddl-claims
+
+-- The principal contract's driver: a compile input checked into its installation and its DDL printed (schema objects,
+-- roles, authority through the claim accessors, the accessors), or its refusals, one per line
+-- (`build/exec/grizzle-ddl-claims <file.desc>`). test/pg/claims/claims.test.ts installs it on PostgreSQL 19.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = ClaimsDdl
+executable = grizzle-ddl-claims
+modules = ClaimsDdl

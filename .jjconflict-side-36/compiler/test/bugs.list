@@ -1,0 +1,48 @@
+# The bug classes of grizzle's history, each held by compile-fail tests (compiler/test/negatives.sh reads this list):
+# `<class> <typed|designed|gone> <name>`. typed: at least one `failing` block tagged `-- bug <class>` writes the buggy
+# program out, and the build refuses it. designed: the type that refuses it is decided and not yet landed. gone: the
+# concept the bug lived in is not in this compiler.
+B01 designed COLUMN-REF
+B02 designed DECL-REF
+B03 designed SQL-IDENT
+B04 designed ARITY-POSITION
+B05 designed SQL-TYPE
+B06 designed FALLBACK  # its row-term speller instance typed: plan/test/src/FallbackControl.idr guessed (control held); its region-rows instance typed: plan/test/src/CountControl.idr uncounted (control countedRegion); planner lookups R4-TOTAL
+B07 designed MAYBE
+B08 designed SCOPE  # its planner instance typed: plan/test/src/ScopeControl.idr innerColumn (control outerColumn); SQL aliases at large are R5 SQL-SCOPE's
+B09 designed UNCOVERED-READ
+B10 typed PLAN-FREEDOM
+B11 typed UNSOUND-REWRITE
+B12 designed FACT-LOST
+B13 designed ORDER
+B14 designed TEXT-ENCODING
+B15 designed CODEC
+B16 typed PG-LIMIT
+B17 designed VALUE-EQUALITY
+B18 typed STATE-MACHINE
+B19 typed CONCURRENCY
+B20 designed LAW-UNENFORCED
+B21 designed INVALID-ACCEPTED
+B22 designed FALSE-REFUSAL
+B23 typed PARTIAL-ICE
+B24 designed FORGED-EVIDENCE
+B25 designed DUPLICATE-DECISION
+B26 typed MIGRATION-DATA  # ddl/test/src/SequenceTest.idr: tableFirst, indexAfter, referencedFirst, viewFirst, forgotten (controls dropsInOrder, referencedLast, createsInOrder)
+B27 designed ACCESS-SECURITY
+B28 typed PG-SEMANTICS
+B29 designed AMBIENT-INPUT
+B30 designed EFFECT-ORDER
+B31 typed ERROR-CHANNEL
+B32 designed RESOURCE-LIFETIME
+B33 designed UNIT-CONFUSION
+B34 typed COMPLEXITY
+B35 designed HARNESS-GATE
+B36 designed ORACLE-DRIFT
+B37 designed GENERATOR-COVERAGE
+B38 typed TS-TYPE-SURFACE
+B39 gone OACLI
+F01 typed FOLD-INVERSE
+B40 typed DERIVED-AS-TABLE
+B41 typed GATE-AS-ROW-FILTER
+S01 typed SUM-CELL
+B42 typed BULK-GRAIN

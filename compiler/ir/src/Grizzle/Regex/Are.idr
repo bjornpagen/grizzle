@@ -422,25 +422,22 @@ export
 patternAre : CheckedPattern -> AsciiText
 patternAre p = p.are
 
-||| What the checker decides of a pattern: admitted, or refused as malformed or outside grizzle's grammar (at its
-||| code point), past the stack floor, or past a write's compile budget.
+||| What the checker decides of a pattern (its source read by the description's reader, so it parses): admitted, or
+||| refused past the stack floor or past a write's compile budget.
 public export
 data PatternVerdict : Type where
   PatternAdmitted : CheckedPattern -> PatternVerdict
-  PatternMalformed : PatternFault -> PatternVerdict
   PatternTooDeep : (depth : Integer) -> (0 past : (depth > Grizzle.PgAxiom.pgAreMaxDepth.bound) = True) -> PatternVerdict
   PatternTooCostly : (compileNs : Integer) -> (0 past : (compileNs > Grizzle.PgAxiom.pgAreCompileBudgetNs) = True)
                   -> PatternVerdict
 
-||| Parses, fits and prints a pattern once.
+||| Fits and prints a pattern once.
 export
 checkPattern : (0 ax : Holds AxAreCompileLimits) -> PatternDesc -> PatternVerdict
-checkPattern ax pat = case parseRegex pat.flags pat.source of
-  RefusedPattern f => PatternMalformed f
-  ParsedRegex r => fitted r
+checkPattern ax pat = fitted (regexOf pat)
   where
     fitted : Regex -> PatternVerdict
     fitted r with (areFit ax r) proof fit
       _ | AreTooDeep d past = PatternTooDeep d past
       _ | AreTooCostly n past = PatternTooCostly n past
-      _ | AreFits = PatternAdmitted (MkCheckedPattern pat.source pat.flags r ax fit (printAre r))
+      _ | AreFits = PatternAdmitted (MkCheckedPattern pat.source.text pat.flags r ax fit (printAre r))

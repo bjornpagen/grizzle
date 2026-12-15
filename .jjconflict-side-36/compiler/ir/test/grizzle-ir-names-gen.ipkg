@@ -1,0 +1,12 @@
+package grizzle-ir-names-gen
+
+-- scripts/codemod/physical-names.ts written from Grizzle.Name's spell: the physical names PostgreSQL holds a law by,
+-- for the TypeScript that derives law names, with no hand-written copy. Run from this directory with no argument, it
+-- compares the committed file with the spelling's and fails on any difference (the drift check); `write <dir>` writes
+-- it: `build/exec/grizzle-ir-names-gen write ../../../scripts/codemod`.
+depends = grizzle-core, grizzle-ir
+opts = "--total"
+sourcedir = "src"
+main = NamesGen
+executable = grizzle-ir-names-gen
+modules = NamesGen

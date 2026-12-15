@@ -26,26 +26,26 @@ import Grizzle.Schema.Names
 
 %default total
 
-rootName : UserName
-rootName = case userName "frames" of
-  IsUserName u => u
-  NotUserName _ _ => assert_total (idris_crash "frames is a user name")
+rootName : IdentName
+rootName = case identName "frames" of
+  IsIdentName u => u
+  NotIdentName _ => assert_total (idris_crash "frames is a user name")
 
-kindName : UserName
-kindName = case userName "Kind" of
-  IsUserName u => u
-  NotUserName _ _ => assert_total (idris_crash "Kind is a user name")
+kindName : IdentName
+kindName = case identName "Kind" of
+  IsIdentName u => u
+  NotIdentName _ => assert_total (idris_crash "Kind is a user name")
 
 ||| Every named type is the one enumeration's domain over its codes, `frames.Kind`.
 names : SqlNames
-names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing)
+names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing) InStatement
 
 kind : QualName
-kind = MkQualName (MkSchemaName "frames") "Kind"
+kind = MkQualName (MkSchemaName "frames") (userNameLit "Kind")
 
 ||| The probes' roster: one enumeration, `frames.Kind`, unordered.
 R : Roster
-R = MkRoster (MkCounts 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 0] [] [] []
+R = MkRoster (MkCounts 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 1] [] [] []
 
 ||| The enumeration's slot.
 kindSlot : Slot R KEnum

@@ -1,0 +1,39 @@
+{
+	"slice": "w-frontend-rest",
+	"status": "exhausted",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "Actions are ordered by phase per relation and by immediate references across (schedule.ts scheduleStratum); every member reads the stratum's starting state through plan.ts (inline only where no earlier statement changes its reads, carriers otherwise)."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "stratumRefill refuses every path it cannot refill from the slot's facts (StaleDerivedRead query/queryCascade/passed/rewritten/edits); a removals statement that refills from a plain put runs before that put and reads the put's facts (schedule.ts orderFamilyWrite refilledFrom)."
+		},
+		{
+			"q": 3,
+			"answer": "Breaks",
+			"note": "Instants stay consistent (one stamping statement per head per stratum, refuseStampsApart), but refuseStampedStatements counts every step of an action, its precheck included, as a stamping statement, so it refuses lawful inserts: own-1."
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "An insert that stamps a clock is refused (stampedApart statements) for any role whose claims bind the relation's unit",
+			"location": "packages/engine/src/write/frontend/instants.ts :: refuseStampedStatements (called from write/schedule/plan.ts :: planWrite with statements = d.steps.length)",
+			"verdict": "PROVED",
+			"severity": "refusal",
+			"evidence": "planWrite passes `statements: d.steps.length` per action, and opsOf gives an insert held to claims [precheck, insert] (plan.ts precheckOf/checksOf): 2 steps, so a clock the insert stamps counts 2 > 1 and is refused, although only the insert statement stamps. Probe (own-1.probe, run in a workspace at fb02f4a4): SignIn {user, at: instant, method} keyed [user, at] in unit User; role writer with contexts [Session], writes SignIn insert. scope {User: Session's user}: `insert(SignIn, [])` and an insert from a query are both refused InstantRefused {relation SignIn, field at, rule stampedApart, clock SignIn.at, apart statements}; scope {} : both compile. So every claims-scoped role that inserts a clocked relation whole cannot compile the write.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/write/frontend/instants.ts",
+				"packages/engine/src/write/schedule/plan.ts"
+			],
+			"fix": "Count the statements that stamp, not the action's steps: the stamps belong to the write step (WriteOpStep insert already carries `stamps`; putInsert's half), so refuseStampedStatements reads the planned write steps that carry head stamps and the `statements` count disappears.",
+			"witness": "test/unit/write: the probe's schema and role, `ChangeSet.empty(writer).insert(SignIn, [])` compiled through changeLoginOrRefused/membersOrRefused: compiles (red at main with InstantRefused stampedApart statements)."
+		}
+	]
+}

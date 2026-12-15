@@ -1,0 +1,1 @@
+GZ0307 $.schemas[0].queries[0] `Jobs.itemsOf` reads `Jobs.SweepsSweepRequestItems` whole: it binds no key or index prefix of `Jobs.SweepsSweepRequestItems`, so every row is read; bind one, or declare `Jobs.SweepsSweepRequestItems` among the program's scans, which states that cost
