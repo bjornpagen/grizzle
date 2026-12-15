@@ -3509,10 +3509,11 @@ Show CapturedRows where
 >>>>>>> 699f8eeef1b016f7e9152333eeb8a0a16f6e768e:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 
 ||| A maintenance function's statement parameters: the reached keys' arrays, then the captured rows' (each captured
-||| column's removed array, then its added one, in `hooked`'s order: the function's locals).
-maintenanceParams : (kh : Heading r) -> (hd : Heading r) -> (hooked : List Nat) -> List (StmtParam r)
-maintenanceParams kh hd hooked =
+||| attribute's removed array, then its added one, in `captured`'s order: the function's locals).
+maintenanceParams : (kh : Heading r) -> (captured : List (Attribute r)) -> List (StmtParam r)
+maintenanceParams kh captured =
   map (RowsField reachedParam) (attributes kh)
+<<<<<<< 662e583373975d029c46110b1e04b16f5c4c459c:compiler/src/Grizzle/Plan/Catalogue.idr
     ++ concatMap (\pos => case indexList pos (attributes hd) of
 <<<<<<< d3278432a690083642d463489923da74387f5268:compiler/src/Grizzle/Plan/Catalogue.idr
                             Found a => [RowsField removedParam a, RowsField addedParam a]
@@ -3522,6 +3523,9 @@ maintenanceParams kh hd hooked =
                             Found a => [RowsField (show RemovedRows) a, RowsField (show AddedRows) a]
                             Missing => []) hooked
 >>>>>>> 699f8eeef1b016f7e9152333eeb8a0a16f6e768e:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+    ++ concatMap (\a => [RowsField (show RemovedRows) a, RowsField (show AddedRows) a]) captured
+>>>>>>> 539d3811a4eae278981575e98561d0b54a9f75e0:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 
 -- The reached keys of one relation, each once: none, one term, or the union of several read once.
 unionReached : (kh : Heading r) -> List (Rel {r} [] [] kh) -> List (Rel {r} [] [] kh)
@@ -4648,8 +4652,11 @@ planMaintenances names sp sz fns (m :: ms) ss =
   let site = MkPlanSite (MkDeclPath DeclRelation m.relation) noScans m.at
       -- a cascade reads every column of the captured rows (its dependent's key may be read off any), a hook its own
       hooked = hookedColumns m.hooks ++ concatMap (\_ => positionsOf m.stored) (take 1 m.cascades)
+<<<<<<< 662e583373975d029c46110b1e04b16f5c4c459c:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< d3278432a690083642d463489923da74387f5268:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Plan/Catalogue.idr
+=======
+>>>>>>> 539d3811a4eae278981575e98561d0b54a9f75e0:compiler/plan/src/Grizzle/Plan/Catalogue.idr
       captured = sort (nub hooked) in
   -- each captured position is a column of the stored heading (a hook's columns and a cascade's are its positions):
   -- one past it is the engine's own error, never a column dropped from the function's parameters
@@ -4658,6 +4665,7 @@ planMaintenances names sp sz fns (m :: ms) ss =
                               Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation m.relation)))) captured) $ \capturedAttrs =>
   let hookedIdents = map (\a => catAttribute sp.catalogue a.attributeName) capturedAttrs
       params = maintenanceParams m.keys capturedAttrs in
+<<<<<<< 662e583373975d029c46110b1e04b16f5c4c459c:compiler/src/Grizzle/Plan/Catalogue.idr
   andThen (planKernels names sp sz site params hookedIdents m.kernels ss) $ \(sts, afterKernels) =>
   andThen (planCallStmts names sp sz site params fns m.cascades afterKernels) $ \(cascades, rest) =>
   andThen (paramAt params (ByName reachedParam) (ParamRows m.keys)) $ \bound =>
@@ -4671,6 +4679,8 @@ planMaintenances names sp sz fns (m :: ms) ss =
       captured = sort (nub hooked)
       hookedIdents = concatMap (\j => case indexList j (attributes m.stored) of { Found a => [catAttribute sp.catalogue a.attributeName]; Missing => [] }) captured
       params = maintenanceParams m.keys m.stored captured in
+=======
+>>>>>>> 539d3811a4eae278981575e98561d0b54a9f75e0:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   andThen (planKernels names sp sz site params hookedIdents m.kernels ss) $ \(sts, afterKernels) =>
   andThen (planCallStmts names sp sz site params fns m.cascades afterKernels) $ \(cascades, rest) =>
   andThen (paramAt params (ByName reachedParam) (ParamRows m.keys)) $ \arrays =>
