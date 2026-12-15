@@ -2,6 +2,18 @@
 
 Chronological migration notes for repositories pinning `vendor/toolchain` to a newer commit.
 
+## Consumer migration: type tests and kill quotes (2026-12-15)
+
+A type test (`*.types.ts`, the testing library's TYPE_TESTS) is no longer held to devtools/no-module-state,
+typescript/no-explicit-any or the typescript/no-unsafe-* reads: its `@ts-expect-error` lines write the error type on
+purpose, and the checker holds them. The core runs devtools/no-template-curly-in-string in place of
+eslint/no-template-curly-in-string; it judges every string literal as ESLint's did but a kill's `original` and
+`replacement`, which quote the source the kill mutates, as devtools/test-no-spelled-names now does.
+
+Before you move `vendor/toolchain` past this section: rename every `eslint/no-template-curly-in-string` your
+oxlint.config.ts's blocks or toolchain.config.ts's rejected rules name to `devtools/no-template-curly-in-string`, and
+delete any block that lifted the unsafe reads or no-module-state on type tests alone.
+
 ## Consumer migration: the schema authoring entry is `g`, the root `gConfig`, and toolchain() decodes its file (2026-12-14)
 
 grizzle-star-imports named `@bjornpagen/grizzle/schema` gSchema and the root `g`, while grizzle's docs and examples write

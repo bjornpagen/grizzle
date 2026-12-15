@@ -427,3 +427,54 @@ export const assertionFeaturesOf = (
 		: Arr.isReadonlyArrayNonEmpty(c.assertionModules)
 			? ["an undeclared file beside a declared module"]
 			: ["no declared module"]
+
+/** The rules a type test is not held to (preset.ts TYPE_TEST_LIFTED), as the property draws them. */
+const TYPE_TEST_RULES = [
+	"devtools/no-module-state",
+	"typescript/no-explicit-any",
+	"typescript/no-unsafe-argument",
+	"typescript/no-unsafe-assignment",
+	"typescript/no-unsafe-call",
+	"typescript/no-unsafe-member-access",
+	"typescript/no-unsafe-return"
+] as const
+
+/** Files beside and among type tests: two type tests, a module named types.ts, a type test's TSX twin, a test and a
+ * product module. */
+const TYPE_TEST_FILES = [
+	"packages/a/src/claims.types.ts",
+	"test/unit/run/lease.types.ts",
+	"packages/a/src/types.ts",
+	"packages/a/src/claims.types.tsx",
+	"packages/a/src/claims.test.ts",
+	"packages/a/src/claims.ts"
+] as const
+
+/** What the type-test property draws (preset.test.ts typeTestsLifted): one rule and one file. */
+type TypeTestCase = Readonly<{ rule: (typeof TYPE_TEST_RULES)[number]; file: string }>
+
+export const typeTestCases = finite((source): TypeTestCase => ({
+	rule: source.draw(element(TYPE_TEST_RULES)),
+	file: source.draw(element(TYPE_TEST_FILES))
+})) satisfies FiniteSpace<TypeTestCase>
+
+/** Whether the configuration the preset builds holds a case's file to its rule: "off", or held at error. */
+export const typeTestHeldOf = (c: TypeTestCase): "off" | "error" | "held otherwise" => {
+	const held = heldRulesOf(
+		configOf({
+			root: NO_LISTS,
+			restrictions: [],
+			library: [],
+			readers: [],
+			effectFree: [],
+			assertionModules: [],
+			schemaModules: []
+		}),
+		c.file
+	)[c.rule]
+	return held === "off" ? "off" : held === "error" ? "error" : "held otherwise"
+}
+
+/** What the contract says: a type test (`*.types.ts`) is not held to the rule; every other file is, at error. */
+export const expectedTypeTestHeldOf = (c: TypeTestCase): "off" | "error" =>
+	Str.endsWith(".types.ts")(c.file) ? "off" : "error"

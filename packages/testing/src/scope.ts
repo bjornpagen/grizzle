@@ -10,6 +10,13 @@ const SCOPE_SUFFIXES: ReadonlyArray<string> = [...TEST_SUFFIXES, ".fixtures.ts"]
 const SCOPE_DIRECTORIES: ReadonlyArray<string> = ["test", "integration", "support"]
 
 /**
+ * Type tests, by their suffix (`*.types.ts`): modules the typecheck alone runs, each `@ts-expect-error` line a program
+ * the checker must refuse, so a value of the error type stands there on purpose. As oxlint globs, relative to the
+ * repository root; the preset lifts the rules that read an error-typed value as `any` on them.
+ */
+export const TYPE_TESTS: ReadonlyArray<string> = ["**/*.types.ts"]
+
+/**
  * Test scope: every module a repository's tests are made of, which the test rules hold. A test module (`*.test.ts`,
  * `*.test.tsx`), a fixtures module (`*.fixtures.ts`), and every module beneath a `test/`, `integration/` or `support/`
  * directory at any depth. As oxlint globs, relative to the repository root; the preset scopes the test rules to them.

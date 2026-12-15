@@ -29,6 +29,7 @@ import { noSpreadArgument } from "#oxlint/rules/no-spread-argument.ts"
 import { noSvgPaint } from "#oxlint/rules/no-svg-paint.ts"
 import { noSvgWithoutTitle } from "#oxlint/rules/no-svg-without-title.ts"
 import { noSwitchDefaultBailout } from "#oxlint/rules/no-switch-default-bailout.ts"
+import { noTemplateCurlyInString } from "#oxlint/rules/no-template-curly-in-string.ts"
 import { noTry } from "#oxlint/rules/no-try.ts"
 import { noUnoptimizedNextImage } from "#oxlint/rules/no-unoptimized-next-image.ts"
 import { noUselessContinue } from "#oxlint/rules/no-useless-continue.ts"
@@ -82,6 +83,7 @@ const PLUGIN_RULES = {
 	"no-svg-paint": noSvgPaint,
 	"no-svg-without-title": noSvgWithoutTitle,
 	"no-switch-default-bailout": noSwitchDefaultBailout,
+	"no-template-curly-in-string": noTemplateCurlyInString,
 	"no-try": noTry,
 	"no-unoptimized-next-image": noUnoptimizedNextImage,
 	"no-useless-continue": noUselessContinue,

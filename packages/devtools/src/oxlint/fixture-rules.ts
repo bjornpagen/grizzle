@@ -122,6 +122,7 @@ export const FIXTURE_RULES: FixtureRules<
 	"no-switch-default-bailout": null,
 	"no-try": null,
 	"no-unoptimized-next-image": null,
+	"no-template-curly-in-string": null,
 	"no-useless-continue": null,
 	"no-variadic-callback": null,
 	"prefer-early-return": null,

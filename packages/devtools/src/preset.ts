@@ -5,7 +5,7 @@ import {
 	TEST_RULES,
 	type VITEST_RULES
 } from "@bjornpagen/testing/oxlint"
-import { TEST_SCOPE, TEST_SUFFIXES, VITEST_CONFIGS } from "@bjornpagen/testing/scope"
+import { TEST_SCOPE, TEST_SUFFIXES, TYPE_TESTS, VITEST_CONFIGS } from "@bjornpagen/testing/scope"
 import { Array as Arr, Option, Record, Result, String as Str } from "effect"
 import type { DummyRule, DummyRuleMap, OxlintConfig, OxlintOverride } from "oxlint"
 import { type PackName, packNamesOf, type Toolchain } from "#config.ts"
@@ -117,6 +117,21 @@ export type ActiveRules<Rejected extends string> = CanonicalRules &
 /** The rule that bans every type assertion (assertionStyle never), lifted on the toolchain's assertion modules alone. */
 const ASSERTION_RULE = "typescript/consistent-type-assertions"
 
+/**
+ * The rules a type test (TYPE_TESTS) is not held to: each reads a value of the error type as `any` (the unsafe reads,
+ * an explicit any) or a module constant holding one as state, where a type test writes the program the checker must
+ * refuse under `@ts-expect-error`, so the error type is what the line is about. The checker holds the line instead.
+ */
+const TYPE_TEST_LIFTED: DummyRuleMap = {
+	"devtools/no-module-state": "off",
+	"typescript/no-explicit-any": "off",
+	"typescript/no-unsafe-argument": "off",
+	"typescript/no-unsafe-assignment": "off",
+	"typescript/no-unsafe-call": "off",
+	"typescript/no-unsafe-member-access": "off",
+	"typescript/no-unsafe-return": "off"
+}
+
 /** oxlint's built-in plugins, in the order a configuration lists them, each with the part that runs it. */
 const PLUGINS = [
 	{ name: "eslint", part: "core" },
@@ -208,7 +223,6 @@ export const GENERIC_RULES = {
 		"eslint/no-self-compare": "error",
 		"eslint/no-sequences": "error",
 		"eslint/no-shadow": "error",
-		"eslint/no-template-curly-in-string": "error",
 		"eslint/no-unexpected-multiline": "error",
 		"eslint/no-unmodified-loop-condition": "error",
 		"eslint/no-unneeded-ternary": "error",
@@ -685,6 +699,7 @@ const PLACES = {
 	"no-svg-paint": { part: "web", scope: "tailwind apps" },
 	"no-svg-without-title": { part: "web", scope: "every file" },
 	"no-switch-default-bailout": { part: "core", scope: "every file" },
+	"no-template-curly-in-string": { part: "core", scope: "every file" },
 	"no-try": { part: "core", scope: "effect-free code" },
 	"no-unoptimized-next-image": { part: "web", scope: "every file" },
 	"no-useless-continue": { part: "core", scope: "every file" },
@@ -865,12 +880,13 @@ export const ownPlugin = <const P extends Plugin>(
 /** Test modules, by their suffix. */
 const TEST_FILES: ReadonlyArray<string> = Arr.map(TEST_SUFFIXES, (suffix) => `**/*${suffix}`)
 
-/** The globs the preset scopes its own blocks by, test modules, test scope and Vitest's configuration files: definitions
+/** The globs the preset scopes its own blocks by, test modules, test scope, type tests and Vitest's configuration files: definitions
  * of the standard's, which a repository's files need not all match. Every other glob of a configuration is a
  * repository's own. */
 export const STANDARD_GLOBS: ReadonlyArray<string> = Arr.dedupe([
 	...TEST_FILES,
 	...TEST_SCOPE,
+	...TYPE_TESTS,
 	...VITEST_CONFIGS
 ])
 
@@ -1178,6 +1194,7 @@ export const standard = <const T extends Toolchain>(
 						}
 					},
 					...block(testing.clock.files, testing.clock.rules),
+					...block(TYPE_TESTS, TYPE_TEST_LIFTED),
 					...block(project.ceremony, { "eslint/no-shadow": "off" }),
 					...Arr.map(project.overrides, (exception) => ({
 						files: [...exception.files],

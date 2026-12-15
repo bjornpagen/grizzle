@@ -77,7 +77,8 @@ export const lintConfigurationOf = (configuration: CoreConfiguration): LintConfi
 /** The core rules the toolchain added after the hand-wired configuration was written, which it therefore lacks. */
 const ADDED_SINCE_HAND_WIRING: ReadonlyArray<string> = [
 	"devtools/no-variadic-callback",
-	"devtools/grizzle-star-imports"
+	"devtools/grizzle-star-imports",
+	"devtools/no-template-curly-in-string"
 ]
 
 /** The core rules a configuration holds at error, by its text: none, every one but those added since the hand-wired one

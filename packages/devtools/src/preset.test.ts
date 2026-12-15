@@ -27,9 +27,12 @@ import {
 	cases,
 	configOf,
 	expectedAssertionsOf,
+	expectedTypeTestHeldOf,
 	expectedOf,
 	featuresOf,
-	resolvedOf
+	resolvedOf,
+	typeTestCases,
+	typeTestHeldOf
 } from "#preset.fixtures.ts"
 
 /** Hold each case's file to exactly the lists the contract gives it. */
@@ -114,6 +117,36 @@ export const assertionsLifted = property.exhaust(assertionCases, {
 			original: '\t\t\t\t\t...block(toolchain.assertionModules, { [ASSERTION_RULE]: "off" })\n',
 			replacement: '\t\t\t\t\t...block(["**"], { [ASSERTION_RULE]: "off" })\n',
 			why: "Every file may assert once any is lifted, as a block lifting the rule by a glob would; the undeclared cases fail."
+		}
+	]
+})
+
+/** Lift the rules that read an error-typed value as `any` on type tests (`*.types.ts`) and on no other file. */
+export const typeTestsLifted = property.exhaust(typeTestCases, {
+	box: "each rule a type test is not held to, against two type tests, a types.ts module, a type test's TSX twin, a test and a product module",
+	needs: {},
+	situations: [],
+	check: () => (drawn) =>
+		Effect.sync(() => {
+			assert.equal(typeTestHeldOf(drawn), expectedTypeTestHeldOf(drawn))
+		}),
+	oracle: {
+		kind: "specification",
+		name: "the preset's stated contract for type tests (TYPE_TEST_LIFTED over TYPE_TESTS)"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/devtools/src/preset.ts",
+			original: "\t\t\t\t\t...block(TYPE_TESTS, TYPE_TEST_LIFTED),\n",
+			replacement: "",
+			why: "A type test is held to the unsafe reads, so its @ts-expect-error lines, which write the error type on purpose, are refused; the type-test cases fail."
+		},
+		{
+			file: "packages/devtools/src/preset.ts",
+			original: "\t\t\t\t\t...block(TYPE_TESTS, TYPE_TEST_LIFTED),\n",
+			replacement: "\t\t\t\t\t...block([...TEST_SCOPE], TYPE_TEST_LIFTED),\n",
+			why: "Every test module may read an error-typed value as any, as lifting the rules over test scope would; the test case fails."
 		}
 	]
 })
