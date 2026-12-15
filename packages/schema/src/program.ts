@@ -56,7 +56,6 @@ import {
 	declInfo,
 	type DeclKindOf,
 	type Expr,
-	expr,
 	type Field,
 	type FieldType,
 	type Heading,
@@ -1015,19 +1014,17 @@ const transitionOf = <N extends string, P extends ParamSpecs>(
 	bind: (bindings) => recordAs(bindOf(transitionOf(layers, params, refusals, lowering), bindings))
 })
 
-/** The identity rule over a query read with its own parameters, every attribute of its projection: a let's body. */
+/**
+ * The identity rule over a query read with its own parameters, every attribute of its projection: a let's body. Its
+ * arguments are the query's parameter scope (paramsOf), every parameter, scalar or relation, read as itself, so the
+ * bind sees each one the query declares and none can be dropped.
+ */
 const queryRows = (q: AnyQueryProgram & Bindable<never, object>): Projected<object> => {
-	const args = recordAs<never>(
-		Object.fromEntries(
-			Object.entries(q.params).flatMap(([name, spec]) =>
-				"relationParam" in spec
-					? []
-					: [[name, expr(spec.ty, () => ({ kind: "param", name }), [], [], [])]]
-			)
-		)
+	const params = paramsOf(q.params, here())
+	const source = recordAs<Source<never, Heading, never>>(
+		q.bind(recordAs<never>(params.scope.terms))
 	)
-	const source = recordAs<Source<never, Heading, never>>(q.bind(args))
-	return runRule(noParams.scope, (r) => {
+	return runRule(params.scope, (r) => {
 		const { rows: vars } = r.vars({ rows: source })
 		return r.atom(source, recordAs<never>(vars)).project(recordAs<never>(vars))
 	})
