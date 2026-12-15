@@ -551,7 +551,7 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
     -- one role's statement of a read of an import, at the first read's input (every read of the program binds the
     -- one IR's members)
     callOf : (first : ProgramSpec ev) -> ProgramSpec ev -> Outcome (String, PreparedSpec ev (length (input first)) WholeInput)
-    callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles _) =
+    callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles _ _) =
       case (mapKeys roles, decEq (length ms) (length (input first))) of
         ([r], Yes eq) => Done (r, rewrite sym eq in prepared)
         _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl path))
@@ -561,11 +561,11 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
     specOf (p, _) qs =
       andThen (cardOf p) (\card =>
       mapOutcome (\calls => MkProgramSpec p.programPath p.programDigest p.exportName p.input p.output p.source p.maxInputBytes
-                              (RoleReadCase card) (mapFromList calls) p.gate)
+                              (RoleReadCase card) (mapFromList calls) p.gate p.admission)
         (traverseO (callOf p) (p :: map fst qs)))
       where
         cardOf : ProgramSpec ev -> Outcome Cardinality
-        cardOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase card _ _) _ _) = Done card
+        cardOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase card _ _) _ _ _) = Done card
         cardOf _ = notYet [] PageOfImport
 
 ||| A gate's SQL: its claims its side's accessors (a read's the read side the prologue sets; a write function's the
@@ -577,6 +577,14 @@ gateSqlOf root cr side at g = exprSql (MkSqlRender cr (MkStatementSpelling
     (\_, _ => notYet at GateReadingParameter)
     (\c => Done (accessorCall root side c))
     (Done (EFnCall (Catalog FnNow) [])))) g
+
+||| A program's admission: open where it states no gate, else its gates' conjunction over the read side's claim
+||| accessors, the one term both its call gate (a read's) and its role's admission statement print.
+admissionOf : RootName -> CatalogRender r -> JsonPath -> List (Expr {r} [] TyBool) -> Outcome Admission
+admissionOf _ _ _ [] = Done Open
+admissionOf root cr at (g :: gs) =
+  andThen (gateSqlOf {ar = 0} root cr ReaderClaims at g) (\x =>
+  mapOutcome (\xs => GatedOn (foldl (EBinOp OpAnd) x xs)) (traverseO (gateSqlOf {ar = 0} root cr ReaderClaims at) gs))
 
 ||| A read's parameters' and result's wires, by the read's node: an admitted query's (its declaration's node), or an
 ||| admitted snapshot body's (the body's node), as admission recorded them.
@@ -600,7 +608,7 @@ lowerRead cs admitted env root cr pr =
       (OutNode h _, Found (paramWs, resultWs)) =>
         andThen (inputOf env r.readAt paramWs) (\members =>
         andThen (headingWires env r.readAt resultWs) (\outs =>
-        andThen (gateOf r.readGates) (\gate =>
+        andThen (gateOf r.readGates) (\(gate, adm) =>
           let cols = map (\a => MkColumn (attrNameText a.attributeName) (sqlTypeOf env.speller ns a.attributeTy)) h.attributes
               roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr)))
               imports = any (\o => case o.owner of { Imported _ => True; _ => False }) (readOccurrences pr) in
@@ -608,33 +616,31 @@ lowerRead cs admitted env root cr pr =
             NoPage =>
               andThen (preparedFor members cols wholeRoot (readParams pr) (readPrinted pr)) (\prepared =>
               mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                      (ReadCase r.readCardinality prepared kids) roles gate, imports))
+                                      (ReadCase r.readCardinality prepared kids) roles gate adm, imports))
                 (childrenOf members (readChildren pr)))
             KeysetPage after cursor =>
               andThen (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)) (\first =>
               andThen (preparedFor members cols pageRoot (afterParams after) (afterPrinted after)) (\next =>
               mapOutcome (\wires => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                      (PageCase (KeysetSpec first next wires)) roles gate, imports))
+                                      (PageCase (KeysetSpec first next wires)) roles gate adm, imports))
                 (cursorWires outs cursor)))
             PositionedPage _ _ =>
               mapOutcome (\at => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                      (PageCase (PositionedSpec at)) roles gate, imports))
+                                      (PageCase (PositionedSpec at)) roles gate adm, imports))
                 (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)))))
       (_, Missing) => ice (Missed (LookupDecl path))
   where
-    -- The read's call gate: none for an ungated read, else its one gate statement, `SELECT <internals>.gate(<its
-    -- gates' conjunction over the read side's claim accessors>)`, which refuses the call (GZ004) before the read's
-    -- statements run.
-    gateOf : List (Expr {r = rosterOf (envOf cs)} [] TyBool) -> Outcome (CallGate (installationEvidence rp))
-    gateOf [] = Done Ungated
-    gateOf (g :: gs) =
-      andThen (gateSqlOf {ar = 0} root cr ReaderClaims (readIR pr).readAt g) (\x =>
-      andThen (traverseO (gateSqlOf {ar = 0} root cr ReaderClaims (readIR pr).readAt) gs) (\xs =>
-        let conj = foldl (EBinOp OpAnd) x xs
-            call = EFnCall (Installed (Internals root (Fixed GateFn))) [conj]
+    -- The read's call gate and admission: none for an ungated read, else its gates' conjunction over the read side's
+    -- claim accessors (admissionConj) and its one gate statement, `SELECT <internals>.gate(<that conjunction>)`, which
+    -- refuses the call (GZ004) before the read's statements run.
+    gateOf : List (Expr {r = rosterOf (envOf cs)} [] TyBool) -> Outcome (CallGate (installationEvidence rp), Admission)
+    gateOf gs = andThen (admissionOf root cr (readIR pr).readAt gs) (\adm => case adm of
+      Open => Done (Ungated, Open)
+      GatedOn conj =>
+        let call = EFnCall (Installed (Internals root (Fixed GateFn))) [conj]
             q = selectOnly (SelectExpr call DerivedLabel ::: []) in
-        mapOutcome (\adv => GatedBy (mkStmt q adv [] [MkColumn (identText (spell (Fixed GateFn))) (TyBuiltin TBool)]))
-          (noRelation (BodySelect q))))
+        mapOutcome (\adv => (GatedBy (mkStmt q adv [] [MkColumn (identText (spell (Fixed GateFn))) (TyBuiltin TBool)]), adm))
+          (noRelation (BodySelect q)))
 
   where
     -- One statement of the read prepared (readPrepared), at the read's node.
@@ -683,7 +689,7 @@ lowerSnapshot cs admitted env root cr planned a =
     let bodies = body0 ::: rest in
     Done (MkProgramSpec path (readRef pr0).digest path.declName.name first.input
             (map (\x => (x.bodyKey, x.cardinality `delivering` x.output)) (forget bodies)) Columns varlenaMax
-            (SnapshotCase bodies) (mapFromList (map (\r => (r, ())) (mapKeys first.roles))) Ungated))))
+            (SnapshotCase bodies) (mapFromList (map (\r => (r, ())) (mapKeys first.roles))) Ungated Open))))
   where
     delivering : Cardinality -> List (PropKey, Wire) -> Wire
     delivering Many out = Array (Record out)
@@ -705,7 +711,7 @@ lowerSnapshot cs admitted env root cr planned a =
     -- carried to `ms` (the same members, the same list) by its members' length.
     bodyAt : (first : ProgramSpec (installationEvidence rp)) -> UserName -> ProgramSpec (installationEvidence rp)
           -> Outcome (BodySpec (installationEvidence rp) (length first.input))
-    bodyAt first n (MkProgramSpec path _ _ ms outs _ _ (ReadCase card prepared kids) _ _) =
+    bodyAt first n (MkProgramSpec path _ _ ms outs _ _ (ReadCase card prepared kids) _ _ _) =
       case decEq (length ms) (length first.input) of
         Yes eq => Done (MkBodySpec (propKey (userNameText n)) card (rewrite sym eq in prepared) (rewrite sym eq in kids) outs)
         No _ => ice (LengthsDiffer PairTableSlots (SubjectDecl path))
@@ -1290,6 +1296,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                  mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es)) (foundingFor {rp} cs env root inputs path ir.at (writeChanges ir) st)))) sts) (\parts =>
       andThen (checksOf sts) (\runChecks =>
       andThen (traverseO (gateSqlOf {ar = length (writeParams w)} root cr WriterClaims ir.at) ir.gates) (\gates =>
+      andThen (admissionOf root cr ir.at ir.gates) (\adm =>
           andThen (inputOf env ir.at (writeParamWires u)) (\members =>
           andThen (backsOf 1 (zip (writeReadBacks w) (writeReadBackWires u))) (\answered =>
           let backs = map snd answered
@@ -1323,9 +1330,9 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name members
                      (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
-                     (WriteCase refusals backs footprint) roles Ungated, map (.object) calls, concatMap snd judged))
+                     (WriteCase refusals backs footprint) roles Ungated adm, map (.object) calls, concatMap snd judged))
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
-              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls)))))))))))))))))))
+              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm))))))))))))))))))))
   where
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
@@ -1502,9 +1509,9 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     -- Its refusals are the write function's (a refusal it raises after the laws fails the whole load, as a write does);
     -- its outcome is the refused documents' rows, which the runtime reads by position.
     loadOf : (members : List InputMember) -> List (RefusalSpec (installationEvidence rp) (length members)) -> CallFootprint (length members)
-          -> List (RoleWrite (installationEvidence rp) (length members))
+          -> List (RoleWrite (installationEvidence rp) (length members)) -> Admission
           -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)))
-    loadOf members refusals footprint calls =
+    loadOf members refusals footprint calls adm =
       let ir = writeIR w
           path = (writeRef w).path in
       andThen (case findFirst (\l => l.load.path == path) loads of
@@ -1523,7 +1530,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
         (c :: cc) =>
           mapOutcome (\roles =>
             (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
-               (LoadCase (c ::: cc) refusals footprint) roles Ungated,
+               (LoadCase (c ::: cc) refusals footprint) roles Ungated adm,
              map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) calls))
             (rolesMap (map fst applies))
 
@@ -1856,6 +1863,36 @@ record Parts where
   judged : List JudgedFn
   ||| Each positioned page's rank index, by its pages' read roles.
   ranks : List RankUse
+
+||| A role's admission of the programs it serves (those whose roles name it), in the programs' order: every open one by
+||| name, and, where any is gated, one read-only statement selecting each gated program's admission term (Admission's
+||| GatedOn, the term its call gate prints) as one column, in order, so a role lists every verdict in one round trip
+||| (R.admittedAll) by the terms its calls are refused by.
+roleAdmissionOf : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> List (ProgramSpec (installationEvidence rp)) -> UserName -> Outcome RoleAdmission
+roleAdmissionOf programs role =
+  let served = filter (\p => elem (userNameText role) (roleNames p)) programs
+      opens = concatMap openName served
+      gated = concatMap gatedTerm served in
+  case gated of
+    Prelude.Nil => Done (AllOpen opens)
+    (g :: gs) =>
+      let items = map (\(_, c) => SelectExpr c DerivedLabel) (g ::: gs)
+          q = selectOnly items
+          cols = columns 0 (forget items) in
+      mapOutcome (\adv => Batched opens (statementJson (mkStmt q adv [] cols)) (map fst (g ::: gs))) (noRelation {ev = installationEvidence rp} (BodySelect q))
+  where
+    openName : ProgramSpec (installationEvidence rp) -> List DeclPath
+    openName p = case p.admission of
+      Open => [p.programPath]
+      GatedOn _ => Prelude.Nil
+    gatedTerm : ProgramSpec (installationEvidence rp) -> List (DeclPath, SqlExpr 0 NotNull)
+    gatedTerm p = case p.admission of
+      Open => Prelude.Nil
+      GatedOn c => [(p.programPath, c)]
+    -- One bool column per gated program, `admitted<i>`, in order.
+    columns : Nat -> List x -> List Column
+    columns _ Prelude.Nil = Prelude.Nil
+    columns i (_ :: xs) = MkColumn ("admitted" ++ show i) (TyBuiltin TBool) :: columns (S i) xs
 
 -- Every planned read and write of an installation lowered, every refusal gathered.
 lowerParts : (ls : LogicalSet) -> Codebook -> Spelling (SetRoster ls) -> SchemaObjects -> AdviceMode -> {0 ap : AccessProofs (SetRoster ls)} -> (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap)
@@ -2226,7 +2263,7 @@ lower installer advice i imports =
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
   andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
   andThen (objectsOf (installationLogical i) (proofViews proofs) (proofPrivileges proofs) schema spelling.catalogue installer advice (releasedReadsOf pc) ps) (\os =>
-  andThen (loginSpecsOf (schemaOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) os.schema.domains ps.programs) (\logins =>
+  andThen (loginSpecsOf (schemaOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) os.schema.domains ps.programs (roleAdmissionOf {rp = ps.robust} ps.programs)) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived (publisherPlansOf pc))
     (loginEndpointsOf (installationLogical i) proofs ps.programs logins)))))))

@@ -48,6 +48,21 @@ export type Gate =
 export const ungated: Gate = { tag: "Ungated" }
 
 /**
+ * A role's admission of every program it serves: every program open, or the open ones by name and one read-only
+ * statement selecting, per gated program (`gated`, in its columns' order), whether the caller's claims meet its gates.
+ * Each column is the term the program's own call is gated by (its read's gate statement prints the same term; its
+ * write's function checks the same gates), so `admittedAll` and the calls cannot disagree.
+ */
+export type RoleAdmission =
+	| { readonly tag: "AllOpen"; readonly open: ReadonlyArray<string> }
+	| {
+			readonly tag: "Batched"
+			readonly open: ReadonlyArray<string>
+			readonly statement: Statement
+			readonly gated: NonEmpty<string>
+	  }
+
+/**
  * A utility statement: its text alone, run as itself (`utility`), never prepared, since PostgreSQL cannot PREPARE it
  * (42601). It has no name, no parameter and no columns, so it cannot be passed where a Statement is run.
  */
@@ -469,6 +484,8 @@ export interface Role<L extends string, Name extends string, C> {
 	readonly dbRole: string
 	readonly claims: (payload: JsonObject) => Encoded<C>
 	readonly json: (claims: C) => string
+	/** Its admission of the programs it serves (R.admittedAll). */
+	readonly admission: RoleAdmission
 }
 
 export type { Principal } from "#run/principal.ts"

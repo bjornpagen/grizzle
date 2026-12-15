@@ -159,11 +159,13 @@ seconds ((_, y) :: xs) = y :: seconds xs
 ||| so only a login role, whose calls are compiled programs, carries claims; a psql login reads claim-bound rows through
 ||| entries taking them as arguments, Ddl.Reader), and its verifier's cases (none yet). A role is its principal's, so
 ||| each role's claims are its principal's, carried beside it in the login's role order (Program.alongRoles), never
-||| looked up again by the role's name. `wireOfClaim` is a claim's wire by its declared type (Lower.Program's wires).
+||| looked up again by the role's name. `wireOfClaim` is a claim's wire by its declared type (Lower.Program's wires);
+||| `admissionOf` a role's admission of the programs it serves, by its principal's name (Lower.Program.roleAdmissionOf),
+||| carried beside each role likewise.
 export
 loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ScalarWire) -> List DomainObj -> List (ProgramSpec ev)
-            -> Outcome (List LoginSpec)
-loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (envOf cs) KLogin)
+            -> (UserName -> Outcome RoleAdmission) -> Outcome (List LoginSpec)
+loginSpecsOf cs wireOfClaim domains programs admissionOf = traverseO login (declarations (envOf cs) KLogin)
   where
     root : RootName
     root = schemaRoot (envOf cs)
@@ -195,6 +197,13 @@ loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (en
         -- coming to serve one of them leaves this login's contract as it was.
         andThen (moduleValues (\p => Done (MkServed p (identText draft.name ::: []))) programs' []) (\decls =>
           let cid = contractIdOf decls draft in
+          andThen (admissionsAlong hs) (\as =>
           Done (MkLoginSpec (mkLogin root (declOf l programs' u (digestHex cid) cid (map fst hs)))
-                  (alongRoles root (declOf l programs' u (digestHex cid) cid (map fst hs)) (seconds hs))))))
+                  (alongRoles root (declOf l programs' u (digestHex cid) cid (map fst hs)) (seconds hs))
+                  (alongRoles root (declOf l programs' u (digestHex cid) cid (map fst hs)) as))))))
+      where
+        -- Each role's admission, in the roles' order.
+        admissionsAlong : (xs : List (UserName, RoleClaimSet)) -> Outcome (Vect (length (map Builtin.fst xs)) RoleAdmission)
+        admissionsAlong [] = Done []
+        admissionsAlong ((r, _) :: xs) = andThen (admissionOf r) (\a => mapOutcome (a ::) (admissionsAlong xs))
 

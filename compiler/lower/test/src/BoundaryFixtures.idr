@@ -127,7 +127,7 @@ nested =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "nested") ir "nested" input
       [("id", itemIdWire), ("title", text 128), ("meta", meta), ("parts", Array part), ("at", Scalar WTimestamp)]
-      Columns 1024 (ReadCase Many st []) (readers ["author", "reader"]) Ungated)
+      Columns 1024 (ReadCase Many st []) (readers ["author", "reader"]) Ungated Open)
     (prepared [tText]
        [col "id" (qtiType "ItemId"), col "title" tText, col "meta" (qtiType "meta")
        , col "parts" (TyArray (qtiType "part")), col "at" tTimestamp]
@@ -140,7 +140,7 @@ itemsAt =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" input
       [("position", Scalar WNatural), ("title", text 128)]
-      Columns 256 (PageCase (PositionedSpec st)) (readers ["reader"]) Ungated)
+      Columns 256 (PageCase (PositionedSpec st)) (readers ["reader"]) Ungated Open)
     (prepared [tText, tInt8, tInt8] [col "position" tInt8, col "title" tText]
        input (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
 
@@ -156,7 +156,7 @@ tagItem =
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
                             [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []))
-      (singletonMap "author" call) Ungated)
+      (singletonMap "author" call) Ungated Open)
     (prepared [(qtiType "ItemId"), (TyArray tText)]
        [col "o_0" (TyBuiltin TXid8), col "o_1" (TyArray (qtiType "ItemId")), col "o_2" (TyArray tText)] input (everyMember input))
 
@@ -169,7 +169,7 @@ measure =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "measure") ir "measure" input
       [("shape", shape), ("area", Scalar (WNumeric NumericAny)), ("copies", Scalar (WNumeric NumericIntegral))]
-      Columns 128 (ReadCase One st []) (readers ["reader"]) Ungated)
+      Columns 128 (ReadCase One st []) (readers ["reader"]) Ungated Open)
     (prepared [(qtiType "shape"), tNumeric, tNumeric]
        [col "shape" (qtiType "shape"), col "area" tNumeric, col "copies" tNumeric] input (everyMember input))
 
@@ -183,7 +183,7 @@ byKind =
   let input = [FieldInput "kind" kind] in
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "byKind") ir "byKind" input [("kind", kind), ("title", text 128)]
-      Columns 128 (ReadCase Many st []) (readers ["reader"]) Ungated)
+      Columns 128 (ReadCase Many st []) (readers ["reader"]) Ungated Open)
     (prepared [qtiType "Kind"] [col "kind" (qtiType "Kind"), col "title" tText] input (everyMember input))
 
 ||| A load: one stage streamed by COPY from its documents' relation input, a refinement staged at its base, an
@@ -201,7 +201,7 @@ loadItems =
       refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
   in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
     [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
-    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap "author" apply) Ungated)
+    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap "author" apply) Ungated Open)
        (applyCallOf (mkStmt selectOne (Planned noAdvice ()) [] refused))
 
 programs : Outcome (List (ProgramSpec NoBodies))
@@ -233,7 +233,7 @@ web =
           org = MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc PlainText))
           claimsOf : RoleBinding -> RoleClaimSet
           claimsOf r = ProductRole (if r.role == au then insertMap "sub" sub (singletonMap "org" org) else singletonMap "sub" sub) in
-      Done (MkLoginSpec l (claimsPerRole l.roles claimsOf))
+      Done (MkLoginSpec l (claimsPerRole l.roles claimsOf) (claimsPerRole l.roles (const (AllOpen []))))
     _ => Internal (MkIce InTestDriver (LengthsDiffer PairNames WholeInstallation)))
 
 ------------------------------------------------------------------------------------------------------------------------

@@ -1260,6 +1260,60 @@ export const read = <I, O, L extends string, R extends string, P extends L>(
 		return yield* decoded(() => program.decode(tree.level))
 	})
 
+/** Whether a caller is admitted to one program: its claims meet the program's gates, or they do not. */
+export type Verdict = { readonly tag: "Admitted" } | { readonly tag: "Refused" }
+
+const admittedVerdict: Verdict = { tag: "Admitted" }
+const refusedVerdict: Verdict = { tag: "Refused" }
+
+/**
+ * Every program `who`'s role serves, by name, with its verdict for `who`: an open program Admitted without a round trip;
+ * the gated ones by the role's admission statement (RoleAdmission), one read-only round trip under `who`'s prologue,
+ * each column the term the program's own call is gated by, so a program is Refused here exactly when its call is
+ * refused NotPermitted. What a door lists (an MCP endpoint's tools) is these verdicts, never a copy of the gates.
+ */
+export const admittedAll = <P extends string, R extends string>(
+	who: Principal<P, R>
+): Effect.Effect<ReadonlyMap<string, Verdict>, ReadError, QueryDb<P> | Deadline> => {
+	const admission = who.admission
+	const open = Arr.map(admission.open, (name) => [name, admittedVerdict] as const)
+	if (admission.tag === "AllOpen") {
+		return Effect.succeed(new Map(open))
+	}
+	return Effect.gen(function* () {
+		const session = yield* QueryDb.of(who.login)
+		const answers = yield* readAnswers(
+			session,
+			who,
+			"read",
+			ungated,
+			[],
+			admission.statement,
+			[],
+			"Commit"
+		)
+		const row = answers[2]?.rows[0]
+		if (row === undefined || row.length !== admission.gated.length) {
+			return yield* Effect.die(
+				wire.unreadable(
+					`the admission statement answers one row of ${admission.gated.length} columns`
+				)
+			)
+		}
+		const cells = row
+		const gated = yield* decoded(() =>
+			Arr.map(admission.gated, (name, i) => {
+				const cell = cells[i]
+				return [
+					name,
+					cell !== undefined && wire.bool(cell) ? admittedVerdict : refusedVerdict
+				] as const
+			})
+		)
+		return new Map([...open, ...gated])
+	})
+}
+
 /**
  * Runs a read as `who` at its snapshot (REPEATABLE READ, read only): its output and the snapshot it was read at
  * (`pg_current_snapshot()`'s text, read in the same transaction after its last statement), so no transaction commits

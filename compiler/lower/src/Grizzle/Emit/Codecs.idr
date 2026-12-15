@@ -1190,6 +1190,24 @@ data CallGate : (0 ev : Evidence) -> Type where
   Ungated : CallGate ev
   GatedBy : Stmt ev -> CallGate ev
 
+||| Whether a caller is admitted to a program, as its role's admission statement reads it: always (an ungated program),
+||| or where the conjunction of its gates over the read side's claim accessors holds. A read's call gate is
+||| `SELECT <internals>.gate(<this conjunction>)` and a role's admission statement selects it as one column, both
+||| printed from this one term (Lower.Program), so the list of a role's admitted programs and the refusals of its calls
+||| cannot disagree; a write's function checks the same gates over the writer side's accessors.
+public export
+data Admission : Type where
+  Open : Admission
+  GatedOn : SqlExpr 0 NotNull -> Admission
+
+||| A role's admission of every program it serves, by one statement: every program open (no statement), or the open
+||| programs and one read-only statement (its JSON, Emit.Contract's) selecting, per gated program in order, whether the
+||| caller's claims meet its gates (R.admittedAll).
+public export
+data RoleAdmission : Type where
+  AllOpen : (openNames : List DeclPath) -> RoleAdmission
+  Batched : (openNames : List DeclPath) -> (statement : Json) -> (gated : List1 DeclPath) -> RoleAdmission
+
 ||| One program of a generated module: its declaration (its program name is the declaration's) and (erased) the digest
 ||| of the IR it was lowered from (the access proofs' index), its export name, its input's members (each once; every
 ||| statement parameter that reads one names it by position) and output fields, where its result fields come from, its
@@ -1208,6 +1226,7 @@ record ProgramSpec (0 ev : Evidence) where
   shape : CaseSpec ev (length input)
   roles : TotalMap String (CallOf shape)
   gate : CallGate ev
+  admission : Admission
 
 ||| Each caller pattern of an input (a member, or a relation member's field, whose wire is a pattern's source), in
 ||| input order: its constraint as the write function's pattern guard raises it (`pattern <param>`, `pattern
@@ -1240,6 +1259,7 @@ record RoleSpec where
   constructor MkRoleSpec
   dbRole : SqlIdent
   claims : RoleClaimSet
+  admission : RoleAdmission
 
 ||| A login as the module states it: Program's Login (its declared and PostgreSQL names, its members, its verifier's
 ||| statements and cases, its roles) and each of its roles' claims, in the login's role order (empty for a role that
@@ -1250,6 +1270,7 @@ record LoginSpec where
   constructor MkLoginSpec
   login : Login
   roleClaims : Vect (length login.roles) RoleClaimSet
+  roleAdmissions : Vect (length login.roles) RoleAdmission
 
 ||| Each of a login's roles' claims, by the role, in the roles' order.
 export
@@ -1282,14 +1303,14 @@ export
 verifierRecordJson : LoginSpec -> Json
 verifierRecordJson l = statementJson l.login.recordVerdict
 
-||| Each role the login serves, by its name: its read role and its claims (none when it reads none).
+||| Each role the login serves, by its name: its read role, its claims (none when it reads none) and its admission.
 export
 loginRoles : LoginSpec -> TotalMap String RoleSpec
-loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims)
+loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims l.roleAdmissions)
   where
-    withClaims : (rs : List RoleBinding) -> Vect (length rs) RoleClaimSet -> List (String, RoleSpec)
-    withClaims [] [] = []
-    withClaims (r :: rs) (c :: cs) = (userNameText r.role, MkRoleSpec r.dbRole c) :: withClaims rs cs
+    withClaims : (rs : List RoleBinding) -> Vect (length rs) RoleClaimSet -> Vect (length rs) RoleAdmission -> List (String, RoleSpec)
+    withClaims [] [] [] = []
+    withClaims (r :: rs) (c :: cs) (a :: as) = (userNameText r.role, MkRoleSpec r.dbRole c a) :: withClaims rs cs as
 
 ||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
 ||| Emit.Http's `RouteCase`).

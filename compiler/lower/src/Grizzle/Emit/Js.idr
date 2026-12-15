@@ -280,13 +280,23 @@ programDecl s =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Logins and roles
 
-||| A role of login `l`: `{ login, name, dbRole, claims, json }`, its login's PostgreSQL name, its claims decoded from a verified Clerk payload and printed as the
-||| canonical JSON the prologue sets.
+||| A role of login `l`: `{ login, name, dbRole, claims, json, admission }`, its login's PostgreSQL name, its claims decoded
+||| from a verified Clerk payload and printed as the canonical JSON the prologue sets, and its admission of the programs
+||| it serves (R.admittedAll): `{ tag: "AllOpen", open }` or `{ tag: "Batched", open, statement, gated }`.
 roleValue : LoginSpec -> (String, RoleSpec) -> (PropKey, TsExpr)
 roleValue l (name, r) =
   ( propKey name
   , EObject [ ("login", str (loginName l)), ("name", str name), ("dbRole", str (identText (dbRole r)))
-            , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r)) ] )
+            , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r))
+            , ("admission", admissionValue (admission r)) ] )
+  where
+    names : List DeclPath -> TsExpr
+    names ns = EArray (map (\p => str p.declName.name) ns)
+    admissionValue : RoleAdmission -> TsExpr
+    admissionValue (AllOpen os) = EObject [("tag", str "AllOpen"), ("open", names os)]
+    admissionValue (Batched os st gated) =
+      EObject [ ("tag", str "Batched"), ("open", names os), ("statement", jsonExpr st)
+              , ("gated", names (forget gated)) ]
 
 ||| One verifier case: `{ statement, prepare, explain, deallocate, verdictOf }`, its verdict the runtime's judgement of an EXPLAIN
 ||| document against the plan the compiler chose (`R.kit.verdictOf(expected)`).

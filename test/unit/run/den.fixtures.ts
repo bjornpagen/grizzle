@@ -24,6 +24,7 @@ const writer: Role<"den", "writer", { readonly sub: string }> = {
 	login: "den",
 	name: "writer",
 	dbRole: "r_writer",
+	admission: { tag: "AllOpen", open: [] },
 	claims: () => ({ tag: "Encoded", value: { sub: "den" } }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }

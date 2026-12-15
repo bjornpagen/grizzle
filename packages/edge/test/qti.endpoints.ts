@@ -105,6 +105,7 @@ export const author: R.Role<"web", "author", AuthorClaims> = {
 	login: "web",
 	name: "author",
 	dbRole: "qti_author",
+	admission: { tag: "AllOpen", open: [] },
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
 	claims: (payload) => {
 		const token = payload.members.get("token")
@@ -129,6 +130,7 @@ export const reviewer: R.Role<"web", "reviewer", ReviewerClaims> = {
 	login: "web",
 	name: "reviewer",
 	dbRole: "qti_reviewer",
+	admission: { tag: "AllOpen", open: [] },
 	json: (claims) =>
 		writeJson(
 			jsonObject([
