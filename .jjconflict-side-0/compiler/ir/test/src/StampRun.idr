@@ -190,18 +190,30 @@ installed pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
 -- How the logical builder writes `column` of `relation`: its fill, or the refusals of the builder's relations.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 written : (0 pg : Pg19Assumed) -> Name -> UserName -> String -> String
+=======
+written : (0 pg : Pg19Assumed) -> String -> UserName -> String -> String
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 written pg relation column text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkSchema pg) i of
     Refused rs => "the catalogue refused: " ++ shownRefusals rs
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
     Done (s ** adm) => case lookupName (admissionNames adm) KRelation relation of
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       Missing => "no " ++ relation.text
       Found r => case columnModes s r of
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
         Internal m => "internal: " ++ (renderDoc (iceDoc m))
         Done modes => case lookupMap (Authored column) modes of
+=======
+      Missing => "no " ++ relation
+      Found r => case columnModes s r of
+        Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
+        Internal m => "internal: " ++ (renderDoc (iceDoc m))
+        Done modes => case lookupMap (userNameText column) modes of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
           Found (FilledStamped (MkStampFill sc key)) => "stamped at " ++ clockName sc ++ " by " ++ show (neToList key)
           Found _ => "not stamped"
           Missing => "no " ++ userNameText column
@@ -284,12 +296,21 @@ main = do
         , ("a stamp carried into a parent stamp that is no clock reaches nothing: both refused",
             (answer pg) (edits ([itemAt, tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text), "refused GZ0219 GZ0221")
         , ("the builder writes a clock from its own clock's head at the row's child",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             (written pg) (MkName "Tag" Refl) "when" (edits [tagWhen "[\"item\",\"tag\",\"when\"]"] text), "stamped at child Web.Tag.when by [\"item\", \"tag\"]")
         , ("the builder writes a reference from its parent clock's head at the key its inclusion carries",
             (written pg) (MkName "Tag" Refl) "when" (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
             "stamped at child Web.Item.at by [\"item\"]")
         , ("the builder refuses a stamp the stamp check refuses, as it refuses it",
             (written pg) (MkName "Tag" Refl) "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
+=======
+            (written pg) "Tag" "when" (edits [tagWhen "[\"item\",\"tag\",\"when\"]"] text), "stamped at child Web.Tag.when by [\"item\", \"tag\"]")
+        , ("the builder writes a reference from its parent clock's head at the key its inclusion carries",
+            (written pg) "Tag" "when" (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
+            "stamped at child Web.Item.at by [\"item\"]")
+        , ("the builder refuses a stamp the stamp check refuses, as it refuses it",
+            (written pg) "Tag" "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         , ("Codex 09:53: the installation holds two heads, one per clock (Independent.at's and AccountKey's, which the two stamped relations share)",
             (installed pg) accounts, "child Independent.at keyed [\"int4\", \"int8\", \"int8\"] of int8; group AccountKey keyed [\"int4\", \"int8\"] of int8") ] ++ fixtures
   results <- traverse (\(l, t, want) => do

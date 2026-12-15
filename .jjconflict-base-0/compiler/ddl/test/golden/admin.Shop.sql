@@ -1,21 +1,31 @@
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 CREATE SCHEMA "__grizzle__Shop";
 CREATE ROLE "l__Shop__web" LOGIN NOINHERIT NOBYPASSRLS;
 =======
 CREATE ROLE "l__Shop__web" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 4;
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+CREATE ROLE "l__Shop__web" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 4;
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ALTER ROLE "l__Shop__web" SET plan_cache_mode = force_generic_plan;
 ALTER ROLE "l__Shop__web" SET TimeZone = 'UTC';
 ALTER ROLE "l__Shop__web" SET DateStyle = 'ISO, YMD';
 ALTER ROLE "l__Shop__web" SET IntervalStyle = 'postgres';
 ALTER ROLE "l__Shop__web" SET extra_float_digits = 1;
 DO LANGUAGE plpgsql E'BEGIN IF NOT pg_catalog.has_database_privilege(pg_catalog.current_database(), ''CONNECT WITH GRANT OPTION'') THEN RAISE insufficient_privilege USING MESSAGE = ''database CONNECT grant option required''; END IF; EXECUTE pg_catalog.format(E''GRANT CONNECT ON DATABASE %I TO %I'', pg_catalog.current_database(), E''l__Shop__web''); IF NOT EXISTS (SELECT FROM pg_catalog.pg_database d CROSS JOIN LATERAL pg_catalog.aclexplode(d.datacl) a JOIN pg_catalog.pg_roles r ON r.oid = a.grantee WHERE d.datname = pg_catalog.current_database() AND r.rolname = E''l__Shop__web'' AND a.privilege_type = ''CONNECT'') THEN RAISE insufficient_privilege USING MESSAGE = ''database CONNECT not granted''; END IF; END;';
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 CREATE SCHEMA "__grizzle__Shop";
 CREATE ROLE "Shop__internals" NOLOGIN NOINHERIT NOBYPASSRLS;
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+CREATE SCHEMA "__grizzle__Shop";
+CREATE ROLE "Shop__internals" NOLOGIN NOINHERIT NOBYPASSRLS;
+GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 CREATE TABLE "__grizzle__Shop".contract (id bytea CONSTRAINT id__not_null NOT NULL, CONSTRAINT contract__pkey PRIMARY KEY (id), CONSTRAINT contract__id__check CHECK (pg_catalog.octet_length(id) = 32)) USING heap;
 CREATE TABLE "__grizzle__Shop".contract_member (contract bytea CONSTRAINT contract__not_null NOT NULL, login text CONSTRAINT login__not_null NOT NULL, member bytea CONSTRAINT member__not_null NOT NULL, CONSTRAINT contract_member__pkey PRIMARY KEY (contract, login), CONSTRAINT contract_member__member__check CHECK (pg_catalog.octet_length(member) = 32)) USING heap;
 CREATE TABLE "__grizzle__Shop".generation (ordinal int8 CONSTRAINT ordinal__not_null NOT NULL, folder text CONSTRAINT folder__not_null NOT NULL, contract bytea CONSTRAINT contract__not_null NOT NULL, CONSTRAINT generation__pkey PRIMARY KEY (ordinal), CONSTRAINT generation__folder__key UNIQUE (folder), CONSTRAINT generation__ordinal__check CHECK (ordinal >= 0)) USING heap;
@@ -24,14 +34,19 @@ CREATE TABLE "__grizzle__Shop".installation (id bool CONSTRAINT id__not_null NOT
 CREATE TABLE "__grizzle__Shop".accepted_contract (contract bytea CONSTRAINT contract__not_null NOT NULL, CONSTRAINT accepted_contract__pkey PRIMARY KEY (contract)) USING heap;
 CREATE TABLE "__grizzle__Shop".binding_lease (deployment text CONSTRAINT deployment__not_null NOT NULL, login text CONSTRAINT login__not_null NOT NULL, member bytea CONSTRAINT member__not_null NOT NULL, CONSTRAINT binding_lease__pkey PRIMARY KEY (deployment, login, member)) USING heap;
 CREATE TABLE "__grizzle__Shop".plan_verdict (mode text CONSTRAINT mode__not_null NOT NULL, statement text CONSTRAINT statement__not_null NOT NULL, verdict text CONSTRAINT verdict__not_null NOT NULL, notes text[] CONSTRAINT notes__not_null NOT NULL, CONSTRAINT plan_verdict__pkey PRIMARY KEY (mode, statement)) USING heap;
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 CREATE TABLE "__grizzle__Shop".cache_probe (id bool CONSTRAINT id__not_null NOT NULL, n int8 CONSTRAINT n__not_null NOT NULL, CONSTRAINT cache_probe__pkey PRIMARY KEY (id), CONSTRAINT cache_probe__id__check CHECK (id)) USING heap;
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+CREATE TABLE "__grizzle__Shop".cache_probe (id bool CONSTRAINT id__not_null NOT NULL, n int8 CONSTRAINT n__not_null NOT NULL, CONSTRAINT cache_probe__pkey PRIMARY KEY (id), CONSTRAINT cache_probe__id__check CHECK (id)) USING heap;
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ALTER TABLE "__grizzle__Shop".contract_member ADD CONSTRAINT contract_member__contract__fkey FOREIGN KEY (contract) REFERENCES "__grizzle__Shop".contract (id);
 ALTER TABLE "__grizzle__Shop".generation ADD CONSTRAINT generation__contract__fkey FOREIGN KEY (contract) REFERENCES "__grizzle__Shop".contract (id);
 ALTER TABLE "__grizzle__Shop".migration_history ADD CONSTRAINT migration_history__folder__fkey FOREIGN KEY (folder) REFERENCES "__grizzle__Shop".generation (folder);
 ALTER TABLE "__grizzle__Shop".accepted_contract ADD CONSTRAINT accepted_contract__contract__fkey FOREIGN KEY (contract) REFERENCES "__grizzle__Shop".contract (id);
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- statements
 lock		LOCK TABLE "__grizzle__Shop".migration_history, "__grizzle__Shop".generation, "__grizzle__Shop".contract, "__grizzle__Shop".contract_member, "__grizzle__Shop".installation, "__grizzle__Shop".accepted_contract, "__grizzle__Shop".binding_lease IN SHARE ROW EXCLUSIVE MODE NOWAIT
@@ -46,6 +61,8 @@ applied		SELECT g__0.folder AS folder, g__0.file AS file, g__0.digest AS digest 
 receipt	int8,text,text,bytea	INSERT INTO "__grizzle__Shop".migration_history AS g__0 (ordinal, folder, file, digest) VALUES ($1, $2, $3, $4)
 install	text	INSERT INTO "__grizzle__Shop".installation AS g__0 (id, state, advice_mode) VALUES (true, E'ready', $1)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 GRANT SELECT (state) ON TABLE "__grizzle__Shop".installation TO "Shop__internals";
 GRANT SELECT (advice_mode) ON TABLE "__grizzle__Shop".installation TO "Shop__internals";
 GRANT SELECT (contract) ON TABLE "__grizzle__Shop".accepted_contract TO "Shop__internals";
@@ -137,7 +154,10 @@ recordVerdict	text,text,text,text[]	SELECT "__grizzle__Shop".record_plan_verdict
 applied		SELECT g__0.folder AS folder, g__0.file AS file, g__0.digest AS digest FROM "__grizzle__Shop".migration_history AS g__0 ORDER BY g__0.ordinal
 receipt	int8,text,text,bytea	INSERT INTO "__grizzle__Shop".migration_history AS g__0 (ordinal, folder, file, digest) VALUES ($1, $2, $3, $4)
 install	text	WITH q__1 AS (INSERT INTO "__grizzle__Shop".cache_probe AS g__0 (id, n) VALUES (true, 0)) INSERT INTO "__grizzle__Shop".installation AS g__0 (id, state, advice_mode) VALUES (true, E'ready', $1)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 fence		SELECT "__grizzle__Shop".transition(E'ready', E'migrating')
 rollback		SELECT "__grizzle__Shop".transition(E'migrating', E'ready')
 serveFromReady		SELECT "__grizzle__Shop".transition(E'ready', E'ready')

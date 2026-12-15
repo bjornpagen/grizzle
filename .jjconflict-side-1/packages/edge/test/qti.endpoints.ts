@@ -19,11 +19,15 @@ import {
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect, String as Str } from "effect"
 import type { CallError } from "#edge/errors.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import type { EndpointCall, Endpoints } from "#edge/generated.ts"
 =======
 import type { EndpointCall, Endpoints, ToolCall } from "#edge/generated.ts"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import type { EndpointCall, Endpoints, ToolCall } from "#edge/generated.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** A placeholder statement, never sent. */
 const statement = (name: string): R.Statement => ({
@@ -63,6 +67,7 @@ const isIdOf = (prefix: string, text: string): boolean => {
 	)
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "author"> = {
 	tag: "Read",
@@ -85,6 +90,8 @@ export const insertItem: R.Write<Item, { readonly inserted: Item }, "Item.key", 
 /** The author's claims: a verified credential's `token.sub`, a `user_` id (its claims declaration's source: the token). */
 export const author: R.Role<"author", AuthorClaims> = {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "web", "author"> = {
 	tag: "Read",
 	name: "Item.list",
@@ -112,6 +119,10 @@ export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "w
 	roles: ["author"],
 	calls: { author: { statement: statement("s-item-insert"), encode: () => encoded([]) } },
 	outcome: () => ({ inserted: { id: "", title: "" } }),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+	expected: [],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	footprint: { fixed: 3, perRow: [] },
 	refusals: [],
 	patterns: []
@@ -129,9 +140,15 @@ export const publishItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "
 /** The author's claims: a verified credential's `token.sub`, a `user_` id (its claims declaration's source: the token). */
 export const author: R.Role<"web", "author", AuthorClaims> = {
 	login: "web",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	name: "author",
 	dbRole: "qti_author",
+=======
+	name: "author",
+	dbRole: "qti_author",
+	admission: { tag: "AllOpen", open: [] },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
 	claims: (payload) => {
 		const token = payload.members.get("token")
@@ -142,8 +159,11 @@ export const author: R.Role<"web", "author", AuthorClaims> = {
 	}
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A reviewer's claims: the token's `sub` and the Grant's `client_id`, as a role whose claims read `Grant.client_id` decodes them. */
 interface ReviewerClaims {
 	readonly sub: string
@@ -158,6 +178,10 @@ export const reviewer: R.Role<"web", "reviewer", ReviewerClaims> = {
 	login: "web",
 	name: "reviewer",
 	dbRole: "qti_reviewer",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+	admission: { tag: "AllOpen", open: [] },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	json: (claims) =>
 		writeJson(
 			jsonObject([
@@ -178,7 +202,10 @@ export const reviewer: R.Role<"web", "reviewer", ReviewerClaims> = {
 	}
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const web: R.Login<"web", { readonly author: typeof author }> = {
 	name: "web",
 	bindingFormatVersion: 1,
@@ -187,6 +214,7 @@ const web: R.Login<"web", { readonly author: typeof author }> = {
 	connections: 1,
 	loadConnections: 1,
 	slaMillis: 2000,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	fence: { sqlstate: "GZ001", constraint: "grizzle_fence", diagnose: statement("s-diagnose") },
 	domains: [],
@@ -195,6 +223,8 @@ const web: R.Login<"web", { readonly author: typeof author }> = {
 	cacheProbe: { read: statement("s-probe-read"), bump: statement("s-probe-bump") },
 	lease: { statement: statement("s-lease"), ttlMillis: 60_000 },
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	fence: { sqlstate: "GZ001", constraint: "grizzle__fence", diagnose: statement("s-diagnose") },
 	domains: [],
 	callGate: { utility: "LOCK TABLE internals.call_gate IN ACCESS SHARE MODE" },
@@ -202,7 +232,10 @@ const web: R.Login<"web", { readonly author: typeof author }> = {
 	handshake: statement("s-handshake"),
 	cacheProbe: { read: statement("s-probe-read"), bump: statement("s-probe-bump") },
 	lease: statement("s-lease"),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	verifier: { lockKey: "1", record: statement("s-record"), cases: [] },
 	roles: { author }
 }
@@ -246,24 +279,31 @@ export const itemOf = (json: Json): R.Encoded<Item> => {
  * in a test, a model's.
  */
 export interface Runs<S> {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly list: (who: R.Principal<"author">) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
 	readonly insert: (
 		item: Item,
 		who: R.Principal<"author">
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly list: (
 		who: R.Principal<"web", "author">
 	) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
 	readonly insert: (
 		item: Item,
 		who: R.Principal<"web", "author">
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	) => Effect.Effect<{ readonly inserted: Item }, CallError, S>
 }
 
 /** The author's authorization of a call: the claims decoded, then the call, its principal fixed. */
 const authorized =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	<S>(call: (who: R.Principal<"author">) => EndpointCall<S>) =>
 =======
@@ -274,6 +314,27 @@ const authorized =
 		return claims.tag === "Encoded" ? encoded(call(R.principal(author, claims.value))) : claims
 	}
 
+=======
+	<S>(call: (who: R.Principal<"web", "author">) => Pick<EndpointCall<S>, "input">) =>
+	(payload: JsonObject): R.Encoded<EndpointCall<S>> => {
+		const claims = author.claims(payload)
+		return claims.tag === "Encoded"
+			? encoded({
+					admitted: Effect.succeed(authorAdmitted),
+					...call(R.principal(author, claims.value))
+				})
+			: claims
+	}
+
+/** The author's verdicts: every program it serves is open (ungated), so every one admits it. */
+const authorAdmitted: ReadonlyMap<string, R.Verdict> = new Map(
+	Arr.map(
+		["Item.list", "Item.insert", "Item.publish"],
+		(name) => [name, { tag: "Admitted" }] as const
+	)
+)
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** The list's input: none. */
 export const encodedEmpty: R.Encoded<Record<string, never>> = encoded({})
 
@@ -285,6 +346,7 @@ export const listJson = (rows: ReadonlyArray<Item>): Json =>
 export const insertedJson = (outcome: { readonly inserted: Item }): Json =>
 	jsonObject([["inserted", itemJson(outcome.inserted)]])
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 	login: web,
@@ -425,6 +487,8 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 	]
 })
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
 	const listCall: ToolCall<S> = {
 		role: "author",
@@ -624,4 +688,7 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
 		]
 	}
 }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

@@ -244,7 +244,11 @@ export const aCrossInstallationReadNamesWhatItReaches = property.exhaust(
 			},
 			{
 				file: "packages/schema/src/publish.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original: "!isDigest(pin.digest),",
+=======
+				original: 'typeof digest !== "string" || !isDigest(digest),',
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				replacement: "false,",
 				why: "A pin of the wrong form reaches the engine's wire reader, refused there without the import's span."
 			}

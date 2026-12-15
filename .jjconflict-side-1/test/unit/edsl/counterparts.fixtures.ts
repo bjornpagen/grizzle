@@ -5,6 +5,7 @@
  * text to. One committed text, two writers held to it: either drifting fails.
  */
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { descShape } from "@bjornpagen/grizzle-schema/shape"
@@ -45,6 +46,8 @@ const writtenText = (name: string): string => {
 	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
 }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { assert } from "@bjornpagen/testing/assert"
 import { Effect, Record as Rec } from "effect"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
@@ -58,11 +61,15 @@ export const counterparts: Readonly<Record<string, ReturnType<typeof counterpart
 
 /** The counterparts' names, the box the test exhausts. */
 export const counterpartNames: ReadonlyArray<string> = Rec.keys(counterparts)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** The committed counterpart text is the TypeScript writer's text now. */
 export const committedTextIsTheWriters = (name: string) =>
 	Effect.gen(function* () {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const committed = yield* fileText(
 			joinPath(repoRoot, `compiler/test/edsl/counterparts/${name}.desc.json`)
@@ -74,6 +81,8 @@ export const committedTextIsTheWriters = (name: string) =>
 		)
 	})
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const writer = Rec.get(counterparts, name)
 		if (writer._tag === "None") {
 			return assert.fail(`no counterpart ${name}`)
@@ -82,4 +91,7 @@ export const committedTextIsTheWriters = (name: string) =>
 		const committed = yield* fileText(joinPath(repoRoot, written.path))
 		assert.equal(committed, written.text, `${written.path} is the writer's`)
 	}).pipe(Effect.orDie)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

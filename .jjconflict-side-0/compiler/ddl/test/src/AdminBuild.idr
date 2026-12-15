@@ -219,11 +219,19 @@ checks r =
     raised code constraint = "ERRCODE = E''" ++ code ++ "'', CONSTRAINT = E''" ++ constraint ++ "''"
 
     lease : String -> String -> String -> LeaseRow
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     lease d l m = MkLeaseRow (MkDeployment d) l (digestHex (memberOf m))
 
 -- Everything `sql <root>` prints, one line each.
 printed : RootName -> List String
 printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {ev = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q), "callGate\t\t" ++ callGateText q, "retirementLock\t\t" ++ utilityText (historyRetirementLock q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
+=======
+    lease d l m = MkLeaseRow (MkDeployment d) l (memberOf m)
+
+-- Everything `sql <root>` prints, one line each.
+printed : RootName -> List String
+printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {ev = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q), "callGate\t\t" ++ printSql (callGateStmt q), "retirementLock\t\t" ++ utilityText (historyRetirementLock q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"

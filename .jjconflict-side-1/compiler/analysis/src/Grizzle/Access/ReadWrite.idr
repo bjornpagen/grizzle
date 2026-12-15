@@ -6,6 +6,7 @@
 |||   A write's read-backs are reads over the state after it, and its counts are not returned (CountUnused), so
 |||   nothing else of a write is seen.
 ||| - `ChangesWithin`: what the caller may change. Every change has its operation's grant: an insert's new rows lie in
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 |||   the Insert view (every binding pinned to its claim by the input or a guard), an update's columns among the
 |||   Update grant's and both images in an every-row grant, a delete's old rows in an every-row Delete grant. No view
@@ -21,6 +22,8 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 |||   the Insert view (every binding pinned to its claim by the input or a guard); a keyed change (a put, an update, a
 |||   delete) reaches the stored row its key names, so its old image holds the pins of the key's attributes
 |||   (Access.Terms.keyPins) and lies in the grant's rows when they hold every binding, and its new image holds the
@@ -39,15 +42,21 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Scalar.Registry
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
@@ -55,7 +64,10 @@ import Grizzle.Schema.Env
 import Grizzle.Schema.Names
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema.SetWise
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
 
@@ -65,31 +77,44 @@ import Grizzle.Access.Terms
 public export
 data Touch : Type where
   TouchRead : QualName -> (cols : List String) -> Touch
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   TouchInsert : QualName -> Touch
 =======
   ||| An insert of rows of the relation: every attribute of its heading (its statement names the row whole).
   TouchInsert : QualName -> (cols : List String) -> Touch
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  ||| An insert of rows of the relation: every attribute of its heading (its statement names the row whole).
+  TouchInsert : QualName -> (cols : List String) -> Touch
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   TouchUpdate : QualName -> (cols : List String) -> Touch
   TouchDelete : QualName -> Touch
 
 ||| The caller sees only what its Read views determine. Constructed here alone.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data ReadsWithin : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
 =======
 data ReadsWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data ReadsWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   MkReadsWithin : ReadsWithin vs pr pa d
 
 ||| Every change the program makes is within its operation's grant. Constructed here alone.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data ChangesWithin : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
 =======
 data ChangesWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data ChangesWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   MkChangesWithin : ChangesWithin vs pr pa d
 
 ||| What a proved read reports: the claim-bound relations it reads and what it touches.
@@ -99,6 +124,7 @@ record ReadReport where
   claimBoundReads : List QualName
   readTouches : List Touch
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| What Lower.Write states and the policy review lists, per write: the changes' touches (every old image is in an
 ||| every-row grant in this cut, so no old image needs a filter and no update hands a row out of view).
@@ -106,6 +132,10 @@ record ReadReport where
 ||| What Lower.Write states and the policy review lists, per write: the changes' touches (every old image is proved in
 ||| its grant's rows by its key's pins, so no old image needs a filter and no update hands a row out of view).
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| What Lower.Write states and the policy review lists, per write: the changes' touches (every old image is proved in
+||| its grant's rows by its key's pins, so no old image needs a filter and no update hands a row out of view).
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 public export
 record WritePlan where
   constructor MkWritePlan
@@ -113,6 +143,7 @@ record WritePlan where
   changeTouches : List Touch
 
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data ReadsDecision : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
   ReadsProved : (0 ok : ReadsWithin vs p pa d) -> ReadReport -> ReadsDecision vs p pa d
@@ -120,12 +151,17 @@ data ReadsDecision : (0 views : PolicyViews) -> (principal : DeclPath) -> (path 
 public export
 data WritesDecision : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 data ReadsDecision : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
   ReadsProved : (0 ok : ReadsWithin vs p pa d) -> ReadReport -> ReadsDecision vs p pa d
 
 public export
 data WritesDecision : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   WritesProved : (0 sees : ReadsWithin vs p pa d) -> (0 changes : ChangesWithin vs p pa d) -> WritePlan ->
                  WritesDecision vs p pa d
 
@@ -137,6 +173,7 @@ reportOf r = MkReadReport r.claimBound (touchesOf r)
 
 ||| Proves what a read program's caller sees.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 readsWithin : Site -> ViewsFor views principal -> (ir : ReadIR) ->
               Outcome (ReadsDecision views principal (programPath (ReadLogical ir)) (programDigest (ReadLogical ir)))
@@ -146,10 +183,16 @@ readsWithin : (sp : RosterSpell r) -> RefinementEq r -> Site -> ViewsFor {r} vie
               Outcome (ReadsDecision views principal (programPath (ReadLogical ir)) (programDigest sp (ReadLogical ir)))
 readsWithin _ eq s v ir = mapOutcome (\r => ReadsProved MkReadsWithin (reportOf r)) (readingOf s eq v (programTerms (ReadLogical ir)))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+readsWithin : (sp : RosterSpell r) -> RefinementEq r -> Site -> ViewsFor {r} views principal -> (ir : ReadIR r) ->
+              Outcome (ReadsDecision views principal (programPath (ReadLogical ir)) (programDigest sp (ReadLogical ir)))
+readsWithin _ eq s v ir = mapOutcome (\r => ReadsProved MkReadsWithin (reportOf r)) (readingOf s eq v (programTerms (ReadLogical ir)))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Changes
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A relation read in full: an every-row Read grant of every attribute.
 readsWhole : Site -> ViewsFor vs p -> QualName -> List String -> Outcome ()
@@ -237,6 +280,8 @@ writesWithin s cs v ir =
   mapOutcome (\(r, ts) => WritesProved MkReadsWithin MkChangesWithin (MkWritePlan (reportOf r) (concat ts)))
     (both (readingOf s v (programTerms (WriteLogical ir))) (gatherAll (changeWithin s cs v) (writeChanges ir)))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The stored rows a keyed change reaches read in full (the row its key reaches, every attribute): a Read grant whose
 ||| rows hold them, each binding of a claim-bound grant pinned by `reached` (the pins every reached row holds,
 ||| Access.Terms.keyPins), so whether a row stands at the key, and what it holds, is a fact of the view.
@@ -268,6 +313,7 @@ readsColumns s v rel = case readGrant v rel of
 ||| The touch a set-wise check's locking probe makes of its parent (Plan.Catalogue's locking probe, where the parent may
 ||| lose rows or an append moves its paired accumulator): PostgreSQL locks a row FOR KEY SHARE or FOR SHARE only for a
 ||| role holding UPDATE on a column of its table, under the table's UPDATE policy's USING (the view's rows, which the
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| probe's reads already hold), so the writer role takes UPDATE on the parent's paired columns. A check whose parent
 ||| only gains rows, or is derived, locks nothing.
 lockTouches : CheckedInclusion cs -> List Touch
@@ -275,6 +321,18 @@ lockTouches (NativeInclusion _) = []
 lockTouches (SetWise sw) = case sw.probes of
   ProbeBothWays _ _ _ => [TouchUpdate sw.parent (nub (map (.parentAttribute) (neToList sw.columns)))]
   ProbeAdvances _ _ => [TouchUpdate sw.parent (nub (map (.parentAttribute) (neToList sw.columns)))]
+=======
+||| probe's reads already hold): ExecCheckOneRelPerms asks a row mark's UPDATE of any one column (no column is
+||| updated, so pg_attribute_aclcheck_all over ACLMASK_ANY). The writer role takes UPDATE on one column alone, the first
+||| paired column of the parent, the least grant that locks; no served program of the writer updates it, since a write
+||| function's statements are its plan's, and no login reaches the writer role but through those functions. A check
+||| whose parent only gains rows, or is derived, locks nothing.
+lockTouches : CheckedInclusion cs -> List Touch
+lockTouches (NativeInclusion _) = []
+lockTouches (SetWise sw) = case sw.probes of
+  ProbeBothWays _ _ _ => [TouchUpdate sw.parent [(neHead sw.columns).parentAttribute]]
+  ProbeAdvances _ _ => [TouchUpdate sw.parent [(neHead sw.columns).parentAttribute]]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ProbeArrivals _ => []
   ProbeDefinitions => []
 
@@ -405,4 +463,7 @@ writesWithin : Site -> (cs : CheckedSchema) -> {0 views : PolicyViews (rosterOf 
 writesWithin s cs v ir =
   mapOutcome (\(r, ts) => WritesProved MkReadsWithin MkChangesWithin (MkWritePlan (reportOf r) (concat ts)))
     (both (readingOf s (refinementEqOf (rosterOf (envOf cs))) v (programTerms (WriteLogical ir))) (gatherAll (changeWithin s cs v) (writeChanges ir)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

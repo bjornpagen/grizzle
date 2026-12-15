@@ -1,45 +1,64 @@
 module Grizzle.Emit.Contract
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.PgAxiom
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.PgAxiom
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Desc.Ast
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Desc.Ast
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
 import Grizzle.Sql.Ast
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Sql.Advice
 import Grizzle.Program
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
 import Grizzle.Program
 import Grizzle.Emit.TsAst
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 
 -- The generated-module ABI: the Program data as the JSON of the contract (docs/generated-module.md; its TypeScript
 -- form is packages/run/src/program.ts, whose member names this prints), and the wire layouts the codecs are printed
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- from (Emit.Codecs). Function members (encoders, decoders) are not here: they are printed beside this data.
 =======
 -- from (Emit.Codecs, whose ProgramSpec states where each parameter comes from). Function members (encoders, decoders) are not here: they are printed beside this data.
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+-- from (Emit.Codecs, whose ProgramSpec states where each parameter comes from). Function members (encoders, decoders) are not here: they are printed beside this data.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Wire layouts
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A scalar's wire form: its PostgreSQL type's text input and output. `WSha256` is a bytea of exactly 32 bytes. A
 ||| numeric carries its column's typmod, so the encoder refuses a value past the column's precision or scale rather
@@ -49,6 +68,8 @@ data WireScalar
   = WBool | WInt2 | WInt4 | WInt8 | WFloat4 | WFloat8 | WNumeric NumericPrecision | WTimestamp | WDate | WUuid
   | WInet | WCidr | WMoney | WSha256
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A scalar's wire form: its PostgreSQL type's text input and output. `WSha256` is a bytea of exactly 32 bytes and
 ||| `WNatural` an int8 of at least 0, each its column's CHECK stated by the encoder before any call. A numeric carries
 ||| its column's typmod, so the encoder refuses a value past the column's precision or scale rather than letting
@@ -57,15 +78,21 @@ public export
 data WireScalar
   = WBool | WInt2 | WInt4 | WInt8 | WNatural | WFloat4 | WFloat8 | WNumeric NumericPrecision | WTimestamp | WDate
   | WUuid | WInet | WCidr | WMoney | WSha256
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| Whether an encoder checks a text's NFC form (NFC quick check, ASCII fast path) or the compile proved it.
 public export
 data NfcFacts = CheckNfc | ProvedNfc
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A text's facts the encoder checks: its byte bound and its NFC form.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| What a text is to its program: a value, or a caller pattern's source (a regular expression the program compiles
 ||| under its mode, refused as the call's input where PostgreSQL's ARE refuses it, the generated module stating which
 ||| input is one).
@@ -73,16 +100,23 @@ public export
 data TextRole = PlainText | PatternSource
 
 ||| A text's facts the encoder checks: its byte bound and its NFC form, and what it is to its program.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 public export
 record TextFacts where
   constructor MkTextFacts
   maxBytes : Bits64
   nfc : NfcFacts
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
   role : TextRole
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  role : TextRole
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A domain's pattern, the source text common to ECMAScript and PostgreSQL (its TypeScript type is arkregex's), or
 ||| none. PostgreSQL's domain CHECK alone checks values.
@@ -92,12 +126,16 @@ data DomainPattern = Pattern String | NoPattern
 public export
 record DomainRef where
   constructor MkDomainRef
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   schema : String
   name : String
 =======
   decl : QualName
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  decl : QualName
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   pattern : DomainPattern
 
 ||| A value's wire layout.
@@ -105,6 +143,7 @@ public export
 data Wire : Type where
   Scalar : WireScalar -> Wire
   Text : TextFacts -> Wire
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| bytea with its byte bound.
   Bytea : (maxBytes : Bits64) -> Wire
@@ -146,6 +185,8 @@ record ProgramLayout where
   refusalIds : List String
   violatingKeys : List (List (String, Wire))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ||| A bytea keeps its byte content contract through parameters, literals and COPY.
   Bytea : (maxBytes : Bits64) -> ByteContent -> Wire
   Domain : DomainRef -> Wire -> Wire
@@ -158,7 +199,10 @@ record ProgramLayout where
   ||| An enumeration's value: its handle on the wire, its enumeration code (a smallint of the enumerated type's domain, `"schema"."name"`)
   ||| in the database; each live handle with its code (Grizzle.Check.Codebook's Codebook).
   EnumCodes : (domain : String) -> (handles : List1 (Nat, PropKey)) -> Wire
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The Program JSON
@@ -170,11 +214,15 @@ jbits32 : Bits32 -> Json
 jbits32 n = JInt (cast n)
 
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 statementJson : Stmt -> Json
 =======
 statementJson : Stmt ev -> Json
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+statementJson : Stmt ev -> Json
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 statementJson s =
   JObject
     [ ("name", jstr (identText (stmtName s)))
@@ -184,6 +232,7 @@ statementJson s =
     , ("columns", JArray (map (\c => JObject [("name", jstr (name c)), ("type", jstr (wireTypeText (type c)))]) (stmtColumns s)))
     ]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 prepared : Stmt -> Json
 prepared s = JObject [("statement", statementJson s)]
@@ -234,17 +283,23 @@ programJson (LoadProgram m sts cs rs) =
   JObject (header "Load" m ++
     [("stagingTables", JArray (map stagingTableJson (forget sts))), ("calls", callsJson cs), ("refusals", JArray (map refusalJson rs))])
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A staging table's columns as the contract states them: each name and type, in the COPY's order.
 export
 stagingTableColumnsJson : StagingTableCopy -> Json
 stagingTableColumnsJson st =
   JArray (map (\(c, t) => JObject [("name", jstr (identText c)), ("type", jstr (wireTypeText t))]) (forget (columns st)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 caseJson : VerifyCase -> Json
 caseJson c =
   JObject
     [ ("statement", jstr (identText (statement c))), ("prepare", jstr (prepare c))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     , ("explain", JObject [("Off", jstr (explainOff c)), ("On", jstr (explainOn c))]) ]
 
@@ -253,6 +308,8 @@ export
 fenceSqlstate : String
 fenceSqlstate = "GZ001"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     , ("explain", JObject [("Off", jstr (explainOff c)), ("On", jstr (explainOn c))]), ("expected", expected c) ]
 
 ||| A login's members as the contract states them, in its order: every member but `name`, `verifier` and `roles`, which a
@@ -270,19 +327,27 @@ loginMembers l =
         [ ("sqlstate", jstr (pack (sqlstateChars (raiseSqlstate FenceRefused)))), ("constraint", jstr (identText (spell (Fixed (raiseConstraint FenceRefused)))))
         , ("diagnose", statementJson (diagnose l)) ])
     , ("domains", JArray (map (\d => JObject [("schema", jstr (identText (schema d))), ("constraint", jstr (identText (constraint d))), ("domain", jstr (identText (domain d)))]) (domains l)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     , ("callGate", JObject [("utility", jstr (callGate l))])
+=======
+    , ("callGate", JObject [("utility", jstr (printSql (callGate l)))])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     , ("prologue", statementJson (prologue l))
     , ("handshake", statementJson (handshake l))
     , ("cacheProbe", JObject [("read", statementJson (cacheProbeRead l)), ("bump", statementJson (cacheProbeBump l))])
     , ("lease", statementJson (lease l))
     ]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A login's JSON.
 export
 loginJson : Login -> Json
 loginJson l =
   JObject
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     [ ("name", jstr (identText (name l)))
     , ("bindingFormatVersion", JInt 1)
@@ -315,6 +380,8 @@ export
 moduleJson : Login -> List AnyProgram -> Json
 moduleJson l ps = JObject [("login", loginJson l), ("programs", JArray (map (\(MkAnyProgram _ _ _ p) => programJson p) ps))]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     ([ ("name", jstr (identText (name l))) ] ++ loginMembers l ++
     [ ("verifier", JObject
         [ ("lockKey", jstr (show (verifierLockKey l))), ("record", statementJson (recordVerdict l))
@@ -322,4 +389,7 @@ moduleJson l ps = JObject [("login", loginJson l), ("programs", JArray (map (\(M
     , ("roles", JObject (map (\r => (userNameText (role r), JObject [("name", jstr (userNameText (role r))), ("dbRole", jstr (identText (dbRole r)))])) (roles l)))
     ])
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

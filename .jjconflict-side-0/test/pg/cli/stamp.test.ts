@@ -34,12 +34,29 @@ import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, Fiber, FileSystem, Option, String as Str } from "effect"
 import * as Pg from "pg"
 import { dropRoles, grizzleDescribed } from "#test/pg/cli/cli.fixtures.ts"
+=======
+import { property } from "@bjornpagen/testing/property"
+import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { Array as Arr, Effect, Fiber, FileSystem, Option, String as Str } from "effect"
+import {
+	begin,
+	client,
+	dropRoles,
+	installed,
+	projectOf,
+	query,
+	readRole,
+	stateOf,
+	writeFunction
+} from "#test/pg/cli/cli.fixtures.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /**
  * The CPU one template build of an empty database may take.
@@ -166,6 +183,7 @@ const groupClockInput = (checkoutRoot: string): string => {
 	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A client of the database as the cluster's superuser, every cell its text, ended with the scope. */
 const client = (member: PgMember, database: string) =>
 	Effect.acquireRelease(
@@ -263,6 +281,8 @@ const projectOf = (checkoutRoot: string, inputs: ReadonlyArray<readonly [string,
 		return { dir, descs: Arr.map(inputs, ([root]) => `${dir}/${root}.desc`) }
 	})
 
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const ownClock = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
@@ -401,10 +421,14 @@ const groupClock = (checkoutRoot: string, member: PgMember, database: string) =>
 			"the second call of a child stamps strictly past the first"
 		)
 		assert.ok(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			first !== undefined &&
 				second !== undefined &&
 				first >= (nows[0] ?? 0n) &&
 				second >= (nows[1] ?? 0n),
+=======
+			first >= (nows[0] ?? 0n) && second >= (nows[1] ?? 0n),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			"each stamp is at or past its own call's transaction time"
 		)
 		const other = yield* query(admin, `SELECT count(*) FROM "Snaps"."Snapshot" WHERE child = 8`)

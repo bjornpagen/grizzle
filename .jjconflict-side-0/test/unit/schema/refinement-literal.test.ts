@@ -8,7 +8,10 @@
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import type * as D from "@bjornpagen/grizzle-schema/desc"
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
@@ -29,7 +32,11 @@ const reached = g.tupleConstraint("reached_or_zero", g.hidden, Stretch, (s) =>
 const L = g.schema("Stretches", [Stretch], [reached])
 
 /** Every literal value anywhere in a described node. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const literalsIn = (node: unknown): ReadonlyArray<D.Value> => {
+=======
+const literalsIn = (node: unknown): ReadonlyArray<unknown> => {
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	if (Arr.isArray(node)) {
 		return Arr.flatMap(node, literalsIn)
 	}
@@ -37,10 +44,15 @@ const literalsIn = (node: unknown): ReadonlyArray<D.Value> => {
 		return []
 	}
 	const record: Readonly<Record<string, unknown>> = { ...node }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	const own: ReadonlyArray<D.Value> =
 		record["kind"] === "literal" && typeof record["value"] === "object"
 			? [record["value"] as D.Value]
 			: []
+=======
+	const own: ReadonlyArray<unknown> =
+		record["kind"] === "literal" && typeof record["value"] === "object" ? [record["value"]] : []
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	return [...own, ...Arr.flatMap(Rec.values(record), literalsIn)]
 }
 

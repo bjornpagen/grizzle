@@ -13,6 +13,7 @@ import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Logical.Build
 
@@ -29,6 +30,8 @@ record SizeEnv where
 -- A literal LIMIT's rows (a negative one raises 2201W, so the term returns no row).
 limitCap : Limit cenv -> Lookup Nat
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Logical.Build
@@ -47,13 +50,17 @@ record SizeEnv where
 
 -- A literal LIMIT's rows (a negative one raises 2201W, so the term returns no row).
 limitCap : Limit {r} cenv -> Lookup Nat
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 limitCap (LimitTo (ELit _ (LitInteger n))) = if n >= 0 then Found (cast n) else Found 0
 limitCap _ = Missing
 
 ||| One size per relation binding enclosing a term, innermost first, indexed by the term's relation environment, so
 ||| a list that skips a let or a recursive rule's rows cannot be passed for the term.
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Bindings : List Heading -> Type where
   NoBindings : Bindings []
@@ -63,6 +70,8 @@ data Bindings : List Heading -> Type where
 -- term of this environment reads, has none.
 bindingAt : Bindings renv -> Nat -> Size
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 data Bindings : List (Heading r) -> Type where
   NoBindings : Bindings {r} []
   Binds : Size -> Bindings {r} renv -> Bindings (h :: renv)
@@ -70,23 +79,31 @@ data Bindings : List (Heading r) -> Type where
 -- The size of the binding at an environment position (innermost first). A position past the environment, which no
 -- term of this environment reads, has none.
 bindingAt : Bindings {r} renv -> Nat -> Size
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 bindingAt NoBindings _ = Unknown UnreadableView
 bindingAt (Binds s _) Z = s
 bindingAt (Binds _ rest) (S k) = bindingAt rest k
 
 -- A region's size from its closure at its path.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 regionAt : SizeEnv -> Bindings renv -> Outcome (Closure q at) -> Size
 =======
 regionAt : SizeEnv -> Bindings {r} renv -> Outcome (Closure {r} q at) -> Size
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+regionAt : SizeEnv -> Bindings {r} renv -> Outcome (Closure {r} q at) -> Size
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 regionAt sz env (Done (Consistent f)) = regionSize (MkAtomSizes (bindingAt env) sz.callRows sz.relationRows) f
 -- two distinct canonical constants in one class: the region has no row
 regionAt _ _ (Done (EmptyRegion _)) = noRows
 regionAt _ _ _ = Unknown UnreadableView
 
 mutual
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   sizeAt : SizeEnv -> Bindings renv -> (r : Rel renv cenv h)
         -> (0 at : RegionAt q (MkSomeRel renv cenv h r)) -> Size
@@ -96,6 +113,8 @@ mutual
     Found n => sizeLimit n (sizeAt sz env r (AtOrderInput at))
     Missing => sizeAt sz env r (AtOrderInput at)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   sizeAt : SizeEnv -> Bindings {r} renv -> (rel : Rel renv cenv h)
         -> (0 at : RegionAt {r} q (MkSomeRel renv cenv h rel)) -> Size
   sizeAt sz env (Join hd atoms sel p sb m) at = regionAt sz env (closureAt hd atoms sel p sb m at)
@@ -103,7 +122,10 @@ mutual
   sizeAt sz env (OrderLimit rel spec m) at = case limitCap (specLimit spec) of
     Found n => sizeLimit n (sizeAt sz env rel (AtOrderInput at))
     Missing => sizeAt sz env rel (AtOrderInput at)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   sizeAt sz env (FacetUnion a b cs m) at =
     foldl sizeSum (sizeSum (sizeAt sz env a (AtUnionFirst at)) (sizeAt sz env b (AtUnionSecond at)))
           (sizesAt sz env cs (\e => AtUnionMore e at))
@@ -111,6 +133,7 @@ mutual
   sizeAt sz env (Let d body m) at = sizeAt sz (Binds (sizeAt sz env d (AtLetDef at)) env) body (AtLetBody at)
   sizeAt sz env (DJoin DSemi l _ _ _) at = sizeAt sz env l (AtDJoinLeft at)
   sizeAt sz env (DJoin DAnti l _ _ _) at = sizeAt sz env l (AtDJoinLeft at)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   sizeAt sz env (DJoin DOne l _ _ _) at = sizeAt sz env l (AtDJoinLeft at)
   sizeAt sz env (DJoin DInner l r _ _) at =
@@ -119,13 +142,18 @@ mutual
   sizesAt : SizeEnv -> Bindings renv -> (cs : List (Rel renv cenv h))
          -> (0 path : {c : Rel renv cenv h} -> Elem c cs -> RegionAt q (MkSomeRel renv cenv h c)) -> List Size
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   sizeAt sz env (DJoin DMark l _ _ _) at = sizeAt sz env l (AtDJoinLeft at)
   sizeAt sz env (DJoin DInner l rel _ _) at =
     sizeProduct (sizeAt sz env l (AtDJoinLeft at)) (sizeAt sz env rel (AtDJoinRight at))
 
   sizesAt : SizeEnv -> Bindings {r} renv -> (cs : List (Rel renv cenv h))
          -> (0 path : {c : Rel renv cenv h} -> Elem c cs -> RegionAt {r} q (MkSomeRel renv cenv h c)) -> List Size
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   sizesAt _ _ [] _ = []
   sizesAt sz env (c :: cs) path = sizeAt sz env c (path Here) :: sizesAt sz env cs (\e => path (There e))
 
@@ -137,6 +165,7 @@ mutual
 ||| product (the right side's size holds for every outer row, its outer columns bound). A recursive rule is Unknown: it
 ||| can compute values no table holds.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 relSize : (sizes : SizeEnv) -> (lets : Bindings renv) -> Rel renv cenv h -> Size
 relSize sizes lets r = sizeAt sizes lets r (AtRoot {q = whole r})
@@ -144,6 +173,10 @@ relSize sizes lets r = sizeAt sizes lets r (AtRoot {q = whole r})
 relSize : (sizes : SizeEnv) -> (lets : Bindings {r} renv) -> Rel renv cenv h -> Size
 relSize sizes lets rel = sizeAt sizes lets rel (AtRoot {q = whole rel})
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+relSize : (sizes : SizeEnv) -> (lets : Bindings {r} renv) -> Rel renv cenv h -> Size
+relSize sizes lets rel = sizeAt sizes lets rel (AtRoot {q = whole rel})
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| Whether a term has a proved constant cap (a certified bound independent of every table and array): a dependent
 ||| join stays correlated only under one (Opt.Decorrelate). An estimate never caps.
@@ -153,6 +186,7 @@ data CapDecision : Type where
   NoCap : CapDecision
 
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 outerCap : (sizes : SizeEnv) -> (lets : Bindings renv) -> Rel renv cenv h -> CapDecision
 outerCap sizes lets r = case relSize sizes lets r of
@@ -160,11 +194,16 @@ outerCap sizes lets r = case relSize sizes lets r of
 outerCap : (sizes : SizeEnv) -> (lets : Bindings {r} renv) -> Rel renv cenv h -> CapDecision
 outerCap sizes lets rel = case relSize sizes lets rel of
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+outerCap : (sizes : SizeEnv) -> (lets : Bindings {r} renv) -> Rel renv cenv h -> CapDecision
+outerCap sizes lets rel = case relSize sizes lets rel of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   Proved c => case constantCap (certifiedValue c) of
                 Found n => ProvedCap n
                 Missing => NoCap
   _ => NoCap
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The catalogue's extents: a base relation's rows are its table's; a derived relation's are its definition's size,
 ||| computed from the relations it reads (stored or computed alike: a stored derived relation holds exactly its
@@ -194,6 +233,8 @@ catalogueSizes callRows rels = MkSizeEnv callRows (extentIn (rounds (length rels
                                Extensional _ => BaseRows
                                Intensional d => DerivedRows (relSize (MkSizeEnv callRows (extentIn before)) NoBindings d))) rels
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A catalogue relation as sizing reads it: a base relation by its name, or a derived one with its definition.
 public export
 data CatalogueExtent : (0 r : Roster) -> Type where
@@ -244,4 +285,7 @@ catalogueSizes callRows rels = MkSizeEnv callRows (extentIn sized)
     sized : TotalMap QualName Extent
     sized = sizeAll (length rels) emptyMap (map extentName rels)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

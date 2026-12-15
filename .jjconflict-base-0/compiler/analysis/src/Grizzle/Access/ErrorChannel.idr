@@ -11,6 +11,7 @@
 ||| (the key, the referenced columns, the dense sequence's group). Those rows lie in the view when the Read grant
 ||| covers K and, for a claim-bound grant, every binding's attribute is in K and pinned by the written row to the
 ||| same claim (Access.Terms.newRowPins): then every such row satisfies the binding, so whether one exists is a fact
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| of V_p. An update's or delete's rows are pinned to nothing, so they need an every-row grant.
 =======
@@ -18,6 +19,11 @@
 ||| pinned by its key (Access.Terms.keyPins); whether a stored row stands at a submitted key (the missing-row refusal)
 ||| is read by Access.ReadWrite's readsWhole, proved within the view the same way.
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| of V_p. A keyed change's stored rows (an update's or a delete's old image, and the children they keep back) are
+||| pinned by its key (Access.Terms.keyPins); whether a stored row stands at a submitted key (the missing-row refusal)
+||| is read by Access.ReadWrite's readsWhole, proved within the view the same way.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 module Grizzle.Access.ErrorChannel
 
 import Grizzle.Base.Prelude
@@ -28,11 +34,14 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Desc.Ast
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Check.Access
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
@@ -41,7 +50,10 @@ import Grizzle.Schema.Names
 import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
 import Grizzle.Logical.Tuple
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
 
@@ -93,6 +105,7 @@ record ChannelEntry (principal : DeclPath) where
 ||| obligation the proof rests on: guards and policy checks run before any probe, deferred constraints are flushed
 ||| inside the function, and an error envelope carries the constraint and the submitted key only.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data ErrorChannelWithin : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
   MkErrorChannelWithin : ErrorChannelWithin vs pr pa d
@@ -100,12 +113,17 @@ data ErrorChannelWithin : (0 views : PolicyViews) -> (principal : DeclPath) -> (
 public export
 data ChannelDecision : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 data ErrorChannelWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
   MkErrorChannelWithin : ErrorChannelWithin vs pr pa d
 
 public export
 data ChannelDecision : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ChannelsProved : (0 ok : ErrorChannelWithin vs p pa d) -> List (ChannelEntry p) -> ChannelDecision vs p pa d
 
 export
@@ -124,6 +142,7 @@ entryKind e = channelKind e.channel
 -- Items
 
 ||| What a violation reveals, and where those rows are.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Reveal : Type where
   ||| Whether rows of `holder` agree with the written row on `cols` (each pinned as `pins` says).
@@ -144,6 +163,8 @@ record Item where
   relation : QualName
   reveal : Reveal
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 data Reveal : (cs : CheckedSchema) -> Type where
   ||| Whether rows of `holder` agree with the written row on `cols` (each pinned as `pins` says).
   RowsOf : (holder : QualName) -> (cols : List String) -> (pins : List (Pin (rosterOf (envOf cs)))) -> Reveal cs
@@ -164,7 +185,10 @@ record Item (cs : CheckedSchema) where
   disclosure : Disclosure
   relation : QualName
   reveal : Reveal cs
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 sameNames : List String -> List String -> Bool
 sameNames xs ys = andB (null (missingFrom xs ys)) (null (missingFrom ys xs))
@@ -175,6 +199,7 @@ startsWith (_ :: _) [] = False
 startsWith (p :: ps) (x :: xs) = andB (p == x) (startsWith ps xs)
 
 ||| A parent's pins through an inclusion's (child, parent) pairs.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 throughPairs : List (String, String) -> List Pin -> List Pin
 throughPairs pairs pins = concatMap (\(c, p) => map (\pn => { pinAttribute := p } pn) (filter (\pn => pn.pinAttribute == c) pins)) pairs
@@ -184,6 +209,8 @@ throughPairs pairs pins = concatMap (\(c, p) => map (\pn => { pinAttribute := p 
 itemsOf : CheckedSchema -> Change -> List Item
 itemsOf cs c = conflictKeyItems ++ concatMap one (relationConstraints cs rel)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 throughPairs : List (String, String) -> List (Pin r) -> List (Pin r)
 throughPairs pairs pins = concatMap (\(c, p) => map (\pn => { pinAttribute := p } pn) (filter (\pn => pn.pinAttribute == c) pins)) pairs
 
@@ -244,6 +271,15 @@ relationConstraints cs r =
         ++ (if mine (nativeParent i) then [InclusionIn (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeChild i)) (map (\(a, b) => (b, a)) (names i))] else [])
       -- a fold's accumulators are written by the program appending its members: no write violates it
       FoldOf _ => []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+      -- a hierarchy: its slots' key over its members a partial unique index (23505), revealing the members agreeing on the
+      -- slot as a key over selected rows does; its row law a CHECK (23514) of the row itself; its set-wise laws are its
+      -- probes' own refusals
+      HierarchyOf q => if mine q.relation
+        then [KeyOf (path d) (constraintDisclosure cs d) (map (userNameText . columnName cs) (neToList q.slots)), TupleOf (path d)]
+        else []
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns. The changed relation is
@@ -255,12 +291,16 @@ itemsOf cs c = case relationNamed cs rel of
   Found r =>
     let mine = relationConstraints cs r in
     Done (conflictKeyItems mine ++ concatMap (one r) mine)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   where
     rel : QualName
     rel = relRefName (target c)
     site : WriteSite
     site = siteOf c
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     -- Only a new row is pinned (by its input and guards); an update's or delete's rows are pinned to nothing.
     pins : List Pin
@@ -301,6 +341,8 @@ itemsOf cs c = case relationNamed cs rel of
       InsertOrSelectSite r key =>
         if any (keyed key) (relationConstraints cs r) then [] else [MkItem (MkDeclPath DeclRelation r) r ConflictKeyUnknown]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     -- A written row (an insert's, a put's, an update's new image) is pinned by its input and guards; the stored rows a
     -- keyed change reaches (an update's or a delete's old image) by its key (Access.Terms.keyPins).
     pins : List (Pin (rosterOf (envOf cs)))
@@ -341,7 +383,10 @@ itemsOf cs c = case relationNamed cs rel of
     conflictKeyItems mine = case site of
       InsertOrSelectSite _ key0 => let key = map attrNameText key0 in
         if any (keyed key) mine then [] else [MkItem (MkDeclPath DeclRelation rel) Hidden rel ConflictKeyUnknown]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       _ => []
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -349,6 +394,7 @@ itemsOf cs c = case relationNamed cs rel of
 
 ||| Whether the rows of `holder` agreeing on `cols`, pinned by `pins`, lie in the view (and, for a returned row,
 ||| whether all of `whole` does).
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 inView : ViewsFor vs p -> QualName -> (cols : List String) -> List Pin -> Bool
 inView v holder cols pins = case readGrant v holder of
@@ -371,6 +417,8 @@ classify s cs cp v it = case it.reveal of
                        then within
                        else refuse s (ConflictSelectUnsafe it.constraint SelectDisclosed)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 inView : ViewsFor {r} vs p -> QualName -> (cols : List String) -> List (Pin r) -> Bool
 inView v holder cols pins = case readGrant v holder of
   NoRead => False
@@ -395,31 +443,43 @@ classify s cs v it = case it.reveal of
         then within
         else refuse s (ConflictSelectUnsafe it.constraint SelectDisclosed)
     _ => refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   where
     revealed : Revealed
     revealed = case it.reveal of
       RowsOf holder cols _ => RowsAgreeing holder cols
       GroupRows holder group _ => RowsAgreeing holder group
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       SelectedRow holder key _ => ReturnedRow holder key
 =======
       SelectedRow holder key _ => ReturnedRow (declName (envOf cs) holder) key
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+      SelectedRow holder key _ => ReturnedRow (declName (envOf cs) holder) key
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       _ => OwnRow
     within : Outcome (ChannelEntry p)
     within = Done (MkChannelEntry it.constraint revealed (WithinView MkViolWithinView))
     disclosed : QualName -> Outcome (ChannelEntry p)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     disclosed holder = case disclosureOf cp it.constraint of
 =======
     disclosed holder = case it.disclosure of
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    disclosed holder = case it.disclosure of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       Disclosed => Done (MkChannelEntry it.constraint revealed (Disclosed MkDeclaredChannel))
       Hidden => refuse s (ExistenceChannel it.constraint holder)
 
 ||| Proves a write's error channel over the constraints its changes can violate, every refusal gathered.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 errorChannelWithin : Site -> CheckedSchema -> CheckedPolicies -> ViewsFor views principal -> (ir : WriteIR) ->
                      Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir)))
@@ -427,9 +487,14 @@ errorChannelWithin s cs cp v ir =
   mapOutcome (ChannelsProved MkErrorChannelWithin)
     (gatherAll (classify s cs cp v) (concatMap (itemsOf cs) (writeChanges ir)))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 errorChannelWithin : Site -> (cs : CheckedSchema) -> {0 views : PolicyViews (rosterOf (envOf cs))} -> ViewsFor views principal -> (ir : WriteIR (rosterOf (envOf cs))) ->
                      Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (spellerOf (rosterNames (envOf cs))) (WriteLogical ir)))
 errorChannelWithin s cs v ir =
   mapOutcome (ChannelsProved MkErrorChannelWithin)
     (andThen (mapOutcome concat (gatherAll (itemsOf cs) (writeChanges ir))) (gatherAll (classify s cs v)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

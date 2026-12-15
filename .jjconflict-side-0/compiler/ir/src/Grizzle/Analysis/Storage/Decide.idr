@@ -35,10 +35,13 @@ data ComputedReason : Type where
   ||| A distinct at its output would key each row's multiplicity by the whole row, too wide for an index entry.
   RowTooWideForMultiplicity : ComputedReason
   NotIncrementalIn : (program : DeclPath) -> NonEmpty Gap -> ComputedReason
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| Its definition reads an imported relation (directly or through a derived relation it reads): another
   ||| installation's writes change those rows, and no program of this installation could maintain a stored copy of
   ||| them, so it is read through its definition, inlined into each reader at that reader's own barrier view.
   ReadsImport : (relation : QualName) -> ComputedReason
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A stored relation's maintenance in one program.
 public export
@@ -216,6 +219,7 @@ decideOne input d shape =
     ReadNowhere => Elided NothingReads
     ReadSomewhere => case d.identity of
       SameAs t => Elided (EqualsRelation t)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       ItsOwn => case findFirst (\q => elem q input.imported) (map (.rel) (tableLeaves shape)) of
        Found q => Computed (ReadsImport q)
        Missing => case d.benefits shape of
@@ -227,6 +231,17 @@ decideOne input d shape =
              _ => case maintainable rep shape input.programs of
                Unbounded reason => Computed reason
                AllBounded deltas => Stored (MkStoredPlan d.at (MkNonEmpty b bs) rep d.keys (MkBoundedDeltaPlan deltas))
+=======
+      ItsOwn => case d.benefits shape of
+        [] => Computed NoBenefit
+        (b :: bs) =>
+          let rep = repOf shape input.programs in
+          case (rep, d.rowFit) of
+            (Multiplicity, RowTooWide) => Computed RowTooWideForMultiplicity
+            _ => case maintainable rep shape input.programs of
+              Unbounded reason => Computed reason
+              AllBounded deltas => Stored (MkStoredPlan d.at (MkNonEmpty b bs) rep d.keys (MkBoundedDeltaPlan deltas))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| How the definitions after a decision read the relation: its table, its definition inline, or, where it equals
 ||| another relation, however that one is read (a base relation's table, or a derived one's own reading, decided

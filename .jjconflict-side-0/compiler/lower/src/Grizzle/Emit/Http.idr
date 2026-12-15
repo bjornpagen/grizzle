@@ -1,4 +1,5 @@
 ||| The HTTP endpoints of a generated module: the `<login>Endpoints` export the edge serves
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| (packages/edge/src/generated.ts `Endpoints<S>`), one `POST /<login>/<role>/<program>` per program an endpoint
 ||| declaration serves, each with its JSON Schemas, its body's byte bound and its `authorize`, the endpoint's whole
@@ -14,6 +15,8 @@ import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| (packages/edge/src/generated.ts `Endpoints<S>`), one route per program an endpoint declaration serves, at its
 ||| declared method and path (an MCP tool's at `POST /<login>/<role>/<program>`), each with its JSON Schemas, its
 ||| body's byte bound and its `authorize`, the endpoint's whole typed path (the edge's `E.authorize.read | page |
@@ -32,7 +35,10 @@ import Grizzle.Desc.Spec
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Base.Collections
 import Grizzle.Refusal
 import Grizzle.Json
@@ -40,10 +46,14 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Program
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Program
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Emit.Runtime
 import Data.Vect
 import Grizzle.Access.Program
@@ -74,10 +84,14 @@ mutual
   jsonSchema (Scalar WInt2)      = intSchema (-32768) 32767
   jsonSchema (Scalar WInt4)      = intSchema (-2147483648) 2147483647
   jsonSchema (Scalar WInt8)      = intSchema (-9223372036854775808) 9223372036854775807
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
   jsonSchema (Scalar WNatural)   = intSchema 0 9223372036854775807
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  jsonSchema (Scalar WNatural)   = intSchema 0 9223372036854775807
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   jsonSchema (Scalar WFloat4)    = obj [("type", JString "number")]
   jsonSchema (Scalar WFloat8)    = obj [("type", JString "number")]
   jsonSchema (Scalar (WNumeric _)) = obj [("type", JString "number")]
@@ -89,16 +103,21 @@ mutual
   jsonSchema (Scalar WMoney)     = obj [("type", JString "string")]
   jsonSchema (Scalar WSha256)    =
     obj [("type", JString "string"), ("contentEncoding", JString "base64"), ("minLength", JInt 44), ("maxLength", JInt 44)]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   jsonSchema (Bytea bytes)       =
 =======
   jsonSchema (Bytea bytes _)     =
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  jsonSchema (Bytea bytes _)     =
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     obj [("type", JString "string"), ("contentEncoding", JString "base64"), ("maxLength", JInt (4 * ((cast bytes + 2) `div` 3)))]
   jsonSchema (Text f)            = obj [("type", JString "string"), ("maxLength", JInt (cast (maxBytes f)))]
   jsonSchema (Domain d w)        = case pattern d of
     Pattern src => withPattern src (jsonSchema w)
     NoPattern   => jsonSchema w
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   jsonSchema (Record _ fs)       = objectSchema fs
   jsonSchema (Array w)           = obj [("type", JString "array"), ("items", jsonSchema w)]
@@ -123,6 +142,8 @@ mutual
 
   armSchemas : List (String, List (String, Wire)) -> List Json
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   jsonSchema (Record fs)       = objectSchema fs
   jsonSchema (Array w)           = obj [("type", JString "array"), ("items", jsonSchema w)]
   jsonSchema (Sum _ (a ::: as)) = obj [("oneOf", JArray (armSchema a :: armSchemas as))]
@@ -146,7 +167,10 @@ mutual
         , ("required", JArray (JString "tag" :: map (JString . keyText . fst) fs)), ("additionalProperties", JBool False) ]
 
   armSchemas : List (PropKey, List (PropKey, Wire)) -> List Json
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   armSchemas [] = []
   armSchemas (a :: as) = armSchema a :: armSchemas as
 
@@ -159,6 +183,7 @@ mutual
 
 ||| The programs an endpoint may serve: the cases `QueryDb` runs, so a load is not a route by type.
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data RouteCase : CaseSpec -> Type where
   RouteRead  : RouteCase (ReadCase c ps)
@@ -199,11 +224,17 @@ export
 roleOf : EndpointRoutes -> String
 roleOf e = name (declName (principal e))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 data RouteCase : CaseSpec ev k -> Type where
   RouteRead  : RouteCase (ReadCase c ps kids)
   RouteRoleRead : RouteCase (RoleReadCase c)
   RoutePage  : RouteCase (PageCase f)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   RouteWrite : RouteCase (WriteCase rs bs fp)
+=======
+  RouteWrite : RouteCase (WriteCase rs bs fp es)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A segment of a route's path over its program's input of `k` members: a literal, or a member the path binds, by
 ||| position, with its scalar wire (Check.Access proved it a scalar parameter of the program, bound once).
@@ -254,11 +285,15 @@ endpointOf e = provedEndpointPath e.proved
 export
 roleOf : EndpointRoutes lg -> String
 roleOf e = (declName (provedEndpointPrincipal e.proved)).name
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One route's value
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| `/<login>/<role>/<program>`: the one spelling of a route, which the OpenAPI document and MCP's tools read too.
 export
@@ -271,6 +306,8 @@ pageRequestDecoder : PageSpec -> Bits64 -> List (String, Wire) -> TsExpr
 pageRequestDecoder form maxBytes fs =
   EArrow [param "j"]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A route's path, the one spelling the OpenAPI document reads too: its declared segments, each member `{<member>}`
 ||| (OpenAPI's path template).
 export
@@ -290,11 +327,15 @@ routeMethod r = case r.at of
 pageRequestDecoder : PageSpec ev k -> Bits64 -> List (PropKey, Wire) -> TsExpr
 pageRequestDecoder form maxBytes fs =
   EArrow [param PJson]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     (ERun JsonDecode
        [ bits64Expr maxBytes
        , EKitArrow [] UsesKit []
            (EKit (reader form)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
               [local "j", EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers FromBody ["input"] fs))]) ])
   where
@@ -304,11 +345,17 @@ pageRequestDecoder form maxBytes fs =
   where
     reader : PageSpec ev k -> Method JsonKit 2
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+              [local PJson, EKitArrow [paramFor fs PElem] (kitUseFor fs) [] (EObject (jsonMembers ["input"] fs))]) ])
+  where
+    reader : PageSpec ev k -> Method JsonKit 2
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     reader (BidirectionalSpec _ _ _ _ _) = JPageBidirectional
     reader _ = JPage
 
 ||| A route's input JSON Schema: the program's input; a page's request around it.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 inputSchemaOf : ProgramSpec -> Json
 inputSchemaOf p = case shape p of
@@ -316,21 +363,30 @@ inputSchemaOf p = case shape p of
     obj [ ("type", JString "object")
         , ("properties", obj [ ("input", objectSchema (input p))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 inputSchemaOf : (ProgramSpec ev) -> Json
 inputSchemaOf p = case shape p of
   PageCase f =>
     obj [ ("type", JString "object")
         , ("properties", obj [ ("input", objectSchema (inputFields (input p)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
                              , ("size", obj [("type", JString "integer"), ("minimum", JInt 1)])
                              , ("from", fromSchema f) ])
         , ("required", JArray [JString "input", JString "size", JString "from"])
         , ("additionalProperties", JBool False) ]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   _ => objectSchema (input p)
 =======
   _ => objectSchema (inputFields (input p))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  _ => objectSchema (inputFields (input p))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   where
     start : String -> List (String, Json) -> Json
     start tag ms =
@@ -338,15 +394,20 @@ inputSchemaOf p = case shape p of
           , ("required", JArray (JString "tag" :: map (JString . fst) ms)), ("additionalProperties", JBool False) ]
     cursor : List (String, Json)
     cursor = [("cursor", obj [("type", JString "string")])]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     fromSchema : PageSpec -> Json
 =======
     fromSchema : PageSpec ev k -> Json
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    fromSchema : PageSpec ev k -> Json
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     fromSchema (BidirectionalSpec _ _ _ _ _) =
       obj [("oneOf", JArray [start "First" [], start "After" cursor, start "Last" [], start "Before" cursor])]
     fromSchema _ = obj [("oneOf", JArray [start "First" [], start "After" cursor])]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A route's output JSON Schema: a read's row or rows, a page of rows with its edges, a write's read-back.
 export
@@ -355,6 +416,8 @@ outputSchemaOf p = case shape p of
   ReadCase One _  => objectSchema (output p)
   ReadCase Many _ => obj [("type", JString "array"), ("items", objectSchema (output p))]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A nested read's row schema: its fields, then each child's, a Many child an array of its rows, a One child its row;
 ||| every member required, no other.
 nestedSchema : List (PropKey, Wire) -> List (ChildSpec ev k) -> Json
@@ -384,7 +447,10 @@ outputSchemaOf p = case shape p of
   RoleReadCase One => objectSchema (output p)
   RoleReadCase Many => obj [("type", JString "array"), ("items", objectSchema (output p))]
   RoleReadCase AtLeastOne => obj [("type", JString "array"), ("items", objectSchema (output p))]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   PageCase _      =>
     obj [ ("type", JString "object")
         , ("properties", obj [ ("rows", obj [("type", JString "array"), ("items", objectSchema (output p))])
@@ -402,26 +468,35 @@ outputSchemaOf p = case shape p of
 
 ||| A route's `authorize`: the edge's typed helper for its case over the program, its role and its JSON codecs. The
 ||| case is the route's (`routable`), so a load or a watch has no clause.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 authorizeOf : LoginSpec -> String -> (p : ProgramSpec) -> (0 _ : RouteCase (shape p)) -> TsExpr
 =======
 authorizeOf : LoginSpec -> String -> (p : (ProgramSpec ev)) -> (0 _ : RouteCase (shape p)) -> TsExpr
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+authorizeOf : LoginSpec -> String -> (p : (ProgramSpec ev)) -> (0 _ : RouteCase (shape p)) -> TsExpr
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 authorizeOf l role p routable = go (shape p) routable
   where
     prog : TsExpr
     prog = EName (tsIdent (exportName p))
 
     roleExpr : TsExpr
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     roleExpr = EProp (EProp (EName (tsIdent (loginExport l))) "roles") role
 =======
     roleExpr = EProp (EProp (EName (tsIdent (loginExport l))) "roles") (propKey role)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    roleExpr = EProp (EProp (EName (tsIdent (loginExport l))) "roles") (propKey role)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
     rowOut : TsExpr
     rowOut = jsonRecordEncoder (output p)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     go : (c : CaseSpec) -> (0 _ : RouteCase c) -> TsExpr
     go (ReadCase One _) RouteRead =
@@ -436,6 +511,8 @@ authorizeOf l role p routable = go (shape p) routable
     go (WriteCase _) RouteWrite =
       ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (input p), rowOut]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     ||| A read's row as JSON, its children nested.
     readOut : List (ChildSpec ev k) -> TsExpr
     readOut kids = nestedJsonEncoder (output p) kids
@@ -464,14 +541,20 @@ authorizeOf l role p routable = go (shape p) routable
     go (PageCase f) RoutePage =
       ERun AuthorizePage
         [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [rowOut]]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     go (WriteCase _ _ _) RouteWrite =
       ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    go (WriteCase _ _ _ _) RouteWrite =
+      ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The most bytes a route's JSON body may hold: its input within the encoder's budget at its worst-case JSON, a
 ||| page's request envelope around it (Codecs' `maxBodyBytes`), so the edge's 413 never refuses a body the encoder
 ||| admits.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 bodyBytesOf : ProgramSpec -> Bits64
 bodyBytesOf p = case shape p of
@@ -480,12 +563,15 @@ bodyBytesOf p = case shape p of
   where
     cursorOf : PageSpec -> List (String, ScalarWire)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 bodyBytesOf : (ProgramSpec ev) -> Bits64
 bodyBytesOf p = case shape p of
   PageCase f => maxBodyBytes (maxInputBytes p) (inputFields (input p)) (pageEnvelopeBytes (cursorOf f))
   _ => maxBodyBytes (maxInputBytes p) (inputFields (input p)) 0
   where
     cursorOf : PageSpec ev k -> List (PropKey, ScalarWire)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     cursorOf (KeysetSpec _ _ k) = forget k
     cursorOf (BidirectionalSpec _ _ _ _ k) = forget k
@@ -502,6 +588,13 @@ routeValue l e r =
           , ("inputSchema", jsonValue (inputSchemaOf p)), ("outputSchema", jsonValue (outputSchemaOf p))
           , ("maxBodyBytes", EInteger (cast (bodyBytesOf p))), ("authorize", authorizeOf l role (program r) (routable r)) ]
 =======
+=======
+    cursorOf (KeysetSpec _ _ k) = forget k
+    cursorOf (BidirectionalSpec _ _ _ _ k) = forget k
+    -- a positioned page's cursor is its next position, one natural
+    cursorOf (PositionedSpec _) = [("position", ScalarOf WNatural)]
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| How the edge reads a path segment's text as the member's JSON: a JSON number, a boolean, or a string (Emit.Http's
 ||| JSON Schema of the same wire).
 segmentJson : ScalarWire -> TsExpr
@@ -546,7 +639,10 @@ routeValue l e r =
 export
 toolCallValue : LoginSpec -> (role : String) -> ToolCall -> TsExpr
 toolCallValue l role c = EObject (callMembers l role (program c) (callable c))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The endpoints export
@@ -566,6 +662,7 @@ endpointsName l = tsIdent (lowerFirst (loginExport l) ++ "Endpoints")
 ||| roles, and each path is printed once (the first endpoint's; one program run as one role by an HTTP and an MCP
 ||| endpoint is one route). Anything else is an ICE naming the endpoint.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 checkedRoutes : LoginSpec -> List EndpointRoutes -> Outcome (List (EndpointRoutes, Route))
 checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)) es)
@@ -579,6 +676,8 @@ checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)
         else if not (elem (roleOf e) (roleNames (program r)))
           then Internal (MkIce ("Emit.Http: program " ++ programName (program r) ++ " may not run as " ++ roleOf e))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 checkedRoutes : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> Outcome (List (EndpointRoutes l.login.declared, Route))
 checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)) es)
   where
@@ -588,11 +687,15 @@ checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)
       let path = wireWord methodWords (routeMethod r) ++ " " ++ routePath l (roleOf e) r in
       if not (elem (roleOf e) (roleNames (program r)))
           then Internal (MkIce InEmitHttp (Rejected ProgramRole (SubjectDecl (endpointOf e))))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
           else case lookupMap path seen of
             Found () => go seen rest
             Missing  => mapOutcome ((e, r) ::) (go (insertMap path () seen) rest)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A login's endpoints export: `{ login, http, mcp }`, typed `E.Endpoints<R.QueryDb | R.Deadline>`, and the edge
 ||| import, or nothing when the login has no route. `mcpValues` are Emit.Mcp's MCP endpoint values for the same login
@@ -608,6 +711,8 @@ endpointsDecls l es mcpValues =
          , DConst (endpointsName l)
              (TRun TyEndpoints [TUnion (TRun TyQueryDb [] ::: [TRun TyDeadline []])])
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A login's endpoints export: `{ login, http, mcp }`, typed `E.Endpoints<"<login>", E.Query<"<login>">>`, and the edge
 ||| import, or nothing when the login has neither a route nor an MCP endpoint. `http` holds its declared routes alone;
 ||| `mcpValues` are Emit.Mcp's MCP endpoint values for the same login, each tool holding its own call.
@@ -621,7 +726,10 @@ endpointsDecls l es mcpValues =
          [ DImport Edge
          , DConst (endpointsName l)
              (TRun TyEndpoints [TLitString (loginName l), TRun TyQuery [TLitString (loginName l)]])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
              (frozen (EObject [ ("login", EName (tsIdent (loginExport l)))
                               , ("http", EArray (map (\(e, r) => routeValue l e r) rs))
                               , ("mcp", EArray mcpValues) ])) ])
@@ -632,6 +740,7 @@ public export
 record RouteDoc where
   constructor MkRouteDoc
   docPath : String
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   docOperation : String
   docDescription : String
@@ -639,11 +748,16 @@ record RouteDoc where
   docMethod : Method
   docOperation : String
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  docMethod : Method
+  docOperation : String
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   docWrites : Bool
   docInput : Json
   docOutput : Json
   docMaxBodyBytes : Bits64
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A login's routes as documented: the checked routes, each once (an ICE in checkedRoutes leaves no document).
 export
@@ -656,6 +770,8 @@ routeDocs l es = case checkedRoutes l es of
     doc (e, r) = let p = program r in
       MkRouteDoc (routePath l (roleOf e) p) (roleOf e ++ "." ++ programName p) (description e) (caseWrites (shape p))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A login's routes as documented: the checked routes, each once, or checkedRoutes' internal error.
 export
 routeDocs : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> Outcome (List RouteDoc)
@@ -664,5 +780,8 @@ routeDocs l es = mapOutcome (map doc) (checkedRoutes l es)
     doc : (EndpointRoutes l.login.declared, Route) -> RouteDoc
     doc (e, r) = let p = program r in
       MkRouteDoc (routePath l (roleOf e) r) (routeMethod r) (roleOf e ++ "." ++ programName p) (caseWrites (shape p))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
                  (inputSchemaOf p) (outputSchemaOf p) (bodyBytesOf p)

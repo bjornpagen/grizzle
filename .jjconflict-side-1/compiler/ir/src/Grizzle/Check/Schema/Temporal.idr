@@ -26,11 +26,14 @@ export
 sideColumns : TemporalSide -> NonEmpty SideColumn
 sideColumns = (.columns)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export
 checkTemporalTerms : (relation : QualName) -> RelationDesc -> (at : JsonPath) -> NonEmpty TermDesc -> Verdict TemporalSide
 checkTemporalTerms _ _ at _ = declinedAt at (NotImplemented "a temporal (overlap) term")
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- The relation's attributes, each with its position in the heading's order and its type.
 positioned : RelationDesc -> List (String, (Bits32, TypeDesc))
 positioned r = go 0 (heading r)
@@ -83,4 +86,7 @@ checkTemporalTerms rel r at ts =
     overlapsOf : Nat -> List (SideColumn, Bool) -> List Nat
     overlapsOf _ [] = []
     overlapsOf i ((_, o) :: rest) = (if o then [i] else []) ++ overlapsOf (S i) rest
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

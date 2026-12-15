@@ -142,7 +142,15 @@ const installed = (checkoutRoot: string, member: PgMember, database: string) =>
 				Effect.map(
 					grizzleDescribed(checkoutRoot, dir, [`${dir}/Renames.desc`], argv, member, database),
 					(ran) =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`)
+=======
+						assert.equal(
+							ran.status,
+							0,
+							`grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`
+						)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				)
 		)
 	})
@@ -152,14 +160,37 @@ type Row = readonly [number, number, boolean, number]
 
 /** What each case writes, call by call, and the ids Rename holds after. */
 const cases = {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	"a forward duplicate in one call": { calls: [[[1, 7, true, 3], [2, 7, true, 3]]], ids: [], refused: [true] },
+=======
+	"a forward duplicate in one call": {
+		calls: [
+			[
+				[1, 7, true, 3],
+				[2, 7, true, 3]
+			]
+		],
+		ids: [],
+		refused: [true]
+	},
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"a forward duplicate in a later call": {
 		calls: [[[1, 7, true, 3]], [[2, 7, true, 3]]],
 		ids: ["1"],
 		refused: [false, true]
 	},
 	"duplicates of which one is forward": {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		calls: [[[1, 7, true, 3], [2, 7, false, 3], [3, 7, false, 3]]],
+=======
+		calls: [
+			[
+				[1, 7, true, 3],
+				[2, 7, false, 3],
+				[3, 7, false, 3]
+			]
+		],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		ids: ["1", "2", "3"],
 		refused: [false]
 	}

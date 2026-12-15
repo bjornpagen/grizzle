@@ -177,13 +177,21 @@ contenderRelation ns n rel kind =
       (MkNonEmpty (MkProjected (colName ColSeat) (HeadTerm (at0 ColSeat)))
         [MkProjected (colName ColRoot) (HeadAggregate AggregateMin (at0 ColRoot))])) [])) [])
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| <P>Unadmitted(root, kind), key (root), mutable in DenRoot: a requested root with no Admission yet, one row a pending
+=======
+||| <P>Unadmitted(root, kind), key (root), mutable in <P>RootLock: a requested root with no Admission yet, one row a pending
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| request, written in the statement after the one that writes its request (`withPending`, every program writing a
 ||| request relation, den's and the app's) and deleted by admission once its Admission is written. Admission reads it
 ||| by kind and each request by its root, never a request relation whole.
 export
 unadmittedRelation : FlowNames -> RelationDesc
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 unadmittedRelation ns = baseOf (Fixed RUnadmitted) (ns.relation RUnadmitted) rootKey (WriteMutable rootLockGroup)
+=======
+unadmittedRelation ns = baseOf (Fixed RUnadmitted) (ns.relation RUnadmitted) rootKey (WriteMutable ns.rootLock)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   (MkHeading (Caller sha256) (Caller (TypeEnum (ns.enumeration ERootKind) SubsetEvery) :+ HNil))
 
 ||| Whether a change's target is the relation `rel` (an app's request targets are resolved to their relations first).

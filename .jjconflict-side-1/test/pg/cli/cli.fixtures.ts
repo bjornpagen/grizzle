@@ -1,7 +1,12 @@
 /**
  * What the command line's PostgreSQL tests (test/pg/cli) share: a statement run as the cluster's superuser, the roles
  * an installation of a root creates dropped where they stand, a file copied into a case's own project, and one run of
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * the command line from the checkout with the engine the Idris gate built.
+=======
+ * the command line from the checkout with the engine the Idris gate built, and a case's own project of descriptions
+ * drafted, generated and migrated, with the superuser's session over it.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  */
 
 import {
@@ -13,7 +18,11 @@ import {
 	member as memberAt,
 	parseJson
 } from "@bjornpagen/grizzle-oracle/json"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { assert } from "@bjornpagen/testing/assert"
+=======
+import { assert, defined } from "@bjornpagen/testing/assert"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import type { PgMember } from "@bjornpagen/testing/resources"
 import {
@@ -349,3 +358,103 @@ export const generatedReads = (
 				readOf
 			)
 	})
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+
+/** A client of the database as the cluster's superuser, every cell its text, ended with the scope. */
+export const client = (member: PgMember, database: string) =>
+	Effect.acquireRelease(
+		Effect.promise(() => {
+			const c = new Pg.Client({
+				host: member.socket,
+				port: member.port,
+				user: bootstrapSuperuser(),
+				database,
+				types: { getTypeParser: () => (text: string) => text }
+			})
+			return c.connect().then(() => c)
+		}),
+		(c) => Effect.promise(() => c.end())
+	)
+
+/** A statement's rows, each its cells joined by `|`. */
+export const query = (c: Pg.Client, sql: string) =>
+	Effect.map(
+		Effect.promise(() => c.query({ text: sql, rowMode: "array" })),
+		(r) => Arr.map(r.rows, (row: ReadonlyArray<unknown>) => Arr.join(Arr.map(row, String), "|"))
+	)
+
+/** A statement's SQLSTATE: the code it fails with, or "ok". */
+export const stateOf = (c: Pg.Client, sql: string) =>
+	Effect.promise(() =>
+		c.query(sql).then(
+			() => "ok",
+			(e: unknown) =>
+				typeof e === "object" && e !== null && "code" in e ? String(e.code) : "unknown"
+		)
+	)
+
+/** The one write program of the installation `root`: its function's schema-qualified name. */
+export const writeFunction = (c: Pg.Client, root: string) =>
+	Effect.map(
+		query(
+			c,
+			`SELECT format('%I.%I', n.nspname, p.proname) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__${root}' AND p.proname LIKE 'w\\_\\_%'`
+		),
+		(names) => defined(Arr.head(names).pipe(Option.getOrUndefined), `${root}'s write program`)
+	)
+
+/** The read role of the installation `root`'s one principal. */
+export const readRole = (c: Pg.Client, root: string) =>
+	Effect.map(
+		query(c, `SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE 'r\\_\\_${root}\\_\\_%'`),
+		(names) => defined(Arr.head(names).pipe(Option.getOrUndefined), `${root}'s read role`)
+	)
+
+/** A transaction begun as the read role, the claims set, as the runtime begins a call. */
+export const begin = (c: Pg.Client, role: string) =>
+	Effect.andThen(
+		query(c, "BEGIN"),
+		Effect.andThen(
+			query(c, `SET LOCAL ROLE "${role}"`),
+			query(c, "SELECT set_config('grizzle_r.claims', '{}', true)")
+		)
+	)
+
+/** The installation in `descs` drafted, generated and migrated in `dir` by the command line, each run asserted. */
+export const installed = (
+	checkoutRoot: string,
+	dir: string,
+	descs: ReadonlyArray<string>,
+	member: PgMember,
+	database: string
+) =>
+	Effect.forEach(
+		[
+			["migrate", "new", "grizzle.config.ts", "init"],
+			["generate", "grizzle.config.ts"],
+			["migrate", "grizzle.config.ts", "--lock-wait", "2"]
+		],
+		(argv) =>
+			Effect.map(grizzleDescribed(checkoutRoot, dir, descs, argv, member, database), (ran) =>
+				assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`)
+			)
+	)
+
+/** A project in a fresh directory of the scope holding `inputs` by root: their files, its configuration, the checkout's packages. */
+export const projectOf = (checkoutRoot: string, inputs: ReadonlyArray<readonly [string, string]>) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cli-" })
+		yield* Effect.forEach(inputs, ([root, text]) => fs.writeFileString(`${dir}/${root}.desc`, text))
+		yield* fs.writeFileString(
+			`${dir}/grizzle.config.ts`,
+			`export default { modules: [${Arr.join(
+				Arr.map(inputs, ([root]) => `"${root}.schema.ts"`),
+				", "
+			)}], planAdvice: "off", installer: "bootstrapSuperuser", retirements: [] }\n`
+		)
+		yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
+		return { dir, descs: Arr.map(inputs, ([root]) => `${dir}/${root}.desc`) }
+	})
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

@@ -27,19 +27,37 @@ public export
 Eq TypeSpelling where
   a == b = spellingText a == spellingText b
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A published column: its name and its type as the boundary spells it.
+=======
+||| A published column: its name, its type as its own installation spells it (for messages: a named type's spelling
+||| names the layer that lists it there), and its type's pin.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 public export
 record PublishedColumn where
   constructor MkPublishedColumn
   columnName : AttrName
   columnType : TypeSpelling
   ||| The type's pin (Check.Schema.Publication.domainPin): its definition's digest, so a type of one spelling and
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| another definition is another type.
   columnPin : Digest
 
 public export
 Eq PublishedColumn where
   a == b = a.columnName == b.columnName && a.columnType == b.columnType && a.columnPin == b.columnPin
+=======
+  ||| another definition is another type. It is the type's whole identity across installations: a built-in type's pin
+  ||| is its spelling, a declared domain's its definition, never the layer each installation lists it in.
+  columnPin : Digest
+
+||| Two published columns are one column across installations when their names and their types' pins agree: the
+||| spelling is each installation's own (the publisher's refinement `Pub.DocumentTime` is the importer's
+||| `Con.DocumentTime`), so it is no part of the column's identity.
+public export
+Eq PublishedColumn where
+  a == b = a.columnName == b.columnName && a.columnPin == b.columnPin
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A heading's columns as published, in its order, each type spelled and pinned by its installation's.
 public export

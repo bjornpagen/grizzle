@@ -1,14 +1,20 @@
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The Idris API's integrity constraints and functions: keys beyond a relation's primary key, inclusion dependencies,
 ||| tuple constraints, denial constraints (a query whose violations must be empty), first-writer-wins keys and dense
 ||| sequences, each named and stating whether its violation is disclosed to the caller; and functions written in SQL or
 ||| PL/pgSQL. The same constructors, in the same order of arguments, as the TypeScript API's.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The Idris API's integrity constraints (the TypeScript API's constraints of schema.ts): keys beyond a relation's,
 ||| inclusion dependencies, tuple constraints, denial constraints, first-writer-wins keys, dense sequences, sequences and
 ||| hierarchies, each named and stating whether its violation is disclosed to the caller, a member owner the layer `sn`
 ||| listing it. A side's terms are typed term by term, so an inclusion's two sides agree at the type level.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 module Grizzle.Edsl.Constraint
 
 import Grizzle.Base.Prelude
@@ -19,14 +25,19 @@ import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Type
 import Grizzle.Edsl.Expr
 import Grizzle.Edsl.Schema
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Edsl.Rule
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Edsl.Rule
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Edsl.Query
 
 %default total
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| An integrity constraint of a layer.
 public export
@@ -91,6 +102,8 @@ denseSequence :
   {sn : SchemaName} -> Layer sn -> String -> Disclosure -> Relation rs wm su h -> ColToken h n TyNatural -> Constraint sn
 denseSequence _ s d r tok = constraint s d (\_ => mapOutcome (\n => RuleDenseSequence n (tokenName tok)) (relationName r))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| An integrity constraint, a member owner layer `sn`.
 public export
 record Constraint (0 q : QualName) where
@@ -294,4 +307,7 @@ hierarchy d member owner root w =
   constraintOf d (sideUses member <+> slotsUses owner)
     (\at => lift2 (\m, sl => RuleHierarchy m sl (colsNamesNE (root TupleRow)) (sequenceWritingDesc w)) (sideDesc member at)
               (slotsDesc owner))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

@@ -8,10 +8,14 @@ import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.Temporal
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Check.Schema.Predecessor
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Check.Schema.Predecessor
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 
@@ -19,16 +23,22 @@ import Grizzle.Check.Schema.Predecessor
 public export
 data SideRows = AllRows | SelectedRows Selection
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A side's terms: attributes only, or attributes with admitted overlap terms.
 public export
 data SideTerms = AttributesOnly | WithOverlap TemporalSide
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A side's terms: attributes only, attributes with admitted overlap terms, or attributes with admitted predecessor
 ||| terms.
 public export
 data SideTerms = AttributesOnly | WithOverlap TemporalSide | WithPredecessor PredecessorSide
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 record ResolvedSide where

@@ -111,14 +111,20 @@ data DdlOpKind
   | RevokeMembership
   | UpdateRows
   | InsertSelect
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   | GrantOnDatabase
   | RevokeOnDatabase
   -- `CREATE SCHEMA IF NOT EXISTS` the database's extensions schema and `CREATE EXTENSION IF NOT EXISTS` each extension
   -- in it (Ddl.Alter InstallExtensions): database-wide, the first installation's, a no-op for every later one.
   | CreateExtension
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A distinct number for every statement kind (with its argument): 0, 1, ... in declaration order. Injective, by its
 ||| left inverse `fromOpNumber` (`fromOpNumberLeftInverse`), so `Eq` and `Ord` over it are equality and an order.
@@ -196,12 +202,18 @@ ddlOpNumber GrantMembership                   = 68
 ddlOpNumber RevokeMembership                  = 69
 ddlOpNumber UpdateRows                        = 70
 ddlOpNumber InsertSelect                      = 71
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 ddlOpNumber GrantOnDatabase                   = 72
 ddlOpNumber RevokeOnDatabase                  = 73
 ddlOpNumber CreateExtension                   = 74
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+ddlOpNumber GrantOnDatabase                   = 72
+ddlOpNumber RevokeOnDatabase                  = 73
+ddlOpNumber CreateExtension                   = 74
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The statement kind of a number, the inverse of `ddlOpNumber`.
 public export
@@ -278,12 +290,18 @@ fromOpNumber 68 = Found GrantMembership
 fromOpNumber 69 = Found RevokeMembership
 fromOpNumber 70 = Found UpdateRows
 fromOpNumber 71 = Found InsertSelect
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 fromOpNumber 72 = Found GrantOnDatabase
 fromOpNumber 73 = Found RevokeOnDatabase
 fromOpNumber 74 = Found CreateExtension
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+fromOpNumber 72 = Found GrantOnDatabase
+fromOpNumber 73 = Found RevokeOnDatabase
+fromOpNumber 74 = Found CreateExtension
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 fromOpNumber _ = Missing
 
 ||| `fromOpNumber` undoes `ddlOpNumber`, so no two kinds share a number.
@@ -361,12 +379,18 @@ fromOpNumberLeftInverse GrantMembership                   = Refl
 fromOpNumberLeftInverse RevokeMembership                  = Refl
 fromOpNumberLeftInverse UpdateRows                        = Refl
 fromOpNumberLeftInverse InsertSelect                      = Refl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 fromOpNumberLeftInverse GrantOnDatabase                   = Refl
 fromOpNumberLeftInverse RevokeOnDatabase                  = Refl
 fromOpNumberLeftInverse CreateExtension                   = Refl
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+fromOpNumberLeftInverse GrantOnDatabase                   = Refl
+fromOpNumberLeftInverse RevokeOnDatabase                  = Refl
+fromOpNumberLeftInverse CreateExtension                   = Refl
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 Eq DdlOpKind where
@@ -451,6 +475,7 @@ allDdlOpKinds =
   , GrantMembership
   , RevokeMembership
   , UpdateRows
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   , InsertSelect ]
 
@@ -458,6 +483,8 @@ allDdlOpKinds =
 ||| the whole table; with `fromOpNumberLeftInverse` (each kind has its own number) the list's 72 entries are the 72
 ||| kinds, each once.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , InsertSelect
   , GrantOnDatabase
   , RevokeOnDatabase
@@ -476,7 +503,10 @@ allDdlOpKindsNumbered = Refl
 
 ||| Every statement kind is in `allDdlOpKinds`, as itself (a membership proof), so a probe suite over the list covers
 ||| the whole table; with `allDdlOpKindsNumbered` its 75 entries are the 75 kinds, each once, in number order.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 0 allDdlOpKindsElem : (k : DdlOpKind) -> Elem k Kinds.allDdlOpKinds
 allDdlOpKindsElem CreateTable                       = Here
@@ -551,9 +581,15 @@ allDdlOpKindsElem GrantMembership                   = There (There (There (There
 allDdlOpKindsElem RevokeMembership                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem UpdateRows                        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem InsertSelect                      = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 allDdlOpKindsElem GrantOnDatabase                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem RevokeOnDatabase                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem CreateExtension                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+allDdlOpKindsElem GrantOnDatabase                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem RevokeOnDatabase                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem CreateExtension                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

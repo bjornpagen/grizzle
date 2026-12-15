@@ -238,6 +238,7 @@ const sortedValue = (
 }
 
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * The preorder index of every object of `v` (desc.ts, wire rule 10): the order of their `{` in the canonical text, each
  * record's members walked in name order, each array in order. `v` is in canonical order.
@@ -245,6 +246,8 @@ const sortedValue = (
 export const preorder = (shape: Shape, v: unknown): ReadonlyMap<object, number> => {
 	const index = new Map<object, number>()
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * Every object of `v` at its preorder index (desc.ts, wire rule 10): the order of their `{` in the canonical text, each
  * record's members walked in name order, each array in order. `v` is in canonical order. The index is a position of
  * the text, never an object's identity: one object a writer reuses at two places (a type, a term, a bound query's
@@ -252,7 +255,10 @@ export const preorder = (shape: Shape, v: unknown): ReadonlyMap<object, number> 
  */
 export const preorder = (shape: Shape, v: unknown): ReadonlyArray<object> => {
 	const index: Array<object> = []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const walk = (s: Shape, x: unknown): void => {
 		switch (s.t) {
 			case "string":
@@ -265,11 +271,15 @@ export const preorder = (shape: Shape, v: unknown): ReadonlyArray<object> => {
 				if (!isRecord(x)) {
 					return
 				}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				index.set(x, index.size)
 =======
 				index.push(x)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				index.push(x)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				const members = nodeMembers(s, x)
 				for (const k of Object.keys(members).toSorted()) {
 					walk(members[k] ?? s, x[k])
@@ -320,11 +330,15 @@ const hex = (bytes: Uint8Array): string =>
 	Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
 
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * descDigest: SHA-256 over `grizzle.desc.v1`, a 0x00 byte and the canonical text of `description`, in lowercase hex;
 =======
  * descDigest: SHA-256 over `grizzle.desc.v<descVersion>`, a 0x00 byte and the canonical text of `description`, in lowercase hex;
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+ * descDigest: SHA-256 over `grizzle.desc.v<descVersion>`, a 0x00 byte and the canonical text of `description`, in lowercase hex;
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * or the refusal of a value that is no semantic description.
  */
 export const descDigest = (
@@ -406,11 +420,15 @@ const firstDifference = (a: string, b: string): number => {
 }
 
 const spanOutside = (input: CompileInput): WireRefusal | "within" => {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const nodes = preorder(descShape, input.description).size
 =======
 	const nodes = preorder(descShape, input.description).length
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	const nodes = preorder(descShape, input.description).length
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const bad = input.spans.spans.findIndex(
 		(s, i) =>
 			s.node >= nodes ||

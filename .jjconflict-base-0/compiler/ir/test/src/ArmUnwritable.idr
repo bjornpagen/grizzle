@@ -18,7 +18,11 @@ authorsArm : ArmTag ByAuthor
 authorsArm = ArmAuthored (userNameLit "bound") Refl
 
 densArm : ArmTag ByDen
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 densArm = ArmInternal SeatTaken
+=======
+densArm = ArmInternal ResourceBusy
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- An author's arm taking `committed`, the tag of a call that states no arm.
 failing "Mismatch between: False and True."
@@ -28,7 +32,11 @@ failing "Mismatch between: False and True."
 -- Den's arm in an author's program.
 failing "Mismatch between: ByDen and ByAuthor."
   densInAuthors : ArmTag ByAuthor
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   densInAuthors = ArmInternal SeatTaken
+=======
+  densInAuthors = ArmInternal ResourceBusy
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- An author's name in den's program.
 failing "Mismatch between: ByAuthor and ByDen."

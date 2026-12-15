@@ -1,19 +1,27 @@
 module Grizzle.Logical.Sql
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Desc.Ast
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Desc.Ast
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Data.List1
 import Data.Vect
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Schema.Names
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Schema.Names
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Name
@@ -30,6 +38,7 @@ import Grizzle.Logical.Write
 -- spelled is the caller's (`SqlRender`): a read's columns are its FROM items' aliases, a policy's are the checked
 -- row's bare columns, a parameter is the prologue's or the function's, a claim the claims accessor's.
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| How a sum type's value is stored (C-DDL's representation): its tag, an arm's field, a made value.
 public export
@@ -45,6 +54,8 @@ data SumRender : Type where
   NoSumRender : SumRender
   SumRendered : SumSpelling -> SumRender
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A sum's arm read as rows (an atom over sumArm), as its FROM item unnests it: an arm with fields is its cell's array
 ||| `slot` of its composite, the fields (named in declared order) its columns; a fieldless arm one row of `true` where the
 ||| cell's tag is the arm's `code` (at its tags enumeration's domain `tags`), none otherwise.
@@ -58,15 +69,23 @@ public export
 record SumSpelling (0 r : Roster) where
   constructor MkSumSpelling
   sumTag : {0 a : Nat} -> SqlExpr a NotNull -> SqlExpr a NotNull
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   sumTagOf : {0 a : Nat} -> ScalarTy r -> (tag : String) -> Outcome (SqlExpr a NotNull)
   sumField : {0 a : Nat} -> (ScalarTy r) -> SqlExpr a NotNull -> (tag : String) -> (field : String) -> Outcome (SqlExpr a NotNull)
   sumMake : {0 a : Nat} -> (ScalarTy r) -> (tag : String) -> List (String, SqlExpr a NotNull) -> Outcome (SqlExpr a NotNull)
   sumArmUnnest : ScalarTy r -> (tag : String) -> Outcome ArmUnnest
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  sumTagOf : {0 a : Nat} -> ScalarTy r -> (tag : Name) -> Outcome (SqlExpr a NotNull)
+  sumField : {0 a : Nat} -> (ScalarTy r) -> SqlExpr a NotNull -> (tag : Name) -> (field : Name) -> Outcome (SqlExpr a NotNull)
+  sumMake : {0 a : Nat} -> (ScalarTy r) -> (tag : Name) -> List (String, SqlExpr a NotNull) -> Outcome (SqlExpr a NotNull)
+  sumArmUnnest : ScalarTy r -> (tag : String) -> Outcome ArmUnnest
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The installation's half of a rendering, built once (Logical.Build's `baseRender`): how catalogue names are
 ||| spelled, so every statement and the DDL spell them alike.
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record CatalogRender where
   constructor MkCatalogRender
@@ -129,6 +148,8 @@ underAtom r a h = withColumns r col
       Missing => ECol a (renderAttribute r "")
     col (S k) p = renderColumn r k p
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 record CatalogRender (0 r : Roster) where
   constructor MkCatalogRender
   sqlNames : SqlNames
@@ -143,17 +164,32 @@ record CatalogRender (0 r : Roster) where
   ||| A statement-local alias by its number (a name class no table's name can be).
   catAlias : Nat -> SqlIdent
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A keyset page statement's own parameter, which no term of its read names: the rows it asks (the page's size + 1),
 ||| or part `part` of its anchor, the cursor's value of the page order's column of that position, at the column's type.
+=======
+||| A page statement's own parameter, which no term of its read names: the rows it asks (the page's size + 1),
+||| part `part` of a keyset page's anchor, the cursor's value of the page order's column of that position, at the column's
+||| type, or a positioned page's position.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 public export
 data PageParam : (0 r : Roster) -> Type where
   PageRows : (PageParam r)
   AnchorPart : (part : Nat) -> (ScalarTy r) -> (PageParam r)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  ||| A positioned page's position: the first row it reads, from 0, in the page's order.
+  PagePosition : (PageParam r)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 Eq (PageParam r) where
   PageRows == PageRows = True
   AnchorPart i t == AnchorPart j u = andB (i == j) (t == u)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  PagePosition == PagePosition = True
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   _ == _ = False
 
 ||| What a parameter of a statement is: a scalar of its type, bound as one `$n`; a relation parameter of its heading,
@@ -217,18 +253,25 @@ renderColumn r = stmtColumn (statement r)
 
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InLogicalSql f)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- A text as a SQL literal: every text grizzle holds is NFC and free of U+0000 (the checker and the boundary refuse it),
 -- so a U+0000 here is an internal error.
 textSql : String -> Outcome SqlLit
 textSql x = case textLit x of
   IsTextLit l => Done l
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   TextHasNul => Internal (MkIce "Logical.Sql: a text holding U+0000")
 =======
   TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- A decimal's text (`-`? digits `.` digits, the builder's canonical form) as sign, unscaled digits and scale.
 decimalSql : String -> Outcome SqlLit
@@ -245,6 +288,7 @@ decimalSql x = case unpack x of
       (whole@(_ :: _), '.' :: frac@(_ :: _)) =>
         if all isDigit' whole && all isDigit' frac
           then Done (LitNumeric neg (value (whole ++ frac)) (length frac))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
           else Internal (MkIce ("Logical.Sql: not a decimal: " ++ x))
       _ => Internal (MkIce ("Logical.Sql: not a decimal: " ++ x))
@@ -269,6 +313,8 @@ sums r = case catSums (catalogue r) of
   SumRendered sp => Done sp
   NoSumRender => ice "a sum term in an installation whose catalogue holds no sum type"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
           else ice (Unadmitted (AdmittedDecimal WholeInstallation))
       _ => ice (Unadmitted (AdmittedDecimal WholeInstallation))
 
@@ -300,7 +346,10 @@ sqlLit sp ns t (LitTyped x) = case typedLit (sqlTypeOf sp ns t) x of
 -- The installation's sum spelling.
 sums : {0 r : Roster} -> {0 ar : Nat} -> SqlRender r ar -> (SumSpelling r)
 sums r = catSums (catalogue r)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 listVect : (n : Nat) -> List a -> Lookup (Vect n a)
 listVect Z [] = Found []
@@ -310,11 +359,15 @@ listVect (S k) (x :: xs) = case listVect k xs of
 listVect _ _ = Missing
 
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 joinWith : BinOp -> SqlExpr NotNull -> List (SqlExpr NotNull) -> SqlExpr NotNull
 =======
 joinWith : {0 ar : Nat} -> BinOp -> SqlExpr ar NotNull -> List (SqlExpr ar NotNull) -> SqlExpr ar NotNull
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+joinWith : {0 ar : Nat} -> BinOp -> SqlExpr ar NotNull -> List (SqlExpr ar NotNull) -> SqlExpr ar NotNull
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 joinWith _ x [] = x
 joinWith op x (y :: ys) = joinWith op (EBinOp op x y) ys
 
@@ -325,6 +378,7 @@ initLast x (y :: ys) = case initLast y ys of
   (i, l) => (x :: i, l)
 
 -- The arms (tag, value) as a simple CASE over the tag, the last arm its ELSE.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 simpleCase : SqlExpr NotNull -> (String, SqlExpr NotNull) -> List (String, SqlExpr NotNull) -> Outcome (SqlExpr NotNull)
 simpleCase tag first rest = case initLast first rest of
@@ -336,14 +390,23 @@ simpleCase tag first rest = case initLast first rest of
     outcomeList : List (String, SqlExpr NotNull) -> Outcome (List (SqlExpr NotNull, SqlExpr NotNull))
 =======
 simpleCase : {0 ar : Nat} -> (String -> Outcome (SqlExpr ar NotNull)) -> SqlExpr ar NotNull -> (String, SqlExpr ar NotNull) -> List (String, SqlExpr ar NotNull) -> Outcome (SqlExpr ar NotNull)
+=======
+simpleCase : {0 ar : Nat} -> (Name -> Outcome (SqlExpr ar NotNull)) -> SqlExpr ar NotNull -> (Name, SqlExpr ar NotNull) -> List (Name, SqlExpr ar NotNull) -> Outcome (SqlExpr ar NotNull)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 simpleCase tagOf tag first rest = case initLast first rest of
   ([], (_, e)) => Done e
   (w :: ws, (_, e)) => andThen (toWhen w) (\w' => mapOutcome (\ws' => ECaseSimple tag (w' ::: ws') e) (outcomeList ws))
   where
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     toWhen : (String, SqlExpr ar NotNull) -> Outcome (SqlExpr ar NotNull, SqlExpr ar NotNull)
     toWhen (h, v) = mapOutcome (\l => (l, v)) (tagOf h)
     outcomeList : List (String, SqlExpr ar NotNull) -> Outcome (List (SqlExpr ar NotNull, SqlExpr ar NotNull))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    toWhen : (Name, SqlExpr ar NotNull) -> Outcome (SqlExpr ar NotNull, SqlExpr ar NotNull)
+    toWhen (h, v) = mapOutcome (\l => (l, v)) (tagOf h)
+    outcomeList : List (Name, SqlExpr ar NotNull) -> Outcome (List (SqlExpr ar NotNull, SqlExpr ar NotNull))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     outcomeList [] = Done []
     outcomeList (x :: xs) = andThen (toWhen x) (\x' => mapOutcome (x' ::) (outcomeList xs))
 
@@ -351,6 +414,7 @@ mutual
   ||| A term as SQL. Total over every term; an internal error only where the registry's arity and a term's argument
   ||| list disagree, which the term's type rules out.
   export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   exprSql : SqlRender -> Expr ctx tp -> Outcome (SqlExpr NotNull)
   exprSql r (ECol row c) = Done (renderColumn r (rowPos row) (colPos c))
@@ -365,6 +429,8 @@ mutual
   exprSql r (EAnd x xs) = mapOutcome (\(x', xs') => joinWith OpAnd x' xs') (both (exprSql r x) (listSql r xs))
   exprSql r (EOr x xs) = mapOutcome (\(x', xs') => joinWith OpOr x' xs') (both (exprSql r x) (listSql r xs))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   exprSql : SqlRender r ar -> Expr {r} ctx tp -> Outcome (SqlExpr ar NotNull)
   exprSql r (ECol row c) = renderColumn r (rowPos row) (colPos c)
   exprSql r (EParam n t) = stmtParam (statement r) (ByName n) (ParamScalar t)
@@ -380,12 +446,16 @@ mutual
   exprSql r (ECall fn t as) = mapOutcome (catCall (catalogue r) fn t) (namedSql r as)
   exprSql r (EAnd x y ys) = mapOutcome (\(x', y', ys') => joinWith OpAnd x' (y' :: ys')) (both (exprSql r x) (both (exprSql r y) (listSql r ys)))
   exprSql r (EOr x y ys) = mapOutcome (\(x', y', ys') => joinWith OpOr x' (y' :: ys')) (both (exprSql r x) (both (exprSql r y) (listSql r ys)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   exprSql r (ENot x) = mapOutcome (EUnOp OpNot) (exprSql r x)
   exprSql r (ECond c a b) =
     mapOutcome (\(c', a', b') => ECase ((c', a') ::: []) b') (both (exprSql r c) (both (exprSql r a) (exprSql r b)))
   exprSql r (EIn x v vs) = andThen (exprSql r x) (\x' =>
       let t = exprTy x in mapOutcome (\(l, ls) => EInList x' (l ::: ls))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         (both (sqlLit (sqlNames (catalogue r)) t v) (gatherAll (sqlLit (sqlNames (catalogue r)) t) vs)))
   exprSql r (ESumTag _ x) = andThen (sums r) (\sp => mapOutcome (sumTag sp) (exprSql r x))
@@ -406,6 +476,8 @@ mutual
 
   listSql : SqlRender -> List (Expr ctx tp) -> Outcome (List (SqlExpr NotNull))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         (both (sqlLit (catSpell (catalogue r)) (sqlNames (catalogue r)) t v) (gatherAll (sqlLit (catSpell (catalogue r)) (sqlNames (catalogue r)) t) vs)))
   exprSql r (ESumTag _ x) = mapOutcome (sumTag (sums r)) (exprSql r x)
   exprSql r (ESumField x tag f _) = andThen (exprSql r x) (\x' => sumField (sums r) (exprTy x) x' tag f)
@@ -426,11 +498,15 @@ mutual
   namedSql r (NamedCons n _ x xs) = mapOutcome (\(x', xs') => (n, x') :: xs') (both (exprSql r x) (namedSql r xs))
 
   listSql : SqlRender r ar -> List (Expr {r} ctx tp) -> Outcome (List (SqlExpr ar NotNull))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   listSql _ [] = Done []
   listSql r (x :: xs) = mapOutcome (\(x', xs') => x' :: xs') (both (exprSql r x) (listSql r xs))
 
   -- Each arm's tag and value.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   armSql : SqlRender -> CaseArm ctx tp -> Outcome (String, SqlExpr NotNull)
   armSql r (MkCaseArm h v) = mapOutcome (\v' => (h, v')) (exprSql r v)
@@ -499,3 +575,12 @@ rowPredSql r checked from (MkRowPred h _ body) = predSql (underAtom r checked h)
   armsSql r (y :: ys) = mapOutcome (\(y', ys') => y' :: ys') (both (armSql r y) (armsSql r ys))
 
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  armSql : SqlRender r ar -> CaseArm {r} ctx tp -> Outcome (Name, SqlExpr ar NotNull)
+  armSql r (MkCaseArm h v) = mapOutcome (\v' => (h, v')) (exprSql r v)
+
+  armsSql : SqlRender r ar -> List (CaseArm {r} ctx tp) -> Outcome (List (Name, SqlExpr ar NotNull))
+  armsSql _ [] = Done []
+  armsSql r (y :: ys) = mapOutcome (\(y', ys') => y' :: ys') (both (armSql r y) (armsSql r ys))
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

@@ -6,12 +6,17 @@ package grizzle-core
 
 opts = "--total"
 sourcedir = "src"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 modules = Grizzle.Base.Bytes
 =======
 modules = Grizzle.Base.Ascii
         , Grizzle.Base.Bytes
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+modules = Grizzle.Base.Ascii
+        , Grizzle.Base.Bytes
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         , Grizzle.Base.Collections
         , Grizzle.Base.Prelude
         , Grizzle.Encoding.Nfc
@@ -20,6 +25,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Encoding.UnicodeTables
         , Grizzle.Json
         , Grizzle.PgAxiom
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         , Grizzle.Refusal
         , Grizzle.Refusal.Format
@@ -28,6 +34,8 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Desc.Encode
         , Grizzle.Desc.Decode
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         , Grizzle.LockTable
         , Grizzle.Doc
         , Grizzle.Doc.Prose
@@ -54,4 +62,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Desc.Canonical
         , Grizzle.Desc.History
         , Grizzle.Desc.Separator
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

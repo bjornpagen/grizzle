@@ -340,17 +340,23 @@ R.probeCache: Effect<void, Unavailable, R.QueryDb | R.Deadline>   // the Hyperdr
 R.Deadline.within(duration)(effect)          // every call runs under a deadline
 ```
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 Each deployment's layer provides the services it has: `R.NodeDb.layer({ login, connection, deploymentId })` (two
 `pg.Pool`s: `QueryDb` in pipeline mode, `CopyDb` out of it), `R.VercelDb.layer({ ..., attachDatabasePool, waitUntil })`
 (the same pools registered with `attachDatabasePool`, background work by `waitUntil`, both from
 `@vercel/functions`), and `R.CloudflareDb.layer(isolate, { connectionString, waitUntil })` with
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 Each deployment's layer provides the services it has: `R.NodeDb.layer({ login, reach, credential, host, deploymentId })`
 (`QueryDb` in pipeline mode, `CopyDb` out of it, each call's session leased from the login's connection limit and
 ended or handed to a waiting call of the instance when the call ends; `host` is `LongLived`, background work a
 detached fiber, or `Freezable` with its platform's `waitUntil`), and `R.CloudflareDb.layer(isolate, { connectionString, waitUntil })` with
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 `isolate = R.CloudflareDb.isolate(login, deploymentId)` made once at the top of the module (a `pg.Client` per lease over a
 caching-disabled Hyperdrive binding, `nodejs_compat`: `QueryDb` only, so a `load` there fails to typecheck), and
 `R.LiveLeader.layer({ login, connection })` for a long-lived process that runs live reads (`LiveDb`; the connection's

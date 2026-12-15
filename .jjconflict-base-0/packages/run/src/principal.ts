@@ -3,19 +3,41 @@
  * role's type, so its login, its database role and its claims' JSON are the role's own: a plain object of the same
  * members is no Principal (its claims are a private field, which makes the type nominal).
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import type { Role } from "#run/program.ts"
+=======
+import type { Role, RoleAdmission } from "#run/program.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** A role of login L and its claims' JSON, as `principal` made them. */
 export class Principal<L extends string, Name extends string> {
 	readonly login: L
 	readonly role: Name
 	readonly dbRole: string
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	readonly #claims: string
 
 	private constructor(login: L, role: Name, dbRole: string, claims: string) {
 		this.login = login
 		this.role = role
 		this.dbRole = dbRole
+=======
+	/** The role's admission of the programs it serves (R.admittedAll). */
+	readonly admission: RoleAdmission
+	readonly #claims: string
+
+	private constructor(
+		login: L,
+		role: Name,
+		dbRole: string,
+		admission: RoleAdmission,
+		claims: string
+	) {
+		this.login = login
+		this.role = role
+		this.dbRole = dbRole
+		this.admission = admission
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		this.#claims = claims
 	}
 
@@ -29,7 +51,11 @@ export class Principal<L extends string, Name extends string> {
 		role: Role<L, Name, C>,
 		claims: C
 	): Principal<L, Name> {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		return new Principal(role.login, role.name, role.dbRole, role.json(claims))
+=======
+		return new Principal(role.login, role.name, role.dbRole, role.admission, role.json(claims))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	}
 }
 

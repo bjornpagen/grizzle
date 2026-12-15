@@ -18,6 +18,7 @@ import { repoRoot } from "#test/support/files.ts"
 const cases = ["a language as a text", "a volatility as a text", "both of the surface"] as const
 type Case = (typeof cases)[number]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** g.fn as an untyped caller calls it: the language and volatility each case gives. */
 const fnOf = (
 	c: Case
@@ -30,6 +31,23 @@ const fnOf = (
 		c === "a volatility as a text" ? "volatile" : g.immutable,
 		"select sha256(convert_to(key, 'UTF8'))"
 	])
+=======
+/** g.fn as each case's caller calls it: the language and volatility it gives, a text where an untyped caller writes one,
+ * which tsc refuses (the expected errors). */
+const fnOf = (c: Case) => {
+	const body = "select sha256(convert_to(key, 'UTF8'))"
+	switch (c) {
+		case "a language as a text":
+			// @ts-expect-error a language is g.sql or g.plpgsql: a text is refused by type
+			return g.fn("keyed", { key: g.str.any }, g.sha256, "sql", g.immutable, body)
+		case "a volatility as a text":
+			// @ts-expect-error a volatility is g.immutable, g.stable or g.volatile: a text is refused by type
+			return g.fn("keyed", { key: g.str.any }, g.sha256, g.sql, "volatile", body)
+		case "both of the surface":
+			return g.fn("keyed", { key: g.str.any }, g.sha256, g.sql, g.immutable, body)
+	}
+}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export const aFunctionsWordsAreTheSurfaces = property.exhaust(
 	finite((source) => source.draw(element(cases))),

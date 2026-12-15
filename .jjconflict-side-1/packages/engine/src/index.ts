@@ -15,10 +15,14 @@
 
 import { createHash } from "node:crypto"
 import { join } from "node:path"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import { canonicalJson, jsonNumber, jsonObject } from "@bjornpagen/grizzle-text/json"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { canonicalJson, jsonNumber, jsonObject } from "@bjornpagen/grizzle-text/json"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { readCanonical } from "#engine/protocol.ts"
 
 /** Every target the package ships an engine for. */
@@ -79,6 +83,7 @@ const isDigest = (v: unknown): v is string => {
 export const isInsidePath = (path: string): boolean =>
 	!path.includes("\\") && path.split("/").every((s) => s !== "" && s !== "." && s !== "..")
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** The canonical text of a manifest: its five members sorted, no whitespace. */
 export const manifestText = (m: Manifest): string =>
@@ -90,6 +95,8 @@ export const manifestText = (m: Manifest): string =>
 		version: m.version
 	})
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** The canonical text of a manifest, the one its reader accepts (readCanonical): its five members sorted, no whitespace. */
 export const manifestText = (m: Manifest): string =>
 	canonicalJson(
@@ -101,7 +108,10 @@ export const manifestText = (m: Manifest): string =>
 			["version", jsonNumber(String(m.version))]
 		])
 	)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /**
  * Reads the manifest of `target` from its text: exactly the canonical text of a manifest of this format and version,

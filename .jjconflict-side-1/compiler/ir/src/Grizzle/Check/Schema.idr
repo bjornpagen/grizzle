@@ -1,3 +1,4 @@
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The schema checker: a description's declarations resolved and its schema obligations decided, every refusal
 ||| gathered, each at its node's path under `description`.
@@ -953,6 +954,8 @@ textBoundOf c q a = case relationOf c q of
     Missing => Missing
   Missing => Missing
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The schema checker: Check.Catalogue's one mint (checkSchema) and its checked catalogue, under the name every phase
 ||| imports. Each feature not decided by the catalogue itself has its own module under Grizzle.Check.Schema, answering
 ||| a Verdict the catalogue routes.
@@ -961,4 +964,7 @@ module Grizzle.Check.Schema
 import public Grizzle.Check.Catalogue
 
 %default total
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

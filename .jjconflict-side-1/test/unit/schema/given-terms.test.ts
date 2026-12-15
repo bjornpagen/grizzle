@@ -50,6 +50,7 @@ const queryOf = (c: Case) =>
 		const { i } = r.vars({ i: Item })
 		const v = given(c)
 		const read = r.atom(Item, { id: i.id, kind: i.kind, note: i.note, weight: i.weight })
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		if (c === "an untyped literal in a head") {
 			const headed: ReturnType<typeof read.project<{ readonly id: typeof i.id }>> = Reflect.apply(
 				read.project,
@@ -66,6 +67,25 @@ const queryOf = (c: Case) =>
 					? Reflect.apply(g.gt, undefined, [i.weight, v])
 					: Reflect.apply(g.and, undefined, [g.gt(i.id, 0n), true])
 		return read.select(predicate).project({ id: i.id })
+=======
+		switch (c) {
+			case "an untyped literal in a head":
+				// @ts-expect-error a head's attribute is a term: an untyped value is refused by type
+				return read.project({ id: i.id, n: v })
+			case "a raw constant cell":
+				// @ts-expect-error an operand is a term: a raw cell is refused by type
+				return read.select(g.eq(i.kind, v)).project({ id: i.id })
+			case "a type as a value":
+				// @ts-expect-error an operand is a term: a type is refused by type
+				return read.select(g.eq(i.note, v)).project({ id: i.id })
+			case "a Decimal":
+				// @ts-expect-error an operand is a term: a host Decimal is refused by type
+				return read.select(g.gt(i.weight, v)).project({ id: i.id })
+			case "a host value where an operator takes a term":
+				// @ts-expect-error an operator takes terms: a host boolean is refused by type
+				return read.select(g.and(g.gt(i.id, 0n), true)).project({ id: i.id })
+		}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	})
 
 export const aValueOfNoTermIsRefusedWhereItIsGiven = property.exhaust(

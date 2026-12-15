@@ -1,41 +1,56 @@
 module Grizzle.Ddl.Print
 
 -- The DDL printer: one DbObject to the PostgreSQL 19 statements that create it, in order. It is the only producer
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- of DDL text; expressions, types, identifiers, queries, literals and PL/pgSQL bodies go through Sql.Print. Fixed
 =======
 -- of DDL text, built of Sql.Print's tokens (one vocabulary and one renderer for every statement grizzle writes). Fixed
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+-- of DDL text, built of Sql.Print's tokens (one vocabulary and one renderer for every statement grizzle writes). Fixed
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- forms are printed here once: every table USING heap, every NOT NULL named, every SECURITY DEFINER function with
 -- its one proconfig and its owner, PUBLIC's EXECUTE revoked from every function, EXECUTE granted to its callers.
 
 import Data.List
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Data.List1
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Data.Vect
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.PgAxiom
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
 import Grizzle.Ddl.Role
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Ddl.Key
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Ddl.Key
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
 
 %default total
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 commaSep : List String -> String
 commaSep = joinBy ", "
@@ -52,6 +67,8 @@ roleAttributes : RoleKind -> String
 roleAttributes LoginRole = "LOGIN NOINHERIT NOBYPASSRLS"
 roleAttributes _         = "NOLOGIN NOINHERIT NOBYPASSRLS"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- `pg_catalog.<x>`
 pgc : Sql -> Sql
 pgc x = kw KPgCatalog <+> pu PDot <+> x
@@ -73,11 +90,15 @@ roleAttributes InternalsRole    = kws [KNologin, KNoinherit, KNobypassrls]
 roleAttributes ReaderOwnerRole  = kws [KNologin, KNoinherit, KNobypassrls]
 roleAttributes PublisherRole    = kws [KNologin, KNoinherit, KNobypassrls]
 roleAttributes ImportRole       = kws [KNologin, KNoinherit, KNobypassrls]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The text form of every value that crosses the wire, as the runtime's codecs read it: UTC timestamps, ISO dates
 ||| read year-month-day, postgres intervals, shortest exact floats. A closed set, each with its one setting and value,
 ||| so no form can be stated twice, left out of a list built from it, or given another value.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 public export
 data WireForm = UtcZone | IsoYmdDates | PostgresIntervals | ShortestFloats
@@ -94,6 +115,8 @@ wireSetting IsoYmdDates       = (DateStyle, "'ISO, YMD'")
 wireSetting PostgresIntervals = (IntervalStyle, "'postgres'")
 wireSetting ShortestFloats    = (ExtraFloatDigits, "1")
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 data WireForm = UtcZone | IsoYmdDates | PostgresIntervals | ShortestFloats
 
 wireForms : List WireForm
@@ -109,7 +132,10 @@ wireSetting ShortestFloats    = (ExtraFloatDigits, nat 1)
 -- `SET <setting> = <value>`
 setTo : (Setting, Sql) -> Sql
 setTo (s, v) = kw KSet <~> assign (settingTok s) v
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- A login states its own session settings (a pooler such as Hyperdrive may not forward startup options): its prepared
 -- reads plan generically (the approved setting) and every wire form holds whatever the server's or the database's
@@ -117,6 +143,7 @@ setTo (s, v) = kw KSet <~> assign (settingTok s) v
 -- opened, so the login's settings are the ones that hold. A SECURITY DEFINER function states the wire forms again in
 -- its own proconfig (definerConfig), so its body computes under them whatever its caller's session holds (a generated
 -- body sets none of them; a plain SET inside a body would still outlive the call, PostgreSQL's documented rule).
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 loginSettings : List (Setting, String)
 loginSettings = (PlanCacheMode, "force_generic_plan") :: map wireSetting wireForms
@@ -140,6 +167,8 @@ mutual
   substValue v EDomainValue           = v
   substValue v (EFieldAccess e f)     = EFieldAccess (substValue v e) f
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 loginSettings : List (Setting, Sql)
 loginSettings = (PlanCacheMode, kw KForceGenericPlan) :: map wireSetting wireForms
 
@@ -177,7 +206,10 @@ mutual
   substValue v EDomainValue           = v
   substValue v (EFieldAccess e f)     = EFieldAccess (substValue v e) f
   substValue v (ESumArm e a)          = ESumArm (substValue v e) a
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   substValue v (EUnOp o e)            = EUnOp o (substValue v e)
   substValue v (EBinOp o a b)         = EBinOp o (substValue v a) (substValue v b)
   substValue v (ECast e t)            = ECast (substValue v e) t
@@ -189,10 +221,13 @@ mutual
   substValue v (EIsNfc e)             = EIsNfc (substValue v e)
   substValue v (EArray t es)          = EArray t (substAll v es)
   substValue v (ERow (e ::: es))      = ERow (substValue v e ::: substAll v es)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   substValue v (EAggCount d e)        = EAggCount d (substValue v e)
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   substValue v (ESetConfig st ok e)   = ESetConfig st ok (substValue v e)
   substValue v (ECase (w ::: ws) e)   = ECase (substWhen v w ::: substWhens v ws) (substValue v e)
   substValue v (ECaseSimple x (w ::: ws) e) =
@@ -206,6 +241,7 @@ mutual
   substValue _ (ECurrentSetting st)   = ECurrentSetting st
   substValue _ (ECurrentSettingMissingOk st) = ECurrentSettingMissingOk st
   substValue _ EAggCountStar          = EAggCountStar
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   -- A CHECK holds no aggregate and no subquery (PostgreSQL refuses both), so these keep their terms.
   substValue _ (EAggGrouped a)        = EAggGrouped a
@@ -223,6 +259,8 @@ mutual
 
   substWhens : SqlExpr NotNull -> List (SqlExpr NotNull, SqlExpr NotNull) -> List (SqlExpr NotNull, SqlExpr NotNull)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   substValue _ ESessionUser           = ESessionUser
   -- A CHECK holds no aggregate or subquery (PostgreSQL refuses each), so these keep their terms.
   substValue _ (EAggNullable a)       = EAggNullable a
@@ -239,26 +277,36 @@ mutual
   substWhen v (c, x) = (substValue v c, substValue v x)
 
   substWhens : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull, SqlExpr 0 NotNull) -> List (SqlExpr 0 NotNull, SqlExpr 0 NotNull)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   substWhens _ []        = []
   substWhens v (w :: ws) = substWhen v w :: substWhens v ws
 
 -- A check's predicate over a subject: VALUE in a domain, the column in a table CHECK, so one check prints the same
 -- predicate in both. A pattern is Regex.Ir's ARE under PostgreSQL's ~ (a search, as a pattern means).
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 checkExpr : SqlExpr NotNull -> CheckPred -> SqlExpr NotNull
 checkExpr v (PatternCheck are ok) = EBinOp OpRegexMatch v (ELit (LitText are ok))
 checkExpr v (ByteBoundCheck b)    = EBinOp OpLte (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 checkExpr : SqlExpr 0 NotNull -> CheckPred -> SqlExpr 0 NotNull
 checkExpr v (ByteBoundCheck b)    = EBinOp OpLte (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))
 checkExpr v (ByteLengthCheck b)   = EBinOp OpEq (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 checkExpr v NfcCheck              = EIsNfc v
 checkExpr v IntegralCheck         = EBinOp OpEq (EFnCall (Catalog FnScale) [v]) (ELit (LitInt 0))
 checkExpr v (PredCheck e)         = substValue v e
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 namedCheck : SqlIdent -> SqlExpr NotNull -> CheckPred -> String
 namedCheck n v p = "CONSTRAINT " ++ printIdent n ++ " CHECK " ++ parens (printExpr (checkExpr v p))
@@ -491,6 +539,8 @@ printPolicy (MkRlsPolicyObj n t c _ _ r cl) =
   "CREATE POLICY " ++ printIdent n ++ " ON " ++ printQual t ++ " AS PERMISSIVE FOR " ++ commandWord c
     ++ " TO " ++ printIdent (roleIdent r) ++ " " ++ clauseWords cl
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 namedCheck : SqlIdent -> SqlExpr 0 NotNull -> CheckPred -> Sql
 namedCheck n v p = named n <~> kw KCheck <~> parens (exprOf (checkExpr v p))
@@ -542,6 +592,12 @@ tableSql t =
     <~> qual t.name
     <~> parens (commaSep (map columnDef (neToList t.columns) ++ primaryKey t.primaryKey :: map tableConstraint t.constraints))
     <~> kws [KUsing, KHeap]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+    <+> (case t.pages of
+           FullPages => neutral
+           FillTo n _ _ => sp <+> kw KWith <~> parens (assign (kw KFillfactor) (nat n)))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A stored derived relation's fill: its definition's rows (its planned read of every row) inserted into its table,
 ||| every column named in heading order.
@@ -722,8 +778,14 @@ sourceWords (RefusingSource r how)             = (KPlpgsql, esc (EscSql (refusin
 sourceWords (DeclaredBody PlPgSqlLanguage t p) = (KPlpgsql, esc (EscText (MkPgText t p)))
 sourceWords (DeclaredBody SqlLanguage t p)     = (KSqlLanguage, esc (EscText (MkPgText t p)))
 sourceWords (CursorSource b _)                 = (KPlpgsql, esc (EscSql (cursorSql (natToInteger b))))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 sourceWords (MaintainSource stmts)              = (KPlpgsql, esc (EscSql (maintainSql stmts)))
 sourceWords (JudgeSource v a ks)                = (KPlpgsql, esc (EscSql (judgeSql v a ks)))
+=======
+sourceWords (MaintainSource m _)                = (KPlpgsql, esc (EscSql (maintainSql m)))
+sourceWords (JudgeSource v a ks)                = (KPlpgsql, esc (EscSql (judgeSql v a ks)))
+sourceWords (RankSource sh f)                  = (KPlpgsql, esc (EscSql (rankSql sh f)))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 securityWords : FnSecurity -> Sql
 securityWords (DefinerOwnedBy _ advice) = definerConfig advice
@@ -844,12 +906,16 @@ revokedSig f =
         LoImport     => (KLoImport, [builtin TText])
         LoImportOid  => (KLoImport, [builtin TText, kw KOid]) in
   pgc (kw name) <+> parens (commaSep args)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- The printer -------------------------------------------------------------------------------------------------------
 
 ||| The statements creating one object, in the order they run, without terminators (Migrate.Print joins them).
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 printDdl : DbObject lockEv -> NonEmpty String
 printDdl (DbSchema s)        = neSingleton ("CREATE SCHEMA " ++ printIdent s)
@@ -867,6 +933,8 @@ printDdl (DbGrant _ g)       = neSingleton (printGrant g)
 printDdl (DbRlsEnable t)     = neSingleton ("ALTER TABLE " ++ printQual t ++ " ENABLE ROW LEVEL SECURITY")
 printDdl (DbRlsPolicy p)     = neSingleton (printPolicy p)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ddlSql : DbObject ev -> NonEmpty Sql
 ddlSql (DbSchema s)         = neSingleton (kws [KCreate, KSchema] <~> ident s)
 ddlSql (DbRole r)           = roleSql r
@@ -887,4 +955,7 @@ ddlSql (DbRlsPolicy p)      = neSingleton (policySql p)
 ddlSql (DbPublicRevoke _ r) =
   neSingleton (kws [KRevoke, KExecute, KOn, KFunction] <~> commaSep (map revokedSig (neToList (revokedFunctions r)))
     <~> kws [KFrom, KPublic])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

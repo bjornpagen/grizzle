@@ -109,6 +109,7 @@ const loginOf = <L extends string, Roles>(name: L, roles: Roles): R.Login<L, Rol
 	roles
 })
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A caller's claims: the token's `sub`. */
 interface Claims {
 	readonly sub: string
@@ -119,10 +120,28 @@ const roleOf = <L extends string, N extends string>(
 	login: L,
 	name: N,
 	dbRole: string
+=======
+/**
+ * A caller's claims: the token's `sub` and `since`, when its staff membership began (an RFC 3339 instant, metis's
+ * StaffMembership.since).
+ */
+interface Claims {
+	readonly sub: string
+	readonly since: string
+}
+
+/** A role of `login` whose claims are the token's `sub` and `since`, with its admission of its programs. */
+const roleOf = <L extends string, N extends string>(
+	login: L,
+	name: N,
+	dbRole: string,
+	admission: R.RoleAdmission
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ): R.Role<L, N, Claims> => ({
 	login,
 	name,
 	dbRole,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
 	claims: (payload) => {
 		const token = payload.members.get("token")
@@ -130,6 +149,23 @@ const roleOf = <L extends string, N extends string>(
 		return typeof sub === "string"
 			? { tag: "Encoded", value: { sub } }
 			: { tag: "InputRefused", fault: { path: ["token", "sub"], fault: "is no text" } }
+=======
+	admission,
+	json: (claims) =>
+		writeJson(
+			jsonObject([
+				["since", claims.since],
+				["sub", claims.sub]
+			])
+		),
+	claims: (payload) => {
+		const token = payload.members.get("token")
+		const sub = token !== undefined && isObject(token) ? token.members.get("sub") : undefined
+		const since = token !== undefined && isObject(token) ? token.members.get("since") : undefined
+		return typeof sub === "string" && typeof since === "string"
+			? { tag: "Encoded", value: { sub, since } }
+			: { tag: "InputRefused", fault: { path: ["token"], fault: "states no sub and since" } }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	}
 })
 
@@ -210,8 +246,30 @@ const toolPart = <L extends string, N extends string>(
 	}
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const roleA = roleOf("l_door_a", "a", "r_door_a")
 const roleB = roleOf("l_door_b", "b", "r_door_b")
+=======
+/** Login A's role: its one program open. */
+const roleA = roleOf("l_door_a", "a", "r_door_a", { tag: "AllOpen", open: ["whoA"] })
+
+/**
+ * Login B's role: its one program gated as metis's reviewer is (holdsReviewer's 90-day bound): the caller's membership
+ * began less than 90 days before the transaction's clock. The admission statement is the gate's term, evaluated on the
+ * database under its own clock, as the engine prints it (R.admittedAll); the edge reads only its verdict.
+ */
+const roleB = roleOf("l_door_b", "b", "r_door_b", {
+	tag: "Batched",
+	open: [],
+	statement: statement(
+		"s_door_admit_b",
+		"SELECT now() < (current_setting('grizzle_r.claims')::jsonb ->> 'since')::timestamptz + interval '90 days' AS \"whoB\"",
+		[],
+		[{ name: "whoB", type: "bool" }]
+	),
+	gated: ["whoB"]
+})
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export const doorA: Endpoints<"l_door_a", Query<"l_door_a">> = {
 	login: loginOf("l_door_a", { a: roleA }),

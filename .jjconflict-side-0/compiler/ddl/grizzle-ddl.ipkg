@@ -10,12 +10,17 @@ depends = grizzle-core
 opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Migrate.Auth
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         , Grizzle.Ddl.TupleCheck
 =======
         , Grizzle.Migrate.Crossing
         , Grizzle.Ddl.Computed
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+        , Grizzle.Migrate.Crossing
+        , Grizzle.Ddl.Computed
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         , Grizzle.Ddl.Outcomes
         , Grizzle.Migrate.Kinds
         , Grizzle.Migrate.Locks
@@ -23,6 +28,7 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Migrate.Graph
         , Grizzle.Migrate.Demand
         , Grizzle.Migrate.Gate
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
         , Grizzle.Migrate.Sequence
@@ -36,17 +42,30 @@ modules = Grizzle.Migrate.Auth
 =======
         , Grizzle.Ddl.Claims
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+        , Grizzle.Migrate.Sequence
+        , Grizzle.Migrate.Sequencing
+        , Grizzle.Ddl.Key
+        , Grizzle.Ddl.Graph
+        , Grizzle.Ddl.Print
+        , Grizzle.Ddl.Rank
+        , Grizzle.Ddl.Functions
+        , Grizzle.Ddl.Claims
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         , Grizzle.Ddl.Codec
         , Grizzle.Ddl.Drop
         , Grizzle.Ddl.CodecRead
         , Grizzle.Ddl.ConstraintName
         , Grizzle.Ddl.Objects
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         , Grizzle.Ddl.Alter
         , Grizzle.Ddl.Snapshot
         , Grizzle.Migrate.Installation
         , Grizzle.Migrate.Published
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         , Grizzle.Ddl.EnumCodes
         , Grizzle.Ddl.Alter
         , Grizzle.Ddl.Snapshot
@@ -63,4 +82,7 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Migrate.Coordinated
         , Grizzle.Migrate.Admin
         , Grizzle.Migrate.AdminFunctions
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

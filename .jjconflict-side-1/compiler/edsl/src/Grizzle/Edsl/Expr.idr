@@ -1,9 +1,12 @@
 ||| The Idris API's typed expressions: an expression's description, with its type and the context it stands in as
 ||| erased indices, so its leaves are those its context admits (docs/desc.md 2.5's "where it may stand") and an
 ||| operator's operands agree in type. Literals are monomorphic, one per type, so no type is inferred from a literal.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The engine checks the description again whoever built it.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 |||
 ||| A rule's variable stands for the attribute of the atom that first binds it, known only once the whole rule is
 ||| written, so an expression's description is built late: from the declaration it stands in and the rule's sites
@@ -11,22 +14,31 @@
 ||| variables it reads and the named types it reaches (a cast's target), which the rule and the description walk.
 |||
 ||| The TypeScript API's operators, as Idris spells them: `g.eq(a, b)` is `eq a b`, `g.and(x, y)` is `allOf [x, y]`.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 module Grizzle.Edsl.Expr
 
 import Language.Reflection
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Desc.Ast
 import Grizzle.Edsl.Macro
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Ice
 import Grizzle.Desc.Ast
 import Grizzle.Edsl.Macro
 import Grizzle.Regex.Ir
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Edsl.Regex
 import Grizzle.Edsl.Type
 
@@ -34,6 +46,7 @@ import Grizzle.Edsl.Type
 %hide Language.Reflection.TT.Name
 %default total
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Where an expression stands: a rule of a query whose parameters are heading `ps` (its atoms' attributes, the
 ||| enclosing projection's attributes, parameters, claims); a tuple of heading `h` (a computed attribute, a tuple
@@ -58,6 +71,8 @@ export
 exprDesc : Expr ctx ty -> Outcome ExprDesc
 exprDesc (MkExpr d) = d
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| Where an expression stands: a rule (scope `s`, which no other rule shares, and parameters `ps`: its variables,
 ||| parameters, the enclosing projection's attributes, claims); a tuple of heading `h` (a computed attribute, a tuple
 ||| constraint, a side's selection); a refinement type's check over its base type `ty` (the checked value); a change's
@@ -184,11 +199,15 @@ overNE : (NonEmpty ExprDesc -> ExprDesc) -> NonEmpty Built -> Built
 overNE f as =
   MkBuilt (\at, s => mapOutcome f (gatherNE (\b => build b at s) as))
     (concatMap uses (neToList as)) IsTerm
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| An expression of some type: an argument of a scalar function, which the engine types.
 public export
 data AnyExpr : (0 ctx : Ctx) -> Type where
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAnyExpr : {0 ty : ScalarTy} -> Expr ctx ty -> AnyExpr ctx
 
@@ -232,6 +251,8 @@ export
 guardParam : ColToken ps n ty -> Expr (InGuard h ps) ty
 guardParam tok = MkExpr (Done (ExprParam (tokenName tok)))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   MkAnyExpr : {0 ty : Ty} -> Expr ctx ty -> AnyExpr ctx
 
 export
@@ -288,11 +309,15 @@ paramLeaf _ c = MkExpr (fixed (Done (ExprParam (colName c))) [])
 export
 param : Params ctx ps -> (Row (InTuple ps) ps -> Col ps n t) -> Expr ctx t
 param p attr = paramLeaf p (attr TupleRow)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The checked value, in a refinement type's check: of the refinement's base type.
 export
 checked : Expr (InValue ty) ty
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 checked = MkExpr (Done ExprValue)
 
@@ -321,6 +346,9 @@ paramOf p n = do
 =======
 checked = MkExpr (fixed (Done ExprValue) [])
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+checked = MkExpr (fixed (Done ExprValue) [])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Literals
@@ -328,6 +356,7 @@ checked = MkExpr (fixed (Done ExprValue) [])
 ||| A literal value of type `ty`: one builder per type, so no type is inferred from a literal. A literal stands where
 ||| the description takes a value (`isIn`'s values, a constant relation's tuples) or, through `lit`, as an expression.
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Literal : (0 ty : ScalarTy) -> Type where
   MkLiteral : Outcome ValueDesc -> Literal ty
@@ -336,6 +365,8 @@ export
 literalDesc : Literal ty -> Outcome ValueDesc
 literalDesc (MkLiteral v) = v
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 data Literal : (0 ty : Ty) -> Type where
   MkLiteral : (DeclPath -> Outcome ValueDesc) -> List TypeDecl -> Literal ty
 
@@ -346,11 +377,15 @@ literalDesc at (MkLiteral v _) = v at
 export
 literalTypes : Literal ty -> List TypeDecl
 literalTypes (MkLiteral _ ts) = ts
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A literal as an expression.
 export
 lit : Literal ty -> Expr ctx ty
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 lit (MkLiteral v) = MkExpr (mapOutcome ExprLiteral v)
 
@@ -362,6 +397,8 @@ export
 boolValue : Bool -> Literal TyBool
 boolValue b = MkLiteral (Done (ValueBoolean b))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 lit (MkLiteral v ts) = MkExpr (MkBuilt (\at, _ => mapOutcome ExprLiteral (v at)) (typesUsed ts) IsTerm)
 
 export
@@ -371,11 +408,15 @@ textValue s = MkLiteral (\_ => Done (ValueText s)) []
 export
 boolValue : Bool -> Literal EBool
 boolValue b = MkLiteral (\_ => Done (ValueBoolean b)) []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 integerDesc : Integer -> Outcome ValueDesc
 integerDesc n with (checkBool (isIntegerText (show n)))
   integerDesc n | IsTrue ok = Done (ValueInteger (MkIntegerText (show n) ok))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   integerDesc n | IsFalse _ = Internal (MkIce "Edsl: an Integer's decimal text is not the description's integer")
 
@@ -412,6 +453,8 @@ export
 typedValue : DeclPath -> FieldType ty -> String -> Literal ty
 typedValue at t s = MkLiteral (mapOutcome (\d => ValueTyped d s) (typeDesc at t))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   integerDesc n | IsFalse _ = Internal (MkIce InEdsl (Unadmitted (AdmittedDecimal WholeInstallation)))
 
 export
@@ -486,11 +529,15 @@ ofText r s = do
   rT <- quote r
   check `(Grizzle.Edsl.Expr.memberValue ~(rT) ~(m))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Operators
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 cmp : CompareOp -> Expr ctx ty -> Expr ctx ty -> Expr ctx TyBool
 cmp op l r = MkExpr (lift2 (ExprCompare op) (exprDesc l) (exprDesc r))
@@ -556,6 +603,8 @@ export
 compute : (0 ty : ScalarTy) -> ComputeFn -> List (AnyExpr ctx) -> Expr ctx ty
 compute _ fn args = MkExpr (mapOutcome (ExprCompute fn) (gatherAll anyDesc args))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 cmp : CompareOp -> Expr ctx ty -> Expr ctx ty -> Expr ctx EBool
 cmp op l r = MkExpr (over2 (ExprCompare op) (built l) (built r))
 
@@ -636,4 +685,7 @@ export
 typeAt : TypeSpecs as -> Has as n t -> FieldType t
 typeAt (ft :: _) Here = ft
 typeAt (_ :: rest) (There p) = typeAt rest p
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

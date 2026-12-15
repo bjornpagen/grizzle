@@ -66,6 +66,53 @@ noAdvice : Advice
 noAdvice = MkAdvice []
 
 ------------------------------------------------------------------------------------------------------------------------
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+-- Re-rooting: a statement planned as a subplan of another
+
+-- An outermost advice target re-rooted under plan name `p`. A target under another plan keeps it: PostgreSQL's plan
+-- names are unique in the whole statement, never nested (pgpa_identifier.c, `alias@plan_name`).
+rerootTarget : SqlIdent -> AdviceTarget -> AdviceTarget
+rerootTarget p (MkAdviceTarget a Outermost) = MkAdviceTarget a (Subplan p)
+rerootTarget _ t = t
+
+rerootSide : SqlIdent -> InnerSide -> InnerSide
+rerootSide p (InnerRel t) = InnerRel (rerootTarget p t)
+rerootSide p (InnerSet ts) = InnerSet (map (rerootTarget p) ts)
+
+mutual
+  rerootOrder : SqlIdent -> JoinOrderItem -> JoinOrderItem
+  rerootOrder p (OrderRel t) = OrderRel (rerootTarget p t)
+  rerootOrder p (OrderFixed (x ::: xs)) = OrderFixed (rerootOrder p x ::: rerootOrders p xs)
+  rerootOrder p (OrderFree ts) = OrderFree (map (rerootTarget p) ts)
+
+  rerootOrders : SqlIdent -> List JoinOrderItem -> List JoinOrderItem
+  rerootOrders _ [] = []
+  rerootOrders p (x :: xs) = rerootOrder p x :: rerootOrders p xs
+
+||| An advice item of a statement re-rooted under plan name `p`, where that statement is planned as subplan `p`.
+export
+rerootItem : SqlIdent -> AdviceItem -> AdviceItem
+rerootItem p (JoinOrder (x ::: xs)) = JoinOrder (rerootOrder p x ::: rerootOrders p xs)
+rerootItem p (JoinMethodItem m s) = JoinMethodItem m (rerootSide p s)
+rerootItem p (IndexScanItem t q) = IndexScanItem (rerootTarget p t) q
+rerootItem p (IndexOnlyScanItem t q) = IndexOnlyScanItem (rerootTarget p t) q
+rerootItem p (SeqScanItem t) = SeqScanItem (rerootTarget p t)
+rerootItem p (TidScanItem t) = TidScanItem (rerootTarget p t)
+rerootItem p (SemijoinUniqueItem s) = SemijoinUniqueItem (rerootSide p s)
+rerootItem p (SemijoinNonUniqueItem s) = SemijoinNonUniqueItem (rerootSide p s)
+rerootItem p (NoGatherItem t) = NoGatherItem (rerootTarget p t)
+
+||| A statement's advice where a statement wrapping it reads it as the fenced subquery (or WITH entry) `w`, which
+||| PostgreSQL plans as the subplan named `w`: its outermost items under `w`, and `w`'s own scan in the wrapping
+||| statement, which reads no other relation. A statement stating no advice states none wrapped (`''` plans no choice).
+export
+wrappedIn : SqlIdent -> Advice -> Advice
+wrappedIn _ (MkAdvice []) = MkAdvice []
+wrappedIn w (MkAdvice is) = MkAdvice (map (rerootItem w) is ++ [NoGatherItem (MkAdviceTarget w Outermost)])
+
+------------------------------------------------------------------------------------------------------------------------
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- Printing
 
 -- Identifiers print as Sql.Print prints them (bare or double-quoted); pg_plan_advice's scanner reads the same

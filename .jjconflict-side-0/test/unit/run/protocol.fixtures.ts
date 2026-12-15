@@ -1,6 +1,9 @@
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Deadline, QueryDb, principal, read, write } from "@bjornpagen/grizzle-run"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import {
 	Deadline,
 	json,
@@ -11,7 +14,10 @@ import {
 	readAtSnapshot,
 	write
 } from "@bjornpagen/grizzle-run"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import type {
 	Encoded,
 	Login,
@@ -27,11 +33,15 @@ import type {
  * "Program data"), a fake pg connection whose every reply a drawing scripts, the drawings, and the model of
  * the outcome the contract's "Errors" table states for each.
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
 =======
 import { element, type Gen } from "@bjornpagen/testing/gen"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { element, type Gen } from "@bjornpagen/testing/gen"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import {
 	Array as Arr,
 	Cause,
@@ -44,11 +54,15 @@ import {
 	String as Str
 } from "effect"
 import { TestClock } from "effect/testing"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { type Answer, StatementFailed } from "#run/pg.ts"
 =======
 import { type Answer, type BackendKey, failureOf, StatementFailed } from "#run/pg.ts"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { type Answer, type BackendKey, failureOf, StatementFailed } from "#run/pg.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import type { Lease, Session } from "#run/session.ts"
 
 const statement = (name: string, text: string, advice: string): Statement => ({
@@ -62,6 +76,7 @@ const statement = (name: string, text: string, advice: string): Statement => ({
 const encodedOf = <A>(value: A): Encoded<A> => ({ tag: "Encoded", value })
 
 /** The fixture's role: claims `{ sub }`, run as `r_author`. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const author: Role<"author", { readonly sub: string }> = {
 =======
@@ -70,11 +85,19 @@ const author: Role<"web", "author", { readonly sub: string }> = {
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	name: "author",
 	dbRole: "r_author",
+=======
+const author: Role<"web", "author", { readonly sub: string }> = {
+	login: "web",
+	name: "author",
+	dbRole: "r_author",
+	admission: { tag: "AllOpen", open: [] },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	claims: () => encodedOf({ sub: "user_1" }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }
 
 /** The fixture's login, every statement named as the compiler names them. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const login: Login<"web", { readonly author: typeof author }> = {
 	name: "web",
@@ -82,35 +105,47 @@ const login: Login<"web", { readonly author: typeof author }> = {
 	fingerprint: "f_1",
 	contractId: "c_1",
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const login: Login<"web", { readonly author: typeof author }> = {
 	name: "web",
 	bindingFormatVersion: 1,
 	fingerprint: "f_1",
 	contractId: "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	connections: 2,
 	loadConnections: 1,
 	slaMillis: 20,
 	fence: {
 		sqlstate: "GZ001",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		constraint: "grizzle_fence",
 		diagnose: statement("s_diagnose", "SELECT diagnose($1)", "")
 	},
 	domains: [{ constraint: "ItemId_check", domain: "ItemId" }],
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		constraint: "grizzle__fence",
 		diagnose: statement("s_diagnose", "SELECT diagnose($1)", "")
 	},
 	domains: [{ schema: "qti", domain: "ItemId", constraint: "ItemId_check" }],
 	callGate: { utility: "LOCK TABLE internals.call_gate IN ACCESS SHARE MODE" },
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	prologue: statement("s_prologue", "SELECT prologue($1, $2, $3, $4, $5)", ""),
 	cacheProbe: {
 		read: statement("s_probe_read", "SELECT n FROM probe", ""),
 		bump: statement("s_probe_bump", "SELECT bump()", "")
 	},
 	handshake: statement("s_handshake", "SELECT handshake()", ""),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	lease: {
 		statement: statement("s_lease", "SELECT lease_binding($1, $2)", ""),
@@ -119,6 +154,9 @@ export const login: Login<"web", { readonly author: typeof author }> = {
 =======
 	lease: statement("s_lease", "SELECT lease_binding($1, $2)", ""),
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	lease: statement("s_lease", "SELECT lease_binding($1, $2)", ""),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	verifier: {
 		lockKey: "42",
 		record: statement("s_record", "SELECT record_plan_verdict($1, $2, $3, $4)", ""),
@@ -128,12 +166,15 @@ export const login: Login<"web", { readonly author: typeof author }> = {
 }
 
 /** A read of one text column, many rows, advised. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author"> = {
 	tag: "Read",
 	name: "titles",
 	roles: ["author"],
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "web", "author"> = {
 	tag: "Read",
 	name: "titles",
@@ -141,7 +182,10 @@ const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "web", 
 	roles: ["author"],
 	patterns: [{ constraint: "pattern standard", path: ["standard"] }],
 	gate: { tag: "Ungated" },
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	prepared: {
 		statement: statement(
 			"s_titles",
@@ -151,6 +195,7 @@ const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "web", 
 		encode: (i) => encodedOf([i.standard])
 	},
 	cardinality: "Many",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	decode: (rows) => Arr.map(rows, (cells) => cells[0] ?? "")
 }
@@ -166,6 +211,8 @@ const align: Write<
 	name: "align",
 	roles: ["author"],
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	children: [],
 	decode: (level) => Arr.map(level.rows, (cells) => cells[0] ?? "")
 }
@@ -178,14 +225,24 @@ type AlignKeys = {
 
 const itemJson = (key: { readonly item: string }) => json.object([["item", json.of.text(key.item)]])
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A write whose function can be refused for `Alignment.key` (a Detail violating) or `Alignment.item` (a Read violating). */
+=======
+/**
+ * A write whose function can be refused for `Alignment.key` (a Detail violating) or `Alignment.item` (a Read violating),
+ * and whose one expected conflict, a unique violation of `alignment_turn`, answers `busy`.
+ */
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"> = {
 	tag: "Write",
 	name: "align",
 	logins: ["web"],
 	roles: ["author"],
 	patterns: [{ constraint: "pattern item", path: ["item"] }],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	calls: {
 		author: {
 			statement: statement("s_align", "SELECT * FROM w_align($1)", ""),
@@ -193,21 +250,31 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"
 		}
 	},
 	outcome: (rows) => rows[0]?.[0] ?? "",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	footprint: { fixed: 4, perRow: [] },
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	expected: [{ constraint: "alignment_turn", answer: "busy" }],
+	footprint: { fixed: 4, perRow: [] },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	refusals: [
 		{
 			sqlstate: "23505",
 			constraint: "alignment_pkey",
 			id: "Alignment.key",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			violating: { tag: "Detail", decode: (detail) => [detail] }
 =======
 			violating: { tag: "Detail", decode: (detail) => [{ item: detail }] },
 			keyJson: itemJson
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			violating: { tag: "Detail", decode: (detail) => [{ item: detail }] },
+			keyJson: itemJson
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		},
 		{
 			sqlstate: "23503",
@@ -219,6 +286,7 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"
 					statement: statement("s_violating", "SELECT item FROM alignment WHERE item = $1", ""),
 					encode: (i) => encodedOf([i.item])
 				},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				decode: (cells) => cells[0] ?? ""
 			}
@@ -227,16 +295,25 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"
 			},
 			keyJson: itemJson
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				decode: (cells) => ({ item: cells[0] ?? "" })
+			},
+			keyJson: itemJson
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		}
 	]
 }
 
 /** How the fake server answers one message. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 type Reply =
 =======
 export type Reply =
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+export type Reply =
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	| {
 			readonly tag: "Ok"
 			readonly command: string
@@ -245,11 +322,16 @@ export type Reply =
 	| {
 			readonly tag: "Server"
 			readonly code: string
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 			readonly schema: string
 			readonly dataType: string
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			readonly schema: string
+			readonly dataType: string
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			readonly constraint: string
 			readonly detail: string
 			readonly fatal: boolean
@@ -258,6 +340,7 @@ export type Reply =
 	| { readonly tag: "Silent" }
 
 /** One message the runtime sent: its statement's name (`""` for an unnamed one) or its utility text. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 type Sent = { readonly name: string; readonly text: string }
 
@@ -265,6 +348,8 @@ const text = (s: string): string => s
 
 /** The handshake's row: modes Off and Off, PostgreSQL 19, generic plans, JIT off, GEQO at 12, collapse limits 8. */
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export type Sent = { readonly name: string; readonly text: string }
 
 const text = (s: string): string => s
@@ -273,7 +358,10 @@ const text = (s: string): string => s
  * The handshake's row: modes Off and Off, PostgreSQL 19, generic plans, JIT off, GEQO at 12, collapse limits 8, and a
  * transaction's share of the lock table, 64 entries.
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const handshakeRow: ReadonlyArray<string> = [
 	"Off",
 	"Off",
@@ -284,6 +372,7 @@ const handshakeRow: ReadonlyArray<string> = [
 	"12",
 	"8",
 	"8",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	""
 ]
@@ -294,6 +383,8 @@ const ordinary = (sent: Sent): Reply => {
 		case "s_handshake":
 			return { tag: "Ok", command: "SELECT", rows: [handshakeRow] }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"",
 	"64"
 ]
@@ -305,7 +396,10 @@ export const ordinary = (sent: Sent): Reply => {
 			return { tag: "Ok", command: "SELECT", rows: [handshakeRow] }
 		case "s_lease":
 			return { tag: "Ok", command: "SELECT", rows: [[text("t")]] }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		case "s_titles":
 			return { tag: "Ok", command: "SELECT", rows: [[text("a")], [text("b")]] }
 		case "s_align":
@@ -322,6 +416,7 @@ export const ordinary = (sent: Sent): Reply => {
 						? "COMMIT"
 						: Str.startsWith("BEGIN")(sent.text)
 							? "BEGIN"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							: "SELECT",
 =======
@@ -329,6 +424,11 @@ export const ordinary = (sent: Sent): Reply => {
 								? "LOCK"
 								: "SELECT",
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+							: Str.startsWith("LOCK TABLE")(sent.text)
+								? "LOCK"
+								: "SELECT",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				rows: []
 			}
 		default:
@@ -343,6 +443,7 @@ const promised = (reply: Reply): Promise<Answer> => {
 		case "Server":
 			return Promise.reject(
 				new StatementFailed({
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					failure: {
 						tag: "Server",
@@ -353,6 +454,8 @@ const promised = (reply: Reply): Promise<Answer> => {
 						fatal: reply.fatal
 					}
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					failure: failureOf(
 						Object.assign(new Error(reply.code), {
 							code: reply.code,
@@ -363,7 +466,10 @@ const promised = (reply: Reply): Promise<Answer> => {
 							severity: reply.fatal ? "FATAL" : "ERROR"
 						})
 					)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				})
 			)
 		case "Lost":
@@ -383,11 +489,15 @@ interface Trace {
 	readonly sent: Array<Sent>
 	readonly silences: Array<Sent>
 	readonly releases: Array<"clean" | "destroy">
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly cancels: Array<number>
 =======
 	readonly cancels: Array<BackendKey>
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	readonly cancels: Array<BackendKey>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly background: Array<string>
 }
 
@@ -406,31 +516,43 @@ const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
 			statement: (name, t) => answer({ name, text: t }),
 			utility: (t) => answer({ name: "", text: t }),
 			copyIn: () => Effect.void,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			backend: 7
 =======
 			key: { pid: 7, secret: 11 }
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			key: { pid: 7, secret: 11 }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		},
 		release: (how) => Effect.sync(() => record.releases.push(how))
 	}
 	return {
 		login,
 		transport: {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			mode: { tag: "Direct", cancel: (backend) => Effect.sync(() => record.cancels.push(backend)) },
 =======
 			mode: { tag: "Direct", cancel: (key) => Effect.sync(() => record.cancels.push(key)) },
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			mode: { tag: "Direct", cancel: (key) => Effect.sync(() => record.cancels.push(key)) },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			acquire: Effect.succeed(lease),
 			background: () => Effect.sync(() => record.background.push("task")),
 			deploymentId: "d_1"
 		},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		state: { facts: { tag: "Unknown" }, leaseRenewedAt: Number.MAX_SAFE_INTEGER }
 =======
 		state: { facts: { tag: "Unknown" } }
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		state: { facts: { tag: "Unknown" } }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	}
 }
 
@@ -458,6 +580,7 @@ export const runScripted = (
 		const who = principal(author, { sub: "user_1" })
 		const effect: Effect.Effect<
 			unknown,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			WriteError<"Alignment.key" | "Alignment.item">,
 			QueryDb | Deadline
@@ -465,16 +588,24 @@ export const runScripted = (
 			WriteError<AlignKeys>,
 			QueryDb<"web"> | Deadline
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			WriteError<AlignKeys>,
+			QueryDb<"web"> | Deadline
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		> = call === "read"
 			? read(titles, { standard: "S.1" }, who)
 			: write(align, { item: "i_1" }, who)
 		const fiber = yield* effect.pipe(
 			Deadline.within(Duration.millis(deadlineMillis)),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			Effect.provideService(QueryDb, session),
 =======
 			Effect.provideService(QueryDb.of("web"), session),
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			Effect.provideService(QueryDb.of("web"), session),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			Effect.forkChild
 		)
 		while (fiber.pollUnsafe() === undefined) {
@@ -483,6 +614,7 @@ export const runScripted = (
 				: Effect.yieldNow
 		}
 		const exit = yield* Fiber.await(fiber)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const outcome: Outcome = Exit.match(exit, {
 			onSuccess: (value): Outcome => ({ tag: "Value", value }),
@@ -508,6 +640,8 @@ const violatingText = (violating: ViolatingRows): string =>
 const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string => {
 	switch (error._tag) {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const outcome = outcomeOfExit(exit)
 		return { outcome, record }
 	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
@@ -631,7 +765,10 @@ const detailOf = (error: WriteError<AlignKeys>): string => {
 	switch (error._tag) {
 		case "NotPermitted":
 			return error._tag
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		case "Stale":
 			return error.reason
 		case "Unavailable":
@@ -639,22 +776,32 @@ const detailOf = (error: WriteError<AlignKeys>): string => {
 		case "CommitUnknown":
 			return error.phase
 		case "DomainRefused":
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			return error.domain
 =======
 			return `${error.schema}.${error.domain}`
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			return `${error.schema}.${error.domain}`
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		case "Refused":
 			return `${error.constraint} ${violatingText(error.violating)}`
 		case "InputRefused":
 			return Arr.join(error.fault.path, ".")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		case "OverShare":
 			return `${error.taking} of ${error.share}`
 		case "EngineFault":
 			return error.sqlstate
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	}
 }
 
@@ -662,6 +809,7 @@ const detailOf = (error: WriteError<AlignKeys>): string => {
 type Drawn = { readonly tag: "Ordinary" } | Reply
 
 const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	{ tag: "Server", code: "23505", constraint: "alignment_pkey", detail: "i_1", fatal: false },
 	{ tag: "Server", code: "23503", constraint: "alignment_item_fkey", detail: "", fatal: false },
@@ -674,6 +822,8 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 	{ tag: "Server", code: "57P01", constraint: "", detail: "", fatal: true },
 	{ tag: "Server", code: "42501", constraint: "", detail: "", fatal: false },
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	{
 		tag: "Server",
 		code: "23505",
@@ -845,7 +995,10 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		detail: "",
 		fatal: false
 	},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	{ tag: "Lost" },
 	{ tag: "Silent" }
 ]
@@ -853,6 +1006,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 /** One drawn case: the call and the reply to each of its four messages (BEGIN, the prologue, the statement, COMMIT). */
 interface Drawing {
 	readonly call: Call
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly replies: readonly [Drawn, Drawn, Drawn, Drawn]
 }
@@ -872,6 +1026,8 @@ export const drawingGen: Gen<Drawing> = (source) => ({
 		source.draw(drawnGen)
 	]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly replies: Replies
 }
 
@@ -900,7 +1056,10 @@ const replyings: ReadonlyArray<Replies> & Readonly<{ 0: Replies }> = [
 export const drawingGen: Gen<Drawing> = (source) => ({
 	call: source.draw(element(["read", "write"] as const)),
 	replies: source.draw(element(replyings))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 })
 
 /** The position of a message in the call's pipeline, or -1 for a message outside it (handshake, diagnosis, violating). */
@@ -966,15 +1125,21 @@ export const modelOf = (
 			if (f.tag !== "Server") {
 				return write ? commitUnknown : { tag: "Error", error: "Unavailable", detail: "connection" }
 			}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			if (write && f.fatal && Option.exists(at, (i) => i === 3)) {
 				return commitUnknown
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			if (f.fatal) {
 				return write && Option.exists(at, (i) => i === 3)
 					? commitUnknown
 					: { tag: "Error", error: "Unavailable", detail: "connection" }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			}
 			if (write && f.code === "23505" && f.constraint === "alignment_pkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.key Confirmed i_1" }
@@ -982,10 +1147,13 @@ export const modelOf = (
 			if (write && f.code === "23503" && f.constraint === "alignment_item_fkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.item ConcurrentChange" }
 			}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			if (f.code === "23514" && f.constraint === "ItemId_check") {
 				return { tag: "Error", error: "DomainRefused", detail: "ItemId" }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			if (
 				(f.code === "23514" && f.constraint === (write ? "pattern item" : "pattern standard")) ||
 				f.code === "2201B"
@@ -999,7 +1167,10 @@ export const modelOf = (
 				f.constraint === "ItemId_check"
 			) {
 				return { tag: "Error", error: "DomainRefused", detail: "qti.ItemId" }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			}
 			if (f.code === "GZ001" || driftCodes.has(f.code) || Str.startsWith("23")(f.code)) {
 				return { tag: "Error", error: "Stale", detail: "Migrated" }
@@ -1018,19 +1189,27 @@ export type Situation =
 	| "a refusal confirmed"
 	| "a refusal after a concurrent change"
 	| "a domain refusal"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	| "a pattern refused"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	| "a pattern refused"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	| "a stale binding"
 	| "unavailable past the deadline"
 	| "unavailable, the connection lost"
 	| "unavailable, the server refused"
 	| "commit unknown, the connection lost"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	| "commit unknown, the server ended at COMMIT"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	| "commit unknown, the server ended at COMMIT"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	| "commit unknown past the deadline"
 
 /** Every situation, for the property's required list. */
@@ -1039,15 +1218,20 @@ export const situations: ReadonlyArray<Situation> & Readonly<{ 0: Situation }> =
 	"a refusal confirmed",
 	"a refusal after a concurrent change",
 	"a domain refusal",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	"a pattern refused",
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	"a pattern refused",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"a stale binding",
 	"unavailable past the deadline",
 	"unavailable, the connection lost",
 	"unavailable, the server refused",
 	"commit unknown, the connection lost",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	"commit unknown past the deadline"
 ]
@@ -1055,6 +1239,8 @@ export const situations: ReadonlyArray<Situation> & Readonly<{ 0: Situation }> =
 /** The situation an outcome is. */
 export const situationOf = (outcome: Outcome): Situation => {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"commit unknown, the server ended at COMMIT",
 	"commit unknown past the deadline"
 ]
@@ -1073,7 +1259,10 @@ const endedAtCommit = (drawing: Drawing): boolean => {
 
 /** The situation a drawing's outcome is. */
 export const situationOf = (outcome: Outcome, drawing: Drawing): Situation => {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	if (outcome.tag === "Value") {
 		return "a value"
 	}
@@ -1084,16 +1273,22 @@ export const situationOf = (outcome: Outcome, drawing: Drawing): Situation => {
 				: "a refusal confirmed"
 		case "DomainRefused":
 			return "a domain refusal"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 		case "InputRefused":
 			return "a pattern refused"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		case "InputRefused":
+			return "a pattern refused"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		case "Stale":
 			return "a stale binding"
 		case "CommitUnknown":
 			return outcome.detail === "deadline"
 				? "commit unknown past the deadline"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				: "commit unknown, the connection lost"
 =======
@@ -1101,6 +1296,11 @@ export const situationOf = (outcome: Outcome, drawing: Drawing): Situation => {
 					? "commit unknown, the server ended at COMMIT"
 					: "commit unknown, the connection lost"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				: endedAtCommit(drawing)
+					? "commit unknown, the server ended at COMMIT"
+					: "commit unknown, the connection lost"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		default:
 			return outcome.detail === "deadline"
 				? "unavailable past the deadline"
@@ -1109,8 +1309,11 @@ export const situationOf = (outcome: Outcome, drawing: Drawing): Situation => {
 					: "unavailable, the server refused"
 	}
 }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** What the cache probe's two reads answer: two counts, one count twice, or a read of no row. */
 export type ProbeReads = "a bumped count" | "one count twice" | "no row"
@@ -1160,4 +1363,7 @@ export const runProbe = (reads: ProbeReads): Effect.Effect<"passed" | "cache" | 
 				)
 		})
 	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

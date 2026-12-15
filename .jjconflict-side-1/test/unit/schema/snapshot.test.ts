@@ -11,8 +11,14 @@ import type * as D from "@bjornpagen/grizzle-schema/desc"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+=======
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { repoRoot } from "#test/support/files.ts"
 
 const cases = ["two bodies over shared parameters", "a principal reading it", "no body"] as const
@@ -118,6 +124,7 @@ export const aSnapshotIsDescribedAsItsNamedBodiesOverItsParameters = property.ex
 					[{ name: "learner", type: { kind: "scalar", type: { kind: "int8" } } }],
 					"its parameters, once"
 				)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				assert.deepEqual(
 					Arr.sort(
 						Arr.map(snap.bodies, shapeOf),
@@ -127,6 +134,14 @@ export const aSnapshotIsDescribedAsItsNamedBodiesOverItsParameters = property.ex
 						{ name: "days", cardinality: "many", reads: ["SnapDay"], scans: ["SnapDay"] },
 						{ name: "learner", cardinality: "one", reads: ["SnapLearner"], scans: [] }
 					],
+=======
+				assertThat(
+					Arr.map(snap.bodies, shapeOf),
+					setOf<BodyShape>([
+						{ name: "days", cardinality: "many", reads: ["SnapDay"], scans: ["SnapDay"] },
+						{ name: "learner", cardinality: "one", reads: ["SnapLearner"], scans: [] }
+					]),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					"each body by its name, its cardinality, its read and its declared scans"
 				)
 				assert.ok(

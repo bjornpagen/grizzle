@@ -24,6 +24,10 @@ const writer: Role<"den", "writer", { readonly sub: string }> = {
 	login: "den",
 	name: "writer",
 	dbRole: "r_writer",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+	admission: { tag: "AllOpen", open: [] },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	claims: () => ({ tag: "Encoded", value: { sub: "den" } }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }
@@ -127,7 +131,10 @@ export const passOf = (c: DenCase) =>
 						held: { tag: "held" },
 						resulted: { tag: "resulted" },
 						due: { tag: "due", dueMillis: leaseMillis },
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						alreadyClaimed: { tag: "alreadyClaimed" },
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						resourceBusy: { tag: "resourceBusy" }
 					}
 					return answers[c.claim]

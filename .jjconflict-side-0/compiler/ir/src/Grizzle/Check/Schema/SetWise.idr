@@ -2,12 +2,15 @@
 ||| relation, or a side with a selection or overlap terms. Owner N-SETWISE.
 |||
 ||| Contract with Check.Schema: `checkSetWise` is called for every inclusion dependency whose sides both resolved and
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| are not both plain sides of insert-only base relations, `rule` its rule's node; an Accepted SetWiseInclusion is
 ||| stored in the checked schema (Check.Schema.setWiseInclusions, by the constraint's path).
 module Grizzle.Check.Schema.SetWise
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| are not both plain sides of insert-only base relations, `rule` its rule's node, the sides' arity and types already
 ||| checked (as for a native one); an Accepted SetWiseInclusion is stored in the checked schema
 ||| (Check.Schema.setWiseInclusions, by the constraint's path).
@@ -66,19 +69,25 @@ module Grizzle.Check.Schema.SetWise
 import Grizzle.PgAxiom
 import Data.List
 import Data.Vect
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Resolved
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 %default total
 
 ||| An admitted set-wise inclusion dependency: its constraint and its two sides.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Check.Schema.Predecessor
 import Grizzle.Check.Schema.KeySize
 import Grizzle.Check.Schema.Side
@@ -193,16 +202,43 @@ record PairedAttributes where
   parentAttribute : String
   parentRead : SideRead
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| An admitted set-wise inclusion dependency: its constraint, its sides, its pairs of heading positions as an equality
+=======
+||| Which of its constraint's set-wise laws a set-wise inclusion is: the constraint's sole one (an inclusion dependency's, a
+||| dense sequence's), or one of a hierarchy's two (each member's parent present; each position above 0 held by its
+||| predecessor sibling). A constraint's laws are told apart by it, never by their sides.
+public export
+data SetWiseLaw = SoleLaw | HierarchyParentLaw | HierarchyGaplessLaw
+
+lawRank : SetWiseLaw -> Nat
+lawRank SoleLaw = 0
+lawRank HierarchyParentLaw = 1
+lawRank HierarchyGaplessLaw = 2
+
+export
+Eq SetWiseLaw where
+  a == b = lawRank a == lawRank b
+
+export
+Ord SetWiseLaw where
+  compare a b = compare (lawRank a) (lawRank b)
+
+||| An admitted set-wise inclusion dependency: its constraint and which of its laws it is, its sides, its pairs of heading positions as an equality
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| (InclusionPairs), the pairs by attribute name with how each side reads them, which rows of each side it names (every one, or a selection's, with the attributes it reads), what
 ||| the writes can do to each side's rows, and its probes. A probe of a selected side states its selection: an arriving
 ||| child row is one the child's selection picks (inserted, or moved into it by an update of a column it reads), and a
 ||| parent row holds a child only where the parent's selection picks it (a row an update moves out of it leaves).
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 public export
 record SetWiseInclusion where
   constructor MkSetWiseInclusion
   path : DeclPath
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   from : ResolvedSide
   to : ResolvedSide
@@ -213,6 +249,9 @@ checkSetWise : (constraint : DeclPath) -> (refinements : List RefinementDesc) ->
 checkSetWise _ _ rule _ _ =
   declinedAt rule (NotImplemented "an inclusion dependency over a mutable or derived relation (a set-wise check)")
 =======
+=======
+  law : SetWiseLaw
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   child : QualName
   parent : QualName
   pairs : InclusionPairs
@@ -258,7 +297,11 @@ indexDemandOf : QualName -> NonEmpty Bits32 -> IndexDemand
 indexDemandOf rel ps = MkIndexDemand rel (positionSet ps)
 
 -- A side's demand: its columns lead an index, refused at the side where their btree entry cannot fit.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 demandOf : (0 kl : KeyLimits) -> List RefinementDesc -> JsonPath -> (child : QualName) -> (parent : QualName) -> ResolvedSide
+=======
+demandOf : (0 kl : KeyLimits) -> KeyTypes -> JsonPath -> (child : QualName) -> (parent : QualName) -> ResolvedSide
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         -> Verdict IndexDemand
 demandOf kl refs at c p s =
   if probeIndexFits kl refs (map (.type) (neToList s.columns))
@@ -347,9 +390,15 @@ readsAPredecessor rs = any (\r => case r of { AsPredecessor => True; AsValue => 
 ||| A parent side holding an accumulator its family's appends move (AccumulatorMoves) is probed both ways (ProbeAdvances);
 ||| a child side holding one is refused (AccumulatorOnChildSide).
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (from : ResolvedSide)
             -> (to : ResolvedSide) -> Verdict SetWiseInclusion
 checkSetWise kl k refs rule c p =
+=======
+checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> SetWiseLaw -> (keyTypes : KeyTypes) -> (rule : JsonPath) -> (from : ResolvedSide)
+            -> (to : ResolvedSide) -> Verdict SetWiseInclusion
+checkSetWise kl k law refs rule c p =
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   case both (rowChange rule c) (rowChange rule p) of
     Declined (MkNonEmpty r _) => Declined (MkNonEmpty r [])
     Accepted (cc, pc) => case (sideReads c, sideReads p) of
@@ -378,7 +427,11 @@ checkSetWise kl k refs rule c p =
              (x :: xs) => Declined (MkNonEmpty x xs)
              [] => case both filters (both parentDemand childDemand) of
                Accepted ((cf, pf), (pd, cd)) =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                  Accepted (MkSetWiseInclusion k c.relation p.relation
+=======
+                 Accepted (MkSetWiseInclusion k law c.relation p.relation
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
                              (if orB (readsAPredecessor cr) (readsAPredecessor pr) then ShiftedPairs
                                 else EqualPairs (zipNe (neMap (.position) c.columns) (neMap (.position) p.columns)))
                              (neMap (\((ca, car), (pa, par)) => MkPairedAttributes ca car pa par) paired)
@@ -443,4 +496,7 @@ memberOfConstant c p =
              Found is => mapLookup (\rows => guarded (disjunction rows)) (allFound (rowOf ns is) tuples)
              Missing => Missing
            _ => Missing
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

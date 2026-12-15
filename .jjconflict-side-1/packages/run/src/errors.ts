@@ -1,5 +1,6 @@
 /**
  * The errors a call can answer, each a tagged Effect error. A read or page answers ReadError; a write or load of
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * constraints K answers WriteError<K>. Anything else (a broken generated module, a row a decoder cannot read) is a
  * defect, never an error a caller handles.
@@ -9,6 +10,8 @@ import type { InputFault, StaleReason } from "#run/program.ts"
 
 /** The input broke a check its types cannot state (NFC, a byte bound, a domain's pattern); nothing was sent. */
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * constraints Ks answers WriteError<Ks>. Anything else (a broken generated module, a row a decoder cannot read) is a
  * defect, never an error a caller handles.
  */
@@ -87,7 +90,10 @@ export interface Laws {
 export type Breach = "Conflict" | "Unheld" | "Twice" | "Violated"
 
 /** The input broke a check its types cannot state (NFC or a byte bound); nothing was sent. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export class InputRefused extends Data.TaggedError("InputRefused")<{
 	readonly fault: InputFault
 }> {}
@@ -96,9 +102,12 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{
  * PostgreSQL's CHECK of the domain `domain` refused a value of the input (check_violation naming one of the domain's
  * constraints): grizzle checks patterns and value domains in the database alone. Nothing was committed.
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export class DomainRefused extends Data.TaggedError("DomainRefused")<{ readonly domain: string }> {}
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export class DomainRefused extends Data.TaggedError("DomainRefused")<{
 	readonly schema: string
 	readonly domain: string
@@ -131,17 +140,23 @@ export class NoRowFits extends Data.TaggedError("NoRowFits")<{
 	readonly taking: number
 	readonly share: number
 }> {}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** The installation does not serve this binding; `reason` says why (the fence's diagnosis). Retry after a deploy. */
 export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** Where an Unavailable call stopped. */
 export type UnavailablePhase =
 	| "connect"
 	| "credentials"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * The engine broke its own contract: a call's statement failed with `sqlstate` (an undefined table, function or column, a
  * plan that changed shape, ...) while the fence confirms the installation serves this very binding, so no catalog drift
@@ -162,7 +177,10 @@ export type UnavailablePhase =
 	| "connect"
 	| "secretUnavailable"
 	| "signInRefused"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	| "handshake"
 	| "cache"
 	| "deadline"
@@ -189,6 +207,7 @@ export class CommitUnknown extends Data.TaggedError("CommitUnknown")<{
 }> {}
 
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * What a refusal's violating found: the violating rows' keys, or, for a native constraint read after the rollback, none
  * left because a concurrent change removed them.
@@ -216,6 +235,8 @@ export type ReadError = InputRefused | DomainRefused | Stale | Unavailable
 /** Every error a write or load of constraints K can answer. */
 export type WriteError<K extends string> = ReadError | CommitUnknown | RefusedFor<K>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * Each constraint a program can be refused for, by its id, with the key its violating rows are named by: the key's
  * columns, each typed by its wire (a generated module states it per program).
  */
@@ -286,4 +307,7 @@ export type WriteError<Ks extends RefusalKeys> =
 	| CommitUnknown
 	| OverShare
 	| RefusedFor<Ks>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

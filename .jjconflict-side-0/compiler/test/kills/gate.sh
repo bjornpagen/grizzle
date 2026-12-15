@@ -26,6 +26,7 @@ mkdir -p "$scratch"
 controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-package-deleted
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	merge-unordered output-column-erased utf8-surrogate utf8-overlong utf8-beyond-max)
 =======
@@ -33,6 +34,12 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned group-keys-ignored union-side-unplanned lateral-row-unread clusters-past-need
 	cross-bounds-fence fence-ungrounded-built)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted own-row-residual utf8-surrogate utf8-overlong utf8-beyond-max
+	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
+	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread
+	self-equality-kept pin-uncollapsed leavers-none-dropped)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -149,8 +156,11 @@ mutate_mixed-delta-dropped() {
 		'(map (withOld (changedOf b.positions)) a.terms'
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 # Refuse a let read inside an existence test: innerAtoms reads a test's let atom no longer as its fence (InnerLet), so a
 # test whose inner side is itself a tested query over stated rows (plan-test's self-joined-test.desc, QTI's filterFacet
 # matchAll) is refused ExistenceOverOtherTerm, as before the nested and fenced existence tests.
@@ -224,7 +234,37 @@ mutate_work-inverted() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^         SizeBelow => True$/         SizeBelow => False/; s/^         SizeAbove => False$/         SizeAbove => True/' '         SizeAbove => True'
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+# Admit a residual condition beside an own-row test's correlation: a conjunct that is no correlation is skipped, so a
+# test of a filtered Ran (own-row-residual.desc) collapses as though its row always existed, and pullRefusedCounts reads
+# Refusal alone where the filter could hold no row.
+mutate_own-row-residual() {
+	edit "$1/compiler/plan/src/Grizzle/Opt/Rules/Existence.idr" 's/^  (Found x, Found xs) => Found (x :: xs)$/  (Found x, Found xs) => Found (x :: xs)\n  (Missing, rest) => rest/' '  (Missing, rest) => rest'
+}
+
+# A column equated with itself stays: SelectTrue drops the literal true alone, so the equality a merge of two reads of
+# one row leaves (SelfJoinCollapse's g__0."person" = g__0."person" in qti-pie's bnd2, plan-test's self-joined-pin.desc)
+# and the fence's tag = tag (lower-qti's self-joined-test) reach the SQL.
+mutate_self-equality-kept() {
+	edit "$1/compiler/plan/src/Grizzle/Opt/Rules/Simplify.idr" 's/^  EqualityOf a b => exprEq a b && plain a$/  EqualityOf a b => False/' 'EqualityOf a b => False'
+}
+
+# Two reads of one row stay two: SelfJoinCollapse finds no pair, so qti-pie's bnd2 insert (plan-test's
+# self-joined-pin.desc) reads the claim-pinned LamAccount once per bound query, and PostgreSQL's self-join elimination
+# drops an alias the advice names.
+mutate_pin-uncollapsed() {
+	edit "$1/compiler/plan/src/Grizzle/Opt/Rules/Region.idr" 's/^       HasCandidate c => pairOf atoms (force c.later) (force c.earlier)$/       HasCandidate c => NoPair/' 'HasCandidate c => NoPair'
+}
+
+# Drop the founded-key proof of no leavers: an insert under a derived parent's antijoin asks the leavers' probe even at
+# keys the call founds (Analysis.Catalogue's definedProbes, leaversNone), so lane PU's leavers case is refused GZ0090.
+mutate_leavers-none-dropped() {
+	edit "$1/compiler/analysis/src/Grizzle/Analysis/Catalogue.idr" 's/Inserts => not (kept q parent);/Inserts => True;/' 'Inserts => True;'
+}
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
 # orders unread (Plan.Node's methodViable, which both the enumeration and validatePlan read).
 mutate_merge-unordered() {
@@ -253,8 +293,11 @@ mutate_utf8-beyond-max() {
 	edit "$1/compiler/core/src/Grizzle/Base/Bytes.idr" 's/else if b0 < 0xF5 then case rest of/else if b0 < 0xF8 then case rest of/' 'b0 < 0xF8 then case rest of'
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 # A test over a derived relation of values (den's PausedKind over KindUses) reads its literal rows inside the test:
 # Plan.Rel's inner sides refuse a one-row list of values (ExistenceOverOtherTerm). Its observer: plan-test's
 # derived-write contract (claimTasks, claimRoots).
@@ -273,6 +316,7 @@ mutate_inner-cross-dropped() {
 # as a statement of its own: planRel's closedSides finds no closed side, and the test is refused ExistenceOverOtherTerm.
 # Its observer: plan-test's derived-write contract (claimLit, claimByRoot).
 mutate_closed-side-unplanned() {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^  closedSide (FacetUnion _ _ _ _) = False$/  closedSide _ = False\n  closedSide (FacetUnion _ _ _ _) = False/' '  closedSide _ = False'
 }
 
@@ -290,6 +334,32 @@ mutate_union-side-unplanned() {
 # Its observer: plan-test's derived-write contract (spendNone), lower-qti's derived-write golden.
 mutate_group-keys-ignored() {
 	edit "$1/compiler/ir/src/Grizzle/Check/Program.idr" 's/^        (True, Found (hk, keyArms)) =>/        (False, Found (hk, keyArms)) =>/' '(False, Found (hk, keyArms))'
+=======
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^closedSide (FacetUnion _ _ _ _) = False$/closedSide _ = False\nclosedSide (FacetUnion _ _ _ _) = False/' 'closedSide _ = False'
+}
+
+# A fence exposes every relation of its cluster, an existence test's inner side among them (grizzle 9a61a3e6's
+# buildFence, whose fence q__16 named g__14, bound only inside its NOT EXISTS: 42P01 at qti-pie's call). Plan.Project
+# finds each exposed column among the relations the fence's FROM holds (its Scope), so the fence's select list
+# refuses it as an internal error: lower-qti's fence-scope fails, never printing SQL PostgreSQL refuses.
+mutate_fence-exposes-test-inner() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" '/^    shown rels = map snd (filter /{N;s/.*/    shown rels = toList rels/}' '    shown rels = toList rels'
+}
+
+# The same, with the scope of an antijoin's FROM holding its inner side too (scopeOf), so the typed column reference
+# admits it: the backstop, Sql.Scope's walk of every planned statement (Project.statementOf), refuses g__14 named
+# outside its NOT EXISTS (AliasOutOfScope), and lower-qti's fence-scope fails.
+mutate_scope-holds-test-inner() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" '/^    shown rels = map snd (filter /{N;s/.*/    shown rels = toList rels/}' '    shown rels = toList rels'
+	edit "$1/compiler/plan/src/Grizzle/Plan/Project.idr" 's/^scopeOf (Join _ ShapeAnti _ o _) = scopeOf o$/scopeOf (Join _ ShapeAnti _ o i) = scopeOf o ++ scopeOf i/' 'scopeOf (Join _ ShapeAnti _ o i) = scopeOf o ++ scopeOf i'
+}
+
+# A let that is no tested binding read by its body alone (a set around a tested binding: den's SweepsSpendAttempt arm,
+# den's goldens) read as one, so its region meets the let and refuses it (planShape's LetBindingPlanned). Its observer:
+# den-request (every den golden at SweepsSpendAttempt).
+mutate_fenced-let-inlined() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^letForm _ _ = FencedLet$/letForm _ _ = InlinedLet/' 'letForm _ _ = InlinedLet'
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 # A lateral statement fence's correlation row read as nothing: rowRead answers no column of its row 0, so the
@@ -300,7 +370,10 @@ mutate_lateral-row-unread() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Project.idr" 's/^    col Z p = case indexList p cols of$/    col Z p = case the (Lookup (SqlExpr ar NotNull)) Missing of/' 'case the (Lookup (SqlExpr ar NotNull)) Missing of'
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 # --- Running -------------------------------------------------------------------------------------------------------
 
 # observers <root>: each independent observer of the copy, one line `<name> green|red`, its output in <root>.observers

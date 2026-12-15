@@ -1,4 +1,5 @@
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * The TypeScript API's one type assertion. A row handle is a record over a relation's heading, `{ readonly [K in keyof
  * H]: Expr<H[K]["ty"]> }`, built key by key from the heading at run time: TypeScript cannot type such a record as the
@@ -10,6 +11,8 @@
 
 import type { Heading, Row } from "#schema/value.ts"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * The TypeScript API's type assertions, in one module. A row handle is a record over a relation's heading, `{ readonly
  * [K in keyof H]: Field<H[K]["ty"], K> }`, built key by key from the heading at run time: TypeScript cannot type such a
  * record as the homomorphic mapped type it is (Object.fromEntries forgets the keys, and an index write into a generic
@@ -20,14 +23,20 @@ import type { Heading, Row } from "#schema/value.ts"
 
 import type { Aggregate } from "#schema/rule.ts"
 import type { Expr, Heading, Row, Ty } from "#schema/value.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export const rowOf = <H extends Heading>(
 	_heading: H,
 	record: Readonly<Record<string, unknown>>
 ): Row<H> => record as Row<H>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /**
  * The second assertion, of the rule builder (rule.ts) and of calls: a term built of a binding or argument record reads
@@ -64,4 +73,7 @@ export const resultAs = <T extends Ty, V extends string>(e: Expr<Ty, string>): E
 export const aggregateAs = <T extends Ty, V extends string>(
 	a: Aggregate<Ty, string>
 ): Aggregate<T, V> => a as Aggregate<T, V>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

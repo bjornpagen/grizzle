@@ -1,4 +1,5 @@
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * The deployments' layers. Each builds the Sessions of the capabilities its deployment has, over node-postgres:
  *
@@ -18,6 +19,8 @@ import { from as copyFrom } from "pg-copy-streams"
 import { Unavailable } from "#run/errors.ts"
 import {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * The deployments' layers. Each builds the Sessions of the capabilities its deployment has, over node-postgres, every
  * session leased per call from the login's one budget (lessor.ts): opened when a call needs it, handed to a waiting
  * call of the instance or ended when the call ends, so no instance holds a session idle and none takes a share of the
@@ -39,7 +42,10 @@ import { backgroundOf, connectFailed, type Host, type Lessor, lessorOf } from "#
 import {
 	backendKeyOf,
 	type Connection,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	type CopyIn,
 	connectionOf,
 	failureOf,
@@ -48,22 +54,29 @@ import {
 	StatementFailed
 } from "#run/pg.ts"
 import type { Login } from "#run/program.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import {
 	CopyDb,
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { cancelRequest, type Credential, clientConfigOf, type Reach } from "#run/reach.ts"
 import {
 	CopyDb,
 	HubDb,
 	type HubLogin,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	type Lease,
 	QueryDb,
 	type Session,
 	type SessionState,
 	type Transport
 } from "#run/session.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 /** Any login, as a layer takes it. */
@@ -81,6 +94,8 @@ const backendOf = (client: Pg.ClientBase): number => {
  */
 const copyInOf =
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { SqlToolDb, type SqlToolLogin, type SqlToolSession } from "#run/sql-tool.ts"
 
 /** Any login, as a layer takes it. */
@@ -91,7 +106,10 @@ import { SqlToolDb, type SqlToolLogin, type SqlToolSession } from "#run/sql-tool
  * session's COPY is this one.
  */
 export const copyInOf =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	(client: Pg.ClientBase): CopyIn =>
 	(copy, chunks) =>
 		Effect.callback<void, StatementFailed>((resume) => {
@@ -113,6 +131,7 @@ export const copyInOf =
 			pump()
 		})
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** SQLSTATEs of a server refusing the login's credentials: invalid_password, invalid_authorization_specification. */
 const credentialCodes: ReadonlySet<string> = new Set(["28P01", "28000"])
@@ -188,6 +207,8 @@ export interface PoolOptions {
 	/** pg's connection settings, without the pool's size, pipeline mode or type parsers, which the runtime sets. */
 	readonly connection: Pg.ClientConfig
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** Ends a client, whatever state it is in, never failing. */
 const ended = (client: Pg.Client): void => {
 	client.end().catch(() => undefined)
@@ -241,11 +262,15 @@ export interface DbOptions<L extends string> {
 	readonly reach: Reach
 	readonly credential: Credential
 	readonly host: Host
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly deploymentId: string
 }
 
 /** A session's state, learned nothing yet. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const freshState = (): SessionState => ({ facts: { tag: "Unknown" }, leaseRenewedAt: 0 })
 
@@ -312,6 +337,8 @@ export const VercelDb = Object.freeze({
 export interface CloudflareIsolate {
 	readonly login: AnyLogin
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const freshState = (): SessionState => ({ facts: { tag: "Unknown" } })
 
 /** What a watch hub's deployment passes: the hub's login, where its session goes, how it signs in, its host and id. */
@@ -409,7 +436,10 @@ export const NodeDb = Object.freeze({
 /** A Worker isolate's lasting part: the login, the deployment's id, and what the isolate's session learns once. */
 export interface CloudflareIsolate<L extends string> {
 	readonly login: Login<L, unknown>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly deploymentId: string
 	readonly state: SessionState
 }
@@ -420,12 +450,15 @@ export interface CloudflareRequest {
 	readonly waitUntil: (promise: Promise<unknown>) => void
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A Worker over Hyperdrive: QueryDb only, a pg.Client per lease. */
 export const CloudflareDb = Object.freeze({
 	/** The isolate's lasting part, made once at the top of the module. */
 	isolate: (login: AnyLogin, deploymentId: string): CloudflareIsolate => ({
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A Worker over Hyperdrive: QueryDb only, each call's session a pg.Client of its own over the binding, leased from the
  * login's budget like any other (an isolate freezes between requests, so it keeps none).
@@ -436,11 +469,15 @@ export const CloudflareDb = Object.freeze({
 		login: Login<L, unknown>,
 		deploymentId: string
 	): CloudflareIsolate<L> => ({
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		login,
 		deploymentId,
 		state: freshState()
 	}),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	/** One request's layer. */
 	layer: (isolate: CloudflareIsolate, request: CloudflareRequest): Layer.Layer<QueryDb> => {
@@ -477,6 +514,8 @@ export const CloudflareDb = Object.freeze({
 	}
 })
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	/** One request's session of the isolate's login (QueryDb's service). */
 	session: <L extends string>(isolate: CloudflareIsolate<L>, request: CloudflareRequest): Session => ({
 		login: isolate.login,
@@ -514,4 +553,7 @@ export const adminConnection: Effect.Effect<Connection, Unavailable, Scope.Scope
 	),
 	(client) => connectionOf(pgClientOf(client), copyInOf(client))
 )
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

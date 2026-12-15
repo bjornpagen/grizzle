@@ -67,6 +67,7 @@ file. Every such refusal is a writer's bug, never the author's: an author's mist
 the engine's checker, at the author's span.
 
 **Version.** Any change to a node of this document (a member, an arm, a set or sequence ruling) is a new version,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 stated here in the same change; a reader reads exactly its own version. No installation holds a description: every `grizzle generate`
 writes it afresh from the schema modules, so the writer of the new version is its whole format migration.
@@ -74,6 +75,10 @@ writes it afresh from the schema modules, so the writer of the new version is it
 stated here in the same change. Each committed folder's snapshot holds the description that produced it. A
 format change must account for that history when moving an installation forward.
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+stated here in the same change. Each committed folder's snapshot holds the description that produced it. A
+format change must account for that history when moving an installation forward.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 **What the TypeScript writer spans.** Every declaration (schema layer, refinement, enumerated and sum type, relation,
 constraint, lock group, function, claims, policy, query, update program, principal, login role, endpoint, flow, task,

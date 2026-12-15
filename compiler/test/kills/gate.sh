@@ -55,6 +55,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted own-row-residual utf8-surrogate utf8-overlong utf8-beyond-max
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
 	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
 	self-equality-kept pin-uncollapsed)
 >>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38
@@ -67,6 +68,9 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 =======
 	self-equality-kept pin-uncollapsed leavers-none-dropped)
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3
+=======
+	self-equality-kept pin-uncollapsed leavers-none-dropped)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {

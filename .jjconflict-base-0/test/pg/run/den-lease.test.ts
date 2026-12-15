@@ -17,7 +17,14 @@
  * @unit the runtime's session leasing and den's claims across processes (packages/run/src/lessor.ts, den.ts)
  * @scope one database of the test cluster and one login role made for the case, its CONNECTION LIMIT the case's
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { assert } from "@bjornpagen/testing/assert"
+=======
+import { writeJson } from "@bjornpagen/grizzle-text/json"
+import { assert } from "@bjornpagen/testing/assert"
+import { Checkout } from "@bjornpagen/testing/checkout"
+import { awaitFact } from "@bjornpagen/testing/fact"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
@@ -29,23 +36,37 @@ import {
 } from "@bjornpagen/testing/resources"
 import {
 	Array as Arr,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	Duration,
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	Effect,
 	Fiber,
 	FileSystem,
 	Number as Num,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	Order,
 	Queue,
 	Random,
 	Schedule,
 	Schema,
 	Semaphore,
+=======
+	Option,
+	Order,
+	Queue,
+	Random,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	Stream,
 	String as Str
 } from "effect"
 import { ChildProcess } from "effect/process"
 import * as Pg from "pg"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { type DenLine, DenLineJson } from "#test/pg/run/den-lease.instance.ts"
+=======
+import { jsonOf, type Printed } from "#test/pg/cli/cli.fixtures.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import {
 	endedCount,
 	installUrl,
@@ -53,15 +74,24 @@ import {
 	seedOf,
 	seedRootsOf
 } from "#test/pg/run/den-lease.job.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+import { type DenLine, readDenLine } from "#test/pg/run/lines.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 const templateBudgetMillis = 30_000
 
 const webInstall = new URL("../../../packages/run/test/fixtures/web.install.sql", import.meta.url)
 	.pathname
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const instanceFile = new URL("./den-lease.instance.ts", import.meta.url).pathname
 
 const repoRoot = new URL("../../../", import.meta.url).pathname
+=======
+/** The instance's module, under the checkout (Checkout.dir, so a kill's mutant on disk is what an instance runs). */
+const instanceFile = "test/pg/run/den-lease.instance.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 const installed = Template.database({
 	declaredIn: import.meta,
@@ -99,32 +129,69 @@ const headroomMillis = 100
 /** The application_name an instance's sessions carry. */
 const appOf = (index: number): string => `den_${String(index)}`
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const decodeLine = Schema.decodeUnknownEffect(DenLineJson)
+=======
+/** One line of an instance read back, or the case's failure naming the line. */
+const lineOf = (text: string): Effect.Effect<DenLine> =>
+	Effect.sync(() => {
+		const read = readDenLine(text)
+		return read.tag === "Read" ? read.value : assert.fail(read.why)
+	})
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** A pass's end as the instance answered it: its tasks' endings, or its failure. */
 type Passed = Exclude<DenLine, { readonly _tag: "InHandler" }>
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+/**
+ * When a handler's outside work ends, by no timer: `after a look`, once the case has seen the server hold no session of
+ * the instance (the fact its outside work must keep); `by the case`, when the case releases it, so a lease can run past
+ * its handler; `at once`, as soon as it starts.
+ */
+type Release = "after a look" | "by the case" | "at once"
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A running instance: its index, its signals, and its passes, answered in order. */
 interface Instance {
 	readonly index: number
 	readonly signal: (signal: "SIGSTOP" | "SIGCONT" | "SIGKILL") => Effect.Effect<void>
 	/**
 	 * Sends a pass: `scope`'s tasks (`root:<root>` or `every`), worked until none is due or `deadline` cannot hold one
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	 * more lease, each program call within `call`, its handler's outside work `outside`, its claims' lease `lease`.
+=======
+	 * more lease, each program call within `call`, its handlers' outside work ended by `release`, its claims' lease
+	 * `lease`.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	 */
 	readonly send: (
 		scope: string,
 		deadline: number,
 		call: number,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		outside: number,
 		lease: number
 	) => Effect.Effect<void>
 	/** The next pass's answer; a pass of an instance that exited answers Failed with its exit and its standard error. */
 	readonly answer: Effect.Effect<Passed>
+=======
+		release: Release,
+		lease: number
+	) => Effect.Effect<void>
+	/** Ends one handler's outside work that waits for the case (a pass sent `by the case`). */
+	readonly release: Effect.Effect<void>
+	/** The next pass's answer; a pass of an instance that exited answers Failed with its exit and its standard error. */
+	readonly answer: Effect.Effect<Passed>
+	/** The next start of one of its handlers, as its InHandler line said. */
+	readonly inHandler: Effect.Effect<void>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 /** The case's server-side state and what its instances said, shared by its steps. */
 interface Case {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	readonly admin: Pg.Client
 	/** One query of the admin client at a time: a pg Client runs its queries one after another, never two at once. */
 	readonly adminTurn: Semaphore.Semaphore
@@ -134,6 +201,19 @@ interface Case {
 	readonly inHandler: Array<{ readonly instance: number; readonly task: string }>
 	/** Each look at the server while an instance's handler did its outside work: the instance's backends then. */
 	readonly outside: Array<{ readonly instance: number; readonly held: ReadonlyArray<Held> }>
+=======
+	/** The superuser's pool the case reads the server through: each query on a connection of its own, so the looks a case
+	 * forks run beside each other, none waiting a turn of one client. */
+	readonly admin: Pg.Pool
+	readonly role: string
+	readonly env: Readonly<Record<string, string>>
+	/** The checkout the case's instances run from. */
+	readonly checkout: string
+	/** Every InHandler line, in order. */
+	readonly inHandler: Array<{ readonly instance: number; readonly task: string }>
+	/** Each look at the server that found no session of an instance while its handler did its outside work. */
+	readonly outside: Array<{ readonly instance: number }>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 /** A session the server holds: its backend, its state and its application_name. */
@@ -143,6 +223,7 @@ interface Held {
 	readonly app: string
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const heldText = (held: ReadonlyArray<Held>): string =>
 	Arr.join(
 		Arr.map(held, (h) => `backend pid ${String(h.pid)} (${h.state}, ${h.app})`),
@@ -158,11 +239,31 @@ const sessionsOf = (c: Case, apps: ReadonlyArray<string>): Effect.Effect<Readonl
 				[c.role, [...apps]]
 			)
 		)
+=======
+/**
+ * One query of the admin pool, the only way the case reads it: on a connection of its own, and uninterruptible from its
+ * send to its answer, so no waiter cancels a query mid-flight (pg's "client is already executing a query").
+ */
+const adminQuery = <R extends Pg.QueryResultRow>(
+	c: Case,
+	text: string,
+	values: ReadonlyArray<unknown>
+): Effect.Effect<Pg.QueryResult<R>> =>
+	Effect.promise(() => c.admin.query<R>(text, [...values])).pipe(Effect.uninterruptible)
+
+/** The role's sessions the server holds now, of the application_names `apps` (every one when empty). */
+const sessionsOf = (c: Case, apps: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<Held>> =>
+	adminQuery<{ pid: number; state: string; app: string }>(
+		c,
+		"SELECT pid, coalesce(state, '') AS state, application_name AS app FROM pg_catalog.pg_stat_activity WHERE usename = $1 AND (cardinality($2::text[]) = 0 OR application_name = ANY ($2::text[])) ORDER BY pid",
+		[c.role, [...apps]]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	).pipe(
 		Effect.map((r) => Arr.map(r.rows, (row) => ({ pid: row.pid, state: row.state, app: row.app })))
 	)
 
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * The sessions once every ended one has left the server: polled until none remains or `within` passes (a backend leaves
  * pg_stat_activity just after its client's Terminate), answering the last look.
  */
@@ -187,6 +288,42 @@ const started = (c: Case, index: number, outsideMillis: number) =>
 	Effect.gen(function* () {
 		const handle = yield* ChildProcess.make(process.execPath, [instanceFile], {
 			cwd: repoRoot,
+=======
+ * The fact that the server holds no session of `apps` (every one when empty): looked at back to back until it holds (a
+ * backend leaves pg_stat_activity just after its client's Terminate), by no timer; a session held for good is the
+ * case's hang guard's to report. Each look is the admin pool's uninterruptible query, never cancelled mid-flight.
+ */
+const noSessions = (c: Case, apps: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<Held>> =>
+	awaitFact(
+		sessionsOf(c, apps).pipe(
+			Effect.map((held) => (held.length === 0 ? Option.some(held) : Option.none()))
+		)
+	)
+
+/** The fact that root `root`'s claimed task's lease has run past on the database's clock, so another may claim it. */
+const leaseRunOut = (c: Case, root: string): Effect.Effect<void> =>
+	awaitFact(
+		adminQuery<{ n: number }>(
+			c,
+			"SELECT count(*)::int AS n FROM den_job.task WHERE root = $1 AND attempt > 0 AND claimed_until < (extract(epoch FROM clock_timestamp()) * 1000)::int8",
+			[root]
+		).pipe(
+			Effect.map((r) => (Arr.getUnsafe(r.rows, 0).n > 0 ? Option.some(undefined) : Option.none()))
+		)
+	)
+
+/**
+ * Starts instance `index` for the scope. Each InHandler line is recorded; under a pass sent `after a look`, the server
+ * is looked at until it holds no session of the instance while its handler waits (a job holds none there), and only then
+ * is the handler released, so the look is made during the outside work, never after it.
+ */
+const started = (c: Case, index: number) =>
+	Effect.gen(function* () {
+		/** The release the pass in flight was sent with. */
+		let pending: Release = "at once"
+		const handle = yield* ChildProcess.make(process.execPath, [`${c.checkout}/${instanceFile}`], {
+			cwd: c.checkout,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			env: { ...c.env, LEASE_INSTANCE: String(index), PGAPPNAME: appOf(index) },
 			extendEnv: true,
 			stderr: "pipe",
@@ -201,6 +338,10 @@ const started = (c: Case, index: number, outsideMillis: number) =>
 		)
 		const lines = yield* Queue.unbounded<string>()
 		const answers = yield* Queue.unbounded<Passed>()
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+		const handlers = yield* Queue.unbounded<void>()
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		yield* Stream.fromQueue(lines).pipe(
 			Stream.encodeText,
 			Stream.run(handle.stdin),
@@ -210,16 +351,34 @@ const started = (c: Case, index: number, outsideMillis: number) =>
 		yield* handle.stdout.pipe(
 			Stream.decodeText,
 			Stream.splitLines,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			Stream.mapEffect((line) => decodeLine(line)),
+=======
+			Stream.mapEffect(lineOf),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			Stream.runForEach((line) => {
 				if (line._tag !== "InHandler") {
 					return Queue.offer(answers, line)
 				}
 				c.inHandler.push({ instance: line.instance, task: line.task })
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				return settled(c, [appOf(index)], outsideMillis / 2).pipe(
 					Effect.map((held) => c.outside.push({ instance: index, held })),
 					Effect.forkScoped,
 					Effect.asVoid
+=======
+				return Queue.offer(handlers, undefined).pipe(
+					Effect.andThen(
+						pending === "after a look"
+							? noSessions(c, [appOf(index)]).pipe(
+									Effect.map(() => c.outside.push({ instance: index })),
+									Effect.andThen(Queue.offer(lines, "release\n")),
+									Effect.forkScoped,
+									Effect.asVoid
+								)
+							: Effect.void
+					)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				)
 			}),
 			Effect.orDie,
@@ -236,6 +395,7 @@ const started = (c: Case, index: number, outsideMillis: number) =>
 		)
 		return {
 			index,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			// A signal, not a kill: ChildProcessHandle.kill waits for an exit a stopped process never makes.
 			signal: (signal) => Effect.sync(() => process.kill(handle.pid, signal)),
 			send: (scope, deadline, call, outside, lease) =>
@@ -244,11 +404,34 @@ const started = (c: Case, index: number, outsideMillis: number) =>
 					`${scope} ${String(deadline)} ${String(call)} ${String(outside)} ${String(lease)} ${String(headroomMillis)}\n`
 				).pipe(Effect.asVoid),
 			answer: Effect.raceFirst(Queue.take(answers), exited)
+=======
+			/** A signal, not a kill: ChildProcessHandle.kill waits for an exit a stopped process never makes. */
+			signal: (signal) => Effect.sync(() => process.kill(handle.pid, signal)),
+			send: (scope, deadline, call, release, lease) =>
+				Effect.sync(() => {
+					pending = release
+				}).pipe(
+					Effect.andThen(
+						Queue.offer(
+							lines,
+							`${scope} ${String(deadline)} ${String(call)} ${release === "at once" ? "now" : "wait"} ${String(lease)} ${String(headroomMillis)}\n`
+						)
+					),
+					Effect.asVoid
+				),
+			release: Queue.offer(lines, "release\n").pipe(Effect.asVoid),
+			answer: Effect.raceFirst(Queue.take(answers), exited),
+			inHandler: Queue.take(handlers)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		} satisfies Instance
 	})
 
 /** A case: a login role of `limit` connections made for it (dropped after), its seeding run as a superuser. */
 const caseOf = (
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+	checkout: string,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	clone: { readonly name: string; readonly member: PgMember },
 	limit: number,
 	seed: string
@@ -259,7 +442,11 @@ const caseOf = (
 		const ca = member.tls.kind === "tls" ? member.tls.ca : ""
 		const drawn = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
 		const role = `l_den_${String(drawn)}`
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const admin = yield* Effect.acquireRelease(
+=======
+		yield* Effect.acquireRelease(
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			Effect.gen(function* () {
 				const client = new Pg.Client({
 					host: member.socket,
@@ -286,10 +473,27 @@ const caseOf = (
 					Effect.andThen(Effect.promise(() => client.end()))
 				)
 		)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const adminTurn = yield* Semaphore.make(1)
 		const made: Case = {
 			admin,
 			adminTurn,
+=======
+		const pool = yield* Effect.acquireRelease(
+			Effect.sync(
+				() =>
+					new Pg.Pool({
+						host: member.socket,
+						port: member.port,
+						user: bootstrapSuperuser(),
+						database: clone.name
+					})
+			),
+			(p) => Effect.promise(() => p.end())
+		)
+		const made: Case = {
+			admin: pool,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			role,
 			env: {
 				LEASE_PORT: String(member.port),
@@ -298,6 +502,10 @@ const caseOf = (
 				LEASE_PASSWORD: "lease",
 				LEASE_CA: ca
 			},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+			checkout,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			inHandler: [],
 			outside: []
 		}
@@ -306,9 +514,13 @@ const caseOf = (
 
 /** The rows den_job.ended holds as done. */
 const doneCount = (c: Case): Effect.Effect<number> =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	Semaphore.withPermit(c.adminTurn)(
 		Effect.promise(() => c.admin.query<{ n: number }>(endedCount))
 	).pipe(Effect.map((r) => r.rows[0]?.n ?? -1))
+=======
+	adminQuery<{ n: number }>(c, endedCount, []).pipe(Effect.map((r) => r.rows[0]?.n ?? -1))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** A pass's text as a failure names it. */
 const passedText = (p: Passed): string =>
@@ -326,6 +538,7 @@ const allDone = (passes: ReadonlyArray<Passed>, what: string): void => {
 	}
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** Holds that no instance held a session while its handler did its outside work. */
 const noneOutside = (c: Case, what: string): void => {
 	for (const o of c.outside) {
@@ -346,6 +559,8 @@ const noneHeld = (held: ReadonlyArray<Held>, c: Case, what: string): void => {
 	)
 }
 
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A pass's deadline: one lease and the calls around it. */
 const passDeadline = (lease: number): number => lease + callMillis
 
@@ -356,14 +571,22 @@ const roundRoot = (index: number, round: number): string => `r${String(index)}_$
 const passes = (
 	instances: ReadonlyArray<Instance>,
 	round: number,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	outside: number,
+=======
+	release: Release,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	lease: number
 ) =>
 	Effect.forEach(
 		instances,
 		(i) =>
 			i
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				.send(`root:${roundRoot(i.index, round)}`, passDeadline(lease), callMillis, outside, lease)
+=======
+				.send(`root:${roundRoot(i.index, round)}`, passDeadline(lease), callMillis, release, lease)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				.pipe(Effect.andThen(i.answer)),
 		{ concurrency: "unbounded" }
 	)
@@ -386,23 +609,36 @@ const shapes: ReadonlyArray<Shape> & Readonly<{ 0: Shape }> = [
 	}
 ]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A frozen pass's handler outside work, and its claims' lease (past a pass's calls and its outside work). */
 const frozenOutside = 400
 const frozenLease = callMillis + frozenOutside * 2
+=======
+/** A frozen pass's claims' lease: past its calls and the look its handler waits on, each within a call's bound. */
+const frozenLease = callMillis * 2
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** Frozen instances: every pass within its deadline, sessions only for calls, none held frozen, each task once. */
 export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = property.exhaust(
 	finite((source) => source.draw(element(shapes))),
 	{
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		needs: { db: Database.fresh(installed) },
 		situations: [],
 		check:
 			({ db }) =>
+=======
+		needs: { checkout: Checkout.dir, db: Database.fresh(installed) },
+		situations: [],
+		check:
+			({ checkout, db }) =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			(shape) =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const clone = yield* db
 						const seed = Arr.join(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 							Arr.flatMap(Arr.range(0, shape.instances - 1), (i) =>
 								Arr.map(Arr.range(0, 2), (round) => `${seedOf(roundRoot(i, round), 1, 1)};`)
 							),
@@ -434,6 +670,34 @@ export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = prop
 						// Each InHandler's look runs while its handler works: by now every look has answered.
 						yield* Effect.sleep(Duration.millis(frozenOutside))
 						noneOutside(c, shape.why)
+=======
+							Arr.flatMap(
+								Array.from({ length: shape.instances }, (_, i) => i),
+								(i) => Arr.map(Arr.range(0, 2), (round) => `${seedOf(roundRoot(i, round), 1, 1)};`)
+							),
+							" "
+						)
+						const c = yield* caseOf(yield* checkout, clone, shape.limit, seed)
+						const instances = yield* Effect.forEach(
+							Array.from({ length: shape.instances }, (_, i) => i),
+							(index) => started(c, index)
+						)
+						const atOnce = yield* passes(instances, 0, "after a look", frozenLease)
+						allDone(atOnce, "all at once")
+						yield* noSessions(c, [])
+						const frozen = Arr.take(instances, shape.frozen)
+						const live = Arr.drop(instances, shape.frozen)
+						yield* Effect.forEach(frozen, (i) => i.signal("SIGSTOP"), { discard: true })
+						yield* noSessions(c, [])
+						const beside = yield* passes(live, 1, "after a look", frozenLease)
+						allDone(beside, "live beside frozen")
+						const besideAgain = yield* passes(live, 2, "after a look", frozenLease)
+						allDone(besideAgain, "live beside frozen, again")
+						yield* Effect.forEach(frozen, (i) => i.signal("SIGCONT"), { discard: true })
+						const thawed = yield* passes(frozen, 1, "after a look", frozenLease)
+						allDone(thawed, "thawed")
+						yield* noSessions(c, [])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						assert.equal(
 							c.outside.length,
 							shape.instances * 2 + live.length,
@@ -469,9 +733,19 @@ export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = prop
 /** One worker's case over member `w`'s one task, its login of limit 2 (two workers). */
 const oneTask = "w"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A short lease, which the test waits past, and an outside work longer than it. */
 const shortLease = 1_500
 const longOutside = 3_000
+=======
+/** A short lease, which the case lets run past on the database's clock while the handler holding it waits. */
+const shortLease = 1_500
+
+/** A wake once it has started its handler, which waits for the case, or answered without one. */
+type Wake =
+	| { readonly tag: "InHandler"; readonly instance: Instance }
+	| { readonly tag: "Answered"; readonly passed: Passed }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** The worker cases. */
 type WorkerCase = "lostWorker" | "staleHolder" | "duplicateWake"
@@ -483,14 +757,22 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 			source.draw(element<WorkerCase>(["lostWorker", "staleHolder", "duplicateWake"]))
 		),
 		{
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			needs: { db: Database.fresh(installed) },
 			situations: [],
 			check:
 				({ db }) =>
+=======
+			needs: { checkout: Checkout.dir, db: Database.fresh(installed) },
+			situations: [],
+			check:
+				({ checkout, db }) =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				(which) =>
 					Effect.scoped(
 						Effect.gen(function* () {
 							const clone = yield* db
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 							const c = yield* caseOf(clone, 2, `${seedOf(oneTask, 1, 1)};`)
 							const [a, b] = yield* Effect.forEach([0, 1], (index) =>
 								started(c, index, frozenOutside)
@@ -508,23 +790,43 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 									Effect.timeout(Duration.millis(callMillis)),
 									Effect.orDie
 								)
+=======
+							const c = yield* caseOf(yield* checkout, clone, 2, `${seedOf(oneTask, 1, 1)};`)
+							const [a, b] = yield* Effect.forEach([0, 1], (index) => started(c, index))
+							if (a === undefined || b === undefined) {
+								return assert.fail("two workers")
+							}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							switch (which) {
 								case "lostWorker": {
 									yield* a.send(
 										`root:${oneTask}`,
 										passDeadline(shortLease),
 										callMillis,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 										longOutside,
 										shortLease
 									)
 									yield* inHandlerThenPastLease(0)
 									yield* a.signal("SIGKILL")
 									yield* Effect.sleep(Duration.millis(shortLease))
+=======
+										"by the case",
+										shortLease
+									)
+									yield* a.inHandler
+									yield* a.signal("SIGKILL")
+									yield* leaseRunOut(c, oneTask)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 									yield* b.send(
 										`root:${oneTask}`,
 										passDeadline(frozenLease),
 										callMillis,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 										frozenOutside,
+=======
+										"after a look",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										frozenLease
 									)
 									const retried = yield* b.answer
@@ -539,22 +841,42 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 										`root:${oneTask}`,
 										passDeadline(shortLease),
 										callMillis,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 										longOutside,
 										shortLease
 									)
 									yield* inHandlerThenPastLease(0)
 									yield* a.signal("SIGSTOP")
 									yield* Effect.sleep(Duration.millis(shortLease))
+=======
+										"by the case",
+										shortLease
+									)
+									yield* a.inHandler
+									yield* a.signal("SIGSTOP")
+									yield* leaseRunOut(c, oneTask)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 									yield* b.send(
 										`root:${oneTask}`,
 										passDeadline(frozenLease),
 										callMillis,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 										longOutside,
 										frozenLease
 									)
 									yield* inHandlerThenPastLease(1)
 									yield* a.signal("SIGCONT")
 									const stale = yield* a.answer
+=======
+										"by the case",
+										frozenLease
+									)
+									yield* b.inHandler
+									yield* a.signal("SIGCONT")
+									yield* a.release
+									const stale = yield* a.answer
+									yield* b.release
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 									const holder = yield* b.answer
 									assert.ok(
 										stale._tag === "Worked" && stale.ended[0] === "lease lost",
@@ -567,7 +889,15 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 									break
 								}
 								case "duplicateWake": {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 									const woken = yield* Effect.forEach(
+=======
+									/**
+									 * Both wakes at once, each handler held until both have started theirs or answered, so a
+									 * second claim of a held task overlaps the first holder by construction, then released.
+									 */
+									const settledWakes = yield* Effect.forEach(
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										[a, b],
 										(i) =>
 											i
@@ -575,12 +905,37 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 													`root:${oneTask}`,
 													passDeadline(frozenLease),
 													callMillis,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 													frozenOutside,
 													frozenLease
 												)
 												.pipe(Effect.andThen(i.answer)),
 										{ concurrency: "unbounded" }
 									)
+=======
+													"by the case",
+													frozenLease
+												)
+												.pipe(
+													Effect.andThen(
+														Effect.raceFirst(
+															i.inHandler.pipe(
+																Effect.map((): Wake => ({ tag: "InHandler", instance: i }))
+															),
+															i.answer.pipe(
+																Effect.map((passed): Wake => ({ tag: "Answered", passed }))
+															)
+														)
+													)
+												),
+										{ concurrency: "unbounded" }
+									)
+									const woken = yield* Effect.forEach(settledWakes, (w) =>
+										w.tag === "Answered"
+											? Effect.succeed(w.passed)
+											: w.instance.release.pipe(Effect.andThen(w.instance.answer))
+									)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 									const runs = Arr.filter(c.inHandler, (h) => h.task === "t0001").length
 									assert.equal(
 										runs,
@@ -643,8 +998,12 @@ const loadWorkers = 24
 const loadFrozen = 8
 /** A load call's bound: past a release's commit. */
 const loadCall = 120_000
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A load task's outside work (a post), its claim's lease (past its commit), and a pass's deadline (past the load). */
 const loadOutside = 20
+=======
+/** A load task's claim's lease (past its commit), and a pass's deadline (past the load); its outside work ends at once. */
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const loadLease = 30_000
 const loadDeadline = 600_000
 /** The calibration's tasks, one worker alone: each claim's wait is a session's opening, uncontended. */
@@ -663,8 +1022,11 @@ const quantile = (xs: ReadonlyArray<number>, p: number): number => {
 /** The largest of `xs`, or zero of none (every measure here is a duration, at least zero). */
 const largest = (xs: ReadonlyArray<number>): number => Arr.reduce(xs, 0, (a, b) => (b > a ? b : a))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** One look at the role's sessions during the load: each backend's application_name, state and time in that state. */
 interface Sample {
 	readonly app: string
@@ -690,10 +1052,17 @@ interface Sample {
 export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = property.exhaust(
 	finite((source) => source.draw(element<"LoadStandards">(["LoadStandards"]))),
 	{
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		needs: { db: Database.fresh(installed) },
 		situations: [],
 		check:
 			({ db }) =>
+=======
+		needs: { checkout: Checkout.dir, db: Database.fresh(installed) },
+		situations: [],
+		check:
+			({ checkout, db }) =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			() =>
 				Effect.scoped(
 					Effect.gen(function* () {
@@ -707,21 +1076,33 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 							],
 							"; "
 						)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const c = yield* caseOf(clone, loadLimit, `${seed};`)
 						const instances = yield* Effect.forEach(Arr.range(0, loadWorkers - 1), (index) =>
 							started(c, index, loadOutside)
+=======
+						const c = yield* caseOf(yield* checkout, clone, loadLimit, `${seed};`)
+						const instances = yield* Effect.forEach(
+							Array.from({ length: loadWorkers }, (_, i) => i),
+							(index) => started(c, index)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						)
 						const [first] = instances
 						if (first === undefined) {
 							return assert.fail("a worker")
 						}
 						const calibration = yield* first
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 							.send("root:cal", loadDeadline, loadCall, loadOutside, loadLease)
+=======
+							.send("root:cal", loadDeadline, loadCall, "at once", loadLease)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							.pipe(Effect.andThen(first.answer))
 						assert.ok(
 							calibration._tag === "Worked" && calibration.ended.length === calibrationTasks,
 							`the calibration works its tasks: ${passedText(calibration)}`
 						)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const tOpen =
 							calibration._tag === "Worked"
 								? largest(
@@ -731,6 +1112,14 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 										)
 									)
 								: 0
+=======
+						const tOpen = largest(
+							Arr.map(
+								Arr.filter(calibration.calls, (k) => k.program === "claim"),
+								(k) => k.waitMillis
+							)
+						)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						const warmed = yield* Effect.forEach(
 							instances,
 							(i) =>
@@ -739,7 +1128,11 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 										`root:w${Str.padStart(4, "0")(String(i.index + 1))}`,
 										loadDeadline,
 										loadCall,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 										loadOutside,
+=======
+										"at once",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										loadLease
 									)
 									.pipe(Effect.andThen(i.answer)),
@@ -751,6 +1144,7 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 						yield* Effect.forEach(frozen, (i) => i.signal("SIGSTOP"), { discard: true })
 						const samples: Array<Sample> = []
 						let loading = true
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const sampler = yield* Semaphore.withPermit(c.adminTurn)(
 							Effect.promise(() =>
 								c.admin.query<{ app: string; state: string; ms: number }>(
@@ -758,23 +1152,37 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 									[c.role]
 								)
 							)
+=======
+						const sampler = yield* adminQuery<{ app: string; state: string; ms: number }>(
+							c,
+							"SELECT application_name AS app, coalesce(state, '') AS state, (extract(epoch FROM clock_timestamp() - state_change) * 1000)::float8 AS ms FROM pg_catalog.pg_stat_activity WHERE usename = $1",
+							[c.role]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						).pipe(
 							Effect.map((r) => {
 								for (const row of r.rows) {
 									samples.push({ app: row.app, state: row.state, stateMillis: row.ms })
 								}
 							}),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 							Effect.repeat({
 								schedule: Schedule.spaced(Duration.millis(20)),
 								while: () => loading
 							}),
+=======
+							Effect.repeat({ while: () => loading }),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							Effect.forkScoped
 						)
 						const worked: Array<Passed> = []
 						yield* Effect.forEach(
 							live,
 							(i) =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 								i.send("every", loadDeadline, loadCall, loadOutside, loadLease).pipe(
+=======
+								i.send("every", loadDeadline, loadCall, "at once", loadLease).pipe(
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 									Effect.andThen(i.answer),
 									Effect.tap((p) => Effect.sync(() => worked.push(p))),
 									Effect.repeat({ until: (p) => p._tag === "Failed" || p.ended.length === 0 })
@@ -790,8 +1198,12 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 								`every load pass ends its tasks done or skips one another worker holds: ${passedText(p)}`
 							)
 						}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const after = yield* settled(c, [], loadCall)
 						noneHeld(after, c, "after the load")
+=======
+						yield* noSessions(c, [])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						const frozenApps = Arr.map(frozen, (i) => appOf(i.index))
 						const ofFrozen = Arr.filter(samples, (s) => frozenApps.includes(s.app))
 						assert.equal(
@@ -818,7 +1230,11 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 						const waits = Arr.map(claims, (k) => k.waitMillis)
 						const latencies = Arr.map(claims, (k) => k.waitMillis + k.holdMillis)
 						const bound = tOpen + 2 * Math.ceil((live.length - 1) / loadLimit) * (tOpen + holdMax)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const report = {
+=======
+						const report: Printed = {
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							roots: { small: smallRoots, release: releaseRoots, releaseRows },
 							workers: { live: live.length, frozen: frozen.length },
 							limit: loadLimit,
@@ -840,10 +1256,17 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 							samples: samples.length
 						}
 						const fs = yield* FileSystem.FileSystem
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						yield* Effect.orDie(fs.makeDirectory(`${repoRoot}out`, { recursive: true }))
 						const reportText = yield* Effect.orDie(encodeReport(report))
 						yield* Effect.orDie(
 							fs.writeFileString(`${repoRoot}out/den-load.json`, `${reportText}\n`)
+=======
+						yield* Effect.orDie(fs.makeDirectory(`${c.checkout}/out`, { recursive: true }))
+						const reportText = writeJson(jsonOf(report))
+						yield* Effect.orDie(
+							fs.writeFileString(`${c.checkout}/out/den-load.json`, `${reportText}\n`)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						)
 						for (const k of claims) {
 							assert.ok(
@@ -857,12 +1280,19 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 							smallRoots + releaseRoots + loadWorkers + calibrationTasks,
 							"every task ends done exactly once"
 						)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const rows = yield* Semaphore.withPermit(c.adminTurn)(
 							Effect.promise(() => c.admin.query<{ n: string }>(outputCount))
 						)
 						assert.equal(
 							rows.rows[0]?.n,
 							String(smallRoots + releaseRoots * releaseRows + loadWorkers + calibrationTasks),
+=======
+						const rows = yield* adminQuery<{ n: string }>(c, outputCount, [])
+						assert.equal(
+							BigInt(Arr.getUnsafe(rows.rows, 0).n),
+							BigInt(smallRoots + releaseRoots * releaseRows + loadWorkers + calibrationTasks),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							"every done ending's rows are committed exactly once"
 						)
 					})

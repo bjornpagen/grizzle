@@ -1,5 +1,6 @@
 import * as R from "@bjornpagen/grizzle-run"
 import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Effect } from "effect"
 import type { CallError } from "#edge/errors.ts"
@@ -11,6 +12,8 @@ export type Query = R.QueryDb | R.Deadline
 /** An endpoint's authorization: a verified session's payload to its call, or the role's refusal of its claims. */
 export type Authorize = (payload: JsonObject) => R.Encoded<EndpointCall<Query>>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { Array as Arr, Effect } from "effect"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type { EndpointCall } from "#edge/generated.ts"
@@ -56,7 +59,10 @@ export const notRoleClaims = (role: string, fault: R.InputFault): RequestRefused
 		kind: "forbidden",
 		detail: `the session's claims are not role ${role}'s: ${Arr.join(fault.path, ".")} ${fault.fault}`
 	})
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /**
  * The one typed path every generated endpoint's `authorize` takes, so a generated module prints data and these calls,
@@ -64,6 +70,7 @@ export const notRoleClaims = (role: string, fault: R.InputFault): RequestRefused
  * decoded by the endpoint's `input` codec, then `run` on the runtime, its output encoded by `output`.
  */
 const authorizeWith =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	<C, Name extends string, I, O>(
 		role: R.Role<Name, C>,
@@ -78,6 +85,8 @@ const authorizeWith =
 		}
 		const who = R.principal(role, claims.value)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	<C, L extends string, Name extends string, I, O>(
 		role: R.Role<L, Name, C>,
 		input: (json: Json) => R.Encoded<I>,
@@ -90,10 +99,17 @@ const authorizeWith =
 			return caller
 		}
 		const who = caller.value.principal
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		return {
 			tag: "Encoded",
 			value: {
+=======
+		return {
+			tag: "Encoded",
+			value: {
+				admitted: R.admittedAll(who),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				input: (json) => {
 					const decoded = input(json)
 					return decoded.tag === "InputRefused"
@@ -106,6 +122,7 @@ const authorizeWith =
 
 /**
  * The `authorize` of a generated endpoint, by its program's case (Grizzle.Emit.Http prints these calls): a read
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * (R.read), a page (R.page, its input a PageRequest) or a write (R.write), each with the role it runs as and its JSON
  * codecs.
@@ -132,6 +149,8 @@ export const authorize = Object.freeze({
 		output: (output: O) => Json
 	): Authorize =>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * or a read of an import (R.read), a page (R.page, its input a PageRequest) or a write (R.write), each with the role it runs as and its JSON
  * codecs. A program several logins serve is authorized as one login's role, and the call needs that login's sessions
  * alone (Authorize<P>), as the runtime's calls take a principal of one of the program's logins.
@@ -175,6 +194,9 @@ export const authorize = Object.freeze({
 		input: (json: Json) => R.Encoded<I>,
 		output: (output: O) => Json
 	): Authorize<P> =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		authorizeWith(role, input, output, (decoded, who) => R.write(program, decoded, who))
 })

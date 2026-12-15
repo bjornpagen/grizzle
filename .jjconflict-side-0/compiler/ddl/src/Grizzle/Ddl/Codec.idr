@@ -1,6 +1,7 @@
 module Grizzle.Ddl.Codec
 
 -- An installed object as the snapshot stores it: its key, its kind, the keys its CREATE resolved (so a later drop
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- or rebuild orders by them), the statements that created it (the printed DDL is the one equality between an
 -- installed object and a planned one) and the parts a migration diffs by name: a table's persistence, columns
@@ -9,21 +10,32 @@ module Grizzle.Ddl.Codec
 -- content (each stated from the typed object, so no reader recovers them from a key's spelling), and the parts a
 -- migration diffs by name (two stored objects are equal member by member, Eq StoredObject): a table's persistence, columns
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+-- or rebuild orders by them), the statements that created it, what it is attached to and whether its name is its
+-- content (each stated from the typed object, so no reader recovers them from a key's spelling), and the parts a
+-- migration diffs by name (two stored objects are equal member by member, Eq StoredObject): a table's persistence, columns
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- (type, NOT NULL name, fill), primary key and constraints; a domain's base and checks; a function's signature and
 -- callers, and the statement that drops it. A stored object holds text, never the AST, so nothing read back can enter an install plan.
 
 import Data.List
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Data.Vect
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.PgAxiom
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Json
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -39,6 +51,7 @@ import Grizzle.Ddl.Drop
 
 %default total
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 public export
 data ObjKind = KSchema | KRole | KMembership | KDomain | KComposite | KTable | KForeignKey | KIndex | KView
@@ -49,12 +62,17 @@ record StoredPart where
   constructor MkStoredPart
   name       : String
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A named part of an object: a constraint or check by its name and its printed definition.
 public export
 record StoredPart where
   constructor MkStoredPart
   name       : CatalogName
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   definition : String
 
 public export
@@ -63,6 +81,7 @@ data StoredFill = FillSupplied | FillGenerated String | FillXact
 public export
 record StoredColumn where
   constructor MkStoredColumn
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   name    : String
   type    : String
@@ -72,6 +91,8 @@ record StoredColumn where
 public export
 data ConstraintKind = UniqueConstraint | CheckConstraint | RefinementConstraint String   -- its column
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   name    : CatalogName
   type    : String
   notNull : CatalogName
@@ -79,7 +100,10 @@ data ConstraintKind = UniqueConstraint | CheckConstraint | RefinementConstraint 
 
 public export
 data ConstraintKind = UniqueConstraint | CheckConstraint | RefinementConstraint CatalogName   -- its column
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 record StoredConstraint where
@@ -87,6 +111,7 @@ record StoredConstraint where
   kind : ConstraintKind
   part : StoredPart
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 public export
 data StoredParts : Type where
@@ -100,6 +125,8 @@ data StoredParts : Type where
   ForeignKeyParts : (cols : List String) -> (targetCols : List String) -> StoredParts
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The kinds stored with no parts.
 public export
 data Partless : ObjKind -> Type where
@@ -240,7 +267,10 @@ kindClass KPolicy        = KeyPolicy
 
 ||| An installed object as stored. Its key is of its kind's class (keyMatchesKind, erased): a foreign key's key names a
 ||| constraint, a grant's a grant, and so on, so a reader of the key under a kind needs no case for another class.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 public export
 record StoredObject where
   constructor MkStoredObject
@@ -249,6 +279,7 @@ record StoredObject where
   deps       : List ObjKey
   statements : NonEmpty String
   drop       : String
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   parts      : StoredParts
 
@@ -258,6 +289,8 @@ refPairs : RefShape -> List (SqlIdent, SqlIdent)
 refPairs (PlainRef ps _ _)     = neToList ps
 refPairs (PeriodRef ps p tp _) = ps ++ [(p, tp)]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   parts      : StoredParts kind
   owner      : StoredOwner kind
   naming     : StoredNaming
@@ -320,11 +353,15 @@ refPairs (PlainRef ps _ _)     = ps
 refPairs (PeriodRef ps p tp _) = case ps of
   [] => MkNonEmpty (p, tp) []
   (x :: xs) => MkNonEmpty x (xs ++ [(p, tp)])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- From an object ----------------------------------------------------------------------------------------------------
 
 storedColumn : ColumnObj -> StoredColumn
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 storedColumn (StoredColumn n t nn Supplied) = MkStoredColumn (identText n) (printType t) (identText nn) FillSupplied
 storedColumn (StoredColumn n t nn (GeneratedStored e)) =
@@ -372,6 +409,8 @@ storedOf o = let (k, ps) = kindAndParts o in MkStoredObject (objKey o) k (sort (
 
 export
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 storedColumn (StoredColumn n t nn Supplied) = MkStoredColumn (catalogName n) (printType t) (catalogName nn) FillSupplied
 storedColumn (StoredColumn n t nn (GeneratedStored e)) =
   MkStoredColumn (catalogName n) (printType t) (catalogName nn) (FillGenerated (printExpr e))
@@ -494,7 +533,10 @@ storedOf o =
 -- Text forms of the closed sums, and their inverses by match (no list to drift) ---------------------------------------
 
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 classText : ObjClass -> String
 classText KeySchema = "schema"
 classText KeyRole = "role"
@@ -507,11 +549,15 @@ classText KeyGrant = "grant"
 classText KeyRlsEnable = "rlsEnable"
 classText KeyPolicy = "policy"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export
 =======
 public export
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+public export
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 classOf : String -> Lookup ObjClass
 classOf "schema" = Found KeySchema
 classOf "role" = Found KeyRole
@@ -525,9 +571,12 @@ classOf "rlsEnable" = Found KeyRlsEnable
 classOf "policy" = Found KeyPolicy
 classOf _ = Missing
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| Two kinds, the same one (as a proof, so their parts compare at one kind), or not.
 export
 sameKind : (a, b : ObjKind) -> Lookup (a = b)
@@ -575,7 +624,10 @@ Eq StoredObject where
 
 ||| An object kind's word, as a snapshot spells it.
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 kindText : ObjKind -> String
 kindText KSchema = "schema"
 kindText KRole = "role"
@@ -592,11 +644,15 @@ kindText KGrant = "grant"
 kindText KRlsEnable = "rlsEnable"
 kindText KPolicy = "policy"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export
 =======
 public export
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+public export
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 kindOf : String -> Lookup ObjKind
 kindOf "schema" = Found KSchema
 kindOf "role" = Found KRole
@@ -614,6 +670,7 @@ kindOf "rlsEnable" = Found KRlsEnable
 kindOf "policy" = Found KPolicy
 kindOf _ = Missing
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Writing -----------------------------------------------------------------------------------------------------------
 
@@ -658,6 +715,8 @@ partsJson (DomainParts b cs) = JObject [("base", str b), ("checks", JArray (map 
 partsJson (FunctionParts ts cs) = JObject [("callers", strs cs), ("kind", str "function"), ("paramTypes", strs ts)]
 partsJson (ForeignKeyParts cs ts) = JObject [("columns", strs cs), ("kind", str "foreignKey"), ("targetColumns", strs ts)]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- Each text reads back as its arm, every arm: one table per sum, the reader its inverse by match.
 0 classRoundTrip : (c : ObjClass) -> classOf (classText c) = Found c
 classRoundTrip KeySchema = Refl
@@ -704,6 +763,7 @@ columnJson : StoredColumn -> Json
 columnJson c = JObject [("fill", fillJson c.fill), ("name", JString (catalogText c.name)), ("notNull", JString (catalogText c.notNull)), ("type", JString c.type)]
 
 constraintJson : StoredConstraint -> Json
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 constraintJson (MkStoredConstraint k p) =
   JObject (("definition", JString p.definition) :: ("name", JString (catalogText p.name)) :: kindMembers k)
   where
@@ -711,6 +771,15 @@ constraintJson (MkStoredConstraint k p) =
     kindMembers UniqueConstraint = [("kind", JString "unique")]
     kindMembers CheckConstraint = [("kind", JString "check")]
     kindMembers (RefinementConstraint c) = [("column", JString (catalogText c)), ("kind", JString "refinement")]
+=======
+constraintJson (MkStoredConstraint UniqueConstraint p) =
+  JObject [("definition", JString p.definition), ("name", JString (catalogText p.name)), ("kind", JString "unique")]
+constraintJson (MkStoredConstraint CheckConstraint p) =
+  JObject [("definition", JString p.definition), ("name", JString (catalogText p.name)), ("kind", JString "check")]
+constraintJson (MkStoredConstraint (RefinementConstraint c) p) =
+  JObject [ ("definition", JString p.definition), ("name", JString (catalogText p.name)), ("column", JString (catalogText c))
+          , ("kind", JString "refinement") ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 functionJson : List String -> List CatalogName -> Json
 functionJson ts cs =
@@ -739,12 +808,16 @@ ownerJson : StoredOwner k -> Json
 ownerJson (OwnObject _) = JObject [("kind", JString "own")]
 ownerJson (OwnedBy _ k) = JObject [("key", keyJson k), ("kind", JString "ownedBy")]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A stored object as canonical JSON (members in name order, as printJson prints them).
 export
 storedJson : StoredObject -> Json
 storedJson s =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   JObject [ ("deps", JArray (map keyJson s.deps)), ("drop", str s.drop), ("key", keyJson s.key), ("kind", str (kindText s.kind))
           , ("parts", partsJson s.parts), ("statements", strs (neToList s.statements)) ]
@@ -753,3 +826,8 @@ storedJson s =
           , ("naming", JString (case s.naming of { AuthorNamed => "author"; ContentNamed => "content" })), ("owner", ownerJson s.owner), ("parts", partsJson s.parts)
           , ("statements", JArray (map JString (neToList s.statements))) ]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  JObject [ ("deps", JArray (map keyJson s.deps)), ("drop", JString s.drop), ("key", keyJson s.key), ("kind", JString (kindText s.kind))
+          , ("naming", JString (case s.naming of { AuthorNamed => "author"; ContentNamed => "content" })), ("owner", ownerJson s.owner), ("parts", partsJson s.parts)
+          , ("statements", JArray (map JString (neToList s.statements))) ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

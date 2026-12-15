@@ -4,11 +4,14 @@
  *
  * The modules are loaded by one import of one fixed specifier, `grizzle:schemas`, whose module a load hook writes: one
  * `export * as` per configured module, so one import yields every module's namespace. While it loads, a resolve hook
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * confines every schema module's imports: the TypeScript API (`@bjornpagen/grizzle-schema`, its `flow`, and den's flow
  * constructors) and other `*.schema.ts` modules by a relative or `#` subpath; any other import is refused (GZ0010) and the run
  * reports it. Both hooks are removed once the import settles.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * confines every schema module's imports: the TypeScript API at the umbrella's subpaths (`@bjornpagen/grizzle/schema`, its `flow`, and den's flow
  * constructors), and any specifier (relative, `#` or a workspace package's) that resolves to a module the configuration
  * lists; any other import is refused (GZ0010, naming the module and the fix) and the run reports it. A listed package
@@ -16,12 +19,16 @@
  * file's path from the project root (`../standards/src/level.schema.ts`), so its generated pair is written beside it,
  * in the package that owns it, and nothing of it in the importing project. Both hooks are removed once the import
  * settles.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  */
 
 import { registerHooks } from "node:module"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { jsonString } from "@bjornpagen/grizzle-engine/protocol"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
@@ -39,6 +46,8 @@ const schemaImports: ReadonlyArray<string> = [
 ]
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import * as g from "@bjornpagen/grizzle-schema"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
@@ -57,15 +66,21 @@ import {
 } from "#cli/errors.ts"
 import type { Project } from "#cli/project.ts"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * The specifier the modules are loaded by. It resolves to a URL naming the modules it loads, so a run over other
  * modules loads a module of its own, where one URL would answer every run with the first run's namespaces.
  */
 const schemasSpecifier = "grizzle:schemas"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** The specifier a schema module's import of the TypeScript API resolves to: its namespace, each function guarded. */
 const surfaceSpecifier = "grizzle:surface"
 
@@ -94,7 +109,10 @@ const surfaceSource = (apiUrl: string, surfaceUrl: string, names: ReadonlyArray<
 const surfaceLine = (fromRoot: (file: string) => string, r: SurfaceRefusal): string =>
 	`${fromRoot(r.span.file)}:${r.span.line}:${r.span.column} ${r.code} ${r.message}`
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** One installation's compile input and its canonical text. */
 export interface Described {
 	readonly input: CompileInput
@@ -105,6 +123,7 @@ export interface Described {
 const isSchemaModule = (url: string): boolean =>
 	Str.startsWith("file:")(url) && Str.endsWith(".schema.ts")(fileURLToPath(url))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const isRelative = (specifier: string): boolean =>
 	Str.startsWith("./")(specifier) || Str.startsWith("../")(specifier)
@@ -118,6 +137,8 @@ const admittedModule = (fromRoot: (url: string) => string, url: string): boolean
 
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** The `grizzle:schemas` module: one namespace export per configured module, `m0`, `m1`, ... in configured order. */
 const schemasSource = (urls: ReadonlyArray<string>): string =>
 	Arr.join(
@@ -126,6 +147,7 @@ const schemasSource = (urls: ReadonlyArray<string>): string =>
 	)
 
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * Imports every module at `urls` under the confinement, to the namespace of `grizzle:schemas`, recording each refused
  * import into `refused` (the import then fails).
@@ -141,6 +163,8 @@ const importConfined = (
 		refused.push(message)
 		throw new Error(message)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * Imports every configured module under the confinement, to the namespace of `grizzle:schemas`, recording each refused
  * import into `refused` (the import then fails). `entries` are the configured modules, each a `file:` URL (a path
  * inside the project) or a package specifier, which resolves from `configUrl`. Every one is resolved first, through the
@@ -162,7 +186,10 @@ const importConfined = (
 		throw new Error(
 			`GZ0010 a schema module may not import ${jsonString(specifier)}: add it to modules`
 		)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	}
 	const hooks = registerHooks({
 		resolve: (specifier, context, nextResolve) => {
@@ -170,8 +197,11 @@ const importConfined = (
 			if (specifier === schemasSpecifier && parent === import.meta.url) {
 				return { url, shortCircuit: true }
 			}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			if (parent === url || (parent === import.meta.url && Arr.contains(entries, specifier))) {
 				return nextResolve(specifier, { ...context, parentURL: configUrl })
 			}
@@ -180,7 +210,10 @@ const importConfined = (
 				const at = nextResolve(specifier, context).url
 				return { url: `${surfaceSpecifier}?${encodeURIComponent(at)}`, shortCircuit: true }
 			}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			if (
 				parent === undefined ||
 				!isSchemaModule(parent) ||
@@ -188,6 +221,7 @@ const importConfined = (
 			) {
 				return nextResolve(specifier, context)
 			}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			if (!isRelative(specifier) && !Str.startsWith("#")(specifier)) {
 				return refuse(parent, specifier)
@@ -210,6 +244,8 @@ const describedRefusal = (project: Project, line: string): CliError =>
 export const describe = (
 	project: Project
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			const target = nextResolve(specifier, context)
 			return listed.has(target.url) && isSchemaModule(target.url)
 				? target
@@ -286,16 +322,22 @@ export const packageModuleFiles = (
 export const describe = (
 	project: Project,
 	modules: Config["modules"]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ): Effect.Effect<ReadonlyArray<Described>, CliError, Path.Path> =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
 		const toSlashes = (p: string): string => Arr.join(Str.split(path.sep)(p), "/")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const modules = project.config.modules
 		const urls = Arr.map(modules, (m) => pathToFileURL(`${project.root}/${m}`).href)
 		const refused: Array<string> = []
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const configUrl = pathToFileURL(`${project.root}/${project.configFile}`).href
 		const entries = Arr.map(modules, (m) =>
 			isPackageModule(m) ? m : pathToFileURL(`${project.root}/${m}`).href
@@ -303,11 +345,15 @@ export const describe = (
 		const refused: Array<ImportRefusal> = []
 		const resolved: Array<string> = []
 		const fromProject = (file: string): string => toSlashes(path.relative(project.root, file))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const namespace = yield* Effect.tryPromise({
 			try: () =>
 				importConfined(
 					(url) => toSlashes(path.relative(project.root, fileURLToPath(url))),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					urls,
 					refused
@@ -323,6 +369,8 @@ export const describe = (
 		if (Arr.isArrayNonEmpty(refused)) {
 			return yield* cliError(new Refused({ diagnostics: refused }))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					configUrl,
 					entries,
 					resolved,
@@ -342,7 +390,10 @@ export const describe = (
 		})
 		if (Arr.isArrayNonEmpty(refused)) {
 			return yield* cliError(new ImportsRefused({ imports: refused }))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		}
 		if (!Predicate.isObject(namespace)) {
 			return yield* cliError(
@@ -350,14 +401,20 @@ export const describe = (
 			)
 		}
 		const exports: Array<ModuleExport> = []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		for (const [i, module] of modules.entries()) {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		for (const [i, entry] of modules.entries()) {
 			const at = resolved[i]
 			const module =
 				at === undefined ? entry : toSlashes(path.relative(project.root, fileURLToPath(at)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			const ns = Reflect.get(namespace, `m${i}`)
 			if (!Predicate.isObject(ns)) {
 				return yield* cliError(new EngineFault({ detail: `the namespace of ${module} is missing` }))
@@ -366,9 +423,12 @@ export const describe = (
 				exports.push({ module, export: name, value: Reflect.get(ns, name) })
 			}
 		}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const described = descOf(project.root, exports)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		/** A guarded call a rule's body makes as describe runs it is refused as one at import is. */
 		const described = yield* Effect.try({
 			try: () => descOf(project.root, exports),
@@ -379,7 +439,10 @@ export const describe = (
 							new EngineFault({ detail: Error.isError(cause) ? cause.message : String(cause) })
 						)
 		})
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		if (described.kind === "refused") {
 			const lines = Arr.map(
 				described.refusals,

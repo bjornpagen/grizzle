@@ -120,9 +120,15 @@ export const anUpdateProgramsLetIsReadOnceOnPostgres = property.exhaust(
 			{
 				file: "compiler/lower/test/golden/lets/lets.ddl.sql",
 				original:
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					'INSERT INTO "Lets"."Receipt" AS g__1 ("holder", "item") SELECT $1 AS "holder", g__0."item" AS "item" FROM unnest(p__2) AS g__0("item")',
 				replacement:
 					'INSERT INTO "Lets"."Receipt" AS g__1 ("holder", "item") SELECT $1 AS "holder", g__0."item" AS "item" FROM (SELECT h."item" FROM "Lets"."Holding" AS h WHERE h."holder" = $1) AS g__0("item")',
+=======
+					'SELECT $1 AS "holder", g__0."item" AS "item" FROM unnest(p__2) AS g__0("item") ORDER BY',
+				replacement:
+					'SELECT $1 AS "holder", g__0."item" AS "item" FROM (SELECT h."item" FROM "Lets"."Holding" AS h WHERE h."holder" = $1) AS g__0("item") ORDER BY',
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				why: "A let inlined into a change that reads it is evaluated again: a call reads the let's relation twice, and the let's value is no longer fixed at its stratum's start."
 			}
 		]

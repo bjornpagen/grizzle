@@ -1,6 +1,10 @@
 ||| A program's declared scans: the relations it states it reads whole, the one way a statement reads a table binding
 ||| none of its columns. A keyed restriction reads O(keys * log n + rows returned); a scan reads all n rows, so a
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| program pays it only where its description says so (QueryDesc.scans, UpdateProgramDesc.scans), and the planner
+=======
+||| program pays it only where its description says so (QueryDesc.scans, SnapshotBodyDesc.scans), and the planner
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| walks a whole index only with the declaration's proof (Plan.Node's Restricted).
 |||
 ||| The set is minted by the program checker from the relations it resolved the description's names to (Check.Program

@@ -17,10 +17,14 @@
 				"text": "SELECT g_0.n FROM \"__grizzle_qti\".cache_probe AS g_0"
 			}
 		},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 		"callGate": { "utility": "LOCK TABLE \"__grizzle_qti\".call_gate IN ACCESS SHARE MODE" },
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		"callGate": { "utility": "LOCK TABLE \"__grizzle_qti\".call_gate IN ACCESS SHARE MODE" },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		"connections": 2,
 		"contractId": "ae0441790229890a6f78821490becdd1792035b06232752c2c0b7b55035bb2e7",
 		"domains": [
@@ -28,20 +32,28 @@
 			{ "constraint": "StandardId_check", "domain": "StandardId" }
 		],
 		"fence": {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			"constraint": "grizzle_fence",
 =======
 			"constraint": "grizzle__fence",
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			"constraint": "grizzle__fence",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			"diagnose": {
 				"advice": "",
 				"columns": [{ "name": "diagnose", "type": "text" }],
 				"name": "s_n5d447kugnbokm32ypngbfxuf7ymkmd3uvsaly7uqwdz4q57yoaa",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				"params": ["text"],
 =======
 				"params": ["bytea"],
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				"params": ["bytea"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				"text": "SELECT \"__grizzle_qti\".diagnose($1)"
 			},
 			"sqlstate": "GZ001"
@@ -59,18 +71,24 @@
 				{ "name": "geqo_threshold", "type": "int4" },
 				{ "name": "join_collapse_limit", "type": "int4" },
 				{ "name": "from_collapse_limit", "type": "int4" },
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				{ "name": "stash", "type": "text" }
 =======
 				{ "name": "stash", "type": "text" },
 				{ "name": "max_locks_per_transaction", "type": "int4" }
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				{ "name": "stash", "type": "text" },
+				{ "name": "max_locks_per_transaction", "type": "int4" }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			],
 			"name": "s_dcrn7o6hamnxyvbgmzchhxvtqeoqzzexjolwmzr3c4oqvbhdegkq",
 			"params": [],
 			"text": "SELECT * FROM \"__grizzle_qti\".handshake() AS g_0"
 		},
 		"lease": {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			"statement": {
 				"advice": "",
@@ -81,12 +99,17 @@
 			},
 			"ttlMillis": 86400000
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			"advice": "",
 			"columns": [{ "name": "lease_binding", "type": "bool" }],
 			"name": "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq",
 			"params": ["text", "bytea"],
 			"text": "SELECT \"__grizzle_qti\".lease_binding($1, $2)"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		},
 		"loadConnections": 1,
 		"name": "l_qti_web",
@@ -101,11 +124,15 @@
 				{ "name": "fence", "type": "bool" }
 			],
 			"name": "s_tekc4xop4xeii7rqko46y4xupropgqidltdjuuh25rg2d5ku7ebq",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			"params": ["text", "text", "text", "text", "text"],
 =======
 			"params": ["text", "text", "text", "text", "bytea"],
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			"params": ["text", "text", "text", "text", "bytea"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			"text": "SELECT set_config(E'role', $1, true), set_config(E'statement_timeout', $2, true), set_config(E'lock_timeout', $2, true), set_config(E'grizzle_r.claims', $3, true), set_config(E'pg_plan_advice.advice', $4, true), \"__grizzle_qti\".fence($5)"
 		},
 		"roles": { "author": { "dbRole": "r_qti_author", "name": "author" } },
@@ -231,6 +258,7 @@
 					"statement": {
 						"advice": "",
 						"columns": [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							{ "name": "a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq", "type": "int8" }
 						],
@@ -238,6 +266,8 @@
 						"params": [],
 						"text": "SELECT \"__grizzle_qti\".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							{ "name": "l_document", "type": "int4" },
 							{ "name": "l_pass", "type": "int4" },
 							{ "name": "l_sqlstate", "type": "text" },
@@ -247,7 +277,10 @@
 						"name": "s_d6hj7xycisyqkizbplstbhrzl7b4gsez5peaupusmjusho53yoma",
 						"params": [],
 						"text": "SELECT * FROM \"__grizzle_qti\".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					}
 				}
 			},
@@ -264,21 +297,31 @@
 			"stagingTables": [
 				{
 					"columns": [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 						{ "name": "__o", "type": "int8" },
 						{ "name": "__document", "type": "int4" },
 						{ "name": "__settled", "type": "bool" },
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+						{ "name": "__o", "type": "int8" },
+						{ "name": "__document", "type": "int4" },
+						{ "name": "__settled", "type": "bool" },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						{ "name": "id", "type": "text" },
 						{ "name": "title", "type": "text" },
 						{ "name": "standard", "type": "text" }
 					],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					"copy": "COPY \"__grizzle_qti\".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (\"id\", \"title\", \"standard\") FROM STDIN (FORMAT binary)"
 =======
 					"copy": "COPY \"__grizzle_qti\".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (\"__o\", \"__document\", \"__settled\", \"id\", \"title\", \"standard\") FROM STDIN (FORMAT binary)"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					"copy": "COPY \"__grizzle_qti\".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (\"__o\", \"__document\", \"__settled\", \"id\", \"title\", \"standard\") FROM STDIN (FORMAT binary)"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				}
 			],
 			"tag": "Load"

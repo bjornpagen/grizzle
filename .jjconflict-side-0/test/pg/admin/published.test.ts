@@ -13,11 +13,19 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+import { Checkout } from "@bjornpagen/testing/checkout"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+=======
+import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import * as Pg from "pg"
 
 /**
@@ -31,10 +39,18 @@ import * as Pg from "pg"
  */
 const templateBudgetMillis = 10_000
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const goldenFile = new URL(
 	"../../../compiler/ddl/test/golden/published.Qti-Wbr.sql",
 	import.meta.url
 ).pathname
+=======
+/** The install's golden, as the checkout holds it (Checkout.dir, so a kill's mutant of it on disk is what a case reads). */
+const goldenFile = "compiler/ddl/test/golden/published.Qti-Wbr.sql"
+
+/** The statement that creates the importing schema's barrier view, up to the view's name. */
+const barrierView = 'CREATE VIEW "__grizzle__Wbr__imports".'
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 const empty = Template.database({
 	declaredIn: import.meta,
@@ -74,15 +90,28 @@ const stateOf = (client: Pg.Client, sql: string) =>
 export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhaust(
 	finite((source) => source.draw(element(["Qti publishing to Wbr"]))),
 	{
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		needs: { db: Database.fresh(empty) },
 		situations: [],
 		check:
 			({ db }) =>
+=======
+		needs: { checkout: Checkout.dir, db: Database.fresh(empty) },
+		situations: [],
+		check:
+			({ checkout, db }) =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			() =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const fs = yield* FileSystem.FileSystem
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const golden = yield* Effect.orDie(fs.readFileString(goldenFile))
+=======
+						const golden = yield* Effect.orDie(
+							fs.readFileString(`${yield* checkout}/${goldenFile}`)
+						)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						const clone = yield* db
 						const client = yield* superuser(clone.member, clone.name)
 						const q = (sql: string) => Effect.promise(() => client.query(sql))
@@ -109,10 +138,26 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 							Str.isNonEmpty
 						)
 						yield* q(`BEGIN; ${Arr.join(body, "; ")}; COMMIT`)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						yield* q(`SET ROLE "r__Wbr__visitor"`)
 						const read = yield* Effect.promise(() =>
 							client.query<{ id: number }>(
 								`SELECT id FROM "__grizzle__Wbr__imports"."visitor__Zone" ORDER BY id`
+=======
+						/** The visitor's barrier view, as the install names it. */
+						const visitorView = Arr.findFirst(body, Str.startsWith(barrierView)).pipe(
+							Option.map((statement) =>
+								Arr.getUnsafe(Str.split(Str.slice(barrierView.length)(statement), " "), 0)
+							),
+							Option.getOrElse(() =>
+								assert.fail(`the install creates the visitor's barrier view: ${golden}`)
+							)
+						)
+						yield* q(`SET ROLE "r__Wbr__visitor"`)
+						const read = yield* Effect.promise(() =>
+							client.query<{ id: number }>(
+								`SELECT id FROM "__grizzle__Wbr__imports".${visitorView} ORDER BY id`
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							)
 						)
 						assert.deepEqual(
@@ -130,7 +175,11 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 						yield* q(`RESET ROLE; SET ROLE "r__Wbr__other"`)
 						const otherRead = yield* stateOf(
 							client,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 							`SELECT id FROM "__grizzle__Wbr__imports"."visitor__Zone"`
+=======
+							`SELECT id FROM "__grizzle__Wbr__imports".${visitorView}`
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						)
 						assert.equal(
 							otherRead,
@@ -156,7 +205,11 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 			{
 				file: "compiler/ddl/test/golden/published.Qti-Wbr.sql",
 				original:
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					'GRANT SELECT ("id") ON TABLE "__grizzle__Wbr__imports"."visitor__Zone" TO "r__Wbr__visitor"',
+=======
+					'GRANT SELECT ("id") ON TABLE "__grizzle__Wbr__imports".pb__pijh6rmznp7hwcoh4humcshao4tf6ba6ojs5fagkmxhurpf25wea TO "r__Wbr__visitor"',
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				replacement:
 					'GRANT SELECT ("id") ON TABLE "__grizzle__Qti__published"."items" TO "r__Wbr__visitor"',
 				why: "A principal granted the source view directly reads past its barrier view."

@@ -8,12 +8,17 @@ module Grizzle.Ddl.Alter
 -- default dropped, a dropped object dropped by the statement stored with it (never CASCADE). No change rewrites a
 -- table: a column's type changes by expand and contract. RENAME and SET SCHEMA take ACCESS EXCLUSIVE briefly, no scan.
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Data.String
 =======
 import Data.List
 import Data.Vect
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Data.List
+import Data.Vect
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -25,10 +30,14 @@ import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Print
 import Grizzle.Ddl.Codec
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Ddl.Key
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Ddl.Key
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 
@@ -38,11 +47,15 @@ data KeyKind = PrimaryKeyKind | UniqueKeyKind
 -- What a migration may create with its plain CREATE: everything but an index (created CONCURRENTLY) and a foreign key (added NOT
 -- VALID, then validated), whose plain CREATEs block writes while they scan.
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 createsOnline : DbObject lockEv -> Bool
 =======
 createsOnline : DbObject ev -> Bool
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+createsOnline : DbObject ev -> Bool
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 createsOnline (DbIndex _)      = False
 createsOnline (DbForeignKey _) = False
 createsOnline _                = True
@@ -80,6 +93,7 @@ addedName (CheckAdd _ c _)    = constraintName c
 addedName (ForeignKeyAdd fk)  = fk.name
 addedName (NotNullAdd _ n _)  = n
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 public export
 data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
@@ -154,6 +168,8 @@ printChange (AlterDomainAddNotValid d c) = neSingleton ("ALTER DOMAIN " ++ print
 printChange (AlterDomainValidate d n)   = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " VALIDATE CONSTRAINT " ++ printIdent n)
 printChange (AlterDomainDropCheck d n)  = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " DROP CONSTRAINT " ++ printIdent n)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The grants on one column of one table, as the installation holds them (or will): the only way to state a change to
 ||| a column. A column's privileges live on its attribute (pg_attribute.attacl), so a column dropped takes them with it, a
 ||| column added holds none, and a rename carries them: a change to a column revokes its grants before it and grants the
@@ -298,4 +314,7 @@ printChange (InstallExtensions es)      =
   MkNonEmpty (render (kws [KCreate, KSchema, KIf, KNot, KExists] <~> schema))
     (map (\e => render (kws [KCreate, KExtension, KIf, KNot, KExists] <~> extensionName e <~> kw KSchema <~> schema))
          (nub (BtreeGist :: es)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

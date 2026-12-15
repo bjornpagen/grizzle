@@ -220,6 +220,7 @@ const gitToplevel = "git's --show-toplevel flag (the checkout's root), never a c
 const metisCaller =
 	"metis's own file path or declaration name, quoted verbatim as the requirement's caller"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const unitWord =
 	"a UTF-16 code unit, a systemd unit or the unit test tier (test/unit), never a lock group"
@@ -280,6 +281,8 @@ const metisCallers =
 	"metis's own code quoted as a requirement's caller (its paths, levels, declarations and v1 API calls: packages/*/src/level.ts, qti-pie's Ledger and Delivery, g.series, g.place, g.race, g.mirrors, g.contained, g.derived, change sets, drawn seeds) and the oracle importer's gap labels (an interior stage, a take stage), verbatim"
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const provenance =
 	"a bound's measured provenance, which names the v1 test files it was measured on (test/pg/laws)"
 
@@ -302,11 +305,15 @@ const apiCredits = "a speech service's API credits, never a per-document row tal
 const adjacentNames =
 	"two names standing side by side (constructors, a name ending a line beside one starting the next), never the retired concept"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "ChangeSet", why: metisCallers },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "closed relation", why: metisCallers },
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "delivery", why: metisCallers },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "drawn", why: metisCallers },
@@ -363,17 +370,23 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "tree", why: v1Desc },
 	{ file: "packages/oracle/src/import/logins.ts", phrase: "scope", why: v1Desc },
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "g.contained", why: metisCallers },
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "borrow", why: v1Desc },
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "closed relation", why: v1Desc },
 	{ file: "packages/oracle/src/import/expr.ts", phrase: "closed relation", why: v1Desc },
 	{ file: "test/unit/oracle/import.test.ts", phrase: "ChangeSet", why: v1Desc },
 	{ file: "test/unit/oracle/import.test.ts", phrase: "contexts", why: v1Desc },
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	{ file: "packages/oracle/src/import/logins.ts", phrase: "contexts", why: v1Desc },
 	{ file: "packages/oracle/src/import/logins.ts", phrase: "topLevel", why: v1Desc },
 	{ file: "packages/oracle/src/import/logins.ts", phrase: "ChangeSet", why: v1Desc },
 	{ file: "packages/oracle/src/import/dump.ts", phrase: "ChangeSet", why: v1Desc },
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	{ file: "test/unit/oracle/import.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/matrix.test.ts", phrase: "drawn", why: drawnCase },
@@ -781,6 +794,8 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "tsconfig.json", phrase: "scope", why: scopeWord },
 	{ file: "turbo.json", phrase: "tree", why: gitTree }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "ChangeSet", why: v1Api },
 	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "contexts", why: v1Api },
 	{ file: "pg.config.ts", phrase: "plan laws", why: provenance },
@@ -825,7 +840,10 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "scripts/codemod/rewrite.ts", phrase: "borrow", why: v1Codemod },
 	{ file: "test/pg/cli/stamp.test.ts", phrase: "borrow", why: v1Desc },
 	{ file: "test/unit/oracle/import.test.ts", phrase: "borrow", why: v1Desc }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ]
 
 /** Where a scan of a markdown text's lines stands: in a fence or not, in a verbatim quotation or not. */

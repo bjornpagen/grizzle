@@ -239,9 +239,18 @@ passStmts p =
 noneLeft : LoopExit 0
 noneLeft = MkLoopExit (EBinOp OpEq (var leftV) (int 0)) Refl
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- A text literal of a run-time text (no U+0000 in a constraint's name or a SQLSTATE: the lowering's own error).
 textOf : String -> Outcome (SqlExpr 0 NotNull)
 textOf s = case textLit s of
+=======
+-- A witness's text, its SQLSTATE or its constraint's name, as a text literal (no U+0000 in either: the lowering's own
+-- error).
+data WitnessText = StateText SqlState | ConstraintText SqlIdent
+
+textOf : WitnessText -> Outcome (SqlExpr 0 NotNull)
+textOf w = case textLit (case w of { StateText s => pack (sqlstateChars s); ConstraintText c => identText c }) of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   IsTextLit l => Done (ELit l)
   TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
 
@@ -250,7 +259,11 @@ textOf s = case textLit s of
 -- unnest(ARRAY[laws], ARRAY[states], ARRAY[constraints]) AS w(…) ON w.law = u.law ORDER BY u.doc`.
 resultQuery : List Witness -> Outcome (SelectStmt 0)
 resultQuery ws =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   andThen (gatherAll (\w => textOf (pack (sqlstateChars w.state))) ws) $ \states =>
+=======
+  andThen (gatherAll (\w => textOf (StateText w.state)) ws) $ \states =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   mapOutcome (\constraints =>
     let u = col aliasU
         w = col aliasW
@@ -264,7 +277,11 @@ resultQuery ws =
            , SelectExpr (u detailLabel) DerivedLabel])
       [FromJoin (InnerJoin (EBinOp OpEq (w lawLabel) (u lawLabel))) refusals witnesses]
       [MkOrderItem (u docLabel) SortAsc])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     (gatherAll (\w => textOf (identText w.constraint)) ws)
+=======
+    (gatherAll (\w => textOf (ConstraintText w.constraint)) ws)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   where
     indices : List a -> List Nat
     indices = go 0

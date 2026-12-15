@@ -10,22 +10,31 @@
 module Grizzle.Logical.Tuple
 
 import Data.List
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Data.List1
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Data.List1
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Name
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+import Grizzle.Desc.Ast
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Sql.Ast
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Sql
 
 %default total
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 mutual
   ||| A term that reads only its context's rows, literals and immutable built-in functions of them.
@@ -152,6 +161,8 @@ mutual
     Right p => map (ArmsCons p) (armsLocal as)
     Left why => Left why
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 parameters {0 rr : Roster}
 
   mutual
@@ -297,12 +308,16 @@ parameters {0 rr : Roster}
       Right p => map (ArmsCons p) (armsLocal as)
       Left why => Left why
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| One tuple constraint of a relation of heading `h`: where it is declared, and its predicate over one row of exactly
 ||| that heading, with the proof that it reads that row alone. Built only by `tupleCheck` (its constructor is this
 ||| module's).
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record TupleCheck (h : Heading) where
   constructor MkTupleCheck
@@ -311,13 +326,18 @@ record TupleCheck (h : Heading) where
   checkPred : Expr [h] TyBool
   0 checkLocal : RowLocal checkPred
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 record TupleCheck {0 r : Roster} (h : Heading r) where
   constructor MkTupleCheck
   checkPath : DeclPath
   checkAt : JsonPath
   checkPred : Expr {r} [h] TyBool
   0 checkLocal : RowLocal {rr = r} checkPred
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The constraint a tuple check enforces.
 export
@@ -331,6 +351,7 @@ tupleCheckPred = (.checkPred)
 
 ||| A tuple constraint's predicate as a TupleCheck, or what it reads that its row does not hold.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 tupleCheck : DeclPath -> JsonPath -> (p : Expr [h] TyBool) -> Either RowForeign (TupleCheck h)
 tupleCheck path at p = case rowLocal p of
@@ -360,6 +381,8 @@ tupleCheckSql cat h c = exprSql (MkSqlRender cat statement) c.checkPred
     statement : StatementSpelling
     statement = MkStatementSpelling column (\_, _ => unreachableName) (\_, _, _ => Internal (MkIce "a claim in a tuple check: rowLocal admits none")) unreachableName
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 tupleCheck : {0 s : LocalScope} -> DeclPath -> JsonPath -> (p : Expr {r} [h] TyBool) -> Either (NotLocal {rr = r} s) (TupleCheck h)
 tupleCheck path at p = case localEither (rowLocal p) of
   Right local => Right (MkTupleCheck path at p local)
@@ -411,4 +434,7 @@ tupleCheckSqlOver cat h column c = rowTermSqlOver cat h column c.checkPred c.che
 export
 tupleCheckSql : (CatalogRender r) -> (h : (Heading r)) -> TupleCheck h -> Outcome (SqlExpr 0 NotNull)
 tupleCheckSql cat h c = tupleCheckSqlOver cat h EUnqualCol c
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

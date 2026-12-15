@@ -43,12 +43,22 @@ export interface Served {
 }
 
 /** The model's ledger of calls, one per request. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 export class Ledger extends Context.Service<Ledger, { readonly served: Array<Served> }>()(
 	"@bjornpagen/grizzle-edge/test/door.fixtures/Ledger"
 ) {}
 
 /** A token role the fixture's claims read. */
 export type TokenRole = "member" | "admin" | "publisher" | "reviewer"
+=======
+export class Ledger extends Context.Service<
+	Ledger,
+	{ readonly served: Array<Served>; readonly admissions: Array<string> }
+>()("@bjornpagen/grizzle-edge/test/door.fixtures/Ledger") {}
+
+/** A token role the fixture's claims read. */
+export type TokenRole = "member" | "admin" | "publisher" | "reviewer" | "guest"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 interface StaffClaims {
 	readonly sub: string
@@ -57,15 +67,30 @@ interface StaffClaims {
 
 const encoded = <A>(value: A): R.Encoded<A> => ({ tag: "Encoded", value })
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A role of `login` whose claims are the token's `sub` and its `role`, one of `admits`. */
 const staffRole = <L extends string, N extends string>(
 	login: L,
 	name: N,
 	admits: ReadonlyArray<TokenRole>
+=======
+/**
+ * A role of `login` whose claims are the token's `sub` and its `role`, any staff role (metis's StaffMembership): every
+ * staff caller is each role's principal, and the gates decide what it may call. Its admission is the model's
+ * (`gatesOf`), so the edge never reads it.
+ */
+const staffRole = <L extends string, N extends string>(
+	login: L,
+	name: N
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ): R.Role<L, N, StaffClaims> => ({
 	login,
 	name,
 	dbRole: `${login}_${name}`,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+	admission: { tag: "AllOpen", open: [] },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	json: (claims) =>
 		writeJson(
 			jsonObject([
@@ -79,18 +104,48 @@ const staffRole = <L extends string, N extends string>(
 		const role = token !== undefined && isObject(token) ? token.members.get("role") : undefined
 		return typeof sub !== "string" || !Str.startsWith("user_")(sub)
 			? { tag: "InputRefused", fault: { path: ["token", "sub"], fault: "is no user_ id" } }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			: typeof role !== "string" || !Arr.some(admits, (r) => r === role)
 				? {
 						tag: "InputRefused",
 						fault: { path: ["token", "role"], fault: `is none of ${Arr.join(admits, ", ")}` }
 					}
+=======
+			: typeof role !== "string" || !Arr.some(staffRoles, (r) => r === role)
+				? { tag: "InputRefused", fault: { path: ["token", "role"], fault: "is no staff role" } }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				: encoded({ sub, role })
 	}
 })
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const builder = staffRole("blueprint_app", "builder", ["member", "admin"])
 const publisher = staffRole("blueprint_publish", "publisher", ["admin", "publisher"])
 const previewer = staffRole("blueprint_preview", "previewer", ["member", "admin"])
+=======
+const builder = staffRole("blueprint_app", "builder")
+const publisher = staffRole("blueprint_publish", "publisher")
+const previewer = staffRole("blueprint_preview", "previewer")
+
+/** The staff roles a token may state (a guest's is none). */
+const staffRoles: ReadonlyArray<TokenRole> = ["member", "admin", "publisher", "reviewer"]
+
+/** A program's gate, as the token roles it admits: holdsEditor, and the publisher's holdsPublisher. */
+const holdsEditor: ReadonlyArray<TokenRole> = ["member", "admin"]
+const holdsPublisher: ReadonlyArray<TokenRole> = ["admin", "publisher"]
+
+/** Each role's programs and their gates: the model of each login's admission statement (R.admittedAll). */
+const gatesOf: {
+	readonly [role: string]: ReadonlyArray<readonly [string, ReadonlyArray<TokenRole>]>
+} = {
+	builder: [
+		["blueprints", holdsEditor],
+		["stateBlueprint", holdsEditor]
+	],
+	publisher: [["publish", holdsPublisher]],
+	previewer: [["previewForm", holdsEditor]]
+}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 const anyObject = jsonObject([["type", "object"]])
 
@@ -112,6 +167,19 @@ const callOf = <L extends string, N extends string>(
 		}
 		const who = R.principal(role, claims.value)
 		return encoded({
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+			admitted: Effect.gen(function* () {
+				const ledger = yield* Ledger
+				ledger.admissions.push(who.login)
+				return new Map(
+					Arr.map(gatesOf[role.name] ?? [], ([program, admits]): readonly [string, R.Verdict] => [
+						program,
+						Arr.contains(admits, claims.value.role) ? { tag: "Admitted" } : { tag: "Refused" }
+					])
+				)
+			}),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			input: () =>
 				encoded({
 					run: Effect.gen(function* () {
@@ -305,11 +373,19 @@ const modernMeta = (form: boolean) =>
 		]
 	])
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** An answer of the door: its status and its JSON, and the ledger of the calls it ran. */
+=======
+/** An answer of the door: its status and its JSON, the calls it ran, and the logins whose admission it read. */
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export interface DoorAnswer {
 	readonly status: number
 	readonly json: Json
 	readonly served: ReadonlyArray<Served>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+	readonly admissions: ReadonlyArray<string>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 /** Serves one request to the door's mount over `modules`, as `caller`, with a fresh ledger. */
@@ -319,7 +395,11 @@ export const askDoor = (
 	request: DoorRequest
 ): Effect.Effect<DoorAnswer> =>
 	Effect.gen(function* () {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const ledger = { served: new Array<Served>() }
+=======
+		const ledger = { served: new Array<Served>(), admissions: new Array<string>() }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const handler = handlerOf(modules, {}, doorResources)
 		const sent = new Request(doorUri, {
 			method: "POST",
@@ -362,7 +442,12 @@ export const askDoor = (
 		return {
 			status: response.status,
 			json: text === "" ? jsonNull : read.tag === "Read" ? read.value : jsonNull,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			served: ledger.served
+=======
+			served: ledger.served,
+			admissions: ledger.admissions
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		}
 	})
 
@@ -434,7 +519,11 @@ export const toolPaths: ReadonlyArray<string> = Arr.flatMap(doorModules, (module
 /** A direct POST to `path` on the door's mount, as a member: its status and its JSON. */
 export const postDirect = (path: string): Effect.Effect<DoorAnswer> =>
 	Effect.gen(function* () {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const ledger = { served: new Array<Served>() }
+=======
+		const ledger = { served: new Array<Served>(), admissions: new Array<string>() }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const handler = handlerOf(doorModules, {}, doorResources)
 		const response = yield* Effect.promise(() =>
 			handler(
@@ -468,6 +557,11 @@ export const postDirect = (path: string): Effect.Effect<DoorAnswer> =>
 		return {
 			status: response.status,
 			json: read.tag === "Read" ? read.value : jsonNull,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			served: ledger.served
+=======
+			served: ledger.served,
+			admissions: ledger.admissions
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		}
 	})

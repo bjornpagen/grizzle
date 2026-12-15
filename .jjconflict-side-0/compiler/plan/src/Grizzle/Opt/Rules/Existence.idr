@@ -22,18 +22,26 @@
 module Grizzle.Opt.Rules.Existence
 
 import Grizzle.Base.Prelude
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Data.Nat
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Data.Nat
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Types
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Opt.Rewrite
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Opt.Inclusion
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Opt.Inclusion
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Opt.Rules.Region
 import Grizzle.Opt.Rules.Simplify
 import Decidable.Equality
@@ -50,6 +58,7 @@ import Data.Vect
 ||| An existence test's right side as Neon r22's structural precondition reads it: it holds a row exactly where a
 ||| predicate of the left row holds, or it stands as a test of its own.
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data ArmView : List Heading -> Heading -> Type where
   Reduces : Expr (l :: cenv) TyBool -> ArmView cenv l
@@ -59,30 +68,44 @@ data ArmView : List (Heading r) -> (Heading r) -> Type where
   Reduces : Expr {r} (l :: cenv) TyBool -> ArmView cenv l
   Stands  : ArmView {r} cenv l
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data ArmView : List (Heading r) -> (Heading r) -> Type where
+  Reduces : Expr {r} (l :: cenv) TyBool -> ArmView cenv l
+  Stands  : ArmView {r} cenv l
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A right side reduces when it is a region of no atom: the one-row relation under its selection, one row where
 ||| the selection holds and none elsewhere (its head is unread by an existence test). An aggregation (one row even over
 ||| none), a limit, a let, a recursion, a union or a read of any relation stands.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 armPredicate : Rel renv (l :: cenv) r -> ArmView cenv l
 =======
 armPredicate : Rel {r} renv (l :: cenv) rh -> ArmView cenv l
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+armPredicate : Rel {r} renv (l :: cenv) rh -> ArmView cenv l
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 armPredicate (Join _ AtomsNil sel _ _ _) = Reduces (conjoin sel)
 armPredicate _                           = Stands
 
 ||| The disjunction of the arms' predicates, the literal true where one arm's is (that arm holds a row for every left
 ||| row), so a collapse never adds a conjunct its arms did not outweigh (the Existence measure).
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 anyOf : NonEmpty (Expr ctx TyBool) -> Expr ctx TyBool
 =======
 anyOf : NonEmpty (Expr {r} ctx TyBool) -> Expr ctx TyBool
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+anyOf : NonEmpty (Expr {r} ctx TyBool) -> Expr ctx TyBool
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 anyOf ps = if any (\p => exprConst p == Found True) (neToList ps) then ELit TyBool (LitBool True) else disjoin ps
 
 ||| A union's arms as Neon r22's structure reads them: every arm reduces, two predicates or more by the union's own
 ||| shape; or some arm stands.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data UnionView : List Heading -> Heading -> Type where
   AllReduce     : (p, p' : Expr (l :: cenv) TyBool) -> (ps : List (Expr (l :: cenv) TyBool)) -> UnionView cenv l
@@ -100,6 +123,8 @@ unionView a b rest = case (armPredicate a, armPredicate b, restReduce rest) of
   (Reduces p, Reduces p', Found ps) => AllReduce p p' ps
   _                                 => SomeArmStands
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 data UnionView : List (Heading r) -> (Heading r) -> Type where
   AllReduce     : (p, p' : Expr {r} (l :: cenv) TyBool) -> (ps : List (Expr (l :: cenv) TyBool)) -> UnionView cenv l
   SomeArmStands : UnionView {r} cenv l
@@ -121,11 +146,15 @@ unionView : Rel {r} renv (l :: cenv) rh -> Rel renv (l :: cenv) rh -> List (Rel 
 unionView a b rest = case (armPredicate a, armPredicate b, restReduce rest) of
   (Reduces p, Reduces p', AllRestReduce ps) => AllReduce p p' ps
   _                                         => SomeArmStands
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 --------------------------------------------------------------------------------------------------------------------
 -- Selections of the left side
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| What a test's left side becomes under a predicate of its row, or that the test stands.
 public export
@@ -164,6 +193,8 @@ semijoinOneRow (DJoin DAnti left right AntiOut _) = case armPredicate right of
   Reduces p => proposeRestrict left (exprNot p)
   Stands    => NoRedex
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| What a test's left side becomes under a predicate of its row, with what the rule did to the left's evaluations
 ||| (selected them, or emptied a total left side); or that the test stands.
 public export
@@ -217,12 +248,16 @@ semijoinOneRow (DJoin DAnti left (Join _ AtomsNil sel _ _ _) AntiOut _) = case g
       Contractum q' (ArmPredicateTotal isTot LeftSelected) (SameRows same) (SameKeys sameKeys) (SameLinks sameLinks)
     RestrictedEmpty lt => emptied (ArmPredicateTotal isTot (LeftEmptied lt))
     TestStands         => NoRedex
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 semijoinOneRow _ = NoRedex
 
 ||| SemijoinOverArms: left semijoin (A union B ...) keeps a left row exactly where some arm holds a row for it, so where
 ||| every arm reduces it is the selection by the disjunction of their predicates; the antijoin, by its negation. A union
 ||| with an arm that stands is left: the lowering prints a reduced arm as its predicate beside the standing arms' tests,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| so no set operation is sent under the test either way.
 export
@@ -234,6 +269,8 @@ semijoinOverArms (DJoin DAnti left (FacetUnion a b rest _) AntiOut _) = case uni
   AllReduce p p' ps => proposeRestrict left (exprNot (anyOf (MkNonEmpty p (p' :: ps))))
   SomeArmStands     => NoRedex
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| so no set operation is sent under the test either way. The arms' predicates move into the left's selection, and
 ||| `anyOf` drops every arm beside one that is literally true, so only total ones do (`ArmsPredicateTotal`).
 export
@@ -260,12 +297,16 @@ semijoinOverArms (DJoin DAnti left (FacetUnion a b rest _) AntiOut _) =
         RestrictedEmpty lt => emptied (ArmsPredicateTotal isTot (LeftEmptied lt))
         TestStands         => NoRedex
       SomeArmStands => NoRedex
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 semijoinOverArms _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
 -- Gates
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A region's conjuncts split once: those that read none of its atoms (strengthened out of the atom rows, the gates)
 ||| and the rest, each in its order.
@@ -277,6 +318,8 @@ partitionGates t (e :: es) =
     Strong g     => (g :: gs, ks)
     ReadsDropped => (gs, e :: ks)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A region's conjuncts split once: none reads only correlation rows (nothing rebuilt), or the gates, those that read
 ||| none of its atoms (strengthened out of the atom rows), and the rest, each in its order, every conjunct in one of the
 ||| two (the count the Existence measure reads).
@@ -295,13 +338,17 @@ partitionGates t (e :: es) = case (strengthenExpr (Thinned t) e, partitionGates 
   (ReadsDropped, NoGates)            => NoGates
   (ReadsDropped, HasGates g gs ks n) =>
     HasGates g gs (e :: ks) (trans (sym (plusSuccRightSucc (S (length gs)) (length ks))) (cong S n))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| SemijoinGate: the conjuncts of a semijoin's right region that read none of its atoms read only correlation rows, the
 ||| left row among them: the region holds a row for a left row exactly where those conjuncts hold and the region without
 ||| them holds one, so they are a selection of the left side (main's gated tests: a sub-plan is never started at a row
 ||| its own one-time condition already rejects). A semijoin keeps or drops each left row, so bags are kept. An antijoin's
 ||| gates are a disjunction with its test, not a selection, and stay. Applies where the region has an atom (with none,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| `SemijoinOneRow` takes the whole test) and a gate, and may not raise (`mayRaise`: a gate would then
 ||| skip its evaluation at rows it rejects, or evaluate a gate where the region's atoms held no row).
@@ -318,6 +365,8 @@ semijoinGate (DJoin DSemi left (Join r atoms sel p sb m) SemiOut _) =
       TestStands => NoRedex
 semijoinGate _ = NoRedex
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| `SemijoinOneRow` takes the whole test) and a gate, and is total (`GateRegionTotal`: a gate would then
 ||| skip its evaluation at rows it rejects, or evaluate a gate where the region's atoms held no row).
 export
@@ -354,9 +403,12 @@ semijoinByInclusion incs q@(Let bound body _) = case eliminates incs q of
       entailing (eliminated ev) (ReadsInnerByInclusion ev boundTot bodyTot) (SameRows (eliminatedRows ev))
     _ => NoRedex
 semijoinByInclusion _ _ = NoRedex
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:.jjconflict-side-0/compiler/plan/src/Grizzle/Opt/Rules/Existence.idr
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 --------------------------------------------------------------------------------------------------------------------
 -- A test of the left row's own row
@@ -501,4 +553,7 @@ ownRowTest (DJoin DAnti left right AntiOut _) = case innerTestOf right of
     Missing => NoRedex
   Missing => NoRedex
 ownRowTest _ = NoRedex
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Opt/Rules/Existence.idr
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

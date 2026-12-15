@@ -1,25 +1,36 @@
 module TupleDdl
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.PgAxiom
 import Grizzle.Sql.Print
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.PgAxiom
+import Grizzle.Sql.Print
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Data.List
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Schema.Env
 import Grizzle.Desc.Located
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Schema.Env
+import Grizzle.Desc.Located
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Desc.Decode
 import Grizzle.Name
@@ -27,6 +38,8 @@ import Grizzle.Scalar.Sql
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Desc.Encode
 import Grizzle.Desc.Decode
 import Grizzle.Name
@@ -37,7 +50,10 @@ import Grizzle.Check.Codebook
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
 import Grizzle.Logical.Arm
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Check.Access
 import Data.Vect
 import Grizzle.Sql.Ast
@@ -52,10 +68,13 @@ import Grizzle.Analysis.Index
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Ddl.Object
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Ddl.TupleCheck
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Print
 import Grizzle.Sql.PlPgSql
@@ -63,6 +82,7 @@ import System
 import System.File
 
 %default total
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 -- The installation's names under root `r`: a refinement's type in its layer's schema (this driver's inputs declare none).
@@ -94,6 +114,8 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
   where
     at : RefusalAt -> String
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- An object's statements as text.
 printDdl : DbObject ev -> NonEmpty String
 printDdl o = neMap render (ddlSql o)
@@ -149,35 +171,50 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
   where
     at : RefusalAt -> String
     at (InPlace p) = printJsonPath (placedPath p)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     at (InDescription p) = printJsonPath p
     at _ = "?"
 
 covering
 main : IO ()
 main = do
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   [_, path] <- getArgs
     | _ => do putStrLn "usage: grizzle-ddl-tuple <file.desc>"; exitFailure
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   pg <- assumePg19
   (what, path) <- case !getArgs of
     [_, path] => pure (TablesAlone, path)
     [_, "install", path] => pure (WholeInstall, path)
     _ => do putStrLn "usage: grizzle-ddl-tuple [install] <file.desc>"; exitFailure
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   Right text <- readFile path
     | Left e => do putStrLn ("unreadable: " ++ show e); exitFailure
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => do putStrLn ("not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); exitFailure
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     Decoded i => case tables i of
       Done ts => traverse_ putStrLn ts
       Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
       Internal (MkIce m) => do putStrLn ("ICE " ++ m); exitFailure
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     Decoded i => case (tables pg) what i of
       Done ts => traverse_ putStrLn ts
       Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
       Internal m => do putStrLn ("ICE " ++ (renderDoc (iceDoc m))); exitFailure
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

@@ -331,13 +331,38 @@ const grantExports = (c: Case): Readonly<Record<string, unknown>> => {
 	return { Qti, Web, visitor, granted }
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+const moduleCases = [
+	"a relation parameter of no heading",
+	"a relation's attribute given undefined",
+	"a read over a relation",
+	"a rule not ended by its projection",
+	"a recursive rule of no inductive arms",
+	"an import of no definition",
+	"a publication of undefined",
+	"an order of an attribute its heading lacks",
+	"a search ranked by an attribute its heading lacks",
+	"a nested relation returning its read"
+] as const satisfies ReadonlyArray<Case>
+
+/** A case a schema module's exports state. */
+type ModuleCase = (typeof moduleCases)[number]
+
+const isModuleCase = (c: Case): c is ModuleCase => Arr.some(moduleCases, (m) => m === c)
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * Each shape a schema module once failed to run on (GZ0904 "a schema module failed to run: TypeError ..."), refused
  * GZ0102 at its call instead: a heading of none, an attribute of none, a read over what is no query, a rule body
  * returning no projection, a recursive rule missing its inductive arms, an import of no definition, a publication of
  * no relation, an order or a search naming an attribute its heading lacks, a nested relation returning its read.
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const moduleExports = (c: Case): Readonly<Record<string, unknown>> => {
+=======
+const moduleExports = (c: ModuleCase): Readonly<Record<string, unknown>> => {
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const rule = (r: Parameters<Parameters<ReturnType<typeof g.query<"T">>["rule"]>[0]>[0]) => {
 		const { t } = r.vars({ t: T })
 		return r.atom(T, { a: t.a, b: t.b }).project({ a: t.a, b: t.b })
@@ -386,8 +411,19 @@ const moduleExports = (c: Case): Readonly<Record<string, unknown>> => {
 			const Zone = untypedImport(g.import)(
 				"Zone",
 				{ publication: items },
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				(p: object): ReadonlyArray<unknown> => [Reflect.get(p, "id")],
 				(z: object): ReadonlyArray<unknown> => [Reflect.get(z, "id")]
+=======
+				(p: object): ReadonlyArray<unknown> => {
+					const id: unknown = Reflect.get(p, "id")
+					return [id]
+				},
+				(z: object): ReadonlyArray<unknown> => {
+					const id: unknown = Reflect.get(z, "id")
+					return [id]
+				}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			)
 			const Web = g.schema("Web", [Zone], [])
 			const visitor = g.principal("visitor", Web, [], [], [], [], [], [], [], [])
@@ -415,7 +451,11 @@ const moduleExports = (c: Case): Readonly<Record<string, unknown>> => {
 			}
 		case "a search ranked by an attribute its heading lacks":
 			return { Base, q: q().nearest((h) => untyped((x: never) => x, Reflect.get(h, "typo")), 5) }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		default:
+=======
+		case "a nested relation returning its read":
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			return {
 				Base,
 				q: q().nest({ kids: (child) => untyped((x: never) => x, child) }, g.many)
@@ -423,6 +463,7 @@ const moduleExports = (c: Case): Readonly<Record<string, unknown>> => {
 	}
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const moduleCases: ReadonlyArray<Case> = [
 	"a relation parameter of no heading",
 	"a relation's attribute given undefined",
@@ -438,6 +479,10 @@ const moduleCases: ReadonlyArray<Case> = [
 
 const exportsOf = (c: Case): Readonly<Record<string, unknown>> =>
 	moduleCases.includes(c)
+=======
+const exportsOf = (c: Case): Readonly<Record<string, unknown>> =>
+	isModuleCase(c)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		? moduleExports(c)
 		: c === "a grant of undefined" || c === "a grant to a principal's name"
 			? grantExports(c)
@@ -489,8 +534,13 @@ export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/value.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original: "		isFieldType(t)\n			? t.refusals",
 				replacement: "		true\n			? recordAs<FieldType<Ty>>(t).refusals",
+=======
+				original: "\t\t\t\tisFieldType(t)\n\t\t\t\t\t? t.refusals",
+				replacement: "\t\t\t\ttrue\n\t\t\t\t\t? recordAs<FieldType<Ty>>(Object(t)).refusals",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				why: "An attribute given a function is read as a field type: its absent refusals put undefined in describe's refusals, a TypeError reading 'code'."
 			},
 			{
@@ -514,7 +564,11 @@ export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 			},
 			{
 				file: "packages/schema/src/query.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original: "attributeNames(arm.tags) !== names,",
+=======
+				original: "attributeNames(next.tags) !== names,",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				replacement: "false,",
 				why: "Arms of two headings are described as one union."
 			},

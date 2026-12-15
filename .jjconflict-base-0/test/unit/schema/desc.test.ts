@@ -61,6 +61,7 @@ export const aValuesSpanIsTheLineOfTheCallThatBuiltItAndAMalformedValueIsRefused
 		situations: [
 			"a relation",
 			"a query's atom",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			"a key naming no field",
 			"a binding naming no field",
@@ -69,13 +70,18 @@ export const aValuesSpanIsTheLineOfTheCallThatBuiltItAndAMalformedValueIsRefused
 			"a relation exported only in an array",
 			"a relation exported in an array and by name"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			"a key naming another relation's field",
 			"a binding naming no attribute",
 			"a call missing an argument",
 			"a constraint its layer lists",
 			"a relation no layer lists",
 			"a relation two layers list"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		] satisfies ReadonlyArray<Reached<SpanCase>>,
 		check: (_, c) => (kind) => spansAreTheCallsLines(kind, c),
 		oracle: { kind: "specification", name: "the fixture's own source lines, read from the file" },

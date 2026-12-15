@@ -1,5 +1,6 @@
 /**
  * The end-to-end consumer's schema, version 2, migrated over a populated version 1: Product, products and
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * addProducts unchanged, and a new relation Review with its inclusion into Product, its read and its write.
  */
@@ -54,6 +55,8 @@ export const addReviews = Shop.updateProgram(
 export const Clerk = Shop.principal(
 	"clerk",
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * addProducts unchanged, and a new relation Review with its inclusion into Product, its read and its write. A review's
  * author, a text of its key, is bounded beside the key's other field (`g.keyTextBytes([Sku])`): the engine sizes it,
  * and a write of a longer author is refused when its call is admitted.
@@ -126,11 +129,15 @@ export const addReviews = g.updateProgram(
 export const clerk = g.principal(
 	"clerk",
 	Shop,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	[],
 	[products, reviewsOf],
 	[addProducts, addReviews],
 	[],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	[]
 )
@@ -145,10 +152,15 @@ export const clerkReadsReviews = Shop.readPolicy(
 export const clerkAddsReviews = Shop.insertPolicy(Clerk, Review, g.allTuples)
 export const Till = Shop.loginRole("till", [Clerk], 10, 1_000)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	[],
 	[g.policy(Product, g.allTuples), g.policy(Review, g.allTuples)],
 	[],
 	[]
 )
 export const till = g.loginRole("till", Shop, [clerk], 10, 1_000)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

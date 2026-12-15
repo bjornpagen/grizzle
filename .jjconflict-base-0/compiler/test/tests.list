@@ -11,6 +11,7 @@ analysis/test/grizzle-delta-change-test.ipkg run
 analysis/test/grizzle-index-test.ipkg run
 analysis/test/grizzle-prover-test.ipkg run
 core/test/grizzle-core-desc-test.ipkg run
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ddl/test/grizzle-ddl-test.ipkg run
 ddl/test/grizzle-ddl-tuple.ipkg built
@@ -18,6 +19,8 @@ ir/test/grizzle-check-test.ipkg run
 ir/test/grizzle-ir-test.ipkg run
 ir/test/grizzle-logical-test.ipkg run
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 core/test/grizzle-core-desc-gen.ipkg run
 core/test/grizzle-core-axioms.ipkg built
 core/test/grizzle-core-refusal-test.ipkg proved
@@ -32,6 +35,10 @@ ddl/test/grizzle-ddl-sqltool.ipkg built
 ddl/test/grizzle-ddl-refinement.ipkg run
 ddl/test/grizzle-ddl-temporal.ipkg run
 ddl/test/grizzle-ddl-tuple.ipkg built
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+ddl/test/grizzle-ddl-rank.ipkg run
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ddl/test/grizzle-ddl-crossing.ipkg run
 den/test/grizzle-den-request.ipkg run
 ir/test/grizzle-catalogue-test.ipkg run
@@ -54,12 +61,20 @@ ir/test/grizzle-mark-unwritable.ipkg proved
 ir/test/grizzle-refinement-test.ipkg run
 ir/test/grizzle-stamp-test.ipkg run
 lower/test/grizzle-lower-qti.ipkg run
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 lower/test/grizzle-lower-test.ipkg proved
 oracle/test/grizzle-oracle-test.ipkg run
 plan/test/grizzle-plan-search-test.ipkg run
 plan/test/grizzle-plan-test.ipkg run
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 plan/test/grizzle-set-rows-unwritable.ipkg proved
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+plan/test/grizzle-set-rows-unwritable.ipkg proved
+plan/test/grizzle-own-row-unwritable.ipkg proved
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

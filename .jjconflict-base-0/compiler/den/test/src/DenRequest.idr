@@ -170,7 +170,11 @@ filesOf pg i0 = case expandFlows i0.description of
    ([], []) =>
     let common = [ ("expanded.desc.json", encodeDesc e.description ++ "\n")
                  , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                  , ("manifest.txt", unlines (concatMap manifestLines e.den)) ] in
+=======
+                 , ("manifest.txt", unlines (map renderDoc (concatMap manifestLines e.den))) ] in
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     case (checkInstallation pg) Fresh authorsOnly (unspanned e.description i0.emit) of
       Done c => case lower BootstrapSuperuser AdviceOff c noBundleImports of
         -- admitted and lowered: the installation's DDL, one statement per object in creation order, what a PG19
@@ -182,6 +186,7 @@ filesOf pg i0 = case expandFlows i0.description of
       Refused rs => Right (("refusals.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
       Internal m => Left ("ICE in the check: " ++ (renderDoc (iceDoc m)))
   where
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     -- Every claim-cycle read of a flow that declares a scan (its admission, Unadmitted by kind, among them): each kind's Due and Expired, walks of ReadyFirst,
     -- ReadyAgain and Lease by key. A declared scan there fails the case, so the analysis (GZ0307 on any undeclared whole
     -- read) holds each walk keyed. (Admission joins when Unadmitted is stored: it reads the request relations whole.)
@@ -192,6 +197,16 @@ filesOf pg i0 = case expandFlows i0.description of
           ps = concatMap (.updatePrograms) layers in
       filter (\n => any (\q => q.name == n && not (isNil q.scans)) qs) (concatMap (\m => concatMap (\k => [k.due, k.expired]) m.kinds) e.den)
         ++ filter (\n => any (\p => p.name == n && not (isNil p.scans)) ps) (map (.admit) e.den)
+=======
+    -- Every claim-cycle read of a flow that declares a scan: each kind's Due and Expired, walks of ReadyFirst, ReadyAgain
+    -- and Lease by key. A declared scan there fails the case, so the analysis (GZ0307 on any undeclared whole read) holds
+    -- each walk keyed. Admission, an update program, states no scan by its type (UpdateProgramDesc has none).
+    scannedClaimReads : Expanded -> List Name
+    scannedClaimReads e =
+      let layers = neToList (layerList e.description)
+          qs = concatMap (.queries) layers in
+      filter (\n => any (\q => q.name == n && not (isNil q.scans)) qs) (concatMap (\m => concatMap (\k => [k.due, k.expired]) m.kinds) e.den)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
     -- The plan contract on aggregates: every read in a den program, query or derived relation of an aggregating
     -- derived relation (one whose rules project a MAX, MIN or count) binds each of its group columns (the columns its

@@ -3,6 +3,7 @@
  * classifies every outcome into the case's error union. Its only SQL is the transaction-control words the protocols
  * name; every other statement is the generated module's.
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import {
 	Array as Arr,
@@ -19,11 +20,15 @@ import {
 =======
 import { Array as Arr, Cause, Data, Deferred, Duration, Effect, Exit, Option } from "effect"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { Array as Arr, Cause, Data, Deferred, Duration, Effect, Exit, Option } from "effect"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { Deadline, remaining } from "#run/deadline.ts"
 import {
 	CommitUnknown,
 	DomainRefused,
 	InputRefused,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	type ReadError,
 	type RefusedFor,
@@ -56,6 +61,8 @@ import type {
 	Prepared,
 	Write
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	NotPermitted,
 	OverShare,
 	type ReadError,
@@ -109,8 +116,13 @@ import {
 	type StaleReason,
 	type PatternInput,
 	type Prepared,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	type Write
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	type Write,
+	type ExpectedArm
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 } from "#run/program.ts"
 import {
 	CopyDb,
@@ -118,6 +130,7 @@ import {
 	type Lease,
 	QueryDb,
 	type ServerFacts,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	type Session
 } from "#run/session.ts"
@@ -136,6 +149,8 @@ export const principal = <Name extends string, C>(
 /** How a call's messages ended: every answer, the first failure, or nothing by the deadline and its grace. */
 type Ran =
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	type Session,
 	type Transport
 } from "#run/session.ts"
@@ -144,17 +159,26 @@ import * as wire from "#run/wire.ts"
 
 /** How a call's messages ended: every answer, the first failure, or nothing by the deadline and its grace. */
 export type Ran =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	| { readonly tag: "Answered"; readonly answers: ReadonlyArray<Answer> }
 	| { readonly tag: "Failed"; readonly failure: Failure; readonly at: number }
 	| { readonly tag: "Silent" }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 /** A statement that did not answer: failed inside its lease, so the client is destroyed before its failure is read. */
 export class NotAnswered extends Data.TaggedError("NotAnswered")<{ readonly ran: Ran }> {}
 
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+/** A statement that did not answer: failed inside its lease, so the client is destroyed before its failure is read. */
+export class NotAnswered extends Data.TaggedError("NotAnswered")<{ readonly ran: Ran }> {}
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** One message's settlement, as `Promise.allSettled` reports it. */
 const settledOf = (message: Promise<Answer>): Promise<PromiseSettledResult<Answer>> =>
 	message.then(
@@ -169,11 +193,15 @@ const firstFailure = (settled: ReadonlyArray<PromiseSettledResult<Answer>>): Ran
 	)
 	const first = Arr.findFirst(
 		failures,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		(f) => f.failure.tag === "Lost" || f.failure.code !== "25P02"
 =======
 		(f) => f.failure.tag !== "Server" || f.failure.code.tag !== SqlStateCode.InFailedSqlTransaction
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		(f) => f.failure.tag !== "Server" || f.failure.code.tag !== SqlStateCode.InFailedSqlTransaction
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	).pipe(Option.orElse(() => Arr.head(failures)))
 	return Option.match(first, {
 		onNone: (): Ran => ({
@@ -202,6 +230,7 @@ const waitAll = (
 const unavailable = (phase: Unavailable["phase"], detail: string): Unavailable =>
 	new Unavailable({ retry: "safe", phase, detail })
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const encoded = <A>(e: Encoded<A>): Effect.Effect<A, InputRefused> =>
 	e.tag === "Encoded" ? Effect.succeed(e.value) : Effect.fail(new InputRefused({ fault: e.fault }))
@@ -266,6 +295,8 @@ const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, D
 			),
 			(ran): Effect.Effect<never, Stale | Unavailable> => {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const encoded = <A>(e: Encoded<A>): Effect.Effect<A, InputRefused> =>
 	e.tag === "Encoded" ? Effect.succeed(e.value) : Effect.fail(new InputRefused({ fault: e.fault }))
 
@@ -477,7 +508,10 @@ const diagnose = (
 		Effect.flatMap(
 			waitAll([lease.connection.statement(d.name, d.text, [memberOf(session)])], Duration.zero),
 			(ran): Effect.Effect<never, Stale | EngineFault | Unavailable> => {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				switch (ran.tag) {
 					case "Answered": {
 						const cell = ran.answers[0]?.rows[0]?.[0]
@@ -486,16 +520,21 @@ const diagnose = (
 							{
 								onNone: () =>
 									Effect.die(wire.unreadable("the fence's diagnosis answers one stale reason")),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 								onSome: (reason) => Effect.fail(new Stale({ reason }))
 =======
 								onSome: (reason) => verdictOf(suspicion, reason)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+								onSome: (reason) => verdictOf(suspicion, reason)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							}
 						)
 					}
 					case "Failed":
 						return ran.failure.tag === "Server" &&
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							(ran.failure.code === "3F000" || ran.failure.code === "42P01")
 							? Effect.fail(new Stale({ reason: "Behind" }))
@@ -504,6 +543,11 @@ const diagnose = (
 								ran.failure.code.tag === SqlStateCode.UndefinedTable)
 							? Effect.fail(new Stale({ reason: "NotInstalled" }))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+							(ran.failure.code.tag === SqlStateCode.InvalidSchemaName ||
+								ran.failure.code.tag === SqlStateCode.UndefinedTable)
+							? Effect.fail(new Stale({ reason: "NotInstalled" }))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							: Effect.fail(
 									unavailable(
 										ran.failure.tag === "Server" ? "server" : "connection",
@@ -520,6 +564,7 @@ const diagnose = (
 	)
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /**
  * A failure no write refusal claims: a domain's CHECK refusing an input (23514 naming a domain constraint of the
@@ -558,6 +603,8 @@ const sameAnswer = (answers: ReadonlyArray<Answer>, i: number, j: number): boole
 	const y = answers[j]?.rows[0]?.[0]
 	return x !== undefined && y !== undefined && x === y
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A caller's pattern at `path` that PostgreSQL's regular expressions refuse: the input refused, nothing ran. */
 const patternRefused = (path: ReadonlyArray<string>): InputRefused =>
 	new InputRefused({ fault: { path, fault: "a pattern that is no regular expression" } })
@@ -661,11 +708,15 @@ const onlyCell = (answer: Answer, what: string): string => {
 		throw wire.unreadable(`${what} answers one row of one column`)
 	}
 	return cell
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 /**
  * The Hyperdrive cache probe: read, bump, read, each in autocommit, in one pipeline. The same answer twice means the
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * binding caches reads, whose answers writes do not invalidate and the fence could not trust: refused.
  */
@@ -689,6 +740,8 @@ const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavail
 						)
 					: Effect.void
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * binding caches reads, whose answers writes do not invalidate and the fence could not trust: refused. Each read is its
  * own message's answer, one row of one cell; any other is the server's broken contract, never a probe passed.
  */
@@ -713,7 +766,10 @@ const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavail
 								)
 							: Effect.void
 				)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			case "Failed":
 				return Effect.fail(unavailable("handshake", ran.failure.message))
 			case "Silent":
@@ -725,6 +781,7 @@ const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavail
 }
 
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * The cache probe on its own, for a deploy gate: fails Unavailable with phase `cache` when the session's binding caches
  * reads (read, bump, read answered the same).
@@ -739,6 +796,8 @@ export const probeCacheOf: Effect.Effect<void, Unavailable, QueryDb | Deadline> 
 /** The server's facts, read once per session; a changed mode is logged and starts the verifier, never refusing. */
 const factsOf = (session: Session): Effect.Effect<ServerFacts, Unavailable, Deadline> =>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * The cache probe on its own, for a deploy gate: fails Unavailable with phase `cache` when login `login`'s binding caches
  * reads (read, bump, read answered the same).
  */
@@ -754,13 +813,17 @@ export const probeCacheOf = <L extends string>(
 const factsOf = (
 	session: Session
 ): Effect.Effect<ServerFacts, Stale | EngineFault | Unavailable, Deadline> =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	Effect.suspend(() => {
 		const learned = session.state.facts
 		switch (learned.tag) {
 			case "Known":
 				return Effect.succeed(learned.value)
 			case "Learning":
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				return Deferred.await(learned.answer)
 			case "Unknown": {
@@ -777,6 +840,8 @@ const factsOf = (
 									)
 								)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				return waitWithin(
 					Deferred.await(learned.answer),
 					"the handshake did not finish by the deadline"
@@ -797,7 +862,10 @@ const factsOf = (
 											)
 										)
 									)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						session.state.facts = Exit.isSuccess(exit)
 							? { tag: "Known", value: exit.value }
 							: { tag: "Unknown" }
@@ -808,6 +876,7 @@ const factsOf = (
 		}
 	})
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** The handshake itself, run by the one call that learns the session's facts (factsOf). */
 const handshake = (session: Session): Effect.Effect<ServerFacts, Unavailable, Deadline> => {
@@ -851,6 +920,8 @@ const handshake = (session: Session): Effect.Effect<ServerFacts, Unavailable, De
 	)
 }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** Both the handshake and the lease's registration answer one row. Each is sent only when the one before it held. */
 const loginRow = (
 	session: Session,
@@ -931,7 +1002,10 @@ const handshake = (
 			)
 		)
 	)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** One awaited message, as an Effect that never fails (its failure is a defect of the background work it serves). */
 const sent = (message: () => Promise<Answer>): Effect.Effect<Answer> => Effect.promise(message)
@@ -965,10 +1039,14 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 					Effect.gen(function* () {
 						yield* sent(() => c.utility(v.prepare))
 						const plan = yield* sent(() => c.utility(v.explain[mode]))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 						yield* sent(() => c.utility(v.deallocate))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+						yield* sent(() => c.utility(v.deallocate))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						const json = plan.rows[0]?.[0]
 						if (json === undefined) {
 							return yield* Effect.die(wire.unreadable("EXPLAIN answers one document"))
@@ -992,6 +1070,7 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 	).pipe(Effect.catchCause((cause) => Effect.logWarning("PlanAdviceVerifyFailed", cause)))
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** Renews the binding's lease in the background once a quarter of its lifetime passed since the last renewal. */
 const renewLease = (session: Session): Effect.Effect<void> =>
@@ -1018,6 +1097,8 @@ const renewLease = (session: Session): Effect.Effect<void> =>
 
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** Fails a call whose deadline has passed before anything is sent: nothing ran, so a retry is safe. */
 const notPast: Effect.Effect<void, Unavailable, Deadline> = Effect.flatMap(remaining, (left) =>
 	Duration.isZero(left)
@@ -1025,12 +1106,15 @@ const notPast: Effect.Effect<void, Unavailable, Deadline> = Effect.flatMap(remai
 		: Effect.void
 )
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** The prologue's parameters: the role, the remaining deadline in whole milliseconds (at least 1), claims, advice, contract. */
 const prologueParams = (
 	session: Session,
 	who: Principal<string>,
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** The login's member, its contract id's 32 bytes: what the fence, the diagnosis and the lease each check it by. */
 const memberOf = (session: Session): Uint8Array => Uint8Array.fromHex(session.login.contractId)
 
@@ -1038,7 +1122,10 @@ const memberOf = (session: Session): Uint8Array => Uint8Array.fromHex(session.lo
 const prologueParams = (
 	session: Session,
 	who: Principal<string, string>,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	advice: string
 ): Effect.Effect<ReadonlyArray<Param>, never, Deadline> =>
 	Effect.map(remaining, (left) => [
@@ -1046,6 +1133,7 @@ const prologueParams = (
 		String(Math.max(1, Math.floor(Duration.toMillis(left)))),
 		who.claims,
 		advice,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		session.login.contractId
 	])
@@ -1057,17 +1145,23 @@ const commitAt = 3
 class NotAnswered extends Data.TaggedError("NotAnswered")<{ readonly ran: Ran }> {}
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		memberOf(session)
 	])
 
 /** The position of COMMIT in a write's pipeline: BEGIN, the prologue, the call, COMMIT. */
 const commitAt = 3
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A server that answered BEGIN or COMMIT with another command: a rollback by construction (the login holds no grant,
  * so nothing after a BEGIN that did not open a transaction could write), read as a protocol violation (08P01).
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const protocolViolation = (message: string): Failure => ({
 	tag: "Server",
@@ -1077,13 +1171,18 @@ const protocolViolation = (message: string): Failure => ({
 	message,
 	fatal: false
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const protocolViolation = (message: string): Failure => ({
 	tag: "Server",
 	code: { tag: SqlStateCode.ProtocolViolation },
 	target: { tag: "None" },
 	detail: "",
 	message
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 })
 
 /**
@@ -1092,6 +1191,7 @@ export const protocolViolation = (message: string): Failure => ({
  * then waits up to the login's SLA for the server's answer. A `BEGIN` that did not answer `BEGIN` is a failure before
  * anything else is read; the statements after it could not have run, as the login holds no grant of its own.
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const transact = (
 	session: Session,
@@ -1101,6 +1201,8 @@ const transact = (
 	params: ReadonlyArray<Param>
 ): Effect.Effect<Ran, Unavailable, Deadline> =>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A call's transaction: a write (READ COMMITTED), a read (READ COMMITTED, read only), or a read at its snapshot
  * (REPEATABLE READ, read only), whose pipeline reads `pg_current_snapshot()` after the statement and before COMMIT,
@@ -1219,13 +1321,17 @@ export const transact = (
 	params: ReadonlyArray<Param>,
 	end: TxEnd
 ): Effect.Effect<Ran, Stale | EngineFault | Unavailable, Deadline> =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	Effect.zip(factsOf(session), prologueParams(session, who, statement.advice)).pipe(
 		Effect.tap(() => notPast),
 		Effect.flatMap(([, prologue]) =>
 			leased(session, (lease) => {
 				const c = lease.connection
 				const p = session.login.prologue
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				const messages = [
 					c.utility(begin),
@@ -1261,6 +1367,8 @@ export const transact = (
 						(ran) => new NotAnswered({ ran })
 					)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				const last = end === "Commit" ? "COMMIT" : "ROLLBACK"
 				const opening = openCall(c, session.login.callGate, form)
 				const body = [
@@ -1312,13 +1420,17 @@ export const transact = (
 				return exchanged(session, c, messages).pipe(
 					Effect.flatMap(checked),
 					Effect.flatMap(answered)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				)
 			})
 		),
 		Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
 	)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** The statement's rows of a read's transaction, or the read's error. */
 const readRows = (
@@ -1338,6 +1450,8 @@ const readRows = (
 			case "Failed":
 				return unclaimed(session, ran.failure)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A gated call's answers as an ungated call's: its gate statement's answer (after BEGIN and the prologue) dropped, so every
  * reader indexes the call's own statements alike.
@@ -1368,7 +1482,10 @@ export const readAnswers = (
 				return Effect.succeed(ran.answers)
 			case "Failed":
 				return unclaimed(session, patterns, ran.failure)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			case "Silent":
 				return Effect.fail(
 					unavailable("deadline", `${statement.name} did not answer by the deadline`)
@@ -1376,8 +1493,11 @@ export const readAnswers = (
 		}
 	})
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** The statement's rows of a read's transaction, or the read's error. */
 const readRows = (
 	session: Session,
@@ -1396,12 +1516,16 @@ const readRows = (
 		(answers) => answers[2]?.rows ?? []
 	)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A generated codec threw: the module or the server broke the contract. A defect, never a caller's error. */
 class GeneratedModuleDefect extends Data.TaggedError("GeneratedModuleDefect")<{
 	readonly cause: string
 }> {}
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** Decodes with a generated decoder; a decoder's throw is a defect of the generated module. */
 const decoded = <A>(decode: () => A): Effect.Effect<A> =>
@@ -1424,6 +1548,8 @@ export const read = <I, O, R extends string>(
 		yield* renewLease(session)
 		return out
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * Decodes with a generated decoder; a decoder's throw is a defect of the generated module (a One child's row count
  * dies as its own typed ChildNotOne).
@@ -1696,6 +1822,63 @@ export const read = <I, O, L extends string, R extends string, P extends L>(
 		return yield* decoded(() => program.decode(tree.level))
 	})
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+/** Whether a caller is admitted to one program: its claims meet the program's gates, or they do not. */
+export type Verdict = { readonly tag: "Admitted" } | { readonly tag: "Refused" }
+
+const admittedVerdict: Verdict = { tag: "Admitted" }
+const refusedVerdict: Verdict = { tag: "Refused" }
+
+/**
+ * Every program `who`'s role serves, by name, with its verdict for `who`: an open program Admitted without a round trip;
+ * the gated ones by the role's admission statement (RoleAdmission), one read-only round trip under `who`'s prologue,
+ * each column the term the program's own call is gated by, so a program is Refused here exactly when its call is
+ * refused NotPermitted. What a door lists (an MCP endpoint's tools) is these verdicts, never a copy of the gates.
+ */
+export const admittedAll = <P extends string, R extends string>(
+	who: Principal<P, R>
+): Effect.Effect<ReadonlyMap<string, Verdict>, ReadError, QueryDb<P> | Deadline> => {
+	const admission = who.admission
+	const open = Arr.map(admission.open, (name) => [name, admittedVerdict] as const)
+	if (admission.tag === "AllOpen") {
+		return Effect.succeed(new Map(open))
+	}
+	return Effect.gen(function* () {
+		const session = yield* QueryDb.of(who.login)
+		const answers = yield* readAnswers(
+			session,
+			who,
+			"read",
+			ungated,
+			[],
+			admission.statement,
+			[],
+			"Commit"
+		)
+		const row = answers[2]?.rows[0]
+		if (row === undefined || row.length !== admission.gated.length) {
+			return yield* Effect.die(
+				wire.unreadable(
+					`the admission statement answers one row of ${admission.gated.length} columns`
+				)
+			)
+		}
+		const cells = row
+		const gated = yield* decoded(() =>
+			Arr.map(admission.gated, (name, i) => {
+				const cell = cells[i]
+				return [
+					name,
+					cell !== undefined && wire.bool(cell) ? admittedVerdict : refusedVerdict
+				] as const
+			})
+		)
+		return new Map([...open, ...gated])
+	})
+}
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * Runs a read as `who` at its snapshot (REPEATABLE READ, read only): its output and the snapshot it was read at
  * (`pg_current_snapshot()`'s text, read in the same transaction after its last statement), so no transaction commits
@@ -1758,7 +1941,10 @@ export const snapshot = <I, O, L extends string, R extends string, P extends L>(
 			"Commit"
 		)
 		return yield* decoded(() => program.decode(forest.levels))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	})
 
 /** The edge at the first or last row of a page: the cursor of that row, or `End` for a page of none. */
@@ -1772,7 +1958,22 @@ const edgeAt = <Row>(
 		onSome: (r): Edge => ({ tag: "More", cursor: cursorOf(r) })
 	})
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const pagePrepared = <I>(form: PageForm<I>, from: BidirectionalFrom): Prepared<PageCall<I>> => {
+=======
+/** A positioned page's first position: 0 from its first row, else the cursor's (its one part, which the statement read as an int8). */
+const positionOf = (from: BidirectionalFrom): bigint =>
+	from.tag === "First" || from.tag === "Last"
+		? 0n
+		: BigInt(
+				Option.getOrThrowWith(
+					Arr.head(kit.cursorParts(from.cursor)),
+					() => new Error("a positioned page's cursor holds no position")
+				)
+			)
+
+const pagePrepared = <I, Row>(form: PageForm<I, Row>, from: BidirectionalFrom): Prepared<PageCall<I>> => {
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	if (form.tag === "Positioned") {
 		return form.at
 	}
@@ -1789,6 +1990,7 @@ const pagePrepared = <I>(form: PageForm<I>, from: BidirectionalFrom): Prepared<P
 }
 
 /** Runs a page as `who`. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const page = <I, Row, F extends PageFormTag, R extends string>(
 	program: Page<I, Row, F, R>,
@@ -1803,6 +2005,8 @@ export const page = <I, Row, F extends PageFormTag, R extends string>(
 		const decodedRows = yield* decoded(() => Arr.map(rows, (row) => program.decode(row)))
 		yield* renewLease(session)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const page = <
 	I,
 	Row,
@@ -1817,7 +2021,12 @@ export const page = <
 ): Effect.Effect<PageOf<Row>, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb.of(who.login)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const prepared = pagePrepared(program.form, call.from)
+=======
+		const form: PageForm<I, Row> = program.form
+		const prepared = pagePrepared(form, call.from)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const params = yield* encoded(prepared.encode(call))
 		const rows = yield* readRows(
 			session,
@@ -1828,6 +2037,7 @@ export const page = <
 			params
 		)
 		const decodedRows = yield* decoded(() => Arr.map(rows, (row) => program.decode(row)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		const backward = call.from.tag === "Last" || call.from.tag === "Before"
 		const kept = decodedRows.slice(0, call.size)
@@ -1840,12 +2050,29 @@ export const page = <
 			program.form.tag === "Bidirectional" &&
 			(call.from.tag === "After" || call.from.tag === "Before")
 				? edgeAt(inOrder, backward ? "last" : "first", program.cursorOf)
+=======
+		const backward = call.from.tag === "Last" || call.from.tag === "Before"
+		const kept = decodedRows.slice(0, call.size)
+		const inOrder = backward ? Arr.reverse(kept) : kept
+		// a positioned page's next page starts after its last row: its first position and its size
+		const start = form.tag === "Positioned" ? yield* decoded(() => positionOf(call.from)) : 0n
+		const beyond: Edge =
+			decodedRows.length <= call.size
+				? { tag: "End" }
+				: form.tag === "Positioned"
+					? { tag: "More", cursor: kit.nextPosition(start + BigInt(call.size) - 1n) }
+					: edgeAt(inOrder, backward ? "first" : "last", form.cursorOf)
+		const behind: Edge =
+			form.tag === "Bidirectional" && (call.from.tag === "After" || call.from.tag === "Before")
+				? edgeAt(inOrder, backward ? "last" : "first", form.cursorOf)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				: { tag: "End" }
 		return backward
 			? { rows: inOrder, before: beyond, after: behind }
 			: { rows: inOrder, before: behind, after: beyond }
 	})
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A refusal's violating: the keys its DETAIL carries, or the post-rollback read's (none left: a concurrent change). */
 const refusedFor = <I, K extends string>(
@@ -1861,6 +2088,8 @@ const refusedFor = <I, K extends string>(
 > => {
 	const refusedWith = (violating: ViolatingRows) => Effect.fail(refused(refusal.id, violating))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A refusal's violating: the keys its DETAIL carries (at least one: the DETAIL is the failing write's own, so one naming
  * none is a defect), or the post-rollback read's over each of `inputs` (a write's one input, a load's documents;
@@ -1885,11 +2114,15 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 	| Unavailable,
 	Deadline
 > => {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const w = refusal.violating
 	if (w.tag === "Detail") {
 		return Effect.flatMap(
 			decoded(() => w.decode(detail)),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			(keys) => refusedWith({ tag: "Confirmed", keys })
 		)
@@ -1926,6 +2159,8 @@ const failedWrite = <I, K extends string>(
 			onNone: () => unclaimed(session, failure),
 			onSome: (refusal) => refusedFor(session, who, refusal, failure.detail, input)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			(keys) =>
 				Arr.isReadonlyArrayNonEmpty(keys)
 					? Effect.fail(refused(refusal.id, keys, refusal.keyJson))
@@ -1981,12 +2216,16 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 		{
 			onNone: () => unclaimed(session, patterns, failure),
 			onSome: (refusal) => refusedFor(session, who, refusal, failure.detail, inputs)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		}
 	)
 }
 
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * Runs a write as `who`: `BEGIN`, the prologue, the call of its function, `COMMIT`, in one pipeline. Any server error
  * proves a rollback; a lost connection or silence past the deadline's grace, once the pipeline holding COMMIT was
@@ -2003,6 +2242,27 @@ export const write = <I, O, K extends string, R extends string>(
 		const params = yield* encoded(call.encode(input))
 		const ran = yield* transact(session, who, "BEGIN", call.statement, params)
 =======
+=======
+ * The outcome a failed call answers as an expected conflict: a unique violation (23505) of one of the program's
+ * expected keys, which rolled the call back whole. Any other failure, a unique violation of another key among them,
+ * stays a refusal or a fault.
+ */
+const expectedOf = <O>(
+	expected: ReadonlyArray<ExpectedArm<O>>,
+	failure: Failure
+): Option.Option<O> => {
+	if (failure.tag !== "Server" || failure.code.tag !== "23505") return Option.none()
+	const target = failure.target
+	return target.tag === "Constraint"
+		? Option.map(
+				Arr.findFirst(expected, (e) => e.constraint === target.constraint),
+				(e) => e.answer
+			)
+		: Option.none()
+}
+
+/**
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * Runs a write as `who`: `BEGIN`, the prologue, the call of its function, `COMMIT`, in one pipeline; the call's one row
  * answers its read-backs, which its function ran after its statements. Any server error proves a rollback; a lost connection or silence past the
  * deadline's grace, once the pipeline holding COMMIT was handed to pg, is CommitUnknown.
@@ -2026,11 +2286,15 @@ export const write = <
 		const facts = yield* factsOf(session)
 		yield* admit(program.footprint, facts.lockShare, input)
 		const ran = yield* transact(session, who, "write", ungated, call.statement, params, "Commit")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		switch (ran.tag) {
 			case "Answered": {
 				const rows = ran.answers[2]?.rows ?? []
 				const out = yield* decoded(() => program.outcome(rows))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				yield* renewLease(session)
 =======
@@ -2038,10 +2302,20 @@ export const write = <
 				return out
 			}
 			case "Failed":
+=======
+				return out
+			}
+			case "Failed": {
+				const met = expectedOf(program.expected, ran.failure)
+				if (Option.isSome(met)) {
+					return met.value
+				}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				return yield* failedWrite(
 					session,
 					who,
 					program.refusals,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					ran.failure,
 					input,
@@ -2052,13 +2326,24 @@ export const write = <
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					ran.at === commitAt
 				)
+=======
+					program.patterns,
+					ran.failure,
+					[input],
+					ran.at === commitAt
+				)
+			}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			case "Silent":
 				return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
 		}
 	})
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A transaction's share of the server's lock table, as the session's handshake read it: what `pack` packs a batch to. */
 export const lockShare = <L extends string>(
 	login: L
@@ -2067,7 +2352,10 @@ export const lockShare = <L extends string>(
 		Effect.map(factsOf(session), (facts) => facts.lockShare)
 	)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** One staging table's COPY, settled by the deadline. */
 const copied = (copy: Effect.Effect<void, StatementFailed>): Effect.Effect<Ran, never, Deadline> =>
 	Effect.flatMap(remaining, (left) =>
@@ -2094,6 +2382,7 @@ class LoadEnded extends Data.TaggedError("LoadEnded")<{
 	readonly atCommit: boolean
 }> {}
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /**
  * Runs a load as `who` on a client out of pipeline mode: `BEGIN`, the prologue, each staging table's COPY, the apply call,
@@ -2117,6 +2406,8 @@ export const load = <I, O, K extends string, R extends string>(
 		yield* notPast
 		const out = yield* leased(session, (lease) =>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A document's outcome in a load: Applied, or Refused in pass `pass` with the refusal its own call would have met. */
 export type DocumentOutcome<Ks extends RefusalKeys> =
 	| { readonly tag: "Applied" }
@@ -2189,7 +2480,10 @@ export const load = <I, Ks extends RefusalKeys, L extends string, R extends stri
 		const prologue = yield* prologueParams(session, who, call.statement.advice)
 		yield* notPast
 		const rows = yield* leased(session, (lease) =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			Effect.gen(function* () {
 				const c = lease.connection
 				const beforeCommit = (
@@ -2201,6 +2495,7 @@ export const load = <I, Ks extends RefusalKeys, L extends string, R extends stri
 							? Effect.fail(
 									unavailable("deadline", `${program.name} did not finish by the deadline`)
 								)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							: ran.failure.tag === "Lost"
 								? Effect.fail(unavailable("connection", ran.failure.message))
@@ -2209,6 +2504,8 @@ export const load = <I, Ks extends RefusalKeys, L extends string, R extends stri
 				if (begun?.command !== "BEGIN") {
 					return yield* unavailable("server", `BEGIN answered ${begun?.command ?? "nothing"}`)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							: ran.failure.tag !== "Server"
 								? Effect.fail(unavailable("connection", sessionGone(ran.failure)))
 								: Effect.fail(new LoadEnded({ failure: ran.failure, atCommit: false }))
@@ -2219,7 +2516,10 @@ export const load = <I, Ks extends RefusalKeys, L extends string, R extends stri
 				const opened = openedOf(begun, gated)
 				if (opened.tag === "Violated") {
 					return yield* unavailable("server", opened.detail)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				}
 				yield* Effect.flatMap(
 					awaited(c.statement(session.login.prologue.name, session.login.prologue.text, prologue)),
@@ -2230,22 +2530,30 @@ export const load = <I, Ks extends RefusalKeys, L extends string, R extends stri
 					yield* Effect.flatMap(c.copyIn(stagingTable.copy, chunks).pipe(copied), beforeCommit)
 				}
 				const [applied] = yield* Effect.flatMap(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					awaited(c.statement(call.statement.name, call.statement.text, params)),
 =======
 					awaited(c.statement(call.statement.name, call.statement.text, [])),
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					awaited(c.statement(call.statement.name, call.statement.text, [])),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					beforeCommit
 				)
 				const committed = yield* awaited(c.utility("COMMIT"))
 				switch (committed.tag) {
 					case "Answered":
 						return committed.answers[0]?.command === "COMMIT"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							? yield* decoded(() => program.outcome(applied?.rows ?? []))
 =======
 							? (applied?.rows ?? [])
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+							? (applied?.rows ?? [])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							: yield* unavailable("server", "COMMIT rolled back")
 					case "Silent":
 						return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
@@ -2255,6 +2563,7 @@ export const load = <I, Ks extends RefusalKeys, L extends string, R extends stri
 			})
 		).pipe(
 			Effect.catchTag("LoadEnded", (ended) =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				failedWrite(session, who, program.refusals, ended.failure, input, ended.atCommit)
 			)
@@ -2262,6 +2571,8 @@ export const load = <I, Ks extends RefusalKeys, L extends string, R extends stri
 		yield* renewLease(session)
 		return out
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				failedWrite(
 					session,
 					who,
@@ -2282,5 +2593,8 @@ export const load = <I, Ks extends RefusalKeys, L extends string, R extends stri
 						(refusal): DocumentOutcome<Ks> => ({ tag: "Refused", pass: outcome.pass, refusal })
 					)
 		)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	})

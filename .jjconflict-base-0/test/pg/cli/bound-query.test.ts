@@ -1,7 +1,11 @@
 /**
  * A QTI filter driver on stock PostgreSQL 19, through the public command line and the module it generates: QTI's
  * ownerMeets (qti-pie qti-history/src/filters.ts:701), a query of a text clause relation parameter, bound to its
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * reader's own clauses (`ownerMeets.bind({ clauses: p.clauses })`) and read as an atom (test/fixtures/bound-query),
+=======
+ * reader's own clauses (`.over([ownerMeets], {})`) and read as an atom (test/fixtures/bound-query),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * drafted, generated and applied to a fresh database; the writer stores each key's owners and its live entries, and
  * each clause's read answers exactly the keys whose owner at their owner change meets it, as ownerMeets read alone and
  * joined by hand to LiveEntry answers them.

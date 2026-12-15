@@ -25,6 +25,11 @@ import Grizzle.Roster
 import Grizzle.Schema.Env
 import Grizzle.Check.Resolve
 import Grizzle.Check.Catalogue
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+import Grizzle.Check.Schema.SetWise
+import Grizzle.Check.Schema.Predecessor
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Are
 import Grizzle.Nfc
@@ -69,13 +74,21 @@ failing "MkHolds"
 
 -- Control: a probe index judged under the entry's btree limits.
 probeUnderAssumption : (0 pg : Pg19Assumed) -> Bool
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 probeUnderAssumption pg = probeIndexFits (keyLimits pg) [] []
+=======
+probeUnderAssumption pg = probeIndexFits (keyLimits pg) (MkKeyTypes [] []) []
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- bug B28 (control probeUnderAssumption): a key or probe index sized against PostgreSQL's btree limits without their
 -- axioms (KeySize read pgBtreeMaxItemBytes and pgIndexMaxKeys with no witness that PostgreSQL holds them).
 failing "MkHolds"
   probeUnassumed : Bool
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   probeUnassumed = probeIndexFits (MkKeyLimits MkHolds MkHolds) [] []
+=======
+  probeUnassumed = probeIndexFits (MkKeyLimits MkHolds MkHolds) (MkKeyTypes [] []) []
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- Control: names checked under the entry's NAMEDATALEN axiom.
 namesUnderAssumption : (0 pg : Pg19Assumed) -> NamesCheck []
@@ -286,15 +299,26 @@ taggedEnforcement pg text = case (checked pg) text of
 
 -- A principal reading an enumeration by name: refused at that read, its refusal never lost to an internal error.
 principalReadsEnum : String
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 principalReadsEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"opens\":[],\"reads\":[\"Item\",\"Mode\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"key\":{\"attributes\":[\"id\",\"mode\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Drafts\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
+=======
+principalReadsEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"opens\":[],\"reads\":[\"Item\",\"Mode\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"key\":{\"attributes\":[\"id\",\"mode\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Drafts\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- Child (id, kind) onto Parent (id, kind), kind an enumeration of handles a and b: Child's kind admits both, Parent's
 -- only a. With the child side selected to kind = 'a' the pairing holds; without it Child's b has no parent.
 childSelectedOntoNarrowParent : String
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 childSelectedOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"kind\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"a\"}}}]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
 
 childWholeOntoNarrowParent : String
 childWholeOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
+=======
+childSelectedOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"kind\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"a\"}}}]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+
+childWholeOntoNarrowParent : String
+childWholeOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 admitted : (0 pg : Pg19Assumed) -> String -> Bool
 admitted pg text = case (checked pg) text of
@@ -417,6 +441,79 @@ withDense name = replaceFirst "\"constraints\":["
   ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"" ++ name
    ++ "\",\"rule\":{\"attribute\":\"n\",\"kind\":\"denseSequence\",\"relation\":\"Step\",\"writing\":{\"kind\":\"position\",\"order\":{\"kind\":\"unordered\"}}}},")
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+-- The fixture's constraints with a dense sequence over Step.n its caller writes, named `name`, first.
+withCallerDense : String -> String -> String
+withCallerDense name = replaceFirst "\"constraints\":["
+  ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"" ++ name
+   ++ "\",\"rule\":{\"attribute\":\"n\",\"kind\":\"denseSequence\",\"relation\":\"Step\",\"writing\":{\"kind\":\"caller\"}}},")
+
+-- The fixture with a refinement No over natural, typing Step's n.
+nAsRefinement : String -> String
+nAsRefinement = replaceFirst "{\"name\":\"n\",\"type\":{\"kind\":\"natural\"}" "{\"name\":\"n\",\"type\":{\"kind\":\"refinement\",\"name\":\"No\"}"
+  . replaceFirst "\"name\":\"ItemId\"}]" "\"name\":\"ItemId\"},{\"base\":{\"kind\":\"natural\"},\"check\":{\"kind\":\"none\"},\"name\":\"No\"}]"
+
+-- Step keyed by n alone (withStep keys it by item then n).
+keyedByN : String -> String
+keyedByN = replaceFirst "\"key\":[\"item\",\"n\"]" "\"key\":[\"n\"]"
+
+-- How the constraint `name` is checked: a dense sequence its caller writes is the set-wise inclusion of its relation
+-- into itself, each number's predecessor sought by the relation's own key (no native FOREIGN KEY can state `n - 1`).
+denseCheckOf : (0 pg : Pg19Assumed) -> String -> String -> String
+denseCheckOf pg name text = case (checked pg) text of
+  Right (s ** adm) => case lookupName (admissionNames adm) KConstraint name of
+    Found k => case constraintRole s k of
+      InclusionOf _ (SetWise sw) =>
+        sw.child.name ++ " into " ++ sw.parent.name ++ " "
+          ++ joinBy "," (map (\p => p.childAttribute ++ readWord p.childRead ++ "=" ++ p.parentAttribute ++ readWord p.parentRead) (neToList sw.columns))
+          ++ (case sw.probes of { ProbeArrivals d => " arrivals by " ++ show (map (\b => the Nat (cast b)) (neToList d.leading)); _ => " other probes" })
+      DenseSequenceOf _ _ => "owned position"
+      _ => "another role"
+    Missing => "no " ++ name
+  Left e => e
+  where
+    readWord : SideRead -> String
+    readWord AsValue = ""
+    readWord AsPredecessor = "-1"
+
+-- The e2e fixture with an insert-only Outline (at, its count children written as `children` gives, item, parent, start;
+-- keyed by `key`), a tree of each item's rows: the first relation, the relations being a set in their bytes' order.
+withOutline : String -> String -> String -> String
+withOutline children key = replaceFirst "\"relations\":["
+  ("\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"children\",\"type\":{\"kind\":\"natural\"},\"writing\":"
+   ++ children ++ "},{\"name\":\"item\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"},\"writing\":{\"kind\":\"caller\"}},"
+   ++ "{\"name\":\"parent\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"start\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":"
+   ++ key ++ ",\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Outline\"},")
+
+-- The fixture's constraints with a hierarchy over Outline (its member terms parent then at, its slots Outline's children,
+-- its root item), written as `writing` states, named `name`, first.
+withHierarchy : String -> String -> String -> String
+withHierarchy name writing = replaceFirst "\"constraints\":["
+  ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"" ++ name
+   ++ "\",\"rule\":{\"kind\":\"hierarchy\",\"member\":{\"relation\":\"Outline\",\"terms\":[{\"attribute\":\"parent\",\"kind\":\"attribute\"},{\"attribute\":\"at\",\"kind\":\"attribute\"}],\"where\":[]},"
+   ++ "\"root\":[\"item\"],\"slots\":{\"count\":\"children\",\"owner\":\"Outline\"},\"writing\":" ++ writing ++ "}},")
+
+-- How the hierarchy `name` is checked: its relation's slots' key (heading positions), then each set-wise law's pairs
+-- (child=parent, a predecessor read -1) and its probes' leading positions.
+hierarchyCheckOf : (0 pg : Pg19Assumed) -> String -> String -> String
+hierarchyCheckOf pg name text = case (checked pg) text of
+  Right (s ** adm) => case lookupName (admissionNames adm) KConstraint name of
+    Found k => case constraintRole s k of
+      HierarchyOf q =>
+        "slots " ++ show (map columnPos (neToList q.slots)) ++ "; " ++ law q.parentLaw ++ "; " ++ law q.gapless
+      _ => "another role"
+    Missing => "no " ++ name
+  Left e => e
+  where
+    readWord : SideRead -> String
+    readWord AsValue = ""
+    readWord AsPredecessor = "-1"
+    law : SetWiseInclusion -> String
+    law sw = joinBy "," (map (\p => p.childAttribute ++ readWord p.childRead ++ "=" ++ p.parentAttribute ++ readWord p.parentRead) (neToList sw.columns))
+      ++ (case sw.probes of { ProbeArrivals d => " arrivals by " ++ show (map (\b => the Nat (cast b)) (neToList d.leading)); _ => " other probes" })
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- Step's attribute n's writing node, Step being the fixture's second relation.
 stepWriting : JsonPath
 stepWriting = webAt "relations" 1 ++ [AtKey "definition", AtKey "attributes", AtIndex 1, AtKey "writing"]
@@ -659,6 +756,33 @@ main = do
               == Right [(webAt "constraints" 0 ++ [AtKey "rule", AtKey "family"], "GZ0252"), (webAt "constraints" 1 ++ [AtKey "rule"], "GZ0252")])
         , ("control: a position attribute one dense sequence owns is admitted",
             (admitted pg) (withDense "denseN" (withStep "position" text)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+        , ("a dense sequence its caller writes, its attribute the key alone, is its relation's set-wise inclusion into itself by each number's predecessor, sought by the key",
+            (denseCheckOf pg "denseN") (withCallerDense "denseN" (keyedByN (withStep "caller" text))) == "Step into Step n-1=n arrivals by [1]")
+        , ("a dense sequence its caller writes over a refinement over natural, keyed alone, is the same inclusion, compared at the refinement's base",
+            (denseCheckOf pg "denseN") (nAsRefinement (withCallerDense "denseN" (keyedByN (withStep "caller" text)))) == "Step into Step n-1=n arrivals by [1]")
+        , ("a dense sequence its caller writes over an attribute no key holds alone is refused GZ0252 at its attribute",
+            (refusedOnce pg) (withCallerDense "denseN" (withStep "caller" text)) (webAt "constraints" 0 ++ [AtKey "rule", AtKey "attribute"]) "GZ0252")
+        , ("a dense sequence its caller writes over an int8 is refused GZ0252 at its attribute",
+            (refusedOnce pg) (replaceFirst "{\"name\":\"n\",\"type\":{\"kind\":\"natural\"}" "{\"name\":\"n\",\"type\":{\"kind\":\"int8\"}"
+                                (withCallerDense "denseN" (keyedByN (withStep "caller" text))))
+                        (webAt "constraints" 0 ++ [AtKey "rule", AtKey "attribute"]) "GZ0252")
+        , ("a dense sequence its caller writes over a position attribute is refused GZ0252 at its attribute",
+            (refusedWith pg) (withCallerDense "denseN" (keyedByN (withStep "position" text))) (webAt "constraints" 0 ++ [AtKey "rule", AtKey "attribute"]) "GZ0252")
+        , ("a hierarchy its caller positions, its count accumulated from 0, is its slots' key over its members, its parent law sought by the relation's key and its gapless law by the slots' key",
+            (hierarchyCheckOf pg "aTree") (withHierarchy "aTree" "{\"kind\":\"caller\"}" (withOutline (accumulated "0") "[\"item\",\"start\"]" text))
+              == "slots [2, 3, 0]; item=item,parent=start arrivals by [2, 4]; item=item,parent=parent,at-1=at arrivals by [0, 2, 3]")
+        , ("a hierarchy whose count its caller writes is refused GZ0252 at its slots",
+            (refusedWith pg) (withHierarchy "aTree" "{\"kind\":\"caller\"}" (withOutline "{\"kind\":\"caller\"}" "[\"item\",\"start\"]" text))
+                             (webAt "constraints" 0 ++ [AtKey "rule", AtKey "slots"]) "GZ0252")
+        , ("a hierarchy whose relation is keyed by more than its root and its start is refused GZ0252 at its root",
+            (refusedOnce pg) (withHierarchy "aTree" "{\"kind\":\"caller\"}" (withOutline (accumulated "0") "[\"item\",\"start\",\"at\"]" text))
+                             (webAt "constraints" 0 ++ [AtKey "rule", AtKey "root"]) "GZ0252")
+        , ("a hierarchy owning its positions is refused GZ0090 at its writing",
+            (refusedOnce pg) (withHierarchy "aTree" "{\"kind\":\"position\",\"order\":{\"kind\":\"unordered\"}}" (withOutline (accumulated "0") "[\"item\",\"start\"]" text))
+                             (webAt "constraints" 0 ++ [AtKey "rule", AtKey "writing"]) "GZ0090")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         , ("a watch fresh every 0 milliseconds is refused GZ0230 at its freshness",
             (refusedOnce pg) (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230")
         , ("a publication holds its relation, its projection, the keys it projects whole and its recipients",

@@ -29,7 +29,13 @@ const visit = g
 const signDirect = g.transition(Ledger).changes((u) => [
 	u.insert(Sign, (r) => {
 		const { v } = r.vars({ v: g.added(Visit) })
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		return r.atom(g.added(Visit), { stage: v.stage, at: v.at }).project({ stage: v.stage, at: v.at })
+=======
+		return r
+			.atom(g.added(Visit), { stage: v.stage, at: v.at })
+			.project({ stage: v.stage, at: v.at })
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	})
 ])
 
@@ -54,7 +60,19 @@ type Case = (typeof cases)[number]
 const exportsOf: Readonly<Record<Case, () => Readonly<Record<string, unknown>>>> = {
 	"a later stratum reading g.added in its own changes": () => ({
 		Ledger,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		program: g.updateProgram("move", Ledger, g.call, g.sequential(visit, signDirect), [], [], () => [])
+=======
+		program: g.updateProgram(
+			"move",
+			Ledger,
+			g.call,
+			g.sequential(visit, signDirect),
+			[],
+			[],
+			() => []
+		)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	}),
 	"a query reading g.added, exported": () => ({ Ledger, visitedAdded }),
 	"a query reading g.added, bound as a later stratum's rows": () => ({
@@ -76,7 +94,13 @@ const refusedAsAQuery = (described: ReturnType<typeof descOf>): boolean =>
 	described.kind === "refused" &&
 	Arr.some(
 		described.refusals,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		(r) => r.code === "GZ0103" && Str.includes("read g.added in the later stratum's own changes")(r.message)
+=======
+		(r) =>
+			r.code === "GZ0103" &&
+			Str.includes("read g.added in the later stratum's own changes")(r.message)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	)
 
 export const onlyAStratumReadsTheTuplesTheCallAdded = property.exhaust(

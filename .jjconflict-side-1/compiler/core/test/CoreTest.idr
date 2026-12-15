@@ -22,10 +22,14 @@ import Grizzle.Encoding.UnicodeTables
 import Grizzle.Json
 import Grizzle.Refusal.Format
 import Grizzle.Types
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.TypeSpelling
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.TypeSpelling
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 
@@ -46,6 +50,7 @@ bytesOfHex s = case fromHex s of
   ReadBytes b => b
   _ => emptyBytes
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 readsAs : TextRead -> Bytes -> Bool
 readsAs (ReadBytes b) e = b == e
@@ -53,12 +58,17 @@ readsAs _ _ = False
 
 refusedRead : TextRead -> Bool
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 readsAs : TextRead e -> Bytes -> Bool
 readsAs (ReadBytes b) e = b == e
 readsAs _ _ = False
 
 refusedRead : TextRead e -> Bool
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 refusedRead (ReadBytes _) = False
 refusedRead _ = True
 
@@ -221,29 +231,41 @@ readText s = readCanonical (bytesFromUtf8 s)
 canonical : String -> Bool
 canonical s = case readText s of
   Canonical v => printJson v == s
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   NotCanonical _ => False
 =======
   NotCanonical _ _ => False
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  NotCanonical _ _ => False
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 refusedAt : String -> JsonPath -> Bool
 refusedAt s p = case readText s of
   Canonical _ => False
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   NotCanonical u => path u == p
 =======
   NotCanonical q _ => q == p
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  NotCanonical q _ => q == p
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 refused : String -> Bool
 refused s = case readText s of
   Canonical _ => False
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   NotCanonical _ => True
 =======
   NotCanonical _ _ => True
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  NotCanonical _ _ => True
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 checkJson : Tally -> Tally
 checkJson t =
@@ -270,11 +292,15 @@ checkJson t =
       t21 = expect "a short escape written as \\u refused" (refused "\"\\u0022\"") t20
       t22 = expect "NUL refused (no text of PostgreSQL's holds it)" (refusedAt "{\"a\":\"x\\u0000\"}" [AtKey "a"]) t21
       t23 = expect "a lone surrogate escape refused" (refused "\"\\udfff\"") t22
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       t24 = expect "a code point past U+FFFF shown with six digits" (shown "\x10FFFF\x1F600" == "\"\\u{10ffff}\\u{01f600}\"") t23
 =======
       t24 = expect "a code point past U+FFFF shown with six digits" (renderDoc (Shown "\x10FFFF\x1F600") == "\"\\u{10ffff}\\u{01f600}\"") t23
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+      t24 = expect "a code point past U+FFFF shown with six digits" (renderDoc (Shown "\x10FFFF\x1F600") == "\"\\u{10ffff}\\u{01f600}\"") t23
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       t25 = expect "members ordered by code point, past ASCII too"
               (printJson (JObject [("\x1F600", JInt 3), ("\xE9", JInt 1), ("z", JInt 2)]) == "{\"z\":2,\"\xE9\":1,\"\x1F600\":3}") t24
       t26 = expect "nested objects ordered at every depth"
@@ -389,16 +415,21 @@ checkCollections t =
    in t12
 
 ------------------------------------------------------------------------------
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Scalar type keys: scalarTyFromKey is scalarTyKey's inverse
 =======
 -- Type spellings: the codec's round trip and canonicality on samples, and the primitive laws its proof assumes
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+-- Type spellings: the codec's round trip and canonicality on samples, and the primitive laws its proof assumes
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ------------------------------------------------------------------------------
 
 sampleQual : QualName
 sampleQual = MkQualName (MkSchemaName "a(b),c") "d:)e"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Every arm, a nested range, typmods at their bounds and a name whose parts hold the key's own punctuation.
 sampleTys : List ScalarTy
@@ -433,6 +464,8 @@ checkTypeKeys t =
   let t1 = expect "scalarTyFromKey reads back every type's key" (all roundTrips sampleTys) t
    in expect "scalarTyFromKey refuses texts no type spells" (all spellsNoType notKeys) t1
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| Every arm, a nested range, typmods at their bounds and a name whose parts hold the spelling's own punctuation.
 sampleTys : List TypeSpelling
 sampleTys =
@@ -487,7 +520,10 @@ checkTypeSpellings t =
       t2 = expect "spellingText spells as scalarTyKey did" (all (\(ty, s) => spellingText ty == s) spelt) t1
       t3 = expect "the codec's primitive laws hold on samples" lawsHold t2
    in expect "readSpellingText refuses texts no type spells" (all spellsNoType notSpellings) t3
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------
 -- Budgets: the reader and the writer are linear
@@ -513,11 +549,15 @@ roundTripMillis text = go 3 (-1) True
       t0 <- clockTime Process
       let ok = case readCanonical (bytesFromUtf8 text) of
             Canonical v => printJson v == text
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
             NotCanonical _ => False
 =======
             NotCanonical _ _ => False
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+            NotCanonical _ _ => False
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       t1 <- if ok then clockTime Process else clockTime Process
       pure (toNano (timeDifference t1 t0) `div` 1000000, ok)
     go : Nat -> Integer -> Bool -> IO (Integer, Bool)
@@ -558,11 +598,15 @@ main = do
   long <- readOrFail (nist ++ "/SHA256LongMsg.rsp")
   monte <- readOrFail (nist ++ "/SHA256Monte.rsp")
   norm <- readOrFail normTest
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   let t = checkTypeKeys (checkCollections (checkJson (checkEncodings (checkNormalization norm (checkMonte monte (checkMessages "SHA256LongMsg" long (checkMessages "SHA256ShortMsg" short tally)))))))
 =======
   let t = checkTypeSpellings (checkCollections (checkJson (checkEncodings (checkNormalization norm (checkMonte monte (checkMessages "SHA256LongMsg" long (checkMessages "SHA256ShortMsg" short tally)))))))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  let t = checkTypeSpellings (checkCollections (checkJson (checkEncodings (checkNormalization norm (checkMonte monte (checkMessages "SHA256LongMsg" long (checkMessages "SHA256ShortMsg" short tally)))))))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   b <- checkBudgets
   let t = MkTally (passed t + passed b) (failures t ++ failures b)
   putStrLn ("Unicode " ++ unicodeVersion ++ ": " ++ show (passed t) ++ " passed, " ++ show (length (failures t)) ++ " failed")

@@ -1,4 +1,5 @@
 ||| grizzle-ir's checks: the speller's left inverse over generated objects, the printer's goldens (precedence, quoting,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| literals, PL/pgSQL bodies), no isolation but READ COMMITTED in any printed transaction, and the Program JSON
 ||| of the web fixture against compiler/ir/test/golden/web.program.json.
@@ -9,6 +10,8 @@ module IrTest
 import Data.List
 import Data.Vect
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| literals, PL/pgSQL bodies) and no isolation but READ COMMITTED in any printed transaction (a login data file's JSON is
 ||| Emit.LoginData's, over the lowering's ProgramSpec, checked in compiler/lower/test).
 ||| Run: `idris2 --build grizzle-ir-test.ipkg && build/exec/grizzle-ir-test` (in compiler/ir/test).
@@ -18,16 +21,22 @@ import Grizzle.PgAxiom
 import Data.List
 import Data.Vect
 import Data.Fin
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Data.List1
 import Data.String
 import System
 import System.File
 import Grizzle.Base.Prelude
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Base.Bytes
 import Grizzle.Types
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Base.Ascii
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Are
@@ -37,7 +46,10 @@ import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
@@ -48,6 +60,7 @@ import Grizzle.Sql.Print
 import Grizzle.Program
 import Grizzle.Emit.Contract
 import Grizzle.Scalar.Registry
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Scalar.Sql
 =======
@@ -55,6 +68,11 @@ import Grizzle.Scalar.Send
 import Grizzle.Scalar.Sql
 import Grizzle.Schema.Names
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Scalar.Send
+import Grizzle.Scalar.Sql
+import Grizzle.Schema.Names
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default covering
 
@@ -75,11 +93,15 @@ content : ContentKind -> String -> ContentName
 content k s = contentOf k (bytesFromUtf8 s)
 
 users : List UserName
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 users = map user ["Item", "qti", "Q2", "a1", "Alignment", "x", "standard", "ZZ"]
 =======
 users = map user ["Item", "qti", "Q2", "a1", "Alignment", "x", "standard", "ZZ", "created_at", "a_b_c", "st", "r", "w"]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+users = map user ["Item", "qti", "Q2", "a1", "Alignment", "x", "standard", "ZZ", "created_at", "a_b_c", "st", "r", "w"]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 edgeNumbers : List Bits32
 edgeNumbers = [0, 1, 9, 10, 4294967295]
@@ -88,6 +110,7 @@ generatedObjs : List Obj
 generatedObjs =
   map Fixed [ FenceFn, DiagnoseFn, HandshakeFn, CacheProbeBumpFn, LeaseBindingFn, RecordPlanVerdictFn, InstallationTable
             , CacheProbeTable, BindingLeaseTable, PlanVerdictTable, BindingManifestTable, MigrationHistoryTable
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
             , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
             , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
@@ -112,6 +135,8 @@ generatedObjs =
      , UserRelation (user "installation"), UserFunction (user "fence"), UserColumn (user "n")
      , ClaimAccessor ReaderClaims (user "Session") (user "sub"), ClaimAccessor WriterClaims (user "Session") (user "org") ]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
             , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, ClockHeadColumn, ExtensionsSchema
             , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId
             , InstallationState, InstallationAdviceMode, LeaseDeployment, MemberColumn, LoginColumn
@@ -133,12 +158,20 @@ generatedObjs =
   ++ concatMap (\u => [UserSchema u, InternalsSchema u, ReaderSchema u, PublishedSchema u, ImportsSchema u])
        (user "extensions" :: user "shared" :: users)
   ++ concatMap (\u => [UserRelation u, UserColumn u, UserFunction u, LoginRole u u,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                        ReadRole u u, WriterRole u u, MaintainerRole u, PolicyReaderRole u, InternalsRole u]) users
+=======
+                       ReadRole u u, WriterRole u u, MaintainerRole u, PolicyReaderRole u, InternalsRole u, HubRole u]) users
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ++ concatMap (\u => [LoginRole (user "qti") u, ReadRole (user "qti") u, WriterRole (user "Q2") u]) users
   ++ concatMap (\u => [PsqlLoginRole u u, PsqlLoginRole (user "qti") u, ReaderOwnerRole u, ReaderEntry u (user "Item")]) users
   ++ concatMap (\k => map (\s => Content k (content k s)) ["", "a", "align", "items"])
        (the (List ContentKind) [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                                 ParameterDomain, ParameterCheck, IndexContent, JudgeFn])
+=======
+                                ParameterDomain, ParameterCheck, IndexContent, JudgeFn, BarrierContent])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ++ concatMap (\n => [Alias n, SubplanName n, Variable n, ParamName n, FenceColumn n, LowerAlias n, OutColumn n, PlannerPlan SublinkPlan n, PlannerPlan SetopPlan n]) edgeNumbers
   ++ [BindingColumn 0 0, BindingColumn 0 1, BindingColumn 12 345, BindingColumn 4294967296 0]
   ++ [UnnamedSubquery]
@@ -158,9 +191,16 @@ generatedObjs =
      , UserRelation (user "installation"), UserFunction (user "fence"), UserColumn (user "n")
      , ClaimAccessor ReaderClaims (user "Session") (user "sub"), ClaimAccessor WriterClaims (user "Session") (user "org")
      , ClaimDomain (user "Session") (user "sub"), ClaimDomain (user "Org") (user "id")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
      , ChangeTable (user "Qti") (user "Item"), ChangeTableIndex (user "Qti") (user "Item")
      , ChangeTable (user "Ops") (user "Item"), ChangeTableIndex (user "Ops") (user "Item")
      , ChangeTable (user "Qti") (user "a_b_c"), ChangeTableIndex (user "Qti") (user "ZZ")
+=======
+     , ChangeTable (user "Qti") (user "Item"), ChangeTableKey (user "Qti") (user "Item")
+     , ChangeTable (user "Ops") (user "Item"), ChangeTableKey (user "Ops") (user "Item")
+     , ChangeTable (user "Qti") (user "a_b_c"), ChangeTableKey (user "Qti") (user "ZZ")
+     , ChangeNotNull (user "Qti") (user "Item") ChangeXactColumn, ChangeNotNull (user "Qti") (user "Item") (ChangeRouteColumn (user "tag"))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
      , ChangeTable (user "Qti") (user "installation"), ChangeTable (user "cd") (user "Session")
      , ClockHead (GroupClockKey (user "Qti") (user "TimebackKey")), ClockStamp (GroupClockKey (user "Qti") (user "TimebackKey"))
      , ClockHead (ColumnClockKey (user "Qti") (user "Change") (user "at")), ClockStamp (ColumnClockKey (user "Qti") (user "g") (user "c")), ClockHeadKey (GroupClockKey (user "Qti") (user "TimebackKey"))
@@ -173,13 +213,17 @@ generatedObjs =
      , ClaimDomain (user "Session") (user "changed")
      , ReadRole (user "qti") (user "reader"), ReaderOwnerRole (user "reader"), MaintainerRole (user "reader")
      , PsqlLoginRole (user "qti") (user "maintainer"), UserSchema (user "read"), ReaderSchema (user "grizzle") ]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 roundTrips : Obj -> Bool
 roundTrips o = case leftInverse o of
   DoesRoundTrip _ => True
   NoRoundTrip _ => False
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 nameChecks : List (String, Bool)
 nameChecks =
@@ -195,6 +239,8 @@ nameChecks =
   , ("content names are 52 base32 characters", length (identText (spell (Content Statement (content Statement "x")))) == 54)
   , ("a text holding U+0000 is no literal", case textLit "a\0b" of { TextHasNul => True; IsTextLit _ => False }) ]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 raises : List InternalRaise
 raises = [FenceRefused, TransitionRefused, LargeObjectStored]
 
@@ -273,11 +319,15 @@ nameChecks pg =
       let root = user (pack (replicate n 'a'))
           objs = the (List Obj) [InternalsSchema root, ReaderSchema root, ImportsSchema root, PublishedSchema root, ReaderOwnerRole root] in
       map (\o => namesHold [o]) objs == [n <= 52, n <= 46, n <= 43, n <= 41, n <= 49]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Printer goldens
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 col : Bits32 -> String -> SqlExpr NotNull
 col a c = ECol (spell (Alias a)) (spell (UserColumn (user c)))
@@ -288,6 +338,8 @@ p = EParam
 qtiNames : SqlNames
 qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item")))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 col : {0 ar : Nat} -> Bits32 -> String -> SqlExpr ar NotNull
 col a c = ECol (spell (Alias a)) (spell (UserColumn (user c)))
 
@@ -312,11 +364,15 @@ spellR = emptySpell
 
 qtiNames : SqlNames
 qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item"))) (\_, _ => Missing)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 printerGoldens : List (String, String, String)
 printerGoldens =
   [ ("a shard frames each argument and reads its digest",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       printExpr (scalarSql qtiNames (FnShard 4 (TyText ::: [TyInt4])) [ELit (LitText "a" Refl), ELit (LitInt 7)]),
       "\"__grizzle_qti\".shard_of(4, pg_catalog.sha256(\"__grizzle_qti\".frame(E'a') || \"__grizzle_qti\".frame(7)))")
@@ -353,6 +409,8 @@ printerGoldens =
                                      , NoGatherItem (MkAdviceTarget (spell (Alias 0)) Outermost) ]),
       "INDEX_SCAN(g_0 \"qti\".\"Item_standard_idx\") NO_GATHER(g_0)") ]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       printO (scalarSql spellR qtiNames (FnShard 4 Refl (SendText ::: [SendInt4])) [ELit (LitText (pgText "a")), ELit (LitInt 7)]),
       "\"__grizzle__qti\".shard_of(4, pg_catalog.sha256(pg_catalog.int8send(pg_catalog.octet_length(\"__grizzle__qti\".utf8_bytes(E'a'))::int8) || \"__grizzle__qti\".utf8_bytes(E'a') || (pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.int4send(7))::int8) || pg_catalog.int4send(7))))")
   , ("a digest frames each argument's binary send form, never its text: numeric by trim_scale, a timestamp by its send",
@@ -408,7 +466,10 @@ printerGoldens =
   , ("advice", printAdvice (MkAdvice [ IndexScanItem (MkAdviceTarget (spell (Alias 0)) Outermost) (spellIn (UserSchema (user "qti")) (Derived IndexName (OnUser (user "Item") [user "standard"])))
                                      , NoGatherItem (MkAdviceTarget (spell (Alias 0)) Outermost) ]),
       "INDEX_SCAN(g__0 \"qti\".\"Item__standard__idx\") NO_GATHER(g__0)") ]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 isolationText : List String
 isolationText = map printSql [StmtBegin ReadCommitted ReadOnly, StmtBegin ReadCommitted ReadWrite, StmtCommit, StmtRollback]
@@ -422,8 +483,11 @@ adviceChecks =
   , ("an empty item is unreadable", case parseAdvice "SEQ_SCAN()" of { AdviceUnreadable _ => True; AdviceParsed _ => False })
   , ("a later occurrence is unreadable", case parseAdvice "SEQ_SCAN(g_0#2)" of { AdviceUnreadable _ => True; AdviceParsed _ => False }) ]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- A pattern's ARE as the printer writes it: each code point an escape, counts past DUPMAX nested, an alternation
 -- grouped inside a concatenation, the empty language the bracket of what no text holds.
 areChecks : List (String, Bool)
@@ -484,23 +548,31 @@ witnessChecks =
   , ("witness: a text only the second matches", case sameLanguage a ab of { Differ OnlyInSecond t => t == [0x62]; _ => False })
   , ("witness: a text only the first matches", case sameLanguage ab a of { Differ OnlyInFirst t => t == [0x62]; _ => False }) ]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 isolationChecks : List (String, Bool)
 isolationChecks =
   [ ("no printed transaction names another isolation",
       all (\t => not (isInfixOf "SERIALIZABLE" t) && not (isInfixOf "REPEATABLE" t)) isolationText) ]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 observes : ScalarFn -> Bool
 =======
 observes : ScalarFn EmptyRoster -> Bool
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+observes : ScalarFn EmptyRoster -> Bool
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 observes f = case fnCongruence f of
   ObservesRepresentation => True
   Congruent => False
 
 -- 1.0 = 1.00 but their texts differ; -0 = 0 but 1 / -0 and 1 / 0 differ; integers' `=` is their value.
 -- A body with one relation parameter of two attribute arrays: its guard comes before any statement.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 NoProof : DeclPath -> List LockKey -> Type
 NoProof _ _ = ()
@@ -511,16 +583,22 @@ guardedBody =
     (MkFnBody [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] () noAdvice) [] []
       ReturnsNothing))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 guardedBody : String
 guardedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
     (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
       (ReturnsOut [])))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 guardChecks : List (String, Bool)
 guardChecks =
   [ ("a relation parameter's arrays are checked one-dimensional",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       isInfixOf "IF coalesce(array_ndims(p_1), 1) <> 1 THEN" guardedBody)
   , ("a relation parameter's arrays are checked against the first's cardinality and for NULLs",
@@ -528,6 +606,8 @@ guardChecks =
   , ("the guard raises 22023", isInfixOf "ERRCODE = '22023'" guardedBody) ]
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       isInfixOf "IF coalesce(array_ndims(p__1), 1) <> 1 THEN" guardedBody)
   , ("a relation parameter's arrays are checked against the first's cardinality and for NULLs",
       isInfixOf "IF cardinality(p__1) <> cardinality(p__0) OR EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e(__v) WHERE __e.__v IS NULL) THEN" guardedBody)
@@ -572,7 +652,10 @@ lockChecks =
       isInfixOf "IF __lock.__ns + 3 > current_setting('max_locks_per_transaction')::int4 THEN" lockedBody
         && isInfixOf "ERRCODE = 'GZ005'" lockedBody) ]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 congruenceChecks : List (String, Bool)
 congruenceChecks =
   [ ("a numeric's text observes its display scale", observes (FnCast (TyNumeric NumericAny) TyText))
@@ -581,12 +664,15 @@ congruenceChecks =
   , ("a numeric division's precision follows its operands' scale", observes (FnArith Div (TyNumeric NumericAny)))
   , ("an integer's text is congruent", not (observes (FnCast TyInt4 TyText)))
   , ("numeric addition is congruent", not (observes (FnArith Add (TyNumeric NumericAny))))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   , ("integer division is congruent", not (observes (FnArith Div TyInt8)))
   , ("a dollar tag never closes across the body's end", dollarTag "x $g" == "$g1$")
   , ("a dollar tag skips one the body holds", dollarTag "a $g$ b" == "$g1$")
   , ("a plain body takes the first tag", dollarTag "BEGIN END" == "$g$") ]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , ("integer division is congruent", not (observes (FnArith Div TyInt8))) ]
 
 -- numeric.c's result rules on numeric(p, s) operands (Scalar.Registry fixedResult, AxNumericResultScale's probes on
@@ -616,7 +702,10 @@ fixedResultChecks =
   where
     at : ArithOp -> NumericPrecision -> ScalarTy EmptyRoster
     at op p = arithResult op (TyNumeric p)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The web fixture
@@ -639,6 +728,7 @@ c = spell . UserColumn . user
 text : SqlType
 text = TyBuiltin TText
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 itemCol : String -> SqlExpr NotNull
 itemCol n = ECol g0 (c n)
@@ -648,6 +738,8 @@ select is fr wh os l = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll
 
 item : String -> SelectItem
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 itemCol : {0 ar : Nat} -> String -> SqlExpr ar NotNull
 itemCol n = ECol g0 (c n)
 
@@ -655,12 +747,16 @@ select : {0 ar : Nat} -> List1 (SelectItem ar) -> List (FromItem ar) -> WhereCla
 select is fr wh os l = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is fr wh [] NoHaving)) os l NoOffset
 
 item : {0 ar : Nat} -> String -> SelectItem ar
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 item n = SelectExpr (itemCol n) DerivedLabel
 
 noGather : Advice
 noGather = MkAdvice [NoGatherItem (MkAdviceTarget g0 Outermost)]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 meta : String -> ProgramMeta
 meta n = MkProgramMeta n (user "author" ::: []) 65536
@@ -740,6 +836,8 @@ webJson =
     [ MkAnyProgram _ testIr CapRead titlesProgram, MkAnyProgram _ testIr CapWrite align
     , MkAnyProgram _ testIr CapPage itemsPage, MkAnyProgram _ testIr CapLoad loadItems ])
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ------------------------------------------------------------------------------------------------------------------------
 -- SQLSTATEs: the list packages/run's SqlStateCode is tested against (its TypeScript test reads golden/sqlstates.tsv)
 
@@ -759,23 +857,30 @@ checkSqlstatesGolden = do
     else do
       putStrLn "FAIL golden/sqlstates.tsv is not what `sqlstates` prints (regenerate: build/exec/grizzle-ir-test sqlstates > golden/sqlstates.tsv)"
       pure 1
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Running
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 goldenPath : String
 goldenPath = "golden/web.program.json"
 
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 report : List (String, Bool) -> IO Nat
 report cs = do
   let failed = filter (not . snd) cs
   traverse_ (\(n, _) => putStrLn ("FAIL " ++ n)) failed
   pure (length failed)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 writeGolden : IO ()
 writeGolden = do
@@ -786,10 +891,13 @@ writeGolden = do
 
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 finish : Nat -> IO ()
 finish Z = putStrLn "grizzle-ir: every check holds"
 finish n = die (show n ++ " checks failed")
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 goldenCheck : Either FileError String -> IO Nat
 goldenCheck (Right golden) = report [("web.program.json matches the golden", golden == webJson ++ "\n")]
@@ -805,6 +913,8 @@ runChecks = do
   r <- readFile goldenPath
   n4 <- goldenCheck r
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 runChecks : IO ()
 runChecks = do
   pg <- assumePg19
@@ -812,17 +922,26 @@ runChecks = do
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
   n3 <- report (nfcChecks pg ++ areChecks ++ faultChecks ++ witnessChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ fixedResultChecks ++ guardChecks ++ patternChecks ++ lockChecks)
   n4 <- checkSqlstatesGolden
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   finish (n1 + n2 + n3 + n4)
 
 main : IO ()
 main = do
   args <- getArgs
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   if drop 1 args == ["write"] then writeGolden else runChecks
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   case drop 1 args of
     ["sqlstates"] => putStr sqlstatesTsv
     ["lockbody"] => putStr lockedBody
     _ => runChecks
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

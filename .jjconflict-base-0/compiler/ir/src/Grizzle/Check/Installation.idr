@@ -27,19 +27,34 @@ import Grizzle.Desc.Interface
 import Grizzle.Check.Schema.KeySize
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Input
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+import Grizzle.Check.Watch
+import Grizzle.Logical.Program
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 
 ||| An installation whose every check holds: built only by checkInstallation. Its logical set carries the one checked
 ||| catalogue, policies, programs and bindings it was built from, each held once; its stamps are that catalogue's,
 ||| decided once (Check.Schema.Stamp.checkStamps), each clock with its one head; its codebook is the installation's
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| codes carried to this version (Check.Codebook.nextCodebook over its history's), decided once.
+=======
+||| codes carried to this version (Check.Codebook.nextCodebook over its history's), decided once; its watches are its
+||| catalogue's, each checked once over the read its query built (Check.Watch.checkWatch), the closed set every change
+||| table and every write's appends derive from.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 record CheckedInstallation where
   constructor MkCheckedInstallation
   logical : LogicalSet
   stamps : CheckedStamps (schemaOf logical)
   codebook : Codebook
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  checkedWatches : List (WatchProgram (schemaOf logical))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- The codebook an installation's history holds: none yet for a fresh one, its committed snapshot's once installed.
 previousCodebook : History Codebook -> Codebook
@@ -54,7 +69,11 @@ rowFitOf pg d q =
       refs = concatMap (.refinements) layers in
   case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\r => r.name.text == q.name) l.relations else []) layers of
     (MkRelation _ (DefinitionDerived _ hd _ _) :: _) =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       if probeIndexFits (keyLimits pg) refs (map (.type) (neToList hd)) then RowFits else RowTooWide
+=======
+      if probeIndexFits (keyLimits pg) (MkKeyTypes refs (concatMap (.sums) layers)) (map (.type) (neToList hd)) then RowFits else RowTooWide
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     _ => RowTooWide
 
 ||| A checked schema's relations in logical IR and its one storage plan (Analysis.Storage), decided before any program is
@@ -69,9 +88,76 @@ planStorage pg d s adm =
   andThen (decideStorage s adm (rowFitOf pg d) (derivedDefinitions unstored)) (\sp =>
     mapOutcome (\rels => (rels, sp)) (buildRelations s adm sp)))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| Every refusal of the installation, or the installation checked, given its history. Policies, programs and the
 ||| codebook carried from the history are decided side by side, so no refusal of one hides another's; bindings and
 ||| the logical IR follow only when all three hold.
+=======
+-- The installation's declared functions' volatility by name, as a watch's plan calls them (Check.Watch).
+volatilityOf : (s : CheckedSchema) -> Admission s -> FunctionVolatility
+volatilityOf s adm f =
+  findFirst (\d => (snd (functionNode adm d)).name.text == f) (declarations (envOf s) KFunction)
+    `bindLookup` (\d => Found (snd (functionNode adm d)).volatility)
+  where
+    bindLookup : Lookup a -> (a -> Lookup b) -> Lookup b
+    bindLookup (Found x) k = k x
+    bindLookup Missing _ = Missing
+
+||| Every watch of the installation, each checked over the read its query built, every refusal gathered.
+checkWatches : (ls : LogicalSet) -> FunctionVolatility -> Outcome (List (WatchProgram (schemaOf ls)))
+checkWatches ls vol = gatherAll one (declarations (envOf (schemaOf ls)) KWatch)
+  where
+    readOf : DeclPath -> List (LogicalProgram (SetRoster ls)) -> Lookup (ReadIR (SetRoster ls))
+    readOf _ [] = Missing
+    readOf p (ReadLogical r :: rest) = if readPath r == p then Found r else readOf p rest
+    readOf p (WriteLogical _ :: rest) = readOf p rest
+
+    one : Decl (envOf (schemaOf ls)) KWatch -> Outcome (WatchProgram (schemaOf ls))
+    one w =
+      let q = declPath (envOf (schemaOf ls)) (watchQuery (schemaOf ls) w) in
+      case readOf q (logicalPrograms ls) of
+        Found r => checkWatch (schemaOf ls) vol w r
+        Missing => Internal (MkIce InCheckWatch (Missed (LookupDecl q)))
+
+||| Each change table's key, (transaction, route columns...), fits one btree entry (Check.Schema.KeySize), or the
+||| refusals of every watch whose scan binds a column of its relation: a route column whose values no key can hold (a
+||| text of no byte bound, a float, an entry past PostgreSQL's limit) is UnrepresentableKey at the watch, as the key it
+||| would need is at a relation. The transaction is sized as an int8 (xid8's width and alignment).
+changeKeysFit : (0 pg : Pg19Assumed) -> SemanticDesc -> (s : CheckedSchema) -> List (WatchProgram s) -> Outcome ()
+changeKeysFit pg d s ws =
+  case concatMap refusalsOf (watchedRelations ws) of
+    [] => Done ()
+    (r :: rs) => Refused (MkNonEmpty r rs)
+  where
+    keyTypes : KeyTypes
+    keyTypes = MkKeyTypes (concatMap (.refinements) (neToList (layerList d))) (concatMap (.sums) (neToList (layerList d)))
+
+    -- a watched column's type as the description states it, read by the column's own checked name
+    attributeType : (r : Decl (envOf s) KRelation) -> Column s r -> Lookup TypeDesc
+    attributeType r c =
+      let q = declName (envOf s) r in
+      case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\x => x.name.text == q.name) l.relations else []) (neToList (layerList d)) of
+        (MkRelation _ (DefinitionBase _ _ as) :: _) => case findFirst (\x => x.name.text == userNameText (columnName s c)) (neToList as) of
+          Found x => Found x.type
+          Missing => Missing
+        _ => Missing
+
+    binds : (r : Decl (envOf s) KRelation) -> WatchProgram s -> Bool
+    binds r w = case watchFootprint w of
+      ClosedRowsOnly => False
+      Scans ss => any (\(MkScan r' rt) => r == r' && case rt of { Whole => False; Bound _ => True }) (neToList ss)
+
+    refusalsOf : ChangeRelation s -> List Refusal
+    refusalsOf (MkChangeRelation r cols) =
+      let q = declName (envOf s) r
+          key = MkNonEmpty (fixedText XactColumn, Found (TypeScalar ScalarInt8))
+                  (map (\c => (userNameText (columnName s c), attributeType r c)) cols) in
+      concatMap (\w => if binds r w then keyRefusals (keyLimits pg) keyTypes q (declAt (envOf s) (watchDecl w)) key else []) ws
+
+||| Every refusal of the installation, or the installation checked, given its history. Policies, programs and the
+||| codebook carried from the history are decided side by side, so no refusal of one hides another's; bindings and
+||| the logical IR follow only when all three hold, and its watches over the logical IR.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 checkInstallation : (0 pg : Pg19Assumed) -> History Codebook -> DenNodes -> CompileInput -> Outcome CheckedInstallation
 checkInstallation pg h dens i = andThen (checkSchema pg i) (\(s ** adm) =>
@@ -80,7 +166,14 @@ checkInstallation pg h dens i = andThen (checkSchema pg i) (\(s ** adm) =>
   in andThen (planStorage pg i.description s adm) (\(rels, sp) =>
      andThen (both pol (both (admitPrograms s dens adm sp) codes)) (\(cp, (ap, book)) =>
        andThen (checkBindings adm cp ap) (\cb => andThen (buildLogical s adm rels sp cp ap cb) (\ls =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
          mapOutcome (\st => MkCheckedInstallation ls st book) (checkStamps (schemaOf ls)))))))
+=======
+         andThen (checkWatches ls (volatilityOf s adm)) (\ws =>
+         andThen (changeKeysFit pg i.description (schemaOf ls) ws) (\() =>
+         mapOutcome (\st => MkCheckedInstallation ls st book ws) (checkStamps (schemaOf ls)))))))))
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 installationSchema : CheckedInstallation -> CheckedSchema
@@ -90,6 +183,14 @@ export
 installationLogical : CheckedInstallation -> LogicalSet
 installationLogical = (.logical)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+||| The installation's watches, each checked once.
+export
+installationWatches : (c : CheckedInstallation) -> List (WatchProgram (schemaOf (installationLogical c)))
+installationWatches c = c.checkedWatches
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The installation's codebook: its history's codes carried to this version, each enumeration's live labels and retired
 ||| codes, the one every literal, domain CHECK and wire codec reads.
 export

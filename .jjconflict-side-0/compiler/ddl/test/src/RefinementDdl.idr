@@ -109,6 +109,7 @@ main = do
         , ("a predicate reading a row attribute is refused GZ0212, never a domain",
             (linesFrom pg) "CREATE DOMAIN" (withMicros "{\"kind\":\"check\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"attribute\":\"x\",\"kind\":\"field\"},\"op\":\"ge\",\"right\":{\"kind\":\"value\"}}}" text),
             "GZ0212")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         , ("a range over a built-in endpoint is PostgreSQL's canonical range of it",
             (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" "{\"kind\":\"int8\"}" text),
             "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL")
@@ -118,6 +119,20 @@ main = do
         , ("negative control: a range over a refinement of every value states no CHECK",
             (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" micros text),
             "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL")
+=======
+        , ("a range over a built-in endpoint is PostgreSQL's canonical range of it, bounded and non-empty by its CHECK",
+            (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" "{\"kind\":\"int8\"}" text),
+            "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL, CONSTRAINT \"during__bounded__check\" CHECK (NOT pg_catalog.isempty(\"during\") AND NOT pg_catalog.lower_inf(\"during\") AND NOT pg_catalog.upper_inf(\"during\"))")
+        , ("a range over a refinement is its base's range, within each bound of the refinement's interval",
+            (itemColumn pg) "during" (withDuring documentTime micros text),
+            "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL, CONSTRAINT \"during__bounded__check\" CHECK (NOT pg_catalog.isempty(\"during\") AND NOT pg_catalog.lower_inf(\"during\") AND NOT pg_catalog.upper_inf(\"during\")), CONSTRAINT \"during__predicate__check\" CHECK (\"during\" <@ E'[0,)'::int8range AND \"during\" <@ E'(,253402300799999999]'::int8range)")
+        , ("negative control: a range over a refinement of every value states no predicate CHECK, only its shape",
+            (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" micros text),
+            "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL, CONSTRAINT \"during__bounded__check\" CHECK (NOT pg_catalog.isempty(\"during\") AND NOT pg_catalog.lower_inf(\"during\") AND NOT pg_catalog.upper_inf(\"during\"))")
+        , ("a range of dates is also finite at both ends (a date bound may be 'infinity')",
+            (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" "{\"kind\":\"date\"}" text),
+            "\"during\" daterange CONSTRAINT \"during__not_null\" NOT NULL, CONSTRAINT \"during__bounded__check\" CHECK (NOT pg_catalog.isempty(\"during\") AND NOT pg_catalog.lower_inf(\"during\") AND NOT pg_catalog.upper_inf(\"during\") AND pg_catalog.isfinite(pg_catalog.lower(\"during\")) AND pg_catalog.isfinite(pg_catalog.upper(\"during\")))")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         , ("a range over a type PostgreSQL ranges no built-in range type over (text) is refused GZ0233 at its endpoint",
             (linesFrom pg) "CREATE DOMAIN" (withDuring "{\"kind\":\"none\"}" "{\"bytes\":{\"bytes\":8,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}" text),
             "GZ0233")

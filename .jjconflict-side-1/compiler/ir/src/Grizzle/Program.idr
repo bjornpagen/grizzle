@@ -2,26 +2,37 @@ module Grizzle.Program
 
 import Data.List
 import Data.List1
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Data.Fin
 import Data.Vect
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Data.Fin
+import Data.Vect
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Desc.Ast
 import Grizzle.PgAxiom
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Desc.Ast
+import Grizzle.PgAxiom
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 %default total
@@ -30,6 +41,8 @@ import Grizzle.Sql.Print
 -- encoders and decoders from the layouts beside it. Every call is one pipelined transaction (BEGIN [READ ONLY], the
 -- login's prologue, the program's statement, COMMIT); a load adds its COPY on a client out of pipeline mode.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.CallGate
 import Grizzle.Json
 
@@ -40,7 +53,10 @@ import Grizzle.Json
 -- files from it, Emit.Codecs the encoders and decoders from the layouts beside it. Every call is one pipelined
 -- transaction (BEGIN [READ ONLY], the login's prologue, the program's statement, COMMIT); a load adds its COPY on a client
 -- out of pipeline mode.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Statements
@@ -53,6 +69,7 @@ record Column where
   type : SqlType
 
 ||| A named prepared statement, sent by the extended protocol under its name. Opaque: made only by `mkStmt`, so its
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| text is Sql.Print's and its name is the content address of what it holds.
 export
@@ -83,6 +100,8 @@ export
 stmtColumns : Stmt -> List Column
 stmtColumns (MkStmt _ _ _ _ cs) = cs
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| text is Sql.Print's and its name is the content address of what it holds. Its body binds exactly its parameters,
 ||| one type each, so its text casts every `$n` it states and states none past them.
 export
@@ -116,7 +135,10 @@ stmtColumns (MkStmt _ _ _ _ _ cs) = cs
 export
 stmtPrepareText : SqlIdent -> Stmt ev -> String
 stmtPrepareText n (MkStmt _ _ ps b _ _) = printSql (StmtPrepare n ps b)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A type as the contract writes it: a built-in by `format_type`'s name, an installation's type as `"schema"."name"`,
 ||| both parts quoted.
@@ -141,6 +163,7 @@ stmtContent text advice params columns =
       ++ [framed (show (length columns))]
       ++ concatMap (\c => [framed (name c), framed (wireTypeText (type c))]) columns)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The one way to make a Stmt: its text printed, its name `s_` and the base32 SHA-256 of its text, parameter types,
 ||| columns and advice (domain-separated), so one name never denotes two statements.
@@ -180,6 +203,8 @@ record RoleCall where
   role : UserName
   call : Stmt
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 preparedStmt : {n : Nat} -> (q : SqlBody n) -> Advised ev q -> Vect n SqlType -> List Column -> Stmt ev
 preparedStmt q advised params columns =
@@ -199,7 +224,10 @@ verifyName (MkStmt c _ _ _ _ _) = spell (Content VerifyPrepared c)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Staging tables
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A staging table a load fills: `COPY "__grizzle_<root>".st_… (columns) FROM STDIN (FORMAT binary)`.
 public export
@@ -212,6 +240,7 @@ export
 copyText : StagingTableCopy -> String
 copyText (MkStagingTableCopy t cs) = printSql (StmtCopyFromStdin t (map fst cs))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A page's statements, one per start, each asking for size + 1 rows. `Positioned` seeks a dense position column.
 public export
@@ -287,6 +316,8 @@ programStmts (LoadProgram _ _ cs rs) = map call (forget cs) ++ readAfters rs
 ||| EXECUTE with typed literals (planning only), one text per plan-advice mode (PLAN_ADVICE is an EXPLAIN option only
 ||| with pg_plan_advice loaded); the runtime runs the server's mode's.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ------------------------------------------------------------------------------------------------------------------------
 -- The login
 
@@ -297,7 +328,10 @@ programStmts (LoadProgram _ _ cs rs) = map call (forget cs) ++ readAfters rs
 ||| with pg_plan_advice loaded), the runtime running the server's mode's; and the plan it is decided against (the chosen
 ||| plan's nodes as EXPLAIN names them, the data `R.kit.verdictOf` reads). The one verifier case of the contract, the
 ||| login data file and the module.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 public export
 record VerifyCase where
   constructor MkVerifyCase
@@ -305,12 +339,18 @@ record VerifyCase where
   prepare : String
   explainOff : String
   explainOn : String
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
   ||| The name it is prepared under, which its DEALLOCATE names.
   prepared : SqlIdent
   expected : Json
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  ||| The name it is prepared under, which its DEALLOCATE names.
+  prepared : SqlIdent
+  expected : Json
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The answer of `verifyCase`: the case, or the statement's parameter count and the number of literals given.
 public export
@@ -318,6 +358,7 @@ data VerifyCaseCheck : Type where
   CaseOk : VerifyCase -> VerifyCaseCheck
   ArgumentsDiffer : (expected : Nat) -> (given : Nat) -> VerifyCaseCheck
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The verifier's case for a statement, given one literal per parameter (of the parameter's type, accepted by its
 ||| input function; the plan is generic, so the values are never used).
@@ -336,6 +377,8 @@ verifyCase s args =
     paramList [] = ""
     paramList ts = "(" ++ joinBy ", " (map printType ts) ++ ")"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- A list of exactly k elements, as a Vect, or another length.
 data ExactLength : Nat -> Type -> Type where
   Exactly : Vect k a -> ExactLength k a
@@ -359,7 +402,10 @@ verifyCase s@(MkStmt _ _ {arity} ps b _ _) args expected = case exactLength arit
     CaseOk (MkVerifyCase (stmtName s) (printSql (StmtPrepare v ps b))
       (printSql (StmtExplainExecute ExplainPlain v ls))
       (printSql (StmtExplainExecute ExplainWithAdvice v ls)) v expected)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A grizzle role a login may enter: its name and the PostgreSQL read role its calls run as (`r_<role>`).
 public export
@@ -368,12 +414,15 @@ record RoleBinding where
   role : UserName
   dbRole : SqlIdent
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A domain constraint an input can break, and the domain it belongs to.
 public export
 record DomainCheck where
   constructor MkDomainCheck
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A domain constraint an input can break, and the domain it belongs to: PostgreSQL names a domain CHECK's failure by
 ||| its schema, data type and constraint, and only the three together tell two domains' (or a table's) same-named CHECK
 ||| apart.
@@ -381,7 +430,10 @@ public export
 record DomainCheck where
   constructor MkDomainCheck
   schema : SqlIdent
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   constraint : SqlIdent
   domain : SqlIdent
 
@@ -391,6 +443,7 @@ record DomainCheck where
 public export
 record Login where
   constructor MkLogin
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   name : SqlIdent
   fingerprint : String
@@ -409,6 +462,8 @@ record Login where
   verifierLockKey : Int64
   recordVerdict : Stmt
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ||| Its declared name, the name its data file and module export go by.
   declared : UserName
   ||| Its PostgreSQL login role.
@@ -426,7 +481,11 @@ record Login where
   ||| a statement snapshot after it, REPEATABLE READ READ ONLY its transaction snapshot at the prologue, after it. A
   ||| retirement holds ACCESS EXCLUSIVE on the accepted contracts until it commits, so a call either sees the retirement
   ||| or blocks it (and a retirement's NOWAIT refuses while a call holds the gate).
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   callGate : String
+=======
+  callGate : SqlStmt 0
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   prologue : Stmt NoBodies
   handshake : Stmt NoBodies
   cacheProbeRead : Stmt NoBodies
@@ -434,7 +493,10 @@ record Login where
   lease : Stmt NoBodies
   verifierLockKey : Int64
   recordVerdict : Stmt NoBodies
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   cases : List VerifyCase
   roles : List RoleBinding
 
@@ -445,6 +507,7 @@ text = TyBuiltin TText
 fixedColumn : FixedObj -> String
 fixedColumn f = identText (spell (Fixed f))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 param : Nat -> SqlExpr NotNull
 param = EParam
@@ -458,6 +521,8 @@ selectOnly is = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll is [] 
 internalFn : RootName -> FixedObj -> FnRef
 internalFn root f = Installed (spellIn (InternalsSchema root) (Fixed f))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 param : {0 ar : Nat} -> Fin ar -> SqlExpr ar NotNull
 param = EParam
 
@@ -493,12 +558,16 @@ internalCallStmt root fn types columns =
 
 internalFn : RootName -> FixedObj -> FnRef
 internalFn root f = Installed (Internals root (Fixed f))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The prologue: the one SELECT after BEGIN of every call, run as the login: `$1` the role (SET ROLE into its read
 ||| role), `$2` the remaining deadline in whole milliseconds (statement and lock timeouts: no transaction_timeout,
 ||| because PostgreSQL 19 arms the statement timer only below the transaction's, and the transaction's expiry is a FATAL
 ||| that kills the pooled connection where the statement's is a 57014 cancel), `$3` the
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| claims' JSON, `$4` the statement's advice, `$5` the contract id, which the fence (last) checks, raising GZ001.
 ||| A plain SELECT of set_config calls, never one SECURITY DEFINER function: PostgreSQL refuses SET ROLE inside one.
@@ -507,6 +576,8 @@ prologueStmt : RootName -> Stmt
 prologueStmt root =
   mkStmt
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| claims' JSON, `$4` the statement's advice, `$5` the login's member (its contract id's 32 bytes), which the fence
 ||| (last) checks against the accepted installation contracts' members for the calling login, raising GZ001.
 ||| A plain SELECT of set_config calls, never one SECURITY DEFINER function: PostgreSQL refuses SET ROLE inside one.
@@ -514,13 +585,17 @@ export
 prologueStmt : RootName -> Stmt NoBodies
 prologueStmt root =
   fixedStmt root
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     (selectOnly
       (setConfig SetRole AssignRole (param 0) :::
         [ setConfig StatementTimeout AssignStatementTimeout (param 1)
         , setConfig LockTimeout AssignLockTimeout (param 1)
         , setConfig ClaimsRead AssignClaimsRead (param 2), setConfig PlanAdvice AssignPlanAdvice (param 3)
         , SelectExpr (EFnCall (internalFn root FenceFn) [param 4]) DerivedLabel ]))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     noAdvice [text, text, text, text, text]
     [ MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text
@@ -580,6 +655,8 @@ recordVerdictStmt root =
       [param 0, param 1, param 2, ECast (param 3) (TyArray text)]) DerivedLabel ::: []))
     noAdvice [text, text, text, TyArray text] [MkColumn (fixedColumn RecordPlanVerdictFn) (TyBuiltin TBool)]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     [text, text, text, text, TyBuiltin TBytea]
     [ MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text
     , MkColumn "set_config" text, MkColumn (fixedColumn FenceFn) (TyBuiltin TBool) ]
@@ -679,7 +756,10 @@ recordVerdictStmt root =
     (selectOnly (SelectExpr (EFnCall (internalFn root RecordPlanVerdictFn)
       [param 0, param 1, param 2, param 3]) DerivedLabel ::: []))
     [text, text, text, TyArray text] [MkColumn (fixedColumn RecordPlanVerdictFn) (TyBuiltin TBool)]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| What a login's declaration states; the rest of the Login is made from the installation's root.
 public export
@@ -688,6 +768,7 @@ record LoginDecl where
   name : UserName
   fingerprint : String
   contractId : Digest
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   connections : Bits32
   loadConnections : Bits32
@@ -698,11 +779,17 @@ record LoginDecl where
   loadConnections : Bits32
   slaMillis : PositiveInt
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  connections : ConnLimit
+  loadConnections : Bits32
+  slaMillis : PositiveInt
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   verifierLockKey : Int64
   domains : List DomainCheck
   cases : List VerifyCase
   roles : List UserName
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export
 mkLogin : RootName -> LoginDecl -> Login
@@ -712,6 +799,8 @@ mkLogin root d =
     (cacheProbeBumpStmt root) (leaseStmt root) (leaseTtlMillis d) (verifierLockKey d) (recordVerdictStmt root)
     (cases d) (map (\r => MkRoleBinding r (spell (ReadRole root r))) (roles d))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- A declared role's binding: the role and its read role.
 roleBindingOf : RootName -> UserName -> RoleBinding
 roleBindingOf root r = MkRoleBinding r (spell (ReadRole root r))
@@ -721,7 +810,11 @@ mkLogin : RootName -> LoginDecl -> Login
 mkLogin root d =
   MkLogin (name d) (spell (LoginRole root (name d))) (fingerprint d) (contractId d) (connections d) (loadConnections d)
     (slaMillis d)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     (diagnoseStmt root) (domains d) (callGateText root) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
+=======
+    (diagnoseStmt root) (domains d) (callGateStmt root) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     (cacheProbeBumpStmt root) (leaseStmt root) (verifierLockKey d) (recordVerdictStmt root)
     (cases d) (map (roleBindingOf root) (roles d))
 
@@ -729,4 +822,7 @@ mkLogin root d =
 export
 alongRoles : (root : RootName) -> (d : LoginDecl) -> Vect (length d.roles) c -> Vect (length (mkLogin root d).roles) c
 alongRoles root d v = rewrite lengthMap {f = roleBindingOf root} d.roles in v
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

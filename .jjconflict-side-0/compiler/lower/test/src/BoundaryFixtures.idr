@@ -10,15 +10,21 @@
 ||| EndpointProof, which only Access.Endpoint constructs and nothing constructs yet, so no endpoint is printed here.
 module BoundaryFixtures
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Data.List
 import Data.List1
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.PgAxiom
 import Data.List
 import Data.List1
 import Data.Vect
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Data.String
 import System
 import System.File
@@ -26,10 +32,14 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Desc.Ast
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Desc.Ast
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Refusal
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
@@ -38,9 +48,12 @@ import Grizzle.Emit.Contract
 import Grizzle.Emit.Runtime
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Emit.Dts
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Emit.Admin
 import Grizzle.Emit.Dts
 import Grizzle.Program
@@ -48,7 +61,10 @@ import Data.Fin
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 
@@ -62,15 +78,20 @@ path : DeclKind -> String -> DeclPath
 path k n = MkDeclPath k (MkQualName (MkSchemaName "qti") n)
 
 text : Bits64 -> Wire
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 text n = Text (MkTextFacts n CheckNfc)
 =======
 text n = Text (MkTextFacts n CheckNfc PlainText)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+text n = Text (MkTextFacts n CheckNfc PlainText)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 column : String -> String -> Json
 column n t = JObject [("name", JString n), ("type", JString t)]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 statement : String -> String -> List String -> List Json -> Json
 statement n sql ps cs =
@@ -83,6 +104,8 @@ prepared n ps cs = MkPreparedSpec (statement n ("SELECT " ++ n) ps cs)
 itemId : DomainRef
 itemId = MkDomainRef "qti" "ItemId" (Pattern "^i_[0-9a-z]{1,32}$")
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A type of the fixtures' schema `qti` (every name here is an author's name; the goldens pin the spelling).
 qtiType : String -> SqlType
 qtiType n = case (userName "qti", userName n) of
@@ -128,39 +151,53 @@ prepared ps cs = preparedOf (mkStmt selectOne (Planned noAdvice ()) (fromList ps
 
 itemId : DomainRef
 itemId = MkDomainRef (MkQualName (MkSchemaName "qti") "ItemId") (Pattern "^i_[0-9a-z]{1,32}$")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 itemIdWire : Wire
 itemIdWire = Domain itemId (text 34)
 
 meta : Wire
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 meta = Record "\"qti\".\"meta\"" [("lang", text 8), ("tags", Array (text 16))]
 
 part : Wire
 part = Record "\"qti\".\"part\"" [("n", Scalar WInt4), ("body", Bytea 64)]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 meta = Record [("lang", text 8), ("tags", Array (text 16))]
 
 part : Wire
 part = Record [("n", Scalar WInt4), ("body", Bytea 64 ContentOpaque)]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| Roles that run a program of a case with no call each (a read, a page).
 readers : List String -> TotalMap String ()
 readers = foldl (\m, r => insertMap r () m) emptyMap
 
 shape : Wire
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 shape = Sum (("Circle", [("radius", Scalar WFloat8)]) ::: [("Square", [("side", Scalar WInt4)]), ("Dot", [])])
 =======
 shape = Sum ((0, "Circle") ::: [(1, "Square"), (2, "Dot")]) (("Circle", [("radius", Scalar WFloat8)]) ::: [("Square", [("side", Scalar WInt4)]), ("Dot", [])])
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+shape = Sum ((0, "Circle") ::: [(1, "Square"), (2, "Dot")]) (("Circle", [("radius", Scalar WFloat8)]) ::: [("Square", [("side", Scalar WInt4)]), ("Dot", [])])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The programs
 
 ||| A nested result: each row holds a composite and an array of composites, read in result-key order.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 nested : ProgramSpec
 nested =
@@ -230,26 +267,40 @@ loadItems =
 programs : List ProgramSpec
 programs = [nested, itemsAt, tagItem, measure, loadItems]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 nested : Outcome (ProgramSpec NoBodies)
 nested =
   let input = [FieldInput "org" (text 64)] in
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "nested") ir "nested" input
       [("id", itemIdWire), ("title", text 128), ("meta", meta), ("parts", Array part), ("at", Scalar WTimestamp)]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       Columns 1024 (ReadCase Many st []) (readers ["author", "reader"]) Ungated)
+=======
+      Columns 1024 (ReadCase Many st []) (readers ["author", "reader"]) Ungated Open)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     (prepared [tText]
        [col "id" (qtiType "ItemId"), col "title" tText, col "meta" (qtiType "meta")
        , col "parts" (TyArray (qtiType "part")), col "at" tTimestamp]
        input (everyMember input))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A positioned page: a seek on a natural position from the first position or the cursor's, never OFFSET.
+=======
+||| A positioned page: its rows from the first position or the cursor's, never OFFSET; its next cursor the runtime's.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 itemsAt : Outcome (ProgramSpec NoBodies)
 itemsAt =
   let input = [FieldInput "org" (text 64)] in
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" input
       [("position", Scalar WNatural), ("title", text 128)]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       Columns 256 (PageCase (PositionedSpec st "position" (ScalarOf WNatural) NaturalPosition)) (readers ["reader"]) Ungated)
+=======
+      Columns 256 (PageCase (PositionedSpec st)) (readers ["reader"]) Ungated Open)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     (prepared [tText, tInt8, tInt8] [col "position" tInt8, col "title" tText]
        input (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
 
@@ -264,8 +315,13 @@ tagItem =
     MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                             [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []))
       (singletonMap "author" call) Ungated)
+=======
+                            [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []) [])
+      (singletonMap "author" call) Ungated Open)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     (prepared [(qtiType "ItemId"), (TyArray tText)]
        [col "o_0" (TyBuiltin TXid8), col "o_1" (TyArray (qtiType "ItemId")), col "o_2" (TyArray tText)] input (everyMember input))
 
@@ -278,7 +334,11 @@ measure =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "measure") ir "measure" input
       [("shape", shape), ("area", Scalar (WNumeric NumericAny)), ("copies", Scalar (WNumeric NumericIntegral))]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       Columns 128 (ReadCase One st []) (readers ["reader"]) Ungated)
+=======
+      Columns 128 (ReadCase One st []) (readers ["reader"]) Ungated Open)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     (prepared [(qtiType "shape"), tNumeric, tNumeric]
        [col "shape" (qtiType "shape"), col "area" tNumeric, col "copies" tNumeric] input (everyMember input))
 
@@ -292,7 +352,11 @@ byKind =
   let input = [FieldInput "kind" kind] in
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "byKind") ir "byKind" input [("kind", kind), ("title", text 128)]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       Columns 128 (ReadCase Many st []) (readers ["reader"]) Ungated)
+=======
+      Columns 128 (ReadCase Many st []) (readers ["reader"]) Ungated Open)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     (prepared [qtiType "Kind"] [col "kind" (qtiType "Kind"), col "title" tText] input (everyMember input))
 
 ||| A load: one stage streamed by COPY from its documents' relation input, a refinement staged at its base, an
@@ -310,16 +374,24 @@ loadItems =
       refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
   in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
     [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap "author" apply) Ungated)
+=======
+    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap "author" apply) Ungated Open)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
        (applyCallOf (mkStmt selectOne (Planned noAdvice ()) [] refused))
 
 programs : Outcome (List (ProgramSpec NoBodies))
 programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The login: two roles, each its own claims
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 simple : String -> Json
 simple n = statement n ("SELECT " ++ n) [] []
@@ -342,6 +414,8 @@ web =
              (singletonMap "org" (MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc))))))
        (singletonMap "reader" (MkRoleSpec "r_reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))))))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A name of the fixtures' installation (an author's name; the goldens pin its spelling).
 author : String -> Outcome UserName
 author n = case userName n of
@@ -365,9 +439,14 @@ web =
           org = MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc PlainText))
           claimsOf : RoleBinding -> RoleClaimSet
           claimsOf r = ProductRole (if r.role == au then insertMap "sub" sub (singletonMap "org" org) else singletonMap "sub" sub) in
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       Done (MkLoginSpec l (claimsPerRole l.roles claimsOf))
     _ => Internal (MkIce InTestDriver (LengthsDiffer PairNames WholeInstallation)))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+      Done (MkLoginSpec l (claimsPerRole l.roles claimsOf) (claimsPerRole l.roles (const (AllOpen []))))
+    _ => Internal (MkIce InTestDriver (LengthsDiffer PairNames WholeInstallation)))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The files
@@ -380,6 +459,7 @@ surfaceJson =
 ||| Each golden file's name and text, or the emitters' first refusal or ICE.
 files : Outcome (List (String, String))
 files =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   andThen (moduleTypes programs [web]) (\types =>
     andThen (moduleValues programs [web]) (\values =>
@@ -388,6 +468,8 @@ files =
         Done [ ("boundary.schema.g.js", printTs Js m), ("boundary.schema.g.d.ts", printTs Dts m)
              , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n") ])))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   andThen programs (\ps =>
   andThen web (\w =>
   andThen (moduleTypes ps [w]) (\types =>
@@ -399,7 +481,10 @@ files =
         Done [ ("boundary.schema.g.js", printTs Js m), ("boundary.schema.g.d.ts", printTs Dts m)
              , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n")
              , ("admin.Shop.g.ts", admin) ]))))))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 dir : String
 dir = "golden/boundary/"
@@ -423,8 +508,11 @@ checkAll n ((f, t) :: rest) = do
     Right golden => if golden == t then checkAll n rest else do putStrLn ("DIFFERS " ++ f); checkAll (S n) rest
     Left e => do putStrLn ("MISSING " ++ f ++ ": " ++ show e); checkAll (S n) rest
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A program's serving logins, held: served by the one login whose role it names, that login's name alone; served by
 ||| none (no login given), an ICE, never an empty `logins`. A fault is the case's line.
 servedCases : List String
@@ -439,17 +527,23 @@ servedCases =
             _ => ["no login: not an ICE"])
     _ => ["the boundary programs or login did not lower"]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 covering
 main : IO ()
 main = do
   args <- getArgs
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   case files of
     Done fs => if drop 1 args == ["write"] then writeAll fs else checkAll 0 fs
     Refused _ => die "the emitters refused the boundary cases"
     Internal (MkIce msg) => die ("ICE: " ++ msg)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   case servedCases of
     [] => pure ()
     faults => die ("servedBy: " ++ show faults)
@@ -457,4 +551,7 @@ main = do
     Done fs => if drop 1 args == ["write"] then writeAll fs else checkAll 0 fs
     Refused _ => die "the emitters refused the boundary cases"
     Internal msg => die ("ICE: " ++ (renderDoc (iceDoc msg)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

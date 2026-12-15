@@ -22,6 +22,10 @@ import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.TupleConstraint
 import Grizzle.Check.Schema.Verdict
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+import Grizzle.Check.Schema.SetWise
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Logical.Build
 import Grizzle.Check.Installation
 import Grizzle.Desc.History
@@ -330,7 +334,11 @@ sideChecks = do
              _ => False)
   s14 <- check "a set-wise inclusion's sides are typed once, by its path: the child's selection, every parent row"
           (case (logicalOf pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] of
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) of
+=======
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) SoleLaw of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
                Found sides => case (sides.childRows, sides.parentRows) of
                  (SelectedIR _, EveryRowIR) => True
                  _ => False
@@ -345,7 +353,11 @@ sideChecks = do
              _ => False)
   s16 <- check "a parent selection of two conjuncts is typed over the parent's heading, its child every row"
           (case (logicalOf pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind a])] of
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) of
+=======
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) SoleLaw of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
                Found sides => case (sides.childRows, sides.parentRows) of
                  (EveryRowIR, SelectedIR _) => True
                  _ => False

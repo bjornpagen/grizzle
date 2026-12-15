@@ -1,3 +1,4 @@
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A computed attribute (a function of its tuple's own attributes). Owner N-COMPUTED.
 |||
@@ -43,6 +44,8 @@ checkComputed : (relation : QualName) -> (attribute : BaseAttributeDesc) -> (att
              -> (at : JsonPath) -> ExprDesc -> Verdict ComputedAttribute
 checkComputed _ _ _ at _ = declinedAt at (NotImplemented "a computed attribute")
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| Computed attributes, as the checker admits them (owner N-COMPUTED): a column whose value is a term over its own
 ||| row, stored by PostgreSQL as a generated column (`GENERATED ALWAYS AS (term) STORED`) and recomputed by every
 ||| write of that row, so a content-derived fact (a digest, a length, a predecessor's number) is stored once per write
@@ -209,4 +212,7 @@ export
 computedSqlOver : {0 ar : Nat} -> {stored : (Heading r)} -> (CatalogRender r) -> (column : SqlIdent -> SqlExpr ar NotNull) -> RowTerm {r} stored t
                -> Outcome (SqlExpr ar NotNull)
 computedSqlOver cat column ct = rowTermSqlOver cat stored column ct.term ct.local
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

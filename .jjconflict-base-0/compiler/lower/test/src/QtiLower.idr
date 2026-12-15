@@ -7,12 +7,18 @@
 ||| an ICE anywhere fails the case, printed.
 module QtiLower
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Lower.Locks
 import Grizzle.Ddl.Function
 import Grizzle.PgAxiom
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Lower.Locks
+import Grizzle.Ddl.Function
+import Grizzle.PgAxiom
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Data.List
 import Data.String
 import System
@@ -21,18 +27,26 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Desc.Located
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Desc.Located
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Desc.Encode
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Desc.Encode
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
@@ -44,15 +58,21 @@ import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
 import Grizzle.Emit.Dts
 import Grizzle.Lower.Program
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Lower.Prepared
 import Grizzle.Lower.Endpoints
 import Grizzle.Emit.Http
 import Grizzle.Emit.Mcp
 import Grizzle.Emit.OpenApi
 import Grizzle.Check.Published
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Lower.Login
 import Grizzle.Ddl.Object
 import Grizzle.Sql.PlPgSql
@@ -70,10 +90,15 @@ import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Access.Endpoint
 import Grizzle.Plan.Catalogue
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Desc.History
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Data.List1
+import Grizzle.Desc.History
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 
@@ -90,15 +115,21 @@ cases =
   , MkCase "fixtures/qti-modulePathsOf.desc" "golden/qti-modulepaths/" "timeback"
   , MkCase "fixtures/shop.desc" "golden/shop/" "shop"
   , MkCase "fixtures/lock-pair.desc" "golden/lock-pair/" "shelves"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
   , MkCase "fixtures/erase.desc" "golden/erase/" "learning"
   , MkCase "fixtures/founded.desc" "golden/founded/" "shelves"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  , MkCase "fixtures/erase.desc" "golden/erase/" "learning"
+  , MkCase "fixtures/founded.desc" "golden/founded/" "shelves"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , MkCase "fixtures/qti-media.desc" "golden/qti-media/" "timeback"
   , MkCase "fixtures/qti-media-whole.desc" "golden/qti-media-whole/" "timeback"
   , MkCase "fixtures/qti-media-given.desc" "golden/qti-media-given/" "timeback"
   , MkCase "fixtures/guard.desc" "golden/guard/" "guard"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   , MkCase "fixtures/put.desc" "golden/put/" "guard" ]
 
@@ -107,6 +138,8 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
   where
     at : RefusalAt -> String
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , MkCase "fixtures/put.desc" "golden/put/" "guard"
   , MkCase "fixtures/helper.desc" "golden/helper/" "timeback"
   , MkCase "fixtures/keyed.desc" "golden/keyed/" "shop"
@@ -119,9 +152,19 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
   , MkCase "fixtures/derived-shaped.desc" "golden/derived-shaped/" "shop"
   , MkCase "fixtures/founded-law.desc" "golden/founded-law/" "shop"
   , MkCase "fixtures/pull-tally.desc" "golden/pull-tally/" "checks"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   , MkCase "fixtures/derived-union.desc" "golden/derived-union/" "shop"
   , MkCase "fixtures/child-derived.desc" "golden/child-derived/" "shop"
   , MkCase "fixtures/owner-page.desc" "golden/owner-page/" "owned"
+=======
+  , MkCase "fixtures/lamb-laws.desc" "golden/lamb-laws/" "lamb"
+  , MkCase "fixtures/derived-union.desc" "golden/derived-union/" "shop"
+  , MkCase "fixtures/child-derived.desc" "golden/child-derived/" "shop"
+  , MkCase "fixtures/owner-page.desc" "golden/owner-page/" "owned"
+  , MkCase "fixtures/owner-positioned.desc" "golden/owner-positioned/" "owned"
+  , MkCase "fixtures/owner-positioned-range.desc" "golden/owner-positioned-range/" "owned"
+  , MkCase "fixtures/owner-positioned-range-desc.desc" "golden/owner-positioned-range-desc/" "owned"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , MkCase "fixtures/constant-parent.desc" "golden/constant-parent/" "shop"
   , MkCase "fixtures/gated.desc" "golden/gated/" "web"
   , MkCase "fixtures/sums.desc" "golden/sums/" "sums"
@@ -137,10 +180,19 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
   , MkCase "fixtures/self-joined-test.desc" "golden/self-joined-test/" "web"
   , MkCase "fixtures/nested-antijoin-grouped.desc" "golden/nested-antijoin-grouped/" "checks"
   , MkCase "fixtures/current-counts.desc" "golden/current-counts/" "checks"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  , MkCase "fixtures/fence-scope.desc" "golden/fence-scope/" "lam"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , MkCase "fixtures/load-sets.desc" "golden/load-sets/" "sets"
   , MkCase "fixtures/derived-query.desc" "golden/derived-query/" "shop"
   , MkCase "fixtures/owned-setwise.desc" "golden/owned-setwise/" "owned"
   , MkCase "fixtures/gapless.desc" "golden/gapless/" "docs"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  , MkCase "fixtures/dense-sequence.desc" "golden/dense-sequence/" "ledger"
+  , MkCase "fixtures/hierarchy.desc" "golden/hierarchy/" "standards"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , MkCase "fixtures/bool-conjuncts.desc" "golden/bool-conjuncts/" "shop"
   , MkCase "fixtures/inferred-heads.desc" "golden/inferred-heads/" "shop"
   , MkCase "fixtures/counts.desc" "golden/counts/" "pulls"
@@ -152,6 +204,11 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
   , MkCase "fixtures/leavers-positive.desc" "golden/leavers-positive/" "lv"
   , MkCase "fixtures/stored-derived.desc" "golden/stored-derived/" "shop"
   , MkCase "fixtures/stored-fill.desc" "golden/stored-fill/" "shop"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  , MkCase "fixtures/stored-positioned.desc" "golden/stored-positioned/" "shop"
+  , MkCase "fixtures/live-entry.desc" "golden/live-entry/" "shop"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , MkCase "fixtures/greatest.desc" "golden/greatest/" "shop"
   , MkCase "fixtures/greatest-correlated.desc" "golden/greatest-correlated/" "shop"
   , MkCase "fixtures/derived-write.desc" "golden/derived-write/" "shop"
@@ -161,20 +218,31 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
   , MkCase "fixtures/added.desc" "golden/added/" "shop"
   , MkCase "fixtures/added-strata.desc" "golden/added-strata/" "shop"
   , MkCase "fixtures/branches.desc" "golden/branches/" "branches"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   , MkCase "fixtures/union-literal-first.desc" "golden/union-literal-first/" "shop" ]
+=======
+  , MkCase "fixtures/union-literal-first.desc" "golden/union-literal-first/" "shop"
+  , MkCase "fixtures/added-param.desc" "golden/added-param/" "shop"
+  , MkCase "fixtures/unserved-reads.desc" "golden/unserved-reads/" "shop"
+  , MkCase "fixtures/exists-any.desc" "golden/exists-any/" "shop" ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
   where
     at : RefusalAt -> String
     at (InPlace p) = printJsonPath (placedPath p)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     at (InDescription p) = printJsonPath p
     at _ = "?"
 
 failure : Outcome a -> List String
 failure (Done _) = []
 failure (Refused rs) = map refusalLine (neToList rs)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 failure (Internal (MkIce m)) = ["ICE " ++ m]
 
@@ -218,6 +286,8 @@ covering
 runCase : Bool -> Case -> IO Nat
 runCase write c = do
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 failure (Internal m) = ["ICE " ++ (renderDoc (iceDoc m))]
 
 ||| Every golden file of a case, or why it has none.
@@ -251,6 +321,7 @@ filesOf pg c i = case (checkInstallation pg) Fresh authorsOnly i of
                           ++ map (\d => (login ++ ".mcp.json", printJson d ++ "\n")) (mcpCatalogue e.spec e.mcp))
         (openApiDocument e.spec e.spec.login.contractId e.http)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| The judges' content addressing, held on every case's DDL: a law's judge (`j__…`) is named by the digest of its whole
 ||| definition, so each name is created once (one definition: two alike share it), and no two identical definitions stand
 ||| under different names. Each line is a refusal of that law.
@@ -273,10 +344,16 @@ covering
 runCase : (0 pg : Pg19Assumed) -> Bool -> Case -> IO Nat
 runCase pg write c = do
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+covering
+runCase : (0 pg : Pg19Assumed) -> Bool -> Case -> IO Nat
+runCase pg write c = do
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   Right text <- readFile c.fixture
     | Left e => do putStrLn (c.fixture ++ ": " ++ show e); pure 1
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => do putStrLn (c.fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     Decoded i => case filesOf c i of
 =======
@@ -287,6 +364,12 @@ runCase pg write c = do
         [] => if write then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
               else check fs 0
         bad => do putStrLn (c.fixture ++ ": judges not content-addressed"); traverse_ putStrLn bad; pure 1
+=======
+    Decoded i => case (filesOf pg) c i of
+      Left lines => do putStrLn (c.fixture ++ ": refused"); traverse_ putStrLn lines; pure 1
+      Right fs => if write then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
+                  else check fs 0
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   where
     check : List (String, String) -> Nat -> IO Nat
     check [] n = pure n
@@ -299,6 +382,7 @@ runCase pg write c = do
 ||| `survey <file>...`: each carved program's verdict on one line, `<file>\tlowered` or `<file>\t<each refusal>`
 ||| (tab-separated), for counting what the lowering still refuses across a consumer's programs.
 covering
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 survey : String -> IO ()
 survey f = do
@@ -306,10 +390,15 @@ survey f = do
 survey : (0 pg : Pg19Assumed) -> String -> IO ()
 survey pg f = do
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+survey : (0 pg : Pg19Assumed) -> String -> IO ()
+survey pg f = do
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   Right text <- readFile f
     | Left e => putStrLn (f ++ "\tunreadable " ++ show e)
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => putStrLn (f ++ "\tnot decoded " ++ printJsonPath u.path ++ " " ++ u.message)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     Decoded i => case filesOf (MkCase f "" "m") i of
       Right _ => putStrLn (f ++ "\tlowered")
@@ -325,6 +414,8 @@ main = do
       bad <- traverse (runCase (rest == ["write"])) cases
       if sum bad == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad) ++ " QTI lowering checks failed")
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     Decoded i => case (filesOf pg) (MkCase f "" "m") i of
       Right _ => putStrLn (f ++ "\tlowered")
       Left lines => putStrLn (f ++ "\t" ++ joinBy "\t" lines)
@@ -377,10 +468,14 @@ runRefused pg (fixture, word) = do
 ||| ScoredItem, so no ItemTrait row stood there before the call and no leavers' probe is planned (leaversNone).
 notRefusedFor : List (String, String)
 notRefusedFor =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   [ ("fixtures/qti-content-founded.desc", "removes from a derived parent")
   -- ROW-ABI: a write takes one parameter per relation input (insertPackageWrite: 50, not its 261 fields), and a law's
   -- judge only the parameters its probe reads, so none passes PostgreSQL's 100 arguments
   , ("fixtures/qti-content-founded.desc", "more than 100 parameters") ]
+=======
+  [ ("fixtures/qti-content-founded.desc", "removes from a derived parent") ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 covering
 runNotRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat
@@ -395,6 +490,7 @@ runNotRefused pg (fixture, word) = do
                       else pure 0
       Right _ => pure 0
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 
 ||| ROW-ABI's arity pins on qti-pie's content levels at their write-once binding (qti-content-founded.desc): each upload
 ||| write lowers, and its call binds one parameter a relation input, whatever its fields (insertPackageWrite: 50 inputs,
@@ -446,6 +542,8 @@ runArityPin pg (fixture, program, n) = do
         Just k => if k == n then pure 0 else do putStrLn (fixture ++ ": " ++ program ++ "'s call binds " ++ show k ++ " parameters, not " ++ show n); pure 1
         Nothing => do putStrLn (fixture ++ ": " ++ program ++ "'s call is not in the generated files"); pure 1
 
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 covering
 main : IO ()
 main = do
@@ -456,6 +554,7 @@ main = do
     rest => do
       bad <- traverse ((runCase pg) (rest == ["write"])) cases
       refused <- traverse (runRefused pg) refusedCases
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:.jjconflict-base-0/compiler/lower/test/src/QtiLower.idr
       if sum bad + sum refused == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused) ++ " QTI lowering checks failed")
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -464,3 +563,7 @@ main = do
       pinned <- traverse (runArityPin pg) arityPins
       if sum bad + sum refused + sum kept + sum pinned == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused + sum kept + sum pinned) ++ " QTI lowering checks failed")
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/lower/test/src/QtiLower.idr
+=======
+      kept <- traverse (runNotRefused pg) notRefusedFor
+      if sum bad + sum refused + sum kept == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused + sum kept) ++ " QTI lowering checks failed")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

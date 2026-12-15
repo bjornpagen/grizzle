@@ -1,3 +1,4 @@
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The Idris API's schema layer: the layer token, refinement, enumerated and sum types, base relations with their keys
 ||| and lock groups, claims declarations, and the semijoins every program context shares. Every declaration carries its
@@ -16,6 +17,8 @@ import Grizzle.Desc.Ast
 import Grizzle.Edsl.Macro
 import Grizzle.Regex.Ir
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The Idris API's layers and their members (the TypeScript API's schema.ts): named types (refinement, enumerated and
 ||| sum types, placed by reach), base, constant and derived relations with their keys, lock groups, functions and
 ||| claims, and the layers that list them (`schema`, `layer`). Every declaration carries its description
@@ -37,11 +40,15 @@ import Grizzle.Refusal
 import Grizzle.Ice
 import Grizzle.Desc.Ast
 import Grizzle.Edsl.Macro
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Edsl.Regex
 import Grizzle.Edsl.Type
 import Grizzle.Edsl.Expr
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 %default total
 
@@ -343,6 +350,8 @@ export
 antijoin : Relation sn wm su h -> List (Binding ctx h) -> Expr ctx TyBool
 antijoin r bs = MkExpr (lift2 (\n, b => ExprAntijoin (SourceRelation n) b) (relationName r) (bindingDescs bs))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 %language ElabReflection
 %hide Language.Reflection.TT.Name
 %default total
@@ -1014,4 +1023,7 @@ public export
 layer :
   {sn : SchemaName} -> (bases : Bases) -> {auto 0 _ : NonEmptyBases bases} -> Relations sn -> Statements sn -> Layer sn
 layer bs rs ss = MkLayerDecl sn (basesList bs) (relationDecls rs ++ statementDecls ss)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

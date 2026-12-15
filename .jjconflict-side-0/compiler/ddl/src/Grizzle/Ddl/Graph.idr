@@ -3,6 +3,7 @@ module Grizzle.Ddl.Graph
 -- The DDL object graph: each object's key (Ddl.Key) and the objects its CREATE resolves at creation time (objDeps),
 -- which Ddl.Plan orders a fresh install by and Migrate.Graph diffs by.
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Data.List
 import Data.List1
@@ -14,6 +15,15 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
+=======
+import Data.Vect
+import Data.List1
+import Data.List
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Sql.Rank
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Role
@@ -23,6 +33,7 @@ import Grizzle.Ddl.Key
 
 %default total
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Grants: by grantee, privilege, target (with its class) and the columns, sorted, so two grants on different columns
 -- of one table are two keys and a permutation is one.
@@ -59,6 +70,8 @@ grantKey g =
       (priv, cols) = grantPrivCols g
    in MkObjKey KeyGrant (identText (grantee g) :: priv :: classText cls :: target ++ sort (map identText cols))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A grant's key (Ddl.Key.GrantKey): a column privilege is keyed independently of every other column on its table.
 public export
 grantKeyOf : GrantObj k -> GrantKey
@@ -79,7 +92,10 @@ grantDeps (ColumnKey r _ t _) = [TypeRelKey t, RoleKey r]
 grantDeps (DeleteKey r t) = [TypeRelKey t, RoleKey r]
 grantDeps (LockShareKey r t) = [TypeRelKey t, RoleKey r]
 grantDeps (PublicRevokeKey _) = []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 clausesRefs : RlsClauses c -> Acc
 clausesRefs (SelectUsing u)        acc = exprRefs u acc
@@ -87,6 +103,7 @@ clausesRefs (InsertCheck k)        acc = exprRefs k acc
 clausesRefs (UpdateUsingCheck u k) acc = exprRefs u (exprRefs k acc)
 clausesRefs (DeleteUsing u)        acc = exprRefs u acc
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 policyTable : RlsPolicyObj -> QualIdent
 policyTable (MkRlsPolicyObj _ t _ _ _ _ _) = t
@@ -109,6 +126,8 @@ objKey (DbGrant _ g)       = grantKey g
 objKey (DbRlsEnable t)     = MkObjKey KeyRlsEnable (qualParts t)
 objKey (DbRlsPolicy p@(MkRlsPolicyObj n t _ _ _ _ _)) = MkObjKey KeyPolicy (qualParts t ++ [identText n])
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| An object's identity within PostgreSQL's namespaces.
 public export
 objKey : DbObject ev -> ObjKey
@@ -127,7 +146,10 @@ objKey (DbGrant _ g)       = GrantObjKey (grantKeyOf g)
 objKey (DbRlsEnable t)     = RlsEnableKey (catalogQual t)
 objKey (DbRlsPolicy (MkRlsPolicyObj n t _ _ _ _ _)) = PolicyKey (catalogQual t) (catalogName n)
 objKey (DbPublicRevoke _ r) = GrantObjKey (PublicRevokeKey r)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- What each object's CREATE resolves ---------------------------------------------------------------------------------
 
@@ -149,11 +171,15 @@ constraintsRefs (UniqueKey _ _ :: cs)             acc = constraintsRefs cs acc
 
 indexKeysRefs : List IndexKey -> Acc
 indexKeysRefs []                    acc = acc
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 indexKeysRefs (KeyColumn _ _ :: ks) acc = indexKeysRefs ks acc
 =======
 indexKeysRefs (KeyColumn _ _ _ :: ks) acc = indexKeysRefs ks acc
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+indexKeysRefs (KeyColumn _ _ _ :: ks) acc = indexKeysRefs ks acc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 indexKeysRefs (KeyExpr e _ :: ks)   acc = exprRefs e (indexKeysRefs ks acc)
 
 specKeys : IndexSpec -> List IndexKey
@@ -177,6 +203,7 @@ fieldsRefs (f :: fs) acc = typeRefs f.type (fieldsRefs fs acc)
 resultRefs : FnResult -> Acc
 resultRefs ResultVoid       acc = acc
 resultRefs (ResultType t)   acc = typeRefs t acc
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 resultRefs (ResultSetOf q)  acc = typeRelKey q :: acc
 resultRefs (ResultTable fs) acc = fieldsRefs (neToList fs) acc
@@ -186,6 +213,8 @@ returnsRefs ReturnsVoid      acc = acc
 returnsRefs (Returns t)      acc = typeRefs t acc
 returnsRefs (ReturnsSetOf q) acc = typeRelKey q :: acc
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 resultRefs (ResultSetOf q)  acc = OnObject (typeRelKey q) :: acc
 resultRefs (ResultTable fs) acc = fieldsRefs (neToList fs) acc
 
@@ -193,11 +222,15 @@ resultRefs (ResultTable fs) acc = fieldsRefs (neToList fs) acc
 returnsRefs : FnReturns -> Acc
 returnsRefs (ReturnsOuts os) acc = foldr typeRefs acc (map snd (forget os))
 returnsRefs (ReturnsTableOf cs) acc = foldr typeRefs acc (map (.type) (forget cs))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- A SQL body is analyzed at CREATE FUNCTION (check_function_bodies), so its references are dependencies. A declared
 -- body is its author's text, which grizzle does not parse: functions come after every type, relation and index by
 -- their class's tag, so it may name those; a declared function calling another must name it in Desc (Check.Schema).
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 sourceRefs : FnSource -> Acc
 sourceRefs (SqlSource b) acc = sqlBodyRefs b acc
@@ -208,6 +241,8 @@ securityRefs (DefinerOwnedBy o) acc = roleKey o :: acc
 securityRefs Invoker            acc = acc
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- What a function's body reads and calls: every statement it runs (a refusing body's fenced read, its insert and its
 -- update included), so every relation, type and installed function its body names is an edge of the one dependency
 -- sort (Migrate.Sequence). A declared body is its author's text, which PostgreSQL itself resolves at CREATE; a cursor
@@ -219,8 +254,18 @@ sourceRefs (RefusingSource _ (WriteFenced i q)) acc = insertRefs i (selectRefs q
 sourceRefs (RefusingSource _ (Moved u)) acc = updateRefs u acc
 sourceRefs (DeclaredBody _ _ _) acc = acc
 sourceRefs (CursorSource _ _) acc = acc
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 sourceRefs (MaintainSource stmts) acc = foldr (\(b, _) => sqlBodyRefs b) acc (forget stmts)
 sourceRefs (JudgeSource v _ _) acc = selectRefs v acc
+=======
+sourceRefs (MaintainSource m _) acc = foldr (\(b, _, _) => sqlBodyRefs b) acc (forget m.statements)
+sourceRefs (JudgeSource v _ _) acc = selectRefs v acc
+sourceRefs (RankSource sh f) acc = OnObject (typeRelKey sh.table) :: OnObject (typeRelKey sh.nodes) :: rankCalls f acc
+  where
+    rankCalls : RankFn -> Acc
+    rankCalls (RankApply ins del) a = OnObject (fnKey ins) :: OnObject (fnKey del) :: a
+    rankCalls _ a = a
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 securityRefs : FnSecurity -> Acc
 securityRefs (DefinerOwnedBy o _) acc = OnObject (roleKey o) :: acc
@@ -233,10 +278,18 @@ ownerRefs GateOwns acc = acc
 ownerRefs (PublisherOwns r reach) acc = OnObject (roleKey (roleIdent r)) :: map (OnObject . GrantObjKey . grantKeyOf) reach ++ acc
 ownerRefs (ImporterOwns r reach) acc = OnObject (roleKey (roleIdent r)) :: map (OnObject . GrantObjKey . grantKeyOf) reach ++ acc
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- A filled table follows every table its fill reads.
 fillRefs : TableFill -> List Ref
 fillRefs Written = []
 fillRefs (FilledBy reads _) = map (OnObject . typeRelKey) reads
+=======
+-- A filled table follows every table its fill reads, and every function its fill's statement calls (a helper its
+-- definition's computed head calls: a digest of a text reads the text's UTF-8 bytes).
+fillRefs : TableFill -> List Ref
+fillRefs Written = []
+fillRefs (FilledBy reads s) = map (OnObject . typeRelKey) reads ++ sqlBodyRefs (BodySelect s) []
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- What an object's CREATE resolves, objects and extensions: every type it names is walked once, by typeRefs.
 objRefs : DbObject ev -> List Ref
@@ -311,13 +364,22 @@ export
 calledFunctions : DbObject ev -> List ObjKey
 calledFunctions (DbFunction f) = objectRefs (sourceRefs (fnSource f) [])
 calledFunctions (DbWriteFunction w) = objectRefs (writeBodyRefs (writeSpec w) [])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 calledFunctions _ = []
 
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+calledFunctions (DbTable t) = case t.fill of
+  FilledBy _ s => objectRefs (sqlBodyRefs (BodySelect s) [])
+  Written => []
+calledFunctions _ = []
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The objects that must exist before this one is created: what CREATE resolves at creation time (types, the
 ||| relations and functions its expressions, view, SQL body, foreign key, index or policy name, roles named as owner,
 ||| grantee, member or caller). A function calling itself names itself; Ddl.Plan drops such a self-edge.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 objDeps : DbObject lockEv -> List ObjKey
 objDeps (DbSchema _)        = []
@@ -340,6 +402,8 @@ objDeps (DbGrant _ g)       = [grantTarget g, roleKey (grantee g)]
 objDeps (DbRlsEnable t)     = [typeRelKey t]
 objDeps (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ r cl)) = typeRelKey t :: roleKey (roleIdent r) :: clausesRefs cl []
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 objDeps : DbObject ev -> List ObjKey
 objDeps o = objectRefs (objRefs o)
 
@@ -348,4 +412,7 @@ objDeps o = objectRefs (objRefs o)
 export
 objExtensions : List (DbObject ev) -> List Extension
 objExtensions os = nub (concatMap (extensionRefs . objRefs) os)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

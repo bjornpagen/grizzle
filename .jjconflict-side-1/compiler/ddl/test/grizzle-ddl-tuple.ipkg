@@ -2,11 +2,15 @@ package grizzle-ddl-tuple
 
 -- The tuple-constraint slice's driver: a compile input's schema checked, its logical set built, and each base
 -- relation's table printed with the CHECK of every tuple constraint over it, or the description's refusals, one per
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- line (`build/exec/grizzle-ddl-tuple <file.desc>`). tuple/tuple.sh runs it over metis's tuple constraints and applies the
 =======
 -- line (`build/exec/grizzle-ddl-tuple <file.desc>`; `install <file.desc>` prints its schemas and domains too). tuple/tuple.sh runs it over metis's tuple constraints and applies the
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+-- line (`build/exec/grizzle-ddl-tuple <file.desc>`; `install <file.desc>` prints its schemas and domains too). tuple/tuple.sh runs it over metis's tuple constraints and applies the
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- tables to PostgreSQL 19.
 depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
 opts = "--total"

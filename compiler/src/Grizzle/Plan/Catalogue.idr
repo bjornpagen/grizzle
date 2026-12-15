@@ -4229,6 +4229,7 @@ planInsert names sp sz w params ir ss =
     -- put's identical replay, are no row it adds, and no row RETURNING answers)
     returned : List SqlIdent
     returned = map (\a => catAttribute sp.catalogue a.attributeName) (addedOf params)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea:compiler/src/Grizzle/Plan/Catalogue.idr
 =======
                          (MkStmt stmt advice adv occs ir.fact.binds) checks], rest)
   where
@@ -4255,6 +4256,8 @@ planInsert names sp sz w params ir ss =
 =======
     returned = map (\a => catAttribute sp.catalogue a.attributeName) (addedOf params)
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4:compiler/plan/src/Grizzle/Plan/Catalogue.idr
     keyIdents : (Heading (rosterOf (envOf cs))) -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
       Found (k :: more) => Done (k ::: more)

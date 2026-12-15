@@ -68,6 +68,7 @@
 					"globalErrorInEffectFailure": "error",
 					"globalFetch": "error",
 					"globalFetchInEffect": "error",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					"globalJson": "error",
 					"globalJsonInEffect": "error",
@@ -75,6 +76,10 @@
 					"globalJson": "off",
 					"globalJsonInEffect": "off",
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					"globalJson": "off",
+					"globalJsonInEffect": "off",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					"globalRandom": "error",
 					"globalRandomInEffect": "error",
 					"globalTimers": "error",
@@ -169,11 +174,15 @@
 					"unnecessaryTypeofType": "error",
 					"unsafeEffectTypeAssertion": "error",
 					"unstableApiUsage": "off",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					"yieldInCallArgument": "error"
 =======
 					"yieldInCallArgument": "off"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					"yieldInCallArgument": "off"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				},
 				"keyPatterns": [
 					{
@@ -218,11 +227,15 @@
 						}
 					},
 					{
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 						"include": ["compiler/lower/test/golden/boundary/boundary.schema.g.ts"],
 =======
 						"include": ["**/*.g.ts"],
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+						"include": ["**/*.g.ts"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						"options": {
 							"diagnosticSeverity": {
 								"preferEffectArray": "off"
@@ -230,6 +243,7 @@
 						}
 					},
 					{
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 						"include": ["scripts/pack.ts", "scripts/boundary.ts"],
 						"options": {
@@ -240,6 +254,8 @@
 								"preferEffectString": "off",
 								"preferEffectRecord": "off"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						"include": [
 							"scripts/pack.ts",
 							"scripts/boundary.ts",
@@ -270,7 +286,10 @@
 								"preferEffectString": "off",
 								"preferEffectRecord": "off",
 								"globalConsole": "off"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							}
 						}
 					}
@@ -287,6 +306,7 @@
 		"test",
 		"packages/cli/src/config-module.d.ts",
 		"packages/cli/src/schemas-module.d.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		"scripts/gen",
 		"scripts/dev",
@@ -295,6 +315,8 @@
 		"compiler/lower/test/golden/boundary",
 		"compiler/lower/test/golden/host/transport.g.d.ts",
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		"packages/cli/src/step-module.d.ts",
 		"scripts/gen",
 		"scripts/dev",
@@ -303,7 +325,10 @@
 		"scripts/boundary.ts",
 		"compiler/lower/test/golden",
 		"compiler/lower/test/detail-keys.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		"oxlint.config.ts",
 		"oxlint.ast.config.ts",
 		"pg.config.ts",

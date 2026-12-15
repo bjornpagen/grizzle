@@ -51,10 +51,14 @@ import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Cycles
 import Grizzle.Analysis.RowOrder
 import Grizzle.Refusal
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Json
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Json
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 -- ===========================================================================================================
@@ -183,11 +187,15 @@ serializeRelation : Context -> RelRef -> List LockNeed -> List LockNeed
 serializeRelation ctx r ns =
   let lockers = lockersOf ctx.lockers r
       byGroup = if any (\c => entersSecondaryUnique c.sample.op) lockers then Missing
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
                 else commonGroup (if any (\c => insertsRows c.sample.op) lockers then declaredOnly else groupsOf) lockers
 =======
                 else commonGroup (if any (\c => opInserts c.sample.op) lockers then declaredOnly else groupsOf) lockers
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+                else commonGroup (if any (\c => opInserts c.sample.op) lockers then declaredOnly else groupsOf) lockers
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
    in foldl (\acc, c => foldl (\a, n => addNeed n a) acc (needOf byGroup c)) ns lockers
   where
     -- The class's lockable groups, read off its targets (never its sample's bindings: a binding whose key is not
@@ -197,6 +205,7 @@ serializeRelation ctx r ns =
       BeforeLockPoint => []
       AfterLockPoint gs _ => map fst gs
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     -- an insert's key wait is serialized only by a group leading the relation's key (`RowOrder.keyWaitServes`)
     declaredOnly : AccessClass -> List GroupId
@@ -206,11 +215,16 @@ serializeRelation ctx r ns =
     insertsRows (Ins _ _) = True
     insertsRows _ = False
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     -- an insert's key wait is serialized only by a group leading the relation's key, or a grain of one
     -- (`RowOrder.keyWaitServes`)
     declaredOnly : AccessClass -> List GroupId
     declaredOnly c = filter (\g => case g of { Declared _ => True; GrainOf _ _ => True; ConstraintKey _ => False }) (groupsOf c)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
     commonGroup : (AccessClass -> List GroupId) -> List AccessClass -> Lookup GroupId
     commonGroup _ [] = Missing
@@ -228,11 +242,15 @@ serializeRelation ctx r ns =
               Missing => [wholeNeed]
               Found g => [groupNeed g wholeNeed 0 gs]
       where
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         groupNeed : GroupId -> LockNeed -> Nat -> List (GroupId, NonEmpty KeyTerm) -> LockNeed
 =======
         groupNeed : GroupId -> LockNeed -> Nat -> List (GroupId, GroupKey) -> LockNeed
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+        groupNeed : GroupId -> LockNeed -> Nat -> List (GroupId, GroupKey) -> LockNeed
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         groupNeed _ none _ [] = none
         groupNeed g none i ((h, k) :: rest) = if h == g then MkLockNeed c i (GroupAt h k) else groupNeed g none (S i) rest
 
@@ -299,6 +317,7 @@ rankTableOf h = MkRankTable (dedup (sort (concatMap (\(_, xs) => map (\x => targ
     dedup (a :: b :: rest) = if a == b then dedup (b :: rest) else a :: dedup (b :: rest)
     dedup xs = xs
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Proof term: every READ COMMITTED schedule of the catalogue under the plan is conflict serializable.
 export
@@ -312,6 +331,8 @@ data DeadlockFree : (cat : Catalogue) -> (plan : LockPlan) -> Type where
 
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| What makes a plan not a plan of its catalogue, whatever its locks prove: a recorded plan read back from a
 ||| snapshot, or a stale one, is refused here before anything is proved of it.
 public export
@@ -333,6 +354,7 @@ data PlanFault : Type where
   ||| A relation ranked twice among the row ranks.
   RowRankRepeats : (rel : RelRef) -> PlanFault
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| What `checkPlan` finds.
 public export
@@ -344,6 +366,8 @@ data PlanCheck : (cat : Catalogue) -> (plan : LockPlan) -> Type where
 
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 rankIn : List RelRef -> RelRef -> Lookup Nat
 rankIn rs r = indexWhere (== r) rs
 
@@ -386,11 +410,15 @@ planFaults cat plan =
     pointFault facts (p, n) = case lookupMap p facts of
       Missing => [PointPastPrograms p]
       Found f => case f.body of
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         WriteBody rs _ => if andB (n > 0) (n == length rs) then [] else [PointNotAfterSplitReads p n]
 =======
         WriteBody strata _ => if andB (n > 0) (n == length (leadingSplitReads strata)) then [] else [PointNotAfterSplitReads p n]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+        WriteBody strata _ => if andB (n > 0) (n == length (leadingSplitReads strata)) then [] else [PointNotAfterSplitReads p n]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         SnapshotRead _ => [PointNotAfterSplitReads p n]
 
     heldFault : TotalMap Nat ProgramFacts -> TotalMap Nat Nat -> (Nat, List Held) -> List PlanFault
@@ -405,8 +433,11 @@ planFaults cat plan =
                          then [KeyUnreadAtPoint p] else []
            in twice ++ unread
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The first precedence edge that does not ascend the row ranks, if any.
 unascended : RowRanking -> List (RelRef, RelRef) -> Lookup (RelRef, RelRef)
 unascended rr = findFirst (\e => not (ascends rr e))
@@ -448,12 +479,16 @@ checkIn cat plan wf ctx same with (dangerousCycles (planHoldings plan) ctx.graph
         (MkDeadlockFree (replace {p = \c => unascended (planRowRanks plan) (precedence c.lockers (planHoldings plan)) = Missing}
                            (sym same) ranked))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| Check a plan against the catalogue: refuse a plan that is not one of the catalogue (`PlanFault`), rebuild its
 ||| summary graph, find no dangerous cycle under the held locks, and find every exposed row lock taken in
 ||| strictly ascending relation rank.
 export
 checkPlan : (cat : Catalogue) -> (plan : LockPlan) -> PlanCheck cat plan
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 checkPlan cat plan = case planFaults cat plan of
   (f :: _) => Malformed f
@@ -470,6 +505,11 @@ checkPlan cat plan with (planFaults cat plan) proof wellFormed
   _ | (f :: _) = Malformed f
   _ | [] = checkIn cat plan wellFormed (contextOf cat (planPoints plan)) Refl
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+checkPlan cat plan with (planFaults cat plan) proof wellFormed
+  _ | (f :: _) = Malformed f
+  _ | [] = checkIn cat plan wellFormed (contextOf cat (planPoints plan)) Refl
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- ===========================================================================================================
 -- Planning
@@ -487,6 +527,7 @@ withoutHeld : Nat -> Held -> Holdings -> Holdings
 withoutHeld p x h =
   MkHoldings (insertMap p (filter (\y => not (y.target == x.target)) (holdingsOf h p)) h.held)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 finish : Context -> Holdings -> LockPlan
 finish ctx h =
@@ -498,6 +539,8 @@ holdsAll ctx h = case dangerousCycles h ctx.graph of
   (_ :: _) => False
   [] => ranks (rowRanksOf (precedence ctx.lockers h))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A writer of single keys of a bulk group never holds the group's grain exclusively: where every write a program's
 ||| exclusive grain lock covers also binds the group at a key of one call (a bulk group offers its key only so,
 ||| Analysis.Catalogue `bindingOf`), the program holds the grain shared and each of those keys exclusively instead.
@@ -544,7 +587,10 @@ finish ctx h0 =
       edges = precedence ctx.lockers h
    in MkLockPlan h ctx.graph.lockPoints (rankTableOf h) (rowRanksOf edges)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A program's locks under a set of needs: each target some need of one of its classes names.
 programHolds : Context -> TotalMap LockNeed () -> Nat -> List Held
@@ -706,6 +752,7 @@ planFaultText (KeyUnreadAtPoint p) = "program " ++ show p ++ " locks a key read 
 planFaultText RanksNotHeld = "the rank table is not the held groups'"
 planFaultText (RowRankRepeats r) = "the row ranks hold " ++ r.relName.name ++ " twice"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 faultOf : PlanCheck cat pl -> String
 faultOf (PlanHolds _ _) = "the plan holds"
@@ -716,6 +763,8 @@ faultOf (Malformed f) = "lock planning made a plan that is not its catalogue's: 
 faultOf (RowOrderBroken a b) =
   "lock planning left exposed row locks of " ++ a.relName.name ++ " before " ++ b.relName.name
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 planFault : PlanFault -> Fault
 planFault (PointPastPrograms _) = PastItsEnd MProgram WholeInstallation
 planFault (PointNotAfterSplitReads _ _) = Rejected KeyReadAfterLock WholeInstallation
@@ -732,7 +781,10 @@ faultOf (NotRobust c) =
   Rejected DangerousCycleLeft (SubjectRelation c.writerLinks.neHead.linkFrom.ofClass.sample.rel.relName)
 faultOf (Malformed f) = planFault f
 faultOf (RowOrderBroken a _) = Rejected RowLocksUnordered (SubjectRelation a.relName)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The plan of a catalogue: serve the dangerous cycles' counterflow edges, rank or serialize the row locks,
 ||| prune to an inclusion-minimal plan, and check it. A plan that fails its own check is an engine fault
@@ -769,11 +821,15 @@ planCounted cat = go (S (length cat.programs)) (latePoints cat) (MkPlanWork 0 0 
                 (a.prunePasses + b.prunePasses) (a.localEdges + b.localEdges) (a.checks + b.checks)
 
     go : Nat -> TotalMap Nat Nat -> PlanWork -> (Outcome (RobustPlan cat), PlanWork)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     go Z _ w = (Internal (MkIce "lock planning ran out of lock points to move"), w)
 =======
     go Z _ w = (Internal (MkIce InAnalysisRobust (FuelRanOut FuelLockPoints)), w)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    go Z _ w = (Internal (MkIce InAnalysisRobust (FuelRanOut FuelLockPoints)), w)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     go (S fuel) lps w =
       let (plan, pw) = planWith cat lps
           -- the plan's own check is one more full pass
@@ -782,6 +838,7 @@ planCounted cat = go (S (length cat.programs)) (latePoints cat) (MkPlanWork 0 0 
             PlanHolds r d => (Done (MkRobustPlan plan r d), w')
             NotRobust c =>
               case filter (\p => memberMap p lps) c.component of
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
                 [] => (Internal (MkIce (faultOf (the (PlanCheck cat plan) (NotRobust c)))), w')
                 early => go fuel (foldl (\m, p => deleteMap p m) lps early) w'
@@ -791,6 +848,11 @@ planCounted cat = go (S (length cat.programs)) (latePoints cat) (MkPlanWork 0 0 
                 early => go fuel (foldl (\m, p => deleteMap p m) lps early) w'
             fault => (Internal (MkIce InAnalysisRobust (faultOf fault)), w')
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+                [] => (Internal (MkIce InAnalysisRobust (faultOf (the (PlanCheck cat plan) (NotRobust c)))), w')
+                early => go fuel (foldl (\m, p => deleteMap p m) lps early) w'
+            fault => (Internal (MkIce InAnalysisRobust (faultOf fault)), w')
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The plan of a catalogue: serve the dangerous cycles' counterflow links, rank or serialize the row locks, prune
 ||| to an inclusion-minimal plan, and check it. A write function whose keys need a read takes its locks after that
@@ -802,8 +864,11 @@ export
 planLocks : (cat : Catalogue) -> Outcome (RobustPlan cat)
 planLocks cat = fst (planCounted cat)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A guard and the writers of its source synchronize even when the graph needs no lock for
 ||| serializability alone. Keep every planned hold and its placement, then recheck the whole plan.
 export
@@ -821,7 +886,10 @@ guardLocks rels rp =
     PlanHolds r d => Done (MkRobustPlan plan r d)
     fault => Internal (MkIce InAnalysisRobust (faultOf fault))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| What planning a catalogue costs, in the terms of its bound (`PlanWork`), summed over its rounds of lock points.
 export
 planWork : Catalogue -> PlanWork
@@ -831,6 +899,7 @@ planWork cat = snd (planCounted cat)
 -- Two generations at once
 -- ===========================================================================================================
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A recorded plan (the snapshot's), whose locks the installed write functions take. It holds no proof term:
 ||| only `checkPlan` or `checkAcross` decide anything of it.
@@ -838,12 +907,17 @@ export
 recordedPlan : Holdings -> TotalMap Nat Nat -> LockPlan
 recordedPlan h lps = MkLockPlan h lps (rankTableOf h) (RanksRows [])
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A plan of these holdings and lock points, as given: no proof term, so only `checkPlan` decides anything of it (its
 ||| negative controls build malformed plans with it).
 export
 planOf : Holdings -> TotalMap Nat Nat -> LockPlan
 planOf h lps = MkLockPlan h lps (rankTableOf h) (RanksRows [])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| Why two generations of write functions cannot run side by side.
 public export
@@ -858,6 +932,7 @@ data AcrossCheck : Type where
   RunsTogether : AcrossCheck
   Conflicts : (reasons : NonEmpty ConflictReason) -> AcrossCheck
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 relNames : List RelRef -> String
 relNames [] = ""
@@ -874,12 +949,17 @@ renderConflict (AcrossRowOrder rs) =
   "the old and the new write functions together take row locks of " ++ relNames (neToList rs)
     ++ " in a cycle, so they can deadlock"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A conflict between two generations, as the facts its refusal names.
 export
 besideConflict : ConflictReason -> BesideConflict
 besideConflict (AcrossNotRobust c) = BesideNotRobust c.writerLinks.neHead.linkFrom.ofClass.sample.rel.relName.name
 besideConflict (AcrossRowOrder rs) = BesideRowCycle (neMap (\r => r.relName.name) rs)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 shiftHoldings : Nat -> Holdings -> Holdings
 shiftHoldings n h = MkHoldings (foldl (\m, (p, xs) => insertMap (n + p) xs m) emptyMap (mapToList h.held))
@@ -887,6 +967,7 @@ shiftHoldings n h = MkHoldings (foldl (\m, (p, xs) => insertMap (n + p) xs m) em
 unionHoldings : Holdings -> Holdings -> Holdings
 unionHoldings a b = MkHoldings (foldl (\m, (p, xs) => insertMap p xs m) a.held (mapToList b.held))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Whether the installed generation (its catalogue and recorded plan) and a new one (with its plan) can run at
 ||| once: the union of the two generations' programs, every program under its own generation's coordination and
@@ -895,6 +976,8 @@ export
 checkAcross : (old : Catalogue) -> (oldPlan : LockPlan) -> {new : Catalogue} -> RobustPlan new -> AcrossCheck
 checkAcross old oldPlan rp =
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A generation as it was installed: its catalogue (its programs' accesses, columns by name) and the locks its write
 ||| functions take (its plan's holdings and lock points). Recorded with the installation, so a later generation is
 ||| judged against the locks the deployed code takes, never a re-plan by a later compiler. Minted from a checked plan
@@ -993,11 +1076,15 @@ recordedGenerationFromJson j =
 export
 checkAcross : RecordedGeneration -> {new : Catalogue} -> RobustPlan new -> AcrossCheck
 checkAcross (MkRecordedGeneration old oldPlan) np =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   let n = length old.programs
       -- each generation's checks are coordinated as its own catalogue decided them (its compiled SQL takes
       -- exactly those probes' locks), over the union of the two generations' programs
       sets = effectSetsFrom (decideCoordination old) 0 old.programs ++ effectSetsFrom (decideCoordination new) n new.programs
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       -- the old plan's entries for programs old does not have are not old's: they never reach new's programs
       oldPoints = foldl (\m, (p, x) => if p < n then insertMap p x m else m) emptyMap (mapToList (planPoints oldPlan))
@@ -1010,6 +1097,11 @@ checkAcross (MkRecordedGeneration old oldPlan) np =
       ctx = contextOfGraph (graphOfEffects (n + length new.programs) lps sets)
       h = unionHoldings (planHoldings oldPlan) (shiftHoldings n (planHoldings np.plan))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+      lps = foldl (\m, (p, x) => insertMap (n + p) x m) (planPoints oldPlan) (mapToList (planPoints np.plan))
+      ctx = contextOfGraph (graphOfEffects (n + length new.programs) lps sets)
+      h = unionHoldings (planHoldings oldPlan) (shiftHoldings n (planHoldings np.plan))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       cycles = map AcrossNotRobust (dangerousCycles h ctx.graph)
       rows = case precedenceCycle (precedence ctx.lockers h) of
         Found rs => [AcrossRowOrder rs]

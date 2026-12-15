@@ -15,15 +15,21 @@ import Grizzle.Base.Bytes
 import Grizzle.Desc.Ast
 import Grizzle.Refusal
 import Grizzle.Types
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Data.Fin
 import Den.Flow
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Data.Fin
+import Den.Flow
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 
 ||| den's relations of a flow's attempts (slice 1): a root's record, its tasks, each task's claims, each claim's one
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| end, a task's one result, and the next attempt an end that is not a result queues. Relations and programs share
 ||| the namespace `ProgramsAndRelations`, so relation words are nouns and program words are verbs.
@@ -34,18 +40,28 @@ public export
 denRelations : List DenRelation
 denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| end, a task's one result, the next attempt an end that is not a result queues, and a task's spent ends counted
 ||| (derived, the retry ladder's input). Relations and programs share
 ||| the namespace `ProgramsAndRelations`, so relation words are nouns and program words are verbs.
 public export
 data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RSpent | RAdmission | RPending | RGroup | RMember
   | RSeat | RSeatRelease | RSeatOpen | RSeatFreed | RPausing | RResumption | RPaused | RKindUses | RPausedKind | RAwaiting
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   | RSlot | RHold | RHoldRelease | RFreeFirst | RFreeAgain | RFirstFree | RKindNeeds | RStarved | RRootTargets | RPausedRoot | RLease | RReadyFirst | RReadyAgain | RUnadmitted
 
 public export
 denRelations : List DenRelation
 denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatOpen, RSeatFreed, RPausing, RResumption, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RFreeFirst, RFreeAgain, RFirstFree, RKindNeeds, RStarved, RRootTargets, RPausedRoot, RLease, RReadyFirst, RReadyAgain, RUnadmitted]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  | RSlot | RHold | RHoldRelease | RFreeFirst | RFreeAgain | RFirstFree | RKindNeeds | RStarved | RRootTargets | RPausedRoot | RLease | RReadyFirst | RReadyAgain | RUnadmitted | ROpen
+
+public export
+denRelations : List DenRelation
+denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatOpen, RSeatFreed, RPausing, RResumption, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RFreeFirst, RFreeAgain, RFirstFree, RKindNeeds, RStarved, RRootTargets, RPausedRoot, RLease, RReadyFirst, RReadyAgain, RUnadmitted, ROpen]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 relationWord : DenRelation -> String
@@ -55,6 +71,7 @@ relationWord RClaim = "Claim"
 relationWord RAttemptEnd = "AttemptEnd"
 relationWord RResult = "Result"
 relationWord RRequeue = "Requeue"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 ||| den's enumerated types of a flow: its task kinds, its root kinds, and how an attempt ended.
@@ -65,6 +82,8 @@ public export
 denEnumerations : List DenEnumeration
 denEnumerations = [ETaskKind, ERootKind, EHow]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 relationWord RSpent = "Spent"
 relationWord RAdmission = "Admission"
 relationWord RPending = "Pending"
@@ -94,6 +113,7 @@ relationWord RLease = "Lease"
 relationWord RReadyFirst = "ReadyFirst"
 relationWord RReadyAgain = "ReadyAgain"
 relationWord RUnadmitted = "Unadmitted"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 
 ||| den's enumerated types of a flow: its task kinds, its root kinds, and how an attempt ended.
 public export
@@ -103,27 +123,46 @@ public export
 denEnumerations : List DenEnumeration
 denEnumerations = [ETaskKind, ERootKind, EHow, EAdmission, EGroupKind, EPauseTarget, EResource, EStandingAdmission, EStandingFinish]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+relationWord ROpen = "Open"
+
+||| den's enumerated types of a flow: its task kinds, its root kinds, and how an attempt ended.
+public export
+data DenEnumeration = ETaskKind | ERootKind | EHow | EAdmission | EGroupKind | EPauseTarget | EResource | EStandingAdmission | EStandingFinish | EFlow
+
+public export
+denEnumerations : List DenEnumeration
+denEnumerations = [ETaskKind, ERootKind, EHow, EAdmission, EGroupKind, EPauseTarget, EResource, EStandingAdmission, EStandingFinish, EFlow]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 enumerationWord : DenEnumeration -> String
 enumerationWord ETaskKind = "TaskKind"
 enumerationWord ERootKind = "RootKind"
 enumerationWord EHow = "How"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 enumerationWord EAdmission = "AdmissionOutcome"
 enumerationWord EGroupKind = "GroupKind"
 enumerationWord EPauseTarget = "PauseTarget"
 enumerationWord EResource = "Resource"
 enumerationWord EStandingAdmission = "StandingAdmission"
 enumerationWord EStandingFinish = "StandingFinish"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+enumerationWord EFlow = "Flow"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| den's named constraints of a flow's attempts. Each is named so a program can classify the one it raised by name
 ||| (Den.Lower.Schema's `conflicts`), never by the relation it stands on.
 public export
 data DenConstraint
   = CTaskOfRoot | CClaimOfTask | CClaimAfterEnd | CClaimLease | CEndOfClaim | CResultOfEnd | CRequeueOfEnd
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   | CRequeueNext
 =======
@@ -132,19 +171,32 @@ data DenConstraint
   | CResumptionOfPausing | CPausingAfterResumption | CResumptionNext | CResumptionNextKey
   | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CClaimOnce | CLeaseOfClaim | CLeaseKind | CLeaseOnce | CRequeueKind | CPausedPausing
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  | CRequeueNext | CRootAdmitted | CGroupOfRoot | CGroupParent | CGroupFinish | CMemberOfTask | CMemberOfGroup | CResultKind
+  | CSeatOfRoot | CSeatTurn | CSeatAfterRelease | CReleaseOfSeat | CReleaseNext | CReleaseNextKey
+  | CResumptionOfPausing | CPausingAfterResumption | CResumptionNext | CResumptionNextKey
+  | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CLeaseOfClaim | CLeaseKind | CRequeueKind | CPausedPausing
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 denConstraints : List DenConstraint
 denConstraints =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   [CTaskOfRoot, CClaimOfTask, CClaimAfterEnd, CClaimLease, CEndOfClaim, CResultOfEnd, CRequeueOfEnd, CRequeueNext]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   [ CTaskOfRoot, CClaimOfTask, CClaimAfterEnd, CClaimLease, CEndOfClaim, CResultOfEnd, CRequeueOfEnd, CRequeueNext
   , CRootAdmitted, CGroupOfRoot, CGroupParent, CGroupFinish, CMemberOfTask, CMemberOfGroup, CResultKind
   , CSeatOfRoot, CSeatTurn, CSeatAfterRelease, CReleaseOfSeat, CReleaseNext, CReleaseNextKey
   , CResumptionOfPausing, CPausingAfterResumption, CResumptionNext, CResumptionNextKey
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CClaimOnce, CLeaseOfClaim, CLeaseKind, CLeaseOnce, CRequeueKind, CPausedPausing ]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CLeaseOfClaim, CLeaseKind, CRequeueKind, CPausedPausing ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 constraintWord : DenConstraint -> String
@@ -156,6 +208,7 @@ constraintWord CEndOfClaim = "EndOfClaim"
 constraintWord CResultOfEnd = "ResultOfEnd"
 constraintWord CRequeueOfEnd = "RequeueOfEnd"
 constraintWord CRequeueNext = "RequeueNext"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 ||| den's programs of a flow's attempts: claim a task's next attempt, end the claimed attempt with a result (done or
@@ -167,6 +220,8 @@ public export
 denPrograms : List DenProgram
 denPrograms = [PClaim, PCommit, PFail, PRequeue, PLapse]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 constraintWord CRootAdmitted = "RootAdmitted"
 constraintWord CGroupOfRoot = "GroupOfRoot"
 constraintWord CGroupParent = "GroupParent"
@@ -190,10 +245,15 @@ constraintWord CHoldReleaseOf = "HoldReleaseOf"
 constraintWord CHoldReleaseNext = "HoldReleaseNext"
 constraintWord CHoldReleaseNextKey = "HoldReleaseNextKey"
 constraintWord CHoldOfClaim = "HoldOfClaim"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 constraintWord CClaimOnce = "ClaimOnce"
 constraintWord CLeaseOfClaim = "LeaseOfClaim"
 constraintWord CLeaseKind = "LeaseKind"
 constraintWord CLeaseOnce = "LeaseOnce"
+=======
+constraintWord CLeaseOfClaim = "LeaseOfClaim"
+constraintWord CLeaseKind = "LeaseKind"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 constraintWord CRequeueKind = "RequeueKind"
 constraintWord CPausedPausing = "PausedPausing"
 
@@ -207,17 +267,23 @@ data DenProgram = PClaim | PFail | PSpend | PRequeue | PLapse | PAdmit | PFinish
 public export
 denPrograms : List DenProgram
 denPrograms = [PClaim, PFail, PSpend, PRequeue, PLapse, PAdmit, PFinish, PPause, PResume]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 programWord : DenProgram -> String
 programWord PClaim = "ClaimAttempt"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 programWord PCommit = "CommitAttempt"
 programWord PFail = "FailAttempt"
 programWord PRequeue = "RequeueAttempt"
 programWord PLapse = "LapseAttempt"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 programWord PFail = "FailAttempt"
 programWord PSpend = "SpendAttempt"
 programWord PRequeue = "RequeueAttempt"
@@ -226,7 +292,10 @@ programWord PAdmit = "AdmitRoots"
 programWord PFinish = "FinishGroups"
 programWord PPause = "Pause"
 programWord PResume = "Resume"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| Every word of a list distinct, ignoring case, as PostgreSQL compares an unquoted identifier.
 ||| A word as PostgreSQL compares an unquoted identifier: ASCII letters in lower case.
@@ -236,6 +305,7 @@ caseless s = pack (map toLower (unpack s))
 
 public export
 distinctWords : List String -> Bool
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 distinctWords [] = True
 distinctWords (w :: ws) = if occurs ws then False else distinctWords ws
@@ -244,19 +314,25 @@ distinctWords (w :: ws) = if occurs ws then False else distinctWords ws
     occurs [] = False
     occurs (v :: vs) = if caseless v == caseless w then True else occurs vs
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 distinctWords ws = distinct (map caseless ws)
   where
     -- each word folded once, then compared as it stands
     distinct : List String -> Bool
     distinct [] = True
     distinct (v :: vs) = if elem v vs then False else distinct vs
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- Each census list holds every constructor of its sum: the match is total, so a new constructor fails to compile
 -- until it joins its list, and so its word joins the distinctness proofs below.
 export
 inRelations : (r : DenRelation) -> Elem r Names.denRelations
 inRelations RRoot = Here
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 inRelations RTask = There Here
 inRelations RClaim = There (There Here)
@@ -264,6 +340,8 @@ inRelations RAttemptEnd = There (There (There Here))
 inRelations RResult = There (There (There (There Here)))
 inRelations RRequeue = There (There (There (There (There Here))))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 inRelations RTask = There (Here)
 inRelations RClaim = There (There (Here))
 inRelations RAttemptEnd = There (There (There (Here)))
@@ -298,26 +376,38 @@ inRelations RLease = There (There (There (There (There (There (There (There (The
 inRelations RReadyFirst = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
 inRelations RReadyAgain = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
 inRelations RUnadmitted = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+inRelations ROpen = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 inEnumerations : (e : DenEnumeration) -> Elem e Names.denEnumerations
 inEnumerations ETaskKind = Here
 inEnumerations ERootKind = There Here
 inEnumerations EHow = There (There Here)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 inEnumerations EAdmission = There (There (There Here))
 inEnumerations EGroupKind = There (There (There (There Here)))
 inEnumerations EPauseTarget = There (There (There (There (There (Here)))))
 inEnumerations EResource = There (There (There (There (There (There (Here))))))
 inEnumerations EStandingAdmission = There (There (There (There (There (There (There (Here)))))))
 inEnumerations EStandingFinish = There (There (There (There (There (There (There (There (Here))))))))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+inEnumerations EFlow = There (There (There (There (There (There (There (There (There (Here)))))))))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 inConstraints : (c : DenConstraint) -> Elem c Names.denConstraints
 inConstraints CTaskOfRoot = Here
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 inConstraints CClaimOfTask = There Here
 inConstraints CClaimAfterEnd = There (There Here)
@@ -327,6 +417,8 @@ inConstraints CResultOfEnd = There (There (There (There (There Here))))
 inConstraints CRequeueOfEnd = There (There (There (There (There (There Here)))))
 inConstraints CRequeueNext = There (There (There (There (There (There (There Here))))))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 inConstraints CClaimOfTask = There (Here)
 inConstraints CClaimAfterEnd = There (There (Here))
 inConstraints CClaimLease = There (There (There (Here)))
@@ -357,6 +449,7 @@ inConstraints CHoldReleaseOf = There (There (There (There (There (There (There (
 inConstraints CHoldReleaseNext = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))
 inConstraints CHoldReleaseNextKey = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))
 inConstraints CHoldOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 inConstraints CClaimOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
 inConstraints CLeaseOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
 inConstraints CLeaseKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
@@ -364,16 +457,25 @@ inConstraints CPausedPausing = There (There (There (There (There (There (There (
 inConstraints CRequeueKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))
 inConstraints CLeaseOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+inConstraints CLeaseOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
+inConstraints CLeaseKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
+inConstraints CPausedPausing = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))
+inConstraints CRequeueKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 inPrograms : (p : DenProgram) -> Elem p Names.denPrograms
 inPrograms PClaim = Here
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 inPrograms PCommit = There Here
 inPrograms PFail = There (There Here)
 inPrograms PRequeue = There (There (There Here))
 inPrograms PLapse = There (There (There (There Here)))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 inPrograms PFail = There Here
 inPrograms PSpend = There (There Here)
 inPrograms PRequeue = There (There (There Here))
@@ -382,7 +484,10 @@ inPrograms PAdmit = There (There (There (There (There Here))))
 inPrograms PFinish = There (There (There (There (There (There Here)))))
 inPrograms PPause = There (There (There (There (There (There (There (Here)))))))
 inPrograms PResume = There (There (There (There (There (There (There (There (Here))))))))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- The census: relations and programs share a namespace, so their words together are distinct.
 export
@@ -397,8 +502,11 @@ export
 constraintWordsDistinct : Names.distinctWords (map Names.constraintWord Names.denConstraints) = True
 constraintWordsDistinct = Refl
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- Columns ------------------------------------------------------------------------------------------------------------
 
 ||| Every column den itself declares, on its fixed relations and beside an author's fields on the relations it composes
@@ -407,12 +515,21 @@ public export
 data DenCol
   = ColRoot | ColTask | ColKind | ColAt | ColDue | ColAttempt | ColUntil | ColHow | ColOutcome | ColNext | ColHolder
   | ColSpent | ColGroup | ColParent | ColFinish | ColKey | ColPosition | ColPrior | ColValue | ColSeat | ColTurn | ColTarget | ColResource | ColSlot
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  | ColFlow
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 denCols : List DenCol
 denCols =
   [ ColRoot, ColTask, ColKind, ColAt, ColDue, ColAttempt, ColUntil, ColHow, ColOutcome, ColNext, ColHolder, ColSpent
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   , ColGroup, ColParent, ColFinish, ColKey, ColPosition, ColPrior, ColValue, ColSeat, ColTurn, ColTarget, ColResource, ColSlot ]
+=======
+  , ColGroup, ColParent, ColFinish, ColKey, ColPosition, ColPrior, ColValue, ColSeat, ColTurn, ColTarget, ColResource, ColSlot
+  , ColFlow ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 colName : DenCol -> Name
@@ -440,6 +557,10 @@ colName ColTurn = MkName "turn" Refl
 colName ColTarget = MkName "target" Refl
 colName ColResource = MkName "resource" Refl
 colName ColSlot = MkName "slot" Refl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+colName ColFlow = MkName "flow" Refl
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 inCols : (c : DenCol) -> Elem c Names.denCols
@@ -467,6 +588,10 @@ inCols ColTurn = There (There (There (There (There (There (There (There (There (
 inCols ColTarget = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))
 inCols ColResource = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))
 inCols ColSlot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+inCols ColFlow = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 colWordsDistinct : Names.distinctWords (map (\c => (Names.colName c).text) Names.denCols) = True
@@ -544,6 +669,10 @@ relCols (Fixed RPausedRoot) = MkNonEmpty ColRoot []
 relCols (Fixed RLease) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColKind, ColHolder, ColUntil]
 relCols (Fixed RReadyFirst) = MkNonEmpty ColRoot [ColTask, ColKind, ColDue]
 relCols (Fixed RUnadmitted) = MkNonEmpty ColRoot [ColKind]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+relCols (Fixed ROpen) = MkNonEmpty ColRoot [ColFlow]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 relCols (Fixed RReadyAgain) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColKind, ColDue]
 relCols (Composed s) = composedCols s
 
@@ -653,6 +782,7 @@ public export
 leaseLostChannel : Name
 leaseLostChannel = MkName "leaseLost" Refl
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| The lock group of every root's graph, one per installation (not under a stem): keyed by the root, written once a
 ||| key (a retired root's graph never recurs).
@@ -660,6 +790,8 @@ public export
 rootLockGroup : Name
 rootLockGroup = MkName "DenRoot" Refl
 
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| PostgreSQL's longest identifier, NAMEDATALEN - 1 bytes.
 nameBytes : Nat
 nameBytes = 63
@@ -672,11 +804,15 @@ mint at stem w =
   if utf8Length text > nameBytes then Refused (MkNonEmpty (MkRefusal (InDescription at) (NameTooLong text)) [])
   else case mkName text of
     IsName n => Done n
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     EmptyName => Internal (MkIce ("den minted an empty name from the stem " ++ stem.text))
 =======
     EmptyName => Internal (MkIce InDenLower (Unadmitted (AdmittedName (SubjectNode at))))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    EmptyName => Internal (MkIce InDenLower (Unadmitted (AdmittedName (SubjectNode at))))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| Every name of one flow, minted once (`mintNames`, its one maker: the constructor is private), so the lowering and
 ||| its programs read them and never spell one.
@@ -687,6 +823,7 @@ record FlowNames where
   enumerationOf: DenEnumeration -> Name
   constraintOf: DenConstraint -> Name
   programOf   : DenProgram -> Name
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Each sum's names, minted one by one and handed out by a total match on the constructor, so no lookup can miss.
@@ -720,6 +857,13 @@ programNames at s =
   `andThen` \((a, b), (c, (d, e))) => Done (\p => case p of
     PClaim => a; PCommit => b; PFail => c; PRequeue => d; PLapse => e)
 =======
+=======
+  ||| The flow's lock group of its roots' graphs (`<stem>RootLock`).
+  rootLockOf  : Name
+  ||| The flow's lock group of its live roots (`<stem>OpenLock`), keyed by the flow: <stem>Open is mutable in it.
+  openLockOf  : Name
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- Each sum's names, minted once over its census list and handed out by the constructor's membership in that list
 -- (`inRelations` and the others), so no lookup can miss and no minting is hand-wired per constructor.
 
@@ -750,13 +894,21 @@ constraintNames at s = mintAll (\c => mint at s (constraintWord c)) denConstrain
 
 programNames : JsonPath -> Name -> Outcome (DenProgram -> Name)
 programNames at s = mintAll (\p => mint at s (programWord p)) denPrograms `andThen` \t => Done (\p => mintedAt (inPrograms p) t)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 mintNames : (at : JsonPath) -> (stem : Name) -> Outcome FlowNames
 mintNames at s =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   both (both (relationNames at s) (enumerationNames at s)) (both (constraintNames at s) (programNames at s))
   `andThen` \((r, e), (c, p)) => Done (MkFlowNames r e c p)
+=======
+  both (both (relationNames at s) (enumerationNames at s)) (both (both (constraintNames at s) (programNames at s)) (both (mint at s "RootLock") (mint at s "OpenLock")))
+  `andThen` \((r, e), ((c, p), (l, o))) => Done (MkFlowNames r e c p l o)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 (.relation) : FlowNames -> DenRelation -> Name
@@ -773,8 +925,19 @@ export
 export
 (.program) : FlowNames -> DenProgram -> Name
 (.program) = programOf
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+
+export
+(.rootLock) : FlowNames -> Name
+(.rootLock) = rootLockOf
+
+export
+(.openLock) : FlowNames -> Name
+(.openLock) = openLockOf
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- Composed names ------------------------------------------------------------------------------------------------------
 
@@ -864,6 +1027,10 @@ data ComposedName : (0 s : FlowSigs) -> Type where
   FieldValues : ComposedName s -> (field : Name) -> ComposedName s
 
 ||| A camelCase field name with its first letter upper-cased, so it composes into a PascalCase name.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+export
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 capitalised : Name -> String
 capitalised n = case unpack n.text of
   [] => ""
@@ -923,4 +1090,7 @@ composedWord s (FieldValues c fld) = composedWord s c ++ capitalised fld
 export
 mintComposed : (at : JsonPath) -> (stem : Name) -> (s : FlowSigs) -> ComposedName s -> Outcome Name
 mintComposed at stem s c = mint at stem (composedWord s c)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

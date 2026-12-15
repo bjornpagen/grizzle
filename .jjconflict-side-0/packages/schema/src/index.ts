@@ -1,4 +1,5 @@
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * `@bjornpagen/grizzle/schema`, imported as `g` by schema modules only: the schema token (`g.schema`, `g.layer`),
  * field types, how a base attribute is written, literals, operators, and the small values the token's constructors
@@ -11,6 +12,8 @@ import * as D from "#schema/desc.ts"
 import type { Readable } from "#schema/query.ts"
 import type { Columns, Program, Route, Tool } from "#schema/schema.ts"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * `@bjornpagen/grizzle-schema`, imported as `g` by schema modules only: layers and their members (schema.ts), reads,
  * programs and access (query.ts, program.ts), field types, how a base attribute is written, literals and operators.
  * Every value is plain; the command line runs the schema modules and describes what they export (desc-of.ts descOf) for
@@ -23,7 +26,10 @@ import { regex as arkRegex } from "arkregex"
 import { recordAs, resultAs, readingAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import type { Accumulated, Claims, Constant, NoExtra, Plane, ReadOf } from "#schema/schema.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type BaseField,
@@ -31,6 +37,7 @@ import {
 	type Expr,
 	expr,
 	type FieldType,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	type Free,
 	freeExpr,
@@ -178,6 +185,8 @@ const patternOf = (
 			)
 		]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	type Heading,
 	type Field,
 	type Free,
@@ -661,12 +670,16 @@ export const pattern = (...flags: ReadonlyArray<D.MatchFlag>): Typed<PatternTy, 
 					`the pattern ${JSON.stringify(source)} restates its flags (a source begins neither *** nor (?)`
 				)
 			])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	}
 }
 
 const textType = <V extends string>(
 	patterns: ReadonlyArray<D.Pattern>,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	bytes: D.ByteBound,
 	refusals: ReadonlyArray<Refusal>
@@ -678,6 +691,8 @@ const textType = <V extends string>(
 })
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	bytes: Bound,
 	of: (value: V) => Valued<Text>
 ): Typed<Text, V> => ({
@@ -746,7 +761,10 @@ const textBound = (bytes: TextBytes, span: SourceSpan): Bound => {
 	}
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const atMost = (
 	bytes: number,
 	span: SourceSpan
@@ -760,17 +778,22 @@ const atMost = (
 	)
 })
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export type Bytea = readonly ["prim", "bytea"]
 =======
 const byteaTy: Bytea = ["prim", "bytea"]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+const byteaTy: Bytea = ["prim", "bytea"]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 const byteaType = (
 	bytes: D.ByteBound,
 	content: D.ByteContent,
 	refusals: ReadonlyArray<Refusal>
 ): Typed<Bytea, string> => ({
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	ty: ["prim", "bytea"],
 	type: () => ({ kind: "bytea", bytes, content }),
@@ -778,13 +801,18 @@ const byteaType = (
 	of: (value) =>
 		literal(
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	ty: byteaTy,
 	type: () => ({ kind: "bytea", bytes, content }),
 	refusals,
 	of: (value) =>
 		valued(
 			{ ty: byteaTy, type: () => ({ kind: "bytea", bytes, content }) },
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			() => ({ kind: "typed", type: { kind: "bytea", bytes, content }, text: value }),
 			refusals
 		)
@@ -818,6 +846,7 @@ export const bytea: {
  */
 export const str: {
 	readonly any: Typed<Text, string>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly bytes: (bytes: number) => Typed<Text, string>
 	readonly matching: <P extends string>(pattern: Regex<P>) => Typed<Text, P>
@@ -842,6 +871,8 @@ export const str: {
 
 export const range = <T extends Ty>(endpoint: FieldType<T>): FieldType<readonly ["range", T]> => ({
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly bytes: <const B extends TextBytes>(bytes: B) => Typed<Text, string> & Within<B>
 	readonly matching: <P extends string>(pattern: Pattern<P>) => Typed<Text, P>
 	readonly matchingWithin: <P extends string, const B extends TextBytes>(
@@ -898,26 +929,36 @@ export type RangeEndpoint = RangeEnd | readonly ["refinement", string, RangeEnd]
 export const range = <E extends RangeEndpoint>(
 	endpoint: FieldType<E>
 ): FieldType<readonly ["range", E]> => ({
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	ty: ["range", endpoint.ty],
 	type: (l) => ({ kind: "range", endpoint: endpoint.type(l) }),
 	refusals: endpoint.refusals
 })
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const vector = (dimensions: number): FieldType<readonly ["prim", "vector"]> => ({
 	ty: ["prim", "vector"],
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A pgvector vector of `dimensions` dimensions, its count in its tag, so cosineDistance takes two of one count. */
 export const vector = <const N extends number>(
 	dimensions: N
 ): FieldType<readonly ["vector", N]> => ({
 	ty: ["vector", dimensions],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	type: () => ({ kind: "vector", dimensions }),
 	refusals: []
 })
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const search = (
 	configuration: D.SearchConfiguration
@@ -927,11 +968,17 @@ export type Search = Prim<"search">
 
 export const search = (configuration: D.SearchConfiguration): FieldType<Search> => ({
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+export type Search = Prim<"search">
+
+export const search = (configuration: D.SearchConfiguration): FieldType<Search> => ({
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	ty: ["prim", "search"],
 	type: () => ({ kind: "search", configuration }),
 	refusals: []
 })
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const written = <T extends Ty>(
 	type: FieldType<T>,
@@ -1029,6 +1076,8 @@ export const ge: Comparison = compare("ge")
 
 type Connective = (first: Expr<Bool>, ...rest: ReadonlyArray<Expr<Bool>>) => Expr<Bool>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const written = <T extends Ty, W extends WriteKind>(
 	type: FieldType<T>,
 	writeKind: W,
@@ -1411,27 +1460,37 @@ type Connective = <V extends string>(
 	first: Expr<Bool, V>,
 	...rest: ReadonlyArray<Expr<Bool, V>>
 ) => Expr<Bool, NoInfer<V>>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 const connective =
 	(kind: "and" | "or"): Connective =>
 	(first, ...rest) =>
 		expr(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			bool_,
 			(l) => ({ kind, args: [first.expr(l), ...rest.map((a) => a.expr(l))] }),
 			[first, ...rest],
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			boolTy,
 			(l) => ({ kind, args: [first.expr(l), ...rest.map((a) => a.expr(l))] }),
 			[first, ...rest],
 			[],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			[]
 		)
 
 export const and: Connective = connective("and")
 export const or: Connective = connective("or")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const not = (arg: Expr<Bool>): Expr<Bool> =>
 	expr(bool_, (l) => ({ kind: "not", arg: arg.expr(l) }), [arg], [])
@@ -1569,6 +1628,8 @@ export const route = <S extends string>(
 	program
 })
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** Boolean negation; a relation's antijoin is the rule's `r.antijoin`. */
 export const not = <V extends string>(arg: Expr<Bool, V>): Expr<Bool, NoInfer<V>> =>
@@ -2391,4 +2452,7 @@ export const shard = <V extends string = never>(
 		)
 	)
 }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

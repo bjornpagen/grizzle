@@ -1,5 +1,6 @@
 /** The first end-to-end schema of grizzle v2: two base relations, an inclusion dependency, a query, an update program, a principal, its policies and a login role; no flow, no pattern. */
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import * as g from "@bjornpagen/grizzle-schema"
 
@@ -37,6 +38,8 @@ export const visitorReadsTags = Web.readPolicy(Visitor, Tag, ["item", "tag"], g.
 export const visitorTags = Web.insertPolicy(Visitor, Tag, g.allTuples)
 export const Site = Web.loginRole("site", [Visitor], 10, 1_000)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import * as g from "@bjornpagen/grizzle/schema"
 
 const ItemId = g.refinement("ItemId", g.str.bytes(64))
@@ -91,4 +94,7 @@ export const visitor = g.principal(
 	[]
 )
 export const site = g.loginRole("site", Web, [visitor], 10, 1_000)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

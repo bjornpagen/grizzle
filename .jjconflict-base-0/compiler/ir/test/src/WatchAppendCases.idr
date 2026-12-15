@@ -37,6 +37,7 @@ build app tagRel tagCol itemCol =
       insert : Write 2
       insert = WriteInsert [] table a (itemC ::: [tagC]) (InsertSelect src) (ConflictNothing (ConflictCols (itemC ::: []))) []
       insertBack : Write 2
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       insertBack = WriteInsert [] table a (itemC ::: [tagC]) (InsertSelect src) (ConflictNothing (ConflictCols (itemC ::: []))) [ECol a itemC]
       update : Write 2
       update = WriteUpdate [] table a (MkSetAssign tagC (EParam 1) ::: []) [] (dmlHolds (EBinOp OpEq (ECol a tagC) (EParam 0))) []
@@ -44,6 +45,15 @@ build app tagRel tagCol itemCol =
       delete = WriteDelete [] table a [] (dmlHolds (EBinOp OpEq (ECol a tagC) (EParam 0))) []
       printed : ChangeTarget -> Write 2 -> String
       printed = \ct, w => printSql (fst (appendChanges namesOf ct w noAdvice))
+=======
+      insertBack = WriteInsert [] table a (itemC ::: [tagC]) (InsertSelect src) (ConflictNothing (ConflictCols (itemC ::: []))) [(ECol a itemC, DerivedLabel)]
+      update : Write 2
+      update = WriteUpdate [] table a (MkSetAssign tagC (EParam 1) ::: []) [] (dmlHolds (EBinOp OpEq (ECol a tagC) (EParam 0))) NoItems
+      delete : Write 2
+      delete = WriteDelete [] table a [] (dmlHolds (EBinOp OpEq (ECol a tagC) (EParam 0))) []
+      printed : ChangeTarget -> Write 2 -> String
+      printed = \ct, w => printBody (fst (appendChanges namesOf ct w noAdvice))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       -- A keyed write as N-PLANAUTH plans it (planKeyed): its input as the CTE q_s (q__1), the write as the CTE q_t
       -- (q__2) returning its key and the route, and the append reading q_t, its names from appendNamesFrom 4.
       keyedNames = appendNamesFrom 4
@@ -103,6 +113,7 @@ export
 appendCases : List (String, String, String)
 appendCases =
   [ ("an INSERT of a watched relation appends its new rows' distinct route tuples, its key's conflict skipped inside", statementOf "insert",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
      "WITH q__90 AS (INSERT INTO \"app\".\"Tag\" AS g__1 (\"item\", \"tag\") SELECT $1, $2 ON CONFLICT (\"item\") DO NOTHING RETURNING g__1.\"tag\" AS c__0) INSERT INTO \"__grizzle__app\".\"Tag\" AS l__90 (__xact, \"tag\") SELECT DISTINCT pg_catalog.pg_current_xact_id(), l__91.c__0 FROM q__90 AS l__91")
   , ("an INSERT returning its program's items returns them first, by position, beside the append", statementOf "insertReturning",
      "WITH q__90 AS (INSERT INTO \"app\".\"Tag\" AS g__1 (\"item\", \"tag\") SELECT $1, $2 ON CONFLICT (\"item\") DO NOTHING RETURNING g__1.\"item\" AS c__0, g__1.\"tag\" AS c__1), q__91 AS (INSERT INTO \"__grizzle__app\".\"Tag\" AS l__90 (__xact, \"tag\") SELECT DISTINCT pg_catalog.pg_current_xact_id(), l__91.c__1 FROM q__90 AS l__91) SELECT l__91.c__0 FROM q__90 AS l__91")
@@ -117,5 +128,21 @@ appendCases =
      "WITH q__1 AS MATERIALIZED (SELECT $1::int8 AS c__0, $2::int8 AS c__1), q__2 AS (DELETE FROM \"app\".\"Tag\" AS g__1 USING q__1 AS g__3 WHERE g__1.\"item\" = g__3.c__0 RETURNING g__1.\"item\" AS c__0, true AS c__1), q__5 AS (INSERT INTO \"__grizzle__app\".\"Tag\" AS l__4 (__xact) SELECT DISTINCT pg_catalog.pg_current_xact_id() FROM q__2 AS l__5) SELECT l__10.c__0 FROM q__2 AS l__10")
   , ("a keyed UPDATE of a relation no scan binds returns one constant per changed row and appends one row when it changed any", statementOf "keyedUpdateWhole",
      "WITH q__1 AS MATERIALIZED (SELECT $1::int8 AS c__0, $2::int8 AS c__1), q__2 AS (UPDATE \"app\".\"Tag\" AS g__1 SET \"tag\" = g__3.c__1 FROM q__1 AS g__3 WHERE g__1.\"item\" = g__3.c__0 RETURNING WITH (OLD AS l__8, NEW AS l__9) g__1.\"item\" AS c__0, true AS c__1), q__5 AS (INSERT INTO \"__grizzle__app\".\"Tag\" AS l__4 (__xact) SELECT DISTINCT pg_catalog.pg_current_xact_id() FROM q__2 AS l__5) SELECT l__10.c__0 FROM q__2 AS l__10")
+=======
+     "WITH q__90 AS (INSERT INTO \"app\".\"Tag\" AS g__1 (\"item\", \"tag\") SELECT $1, $2 ON CONFLICT (\"item\") DO NOTHING RETURNING g__1.\"tag\" AS c__0) INSERT INTO \"__grizzle__app\".\"Tag\" AS l__90 (__xact, \"tag\") SELECT DISTINCT pg_catalog.pg_current_xact_id(), l__91.c__0 FROM q__90 AS l__91 ON CONFLICT DO NOTHING")
+  , ("an INSERT returning its program's items returns them first, by position, beside the append", statementOf "insertReturning",
+     "WITH q__90 AS (INSERT INTO \"app\".\"Tag\" AS g__1 (\"item\", \"tag\") SELECT $1, $2 ON CONFLICT (\"item\") DO NOTHING RETURNING g__1.\"item\" AS c__0, g__1.\"tag\" AS c__1), q__91 AS (INSERT INTO \"__grizzle__app\".\"Tag\" AS l__90 (__xact, \"tag\") SELECT DISTINCT pg_catalog.pg_current_xact_id(), l__91.c__1 FROM q__90 AS l__91 ON CONFLICT DO NOTHING) SELECT l__91.c__0 FROM q__90 AS l__91")
+  , ("an UPDATE appends the old and the new route tuples", statementOf "update", "WITH q__90 AS (UPDATE \"app\".\"Tag\" AS g__1 SET \"tag\" = $2 WHERE g__1.\"tag\" = $1 RETURNING WITH (OLD AS l__92, NEW AS l__93) l__92.\"tag\" AS c__0, l__93.\"tag\" AS c__1) INSERT INTO \"__grizzle__app\".\"Tag\" AS l__90 (__xact, \"tag\") SELECT DISTINCT pg_catalog.pg_current_xact_id(), l__91.c__0 FROM (SELECT l__91.c__0 AS c__0 FROM q__90 AS l__91 UNION ALL SELECT l__91.c__1 AS c__0 FROM q__90 AS l__91) AS l__91 ON CONFLICT DO NOTHING")
+  , ("a DELETE appends its removed rows' route tuples", statementOf "delete", "WITH q__90 AS (DELETE FROM \"app\".\"Tag\" AS g__1 WHERE g__1.\"tag\" = $1 RETURNING g__1.\"tag\" AS c__0) INSERT INTO \"__grizzle__app\".\"Tag\" AS l__90 (__xact, \"tag\") SELECT DISTINCT pg_catalog.pg_current_xact_id(), l__91.c__0 FROM q__90 AS l__91 ON CONFLICT DO NOTHING")
+  , ("a relation no scan binds appends one row when the write changed any", statementOf "insertWhole", "WITH q__90 AS (INSERT INTO \"app\".\"Tag\" AS g__1 (\"item\", \"tag\") SELECT $1, $2 ON CONFLICT (\"item\") DO NOTHING RETURNING true AS c__0) INSERT INTO \"__grizzle__app\".\"Tag\" AS l__90 (__xact) SELECT DISTINCT pg_catalog.pg_current_xact_id() FROM q__90 AS l__91 ON CONFLICT DO NOTHING")
+  , ("a keyed UPDATE standing as its own CTE gains only the append reading it: its old and new route tuples", statementOf "keyedUpdate",
+     "WITH q__1 AS MATERIALIZED (SELECT $1::int8 AS c__0, $2::int8 AS c__1), q__2 AS (UPDATE \"app\".\"Tag\" AS g__1 SET \"tag\" = g__3.c__1 FROM q__1 AS g__3 WHERE g__1.\"item\" = g__3.c__0 RETURNING WITH (OLD AS l__8, NEW AS l__9) g__1.\"item\" AS c__0, l__8.\"tag\" AS c__1, l__9.\"tag\" AS c__2), q__5 AS (INSERT INTO \"__grizzle__app\".\"Tag\" AS l__4 (__xact, \"tag\") SELECT DISTINCT pg_catalog.pg_current_xact_id(), l__5.c__0 FROM (SELECT l__5.c__1 AS c__0 FROM q__2 AS l__5 UNION ALL SELECT l__5.c__2 AS c__0 FROM q__2 AS l__5) AS l__5 ON CONFLICT DO NOTHING) SELECT l__10.c__0 FROM q__2 AS l__10")
+  , ("a keyed DELETE standing as its own CTE gains only the append reading its removed rows' route tuples", statementOf "keyedDelete",
+     "WITH q__1 AS MATERIALIZED (SELECT $1::int8 AS c__0, $2::int8 AS c__1), q__2 AS (DELETE FROM \"app\".\"Tag\" AS g__1 USING q__1 AS g__3 WHERE g__1.\"item\" = g__3.c__0 RETURNING g__1.\"item\" AS c__0, g__1.\"tag\" AS c__1), q__5 AS (INSERT INTO \"__grizzle__app\".\"Tag\" AS l__4 (__xact, \"tag\") SELECT DISTINCT pg_catalog.pg_current_xact_id(), l__5.c__1 FROM q__2 AS l__5 ON CONFLICT DO NOTHING) SELECT l__10.c__0 FROM q__2 AS l__10")
+  , ("a keyed DELETE of a relation no scan binds appends one row when it removed any, its RETURNING one constant per removed row", statementOf "keyedDeleteWhole",
+     "WITH q__1 AS MATERIALIZED (SELECT $1::int8 AS c__0, $2::int8 AS c__1), q__2 AS (DELETE FROM \"app\".\"Tag\" AS g__1 USING q__1 AS g__3 WHERE g__1.\"item\" = g__3.c__0 RETURNING g__1.\"item\" AS c__0, true AS c__1), q__5 AS (INSERT INTO \"__grizzle__app\".\"Tag\" AS l__4 (__xact) SELECT DISTINCT pg_catalog.pg_current_xact_id() FROM q__2 AS l__5 ON CONFLICT DO NOTHING) SELECT l__10.c__0 FROM q__2 AS l__10")
+  , ("a keyed UPDATE of a relation no scan binds returns one constant per changed row and appends one row when it changed any", statementOf "keyedUpdateWhole",
+     "WITH q__1 AS MATERIALIZED (SELECT $1::int8 AS c__0, $2::int8 AS c__1), q__2 AS (UPDATE \"app\".\"Tag\" AS g__1 SET \"tag\" = g__3.c__1 FROM q__1 AS g__3 WHERE g__1.\"item\" = g__3.c__0 RETURNING WITH (OLD AS l__8, NEW AS l__9) g__1.\"item\" AS c__0, true AS c__1), q__5 AS (INSERT INTO \"__grizzle__app\".\"Tag\" AS l__4 (__xact) SELECT DISTINCT pg_catalog.pg_current_xact_id() FROM q__2 AS l__5 ON CONFLICT DO NOTHING) SELECT l__10.c__0 FROM q__2 AS l__10")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , ("the write's outermost advice moves under its CTE; a subplan's stays", either id snd built,
      "SEQ_SCAN(g__1@q__90) NO_GATHER(g__1@q__3)") ]

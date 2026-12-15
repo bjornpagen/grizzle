@@ -1,3 +1,4 @@
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The canonical writer of the schema description: every node to its one `Json` value, every
 ||| object's members sorted by their names' bytes, every set sorted by its elements' canonical text without duplicates,
@@ -14,6 +15,8 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Desc.Ast
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The canonical writer of the compile input: the description's nodes are written from their specs
 ||| (Grizzle.Desc.Spec), `schemas` in its one admissible order, and the two sidecars beside it; `printJson` then writes
 ||| the one text. The description alone is hashed (`descDigest`); the sidecars are never hashed.
@@ -28,13 +31,17 @@ import Grizzle.Desc.Spec
 import Grizzle.Desc.Wire.Knot
 import Grizzle.Desc.Wire.Spec
 import Grizzle.Desc.Wire.Write
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
 import Grizzle.Base.Bytes
 
 %default total
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ------------------------------------------------------------------------------------------------------------------------
 -- The writer's combinators
@@ -52,6 +59,11 @@ arm k ms = obj (("kind", JString k) :: ms)
 obj : List (String, Json) -> Json
 obj ms = JObject (sortBy (\a, b => compareNames (fst a) (fst b)) ms)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| An object, its members sorted by name (the names of one node are distinct ASCII constants).
+obj : List (String, Json) -> Json
+obj ms = JObject (sortBy (\a, b => compareNames (fst a) (fst b)) ms)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 str : String -> Json
 str = JString
@@ -59,6 +71,7 @@ str = JString
 name : Name -> Json
 name n = JString n.text
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 int : SafeInt -> Json
 int n = JInt n.value
@@ -661,6 +674,8 @@ flow f =
     resource : FlowResourceDesc -> Json
     resource r = obj [("name", name r.name), ("seats", int r.seats)]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 nat : Nat -> Json
 nat n = JInt (natToInteger n)
 
@@ -674,12 +689,16 @@ schemaJson = encodeOut encodeKnot (SObj schemaObj)
 export
 relationJson : RelationDesc -> Json
 relationJson = encodeOut encodeKnot (SObj relationObj)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.1 The description and its schema layers
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 schema : SchemaDesc -> Json
 schema s =
@@ -746,17 +765,23 @@ export
 encodeDescJson : SemanticDesc -> Json
 encodeDescJson d = obj [("root", name d.root), ("schemas", seqNE (mapNE schema (canonicalSchemas d.schemas)))]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The description's canonical value: written from its spec, its layers in their one order (the stack's).
 export
 encodeDescJson : SemanticDesc -> Json
 encodeDescJson d = encodeOut encodeKnot (SObj descriptionObj) (toRaw d)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The description's canonical text, the one text the digest is taken over.
 export
 encodeDesc : SemanticDesc -> String
 encodeDesc d = printJson (encodeDescJson d)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The domain of the digest: the format and its version (NUL-free, as a domain must be).
 export
@@ -765,11 +790,14 @@ descDigestDomain = digestDomain "grizzle.desc.v3" Refl
 
 ||| The installation's identity: SHA-256 of `grizzle.desc.v3`, one 0x00 byte, and the
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The domain of the digest: the format and its version (NUL-free, as a domain must be). The version it names is the
 ||| format's own: domainVersion proves formatVersion is 42, so a format change that does not move this domain does not
 ||| compile (format 4 had left it at v3, so the TypeScript writer's digest and this one disagreed).
 export
 descDigestDomain : DigestDomain
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 descDigestDomain = digestDomain "grizzle.desc.v42" Refl
 
 0 domainVersion : Grizzle.Desc.Ast.formatVersion = 42
@@ -777,6 +805,14 @@ domainVersion = Refl
 
 ||| The installation's identity: SHA-256 of `grizzle.desc.v42`, one 0x00 byte, and the
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+descDigestDomain = digestDomain "grizzle.desc.v43" Refl
+
+0 domainVersion : Grizzle.Desc.Ast.formatVersion = 43
+domainVersion = Refl
+
+||| The installation's identity: SHA-256 of `grizzle.desc.v43`, one 0x00 byte, and the
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| description's canonical text. The sidecars are never hashed.
 export
 descDigest : SemanticDesc -> Digest
@@ -790,6 +826,7 @@ descDigestHex d = digestHex (descDigest d)
 -- 1. The compile input
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The span table: `files` a set (sorted by text, each once), every span's `file` moved with its file, and `spans`
 ||| in their one order, ascending by node (the reader refuses two spans of one node). O(f log f + s f + s log s).
@@ -850,6 +887,8 @@ encodeInput i = printJson (encodeInputJson i)
 -- Preorder indices
 ------------------------------------------------------------------------------------------------------------------------
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A span's node: its members in canonical order.
 public export
 nodeSpanJson : NodeSpan n f -> Json
@@ -866,7 +905,10 @@ spanTable t = JObject [("files", JArray (fileNodes t.files)), ("spans", JArray (
 export
 emitMap : EmitMap -> Json
 emitMap = encodeOut encodeKnot (SObj emitMapObj)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 mutual
   ||| The objects a value holds, itself included: the preorder indices it spans.
@@ -884,9 +926,12 @@ mutual
   elementObjects [] = Z
   elementObjects (j :: js) = objectCount j + elementObjects js
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A request for a node's preorder index: its position among the requests, and the rest of its path.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A description's count of nodes: the objects its canonical value holds, in preorder (objectCount), which its span
 ||| table's node indices are below.
@@ -924,7 +969,10 @@ encodeInput i = printJson (encodeInputJson i)
 -- Preorder indices
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 Request : Type
 Request = (Nat, JsonPath)
 
@@ -932,14 +980,20 @@ Request = (Nat, JsonPath)
 Pending : Type
 Pending = (Nat, JsonSegment, JsonPath)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 missing : Pending -> (Nat, Lookup Nat)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- Scalars and arrays inherit their enclosing object. At the root there is none.
 data Position = Node Nat | Within Nat
 
 missing : Pending -> (Nat, Lookup Position)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 missing (n, _, _) = (n, Missing)
 
 ||| The requests ending here, and those going deeper.
@@ -967,6 +1021,7 @@ mutual
   ||| The answers to the requests (paths relative to `j`, whose preorder index is `here`), and `j`'s object count.
   ||| Each node is visited once: a subtree no request enters is counted by `objectCount`, one a request enters by
   ||| this walk. With the requests sorted per object and array, O(size + k * d * log k) for k requests d deep.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   walk : Nat -> Json -> List Request -> (Nat, List (Nat, Lookup Nat))
   walk _ j [] = (objectCount j, [])
@@ -1005,6 +1060,8 @@ mutual
     in (c + c', map missing none ++ as ++ as')
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   walk : Lookup Position -> Nat -> Json -> List Request -> (Nat, List (Nat, Lookup Position))
   walk _ _ j [] = (objectCount j, [])
   walk _ here (JObject ms) rs =
@@ -1056,23 +1113,32 @@ sourceNodes j paths = map (mapLookup owner) (positions j paths)
     owner (Node i) = i
     owner (Within i) = i
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The preorder indices of the description's nodes at `paths` (each relative to the
 ||| description, which is node 0), in the paths' order: one walk of the description's canonical value. Missing where a
 ||| path names no object.
 export
 nodeIndexes : SemanticDesc -> List JsonPath -> List (Lookup Nat)
 nodeIndexes _ [] = []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 nodeIndexes d paths =
   map snd (sortBy (\a, b => compare (fst a) (fst b)) (snd (walk 0 (encodeDescJson d) (zip [0 .. length paths] paths))))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 nodeIndexes d paths = map exact (positions (encodeDescJson d) paths)
   where
     exact : Lookup Position -> Lookup Nat
     exact (Found (Node i)) = Found i
     exact _ = Missing
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The preorder index of one node: the walk to it alone.
 export
@@ -1080,8 +1146,11 @@ nodeIndex : SemanticDesc -> JsonPath -> Lookup Nat
 nodeIndex d path = case nodeIndexes d [path] of
   (i :: _) => i
   [] => Missing
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- What the writer writes, as equations (its definitions stay unexported, so a proof never unfolds the specs)
@@ -1119,4 +1188,7 @@ unspanned d e = MkCompileInput d noSpans e
 export
 0 descNodesAs : (d : SemanticDesc) -> descNodes d = objectCount (encodeDescJson d)
 descNodesAs d = Refl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

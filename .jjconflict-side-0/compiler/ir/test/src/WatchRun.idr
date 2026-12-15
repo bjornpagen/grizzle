@@ -306,7 +306,11 @@ hubPrinted pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web"
                     poll = watchPoll (\_, _ => TyBuiltin TText) floor scans
                     gc = watchGc floor ts
                     line = \n, f => let (ps, r, b) = hubText f in n ++ "\t" ++ ps ++ "\t" ++ r ++ "\t" ++ b
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                  in Right [line "poll" poll, line "gc" gc, "gate\t" ++ callGateText root]
+=======
+                 in Right [line "poll" poll, line "gc" gc, "gate\t" ++ printSql (callGateStmt root)]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
               Missing => Left "a scan's change table missing"
             _ => Left "a change table unnamed"
           _ => Left "a watch refused"

@@ -113,7 +113,11 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted",
 	"pg19-qti: nextVersion adds one version above the greatest, read through a bound ordered take",
 	"pg19-qti: locking probes over a mutable parent: a review and its product's delete serialize on the product's row in either order",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	"pg19-qti: the writer holds no UPDATE for a row lock (none on Stock, Product's name alone for renameProducts); the judges lock",
+=======
+	"pg19-qti: the row lock's grant is UPDATE (sku) alone on each locked parent; no write function sets sku, the login cannot become the writer, and neither it nor its read role may UPDATE Product or Stock (42501)",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"pg19-qti: a close and a racing page serialize on the pull's row in either order, the later refused 23514 doneHeld",
 	"pg19-qti: a cycle of inclusions between insert-only relations is judged at commit",
 	"pg19-qti: closePull's probe of TestTally through its aggregate arm admits its count and refuses another, seeking Pull and PullTest by their keys, k PullTest searches for k closings whatever the table holds",
@@ -216,6 +220,7 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 				why: "A founding check that refuses its own founder refuses every write to a write-once group."
 			},
 			{
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
 <<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3
 <<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
@@ -223,6 +228,8 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 >>>>>>> 2704090b39281813e613957ec388bf65ccd99f35
 =======
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				file: "compiler/lower/test/golden/founded/shelves.ddl.sql",
 				original: '(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__3) AS g__0("shelf")) AS g__2',
 				replacement: '(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__1) AS g__0("shelf")) AS g__2',

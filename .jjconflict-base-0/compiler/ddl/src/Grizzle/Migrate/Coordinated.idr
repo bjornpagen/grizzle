@@ -13,10 +13,14 @@
 ||| keeps its own files and is recorded in its own history inside that transaction.
 module Grizzle.Migrate.Coordinated
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Data.List.Quantifiers
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Data.List.Quantifiers
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
@@ -33,26 +37,37 @@ import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Alter
 import Grizzle.Migrate.Graph
 import Grizzle.Migrate.Gate
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Ddl.Key
 import Grizzle.Migrate.Kinds
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Ddl.Key
+import Grizzle.Migrate.Kinds
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Migrate.ViewIdentity
 import Grizzle.Migrate.RoleCatalog
 import Grizzle.Migrate.Verified
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Draft
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Migrate.Sequence
 import Grizzle.Migrate.Sequencing
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Migrate.Sequence
+import Grizzle.Migrate.Sequencing
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Ddl.Snapshot
 
 %default total
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| One installation's request: its committed history, its next generation (derived from its checked reads and
 ||| publications), the objects its accepted schema installs, and the author's authorization for it.
@@ -77,6 +92,8 @@ partChanges : Part lockEv -> List (DdlChange lockEv)
 partChanges p = case p.draft of
   Drafted plan _ _ => neToList plan
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| One installation's request: its committed history, the generation it advances to when its draft writes (derived
 ||| from its checked reads and publications; a draft that writes nothing stays at its committed generation), the objects
 ||| its accepted schema installs, and the author's authorization for it.
@@ -102,11 +119,15 @@ public export
 partChanges : Part ev -> List (DdlChange ev)
 partChanges p = case p.draft of
   Drafted plan _ _ _ => neToList plan
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   _ => []
 
 ||| Every installation's previous objects, and their next ones, in the parts' order.
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 allPrevious : List (Part lockEv) -> List StoredObject
 allPrevious = concatMap (\p => previousObjects p.request.prior)
@@ -118,6 +139,8 @@ allNext = concatMap (\p => nextObjects p.request.prior p.request.goal)
 public export
 allChanges : List (Part lockEv) -> List (DdlChange lockEv)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 allPrevious : List (Part ev) -> List StoredObject
 allPrevious = concatMap (\p => previousObjects p.request.prior)
 
@@ -127,11 +150,15 @@ allNext = concatMap (\p => nextObjects p.request.prior p.request.goal)
 
 public export
 allChanges : List (Part ev) -> List (DdlChange ev)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 allChanges = concatMap partChanges
 
 ||| The parts that write a folder: a drafted change or a restamp (a new generation with no statement).
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 publishedParts : List (Part lockEv) -> List (Part lockEv)
 publishedParts = filter (\p => case p.draft of { Unchanged => False; _ => True })
@@ -147,6 +174,11 @@ publishedParts : List (Part ev) -> List (Part ev)
 publishedParts = filter (\p => case p.draft of { Unchanged => False; _ => True })
 
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+publishedParts : List (Part ev) -> List (Part ev)
+publishedParts = filter (\p => case p.draft of { Unchanged => False; _ => True })
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| Why a coordinated migration is refused: the installations do not form a valid transition (a reader's read no longer
 ||| resolves against its publisher's next publications, a root missing or repeated, a successor not adjacent), an
 ||| installation's own draft is refused, or the one transaction does not verify.
@@ -155,17 +187,23 @@ data CoordinationError : Type where
   Installations : InstallationError -> CoordinationError
   ||| Readers and publishers form a cycle: no order puts every publisher before its readers.
   ReadCycle     : NonEmpty RootName -> CoordinationError
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   Drafts        : NonEmpty Refusal -> CoordinationError
   Locks         : NonEmpty Unsafety -> CoordinationError
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ||| Each installation's own draft refused, under its root.
   Drafts        : NonEmpty (RootName, NonEmpty Refusal) -> CoordinationError
   Locks         : NonEmpty Unsafety -> CoordinationError
   ||| The parts' changes, in the one transaction's order, do not step every installation's previous catalog to its
   ||| next one in dependency order (Migrate.Sequencing): the drafter's own fault.
   OutOfOrder    : Unsequenced ObjKey -> CoordinationError
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   Views         : ViewFailure -> CoordinationError
   Roles         : RoleFault -> CoordinationError
   ||| No installation writes a folder: nothing it installs or serves changes.
@@ -184,8 +222,11 @@ data CoordinationError : Type where
   RootMismatch  : (generation : RootName) -> (target : RootName) -> CoordinationError
   Fault         : Ice -> CoordinationError
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- A surviving member must still be able to perform every committed read. A proof names an occurrence in the
 -- new reads, including its publisher, recipient, principal, policy, heading and ordered keys.
 Covers : List ReadDependency -> List ReadDependency -> Type
@@ -320,11 +361,15 @@ bindParts tr (p :: ps) with (ownedBy (after tr) p.request.goal.root) proof found
 partRoots : List (Part ev) -> List RootName
 partRoots = map (\p => p.request.goal.root)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A coordinated migration of one database: the inventory-complete transition, every installation's part (publishers
 ||| before their readers), and the proof that all their changes, as one transaction, keep locks, views and roles.
 ||| Built only by `coordinate`.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Coordinated : Inventory -> (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   MkCoordinated : (complete : Complete inv) -> (parts : List (Part lockEv))
@@ -337,6 +382,8 @@ export
 transition : Coordinated inv lockEv -> Transition
 transition (MkCoordinated c _ _ _) = checkedTransition c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 data Coordinated : Inventory -> (0 ev : Evidence) -> Type where
   MkCoordinated : (complete : Complete inv) -> (parts : List (Part ev))
                -> (0 exact : Roots (partRoots parts) (after (checkedTransition complete)))
@@ -352,11 +399,15 @@ data Coordinated : Inventory -> (0 ev : Evidence) -> Type where
 export
 transition : Coordinated inv ev -> Transition
 transition (MkCoordinated c _ _ _ _ _ _ _) = checkedTransition c
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| Each folder the migration writes, publishers before readers, with its files: a restamp's has none, and an
 ||| installation that writes nothing has no folder.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 folders : Coordinated inv lockEv -> List (RootName, List FolderFile)
 folders (MkCoordinated _ parts _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
@@ -476,6 +527,8 @@ coordinate pg inv held rs = do
   traverse_ (overlap held) parts
   verifiedAll pg c parts
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 folders : Coordinated inv ev -> List (RootName, List FolderFile)
 folders (MkCoordinated _ parts _ _ _ _ _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
 
@@ -566,4 +619,7 @@ coordinate pg inv held rs = do
     Yes exact => case bindParts (checkedTransition c) parts of
       Differs e => Left e
       Fits bindings => verifiedAll pg c parts exact bindings
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

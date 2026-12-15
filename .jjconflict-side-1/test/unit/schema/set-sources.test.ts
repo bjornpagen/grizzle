@@ -12,8 +12,14 @@ import type * as D from "@bjornpagen/grizzle-schema/desc"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
+=======
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option } from "effect"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { repoRoot } from "#test/support/files.ts"
 
 const Line = g.relation(
@@ -100,7 +106,20 @@ const shapeOf = (s: D.Source): ReadonlyArray<string> => {
 			return ["tokens", argOf(s.text)]
 		case "series":
 			return ["series", argOf(s.low), argOf(s.high)]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		default:
+=======
+		case "relation":
+		case "query":
+		case "relationParam":
+		case "let":
+		case "self":
+		case "call":
+		case "added":
+		case "sumArm":
+		case "request":
+		case "requestSequence":
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			return [s.kind]
 	}
 }
@@ -151,6 +170,7 @@ export const aBuiltinIsDescribedAsItsOwnSourceOverItsArguments = property.exhaus
 					[["relation"], expected[c]],
 					"Line, then the builtin over Line's attributes"
 				)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				assert.deepEqual(
 					Arr.sort(
 						Arr.flatMap(query.body.arms[0].projection, (p) =>
@@ -161,6 +181,15 @@ export const aBuiltinIsDescribedAsItsOwnSourceOverItsArguments = property.exhaus
 						Order.String
 					),
 					Arr.copy(heading[c]),
+=======
+				assertThat(
+					Arr.flatMap(query.body.arms[0].projection, (p) =>
+						p.head.kind === "term" && p.head.value.kind === "attribute" && p.head.value.atom === 1
+							? [p.head.value.attribute]
+							: []
+					),
+					setOf(heading[c]),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					"the projection reads the builtin's heading as its atom's attributes"
 				)
 			}),
@@ -213,13 +242,24 @@ export const aSeparatorIsOneCharacter = property.exhaust(
 				const described = describe(read)
 				assert.ok(described.kind === "refused", `the separator [${separator}] is refused`)
 			}),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		oracle: { kind: "specification", name: "desc.ts's BuiltinSource: a separator is one Unicode scalar value but U+0000" },
+=======
+		oracle: {
+			kind: "specification",
+			name: "desc.ts's BuiltinSource: a separator is one Unicode scalar value but U+0000"
+		},
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		box: "separators that are no single character",
 		kept: [],
 		kills: [
 			{
 				file: "packages/schema/src/rule.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original: "return points.length === 1 && s !== \"\\u0000\"",
+=======
+				original: 'return points.length === 1 && s !== "\\u0000"',
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				replacement: "return true",
 				why: "Every separator is taken: a two-character one splits at a character pair."
 			}

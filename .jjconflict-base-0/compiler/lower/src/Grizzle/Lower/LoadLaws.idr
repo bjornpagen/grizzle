@@ -264,6 +264,13 @@ partialKeysOf cs rg = concatMap one (declarations (envOf cs) KConstraint)
       PartialKeyOf r cols t => case decEqDecl r rg of
         Yes Refl => [(k, cols, t)]
         No _ => []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+      -- a hierarchy's slots' key over its members
+      HierarchyOf q => case decEqDecl q.relation rg of
+        Yes Refl => [(k, q.slots, q.members)]
+        No _ => []
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       _ => []
 
 ||| A load's laws, in the order the per-call write runs them: each insert's input checks, its UNIQUE and partial keys

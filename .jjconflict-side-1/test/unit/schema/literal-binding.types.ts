@@ -6,7 +6,14 @@
 
 import * as g from "@bjornpagen/grizzle-schema"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const Interaction = g.enumeration("Interaction", ["qti-extended-text-interaction", "qti-choice-interaction"])
+=======
+const Interaction = g.enumeration("Interaction", [
+	"qti-extended-text-interaction",
+	"qti-choice-interaction"
+])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const Part = g.relation(
 	"Part",
 	{ id: g.int8, kind: Interaction.one, blocking: g.bool, weight: g.int4 },

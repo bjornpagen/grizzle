@@ -1,4 +1,5 @@
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * den's flow constructors (`@bjornpagen/den/flow` re-exports them): tasks, task groups, roots, the edges between them,
  * resources and pause handles, as plain values in a schema layer's description. Spawns and their
@@ -10,6 +11,8 @@
 import type * as D from "#schema/desc.ts"
 import type { Principal, Program, SchemaToken } from "#schema/schema.ts"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * den's flow constructors (`@bjornpagen/grizzle-schema/flow`, their one import): tasks, task groups, roots, the edges
  * between them, resources and pause handles, as plain values in a schema layer's description. A payload is a record
  * of typed attribute declarations, and every context (a start, an edge, an `each` element, a `byArm` arm, a task's reads,
@@ -36,13 +39,17 @@ import type {
 } from "#schema/program.ts"
 import type { ReadLayer, RelationParamType } from "#schema/query.ts"
 import type { Target } from "#schema/schema.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type Decl,
 	type Expr,
 	type FieldType,
 	type Free,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	freeLeaf,
 	here,
@@ -52,6 +59,8 @@ import {
 	refusedWhen,
 	type Ty
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	foreignOrigins,
 	freeLeaf,
 	type Heading,
@@ -64,7 +73,10 @@ import {
 	type Ty,
 	type Valued,
 	valued
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 } from "#schema/value.ts"
 
 /** A part of a flow: its refusals, and its lowering, which the flow runs only where no part holds a refusal. */
@@ -78,6 +90,7 @@ const part = <N>(refusals: ReadonlyArray<Refusal>, lower: (l: Lower) => N): Part
 	lower
 })
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const all = <N>(parts: ReadonlyArray<Part<N>>): ReadonlyArray<Refusal> =>
 	parts.flatMap((p) => p.refusals)
@@ -134,6 +147,8 @@ export const sequenceOf =
 	(name, span) => {
 		const ft = flowType(t, span, name)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const all = (
 	parts: ReadonlyArray<{ readonly refusals: ReadonlyArray<Refusal> }>
 ): ReadonlyArray<Refusal> => parts.flatMap((p) => p.refusals)
@@ -292,13 +307,17 @@ export const sequenceOf = <F extends FlowTypeOf>(t: F): SequenceOf<F> => ({
 	declared: t,
 	lowering: (name) => {
 		const ft = flowType(t)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		return part(ft.refusals, (l) => ({
 			kind: "sequence",
 			name,
 			element: { kind: "value", type: ft.lower(l) }
 		}))
 	}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 /** An ordered sequence of tuples. */
@@ -315,6 +334,8 @@ export const sequenceOfTuples =
 					type: { kind: "values", values: ["refused"] }
 				})
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 })
 
 const refusedAttribute = (name: string): D.PayloadAttribute => ({
@@ -335,7 +356,10 @@ export const sequenceOfTuples = <const A extends Attributes>(
 			return part(
 				refusedWhen(true, "GZ0101", span, `${name}'s tuples need at least one attribute`),
 				() => refusedAttribute(name)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			)
 		}
 		const [first, ...rest] = as.items
@@ -345,6 +369,7 @@ export const sequenceOfTuples = <const A extends Attributes>(
 			element: { kind: "tuple", attributes: [first.lower(l), ...rest.map((a) => a.lower(l))] }
 		}))
 	}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 /** A tagged attribute: one of its arms, each a tag and its attributes, in tag order. */
@@ -364,6 +389,8 @@ export const tagged =
 				type: { kind: "values", values: ["refused"] }
 			}))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 })
 
 /** A tagged attribute: one of its arms, each a tag and its attributes, in tag order. */
@@ -383,7 +410,10 @@ export const tagged = <const Arms extends Readonly<Record<string, Attributes>>>(
 			return part(refusedWhen(true, "GZ0101", span, `${name} needs at least one arm`), () =>
 				refusedAttribute(name)
 			)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		}
 		const [first, ...rest] = entries.items
 		const arm = (
@@ -395,6 +425,7 @@ export const tagged = <const Arms extends Readonly<Record<string, Attributes>>>(
 			(l) => ({ kind: "tagged", name, arms: [arm(first, l), ...rest.map((a) => arm(a, l))] })
 		)
 	}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 /** A payload: its attributes by name. */
@@ -408,6 +439,8 @@ export const payload = (attributes: Readonly<Record<string, PayloadAttributeOf>>
 	return {
 		names: Object.keys(attributes),
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 })
 
 /** A payload: its attributes, each by the name its record gives it. */
@@ -420,13 +453,17 @@ export const payload = <const A extends Specs>(attributes: A): Payload<A> => {
 	const parts = Object.entries(attributes).map(([name, a]) => a.lowering(name, span))
 	return {
 		attributes,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		refusals: all(parts),
 		lower: (l) => ({ attributes: parts.map((p) => p.lower(l)) })
 	}
 }
 
 /** The empty payload. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const nothing: PayloadOf = { names: [], refusals: [], lower: () => ({ attributes: [] }) }
 
@@ -500,6 +537,8 @@ export const awaits = (relation: Decl, key: (c: Context) => Arguments): Part<D.A
 	return part(
 		args.flatMap(([, v]) => v.refusals),
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const nothing: Payload<Record<never, never>> = {
 	attributes: {},
 	refusals: [],
@@ -807,7 +846,10 @@ export const keyed = <H extends Heading, const M extends KeyBinding<H, M>>(
 	return reading(
 		entries.flatMap(([, v]) => v.origins),
 		[],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		(l) => ({
 			relation: l.ref(relation),
 			key: [
@@ -818,6 +860,7 @@ export const keyed = <H extends Heading, const M extends KeyBinding<H, M>>(
 	)
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A resource, a pool of `seats` seats, or a pause handle: what a task uses, by name. */
 export interface Usable {
@@ -828,6 +871,8 @@ export const resource = (name: string, seats: number): Usable & Part<D.FlowResou
 	const span = here()
 	return {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A clock parameter of an update program: one of its timestamp parameters. */
 export interface ClockParam<K extends string> {
 	readonly param: K
@@ -897,7 +942,10 @@ export const resource = (name: string, seats: number): Resource => {
 	const span = here()
 	return {
 		usable: "resource",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		name,
 		...part(
 			refusedWhen(
@@ -911,6 +959,7 @@ export const resource = (name: string, seats: number): Resource => {
 	}
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const pauseHandle = (name: string): Usable => ({ name })
 
@@ -994,6 +1043,8 @@ export const task = (name: string, t: TaskDeclaration): TaskKind => {
 		name,
 		of: spawnable(name),
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const pauseHandle = (name: string): PauseHandle => ({ usable: "pauseHandle", name })
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1199,24 +1250,33 @@ export const task = <const N extends string, I extends Specs, O extends Specs>(
 		input: t.input,
 		output: t.output,
 		of: spawnable<N, I>(name),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		...part(
 			[
 				...t.input.refusals,
 				...t.output.refusals,
 				...t.error.refusals,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				...all(t.reads),
 				...all(t.awaits),
 				...t.commit.refusals
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				...all(reads),
 				...all(awaited),
 				...all(founded),
 				...due.refusals,
 				...t.commit.refusals,
 				...ownReads([...reads, ...awaited, ...founded, due], [own], span, `task ${name}`)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			],
 			(l) =>
 				l.spanned(
@@ -1225,6 +1285,7 @@ export const task = <const N extends string, I extends Specs, O extends Specs>(
 						input: t.input.lower(l),
 						output: t.output.lower(l),
 						error: t.error.lower(l),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 						reads: t.reads.map((r) => r.lower(l)),
 						awaits: t.awaits.map((a) => a.lower(l)),
@@ -1233,6 +1294,8 @@ export const task = <const N extends string, I extends Specs, O extends Specs>(
 						waits: t.waits,
 						due: t.due,
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						reads: reads.map((r) => r.lower(l)),
 						awaits: awaited.map((a) => a.lower(l)),
 						founded: founded.map((a) => a.lower(l)),
@@ -1240,7 +1303,10 @@ export const task = <const N extends string, I extends Specs, O extends Specs>(
 						retry: t.retry,
 						waits: t.waits,
 						due: due.lower(l),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						commit: t.commit.lower(l)
 					},
 					span
@@ -1250,6 +1316,7 @@ export const task = <const N extends string, I extends Specs, O extends Specs>(
 }
 
 /** How a task group or root finishes, once all its children have. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface FinishDeclaration {
 	readonly reads: ReadonlyArray<Spawnable>
@@ -1259,6 +1326,11 @@ export interface FinishDeclaration<O extends Specs> {
 	readonly reads: ReadonlyArray<KindRef>
 	readonly output: Payload<O>
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+export interface FinishDeclaration<O extends Specs> {
+	readonly reads: ReadonlyArray<KindRef>
+	readonly output: Payload<O>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly error: ErrorOf
 	readonly uses: ReadonlyArray<Usable>
 	readonly retry: D.Again
@@ -1266,11 +1338,15 @@ export interface FinishDeclaration<O extends Specs> {
 	readonly commit: CommitOf
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const finishOf = (f: FinishDeclaration): Part<D.Finish> =>
 =======
 const finishOf = <O extends Specs>(f: FinishDeclaration<O>): Part<D.Finish> =>
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+const finishOf = <O extends Specs>(f: FinishDeclaration<O>): Part<D.Finish> =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	part([...f.output.refusals, ...f.error.refusals, ...f.commit.refusals], (l) => ({
 		reads: f.reads.map((r) => r.name),
 		output: f.output.lower(l),
@@ -1281,6 +1357,7 @@ const finishOf = <O extends Specs>(f: FinishDeclaration<O>): Part<D.Finish> =>
 		commit: f.commit.lower(l)
 	}))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface GroupDeclaration {
 	readonly input: PayloadOf
@@ -1304,6 +1381,8 @@ export const group = (name: string, g: GroupDeclaration): GroupKind => {
 					input: g.input.lower(l),
 					start: start.map((s) => s.lower(l)),
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A start's spawns: one, or one per element of an input sequence (a start has no output, so no arm). */
 export type StartOf<I extends Specs> = (
 	input: Handles<I, "input">
@@ -1349,7 +1428,10 @@ export const group = <const N extends string, I extends Specs, O extends Specs>(
 					name,
 					input: gd.input.lower(l),
 					start: start.lower(l),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					finish: finish.lower(l)
 				},
 				span
@@ -1358,12 +1440,18 @@ export const group = <const N extends string, I extends Specs, O extends Specs>(
 	}
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 // ---------------------------------------------------------------------------------------------------------------
 // Roots
 
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+// ---------------------------------------------------------------------------------------------------------------
+// Roots
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A cron schedule (UTC): each field every value, or the listed ones. */
 export const every: D.CronField = { kind: "every" }
 export const at = (first: number, ...rest: ReadonlyArray<number>): D.CronField => ({
@@ -1371,6 +1459,7 @@ export const at = (first: number, ...rest: ReadonlyArray<number>): D.CronField =
 	values: [first, ...rest]
 })
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const schedule = (
 	cron: D.Cron,
@@ -1399,6 +1488,8 @@ export const derivedFrom = <S extends string>(
 				kind: "given"
 			})
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A scheduled root's key: the scheduled time and the schedule member. */
 export interface ScheduleKey extends Attributes {
 	readonly at: typeof g.timestamp
@@ -1441,7 +1532,10 @@ const derivedSource = (
 		return part(
 			refusedWhen(true, "GZ0101", span, "a derived root's key needs at least one attribute"),
 			() => ({ kind: "given" })
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		)
 	}
 	const [first, ...rest] = ks.items
@@ -1452,6 +1546,7 @@ const derivedSource = (
 	}))
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export type ExclusiveOf = Part<D.Root["exclusive"]>
 export const shared: ExclusiveOf = part([], () => ({ kind: "shared" }))
@@ -1464,6 +1559,8 @@ export const exclusiveBy = (
 }
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const derivedFrom = <const K extends Attributes>(
 	key: K,
 	query: AnyQueryProgram
@@ -1522,13 +1619,17 @@ export const exclusiveBy = (key: Expr<Ty, never>, contended: Contended): Exclusi
 		contended: contended.contended
 	}))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const always: D.Root["window"] = { kind: "always" }
 export const utcHours = (opens: number, closes: number): D.Root["window"] => ({
 	kind: "utcHours",
 	opens,
 	closes
 })
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const noPrecondition: D.Root["precondition"] = { kind: "none" }
 export const idle = (first: string, ...rest: ReadonlyArray<string>): D.Root["precondition"] => ({
@@ -1565,6 +1666,8 @@ export const root = (name: string, r: RootDeclaration): RootKind => {
 				...finish.refusals,
 				...r.exclusive.refusals
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** A flow, as a precondition names it. */
 export interface Flow extends Decl {
@@ -1789,12 +1892,16 @@ export const root = <
 				...exclusive.refusals,
 				...r.precondition.refusals,
 				...ownReads([exclusive], [own], span, `root ${name}'s exclusivity key`)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			],
 			(l) =>
 				l.spanned(
 					{
 						name,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 						trigger: r.trigger,
 						source: r.source.lower(l),
@@ -1805,6 +1912,8 @@ export const root = <
 						window: r.window,
 						precondition: r.precondition
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						trigger: r.entry.trigger,
 						source: r.entry.source.lower(l),
 						input: r.input.lower(l),
@@ -1813,12 +1922,16 @@ export const root = <
 						exclusive: exclusive.lower(l),
 						window: r.window,
 						precondition: r.precondition.lower(l)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					},
 					span
 				)
 		)
 	}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 }
 
@@ -1833,6 +1946,8 @@ export const edge = (
 	const made = spawns(context)
 	return part(all(made), (l) =>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	return self
 }
 
@@ -1863,12 +1978,16 @@ export const edge = <
 		handlesOf(from.output.attributes, "output", own)
 	)
 	return part([...all(made), ...ownReads(made, [own], span, `edge ${name}`)], (l) =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		l.spanned({ name, from: from.name, to: to.name, spawns: made.map((s) => s.lower(l)) }, span)
 	)
 }
 
 /** Every member of a flow's declaration. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface FlowDeclaration<S extends string> {
 	readonly writer: Principal<S>
@@ -1887,6 +2006,8 @@ export const flow = <S extends string, R extends string>(
 	f: FlowDeclaration<R>
 ): Decl => {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export interface FlowDeclaration {
 	readonly writer: Principal
 	readonly tasks: ReadonlyArray<Part<D.Task>>
@@ -1899,7 +2020,10 @@ export interface FlowDeclaration {
 
 /** `den.flow("import", Qti, {...})`: a flow, belonging to the layer it reads. */
 export const flow = (name: string, layer: ReadLayer<string>, f: FlowDeclaration): Flow => {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const span = here()
 	const refusals = [
 		...all(f.tasks),
@@ -1909,17 +2033,23 @@ export const flow = (name: string, layer: ReadLayer<string>, f: FlowDeclaration)
 		...all(f.resources)
 	]
 	return {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		decl: {
 			kind: "flow",
 			schema: schema.info,
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		flow: true,
 		name,
 		decl: {
 			kind: "flow",
 			locus: { kind: "reads", layer: layer.info },
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			name,
 			span,
 			refusals,
@@ -1935,11 +2065,15 @@ export const flow = (name: string, layer: ReadLayer<string>, f: FlowDeclaration)
 										name,
 										writer: l.ref(f.writer),
 										tasks: f.tasks.map((t) => t.lower(l)),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 										groups: f.groups.map((g) => g.lower(l)),
 =======
 										groups: f.groups.map((gk) => gk.lower(l)),
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+										groups: f.groups.map((gk) => gk.lower(l)),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										roots: f.roots.map((r) => r.lower(l)),
 										edges: f.edges.map((e) => e.lower(l)),
 										resources: f.resources.map((r) => r.lower(l)),

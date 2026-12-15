@@ -1,5 +1,6 @@
 /** The end-to-end consumer's schema, version 1: one keyed relation, one read, one write, one principal and its login. */
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import * as g from "@bjornpagen/grizzle-schema"
 
@@ -27,6 +28,8 @@ export const clerkReadsProducts = Shop.readPolicy(Clerk, Product, ["sku", "name"
 export const clerkAddsProducts = Shop.insertPolicy(Clerk, Product, g.allTuples)
 export const Till = Shop.loginRole("till", [Clerk], 10, 1_000)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import * as g from "@bjornpagen/grizzle/schema"
 
 const Sku = g.refinement("Sku", g.str.bytes(32))
@@ -67,4 +70,7 @@ export const clerk = g.principal(
 	[]
 )
 export const till = g.loginRole("till", Shop, [clerk], 10, 1_000)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

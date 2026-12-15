@@ -2,6 +2,7 @@
  * Every description fixture of the repository is a compile input's canonical text: decoded and encoded again, it is
  * the same bytes. A fixture an editor touched (a trailing newline, members out of their order, an old format version)
  * fails here, by its name, rather than as a decode error inside the suite that reads it. A fixture a test reads as a
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * refused input (desc-canonical.fixtures.ts refusedFixtures) must not decode, and must exist.
  *
  * Oracle: the specification, the wire's one form (packages/schema/src/wire.ts decodeInput and encodeInput).
@@ -15,6 +16,22 @@ import { embeddedDescriptions } from "#scripts/dev/shared/desc-embeds.ts"
 import { fileText, joinPath } from "#test/support/files.ts"
 import { descFixtures, embeddingFiles } from "#test/unit/dev/desc-canonical.dictionary.ts"
 import { formatVersion, refusedFixtures } from "#test/unit/dev/desc-canonical.fixtures.ts"
+=======
+ * refused input (scripts/dev/shared/desc-canonical.ts refusedFixtures) must not decode, and must exist. The check is
+ * scripts/dev/shared/desc-canonical.ts canonicalFault, which desc-embeds.ts runs on every landing too.
+ *
+ * Oracle: the specification, the wire's one form (packages/schema/src/wire.ts decodeInput and encodeInput).
+ */
+import { assert } from "@bjornpagen/testing/assert"
+import { Checkout } from "@bjornpagen/testing/checkout"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option } from "effect"
+import { canonicalFault } from "#scripts/dev/shared/desc-canonical.ts"
+import { embeddedDescriptions } from "#scripts/dev/shared/desc-embeds.ts"
+import { fileText, joinPath } from "#test/support/files.ts"
+import { descFixtures, embeddingFiles } from "#test/unit/dev/desc-canonical.dictionary.ts"
+import { formatVersion } from "#test/unit/dev/desc-canonical.fixtures.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures, {
 	box: "every .desc fixture under compiler/ and test/, each read whole",
@@ -24,6 +41,7 @@ export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures,
 		Effect.gen(function* () {
 			const checkout = yield* resources.checkout
 			const text = yield* fileText(joinPath(checkout, file))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			const decoded = decodeInput(text)
 			const refusedFor = refusedFixtures.get(file)
 			if (refusedFor !== undefined) {
@@ -41,6 +59,12 @@ export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures,
 			assert.ok(
 				written.kind === "text" && written.text === text,
 				`${file} decodes but is not its own canonical text: write it as encodeInput writes it`
+=======
+			const fault = canonicalFault(file, text)
+			assert.ok(
+				Option.isNone(fault),
+				Option.getOrElse(fault, () => "")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			)
 		}),
 	oracle: {

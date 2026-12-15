@@ -1,3 +1,4 @@
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { type JsonObject, writeJson } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Context, Effect, type Layer, Record as Rec, Result } from "effect"
@@ -6,6 +7,11 @@ import type * as R from "@bjornpagen/grizzle-run"
 import { type JsonObject, writeJson } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Context, Effect, type Layer, Order, Record as Rec, Result } from "effect"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import type * as R from "@bjornpagen/grizzle-run"
+import { type JsonObject, writeJson } from "@bjornpagen/grizzle-text/json"
+import { Array as Arr, Context, Effect, type Layer, Order, Record as Rec, Result } from "effect"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as Http from "effect/http"
 import { requestJson } from "#edge/body.ts"
@@ -17,12 +23,17 @@ import {
 	type Challenger,
 	originAdmitted,
 	plain,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	refusalAnswer
 =======
 	refusalAnswer,
 	type Runner
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	refusalAnswer,
+	type Runner
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 } from "#edge/mcp.ts"
 import {
 	metadataDocument,
@@ -30,6 +41,7 @@ import {
 	protectedResource,
 	type McpResources
 } from "#edge/oauth/resource.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { callEndpoint, type McpRoute, type Tables, tablesOf } from "#edge/serve.ts"
 import type { Sessions } from "#edge/sessions.ts"
@@ -39,6 +51,8 @@ import type { Sessions } from "#edge/sessions.ts"
  * services its calls and its session source need (`S`: the runtime's QueryDb and the call's Deadline, Clerk's
  * cryptography), provided to the request alone.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import {
 	callEndpoint,
 	inputJson,
@@ -54,16 +68,23 @@ import type { Sessions } from "#edge/sessions.ts"
  * What one request is mounted with: where its session comes from, the origins a browser may call an MCP endpoint from, and
  * how each step of it runs (Runner): provided the services it needs (`S`: the runtime's QueryDb of each mounted login,
  * Clerk's cryptography), within the SLA of the login it runs as, a deadline from its own start.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  */
 interface Serving<S> {
 	readonly sessions: Sessions<S>
 	readonly authorizedParties: ReadonlyArray<string>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly provide: <A, E>(self: Effect.Effect<A, E, S>) => Effect.Effect<A, E | CallError>
 =======
 	readonly provide: Runner<S>
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	readonly provide: Runner<S>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 /** A Web request handler over an endpoints module: a request and how it is mounted, to its response. */
@@ -104,17 +125,23 @@ type Routed<S> =
 	| {
 			readonly tag: "mounted"
 			readonly verify: (sessions: Sessions<S>) => Effect.Effect<JsonObject, RequestRefused, S>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			readonly challenger: Challenger
 			readonly answer: (payload: JsonObject) => Effect.Effect<Answer, RequestRefused | CallError, S>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			readonly slaMillis: number
 			readonly challenger: Challenger
 			readonly answer: (
 				payload: JsonObject,
 				run: Runner<S>
 			) => Effect.Effect<Answer, RequestRefused | CallError>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	  }
 
 /** An MCP endpoint mounted as an OAuth 2.1 protected resource: its route and its resource. */
@@ -133,15 +160,21 @@ interface Routes<S> {
 	readonly metadata: ReadonlyMap<string, ProtectedResource>
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** Whether a path reaches one of a module's endpoints. */
 const reachesEndpoint = <S>(tables: Tables<S>, path: string): boolean => {
 	const parts = pathParts(path)
 	return Result.isSuccess(parts) && routesAt(tables.endpoints, parts.success).length > 0
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A module's routes, each MCP endpoint at the protected resource `resources` declares for it by name, or the first
  * fault: an MCP endpoint declaring no resource, a declaration naming no MCP endpoint, a resource that is no canonical
@@ -156,6 +189,7 @@ const routesOf = <S>(
 		const mcp = new Map<string, ProtectedMcp<S>>()
 		const metadata = new Map<string, ProtectedResource>()
 		const taken = (path: string): boolean =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			tables.endpoints.has(path) || mcp.has(path) || metadata.has(path)
 		for (const route of tables.mcpEndpoints.values()) {
@@ -165,6 +199,11 @@ const routesOf = <S>(
 		for (const route of tables.mcpEndpoints.values()) {
 			const name = route.name
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			reachesEndpoint(tables, path) || mcp.has(path) || metadata.has(path)
+		for (const route of tables.mcpEndpoints.values()) {
+			const name = route.name
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			const declared = Rec.get(resources.endpoints, name)
 			if (declared._tag === "None") {
 				return yield* Result.fail(`MCP endpoint ${name} declares no protected resource`)
@@ -178,6 +217,7 @@ const routesOf = <S>(
 			mcp.set(resource.path, { route, resource })
 			metadata.set(resource.metadataPath, resource)
 		}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const named = new Set(
 			Arr.map(Arr.fromIterable(tables.mcpEndpoints.values()), (r) => r.mcp.name)
@@ -185,6 +225,9 @@ const routesOf = <S>(
 =======
 		const named = new Set(Arr.map(Arr.fromIterable(tables.mcpEndpoints.values()), (r) => r.name))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		const named = new Set(Arr.map(Arr.fromIterable(tables.mcpEndpoints.values()), (r) => r.name))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const unnamed = Arr.filter(Rec.keys(resources.endpoints), (name) => !named.has(name))
 		if (unnamed.length > 0) {
 			return yield* Result.fail(
@@ -205,6 +248,7 @@ const metadataAnswer = (request: Request, resource: ProtectedResource): Answer =
 
 /**
  * A request's route, in this order, each refusal before anything after it runs and before any service is built: a
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * protected resource's metadata path (its document); its path (an endpoint's or an MCP endpoint's, else `route`); its
  * method (POST, else `method`); an MCP endpoint's Origin (an authorized party's or none, else `origin`). An HTTP
@@ -212,6 +256,8 @@ const metadataAnswer = (request: Request, resource: ProtectedResource): Answer =
  */
 const route = <S>(routes: Routes<S>, serving: Serving<S>, request: Request): Routed<S> => {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * protected resource's metadata path (its document); its path (one an endpoint's segments reach, or an MCP
  * endpoint's, else `route`); its method (the reached endpoint's, POST for an MCP endpoint, else `method`); an MCP
  * endpoint's Origin (an authorized party's or none, else `origin`). An HTTP endpoint's caller is a Clerk session; an
@@ -226,12 +272,16 @@ const route = <S>(
 	serving: Serving<Served<S>>,
 	request: Request
 ): Routed<Served<S>> => {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const path = new URL(request.url).pathname
 	const described = routes.metadata.get(path)
 	if (described !== undefined) {
 		return { tag: "answered", answer: Effect.succeed(metadataAnswer(request, described)) }
 	}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const endpoint = routes.tables.endpoints.get(path)
 	const mcp = routes.mcp.get(path)
@@ -249,6 +299,8 @@ const route = <S>(
 			answer: (payload) =>
 				callEndpoint(endpoint, payload, requestJson(request, endpoint.endpoint.maxBodyBytes)).pipe(
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const parts = pathParts(path)
 	const reached = Result.isSuccess(parts) ? routesAt(routes.tables.endpoints, parts.success) : []
 	const mcp = routes.mcp.get(path)
@@ -284,7 +336,10 @@ const route = <S>(
 					),
 					target.slaMillis
 				).pipe(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					Effect.map((output): Answer => ({
 						status: 200,
 						headers: [],
@@ -293,33 +348,46 @@ const route = <S>(
 				)
 		}
 	}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	if (request.method !== "POST") {
 		return { tag: "answered", answer: refused("method", `${path} answers POST alone`) }
 	}
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	if (request.method !== "POST") {
+		return { tag: "answered", answer: refused("method", `${path} answers POST alone`) }
+	}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	if (mcp !== undefined && originAdmitted(request, serving.authorizedParties)) {
 		return {
 			tag: "mounted",
 			verify: (sessions) => sessions.mcp(request, mcp.resource),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			challenger: { kind: "resource", resource: mcp.resource },
 			answer: (payload) => answerMcp(mcp.route, payload, request)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			slaMillis: Arr.max(
 				Arr.map(mcp.route.parts, (part) => part.slaMillis),
 				Order.Number
 			),
 			challenger: { kind: "resource", resource: mcp.resource },
 			answer: (payload, run) => answerMcp(mcp.route, payload, request, run)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		}
 	}
 	return { tag: "answered", answer: refused("origin", "the Origin is no authorized party") }
 }
 
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * The Web handler serving an endpoints module: every HTTP endpoint and MCP endpoint the module lists, each MCP
  * endpoint's protected resource metadata (RFC 9728), and nothing else (docs/edge.md). The module's tables and its MCP
@@ -337,6 +405,8 @@ export const handlerOf = <S>(
 	const tables = Result.getOrThrowWith(
 		tablesOf(module, mcpSettings),
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * The Web handler serving endpoints modules, one per login: every HTTP endpoint and MCP endpoint the modules list (the
  * MCP endpoints of one name, of every login, as one), each MCP endpoint's protected resource metadata (RFC 9728), and
  * nothing else. The modules' tables and their MCP endpoints' resources (each the one `resources` declares for it,
@@ -353,18 +423,25 @@ export const handlerOf = <S>(
 ): Handler<Served<S>> => {
 	const tables = Result.getOrThrowWith(
 		tablesOf(modules, mcpSettings),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		(fault) => new Error(`grizzle-edge: the endpoints module is not the engine's: ${fault}`)
 	)
 	const routes = Result.getOrThrowWith(
 		routesOf(tables, resources),
 		(fault) => new Error(`grizzle-edge: the MCP endpoints' protected resource: ${fault}`)
 	)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const appFor = (serving: Serving<S>) =>
 =======
 	const appFor = (serving: Serving<Served<S>>) =>
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	const appFor = (serving: Serving<Served<S>>) =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		Effect.gen(function* () {
 			const source = (yield* Http.HttpServerRequest.HttpServerRequest).source
 			if (!(source instanceof Request)) {
@@ -374,6 +451,7 @@ export const handlerOf = <S>(
 			const answered =
 				routed.tag === "answered"
 					? yield* routed.answer
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					: yield* serving
 							.provide(Effect.flatMap(routed.verify(serving.sessions), routed.answer))
@@ -383,11 +461,16 @@ export const handlerOf = <S>(
 								)
 							)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					: yield* serving.provide(routed.verify(serving.sessions), routed.slaMillis).pipe(
 							Effect.flatMap((payload) => routed.answer(payload, serving.provide)),
 							Effect.catch((error) => error.pipe(refusalAnswer(routed.challenger), Effect.succeed))
 						)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			return toResponse(answered)
 		})
 	return (request, serving) =>

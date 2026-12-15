@@ -21,9 +21,12 @@ import Grizzle.Desc.Wire.Write
 import Grizzle.Desc.Encode
 import Grizzle.Desc.Decode
 import Grizzle.Encoding.Sha256
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import Grizzle.Encoding.Text
 import Grizzle.Base.Bytes
 import Grizzle.Base.Ascii
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 
@@ -46,8 +49,11 @@ record PrimLaws where
   natBack : (n : Nat) -> integerToNat (natToInteger n) = n
   canonicalOrder : OrderLaws Json Grizzle.Json.compareCanonical
   digestRoundTrip : (d : Digest) -> digestOfHex (unpack (digestHex d)) = Found d
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| Bytes' base64 spelling reads back as them (Encoding.Text's base64 and fromBase64, over Bits32's shifts and masks).
   base64RoundTrip : (b : Bytes) -> fromBase64 (unpack (pack (asciiChars (base64 b)))) = Found b
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 Uninhabited (Bad p e = Got x) where
   uninhabited Refl impossible
@@ -110,7 +116,10 @@ writeRefined ADecimalText t = JString t.text
 writeRefined AProjectPath t = JString t.text
 writeRefined ADigest d = JString (digestHex d)
 writeRefined ASeparator s = JString s.text
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 writeRefined ADocument d = JString (pack (asciiChars (base64 d.bytes)))
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 refinedGot : PrimLaws -> (r : Refined a) -> (s : String) -> (x : a) -> refineText r s = Right x -> writeRefined r x = JString s
 refinedGot l AnyText s _ Refl = Refl
@@ -137,6 +146,7 @@ refinedGot l ADigest s x prf with (digestOfHex (unpack s))
 refinedGot l ASeparator s x prf with (checkBool (isSeparator s))
   refinedGot l ASeparator s x prf | IsTrue _ = case prf of Refl => Refl
   refinedGot l ASeparator s x prf | IsFalse _ = case prf of Refl impossible
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 refinedGot l ADocument s x prf with (fromBase64 (unpack s))
   refinedGot l ADocument s x prf | Found b with (pack (asciiChars (base64 b)) == s) proof e
     refinedGot l ADocument s x prf | Found b | True with (checkBool (isUtf8 b))
@@ -144,6 +154,8 @@ refinedGot l ADocument s x prf with (fromBase64 (unpack s))
       refinedGot l ADocument s x prf | Found b | True | IsFalse _ = case prf of Refl impossible
     refinedGot l ADocument s x prf | Found b | False = case prf of Refl impossible
   refinedGot l ADocument s x prf | Missing = case prf of Refl impossible
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 textRead : PrimLaws -> (r : Refined a) -> (h : Here) -> (j : Json) -> (x : a) -> decodeText r h j = Got x -> writeRefined r x = j
 textRead l r h (JString s) x prf with (refineText r s) proof e
@@ -260,7 +272,10 @@ canonLeaf l LDecimalText h j x prf = textRead l ADecimalText h j x prf
 canonLeaf l LProjectPath h j x prf = textRead l AProjectPath h j x prf
 canonLeaf l LDigest h j x prf = textRead l ADigest h j x prf
 canonLeaf l LSeparator h j x prf = textRead l ASeparator h j x prf
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 canonLeaf l LDocument h j x prf = textRead l ADocument h j x prf
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 canonLeaf l LSafeInt h j x prf =
   let MkBoundGot i got v = bindGot (asInteger h j) (safeIntOf h) prf in
   rewrite integerGot h j got in cong JInt (safeGot h i v)
@@ -930,12 +945,15 @@ mutual
     where
       orderNot : Prelude.GT = Prelude.LT -> Void
       orderNot Refl impossible
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| Well-formed bytes are read as a document.
 0 documentGot : (b : Bytes) -> isUtf8 b = True -> (d : Document ** documentOf b = Right d)
 documentGot b p with (checkBool (isUtf8 b))
   documentGot b p | IsTrue q = (MkDocument b q ** Refl)
   documentGot b p | IsFalse q = absurd (trans (sym p) q)
 
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A leaf's every value is written as a node its leaf reads.
 export
 0 acceptLeaf : PrimLaws -> (lf : Leaf a) -> (x : a) -> (h : Here) -> IsGot (decodeLeaf lf h (encodeLeaf lf x))
@@ -968,9 +986,12 @@ acceptLeaf l LPatternFlags (MkPatternFlags True) h = (MkPatternFlags True ** Ref
 acceptLeaf l LSeparator (MkSeparator t p) h with (checkBool (isSeparator t))
   acceptLeaf l LSeparator (MkSeparator t p) h | IsTrue q = (MkSeparator t q ** Refl)
   acceptLeaf l LSeparator (MkSeparator t p) h | IsFalse q = absurd (trans (sym p) q)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 acceptLeaf l LDocument (MkDocument b p) h =
   rewrite l.base64RoundTrip b in
   rewrite l.textRefl (pack (asciiChars (base64 b))) in let (d ** e) = documentGot b p in rewrite e in (d ** Refl)
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 acceptLeaf l LNameSet (MkNameSet [] _) h = (_ ** Refl)
 acceptLeaf l LNameSet (MkNameSet (MkName t p :: ns) asc) h with (checkBool (isNameText t))
   acceptLeaf l LNameSet (MkNameSet (MkName t p :: ns) asc) h | IsTrue q =

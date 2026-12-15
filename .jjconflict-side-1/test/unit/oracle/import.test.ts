@@ -15,8 +15,11 @@
  *   description's writings (caller, transactionTime, computed, position), a drawn position held by its family's
  *   sequence or hierarchy.
  *
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * - Property: a v1 clock stamp (an instant) is a stamp, on its unit's clock where its relation's key leads with a unit's
  *   key, else on its own. Oracle: the specification, packages/schema/src/desc.ts Writing and Clock.
  * - Property: a v1 NaN or infinite numeric literal is a numeric typed by its text, and a computed numeric's bound of d
@@ -28,15 +31,25 @@
  *   Oracle: Desc's Source query rows.
  * - Property: a v1 variant's tags are its roster where the roster's labels are its arms', else its own `<Sum>Tag`.
  *   Oracle: Desc v20's sum tags.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * - Property: a refined byte string keeps its byte bound and the encoding it admits. A zero bound or an
  *   unknown refinement excludes the declaration.
  *
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+ * - Property: a v1 arm's check, stated over the whole value by field ops of its arm, is a predicate over the arm's
+ *   fields, with no gap. Oracle: Desc's arm check, a row predicate over the arm's own fields (GZ0244 refuses
+ *   anything else).
+ * - Property: a refined byte string keeps its byte bound and the encoding it admits. A zero bound or an
+ *   unknown refinement excludes the declaration.
+ *
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * Features: none.
  */
 
 import { importDesc } from "@bjornpagen/grizzle-oracle/import"
 import { parseJson } from "@bjornpagen/grizzle-oracle/json"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import type { Expr, Rule } from "@bjornpagen/grizzle-schema/desc"
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -45,12 +58,26 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
 =======
 import type { Expr, Param, PathSegment, Query, Route, Rule, Type } from "@bjornpagen/grizzle-schema/desc"
+=======
+import type {
+	Expr,
+	Param,
+	PathSegment,
+	Query,
+	Route,
+	Rule,
+	Type
+} from "@bjornpagen/grizzle-schema/desc"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, element, finite, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Record, String as Str } from "effect"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** The relation every drawn rule reads: three attributes, each an int8. */
 const fields = ["a", "b", "c"] as const
@@ -243,8 +270,11 @@ export const theLayersComeEachAfterItsBasesTheLeastNameFirst = property.explore(
 	]
 })
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A side's predecessor term (v1's `pred`) is a named gap, never another construct: its statement is left out. */
 export const aPredecessorTermIsANamedGap = property.exhaust(
 	finite((source) => source.draw(int(0, 1)) === 1),
@@ -388,14 +418,116 @@ export const aVariantsTagsAreItsRosterOrItsOwn = property.exhaust(
 		kills: [
 			{
 				file: "packages/oracle/src/import/desc.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original: "\t\tif (sameLabels) {",
 				replacement: '\t\tif (sameLabels || roster._tag === "Some") {',
+=======
+				original: "\t\tif (sameLabels && Option.isSome(declaring)",
+				replacement: "\t\tif ((sameLabels || Option.isSome(roster)) && Option.isSome(declaring)",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				why: "A sum takes a roster of more labels than its arms as its tags, which the checker refuses (GZ0242, a value with no arm)."
 			}
 		]
 	}
 )
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+/**
+ * A v1 arm's check reads its arm's fields by `variant` field ops of that arm over the whole `value`; Desc's is a row
+ * predicate over the arm's fields, so each such op is the field itself. The two shapes are Blueprint's
+ * Content.QtiValue `pair` (a comparison of two fields) and analytics' CohortMember `month` (a conjunction of
+ * comparisons with literals, beside a fieldless arm).
+ */
+export const anArmsCheckReadsItsFields = property.exhaust(
+	finite((source) => (source.draw(int(0, 1)) === 0 ? ("pair" as const) : ("month" as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (shape) =>
+			Effect.sync(() => {
+				const int8 = `{"kind":"pg","type":"int8"}`
+				const fieldOf = (handle: string, field: string): string =>
+					`{"kind":"variant","op":{"kind":"field","handle":"${handle}","field":"${field}"},"args":[{"kind":"value"}]}`
+				const literal = (n: number): string => `{"kind":"literal","value":${n}}`
+				const arms =
+					shape === "pair"
+						? `[{"handle":"pair","fields":[{"name":"greatest","desc":${int8}},{"name":"least","desc":${int8}}],"check":{"kind":"compare","op":"le","left":${fieldOf("pair", "least")},"right":${fieldOf("pair", "greatest")}}}]`
+						: `[{"handle":"before","fields":[],"check":{"$undefined":true}},{"handle":"month","fields":[{"name":"year","desc":${int8}},{"name":"month","desc":${int8}}],"check":{"kind":"and","args":[{"kind":"compare","op":"ge","left":${fieldOf("month", "month")},"right":${literal(1)}},{"kind":"compare","op":"eq","left":${fieldOf("month", "year")},"right":${literal(2024)}}]}}]`
+				const handles = shape === "pair" ? `["pair"]` : `["before","month"]`
+				const closed = `{"kind":"closed","name":"Arm","handles":${handles},"order":"ordered"}`
+				const variant = `{"kind":"variant","name":"V","roster":"Arm","arms":${arms}}`
+				const caller = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const dump = `{"roots":["L"],"logins":[],"layers":[{"name":"L","bases":[],"statements":[],"relations":[${closed},{"kind":"relation","name":"R","fields":{"k":${caller},"v":{"type":${variant},"writing":{"kind":"caller"}}},"primaryKey":["k"]}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => g.construct),
+					[],
+					"an arm's check over its own fields is carried whole"
+				)
+				const field = (attribute: string): Expr => ({ kind: "field", attribute })
+				const integer = (n: string): Expr => ({
+					kind: "literal",
+					value: { kind: "integer", integer: n }
+				})
+				const sum = defined(imported.input.description.schemas[0].sums[0], "the sum")
+				assert.deepEqual(
+					Arr.map(sum.arms, (a) => [a.tag, a.check]),
+					shape === "pair"
+						? [
+								[
+									"pair",
+									{
+										kind: "check",
+										predicate: {
+											kind: "compare",
+											op: "le",
+											left: field("least"),
+											right: field("greatest")
+										}
+									}
+								]
+							]
+						: [
+								["before", { kind: "none" }],
+								[
+									"month",
+									{
+										kind: "check",
+										predicate: {
+											kind: "and",
+											args: [
+												{ kind: "compare", op: "ge", left: field("month"), right: integer("1") },
+												{ kind: "compare", op: "eq", left: field("year"), right: integer("2024") }
+											]
+										}
+									}
+								]
+							],
+					"each field op of the arm over its value is the arm's field"
+				)
+			}),
+		show: (shape) => shape,
+		oracle: {
+			kind: "specification",
+			name: "Desc's arm check: a row predicate over the arm's own fields (N-SUMS2, GZ0244 on Blueprint and analytics)"
+		},
+		box: "Blueprint's QtiValue pair and analytics' CohortMember month",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/expr.ts",
+				original: `			return leaves.value.kind === "arm" && readsArmField(leaves.value.tag, e)`,
+				replacement: `			return leaves.value.kind === "arm" && readsArmField(leaves.value.tag, e) && false`,
+				why: "An arm's check reads its whole value, which the checker refuses (GZ0244, a refinement's value)."
+			}
+		]
+	}
+)
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A derived relation whose head is a digest of its relation's text, by v1's `sha256` or `framedSha256`. */
 export const aDigestHeadIsSha256 = property.exhaust(
 	finite((source) =>
@@ -543,7 +675,15 @@ const builtinCases = [
 		name: "rest",
 		v1: `{"kind":"split","split":{"kind":"rest"},"args":{"text":{"kind":"var","var":"x"},"prefix":{"kind":"var","var":"x"}}}`,
 		binds: "rest",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		desc: { kind: "rest", text: { kind: "attribute", atom: 0, attribute: "a" }, prefix: { kind: "attribute", atom: 0, attribute: "a" } }
+=======
+		desc: {
+			kind: "rest",
+			text: { kind: "attribute", atom: 0, attribute: "a" },
+			prefix: { kind: "attribute", atom: 0, attribute: "a" }
+		}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	},
 	{
 		name: "pieces",
@@ -555,7 +695,15 @@ const builtinCases = [
 		name: "splitLast",
 		v1: `{"kind":"split","split":{"kind":"splitLast","separator":"/"},"args":{"text":{"kind":"var","var":"x"}}}`,
 		binds: "after",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		desc: { kind: "splitLast", text: { kind: "attribute", atom: 0, attribute: "a" }, separator: "/" }
+=======
+		desc: {
+			kind: "splitLast",
+			text: { kind: "attribute", atom: 0, attribute: "a" },
+			separator: "/"
+		}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	},
 	{
 		name: "tokens",
@@ -567,7 +715,15 @@ const builtinCases = [
 		name: "series",
 		v1: `{"kind":"series","low":{"kind":"var","var":"x"},"high":{"kind":"var","var":"x"}}`,
 		binds: "at",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		desc: { kind: "series", low: { kind: "attribute", atom: 0, attribute: "a" }, high: { kind: "attribute", atom: 0, attribute: "a" } }
+=======
+		desc: {
+			kind: "series",
+			low: { kind: "attribute", atom: 0, attribute: "a" },
+			high: { kind: "attribute", atom: 0, attribute: "a" }
+		}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	},
 	{
 		name: "srcset",
@@ -765,7 +921,13 @@ export const aQueryBoundToRowsBindsTheReadersParameter = property.exhaust(
 			Effect.sync(() => {
 				const callee = naming === "same" ? "clauses" : "filters"
 				const own =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					naming === "passed" ? "" : `,{"source":${clausesParam},"bindings":{"a":{"kind":"var","var":"y"}}}`
+=======
+					naming === "passed"
+						? ""
+						: `,{"source":${clausesParam},"bindings":{"a":{"kind":"var","var":"y"}}}`
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				const innerParam = Str.replace('"name":"clauses"', `"name":"${callee}"`)(clausesParam)
 				const inner = `{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":${innerParam},"bindings":{"a":{"kind":"var","var":"x"}}}],"where":[],"head":{"a":{"kind":"var","var":"x"}},"interiors":[],"attach":[]}]}}`
 				const program = `{"kind":"query","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":{"kind":"query","query":${inner},"bind":{"${callee}":{"kind":"relationParam","name":"clauses"}}},"bindings":{"a":{"kind":"var","var":"y"}}}${own}],"where":[],"head":{"a":{"kind":"var","var":"y"}},"interiors":[],"attach":[]}]}}}`
@@ -799,7 +961,17 @@ export const aQueryBoundToRowsBindsTheReadersParameter = property.exhaust(
 										atoms: [{ source: { kind: "relationParam", name: "clauses" }, bindings: [] }],
 										selection: [],
 										projection: [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 											{ name: "a", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "a" } } }
+=======
+											{
+												name: "a",
+												head: {
+													kind: "term",
+													value: { kind: "attribute", atom: 0, attribute: "a" }
+												}
+											}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										]
 									}
 								]
@@ -892,7 +1064,17 @@ export const aRowsValueIsItsQuerysRulesOverTheReadersParameters = property.exhau
 										atoms: [{ source: { kind: "relationParam", name: "clauses" }, bindings: [] }],
 										selection: [],
 										projection: [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 											{ name: "a", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "a" } } }
+=======
+											{
+												name: "a",
+												head: {
+													kind: "term",
+													value: { kind: "attribute", atom: 0, attribute: "a" }
+												}
+											}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										]
 									}
 								]
@@ -912,8 +1094,13 @@ export const aRowsValueIsItsQuerysRulesOverTheReadersParameters = property.exhau
 		kills: [
 			{
 				file: "packages/oracle/src/import/expr.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original: "key === \"name\" && renamed !== undefined ? [key, renamed]",
 				replacement: "key === \"name\" && renamed === undefined ? [key, renamed]",
+=======
+				original: "? [key, renamed]",
+				replacement: '? [key, textAt(node, "name")]',
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				why: "The rows query reads its own parameter, which no reader declares, not the reader's it is bound to."
 			}
 		]
@@ -951,7 +1138,15 @@ export const aPartialKeyIsADeclaredKeyOverItsFilteredRelation = property.exhaust
 				const derived = Arr.filter(schema.relations, (r) => r.definition.kind === "derived")
 				const keys = Arr.filter(schema.constraints, (c) => c.rule.kind === "key")
 				if (key === "whole") {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					assert.deepEqual([derived.length, keys.length], [0, 1], "a key constraint, no derived relation")
+=======
+					assert.deepEqual(
+						[derived.length, keys.length],
+						[0, 1],
+						"a key constraint, no derived relation"
+					)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					return
 				}
 				assert.deepEqual(keys, [], "no key constraint")
@@ -979,8 +1174,25 @@ export const aPartialKeyIsADeclaredKeyOverItsFilteredRelation = property.exhaust
 											}
 										],
 										projection: [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 											{ name: "a", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "a" } } },
 											{ name: "f", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "f" } } }
+=======
+											{
+												name: "a",
+												head: {
+													kind: "term",
+													value: { kind: "attribute", atom: 0, attribute: "a" }
+												}
+											},
+											{
+												name: "f",
+												head: {
+													kind: "term",
+													value: { kind: "attribute", atom: 0, attribute: "f" }
+												}
+											}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										]
 									}
 								]
@@ -1053,7 +1265,15 @@ export const anEqualInlineQueryIsLiftedOnce = property.exhaust(
 					)
 				const [p] = readsOf("p")
 				const [q] = readsOf("q")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				assert.equal(queries.length, pair === "equal" ? 3 : 4, "the readers and each distinct lifted query")
+=======
+				assert.equal(
+					queries.length,
+					pair === "equal" ? 3 : 4,
+					"the readers and each distinct lifted query"
+				)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				assert.equal(p === q, pair === "equal", "equal inline queries are one lifted query")
 			}),
 		show: (pair) => pair,
@@ -1102,7 +1322,15 @@ export const aParameterMetByOneRefinementIsTypedByIt = property.exhaust(
 					(c) => Str.startsWith("a parameter")(c)
 				)
 				if (refinements === "two") {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					assert.deepEqual(gaps, ["a parameter from met by two refinements (Count, Time)"], "two refinements are a gap")
+=======
+					assert.deepEqual(
+						gaps,
+						["a parameter from met by two refinements (Count, Time)"],
+						"two refinements are a gap"
+					)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					return
 				}
 				assert.deepEqual(gaps, [], "no gap")
@@ -1128,7 +1356,11 @@ export const aParameterMetByOneRefinementIsTypedByIt = property.exhaust(
 		kills: [
 			{
 				file: "packages/oracle/src/import/desc.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original: "? { ...p, type: { kind: \"scalar\", type: { kind: \"refinement\", name: only } } }",
+=======
+				original: '? { ...p, type: { kind: "scalar", type: { kind: "refinement", name: only } } }',
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				replacement: "? p",
 				why: "The parameter keeps v1's int8, so every comparison with the refinement is a comparison of two types (GZ0090)."
 			}
@@ -1159,19 +1391,31 @@ export const everyLoginRoleIsCarriedOrNamed = property.exhaust(
 					assert.deepEqual(roleGaps, [], "no gap of the role")
 					assert.deepEqual(
 						Arr.map(roles, (l) => [l.name, new Set(l.principals)]),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						[["app", new Set(["app_other", "app_user"])]],
+=======
+						[["app", new Set(["other", "user"])]],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						"the role is carried with both principals"
 					)
 					return
 				}
 				assert.deepEqual(
 					Arr.map(roleGaps, (g) => g.construct),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					["a principal left out (app_user)"],
+=======
+					["a principal left out (user)"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					"the left-out principal is named in a gap of its role"
 				)
 				assert.deepEqual(
 					Arr.map(roles, (l) => [l.name, l.principals]),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					[["app", ["app_other"]]],
+=======
+					[["app", ["other"]]],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					"the role is carried with its kept principal"
 				)
 			}),
@@ -1549,7 +1793,10 @@ export const aSpecialNumericIsNumericAndABoundIsItsTypmod = property.exhaust(
 	}
 )
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A v1 attribute written by its caller or drawn is one its caller writes; a drawn one is one noted approximation. */
 export const aDrawnPositionIsWrittenByItsCaller = property.exhaust(
 	finite((source) => (source.draw(int(0, 1)) === 0 ? ("caller" as const) : ("drawn" as const))),
@@ -1604,10 +1851,13 @@ export const aDrawnPositionIsWrittenByItsCaller = property.exhaust(
 	}
 )
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A login's program: a query, a clocked query reading the clock, or a change set inserting the caller's rows. */
 type Program = "query" | "clockedQuery" | "insert"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A v1 clock stamp (an instant) is Next's stamp, on the clock of the unit its relation's key leads with where one does,
  * else its own: the relation keyed (k, at) under a unit keyed (k), or under none.
@@ -1704,7 +1954,10 @@ export const anInstantIsAStampOnItsUnitsClock = property.exhaust(
  * variable no atom binds (refused), or a change set inserting the caller's rows.
  */
 type Program = "query" | "clockedQuery" | "clockedMillisQuery" | "unboundQuery" | "insert"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 const programDump = (p: Program): string => {
 	const rule = (head: string) =>
@@ -1714,13 +1967,19 @@ const programDump = (p: Program): string => {
 			return `{"kind":"answered","query":{"stage":{"kind":"rules","arms":[${rule('{"a":{"kind":"param","name":"key","type":{"kind":"pg","type":"int8"}}}')}]}}}`
 		case "clockedQuery":
 			return `{"kind":"clocked","clock":{"now":"micros"},"program":{"kind":"answered","query":{"stage":{"kind":"rules","arms":[${rule('{"at":{"kind":"param","name":"now","type":{"kind":"pg","type":"int8"}}}')}]}}}}`
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		case "clockedMillisQuery":
 			return `{"kind":"clocked","clock":{"now":"millis"},"program":{"kind":"answered","query":{"stage":{"kind":"rules","arms":[${rule('{"at":{"kind":"param","name":"now","type":{"kind":"pg","type":"int8"}}}')}]}}}}`
 		case "unboundQuery":
 			return `{"kind":"answered","query":{"stage":{"kind":"rules","arms":[${rule('{"a":{"kind":"var","var":"x"}}')}]}}}`
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		case "insert":
 			return `{"kind":"changeSet","changeSet":{"strata":[{"members":[{"op":"insert","relation":"R","member":{"kind":"array","slot":"s"}}]}],"reads":[],"bindings":[],"boundRows":{}}}`
 	}
@@ -1732,12 +1991,15 @@ const loginDump = (p: Program): string => {
 	return `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":["R"],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${programDump(p)}}}}]}]}`
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A login's role is a principal serving its programs at their routes, each program carried as its kind. */
 export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exhaust(
 	finite(
 		(source) => (["query", "clockedQuery", "insert"] as const)[source.draw(int(0, 2))] ?? "query"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A dump of one layer holding R, and one login whose workloads each run a program named p over a role. */
 const sharedDump = (workloads: ReadonlyArray<readonly [string, Program]>): string => {
 	const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
@@ -1756,8 +2018,13 @@ const sharing = {
 			["admin", "query"]
 		],
 		programs: [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			["app_user", ["p"]],
 			["app_admin", ["p"]]
+=======
+			["user", ["p"]],
+			["admin", ["p"]]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		],
 		routes: [
 			["app", "user", "p"],
@@ -1771,8 +2038,13 @@ const sharing = {
 			["admin", "insert"]
 		],
 		programs: [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			["app_user", ["p"]],
 			["app_admin", ["p"]]
+=======
+			["user", ["p"]],
+			["admin", ["p"]]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		],
 		routes: [
 			["app", "user", "p"],
@@ -1786,14 +2058,23 @@ const sharing = {
 			["admin", "insert"]
 		],
 		programs: [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			["app_user", ["p"]],
 			["app_admin", []]
+=======
+			["user", ["p"]],
+			["admin", []]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		],
 		routes: [["app", "user", "p"]],
 		gaps: [
 			[
 				"program p",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				"the v1 program p, stated by app_admin's workload as another program than its declaration"
+=======
+				"the v1 program p, stated by admin's workload as another program than its declaration"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			]
 		]
 	},
@@ -1803,8 +2084,13 @@ const sharing = {
 			["admin", "unboundQuery"]
 		],
 		programs: [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			["app_user", []],
 			["app_admin", []]
+=======
+			["user", []],
+			["admin", []]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		],
 		routes: [],
 		gaps: [["query p", "a variable no atom binds (x)"]]
@@ -1815,11 +2101,19 @@ const sharing = {
 			["user", "query"]
 		],
 		programs: [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			["app_user", ["p"]],
 			["app_admin", []]
 		],
 		routes: [["app", "user", "p"]],
 		gaps: [["program p", "the v1 program p, stated twice by app_user's workloads"]]
+=======
+			["user", ["p"]],
+			["admin", []]
+		],
+		routes: [["app", "user", "p"]],
+		gaps: [["program p", "the v1 program p, stated twice by user's workloads"]]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	}
 } as const
 
@@ -1934,7 +2228,10 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 			(["query", "clockedQuery", "clockedMillisQuery", "unboundQuery", "insert"] as const)[
 				source.draw(int(0, 4))
 			] ?? "query"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	),
 	{
 		needs: {},
@@ -1944,11 +2241,17 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 				const imported = importDesc(
 					defined(Option.getOrUndefined(parseJson(loginDump(p))), "the dump is JSON")
 				)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 				const layer = imported.input.description.schemas[0]
 				const principal = defined(layer.principals[0], "the role is a principal")
 				assert.equal(principal.name, "app_user")
+=======
+				const layer = imported.input.description.schemas[0]
+				const principal = defined(layer.principals[0], "the role is a principal")
+				assert.equal(principal.name, "user")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				if (p === "unboundQuery") {
 					assert.deepEqual(
 						Arr.map(imported.gaps, (g) => [g.declaration, g.construct]),
@@ -1959,12 +2262,16 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 					assert.deepEqual(layer.endpoints, [], "no route serves a left-out program")
 					return
 				}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				assert.deepEqual(
 					Arr.map(imported.gaps, (g) => g.construct),
 					[],
 					"no gap"
 				)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				const layer = imported.input.description.schemas[0]
 				const principal = defined(layer.principals[0], "the role is a principal")
@@ -1976,6 +2283,8 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 						: []
 				assert.deepEqual(routes, [["POST", "/app/user/p", "app_user_p"]])
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				const endpoint = defined(layer.endpoints[0], "the role is given an endpoint")
 				const routes: ReadonlyArray<ReadonlyArray<string>> =
 					endpoint.kind === "http"
@@ -1989,6 +2298,7 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 							])
 						: []
 				assert.deepEqual(routes, [["POST", "/app/user/p", "p"]])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				assert.deepEqual(layer.loginRoles, [
 					{ name: "app", principals: ["app_user"], connections: 4, slaMillis: 500 }
@@ -2005,6 +2315,13 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 					const query = defined(layer.queries[0], "the read is a query")
 					assert.ok(Arr.contains(principal.reads, "app_user_p"), "the principal reads its query")
 =======
+=======
+				assert.deepEqual(layer.loginRoles, [
+					{ name: "app", principals: ["user"], connections: 4, slaMillis: 500 }
+				])
+				if (p === "insert") {
+					const program = defined(layer.updatePrograms[0], "the change set is an update program")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					assert.deepEqual(principal.updates, ["p"])
 					assert.deepEqual(
 						Arr.map(
@@ -2016,7 +2333,10 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 				} else {
 					const query = defined(layer.queries[0], "the read is a query")
 					assert.ok(Arr.contains(principal.reads, "p"), "the principal reads its query")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					assert.deepEqual(
 						Arr.map(query.params, (x) => x.name),
 						["key"]
@@ -2024,12 +2344,15 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 					const heads =
 						query.body.kind === "rules"
 							? Arr.flatMap(query.body.arms[0].projection, (x) =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 									x.head.kind === "term" ? [x.head.value.kind] : []
 								)
 							: []
 					assert.deepEqual(heads, [p === "clockedQuery" ? "transactionTime" : "param"])
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 									x.head.kind === "term" ? [x.head.value] : []
 								)
 							: []
@@ -2046,18 +2369,25 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 								],
 						"a clocked parameter reads the transaction time since the epoch in its resolution"
 					)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				}
 			}),
 		oracle: {
 			kind: "specification",
 			name: "the v2 description's principals, endpoints and programs, one per v1 role and program"
 		},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		box: "a query, a clocked query and a change set of one role",
 =======
 		box: "a query, a clocked query in micros and in millis, a query reading an unbound variable and a change set of one role",
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		box: "a query, a clocked query in micros and in millis, a query reading an unbound variable and a change set of one role",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		kept: [],
 		kills: [
 			{
@@ -2068,11 +2398,14 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 			},
 			{
 				file: "packages/oracle/src/import/expr.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				original: '\t\t\tif (leaves.clock.has(textAt(e, "name"))) {',
 				replacement: "\t\t\tif (leaves.clock.size < 0) {",
 				why: "A clocked parameter stays a parameter, so the caller states the clock the database owns."
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				original:
 					'\t\t\treturn Option.match(Option.fromNullishOr(leaves.clock.get(textAt(e, "name"))), {\n',
 				replacement: '\t\t\treturn Option.match(Option.none<"micros" | "millis">(), {\n',
@@ -2083,7 +2416,103 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 				original: '\tmicros: "epochMicros",\n',
 				replacement: '\tmicros: "epochMillis",\n',
 				why: "A clock v1 reads in microseconds is read in milliseconds, so two writes of one millisecond order alike."
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			}
+		]
+	}
+)
+
+/**
+ * Facts v1 states carried as Desc states them, never invented: an attribute v1 computes as a natural's predecessor
+ * (`cast(base(n) - 1, int8)`), read where its side holds that natural above zero, is Desc's predecessor term; an int8
+ * domain of exactly `value >= 0` is a refinement of natural; an ordered family's count, drawn in v1, is accumulated
+ * from 0 by its sequence.
+ */
+export const statedFactsCarryAsDescStatesThem = property.exhaust(
+	finite((source) => source.draw(int(0, 2))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (fact: number) =>
+			Effect.sync(() => {
+				const natural = `{"kind":"domain","name":"natural","base":{"kind":"pg","type":"int8"},"facts":["nonnegative"]}`
+				const caller = `{"kind":"caller"}`
+				const n = `{"type":${natural},"writing":${caller}}`
+				const prior = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"generated","expr":{"kind":"cast","to":{"kind":"pg","type":"int8"},"arg":{"kind":"compute","fn":"sub","args":[{"kind":"base","arg":{"kind":"field","field":"n"}},{"kind":"literal","value":{"$bigint":"1"}}]}}}}`
+				const no = `{"kind":"domain","name":"No","base":{"kind":"pg","type":"int8"},"facts":[],"predicate":{"kind":"compare","op":"ge","left":{"kind":"value"},"right":{"kind":"literal","value":{"$bigint":"0"}}}}`
+				const relations = [
+					`{"kind":"relation","name":"W","fields":{"n":${n},"prior":${prior},"no":{"type":${no},"writing":${caller}}},"primaryKey":["n"]}`,
+					`{"kind":"relation","name":"O","fields":{"o":${n},"count":{"type":${natural},"writing":{"kind":"drawn"}}},"primaryKey":["o"]}`,
+					`{"kind":"relation","name":"M","fields":{"o":${n},"at":{"type":${natural},"writing":${caller}}},"primaryKey":["o","at"]}`
+				]
+				const statements = [
+					`{"kind":"contained","left":{"relation":"W","terms":[{"kind":"field","field":"prior"}],"selection":{"conjuncts":[{"kind":"compare","op":"gt","left":{"kind":"field","field":"n"},"right":{"kind":"literal","value":{"$bigint":"0"}}}]}},"right":{"relation":"W","terms":[{"kind":"field","field":"n"}],"selection":{"conjuncts":[]}}}`,
+					`{"kind":"family","order":"ordered","member":{"relation":"M","terms":[{"kind":"field","field":"o"},{"kind":"field","field":"at"}],"selection":{"conjuncts":[]}},"slots":{"owner":"O","count":"count"}}`
+				]
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[${Arr.join(statements, ",")}],"relations":[${Arr.join(relations, ",")}]}],"logins":[]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				const layer = defined(imported.input.description.schemas[0], "the layer")
+				const attribute = (relation: string, name: string) =>
+					Arr.findFirst(
+						Arr.flatMap(layer.relations, (r) =>
+							r.name === relation && r.definition.kind === "base" ? r.definition.attributes : []
+						),
+						(a) => a.name === name
+					).pipe(Option.getOrUndefined)
+				switch (fact) {
+					case 0: {
+						const inclusion = Arr.findFirst(layer.constraints, (c) => c.rule.kind === "inclusion")
+						assert.deepEqual(
+							Option.map(inclusion, (c) =>
+								c.rule.kind === "inclusion" ? c.rule.from.terms : []
+							).pipe(Option.getOrUndefined),
+							[{ kind: "pred", attribute: "n" }],
+							"the predecessor term"
+						)
+						return
+					}
+					case 1:
+						assert.deepEqual(
+							Arr.map(layer.refinements, (r) => [r.name, r.base, r.check]),
+							[["No", { kind: "natural" }, { kind: "none" }]],
+							"a refinement of natural, checking nothing more"
+						)
+						return
+					default:
+						assert.deepEqual(
+							attribute("O", "count")?.writing,
+							{ kind: "accumulated", start: { kind: "integer", integer: "0" } },
+							"the count accumulated from 0"
+						)
+				}
+			}),
+		show: (fact) => ["predecessor", "nonnegative domain", "family count"][fact] ?? "",
+		oracle: { kind: "specification", name: "the import carries what v1 states, as Desc states it" },
+		box: "a predecessor read above zero, a nonnegative int8 domain, an ordered family's drawn count",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: '? [{ kind: "pred" as const, attribute: of }]',
+				replacement: '? [{ kind: "attribute" as const, attribute: textAt(t, "field") }]',
+				why: "A predecessor read as the attribute v1 computes: its int8 pairs with a natural, GZ0402."
+			},
+			{
+				file: "packages/oracle/src/import/expr.ts",
+				original: 'base: nonnegative ? { kind: "natural" } : typeOf(g, named, at(desc, "base")),',
+				replacement: 'base: typeOf(g, named, at(desc, "base")),',
+				why: "A nonnegative int8 domain kept over int8: a dense sequence cannot number by it, GZ0252."
+			},
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: 'kindOf(s) === "family" && textAt(s, "order") === "ordered"',
+				replacement: "false",
+				why: "A family's count kept as its caller's: the sequence's slots are not its, GZ0252."
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			}
 		]
 	}

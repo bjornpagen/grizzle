@@ -233,6 +233,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const owners = yield* q(
 				`SELECT n.nspname || '.' || c.relname, pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname IN ('__grizzle__Pbx__published', '__grizzle__Cbx__imports') ORDER BY 1`
 			)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			assert.deepEqual(
 				owners,
 				[
@@ -240,15 +241,33 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 					"__grizzle__Pbx__published.items|Pbx__publisher"
 				],
 				"each barrier view owned by its role"
+=======
+			const [barrierRow = "", sourceRow = ""] = owners
+			const [barrierName] = Str.split("|")(barrierRow)
+			assert.ok(
+				owners.length === 2 &&
+					Str.startsWith("__grizzle__Cbx__imports.pb__")(barrierRow) &&
+					Str.endsWith("|Cbx__importer")(barrierRow) &&
+					sourceRow === "__grizzle__Pbx__published.items|Pbx__publisher",
+				`each barrier view owned by its role, the consumer's named by its read edge: ${Arr.join(owners, ", ")}`
+			)
+			const barrierView = Arr.join(
+				Arr.map(Str.split(".")(barrierName), (p) => `"${p}"`),
+				"."
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			)
 			yield* q(`INSERT INTO "Pbx"."Item" VALUES (1, 10), (2, 20)`)
 			const client = yield* session(member, database)
 			const visitor = "r__Cbx__visitor"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			const barrier = yield* stateAs(
 				client,
 				visitor,
 				`SELECT id FROM "__grizzle__Cbx__imports"."visitor__Zone"`
 			)
+=======
+			const barrier = yield* stateAs(client, visitor, `SELECT id FROM ${barrierView}`)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			assert.equal(barrier, "ok", "the visitor reads its barrier view")
 			const source = yield* stateAs(
 				client,
@@ -318,11 +337,15 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				],
 				"the publisher moves while Cbx, holding its real history [W0, W1], stays"
 			)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			const resumed = yield* stateAs(
 				client,
 				visitor,
 				`SELECT id FROM "__grizzle__Cbx__imports"."visitor__Zone"`
 			)
+=======
+			const resumed = yield* stateAs(client, visitor, `SELECT id FROM ${barrierView}`)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			assert.equal(
 				resumed,
 				"ok",

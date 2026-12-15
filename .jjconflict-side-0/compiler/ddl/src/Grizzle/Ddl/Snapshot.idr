@@ -1,5 +1,6 @@
 module Grizzle.Ddl.Snapshot
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- The committed snapshot, `migrations/<root>/snapshot.json`: what an installation holds after its last migration.
 -- It holds the installation's root, the digest of the schema description it was compiled from, the plan-advice
@@ -7,6 +8,8 @@ module Grizzle.Ddl.Snapshot
 -- stored form (Ddl.Codec), in key order, with the program catalogue and the lock plan it was installed under (so a
 -- new generation's locks are checked against the generation still serving). It is canonical JSON: written by snapshotJson, read back strictly by
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- The committed snapshot, `migrations/<root>/<folder>/snapshot.json`, describes the installation after that folder.
 -- It holds the installation's root, the schema description it was compiled from (its canonical value, so a new
 -- generation re-checks the one still serving from it; its digest is derived), the plan-advice
@@ -14,16 +17,23 @@ module Grizzle.Ddl.Snapshot
 -- contracts it accepts (each its logins' members, its id their framed digest), and every installed object in its
 -- stored form (Ddl.Codec), in key order, and its codebook (every enumeration's codes,
 -- the history the next version's codes carry: Check.Codebook). It is canonical JSON: written by snapshotJson, read back strictly by
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- readSnapshot, which refuses any member it does not hold, any order but key order, and any repeated key, so one
 -- snapshot has one text.
 
 import Data.DPair
 import Data.List
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Data.List.Elem
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Data.List.Elem
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Json
@@ -33,6 +43,7 @@ import Grizzle.Name
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.CodecRead
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
@@ -46,6 +57,8 @@ public export
 data AdviceMode = AdviceOff | AdviceOn
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Desc.Decode
@@ -58,7 +71,10 @@ import Data.List1
 
 %default total
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| Whether each element is below the next, by `lt`.
 public export
 increasing : (a -> a -> Bool) -> List a -> Bool
@@ -91,12 +107,15 @@ public export
 digestBelow : Digest -> Digest -> Bool
 digestBelow a b = compareDigest a b == LT
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Contract ids in strictly increasing order.
 public export
 ContractsIncreasing : List Digest -> Type
 ContractsIncreasing cs = increasing digestBelow cs = True
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| One member of an installation contract: a login (its role's name) and the login's own contract id, the digest of
 ||| the database interface and constraint set its binding relies on (Program.Login.contractId).
 public export
@@ -200,13 +219,17 @@ selectCurrent d (c :: cs) = case checkBool (contractId c == d) of
   IsFalse _ => case selectCurrent d cs of
     Missing => Missing
     Found (Serving x atSlot eq) => Found (Serving x (There atSlot) eq)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| Objects in strictly increasing key order.
 public export
 KeysIncreasing : List StoredObject -> Type
 KeysIncreasing os = increasing keyBelow os = True
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A snapshot. Its contract ids and its objects' keys are strictly increasing, by proof, so one snapshot has one
 ||| text.
@@ -214,10 +237,15 @@ KeysIncreasing os = increasing keyBelow os = True
 ||| A snapshot. Its accepted contracts' ids and its objects' keys are strictly increasing, by proof, and its generation's
 ||| contract is one it accepts, so one snapshot has one text.
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| A snapshot. Its accepted contracts' ids and its objects' keys are strictly increasing, by proof, and its generation's
+||| contract is one it accepts, so one snapshot has one text.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 record Snapshot where
   constructor MkSnapshot
   root : RootName
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   description : Digest
   adviceMode : AdviceMode
@@ -238,6 +266,8 @@ export
 snapshotLocks : Snapshot -> LockPlan
 snapshotLocks = locks
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   description : SemanticDesc
   adviceMode : AdviceMode
   generation : FolderGeneration
@@ -254,18 +284,24 @@ snapshotLocks = locks
 export
 snapshotCodebook : Snapshot -> Codebook
 snapshotCodebook = codebook
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 snapshotRoot : Snapshot -> RootName
 snapshotRoot = root
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The SHA-256 digest of the schema description the installation was compiled from.
 export
 snapshotDescription : Snapshot -> Digest
 snapshotDescription = description
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The schema description the installation was compiled from.
 export
 snapshotDesc : Snapshot -> SemanticDesc
@@ -275,12 +311,16 @@ snapshotDesc = description
 export
 snapshotDescription : Snapshot -> Digest
 snapshotDescription s = descDigest s.description
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 snapshotAdviceMode : Snapshot -> AdviceMode
 snapshotAdviceMode = adviceMode
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The contract ids of the bindings the installation serves (what a migration's last transaction sets as
 ||| `installation.contracts`), each the digest of the database interface and constraint set its binding relies on, in
@@ -289,6 +329,8 @@ export
 snapshotContracts : Snapshot -> List Digest
 snapshotContracts = contracts
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The generation the snapshot's folder installs.
 export
 snapshotGeneration : Snapshot -> FolderGeneration
@@ -304,7 +346,10 @@ snapshotAccepted = accepted
 export
 snapshotWindow : Snapshot -> SnapshotWindow
 snapshotWindow = window
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| Every installed object, in increasing key order.
 export
@@ -313,6 +358,7 @@ snapshotObjects = objects
 
 -- Building ----------------------------------------------------------------------------------------------------------
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A snapshot, or the contract id or object key given twice.
 public export
@@ -329,6 +375,8 @@ mkSnapshot r d m cs os cat lp =
       NotBelowNext o => DuplicateObject o.key
       InOrder op => Built (MkSnapshot r d m _ cp _ op cat lp)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A snapshot, or the contract id or object key given twice, or a window its ordinal cannot hold.
 public export
 data SnapshotBuild = Built Snapshot | DuplicateContract Digest | DuplicateObject ObjKey | WindowUnheld Nat SnapshotWindow
@@ -382,7 +430,10 @@ mkSnapshot r d m n own keeps os cb =
       Found ga => case orderOf keyBelow (sortBy (\a, b => compare a.key b.key) os) of
         NotBelowNext o => DuplicateObject o.key
         InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga (keptWindow keeps) _ op cb)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- Writing -----------------------------------------------------------------------------------------------------------
 
@@ -390,6 +441,7 @@ adviceModeText : AdviceMode -> String
 adviceModeText AdviceOff = "off"
 adviceModeText AdviceOn = "on"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The snapshot as canonical JSON (members in name order, as printJson prints them).
 export
@@ -401,6 +453,8 @@ snapshotJson s =
           , ("locks", lockPlanJson s.locks), ("objects", JArray (map storedJson s.objects)), ("root", JString (userNameText s.root))
           , ("version", JInt 1) ]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| An installation contract as the snapshot holds it: its id and its members in login order.
 export
 contractJson : InstallationContract -> Json
@@ -494,7 +548,10 @@ fieldJson s FWindow = windowJson s.window
 export
 snapshotJson : Snapshot -> Json
 snapshotJson s = JObject (map (\f => (fieldText f, fieldJson s f)) snapshotFields)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- Reading -----------------------------------------------------------------------------------------------------------
 
@@ -503,6 +560,7 @@ public export
 data SnapshotRead = SnapshotIs Snapshot | SnapshotUnreadable JsonPath String
 
 readMode : List JsonSegment -> Json -> StoredRead AdviceMode
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 readMode _ (JString "off") = StoredIs AdviceOff
 readMode _ (JString "on") = StoredIs AdviceOn
@@ -510,6 +568,9 @@ readMode rp _ = refuse rp "\"off\" or \"on\""
 =======
 readMode = lookupText adviceModeOf "\"off\" or \"on\""
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+readMode = lookupText adviceModeOf "\"off\" or \"on\""
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 readRoot : List JsonSegment -> Json -> StoredRead RootName
 readRoot rp v = bind (text rp v) (\t => case userName t of
@@ -525,6 +586,7 @@ readDigest rp v = bind (text rp v) (\t => case fromHex t of
   _ => refuse rp "a SHA-256 digest of 64 lowercase hexadecimal digits")
 
 readVersion : List JsonSegment -> Json -> StoredRead ()
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 readVersion _ (JInt 1) = StoredIs ()
 readVersion rp _ = refuse rp "1"
@@ -544,6 +606,8 @@ readContracts rp v = bind (elements readDigest rp v) (\cs => case orderOf digest
   InOrder p => StoredIs (Element cs p)
   NotBelowNext _ => refuse rp "contract ids in strictly increasing order")
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 readVersion rp (JInt n) = if n == snapshotVersion then StoredIs () else older rp n
   where
     older : List JsonSegment -> Integer -> StoredRead ()
@@ -600,17 +664,23 @@ readContracts : List JsonSegment -> Json -> StoredRead (Subset (List Installatio
 readContracts rp v = bind (elements readContract rp v) (\cs => case orderOf contractBelow cs of
   InOrder p => StoredIs (Element cs p)
   NotBelowNext _ => refuse rp "contracts in strictly increasing id order")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 readObjects : List JsonSegment -> Json -> StoredRead (Subset (List StoredObject) KeysIncreasing)
 readObjects rp v = bind (elements (\p, j => readStored (reverse p) j) rp v) (\os => case orderOf keyBelow os of
   InOrder p => StoredIs (Element os p)
   NotBelowNext _ => refuse rp "objects in strictly increasing key order")
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Reads a committed snapshot strictly: exactly its members, its format and version, contract ids and objects in
 ||| strictly increasing order.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- The window's own reader: exactly one of its arms, members in name order.
 readWindow : List JsonSegment -> Json -> StoredRead SnapshotWindow
 readWindow rp (JObject [("kind", JString "adjacent"), ("previous", p)]) =
@@ -649,12 +719,16 @@ objectOf _ = refuse [] "an object"
 
 ||| Reads a committed snapshot strictly: its format and version first, then exactly its members, contract ids and
 ||| objects in strictly increasing order.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 readSnapshot : Json -> SnapshotRead
 readSnapshot v =
   let rp = the (List JsonSegment) [] in
   let read =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         bind (exactly rp ["adviceMode", "catalogue", "contracts", "description", "format", "locks", "objects", "root", "version"] v) (\ms =>
         bind (field rp ms "format" readFormat) (\_ =>
@@ -667,6 +741,8 @@ readSnapshot v =
         bind (field rp ms "locks" (readWhole "a lock plan" lockPlanFromJson)) (\lp =>
         bind (field rp ms "root" readRoot) (\r => StoredIs (MkSnapshot r d m cs cp os op cat lp))))))))))) in
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         bind (objectOf v) (\given =>
         bind (field rp given (fieldText FFormat) readFormat) (\_ =>
         bind (field rp given (fieldText FVersion) readVersion) (\_ =>
@@ -681,7 +757,10 @@ readSnapshot v =
         bind (field rp ms (fieldText FObjects) readObjects) (\(Element os op) =>
         bind (field rp ms (fieldText FCodebook) readBook) (\cb =>
         bind (field rp ms (fieldText FRoot) readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga w os op cb))))))))))))))) in
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   case read of
     StoredIs s => SnapshotIs s
     StoredUnreadable p msg => SnapshotUnreadable p msg

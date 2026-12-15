@@ -1,4 +1,5 @@
 import * as R from "@bjornpagen/grizzle-run"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Duration, Effect, Layer, Result, type Scope } from "effect"
 import type { Signature } from "effect/crypto"
@@ -10,6 +11,8 @@ import type { Endpoints } from "#edge/generated.ts"
 import { type Handler, handlerOf, providing, webResponse } from "#edge/host.ts"
 =======
 import type { Json } from "@bjornpagen/grizzle-text/json"
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import {
 	Array as Arr,
 	Context,
@@ -27,17 +30,23 @@ import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type { Endpoints, ToolCall } from "#edge/generated.ts"
 import { handlerOf, providing, webResponse } from "#edge/host.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { kept } from "#edge/kept.ts"
 import { plain, refusalAnswer } from "#edge/mcp.ts"
 import { listen } from "#edge/node.ts"
 import { backendConfig } from "#edge/oauth/backend.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import type { ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { answerProbe, deployAdmitted, probePath, probeRefused } from "#edge/probe.ts"
 import type { Hyperdrive, WorkerContext } from "#edge/runtime.ts"
 import { type ClerkSources, clerkSessions } from "#edge/sessions.ts"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import {
 	type McpResources,
 	type ProtectedResource,
@@ -53,7 +62,10 @@ import {
 	grantPayload,
 	sessionPayload
 } from "#edge/sessions.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /**
  * Where a module is mounted (Hosts, by kind), each host with what its database service needs (docs/edge.md "Hosts"):
@@ -61,12 +73,15 @@ import {
  * - `workers`: a Cloudflare Worker, its Hyperdrive binding (a configuration created `--caching-disabled`) and its
  *   deployment's id (the version metadata binding's `id`) read off its `env` per request; a `pg.Client` per request
  *   (R.CloudflareDb); its deploy token (a Worker secret) admits deploy.ts's cache probe (probe.ts).
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * - `node`: a long-lived Node process, its `env` (process.env) and its database connection; `pg.Pool`s for the
  *   process (R.NodeDb).
  * - `vercel`: a Vercel Fluid function, the same pools, each handed to `attachDatabasePool` as it is made, background
  *   work by `waitUntil` (R.VercelDb), both from `@vercel/functions`.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * - `node`: a long-lived Node process, its `env` (process.env) and its database connection (R.NodeDb on a
  *   LongLived host).
  * - `vercel`: a Vercel Fluid function, whose instance may freeze between requests (R.NodeDb on a Freezable host),
@@ -74,7 +89,10 @@ import {
  *
  * Every host leases each call's session from the login's one budget and holds none past its call (the runtime's
  * lessor.ts), so no host states a share of the login's connections.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  */
 export interface WorkersHost<Env> {
 	readonly hyperdrive: (env: Env) => Hyperdrive
@@ -82,12 +100,15 @@ export interface WorkersHost<Env> {
 	readonly deployToken: (env: Env) => string
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface NodeHost<Env> {
 	readonly env: Env
 	readonly connection: Pg.ClientConfig
 	readonly deploymentId: string
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** An SQL tool's psql login a host serves: the login, where its sessions go (the server itself), how it signs in. */
 export interface SqlToolReach {
 	readonly login: R.SqlToolLogin
@@ -102,21 +123,30 @@ export interface NodeHost<Env> {
 	readonly deploymentId: string
 	/** Each SQL tool's psql login the module serves (none when it serves none). */
 	readonly sqlTools: ReadonlyArray<SqlToolReach>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 export interface VercelHost<Env> {
 	readonly env: Env
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly connection: Pg.ClientConfig
 	readonly deploymentId: string
 	readonly attachDatabasePool: (pool: Pg.Pool) => void
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly reach: R.Reach
 	readonly credential: R.Credential
 	readonly deploymentId: string
 	readonly sqlTools: ReadonlyArray<SqlToolReach>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly waitUntil: (promise: Promise<unknown>) => void
 }
 
@@ -127,11 +157,15 @@ export interface Worker<Env> {
 
 /**
  * A module mounted in a long-lived process: its Web handler (a Vercel route's `GET`/`POST`, or any Web server's), a
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * Node HTTP server on 127.0.0.1 at a port until its scope closes (node only), and `dispose`, which ends its pools.
 =======
  * Node HTTP server on 127.0.0.1 at a port until its scope closes (node only), and `dispose`, which ends its services.
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+ * Node HTTP server on 127.0.0.1 at a port until its scope closes (node only), and `dispose`, which ends its services.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  */
 export interface Mounted {
 	readonly fetch: (request: Request) => Promise<Response>
@@ -156,15 +190,20 @@ const clerkSources = <Env>(clerk: ClerkConfig<Env>, env: Env): ClerkSources => (
 
 /** What a request verifies its caller with: Web Crypto for session tokens, the platform's fetch
  * (FetchHttpClient) for Clerk's Backend API. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const clerkServices: Layer.Layer<Signature.Signature | HttpClient.HttpClient> = Layer.merge(
 =======
 export const clerkServices: Layer.Layer<Signature.Signature | HttpClient.HttpClient> = Layer.merge(
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+export const clerkServices: Layer.Layer<Signature.Signature | HttpClient.HttpClient> = Layer.merge(
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	clerkCrypto,
 	FetchHttpClient.layer
 )
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const workers = <Env>(
 	module: Endpoints<Query>,
@@ -187,6 +226,8 @@ const workers = <Env>(
 					waitUntil: (promise) => context.waitUntil(promise)
 				})
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * What credentials a caller of the deployment that is no endpoint admits: Clerk session tokens alone (a Next.js server
  * action, its token the `__session` cookie's), or those and Clerk OAuth grants issued for `resource` (a route an MCP
@@ -267,9 +308,15 @@ type Bound<X> = R.Deadline | R.SqlToolDb | X
  * Login L's sessions, provided to a call: its QueryDb and CopyDb (keyed by L's name, the only sessions a principal of
  * L is served by), needing the host's `X` (a Worker's request).
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 type SessionsOf<L extends string, X> = (
 	self: Effect.Effect<Json, CallError, Query<L>>
 ) => Effect.Effect<Json, CallError, Bound<X>>
+=======
+type SessionsOf<L extends string, X> = <A>(
+	self: Effect.Effect<A, CallError, Query<L>>
+) => Effect.Effect<A, CallError, Bound<X>>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** A call bound to its login's sessions: every run of it provided them, and nothing else. */
 const boundCall = <L extends string, X, C extends ToolCall<Query<L>>>(
@@ -284,6 +331,10 @@ const boundCall = <L extends string, X, C extends ToolCall<Query<L>>>(
 			: {
 					tag: "Encoded",
 					value: {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+						admitted: sessions(authorized.value.admitted),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						input: (json) => {
 							const prepared = authorized.value.input(json)
 							return prepared.tag === "InputRefused"
@@ -372,7 +423,10 @@ const workers = <Env, L extends string>(
 				clerkServices,
 				R.noSqlTools,
 				Layer.succeed(WorkerRequest, workerRequest)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			)
 			if (new URL(request.url).pathname === probePath) {
 				if (!deployAdmitted(request, host.deployToken(env))) {
@@ -380,11 +434,15 @@ const workers = <Env, L extends string>(
 				}
 				const probed = answerProbe(request, module.login.name).pipe(
 					R.Deadline.within(sla),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					providing(services)
 =======
 					providing(R.CloudflareDb.layer(isolateOf(deployment), workerRequest))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					providing(R.CloudflareDb.layer(isolateOf(deployment), workerRequest))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				)
 				return Effect.runPromise(
 					probed.pipe(
@@ -396,16 +454,21 @@ const workers = <Env, L extends string>(
 			return handler(request, {
 				sessions: clerkSessions(clerkSources(clerk, env)),
 				authorizedParties: clerk.authorizedParties,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				provide: (self) => providing(services)(self.pipe(R.Deadline.within(sla)))
 =======
 				provide: runnerOf(providing(services))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				provide: runnerOf(providing(services))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			})
 		}
 	}
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A long-lived process's mount over its pools (built once, kept), every call within the login's SLA. */
 const pooled = <Env>(
@@ -427,6 +490,8 @@ const pooled = <Env>(
 			}),
 		dispose: services.dispose
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A long-lived host's modules, each bound to its own login's sessions (R.NodeDb, built once per login and kept, keyed by
  * the login's name), and their disposal. The one way a long-lived host's modules meet their sessions.
@@ -507,7 +572,10 @@ const longLived = <Env, Ls extends readonly [string, ...Array<string>]>(
 				provide: runnerOf(services.provide)
 			}),
 		dispose: () => Promise.all([services.dispose(), sessions.dispose()]).then(() => undefined)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	}
 }
 
@@ -525,6 +593,7 @@ interface MountedBy<Env> {
 	readonly vercel: Mounted
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** Each host's mount, by its kind. */
 const mounters = <Env>(
@@ -568,6 +637,8 @@ const mounters = <Env>(
  * endpoint an OAuth 2.1 protected resource whose caller is a Clerk OAuth grant issued for it (sessions.ts), every call
  * run by grizzle's runtime within the login's SLA (R.Deadline), the module's tables built once (host.ts handlerOf).
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * The SQL tools' logins a long-lived host serves, each SQL tool of the modules among them; a module whose SQL tool's
  * login the host does not reach throws, so a host that would answer it with no session never starts.
@@ -598,12 +669,16 @@ const sqlToolsServed = <S>(
  * (host.ts handlerOf). The MCP endpoints of one name, of every module, are served as one MCP endpoint at one protected
  * resource (metis's one staff door): each tool runs as its own principal on its own login's session, and a caller is
  * answered only what its claims admit (mcp.ts).
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * `mcpResources` declares, by MCP endpoint name, each one's protected resource: its URI whole, the one Clerk issues
  * grants for (RFC 8707), at whose path the endpoint is reached and beside which its metadata is answered
  * (`/.well-known/oauth-protected-resource` and the path, RFC 9728 §3.1), and the scopes every grant must hold; the
  * Clerk instance is their authorization server. Every MCP endpoint declares one, and a declaration naming none throws.
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const mount = <Env, K extends keyof Hosts<Env>>(
 	module: Endpoints<Query>,
@@ -616,6 +691,8 @@ export const mount = <Env, K extends keyof Hosts<Env>>(
 	}
 ): MountedBy<Env>[K] => {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const mount = <
 	Env,
 	const Ls extends readonly [string, ...Array<string>],
@@ -628,11 +705,15 @@ export const mount = <
 	readonly kind: K
 	readonly host: Hosts<Env>[K]
 }): MountedBy<Env>[K] => {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	Result.getOrThrowWith(
 		backendConfig(options.clerk.apiUrl, options.clerk.organizations),
 		(fault) => new Error(`grizzle-edge: the Clerk configuration: ${fault}`)
 	)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	return mounters(
 		module,
@@ -643,6 +724,8 @@ export const mount = <
 		options.clerk
 	)[options.kind](options.host)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const resources: McpResources = {
 		authorizationServer: options.clerk.issuer,
 		endpoints: options.mcpResources
@@ -665,5 +748,8 @@ export const mount = <
 				})
 		}
 	return mounters[options.kind](options.host)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }

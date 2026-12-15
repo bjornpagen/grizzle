@@ -71,8 +71,11 @@ export const generateWritesWhatCheckAcceptsAndCheckRefusesEveryStaleFile = prope
 				original: '\t\t\tif (present) {\n\t\t\t\tfound.push({ kind: "delete", path: p })',
 				replacement: '\t\t\tif (true) {\n\t\t\t\tfound.push({ kind: "delete", path: p })',
 				why: "A check that reports a recorded file already gone names a file no one can delete."
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			},
 			{
 				file: "packages/cli/src/generate.ts",
@@ -85,7 +88,10 @@ export const generateWritesWhatCheckAcceptsAndCheckRefusesEveryStaleFile = prope
 				original: "\t\t\tif (!inputs.has(p.root)) {",
 				replacement: "\t\t\tif (false) {",
 				why: "Publications of a root no installation holds are written as if the project published them."
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			}
 		]
 	}

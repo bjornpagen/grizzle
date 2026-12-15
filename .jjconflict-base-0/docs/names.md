@@ -20,8 +20,11 @@ generated output, docs, tests, comments, error and refusal names, commit message
 layers has two names, each confined to its layer. A new concept gets its name here first, in the same change that
 introduces it.
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ### PostgreSQL schemas
 
 The top layer names the installation and its migration directory. Its bases keep their own PostgreSQL
@@ -40,7 +43,10 @@ lives. Even a layer with no tables reserves its physical schema. Choose fresh na
 
 ### Semantic and PostgreSQL terminology
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 - **(A) The semantic layer** (the TypeScript and Idris APIs, `Desc`, the type spine of section 3, the logical IR's
   operators, schema refusals, the docs' concepts): relational-algebra, Datalog and type-theory names. Sources:
   Abiteboul, Hull and Vianu, *Foundations of Databases* (1995; "AHV"), Codd (1970), the Datalog EDB/IDB split (AHV
@@ -50,6 +56,7 @@ lives. Even a layer with no tables reserves its physical schema. Choose fresh na
 - **(B) The lower level** (generated SQL and DDL, the runtime, deploy, the physical IR and `PlanNode`, compiler
   internals and their comments, runtime errors): PostgreSQL's vocabulary, as its documentation and source use it.
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 | Old grizzle term (retired) | (A) Semantic name | (B) PostgreSQL name | Source of the (A) name |
 |---|---|---|---|
@@ -57,6 +64,8 @@ lives. Even a layer with no tables reserves its physical schema. Choose fresh na
 | derived (`g.derived`, live or stored) | **derived relation** (intensional); its storage decision **`Elided \| Computed \| Stored`** | view (computed) / table maintained by the write function (stored) | AHV ch. 12 (IDB) |
 | upkeep; fold; accumulated; counted family; drawn | **delta rule** (incremental maintenance) of a derived relation; **aggregate** with its carrier (group or monoid) | maintenance statements inside the write function | Budiu et al., DBSP 2023; Gupta and Mumick 1995 |
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 A first cell of `—` retires nothing: the term Next names the concept by in code is its live name (the lead's ruling of 15 Dec: step, roster, scope, law, stage, place, level, fold, served, door, unit, tree and the like are Next's vocabulary, not retired).
 
 | Old grizzle term (retired) | (A) Semantic name | (B) PostgreSQL name | Source of the (A) name |
@@ -64,7 +73,10 @@ A first cell of `—` retires nothing: the term Next names the concept by in cod
 | — | **base relation** (extensional) | table | AHV ch. 3, 12 (EDB) |
 | — | **derived relation** (intensional); its storage decision **`Elided \| Computed \| Stored`** | view (computed) / table maintained by the write function (stored) | AHV ch. 12 (IDB) |
 | upkeep | **delta rule** (incremental maintenance) of a derived relation; **aggregate** with its carrier (group or monoid) | maintenance statements inside the write function | Budiu et al., DBSP 2023; Gupta and Mumick 1995 |
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 | support count (`__cnt`) | **multiplicity** (a Z-set weight) | `__cnt` column | Green et al. 2007; DBSP |
 | closed relation | **insert-only relation** (write mode `InsertOnly`) | insert-only table | AHV ch. 15 (monotone updates) |
 | open relation (`mutable`) | **mutable relation** (write mode `Mutable`) | updatable table | — (plain) |
@@ -72,6 +84,7 @@ A first cell of `—` retires nothing: the term Next names the concept by in cod
 | key | **key** (a functional dependency onto the whole heading) | primary key / UNIQUE constraint | Codd 1970; AHV ch. 8 |
 | containment (`g.contained`) | **inclusion dependency** | foreign key, or a set-wise check in the write function | Casanova, Fagin, Papadimitriou 1984; AHV ch. 9 |
 | containment over ranges | **temporal inclusion dependency** | PERIOD foreign key | Snodgrass, temporal databases |
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 | mirrors | **mutual inclusion dependency** | two foreign keys | AHV ch. 9 |
 | check | **tuple constraint** | CHECK constraint | AHV ch. 8 |
@@ -82,6 +95,8 @@ A first cell of `—` retires nothing: the term Next names the concept by in cod
 | witness | **counterexample** (a violating tuple) | violating row | — (plain) |
 | transitions (`entered`, `exited`, `step`) | **transition constraint** over **deltas** (Δ⁺, Δ⁻) | `RETURNING OLD, NEW` captures | Widom and Ceri 1996 |
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 | — | **mutual inclusion dependency** | two foreign keys | AHV ch. 9 |
 | check | **tuple constraint** | CHECK constraint | AHV ch. 8 |
 | empty (a rule over a query that must hold) | **denial constraint** (an emptiness constraint: its violation query is empty) | set-wise check statement in the write function | AHV ch. 12; Datalog integrity constraints |
@@ -90,11 +105,15 @@ A first cell of `—` retires nothing: the term Next names the concept by in cod
 | provable checks emit nothing | **implied constraint** (the implication problem) | no check emitted | AHV ch. 8-9 |
 | — | **counterexample** (a violating tuple) | violating row | — (plain) |
 | — | **transition constraint** over **deltas** (Δ⁺, Δ⁻) | `RETURNING OLD, NEW` captures | Widom and Ceri 1996 |
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 | rule; match; where; find | **Datalog rule**; **atom**; **selection** (σ); **projection** (π) | SELECT; FROM item; WHERE; select list | AHV ch. 4, 12 |
 | join (by a shared variable); `not`; exists | **natural join** (⋈); **antijoin** (▷, stratified negation); **semijoin** (⋉) | Hash Join / Nested Loop / Merge Join; `NOT EXISTS`; `EXISTS` | AHV ch. 4-5, 15 |
 | `.recursive` | **recursive rule** (least fixpoint, μ) | `WITH RECURSIVE` | AHV ch. 12-13 |
 | keyed aggregate | **aggregation** (γ) | `GROUP BY` | AHV ch. 5 |
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 | attachment; delivery (`array \| one`) | **nested relation**; **cardinality** `Many \| One` | LATERAL subquery aggregated into an array | Thomas and Fischer 1986 (NF²) |
 | records | **materialized nested result** | tables per nesting path | NF² literature |
@@ -130,6 +149,8 @@ A first cell of `—` retires nothing: the term Next names the concept by in cod
 | ledger | — | **migration history table** | Flyway |
 | seal (session) | — (deleted) | — | — |
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 | — | **nested relation**; **cardinality** `Many \| One` | LATERAL subquery aggregated into an array | Thomas and Fischer 1986 (NF²) |
 | — | **materialized nested result** | tables per nesting path | NF² literature |
 | domain | **refinement type** `{ x : base \| φ }` | domain (`CREATE DOMAIN`) | Freeman and Pfenning 1991; Pierce 2002 |
@@ -163,7 +184,10 @@ A first cell of `—` retires nothing: the term Next names the concept by in cod
 | — | — | **format migration** | — |
 | — | — | **migration history table** | Flyway |
 | — | — (deleted) | — | — |
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 | plan law | — | **plan assertion** | — |
 | advice-absent; `planAdvice` | — | **plan advice `Off` / `On`** (detected) | pg_plan_advice |
 

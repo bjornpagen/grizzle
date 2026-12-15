@@ -19,10 +19,14 @@
 ||| is refused wherever it stands. Permitted disclosures: none beyond V_p(D) (timing excluded).
 module Grizzle.Access.Terms
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Data.List
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Data.List
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -32,10 +36,14 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Access.Views
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Logical.Build
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Logical.Build
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 
@@ -52,11 +60,15 @@ refuse : Site -> AccessReason -> Outcome a
 refuse s why = Refused (MkNonEmpty (MkRefusal (InDescription s.siteAt) (AccessRefused s.sitePrincipal s.siteProgram why)) [])
 
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 notYet : Site -> String -> Outcome a
 =======
 notYet : Site -> Unimplemented -> Outcome a
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+notYet : Site -> Unimplemented -> Outcome a
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 notYet s what = Refused (MkNonEmpty (MkRefusal (InDescription s.siteAt) (NotImplemented what)) [])
 
 export
@@ -81,6 +93,7 @@ raisesUnless : Bool -> Effects
 raisesUnless True = Pure
 raisesUnless False = MayRaise
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 leakproofFn : ScalarFn -> Bool
 leakproofFn f = case fnLeakproof f of
@@ -88,11 +101,16 @@ leakproofFn f = case fnLeakproof f of
 leakproofFn : RefinementEq r -> (ScalarFn r) -> Bool
 leakproofFn eq f = case fnLeakproof eq f of
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+leakproofFn : RefinementEq r -> (ScalarFn r) -> Bool
+leakproofFn eq f = case fnLeakproof eq f of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   IsLeakproof => True
   NotLeakproof => False
 
 mutual
   export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   effectsOf : Expr ctx t -> Effects
   effectsOf (ECol _ _) = Pure
@@ -136,6 +154,8 @@ projEffects (ProjCons e rest) = joinEffects (effectsOf e) (projEffects rest)
 
 projCols : Proj ctx fs -> List (Nat, Nat)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   effectsOf : RefinementEq r -> Expr {r} ctx t -> Effects
   effectsOf eq (ECol _ _) = Pure
   effectsOf eq (EParam _ _) = Pure
@@ -181,7 +201,10 @@ projEffects eq ProjNil = Pure
 projEffects eq (ProjCons e rest) = joinEffects (effectsOf eq e) (projEffects eq rest)
 
 projCols : Proj {r} ctx fs -> List (Nat, Nat)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 projCols ProjNil = []
 projCols (ProjCons e rest) = exprCols e ++ projCols rest
 
@@ -204,7 +227,11 @@ data RowOrdering = OrdersDecided | TiesByLayout
 public export
 record Reading where
   constructor MkReading
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   readColumns : TotalMap QualName (List String)
+=======
+  readColumns : TotalMap QualName (List AttrName)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   claimBound : List QualName
   conditions : Conditions
   ordering : RowOrdering
@@ -233,6 +260,7 @@ joinAll = foldl joinReading nothingRead
 
 ||| A binding's condition as the refusal names it.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 bindingText : ClaimBinding -> String
 bindingText b = b.attribute ++ " = " ++ b.claims ++ "." ++ b.field
@@ -256,6 +284,8 @@ namesAt as ps = go Z as
 ||| One occurrence of a catalogue relation at row `i` of its region, against the principal's Read grant.
 occurrence : Site -> (QualName -> ReadGrant) -> List ClaimEq -> List (Nat, Nat) -> Nat -> QualName -> Heading -> Outcome Reading
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 bindingText : (ClaimBinding r) -> String
 bindingText b = attrNameText b.attribute ++ " = " ++ via b.via
   where
@@ -302,8 +332,13 @@ relsOf i (AtomsSnoc rest (AtomDerived (MkDerivedRef q hd _))) = (i, q, attribute
 relsOf i (AtomsSnoc rest _) = relsOf (S i) rest
 relsOf i (AtomsBuiltin rest _ _) = relsOf (S i) rest
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 positionOf : String -> List (Attribute r) -> Lookup Nat
 positionOf n as = indexWhere (\a => attrNameText (attributeName a) == n) as
+=======
+positionOf : AttrName -> List (Attribute r) -> Lookup Nat
+positionOf n as = indexWhere (\a => attributeName a == n) as
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- What a column of a region equals in every row it yields: a claim, directly or through a mapping.
 Bound : (0 r : Roster) -> Type
@@ -352,6 +387,7 @@ columnBound reg c = concatMap direct (classOf reg.colFacts c) ++ concatMap mappe
 ||| the column), the one recognition the write pins (newRowPins) read too.
 statesBinding : List (Attribute r) -> RegionFacts r -> Nat -> (ClaimBinding r) -> Bool
 statesBinding hd reg i b = case b.via of
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ViaClaim => any (\q => andB (q.eqRow == i) (andB (nameAt hd q.eqCol == Found (attrNameText b.attribute))
                          (andB (q.eqClaim == b.claim) (andB (q.eqFolds == b.folds) (q.eqTy == b.ty))))) reg.claimFacts
   ViaMapping _ _ _ => case positionOf (attrNameText b.attribute) hd of
@@ -371,10 +407,31 @@ namesAt as ps = go Z as
 ||| One occurrence of a catalogue relation at row `i` of its region, against the principal's Read grant.
 occurrence : Site -> (QualName -> (ReadGrant r)) -> RegionFacts r -> List (Nat, Nat) -> Nat -> QualName -> (Heading r) -> Outcome Reading
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  ViaClaim => any (\q => andB (q.eqRow == i) (andB (nameAt hd q.eqCol == Found b.attribute)
+                         (andB (q.eqClaim == b.claim) (andB (q.eqFolds == b.folds) (q.eqTy == b.ty))))) reg.claimFacts
+  ViaMapping _ _ _ => case positionOf b.attribute hd of
+    Found ci => andB (null b.folds) (any (\(k, via) => andB (k == b.claim) (via == b.via)) (columnBound reg (i, ci)))
+    Missing => False
+  where
+    nameAt : List (Attribute r) -> Nat -> Lookup AttrName
+    nameAt as n = mapLookup attributeName (indexList n as)
+
+namesAt : List (Attribute r) -> List Nat -> List AttrName
+namesAt as ps = go Z as
+  where
+    go : Nat -> List (Attribute r) -> List AttrName
+    go _ [] = []
+    go n (a :: rest) = if elem n ps then attributeName a :: go (S n) rest else go (S n) rest
+
+||| One occurrence of a catalogue relation at row `i` of its region, against the principal's Read grant.
+occurrence : Site -> (QualName -> (ReadGrant r)) -> RegionFacts r -> List (Nat, Nat) -> Nat -> QualName -> (Heading r) -> Outcome Reading
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 occurrence s v eqs used i q hd =
   let cols = namesAt (attributes hd) (map snd (filter (\(r, _) => r == i) used)) in
   case v q of
     NoRead => refuse s (NoReadPolicy q)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     ReadGranted vcols rows =>
       let (visible, missingConds, bound) = case rows of
@@ -396,6 +453,8 @@ callRefused = "a function call where an access proof reads (its body's reads are
 ||| A region's atoms, each with its row (the last atom is row 0).
 atomsAt : Site -> (QualName -> ReadGrant) -> List ClaimEq -> List (Nat, Nat) -> Nat -> Atoms renv cenv out -> Outcome Reading
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     ReadThroughBody => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
     -- a released relation is read only through the reader owner's entry, which runs its body as the owner
     -- (Access.Views.Released, Plan.Catalogue's derived reads): a program runs as the principal's role, which holds no
@@ -411,17 +470,23 @@ atomsAt : Site -> (QualName -> ReadGrant) -> List ClaimEq -> List (Nat, Nat) -> 
 
 ||| A region's atoms, each with its row (the last atom is row 0).
 atomsAt : Site -> (QualName -> (ReadGrant r)) -> RegionFacts r -> List (Nat, Nat) -> Nat -> Atoms {r} renv cenv out -> Outcome Reading
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 atomsAt _ _ _ _ _ AtomsNil = Done nothingRead
 atomsAt s v eqs used i (AtomsSnoc rest a) =
   mapOutcome (\(x, y) => joinReading x y) (both (one a) (atomsAt s v eqs used (S i) rest))
   where
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     one : Atom renv cenv h -> Outcome Reading
     one (AtomRel (MkRelRef q hd _)) = occurrence s v eqs used i q hd
     one (AtomCall _ _ _) = notYet s callRefused
     one _ = Done nothingRead
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     one : Atom {r} renv cenv h -> Outcome Reading
     one (AtomRel (MkRelRef q hd _ _)) = occurrence s v eqs used i q hd
     one (AtomDerived (MkDerivedRef q hd _)) = occurrence s v eqs used i q hd
@@ -435,33 +500,45 @@ atomsAt s v eqs used i (AtomsSnoc rest a) =
     one (AtomRows _ _) = Done nothingRead
     one (AtomValues _ _) = Done nothingRead
 atomsAt s v eqs used i (AtomsBuiltin rest _ hd) = atomsAt s v eqs used (S i) rest
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The effects of a node's scalar terms (a selection, a projection, a grouping, an order): a call is refused, and a
 ||| term that may raise is recorded wherever it stands, since PostgreSQL may move it next to a hidden row (a subquery
 ||| pulled up turns a projected term into a qual; a qual over grouping columns is pushed below the grouping).
 conditionsOf : Site -> Effects -> Outcome Conditions
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 conditionsOf s CallsFunction = notYet s callRefused
 =======
 conditionsOf s CallsFunction = notYet s CallWhereAccessProofReads
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+conditionsOf s CallsFunction = notYet s CallWhereAccessProofReads
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 conditionsOf _ MayRaise = Done SomeMayRaise
 conditionsOf _ Pure = Done AllLeakproof
 
 ||| A floating-point sum or mean depends on the order its rows are added in, and a hidden row can change the order a
 ||| scan meets the visible ones (its position in the heap): such an aggregate is not a function of the view's bag.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 orderSensitive : AggFn -> ScalarTy -> Bool
 =======
 orderSensitive : AggFn -> (ScalarTy r) -> Bool
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+orderSensitive : AggFn -> (ScalarTy r) -> Bool
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 orderSensitive AggSum TyFloat4 = True
 orderSensitive AggSum TyFloat8 = True
 orderSensitive AggMean TyFloat4 = True
 orderSensitive AggMean TyFloat8 = True
 orderSensitive _ _ = False
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 groupingEffects : Grouping ctx fs -> Effects
 groupingEffects GroupNil = Pure
@@ -479,6 +556,8 @@ orderingOf ExactOrder h (MkOrderBy k ks) =
     colOf : OrderKey (h :: cenv) -> List Nat
     colOf (MkOrderKey (MkAnyExpr _ (ECol r c)) _) = if rowPos r == 0 then [colPos c] else []
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 groupingEffects : RefinementEq r -> Grouping {r} ctx fs -> Effects
 groupingEffects eq GroupNil = Pure
 groupingEffects eq (GroupKey e rest) = joinEffects (effectsOf eq e) (groupingEffects eq rest)
@@ -494,12 +573,16 @@ orderingOf h (ExactOrder (MkOrderBy k ks) _) =
   where
     colOf : OrderKey {r} (h :: cenv) -> List Nat
     colOf (MkOrderKey (ECol r c) _) = if rowPos r == 0 then [colPos c] else []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     colOf _ = []
     positions : Nat -> List Nat
     positions Z = []
     positions (S n) = n :: positions n
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 orderEffects : OrderBy ctx -> Effects
 orderEffects (MkOrderBy k ks) = foldl (\acc, (MkOrderKey (MkAnyExpr _ e) _) => joinEffects acc (effectsOf e)) Pure (k :: ks)
@@ -514,6 +597,8 @@ doutEffects AntiOut = Pure
 doutEffects (InnerOut _ p) = projEffects p
 doutEffects (OneOut _ p) = projEffects p
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 orderEffects : RefinementEq r -> OrderBy {r} ctx -> Effects
 orderEffects eq (MkOrderBy k ks) = foldl (\acc, (MkOrderKey e _) => joinEffects acc (effectsOf eq e)) Pure (k :: ks)
 
@@ -555,11 +640,15 @@ atomsEffects eq (AtomsBuiltin rest b hd) = joinEffects (builtinEffects eq b) (at
     builtinEffects eq (BTokens t) = effectsOf eq t
     builtinEffects eq (BSeries l h) = joinEffects (effectsOf eq l) (effectsOf eq h)
     builtinEffects eq (BSumArm _ c _ _) = effectsOf eq c
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 mutual
   ||| Every region of a term checked, and what the term reads.
   export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   termReading : Site -> (QualName -> ReadGrant) -> Rel renv cenv h -> Outcome Reading
   termReading s v (Join _ atoms sel proj _ _) =
@@ -585,6 +674,8 @@ mutual
   armsReading _ _ [] = Done nothingRead
   armsReading s v (a :: as) = mapOutcome (uncurry joinReading) (both (termReading s v a) (armsReading s v as))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   termReading : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> Rel {r} renv cenv h -> Outcome Reading
   termReading s eq v (Join _ atoms sel proj _ _) =
     let used = concatMap exprCols sel ++ projCols proj ++ atomsUsed Z atoms in
@@ -608,13 +699,17 @@ mutual
   armsReading : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> List (Rel {r} renv cenv h) -> Outcome Reading
   armsReading _ _ _ [] = Done nothingRead
   armsReading s eq v (a :: as) = mapOutcome (uncurry joinReading) (both (termReading s eq v a) (armsReading s eq v as))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| Every term of a program checked against a principal's Read grants: what they read, or every refusal. A program
 ||| that reads a claim-bound relation and has a condition that may raise is refused (its evaluation order may reveal a
 ||| hidden row through the error). It mints no proof (Access.ReadWrite does, from `readingOf`), so it is exported for
 ||| the independent check (compiler/analysis/test AccessTest).
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 readingWith : Site -> (QualName -> ReadGrant) -> List SomeRel -> Outcome Reading
 readingWith s grants terms =
@@ -625,6 +720,8 @@ readingWith s grants terms =
     (_ :: _, _, TiesByLayout) =>
       notYet s "an order that does not decide every row in a program reading a claim-bound relation (ties are broken by the rows' physical layout, which a hidden row changes)"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 readingWith : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> List (SomeRel r) -> Outcome Reading
 readingWith s eq grants terms =
   andThen (mapOutcome joinAll (gatherAll (\(MkSomeRel _ _ _ r) => termReading s eq grants r) terms)) $ \r =>
@@ -633,11 +730,15 @@ readingWith s eq grants terms =
       notYet s RaisingTermOverHiddenRow
     (_ :: _, _, TiesByLayout) =>
       notYet s UndecidedOrderOverHiddenRow
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     _ => Done r
 
 ||| The terms checked against the principal's own views.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 readingOf : Site -> ViewsFor views p -> List SomeRel -> Outcome Reading
 readingOf s v = readingWith s (readGrant v)
@@ -645,10 +746,15 @@ readingOf s v = readingWith s (readGrant v)
 readingOf : Site -> RefinementEq r -> ViewsFor {r} views p -> List (SomeRel r) -> Outcome Reading
 readingOf s eq v = readingWith s eq (readGrant v)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+readingOf : Site -> RefinementEq r -> ViewsFor {r} views p -> List (SomeRel r) -> Outcome Reading
+readingOf s eq v = readingWith s eq (readGrant v)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- What a change's new rows are pinned to
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| An attribute of a change's new rows that equals a claim in every row the change writes.
 public export
@@ -673,6 +779,8 @@ claimOfTerm : List ClaimEq -> Expr ctx t -> List (String, String, ScalarTy)
 claimOfTerm _ (EClaim k f t) = [(k, f, t)]
 claimOfTerm eqs (ECol r c) = map (\q => (q.eqClaims, q.eqField, q.eqTy)) (filter (\q => andB (q.eqRow == rowPos r) (q.eqCol == colPos c)) eqs)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| An attribute of a change's new rows that equals, in every row the change writes, a claim (`ViaClaim`) or the target
 ||| of a mapping relation's row whose source equals the claim (`ViaMapping`): an equality the typer admits only where `=`
 ||| is identity, so the value is the claim's (or the mapped value's) whatever type it was compared at.
@@ -696,11 +804,15 @@ projTerms i (ProjCons e rest) = (i, MkProjected e) :: projTerms (S i) rest
 claimOfTerm : RegionFacts r -> Expr {r} ctx t -> List (Bound r)
 claimOfTerm _ (EClaim k) = [(k, ViaClaim)]
 claimOfTerm reg (ECol r c) = columnBound reg (rowPos r, colPos c)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 claimOfTerm _ _ = []
 
 mutual
   ||| The claims each output column of an input relation equals in every row it yields: a region's projected claim (or
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| a column its selection binds to one), and for a union the claims every arm agrees on. By column position.
   inputClaims : Rel renv cenv h -> List (Nat, (String, String, ScalarTy))
@@ -724,6 +836,8 @@ guardClaims (MkRowPred _ _ (Join _ atoms sel _ _ _)) =
   map (\q => (q.eqCol, (q.eqClaims, q.eqField, q.eqTy))) (filter (\q => q.eqRow == row) (claimEqs sel))
 guardClaims _ = []
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ||| a column its selection binds to one, directly or through a mapping), and for a union the claims every arm agrees
   ||| on. By column position.
   inputClaims : Rel {r} renv cenv h -> List (Nat, Bound r)
@@ -760,11 +874,15 @@ guardClaims (MkRowPred _ (FacetUnion _ _ _ _)) = []
 guardClaims (MkRowPred _ (Fix _ _ _)) = []
 guardClaims (MkRowPred _ (Let _ _ _)) = []
 guardClaims (MkRowPred _ (DJoin _ _ _ _ _)) = []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The attributes a change's new rows equal a claim at, by its assignment from the input row: the input column's
 ||| claim, from the input relation or a guard every input row passes (else the call is refused).
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 newRowPins : Change -> List Pin
 newRowPins (MkChange _ th _ _ input guards asg) =
@@ -791,6 +909,8 @@ pinned : List Pin -> ClaimBinding -> Bool
 pinned ps b = any (\p => andB (p.pinAttribute == b.attribute) (andB (p.pinClaims == b.claims)
                               (andB (p.pinField == b.field) (p.pinTy == b.ty)))) ps
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 newRowPins : (Change r ls) -> List (Pin r)
 newRowPins (MkChange _ th _ _ input guards asg) =
   go (attributes th) asg
@@ -839,4 +959,7 @@ export
 unpinned : List (Pin r) -> (ViewRows r) -> List (ClaimBinding r)
 unpinned _ EveryRow = []
 unpinned ps (ClaimBound bs) = filter (not . pinned ps) (neToList bs)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

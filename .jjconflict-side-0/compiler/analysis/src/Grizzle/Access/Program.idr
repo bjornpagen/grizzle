@@ -1,6 +1,7 @@
 ||| A program's access proofs for one principal: a read or page (`ReadsWithin`), a write or load (`ReadsWithin`,
 ||| `ChangesWithin`, `ErrorChannelWithin`), each indexed by the principal, the program's path and the digest of the IR
 ||| it was proved over (the one the lowered program carries). Each proof is bound to what it produced (the
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| report, the plan, the channels): the constructors are this module's alone and only `proveFor` builds one, from the
 ||| program itself, so no caller pairs a proof with a plan it did not produce or with another program.
@@ -9,29 +10,44 @@
 ||| `proveWriteFor` build one, from the program itself, so no caller pairs a proof with a plan it did not produce or
 ||| with another program.
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| report, the plan, the channels): the constructors are this module's alone and only `proveReadFor` and
+||| `proveWriteFor` build one, from the program itself, so no caller pairs a proof with a plan it did not produce or
+||| with another program.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 module Grizzle.Access.Program
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Scalar.Registry
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Scalar.Registry
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Schema.Names
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Check.Access
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
@@ -48,11 +64,15 @@ record ProgramRef where
 
 ||| A program's proofs for one principal against one catalogue's views.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data ProgramAccess : (0 views : PolicyViews) -> (principal : DeclPath) -> ProgramRef -> Type where
 =======
 data ProgramAccess : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> ProgramRef -> Type where
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data ProgramAccess : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> ProgramRef -> Type where
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ReadAccess : (0 sees : ReadsWithin vs p pa d) -> ReadReport -> ProgramAccess vs p (MkProgramRef pa d)
   WriteAccess : (0 sees : ReadsWithin vs p pa d) -> (0 changes : ChangesWithin vs p pa d) ->
                 (0 errors : ErrorChannelWithin vs p pa d) -> WritePlan -> List (ChannelEntry p) ->
@@ -71,6 +91,7 @@ payloadOf (WriteAccess _ _ _ plan entries) = WritePayload plan entries
 
 ||| The reference a program's proofs are indexed by.
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 refOf : LogicalProgram -> ProgramRef
 refOf prog = MkProgramRef (programPath prog) (programDigest prog)
@@ -91,6 +112,8 @@ proveFor cs cp views principal prog = case viewsOf views principal of
       mapOutcome (\(WritesProved r c plan, ChannelsProved e entries) => WriteAccess r c e plan entries)
         (both (writesWithin site cs v ir) (errorChannelWithin site cs cp v ir))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 refOf : RosterSpell r -> LogicalProgram r -> ProgramRef
 refOf sp prog = MkProgramRef (programPath prog) (programDigest sp prog)
 
@@ -159,4 +182,7 @@ proveWriteFor cs views principal ir = case viewsOf views principal of
     let site = MkSite principal (programPath (WriteLogical ir)) (programAt (WriteLogical ir)) in
     mapOutcome (\(WritesProved r c plan, ChannelsProved e entries) => MkWriteProof principal r c e plan entries)
       (both (writesWithin site cs v ir) (errorChannelWithin site cs v ir))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

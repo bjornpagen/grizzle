@@ -2,11 +2,16 @@ import {
 	type Attribute,
 	type Binding,
 	type BaseAttribute,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	type BuiltinSource,
 	type Clock as WriteClock,
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	type BuiltinSource,
+	type Clock as WriteClock,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	type CompileInput,
 	type Constraint,
 	type Count,
@@ -19,11 +24,16 @@ import {
 	type LoginRole,
 	type NonEmpty,
 	type Ordering,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	type Param,
 	type PositionOrder,
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	type Param,
+	type PositionOrder,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	type Projected,
 	type Query,
 	type Relation,
@@ -31,6 +41,7 @@ import {
 	type Rule,
 	type Schema,
 	type Source,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	type Side,
 	type Type,
@@ -40,10 +51,18 @@ import {
 	type Type,
 	type UpdateProgram,
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	type SumType,
+	type Side,
+	type Term,
+	type Type,
+	type UpdateProgram,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	type Value,
 	type Writing
 } from "@bjornpagen/grizzle-schema/desc"
 import { compareCodePoints } from "@bjornpagen/grizzle-schema/wire"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Array as Arr, Option, Order, Record, String as Str } from "effect"
 import {
@@ -52,6 +71,8 @@ import {
 	type Lifts,
 	noLifts,
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { Array as Arr, Option, Order, Record, Result, String as Str } from "effect"
 import {
 	canonicalText,
@@ -63,17 +84,27 @@ import {
 	noRows,
 	renamedParams,
 	boundArguments,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	exprOf,
 	handlesOf,
 	type Named,
+=======
+	exprOf,
+	handlesOf,
+	type Named,
+	checkedValue,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	type Leaves,
 	typeOf,
 	valueOf
 } from "#oracle/import/expr.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { type Built, type Headings, importLogins, paramsOf } from "#oracle/import/logins.ts"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import {
 	type Built,
 	type Headings,
@@ -81,10 +112,17 @@ import {
 	nameLogins,
 	paramsOf
 } from "#oracle/import/logins.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import {
 	approximate,
 	at,
+=======
+import {
+	approximate,
+	at,
+	bigintText,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	entriesAt,
 	type Gap,
 	type Gather,
@@ -98,11 +136,15 @@ import {
 	unshared,
 	within
 } from "#oracle/import/read.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { isArray, isObject, type Json } from "#oracle/json.ts"
 =======
 import { canonical, isArray, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { canonical, isArray, isObject, type Json, jsonArray, jsonNull, jsonObject } from "#oracle/json.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** One v1 description carried into v2: the compile input, what it could not carry, and what it carried weaker. */
 export interface Imported {
@@ -121,6 +163,7 @@ const codePoints: Order.Order<string> = Order.make((a: string, b: string) => {
 
 const byName = Order.mapInput(codePoints, (a: { readonly name: string }) => a.name)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A side of a key or inclusion dependency. */
 const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
@@ -130,19 +173,37 @@ const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
 			: { kind: "overlap" as const, attribute: textAt(t, "field") }
 	)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A side of a key or inclusion dependency: each term an attribute; any other term (v1's `pred`, an attribute's
  * predecessor) is a named gap, never read as another construct.
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
 	const terms = Arr.flatMap(listAt(side, "terms"), (t) => {
 		if (kindOf(t) === "field") {
 			return [{ kind: "attribute" as const, attribute: textAt(t, "field") }]
+=======
+const sideOf = (g: Gather, leaves: Leaves, side: Json, fields: FieldsOf): Side => {
+	const conjuncts = listAt(at(side, "selection"), "conjuncts")
+	const terms = Arr.flatMap(listAt(side, "terms"), (t): ReadonlyArray<Term> => {
+		if (kindOf(t) === "field") {
+			const of = predecessorOf(fields(textAt(side, "relation")), textAt(t, "field"))
+			// An attribute v1 computes as another's predecessor (`int8 = n - 1`), read where the side holds that one
+			// above zero, is Desc's predecessor term: the same value, a natural there, and the side's tuples the same.
+			return of !== undefined && Arr.some(conjuncts, (c) => abovesZero(c, of))
+				? [{ kind: "pred" as const, attribute: of }]
+				: [{ kind: "attribute" as const, attribute: textAt(t, "field") }]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		}
 		gap(g, `a ${kindOf(t)} term of ${textAt(side, "relation")}.${textAt(t, "field")} in a side`)
 		return []
 	})
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	return {
 		relation: textAt(side, "relation"),
 		terms: Arr.isReadonlyArrayNonEmpty(terms)
@@ -151,11 +212,16 @@ const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
 					gap(g, "a side of no term")
 					return [{ kind: "attribute" as const, attribute: "" }]
 				})(),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		where: Arr.map(listAt(at(side, "selection"), "conjuncts"), (c) => exprOf(g, leaves, c))
+=======
+		where: Arr.map(conjuncts, (c) => exprOf(g, leaves, c))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	}
 }
 
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * How a base attribute is written. A v1 drawn position (one v1 drew from the nested arrays its writer gave) is the
 =======
@@ -163,6 +229,93 @@ const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
  * its relation's clock, past the key's last (the relation's clock is its unit's where v1 clocked it under one). A v1
  * drawn position (one v1 drew from the nested arrays its writer gave) is the
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+ * A v1 family's count, which its caller wrote or v1 drew and v1's family law held equal to its members, as v2's sequence
+ * states it:
+ * accumulated from 0 by the sequence's appends, the same count; recorded as an approximation, since who writes it moved.
+ */
+const accumulatedCount = (g: Gather): Writing => {
+	approximate(g, "a family's count, written by its caller or drawn, accumulated from 0 by its sequence")
+	return { kind: "accumulated", start: { kind: "integer", integer: "0" } }
+}
+
+/** A relation's v1 fields and the predicates of its checks, by the relation's name: none where no layer declares it. */
+type FieldsOf = (relation: string) => RelationFacts
+
+interface RelationFacts {
+	readonly fields: ReadonlyMap<string, Json>
+	readonly checks: ReadonlyArray<Json>
+}
+
+/**
+ * The attribute a v1 field is the predecessor of: the field computed as `cast(base(n) - 1, int8)`, or one a check of
+ * its relation holds equal to it (`base(n) - base(field) = 1`), `n` a natural of its relation; undefined for any other.
+ */
+const predecessorOf = (facts: RelationFacts, field: string): string | undefined =>
+	computedPredecessor(facts.fields, field) ?? checkedPredecessor(facts, field)
+
+/** The natural a check of the relation states `field` one less than: a conjunct `base(n) - base(field) = 1`. */
+const checkedPredecessor = (facts: RelationFacts, field: string): string | undefined => {
+	const conjuncts = Arr.flatMap(facts.checks, (c) => (kindOf(c) === "and" ? listAt(c, "args") : [c]))
+	const of = Arr.findFirst(conjuncts, (c) => {
+		const sub = at(c, "left")
+		const [minuend, subtrahend] = listAt(sub, "args")
+		return (
+			kindOf(c) === "compare" &&
+			textAt(c, "op") === "eq" &&
+			bigintText(at(at(c, "right"), "value")) === "1" &&
+			kindOf(sub) === "compute" &&
+			textAt(sub, "fn") === "sub" &&
+			textAt(at(subtrahend ?? jsonNull, "arg"), "field") === field &&
+			kindOf(at(minuend ?? jsonNull, "arg")) === "field"
+		)
+	}).pipe(
+		Option.map((c) => textAt(at(Option.getOrElse(Arr.head(listAt(at(c, "left"), "args")), () => jsonNull), "arg"), "field"))
+	)
+	return Option.isSome(of) && textAt(at(facts.fields.get(of.value) ?? jsonNull, "type"), "name") === "natural"
+		? of.value
+		: undefined
+}
+
+/** The natural a field is computed as one less than: `cast(base(n) - 1, int8)`. */
+const computedPredecessor = (fields: ReadonlyMap<string, Json>, field: string): string | undefined => {
+	const writing = at(fields.get(field) ?? jsonNull, "writing")
+	const expr = at(writing, "expr")
+	const sub = at(expr, "arg")
+	const [base, one] = listAt(sub, "args")
+	const of = textAt(at(base ?? jsonNull, "arg"), "field")
+	const natural = textAt(at(fields.get(of) ?? jsonNull, "type"), "name") === "natural"
+	return kindOf(writing) === "generated" &&
+		kindOf(expr) === "cast" &&
+		kindOf(sub) === "compute" &&
+		textAt(sub, "fn") === "sub" &&
+		kindOf(base ?? jsonNull) === "base" &&
+		kindOf(at(base ?? jsonNull, "arg")) === "field" &&
+		bigintText(at(one ?? jsonNull, "value")) === "1" &&
+		natural
+		? of
+		: undefined
+}
+
+/** Whether a v1 selection conjunct holds `field` above zero: `field > c` for c ≥ 0, or `field ≥ c` for c ≥ 1. */
+const abovesZero = (conjunct: Json, field: string): boolean => {
+	const left = at(conjunct, "left")
+	const bound = bigintText(at(at(conjunct, "right"), "value"))
+	const op = textAt(conjunct, "op")
+	return (
+		kindOf(conjunct) === "compare" &&
+		kindOf(left) === "field" &&
+		textAt(left, "field") === field &&
+		bound !== "" &&
+		((op === "gt" && BigInt(bound) >= 0n) || (op === "ge" && BigInt(bound) >= 1n))
+	)
+}
+
+/**
+ * How a base attribute is written. A v1 instant (a clock stamp, monotonic per key) is Next's stamp: the call's time on
+ * its relation's clock, past the key's last (the relation's clock is its unit's where v1 clocked it under one). A v1
+ * drawn position (one v1 drew from the nested arrays its writer gave) is the
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * caller's in v2: the writer states each position, and the family's v2 constraint (a sequence, or a hierarchy) refuses
  * any it holds wrong, so a stored state is the one v1 would hold; recorded as an approximation, since who computes the
  * positions moved.
@@ -172,6 +325,7 @@ const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
 		case "caller":
 			return { kind: "caller" }
 		case "instant":
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			return { kind: "transactionTime" }
 		case "generated":
@@ -183,12 +337,17 @@ const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
 				: { kind: "position", order: { kind: "by", attribute: textAt(order, "field") } }
 		}
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			return { kind: "stamp" }
 		case "generated":
 			return { kind: "computed", expr: exprOf(g, leaves, at(writing, "expr")) }
 		case "place":
 			return { kind: "position" }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		case "drawn":
 			approximate(g, "a drawn position written by its caller, held by its sequence or hierarchy")
 			return { kind: "caller" }
@@ -286,15 +445,21 @@ const termType = (
 				case "utf16Length":
 				case "cardinality":
 					return { kind: "int4" }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				case "sha256":
 				case "framedSha256":
 				case "sumDigest":
 					return { kind: "sha256" }
 				case "hmacSha256":
 					return { kind: "bytea", bytes: { kind: "unbounded" }, content: { kind: "opaque" } }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				default:
 					gap(g, `a head term of the function ${textAt(term, "fn")}`)
 					return { kind: "bool" }
@@ -345,10 +510,13 @@ interface Rules {
 	readonly body: RelationExpr
 	readonly heading: ReadonlyArray<Attribute>
 	readonly reads: ReadonlyArray<string>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 }
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	/**
 	 * The gates its rules state over the login's claims alone (v1's gate of context matches only): conjuncts every
 	 * call must meet, which v2 states as an update program's `gates`, never as a selection.
@@ -363,7 +531,10 @@ const noGates: ReadonlyArray<Expr> = []
 const gatesText = (gates: ReadonlyArray<Expr>): string =>
 	Arr.join(Arr.sort(Arr.map(gates, canonicalText), codePoints), "\n")
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** The atoms an expression's `attribute` leaves name. */
 const atomsOf = (value: unknown): ReadonlyArray<number> => {
 	if (Arr.isArray(value)) {
@@ -391,8 +562,11 @@ interface AtomSource {
 	readonly heading: string
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * What a v1 match reads: an atom of the v2 rule; a source the import cannot carry, its gap already noted, which still
  * holds its atom's place so every later atom keeps its index; or the login's context, which v2 states as no atom: each
@@ -722,8 +896,14 @@ const refinementsMet = (
 				for (const b of Arr.isArray(bindings) ? bindings : []) {
 					const param = isRecord(b) ? paramName(b["value"]) : undefined
 					if (param !== undefined && isRecord(b) && typeof b["attribute"] === "string") {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						Option.map(Option.fromNullishOr(headings.get(here[i] ?? "")?.get(b["attribute"])), (t) =>
 							meet(param, t)
+=======
+						Option.map(
+							Option.fromNullishOr(headings.get(here[i] ?? "")?.get(b["attribute"])),
+							(t) => meet(param, t)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						)
 					}
 				}
@@ -782,12 +962,27 @@ const refinedParams = <T extends { readonly name: string; readonly params: Reado
 	const met = refinementsMet(headings, callee, built.value)
 	const params = Arr.map(built.value.params, (p): Param => {
 		const names = Arr.fromIterable(met.get(p.name) ?? new Set<string>())
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		if (p.type.kind !== "scalar" || p.type.type.kind === "refinement" || !Arr.isReadonlyArrayNonEmpty(names)) {
+=======
+		if (
+			p.type.kind !== "scalar" ||
+			p.type.type.kind === "refinement" ||
+			!Arr.isReadonlyArrayNonEmpty(names)
+		) {
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			return p
 		}
 		const [only, ...others] = Arr.sort(names, codePoints)
 		if (Arr.isReadonlyArrayNonEmpty(others)) {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			gap(within(top, built.declaration), `a parameter ${p.name} met by two refinements (${Arr.join([only, ...others], ", ")})`)
+=======
+			gap(
+				within(top, built.declaration),
+				`a parameter ${p.name} met by two refinements (${Arr.join([only, ...others], ", ")})`
+			)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			return p
 		}
 		const refinement = named.refinements.get(only)
@@ -798,7 +993,10 @@ const refinedParams = <T extends { readonly name: string; readonly params: Reado
 	return { ...built, value: { ...built.value, params } }
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** The headings key of a relation parameter, apart from every relation's name. */
 export const paramHeadingKey = (name: string): string => `$param ${name}`
 
@@ -806,6 +1004,7 @@ const ruleOf = (
 	g: Gather,
 	named: Named,
 	headings: Headings,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	clock: ReadonlySet<string>,
 	lift: Lifts,
@@ -813,15 +1012,22 @@ const ruleOf = (
 	clock: Clock,
 	outer: Lifts,
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	clock: Clock,
+	outer: Lifts,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	rule: Json
 ): {
 	readonly rule: Rule
 	readonly heading: ReadonlyArray<Attribute>
 	readonly typing: Gather
 	readonly reads: ReadonlyArray<string>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 } => {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly gates: ReadonlyArray<Expr>
 } => {
 	const gates: Array<Expr> = []
@@ -839,12 +1045,16 @@ const ruleOf = (
 				return { name: lifted.name, gates: noGates }
 			})
 	}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const vars = new Map<string, Expr>()
 	const varTypes = new Map<string, Type>()
 	const reads: Array<string> = []
 	const typing: Gather = { declaration: g.declaration, gaps: [], approximations: [] }
 	const matches = listAt(rule, "matches")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const sources = Arr.map(matches, (m): Option.Option<AtomSource> => {
 		const source = at(m, "source")
@@ -880,6 +1090,8 @@ const ruleOf = (
 			onSome: (s) => headings.get(s.heading)
 		})
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const reading = Arr.map(matches, (m): Reading => {
 		const source = at(m, "source")
 		switch (kindOf(source)) {
@@ -966,23 +1178,32 @@ const ruleOf = (
 				: r?.kind === "builtin"
 					? r.heading
 					: claimTypes
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		for (const [attribute, term] of entriesAt(match, "bindings")) {
 			if (kindOf(term) !== "var") {
 				continue
 			}
 			const id = textAt(term, "var")
 			if (!vars.has(id)) {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				vars.set(id, { kind: "attribute", atom, attribute })
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				vars.set(
 					id,
 					r?.kind === "claims"
 						? { kind: "claim", claims: textAt(r.context, "name"), attribute }
 						: { kind: "attribute", atom: atom ?? 0, attribute }
 				)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			}
 			const type = heading?.get(attribute)
 			if (type !== undefined && !varTypes.has(id)) {
@@ -990,6 +1211,7 @@ const ruleOf = (
 			}
 		}
 	}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const leaves: Leaves = { named, vars, clock, lifts: lift }
 	const equalities: Array<Expr> = []
@@ -1017,10 +1239,16 @@ const ruleOf = (
 						}
 					: atomSource.source,
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const leaves: Leaves = {
 		named,
 		vars,
 		clock,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+		value: checkedValue,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		lifts: lift,
 		heading: (param) => Arr.fromIterable(headings.get(paramHeadingKey(param))?.keys() ?? []),
 		rows: (query, renames) => {
@@ -1100,7 +1328,10 @@ const ruleOf = (
 							...boundArguments(g, leaves, entriesAt(at(m, "source"), "bind"))
 						}
 					: atomSource,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			bindings: Arr.flatMap(
 				entriesAt(m, "bindings"),
 				([attribute, term]): ReadonlyArray<Binding> => {
@@ -1145,18 +1376,24 @@ const ruleOf = (
 	return {
 		rule: {
 			atoms,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			selection: Arr.appendAll(
 				Arr.map(listAt(rule, "where"), (w) => exprOf(g, leaves, w)),
 				equalities
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			selection: Arr.dedupeWith(
 				Arr.appendAll(
 					Arr.map(listAt(rule, "where"), (w) => exprOf(g, leaves, w)),
 					equalities
 				),
 				(x, y) => canonicalText(x) === canonicalText(y)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			),
 			projection: Arr.isReadonlyArrayNonEmpty(projection)
 				? projection
@@ -1170,12 +1407,17 @@ const ruleOf = (
 			type: termType(typing, named, varTypes, term)
 		})),
 		typing,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		reads
 =======
 		reads,
 		gates
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		reads,
+		gates
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	}
 }
 
@@ -1202,11 +1444,15 @@ const stageOf = (
 	need: HeadingNeed,
 	named: Named,
 	headings: Headings,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	clock: ReadonlySet<string>,
 =======
 	clock: Clock,
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	clock: Clock,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	lift: Lifts,
 	stage: Json
 ): Rules => {
@@ -1243,13 +1489,19 @@ const stageOf = (
 				gap(g, "a union whose rules project different attributes")
 			}
 			const rules = Arr.map(arms, (a) => a.rule)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			const gates = Option.match(Arr.head(arms), { onNone: () => noGates, onSome: (a) => a.gates })
 			if (!Arr.every(arms, (a) => gatesText(a.gates) === gatesText(gates))) {
 				gap(g, "a union whose rules are gated differently")
 			}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			return {
 				body: Arr.isReadonlyArrayNonEmpty(rules)
 					? { kind: "rules", arms: rules }
@@ -1258,12 +1510,17 @@ const stageOf = (
 							return { kind: "values", heading: [{ name: "", type: { kind: "bool" } }], tuples: [] }
 						})(),
 				heading,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				reads: Arr.flatMap(arms, (a) => a.reads)
 =======
 				reads: Arr.flatMap(arms, (a) => a.reads),
 				gates
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				reads: Arr.flatMap(arms, (a) => a.reads),
+				gates
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			}
 		}
 		case "order": {
@@ -1311,12 +1568,18 @@ const stageOf = (
 			if (need === "typed") {
 				gap(g, "a derived relation holding a nested relation")
 			}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 			if (Arr.isReadonlyArrayNonEmpty(child.gates)) {
 				gap(g, "a nested relation's gate")
 			}
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			if (Arr.isReadonlyArrayNonEmpty(child.gates)) {
+				gap(g, "a nested relation's gate")
+			}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			if (Arr.some(input.heading, (a) => a.name === textAt(attach, "name"))) {
 				gap(g, `a nested relation named as an attribute it shadows (${textAt(attach, "name")})`)
 			}
@@ -1333,12 +1596,17 @@ const stageOf = (
 					child: child.body
 				},
 				heading: input.heading,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				reads: [...input.reads, ...child.reads]
 =======
 				reads: [...input.reads, ...child.reads],
 				gates: input.gates
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				reads: [...input.reads, ...child.reads],
+				gates: input.gates
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			}
 		}
 		default:
@@ -1346,12 +1614,17 @@ const stageOf = (
 			return {
 				body: { kind: "values", heading: [{ name: "", type: { kind: "bool" } }], tuples: [] },
 				heading: [],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				reads: []
 =======
 				reads: [],
 				gates: noGates
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				reads: [],
+				gates: noGates
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			}
 	}
 }
@@ -1366,8 +1639,11 @@ const headingOf = (g: Gather, heading: ReadonlyArray<Attribute>): NonEmpty<Attri
 	return [{ name: "", type: { kind: "bool" } }]
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * The imports of a dumped v1 installation, one per root layer: v1 installed several roots as one installation, Next
  * installs each root as its own, so each root's import holds the layers it reaches (itself and its bases, transitively)
@@ -1407,7 +1683,10 @@ export const importRoots = (shared: Json): ReadonlyArray<Imported> => {
 	})
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** The import of one dumped v1 installation (the dump the oracle's dumper writes: its roots and every layer, bases first). */
 export const importDesc = (shared: Json): Imported => {
 	const dump = unshared(shared)
@@ -1415,11 +1694,39 @@ export const importDesc = (shared: Json): Imported => {
 	const approximations: Array<Gap> = []
 	const named: Named = { refinements: new Map(), sums: new Map() }
 	const headings: Headings = new Map()
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	const filled = new Map<string, ReadonlySet<string>>()
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const layers = listAt(dump, "layers")
+=======
+	const filled = new Map<string, ReadonlySet<string>>()
+	const layers = listAt(dump, "layers")
+	/** Each relation's v1 fields, by its name, across the layers. */
+	const relationFields = new Map(
+		Arr.flatMap(layers, (layer) =>
+			Arr.map(listAt(layer, "relations"), (r) => [textAt(r, "name"), new Map(entriesAt(r, "fields"))] as const)
+		)
+	)
+	const relationChecks = Arr.flatMap(layers, (layer) =>
+		Arr.filter(listAt(layer, "statements"), (st) => kindOf(st) === "check")
+	)
+	const fieldsOf: FieldsOf = (relation) => ({
+		fields: relationFields.get(relation) ?? new Map(),
+		checks: Arr.flatMap(relationChecks, (c) => (textAt(c, "relation") === relation ? [at(c, "predicate")] : []))
+	})
+	/** Each ordered v1 family's count slot, `<owner>.<count>`: its v2 sequence accumulates it from 0 (accumulatedCount). */
+	const familyCounts = new Set(
+		Arr.flatMap(layers, (layer) =>
+			Arr.flatMap(listAt(layer, "statements"), (s) =>
+				kindOf(s) === "family" && textAt(s, "order") === "ordered"
+					? [`${textAt(at(s, "slots"), "owner")}.${textAt(at(s, "slots"), "count")}`]
+					: []
+			)
+		)
+	)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const root = Option.getOrElse(Arr.head(textsAt(dump, "roots")), () => "")
 	const top: Gather = { declaration: "the description", gaps, approximations }
 	if (textsAt(dump, "roots").length !== 1) {
@@ -1452,11 +1759,15 @@ export const importDesc = (shared: Json): Imported => {
 			})
 			headings.set(
 				textAt(r, "name"),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				new Map([
 =======
 				new Map<string, Type>([
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				new Map<string, Type>([
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					["id", { kind: "enum", name: textAt(r, "name"), only: { kind: "every" } } as const]
 				])
 			)
@@ -1502,27 +1813,39 @@ export const importDesc = (shared: Json): Imported => {
 			if (at(s, "sealed") === true) {
 				approximate(g, "a sealed unit read as one written once (firstInsert writeOnce)")
 			}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 			if (locking === "bulk") {
 				approximate(g, "a bulk unit read as bulk by its whole key (its grain states none)")
 			}
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			if (locking === "bulk") {
+				approximate(g, "a bulk unit read as bulk by its whole key (its grain states none)")
+			}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			built.push({
 				declaration: g.declaration,
 				value: {
 					name: textAt(s, "name"),
 					key,
 					firstInsert: at(s, "sealed") === true ? "writeOnce" : "any",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					locking
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					locking:
 						locking === "bulk"
 							? { kind: "bulk", by: Arr.map(key, (k) => k.name) }
 							: { kind: "keyed" },
 					retention: { kind: "kept" }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				},
 				reads: []
 			})
@@ -1531,6 +1854,7 @@ export const importDesc = (shared: Json): Imported => {
 	}
 	const allGroups = Arr.flatMap(Arr.fromIterable(lockGroups.values()), (b) => b)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const relations = new Map<string, Array<Built<Relation>>>()
 	for (const layer of layers) {
@@ -1541,6 +1865,8 @@ export const importDesc = (shared: Json): Imported => {
 			const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
 			if (kindOf(r) === "relation") {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	/**
 	 * Each v1 place (a position its relation stamps), by its layer, with the order v1 numbers a migration's stored
 	 * tuples by: its owning dense sequence states it (a v1 series over it, else one the import adds).
@@ -1561,7 +1887,19 @@ export const importDesc = (shared: Json): Imported => {
 		for (const r of listAt(layer, "relations")) {
 			const name = textAt(r, "name")
 			const g = within(top, `relation ${name}`)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+=======
+			const leaves: Leaves = {
+				named,
+				vars: new Map(),
+				clock: new Map(),
+				lifts: noLifts,
+				heading: () => [],
+				rows: noRows,
+				value: checkedValue
+			}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			if (kindOf(r) === "relation") {
 				for (const [field, f] of entriesAt(r, "fields")) {
 					const writing = at(f, "writing")
@@ -1577,11 +1915,21 @@ export const importDesc = (shared: Json): Imported => {
 						})
 					}
 				}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				const attributes = Arr.map(entriesAt(r, "fields"), ([field, f]): BaseAttribute => ({
 					name: field,
 					type: typeOf(g, named, at(f, "type")),
 					writing: writingOf(g, leaves, at(f, "writing"))
+=======
+				const attributes = Arr.map(entriesAt(r, "fields"), ([field, f]): BaseAttribute => ({
+					name: field,
+					type: typeOf(g, named, at(f, "type")),
+					writing: familyCounts.has(`${name}.${field}`) &&
+						(kindOf(at(f, "writing")) === "caller" || kindOf(at(f, "writing")) === "drawn")
+						? accumulatedCount(g)
+						: writingOf(g, leaves, at(f, "writing"))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				}))
 				const key = textsAt(r, "primaryKey")
 				const group = Arr.findFirst(
@@ -1601,8 +1949,11 @@ export const importDesc = (shared: Json): Imported => {
 					continue
 				}
 				headings.set(name, new Map(Arr.map(sorted, (a) => [a.name, a.type] as const)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				filled.set(
 					name,
 					new Set(
@@ -1611,11 +1962,15 @@ export const importDesc = (shared: Json): Imported => {
 						)
 					)
 				)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				built.push({
 					declaration: g.declaration,
 					value: {
 						name,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 						key,
 						definition: {
@@ -1625,6 +1980,8 @@ export const importDesc = (shared: Json): Imported => {
 									? { kind: "mutable", lockGroup: group.value.value.name }
 									: { kind: "insertOnly" },
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						definition: {
 							kind: "base",
 							key,
@@ -1641,7 +1998,10 @@ export const importDesc = (shared: Json): Imported => {
 														: { kind: "own" }
 											})
 										},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							attributes: sorted
 						}
 					},
@@ -1671,10 +2031,13 @@ export const importDesc = (shared: Json): Imported => {
 					declaration: g.declaration,
 					value: {
 						name,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 						key,
 						definition: { kind: "derived", heading, body: { kind: "values", heading, tuples } }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						definition: {
 							kind: "derived",
 							key: { kind: "declared", attributes: key },
@@ -1682,7 +2045,10 @@ export const importDesc = (shared: Json): Imported => {
 							body: { kind: "values", heading, tuples },
 							gates: []
 						}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					},
 					reads: enumerationsIn(heading)
 				})
@@ -1715,15 +2081,21 @@ export const importDesc = (shared: Json): Imported => {
 	}
 	const visiting = new Set<string>()
 	let lifted = 0
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const derive = (name: string, layerName: string, query: Json): void => {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	/**
 	 * A derived relation's import, its inline queries lifted under `declaration`: its own name, or the declaration a lift
 	 * it was lifted to belongs to.
 	 */
 	const derive = (name: string, declaration: string, layerName: string, query: Json): void => {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		if (headings.has(name) || visiting.has(name)) {
 			return
 		}
@@ -1732,6 +2104,7 @@ export const importDesc = (shared: Json): Imported => {
 		for (const relation of relationsRead(query)) {
 			const node = derivedNodes.get(relation)
 			if (node !== undefined) {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				derive(relation, node[0], node[1])
 			}
@@ -1748,6 +2121,8 @@ export const importDesc = (shared: Json): Imported => {
 				return Arr.map(heading, (a) => a.name)
 			})()
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				derive(relation, relation, node[0], node[1])
 			}
 		}
@@ -1756,16 +2131,22 @@ export const importDesc = (shared: Json): Imported => {
 		const heading = headingOf(g, rules.heading)
 		headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
 		const stated = keyStatements.get(name)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const built = relations.get(layerName) ?? []
 		built.push({
 			declaration: g.declaration,
 			value: {
 				name,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				key: Arr.isReadonlyArrayNonEmpty(key) ? key : [heading[0].name],
 				definition: { kind: "derived", heading, body: rules.body }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				definition: {
 					kind: "derived",
 					key:
@@ -1776,7 +2157,10 @@ export const importDesc = (shared: Json): Imported => {
 					body: rules.body,
 					gates: Arr.dedupeWith(rules.gates, (x, y) => canonicalText(x) === canonicalText(y))
 				}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			},
 			reads: [...rules.reads, ...enumerationsIn(heading)]
 		})
@@ -1784,6 +2168,7 @@ export const importDesc = (shared: Json): Imported => {
 		visiting.delete(name)
 	}
 	const liftedQueries: Array<Built<Query>> = []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const fresh = (owner: string, mark: string): string => {
 		let liftedName = ""
@@ -1792,6 +2177,8 @@ export const importDesc = (shared: Json): Imported => {
 			liftedName = `${owner}${mark}${String(lifted)}`
 		} while (headings.has(liftedName) || derivedNodes.has(liftedName) || visiting.has(liftedName))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	/**
 	 * The installation's one namespace: its relations' names, then every name its logins declare (nameLogins, one pass
 	 * before any program is imported), then each lift's as it is minted.
@@ -1810,12 +2197,16 @@ export const importDesc = (shared: Json): Imported => {
 			liftedName = `${declaration}_${String(lifted)}`
 		} while (namespace.has(liftedName))
 		namespace.add(liftedName)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		return liftedName
 	}
 	/** Whether the import noted a gap of `declaration` since the gaps numbered `before`. */
 	const gappedSince = (before: number, declaration: string): boolean =>
 		Arr.some(Arr.drop(gaps, before), (x) => x.declaration === declaration)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const liftsFor = (owner: string, layerName: string, g: Gather): Lifts => ({
 		relation: (inner) => {
@@ -1823,6 +2214,8 @@ export const importDesc = (shared: Json): Imported => {
 			const before = gaps.length
 			derive(liftedName, layerName, inner)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	/** The lifts of a declaration's inline queries, each named by the declaration (fresh). */
 	/**
 	 * Each v1 inline query bound to parameters lifted once: v1 builds one query afresh wherever its author calls the
@@ -1856,13 +2249,17 @@ export const importDesc = (shared: Json): Imported => {
 			const liftedName = fresh(declaration)
 			const before = gaps.length
 			derive(liftedName, declaration, layerName, inner)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			if (gappedSince(before, `relation ${liftedName}`)) {
 				gap(g, `an inline query the import cannot carry (lifted as ${liftedName})`)
 				return Option.none()
 			}
 			return Option.some(liftedName)
 		},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		query: (inner) => {
 			const liftedName = fresh(owner, "P")
@@ -1909,6 +2306,10 @@ export const importDesc = (shared: Json): Imported => {
 		derive(name, layerName, query)
 =======
 		query: (inner) => once(liftedQueryTexts, inner, g, () => liftQuery(declaration, layerName, inner))
+=======
+		query: (inner) =>
+			once(liftedQueryTexts, inner, g, () => liftQuery(declaration, layerName, inner))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	})
 	const liftQuery = (
 		declaration: string,
@@ -1954,29 +2355,42 @@ export const importDesc = (shared: Json): Imported => {
 			reads: rules.reads
 		})
 		return Result.succeed({ name: liftedName, gates: rules.gates })
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 }
 	for (const [name, [layerName, query]] of derivedNodes) {
 		derive(name, name, layerName, query)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	}
+	for (const [name, [layerName, query]] of derivedNodes) {
+		derive(name, name, layerName, query)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	}
 	const logins = importLogins(
 		{
 			top,
 			named,
 			headings,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			filled,
 			enumerated: new Set(
 				Arr.flatMap(Arr.fromIterable(enumerations.values()), (built) =>
 					Arr.map(built, (e) => e.value.name)
 				)
 			),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			paramKey: paramHeadingKey,
 			body: (g, owner, local, clock, query) => {
 				const lift = liftsFor(owner, root, g)
 				const rules = stageOf(g, "untyped", named, local, clock, lift, at(query, "stage"))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				return { body: rules.body, reads: rules.reads }
 			}
@@ -2000,6 +2414,8 @@ export const importDesc = (shared: Json): Imported => {
 					const side = at(s, "side")
 					const name = named1("key", textAt(side, "relation"))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				return { body: rules.body, reads: rules.reads, gates: rules.gates }
 			}
 		},
@@ -2032,6 +2448,7 @@ export const importDesc = (shared: Json): Imported => {
 			gap(g, `a partial key over ${relation}, of no base key`)
 		}
 		const projectedAttributes = Arr.dedupe([...attributes, ...baseKey])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const heading = Arr.map(
 			projectedAttributes,
 			(attribute): Attribute => ({
@@ -2044,11 +2461,34 @@ export const importDesc = (shared: Json): Imported => {
 					})()
 			})
 		)
+=======
+		const heading = Arr.map(projectedAttributes, (attribute): Attribute => ({
+			name: attribute,
+			type:
+				types?.get(attribute) ??
+				(() => {
+					gap(g, `a partial key's attribute ${relation}.${attribute} of no known type`)
+					return { kind: "bool" as const }
+				})()
+		}))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const vars = new Map<string, Expr>()
 		const where = Arr.map(listAt(at(side, "selection"), "conjuncts"), (c) =>
 			exprOf(
 				g,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				{ named, vars, clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows },
+=======
+				{
+					named,
+					vars,
+					clock: new Map(),
+					lifts: noLifts,
+					heading: () => [],
+					rows: noRows,
+					value: checkedValue
+				},
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				fieldsAsVars(c, vars)
 			)
 		)
@@ -2101,7 +2541,19 @@ export const importDesc = (shared: Json): Imported => {
 			listAt(layer, "statements"),
 			(statement, n) => [n, statement] as const
 		)) {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+=======
+			const leaves: Leaves = {
+				named,
+				vars: new Map(),
+				clock: new Map(),
+				lifts: noLifts,
+				heading: () => [],
+				rows: noRows,
+				value: checkedValue
+			}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			const i = first + j
 			/**
 			 * A statement's constraint name: its kind and its ordinal among the installation's statements, unique among the
@@ -2118,25 +2570,36 @@ export const importDesc = (shared: Json): Imported => {
 						filteredKey(side, layerName)
 						break
 					}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
 						value: {
 							name,
 							disclosure: "hidden",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 							rule: { kind: "key", side: sideOf(g, leaves, side) }
+=======
+							rule: { kind: "key", side: sideOf(g, leaves, side, fieldsOf) }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						},
 						reads: [textAt(side, "relation")]
 					})
 					break
 				}
 				case "contained": {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const name = named1("in", textAt(at(s, "left"), "relation"))
 =======
 					const name = named1("in")
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					const name = named1("in")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
@@ -2145,8 +2608,13 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "inclusion",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 								from: sideOf(g, leaves, at(s, "left")),
 								to: sideOf(g, leaves, at(s, "right"))
+=======
+								from: sideOf(g, leaves, at(s, "left"), fieldsOf),
+								to: sideOf(g, leaves, at(s, "right"), fieldsOf)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							}
 						},
 						reads: [textAt(at(s, "left"), "relation"), textAt(at(s, "right"), "relation")]
@@ -2154,11 +2622,15 @@ export const importDesc = (shared: Json): Imported => {
 					break
 				}
 				case "check": {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const name = `${textAt(s, "relation")}_${textAt(s, "name")}`
 =======
 					const name = `${textAt(s, "name")}_${String(i)}`
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					const name = `${textAt(s, "name")}_${String(i)}`
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
@@ -2176,9 +2648,12 @@ export const importDesc = (shared: Json): Imported => {
 					break
 				}
 				case "series": {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const name = named1("dense", textAt(s, "relation"))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					const name = named1("dense")
 					const relation = textAt(s, "relation")
 					const attribute = textAt(s, "field")
@@ -2189,7 +2664,10 @@ export const importDesc = (shared: Json): Imported => {
 					if (Option.isSome(place)) {
 						owned.add(place.value)
 					}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					built.push({
 						declaration: `constraint ${name}`,
 						value: {
@@ -2197,6 +2675,7 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "denseSequence",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 								relation: textAt(s, "relation"),
 								attribute: textAt(s, "field")
@@ -2204,6 +2683,8 @@ export const importDesc = (shared: Json): Imported => {
 						},
 						reads: [textAt(s, "relation")]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 								relation,
 								attribute,
 								writing: Option.isSome(place)
@@ -2212,17 +2693,24 @@ export const importDesc = (shared: Json): Imported => {
 							}
 						},
 						reads: [relation]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					})
 					break
 				}
 				case "family": {
 					const member = at(s, "member")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const name = named1("sequence", textAt(member, "relation"))
 =======
 					const name = named1("sequence")
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					const name = named1("sequence")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					const g = within(top, `constraint ${name}`)
 					if (textAt(s, "order") !== "ordered") {
 						gap(g, `a family ordered ${textAt(s, "order")}`)
@@ -2234,6 +2722,7 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "sequence",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 								member: sideOf(g, leaves, member),
 								slots: {
 									owner: textAt(at(s, "slots"), "owner"),
@@ -2244,6 +2733,14 @@ export const importDesc = (shared: Json): Imported => {
 								},
 								writing: { kind: "caller" }
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+								member: sideOf(g, leaves, member, fieldsOf),
+								slots: {
+									owner: textAt(at(s, "slots"), "owner"),
+									count: textAt(at(s, "slots"), "count")
+								},
+								writing: { kind: "caller" }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							}
 						},
 						reads: [textAt(member, "relation"), textAt(at(s, "slots"), "owner")]
@@ -2252,11 +2749,15 @@ export const importDesc = (shared: Json): Imported => {
 				}
 				case "tree": {
 					const member = at(s, "member")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const name = named1("hierarchy", textAt(member, "relation"))
 =======
 					const name = named1("hierarchy")
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					const name = named1("hierarchy")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					const g = within(top, `constraint ${name}`)
 					const treeRoot = textsAt(s, "root")
 					if (!Arr.isReadonlyArrayNonEmpty(treeRoot)) {
@@ -2270,17 +2771,26 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "hierarchy",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 								member: sideOf(g, leaves, member),
+=======
+								member: sideOf(g, leaves, member, fieldsOf),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 								slots: {
 									owner: textAt(at(s, "slots"), "owner"),
 									count: textAt(at(s, "slots"), "count")
 								},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 								root: treeRoot
 =======
 								root: treeRoot,
 								writing: { kind: "caller" }
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+								root: treeRoot,
+								writing: { kind: "caller" }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							}
 						},
 						reads: [textAt(member, "relation"), textAt(at(s, "slots"), "owner")]
@@ -2297,11 +2807,14 @@ export const importDesc = (shared: Json): Imported => {
 		for (const f of listAt(layer, "functions")) {
 			gap(within(top, `function ${textAt(f, "name")}`), "a declared function")
 		}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		constraints.set(layerName, built)
 	}
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		for (const place of placed) {
 			if (!owned.has(place)) {
 				const name = `place_${place.relation}_${place.attribute}`
@@ -2337,7 +2850,18 @@ export const importDesc = (shared: Json): Imported => {
 		let us: ReadonlyArray<Built<UpdateProgram>> = logins.updatePrograms
 		for (let pass = 0; pass <= qs.length + us.length; pass++) {
 			const types = new Map(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				Arr.map(qs, (q) => [q.value.name, new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))] as const)
+=======
+				Arr.map(
+					qs,
+					(q) =>
+						[
+							q.value.name,
+							new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))
+						] as const
+				)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			)
 			const callee = (query: string, param: string): Type | undefined => {
 				const t = types.get(query)?.get(param)
@@ -2351,7 +2875,18 @@ export const importDesc = (shared: Json): Imported => {
 			}
 		}
 		const types = new Map(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			Arr.map(qs, (q) => [q.value.name, new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))] as const)
+=======
+			Arr.map(
+				qs,
+				(q) =>
+					[
+						q.value.name,
+						new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))
+					] as const
+			)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		)
 		const callee = (query: string, param: string): Type | undefined => {
 			const t = types.get(query)?.get(param)
@@ -2363,7 +2898,10 @@ export const importDesc = (shared: Json): Imported => {
 		}
 	}
 	const { queries, updatePrograms } = refinedAll()
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const left = new Set(Arr.map(gaps, (x) => x.declaration))
 	const relationLeft = (r: string) =>
 		Str.startsWith("enumeration ")(r) ? left.has(r) : left.has(`relation ${r}`)
@@ -2373,6 +2911,7 @@ export const importDesc = (shared: Json): Imported => {
 		for (const built of [
 			...Arr.flatMap(Arr.fromIterable(relations.values()), (b) => b),
 			...Arr.flatMap(Arr.fromIterable(constraints.values()), (b) => b),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			...logins.queries,
 			...liftedQueries,
@@ -2381,6 +2920,10 @@ export const importDesc = (shared: Json): Imported => {
 			...queries,
 			...updatePrograms,
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			...queries,
+			...updatePrograms,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			...logins.policies
 		]) {
 			if (!left.has(built.declaration)) {
@@ -2404,6 +2947,7 @@ export const importDesc = (shared: Json): Imported => {
 			(b) => b.value
 		)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const keptQueries = kept([...logins.queries, ...liftedQueries])
 	const keptPrograms = kept(logins.updatePrograms)
@@ -2411,6 +2955,10 @@ export const importDesc = (shared: Json): Imported => {
 	const keptQueries = kept(queries)
 	const keptPrograms = kept(updatePrograms)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	const keptQueries = kept(queries)
+	const keptPrograms = kept(updatePrograms)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const programs = new Set([
 		...Arr.map(keptQueries, (q) => q.name),
 		...Arr.map(keptPrograms, (u) => u.name)
@@ -2424,6 +2972,7 @@ export const importDesc = (shared: Json): Imported => {
 	}))
 	const principalNames = new Set(Arr.map(principals, (p) => p.name))
 	const policies = Arr.filter(kept(logins.policies), (p) => principalNames.has(p.principal))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const loginRoles = Arr.flatMap(kept(logins.loginRoles), (l): ReadonlyArray<LoginRole> => {
 		const held = Arr.filter(l.principals, (p) => principalNames.has(p))
@@ -2437,6 +2986,8 @@ export const importDesc = (shared: Json): Imported => {
 			return [e]
 		}
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	/**
 	 * Every login role v1 declares, with every principal of it the import keeps; a principal the import leaves out (its declaration
 	 * gapped) is a gap of the role naming it, and a role none of whose principals is kept is a gap too, never dropped
@@ -2457,29 +3008,56 @@ export const importDesc = (shared: Json): Imported => {
 		if (!principalNames.has(e.principal)) {
 			return []
 		}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const routes = Arr.filter(e.routes, (r) => programs.has(r.program))
 		return Arr.isReadonlyArrayNonEmpty(routes) ? [{ ...e, routes }] : []
 	})
 	const order = layerOrder(layers, root)
 	const first = Option.getOrElse(Arr.head(order), () => root)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	/**
 	 * Each sum's tags, in the first layer beside it: the roster v1's variant names where its labels are exactly the
 	 * arms' tags, else an ordered enumeration `<Sum>Tag` of the arms' tags in v1's arm order, which the import adds.
+=======
+	/**
+	 * Each sum's tags, in the first layer beside it: the roster v1's variant names where its labels are exactly the
+	 * arms' tags (one enumeration, nominal: moved to the first layer from whichever layer declared it, so the sum's tag
+	 * and every column of the roster are one type), else an ordered enumeration `<Sum>Tag` of the arms' tags in v1's arm
+	 * order, which the import adds.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	 */
 	const firstEnumerations = enumerations.get(first) ?? []
 	const sums = Arr.map(Arr.fromIterable(named.sums.values()), (sum): SumType => {
 		const armTags = Arr.map(sum.arms, (arm) => arm.tag)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const roster = Arr.findFirst(firstEnumerations, (e) => e.value.name === sum.tags)
+=======
+		const declaring = Arr.findFirst(Arr.fromIterable(enumerations), ([, es]) =>
+			Arr.some(es, (e) => e.value.name === sum.tags)
+		)
+		const roster = Option.flatMap(declaring, ([, es]) => Arr.findFirst(es, (e) => e.value.name === sum.tags))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const sameLabels = Option.match(roster, {
 			onNone: () => false,
 			onSome: (e) =>
 				Arr.join(Arr.sort(e.value.values.values, codePoints), "\n") ===
 				Arr.join(Arr.sort(armTags, codePoints), "\n")
 		})
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		if (sameLabels) {
+=======
+		if (sameLabels && Option.isSome(declaring) && Option.isSome(roster)) {
+			const [layerName, es] = declaring.value
+			if (layerName !== first) {
+				enumerations.set(layerName, Arr.filter(es, (e) => e !== roster.value))
+				firstEnumerations.push(roster.value)
+			}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			return sum
 		}
 		const tags = `${sum.name}Tag`
@@ -2491,7 +3069,10 @@ export const importDesc = (shared: Json): Imported => {
 		return { ...sum, tags }
 	})
 	enumerations.set(first, firstEnumerations)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const schemas = Arr.map(order, (layerName): Schema => {
 		const layer = Option.getOrElse(
 			Arr.findFirst(layers, (l) => textAt(l, "name") === layerName),
@@ -2502,11 +3083,15 @@ export const importDesc = (shared: Json): Imported => {
 			bases: textsAt(layer, "bases"),
 			refinements: layerName === first ? Arr.fromIterable(named.refinements.values()) : [],
 			enumerations: kept(enumerations.get(layerName) ?? []),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			sums: layerName === first ? Arr.fromIterable(named.sums.values()) : [],
 =======
 			sums: layerName === first ? sums : [],
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			sums: layerName === first ? sums : [],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			relations: kept(relations.get(layerName) ?? []),
 			constraints: kept(constraints.get(layerName) ?? []),
 			lockGroups: kept(lockGroups.get(layerName) ?? []),
@@ -2514,6 +3099,7 @@ export const importDesc = (shared: Json): Imported => {
 			claims: layerName === root ? kept(logins.claims) : [],
 			policies: layerName === root ? policies : [],
 			queries: layerName === root ? keptQueries : [],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			updatePrograms: layerName === root ? keptPrograms : [],
 			principals: layerName === root ? principals : [],
@@ -2521,6 +3107,8 @@ export const importDesc = (shared: Json): Imported => {
 			endpoints: layerName === root ? endpoints : [],
 			flows: []
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			snapshots: [],
 			updatePrograms: layerName === root ? keptPrograms : [],
 			principals: layerName === root ? principals : [],
@@ -2530,7 +3118,10 @@ export const importDesc = (shared: Json): Imported => {
 			endpoints: layerName === root ? endpoints : [],
 			flows: [],
 			watches: []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		}
 	})
 	return {
@@ -2542,9 +3133,12 @@ export const importDesc = (shared: Json): Imported => {
 				schemas: Arr.isReadonlyArrayNonEmpty(schemas) ? schemas : [emptyLayer(root)]
 			},
 			spans: { files: [], spans: [] },
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			emit: { exports: [] }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			emit: {
 				exports: Arr.map(loginRoles, (l) => ({
 					kind: "loginRole" as const,
@@ -2553,22 +3147,31 @@ export const importDesc = (shared: Json): Imported => {
 					export: l.name
 				}))
 			}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		},
 		gaps,
 		approximations
 	}
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * The one module an imported installation's exports stand in, by its root: each login role's, so its generated module
  * (`<root>.schema.g.js`) exports the login's endpoints, which the oracle's candidate host serves.
  */
 export const importedModule = (root: string): string => `${root}.schema.ts`
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const emptyLayer = (name: string): Schema => ({
 	name,
 	bases: [],
@@ -2582,6 +3185,7 @@ const emptyLayer = (name: string): Schema => ({
 	claims: [],
 	policies: [],
 	queries: [],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	updatePrograms: [],
 	principals: [],
@@ -2589,6 +3193,8 @@ const emptyLayer = (name: string): Schema => ({
 	endpoints: [],
 	flows: []
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	snapshots: [],
 	updatePrograms: [],
 	principals: [],
@@ -2598,7 +3204,10 @@ const emptyLayer = (name: string): Schema => ({
 	endpoints: [],
 	flows: [],
 	watches: []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 })
 
 /**

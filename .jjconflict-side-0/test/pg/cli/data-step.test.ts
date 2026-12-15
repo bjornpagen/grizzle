@@ -97,8 +97,18 @@ const counters = (member: PgMember, database: string) =>
 		),
 		(r) => {
 			const [line] = r
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			const [seq, idx, fetched, updated] = Arr.map(Str.split(line ?? "", "|"), Number)
 			return { seq: seq ?? -1, idx: idx ?? -1, fetched: fetched ?? -1, updated: updated ?? -1 }
+=======
+			const cells = Arr.map(Str.split(line ?? "", "|"), Number)
+			return {
+				seq: Arr.getUnsafe(cells, 0),
+				idx: Arr.getUnsafe(cells, 1),
+				fetched: Arr.getUnsafe(cells, 2),
+				updated: Arr.getUnsafe(cells, 3)
+			}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		}
 	)
 
@@ -165,7 +175,11 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const large = 100 * small
 			yield* Effect.forEach(seeded(small), q, { discard: true })
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			// 1, 2: a step of k rows, on a store of n rows and of 100 n, while a reader holds Items
+=======
+			/** Cases 1 and 2: a step of k rows, on a store of n rows and of 100 n, while a reader holds Items. */
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			const k = 50
 			const stepAt = (store: number, name: string, from: number) =>
 				Effect.gen(function* () {
@@ -200,7 +214,11 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const atLarge = yield* stepAt(large, "bump_large", large - k + 1)
 			assert.deepEqual(atLarge, atSmall, "a step's index probes do not grow with the store")
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			// 3: a step of no row
+=======
+			/** Case 3: a step of no row writes no folder. */
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			const written = yield* folders()
 			yield* fs.writeFileString(`${dir}/none.step.ts`, stepModule(1, 0, 7))
 			yield* refused(
@@ -211,7 +229,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			assert.deepEqual(yield* folders(), written, "a refused step writes no folder")
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			// 4: a row the program's encoder refuses
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			yield* fs.writeFileString(
 				`${dir}/wide.step.ts`,
 				Str.replace("BigInt(1 + i)", "2n ** 63n")(stepModule(1, 1, 7))
@@ -223,7 +244,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"a row the encoder refuses"
 			)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			// 5: a program the principal does not call, and arguments not the program's in number
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			yield* fs.writeFileString(`${dir}/nope.step.ts`, forgedModule("nope", ["{}"]))
 			yield* refused(
 				["migrate", "new", "grizzle.config.ts", "nope", "--step", `${root}=nope.step.ts`],
@@ -240,7 +264,11 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			assert.deepEqual(yield* folders(), written, "no refused step writes a folder")
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			// 6: an update of an insert-only relation is no program
+=======
+			/** Case 6: an update of an insert-only relation is no program. */
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			const schema = yield* fs.readFileString(`${dir}/steps.schema.ts`)
 			yield* fs.writeFileString(
 				`${dir}/steps.schema.ts`,

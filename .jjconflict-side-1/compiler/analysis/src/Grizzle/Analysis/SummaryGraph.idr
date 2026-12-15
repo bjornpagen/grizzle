@@ -289,11 +289,15 @@ statementEffects co i s =
 
 export
 effectsOf : Coordination cat -> (ix : Nat) -> ProgramFacts -> EffectSet
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 effectsOf co ix p = MkEffectSet ix (isSnapshotRead p) (go 0 (programStatements p))
 =======
 effectsOf co ix p = MkEffectSet ix (isSnapshotRead p) (go 0 (neToList (programStatements p)))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+effectsOf co ix p = MkEffectSet ix (isSnapshotRead p) (go 0 (neToList (programStatements p)))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   where
     go : Nat -> List Statement -> List Effect
     go _ [] = []
@@ -317,11 +321,15 @@ Eq LockMode where
 ||| One lock: a keyed lock group at one key, or a whole relation (no key).
 public export
 data LockTarget : Type where
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   GroupAt : (group : GroupId) -> (key : NonEmpty KeyTerm) -> LockTarget
 =======
   GroupAt : (group : GroupId) -> (key : GroupKey) -> LockTarget
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  GroupAt : (group : GroupId) -> (key : GroupKey) -> LockTarget
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   RelationLock : (rel : RelRef) -> LockTarget
 
 export
@@ -365,11 +373,15 @@ modeAt h p t = mapLookup heldMode (findFirst (\x => x.target == t) (holdingsOf h
 ||| serializes any two accesses to its relation.
 public export
 data Serializer : Type where
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ByGroup : (group : GroupId) -> (srcKey : NonEmpty KeyTerm) -> (dstKey : NonEmpty KeyTerm) -> Serializer
 =======
   ByGroup : (group : GroupId) -> (srcKey : GroupKey) -> (dstKey : GroupKey) -> Serializer
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  ByGroup : (group : GroupId) -> (srcKey : GroupKey) -> (dstKey : GroupKey) -> Serializer
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ByRelation : (rel : RelRef) -> Serializer
 
 export
@@ -407,11 +419,15 @@ serializes h p q s =
 public export
 data ClassTargets : Type where
   BeforeLockPoint : ClassTargets
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   AfterLockPoint : (groups : List (GroupId, NonEmpty KeyTerm)) -> (rel : RelRef) -> ClassTargets
 =======
   AfterLockPoint : (groups : List (GroupId, GroupKey)) -> (rel : RelRef) -> ClassTargets
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  AfterLockPoint : (groups : List (GroupId, GroupKey)) -> (rel : RelRef) -> ClassTargets
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The targets in their order: the groups, then the relation's lock (at index `length groups`).
 export
@@ -435,6 +451,7 @@ record AccessClass where
   ||| Every member: its program, and the access there.
   members : List (Nat, Effect)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Where a write function can take its locks at the latest: right after its split reads, which lock nothing by
 ||| their type, when some lock key draws on one of them (else before its first statement, 0). A key naming a read
@@ -444,10 +461,16 @@ record AccessClass where
 ||| nothing by their type, when some lock key draws on one of them (else before its first statement, 0). A key naming a
 ||| read past them (a later stratum's, which runs after the lock) is unusable at any point, and leaves the other keys' lock point as it is. No lock serializes an access before the lock point.
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| Where a write function can take its locks at the latest: right after its first stratum's split reads, which lock
+||| nothing by their type, when some lock key draws on one of them (else before its first statement, 0). A key naming a
+||| read past them (a later stratum's, which runs after the lock) is unusable at any point, and leaves the other keys' lock point as it is. No lock serializes an access before the lock point.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 lateLockPoint : ProgramFacts -> Nat
 lateLockPoint p = case p.body of
   SnapshotRead _ => 0
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   WriteBody rs (MkNonEmpty s0 ss) =>
     let needs = [ keyNeedsRead b.bindKey | st <- s0 :: ss, a <- neToList st.accesses, b <- a.binds ]
@@ -456,6 +479,11 @@ lateLockPoint p = case p.body of
     let rs = leadingSplitReads strata
         needs = [ keyNeedsRead b.bindKey | st <- neToList (programStatements p), a <- neToList st.accesses, b <- a.binds ]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  WriteBody strata _ =>
+    let rs = leadingSplitReads strata
+        needs = [ keyNeedsRead b.bindKey | st <- neToList (programStatements p), a <- neToList st.accesses, b <- a.binds ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
      in if any (\n => andB (n > 0) (n <= length rs)) needs then length rs else 0
 
 ||| A class's targets, indexed as `SerializerAt` and `LockNeed` index them.
@@ -577,11 +605,15 @@ classify lps sets = map snd (mapToList (foldl addSet (MkClassing emptyMap emptyM
   where
     keyOf : Bool -> Nat -> Effect -> String
     keyOf r lp e =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       accessShape e.access ++ (if e.inGraph then "|g" else "|o") ++ (if r then "|r" else "|w")
 =======
       printJson (accessShape e.access) ++ (if e.inGraph then "|g" else "|o") ++ (if r then "|r" else "|w")
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+      printJson (accessShape e.access) ++ (if e.inGraph then "|g" else "|o") ++ (if r then "|r" else "|w")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         ++ (if e.pos < lp then "|pre" else "|" ++ pack (map (\b => if usableAt lp b then '1' else '0') e.access.binds))
 
     addOne : Bool -> Nat -> Nat -> Classing -> Effect -> Classing

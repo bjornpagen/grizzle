@@ -20,10 +20,14 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.PgAxiom
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.PgAxiom
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Check.Access
 
 detail : RefusalKind -> String
@@ -40,10 +44,14 @@ pathOf : RefusalAt -> String
 pathOf (InDescription p) = printJsonPath p
 pathOf (InAuthorization p) = "authorization " ++ printJsonPath p
 pathOf (InSnapshot p) = "snapshot " ++ printJsonPath p
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 pathOf (InSource p) = "source " ++ printJsonPath p
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+pathOf (InSource p) = "source " ++ printJsonPath p
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 pathOf (InDeclaration _) = "declaration"
 
 line : Refusal -> String
@@ -55,11 +63,15 @@ printAll checker (Refused (MkNonEmpty x xs)) = do
   putStrLn (checker ++ " refused " ++ show (S (length xs)))
   traverse_ (putStrLn . line) (x :: xs)
   pure False
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 printAll checker (Internal ice) = do putStrLn (checker ++ " ICE " ++ ice.iceMessage); pure False
 =======
 printAll checker (Internal ice) = do putStrLn (checker ++ " ICE " ++ renderDoc (iceDoc ice)); pure False
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+printAll checker (Internal ice) = do putStrLn (checker ++ " ICE " ++ renderDoc (iceDoc ice)); pure False
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 main : IO ()
 main = do
@@ -71,17 +83,23 @@ main = do
     NotDecoded u => do putStrLn ("not decoded " ++ printJsonPath u.path ++ " " ++ u.message); exitWith (ExitFailure 1)
     Decoded input => do
       putStrLn "decoded"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       case checkSchema input.description of
         Done checked => do
           _ <- printAll "schema" (Done checked)
           _ <- printAll "policies" (checkPolicies checked)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       pg <- assumePg19
       case checkSchema pg input of
         Done (checked ** admitted) => do
           _ <- printAll "schema" (Done checked)
           _ <- printAll "policies" (checkPolicies checked admitted)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
           pure ()
         other => do _ <- printAll "schema" other; pure ()

@@ -38,9 +38,15 @@ projectedHeading r ns = filter (\a => any (\n => n.text == a.name.text) ns) head
 ||| A declaration from the same catalogue that checked the column, indexed by the kind it resolved.
 public export
 data PublishedDomain : DeclKind -> Type where
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   Refined : SchemaName -> RefinementDesc -> PublishedDomain DeclRefinement
   Enumerated : SchemaName -> EnumerationDesc -> PublishedDomain DeclEnumeration
   Summed : SchemaName -> SumTypeDesc -> PublishedDomain DeclSum
+=======
+  Refined : RefinementDesc -> PublishedDomain DeclRefinement
+  Enumerated : EnumerationDesc -> PublishedDomain DeclEnumeration
+  Summed : SumTypeDesc -> PublishedDomain DeclSum
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 Need : Type
 Need = (DeclKind, String)
@@ -61,6 +67,7 @@ needs (TypePattern _) = []
 needs TypeInferred = []
 
 depends : PublishedDomain k -> List Need
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 depends (Refined _ r) = needs r.base ++ concatMap needs (checkTypes r.check)
 depends (Enumerated _ _) = []
 depends (Summed _ s) = concatMap (\a => concatMap (needs . (.type)) a.attributes ++
@@ -70,6 +77,17 @@ canonical : PublishedDomain k -> Json
 canonical (Refined s r) = JArray [JString s.schemaText, encodeOut encodeKnot (SObj refinementObj) r]
 canonical (Enumerated s e) = JArray [JString s.schemaText, encodeOut encodeKnot (SObj enumerationObj) e]
 canonical (Summed s u) = JArray [JString s.schemaText, encodeOut encodeKnot (SObj sumTypeObj) u]
+=======
+depends (Refined r) = needs r.base ++ concatMap needs (checkTypes r.check)
+depends (Enumerated _) = []
+depends (Summed s) = concatMap (\a => concatMap (needs . (.type)) a.attributes ++
+                                        concatMap needs (checkTypes a.check)) (neToList s.arms)
+
+canonical : PublishedDomain k -> Json
+canonical (Refined r) = encodeOut encodeKnot (SObj refinementObj) r
+canonical (Enumerated e) = encodeOut encodeKnot (SObj enumerationObj) e
+canonical (Summed u) = encodeOut encodeKnot (SObj sumTypeObj) u
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The declaration count bounds distinct visits, including cycles. A missing dependency never shortens a pin.
 closure : ((k : DeclKind) -> String -> Lookup (PublishedDomain k)) ->
@@ -108,9 +126,17 @@ domainPinDomain : DigestDomain
 domainPinDomain = digestDomain "grizzle.domain.v1" Refl
 
 ||| A declared domain's pin: the digest of its own definition and every definition it reaches, each once, as its
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| catalogue's descriptions write them (its layer, its members, its base, its check). Two installations' types of one
 ||| spelling are one type exactly when their pins agree, so an enumeration of one name and other members, or a
 ||| refinement of one name and another base or check, is another type across installations.
+=======
+||| catalogue's descriptions write them (its name, its members, its base, its check), never the layer that lists it.
+||| Two installations' types of one spelling are one type exactly when their pins agree, so an enumeration of one name
+||| and other members, or a refinement of one name and another base or check, is another type across installations,
+||| and one declaration both sides read (a publisher's refinement its importer's heading names) is one type, whichever
+||| layer of each installation lists it.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 domainPin : ((k : DeclKind) -> String -> Lookup (PublishedDomain k)) -> Nat -> (k : DeclKind) -> PublishedDomain k -> Lookup Digest
 domainPin resolve count k dom =

@@ -3,10 +3,14 @@ import type {
 	Change,
 	Claims,
 	Endpoint,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	Expr,
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	Expr,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	LoginRole,
 	Param,
 	Policy,
@@ -14,6 +18,7 @@ import type {
 	Query,
 	ReadBack,
 	Route,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	Type,
 	UpdateProgram
@@ -21,6 +26,8 @@ import type {
 import { Array as Arr, Option } from "effect"
 import { canonicalText, type Named, typeOf } from "#oracle/import/expr.ts"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	Stratum,
 	Type,
 	UpdateProgram
@@ -28,7 +35,10 @@ import { canonicalText, type Named, typeOf } from "#oracle/import/expr.ts"
 import { Array as Arr, Option, Order, Result } from "effect"
 import { type Clock, canonicalText, type Named, typeOf } from "#oracle/import/expr.ts"
 import { type Grant, policiesOfGrants } from "#oracle/import/grants.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import {
 	approximate,
 	at,
@@ -44,11 +54,15 @@ import {
 	within
 } from "#oracle/import/read.ts"
 import type { Json } from "#oracle/json.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { isArray, isObject } from "#oracle/json.ts"
 =======
 import { canonical, isArray, isObject, jsonNull, jsonObject } from "#oracle/json.ts"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { canonical, isArray, isObject, jsonNull, jsonObject } from "#oracle/json.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** A declaration as the import builds it, with the relations it reads (to leave it out after them). */
 export interface Built<T> {
@@ -60,18 +74,24 @@ export interface Built<T> {
 /** Each relation's attributes and their types, by relation name (and each relation parameter's, by its key). */
 export type Headings = Map<string, ReadonlyMap<string, Type>>
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A translated body of rules: the relational expression, and the relations it reads. */
 interface Body {
 	readonly body: Query["body"]
 	readonly reads: ReadonlyArray<string>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A translated body of rules: the relational expression, the relations it reads, and the gates over claims it states. */
 interface Body {
 	readonly body: Query["body"]
 	readonly reads: ReadonlyArray<string>
 	readonly gates: ReadonlyArray<Expr>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 /** What the login import reads of the schema import. */
@@ -79,8 +99,11 @@ interface SchemaImport {
 	readonly top: Gather
 	readonly named: Named
 	readonly headings: Headings
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	/**
 	 * Each base relation's attributes the engine fills, never its caller (a stamp, a computed attribute, a position,
 	 * transaction time): a caller's rows of the relation leave each out, as v1's host rows leave out every instant.
@@ -88,13 +111,17 @@ interface SchemaImport {
 	readonly filled: ReadonlyMap<string, ReadonlySet<string>>
 	/** The v1 relations of kind "closed", each an enumerated type in v2, whose labels every reader's client holds. */
 	readonly enumerated: ReadonlySet<string>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	/** The headings key of a relation parameter. */
 	readonly paramKey: (name: string) => string
 	/**
 	 * A program's rules translated: `owner` names the relations its inline queries are lifted to, `headings` holds its
 	 * relation parameters' beside every relation's, `clock` its parameters bound to the database's clock.
 	 */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly body: (
 		g: Gather,
@@ -106,6 +133,8 @@ interface SchemaImport {
 }
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly body: (g: Gather, owner: string, headings: Headings, clock: Clock, query: Json) => Body
 }
 
@@ -113,7 +142,10 @@ interface SchemaImport {
 const gateKey = (gates: ReadonlyArray<Expr>): string =>
 	Arr.join(Arr.sort(Arr.map(gates, canonicalText), Order.String), "\n")
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** The access and program declarations of every login, each built with what it reads. */
 interface Logins {
 	readonly claims: ReadonlyArray<Built<Claims>>
@@ -125,6 +157,7 @@ interface Logins {
 	readonly endpoints: ReadonlyArray<Built<Endpoint>>
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A program's parameters, read off its parameter leaves (a relation parameter's off its source), each once. */
 export const paramsOf = (
@@ -132,6 +165,8 @@ export const paramsOf = (
 	named: Named,
 	clock: ReadonlySet<string>,
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A program's parameters, read off its parameter leaves (a relation parameter's off its source), each once. A leaf
  * of an inline query its match binds (`bind`) is that binding's, never the program's: the binding's own leaves are.
@@ -174,33 +209,45 @@ export const paramsOf = (
 	g: Gather,
 	named: Named,
 	clock: Clock,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	program: Json
 ): ReadonlyArray<{ readonly param: Param; readonly heading: ReadonlyArray<Attribute> }> => {
 	const found = new Map<
 		string,
 		{ readonly param: Param; readonly heading: ReadonlyArray<Attribute>; readonly stated: string }
 	>()
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const walk = (node: Json): void => {
 		if (isArray(node)) {
 			for (const item of node.items) {
 				walk(item)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const walk = (node: Json, bound: ReadonlySet<string>): void => {
 		if (isArray(node)) {
 			for (const item of node.items) {
 				walk(item, bound)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			}
 			return
 		}
 		if (!isObject(node)) {
 			return
 		}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const name = textAt(node, "name")
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const bind = at(node, "bind")
 		if ((kindOf(node) === "query" || kindOf(node) === "rows") && isObject(bind)) {
 			for (const [key, value] of bind.members) {
@@ -221,7 +268,10 @@ export const paramsOf = (
 			return
 		}
 		const name = bound.has(textAt(node, "name")) ? "" : textAt(node, "name")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const already = found.get(name)
 		if (kindOf(node) === "param" && name !== "" && !clock.has(name) && already !== undefined) {
 			const restated = at(node, "heading")
@@ -251,6 +301,7 @@ export const paramsOf = (
 				}
 			} else {
 				const type = at(node, "type")
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				if (
 					kindOf(type) === "callPattern" &&
@@ -273,23 +324,33 @@ export const paramsOf = (
 				found.set(name, {
 					param: { name, type: { kind: "scalar", type: typeOf(g, named, type) } },
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				found.set(name, {
+					param: { name, type: { kind: "scalar", type: typeOf(g, named, type) } },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					heading: [],
 					stated: canonicalText(type)
 				})
 			}
 		}
 		for (const value of node.members.values()) {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			walk(value)
 		}
 	}
 	walk(program)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			walk(value, bound)
 		}
 	}
 	walk(program, new Set())
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	return Arr.map(Arr.fromIterable(found.values()), ({ param, heading }) => ({ param, heading }))
 }
 
@@ -320,25 +381,35 @@ const claimsOf = (g: Gather, named: Named, context: Json): Option.Option<Claims>
 	}
 	switch (kindOf(source)) {
 		case "token":
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			if (kindOf(where) !== "topLevel" && kindOf(where) !== "claim") {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			if (
 				kindOf(where) !== "topLevel" &&
 				kindOf(where) !== "claim" &&
 				kindOf(where) !== "claimObject"
 			) {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				gap(g, `a context read from a token's ${kindOf(where)}`)
 				return Option.none()
 			}
 			return Option.some({
 				name: textAt(context, "name"),
 				attributes,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 				shape: { kind: "product" },
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				shape: { kind: "product" },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				source:
 					kindOf(where) === "topLevel"
 						? { kind: "token", at: { kind: "payload" } }
@@ -348,10 +419,14 @@ const claimsOf = (g: Gather, named: Named, context: Json): Option.Option<Claims>
 			return Option.some({
 				name: textAt(context, "name"),
 				attributes,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 				shape: { kind: "product" },
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				shape: { kind: "product" },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				source: { kind: "attested" }
 			})
 		default:
@@ -360,6 +435,7 @@ const claimsOf = (g: Gather, named: Named, context: Json): Option.Option<Claims>
 	}
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** The import of every login of a dump: its roles as principals, policies and claims, its workloads as programs. */
 export const importLogins = (schema: SchemaImport, logins: ReadonlyArray<Json>): Logins => {
@@ -367,6 +443,11 @@ export const importLogins = (schema: SchemaImport, logins: ReadonlyArray<Json>):
 /**
  * The names the logins declare, decided in one pass before anything is imported: each principal by its login's and its
  * role's ordinals in the dump, each program by its own v1 name, declared once (Codex's F2): the first workload stating a
+=======
+/**
+ * The names the logins declare, decided in one pass before anything is imported: each principal by its v1 role's own
+ * name (recorded by its login's and its role's ordinals in the dump), each program by its own v1 name, declared once (Codex's F2): the first workload stating a
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * program declares it, and every later one stating the same v1 program under that name shares it, so the one
  * declaration is read or called by every principal whose workload states it. A later workload stating another program
  * under a taken name is a gap, as is one principal's workloads stating one program twice, and a name already in the
@@ -414,11 +495,21 @@ export const nameLogins = (
 		return true
 	}
 	for (const [li, entry] of logins.entries()) {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const loginName = textAt(entry, "name")
 		const workloads = listAt(entry, "workloads")
 		for (const [ri, role] of listAt(at(entry, "login"), "roles").entries()) {
 			const roleName = textAt(role, "name")
 			const principal = `${loginName}_${roleName}`
+=======
+		const workloads = listAt(entry, "workloads")
+		for (const [ri, role] of listAt(at(entry, "login"), "roles").entries()) {
+			const roleName = textAt(role, "name")
+			// A principal is its v1 role, by the role's own name: a login's name prefixed would repeat what the role's name
+			// already says (analytics_authoring_analytics_authoring_writer) and push its generated roles, r__ and w__ under
+			// the installation, past PostgreSQL's 63 bytes. A role two logins name is one name taken twice, a gap.
+			const principal = roleName
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			if (!take(within(top, `principal ${principal}`), principal)) {
 				continue
 			}
@@ -471,7 +562,10 @@ export const importLogins = (
 	logins: ReadonlyArray<Json>,
 	names: LoginNames
 ): Logins => {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const { top, named, headings } = schema
 	const claims = new Map<string, Built<Claims>>()
 	const principals: Array<Built<Principal>> = []
@@ -480,6 +574,7 @@ export const importLogins = (
 	const updatePrograms: Array<Built<UpdateProgram>> = []
 	const loginRoles: Array<Built<LoginRole>> = []
 	const endpoints: Array<Built<Endpoint>> = []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	/** Every name this import gives, so two v1 names that join to one v2 name are a gap, never one declaration. */
 	const given = new Set<string>(headings.keys())
@@ -497,6 +592,11 @@ export const importLogins = (
 	const imported = new Map<string, "read" | "update">()
 	for (const [li, entry] of logins.entries()) {
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	/** Each program whose declaration imported, as a principal names it (a read or an update), for a sharing workload. */
+	const imported = new Map<string, "read" | "update">()
+	for (const [li, entry] of logins.entries()) {
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const login = at(entry, "login")
 		const loginName = textAt(entry, "name")
 		if (kindOf(at(entry, "endpoint")) === "mcp") {
@@ -511,6 +611,7 @@ export const importLogins = (
 		}
 		const workloads = listAt(entry, "workloads")
 		const roleNames: Array<string> = []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		for (const role of listAt(login, "roles")) {
 			const roleName = textAt(role, "name")
@@ -520,6 +621,8 @@ export const importLogins = (
 				continue
 			}
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		for (const [ri, role] of listAt(login, "roles").entries()) {
 			const roleName = textAt(role, "name")
 			const principal = names.principals.get(principalOrdinals(li, ri))
@@ -527,7 +630,10 @@ export const importLogins = (
 				continue
 			}
 			const g = within(top, `principal ${principal}`)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			roleNames.push(principal)
 			const contexts = listAt(role, "contexts")
 			for (const c of contexts) {
@@ -552,8 +658,11 @@ export const importLogins = (
 				gap(g, "a role's scope")
 			}
 			const relationsRead: Array<string> = []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			const grants: Array<Grant> = []
 			/** A grant of `relation` by `kind` over its heading's attributes, a gap where its heading is unknown. */
 			const grant = (relation: string, kind: Grant["kind"]): void => {
@@ -567,13 +676,17 @@ export const importLogins = (
 					)
 				}
 			}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			for (const granted of listAt(role, "relations")) {
 				const relation = textAt(granted, "name")
 				if (kindOf(granted) !== "whole") {
 					gap(within(top, `policy ${principal} ${relation}`), `a ${kindOf(granted)} grant`)
 					continue
 				}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				relationsRead.push(relation)
 				const attributes = Arr.fromIterable(headings.get(relation)?.keys() ?? [])
@@ -628,6 +741,8 @@ export const importLogins = (
 					value: { principal, relation, rule: { kind: "delete", using: { kind: "all" } } },
 					reads: [relation]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				if (schema.enumerated.has(relation)) {
 					approximate(
 						within(top, `policy ${principal} read ${relation}`),
@@ -649,25 +764,35 @@ export const importLogins = (
 					declaration: `policy ${principal} ${value.relation}`,
 					value,
 					reads: [value.relation]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				})
 			}
 			const reads: Array<string> = [...relationsRead]
 			const updates: Array<string> = []
 			const routes: Array<Route> = []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			for (const workload of workloads) {
 =======
 			for (const [wi, workload] of workloads.entries()) {
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			for (const [wi, workload] of workloads.entries()) {
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				if (textAt(workload, "over") !== roleName) {
 					continue
 				}
 				for (const [programName, program] of entriesAt(at(workload, "desc"), "programs")) {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const name = `${principal}_${programName}`
 					if (!giveName(within(top, `program ${name}`), name)) {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					const naming = names.programs.get(programOrdinals(li, ri, wi, programName))
 					if (naming === undefined) {
 						continue
@@ -689,15 +814,21 @@ export const importLogins = (
 							;(as === "read" ? reads : updates).push(name)
 							routes.push(route)
 						}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						continue
 					}
 					const clocked = kindOf(program) === "clocked"
 					const inner = clocked ? at(program, "program") : program
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const clock = new Set(
 						clocked ? Arr.map(entriesAt(program, "clock"), ([param]) => param) : []
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					const clock: Clock = new Map(
 						clocked
 							? Arr.flatMap(entriesAt(program, "clock"), ([param, resolution]) => {
@@ -711,7 +842,10 @@ export const importLogins = (
 									return []
 								})
 							: []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					)
 					if (clocked && clock.size === 0) {
 						gap(
@@ -742,9 +876,12 @@ export const importLogins = (
 									name,
 									cardinality: "many",
 									params: once(Arr.map(params, (p) => p.param)),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 									body: translated.body
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 									body: translated.body,
 									gates: Arr.dedupeWith(
 										translated.gates,
@@ -753,15 +890,22 @@ export const importLogins = (
 									// v1 declared no scan: Next refuses a whole read until its author binds a key or declares it
 									scans: [],
 									premise: { kind: "none" }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 								},
 								reads: translated.reads
 							})
 							reads.push(name)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 							imported.set(name, "read")
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+							imported.set(name, "read")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							break
 						}
 						case "changeSet": {
@@ -775,6 +919,7 @@ export const importLogins = (
 							}
 							const stated = paramsOf(pg, named, clock, changeSet)
 							const params: Array<Param> = Arr.map(stated, (p) => p.param)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							const paramNames = new Set([...clock, ...Arr.map(stated, (p) => p.param.name)])
 							const strata = listAt(changeSet, "strata")
@@ -788,6 +933,10 @@ export const importLogins = (
 							const paramNames = new Set(Arr.map(stated, (p) => p.param.name))
 							const strata = listAt(changeSet, "strata")
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+							const paramNames = new Set(Arr.map(stated, (p) => p.param.name))
+							const strata = listAt(changeSet, "strata")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							const local: Headings = new Map(headings)
 							for (const p of stated) {
 								local.set(
@@ -796,6 +945,7 @@ export const importLogins = (
 								)
 							}
 							const programReads: Array<string> = []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							const changes: Array<Change> = []
 							for (const [index, member] of Arr.map(
@@ -807,6 +957,8 @@ export const importLogins = (
 								programReads.push(relation)
 								if (op !== "insert" && op !== "put" && op !== "update" && op !== "delete") {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							/** Each v1 stratum's changes, v2's strata in v1's order. */
 							const stratumChanges: Array<Array<Change>> = Arr.map(strata, () => [])
 							/** Each change's and read-back's gates over claims, which v2 states once for the program. */
@@ -833,13 +985,17 @@ export const importLogins = (
 								const op = textAt(member, "op")
 								programReads.push(relation)
 								if (!isChangeOp(op)) {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 									gap(pg, `a change of the operation ${op}`)
 									continue
 								}
 								const source = at(member, "member")
 								switch (kindOf(source)) {
 									case "array": {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 										let slot = `rows${String(index)}`
 										while (paramNames.has(slot)) {
@@ -853,6 +1009,8 @@ export const importLogins = (
 												type
 											})
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										/**
 										 * The caller's rows of a relation are named by the relation it authored them for, or, where the change
 										 * set writes one relation's caller rows twice, by each member's authored binding name; a name the
@@ -880,12 +1038,16 @@ export const importLogins = (
 												engineFilled.has(attribute)
 													? Result.failVoid
 													: Result.succeed({ name: attribute, type })
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										)
 										if (!Arr.isReadonlyArrayNonEmpty(attributes)) {
 											gap(pg, `a change of ${relation}, a relation of no known heading`)
 											continue
 										}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 										params.push({ name: slot, type: { kind: "relation", heading: attributes } })
 										changes.push({
@@ -894,13 +1056,18 @@ export const importLogins = (
 											tuples: { kind: "param", name: slot },
 											guards: []
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										paramNames.add(slot)
 										params.push({ name: slot, type: { kind: "relation", heading: attributes } })
 										changes.push({
 											op,
 											target: { kind: "relation", name: relation },
 											branches: [{ tuples: { kind: "param", name: slot }, guards: [] }]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										})
 										break
 									}
@@ -915,6 +1082,7 @@ export const importLogins = (
 										for (const r of translated.reads) {
 											programReads.push(r)
 										}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 										changes.push({
 											op,
@@ -922,12 +1090,17 @@ export const importLogins = (
 											tuples: { kind: "expr", body: translated.body },
 											guards: []
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										changeGates.push(translated.gates)
 										changes.push({
 											op,
 											target: { kind: "relation", name: relation },
 											branches: [{ tuples: { kind: "expr", body: translated.body }, guards: [] }]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 										})
 										break
 									}
@@ -950,6 +1123,7 @@ export const importLogins = (
 								for (const r of translated.reads) {
 									programReads.push(r)
 								}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 								readBacks.push({ name: textAt(read, "name"), body: translated.body })
 							}
@@ -962,6 +1136,8 @@ export const importLogins = (
 								continue
 							}
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 								changeGates.push(translated.gates)
 								readBacks.push({ name: textAt(read, "name"), body: translated.body })
 							}
@@ -995,39 +1171,54 @@ export const importLogins = (
 								gap(pg, "a change set whose changes and read-backs are gated differently")
 							}
 							const gates = Option.getOrElse(Arr.head(gateSets), (): ReadonlyArray<Expr> => [])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							updatePrograms.push({
 								declaration: pg.declaration,
 								value: {
 									name,
 									mode: "call",
 									params,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 									changes: distinct,
 									reads: once(readBacks),
 									expected: []
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 									strata: [firstStratum, ...laterStrata],
 									reads: once(readBacks),
 									expected: [],
 									gates: Arr.dedupeWith(gates, (a, b) => canonicalText(a) === canonicalText(b)),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 									scans: [],
 									outcome: []
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+									outcome: []
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 								},
 								reads: programReads
 							})
 							updates.push(name)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 							imported.set(name, "update")
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+							imported.set(name, "update")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							break
 						}
 						default:
 							gap(within(top, `program ${name}`), `a ${kindOf(inner)} program`)
 							continue
 					}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					routes.push({
 						method: "POST",
@@ -1037,6 +1228,9 @@ export const importLogins = (
 =======
 					routes.push(route)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					routes.push(route)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				}
 			}
 			principals.push({
@@ -1047,14 +1241,20 @@ export const importLogins = (
 					reads,
 					updates,
 					releases: [],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					hiddenReads: []
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					requests: [],
 					hiddenReads: [],
 					scopes: [],
 					opens: []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				},
 				reads: []
 			})

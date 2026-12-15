@@ -61,7 +61,11 @@ data LockMode = Unlocked | KeyShare | Share | NoKeyUpdate | Update
 public export
 record ScanPredicate (0 r : Roster) where
   constructor MkScanPredicate
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   predicate : (Spell r)
+=======
+  predicate : PredSpell r
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| One relation occurrence of a statement of the chosen plan.
 public export
@@ -176,10 +180,19 @@ record KeyedRefusals where
   missing : Violation
   twice : Violation
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| What a change's statement does to its relation: an insert's input checks each run before it.
 public export
 data WriteAccess : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat -> Type where
   InsertRows : WriteArity -> Arbiter -> ConflictRead {r} plan ar -> List (InputCheck {r} plan ar) -> WriteAccess {r} plan ar
+=======
+||| What a change's statement does to its relation: an insert's input checks each run before it, and the labels of the
+||| columns it answers per added row (`added`: every column of the relation's heading, in its order, where a read-back
+||| reads the tuples it adds; none else), which the write function captures.
+public export
+data WriteAccess : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat -> Type where
+  InsertRows : WriteArity -> Arbiter -> ConflictRead {r} plan ar -> List (InputCheck {r} plan ar) -> (added : List SqlIdent) -> WriteAccess {r} plan ar
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ||| An update or a delete by key, one statement (Plan.Catalogue.planKeyed): its rows each a submitted key no stored row
   ||| held (reason 1) or one submitted twice (reason 2), in (reason, key) order; the lowering refuses the call on any,
   ||| by the refusal of its reason (KeyedRefusals).

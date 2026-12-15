@@ -15,9 +15,23 @@
  */
 
 import * as R from "@bjornpagen/grizzle-run"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { isObject, type Json, jsonObject, readJson, writeJson } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { array, element } from "@bjornpagen/testing/gen"
+=======
+import {
+	isArray,
+	isObject,
+	type Json,
+	jsonObject,
+	readJson,
+	safeInteger,
+	writeJson
+} from "@bjornpagen/grizzle-text/json"
+import { assert } from "@bjornpagen/testing/assert"
+import { array, element, finite, int } from "@bjornpagen/testing/gen"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import {
@@ -97,6 +111,7 @@ const credential: R.Credential = {
 
 const doorUri = "https://door.example/m/mcp"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** The caller's payload: a token of `sub` alone, which both logins' roles admit. */
 const sessions: Sessions<never> = {
 	endpoint: () => Effect.succeed(principalPayload(jsonObject([["sub", "user_2door"]]), [])),
@@ -105,25 +120,62 @@ const sessions: Sessions<never> = {
 
 /** A tools/call of `tool`, MCP 2026-07-28, stateless. */
 const callOf = (tool: string): Request =>
+=======
+/** A caller whose membership began at `since` (an RFC 3339 instant): both logins' roles decode its claims. */
+const sessionsSince = (since: string): Sessions<never> => {
+	const payload = principalPayload(
+		jsonObject([
+			["sub", "user_2door"],
+			["since", since]
+		]),
+		[]
+	)
+	return { endpoint: () => Effect.succeed(payload), mcp: () => Effect.succeed(payload) }
+}
+
+/** A caller every gate admits at any clock: its membership `since` stands past any 90-day bound's reach. */
+const sessions = sessionsSince("9999-01-01T00:00:00.000000Z")
+
+/** A tools/call of `tool`, MCP 2026-07-28, stateless. */
+const callOf = (tool: string): Request => requestOf("tools/call", tool)
+
+/** A JSON-RPC request of `method` (naming `tool` where it is a call), MCP 2026-07-28, stateless. */
+const requestOf = (method: "tools/call" | "tools/list", tool: string): Request =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	new Request(doorUri, {
 		method: "POST",
 		headers: {
 			"content-type": "application/json",
 			accept: "application/json, text/event-stream",
 			"mcp-protocol-version": "2026-07-28",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			"mcp-method": "tools/call",
 			"mcp-name": tool
+=======
+			"mcp-method": method,
+			...(method === "tools/call" ? { "mcp-name": tool } : {})
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		},
 		body: writeJson(
 			jsonObject([
 				["jsonrpc", "2.0"],
 				["id", "1"],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				["method", "tools/call"],
 				[
 					"params",
 					jsonObject([
 						["name", tool],
 						["arguments", jsonObject([])],
+=======
+				["method", method],
+				[
+					"params",
+					jsonObject([
+						...(method === "tools/call"
+							? [["name", tool] as const, ["arguments", jsonObject([])] as const]
+							: []),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						[
 							"_meta",
 							jsonObject([
@@ -228,3 +280,124 @@ export const eachCallOfOneDoorRunsOnItsOwnLoginsSession = property.explore(
 		]
 	}
 )
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+
+/** The door mounted over `clone`'s installation, its two logins' modules bound to their own sessions, until the scope closes. */
+const doorOver = (member: PgMember, database: string) =>
+	Effect.map(
+		Effect.acquireRelease(
+			Effect.sync(() =>
+				boundModules(
+					[doorA, doorB],
+					{ reach: reachOf(member, database), credential, deploymentId: "d_door" },
+					{ tag: "LongLived" }
+				)
+			),
+			(b) => Effect.promise(() => b.dispose())
+		),
+		(bound) =>
+			handlerOf(
+				bound.modules,
+				{},
+				{
+					authorizationServer: "https://clerk.door.example",
+					endpoints: { staff: { uri: doorUri, scopes: ["profile"] } }
+				}
+			)
+	)
+
+/** How far past (+) or short of (-) its 90-day bound, in seconds by the database's clock, a caller's membership stands. */
+const offsets: ReadonlyArray<number> = [-3600, -300, 300, 3600]
+
+/**
+ * A gate is held to the database's clock (metis's G3): login B's tool is gated by holdsReviewer's 90-day bound, and its
+ * caller's `since` is set from the database's own `now()`, so the bound passes by the database's clock alone. tools/list
+ * lists whoB, and tools/call runs it on login B's session, exactly when the database's clock stands short of the bound;
+ * past it, whoB is no tool (-32602), whatever the host's clock says, since the edge evaluates no gate: it reads the
+ * verdicts the admission statement answered (R.admittedAll). Login A's open tool is listed throughout.
+ */
+export const aGateIsHeldToTheDatabasesClock = property.exhaust(
+	finite((source) => Arr.getUnsafe(offsets, source.draw(int(0, offsets.length - 1)))),
+	{
+		needs: { db: Database.fresh(installed) },
+		situations: [],
+		check:
+			({ db }) =>
+			(offset) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const clone = yield* db
+						const since = yield* Effect.acquireUseRelease(
+							Effect.promise(() => superuserClient(clone.member, clone.name)),
+							(client) =>
+								Effect.promise(() =>
+									client.query<{ readonly since: string }>(
+										`SELECT to_char((now() - interval '90 days' - make_interval(secs => $1)) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS since`,
+										[offset]
+									)
+								),
+							(client) => Effect.promise(() => client.end())
+						).pipe(Effect.map((result) => result.rows[0]?.since ?? ""))
+						const handler = yield* doorOver(clone.member, clone.name)
+						const serving = {
+							sessions: sessionsSince(since),
+							authorizedParties: [],
+							provide: <A, E>(
+								self: Effect.Effect<A, E, R.Deadline | R.SqlToolDb>,
+								slaMillis: number
+							) =>
+								self.pipe(
+									R.Deadline.within(Duration.millis(slaMillis)),
+									Effect.provideService(R.SqlToolDb, { sessions: new Map() })
+								)
+						}
+						const ask = (request: Request) =>
+							Effect.flatMap(
+								Effect.promise(() => handler(request, serving)),
+								(response) => Effect.promise(() => response.text())
+							).pipe(
+								Effect.map((text) => {
+									const read = readJson(text)
+									return read.tag === "Read" ? read.value : jsonObject([])
+								})
+							)
+						const listed = yield* ask(requestOf("tools/list", ""))
+						const tools = member(listed, "result", "tools")
+						const names = isArray(tools)
+							? Arr.flatMap(tools.items, (t) => {
+									const name = member(t, "name")
+									return typeof name === "string" ? [name] : []
+								})
+							: []
+						const admitted = offset < 0
+						assert.deepEqual(
+							names,
+							admitted ? ["whoA", "whoB"] : ["whoA"],
+							`${offset} s past the bound: tools/list (since ${since})`
+						)
+						const called = yield* ask(callOf("whoB"))
+						assert.equal(
+							admitted
+								? member(called, "result", "structuredContent", "login")
+								: safeInteger(member(called, "error", "code")),
+							admitted ? "l_door_b" : -32602,
+							`${offset} s past the bound: tools/call whoB: ${writeJson(called)}`
+						)
+					})
+				),
+		show: (offset) => `${offset} s past the bound`,
+		oracle: { kind: "specification", name: "PostgreSQL's now() against the gate's 90-day bound" },
+		box: "both sides of the bound, near and far",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/mcp.ts",
+				original: ': Effect.succeed(verdict.tag === "Admitted")',
+				replacement: ": Effect.succeed(true)",
+				why: "A caller past its 90-day bound by the database's clock lists and calls whoB: the door no longer reads the gates' verdicts."
+			}
+		]
+	}
+)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

@@ -420,7 +420,11 @@ pathIndex : DbObject NoLocks
 pathIndex =
   let layer = userNameLit "TimebackStored"
       rel = userNameLit "ModulePath" in
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   DbIndex (MkIndexObj (spell (ChangeTableIndex layer rel)) (spellIn (UserSchema layer) (UserRelation rel))
+=======
+  DbIndex (MkIndexObj (spell (ChangeTableKey layer rel)) (spellIn (UserSchema layer) (UserRelation rel))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn (spell (UserColumn (userNameLit "path"))) DefaultOpClass SortAsc) []) [] Refl) AllRows)
 
 covering

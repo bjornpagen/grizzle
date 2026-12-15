@@ -303,17 +303,33 @@ equalityAt hd p ch ri (o, cc) = case (lookupColAt hd o, lookupColAt ch cc) of
   (ColFound t oc, ColFound tc ci) => compareMet CmpEq (MkAnyExpr t (projOf p oc)) (MkAnyExpr tc (ECol ri ci))
   _ => Missing
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A term's rows restricted to those whose output columns equal columns of the correlation row `r` (of heading `ch`):
 ||| each pair (output column, correlation column) an equality pushed into every region projecting the output column
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e:.jjconflict-side-0/compiler/ir/src/Grizzle/Logical/Definitions.idr
 ||| (each arm of a union, the left side of a semijoin or antijoin). A term with another operator on that path (an
 ||| aggregation, an order and limit, a recursion, a let, a lateral join) has no such form: Missing.
 =======
+=======
+||| The column of the one relation a region reads that an output column of it projects, where it projects one plainly.
+plainColumn : (hd : Heading r) -> Proj {r} (th :: ctx) (attributes hd) -> Nat -> Lookup Nat
+plainColumn hd p o = case lookupColAt hd o of
+  ColFound _ c => case projOf p c of
+    ECol (MkRowIx Z _) (MkColIx pos _ _) => Found pos
+    _ => Missing
+  ColMissing => Missing
+
+||| A term's rows restricted to those whose output columns equal columns of the correlation row `r` (of heading `ch`):
+||| each pair (output column, correlation column) an equality pushed into every region projecting the output column
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| (each arm of a union, the left side of a semijoin or antijoin, the bound of a let its body reads as one region
 ||| projecting a paired column plainly from the let's row, there at that column; a pair the body projects otherwise, a
 ||| literal, restricted in the body). A term with another operator on that path (an aggregation, an order and limit, a
 ||| recursion, any other let, a lateral join) has no such form: Missing.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94:compiler/ir/src/Grizzle/Logical/Definitions.idr
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 restrictTo : (ch : (Heading r)) -> RowIx {r} c ch -> List (Nat, Nat) -> Rel {r} renv c h -> Lookup (Rel renv c h)
 restrictTo ch ri pairs (Join hd atoms sel p sb _) =
@@ -330,8 +346,11 @@ restrictTo ch ri pairs (FacetUnion a b rest _) =
       _ => Missing
 restrictTo ch ri pairs (DJoin DSemi left right SemiOut _) = mapLookup (\l => mkDJoin DSemi l right SemiOut) (restrictTo ch ri pairs left)
 restrictTo ch ri pairs (DJoin DAnti left right AntiOut _) = mapLookup (\l => mkDJoin DAnti l right AntiOut) (restrictTo ch ri pairs left)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e:.jjconflict-side-0/compiler/ir/src/Grizzle/Logical/Definitions.idr
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- a let read by one region over it alone (a correlated region's rule, `let cur = (B ▷ T ..) in π (cur)`): each pair
 -- whose output column the body projects as a column of the let's row restricted in the bound at that column, so it binds
 -- the bound's own seeks; any other pair (a literal the body projects) restricted in the body
@@ -341,7 +360,10 @@ restrictTo ch ri pairs (Let bound body@(Join hd (AtomsSnoc AtomsNil (AtomLet _ (
   in case (restrictTo ch ri through bound, restrictTo ch ri stay body) of
        (Found b, Found y) => Found (mkLet b y)
        _ => Missing
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94:compiler/ir/src/Grizzle/Logical/Definitions.idr
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 restrictTo _ _ _ _ = Missing
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -383,7 +405,11 @@ bindDerivedReads {r} d t0 = rounds (depthOf d) t0
   where
     bindOne : Rel {r} [] [] h' -> (QualName, DefinitionOf r) -> Rel {r} [] [] h'
     bindOne t (q, def) =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       if elem q (relationsRead t)
+=======
+      if elem q (derivedReadsByName t)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         then mkLet def.defBody (readFromLet q def.defHeading (MkLetIx 0 Refl) (thinLets (Drop ThinId) t))
         else t
 
@@ -391,6 +417,7 @@ bindDerivedReads {r} d t0 = rounds (depthOf d) t0
     rounds Z t = t
     rounds (S f) t = rounds f (foldl bindOne t (mapToList d))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e:.jjconflict-side-0/compiler/ir/src/Grizzle/Logical/Definitions.idr
 ||| The column of the one relation a region reads that an output column of it projects, where it projects one plainly.
 plainColumn : (hd : Heading r) -> Proj {r} [th] (attributes hd) -> Nat -> Lookup Nat
@@ -406,6 +433,8 @@ plainColumn hd p o = case lookupColAt hd o of
 ||| Missing where an arm reads anything else or projects an asked column from no plain column of its relation, so its
 ||| rows at the asked values are no rows of its relation at given columns.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- The column of the aggregated row a grouping's output column `o` is grouped by, where it is a grouping term that is a
 -- plain column of that row; an aggregate, or a term beyond a column, is none.
 groupKeyColumn : (fs : List (Attribute r)) -> Grouping {r} (inner :: ctx) fs -> Nat -> Lookup Nat
@@ -445,7 +474,10 @@ testedColumns : NonEmpty Nat -> Rel {r} renv cenv l -> Rel {r} renv (l :: cenv) 
 ||| aggregation over one relation (the group key's column); or a union of such arms. Missing where an arm reads
 ||| anything else or holds an asked column at no plain column of a relation it reads, so its rows at the asked values
 ||| are no rows of its relations at given columns.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94:compiler/ir/src/Grizzle/Logical/Definitions.idr
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 armColumns : NonEmpty Nat -> Rel {r} renv cenv h -> Lookup (List (QualName, NonEmpty Nat))
 armColumns outs (Join hd (AtomsSnoc AtomsNil (AtomRel (MkRelRef q _ _ _))) _ p _ _) =

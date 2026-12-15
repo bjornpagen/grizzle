@@ -55,6 +55,7 @@ position = "{\"attribute\":\"position\",\"kind\":\"row\"}"
 fixed : String -> String -> String
 fixed p s = "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":" ++ p ++ ",\"scale\":" ++ s ++ "}}"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- prior-sub with `position` of numeric(4, 2) and `prior` of `priorType` computed as `expr`.
 numericSeq : String -> String -> String -> String
 numericSeq priorType expr text =
@@ -62,6 +63,30 @@ numericSeq priorType expr text =
     (replaceFirst "{\"name\":\"prior\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"expr\":{\"args\":[{\"attribute\":\"position\",\"kind\":\"row\"},{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"1\",\"type\":{\"kind\":\"natural\"}}}],\"fn\":\"sub\",\"kind\":\"compute\"}"
       ("{\"name\":\"prior\",\"type\":" ++ priorType ++ ",\"writing\":{\"expr\":" ++ expr) text)
 
+=======
+-- prior-sub with `position` of `positionType` and `prior` of `priorType` computed as `expr`.
+typedSeq : String -> String -> String -> String -> String
+typedSeq positionType priorType expr text =
+  replaceFirst "{\"name\":\"position\",\"type\":{\"kind\":\"natural\"}" ("{\"name\":\"position\",\"type\":" ++ positionType)
+    (replaceFirst "{\"name\":\"prior\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"expr\":{\"args\":[{\"attribute\":\"position\",\"kind\":\"row\"},{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"1\",\"type\":{\"kind\":\"natural\"}}}],\"fn\":\"sub\",\"kind\":\"compute\"}"
+      ("{\"name\":\"prior\",\"type\":" ++ priorType ++ ",\"writing\":{\"expr\":" ++ expr) text)
+
+-- prior-sub with `position` of numeric(4, 2).
+numericSeq : String -> String -> String -> String
+numericSeq = typedSeq (fixed "4" "2")
+
+-- QTI ledger's PartClock.prior: cast(fn(cast(position - 1, int8), 0), natural), position a natural, fn greatest or least.
+clampedPrior : String -> String
+clampedPrior fn = "{\"arg\":{\"args\":[{\"arg\":{\"args\":[" ++ position ++ ",{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}}],\"fn\":\"sub\",\"kind\":\"compute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}},{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}],\"fn\":\"" ++ fn ++ "\",\"kind\":\"compute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"natural\"}}"
+
+-- A range over `endpoint`, and `fn` (lower or upper) of position.
+rangeOver : String -> String
+rangeOver endpoint = "{\"endpoint\":" ++ endpoint ++ ",\"kind\":\"range\"}"
+
+boundOf : String -> String
+boundOf fn = "{\"args\":[" ++ position ++ "],\"fn\":\"" ++ fn ++ "\",\"kind\":\"compute\"}"
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- `fn` of position and `other`.
 numericOf : String -> String -> String
 numericOf fn other = "{\"args\":[" ++ position ++ "," ++ other ++ "],\"fn\":\"" ++ fn ++ "\",\"kind\":\"compute\"}"
@@ -120,7 +145,21 @@ main = do
         , ("the same span of Moments with no check: to - from may leave int8, refused GZ0520",
             oneCode ((answer pg) (replaceFirst "\"check\":{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"253402300800000000\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}}" "\"check\":{\"kind\":\"none\"}" (trim stretch))), "GZ0520")
         , ("a guard wider than numeric(20, 0) holds proves no cast of the sum into it, refused GZ0520",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             oneCode ((answer pg) (replaceFirst "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"10000000000000000000\"" "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"100000000000000000000\"" (trim stretch))), "GZ0520") ]
+=======
+            oneCode ((answer pg) (replaceFirst "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"10000000000000000000\"" "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"100000000000000000000\"" (trim stretch))), "GZ0520")
+        , ("upper of a range is a value (every range is bounded and non-empty): Blueprint's PartStretch, admitted",
+            (answer pg) (typedSeq (rangeOver "{\"kind\":\"int8\"}") "{\"kind\":\"int8\"}" (boundOf "upper") (trim sub)), "admitted")
+        , ("lower of a range of dates is a date, admitted",
+            (answer pg) (typedSeq (rangeOver "{\"kind\":\"date\"}") "{\"kind\":\"date\"}" (boundOf "lower") (trim sub)), "admitted")
+        , ("negative control: upper of an int8 range is no date, refused GZ0205",
+            (answer pg) (typedSeq (rangeOver "{\"kind\":\"int8\"}") "{\"kind\":\"date\"}" (boundOf "upper") (trim sub)), "GZ0205")
+        , ("greatest(position - 1, 0) is at least 0, so its cast to a natural is total: QTI ledger's PartClock.prior, admitted",
+            (answer pg) (typedSeq "{\"kind\":\"natural\"}" "{\"kind\":\"natural\"}" (clampedPrior "greatest") (trim sub)), "admitted")
+        , ("negative control: least(position - 1, 0) may be -1 (position 0), so its cast to a natural is refused GZ0520",
+            (answer pg) (typedSeq "{\"kind\":\"natural\"}" "{\"kind\":\"natural\"}" (clampedPrior "least") (trim sub)), "GZ0520") ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

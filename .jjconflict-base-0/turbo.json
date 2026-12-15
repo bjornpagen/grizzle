@@ -30,14 +30,20 @@
 			"dependsOn": ["^typecheck", "generate"],
 			"outputs": ["types/**"]
 		},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		"@bjornpagen/grizzle-den-model#typecheck": {
 			"description": "The reference model reads the testing library from source and emits no files.",
 			"dependsOn": ["^source"],
 			"outputs": []
 		},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		"@bjornpagen/grizzle-oracle#typecheck": {
 			"description": "The oracle checks with the root's noEmit: it writes nothing, so there is no output.",
 			"dependsOn": ["^typecheck"],
@@ -116,11 +122,15 @@
 			"cache": false
 		},
 		"//#documents": {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			"description": "The properties that read the tree's texts as data, which no test's imports lead to: every citation of a document names one heading of it (references), and no package's source holds an optional member past its bound (optional-members). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
 =======
 			"description": "The properties that read the tree's texts as data, which no test's imports lead to: every citation of a document names one heading of it (references), no package's source holds an optional member past its bound (optional-members), and each compiler module holds exactly its bound of String-typed positions and raw-Nat id aliases (string-bound). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			"description": "The properties that read the tree's texts as data, which no test's imports lead to: every citation of a document names one heading of it (references), no package's source holds an optional member past its bound (optional-members), and each compiler module holds exactly its bound of String-typed positions and raw-Nat id aliases (string-bound). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			"cache": false
 		},
 		"//#dead-code": {

@@ -222,6 +222,7 @@ export
 resolveLayer : Nat -> List RootRelations -> SchemaDesc -> Outcome SchemaDesc
 resolveLayer i roots sch =
   lift2 (\(qs, sn), (rs, ps) => { queries := qs, snapshots := sn, relations := rs, updatePrograms := ps } sch)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     (lift2 (,) (gatherAll (\(j, q) => rq_query (site "queries" j q.name) q) (indexed sch.queries))
                (gatherAll (\(j, n) => rq_snapshot (site "snapshots" j n.name) n) (indexed sch.snapshots)))
     (lift2 (,) (gatherAll (\(j, r) => rq_derived (site "relations" j r.name) r) (indexed sch.relations))
@@ -229,5 +230,14 @@ resolveLayer i roots sch =
   where
     site : String -> Nat -> Name -> Walk
     site sec j n = requestWalk (MkSite roots [AtKey "schemas", AtIndex i, AtKey sec, AtIndex j] n)
+=======
+    (lift2 (,) (gatherAll (\(j, q) => rq_query (site (AtKey "queries") j q.name) q) (indexed sch.queries))
+               (gatherAll (\(j, n) => rq_snapshot (site (AtKey "snapshots") j n.name) n) (indexed sch.snapshots)))
+    (lift2 (,) (gatherAll (\(j, r) => rq_derived (site (AtKey "relations") j r.name) r) (indexed sch.relations))
+               (gatherAll (\(j, p) => rq_program (site (AtKey "updatePrograms") j p.name) p) (indexed sch.updatePrograms)))
+  where
+    site : JsonSegment -> Nat -> Name -> Walk
+    site sec j n = requestWalk (MkSite roots [AtKey "schemas", AtIndex i, sec, AtIndex j] n)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     indexed : List a -> List (Nat, a)
     indexed xs = zip [0 .. length xs] xs

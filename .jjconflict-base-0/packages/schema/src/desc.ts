@@ -55,12 +55,18 @@
  * task, task group, root), every rule, atom and selection conjunct of a query, every change and read-back of an update
  * program, and every edge and spawn of a flow: the calls an author writes. An expression inside them is located by its
  * spanned ancestor and its path. The Idris writer spans declarations alone.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
  *
  * Written from Grizzle.Desc.Spec by grizzle-core-desc-gen (compiler/core/test): edit the spec and run
  * `grizzle-core-desc-gen write <this directory>`, never this file. The drift test fails when the two differ.
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+ *
+ * Written from Grizzle.Desc.Spec by grizzle-core-desc-gen (compiler/core/test): edit the spec and run
+ * `grizzle-core-desc-gen write <this directory>`, never this file. The drift test fails when the two differ.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  */
 
 /**
@@ -70,11 +76,15 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const descVersion = 3
 =======
 export const descVersion = 42
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+export const descVersion = 43
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -103,17 +113,23 @@ export interface SpanTable {
 
 /** Where one node was built: its preorder index, its file's index in `files`, and a 1-based line and column. */
 export interface NodeSpan {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly node: number
 	readonly file: number
 	readonly line: number
 	readonly column: number
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly column: number
 	readonly file: number
 	readonly line: number
 	readonly node: number
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 /** Which module exports each exported declaration, by its kind and name (a set). */
@@ -121,6 +137,7 @@ export interface EmitMap {
 	readonly exports: ReadonlyArray<Export>
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface Export {
 	readonly kind: DeclKind
@@ -131,6 +148,8 @@ export interface Export {
 	readonly export: string
 }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export type Export =
 	| {
 			readonly kind: DeclKind
@@ -140,7 +159,10 @@ export type Export =
 			readonly module: string
 			readonly name: string
 	  }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export const declKinds = [
 	"schema",
@@ -156,12 +178,17 @@ export const declKinds = [
 	"principal",
 	"loginRole",
 	"endpoint",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	"flow"
 =======
 	"flow",
 	"snapshot"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	"flow",
+	"snapshot"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ] as const
 export type DeclKind = (typeof declKinds)[number]
 
@@ -180,6 +207,7 @@ export interface SemanticDesc {
  * description; relations, queries and update programs share one namespace (a principal names each by name).
  */
 export interface Schema {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly name: string
 	readonly bases: ReadonlyArray<string>
@@ -199,6 +227,8 @@ export interface Schema {
 	readonly endpoints: ReadonlyArray<Endpoint>
 	readonly flows: ReadonlyArray<Flow>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly bases: ReadonlyArray<string>
 	readonly claims: ReadonlyArray<Claims>
 	readonly constraints: ReadonlyArray<Constraint>
@@ -234,7 +264,10 @@ export interface Claims {
 export interface Attribute {
 	readonly name: string
 	readonly type: Type
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 /**
@@ -244,36 +277,52 @@ export interface Attribute {
  * octet_length CHECK), stored exactly as given, its content any bytes or valid UTF-8. `range` is a range over its
  * endpoint type, `vector` vector(dimensions), `search` a text search document. Named types (refinement, sum, enum, set)
  * refer by name: an `enum` is one value of the enumerated type (of `only` its values), a `set` a set of its values.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
  * A `pattern` is a regular expression a caller states (PostgreSQL's ARE), matched by `matches` under `flags`: the type
  * of a parameter or of a relation parameter's attribute only, never stored, compared or projected.
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+ * A `pattern` is a regular expression a caller states (PostgreSQL's ARE), matched by `matches` under `flags`: the type
+ * of a parameter or of a relation parameter's attribute only, never stored, compared or projected.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  */
 export type Type =
 	| { readonly kind: ScalarKind }
 	| { readonly kind: "numeric"; readonly precision: NumericPrecision }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	| { readonly kind: "text"; readonly patterns: ReadonlyArray<Pattern>; readonly bytes: ByteBound }
 	| { readonly kind: "bytea"; readonly bytes: ByteBound; readonly content: ByteContent }
 	| { readonly kind: "range"; readonly endpoint: Type }
 	| { readonly kind: "vector"; readonly dimensions: number }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	| { readonly kind: "text"; readonly bytes: ByteBound; readonly patterns: ReadonlyArray<Pattern> }
 	| { readonly kind: "range"; readonly endpoint: Type }
 	| { readonly kind: "vector"; readonly dimensions: number }
 	| { readonly kind: "bytea"; readonly bytes: ByteBound; readonly content: ByteContent }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	| { readonly kind: "search"; readonly configuration: SearchConfiguration }
 	| { readonly kind: "refinement"; readonly name: string }
 	| { readonly kind: "sum"; readonly name: string }
 	| { readonly kind: "enum"; readonly name: string; readonly only: EnumSubset }
 	| { readonly kind: "set"; readonly enumeration: string }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	| { readonly kind: "pattern"; readonly flags: ReadonlyArray<MatchFlag> }
 	| { readonly kind: "inferred" }
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	| { readonly kind: "pattern"; readonly flags: ReadonlyArray<MatchFlag> }
+	| { readonly kind: "inferred" }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export const scalarKinds = [
 	"bool",
@@ -302,6 +351,7 @@ export type NumericPrecision =
 	| { readonly kind: "integral" }
 	| { readonly kind: "fixed"; readonly precision: number; readonly scale: number }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /**
  * A pattern a text matches: its source and its flags (a set holding `u`, and `s` where `.` matches a newline), as the
@@ -314,6 +364,8 @@ export interface Pattern {
 	readonly source: string
 	readonly flags: ReadonlyArray<PatternFlag>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** The most bytes a value holds: for a text none but its patterns', for a bytea its longest value; or a stated bound. */
 export type ByteBound =
 	| { readonly kind: "unbounded" }
@@ -329,7 +381,10 @@ export type ByteBound =
 export interface Pattern {
 	readonly flags: ReadonlyArray<PatternFlag>
 	readonly source: string
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 export const patternFlags = ["s", "u"] as const
@@ -339,6 +394,7 @@ export type PatternFlag = (typeof patternFlags)[number]
  * What a bytea's bytes are: any bytes, or a valid UTF-8 encoding, PostgreSQL's CHECK refusing any other, stored exactly
  * as given and never normalized; text functions read its decode.
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export type ByteContent = { readonly kind: "opaque" } | { readonly kind: "utf8" }
 
@@ -351,6 +407,11 @@ export type ByteContent =
 	| { readonly kind: "opaque" }
 	| { readonly kind: "utf8" }
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+export type ByteContent =
+	| { readonly kind: "opaque" }
+	| { readonly kind: "utf8" }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export const searchConfigurations = ["simple", "english"] as const
 export type SearchConfiguration = (typeof searchConfigurations)[number]
@@ -360,6 +421,7 @@ export type EnumSubset =
 	| { readonly kind: "every" }
 	| { readonly kind: "some"; readonly values: NonEmpty<string> }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** An attribute of a heading: its name and type. */
 export interface Attribute {
@@ -445,6 +507,8 @@ export type PositionOrder =
 	| { readonly kind: "unordered" }
 	| { readonly kind: "by"; readonly attribute: string }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A caller pattern's match flags (a set): `i` matches case-insensitively, `s` lets `.` and a negated bracket match a
  * line break. A pattern always reads code points (PostgreSQL's ARE in a UTF-8 database), so no flag states it. `i`
@@ -535,7 +599,10 @@ export type ConstraintRule =
 			readonly step: Side
 	  }
 	| { readonly kind: "counted"; readonly member: Side; readonly slots: Slots }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** One side of a key or inclusion dependency: a relation's terms, over its tuples meeting every `where` conjunct. */
 export interface Side {
@@ -544,6 +611,7 @@ export interface Side {
 	readonly where: ReadonlyArray<Expr>
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A side's term: an attribute, or a range attribute read for overlap (a temporal key or dependency). */
 export type Term =
@@ -614,6 +682,8 @@ export interface Fn {
 	readonly body: string
 }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A side's term: an attribute; a range attribute read for overlap (a temporal key or dependency); or a natural
  * attribute's predecessor, its value less one, defined only above zero, so a tuple whose attribute is 0 is no tuple of
@@ -675,7 +745,10 @@ export type Expr =
 			readonly tag: string
 	  }
 	| { readonly kind: "cases"; readonly arms: NonEmpty<CaseArm>; readonly subject: Expr }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** A value as written: typed by its context (text, integer, decimal, boolean), or by its stated type and text. */
 export type Value =
@@ -683,6 +756,7 @@ export type Value =
 	| { readonly kind: "integer"; readonly integer: string }
 	| { readonly kind: "decimal"; readonly decimal: string }
 	| { readonly kind: "boolean"; readonly boolean: boolean }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	| { readonly kind: "typed"; readonly type: Type; readonly text: string }
 
@@ -691,6 +765,9 @@ export type CompareOp = (typeof compareOps)[number]
 =======
 	| { readonly kind: "typed"; readonly text: string; readonly type: Type }
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	| { readonly kind: "typed"; readonly text: string; readonly type: Type }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /**
  * The scalar catalogue: each a function of PostgreSQL's or grizzle's, typed by the engine's registry, taking its
@@ -703,9 +780,12 @@ export type CompareOp = (typeof compareOps)[number]
  * extra_float_digits 1 and bytea_output `hex` (a text is itself, an integer its decimal digits). It is an explicit
  * digest the schema states, never one the engine derives. `shard(s, a1, ..., an)` is the int4 in [0, s) that is the
  * first eight bytes of framedSha256(a1, ..., an), read big-endian and unsigned, modulo `s`, an int4 literal of at
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * least 1: a shard the schema declares, its count stated.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * least 1: a shard the schema declares, its count stated. `sumDigest(cell)` is a sha256, a sum value's identity
  * image: the SHA-256 of its arm's handle's SHA-256, then each of the arm's fields' images in declared order, each
  * of the one width its type fixes (a boolean 1 byte; int2, int4, int8 and a natural their big-endian bytes; a float
@@ -717,7 +797,10 @@ export type CompareOp = (typeof compareOps)[number]
  * `hmacSha256(key, message)` is a bytea, RFC 2104's HMAC-SHA256 of the message under the key, each a bytea or a
  * text (its UTF-8): the SHA-256 of the key padded to 64 bytes (a key of more than 64 bytes its SHA-256 first) XOR
  * 0x5c repeated, then the SHA-256 of that key XOR 0x36 repeated and the message, 32 bytes.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  */
 export const computeFns = [
 	"add",
@@ -789,11 +872,16 @@ export const computeFns = [
 	"netStrictlyContains",
 	"netOverlaps",
 	"wall",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	"epochMicros",
 	"epochMillis",
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	"epochMicros",
+	"epochMillis",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"epochDay",
 	"dateOfEpochDay",
 	"pointIn",
@@ -801,6 +889,7 @@ export const computeFns = [
 	"plusMillis",
 	"utcHour",
 	"framedSha256",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	"shard"
 ] as const
@@ -876,6 +965,8 @@ export type Expr =
 	  }
 	| { readonly kind: "cases"; readonly subject: Expr; readonly arms: NonEmpty<CaseArm> }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"shard",
 	"sumDigest",
 	"hmacSha256"
@@ -884,7 +975,10 @@ export type ComputeFn = (typeof computeFns)[number]
 
 export const compareOps = ["eq", "ne", "lt", "le", "gt", "ge"] as const
 export type CompareOp = (typeof compareOps)[number]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** An attribute of a source equated to a term. A set, by attribute. */
 export interface Binding {
@@ -892,8 +986,11 @@ export interface Binding {
 	readonly value: Expr
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * What an atom reads: a relation, a query with its parameters bound, a relation parameter, an update program's let,
  * the recursion's own tuples, or a function's.
@@ -928,13 +1025,17 @@ export type Source =
 	| { readonly kind: "request"; readonly root: string }
 	| { readonly kind: "requestSequence"; readonly field: string; readonly root: string }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A named argument of a call, or an attribute of a made value. A set, by name. */
 export interface Argument {
 	readonly name: string
 	readonly value: Expr
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface CaseArm {
 	readonly tag: string
@@ -994,6 +1095,8 @@ export interface Ordering {
 	readonly attribute: string
 	readonly direction: "asc" | "desc"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * A bound query's relation parameter `name` bound to rows `value`, a relation expression in the reading rule's scope
  * (a reader's own relation parameter is the one-atom rule over it), whose heading is the parameter's, exactly:
@@ -1002,7 +1105,10 @@ export interface Ordering {
 export interface RowsArgument {
 	readonly name: string
 	readonly value: RelationExpr
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 /**
@@ -1020,6 +1126,7 @@ export type RelationExpr =
 	  }
 	| {
 			readonly kind: "recursive"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			readonly heading: NonEmpty<Attribute>
 			readonly base: NonEmpty<Rule>
@@ -1027,10 +1134,15 @@ export type RelationExpr =
 			readonly base: NonEmpty<Rule>
 			readonly heading: NonEmpty<Attribute>
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			readonly base: NonEmpty<Rule>
+			readonly heading: NonEmpty<Attribute>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			readonly inductive: NonEmpty<Rule>
 	  }
 	| {
 			readonly kind: "nest"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			readonly input: RelationExpr
 			readonly name: string
@@ -1188,6 +1300,8 @@ export interface LoginRole {
  * An endpoint serving one principal under one login role: an MCP endpoint (its title, description, tools and resources;
  * under `apps: "reads"`, an app-visible tool whose program writes is refused), or HTTP routes.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			readonly cardinality: Cardinality
 			readonly child: RelationExpr
 			readonly input: RelationExpr
@@ -1306,11 +1420,15 @@ export type Monoid = (typeof monoids)[number]
  * An endpoint: an MCP door (its title, description, tools and resources; under `apps: "reads"`, an app-visible tool
  * whose program writes is refused), each tool run on every login whose principal serves its program, the caller's
  * claims choosing one; or HTTP routes serving one principal under one login role.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  */
 export type Endpoint =
 	| {
 			readonly kind: "mcp"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			readonly name: string
 			readonly title: string
@@ -1326,6 +1444,8 @@ export type Endpoint =
 			readonly name: string
 			readonly loginRole: string
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			readonly apps: Apps
 			readonly description: string
 			readonly name: string
@@ -1338,11 +1458,15 @@ export type Endpoint =
 			readonly kind: "http"
 			readonly loginRole: string
 			readonly name: string
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			readonly principal: string
 			readonly routes: NonEmpty<Route>
 	  }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** An MCP tool: a program of the endpoint's principal, and the view it shows (an MCP App resource), or none. A set. */
 export interface Tool {
@@ -1354,6 +1478,8 @@ export interface Tool {
 		| { readonly kind: "app"; readonly resource: string; readonly visibility: Visibility }
 		| { readonly kind: "viewless"; readonly visibility: Visibility }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const appsModes = ["reads", "readsAndWrites"] as const
 export type Apps = (typeof appsModes)[number]
 
@@ -1399,7 +1525,10 @@ export interface Tool {
 	readonly program: string
 	readonly title: string
 	readonly ui: ToolUi
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 /**
@@ -1408,6 +1537,7 @@ export interface Tool {
  */
 export type Confirm =
 	| { readonly kind: "none" }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	| {
 			readonly kind: "elicit"
@@ -1430,6 +1560,8 @@ export type ConfirmField =
 			readonly description: string
 			readonly options: NonEmpty<ConfirmOption>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	| { readonly kind: "elicit"; readonly fields: ReadonlyArray<ConfirmField>; readonly message: string }
 
 /** A field a confirmation form asks, every one required: a yes or no, a text, or one of its options, in order. */
@@ -1442,11 +1574,15 @@ export type ConfirmField =
 			readonly name: string
 			readonly options: NonEmpty<ConfirmOption>
 			readonly title: string
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	  }
 
 /** One option of a choice field: the value it answers and its title. */
 export interface ConfirmOption {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly value: string
 	readonly title: string
@@ -1623,6 +1759,8 @@ export interface Root {
 		| { readonly kind: "none" }
 		| { readonly kind: "idle"; readonly flows: NonEmpty<string> }
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly title: string
 	readonly value: string
 }
@@ -1687,7 +1825,10 @@ export interface Edge {
 	readonly name: string
 	readonly spawns: ReadonlyArray<Spawn>
 	readonly to: string
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }
 
 /**
@@ -1695,6 +1836,7 @@ export interface Edge {
  * arm of a tagged output attribute. `target` names the spawned task or task group.
  */
 export type Spawn =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	| { readonly kind: "one"; readonly target: string; readonly input: ReadonlyArray<Argument> }
 	| {
@@ -1722,6 +1864,8 @@ export interface Edge {
 }
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	| { readonly kind: "one"; readonly input: ReadonlyArray<Argument>; readonly target: string }
 	| {
 			readonly kind: "each"
@@ -1814,13 +1958,17 @@ export type Again =
 	| { readonly kind: "untilSettled" }
 	| { readonly kind: "once" }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A resource of a flow: a pool of seats, each held by one task at a time. */
 export interface FlowResource {
 	readonly name: string
 	readonly seats: number
 }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A den flow: its writer principal, its task, task group and root kinds, edges, resources and pause handles (sets). */
 export interface Flow {
@@ -1833,6 +1981,8 @@ export interface Flow {
 	readonly resources: ReadonlyArray<FlowResource>
 	readonly pauseHandles: ReadonlyArray<string>
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export interface Root {
 	readonly exclusive: Exclusive
 	readonly finish: Finish
@@ -2289,8 +2439,11 @@ export interface UpdateProgram {
 	readonly outcome: ReadonlyArray<OutcomeArm>
 	readonly params: ReadonlyArray<Param>
 	readonly reads: ReadonlyArray<ReadBack>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	/** A set: the relations the program reads whole, in any of its terms or its laws (Query.scans). */
 	readonly scans: ReadonlyArray<string>
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	readonly strata: NonEmpty<Stratum>
 }
 
@@ -2383,5 +2536,8 @@ export interface Watch {
 	readonly freshnessMillis: number
 	readonly name: string
 	readonly query: string
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 }

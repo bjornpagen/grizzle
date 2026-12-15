@@ -17,11 +17,14 @@ import Grizzle.Name
 -- Roles -------------------------------------------------------------------------------------------------------------
 
 -- A login is LOGIN NOINHERIT NOBYPASSRLS; every other role NOLOGIN NOINHERIT NOBYPASSRLS. The internals role owns
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- the installation functions a login calls and holds privileges on the internals tables alone.
 public export
 data RoleKind = LoginRole | ReadRole | WriterRole | MaintainerRole | PolicyReaderRole | InternalsRole
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- the installation functions a login calls and holds privileges on the internals tables alone. The psql login is the
 -- installation's read-only login for one-off reads: LOGIN, a member of no role (a membership names a LoginRole), its
 -- privileges SELECT on the reader views and EXECUTE on the reader functions alone; the reader owner owns those views
@@ -40,15 +43,21 @@ Connections : RoleKind -> Type
 Connections LoginRole = ConnLimit
 Connections PsqlLoginRole = ConnLimit
 Connections _ = ()
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 record RoleObj where
   constructor MkRoleObj
   name : SqlIdent
   kind : RoleKind
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   connections : Connections kind
 
 ||| The kinds that log in, whose roles hold a CONNECTION LIMIT.
@@ -62,7 +71,10 @@ export
 loginLimit : (r : RoleObj) -> (0 _ : LoginKind r.kind) -> ConnLimit
 loginLimit (MkRoleObj _ LoginRole c) IsLoginRole = c
 loginLimit (MkRoleObj _ PsqlLoginRole c) IsPsqlLogin = c
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- A role named where its kind matters (grants, owners, callers, policies, memberships): taken only from the RoleObj
 -- that creates it, so its kind is the kind it was created as.
@@ -78,8 +90,11 @@ export
 roleIdent : RoleRef k -> SqlIdent
 roleIdent (MkRoleRef n) = n
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| An installation's publisher role and import role, each one object per installation, spelled from its root.
 export
 publisherRoleObj : RootName -> RoleObj
@@ -104,6 +119,14 @@ export
 loginRoleRef : RootName -> UserName -> RoleRef LoginRole
 loginRoleRef root u = MkRoleRef (spell (Grizzle.Name.LoginRole root u))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+||| The watch hub's login of the installation `root` (Ddl.Objects.hubObjects), a login as a declared one is.
+export
+hubRoleRef : RootName -> RoleRef LoginRole
+hubRoleRef root = MkRoleRef (spell (Grizzle.Name.HubRole root))
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 psqlLoginRef : RootName -> UserName -> RoleRef PsqlLoginRole
 psqlLoginRef root u = MkRoleRef (spell (Grizzle.Name.PsqlLoginRole root u))
@@ -127,7 +150,10 @@ export
 principalRole : PrincipalRoleRef root u k -> RoleRef k
 principalRole (MkPrincipalRoleRef r) = r
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- A login reaches a read role by SET ROLE only (GRANT r TO login WITH INHERIT FALSE, SET TRUE); the kinds differ, so
 -- no role is a member of itself and no login enters a writer, maintainer or internals role.
 public export
@@ -151,6 +177,7 @@ record GrizzleRole where
 
 export
 readRoleObj : GrizzleRole -> RoleObj
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 readRoleObj g = MkRoleObj g.read ReadRole
 
@@ -158,12 +185,17 @@ export
 writerRoleObj : GrizzleRole -> RoleObj
 writerRoleObj g = MkRoleObj g.writer WriterRole
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 readRoleObj g = MkRoleObj g.read ReadRole ()
 
 export
 writerRoleObj : GrizzleRole -> RoleObj
 writerRoleObj g = MkRoleObj g.writer WriterRole ()
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The installation's grizzle roles by their principal's path.
 export

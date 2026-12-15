@@ -15,10 +15,14 @@ module Grizzle.Nfc
 
 import Data.List
 import Grizzle.Base.Prelude
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.PgAxiom
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.PgAxiom
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Encoding.UnicodeTables
 import Grizzle.Encoding.Nfc
 import Grizzle.Regex.Ir
@@ -71,18 +75,24 @@ alphabetOf r =
 classesIn : CharSet -> List Int
 classesIn s = nub (map snd (filter (\(c, _) => csMember c s) nonStarters))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Proof that every text all of the patterns match is in NFC. Decided only by decideNfc.
 export
 data NfcClosed : List Regex -> Type where
   MkNfcClosed : NfcClosed rs
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| Proof that every text all of the patterns match is in NFC, as PostgreSQL decides it (is_normalized implements
 ||| UAX #15 at its Unicode version, AxIsNormalizedUAX15). Decided only by decideNfc.
 export
 data NfcClosed : List Regex -> Type where
   MkNfcClosed : (0 _ : Holds AxIsNormalizedUAX15) -> NfcClosed rs
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 data NfcDecision : List Regex -> Type where
@@ -92,6 +102,7 @@ data NfcDecision : List Regex -> Type where
 
 ||| Whether a text type of these patterns (all of them, intersected) holds only NFC texts. No pattern: any text.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 decideNfc : (rs : List Regex) -> NfcDecision rs
 decideNfc [] = NeedsNfcCheck
@@ -100,11 +111,16 @@ decideNfc rs@(r :: more) =
   if andB (csIsEmpty (csIntersect alphabet nonYes)) (length (classesIn alphabet) <= 1)
      then IsNfcClosed MkNfcClosed
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 decideNfc : (0 ax : Holds AxIsNormalizedUAX15) -> (rs : List Regex) -> NfcDecision rs
 decideNfc _ [] = NeedsNfcCheck
 decideNfc ax rs@(r :: more) =
   let alphabet = foldl (\acc, x => csIntersect acc (alphabetOf x)) (alphabetOf r) more in
   if andB (csIsEmpty (csIntersect alphabet nonYes)) (length (classesIn alphabet) <= 1)
      then IsNfcClosed (MkNfcClosed ax)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
      else NeedsNfcCheck

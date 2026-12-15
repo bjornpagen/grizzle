@@ -7,12 +7,15 @@
 ||| printed from the same proved endpoints, so it states nothing the routes do not.
 module Grizzle.Emit.OpenApi
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Base.Prelude
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
 import Grizzle.Emit.Codecs
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Refusal
@@ -21,7 +24,10 @@ import Grizzle.Json
 import Grizzle.Encoding.Sha256
 import Grizzle.Emit.Codecs
 import Grizzle.Program
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Emit.Http
 
 %default total
@@ -48,11 +54,15 @@ inputRefused : Json
 inputRefused = errorArm "InputRefused" [("path", JObject [("type", JString "array"), ("items", string)]), ("fault", string)]
 
 domainRefused : Json
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 domainRefused = errorArm "DomainRefused" [("domain", string)]
 =======
 domainRefused = errorArm "DomainRefused" [("schema", string), ("domain", string)]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+domainRefused = errorArm "DomainRefused" [("schema", string), ("domain", string)]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 refused : Json
 refused =
@@ -108,6 +118,7 @@ responses r =
                     else "The installation does not serve this binding, or the read did not finish. Safe to retry.")
                  (anyOf [stale, unavailable]))])
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 postOperation : RouteDoc -> Json
 postOperation r =
@@ -117,12 +128,20 @@ operation : RouteDoc -> Json
 operation r =
   JObject [ ("operationId", JString (docOperation r))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+operation : RouteDoc -> Json
+operation r =
+  JObject [ ("operationId", JString (docOperation r))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
           , ("security", JArray [JObject [("clerk", JArray [])]])
           , ("requestBody", JObject [("required", JBool True), ("content", jsonBody (docInput r))])
           , ("responses", responses r) ]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The routes as OpenAPI's `paths`: each path once, its operations by their methods' keys, in first-route order (two
 ||| methods of one path are one path item).
 pathsOf : List RouteDoc -> Json
@@ -131,11 +150,15 @@ pathsOf docs =
                                        (filter (\r => r.docPath == p) docs))))
                (nub (map (.docPath) docs)))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A login's OpenAPI document: its routes (each the login's own: Emit.Http builds them from its endpoints), versioned
 ||| by the login's contract id, so a document changes exactly when what the binding relies on does. A login with no
 ||| route has no document (`[]`).
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 openApiDocument : LoginSpec -> (contractId : Digest) -> List EndpointRoutes -> List Json
 openApiDocument l contract es = case routeDocs l es of
@@ -150,6 +173,8 @@ openApiDocument l contract es = case routeDocs l es of
           [("securitySchemes", JObject [("clerk", JObject [ ("type", JString "http"), ("scheme", JString "bearer")
                                                            , ("bearerFormat", JString "JWT") ])])]) ]]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 openApiDocument : (l : LoginSpec) -> (contractId : Digest) -> List (EndpointRoutes l.login.declared) -> Outcome (List Json)
 openApiDocument l contract es = mapOutcome document (routeDocs l es)
   where
@@ -164,4 +189,7 @@ openApiDocument l contract es = mapOutcome document (routeDocs l es)
         , ("components", JObject
             [("securitySchemes", JObject [("clerk", JObject [ ("type", JString "http"), ("scheme", JString "bearer")
                                                              , ("bearerFormat", JString "JWT") ])])]) ]]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

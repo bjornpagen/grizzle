@@ -16,19 +16,27 @@ module Grizzle.Opt.Rules
 import Grizzle.Base.Prelude
 import Data.DPair
 import Grizzle.Types
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Ice
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Ice
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
 import Grizzle.Opt.Rewrite
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Opt.Inclusion
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Opt.Inclusion
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Opt.Rules.Simplify
 import Grizzle.Opt.Rules.Region
 import Grizzle.Opt.Rules.Existence
@@ -39,6 +47,7 @@ import Grizzle.Opt.Decorrelate
 --------------------------------------------------------------------------------------------------------------------
 -- The environment
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Whether the enclosing lets' bounds are read (only by decorrelation; the other passes bind none and compute none).
 public export
@@ -68,6 +77,8 @@ public export
 underFix : RuleEnv renv -> RuleEnv (h :: renv)
 underFix (MkRuleEnv sizes lb lets) = MkRuleEnv sizes lb (Binds (Unknown RecursiveRows) lets)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| What a pass's rules read besides the term, by pass: Simplify (OrderOfOneRow) and Decorrelation (DecorrelateLateral)
 ||| read each call's row bound and each relation's size, and the sizes of the lets enclosing the term (innermost
 ||| first); Existence (SemijoinByInclusion) reads the inclusions holding at the statement; Keys reads nothing.
@@ -102,16 +113,22 @@ underFix (SimplifyEnv sizes lets)      = SimplifyEnv sizes (Binds (Unknown Recur
 underFix (ExistenceEnv incs)            = ExistenceEnv incs
 underFix (DecorrelationEnv sizes lets) = DecorrelationEnv sizes (Binds (Unknown RecursiveRows) lets)
 underFix KeysEnv                       = KeysEnv
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 --------------------------------------------------------------------------------------------------------------------
 -- Rule bodies
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The body of every rule: the one authority for each rule's result.
 export
 ruleBody : RuleEnv renv -> RuleId -> (q : Rel renv cenv h) -> Contract renv cenv h
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| OrderOfOneRow: `OrderLimit ExactOrder r ob Unlimited` where Analysis.Bounds.outerCap proves r holds at most one row
 ||| (under the pass's sizes and enclosing lets) is r: an order of at most one row keeps it as it is, and no limit drops
 ||| any. Measure (pass `Simplify`): the order node's share goes.
@@ -127,7 +144,10 @@ orderOfOneRow _ _ _ = NoRedex
 ||| The body of every rule, under its own pass's environment: the one authority for each rule's result.
 export
 ruleBody : PassEnv {r} p renv -> (rl : RuleOf p) -> (q : Rel renv cenv h) -> Contract rl q
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ruleBody _   SelectTrue             q = selectTrue q
 ruleBody _   SelectFalse            q = selectFalse q
 ruleBody _   SelectDuplicate        q = selectDuplicate q
@@ -139,6 +159,7 @@ ruleBody _   EmptyInput             q = emptyInput q
 ruleBody _   EmptyBinding           q = emptyBinding q
 ruleBody _   LetDead                q = letDead q
 ruleBody _   RegionFusion           q = regionFusion q
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ruleBody _   SelfJoinCollapse       q = selfJoinCollapse q
 ruleBody _   KeyedAggregation       q = keyedAggregation q
@@ -148,20 +169,30 @@ ruleBody _   SemijoinGate           q = semijoinGate q
 ruleBody _   DecorrelateIndependent q = decorrelateIndependent q
 ruleBody env DecorrelateLateral     q = decorrelateLateral env.sizes env.lets q
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ruleBody (SimplifyEnv sizes lets) OrderOfOneRow q = orderOfOneRow sizes lets q
 ruleBody _   SemijoinOneRow         q = semijoinOneRow q
 ruleBody _   SemijoinOverArms       q = semijoinOverArms q
 ruleBody _   SemijoinGate           q = semijoinGate q
 ruleBody (ExistenceEnv incs) SemijoinByInclusion q = semijoinByInclusion incs q
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+ruleBody _   OwnRowTest             q = ownRowTest q
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ruleBody _   DecorrelateIndependent q = decorrelateIndependent q
 ruleBody (DecorrelationEnv sizes lets) DecorrelateLateral q = decorrelateLateral sizes lets q
 ruleBody _   SelfJoinCollapse       q = selfJoinCollapse q
 ruleBody _   KeyedAggregation       q = keyedAggregation q
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 --------------------------------------------------------------------------------------------------------------------
 -- Contractions and derivations
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| One instance of rule `r` at `q` under `env`: `q'` is the contractum its body computes.
 public export
@@ -172,6 +203,8 @@ data Contraction : RuleEnv renv -> RuleId -> Rel renv cenv h -> Rel renv cenv h 
 export
 0 contractionFunctional : Contraction env r q a -> Contraction env r q b -> a = b
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| One instance of rule `r` at `q` under its pass's environment `env`: `q'` is the contractum its body computes.
 public export
 data Contraction : PassEnv {r} p renv -> RuleOf p -> Rel renv cenv h -> Rel renv cenv h -> Type where
@@ -183,11 +216,15 @@ data Contraction : PassEnv {r} p renv -> RuleOf p -> Rel renv cenv h -> Rel renv
 ||| One rule at one term under one environment has one result.
 export
 0 contractionFunctional : Contraction env rl q a -> Contraction env rl q b -> a = b
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 contractionFunctional (ByBody ea) (ByBody eb) = contractumInjective (trans (sym ea) eb)
 
 mutual
   ||| A sequence of contractions at positions of a term, under the environment its pass reads at the term: one here,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| congruence under each node (rebuilt by its smart constructor, as the passes rebuild it; a let's body and a
   ||| recursive arm under the environment `underLet` and `underFix` give, from the rebuilt bound), and chaining. The
@@ -200,6 +237,8 @@ mutual
     InGroupBy    : Derivation env i i' -> Derivation env (GroupBy hd i g m) (mkGroupBy hd i' g)
     InOrderLimit : Derivation env i i' -> Derivation env (OrderLimit md i o lim m) (mkOrderLimit md i' o lim)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ||| of a rule of that pass (its type is the pass's), congruence under each node (rebuilt by its smart constructor, as
   ||| the passes rebuild it; a let's body and a recursive arm under the environment `underLet` and `underFix` give, from
   ||| the rebuilt bound), and chaining. The environment is an index, never stored: a replay derives it from the root.
@@ -210,11 +249,15 @@ mutual
     Chain        : Derivation env q q' -> Derivation env q' q'' -> Derivation env q q''
     InGroupBy    : Derivation env i i' -> Derivation env (GroupBy hd i g m) (mkGroupBy hd i' g)
     InOrderLimit : Derivation env i i' -> Derivation env (OrderLimit i spec m) (mkOrderLimit i' spec)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     InUnion      : Derivation env a a' -> Derivation env b b' -> Derivations env rest rest'
                 -> Derivation env (FacetUnion a b rest m) (mkFacetUnion a' b' rest')
     InFix        : Derivation env b b' -> Derivation (underFix env) s s' -> Derivation env (Fix b s m) (mkFix b' s')
     InLet        : Derivation env b b' -> Derivation (underLet env b') y y' -> Derivation env (Let b y m) (mkLet b' y')
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     InDJoin      : Derivation env l l' -> Derivation env r r' -> Derivation env (DJoin k l r out m) (mkDJoin k l' r' out)
 
@@ -222,12 +265,17 @@ mutual
   public export
   data Derivations : RuleEnv renv -> List (Rel renv cenv h) -> List (Rel renv cenv h) -> Type where
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     InDJoin      : Derivation env l l' -> Derivation env rgt r' -> Derivation env (DJoin k l rgt out m) (mkDJoin k l' r' out)
 
   ||| Derivations of a union's further arms: all unchanged, or one per arm.
   public export
   data Derivations : PassEnv {r} p renv -> List (Rel renv cenv h) -> List (Rel renv cenv h) -> Type where
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     SameArms : Derivations env as as
     NoArms   : Derivations env [] []
     MoreArms : Derivation env a a' -> Derivations env as as' -> Derivations env (a :: as) (a' :: as')
@@ -235,6 +283,7 @@ mutual
 ||| Two derivations in sequence, an unchanged side dropped.
 export
 chain : Derivation env q q' -> Derivation env q' q'' -> Derivation env q q''
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 chain Same e    = e
 chain d    Same = d
@@ -242,11 +291,16 @@ chain d    Same = d
 chain Unchanged e    = e
 chain d    Unchanged = d
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+chain Unchanged e    = e
+chain d    Unchanged = d
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 chain d    e    = Chain d e
 
 mutual
   ||| The rules a derivation fired, in firing order, ahead of `acc`.
   rulesFiredOnto : Derivation env q q' -> List RuleId -> List RuleId
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   rulesFiredOnto Same             acc = acc
   rulesFiredOnto (Here r _)       acc = r :: acc
@@ -254,17 +308,25 @@ mutual
   rulesFiredOnto Unchanged        acc = acc
   rulesFiredOnto (Here rl _)       acc = MkRuleId rl :: acc
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  rulesFiredOnto Unchanged        acc = acc
+  rulesFiredOnto (Here rl _)       acc = MkRuleId rl :: acc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   rulesFiredOnto (Chain d e)      acc = rulesFiredOnto d (rulesFiredOnto e acc)
   rulesFiredOnto (InGroupBy d)    acc = rulesFiredOnto d acc
   rulesFiredOnto (InOrderLimit d) acc = rulesFiredOnto d acc
   rulesFiredOnto (InUnion a b ds) acc = rulesFiredOnto a (rulesFiredOnto b (armsFiredOnto ds acc))
   rulesFiredOnto (InFix b s)      acc = rulesFiredOnto b (rulesFiredOnto s acc)
   rulesFiredOnto (InLet b y)      acc = rulesFiredOnto b (rulesFiredOnto y acc)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   rulesFiredOnto (InDJoin l r)    acc = rulesFiredOnto l (rulesFiredOnto r acc)
 =======
   rulesFiredOnto (InDJoin l rgt)    acc = rulesFiredOnto l (rulesFiredOnto rgt acc)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  rulesFiredOnto (InDJoin l rgt)    acc = rulesFiredOnto l (rulesFiredOnto rgt acc)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
   armsFiredOnto : Derivations env as as' -> List RuleId -> List RuleId
   armsFiredOnto SameArms        acc = acc
@@ -276,6 +338,7 @@ export
 rulesFired : Derivation env q q' -> List RuleId
 rulesFired d = rulesFiredOnto d []
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The equation a contraction holds.
 0 computedOf : Contraction env r q q' -> ruleBody env r q = Contractum q'
@@ -293,6 +356,8 @@ data Instance : Type where
   MkInstance : {0 renv, cenv : List Heading} -> {0 h : Heading} -> RuleId -> (before, after : Rel renv cenv h)
             -> Instance
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A contraction names the result its body answers.
 0 contractumOf : Contraction env rl q q' -> ruleBody env rl q = Contractum x s u w l -> x = q'
 contractumOf (ByBody e) eq = contractumInjective (trans (sym eq) e)
@@ -326,7 +391,10 @@ data Instance : (0 r : Roster) -> Type where
 export
 instanceRule : (Instance r) -> RuleId
 instanceRule (MkInstance rl _ _ _) = MkRuleId rl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 mutual
   ||| A derivation replayed from its original term under its root environment: each contraction's rule body run again
@@ -335,6 +403,7 @@ mutual
   ||| what the replayed body answers), and each instance met is listed with its terms (`Instance`, firing order), so the
   ||| derivation is the one replay script of an optimization and no log stands beside it.
   export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   replay : (env : RuleEnv renv) -> (q : Rel renv cenv h) -> Derivation env q q'
         -> (Subset (Rel renv cenv h) (\x => x = q'), List Instance)
@@ -342,11 +411,16 @@ mutual
   replay : (env : PassEnv {r} p renv) -> (q : Rel renv cenv h) -> Derivation env q q'
         -> (Subset (Rel renv cenv h) (\x => x = q'), List (Instance r))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  replay : (env : PassEnv {r} p renv) -> (q : Rel renv cenv h) -> Derivation env q q'
+        -> (Subset (Rel renv cenv h) (\x => x = q'), List (Instance r))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   replay env q d = case replayAt env Refl q Refl d [] of
     (result, latestFirst) => (result, reverse latestFirst)
 
   ||| The replay from a term and an environment the replay so far has proved the derivation's, instances latest
   ||| first.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   replayAt : (e : RuleEnv renv) -> (0 _ : e = env) -> (x : Rel renv cenv h) -> (0 _ : x = q) -> Derivation env q q'
           -> List Instance -> (Subset (Rel renv cenv h) (\y => y = q'), List Instance)
@@ -359,6 +433,8 @@ mutual
       here NoRedex          eq = void (noRedexIsNoContractum (trans (sym eq) (computedOf c)))
       here (Inconsistent w) eq = void (inconsistentIsNoContractum (trans (sym eq) (computedOf c)))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   replayAt : (e : PassEnv {r} p renv) -> (0 _ : e = env) -> (x : Rel renv cenv h) -> (0 _ : x = q) -> Derivation env q q'
           -> List (Instance r) -> (Subset (Rel renv cenv h) (\y => y = q'), List (Instance r))
   replayAt _ Refl q Refl Unchanged acc = (Element q Refl, acc)
@@ -370,11 +446,15 @@ mutual
         (Element x (contractumOf c eq), MkInstance rl q x (ByBody eq) :: acc)
       here NoRedex          eq = void (noRedexNot c eq)
       here (Inconsistent w) eq = void (inconsistentNot c eq)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   replayAt env Refl q Refl (Chain d e) acc = case replayAt env Refl q Refl d acc of
     (Element x prf, acc') => replayAt env Refl x prf e acc'
   replayAt env Refl (GroupBy hd i g _) Refl (InGroupBy d) acc = case replayAt env Refl i Refl d acc of
     (Element i' prf, acc') => (Element (mkGroupBy hd i' g) (cong (\z => mkGroupBy hd z g) prf), acc')
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   replayAt env Refl (OrderLimit md i o lim _) Refl (InOrderLimit d) acc = case replayAt env Refl i Refl d acc of
     (Element i' prf, acc') => (Element (mkOrderLimit md i' o lim) (cong (\z => mkOrderLimit md z o lim) prf), acc')
@@ -382,6 +462,10 @@ mutual
   replayAt env Refl (OrderLimit i spec _) Refl (InOrderLimit d) acc = case replayAt env Refl i Refl d acc of
     (Element i' prf, acc') => (Element (mkOrderLimit i' spec) (cong (\z => mkOrderLimit z spec) prf), acc')
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  replayAt env Refl (OrderLimit i spec _) Refl (InOrderLimit d) acc = case replayAt env Refl i Refl d acc of
+    (Element i' prf, acc') => (Element (mkOrderLimit i' spec) (cong (\z => mkOrderLimit z spec) prf), acc')
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   replayAt env Refl (FacetUnion a b rest _) Refl (InUnion da db ds) acc = case replayAt env Refl a Refl da acc of
     (Element a' pa, acc1) => case replayAt env Refl b Refl db acc1 of
       (Element b' pb, acc2) => case replayArms env rest ds acc2 of
@@ -393,6 +477,7 @@ mutual
   replayAt env Refl (Let b y _) Refl (InLet db dy) acc = case replayAt env Refl b Refl db acc of
     (Element b' pb, acc1) => case replayAt (underLet env b') (cong (underLet env) pb) y Refl dy acc1 of
       (Element y' py, acc2) => (Element (mkLet b' y') (rewrite pb in rewrite py in Refl), acc2)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   replayAt env Refl (DJoin k l r out _) Refl (InDJoin dl dr) acc = case replayAt env Refl l Refl dl acc of
     (Element l' pl, acc1) => case replayAt env Refl r Refl dr acc1 of
@@ -401,13 +486,18 @@ mutual
   replayArms : (env : RuleEnv renv) -> (as : List (Rel renv cenv h)) -> Derivations env as as' -> List Instance
             -> (Subset (List (Rel renv cenv h)) (\xs => xs = as'), List Instance)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   replayAt env Refl (DJoin k l rgt out _) Refl (InDJoin dl dr) acc = case replayAt env Refl l Refl dl acc of
     (Element l' pl, acc1) => case replayAt env Refl rgt Refl dr acc1 of
       (Element r' pr, acc2) => (Element (mkDJoin k l' r' out) (rewrite pl in rewrite pr in Refl), acc2)
 
   replayArms : (env : PassEnv {r} p renv) -> (as : List (Rel renv cenv h)) -> Derivations env as as' -> List (Instance r)
             -> (Subset (List (Rel renv cenv h)) (\xs => xs = as'), List (Instance r))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   replayArms _ as SameArms acc = (Element as Refl, acc)
   replayArms _ [] NoArms acc = (Element [] Refl, acc)
   replayArms env (a :: as) (MoreArms d ds) acc = case replayAt env Refl a Refl d acc of
@@ -420,6 +510,7 @@ mutual
 ||| What trying a rule at a term found: no redex; the contractum with its contraction (erased); or an
 ||| inconsistency, an internal compiler error.
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Fired : RuleEnv renv -> Rel renv cenv h -> Type where
   Declined : Fired env q
@@ -442,6 +533,8 @@ firstChange : (env : RuleEnv renv) -> List RuleId -> (q : Rel renv cenv h) -> Fi
 firstChange _ [] _ = Declined
 firstChange env (r :: rest) q = case fire env r q of
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 data Fired : PassEnv {r} p renv -> Rel renv cenv h -> Type where
   Declined : Fired {r} env q
   Rewrote  : (rl : RuleOf p) -> (q' : Rel {r} renv cenv h) -> (0 c : Contraction env rl q q') -> Fired env q
@@ -462,6 +555,9 @@ export
 firstChange : (env : PassEnv {r} p renv) -> List (RuleOf p) -> (q : Rel renv cenv h) -> Fired env q
 firstChange _ [] _ = Declined
 firstChange env (rl :: rest) q = case fire env rl q of
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   Declined => firstChange env rest q
   other    => other

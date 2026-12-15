@@ -5,11 +5,15 @@
  * installation's state: loads COPY items through the staging table and apply them, writes align items by calling the
  * installed function, reads and keyset pages read them back, and a stale installation (its contract dropped) refuses
  * every call after it. Each outcome is the one docs/generated-module.md "Errors" states: a value, Refused with its
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * constraint (Item.key, Alignment.key, Alignment.item), DomainRefused naming the domain whose CHECK refused the input,
 =======
  * constraint (Item.key, Alignment.key, Alignment.item), DomainRefused naming the schema and domain whose CHECK refused the input,
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+ * constraint (Item.key, Alignment.key, Alignment.item), DomainRefused naming the schema and domain whose CHECK refused the input,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * or Stale.
  *
  * Oracle: a model, the installation's items and alignments as sets, and the contract's classification of each call.
@@ -40,11 +44,15 @@ import {
 	Template,
 	type TemplateDatabase
 } from "@bjornpagen/testing/resources"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Array as Arr, Duration, Effect, FileSystem, Layer } from "effect"
 =======
 import { Array as Arr, Duration, Effect, FileSystem, Layer, Redacted } from "effect"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { Array as Arr, Duration, Effect, FileSystem, Layer, Redacted } from "effect"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import * as Pg from "pg"
 import {
 	align,
@@ -55,10 +63,14 @@ import {
 	titles,
 	web
 } from "#run-fixtures/web.schema.g.js"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /**
  * The CPU a worker may spend opening the installation's template: one install of a few dozen statements.
@@ -107,11 +119,15 @@ const superuserClient = (member: PgMember, database: string): Promise<Pg.Client>
 
 /** One call of a drawn sequence. */
 type Call =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	| { readonly tag: "Load"; readonly items: ReadonlyArray<Item> }
 =======
 	| { readonly tag: "Load"; readonly documents: ReadonlyArray<ReadonlyArray<Item>> }
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	| { readonly tag: "Load"; readonly documents: ReadonlyArray<ReadonlyArray<Item>> }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	| { readonly tag: "Align"; readonly item: string }
 	| { readonly tag: "Titles"; readonly standard: string }
 	| { readonly tag: "Walk"; readonly size: number }
@@ -127,9 +143,12 @@ const itemGen: Gen<Item> = (source) => ({
 })
 
 const callGen: Gen<Call> = weighted<Call>([
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	[3, (source): Call => ({ tag: "Load", items: source.draw(array(itemGen, { min: 1, max: 3 })) })],
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	[
 		3,
 		(source): Call => ({
@@ -137,7 +156,10 @@ const callGen: Gen<Call> = weighted<Call>([
 			documents: source.draw(array(array(itemGen, { min: 1, max: 3 }), { min: 1, max: 3 }))
 		})
 	],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	[3, (source): Call => ({ tag: "Align", item: source.draw(element(ids)) })],
 	[2, (source): Call => ({ tag: "Titles", standard: source.draw(element(standards)) })],
 	[2, (source): Call => ({ tag: "Walk", size: source.draw(int(1, 3)) })],
@@ -151,11 +173,14 @@ type Outcome =
 	| { readonly tag: "Value"; readonly value: unknown }
 	| { readonly tag: "Error"; readonly error: string; readonly detail: string }
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 type Situation =
 	| "a load applied"
 	| "a load refused for a duplicate key"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A load's document's verdict, as the model and the runtime both state it. */
 type Verdict =
 	| { readonly tag: "Applied" }
@@ -165,7 +190,10 @@ type Situation =
 	| "a load applied"
 	| "a load refused for a duplicate key"
 	| "a load refused for a repeated row"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	| "an item aligned"
 	| "an alignment refused for its key"
 	| "an alignment refused for a missing item"
@@ -177,10 +205,14 @@ type Situation =
 const situations: ReadonlyArray<Situation> = [
 	"a load applied",
 	"a load refused for a duplicate key",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	"a load refused for a repeated row",
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	"a load refused for a repeated row",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"an item aligned",
 	"an alignment refused for its key",
 	"an alignment refused for a missing item",
@@ -199,9 +231,12 @@ interface Model {
 
 const validId = (id: string): boolean => id !== "BAD-ID"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** What the contract says `call` answers in `model`, and the model after it. */
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** Whether a document holds a row twice (a relation input is a set). */
 const repeatsARow = (items: ReadonlyArray<Item>): boolean =>
 	Arr.some(items, (a, i) =>
@@ -215,20 +250,29 @@ const repeatsARow = (items: ReadonlyArray<Item>): boolean =>
  * What the contract says `call` answers in `model`, and the model after it. A load's documents are encoded before
  * anything is sent, so a row repeated in its document refuses the whole load first, whatever the installation.
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const expect = (
 	model: Model,
 	call: Call
 ): { readonly outcome: Outcome; readonly situation: Situation } => {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	if (call.tag === "Load" && Arr.some(call.documents, repeatsARow)) {
 		return {
 			outcome: { tag: "Error", error: "InputRefused", detail: "" },
 			situation: "a load refused for a repeated row"
 		}
 	}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	if (model.retired || call.tag === "Retire") {
 		model.retired = true
 		return {
@@ -238,6 +282,7 @@ const expect = (
 	}
 	switch (call.tag) {
 		case "Load": {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			const seen = new Set<string>()
 			for (const i of call.items) {
@@ -262,6 +307,8 @@ const expect = (
 				outcome: { tag: "Value", value: BigInt(call.items.length) },
 				situation: "a load applied"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			const verdicts = Arr.map(call.documents, (items): Verdict => {
 				const seen = new Set<string>()
 				for (const i of items) {
@@ -287,17 +334,24 @@ const expect = (
 					: refusedBy("DomainRefused")
 						? "a domain refusal"
 						: "a load applied"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			}
 		}
 		case "Align": {
 			if (!validId(call.item)) {
 				return {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					outcome: { tag: "Error", error: "DomainRefused", detail: "ItemId" },
 =======
 					outcome: { tag: "Error", error: "DomainRefused", detail: "qti.ItemId" },
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					outcome: { tag: "Error", error: "DomainRefused", detail: "qti.ItemId" },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					situation: "a domain refusal"
 				}
 			}
@@ -322,11 +376,15 @@ const expect = (
 		case "Titles": {
 			if (call.standard === "bad standard") {
 				return {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					outcome: { tag: "Error", error: "DomainRefused", detail: "StandardId" },
 =======
 					outcome: { tag: "Error", error: "DomainRefused", detail: "qti.StandardId" },
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					outcome: { tag: "Error", error: "DomainRefused", detail: "qti.StandardId" },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					situation: "a domain refusal"
 				}
 			}
@@ -356,6 +414,7 @@ const detailOf = (error: { readonly _tag: string }): string =>
 		? error.reason
 		: "constraint" in error && typeof error.constraint === "string"
 			? error.constraint
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			: "domain" in error && typeof error.domain === "string"
 				? error.domain
@@ -363,6 +422,10 @@ const detailOf = (error: { readonly _tag: string }): string =>
 			: "domain" in error && typeof error.domain === "string" && "schema" in error
 				? `${String(error.schema)}.${error.domain}`
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			: "domain" in error && typeof error.domain === "string" && "schema" in error
+				? `${String(error.schema)}.${error.domain}`
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				: "phase" in error && typeof error.phase === "string"
 					? `${error.phase}${"detail" in error && typeof error.detail === "string" ? ` ${error.detail}` : ""}`
 					: ""
@@ -379,11 +442,15 @@ const outcomeOf = <A, E extends { readonly _tag: string }, R>(
 	)
 
 /** Every page of the items, walked by cursor from the first. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const walked = (size: number, who: Principal<"author">) =>
 =======
 const walked = (size: number, who: Principal<"l_qti_web", "author">) =>
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+const walked = (size: number, who: Principal<"l_qti_web", "author">) =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	Effect.gen(function* () {
 		let next = yield* page(itemsPage, { input: {}, size, from: { tag: "First" } }, who)
 		let rows: ReadonlyArray<{ readonly id: string; readonly title: string }> = next.rows
@@ -402,18 +469,25 @@ const walked = (size: number, who: Principal<"l_qti_web", "author">) =>
 const ran = (
 	call: Call,
 	retire: Effect.Effect<void>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ): Effect.Effect<Outcome, never, QueryDb | CopyDb> => {
 =======
 ): Effect.Effect<Outcome, never, QueryDb<"l_qti_web"> | CopyDb<"l_qti_web">> => {
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+): Effect.Effect<Outcome, never, QueryDb<"l_qti_web"> | CopyDb<"l_qti_web">> => {
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	const who = principal(author, { sub: "user_1" })
 	const within = Deadline.within(Duration.seconds(10))
 	switch (call.tag) {
 		case "Load":
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			return load(loadItems, { items: call.items }, who).pipe(within, outcomeOf)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			return load(
 				loadItems,
 				Arr.map(call.documents, (items) => ({ items })),
@@ -429,7 +503,10 @@ const ran = (
 				within,
 				outcomeOf
 			)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		case "Align":
 			return write(align, { item: call.item }, who).pipe(within, outcomeOf)
 		case "Titles":
@@ -453,6 +530,7 @@ export const everyDrawnSequenceOfCallsAnswersWhatTheContractStatesOverTheModelsS
 					Effect.gen(function* () {
 						const clone = yield* db
 						const member = clone.member
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 						const connection: Pg.ClientConfig = {
 							user: "l_qti_web",
@@ -465,6 +543,8 @@ export const everyDrawnSequenceOfCallsAnswersWhatTheContractStatesOverTheModelsS
 						}
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						const retire = Effect.acquireUseRelease(
 							Effect.promise(() => superuserClient(member, clone.name)),
 							(client) =>
@@ -482,9 +562,12 @@ export const everyDrawnSequenceOfCallsAnswersWhatTheContractStatesOverTheModelsS
 							})
 						)
 						const services = yield* Layer.build(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							NodeDb.layer({ login: web, connection, deploymentId: "d_test" })
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 							NodeDb.layer({
 								login: web,
 								reach: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
@@ -492,7 +575,10 @@ export const everyDrawnSequenceOfCallsAnswersWhatTheContractStatesOverTheModelsS
 								host: { tag: "LongLived" },
 								deploymentId: "d_test"
 							})
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						)
 						yield* Effect.provideContext(run, services)
 					})

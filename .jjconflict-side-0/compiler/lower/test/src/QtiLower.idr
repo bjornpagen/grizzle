@@ -58,6 +58,10 @@ import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Access.Endpoint
 import Grizzle.Plan.Catalogue
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+import Data.List1
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Desc.History
 
 %default total
@@ -97,6 +101,12 @@ cases =
   , MkCase "fixtures/derived-union.desc" "golden/derived-union/" "shop"
   , MkCase "fixtures/child-derived.desc" "golden/child-derived/" "shop"
   , MkCase "fixtures/owner-page.desc" "golden/owner-page/" "owned"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  , MkCase "fixtures/owner-positioned.desc" "golden/owner-positioned/" "owned"
+  , MkCase "fixtures/owner-positioned-range.desc" "golden/owner-positioned-range/" "owned"
+  , MkCase "fixtures/owner-positioned-range-desc.desc" "golden/owner-positioned-range-desc/" "owned"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , MkCase "fixtures/constant-parent.desc" "golden/constant-parent/" "shop"
   , MkCase "fixtures/gated.desc" "golden/gated/" "web"
   , MkCase "fixtures/sums.desc" "golden/sums/" "sums"
@@ -112,6 +122,7 @@ cases =
   , MkCase "fixtures/self-joined-test.desc" "golden/self-joined-test/" "web"
   , MkCase "fixtures/nested-antijoin-grouped.desc" "golden/nested-antijoin-grouped/" "checks"
   , MkCase "fixtures/current-counts.desc" "golden/current-counts/" "checks"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< 4374779f9af4aaeb2ac75fba1531039e3f94735b:.jjconflict-side-0/compiler/lower/test/src/QtiLower.idr
 =======
   , MkCase "fixtures/fence-scope.desc" "golden/fence-scope/" "lam"
@@ -119,10 +130,18 @@ cases =
   , MkCase "fixtures/la2-antijoin-derived.desc" "golden/la2-antijoin-derived/" "repro_app"
   , MkCase "fixtures/la2-antijoin-bound.desc" "golden/la2-antijoin-bound/" "repro_app"
 >>>>>>> fe51f0478c2191d2a80d15c1f05b1ca91049254c:compiler/lower/test/src/QtiLower.idr
+=======
+  , MkCase "fixtures/fence-scope.desc" "golden/fence-scope/" "lam"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , MkCase "fixtures/load-sets.desc" "golden/load-sets/" "sets"
   , MkCase "fixtures/derived-query.desc" "golden/derived-query/" "shop"
   , MkCase "fixtures/owned-setwise.desc" "golden/owned-setwise/" "owned"
   , MkCase "fixtures/gapless.desc" "golden/gapless/" "docs"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  , MkCase "fixtures/dense-sequence.desc" "golden/dense-sequence/" "ledger"
+  , MkCase "fixtures/hierarchy.desc" "golden/hierarchy/" "standards"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , MkCase "fixtures/bool-conjuncts.desc" "golden/bool-conjuncts/" "shop"
   , MkCase "fixtures/inferred-heads.desc" "golden/inferred-heads/" "shop"
   , MkCase "fixtures/counts.desc" "golden/counts/" "pulls"
@@ -134,6 +153,11 @@ cases =
   , MkCase "fixtures/leavers-positive.desc" "golden/leavers-positive/" "lv"
   , MkCase "fixtures/stored-derived.desc" "golden/stored-derived/" "shop"
   , MkCase "fixtures/stored-fill.desc" "golden/stored-fill/" "shop"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  , MkCase "fixtures/stored-positioned.desc" "golden/stored-positioned/" "shop"
+  , MkCase "fixtures/live-entry.desc" "golden/live-entry/" "shop"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , MkCase "fixtures/greatest.desc" "golden/greatest/" "shop"
   , MkCase "fixtures/greatest-correlated.desc" "golden/greatest-correlated/" "shop"
   , MkCase "fixtures/derived-write.desc" "golden/derived-write/" "shop"
@@ -143,7 +167,14 @@ cases =
   , MkCase "fixtures/added.desc" "golden/added/" "shop"
   , MkCase "fixtures/added-strata.desc" "golden/added-strata/" "shop"
   , MkCase "fixtures/branches.desc" "golden/branches/" "branches"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   , MkCase "fixtures/union-literal-first.desc" "golden/union-literal-first/" "shop" ]
+=======
+  , MkCase "fixtures/union-literal-first.desc" "golden/union-literal-first/" "shop"
+  , MkCase "fixtures/added-param.desc" "golden/added-param/" "shop"
+  , MkCase "fixtures/unserved-reads.desc" "golden/unserved-reads/" "shop"
+  , MkCase "fixtures/exists-any.desc" "golden/exists-any/" "shop" ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
@@ -189,6 +220,7 @@ filesOf pg c i = case (checkInstallation pg) Fresh authorsOnly i of
                           ++ map (\d => (login ++ ".mcp.json", printJson d ++ "\n")) (mcpCatalogue e.spec e.mcp))
         (openApiDocument e.spec e.spec.login.contractId e.http)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| The judges' content addressing, held on every case's DDL: a law's judge (`j__…`) is named by the digest of its whole
 ||| definition, so each name is created once (one definition: two alike share it), and no two identical definitions stand
 ||| under different names. Each line is a refusal of that law.
@@ -207,6 +239,8 @@ judgesAddressed ddl =
                  (n, d) = break (== '(') rest in Just (n, d)
         else Nothing
 
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 covering
 runCase : (0 pg : Pg19Assumed) -> Bool -> Case -> IO Nat
 runCase pg write c = do
@@ -216,6 +250,7 @@ runCase pg write c = do
     NotDecoded u => do putStrLn (c.fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
     Decoded i => case (filesOf pg) c i of
       Left lines => do putStrLn (c.fixture ++ ": refused"); traverse_ putStrLn lines; pure 1
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:.jjconflict-side-0/compiler/lower/test/src/QtiLower.idr
       Right fs => if write || isPrefixOf "golden/la2-" c.golden then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
                   else check fs 0
@@ -225,6 +260,10 @@ runCase pg write c = do
               else check fs 0
         bad => do putStrLn (c.fixture ++ ": judges not content-addressed"); traverse_ putStrLn bad; pure 1
 >>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/lower/test/src/QtiLower.idr
+=======
+      Right fs => if write then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
+                  else check fs 0
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   where
     check : List (String, String) -> Nat -> IO Nat
     check [] n = pure n
@@ -295,10 +334,14 @@ runRefused pg (fixture, word) = do
 ||| ScoredItem, so no ItemTrait row stood there before the call and no leavers' probe is planned (leaversNone).
 notRefusedFor : List (String, String)
 notRefusedFor =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   [ ("fixtures/qti-content-founded.desc", "removes from a derived parent")
   -- ROW-ABI: a write takes one parameter per relation input (insertPackageWrite: 50, not its 261 fields), and a law's
   -- judge only the parameters its probe reads, so none passes PostgreSQL's 100 arguments
   , ("fixtures/qti-content-founded.desc", "more than 100 parameters") ]
+=======
+  [ ("fixtures/qti-content-founded.desc", "removes from a derived parent") ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 covering
 runNotRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat
@@ -313,6 +356,7 @@ runNotRefused pg (fixture, word) = do
                       else pure 0
       Right _ => pure 0
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 
 ||| ROW-ABI's arity pins on qti-pie's content levels at their write-once binding (qti-content-founded.desc): each upload
 ||| write lowers, and its call binds one parameter a relation input, whatever its fields (insertPackageWrite: 50 inputs,
@@ -364,6 +408,8 @@ runArityPin pg (fixture, program, n) = do
         Just k => if k == n then pure 0 else do putStrLn (fixture ++ ": " ++ program ++ "'s call binds " ++ show k ++ " parameters, not " ++ show n); pure 1
         Nothing => do putStrLn (fixture ++ ": " ++ program ++ "'s call is not in the generated files"); pure 1
 
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 covering
 main : IO ()
 main = do
@@ -375,5 +421,9 @@ main = do
       bad <- traverse ((runCase pg) (rest == ["write"])) cases
       refused <- traverse (runRefused pg) refusedCases
       kept <- traverse (runNotRefused pg) notRefusedFor
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       pinned <- traverse (runArityPin pg) arityPins
       if sum bad + sum refused + sum kept + sum pinned == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused + sum kept + sum pinned) ++ " QTI lowering checks failed")
+=======
+      if sum bad + sum refused + sum kept == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused + sum kept) ++ " QTI lowering checks failed")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

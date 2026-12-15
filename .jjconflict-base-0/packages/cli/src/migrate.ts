@@ -1,6 +1,7 @@
 /**
  * `grizzle migrate new` and `grizzle plan`: each installation's committed history and its current description, sent to
  * the engine in one request with the declared authorization. migrate new writes each changed installation's next
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * folder, `migrations/<key>/<n>_<name>/`, whole (built beside it and renamed in), then its snapshot.json and its
  * interface.json (or deletes interface.json when the installation exports nothing); it never rewrites an existing
@@ -9,11 +10,16 @@
  * folder, `migrations/<key>/<n>_<name>/`, including its snapshot and any interface, by a single rename. It never rewrites a folder.
  * plan prints one verdict per installation and refuses when any is breaking.
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+ * folder, `migrations/<key>/<n>_<name>/`, including its snapshot and any interface, by a single rename. It never rewrites a folder.
+ * plan prints one verdict per installation and refuses when any is breaking.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  */
 
 import {
 	type Answer,
 	type Change,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	type NonEmpty,
 =======
@@ -21,6 +27,11 @@ import {
 	type NonEmpty,
 	type RetireDeclaration,
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	jsonString,
+	type NonEmpty,
+	type RetireDeclaration,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	requestLine
 } from "@bjornpagen/grizzle-engine/protocol"
 import { Array as Arr, Console, Effect, FileSystem, Path, String as Str } from "effect"
@@ -28,6 +39,7 @@ import type { ChildProcessSpawner } from "effect/process"
 import { argumentAt, type Declared } from "#cli/command.ts"
 import { isOwnedSegment } from "#cli/config.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Breaking, type CliError, cliError } from "#cli/errors.ts"
 import {
@@ -87,6 +99,8 @@ const nextFolder = (
 	})
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import {
 	ArgumentsMalformed,
 	Breaking,
@@ -109,7 +123,10 @@ import { loadStep, type StepArgument } from "#cli/step.ts"
 
 type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** Fails with what an answer other than the one asked for means: the author's refusals, or the engine's fault. */
 const otherAnswer = (
 	project: Project,
@@ -144,6 +161,7 @@ const sameRoots = (
 	answered.length === installations.length &&
 	Arr.every(answered, (m, i) => m.root === installations[i]?.root)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /**
  * Writes one installation's draft: everything cleared under hidden names beside where it goes, then renamed in. A fresh
@@ -156,6 +174,8 @@ const commit = (
 	folder: string,
 	fresh: boolean,
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** Each draft names the successor of its own installation. */
 export const nextFolder = (i: Installation, name: string) => `${i.folders.length + 1}_${name}`
 
@@ -165,12 +185,16 @@ export const verifyFolder = (
 	root: string,
 	folder: string,
 	ordinal: number,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	change: Extract<Change, { readonly kind: "folder" }>
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const migrations = path.join(project.root, "migrations")
 		const dir = path.join(migrations, root)
@@ -181,6 +205,8 @@ export const verifyFolder = (
 		const folderIn = fresh ? path.join(pending, folder) : pending
 		yield* fs.makeDirectory(folderIn, { recursive: true }).pipe(Effect.mapError(fileFault(pending)))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		if (!Arr.every(change.files, (f) => isOwnedSegment(f.path) && Str.endsWith(".sql")(f.path))) {
 			return yield* internal(
 				`the engine answered a folder file of ${root} that is no plain SQL file name`
@@ -214,12 +240,16 @@ export const commit = (
 		const folderIn = yield* fs
 			.makeTempDirectoryScoped({ directory: dir, prefix: ".grizzle-" })
 			.pipe(Effect.mapError(fileFault(dir)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		for (const f of change.files) {
 			yield* fs
 				.writeFileString(path.join(folderIn, f.path), f.text)
 				.pipe(Effect.mapError(fileFault(f.path)))
 		}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		if (fresh) {
 			yield* fs
@@ -255,6 +285,8 @@ export const commit = (
 			: fs.remove(record, { force: true }).pipe(Effect.mapError(fileFault(record)))
 	})
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		yield* fs
 			.writeFileString(path.join(folderIn, "snapshot.json"), change.snapshot)
 			.pipe(Effect.mapError(fileFault(folderIn)))
@@ -305,13 +337,17 @@ const retirementOf = (project: Project, root: string): RetireDeclaration => {
 		? { kind: "predecessor", ordinal: declared.value.ordinal }
 		: { kind: "none" }
 }
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** `grizzle migrate new`: drafts each changed installation's next folder; an unchanged one writes nothing. */
 export const migrateNew = (
 	project: Project,
 	engine: Engine,
 	name: string,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	declared: Declared
 ): Effect.Effect<void, CliError, Services> =>
@@ -326,6 +362,8 @@ export const migrateNew = (
 			}).pipe(Effect.map((d) => ({ input: i.text, history: d.history, folder: d.folder })))
 		)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	declared: Declared,
 	steps: ReadonlyArray<StepArgument>
 ): Effect.Effect<void, CliError, Services> =>
@@ -354,7 +392,10 @@ export const migrateNew = (
 				(l) => l.step
 			)
 		}))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const request = requestLine({
 			kind: "migrateNew",
 			installations: drafted,
@@ -370,16 +411,20 @@ export const migrateNew = (
 		const changed: Array<{
 			readonly root: string
 			readonly folder: string
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			readonly fresh: boolean
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			readonly change: Extract<Change, { readonly kind: "folder" }>
 		}> = []
 		for (const [m, d] of Arr.zip(answer.migrations, drafted)) {
 			if (m.change.kind === "unchanged") {
 				continue
 			}
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			if (!Arr.every(m.change.files, (f) => isOwnedSegment(f.path))) {
 				return yield* internal(
@@ -398,20 +443,29 @@ export const migrateNew = (
 				folder: d.folder,
 				fresh: d.history.kind === "fresh",
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			yield* verifyFolder(project, m.root, d.folder, d.ordinal, m.change)
 			changed.push({
 				root: m.root,
 				folder: d.folder,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				change: m.change
 			})
 		}
 		for (const c of changed) {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			yield* commit(project, c.root, c.folder, c.fresh, c.change)
 =======
 			yield* commit(project, c.root, c.folder, c.change)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			yield* commit(project, c.root, c.folder, c.change)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			yield* Console.log(`migrations/${c.root}/${c.folder}`)
 		}
 	})
@@ -424,6 +478,7 @@ export const plan = (
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const planned = yield* Effect.forEach(installations, (i) =>
 			Effect.map(historyOf(project, i.root), (history) => ({ input: i.text, history }))
@@ -432,6 +487,8 @@ export const plan = (
 			kind: "plan",
 			installations: planned,
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const planned = yield* installedOf(project, installations)
 		yield* strayRetirement(project, installations)
 		const request = requestLine({
@@ -440,7 +497,10 @@ export const plan = (
 				installed: p,
 				retirePredecessor: retirementOf(project, i.root)
 			})),
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			authorization: declared.authorization
 		})
 		const answer = yield* exchange(engine, request)

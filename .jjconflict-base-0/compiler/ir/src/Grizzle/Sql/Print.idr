@@ -2,6 +2,7 @@ module Grizzle.Sql.Print
 
 import Data.List
 import Data.List1
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Data.String
 import Grizzle.Base.Prelude
@@ -11,12 +12,23 @@ import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Ascii
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Data.Fin
+import Data.Fin.Split
+import Data.Vect
+import Grizzle.Base.Prelude
+import Grizzle.Base.Ascii
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+import Grizzle.Sql.Rank
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Scalar.Sql
 
 %default total
@@ -26,17 +38,24 @@ import Grizzle.Scalar.Sql
 -- meaning does not depend on standard_conforming_strings; every name is Name's spelling, quoted where it holds an
 -- author's name.
 --
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- The printers build a statement of tokens (Sql), each a value of a closed vocabulary: a keyword, a punctuation mark,
 -- an operator, a name, a number, a constant by where its text comes from. No printer composes or passes text: the
 -- text is written once, by `render`, the only function that spells a token.
 --
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- Each printer is structurally recursive on its node: expressions, FROM items, SELECTs and WITH lists hold one
 -- another, so their printers are one mutual block.
 
 ------------------------------------------------------------------------------------------------------------------------
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Names, types, literals
 
@@ -65,6 +84,8 @@ printType (TyVector d) = printIdent (spell (Fixed ExtensionsSchema)) ++ ".vector
 printType (TyNamed q) = printQual q
 printType (TyArray t) = printType t ++ "[]"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- The vocabulary
 
 ||| A keyword of SQL, PL/pgSQL or DDL the printers write, or a pg_catalog name that is no CatalogFn (a grammar form's, a
@@ -93,7 +114,11 @@ data Kw
   | KSetof | KOut | KLanguage | KSqlLanguage | KPlpgsql | KRevoke | KPublic | KOwner | KUsage | KSchema | KPolicy
   | KPermissive | KEnable | KHeap | KDatabase | KConnect | KConnection | KOption | KInsufficientPrivilege | KFormatFn
   | KAclexplode | KPgDatabase | KPgRoles | KDatacl | KDatname | KGrantee | KOid | KRolname | KPrivilegeType
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   | KFormatIdent | KAdd
+=======
+  | KFormatIdent | KAdd | KFillfactor
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   -- PL/pgSQL's condition of every error, and the raised one's SQLSTATE in an EXCEPTION handler
   | KOthers | KSqlstateVar
   -- the stored CONNECT grant's catalog aliases, spelled as every committed snapshot holds them (Ddl.CodecRead.checkGrant)
@@ -319,6 +344,10 @@ kwText KVector = "vector"
 kwText KWhen = "WHEN"
 kwText KWhere = "WHERE"
 kwText KWith = "WITH"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+kwText KFillfactor = "fillfactor"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 kwText KCreate = "CREATE"
 kwText KRole = "ROLE"
 kwText KLogin = "LOGIN"
@@ -478,7 +507,10 @@ export
 extensionKw : Extension -> Kw
 extensionKw BtreeGist = KBtreeGist
 extensionKw PgVector = KVector
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A string constant whose meaning does not depend on standard_conforming_strings: E'…' with `\` escaped and `'`
 ||| doubled (never `\'`, which backslash_quote = off refuses).
@@ -494,6 +526,7 @@ printTextLiteral s = "E'" ++ pack (concatMap esc (unpack s)) ++ "'"
     esc '\t' = ['\\', 't']
     esc c = [c]
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 hexDigit : Int -> Char
 hexDigit n = if n < 10 then chr (ord '0' + n) else chr (ord 'a' + n - 10)
@@ -506,6 +539,8 @@ decimalText : Nat -> Nat -> String
 decimalText u Z = show u
 decimalText u sc =
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- A character doubled where it stands in its own quotes.
 doubling : Char -> List Char -> List Char
 doubling q = concatMap (\c => if c == q then [c, c] else [c])
@@ -620,11 +655,15 @@ tokChars (TCondition s) = conditionChars s
 tokChars (TNat n) = unpack (show n)
 tokChars (TInteger n) = unpack (show n)
 tokChars (TDecimal u sc) =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   let ds = unpack (show u)
       padded = replicate (minus (S sc) (length ds)) '0' ++ ds
       whole = take (minus (length padded) sc) padded
       frac = drop (minus (length padded) sc) padded in
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   pack whole ++ "." ++ pack frac
 
@@ -771,6 +810,8 @@ offsetText OffsetFence = " OFFSET 0"
 settingLit : Setting -> String
 settingLit s = printTextLiteral (settingName s)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   whole ++ '.' :: frac
 tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainState s => pack (sqlstateChars s)
@@ -1296,12 +1337,16 @@ extensionsAbsent es a n s =
       <~> kw KWhere <~> localCol LocalE KExtname <~> op OpEq <~> local LocalV
       <~> kw KAnd <~> localCol LocalN KNspname <~> op OpEq <~> schema))
     <~> kw KAs <~> ident a <+> parens (commaSep [ident n, ident s])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The printers, one mutual block: an expression holds SELECTs (ARRAY, EXISTS, a FROM subquery), a SELECT holds
 -- expressions, and a WITH list holds data-changing statements, each printed by structural recursion on its node.
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 mutual
 
@@ -1554,6 +1599,8 @@ mutual
   selectWith (MkSelectStmt r cs b os l o k) =
     withText r cs ++ selectBody b ++ orderBy os ++ limitText l ++ offsetText o ++ rowLockText k
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- `param i` is `$<i+1>` at its class: bare (an atom), or cast to its declared type (a cast) in a statement sent
 -- unprepared by type (printTypedBody).
 parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
@@ -1708,6 +1755,13 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     conjunct (Holds e) = expr e
     conjunct (ExistsIn q) = (kw KExists <~> parens (selectWith q), PAtom)
     conjunct (NotExistsIn q) = (kws [KNot, KExists] <~> parens (selectWith q), PNot)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+    conjunct (AtOrPast o (c ::: cs) q) =
+      let op = case o of { AtOrAfter => OpGte; AtOrBefore => OpLte }
+          side = case cs of { [] => fst (expr c); _ => kw KRow <+> parens (commaSep (fst (expr c) :: args cs)) }
+      in (side <~> opSym op <~> parens (selectWith q), PCmp)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
     -- Conjuncts AND-ed, as `c1 AND c2 AND ...` groups to the left: one bare, else the first at AND's left operand's
     -- class and each after it at its right operand's.
@@ -1841,6 +1895,10 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     onConflict : OnConflict p -> Sql
     onConflict NoConflict = neutral
     onConflict (ConflictNothing t) = sp <+> kws [KOn, KConflict] <~> conflictTarget t <~> kws [KDo, KNothing]
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+    onConflict ConflictSkip = sp <+> kws [KOn, KConflict, KDo, KNothing]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     onConflict (ConflictUpdate t ss wh) =
       sp <+> kws [KOn, KConflict] <~> conflictTarget t <~> kws [KDo, KUpdate, KSet] <~> commaSep (sets1 ss)
         <+> whereSql wh
@@ -1897,11 +1955,15 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     selectWith : SelectStmt p -> Sql
     selectWith (MkSelectStmt cs b os l o) =
       withSql cs <+> selectBody b <+> orderBy os <+> limitSql l <+> offset o
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The exported printers
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export
 printSelect : SelectStmt -> String
@@ -1966,6 +2028,8 @@ printSql (StmtLockTable ts m w) =
   "LOCK TABLE " ++ commaSep (map printQual (forget ts)) ++ " IN " ++ lockModeText m ++ " MODE"
     ++ (case w of { Wait => ""; NoWait => " NOWAIT" })
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- `$<i+1>`, its type the context's (a PL/pgSQL body's named parameters).
 export
 dollar : Fin p -> Sql
@@ -2045,11 +2109,15 @@ stmt (StmtLockTable ts m w) =
 export
 printSql : SqlStmt p -> String
 printSql s = render (stmt s)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- PL/pgSQL bodies
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- The fixed local of every body: a set-wise check's violating keys.
 keysVar : String
@@ -2065,6 +2133,8 @@ line s = "\t" ++ s ++ "\n"
 adviceLine : Advice -> String
 adviceLine a = line ("SET LOCAL pg_plan_advice.advice = " ++ printTextLiteral (printAdvice a) ++ ";")
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A line of a body: how deep it stands below the body's own statements (0: one tab) and its text.
 record Line where
   constructor MkLine
@@ -2098,6 +2168,7 @@ bodySql = bodyWith bare
 
 adviceLine : Advice -> List Line
 adviceLine a = line (kws [KSet, KLocal] <~> STok (TSettingName PlanAdvice) <~> op OpEq <~> esc (EscAdvice a) <+> semi)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| A body's own WITH list, lifted to the top of the statement that wraps it, and the body without it. PostgreSQL
@@ -2271,12 +2342,69 @@ countInto pr target q =
   let l = lift (BodySelect q) in
   line (withLifted pr l [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
     <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> semi)
+=======
+
+||| A statement's lines under its advice, the advice in force only while they run: set before them, and cleared after
+||| them where it states any, so no PL/pgSQL expression after them (an IF's test, an assignment, an EXIT's test, a
+||| RAISE's options), each of which PostgreSQL plans as a query of its own, is planned under advice naming relations it
+||| does not read (pg_plan_advice reports every such item "not matched"). Every advice line of a body is printed here.
+advised : Advice -> List Line -> List Line
+advised a@(MkAdvice []) ls = adviceLine a ++ ls
+advised a ls = adviceLine a ++ ls ++ adviceLine noAdvice
+
+||| A body a statement wraps, read as its subquery or WITH entry `wrapper`, with the advice it runs under. Its own WITH
+||| list is lifted to the top of the wrapping statement (PostgreSQL runs a data-changing WITH entry only in the outermost
+||| statement, never inside a FROM item or another WITH), and its core is fenced: a SELECT under OFFSET 0, so PostgreSQL
+||| never pulls it up whatever its shape (a data-changing core is a WITH entry, which it never inlines). So PostgreSQL
+||| plans the core as the subplan named `wrapper`, and its advice (underWrapper) states the body's items under that
+||| plan, both printed from this one value: no wrapper's advice can name a plan its statement is not planned under.
+record Wrapped (ar : Nat) where
+  constructor MkWrapped
+  wrapper : FixedObj
+  wrappedCtes : List (Cte ar)
+  wrappedCore : SqlBody ar
+  wrappedAdvice : Advice
+
+||| A body wrapped as `w`, under its advice `a`: its WITH list lifted, a SELECT core fenced.
+wrapAs : FixedObj -> Advice -> SqlBody ar -> Wrapped ar
+wrapAs w a (BodySelect (MkSelectStmt cs b os l _)) = MkWrapped w cs (BodySelect (MkSelectStmt [] b os l OffsetFence)) a
+wrapAs w a (BodyInsert (MkInsertStmt cs t al cols src oc ret)) = MkWrapped w cs (BodyInsert (MkInsertStmt [] t al cols src oc ret)) a
+wrapAs w a (BodyUpdate (MkUpdateStmt cs t al ss fr wh ret)) = MkWrapped w cs (BodyUpdate (MkUpdateStmt [] t al ss fr wh ret)) a
+wrapAs w a (BodyDelete (MkDeleteStmt cs t al us wh ret)) = MkWrapped w cs (BodyDelete (MkDeleteStmt [] t al us wh ret)) a
+
+||| A wrapped body's statement lines under its advice: its items under the plan its wrapper names (Advice.wrappedIn).
+underWrapper : Wrapped ar -> List Line -> List Line
+underWrapper x = advised (wrappedIn (spell (Fixed x.wrapper)) x.wrappedAdvice)
+
+||| The lifted WITH list followed by the wrapper's own named bodies.
+withLifted : (pr : Fin ar -> (Sql, SqlPrec)) -> Wrapped ar -> List Sql -> Sql
+withLifted pr x extra = case (x.wrappedCtes, extra) of
+  ([], []) => neutral
+  (cs, _) => kw KWith <~> commaSep (ctes pr cs ++ extra) <+> sp
+
+-- `(<core>) AS <name>`, the wrapped core as the wrapping statement's FROM item.
+fromWrapped : (pr : Fin ar -> (Sql, SqlPrec)) -> Wrapped ar -> Sql
+fromWrapped pr x = parens (bodyWith pr x.wrappedCore) <~> kw KAs <~> local x.wrapper
+
+-- `<name> AS (<core>)`, the wrapped core as the wrapper's own WITH entry.
+cteWrapped : (pr : Fin ar -> (Sql, SqlPrec)) -> Wrapped ar -> Sql
+cteWrapped pr x = local x.wrapper <~> kw KAs <~> parens (bodyWith pr x.wrappedCore)
+
+||| Every row of a SELECT, counted into `target`: the whole query runs, as PERFORM would run it.
+countInto : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> Sql -> SelectStmt ar -> List Line
+countInto pr a target q =
+  let x = wrapAs LocalC a (BodySelect q) in
+  underWrapper x
+    (line (withLifted pr x [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
+         <~> fromWrapped pr x <+> semi))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- `coalesce(<keys>, '{}')`: no row gathers the empty array.
 orEmpty : Sql -> Sql
 orEmpty x = kw KCoalesce <+> parens (commaSep [x, plain PlainEmptyArray])
 
 ||| The columns a body returns, each `label` appended to its array `v` in one statement, so the arrays stand row for row.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 appendInto : (pr : Fin ar -> (Sql, SqlPrec)) -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
 appendInto pr cs s =
   let l = lift s in
@@ -2292,6 +2420,27 @@ runLines pr s (ExactlyInto vs) = line (bodyWith pr s <~> kws [KInto, KStrict] <~
 runLines pr (BodySelect q) (RowCountInto v) = countInto pr (ident v) q
 runLines pr s (RowCountInto v) =
   line (bodyWith pr s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi)
+=======
+appendInto : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
+appendInto pr a cs s =
+  let x = wrapAs LocalC a s in
+  underWrapper x
+    (line (withLifted pr x [cteWrapped pr x] <+> kw KSelect
+         <~> commaSep (map (\(c, v) => ident v <~> op OpConcat <~> orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> ident c))) (forget cs))
+         <~> kw KInto <~> commaSep (map (ident . snd) (forget cs)) <~> kw KFrom <~> local LocalC <+> semi))
+
+||| A body statement run under its advice: a SELECT counted through its wrapper, a captured body appended through its
+||| wrapper, each wrapper's advice its own (underWrapper); a body run as itself under its advice as it is.
+runLines : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> SqlBody ar -> Capture -> List Line
+runLines pr a (BodySelect q) NoCapture = countInto pr a (local LocalDiscard) q
+runLines pr a s NoCapture = advised a (line (bodyWith pr s <+> semi))
+runLines pr a s (AppendColumns cs) = appendInto pr a cs s
+runLines pr a s (ExactlyInto vs) = advised a (line (bodyWith pr s <~> kws [KInto, KStrict] <~> identList (forget vs) <+> semi))
+runLines pr a (BodySelect q) (RowCountInto v) = countInto pr a (ident v) q
+runLines pr a s (RowCountInto v) =
+  -- the row count read right after its statement, before the advice is cleared (a SET is a statement of its own)
+  advised a (line (bodyWith pr s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- Each row's key columns of `ks` under the alias `l`, as one composite text: `ROW(l.k, …)::text`.
 keyRow : FixedObj -> List1 SqlIdent -> Sql
@@ -2304,9 +2453,16 @@ keySet row = STok (TAgg AggArray) <+> parens (kw KDistinct <~> row <~> kws [KOrd
 -- A probe's violating keys gathered into __keys, each its key columns' composite text.
 keysInto : (pr : Fin ar -> (Sql, SqlPrec)) -> List1 SqlIdent -> SelectStmt ar -> Advice -> List Line
 keysInto pr ks v a =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   adviceLine a
     ++ line (kw KSelect <~> orEmpty (keySet (keyRow LocalV ks)) <~> kw KInto <~> local LocalKeys <~> kw KFrom
       <~> parens (selectWith pr v) <~> kw KAs <~> local LocalV <+> semi)
+=======
+  let x = wrapAs LocalV a (BodySelect v) in
+  underWrapper x
+    (line (withLifted pr x [] <+> kw KSelect <~> orEmpty (keySet (keyRow LocalV ks)) <~> kw KInto <~> local LocalKeys <~> kw KFrom
+      <~> fromWrapped pr x <+> semi))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- `RAISE EXCEPTION USING <options>;`
 raise : List Sql -> Sql
@@ -2347,6 +2503,7 @@ paramVar k = ident (spell (ParamName (cast (S (finToNat k)))))
 -- A split read's fill: every column's values gathered into its local in one statement, so the locals stand row for row.
 fillLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SplitFill ev ar -> List Line
 fillLines pr f =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   let l = lift (BodySelect (query f))
       vs = map paramVar (forget (into f)) in
   adviceLine (adviceOf (advice f))
@@ -2354,6 +2511,15 @@ fillLines pr f =
          <~> commaSep (map (\v => orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> v))) vs)
          <~> kw KInto <~> commaSep vs
          <~> kw KFrom <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> parens (commaSep vs) <+> semi)
+=======
+  let x = wrapAs LocalC (adviceOf (advice f)) (BodySelect (query f))
+      vs = map paramVar (forget (into f)) in
+  underWrapper x
+    (line (withLifted pr x [] <+> kw KSelect
+         <~> commaSep (map (\v => orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> v))) vs)
+         <~> kw KInto <~> commaSep vs
+         <~> kw KFrom <~> fromWrapped pr x <+> parens (commaSep vs) <+> semi))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- Whether any statement, inside a loop too, is of a kind (natively checked, by key): its body declares that kind's locals.
 mutual
@@ -2375,6 +2541,7 @@ isKeyed _ = False
 
 -- An update or delete by key: its statement run once, the keys of each reason gathered (each a set, sorted), then the
 -- unheld keys' refusal, then the doubled keys'.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 keyedLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
 keyedLines pr b r ks c =
   let l = lift b
@@ -2382,6 +2549,16 @@ keyedLines pr b r ks c =
                        <~> parens (kw KWhere <~> assign (local LocalC <+> pu PDot <+> ident r) (nat (keyedFailureCode n)))) in
   line (withLifted pr l [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LocalKeys, local LocalTwice]
         <~> kw KFrom <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> semi)
+=======
+keyedLines : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
+keyedLines pr a b r ks c =
+  let x = wrapAs LocalC a b
+      gather = \n => orEmpty (keySet (keyRow LocalC ks) <~> kw KFilter
+                       <~> parens (kw KWhere <~> assign (local LocalC <+> pu PDot <+> ident r) (nat (keyedFailureCode n)))) in
+  underWrapper x
+    (line (withLifted pr x [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LocalKeys, local LocalTwice]
+        <~> kw KFrom <~> fromWrapped pr x <+> semi))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     ++ refuseAny LocalKeys (checkSqlstate (KeyRefused KeyUnheld)) c
     ++ refuseAny LocalTwice (checkSqlstate (KeyRefused KeyTwice)) c
 
@@ -2405,11 +2582,19 @@ nativeLines pr run (r ::: rs) =
         ++ deeper (deeper (keysInto pr ks v (adviceOf a) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
 mutual
   stmtLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   stmtLines pr (PlRun s a c) = adviceLine (adviceOf a) ++ runLines pr s c
   stmtLines pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
   stmtLines pr (PlNative s a c rs) = nativeLines pr (adviceLine (adviceOf a) ++ runLines pr s c) rs
   stmtLines pr (PlCheck c) = checkLines pr c
   stmtLines pr (PlKeyed b a r ks c) = adviceLine (adviceOf a) ++ keyedLines pr b r ks c
+=======
+  stmtLines pr (PlRun s a c) = runLines pr (adviceOf a) s c
+  stmtLines pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
+  stmtLines pr (PlNative s a c rs) = nativeLines pr (runLines pr (adviceOf a) s c) rs
+  stmtLines pr (PlCheck c) = checkLines pr c
+  stmtLines pr (PlKeyed b a r ks c) = keyedLines pr (adviceOf a) b r ks c
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   stmtLines pr (PlFill f) = fillLines pr f
   stmtLines pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
     line (kw KLoop)
@@ -2436,8 +2621,13 @@ rankArm (MkLockKey _ m q) =
 lockLines : LockStatement ev dp -> List Line
 lockLines (MkLockStatement [] _ _ _) = []
 lockLines (MkLockStatement (k :: ks) reserve a _) =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   adviceLine a
     ++ line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
+=======
+  advised a $
+    line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       <~> commaSep [ localDot LocalD LocalId, localDot LocalD LocalX
                    , kw KCount <+> parens (pu PStar) <~> kw KOver <~> parens neutral <~> kw KAs <~> local LocalN ]
       <~> kw KFrom <~> parens (kws [KSelect, KDistinct, KOn] <~> parens (localDot LocalK LocalId)
@@ -2466,6 +2656,7 @@ declLines (v, t@(TyArray _)) = line (ident v <~> sqlType t <~> pu PAssign <~> pl
 declLines (v, t) = line (ident v <~> sqlType t <+> semi)
 
 -- One read-back answered: its OUT arrays started empty (an OUT parameter starts NULL), then its rows, in the order its
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- query delivers them, each column appended to its array.
 backLines : (pr : Fin ar -> (Sql, SqlPrec)) -> BackOut ev ar -> List Line
 backLines pr (MkBackOut q a cs) =
@@ -2474,6 +2665,21 @@ backLines pr (MkBackOut q a cs) =
     ++ line (kw KFor <~> local LocalR <~> kw KIn <~> selectWith pr q <~> kw KLoop)
     ++ deeper (concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) (forget cs))
     ++ line (kws [KEnd, KLoop] <+> semi)
+=======
+-- query delivers them, each column appended to its array. Its query is opened as the cursor `__p`, which plans it, under
+-- its advice alone; the rows are fetched after the advice is cleared, so the loop's own expressions (the fetch's
+-- test, each append) are planned under none (a FOR loop would plan them under the query's).
+backLines : (pr : Fin ar -> (Sql, SqlPrec)) -> BackOut ev ar -> List Line
+backLines pr (MkBackOut q a cs) =
+  concatMap (\(_, v, _) => line (ident v <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) (forget cs)
+    ++ advised (adviceOf a) (line (kw KOpen <~> local LocalP <~> kws [KNo, KScroll, KFor] <~> selectWith pr q <+> semi))
+    ++ line (kw KLoop)
+    ++ deeper (line (kw KFetch <~> local LocalP <~> kw KInto <~> local LocalR <+> semi)
+         ++ line (kws [KExit, KWhen, KNot, KFound] <+> semi)
+         ++ concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) (forget cs))
+    ++ line (kws [KEnd, KLoop] <+> semi)
+    ++ line (kw KClose <~> local LocalP <+> semi)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- The answer: a write's every read-back's arrays, then the commit mark, then RETURN of the OUT parameters' one row; a
 -- load apply's query, returned as its table.
@@ -2483,9 +2689,15 @@ resultLines pr (ReturnsOut bs) =
     ++ line (ident markOut <~> pu PAssign <~> catalogFn FnPgCurrentXactId <+> parens neutral <+> semi)
     ++ line (kw KReturn <+> semi)
 resultLines pr (ReturnsTable _ q a) =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   adviceLine (adviceOf a) ++ line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi) ++ line (kw KReturn <+> semi)
 
 -- Whether a result reads a read-back's rows through the record variable `__r`.
+=======
+  advised (adviceOf a) (line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi)) ++ line (kw KReturn <+> semi)
+
+-- Whether a result reads a read-back's rows, by the cursor `__p` into the record variable `__r`.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 readsBacks : PlResult ev ar -> Bool
 readsBacks (ReturnsOut (_ :: _)) = True
 readsBacks _ = False
@@ -2580,7 +2792,11 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) else [])
+=======
+      ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) ++ line (local LocalP <~> pgCatalog KRefcursor <+> semi) else [])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       ++ (if anyStmt isNative ss then line (local LocalConstraint <~> builtin TText <+> semi) else [])
       ++ (if any eachSource pgs then line (local LocalX <~> builtin TText <+> semi) else [])
       ++ (if anyStmt isKeyed ss then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
@@ -2636,6 +2852,7 @@ export
 printRefusing : InternalRaise -> Refusing -> String
 printRefusing r how = render (refusingSql r how)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A stored relation's maintenance body (Ddl.Function's MaintainSource), `BEGIN … EXCEPTION … END`: each statement run
 ||| for its effect under its own advice, its parameters the function's own (`$1` …); any error it raises is raised again
 ||| under its own SQLSTATE (a serialization failure stays one, so its caller retries) with a fixed message, so no error
@@ -2650,6 +2867,37 @@ maintainSql stmts =
     <+> kws [KException, KWhen, KOthers, KThen] <+> nl
     <+> block (line (raise [ assign (kw KErrcode) (kw KSqlstateVar), assign (kw KMessage) (plain (PlainMessage MaintenanceFailed)) ]))
     <+> kw KEnd
+=======
+||| A stored relation's maintenance body (Ddl.Function's MaintainSource), `DECLARE … BEGIN … EXCEPTION … END`: each
+||| statement run under its own advice, keeping what its capture keeps (a kernel's RETURNING appended to the captured
+||| rows' arrays), then each row hook performed over its arrays. The arrays are declared bare and set empty right after
+||| the first statement, the reached keys' locks, which runs under no advice: an initializer in DECLARE would be planned
+||| under the advice of the statement calling the function, whose items it cannot match; its parameters the function's own
+||| (`$1` …), then its arrays by name; any error it raises is raised again under its own SQLSTATE (a serialization failure
+||| stays one, so its caller retries) with a fixed message, so no error of it carries a row its caller could not read.
+export
+maintainSql : MaintainBody -> Sql
+maintainSql (MkMaintainBody own arrays stmts hooks) =
+  kw KDeclare <+> nl
+    <+> block (line (local LocalDiscard <~> kw KBigint <+> semi)
+      ++ concatMap (\(v, t) => line (ident v <~> sqlType t <+> semi)) arrays)
+    <+> kw KBegin <+> nl
+    <+> block (run (head stmts)
+      ++ concatMap (\(v, _) => line (ident v <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) arrays
+      ++ concatMap run (tail stmts)
+      ++ concatMap (\(f, vs) => line (kw KPerform <~> qual f <+> parens (commaSep (map ident (forget vs))) <+> semi)) hooks)
+    <+> kws [KException, KWhen, KOthers, KThen] <+> nl
+    <+> block (line (raise [ assign (kw KErrcode) (kw KSqlstateVar), assign (kw KMessage) (plain (PlainMessage MaintenanceFailed)) ]))
+    <+> kw KEnd
+  where
+    -- a statement's parameter: the function's own `$k`, or a local array by its name
+    param : Fin (own + length arrays) -> (Sql, SqlPrec)
+    param i = case splitSum {m = own} i of
+      Left f => bare f
+      Right j => (ident (fst (index' arrays j)), PAtom)
+    run : (SqlBody (own + length arrays), Advice, Capture) -> List Line
+    run (b, a, c) = runLines param a b c
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A law's judge's body (Ddl.Function's JudgeSource), `DECLARE … BEGIN … END`: its violation query under its plan's
 ||| advice, binding the judge's own parameters (`$1` …), its violating keys' texts gathered as a write's check gathers them
@@ -2731,4 +2979,330 @@ cursorSql budget =
       , plain PlainEmptyArray ])
     cells : FixedObj -> Sql
     cells = cellsOf
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+
+------------------------------------------------------------------------------------------------------------------------
+-- A rank index's bodies (Sql.Rank; Ddl.Function's RankSource)
+
+||| A rank index's function body, PL/pgSQL: its parameters `p_0` … (the scope's columns, then the order's or, for a
+||| Select, the position from 0), its locals `x_0` … (the top level, the level walked, a count, the count a split moves,
+||| two flags, then the fence, the next fence and a split's median, each a local of every order column), the node table
+||| read as `g_0` and the table as `g_1`. Every read of a level is one range of the node table's key (its scope, its
+||| level, then a fence row comparison), never a disjunction an index cannot bound.
+export
+rankSql : RankShape -> RankFn -> Sql
+rankSql sh f =
+  kw KDeclare <+> nl <+> block decls <+> kw KBegin <+> nl <+> block (body f) <+> kw KEnd
+  where
+    scopeN : Nat
+    scopeN = length sh.scope
+    orderCols : List RankColumn
+    orderCols = forget sh.order
+    orderN : Nat
+    orderN = length orderCols
+    var : Nat -> Sql
+    var k = ident (spell (Variable (cast k)))
+    param : Nat -> Sql
+    param k = ident (spell (ParamName (cast k)))
+    nodeA, tableA : Sql
+    nodeA = ident (spell (Alias 0))
+    tableA = ident (spell (Alias 1))
+    col : Sql -> SqlIdent -> Sql
+    col a c = a <+> pu PDot <+> ident c
+    level, count : Sql
+    level = local RankLevel
+    count = local RankCount
+    -- the fence's locals, the next fence's, a split's median's
+    loVars, nxVars, mdVars : List Sql
+    -- each a record (x_6, x_7, x_8) read by its order columns' names: a local of a column's own type would be a domain's,
+    -- which PL/pgSQL initializes NULL and a NOT NULL domain refuses
+    loRec, nxRec, mdRec : Sql
+    loRec = var 6
+    nxRec = var 7
+    mdRec = var 8
+    fieldsOf : Sql -> List Sql
+    fieldsOf rc = map (\c => rc <+> pu PDot <+> ident c.name) orderCols
+    loVars = fieldsOf loRec
+    nxVars = fieldsOf nxRec
+    mdVars = fieldsOf mdRec
+    keyParams : List Sql
+    keyParams = map (\j => param (scopeN + j)) (placesBelow orderN)
+    scopeParams : List Sql
+    scopeParams = map param (placesBelow scopeN)
+    rowOf : List Sql -> Sql
+    rowOf [x] = x
+    rowOf xs = kw KRow <+> parens (commaSep xs)
+    orderOf : Sql -> List Sql
+    orderOf a = map (\c => col a c.name) orderCols
+    scopeOf : Sql -> List Sql
+    scopeOf a = map (\c => col a c.name) sh.scope
+    cmp : Sql -> BinOp -> List Sql -> Sql
+    cmp a o vs = rowOf (orderOf a) <~> op o <~> rowOf vs
+    -- the scope's equalities over `a`
+    scopeEq : Sql -> List Sql
+    scopeEq a = zipWith (\c, p => col a c.name <~> op OpEq <~> p) sh.scope scopeParams
+    -- a scope of no column over a whole table states no condition but its own: `WHERE true`
+    whereAll : List Sql -> Sql
+    whereAll [] = kw KWhere <~> kw KTrue
+    whereAll cs = kw KWhere <~> sepBy (sp <+> kw KAnd <+> sp) cs
+    -- a level's nodes: the node table, its scope and level
+    atLevel : Sql -> List Sql
+    atLevel l = scopeEq nodeA ++ [col nodeA (spell (Fixed RankLevel)) <~> op OpEq <~> l]
+    fromNodes : Sql
+    fromNodes = kw KFrom <~> qual sh.nodes <~> nodeA
+    orderBy : Sql -> SortDir -> Sql
+    orderBy a d = kws [KOrder, KBy] <~> commaSep (map (\x => x <~> dir d) (orderOf a))
+    limit1 : Sql
+    limit1 = kw KLimit <~> nat 1
+    int2, int8, bool : Sql
+    int2 = builtin TInt2
+    int8 = builtin TInt8
+    bool = kw KBoolean
+    decls : List Line
+    decls =
+      line (var 0 <~> int2 <+> semi) ++ line (var 1 <~> int2 <+> semi) ++ line (var 2 <~> int8 <+> semi)
+        ++ line (var 3 <~> int8 <+> semi) ++ line (var 4 <~> bool <+> semi) ++ line (var 5 <~> bool <+> semi)
+        ++ line (local LocalR <~> kw KRecord <+> semi)
+        ++ line (loRec <~> kw KRecord <+> semi) ++ line (nxRec <~> kw KRecord <+> semi) ++ line (mdRec <~> kw KRecord <+> semi)
+    -- the top level of the scope into x_0; FOUND says whether the scope has one
+    topLevel : List Line
+    topLevel = line (kw KSelect <~> col nodeA (spell (Fixed RankLevel)) <~> kw KInto <~> var 0 <~> fromNodes
+                     <~> whereAll (scopeEq nodeA) <~> kws [KOrder, KBy] <~> col nodeA (spell (Fixed RankLevel)) <~> kw KDesc <~> limit1 <+> semi)
+    -- the node of level `l` holding the key: the greatest fence at or below it, into the fence's locals (and its count
+    -- into x_2), locked where `lock`
+    nodeHolding : Sql -> Bool -> List Line
+    nodeHolding l lock =
+      line (kw KSelect <~> commaSep (orderOf nodeA ++ [col nodeA (spell (Fixed RankCount))]) <~> kw KInto
+            <~> loRec <~> fromNodes <~> whereAll (atLevel l ++ [cmp nodeA OpLte keyParams])
+            <~> orderBy nodeA SortDesc <~> limit1 <+> (if lock then sp <+> kws [KFor, KUpdate] else neutral) <+> semi)
+        ++ line (var 2 <~> pu PAssign <~> loRec <+> pu PDot <+> count <+> semi)
+    -- the node at level `l` whose fence is the fence's locals
+    theNode : Sql -> List Sql
+    theNode l = atLevel l ++ [cmp nodeA OpEq loVars]
+    addCount : Sql -> Sql -> List Line
+    addCount l by = line (kw KUpdate <~> qual sh.nodes <~> nodeA <~> kw KSet <~> assign count (col nodeA (spell (Fixed RankCount)) <~> op OpAdd <~> by)
+                          <~> whereAll (theNode l) <+> semi)
+    insertNode : Sql -> List Sql -> Sql -> List Line
+    insertNode l fence c =
+      line (kws [KInsert, KInto] <~> qual sh.nodes <~> parens (commaSep (map (\x => ident x.name) sh.scope ++ [level] ++ map (\x => ident x.name) orderCols ++ [count]))
+            <~> kw KValues <~> parens (commaSep (scopeParams ++ [l] ++ fence ++ [c])) <+> semi)
+    -- within the node's range at level `l`: from its fence, before the next fence where x_4 says one follows
+    within : Sql -> List Sql -> (List Sql -> Sql) -> List Line
+    within a extra stmt =
+      line (kw KIf <~> var 4 <~> kw KThen) ++ deeper (line (stmt (extra ++ [cmp a OpGte loVars, cmp a OpLt nxVars])))
+        ++ line (kw KElse) ++ deeper (line (stmt (extra ++ [cmp a OpGte loVars]))) ++ endIf
+    -- the fence after the fence's locals at level `l`, into the next fence's; x_4 whether there is one
+    nextFence : Sql -> List Line
+    nextFence l =
+      line (kw KSelect <~> commaSep (orderOf nodeA) <~> kw KInto <~> nxRec <~> fromNodes
+            <~> whereAll (atLevel l ++ [cmp nodeA OpGt loVars]) <~> orderBy nodeA SortAsc <~> limit1 <+> semi)
+        ++ line (var 4 <~> pu PAssign <~> kw KFound <+> semi)
+    below : Sql
+    below = var 1 <~> op OpSub <~> nat 1
+    half : Sql
+    half = var 2 <~> op OpDiv <~> nat 2
+    -- the splits the key's insert asks, level 0 up: a leaf past `leaf` rows splits at its median row, a node past `fan`
+    -- children at its median child; a top level past `fan` nodes gets a level of one node over it
+    splits : List Line
+    splits =
+      line (var 1 <~> pu PAssign <~> nat 0 <+> semi)
+        ++ line (kw KLoop)
+        ++ deeper (nodeHolding (var 1) False ++ nextFence (var 1)
+          ++ line (kw KIf <~> var 1 <~> op OpEq <~> nat 0 <~> kw KThen)
+          ++ deeper (line (kws [KExit, KWhen] <~> var 2 <~> op OpLte <~> nat sh.caps.leaf <+> semi)
+            ++ line (kw KSelect <~> commaSep (orderOf tableA) <~> kw KInto <~> mdRec <~> kw KFrom <~> qual sh.table <~> tableA
+                     <~> whereAll (scopeEq tableA ++ [cmp tableA OpGte loVars]) <~> orderBy tableA SortAsc <~> kw KOffset <~> half <~> limit1 <+> semi)
+            ++ line (var 3 <~> pu PAssign <~> var 2 <~> op OpSub <~> half <+> semi))
+          ++ line (kw KElse)
+          ++ deeper (within nodeA (atLevel below) (\cs => kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> var 2 <~> fromNodes <~> whereAll cs <+> semi)
+            ++ line (kws [KExit, KWhen] <~> var 2 <~> op OpLte <~> nat sh.caps.fan <+> semi)
+            ++ line (kw KSelect <~> commaSep (orderOf nodeA) <~> kw KInto <~> mdRec <~> fromNodes
+                     <~> whereAll (atLevel below ++ [cmp nodeA OpGte loVars]) <~> orderBy nodeA SortAsc <~> kw KOffset <~> half <~> limit1 <+> semi)
+            ++ line (kw KIf <~> var 4 <~> kw KThen)
+            ++ deeper (line (moved [cmp nodeA OpGte mdVars, cmp nodeA OpLt nxVars]))
+            ++ line (kw KElse) ++ deeper (line (moved [cmp nodeA OpGte mdVars])) ++ endIf)
+          ++ endIf
+          ++ addCount (var 1) (pu PMinus <+> var 3)
+          ++ insertNode (var 1) mdVars (var 3)
+          ++ line (kw KIf <~> var 1 <~> op OpEq <~> var 0 <~> kw KThen)
+          ++ deeper (line (kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> var 2 <~> fromNodes <~> whereAll (atLevel (var 1)) <+> semi)
+            ++ line (kws [KExit, KWhen] <~> var 2 <~> op OpLte <~> nat sh.caps.fan <+> semi)
+            ++ line (kws [KInsert, KInto] <~> qual sh.nodes <~> parens (commaSep (map (\x => ident x.name) sh.scope ++ [level] ++ map (\x => ident x.name) orderCols ++ [count]))
+                     <~> kw KSelect <~> commaSep (scopeOf nodeA ++ [var 1 <~> op OpAdd <~> nat 1] ++ orderOf nodeA
+                                                  ++ [parens (kw KSelect <~> castTo (STok (TAgg AggSum) <+> parens (col (ident (spell (Alias 2))) (spell (Fixed RankCount)))) (TyBuiltin TInt8)
+                                                              <~> kw KFrom <~> qual sh.nodes <~> ident (spell (Alias 2))
+                                                              <~> whereAll (zipWith (\c, p => col (ident (spell (Alias 2))) c.name <~> op OpEq <~> p) sh.scope scopeParams
+                                                                            ++ [col (ident (spell (Alias 2))) (spell (Fixed RankLevel)) <~> op OpEq <~> var 1]))])
+                     <~> fromNodes <~> whereAll (atLevel (var 1)) <~> orderBy nodeA SortAsc <~> limit1 <+> semi)
+            ++ line (var 0 <~> pu PAssign <~> var 0 <~> op OpAdd <~> nat 1 <+> semi))
+          ++ endIf
+          ++ line (var 1 <~> pu PAssign <~> var 1 <~> op OpAdd <~> nat 1 <+> semi))
+        ++ line (kws [KEnd, KLoop] <+> semi)
+      where
+        moved : List Sql -> Sql
+        moved cs = kw KSelect <~> castTo (kw KCoalesce <+> parens (STok (TAgg AggSum) <+> parens (col nodeA (spell (Fixed RankCount))) <+> pu PComma <~> nat 0)) (TyBuiltin TInt8)
+                   <~> kw KInto <~> var 3 <~> fromNodes <~> whereAll (atLevel below ++ cs) <+> semi
+    -- top down from x_0: each level's node holding the key, locked, then `each`
+    walkDown : List Line -> List Line
+    walkDown each =
+      line (var 1 <~> pu PAssign <~> var 0 <+> semi)
+        ++ line (kw KLoop)
+        ++ deeper (nodeHolding (var 1) True ++ each
+          ++ line (kws [KExit, KWhen] <~> var 1 <~> op OpEq <~> nat 0 <+> semi)
+          ++ line (var 1 <~> pu PAssign <~> below <+> semi))
+        ++ line (kws [KEnd, KLoop] <+> semi)
+    insertBody : List Line
+    insertBody =
+      topLevel
+        ++ line (kws [KIf, KNot, KFound, KThen])
+        ++ deeper (insertNode (nat 0) keyParams (nat 1) ++ line (kw KReturn <+> semi))
+        ++ endIf
+        -- a key below every fence: the leftmost node of every level (one fence, the same at each) takes it, locked top down
+        ++ line (kw KSelect <~> commaSep (orderOf nodeA) <~> kw KInto <~> loRec <~> fromNodes
+                 <~> whereAll (atLevel (var 0)) <~> orderBy nodeA SortAsc <~> limit1 <+> semi)
+        ++ line (kw KIf <~> cmp' keyParams OpLt loVars <~> kw KThen)
+        ++ deeper (line (kw KPerform <~> kw KFrom <~> qual sh.nodes <~> nodeA <~> whereAll (scopeEq nodeA ++ [cmp nodeA OpEq loVars])
+                         <~> kws [KOrder, KBy] <~> col nodeA (spell (Fixed RankLevel)) <~> kw KDesc <~> kws [KFor, KUpdate] <+> semi)
+          ++ line (kw KUpdate <~> qual sh.nodes <~> nodeA <~> kw KSet <~> commaSep (zipWith (\c, p => assign (ident c.name) p) orderCols keyParams)
+                   <~> whereAll (scopeEq nodeA ++ [cmp nodeA OpEq loVars]) <+> semi))
+        ++ endIf
+        ++ walkDown (addCount (var 1) (nat 1))
+        ++ splits
+      where
+        cmp' : List Sql -> BinOp -> List Sql -> Sql
+        cmp' a o b = rowOf a <~> op o <~> rowOf b
+    -- a removed row: each level's node holding it loses it; a node left empty goes with every node below it in its range
+    -- unless it is its level's leftmost or its fence is its parent's
+    deleteBody : List Line
+    deleteBody =
+      topLevel
+        ++ walkDown (
+             line (kw KIf <~> var 2 <~> op OpEq <~> nat 1
+                   <~> kw KAnd <~> kw KExists <~> parens (kw KSelect <~> fromNodes <~> whereAll (atLevel (var 1) ++ [cmp nodeA OpLt loVars]))
+                   <~> kw KAnd <~> kw KNot <~> kw KExists <~> parens (kw KSelect <~> fromNodes <~> whereAll (atLevel (var 1 <~> op OpAdd <~> nat 1) ++ [cmp nodeA OpEq loVars]))
+                   <~> kw KThen)
+             ++ deeper (nextFence (var 1)
+               ++ line (kw KLoop)
+               ++ deeper (within nodeA (atLevel (var 1)) (\cs => kw KDelete <~> kw KFrom <~> qual sh.nodes <~> nodeA <~> whereAll cs <+> semi)
+                 ++ line (kws [KExit, KWhen] <~> var 1 <~> op OpEq <~> nat 0 <+> semi)
+                 ++ line (var 1 <~> pu PAssign <~> below <+> semi))
+               ++ line (kws [KEnd, KLoop] <+> semi)
+               ++ line (kw KReturn <+> semi))
+             ++ endIf
+             ++ addCount (var 1) (pu PMinus <+> nat 1))
+    -- the row at a position: each level's nodes in the picked node's range in order, the one the position falls in
+    -- (the remainder in x_2, x_4 whether a node was picked, x_5 whether the range has an end), then the leaf's row at
+    -- the remainder; a descending position counts from the scope's last row
+    selectBody : SortDir -> List Line
+    selectBody d =
+      topLevel
+        ++ line (kws [KIf, KNot, KFound, KThen]) ++ deeper (line (kw KReturn <+> semi)) ++ endIf
+        ++ start d
+        ++ line (kw KIf <~> var 2 <~> op OpLt <~> nat 0 <~> kw KThen) ++ deeper (line (kw KReturn <+> semi)) ++ endIf
+        ++ line (var 5 <~> pu PAssign <~> kw KFalse <+> semi)
+        ++ line (kw KSelect <~> commaSep (orderOf nodeA) <~> kw KInto <~> loRec <~> fromNodes
+                 <~> whereAll (atLevel (var 0)) <~> orderBy nodeA SortAsc <~> limit1 <+> semi)
+        ++ line (var 1 <~> pu PAssign <~> var 0 <+> semi)
+        ++ line (kw KLoop)
+        ++ deeper (line (var 4 <~> pu PAssign <~> kw KFalse <+> semi)
+          ++ line (kw KIf <~> var 5 <~> kw KThen)
+          ++ deeper (pick [cmp nodeA OpGte loVars, cmp nodeA OpLt nxVars])
+          ++ line (kw KElse) ++ deeper (pick [cmp nodeA OpGte loVars]) ++ endIf
+          ++ line (kws [KIf, KNot] <~> var 4 <~> kw KThen) ++ deeper (line (kw KReturn <+> semi)) ++ endIf
+          ++ line (kws [KExit, KWhen] <~> var 1 <~> op OpEq <~> nat 0 <+> semi)
+          ++ line (var 1 <~> pu PAssign <~> below <+> semi))
+        ++ line (kws [KEnd, KLoop] <+> semi)
+        ++ line (kws [KReturn, KQuery] <~> kw KSelect <~> commaSep (orderOf tableA) <~> kw KFrom <~> qual sh.table <~> tableA
+                 <~> whereAll (scopeEq tableA ++ [cmp tableA OpGte loVars]) <~> orderBy tableA SortAsc <~> kw KOffset <~> var 2 <~> limit1 <+> semi)
+      where
+        r : Sql
+        r = local LocalR
+        start : SortDir -> List Line
+        start SortAsc = line (var 2 <~> pu PAssign <~> param scopeN <+> semi)
+        start SortDesc =
+          line (kw KSelect <~> castTo (STok (TAgg AggSum) <+> parens (col nodeA (spell (Fixed RankCount)))) (TyBuiltin TInt8) <~> kw KInto <~> var 2
+                <~> fromNodes <~> whereAll (atLevel (var 0)) <+> semi)
+            ++ line (var 2 <~> pu PAssign <~> var 2 <~> op OpSub <~> nat 1 <~> op OpSub <~> param scopeN <+> semi)
+        pick : List Sql -> List Line
+        pick cs =
+          line (kw KFor <~> r <~> kw KIn <~> kw KSelect <~> commaSep (orderOf nodeA ++ [col nodeA (spell (Fixed RankCount))]) <~> fromNodes
+                <~> whereAll (atLevel (var 1) ++ cs) <~> orderBy nodeA SortAsc <~> kw KLoop)
+            ++ deeper (line (kw KIf <~> var 4 <~> kw KThen)
+              ++ deeper (line (nxRec <~> pu PAssign <~> r <+> semi) ++ line (var 5 <~> pu PAssign <~> kw KTrue <+> semi) ++ line (kw KExit <+> semi))
+              ++ endIf
+              ++ line (kw KIf <~> var 2 <~> op OpLt <~> col r (spell (Fixed RankCount)) <~> kw KThen)
+              ++ deeper (line (loRec <~> pu PAssign <~> r <+> semi) ++ line (var 4 <~> pu PAssign <~> kw KTrue <+> semi))
+              ++ line (kw KElse)
+              ++ deeper (line (var 2 <~> pu PAssign <~> var 2 <~> op OpSub <~> col r (spell (Fixed RankCount)) <+> semi))
+              ++ endIf)
+            ++ line (kws [KEnd, KLoop] <+> semi)
+    -- a write's upkeep: its removed rows and its added rows merged in key order (the scope's columns, then the order's,
+    -- a removal before an addition of one key), each Delete's or Insert's
+    applyBody : QualIdent -> QualIdent -> List Line
+    applyBody ins del =
+      let width = scopeN + orderN
+          cs = map (\j => ident (spell (FenceColumn (cast j)))) (placesBelow width)
+          added = ident (spell (FenceColumn (cast width)))
+          side = \from, flag, a => kw KSelect <~> commaSep (map (col (ident (spell (Alias a)))) (map (\j => spell (FenceColumn (cast j))) (placesBelow width)) ++ [flag <~> kw KAs <~> added])
+                              <~> kw KFrom <~> kw KUnnest <+> parens (commaSep (map param (map (plus from) (placesBelow width))))
+                              <~> kw KAs <~> ident (spell (Alias a)) <+> parens (commaSep cs)
+          rc = map (col (local LocalR) . (\j => spell (FenceColumn (cast j)))) (placesBelow width)
+      in line (kw KFor <~> local LocalR <~> kw KIn <~> side 0 (kw KFalse) 0 <~> kws [KUnion, KAll] <~> side width (kw KTrue) 1
+               <~> kws [KOrder, KBy] <~> commaSep (cs ++ [added]) <~> kw KLoop)
+           ++ deeper (line (kw KIf <~> col (local LocalR) (spell (FenceColumn (cast width))) <~> kw KThen)
+             ++ deeper (line (kw KPerform <~> qual ins <+> parens (commaSep rc) <+> semi))
+             ++ line (kw KElse)
+             ++ deeper (line (kw KPerform <~> qual del <+> parens (commaSep rc) <+> semi))
+             ++ endIf)
+           ++ line (kws [KEnd, KLoop] <+> semi)
+    -- how many of the scope's rows stand below a bound of the order's leading column (Below: less than it; AtOrBelow:
+    -- not more than it): each level's nodes in the picked node's range in order, a node whose next fence's leading column
+    -- is already below the bound counted whole (every row of it is), the first other one walked (x_4 whether a node is
+    -- held, its fence in x_8, its count in x_3), then the leaf's rows from its fence below the bound, at most `leaf`
+    countBody : RankBound -> List Line
+    countBody bnd =
+      let lead = ident (head sh.order).name
+          cmpOp = case bnd of { Below => OpLt; AtOrBelow => OpLte }
+          bound = param scopeN
+          walk = \cs => line (kw KFor <~> local LocalR <~> kw KIn <~> kw KSelect <~> commaSep (orderOf nodeA ++ [col nodeA (spell (Fixed RankCount))]) <~> fromNodes
+                                <~> whereAll (atLevel (var 1) ++ cs) <~> orderBy nodeA SortAsc <~> kw KLoop)
+                       ++ deeper (line (kw KIf <~> var 4 <~> kw KThen)
+                         ++ deeper (line (kw KIf <~> local LocalR <+> pu PDot <+> lead <~> op cmpOp <~> bound <~> kw KThen)
+                           ++ deeper (line (var 2 <~> pu PAssign <~> var 2 <~> op OpAdd <~> var 3 <+> semi))
+                           ++ line (kw KElse)
+                           ++ deeper (line (loRec <~> pu PAssign <~> mdRec <+> semi) ++ line (nxRec <~> pu PAssign <~> local LocalR <+> semi)
+                             ++ line (var 5 <~> pu PAssign <~> kw KTrue <+> semi) ++ line (var 4 <~> pu PAssign <~> kw KFalse <+> semi)
+                             ++ line (kw KExit <+> semi))
+                           ++ endIf)
+                         ++ endIf
+                         ++ line (mdRec <~> pu PAssign <~> local LocalR <+> semi)
+                         ++ line (var 3 <~> pu PAssign <~> local LocalR <+> pu PDot <+> count <+> semi)
+                         ++ line (var 4 <~> pu PAssign <~> kw KTrue <+> semi))
+                       ++ line (kws [KEnd, KLoop] <+> semi)
+      in topLevel
+        ++ line (kws [KIf, KNot, KFound, KThen]) ++ deeper (line (kw KReturn <~> nat 0 <+> semi)) ++ endIf
+        ++ line (var 2 <~> pu PAssign <~> nat 0 <+> semi)
+        ++ line (var 5 <~> pu PAssign <~> kw KFalse <+> semi)
+        ++ line (kw KSelect <~> commaSep (orderOf nodeA) <~> kw KInto <~> loRec <~> fromNodes
+                 <~> whereAll (atLevel (var 0)) <~> orderBy nodeA SortAsc <~> limit1 <+> semi)
+        ++ line (var 1 <~> pu PAssign <~> var 0 <+> semi)
+        ++ line (kw KLoop)
+        ++ deeper (line (var 4 <~> pu PAssign <~> kw KFalse <+> semi)
+          ++ line (kw KIf <~> var 5 <~> kw KThen) ++ deeper (walk [cmp nodeA OpGte loVars, cmp nodeA OpLt nxVars])
+          ++ line (kw KElse) ++ deeper (walk [cmp nodeA OpGte loVars]) ++ endIf
+          ++ line (kw KIf <~> var 4 <~> kw KThen) ++ deeper (line (loRec <~> pu PAssign <~> mdRec <+> semi)) ++ endIf
+          ++ line (kws [KExit, KWhen] <~> var 1 <~> op OpEq <~> nat 0 <+> semi)
+          ++ line (var 1 <~> pu PAssign <~> below <+> semi))
+        ++ line (kws [KEnd, KLoop] <+> semi)
+        ++ line (kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> var 3 <~> kw KFrom <~> qual sh.table <~> tableA
+                 <~> whereAll (scopeEq tableA ++ [cmp tableA OpGte loVars, col tableA (head sh.order).name <~> op cmpOp <~> bound]) <+> semi)
+        ++ line (kw KReturn <~> var 2 <~> op OpAdd <~> var 3 <+> semi)
+    body : RankFn -> List Line
+    body RankInsert = insertBody
+    body RankDelete = deleteBody
+    body (RankSelect d) = selectBody d
+    body (RankApply ins del) = applyBody ins del
+    body (RankCount b) = countBody b
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

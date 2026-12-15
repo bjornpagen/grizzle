@@ -149,7 +149,22 @@ export const reader = g.principal(
 	"tally_reader",
 	Tallies,
 	[],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	[Tally, tallied, counted, greatest, pairs, amountsCounted, groupRows, groupsByRows, groupAmounts, amountsIn],
+=======
+	[
+		Tally,
+		tallied,
+		counted,
+		greatest,
+		pairs,
+		amountsCounted,
+		groupRows,
+		groupsByRows,
+		groupAmounts,
+		amountsIn
+	],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	[],
 	[],
 	[],

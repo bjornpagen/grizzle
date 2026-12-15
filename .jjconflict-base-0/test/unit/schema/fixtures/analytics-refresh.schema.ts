@@ -268,7 +268,11 @@ const run = {
 		)
 	}),
 	...finishing
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 }
+=======
+} as const
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** Every twenty minutes of its window (00:00 to 12:00 UTC), one run at a time: a tick that meets a run is skipped. */
 export const Refresh = den.root("Refresh", {

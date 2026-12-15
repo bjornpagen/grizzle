@@ -55,8 +55,13 @@ traverseO : (a -> Outcome b) -> List a -> Outcome (List b)
 traverseO _ [] = Done []
 traverseO f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (traverseO f xs))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 author : JsonPath -> String -> Outcome UserName
 author p s = case userName s of
+=======
+author : JsonPath -> QualName -> Outcome UserName
+author p q = case userName q.name of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   IsUserName u => Done u
   NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectNode p)))
 
@@ -159,27 +164,49 @@ seconds ((_, y) :: xs) = y :: seconds xs
 ||| so only a login role, whose calls are compiled programs, carries claims; a psql login reads claim-bound rows through
 ||| entries taking them as arguments, Ddl.Reader), and its verifier's cases (none yet). A role is its principal's, so
 ||| each role's claims are its principal's, carried beside it in the login's role order (Program.alongRoles), never
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| looked up again by the role's name. `wireOfClaim` is a claim's wire by its declared type (Lower.Program's wires).
 export
 loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ScalarWire) -> List DomainObj -> List (ProgramSpec ev)
             -> Outcome (List LoginSpec)
 loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (envOf cs) KLogin)
+=======
+||| looked up again by the role's name. `wireOfClaim` is a claim's wire by its declared type (Lower.Program's wires);
+||| `admissionOf` a role's admission of the programs it serves, by its principal's name (Lower.Program.roleAdmissionOf),
+||| carried beside each role likewise.
+export
+loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ScalarWire) -> List DomainObj -> List (ProgramSpec ev)
+            -> (UserName -> Outcome RoleAdmission) -> Outcome (List LoginSpec)
+loginSpecsOf cs wireOfClaim domains programs admissionOf = traverseO login (declarations (envOf cs) KLogin)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   where
     root : RootName
     root = schemaRoot (envOf cs)
 
     -- A principal's role (named for it) and its claims.
     held : JsonPath -> Decl (envOf cs) KPrincipal -> Outcome (UserName, RoleClaimSet)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     held at p = andThen (author at (declName (envOf cs) p).name) (\r => mapOutcome (\c => (r, c)) (principalClaimsOf cs wireOfClaim p))
+=======
+    held at p = andThen (author at (declName (envOf cs) p)) (\r => mapOutcome (\c => (r, c)) (principalClaimsOf cs wireOfClaim p))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
     -- A login's declaration, its roles last: its `roles` is the list given, by reduction. A load's COPY session is one of
     -- the login's own connections, so a login serving a load draws its load connections from its declared connections,
     -- the pool its calls share; one serving none has none.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     declOf : Decl (envOf cs) KLogin -> List (ProgramSpec ev) -> UserName -> String -> Digest -> List UserName -> LoginDecl
     declOf l served u fp cid rs =
       let conns : ConnLimit
           conns = loginConnections cs l in
       MkLoginDecl u fp cid conns (if any isLoad served then cast conns.value else 0) (loginSlaMillis cs l)
+=======
+    declOf : Decl (envOf cs) KLogin -> List (ProgramSpec ev) -> UserName -> Digest -> List UserName -> LoginDecl
+    declOf l served u cid rs =
+      let conns : ConnLimit
+          conns = loginConnections cs l in
+      MkLoginDecl u (digestHex cid) cid conns (if any isLoad served then cast conns.value else 0) (loginSlaMillis cs l)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
                              (verifierLockKeyOf root) (domainChecksOf domains) [] rs
 
     login : Decl (envOf cs) KLogin -> Outcome LoginSpec
@@ -188,13 +215,31 @@ loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (en
           principals = neToList (loginPrincipals cs l)
           names = map (\p => (declName (envOf cs) p).name) principals
           programs' = programsOfPrincipals names programs in
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         andThen (author at (declName (envOf cs) l).name) (\u =>
         andThen (traverseO (held at) principals) (\hs =>
         let draft = mkLogin root (declOf l programs' u "" (sha256 emptyBytes) (map fst hs)) in
+=======
+        andThen (author at (declName (envOf cs) l)) (\u =>
+        andThen (traverseO (held at) principals) (\hs =>
+        let draft = mkLogin root (declOf l programs' u (sha256 emptyBytes) (map fst hs)) in
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
         -- A login's contract states its programs as it serves them (its own name their logins), so another login
         -- coming to serve one of them leaves this login's contract as it was.
         andThen (moduleValues (\p => Done (MkServed p (identText draft.name ::: []))) programs' []) (\decls =>
           let cid = contractIdOf decls draft in
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           Done (MkLoginSpec (mkLogin root (declOf l programs' u (digestHex cid) cid (map fst hs)))
                   (alongRoles root (declOf l programs' u (digestHex cid) cid (map fst hs)) (seconds hs))))))
+=======
+          andThen (admissionsAlong hs) (\as =>
+          Done (MkLoginSpec (mkLogin root (declOf l programs' u cid (map fst hs)))
+                  (alongRoles root (declOf l programs' u cid (map fst hs)) (seconds hs))
+                  (alongRoles root (declOf l programs' u cid (map fst hs)) as))))))
+      where
+        -- Each role's admission, in the roles' order.
+        admissionsAlong : (xs : List (UserName, RoleClaimSet)) -> Outcome (Vect (length (map Builtin.fst xs)) RoleAdmission)
+        admissionsAlong [] = Done []
+        admissionsAlong ((r, _) :: xs) = andThen (admissionOf r) (\a => mapOutcome (a ::) (admissionsAlong xs))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 

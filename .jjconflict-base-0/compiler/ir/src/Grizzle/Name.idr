@@ -9,29 +9,41 @@ import Grizzle.Base.Bytes
 import Grizzle.Encoding.Sha256
 import Grizzle.Encoding.Text
 import Grizzle.PgAxiom
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Refusal
 import Grizzle.UserName
 import Grizzle.Types
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Refusal
+import Grizzle.UserName
+import Grizzle.Types
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 
 -- The one speller of every identifier grizzle emits. An object is data (`Obj`); `spell` writes its name, `parse`
 -- reads a name back in the PostgreSQL namespace it lives in, and the two are a left inverse: parse (spaceOf o)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- (spell o) = Found o, so two objects of one namespace never share a name. Names are `_`-separated segments. An
 -- author's name is one segment (ASCII letters and digits, a letter first), so `_` only ever separates; the
 -- compiler's names are lowercase and bare; a content-addressed name is a kind prefix and the 52 lowercase base32
 -- characters of a SHA-256 (RFC 4648 alphabet, unpadded).
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- (spell o) = Found o, so two objects of one namespace never share a name. Every name grizzle derives joins its parts
 -- with `__`. An author's name (a UserName: ASCII letters and digits in runs joined by single `_`, a letter first) never
 -- holds `__`, so it is always one part and the join is injective by construction; the compiler's names are lowercase
 -- and bare; a content-addressed name is a kind prefix and the 52 lowercase base32 characters of a SHA-256 (RFC 4648
 -- alphabet, unpadded).
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Identifiers
@@ -247,6 +259,7 @@ parseContent s = if length s /= 52 then Missing else case exactly 52 (unpack s) 
 ------------------------------------------------------------------------------------------------------------------------
 -- An author's names
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| An author's name: 1 to 63 ASCII letters and digits, a letter first, and not one of the content prefixes, so it
 ||| is one segment of any name it appears in. Made only by `userName`.
@@ -324,6 +337,10 @@ userName s = case unpack s of
 ||| An installation's root: the name of its root schema layer, an author's name. Its internals live in the
 ||| PostgreSQL schema `__grizzle__<root>`.
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| An installation's root: the name of its root schema layer, an author's name. Its internals live in the
+||| PostgreSQL schema `__grizzle__<root>`.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 public export
 RootName : Type
 RootName = UserName
@@ -331,6 +348,7 @@ RootName = UserName
 ------------------------------------------------------------------------------------------------------------------------
 -- Objects
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The kinds of content-addressed objects, by prefix: write functions `w_`, apply functions `a_`, composite types
 ||| `t_`, staging tables `st_`, stored derived relations' tables `d_`, statements `s_` (protocol names) and the
@@ -348,12 +366,15 @@ contentPrefix StoredTable = "d"
 contentPrefix Statement = "s"
 contentPrefix VerifyPrepared = "v"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The leading tag of every class of generated name whose later parts vary (a content name's digest, a claim's or a
 ||| relation's author names), and the class it leads: the first part of its spelling, before `__`. The tags are proved
 ||| distinct from one another (`tagsDistinct`) and from every fixed name, whole or up to its first `__`
 ||| (`tagsNotFixed`), and each class states its tag against this table (a NameTag), so a class whose tag another class
 ||| or a fixed name already spells does not compile: no two classes can spell one identifier. (An internals table's
 ||| keys lead with the table's own fixed word, which no tag is.)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 public export
 nameTags : List (String, String)
 nameTags =
@@ -369,11 +390,67 @@ tagListed t c ((u, d) :: rest) = if andB (u == t) (d == c) then True else tagLis
 
 public export
 tagFree : String -> List (String, String) -> Bool
+=======
+||| The classes of generated name a tag leads, one arm per class.
+public export
+data TagClass = TagWriteFn | TagApplyFn | TagCompositeType | TagStagingTable | TagStoredTable | TagStatement
+              | TagVerifyPrepared | TagClaimReader | TagClaimWriter | TagClaimDomain | TagChangeTable
+              | TagParameterDomain | TagParameterCheck | TagClockHead | TagClockStamp | TagFounding | TagIndexContent
+              | TagJudgeFn | TagBarrierContent | TagRankTable | TagRankFunction
+
+||| A class's rank: its place in the table, so two classes are one exactly when their ranks are (decided by the type
+||| checker on the table, as `tagListed` is).
+public export
+tagClassRank : TagClass -> Nat
+tagClassRank TagWriteFn = 0
+tagClassRank TagApplyFn = 1
+tagClassRank TagCompositeType = 2
+tagClassRank TagStagingTable = 3
+tagClassRank TagStoredTable = 4
+tagClassRank TagStatement = 5
+tagClassRank TagVerifyPrepared = 6
+tagClassRank TagClaimReader = 7
+tagClassRank TagClaimWriter = 8
+tagClassRank TagClaimDomain = 9
+tagClassRank TagChangeTable = 10
+tagClassRank TagParameterDomain = 11
+tagClassRank TagParameterCheck = 12
+tagClassRank TagClockHead = 13
+tagClassRank TagClockStamp = 14
+tagClassRank TagFounding = 15
+tagClassRank TagIndexContent = 16
+tagClassRank TagJudgeFn = 17
+tagClassRank TagBarrierContent = 18
+tagClassRank TagRankTable = 19
+tagClassRank TagRankFunction = 20
+
+||| Each class's tag: its word, and the class it leads.
+public export
+nameTags : List (String, TagClass)
+nameTags =
+  [ ("w", TagWriteFn), ("a", TagApplyFn), ("t", TagCompositeType), ("st", TagStagingTable), ("d", TagStoredTable)
+  , ("s", TagStatement), ("v", TagVerifyPrepared), ("cr", TagClaimReader), ("cw", TagClaimWriter), ("cd", TagClaimDomain)
+  , ("ch", TagChangeTable), ("pd", TagParameterDomain), ("pc", TagParameterCheck), ("kh", TagClockHead)
+  , ("ks", TagClockStamp), ("fd", TagFounding), ("i", TagIndexContent), ("j", TagJudgeFn), ("pb", TagBarrierContent)
+  , ("rk", TagRankTable), ("rf", TagRankFunction) ]
+
+public export
+tagListed : String -> TagClass -> List (String, TagClass) -> Bool
+tagListed _ _ [] = False
+tagListed t c ((u, d) :: rest) = if andB (u == t) (tagClassRank d == tagClassRank c) then True else tagListed t c rest
+
+public export
+tagFree : String -> List (String, TagClass) -> Bool
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 tagFree _ [] = True
 tagFree t ((u, _) :: rest) = andB (u /= t) (tagFree t rest)
 
 public export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 distinctTags : List (String, String) -> Bool
+=======
+distinctTags : List (String, TagClass) -> Bool
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 distinctTags [] = True
 distinctTags ((t, _) :: rest) = andB (tagFree t rest) (distinctTags rest)
 
@@ -386,7 +463,11 @@ public export
 record NameTag where
   constructor MkNameTag
   word : String
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   cls : String
+=======
+  cls : TagClass
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   0 listed : tagListed word cls Grizzle.Name.nameTags = True
 
 ||| The kinds of content-addressed objects, by prefix: write functions `w_`, apply functions `a_`, composite types
@@ -398,10 +479,16 @@ data ContentKind = WriteFn | ApplyFn | CompositeType | StagingTable | StoredTabl
                  | ParameterDomain | ParameterCheck
                  | IndexContent
                  | JudgeFn
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+                 | BarrierContent
+                 | RankTable | RankFunction
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A content kind's leading tag.
 export
 contentNameTag : ContentKind -> NameTag
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 contentNameTag WriteFn = MkNameTag "w" "WriteFn" Refl
 contentNameTag ApplyFn = MkNameTag "a" "ApplyFn" Refl
 contentNameTag CompositeType = MkNameTag "t" "CompositeType" Refl
@@ -413,6 +500,22 @@ contentNameTag ParameterDomain = MkNameTag "pd" "ParameterDomain" Refl
 contentNameTag ParameterCheck = MkNameTag "pc" "ParameterCheck" Refl
 contentNameTag IndexContent = MkNameTag "i" "IndexContent" Refl
 contentNameTag JudgeFn = MkNameTag "j" "JudgeFn" Refl
+=======
+contentNameTag WriteFn = MkNameTag "w" TagWriteFn Refl
+contentNameTag ApplyFn = MkNameTag "a" TagApplyFn Refl
+contentNameTag CompositeType = MkNameTag "t" TagCompositeType Refl
+contentNameTag StagingTable = MkNameTag "st" TagStagingTable Refl
+contentNameTag StoredTable = MkNameTag "d" TagStoredTable Refl
+contentNameTag Statement = MkNameTag "s" TagStatement Refl
+contentNameTag VerifyPrepared = MkNameTag "v" TagVerifyPrepared Refl
+contentNameTag ParameterDomain = MkNameTag "pd" TagParameterDomain Refl
+contentNameTag ParameterCheck = MkNameTag "pc" TagParameterCheck Refl
+contentNameTag IndexContent = MkNameTag "i" TagIndexContent Refl
+contentNameTag JudgeFn = MkNameTag "j" TagJudgeFn Refl
+contentNameTag BarrierContent = MkNameTag "pb" TagBarrierContent Refl
+contentNameTag RankTable = MkNameTag "rk" TagRankTable Refl
+contentNameTag RankFunction = MkNameTag "rf" TagRankFunction Refl
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 contentPrefix : ContentKind -> String
@@ -420,6 +523,7 @@ contentPrefix k = (contentNameTag k).word
 
 ||| Every content kind, each once.
 allContentKinds : List ContentKind
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn]
 
 ||| The leading tags of the classes of author-named internals objects.
@@ -438,6 +542,25 @@ clockStampTag = MkNameTag "ks" "ClockStamp" Refl
 foundingTag : NameTag
 foundingTag = MkNameTag "fd" "Founding" Refl
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn, BarrierContent, RankTable, RankFunction]
+
+||| The leading tags of the classes of author-named internals objects.
+claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : NameTag
+claimReaderTag = MkNameTag "cr" TagClaimReader Refl
+claimWriterTag = MkNameTag "cw" TagClaimWriter Refl
+claimDomainTag = MkNameTag "cd" TagClaimDomain Refl
+changeTableTag = MkNameTag "ch" TagChangeTable Refl
+
+||| The leading tags of a clock's head table and of its stamp function.
+clockHeadTag, clockStampTag : NameTag
+clockHeadTag = MkNameTag "kh" TagClockHead Refl
+clockStampTag = MkNameTag "ks" TagClockStamp Refl
+
+||| The leading tag of a write-once lock group's founding table and of its key and NOT NULLs.
+foundingTag : NameTag
+foundingTag = MkNameTag "fd" TagFounding Refl
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 contentTag : ContentKind -> Nat
 contentTag WriteFn = 0
@@ -447,28 +570,44 @@ contentTag StagingTable = 3
 contentTag StoredTable = 4
 contentTag Statement = 5
 contentTag VerifyPrepared = 6
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 contentTag ParameterDomain = 7
 contentTag ParameterCheck = 8
 contentTag IndexContent = 9
 contentTag JudgeFn = 10
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+contentTag BarrierContent = 11
+contentTag RankTable = 12
+contentTag RankFunction = 13
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- Equality by constructor, independent of the spelling, so the round-trip and collision checks test the speller.
 export
 Eq ContentKind where
   a == b = contentTag a == contentTag b
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The internals every installation has, under fixed names in its `__grizzle_<root>` schema, and the columns grizzle
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A fixed word of a shaped name, in the role and schema namespaces: the login, reader, writer and psql login roles'
 ||| tags, the root-led roles' words, and the schemas' words.
 public export
 data ShapeWord
   = WLogin | WReadRole | WWriterRole | WPsqlLogin | WMaintainer | WPolicyReader | WInternals | WReaderOwner
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   | WGeneratedLead | WGrizzle | WReadSchema | WShared | WExtensions | WPublisher | WImporter | WPublished | WImports
+=======
+  | WGeneratedLead | WGrizzle | WReadSchema | WShared | WExtensions | WPublisher | WImporter | WPublished | WImports | WHub
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A shape word's text: the one place it is spelled.
 public export
@@ -490,6 +629,10 @@ wordText WPublisher = "publisher"
 wordText WImporter = "importer"
 wordText WPublished = "published"
 wordText WImports = "imports"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+wordText WHub = "hub"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A shaped name's spelling, its parts joined by `__`, indexed by how many authors' names it holds.
 public export
@@ -504,7 +647,11 @@ public export
 data ShapeClass
   = LoginRoleShape | ReadRoleShape | WriterRoleShape | PsqlLoginRoleShape | MaintainerRoleShape | PolicyReaderRoleShape
   | InternalsRoleShape | ReaderOwnerRoleShape | UserSchemaShape | InternalsSchemaShape | ReaderSchemaShape
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   | ExtensionsSchemaShape | PublisherRoleShape | ImportRoleShape | PublishedSchemaShape | ImportsSchemaShape
+=======
+  | ExtensionsSchemaShape | PublisherRoleShape | ImportRoleShape | PublishedSchemaShape | ImportsSchemaShape | HubRoleShape
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 public export
 shapeCode : ShapeClass -> Nat
@@ -524,6 +671,10 @@ shapeCode PublisherRoleShape = 12
 shapeCode ImportRoleShape = 13
 shapeCode PublishedSchemaShape = 14
 shapeCode ImportsSchemaShape = 15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+shapeCode HubRoleShape = 16
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| How many authors' names a class's spelling holds.
 public export
@@ -542,6 +693,10 @@ authorsOf ReaderSchemaShape = 1
 authorsOf ExtensionsSchemaShape = 0
 authorsOf PublisherRoleShape = 1
 authorsOf ImportRoleShape = 1
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+authorsOf HubRoleShape = 1
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 authorsOf PublishedSchemaShape = 1
 authorsOf ImportsSchemaShape = 1
 
@@ -572,6 +727,10 @@ shapeOf ReaderSchemaShape = rootSchema (SWord WReadSchema SEnd)
 shapeOf ExtensionsSchemaShape = generatedSchema (SWord WShared (SWord WExtensions SEnd))
 shapeOf PublisherRoleShape = SAuthor (SWord WPublisher SEnd)
 shapeOf ImportRoleShape = SAuthor (SWord WImporter SEnd)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+shapeOf HubRoleShape = SAuthor (SWord WHub SEnd)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 shapeOf PublishedSchemaShape = rootSchema (SWord WPublished SEnd)
 shapeOf ImportsSchemaShape = rootSchema (SWord WImports SEnd)
 
@@ -639,11 +798,15 @@ Eq Helper where
   a == b = helperTag a == helperTag b
 
 ||| The internals every installation has, under fixed names in its `__grizzle__<root>` schema, and the columns grizzle
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| adds to tables (prefixed `__`, which no author's name can start with).
 ||| The helpers (Scalar.Sql's installed functions of what PostgreSQL has no expression for) are internals too.
 public export
 data FixedObj
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   = FenceFn | DiagnoseFn | HandshakeFn | CacheProbeBumpFn | LeaseBindingFn | RecordPlanVerdictFn
   | InstallationTable | CacheProbeTable | BindingLeaseTable | PlanVerdictTable | BindingManifestTable
@@ -655,6 +818,8 @@ data FixedObj
 
 export
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   = FenceFn | DiagnoseFn | HandshakeFn | CacheProbeBumpFn | LeaseBindingFn | RecordPlanVerdictFn | TransitionFn
   | InstallationTable | CacheProbeTable | BindingLeaseTable | PlanVerdictTable | BindingManifestTable
   | MigrationHistoryTable | GenerationTable | AcceptedContractTable | ContractTable | ContractMemberTable | FenceConstraint | TransitionConstraint | GuardConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
@@ -681,9 +846,18 @@ export
   | CallGateView
   -- a load stage's columns (Lower.LoadStage): a row's document, its place in the stream, whether its document is settled
   | LoadDocument | LoadOrdinal | LoadSettled
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 
 public export
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  -- a rank index's node table's own columns (Ddl.Rank): a node's level, and how many rows of its table its range holds
+  | RankLevel | RankCount
+  -- the watch hub's (Watch.Hub): its floor's one-row table, its column, key and NOT NULL, and its two functions
+  | WatchFloorTable | WatchFloorColumn | WatchFloorKey | WatchFloorNotNull | WatchPollFn | WatchGcFn
+
+public export
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 fixedText : FixedObj -> String
 fixedText FenceFn = "fence"
 fixedText DiagnoseFn = "diagnose"
@@ -691,16 +865,21 @@ fixedText HandshakeFn = "handshake"
 fixedText CacheProbeBumpFn = "cache_probe_bump"
 fixedText LeaseBindingFn = "lease_binding"
 fixedText RecordPlanVerdictFn = "record_plan_verdict"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 fixedText TransitionFn = "transition"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+fixedText TransitionFn = "transition"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 fixedText InstallationTable = "installation"
 fixedText CacheProbeTable = "cache_probe"
 fixedText BindingLeaseTable = "binding_lease"
 fixedText PlanVerdictTable = "plan_verdict"
 fixedText BindingManifestTable = "binding_manifest"
 fixedText MigrationHistoryTable = "migration_history"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fixedText FenceConstraint = "grizzle_fence"
 fixedText XactColumn = "__xact"
@@ -729,6 +908,8 @@ fixedText HelperUtcHour = "utc_hour"
 fixedText ExtensionsSchema = "grizzle_extensions"
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 fixedText GenerationTable = "generation"
 fixedText AcceptedContractTable = "accepted_contract"
 fixedText ContractTable = "contract"
@@ -788,20 +969,37 @@ fixedText CallGateView = "call_gate"
 fixedText LoadDocument = "__document"
 fixedText LoadOrdinal = "__o"
 fixedText LoadSettled = "__settled"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 
 ||| Every fixed object, each once.
 public export
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+fixedText RankLevel = "__level"
+fixedText RankCount = "__count"
+fixedText WatchFloorTable = "watch_floor"
+fixedText WatchFloorColumn = "floor"
+fixedText WatchFloorKey = "watch_floor__pkey"
+fixedText WatchFloorNotNull = "watch_floor__floor__not_null"
+fixedText WatchPollFn = "watch_poll"
+fixedText WatchGcFn = "watch_gc"
+
+||| Every fixed object, each once.
+public export
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 allFixed : List FixedObj
 allFixed =
   [ FenceFn, DiagnoseFn, HandshakeFn, CacheProbeBumpFn, LeaseBindingFn, RecordPlanVerdictFn, InstallationTable
   , CacheProbeTable, BindingLeaseTable, PlanVerdictTable, BindingManifestTable, MigrationHistoryTable
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
   , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
   , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperFrame, HelperShardOf, HelperPlusMillis
   , HelperUtcHour, ExtensionsSchema ]
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, ClockHeadColumn, ExtensionsSchema
   , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId, InstallationState
   , InstallationAdviceMode, LeaseDeployment, MemberColumn, VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes
@@ -809,7 +1007,12 @@ allFixed =
   , LoginColumn, GuardConstraint
   , LocalKeys, LocalTwice, LocalDiscard, LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId
   , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal, GateFn, GateConstraint, CallGateView
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   , LoadDocument, LoadOrdinal, LoadSettled ]
+=======
+  , LoadDocument, LoadOrdinal, LoadSettled, RankLevel, RankCount
+  , WatchFloorTable, WatchFloorColumn, WatchFloorKey, WatchFloorNotNull, WatchPollFn, WatchGcFn ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ++ map FixedHelper allHelpers
 
 -- Whether no fixed name is `tag`, or begins with `tag` and `__`.
@@ -819,7 +1022,10 @@ notFixed t = all (\f => andB (fixedText f /= t) (not (Data.List.isPrefixOf (unpa
 
 0 tagsNotFixed : all (\(t, _) => notFixed t) Grizzle.Name.nameTags = True
 tagsNotFixed = Refl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 fixedTag : FixedObj -> Nat
 fixedTag FenceFn = 0
@@ -839,6 +1045,7 @@ fixedTag XactColumn = 13
 fixedTag MultiplicityColumn = 14
 fixedTag WeightColumn = 15
 fixedTag CacheProbeCount = 16
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fixedTag HelperCollapse = 17
 fixedTag HelperResolveReference = 18
@@ -859,6 +1066,8 @@ fixedTag HelperPlusMillis = 32
 fixedTag HelperUtcHour = 33
 fixedTag ExtensionsSchema = 34
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 fixedTag (FixedHelper h) = helperTag h
 fixedTag ExtensionsSchema = 34
 fixedTag HistoryOrdinal = 35
@@ -911,29 +1120,47 @@ fixedTag CallGateView = 82
 fixedTag LoadDocument = 83
 fixedTag LoadOrdinal = 84
 fixedTag LoadSettled = 85
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+fixedTag RankLevel = 86
+fixedTag RankCount = 87
+fixedTag WatchFloorTable = 88
+fixedTag WatchFloorColumn = 89
+fixedTag WatchFloorKey = 90
+fixedTag WatchFloorNotNull = 91
+fixedTag WatchPollFn = 92
+fixedTag WatchGcFn = 93
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 Eq FixedObj where
   a == b = fixedTag a == fixedTag b
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Names derived from a table (or a domain) and its columns, by PostgreSQL's own suffixes.
 public export
 data DerivedKind = PrimaryKeyName | UniqueName | ForeignKeyName | CheckName | IndexName | ExclusionName | NotNullName
                  | PolicyName
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| Names in a schema's namespace derived from a table and its parts, by PostgreSQL's own suffixes: the indexes (pg_class) of a
 ||| primary key `<table>__pkey`, a declared key `<table>__<key>__key`, an exclusion constraint `<table>__<name>__excl`
 ||| and a planned index `<table>__<column>...__idx`.
 public export
 data DerivedKind = PrimaryKeyName | UniqueName | IndexName | ExclusionName
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 derivedSuffix : DerivedKind -> String
 derivedSuffix PrimaryKeyName = "pkey"
 derivedSuffix UniqueName = "key"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 derivedSuffix ForeignKeyName = "fkey"
 derivedSuffix CheckName = "check"
@@ -947,10 +1174,15 @@ derivedSuffix PolicyName = "policy"
 derivedSuffix IndexName = "idx"
 derivedSuffix ExclusionName = "excl"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+derivedSuffix IndexName = "idx"
+derivedSuffix ExclusionName = "excl"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 derivedTag : DerivedKind -> Nat
 derivedTag PrimaryKeyName = 0
 derivedTag UniqueName = 1
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 derivedTag ForeignKeyName = 2
 derivedTag CheckName = 3
@@ -962,11 +1194,16 @@ derivedTag PolicyName = 7
 derivedTag IndexName = 2
 derivedTag ExclusionName = 3
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+derivedTag IndexName = 2
+derivedTag ExclusionName = 3
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 Eq DerivedKind where
   a == b = derivedTag a == derivedTag b
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The content-addressed tables: staging tables (`st_`) and stored derived relations' tables (`d_`).
 public export
@@ -988,6 +1225,8 @@ Eq ContentTable where
 public export
 data DerivedOn = OnUser UserName (List UserName) | OnContent ContentTable ContentName Bits32
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A name in one table's (or domain's) own namespace, which PostgreSQL keeps per table (pg_constraint's non-index
 ||| constraints, pg_policy): a declared constraint (a foreign key, a tuple CHECK) by its declaration's name alone; a
 ||| column's CHECK `<column>__<tag>__check`; a domain's CHECK `<tag>__check`; a column's NOT NULL `<column>__not_null`;
@@ -1159,19 +1398,25 @@ public export
 data DerivedOn : Type where
   OnUser : UserName -> List UserName -> DerivedOn
   OnUserOrdered : UserName -> (cols : List (UserName, Bool)) -> (0 someDescending : any snd cols = True) -> DerivedOn
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 eqUserNames : List UserName -> List UserName -> Bool
 eqUserNames [] [] = True
 eqUserNames (a :: as) (b :: bs) = andB (a == b) (eqUserNames as bs)
 eqUserNames _ _ = False
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export
 Eq DerivedOn where
   OnUser t cs == OnUser u ds = andB (t == u) (eqUserNames cs ds)
   OnContent k n i == OnContent l m j = andB (k == l) (andB (n == m) (i == j))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 eqOrdered : List (UserName, Bool) -> List (UserName, Bool) -> Bool
 eqOrdered [] [] = True
 eqOrdered ((a, x) :: as) ((b, y) :: bs) = andB (a == b) (andB (x == y) (eqOrdered as bs))
@@ -1189,7 +1434,10 @@ export
 Eq DerivedOn where
   OnUser t cs == OnUser u ds = andB (t == u) (eqUserNames cs ds)
   OnUserOrdered t cs _ == OnUserOrdered u ds _ = andB (t == u) (eqOrdered cs ds)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   _ == _ = False
 
 ||| Which claims setting a claim accessor reads: the read role's `grizzle_r.claims` (set by the prologue) or the writer
@@ -1203,6 +1451,7 @@ Eq ClaimSide where
   WriterClaims == WriterClaims = True
   _ == _ = False
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A delta's sign: the rows a write removes (Δ⁻) or adds (Δ⁺).
 public export
@@ -1213,6 +1462,8 @@ Eq DeltaSign where
   DeltaMinus == DeltaMinus = True
   DeltaPlus == DeltaPlus = True
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| Whose clock a head table or a stamp function serves: a lock group's (its layer and name), whose stamps every
 ||| relation clocked under the group shares, or one stamped column's own (its relation's layer and name, and the
 ||| column).
@@ -1256,6 +1507,22 @@ Eq FoundingColumn where
   FoundingFounderColumn == FoundingFounderColumn = True
   _ == _ = False
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+||| A change table's columns: the transaction that appended the row (Fixed XactColumn), and each route column (by the
+||| watched relation's column it copies).
+public export
+data ChangeColumn : Type where
+  ChangeXactColumn : ChangeColumn
+  ChangeRouteColumn : UserName -> ChangeColumn
+
+export
+Eq ChangeColumn where
+  ChangeXactColumn == ChangeXactColumn = True
+  ChangeRouteColumn a == ChangeRouteColumn b = a == b
+  _ == _ = False
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| What a plan name PostgreSQL chooses names: an EXISTS sublink (`exists`), a set operation's leaf (`setop`).
 public export
@@ -1265,7 +1532,10 @@ export
 Eq PlannerPlanKind where
   SublinkPlan == SublinkPlan = True
   SetopPlan == SetopPlan = True
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   _ == _ = False
 
 ||| Every object grizzle names.
@@ -1291,11 +1561,16 @@ data Obj : Type where
   PolicyReaderRole : RootName -> Obj
   ||| The owner of the installation's functions and tables: `<root>_internals`.
   InternalsRole : RootName -> Obj
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   Fixed : FixedObj -> Obj
   Content : ContentKind -> ContentName -> Obj
   Derived : DerivedKind -> DerivedOn -> Obj
 =======
+=======
+  ||| The installation's watch hub's login, which executes its two hub functions and reads nothing: `<root>__hub`.
+  HubRole : RootName -> Obj
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ||| A read-only psql login the schema declares: `p_<root>_<login>`.
   PsqlLoginRole : RootName -> UserName -> Obj
   ||| The NOLOGIN, SELECT-only owner of the installation's reader views and functions: `<root>__reader_owner`.
@@ -1316,6 +1591,7 @@ data Obj : Type where
   ImportRole : RootName -> Obj
   ||| The schema holding a publisher's source views, one per publication: `__grizzle__<root>__published`.
   PublishedSchema : RootName -> Obj
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| The schema holding a consumer's barrier views, one per principal and imported relation: `__grizzle__<root>__imports`.
   ImportsSchema : RootName -> Obj
   ||| One publication's source view in its publisher's published schema, named by the publication.
@@ -1323,6 +1599,13 @@ data Obj : Type where
   ||| One principal's barrier view over one imported relation in the consumer's imports schema:
   ||| `<principal>__<relation>`.
   BarrierView : (principal : UserName) -> (relation : UserName) -> Obj
+=======
+  ||| The schema holding a consumer's barrier views, one per read edge (publisher, consumer, principal, definition,
+  ||| publication, heading, keys), each named by its content (`Content BarrierContent`): `__grizzle__<root>__imports`.
+  ImportsSchema : RootName -> Obj
+  ||| One publication's source view in its publisher's published schema, named by the publication.
+  SourceView : (publication : UserName) -> Obj
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   Fixed : FixedObj -> Obj
   Content : ContentKind -> ContentName -> Obj
   Derived : DerivedKind -> DerivedOn -> Obj
@@ -1332,7 +1615,10 @@ data Obj : Type where
   InternalConstraint : (table : InternalTable) -> InternalConstraintName -> Obj
   ||| A column of the handshake function's result, in that function's own result namespace.
   HandshakeColumn : HandshakeFact -> Obj
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ||| A statement-local relation alias, by its occurrence number in the statement: `g_<n>`. No relation's name can
   ||| take this form (an author's name has no `_`; the internals' tables are digit-free words; content names are
   ||| t_/st_/d_ and 52 base32 characters), so a column reference qualified by an alias never binds a table's row.
@@ -1347,6 +1633,7 @@ data Obj : Type where
   ||| An alias of the statements lowering wraps around a planned SELECT (a data-changing statement's target and
   ||| source, a capture): `l_<n>`, disjoint from the planner's `g_<n>`.
   LowerAlias : Bits32 -> Obj
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| A fenced sub-select's output column, by position: `c_<n>` (two relation occurrences inside one fence may share a
   ||| column name, so the parent reads q_<k>.c_<n>).
@@ -1358,6 +1645,8 @@ data Obj : Type where
   ||| `dp_<n>` (Δ⁺); a number, not the relation's name, so relations of one name in two schema layers never collide.
   DeltaOf : DeltaSign -> Bits32 -> Obj
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ||| A plan name PostgreSQL chooses itself (planner.c choose_plan_name), which complete advice states to target what it
   ||| plans there, numbered in planning order: an EXISTS sublink's `exists_<n>`, a set operation's leaf `setop_<n>`.
   PlannerPlan : PlannerPlanKind -> Bits32 -> Obj
@@ -1380,10 +1669,19 @@ data Obj : Type where
   ||| installation may each declare a relation of one name; `ch` leads it, so no user-named pair can spell another
   ||| object there (a claim domain is `cd__<claims>__<field>`).
   ChangeTable : (layer : UserName) -> (relation : UserName) -> Obj
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| A change table's one index, on its transaction id alone: `ch__<layer>__<relation>__xid`, in the internals
   ||| schema's relation namespace, where an index lives. A change table has no key: it is insert-only, two statements
   ||| of one transaction may append one route, and a route's text may have no byte bound.
   ChangeTableIndex : (layer : UserName) -> (relation : UserName) -> Obj
+=======
+  ||| A change table's primary key (and its index), on its transaction and its route columns:
+  ||| `ch__<layer>__<relation>__pkey`. A transaction appends a route once however many of its statements change it
+  ||| (ON CONFLICT DO NOTHING under it), and the round reads a range of it by the transaction, its leading column.
+  ChangeTableKey : (layer : UserName) -> (relation : UserName) -> Obj
+  ||| A change table's NOT NULL of one column, in that table's own constraint namespace.
+  ChangeNotNull : (layer : UserName) -> (relation : UserName) -> ChangeColumn -> Obj
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ||| A clock's head table, in the internals schema: its key columns (the clock's key) and the last stamp taken there
   ||| with the transaction that took it, one row per key: `kh__g__<layer>__<group>` or `kh__c__<layer>__<relation>__<column>`.
   ClockHead : ClockKey -> Obj
@@ -1406,7 +1704,10 @@ data Obj : Type where
   ||| A write function's OUT parameter, the column n of the one row its call answers: `o_<n>` (0 the commit mark, then
   ||| each read-back's columns in order). No author's column has a `_`, so no OUT parameter shadows a column.
   OutColumn : Bits32 -> Obj
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 Eq Obj where
@@ -1421,11 +1722,15 @@ Eq Obj where
   MaintainerRole a == MaintainerRole b = a == b
   PolicyReaderRole a == PolicyReaderRole b = a == b
   InternalsRole a == InternalsRole b = a == b
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   Fixed a == Fixed b = a == b
   Content k a == Content l b = andB (k == l) (a == b)
   Derived k a == Derived l b = andB (k == l) (a == b)
 =======
+=======
+  HubRole a == HubRole b = a == b
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   PsqlLoginRole r a == PsqlLoginRole q b = andB (r == q) (a == b)
   ReaderOwnerRole a == ReaderOwnerRole b = a == b
   ReaderSchema a == ReaderSchema b = a == b
@@ -1436,24 +1741,33 @@ Eq Obj where
   PublishedSchema a == PublishedSchema b = a == b
   ImportsSchema a == ImportsSchema b = a == b
   SourceView a == SourceView b = a == b
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   BarrierView p r == BarrierView q s = andB (p == q) (r == s)
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   Fixed a == Fixed b = a == b
   Content k a == Content l b = andB (k == l) (a == b)
   Derived k a == Derived l b = andB (k == l) (a == b)
   TableConstraint t a == TableConstraint u b = andB (t == u) (a == b)
   InternalConstraint t a == InternalConstraint u b = andB (t == u) (a == b)
   HandshakeColumn a == HandshakeColumn b = a == b
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   Alias a == Alias b = a == b
   SubplanName a == SubplanName b = a == b
   Variable a == Variable b = a == b
   ParamName a == ParamName b = a == b
   FenceColumn a == FenceColumn b = a == b
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   LowerAlias a == LowerAlias b = a == b
   ClaimAccessor s c f == ClaimAccessor t d g = andB (s == t) (andB (c == d) (f == g))
   DeltaOf s r == DeltaOf t q = andB (s == t) (r == q)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   BindingColumn i j == BindingColumn k l = andB (i == k) (j == l)
   LowerAlias a == LowerAlias b = a == b
   PlannerPlan k a == PlannerPlan l b = andB (k == l) (a == b)
@@ -1461,7 +1775,12 @@ Eq Obj where
   ClaimAccessor s c f == ClaimAccessor t d g = andB (s == t) (andB (c == d) (f == g))
   ClaimDomain c f == ClaimDomain d g = andB (c == d) (f == g)
   ChangeTable l a == ChangeTable m b = andB (l == m) (a == b)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ChangeTableIndex l a == ChangeTableIndex m b = andB (l == m) (a == b)
+=======
+  ChangeTableKey l a == ChangeTableKey m b = andB (l == m) (a == b)
+  ChangeNotNull l a c == ChangeNotNull m b d = andB (andB (l == m) (a == b)) (c == d)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ClockHead k == ClockHead j = k == j
   ClockStamp k == ClockStamp j = k == j
   ClockHeadKey k == ClockHeadKey j = k == j
@@ -1470,7 +1789,10 @@ Eq Obj where
   FoundingKey l g == FoundingKey m h = andB (l == m) (g == h)
   FoundingNotNull l g c == FoundingNotNull m h d = andB (andB (l == m) (g == h)) (c == d)
   OutColumn a == OutColumn b = a == b
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   _ == _ = False
 
 ||| PostgreSQL's namespaces, as grizzle's names fall into them. Index-backed constraints (primary keys, unique and
@@ -1479,8 +1801,11 @@ public export
 data Space
   = SchemaSpace | RoleSpace | RelationSpace | ConstraintSpace | FunctionSpace | ColumnSpace | LocalSpace
   | StatementSpace | PreparedSpace | InternalColumnSpace | InternalRelationSpace | InternalFunctionSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   -- one table's (or domain's) own constraint namespace
   | TableConstraintSpace UserName
   -- one internals table's own constraint namespace
@@ -1489,6 +1814,11 @@ data Space
   | ClockHeadConstraintSpace ClockKey
   -- one founding table's own constraint namespace (its layer and group)
   | FoundingConstraintSpace UserName UserName
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  -- one change table's own constraint namespace (its layer and relation)
+  | ChangeConstraintSpace UserName UserName
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   -- the handshake function's result columns
   | HandshakeResultSpace
   -- the reader schema's views and functions (one entry per principal and relation, a view or a function)
@@ -1497,7 +1827,10 @@ data Space
   | PublishedSpace
   -- a consumer's imports schema: its barrier views, one per principal and imported relation
   | ImportsSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 export
 Eq Space where
@@ -1513,17 +1846,27 @@ Eq Space where
   InternalColumnSpace == InternalColumnSpace = True
   InternalRelationSpace == InternalRelationSpace = True
   InternalFunctionSpace == InternalFunctionSpace = True
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   TableConstraintSpace a == TableConstraintSpace b = a == b
   InternalTableConstraintSpace a == InternalTableConstraintSpace b = a == b
   ClockHeadConstraintSpace a == ClockHeadConstraintSpace b = a == b
   FoundingConstraintSpace l g == FoundingConstraintSpace m h = andB (l == m) (g == h)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  ChangeConstraintSpace l g == ChangeConstraintSpace m h = andB (l == m) (g == h)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   HandshakeResultSpace == HandshakeResultSpace = True
   ReaderSpace == ReaderSpace = True
   PublishedSpace == PublishedSpace = True
   ImportsSpace == ImportsSpace = True
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   _ == _ = False
 
 -- Internals live in their own schema, so their namespaces are their own: an author's table may be named
@@ -1535,16 +1878,21 @@ fixedSpace HandshakeFn = InternalFunctionSpace
 fixedSpace CacheProbeBumpFn = InternalFunctionSpace
 fixedSpace LeaseBindingFn = InternalFunctionSpace
 fixedSpace RecordPlanVerdictFn = InternalFunctionSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 fixedSpace TransitionFn = InternalFunctionSpace
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+fixedSpace TransitionFn = InternalFunctionSpace
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 fixedSpace InstallationTable = InternalRelationSpace
 fixedSpace CacheProbeTable = InternalRelationSpace
 fixedSpace BindingLeaseTable = InternalRelationSpace
 fixedSpace PlanVerdictTable = InternalRelationSpace
 fixedSpace BindingManifestTable = InternalRelationSpace
 fixedSpace MigrationHistoryTable = InternalRelationSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fixedSpace FenceConstraint = ConstraintSpace
 fixedSpace XactColumn = ColumnSpace
@@ -1570,6 +1918,8 @@ fixedSpace HelperPlusMillis = InternalFunctionSpace
 fixedSpace HelperUtcHour = InternalFunctionSpace
 fixedSpace ExtensionsSchema = SchemaSpace
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 fixedSpace GenerationTable = InternalRelationSpace
 fixedSpace AcceptedContractTable = InternalRelationSpace
 fixedSpace ContractTable = InternalRelationSpace
@@ -1586,6 +1936,17 @@ fixedSpace XactColumn = ColumnSpace
 fixedSpace LoadDocument = ColumnSpace
 fixedSpace LoadOrdinal = ColumnSpace
 fixedSpace LoadSettled = ColumnSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+fixedSpace RankLevel = ColumnSpace
+fixedSpace RankCount = ColumnSpace
+fixedSpace WatchFloorTable = InternalRelationSpace
+fixedSpace WatchFloorColumn = InternalColumnSpace
+fixedSpace WatchFloorKey = InternalRelationSpace
+fixedSpace WatchFloorNotNull = ConstraintSpace
+fixedSpace WatchPollFn = InternalFunctionSpace
+fixedSpace WatchGcFn = InternalFunctionSpace
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 fixedSpace MultiplicityColumn = ColumnSpace
 fixedSpace ClockHeadColumn = ColumnSpace
 fixedSpace WeightColumn = ColumnSpace
@@ -1626,7 +1987,10 @@ fixedSpace VerdictMode = InternalColumnSpace
 fixedSpace VerdictStatement = InternalColumnSpace
 fixedSpace VerdictVerdict = InternalColumnSpace
 fixedSpace VerdictNotes = InternalColumnSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 contentSpace : ContentKind -> Space
 contentSpace WriteFn = InternalFunctionSpace
@@ -1636,17 +2000,27 @@ contentSpace StagingTable = InternalRelationSpace
 contentSpace StoredTable = InternalRelationSpace
 contentSpace Statement = StatementSpace
 contentSpace VerifyPrepared = PreparedSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 contentSpace ParameterDomain = InternalRelationSpace
 contentSpace ParameterCheck = ConstraintSpace
 contentSpace IndexContent = RelationSpace
 contentSpace JudgeFn = InternalFunctionSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+contentSpace BarrierContent = ImportsSpace
+contentSpace RankTable = InternalRelationSpace
+contentSpace RankFunction = InternalFunctionSpace
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 derivedSpace : DerivedKind -> Space
 derivedSpace PrimaryKeyName = RelationSpace
 derivedSpace UniqueName = RelationSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 derivedSpace ForeignKeyName = ConstraintSpace
 derivedSpace CheckName = ConstraintSpace
@@ -1658,6 +2032,10 @@ derivedSpace PolicyName = ConstraintSpace
 derivedSpace IndexName = RelationSpace
 derivedSpace ExclusionName = RelationSpace
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+derivedSpace IndexName = RelationSpace
+derivedSpace ExclusionName = RelationSpace
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The namespace an object's name lives in.
 export
@@ -1673,11 +2051,15 @@ spaceOf (WriterRole _ _) = RoleSpace
 spaceOf (MaintainerRole _) = RoleSpace
 spaceOf (PolicyReaderRole _) = RoleSpace
 spaceOf (InternalsRole _) = RoleSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 spaceOf (Fixed f) = fixedSpace f
 spaceOf (Content k _) = contentSpace k
 spaceOf (Derived k _) = derivedSpace k
 =======
+=======
+spaceOf (HubRole _) = RoleSpace
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 spaceOf (PsqlLoginRole _ _) = RoleSpace
 spaceOf (ReaderOwnerRole _) = RoleSpace
 spaceOf (ReaderSchema _) = SchemaSpace
@@ -1688,7 +2070,10 @@ spaceOf (ImportRole _) = RoleSpace
 spaceOf (PublishedSchema _) = SchemaSpace
 spaceOf (ImportsSchema _) = SchemaSpace
 spaceOf (SourceView _) = PublishedSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 spaceOf (BarrierView _ _) = ImportsSpace
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 spaceOf (Fixed f) = fixedSpace f
 spaceOf (Content k _) = contentSpace k
 spaceOf (Derived k _) = derivedSpace k
@@ -1699,17 +2084,23 @@ spaceOf (InternalConstraint t (InternalNotNull _)) = InternalTableConstraintSpac
 spaceOf (InternalConstraint t (InternalCheck _)) = InternalTableConstraintSpace t
 spaceOf (InternalConstraint t (InternalForeignKey _)) = InternalTableConstraintSpace t
 spaceOf (HandshakeColumn _) = HandshakeResultSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 spaceOf (Alias _) = LocalSpace
 spaceOf (SubplanName _) = LocalSpace
 spaceOf (Variable _) = LocalSpace
 spaceOf (ParamName _) = LocalSpace
 spaceOf (FenceColumn _) = LocalSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 spaceOf (LowerAlias _) = LocalSpace
 spaceOf (ClaimAccessor _ _ _) = InternalFunctionSpace
 spaceOf (DeltaOf _ _) = LocalSpace
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 spaceOf (BindingColumn _ _) = LocalSpace
 spaceOf (LowerAlias _) = LocalSpace
 spaceOf (PlannerPlan _ _) = LocalSpace
@@ -1717,7 +2108,12 @@ spaceOf UnnamedSubquery = LocalSpace
 spaceOf (ClaimAccessor _ _ _) = InternalFunctionSpace
 spaceOf (ClaimDomain _ _) = InternalRelationSpace
 spaceOf (ChangeTable _ _) = InternalRelationSpace
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 spaceOf (ChangeTableIndex _ _) = InternalRelationSpace
+=======
+spaceOf (ChangeTableKey _ _) = InternalRelationSpace
+spaceOf (ChangeNotNull l r _) = ChangeConstraintSpace l r
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 spaceOf (ClockHead _) = InternalRelationSpace
 spaceOf (ClockStamp _) = InternalFunctionSpace
 spaceOf (ClockHeadKey _) = InternalRelationSpace
@@ -1736,6 +2132,10 @@ tagLed InternalFunctionSpace = True
 tagLed InternalColumnSpace = True
 tagLed StatementSpace = True
 tagLed PreparedSpace = True
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+tagLed ImportsSpace = True
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 tagLed _ = False
 
 ||| One part of a shape, for the disjointness proofs: a fixed word, or an author's name.
@@ -1791,7 +2191,11 @@ public export
 roleShapes : List ShapeClass
 roleShapes =
   [ LoginRoleShape, ReadRoleShape, WriterRoleShape, PsqlLoginRoleShape, MaintainerRoleShape, PolicyReaderRoleShape
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   , InternalsRoleShape, ReaderOwnerRoleShape, PublisherRoleShape, ImportRoleShape ]
+=======
+  , InternalsRoleShape, ReaderOwnerRoleShape, PublisherRoleShape, ImportRoleShape, HubRoleShape ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| Every class of the database's schema namespace.
 public export
@@ -1856,6 +2260,12 @@ contentLead ParameterDomain = ByTag (contentNameTag ParameterDomain) Refl
 contentLead ParameterCheck = ByTag (contentNameTag ParameterCheck) Refl
 contentLead IndexContent = ByTag (contentNameTag IndexContent) Refl
 contentLead JudgeFn = ByTag (contentNameTag JudgeFn) Refl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+contentLead BarrierContent = ByTag (contentNameTag BarrierContent) Refl
+contentLead RankTable = ByTag (contentNameTag RankTable) Refl
+contentLead RankFunction = ByTag (contentNameTag RankFunction) Refl
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 fixedLead : (f : FixedObj) -> Lead (fixedSpace f)
 fixedLead FenceFn = ByFixed FenceFn Refl
@@ -1887,6 +2297,17 @@ fixedLead XactColumn = ByFixed XactColumn Refl
 fixedLead LoadDocument = ByFixed LoadDocument Refl
 fixedLead LoadOrdinal = ByFixed LoadOrdinal Refl
 fixedLead LoadSettled = ByFixed LoadSettled Refl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+fixedLead RankLevel = ByFixed RankLevel Refl
+fixedLead RankCount = ByFixed RankCount Refl
+fixedLead WatchFloorTable = ByFixed WatchFloorTable Refl
+fixedLead WatchFloorColumn = ByFixed WatchFloorColumn Refl
+fixedLead WatchFloorKey = ByFixed WatchFloorKey Refl
+fixedLead WatchFloorNotNull = ByFixed WatchFloorNotNull Refl
+fixedLead WatchPollFn = ByFixed WatchPollFn Refl
+fixedLead WatchGcFn = ByFixed WatchGcFn Refl
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 fixedLead MultiplicityColumn = ByFixed MultiplicityColumn Refl
 fixedLead ClockHeadColumn = ByFixed ClockHeadColumn Refl
 fixedLead WeightColumn = ByFixed WeightColumn Refl
@@ -1948,6 +2369,10 @@ leadOf (WriterRole _ _) = ByShape WriterRoleShape Refl
 leadOf (MaintainerRole _) = ByShape MaintainerRoleShape Refl
 leadOf (PolicyReaderRole _) = ByShape PolicyReaderRoleShape Refl
 leadOf (InternalsRole _) = ByShape InternalsRoleShape Refl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+leadOf (HubRole _) = ByShape HubRoleShape Refl
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 leadOf (PsqlLoginRole _ _) = ByShape PsqlLoginRoleShape Refl
 leadOf (ReaderOwnerRole _) = ByShape ReaderOwnerRoleShape Refl
 leadOf (ReaderSchema _) = ByShape ReaderSchemaShape Refl
@@ -1958,7 +2383,10 @@ leadOf (ImportRole _) = ByShape ImportRoleShape Refl
 leadOf (PublishedSchema _) = ByShape PublishedSchemaShape Refl
 leadOf (ImportsSchema _) = ByShape ImportsSchemaShape Refl
 leadOf (SourceView _) = Untagged Refl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 leadOf (BarrierView _ _) = Untagged Refl
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 leadOf (Fixed f) = fixedLead f
 leadOf (Content k _) = contentLead k
 leadOf (Derived k _) = derivedLead k
@@ -1982,7 +2410,12 @@ leadOf (ClaimAccessor ReaderClaims _ _) = ByTag claimReaderTag Refl
 leadOf (ClaimAccessor WriterClaims _ _) = ByTag claimWriterTag Refl
 leadOf (ClaimDomain _ _) = ByTag claimDomainTag Refl
 leadOf (ChangeTable _ _) = ByTag changeTableTag Refl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 leadOf (ChangeTableIndex _ _) = ByTag changeTableTag Refl
+=======
+leadOf (ChangeTableKey _ _) = ByTag changeTableTag Refl
+leadOf (ChangeNotNull _ _ _) = ByTag changeTableTag Refl
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 leadOf (ClockHead _) = ByTag clockHeadTag Refl
 leadOf (ClockStamp _) = ByTag clockStampTag Refl
 leadOf (ClockHeadKey _) = ByTag clockHeadTag Refl
@@ -1991,11 +2424,15 @@ leadOf (Founding _ _) = ByTag foundingTag Refl
 leadOf (FoundingKey _ _) = ByTag foundingTag Refl
 leadOf (FoundingNotNull _ _ _) = ByTag foundingTag Refl
 leadOf (OutColumn _) = Untagged Refl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Spelling
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 underscored : List String -> String
 underscored = joinBy "_"
@@ -2037,6 +2474,8 @@ spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored ["cw", userName
 spelling (DeltaOf DeltaMinus n) = (Bare, "dm_" ++ show n)
 spelling (DeltaOf DeltaPlus n) = (Bare, "dp_" ++ show n)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 derivedOnText : DerivedOn -> String
 derivedOnText (OnUser t cs) = underscored (userNameText t :: map userNameText cs)
 derivedOnText (OnUserOrdered t cs _) =
@@ -2064,6 +2503,10 @@ spelling (WriterRole r u) = (Quoted, underscored (render (shapeOf WriterRoleShap
 spelling (MaintainerRole r) = (Quoted, underscored (render (shapeOf MaintainerRoleShape) [r]))
 spelling (PolicyReaderRole r) = (Quoted, underscored (render (shapeOf PolicyReaderRoleShape) [r]))
 spelling (InternalsRole r) = (Quoted, underscored (render (shapeOf InternalsRoleShape) [r]))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+spelling (HubRole r) = (Quoted, underscored (render (shapeOf HubRoleShape) [r]))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 spelling (PsqlLoginRole r u) = (Quoted, underscored (render (shapeOf PsqlLoginRoleShape) [r, u]))
 spelling (ReaderOwnerRole r) = (Quoted, underscored (render (shapeOf ReaderOwnerRoleShape) [r]))
 spelling (ReaderSchema r) = (Quoted, underscored (render (shapeOf ReaderSchemaShape) [r]))
@@ -2074,7 +2517,10 @@ spelling (ImportRole r) = (Quoted, underscored (render (shapeOf ImportRoleShape)
 spelling (PublishedSchema r) = (Quoted, underscored (render (shapeOf PublishedSchemaShape) [r]))
 spelling (ImportsSchema r) = (Quoted, underscored (render (shapeOf ImportsSchemaShape) [r]))
 spelling (SourceView p) = (Quoted, userNameText p)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 spelling (BarrierView p r) = (Quoted, underscored [userNameText p, userNameText r])
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 spelling (Fixed f) = (Bare, fixedText f)
 spelling (Content k n) = (Bare, underscored [contentPrefix k, contentText n])
 spelling (Derived k on) = (Quoted, underscored [derivedOnText on, derivedSuffix k])
@@ -2104,7 +2550,13 @@ spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored [claimReaderTag
 spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored [claimWriterTag.word, userNameText c, userNameText f])
 spelling (ClaimDomain c f) = (Quoted, underscored [claimDomainTag.word, userNameText c, userNameText f])
 spelling (ChangeTable l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 spelling (ChangeTableIndex l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r, "xid"])
+=======
+spelling (ChangeTableKey l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r, "pkey"])
+spelling (ChangeNotNull _ _ ChangeXactColumn) = (Quoted, underscored [changeTableTag.word, "nx"])
+spelling (ChangeNotNull _ _ (ChangeRouteColumn c)) = (Quoted, underscored [changeTableTag.word, "nr", userNameText c])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- A clock's names: its class's tag, then `g`, the layer and the group, or `c`, the layer, the relation and the column (two
 -- shapes of two lengths, so each reads back as one); its head's NOT NULLs, in the head's own constraint namespace,
 -- `kh__nk__<column>`, `kh__nh` and `kh__nx`.
@@ -2123,15 +2575,21 @@ spelling (FoundingKey l g) = (Quoted, underscored [foundingTag.word, userNameTex
 spelling (FoundingNotNull _ _ (FoundingKeyColumn c)) = (Quoted, underscored [foundingTag.word, "nk", userNameText c])
 spelling (FoundingNotNull _ _ FoundingFounderColumn) = (Quoted, underscored [foundingTag.word, "nf"])
 spelling (OutColumn n) = (Bare, underscored ["o", show n])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The one speller: every SqlIdent grizzle prints is `spell` of an object.
 export
 spell : Obj -> SqlIdent
 spell o = let (q, t) = spelling o in MkSqlIdent q t
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| Whether an object's spelled name keeps every byte PostgreSQL keeps of an identifier (AxNameDataLen; every spelling
 ||| is ASCII, so its length is its bytes): past it PostgreSQL truncates the name silently.
 public export
@@ -2144,7 +2602,10 @@ attrColumn : AttrName -> Obj
 attrColumn (Authored u) = UserColumn u
 attrColumn (Positional i j) = BindingColumn i j
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A qualified name: an object in a schema.
 export
 spellIn : Obj -> Obj -> QualIdent
@@ -2154,10 +2615,13 @@ spellIn schema o = MkQualIdent (spell schema) (spell o)
 export
 isContentAddressed : Obj -> Bool
 isContentAddressed (Content _ _) = True
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 isContentAddressed (Derived _ (OnContent _ _ _)) = True
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 isContentAddressed _ = False
 
 ||| The content name of bytes, domain-separated by kind, so equal bytes of two kinds never share a name.
@@ -2173,12 +2637,21 @@ contentOf k bs = contentNameOf (sha256Domain (kindDomain k) bs)
     kindDomain StoredTable = digestDomain "grizzle.name.d" Refl
     kindDomain Statement = digestDomain "grizzle.name.s" Refl
     kindDomain VerifyPrepared = digestDomain "grizzle.name.v" Refl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     kindDomain ParameterDomain = digestDomain "grizzle.name.pd" Refl
     kindDomain ParameterCheck = digestDomain "grizzle.name.pc" Refl
     kindDomain IndexContent = digestDomain "grizzle.name.i" Refl
     kindDomain JudgeFn = digestDomain "grizzle.name.j" Refl
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+    kindDomain BarrierContent = digestDomain "grizzle.name.pb" Refl
+    kindDomain RankTable = digestDomain "grizzle.name.rk" Refl
+    kindDomain RankFunction = digestDomain "grizzle.name.rf" Refl
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A planned index's name, with the proof it fits: minted by `plannedIndexName` alone, so no index is named past
 ||| NAMEDATALEN (where PostgreSQL would keep another name than the one plan advice states).
@@ -2203,11 +2676,15 @@ plannedIndexName on definition with (nameFits (Derived IndexName on)) proof deri
   _ | False with (nameFits (Content IndexContent (contentOf IndexContent definition))) proof content
     _ | True = Found (MkPlannedIndexName (Content IndexContent (contentOf IndexContent definition)) content)
     _ | False = Missing
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Parsing
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Split on `_`. The `__` prefix of an internals schema and of grizzle's columns is matched before splitting.
 segments : String -> List String
@@ -2221,6 +2698,8 @@ parseBits32 s = case unpack s of
     ('0' :: _) => Missing
     cs => if andB (length cs <= 10) (all isAsciiDigit cs) then fits (go cs 0) else Missing
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- Split on `__`, the join every derived name uses. The `__` prefix of grizzle's columns is matched whole, never split.
 segments : String -> List String
 segments s = go [] [] (unpack s)
@@ -2255,16 +2734,22 @@ decimalOf [] = Missing
 decimalOf ['0'] = Found 0
 decimalOf ('0' :: _) = Missing
 decimalOf cs = if all isAsciiDigit cs then Found (go cs 0) else Missing
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   where
     go : List Char -> Integer -> Integer
     go [] acc = acc
     go (c :: rest) acc = go rest (acc * 10 + cast (ord c - ord '0'))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     fits : Integer -> Lookup Bits32
     fits n = if n <= 4294967295 then Found (fromInteger n) else Missing
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- A decimal Bits32 without leading zeros.
 parseBits32 : String -> Lookup Bits32
 parseBits32 s = let cs = unpack s in
@@ -2275,15 +2760,21 @@ parseBits32 s = let cs = unpack s in
 -- A place's decimal digits as BindingColumn spells them, or none.
 placeOf : List Char -> Lookup Nat
 placeOf cs = mapLookup integerToNat (decimalOf cs)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 userSeg : String -> Lookup UserName
 userSeg s = case userName s of
   IsUserName u => Found u
   NotUserName _ _ => Missing
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The authors' names a name's segments fill a shape with, when they fit it.
 export
 matchShape : Shape n -> List String -> Lookup (Vect n UserName)
@@ -2294,7 +2785,10 @@ matchShape (SAuthor s) (x :: xs) = case (userSeg x, matchShape s xs) of
   _ => Missing
 matchShape _ _ = Missing
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 userSegs : List String -> Lookup (List UserName)
 userSegs [] = Found []
 userSegs (s :: ss) = case userSeg s of
@@ -2302,6 +2796,7 @@ userSegs (s :: ss) = case userSeg s of
   Found u => mapLookup (u ::) (userSegs ss)
 
 kindOfPrefix : String -> Lookup ContentKind
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 kindOfPrefix "w" = Found WriteFn
 kindOfPrefix "a" = Found ApplyFn
@@ -2314,10 +2809,14 @@ kindOfPrefix _ = Missing
 =======
 kindOfPrefix p = findFirst (\k => contentPrefix k == p) allContentKinds
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+kindOfPrefix p = findFirst (\k => contentPrefix k == p) allContentKinds
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 kindOfSuffix : String -> Lookup DerivedKind
 kindOfSuffix "pkey" = Found PrimaryKeyName
 kindOfSuffix "key" = Found UniqueName
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 kindOfSuffix "fkey" = Found ForeignKeyName
 kindOfSuffix "check" = Found CheckName
@@ -2328,6 +2827,10 @@ kindOfSuffix "policy" = Found PolicyName
 kindOfSuffix "idx" = Found IndexName
 kindOfSuffix "excl" = Found ExclusionName
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+kindOfSuffix "idx" = Found IndexName
+kindOfSuffix "excl" = Found ExclusionName
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 kindOfSuffix _ = Missing
 
 contentIn : Space -> List String -> Lookup Obj
@@ -2336,6 +2839,7 @@ contentIn sp [p, b] = case (kindOfPrefix p, parseContent b) of
   _ => Missing
 contentIn _ _ = Missing
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 contentTableOf : ContentKind -> Lookup ContentTable
 contentTableOf StagingTable = Found StagingTableOf
@@ -2358,6 +2862,8 @@ derivedOn (t :: cs) = case (userSeg t, userSegs cs) of
   (Found u, Found us) => Found (OnUser u us)
   _ => Missing
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 derivedOn : List String -> Lookup DerivedOn
 derivedOn (t :: cs) =
   if elem "0desc" cs
@@ -2380,24 +2886,33 @@ derivedOn (t :: cs) =
     ordered u parts with (any snd parts) proof p
       _ | True = Found (OnUserOrdered u parts p)
       _ | False = Missing
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 derivedOn [] = Missing
 
 derivedIn : Space -> List String -> Lookup Obj
 derivedIn sp segs = case reverse segs of
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   -- the one two-segment suffix; no other suffix is `null`, so the reading is unambiguous
   ("null" :: "not" :: revFront) =>
     if sp == ConstraintSpace then mapLookup (Derived NotNullName) (derivedOn (reverse revFront)) else Missing
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   (suffix :: revFront) => case kindOfSuffix suffix of
     Found k => if derivedSpace k == sp then mapLookup (Derived k) (derivedOn (reverse revFront)) else Missing
     Missing => Missing
   [] => Missing
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 tableNamed : String -> Lookup InternalTable
 tableNamed n = findFirst (\t => tableText t == n) allInternalTables
 
@@ -2410,7 +2925,10 @@ columnsNamed (x :: xs) = case (columnNamed x, columnsNamed xs) of
   (Found c, Found cs) => Found (c :: cs)
   _ => Missing
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 fixedIn : Space -> String -> Lookup Obj
 fixedIn sp t = mapLookup Fixed (findFirst (\f => andB (fixedText f == t) (fixedSpace f == sp)) allFixed)
 
@@ -2420,6 +2938,7 @@ localIn ["q", n] = mapLookup SubplanName (parseBits32 n)
 localIn ["x", n] = mapLookup Variable (parseBits32 n)
 localIn ["p", n] = mapLookup ParamName (parseBits32 n)
 localIn ["c", n] = mapLookup FenceColumn (parseBits32 n)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 localIn ["l", n] = mapLookup LowerAlias (parseBits32 n)
 localIn ["dm", n] = mapLookup (DeltaOf DeltaMinus) (parseBits32 n)
@@ -2433,6 +2952,8 @@ accessorIn ["cr", c, f] = case (userSeg c, userSeg f) of
 accessorIn ["cw", c, f] = case (userSeg c, userSeg f) of
   (Found cu, Found fu) => Found (ClaimAccessor WriterClaims cu fu)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 localIn ["b", i, j] = case (placeOf (unpack i), placeOf (unpack j)) of
   (Found a, Found p) => Found (BindingColumn a p)
   _ => Missing
@@ -2457,7 +2978,10 @@ accessorIn [t, c, f] = case (userSeg c, userSeg f) of
     if t == claimReaderTag.word then Found (ClaimAccessor ReaderClaims cu fu)
     else if t == claimWriterTag.word then Found (ClaimAccessor WriterClaims cu fu)
     else Missing
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   _ => Missing
 accessorIn _ = Missing
 
@@ -2466,6 +2990,7 @@ accessorIn _ = Missing
 export
 parse : Space -> String -> Lookup Obj
 parse SchemaSpace t =
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   if t == fixedText ExtensionsSchema then Found (Fixed ExtensionsSchema)
   else if isPrefixOf "__grizzle_" t then mapLookup InternalsSchema (userSeg (substr 10 (length t) t))
@@ -2495,6 +3020,8 @@ parse StatementSpace t = contentIn StatementSpace (segments t)
 parse PreparedSpace t = contentIn PreparedSpace (segments t)
 parse InternalColumnSpace t = fixedIn InternalColumnSpace t
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   firstFound id
     [ mapLookup (\[] => Fixed ExtensionsSchema) (matchShape (shapeOf ExtensionsSchemaShape) segs)
     , mapLookup (\[u] => UserSchema u) (matchShape (shapeOf UserSchemaShape) segs)
@@ -2515,7 +3042,12 @@ parse RoleSpace t = firstFound id
     , mapLookup (\[r] => InternalsRole r) (matchShape (shapeOf InternalsRoleShape) segs)
     , mapLookup (\[r] => ReaderOwnerRole r) (matchShape (shapeOf ReaderOwnerRoleShape) segs)
     , mapLookup (\[r] => PublisherRole r) (matchShape (shapeOf PublisherRoleShape) segs)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     , mapLookup (\[r] => ImportRole r) (matchShape (shapeOf ImportRoleShape) segs) ]
+=======
+    , mapLookup (\[r] => ImportRole r) (matchShape (shapeOf ImportRoleShape) segs)
+    , mapLookup (\[r] => HubRole r) (matchShape (shapeOf HubRoleShape) segs) ]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   where
     segs : List String
     segs = segments t
@@ -2552,7 +3084,11 @@ parse InternalRelationSpace t =
 
     changeIn : List String -> Lookup Obj
     changeIn [t, l, r] = if t == changeTableTag.word then both ChangeTable l r else Missing
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     changeIn [t, l, r, "xid"] = if t == changeTableTag.word then both ChangeTableIndex l r else Missing
+=======
+    changeIn [t, l, r, "pkey"] = if t == changeTableTag.word then both ChangeTableKey l r else Missing
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
     changeIn _ = Missing
     internalKeyIn : List String -> Lookup Obj
     internalKeyIn [tb, "pkey"] = mapLookup (\f => InternalConstraint f InternalPrimaryKey) (tableNamed tb)
@@ -2583,6 +3119,13 @@ parse (FoundingConstraintSpace l g) t = case segments t of
   ["fd", "nk", c] => mapLookup (FoundingNotNull l g . FoundingKeyColumn) (userSeg c)
   ["fd", "nf"] => Found (FoundingNotNull l g FoundingFounderColumn)
   _ => Missing
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+parse (ChangeConstraintSpace l r) t = case segments t of
+  ["ch", "nx"] => Found (ChangeNotNull l r ChangeXactColumn)
+  ["ch", "nr", c] => mapLookup (ChangeNotNull l r . ChangeRouteColumn) (userSeg c)
+  _ => Missing
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 parse (InternalTableConstraintSpace tb) t = case segments t of
   [c, "not_null"] => mapLookup (InternalConstraint tb . InternalNotNull) (columnNamed c)
   [t', c, "check"] => if t' == tableText tb then mapLookup (InternalConstraint tb . InternalCheck) (columnNamed c) else Missing
@@ -2617,12 +3160,16 @@ parse ReaderSpace t = case segments t of
     _ => Missing
   _ => Missing
 parse PublishedSpace t = mapLookup SourceView (userSeg t)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 parse ImportsSpace t = case segments t of
   [p, r] => case (userSeg p, userSeg r) of
     (Found pu, Found ru) => Found (BarrierView pu ru)
     _ => Missing
   _ => Missing
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+parse ImportsSpace t = contentIn ImportsSpace (segments t)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The left inverse and distinctness, decided
@@ -2677,6 +3224,7 @@ spaceRank PreparedSpace = 8
 spaceRank InternalColumnSpace = 9
 spaceRank InternalRelationSpace = 10
 spaceRank InternalFunctionSpace = 11
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 keyed : Obj -> ((Nat, String), Obj)
@@ -2684,6 +3232,8 @@ keyed o = ((spaceRank (spaceOf o), identText (spell o)), o)
 
 firstCollision : List ((Nat, String), Obj) -> Lookup (Obj, Obj)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 spaceRank (TableConstraintSpace _) = 12
 spaceRank (InternalTableConstraintSpace _) = 13
 spaceRank HandshakeResultSpace = 14
@@ -2692,6 +3242,10 @@ spaceRank PublishedSpace = 16
 spaceRank ImportsSpace = 17
 spaceRank (ClockHeadConstraintSpace _) = 18
 spaceRank (FoundingConstraintSpace _ _) = 19
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+spaceRank (ChangeConstraintSpace _ _) = 20
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- A namespace's identity: its rank, and the table it belongs to (empty for a database- or schema-wide one).
 spaceKey : Space -> (Nat, String)
@@ -2699,18 +3253,26 @@ spaceKey (TableConstraintSpace t) = (spaceRank (TableConstraintSpace t), userNam
 spaceKey (InternalTableConstraintSpace t) = (spaceRank (InternalTableConstraintSpace t), tableText t)
 spaceKey (ClockHeadConstraintSpace k) = (spaceRank (ClockHeadConstraintSpace k), identText (spell (ClockHead k)))
 spaceKey (FoundingConstraintSpace l g) = (spaceRank (FoundingConstraintSpace l g), identText (spell (Founding l g)))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+spaceKey (ChangeConstraintSpace l r) = (spaceRank (ChangeConstraintSpace l r), identText (spell (ChangeTable l r)))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 spaceKey sp = (spaceRank sp, "")
 
 keyed : Obj -> (((Nat, String), String), Obj)
 keyed o = ((spaceKey (spaceOf o), identText (spell o)), o)
 
 firstCollision : List (((Nat, String), String), Obj) -> Lookup (Obj, Obj)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 firstCollision ((k1, a) :: rest@((k2, b) :: _)) = if andB (k1 == k2) (not (a == b)) then Found (a, b) else firstCollision rest
 firstCollision _ = Missing
 
 ||| Decide AllDistinctObjs over a catalogue's objects (an object listed twice is one object, not a collision).
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 checkNames : (objs : List Obj) -> NamesCheck objs
 checkNames objs =
@@ -2718,6 +3280,10 @@ checkNames objs =
 checkNames : (0 _ : Holds AxNameDataLen) -> (objs : List Obj) -> NamesCheck objs
 checkNames _ objs =
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+checkNames : (0 _ : Holds AxNameDataLen) -> (objs : List Obj) -> NamesCheck objs
+checkNames _ objs =
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   case findFirst (\o => byteLen (bytesFromUtf8 (identText (spell o))) > cast pgMaxIdentifierBytes) objs of
     Found o => NameTooLong o
     Missing => case findFirst (\o => not (isRoundTrip (leftInverse o))) objs of

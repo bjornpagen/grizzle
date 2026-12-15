@@ -15,6 +15,10 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Encoding.Sha256
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+import Grizzle.Json
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Logical.Rel
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Interface
@@ -249,8 +253,32 @@ contractBinding imp = neMap (index' imp.projection) imp.binding
 demand : ImportContract -> UserName -> PublishedRelation
 demand imp u = requirement imp.consumer u imp.definition imp.publication imp.projection imp.binding
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
 ||| import `imp` by, in the consumer's imports schema, named by `u` and the imported relation. Minted only for a
+=======
+||| A read edge's content name: the exact projection one consumer's principal reads of one publisher, and nothing else
+||| (the publisher, the consumer, the principal, the transitive definition digest, the publication, the heading and the
+||| keys), the full SHA-256 in base32. It is the read dependency's own identity: never the consumer's local name for its
+||| import, so renaming an import keeps the view, its grant and every previously generated statement that reads it,
+||| while any change to the read itself names another view.
+export
+readViewName : (publisher : RootName) -> PublishedRelation -> ContentName
+readViewName pub (Publish consumer who d (MkPublishedRef q cs keys)) =
+  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v3" Refl) $
+    JArray [ JString (userNameText pub)
+           , JString (userNameText consumer), JString (userNameText who), JString (digestHex d)
+           , JString (qualNameKey q), JArray (map column cs), JArray (map key (neToList keys)) ]
+  where
+    column : PublishedColumn -> Json
+    column a = JArray [JString (attrNameText a.columnName), JString (digestHex a.columnPin)]
+
+    key : NonEmpty Nat -> Json
+    key k = JArray (map (JInt . cast) (neToList k))
+
+||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
+||| import `imp` by, in the consumer's imports schema, named by its read edge (readViewName of the read it licenses). Minted only for a
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| principal the publication is offered to (`offered`), so a read of an import by any other principal names no view.
 export
 data BarrierViewRef : (0 u : UserName) -> (0 imp : ImportContract) -> Type where
@@ -291,6 +319,7 @@ contractReads imp = go (neToList imp.offeredTo) (\p => p)
 ||| Every barrier view of an import, one per principal the publication is offered to. The imported relation's name is
 ||| an author's (the checker admitted it), so a name that is none is an internal error.
 export
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 barrierViews : (imp : ImportContract) -> Either Ice (List (u ** BarrierViewRef u imp))
 barrierViews imp = case userName imp.relation.name of
   NotUserName _ _ => Left (MkIce InCheckPublished (Unadmitted (AdmittedName (SubjectRelation imp.relation))))
@@ -303,6 +332,18 @@ barrierViews imp = case userName imp.relation.name of
     views rel (u :: us) member =
       (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (BarrierView u rel)) (grantFor imp.exact (member Here))) ::
       views rel us (\p => member (There p))
+=======
+barrierViews : (imp : ImportContract) -> List (u ** BarrierViewRef u imp)
+barrierViews imp = views (neToList (contractOfferedTo imp)) (\p => p)
+  where
+    views : (xs : List UserName) ->
+            (0 member : {0 u : UserName} -> Elem u xs -> Elem u (neToList (contractOfferedTo imp))) ->
+            List (u ** BarrierViewRef u imp)
+    views [] _ = []
+    views (u :: us) member =
+      (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (Content BarrierContent (readViewName imp.publisher (demand imp u)))) (grantFor imp.exact (member Here))) ::
+      views us (\p => member (There p))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A request's installations checked together: each installation once by its root, each publisher's catalog, and every
 ||| import's contract. Built only by checkBundle.

@@ -14,6 +14,7 @@
  * end-to-end program, currentRelease, is the slice `currentReleaseExports` names in the schema tests.
  */
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import * as g from "@bjornpagen/grizzle-schema"
 
@@ -26,13 +27,18 @@ export const LearningCommonsRelease = LearningCommons.enumeration("LearningCommo
 /** metis standards src (schema module) line 65 */
 export const StandardSubject = LearningCommons.unorderedEnumeration("StandardSubject", [
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import * as g from "@bjornpagen/grizzle/schema"
 
 /** metis standards src (schema module) line 36: a release this installation can hold, each pinned (release.ts RELEASES). */
 const LearningCommonsRelease = g.enumeration("LearningCommonsRelease", ["v1.17.0"])
 /** metis standards src (schema module) line 65 */
 const StandardSubject = g.unorderedEnumeration("StandardSubject", [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"Mathematics",
 	"English Language Arts",
 	"Science",
@@ -43,11 +49,15 @@ const StandardSubject = g.unorderedEnumeration("StandardSubject", [
 	"Spanish Language Development"
 ])
 /** metis standards src (schema module) line 77: the grades in school order. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const StandardGrade = LearningCommons.enumeration("StandardGrade", [
 =======
 const StandardGrade = g.enumeration("StandardGrade", [
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+const StandardGrade = g.enumeration("StandardGrade", [
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"PK",
 	"K",
 	"1",
@@ -64,6 +74,7 @@ const StandardGrade = g.enumeration("StandardGrade", [
 	"12"
 ])
 /** metis standards src (schema module) line 95 */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const TextLanguage = LearningCommons.unorderedEnumeration("TextLanguage", ["en-US", "es-US"])
 /** metis standards src (schema module) line 102 */
@@ -84,6 +95,8 @@ export const KgId = LearningCommons.refinement("KgId", g.uuid)
 /** metis standards src (schema module) line 53: any text of at least one character. */
 export const Text = LearningCommons.refinement("Text", g.str.matching(g.regex("^.+$", "su")))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const TextLanguage = g.unorderedEnumeration("TextLanguage", ["en-US", "es-US"])
 /** metis standards src (schema module) line 102 */
 const StandardKind = g.unorderedEnumeration("StandardKind", ["framework", "grouping", "item"])
@@ -96,11 +109,15 @@ const StaffRole = g.unorderedEnumeration("StaffRole", ["editor", "admin"])
 const KgId = g.refinement("KgId", g.uuid)
 /** metis standards src (schema module) line 53: any text of at least one character. */
 const Text = g.refinement("Text", g.str.matching(g.regexDotAll("^.+$")))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /**
  * metis standards src (schema module) line 59: a standard's code, within the bytes an index entry leaves beside (release, id): 2,662 by v1's
  * keyTextBytes for this key (evaluated at b9acaaff2); the export's longest is 77 bytes (v1.17.0).
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const Code = LearningCommons.refinement(
 	"Code",
@@ -109,10 +126,14 @@ export const Code = LearningCommons.refinement(
 =======
 const Code = g.refinement("Code", g.str.matchingWithin(g.regexDotAll("^.+$"), 2662))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+const Code = g.refinement("Code", g.str.matchingWithin(g.regexDotAll("^.+$"), 2662))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 const release = LearningCommonsRelease.one
 
 /** metis standards src (schema module) line 114 */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const Source = LearningCommons.relation(
 	"Source",
@@ -128,6 +149,8 @@ export const Standard = LearningCommons.relation(
 /** metis standards src (schema module) line 141: a hasChild edge, the parent's at-th child, with both ends' ranks. */
 export const StandardChild = LearningCommons.relation(
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 const Source = g.relation(
 	"Source",
 	{ release, id: g.sha256, author: Text, attribution: Text },
@@ -141,7 +164,10 @@ const Standard = g.relation(
 )
 /** metis standards src (schema module) line 141: a hasChild edge, the parent's at-th child, with both ends' ranks. */
 const StandardChild = g.relation(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"StandardChild",
 	{
 		release,
@@ -151,17 +177,23 @@ const StandardChild = g.relation(
 		parentRank: g.natural,
 		childRank: g.natural
 	},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	["release", "parent", "at"]
 )
 /** metis standards src (schema module) line 156 */
 export const Framework = LearningCommons.relation(
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	(c) => [c.release, c.parent, c.at]
 )
 /** metis standards src (schema module) line 156 */
 const Framework = g.relation(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"Framework",
 	{
 		release,
@@ -172,6 +204,7 @@ const Framework = g.relation(
 		language: TextLanguage.one,
 		source: g.sha256
 	},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	["release", "id"]
 )
@@ -196,6 +229,8 @@ export const StandardItemCode = LearningCommons.relation(
 /** metis standards src (schema module) line 199: each framework's DAG unfolded, one row per path, keyed by its pre-order start. */
 export const Outline = LearningCommons.relation(
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	(f) => [f.release, f.id]
 )
 /** metis standards src (schema module) line 170: a standard that is no framework, the grades it names (a set of StandardGrade). */
@@ -218,7 +253,10 @@ const StandardItemCode = g.relation(
 )
 /** metis standards src (schema module) line 199: each framework's DAG unfolded, one row per path, keyed by its pre-order start. */
 const Outline = g.relation(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"Outline",
 	{
 		release,
@@ -230,17 +268,23 @@ const Outline = g.relation(
 		children: g.natural,
 		standard: KgId
 	},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	["release", "framework", "start"]
 )
 /** metis standards src (schema module) line 220: each non-root row beside its parent row's standard. */
 export const OutlineMember = LearningCommons.relation(
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	(o) => [o.release, o.framework, o.start]
 )
 /** metis standards src (schema module) line 220: each non-root row beside its parent row's standard. */
 const OutlineMember = g.relation(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"OutlineMember",
 	{
 		release,
@@ -251,6 +295,7 @@ const OutlineMember = g.relation(
 		standard: KgId,
 		parentStandard: KgId
 	},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	["release", "framework", "start"]
 )
@@ -539,6 +584,8 @@ export const ActivationsMoveOn = LearningCommons.tupleConstraint(
 	"ActivationsMoveOn",
 	"disclosed",
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	(m) => [m.release, m.framework, m.start]
 )
 /** metis standards src (schema module) line 236 */
@@ -824,28 +871,38 @@ const ActivationPairs = g.derivedRelationKeyed(
 const ActivationsMoveOn = g.tupleConstraint(
 	"ActivationsMoveOn",
 	g.disclosed,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	ActivationPairs,
 	(p) => g.lt(p.earlierLoaded, p.loaded)
 )
 
 /** metis schema/src/session.ts line 12: the signed-in person, the subject of the grant the request carries. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const Session = LearningCommons.claims(
 	"Session",
 	{ sub: g.str.matching(g.regex("^user_[0-9A-Za-z]{1,32}$", "u")) },
 	g.claimsFrom.token
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const Session = g.claims(
 	"Session",
 	{ sub: g.str.matching(g.regex("^user_[0-9A-Za-z]{1,32}$")) },
 	g.fromToken
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 )
 /**
  * metis schema/src/session.ts line 23: the person's staff role, which the server reads from Clerk on every call, never
  * from the grant; a person of no staff role holds no tuple.
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const ClerkRole = LearningCommons.claims(
 	"ClerkRole",
@@ -901,6 +958,8 @@ export const currentRelease = LearningCommons.query("currentRelease", (q) => {
 export const ReleaseAdmin = LearningCommons.principal(
 	"releaseAdmin",
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const ClerkRole = g.claims("ClerkRole", { role: StaffRole.one }, g.attested)
 
 export const LearningCommons = g.schema(
@@ -1020,11 +1079,15 @@ export const activations = g.query("activations", LearningCommons).rule((r) => {
 export const releaseAdmin = g.principal(
 	"releaseAdmin",
 	LearningCommons,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	[Session, ClerkRole],
 	[releases, activations],
 	[loadRelease, cutOver],
 	[],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	[]
 )
@@ -1051,6 +1114,8 @@ export const StandardsAdmin = LearningCommons.loginRole(
 	"standards_admin",
 	[ReleaseAdmin],
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	[],
 	[
 		g.policy(ReleaseLoaded, g.allTuples),
@@ -1065,12 +1130,16 @@ export const standards_admin = g.loginRole(
 	"standards_admin",
 	LearningCommons,
 	[releaseAdmin],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	1,
 	800_000
 )
 
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * metis packages/blueprint/src (its one module) line 48, myRole: who the signed-in person is to the Blueprint Builder,
  * their Clerk user and their staff role, one row while they hold editor or admin (metis schema/src/gates.ts line 19,
@@ -1105,11 +1174,14 @@ export const BlueprintApp = LearningCommons.loginRole("blueprint_app", [Builder]
 /**
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * metis standards src (flow module) line 142: the load's one commit, a whole release and its ReleaseLoaded at the
  * transaction's timestamp, every relation insert-only; den runs it as the load's commit under the standardsLoader role
  * (roles module line 11), loaded by COPY. A release committed twice is refused by ReleaseLoaded's key (graph,
  * release).
  */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const commitRelease = LearningCommons.updateProgram(
 	"commitRelease",
@@ -1134,6 +1206,8 @@ export const commitRelease = LearningCommons.updateProgram(
 export const StandardsLoader = LearningCommons.principal(
 	"standardsLoader",
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export const commitRelease = g.updateProgram(
 	"commitRelease",
 	LearningCommons,
@@ -1176,11 +1250,15 @@ export const commitRelease = g.updateProgram(
 export const standardsLoader = g.principal(
 	"standardsLoader",
 	LearningCommons,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	[],
 	[],
 	[commitRelease],
 	[],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	[]
 )
@@ -1263,6 +1341,8 @@ export const BlueprintEndpoint = LearningCommons.mcp(
 	[]
 )
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	[],
 	[
 		g.policy(Source, g.allTuples),
@@ -1354,4 +1434,7 @@ export const builderOf = (layer: g.Layer<string>) => {
 
 export const { currentRelease, myRole, builder, blueprint_app, blueprint } =
 	builderOf(LearningCommons)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

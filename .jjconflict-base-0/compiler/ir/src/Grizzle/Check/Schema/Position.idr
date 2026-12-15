@@ -1,3 +1,4 @@
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A position attribute (one past its group's greatest, stamped by the insert). Owner N-COMPUTED.
 |||
@@ -7,6 +8,8 @@
 module Grizzle.Check.Schema.Position
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| Position attributes (owner N-COMPUTED): a natural column the insert adding a tuple stamps one past its group's
 ||| greatest, numbering each group's tuples 0, 1, 2, ... in insertion order (Logical.Position's stamp).
 |||
@@ -21,12 +24,16 @@ module Grizzle.Check.Schema.Position
 
 import Data.List
 import Data.List1
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 %default total
@@ -42,6 +49,8 @@ checkPosition : (relation : QualName) -> (attribute : BaseAttributeDesc) -> (att
              -> (key : NonEmpty Name) -> (at : JsonPath) -> PositionOrderDesc -> Verdict PositionAttribute
 checkPosition _ _ _ _ at _ = declinedAt at (NotImplemented "a position attribute")
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Logical.Sql
@@ -123,4 +132,7 @@ checkPosition relation heading keys column at orderAt o =
 export
 stamp : (top : SqlExpr 0 NotNull) -> (ordinal : SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
 stamp top ordinal = EBinOp OpAdd (EBinOp OpAdd top (ELit (LitInt 1))) ordinal
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

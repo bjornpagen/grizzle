@@ -143,19 +143,42 @@ export const counterpart = (
  * prints the DDL of: compiler/ddl/test/sqltool/review.desc.
  */
 export const sqlToolInput: Effect.Effect<Written, WriterRefused> = Effect.flatMap(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	inputOf("compiler/ddl/test/sqltool/review.desc", exportsOf("test/pg/sqltool/review.schema.ts", review)),
+=======
+	inputOf(
+		"compiler/ddl/test/sqltool/review.desc",
+		exportsOf("test/pg/sqltool/review.schema.ts", review)
+	),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	(input) => {
 		const written = encodeInput(input)
 		return written.kind === "text"
 			? Effect.succeed({ path: "compiler/ddl/test/sqltool/review.desc", text: written.text })
 			: Effect.fail(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					new WriterRefused({ fixture: "compiler/ddl/test/sqltool/review.desc", detail: written.refusal.message })
+=======
+					new WriterRefused({
+						fixture: "compiler/ddl/test/sqltool/review.desc",
+						detail: written.refusal.message
+					})
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				)
 	}
 )
 
 /** Every request fixture a writer writes. */
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 export const writtenRequests = [e2eRequest, blueprintReleaseRequest, qtiModulePathsRequest, sqlToolInput] as const
+=======
+export const writtenRequests = [
+	e2eRequest,
+	blueprintReleaseRequest,
+	qtiModulePathsRequest,
+	sqlToolInput
+] as const
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** Writes each fixture under the repository's root, and answers their paths. */
 export const writeFixtures = (fixtures: ReadonlyArray<Written>) =>

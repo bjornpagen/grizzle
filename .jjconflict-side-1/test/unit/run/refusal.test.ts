@@ -24,6 +24,10 @@ const author: Role<"web", "author", { readonly sub: string }> = {
 	login: "web",
 	name: "author",
 	dbRole: "r_author",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+	admission: { tag: "AllOpen", open: [] },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	claims: () => ({ tag: "Encoded", value: { sub: "user_1" } }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }

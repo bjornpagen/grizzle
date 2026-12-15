@@ -20,12 +20,17 @@
 		"#oxlint.config.ts": "./oxlint.config.ts",
 		"#toolchain.config.ts": "./toolchain.config.ts",
 		"#run/*": "./packages/run/src/*",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		"#run-fixtures/*": "./packages/run/test/fixtures/*"
 =======
 		"#run-fixtures/*": "./packages/run/test/fixtures/*",
 		"#lower-golden/*": "./compiler/lower/test/golden/*"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		"#run-fixtures/*": "./packages/run/test/fixtures/*",
+		"#lower-golden/*": "./compiler/lower/test/golden/*"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	},
 	"scripts": {
 		"prepare": "effect-tsgo patch",
@@ -41,6 +46,7 @@
 		"architecture": "toolchain-fallow architecture",
 		"dedupe": "pnpm dedupe --check",
 		"load": "toolchain-test load",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		"documents": "toolchain-test run test/unit/dev/references.test.ts test/unit/dev/optional-members.test.ts test/unit/dev/retired-names.test.ts",
 		"engine:pack": "node scripts/dev/pack-engine.ts",
@@ -49,6 +55,11 @@
 		"engine:pack": "node scripts/dev/pack-engine.ts",
 		"gen:fixtures": "node test/unit/write-fixtures.ts",
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		"documents": "toolchain-test run test/unit/dev/references.test.ts test/unit/dev/optional-members.test.ts test/unit/dev/retired-names.test.ts test/unit/dev/string-bound.test.ts",
+		"engine:pack": "node scripts/dev/pack-engine.ts",
+		"gen:fixtures": "node test/unit/write-fixtures.ts",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		"idris": "compiler/test/build.sh",
 		"pg:build": "scripts/pg/build.sh",
 		"pg:source": "scripts/pg/source.sh"
@@ -61,10 +72,14 @@
 	"devDependencies": {
 		"@bjornpagen/devtools": "link:vendor/toolchain/packages/devtools",
 		"@bjornpagen/grizzle": "link:packages/cli",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 		"@bjornpagen/grizzle-den-model": "link:packages/den-model",
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		"@bjornpagen/grizzle-den-model": "link:packages/den-model",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		"@bjornpagen/grizzle-engine": "link:packages/engine",
 		"@bjornpagen/grizzle-oracle": "link:packages/oracle",
 		"@bjornpagen/grizzle-run": "link:packages/run",

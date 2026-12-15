@@ -1,13 +1,19 @@
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The Idris API's access declarations: claims declarations, policies (an authorization view of one relation for one
 ||| principal and operation), principals, login roles, and the HTTP and MCP endpoints that serve a principal's programs.
 ||| The engine proves every program a principal names inside its policies; these constructors only state them.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The Idris API's access (the TypeScript API's access of program.ts): principals and their policies, login roles,
 ||| psql logins, watches, and the MCP and HTTP endpoints serving a principal's programs. Each names the layer it reads
 ||| (a policy its principal's, a watch its query's) and is placed in it. The engine proves every program a principal
 ||| names inside its policies; these constructors state them.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 module Grizzle.Edsl.Access
 
 import Grizzle.Base.Prelude
@@ -18,15 +24,20 @@ import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Type
 import Grizzle.Edsl.Expr
 import Grizzle.Edsl.Schema
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 import Grizzle.Edsl.Rule
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Edsl.Rule
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Edsl.Query
 import Grizzle.Edsl.Write
 
 %default total
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| `claims SessionH Qti (refinementType UserId &&: NoTypes) (SourceToken AtPayload)`: a claims record whose attributes are the
 ||| heading's, typed.
@@ -40,6 +51,8 @@ claims ch _ types source =
       n = nameOf at "a claims declaration" (name q) in
   MkClaimsDecl n (lift2 (\nm, as => MkClaims nm as source) n (nonEmptyAttributes at "the attributes of a claims record" types))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- ---------------------------------------------------------------------------------------------------------------
 -- What a principal names
 
@@ -102,11 +115,15 @@ interactive r = MkRelease' r ReleaseInteractive
 
 releaseDesc : Release -> Outcome ReleaseDesc
 releaseDesc (MkRelease' r k) = mapOutcome (\n => MkRelease n k) (relationName r)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Principals and policies
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A query a principal may run, or a relation it may read, of any layer the principal's layer reaches (the engine checks
 ||| the reach): its name, as the description names it.
@@ -229,6 +246,8 @@ loginRole _ s ps conns sla =
     (lift3 (\nm, pns, (c, m) => MkLoginRole nm pns c m) n (gatherNE anyPrincipalName ps)
       (both (safeOf at "connection budget" (natToInteger conns)) (safeOf at "SLA in milliseconds" (natToInteger sla))))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A principal reading layer `sn`: the claims its callers bring and what it may call.
 public export
 record Principal (0 q : QualName) where
@@ -362,11 +381,15 @@ watch qry freshnessMillis =
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Endpoints
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| A program an endpoint runs: a query or an update program.
 public export
 data Program : Type where
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   QueryProgram : Query sn p h c -> Program
   UpdateProgramOf : UpdateProgram sn p -> Program
@@ -374,14 +397,21 @@ data Program : Type where
   QueryProgram : Query sn ps h -> Program
   UpdateProgramOf : UpdateProgram sn ps -> Program
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  QueryProgram : Query sn ps h -> Program
+  UpdateProgramOf : UpdateProgram sn ps -> Program
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 programNameOf : Program -> Outcome Name
 programNameOf (QueryProgram q) = queryName q
 programNameOf (UpdateProgramOf u) = programName u
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A field a confirmation form asks, by its name, title and description: a yes or no, a text, or one of its options.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| What `tool` and `route` take as their program.
 public export
 interface IsProgram (0 a : Type) where
@@ -396,11 +426,15 @@ IsProgram (UpdateProgram sn ps) where
   programOf = UpdateProgramOf
 
 ||| A field a confirmation form asks: a yes or no, a text, or one of its options.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 public export
 data ConfirmField : Type where
   BooleanField : (name : String) -> (title : String) -> (description : String) -> ConfirmField
   TextField : (name : String) -> (title : String) -> (description : String) -> ConfirmField
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ChoiceField : (name : String) -> (title : String) -> (description : String) -> NonEmpty ConfirmOptionDesc ->
                 ConfirmField
@@ -431,6 +465,8 @@ data Route : Type where
   GetRoute : String -> Query sn p h c -> Route
   PostRoute : String -> Program -> Route
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   ChoiceField : (name : String) -> (title : String) -> (description : String) -> NonEmpty ConfirmOptionDesc -> ConfirmField
 
 ||| Whether a person confirms each call of a tool: no (`g.unconfirmed`), or by a form (`g.elicit`), which only a
@@ -535,12 +571,16 @@ get = GetRoute
 export
 post : IsProgram a => NonEmpty PathSegmentDesc -> a -> Route
 post path prog = PostRoute path (programOf prog)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 routeDesc : Route -> Outcome RouteDesc
 routeDesc (GetRoute path q) = mapOutcome (MkRoute MethodGet path) (queryName q)
 routeDesc (PostRoute path prog) = mapOutcome (MkRoute MethodPost path) (programNameOf prog)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| An endpoint of a layer.
 public export
@@ -571,6 +611,8 @@ http _ s lr p routes =
       (nameOf at "an endpoint" s) (both (loginRoleName lr) (principalName p))
       (gatherNE routeDesc routes))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| `http "api" Shop Web Buyer [get "/orders" myOrders]` (`g.http`): at least one route.
 export
 http : {q : QualName} -> Layer (schema q) -> LoginRole lr -> Principal ps -> List Route -> Endpoint q
@@ -638,4 +680,7 @@ export
 readerDecls : Readers -> List Declared
 readerDecls [] = []
 readerDecls (r :: rest) = readerDecl r :: readerDecls rest
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

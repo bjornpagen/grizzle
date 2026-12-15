@@ -7,6 +7,7 @@
 
 import { Array as Arr, Console, Effect, type FileSystem, Path } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { parseCommand, usage } from "#cli/command.ts"
 =======
@@ -14,15 +15,24 @@ import { migrate } from "#cli/apply.ts"
 import { parseCommand, usage } from "#cli/command.ts"
 import { migrateCross } from "#cli/cross.ts"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { migrate } from "#cli/apply.ts"
+import { parseCommand, usage } from "#cli/command.ts"
+import { migrateCross } from "#cli/cross.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import type { Engine } from "#cli/engine.ts"
 import { ArgumentsMalformed, type CliError, cliError, diagnosticOf } from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
 import { migrateNew, plan } from "#cli/migrate.ts"
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { loadProject } from "#cli/project.ts"
 =======
 import { loadProject, type Project } from "#cli/project.ts"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { loadProject, type Project } from "#cli/project.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /** The exit statuses a run ends with. */
 export type Status = 0 | 1 | 2 | 70
@@ -31,11 +41,15 @@ const done: Status = 0
 
 /**
  * Runs the command line `argv` (the arguments after the program's own) from the directory `cwd`, with the engine
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * `engine` yields, to its exit status.
 =======
  * `engine` yields, to its exit status, its project the configuration file's (loadProject).
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+ * `engine` yields, to its exit status, its project the configuration file's (loadProject).
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  */
 export const runCli = <R>(
 	argv: ReadonlyArray<string>,
@@ -45,8 +59,11 @@ export const runCli = <R>(
 	Status,
 	never,
 	R | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 > => runCliWith(argv, cwd, engine, loadProject)
 
 /**
@@ -62,7 +79,10 @@ export const runCliWith = <R>(
 	Status,
 	never,
 	R | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 > =>
 	Effect.gen(function* () {
 		const parsed = parseCommand(argv)
@@ -75,6 +95,7 @@ export const runCliWith = <R>(
 			return done
 		}
 		const path = yield* Path.Path
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const project = yield* loadProject(path.resolve(cwd, command.config))
 		const located = yield* engine
@@ -91,6 +112,8 @@ export const runCliWith = <R>(
 			case "plan":
 				yield* plan(project, located, command.declared)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		const project = yield* load(path.resolve(cwd, command.config))
 		switch (command.kind) {
 			case "generate":
@@ -114,7 +137,10 @@ export const runCliWith = <R>(
 				break
 			case "migrate":
 				yield* migrate(project, command.lockWait)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		}
 		return done
 	}).pipe(

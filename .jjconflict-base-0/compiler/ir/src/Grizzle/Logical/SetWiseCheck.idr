@@ -85,6 +85,10 @@ export
 record SetWiseCheck (s : CheckedSchema) where
   constructor MkSetWiseCheck
   path : Decl (envOf s) KConstraint
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+  law : SetWiseLaw
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   child : Decl (envOf s) KRelation
   childRows : CheckRows s child
   parent : Decl (envOf s) KRelation
@@ -96,6 +100,14 @@ export
 checkPath : SetWiseCheck s -> Decl (envOf s) KConstraint
 checkPath = (.path)
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+||| Which of its constraint's set-wise laws the check is.
+export
+checkLaw : SetWiseCheck s -> SetWiseLaw
+checkLaw = (.law)
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 export
 checkChild : SetWiseCheck s -> Decl (envOf s) KRelation
 checkChild = (.child)
@@ -166,7 +178,11 @@ fromSetWise : (s : CheckedSchema) -> (k : Decl (envOf s) KConstraint) -> (c, p :
 fromSetWise s k c p sw =
   andThen (neOutcome readPair sw.columns) (\pairs =>
   andThen (rowsOf s c sw.childRows) (\cr =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   mapOutcome (\pr => MkSetWiseCheck k c cr p pr pairs (obligationOf sw.probes)) (rowsOf s p sw.parentRows)))
+=======
+  mapOutcome (\pr => MkSetWiseCheck k sw.law c cr p pr pairs (obligationOf sw.probes)) (rowsOf s p sw.parentRows)))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   where
     -- a pair the checker named, as the columns of the sides' relations, each with its reading
     readPair : PairedAttributes -> Outcome (ReadPair s c p)
@@ -177,7 +193,11 @@ fromSetWise s k c p sw =
 ||| sides. The one check setWiseChecks holds for it, and the one the catalogue's constraint facts read off its declaration.
 export
 atCommitCheck : ResolvedInclusion s -> SetWiseCheck s
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 atCommitCheck i = MkSetWiseCheck (nativePath i) (nativeChild i) EveryRow (nativeParent i) EveryRow
+=======
+atCommitCheck i = MkSetWiseCheck (nativePath i) SoleLaw (nativeChild i) EveryRow (nativeParent i) EveryRow
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
                    (neMap (\pr => MkReadPair pr AsValue AsValue) (nativePairs i)) ProbeArrivals
 
 ||| Every set-wise check of a checked catalogue: each set-wise inclusion the checker admitted, and each native one the
@@ -206,3 +226,9 @@ setWiseChecks s = mapOutcome concat (gatherAll one (declarations (envOf s) KCons
         AtCommit => Done [atCommitCheck q.inclusion]
         Immediate _ => Done []
       FoldOf _ => Done []
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+      -- a hierarchy's two laws, each over its one relation: its members' parents present, their positions gapless
+      HierarchyOf q => andThen (fromSetWise s k q.relation q.relation q.parentLaw) (\pl =>
+                         mapOutcome (\gl => [pl, gl]) (fromSetWise s k q.relation q.relation q.gapless))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

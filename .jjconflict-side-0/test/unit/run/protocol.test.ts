@@ -1,16 +1,22 @@
 /**
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * The interpreter's protocols (packages/run/src/run.ts read, write) against a fake pg connection whose replies are
  * drawn: each of a call's four messages (BEGIN, the prologue, the statement, COMMIT) answers ordinarily or fails (a
  * refusal's SQLSTATE and constraint, a domain CHECK, the fence, a catalog change, a server timeout, a session the
  * server ended (FATAL), another server error, a lost connection, silence). Every call ends as the contract's "Errors" table states, sends its messages in
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * The interpreter's protocols (packages/run/src/run.ts read, write) against a fake pg connection, over every pipeline
  * the contract tells apart: a call's four messages (BEGIN, the prologue, the statement, COMMIT) all answer ordinarily,
  * or one of them fails (a refusal's SQLSTATE and constraint, a domain CHECK named by its schema, data type and
  * constraint, a table's or another schema's CHECK of the same name, the fence, a catalog change, a server timeout, a
  * session the server ended (FATAL), another server error, a lost connection, silence). Every call ends as the contract's "Errors" table states, sends its messages in
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
  * protocol order, gives its client back clean only after a success, and asks a cancellation exactly when the server
  * fell silent past the deadline.
  *
@@ -19,6 +25,7 @@
  * Features: each outcome the contract names.
  */
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
@@ -30,6 +37,8 @@ import {
 	modelOf,
 	runScripted,
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import { CopyDb, NodeDb, Unavailable } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
@@ -50,18 +59,24 @@ import {
 	type Reply,
 	runScripted,
 	type Sent,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	scriptOf,
 	type Situation,
 	situationOf,
 	situations
 } from "#test/unit/run/protocol.fixtures.ts"
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** Every call ends as the contract states, in protocol order, its client clean only after a success, cancelled only after silence. */
 export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAfterASuccessCancelledOnlyAfterSilence =
 	property.explore(drawingGen, {
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A login with no loads refuses COPY locally on either host. */
 export const aQueryOnlyLoginLeasesNoCopySession = property.exhaust(
 	finite((s) => s.draw(element(["LongLived", "Freezable"] as const))),
@@ -110,7 +125,10 @@ export const aQueryOnlyLoginLeasesNoCopySession = property.exhaust(
 /** Every call ends as the contract states, in protocol order, its client clean only after a success, cancelled only after silence. */
 export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAfterASuccessCancelledOnlyAfterSilence =
 	property.exhaust(finite(drawingGen), {
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		needs: {},
 		situations: situations satisfies ReadonlyArray<Reached<Situation>>,
 		check: (_, c: Case<Situation>) => (drawing) =>
@@ -121,6 +139,7 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 					scriptOf(drawing),
 					deadlineMillis
 				)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				c.note(situationOf(outcome))
 				assert.deepEqual(outcome, expected.outcome, "the outcome the contract states")
@@ -129,13 +148,18 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 						Arr.filter(record.sent, (s) => s.name !== "s_handshake"),
 						4
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				c.note(situationOf(outcome, drawing))
 				assert.deepEqual(outcome, expected.outcome, "the outcome the contract states")
 				const pipeline = Arr.map(
 					Arr.take(
 						Arr.filter(record.sent, (s) => s.name !== "s_handshake" && s.name !== "s_lease"),
 						5
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 					),
 					(s) => (s.name === "" ? s.text : s.name)
 				)
@@ -144,19 +168,27 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 					pipeline,
 					[
 						drawing.call === "read" ? "BEGIN READ ONLY" : "BEGIN",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 						login.callGate.utility,
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+						login.callGate.utility,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 						"s_prologue",
 						statement,
 						"COMMIT"
 					],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					"one pipeline: BEGIN, the prologue, the statement, COMMIT"
 =======
 					"one pipeline: BEGIN, the call gate, the prologue, the statement, COMMIT"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					"one pipeline: BEGIN, the call gate, the prologue, the statement, COMMIT"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				)
 				assert.equal(
 					record.releases[1] ?? "none",
@@ -173,18 +205,25 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 			kind: "second-implementation",
 			name: "the contract's Errors classification restated over the drawn replies"
 		},
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 		box: "a read and a write, each with its pipeline answered ordinarily or with one failure (each server error, a lost connection or silence) at one of its four messages",
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		box: "a read and a write, each with its pipeline answered ordinarily or with one failure (each server error, a lost connection or silence) at one of its four messages",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 		kept: [],
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				original: 'const settledUnknown = failure.tag === "Lost" || (failure.fatal && atCommit)',
 				replacement: 'const settledUnknown = failure.tag === "Server" && failure.fatal && atCommit',
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				original: "Arr.findFirst(patterns, (p) => p.constraint === target.constraint)",
 				replacement: "Arr.findFirst(patterns, () => false)",
 				why: "A write's pattern guard (23514 under its pattern's constraint) would read as an unclaimed integrity violation, never the caller's input refused at its path."
@@ -209,26 +248,37 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 					'\t\treturn Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))',
 				replacement:
 					'\t\treturn Effect.fail(\n\t\t\tfailure.tag === "Lost"\n\t\t\t\t? unavailable("connection", failure.message)\n\t\t\t\t: new CommitUnknown({ retry: "never", phase: "connection" })\n\t\t)',
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				why: "A write whose connection was lost after its pipeline left reads as retry-safe, and a retry commits it twice."
 			},
 			{
 				file: "packages/run/src/run.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				original: 'const settledUnknown = failure.tag === "Lost" || (failure.fatal && atCommit)',
 =======
 				original:
 					'const settledUnknown = failure.tag === "Lost" || (failure.tag === "Ended" && atCommit)',
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				original:
+					'const settledUnknown = failure.tag === "Lost" || (failure.tag === "Ended" && atCommit)',
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				replacement: 'const settledUnknown = failure.tag === "Lost"',
 				why: "A session the server ended while answering COMMIT may have committed; reading it as a rollback invites a second commit."
 			},
 			{
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				file: "packages/run/src/run.ts",
 				original: "\t\tdriftCodes.has(failure.code) ||",
 				replacement: "",
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				file: "packages/run/src/pg.ts",
 				original: ': severity === "FATAL" || severity === "PANIC"',
 				replacement: ': severity === "none"',
@@ -236,9 +286,15 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 			},
 			{
 				file: "packages/run/src/run.ts",
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original: '\t\tcase "Drift":\n\t\t\treturn true\n',
 				replacement: '\t\tcase "Drift":\n\t\t\treturn false\n',
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				original:
+					'\t\tcase "Drift":\n\t\t\treturn Option.some({\n\t\t\t\ttag: "Drifted",\n\t\t\t\tsqlstate: sqlStateText(failure.code),\n\t\t\t\tmessage: failure.message\n\t\t\t})\n',
+				replacement: '\t\tcase "Drift":\n\t\t\treturn Option.none()\n',
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				why: "A catalog change under the client reads as an unavailable server, never as the stale binding it is."
 			},
 			{
@@ -249,8 +305,11 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 			}
 		]
 	})
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 /**
  * A lease the installation refuses at the handshake (the fence's SQLSTATE and constraint: the binding is not accepted)
@@ -292,9 +351,15 @@ export const aLeaseTheInstallationRefusesAtTheHandshakeIsStaleWithTheDiagnosis =
 			{
 				file: "packages/run/src/run.ts",
 				original:
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					'\t).pipe(Effect.catchTag("NotAnswered", () => diagnose(session, { tag: "Fenced" })))',
 				replacement:
 					'\t).pipe(Effect.catchTag("NotAnswered", () => Effect.fail(unavailable("handshake", "the lease was refused"))))',
+=======
+					'\t\tEffect.catchTag("NotAnswered", (e) =>\n\t\t\tdiagnose(\n\t\t\t\tsession,\n\t\t\t\te.ran.tag === "Failed"\n\t\t\t\t\t? Option.getOrElse(suspicionOf(session, e.ran.failure), (): Suspicion => ({\n\t\t\t\t\t\t\ttag: "Fenced"\n\t\t\t\t\t\t}))\n\t\t\t\t\t: { tag: "Fenced" }\n\t\t\t)\n\t\t)\n',
+				replacement:
+					'\t\tEffect.catchTag("NotAnswered", () => Effect.fail(unavailable("handshake", "the lease was refused")))\n',
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				why: "A lease the installation refuses reads as an unavailable server, never as the stale binding it is."
 			}
 		]
@@ -488,6 +553,65 @@ export const anUnclaimedViolationOnAServingInstallationIsADefectNeverStale = pro
 	}
 )
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+/**
+ * A write's expected conflict is an outcome, never a refusal: its own statement failing 23505 under the program's
+ * expected constraint answers that arm as the call's value, and the same SQLSTATE under another constraint of the same
+ * program, one a refusal claims, stays that refusal.
+ */
+export const anExpectedConflictAnswersItsArmAndNoOtherConstraintDoes = property.exhaust(
+	finite((source) => source.draw(element(["alignment_turn", "alignment_pkey"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (constraint) =>
+			Effect.gen(function* () {
+				const script = (sent: Sent): Reply =>
+					sent.name === "s_align"
+						? {
+								tag: "Server",
+								code: "23505",
+								schema: "qti",
+								dataType: "",
+								constraint,
+								detail: "i_1",
+								fatal: false
+							}
+						: ordinary(sent)
+				const { outcome } = yield* runScripted("write", script, deadlineMillis)
+				assert.deepEqual(
+					outcome,
+					constraint === "alignment_turn"
+						? { tag: "Value", value: "busy" }
+						: { tag: "Error", error: "Refused", detail: "Alignment.key Confirmed i_1" },
+					"the expected constraint answers its arm; another constraint stays its refusal"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "DEN-LIVE-CLAIMS (a): run.write maps only (23505, the program's expected constraint) to its arm"
+		},
+		box: "the write's own statement failing 23505 under its expected constraint and under a refusal's",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original: "Arr.findFirst(expected, (e) => e.constraint === target.constraint),",
+				replacement: "Arr.head(expected),",
+				why: "Any unique violation answers the expected arm, so a refused key reads as a met conflict."
+			},
+			{
+				file: "packages/run/src/run.ts",
+				original: 'failure.code.tag !== "23505") return Option.none()',
+				replacement: 'failure.code.tag !== "23514") return Option.none()',
+				why: "A met expected conflict reads as a failure, never as the arm its program declares."
+			}
+		]
+	}
+)
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** A caller's pattern ARE refuses (2201B, a read's pattern parameter) is the input's refusal, never Unavailable. */
 export const aPatternTheServerRefusesIsTheInputsRefusal = property.exhaust(
 	finite((source) => source.draw(element(["read", "write"] as const))),
@@ -584,4 +708,7 @@ export const aDriftCodeOnAServedContractIsAnEngineFaultNeverStale = property.exh
 		]
 	}
 )
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

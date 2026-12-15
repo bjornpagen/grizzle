@@ -1,3 +1,4 @@
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** An example schema, in the TypeScript API: a fixture of the description tests. */
 
@@ -54,6 +55,8 @@ export const Prompt = Qti.relation(
 )
 export const trigrams = Qti.relationFn(
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 /** An example schema, in the TypeScript API: a fixture of the description tests, and the TypeScript counterpart of the
  * Idris API's compiler/test/edsl/src/Counterpart/Qti.idr (test/unit/edsl/counterparts.test.ts). */
 
@@ -91,11 +94,15 @@ const Prompt = g.relation(
 	(r) => [r.id]
 )
 const trigrams = g.relationFn(
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	"trigrams",
 	{ text: g.str.bytes(2000) },
 	{ trigram: g.str.bytes(12) },
 	1998,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	"sql",
 	"immutable",
@@ -169,6 +176,8 @@ export const QtiMcp = Qti.mcp(
 	"Find QTI items by standard and align your own items.",
 	"readsAndWrites",
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	g.sql,
 	g.immutable,
 	"select distinct unnest(show_trgm(text))"
@@ -253,13 +262,17 @@ export const QtiMcp = g.mcp(
 	"QTI items",
 	"Find QTI items by standard and align your own items.",
 	g.appsReadAndWrite,
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	[
 		g.tool(itemsByStandard, "Items by standard", g.unconfirmed, g.noView),
 		g.tool(
 			align,
 			"Align an item",
 			g.elicit("Align this item to the standard?", [
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				{
 					kind: "choice",
@@ -272,18 +285,27 @@ export const QtiMcp = g.mcp(
 					]
 				}
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 				g.choiceField("reason", "Reason", "Why the item is aligned", [
 					{ value: "teaches", title: "It teaches the standard" },
 					{ value: "assesses", title: "It assesses the standard" }
 				])
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 			]),
 			g.noView
 		)
 	],
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 	[],
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	[],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 	[]
 )

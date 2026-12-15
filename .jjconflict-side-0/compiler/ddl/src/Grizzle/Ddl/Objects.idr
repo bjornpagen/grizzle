@@ -1,5 +1,6 @@
 module Grizzle.Ddl.Objects
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- The schema's DDL objects: a schema per layer, a NOT NULL domain per refinement type (the type of write-function
 -- parameters and composite fields), a heap table per base relation with its primary key, keys, the CHECKs of its
@@ -14,6 +15,8 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- The schema's DDL objects: a schema per layer, a NOT NULL domain per enumeration (its live codes, from the
 -- installation's codebook: Ddl.EnumCodes) and per refinement type (the type of write-function parameters and composite
 -- fields), a heap table per base relation with its primary key, keys, the CHECKs of its columns' types (named from the
@@ -34,14 +37,20 @@ import Grizzle.Base.Ascii
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.TypeSpelling
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Check.Schema
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Names
 import Grizzle.Regex.Are
@@ -56,16 +65,22 @@ import Grizzle.Logical.Sql
 import Grizzle.Logical.SumCell
 import Grizzle.Ddl.Print
 import Grizzle.Ddl.Function
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.ConstraintName
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Outcomes
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 import Grizzle.Ddl.Computed
 import Grizzle.Ddl.EnumCodes
 import Grizzle.Desc.History
@@ -79,12 +94,21 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Write
 import Grizzle.Check.Schema.Stamp
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Check.Watch
+import Grizzle.Watch.Tables
+import Grizzle.Watch.Hub
+import Grizzle.Migrate.AdminFunctions
+import Grizzle.PgAxiom
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 %default total
 
 -- Outcomes ------------------------------------------------------------------------------------------------------------
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 notYet : JsonPath -> String -> Outcome a
 notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemented what)))
@@ -92,16 +116,22 @@ notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemente
 ice : String -> Outcome a
 ice m = Internal (MkIce m)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 notYet : JsonPath -> Unimplemented -> Outcome a
 notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemented what)))
 
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InDdlObjects f)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 refuseAt : JsonPath -> RefusalKind -> Outcome a
 refuseAt p k = Refused (neSingleton (MkRefusal (InDescription p) k))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- A declared name as a PostgreSQL identifier, or its refusal at the declaration.
 userAt : JsonPath -> String -> Outcome UserName
@@ -111,6 +141,8 @@ userAt p s = case userName s of
   NotUserName _ ReservedPrefix => refuseAt p (ReservedName s EngineIdentifier)
   NotUserName _ _             => notYet p ("the name " ++ s)
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A declared name as a PostgreSQL identifier, or its refusal at the declaration.
 export
 userAt : JsonPath -> String -> Outcome UserName
@@ -118,17 +150,24 @@ userAt p s = case userName s of
   IsUserName u                         => Done u
   NotUserName _ (NameTooManyBytes _)   => refuseAt p (NameTooLong s)
   NotUserName _ f                      => refuseAt p (NotAUserName s f)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- A name refused at its own declaration if Name cannot spell it: reaching DDL unspellable is an internal error.
 user : String -> Outcome UserName
 user s = case userName s of
   IsUserName u    => Done u
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   NotUserName _ _ => ice ("a name refused at its declaration reached DDL: " ++ s)
 =======
   NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 layerPath : Nat -> JsonPath
 layerPath i = [AtKey "schemas", AtIndex i]
@@ -142,6 +181,7 @@ record Resolved where
   checks : List (String, CheckPred)
   origin : CheckOrigin
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 scalarType : JsonPath -> ScalarKind -> Outcome SqlType
 scalarType _ ScalarBool      = Done (TyBuiltin TBool)
@@ -190,6 +230,8 @@ resolveBase p (TypeSum _)                    = notYet p "a sum-typed value"
 resolveBase p (TypeEnum _ _)                 = notYet p "an enumeration-typed value"
 resolveBase p (TypeSet _)                    = notYet p "a set-typed value"
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- A text's checks from its checked facts: its byte bound when it has one, NFC unless its patterns prove it, then each pattern some text
 -- fails, the CHECK `VALUE ~ '<ARE>'` (the pattern's own ARE, printed once by the checker: CheckedPattern), tagged
 -- by its declaration position, `pattern` for the first declared, `pattern2` for the second, ... (so a check keeps its name
@@ -220,6 +262,27 @@ textChecks t =
 naturalFloor : CheckPred
 naturalFloor = PredCheck (EBinOp OpGte EDomainValue (ELit (LitInt 0)))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+||| The shape of every range, its type's CHECK `bounded`: not empty and bounded on both sides, so lower and upper are
+||| values (Scalar.Registry's range functions carry no precondition), and over dates and timestamps both endpoints
+||| finite (a date or timestamp bound may be 'infinity', which no other grizzle value is, and date subtraction raises
+||| 22008 on it).
+export
+rangeShape : RangeBase -> CheckPred
+rangeShape b = PredCheck (foldl (EBinOp OpAnd) (EUnOp OpNot (fn FnIsEmpty [EDomainValue]))
+  ([EUnOp OpNot (fn FnLowerInf [EDomainValue]), EUnOp OpNot (fn FnUpperInf [EDomainValue])] ++ finite b))
+  where
+    fn : CatalogFn -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
+    fn f = EFnCall (Catalog f)
+    endpoints : List (SqlExpr 0 NotNull)
+    endpoints = [fn FnIsFinite [fn FnLowerBound [EDomainValue]], fn FnIsFinite [fn FnUpperBound [EDomainValue]]]
+    finite : RangeBase -> List (SqlExpr 0 NotNull)
+    finite RangeDate = endpoints
+    finite RangeTimestamp = endpoints
+    finite _ = []
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A typed parameter's domain: an internals domain over text whose checks are its CheckedText's (textChecks, the one
 ||| source of a text's checks). Its name is the content of its root, its byte bound and its patterns' AREs, so two
 ||| parameters of one text type share one domain; each check is named by the content of its tag and that body.
@@ -329,7 +392,11 @@ resolveBase p ty facts = case ty of
   TyRefinement _ => notYet p NestedRefinement
   -- a range is its base's built-in range, Scalar.Sql's one rangeBuiltin (PostgreSQL's canonical ranges: int4range,
   -- int8range and daterange are discrete, so [1,5] and [1,6) are one value); a refinement's is checked in resolve
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   TyRange o => plain (rangeBuiltin (rangeBase o))
+=======
+  TyRange o => Done (MkResolved (TyBuiltin (rangeBuiltin (rangeBase o))) [("bounded", rangeShape (rangeBase o))] FromAttributeType)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   TyVector d _ => Done (MkResolved (Sql.Ast.TyVector d) [] FromAttributeType)
   TySearch _ => notYet p TextSearchTyped
   TySum _ => notYet p SumTypedValue
@@ -339,11 +406,15 @@ resolveBase p ty facts = case ty of
   where
     plain : BuiltinType -> Outcome Resolved
     plain b = Done (MkResolved (TyBuiltin b) [] FromAttributeType)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 refinementQual : String -> String -> Outcome QualIdent
 refinementQual layer name = andThen (user layer) (\l => mapOutcome (\u => spellIn (UserSchema l) (UserRelation u)) (user name))
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- An attribute's type. A refinement resolves through its declaration; if its declaration is refused (domainOf
 -- refuses it at its own node) the attribute adds no refusal of its own, so each fault is reported once.
@@ -464,6 +535,8 @@ baseTable cs tc rs layer p r attrs =
         (MkTableObj tq Logged objs (primaryKeyIdent t, pkShape) (keys ++ concatMap (.checks) cols), fks))
       (constraintsOf cs tc (MkQualName (MkSchemaName layer) r.name.text) t tq pk)))))))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 -- What a refinement's predicate states: nothing for one of every value, else its CHECK over VALUE, tagged `predicate`.
 predicateChecks : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> (d : Decl (envOf s) KRefinement) -> Outcome (List (String, CheckPred))
 predicateChecks s render d = case refinementCheck s d of
@@ -491,7 +564,11 @@ resolve s _ render p (TyRefinement sl) _ = case refinementResolved s render d of
     q = declName (envOf s) d
 resolve s _ render p (TyRange (RangeRefined sl rb _)) _ =
   andThen (rangeChecks q b (refinementCheck s d)) (\cs =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   mapOutcome (\qi => MkResolved (TyBuiltin b) cs (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name))
+=======
+  mapOutcome (\qi => MkResolved (TyBuiltin b) (("bounded", rangeShape rb) :: cs) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   where
     d : Decl (envOf s) KRefinement
     d = MkDecl sl
@@ -501,11 +578,19 @@ resolve s _ render p (TyRange (RangeRefined sl rb _)) _ =
     b = rangeBuiltin rb
     -- An interval bound as the range of its base it states, in PostgreSQL's range input syntax.
     boundText : IntervalBound -> String
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     boundText (AtLeast c) = "[" ++ c ++ ",)"
     boundText (Above c) = "(" ++ c ++ ",)"
     boundText (AtMost c) = "(," ++ c ++ "]"
     boundText (Below c) = "(," ++ c ++ ")"
     boundText (Exactly c) = "[" ++ c ++ "," ++ c ++ "]"
+=======
+    boundText (AtLeast c) = "[" ++ boundLiteralText c ++ ",)"
+    boundText (Above c) = "(" ++ boundLiteralText c ++ ",)"
+    boundText (AtMost c) = "(," ++ boundLiteralText c ++ "]"
+    boundText (Below c) = "(," ++ boundLiteralText c ++ ")"
+    boundText (Exactly c) = "[" ++ boundLiteralText c ++ "," ++ boundLiteralText c ++ "]"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
     within : QualName -> BuiltinType -> IntervalBound -> Outcome (SqlExpr 0 NotNull)
     within q b x = case typedLit (TyBuiltin b) (boundText x) of
@@ -738,7 +823,12 @@ foreignKeysOf s t tq (NativeInclusion i) = case nativeEnforcement i of
       Done [MkForeignKeyObj (foreignKeyIdent t kn) tq (spellIn (UserSchema psch) (UserRelation pn)) shape]))))
 
 -- The relation's UNIQUE constraints beside its primary key, its tuple CHECKs (each the check's own typed predicate
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- over the relation's heading, spelled under the catalogue render), and its foreign keys to its parents.
+=======
+-- over the relation's heading, spelled under the catalogue render, named as its constraint: ConstraintName.constraintIdent,
+-- a hierarchy's row law as its slots' key), and its foreign keys to its parents.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 constraintsOf : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> UserName -> QualIdent
              -> Outcome (List TableConstraint, List ForeignKeyObj)
 constraintsOf s render r t tq =
@@ -757,7 +847,11 @@ constraintsOf s render r t tq =
     tupleCheck : (Decl (envOf s) KConstraint, TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) r)) -> Outcome TableConstraint
     tupleCheck (k, c) =
       andThen (tupleCheckSql render (heading (envOf s) r) c) (\sql =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql) (user (declName (envOf s) k).name))
+=======
+      mapOutcome (\n => RowCheck n sql) (constraintIdent s k))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- Each element of a non-empty list, every refusal gathered.
 gatherNe : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
@@ -778,7 +872,11 @@ relationTable s cb render r kind =
     andThen (gatherNe (columnOf s r cb render kind t) (columnsOf kind)) (\cols =>
     andThen (keyShape (columnIdents s (primaryKey s r))) (\pkShape =>
     mapOutcome (\(keys, fks) =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         (MkTableObj tq Logged (neMap (.colObj) cols) (primaryKeyIdent t, pkShape) (keys ++ concatMap (.colChecks) (neToList cols)) (fillOf kind), fks))
+=======
+        (MkTableObj tq Logged (neMap (.colObj) cols) (primaryKeyIdent t, pkShape) (keys ++ concatMap (.colChecks) (neToList cols)) (fillOf kind) FullPages, fks))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       (constraintsFor kind t tq)))))
   where
     columnsOf : TableOf s r -> NonEmpty (Column s r)
@@ -790,11 +888,15 @@ relationTable s cb render r kind =
     constraintsFor : TableOf s r -> UserName -> QualIdent -> Outcome (List TableConstraint, List ForeignKeyObj)
     constraintsFor BaseTable t tq = constraintsOf s render r t tq
     constraintsFor (StoredTable _ _) _ _ = mapOutcome (\us => (us, [])) (traverseO (uniqueConstraint s r) (relationUniques s r))
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 -- Indexes -------------------------------------------------------------------------------------------------------------
 
 -- A planned index, its columns by heading position; a key's index is the key constraint's own.
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 btree : SqlIdent -> QualIdent -> List IndexKey -> Outcome IndexObj
 btree _ _ [] = ice "an index of no columns"
@@ -847,6 +949,8 @@ indexOf cs ix@(MkIndex q _ (PlannedIndex _)) =
 -- The schema's objects ------------------------------------------------------------------------------------------------
 
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 btree : SqlIdent -> QualIdent -> NonEmpty IndexKey -> Outcome IndexObj
 btree n tq ks with ((neLength ks + length (the (List SqlIdent) []) <= 32)) proof p
   _ | True  = Done (MkIndexObj n tq (BtreeIndex NonUniqueIndex ks [] p) AllRows)
@@ -904,6 +1008,11 @@ partialKeyIndexes s render = mapOutcome concat (traverseO one (declarations (env
     one : Decl (envOf s) KConstraint -> Outcome (List IndexObj)
     one k = case constraintRole s k of
       PartialKeyOf r cols sel => mapOutcome (\i => [i]) (partialKeyIndex s render k r cols sel)
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+      -- a hierarchy's slots' key over its members
+      HierarchyOf q => mapOutcome (\i => [i]) (partialKeyIndex s render k q.relation q.slots q.members)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
       _ => Done []
 
 -- A planned index's object; a key's index is its key constraint's own, no object of its own.
@@ -939,22 +1048,32 @@ record TypeObjects where
   domains : List DomainObj
   sums : List SumObject
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 public export
 record SchemaObjects where
   constructor MkSchemaObjects
   schemas     : List SqlIdent
   domains     : List DomainObj
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
   ||| The sums' cells (Logical.SumCell), each sum nested in an arm before the sum holding it: per sum its arms'
   ||| composites, its cell's composite, then its domain, which an outer arm's composite holds.
   sums        : List SumObject
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  ||| The sums' cells (Logical.SumCell), each sum nested in an arm before the sum holding it: per sum its arms'
+  ||| composites, its cell's composite, then its domain, which an outer arm's composite holds.
+  sums        : List SumObject
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
   tables      : List TableObj
   foreignKeys : List ForeignKeyObj
   indexes     : List IndexObj
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- A relation's objects: a base relation's table and foreign keys; a derived relation computed or elided has none (a
 -- computed one's view comes from lowering).
@@ -996,6 +1115,8 @@ schemaObjects cs tc ip sp =
                         (concatMap (\(_, _, c, _) => c) parts) (concatMap (\(_, _, _, d) => d) parts) (concat ixs))
     (traverseO (indexOf cs) ip.indexes))
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| A relation's table as DDL spells it.
 export
 tableIdentOf : QualName -> Outcome QualIdent
@@ -1042,8 +1163,30 @@ schemaObjects cs cb render ip sp fills =
       schemasO = traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt (envOf cs) d ++ [AtKey "name"]) (declName (envOf cs) d).name)) (declarations (envOf cs) KLayer)
       relsO = traverseO (relationObjects cs cb render sp fills) (declarations (envOf cs) KRelation) in
   andThen (both unbuiltO (both schemasO (both (typeObjects cs cb render) relsO))) (\(_, schs, types, rels) =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   mapOutcome (\(ixs, pks) => MkSchemaObjects schs types.domains types.sums (concatMap fst rels) (concatMap snd rels) (concat ixs ++ pks))
     (both (traverseO (indexOf cs) ip.indexes) (partialKeyIndexes cs render)))
+=======
+  andThen (fillsAfterReads (concatMap fst rels)) (\tables =>
+  mapOutcome (\(ixs, pks) => MkSchemaObjects schs types.domains types.sums tables (concatMap snd rels) (concat ixs ++ pks))
+    (both (traverseO (indexOf cs) ip.indexes) (partialKeyIndexes cs render))))
+  where
+    -- the tables in their order, each table a fill fills created after every table its fill reads (a stored relation
+    -- read over another's table): definitions are stratified, so a round always takes one, a stuck round the engine's bug
+    fillsAfterReads : List TableObj -> Outcome (List TableObj)
+    fillsAfterReads ts = rounds (length ts) [] ts
+      where
+        reads : TableObj -> List QualIdent
+        reads t = case t.fill of
+          FilledBy rs _ => filter (\q => any (\u => u.name == q) ts) rs
+          Written => []
+        rounds : Nat -> List QualIdent -> List TableObj -> Outcome (List TableObj)
+        rounds _ _ [] = Done []
+        rounds Z _ _ = ice (FuelRanOut FuelDerivedDepth)
+        rounds (S k) done rest = case partition (\t => all (\q => elem q done) (reads t)) rest of
+          ([], _) => ice (FuelRanOut FuelDerivedDepth)
+          (now, later) => mapOutcome (now ++) (rounds k (done ++ map (.name) now) later)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Clocks
@@ -1125,7 +1268,11 @@ foundingObjects cs names render authority = mapOutcome concat (gatherAll objects
             grants = concatMap (\w => map (\c => DbGrant WriterRole (GrantSelect q c w)) (k0 :: ks ++ [founder])
                                       ++ map (\c => DbGrant WriterRole (GrantInsert WriterWrites q c w)) (k0 :: ks ++ [founder])
                                       ++ [DbGrant WriterRole (GrantUsage (spell (InternalsSchema names.root)) w)]) writers in
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         mapOutcome (\shape => DbTable (MkTableObj q Logged cols (spell (FoundingKey l n), shape) [] Written) :: grants) (keyShape (MkNonEmpty k0 ks))
+=======
+        mapOutcome (\shape => DbTable (MkTableObj q Logged cols (spell (FoundingKey l n), shape) [] Written FullPages) :: grants) (keyShape (MkNonEmpty k0 ks))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
 ||| The objects of every clock of the installation (Check.Schema.Stamp's heads): its head table in the internals schema
 ||| (the clock's key, the last stamp taken there and the transaction that took it; its primary key on the clock's key),
@@ -1216,8 +1363,113 @@ clockObjects cs names render owner authority advice =
           usage = map (\w => DbGrant WriterRole (GrantUsage internals w)) p.writers in
       andThen (keyShape keyIdents) $ \shape =>
       andThen (stampFunction p headQ headC xactC (spell (UserColumn k0)) (map (spell . UserColumn) ks)) $ \fn =>
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       Done (DbTable (MkTableObj headQ Logged cols (spell (ClockHeadKey p.key), shape) [] Written) :: grants ++ usage ++ [DbFunction fn])
       where
         appendList : NonEmpty a -> List a -> NonEmpty a
         appendList (MkNonEmpty x xs) ys = MkNonEmpty x (xs ++ ys)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+      Done (DbTable (MkTableObj headQ Logged cols (spell (ClockHeadKey p.key), shape) [] Written FullPages) :: grants ++ usage ++ [DbFunction fn])
+      where
+        appendList : NonEmpty a -> List a -> NonEmpty a
+        appendList (MkNonEmpty x xs) ys = MkNonEmpty x (xs ++ ys)
+
+||| The change table of every relation the installation's watches scan (Check.Watch.watchedRelations; Watch.Tables names
+||| it), in the internals schema: the transaction that appended a row and each route column at its watched column's
+||| type, its primary key on both (a transaction appends a route once). The writer roles of the watched relation
+||| (`authority`'s INSERT, UPDATE and DELETE grants on its table name them: every change appends) insert every column, reaching it through USAGE on the
+||| internals schema, and read none (an append skips a route its transaction appended already without naming an
+||| arbiter, Sql.Ast's ConflictSkip); the internals role, which owns the hub's functions, reads every column and deletes
+||| (watch_gc). An installation no watch scans has none.
+export
+changeObjects : (cs : CheckedSchema) -> SqlNames -> (CatalogRender (rosterOf (envOf cs))) -> RoleRef InternalsRole
+             -> (authority : List (DbObject ev)) -> List (WatchProgram cs) -> Outcome (List (DbObject ev))
+changeObjects cs names render owner authority ws =
+  andThen (changeTablesOf cs names.root (watchedRelations ws)) (\ts => mapOutcome concat (gatherAll objectsOf ts))
+  where
+    writersOn : Decl (envOf cs) KRelation -> List (RoleRef WriterRole)
+    writersOn r = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer authority)
+      where
+        on : QualIdent -> RoleRef WriterRole -> List (RoleRef WriterRole)
+        on q w = if q == render.catTable (declName (envOf cs) r) then [w] else []
+        writer : DbObject ev -> List (RoleRef WriterRole)
+        writer (DbGrant WriterRole (GrantInsert _ q _ w)) = on q w
+        writer (DbGrant WriterRole (GrantUpdate _ q _ w)) = on q w
+        writer (DbGrant WriterRole (GrantDelete _ q w)) = on q w
+        writer _ = []
+
+    objectsOf : ChangeTable cs -> Outcome (List (DbObject ev))
+    objectsOf t =
+      let route = map (\c => StoredColumn c.name (sqlTypeOf render.catSpell names (columnType cs c.copies)) c.notNull Supplied) t.route
+          cols = MkNonEmpty (XactColumn t.xidColumn t.xidNotNull) route
+          idents = t.xidColumn :: map (.name) t.route
+          writers = writersOn t.relation
+          appends = concatMap (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema names.root)) w)
+                                     :: map (\c => DbGrant WriterRole (GrantInsert WriterWrites t.table c w)) idents) writers
+          reads = map (\c => DbGrant InternalsRole (GrantSelect t.table c owner)) idents
+                  ++ [DbGrant InternalsRole (GrantDelete InternalsWrites t.table owner)] in
+      mapOutcome (\shape => DbTable (MkTableObj t.table Logged cols (t.key, shape) [] Written FullPages) :: appends ++ reads)
+        (keyShape (MkNonEmpty t.xidColumn (map (.name) t.route)))
+
+||| The installation's watch hub, where its watches scan any relation (none: no object): its floor, one row in the
+||| internals schema, the window watch_gc last raised it to, keyed by itself and filled by the installing transaction;
+||| watch_poll and watch_gc over the change tables (Watch.Hub, minted as internals functions: SECURITY DEFINER of the
+||| internals role, which alone reads the floor and the change tables and moves the floor); and the hub's login
+||| `<root>__hub`, which executes the two, reaches them through USAGE on the internals schema, locks the call gate every
+||| round takes right after BEGIN, connects, and reads no table. Its CONNECTION LIMIT is the sum of the installation's
+||| logins' (a hub runs one round at a time in each runtime, and every runtime holds a session of some login), the most
+||| a limit holds where the sum passes it.
+export
+hubObjects : (cs : CheckedSchema) -> SqlNames -> (CatalogRender (rosterOf (envOf cs))) -> RoleRef InternalsRole
+          -> List (WatchProgram cs) -> AdviceMode -> Outcome (List (DbObject ev))
+hubObjects cs names render owner ws advice =
+  andThen (changeTablesOf cs names.root (watchedRelations ws)) $ \tables =>
+  case tables of
+    [] => Done []
+    (_ :: _) => case polledScans tables ws of
+      Missing => ice (Missed (LookupMember MRead WholeInstallation))
+      Found scans =>
+        let floor = MkFloor (spellIn (InternalsSchema root) (Fixed WatchFloorTable)) (spell (Fixed WatchFloorColumn))
+            ty = \_, c => sqlTypeOf render.catSpell names (columnType cs c)
+            fill = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (EFnCall (Catalog FnPgCurrentXactId) []) DerivedLabel ::: [])
+                     [] NoWhere [] NoHaving)) [] NoLimit NoOffset
+            floorTable = \shape => MkTableObj floor.table Logged (MkNonEmpty (XactColumn floor.column (spell (Fixed WatchFloorNotNull))) [])
+                                     (spell (Fixed WatchFloorKey), shape) [] (FilledBy [] fill) FullPages
+            internals = spell (InternalsSchema root)
+            moves = [ DbGrant InternalsRole (GrantSelect floor.table floor.column owner)
+                    , DbGrant InternalsRole (GrantUpdate InternalsWrites floor.table floor.column owner) ]
+            login = [ DbRole hubRole, DbGrant LoginRole (GrantConnect hub), DbGrant LoginRole (GrantUsage internals hub)
+                    , DbGrant LoginRole (GrantLockShare (callGateName root) hub) ] in
+        andThen (keyShape (MkNonEmpty floor.column [])) $ \shape =>
+        andThen (minted WatchPollFn (watchPoll ty floor scans)) $ \poll =>
+        andThen (minted WatchGcFn (watchGc floor tables)) $ \gc =>
+        Done (login ++ [DbTable (floorTable shape)] ++ moves ++ [DbFunction poll, DbFunction gc])
+  where
+    root : RootName
+    root = names.root
+
+    hubRole : RoleObj
+    hubRole = MkRoleObj (spell (HubRole root)) LoginRole hubConnections
+      where
+        total' : Integer
+        total' = sum (map (\l => (loginConnections cs l).value) (declarations (envOf cs) KLogin))
+        hubConnections : ConnLimit
+        hubConnections with (1 <= total') proof positive
+          _ | True = case connLimitOf total' positive of
+            WithinLimit c => c
+            PastLimit _ => MkConnLimit pgMaxConnLimit Refl Refl
+          _ | False = MkConnLimit 1 Refl Refl
+
+    hub : RoleRef LoginRole
+    hub = hubRoleRef root
+
+    bodyOf : HubBody -> InternalBody
+    bodyOf (Answers q) = Answer q
+    bodyOf (Grizzle.Watch.Hub.Writes w) = Grizzle.Sql.PlPgSql.Writes w
+
+    minted : FixedObj -> HubFunction -> Outcome FunctionObj
+    minted f h with (length h.params + outColumns h.result <= 100) proof fits
+      _ | True = Done (mintInternal (spellIn (InternalsSchema root) (Fixed f)) h.params h.result fits owner (bodyOf h.body) [hub] advice)
+      _ | False = ice (Unadmitted (AdmittedWidth MParameter WholeInstallation))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

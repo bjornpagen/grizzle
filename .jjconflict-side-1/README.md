@@ -1,5 +1,6 @@
 # grizzle
 
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 A relational compiler and Effect runtime for PostgreSQL 19. Branch `next` is grizzle v2: a schema is plain TypeScript
 values; `grizzle generate` runs it, hands its `Desc` to the compiler (Idris 2, `compiler/`), and writes the
@@ -9,6 +10,8 @@ installation's migrations, snapshot and documents and, beside each schema module
 What branch `next` kept of v1, and why, is docs/next-cut.md; how the repository is laid out and how a change lands is
 CONTRIBUTING.md.
 =======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 A relational compiler and Effect runtime for PostgreSQL 19. On `next`, schema modules describe relations as
 TypeScript values. The Idris compiler checks their descriptions and produces SQL and typed clients.
 
@@ -30,4 +33,7 @@ snapshot cannot recover the contracts of earlier generations. For a v1 installat
 verify it on a populated copy before applying the folder. An ordinary draft cannot reconstruct earlier snapshots.
 
 See [the cutover decisions](docs/next-cut.md) and [the contribution guide](CONTRIBUTING.md).
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
