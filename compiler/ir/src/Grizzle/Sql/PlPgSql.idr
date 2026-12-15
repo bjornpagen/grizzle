@@ -492,13 +492,16 @@ raiseSqlstate TransitionRefused = SqlTransitionRefused
 raiseSqlstate LargeObjectStored = SqlLargeObjectStored
 raiseSqlstate GateRefused = SqlGateRefused
 
-||| A stored relation's maintenance body: its statements, each with its plan's advice and what it keeps (a kernel's
-||| RETURNING appended to the arrays a row hook reads: Plan.Catalogue's RowHook); the arrays, each `type[]` starting
-||| empty; and each row hook, `PERFORM hook(arrays…)` after the statements, its arrays the rows each kernel removed then
+||| A stored relation's maintenance body: the function's own parameters' count (the reached keys' arrays, `$1` …
+||| `$own`); its locals, the arrays a kernel's RETURNING appends its captured rows to (each `type[]` starting empty), its
+||| statements' parameters after the function's own; its statements, each with its plan's advice and what it keeps (a
+||| kernel's captured rows, Plan.Catalogue's RowHook and cascades, a dependent's maintenance called over the keys they
+||| reach); and each row hook, `PERFORM hook(arrays…)` after the statements, its arrays the rows each kernel removed then
 ||| those it added, column by column.
 public export
-record MaintainBody (arity : Nat) where
+record MaintainBody where
   constructor MkMaintainBody
-  statements : List1 (SqlBody arity, Advice, Capture)
+  own : Nat
   arrays : List (SqlIdent, SqlType)
+  statements : List1 (SqlBody (own + length arrays), Advice, Capture)
   hooks : List (QualIdent, List1 SqlIdent)
