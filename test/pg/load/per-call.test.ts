@@ -87,8 +87,8 @@ export const thePerCallWriteAnswersSequentialApplication = property.explore(batc
 		},
 		{
 			file: "compiler/lower/test/golden/load/load.ddl.sql",
-			original: `g__1."validity" <> g__0."validity")) AS __v;\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\tRETURN pg_catalog.pg_current_xact_id();\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__k7c5b4prlpuktkxtedfyggtov2fhrx44imzigkic2wnvzgkiseca(`,
-			replacement: `g__1."validity" = g__0."validity")) AS __v;\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\tRETURN pg_catalog.pg_current_xact_id();\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__k7c5b4prlpuktkxtedfyggtov2fhrx44imzigkic2wnvzgkiseca(`,
+			original: `g__1."validity" <> g__0."validity")) AS __v;\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__x5cbfstcrxu5cg2euc2y3sn35gbw7xcrlffk4c5nnfgef43t6dfq(`,
+			replacement: `g__1."validity" = g__0."validity")) AS __v;\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__x5cbfstcrxu5cg2euc2y3sn35gbw7xcrlffk4c5nnfgef43t6dfq(`,
 			why: "A key check of addGraph's own write function (the one the per-call oracle calls, beside the load's identical one) that compares the wrong way admits a differing row and refuses an equal replay."
 		}
 	]
