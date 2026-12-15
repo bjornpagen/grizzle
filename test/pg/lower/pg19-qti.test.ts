@@ -62,6 +62,7 @@ const goldenCases: ReadonlyArray<string> = [
 	"greatest/shop",
 	"mutable-cycle/shop",
 	"load-sets/sets",
+<<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
 	"pull-tally/checks",
 	"lamb-laws/lamb"
@@ -69,6 +70,10 @@ const goldenCases: ReadonlyArray<string> = [
 	"empty-enum/shop",
 	"range-of/shop"
 >>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
+=======
+	"pull-tally/checks",
+	"lamb-laws/lamb"
+>>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
