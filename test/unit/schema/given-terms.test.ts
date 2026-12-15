@@ -3,7 +3,8 @@
  * surface made is refused GZ0102 at its module and line, naming what was given, never a TypeError inside describe.
  * METIS-DX's four kinds: a raw constant cell where an operand goes (a v1 closed id's cell), an untyped JavaScript
  * literal in a head, a type passed where its value is meant (`g.str.bytes(3)` for `g.str.bytes(3).of("abc")`), and
- * a Decimal parse result where a term goes.
+ * a Decimal parse result where a term goes; and a host value where an operator takes only terms (a JavaScript
+ * `true` beside a term in `g.and`).
  *
  * Oracle: the specification, value.ts givenTerm's JSDoc.
  */
@@ -20,7 +21,8 @@ const cases = [
 	"a raw constant cell",
 	"an untyped literal in a head",
 	"a type as a value",
-	"a Decimal"
+	"a Decimal",
+	"a host value where an operator takes a term"
 ] as const
 type Case = (typeof cases)[number]
 
@@ -60,7 +62,9 @@ const queryOf = (c: Case) =>
 			? Reflect.apply(g.eq, undefined, [i.kind, v])
 			: c === "a type as a value"
 				? Reflect.apply(g.eq, undefined, [i.note, v])
-				: Reflect.apply(g.gt, undefined, [i.weight, v])
+				: c === "a Decimal"
+					? Reflect.apply(g.gt, undefined, [i.weight, v])
+					: Reflect.apply(g.and, undefined, [g.gt(i.id, 0n), true])
 		return read.select(predicate).project({ id: i.id })
 	})
 

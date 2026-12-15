@@ -486,25 +486,49 @@ export const armsLowering = (arms: D.NonEmpty<Projected<object>>): Lowering<D.No
 	)
 }
 
-/** A union of rules, its first arm `first`, each stage holding what `finish` builds of it. */
+/**
+ * A union of rules, its first arm `first`, each stage holding what `finish` builds of it. Every later arm projects
+ * the first's heading, or is refused GZ0103 where its `.rule` was called, naming `site` and both headings (TypeScript
+ * refuses it at `.rule`'s tags; a JavaScript caller, a codemod's output or a cast does not).
+ */
 export const rulesOf = <N extends string, P, Tags extends object, X extends object>(
 	scope: ReadScope<P>,
+	site: string,
 	first: Projected<Tags>,
 	finish: Finish<X>
 ): Rules<N, P, Tags, X> => {
-	const make = (rest: ReadonlyArray<Projected<Tags>>): Rules<N, P, Tags, X> => ({
+	const names = attributeNames(first.tags)
+	const make = (
+		rest: ReadonlyArray<Projected<Tags>>,
+		strays: ReadonlyArray<Refusal>
+	): Rules<N, P, Tags, X> => ({
 		...nested(
 			scope,
 			relExprOf(
 				first.tags,
-				[first, ...rest].flatMap((a) => a.refusals),
+				[...[first, ...rest].flatMap((a) => a.refusals), ...strays],
 				thenLower(armsLowering([first, ...rest]), (_, arms) => ({ kind: "rules", arms }))
 			),
 			finish
 		),
-		rule: (b) => make([...rest, runRule(scope, b)])
+		rule: (b) => {
+			const span = here()
+			const arm = runRule(scope, b)
+			return make(
+				[...rest, arm],
+				[
+					...strays,
+					...refusedWhen(
+						attributeNames(arm.tags) !== names,
+						"GZ0103",
+						span,
+						`${site}'s arms project one heading: arm ${rest.length + 2} projects ${attributeNames(arm.tags)} beside its first arm's ${names}`
+					)
+				]
+			)
+		}
 	})
-	return make([])
+	return make([], [])
 }
 
 /** A recursive rule's inductive arm: a rule over the layer's relations and its own tuples, `self`. */
@@ -589,7 +613,7 @@ export const recursiveOf = <N extends string, P, Tags extends object, X extends 
 
 /** A read with no declaration of its own (a nested relation's child), in `scope`. */
 export const readOf = <N extends string, P>(scope: ReadScope<P>): Read<N, P> => ({
-	rule: (body) => rulesOf(scope, runRule(scope, body), () => ({})),
+	rule: (body) => rulesOf(scope, "a nested relation's read", runRule(scope, body), () => ({})),
 	recursiveRule: (arms) => recursiveOf(scope, arms, () => () => ({}))
 })
 

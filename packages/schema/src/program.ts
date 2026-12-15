@@ -341,7 +341,7 @@ const queryScanned = <N extends string>(
 	const start = <P extends ParamSpecs>(specs: P, params: Params<P>): QueryBody<N, P> => ({
 		rule: (body) => {
 			const first = runRule(params.scope, body)
-			return rulesOf(params.scope, first, finishing(specs, params, first))
+			return rulesOf(params.scope, `query ${name}`, first, finishing(specs, params, first))
 		},
 		recursiveRule: (arms) =>
 			recursiveOf(params.scope, arms, (first) => finishing(specs, params, first))
@@ -441,7 +441,7 @@ const bodyRead = <N extends string, P>(
 ): BodyRead<N, P> => {
 	const held: BodyCardinality = { bodyCardinality: cardinality, bodyScans: scans }
 	return {
-		rule: (body) => rulesOf(scope, runRule(scope, body), () => held),
+		rule: (body) => rulesOf(scope, "a snapshot's body", runRule(scope, body), () => held),
 		recursiveRule: (arms) => recursiveOf(scope, arms, () => () => held)
 	}
 }
@@ -730,15 +730,52 @@ export type CallerHeading<H extends Heading> = {
 }
 
 /**
+ * Whether a caller's value is a relation this surface made: a source with its mode, its row and its key, as opposed
+ * to anything a JavaScript caller passes where a relation goes (a member its root lacks, a query, a cell).
+ */
+const isRelation = (v: unknown): boolean =>
+	typeof v === "object" &&
+	v !== null &&
+	typeof Reflect.get(v, "heading") === "object" &&
+	Reflect.get(v, "heading") !== null &&
+	typeof Reflect.get(v, "mode") === "string" &&
+	Array.isArray(Reflect.get(v, "key")) &&
+	typeof Reflect.get(v, "source") === "function"
+
+/**
+ * A relation parameter over `r`'s heading, or, where `r` is no relation, one of no attribute refused GZ0102 where
+ * `site` was called, naming what was given: never a TypeError on a member the value lacks.
+ */
+const relationGiven = <H extends Heading>(
+	r: unknown,
+	site: string,
+	param: () => RelationParamType<H>
+): RelationParamType<H> =>
+	isRelation(r)
+		? param()
+		: {
+				relationParam: recordAs<H>({}),
+				refusals: [
+					{
+						code: "GZ0102",
+						span: here(),
+						message: `${site} takes a relation, and was given ${r === null ? "null" : typeof r === "object" ? "an object that is no relation" : typeof r}: write a relation of a layer`
+					}
+				]
+			}
+
+/**
  * `g.tuplesOf(Product)`: a relation parameter of the tuples an insert, put or update writes to `r`, its heading the
  * attributes `r`'s caller writes.
  */
 export const tuplesOf = <H extends Heading>(
 	r: Relation<string, H, Writable>
 ): RelationParamType<CallerHeading<H>> =>
-	relationParam(
-		recordAs<CallerHeading<H>>(
-			Object.fromEntries(Object.entries(r.heading).filter(([, spec]) => !isBaseField(spec)))
+	relationGiven(r, "g.tuplesOf", () =>
+		relationParam(
+			recordAs<CallerHeading<H>>(
+				Object.fromEntries(Object.entries(r.heading).filter(([, spec]) => !isBaseField(spec)))
+			)
 		)
 	)
 
@@ -746,9 +783,11 @@ export const tuplesOf = <H extends Heading>(
 export const keysOf = <H extends Heading>(
 	r: Relation<string, H, "mutable">
 ): RelationParamType<Pick<H, (typeof r.key)[number]>> =>
-	relationParam(
-		recordAs<Pick<H, (typeof r.key)[number]>>(
-			Object.fromEntries(Object.entries(r.heading).filter(([a]) => r.key.some((k) => k === a)))
+	relationGiven(r, "g.keysOf", () =>
+		relationParam(
+			recordAs<Pick<H, (typeof r.key)[number]>>(
+				Object.fromEntries(Object.entries(r.heading).filter(([a]) => r.key.some((k) => k === a)))
+			)
 		)
 	)
 

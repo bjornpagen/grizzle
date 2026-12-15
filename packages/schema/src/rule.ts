@@ -42,6 +42,7 @@ import {
 	type Heading,
 	givenTerm,
 	here,
+	isTerm,
 	type Literals,
 	type Lower,
 	type Lowering,
@@ -496,9 +497,6 @@ interface AtomState {
 	readonly bindings: ReadonlyArray<readonly [string, Expr<Ty, string>]>
 }
 
-const isExpr = (v: unknown): v is Expr<Ty, string> =>
-	typeof v === "object" && v !== null && "expr" in v && "vars" in v
-
 /** A slot's term: itself, or the literal of its column's type its host value is. */
 const termOf = (
 	spec: FieldType<Ty>,
@@ -506,12 +504,12 @@ const termOf = (
 	span: SourceSpan,
 	column: string
 ): Expr<Ty, string> => {
-	if (isExpr(value)) {
+	if (isTerm(value)) {
 		return value
 	}
 	if ("of" in spec && typeof spec.of === "function") {
 		const made: unknown = spec.of(value)
-		if (isExpr(made)) {
+		if (isTerm(made)) {
 			return made
 		}
 	}
@@ -538,6 +536,27 @@ const isDeclared = (
 	e: Expr<Ty, string> | Aggregate<Ty, string>
 ): e is Expr<Ty, string> & { readonly type: (l: Lower) => D.Type } =>
 	typeof Reflect.get(e, "type") === "function"
+
+/**
+ * Whether a caller's value is a source this surface made (a relation, a parameter's rows, a bound query, a sum's arm):
+ * its heading, what it reads and its lowering, as opposed to anything an untyped caller passes where a source goes.
+ */
+const isSource = (v: unknown): v is Source<string, Heading, string> =>
+	typeof v === "object" &&
+	v !== null &&
+	typeof Reflect.get(v, "source") === "function" &&
+	typeof Reflect.get(v, "heading") === "object" &&
+	Array.isArray(Reflect.get(v, "reads")) &&
+	Array.isArray(Reflect.get(v, "origins")) &&
+	Array.isArray(Reflect.get(v, "relations")) &&
+	Array.isArray(Reflect.get(v, "refusals"))
+
+/** A source given that is none, refused GZ0102 where it was given, naming the site (givenTerm's for a source). */
+const strayRefusal = (given: unknown, span: SourceSpan, site: string): Refusal => ({
+	code: "GZ0102",
+	span,
+	message: `${site} is ${given === null ? "null" : typeof given}, no source: write a relation, a relation parameter, a bound query (\`q.bind(...)\`) or a sum's arm`
+})
 
 /** The bindings of a record over `heading`, each a term, with the refusals of a name of no column. */
 const bindingsOf = (
@@ -608,6 +627,10 @@ export const ruleOf = <N extends string>(
 		alias: A
 	): Vars<H, A> => {
 		const at = here()
+		if (!isSource(source)) {
+			appendAll(refusals, [strayRefusal(source, at, `the source of variables ${alias}`)])
+			return recordAs<Vars<H, A>>({})
+		}
 		appendAll(refusals, [
 			...source.refusals,
 			...refusedWhen(
@@ -652,6 +675,10 @@ export const ruleOf = <N extends string>(
 				recordAs(Object.fromEntries(Object.entries(sources).map(([a, s]) => [a, varsOf(s, a)]))),
 			atom: (source, bindings) => {
 				const at = here()
+				if (!isSource(source)) {
+					appendAll(refusals, [strayRefusal(source, at, "an atom's source")])
+					return builder()
+				}
 				const b = bindingsOf(source.heading, bindings, at)
 				appendAll(refusals, [...source.refusals, ...b.refusals])
 				atoms.push({ span: at, source, bindings: b.bindings })

@@ -18,6 +18,7 @@ import type { Principal } from "#schema/program.ts"
 import type { ReadLayer } from "#schema/query.ts"
 import {
 	attributesNamed,
+	rowProbe,
 	fieldRow,
 	type Declared,
 	type KeyOf,
@@ -104,7 +105,7 @@ export const publish = <
 	attributes: FieldsOf<H, K>
 ): Publishing<N, Pick<H, K>> => {
 	const span = here()
-	const named = attributesNamed(relation.row, attributes(relation.row), span, `publication ${name}`)
+	const named = attributesNamed(relation.row, attributes(rowProbe(relation.row)), span, `publication ${name}`)
 	const heading = pick<H, K>(relation.heading, named.attributes)
 	const listed = nonEmptyOf(named.attributes)
 	return {
@@ -177,7 +178,7 @@ export const importRelation = <
 ): Relation<N, Pick<PH, K>, "imported"> => {
 	const span = here()
 	const p = source.publication
-	const named = attributesNamed(p.row, attributes(p.row), span, `import ${name}`)
+	const named = attributesNamed(p.row, attributes(rowProbe(p.row)), span, `import ${name}`)
 	const heading = pick<PH, K>(p.heading, named.attributes)
 	const h = headingOf(heading, span, `import ${name}`)
 	return relationValue<N, Pick<PH, K>, "imported", Declared>(

@@ -16,8 +16,10 @@
 import { registerHooks } from "node:module"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { jsonString } from "@bjornpagen/grizzle-engine/protocol"
+import * as api from "@bjornpagen/grizzle-schema"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
+import { SurfaceRefusal } from "@bjornpagen/grizzle-schema/surface"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { Array as Arr, Effect, Path, Predicate, Record as Rec, String as Str } from "effect"
 import { type Config, isPackageModule, schemaImports } from "#cli/config.ts"
@@ -37,6 +39,34 @@ import type { Project } from "#cli/project.ts"
  * modules loads a module of its own, where one URL would answer every run with the first run's namespaces.
  */
 const schemasSpecifier = "grizzle:schemas"
+
+/** The specifier a schema module's import of the TypeScript API resolves to: its namespace, each function guarded. */
+const surfaceSpecifier = "grizzle:surface"
+
+/** The TypeScript API's specifier as a schema module imports it (config.ts schemaImports). */
+const apiSpecifier = "@bjornpagen/grizzle/schema"
+
+/**
+ * The `grizzle:surface` module: the TypeScript API's every export by its name, each function guarded (the schema
+ * package's surface.ts `surfaced`), so a schema module's call lacking an argument is refused where it is written.
+ */
+const surfaceSource = (apiUrl: string, surfaceUrl: string, names: ReadonlyArray<string>): string =>
+	Arr.join(
+		[
+			`import * as raw from ${jsonString(apiUrl)}`,
+			`import { surfaced } from ${jsonString(surfaceUrl)}`,
+			"const s = surfaced(raw)",
+			...Arr.map(
+				names,
+				(name, i) => `const v${i} = s[${jsonString(name)}]; export { v${i} as ${name} }`
+			)
+		],
+		"\n"
+	)
+
+/** A refusal the guard threw, as a diagnostic line at the call it refused. */
+const surfaceLine = (fromRoot: (file: string) => string, r: SurfaceRefusal): string =>
+	`${fromRoot(r.span.file)}:${r.span.line}:${r.span.column} ${r.code} ${r.message}`
 
 /** One installation's compile input and its canonical text. */
 export interface Described {
@@ -68,6 +98,8 @@ const importConfined = (
 	resolved: Array<string>,
 	refused: Array<ImportRefusal>
 ): Promise<unknown> => {
+	const names = Rec.keys(api)
+	const surfaceUrl = import.meta.resolve("@bjornpagen/grizzle-schema/surface")
 	const url = `${schemasSpecifier}?${encodeURIComponent(Arr.join(entries, "\n"))}`
 	const listed = new Set<string>()
 	const refuse = (parent: string, specifier: string): never => {
@@ -85,6 +117,11 @@ const importConfined = (
 			if (parent === url || (parent === import.meta.url && Arr.contains(entries, specifier))) {
 				return nextResolve(specifier, { ...context, parentURL: configUrl })
 			}
+			if (specifier === apiSpecifier && parent !== undefined && isSchemaModule(parent)) {
+				// the guarded namespace of the API at the URL this import resolves it to, named in the module's own URL
+				const at = nextResolve(specifier, context).url
+				return { url: `${surfaceSpecifier}?${encodeURIComponent(at)}`, shortCircuit: true }
+			}
 			if (
 				parent === undefined ||
 				!isSchemaModule(parent) ||
@@ -100,7 +137,17 @@ const importConfined = (
 		load: (loaded, context, nextLoad) =>
 			loaded === url
 				? { format: "module", source: schemasSource(entries), shortCircuit: true }
-				: nextLoad(loaded, context)
+				: Str.startsWith(`${surfaceSpecifier}?`)(loaded)
+					? {
+							format: "module",
+							source: surfaceSource(
+								decodeURIComponent(Str.slice(surfaceSpecifier.length + 1)(loaded)),
+								surfaceUrl,
+								names
+							),
+							shortCircuit: true
+						}
+					: nextLoad(loaded, context)
 	})
 	try {
 		for (const entry of entries) {
@@ -170,6 +217,7 @@ export const describe = (
 		)
 		const refused: Array<ImportRefusal> = []
 		const resolved: Array<string> = []
+		const fromProject = (file: string): string => toSlashes(path.relative(project.root, file))
 		const namespace = yield* Effect.tryPromise({
 			try: () =>
 				importConfined(
@@ -183,10 +231,12 @@ export const describe = (
 				cliError(
 					Arr.isArrayNonEmpty(refused)
 						? new ImportsRefused({ imports: refused })
-						: new ModuleFailed({
-								file: project.configFile,
-								detail: Error.isError(cause) ? cause.message : String(cause)
-							})
+						: cause instanceof SurfaceRefusal
+							? new Refused({ diagnostics: [surfaceLine(fromProject, cause)] })
+							: new ModuleFailed({
+									file: project.configFile,
+									detail: Error.isError(cause) ? cause.message : String(cause)
+								})
 				)
 		})
 		if (Arr.isArrayNonEmpty(refused)) {
@@ -210,7 +260,16 @@ export const describe = (
 				exports.push({ module, export: name, value: Reflect.get(ns, name) })
 			}
 		}
-		const described = descOf(project.root, exports)
+		// a guarded call a rule's body makes as describe runs it is refused as one at import is
+		const described = yield* Effect.try({
+			try: () => descOf(project.root, exports),
+			catch: (cause) =>
+				cause instanceof SurfaceRefusal
+					? cliError(new Refused({ diagnostics: [surfaceLine(fromProject, cause)] }))
+					: cliError(
+							new EngineFault({ detail: Error.isError(cause) ? cause.message : String(cause) })
+						)
+		})
 		if (described.kind === "refused") {
 			const lines = Arr.map(
 				described.refusals,

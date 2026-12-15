@@ -13,6 +13,7 @@
 
 import { allReadingAs, readingAs, recordAs, resultAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
+import { languages, volatilities } from "#schema/desc.ts"
 import { armsLowering, noParams, type ReadLayer, type RuleBody, runRule } from "#schema/query.ts"
 import {
 	type HeadShape,
@@ -660,24 +661,51 @@ export type KeyOf<H extends Heading> = (
 
 const isFieldOf = (row: object, f: unknown): boolean => Object.values(row).includes(f)
 
-/** The attributes `fields` name, with the refusals of a field of another row or of one named twice. */
+/** An attribute a caller's callback read of a row that lacks it (rowProbe), named so its refusal can say which. */
+class Unheld {
+	readonly unheld: string
+	constructor(unheld: string) {
+		this.unheld = unheld
+	}
+}
+
+/**
+ * `row` as a caller's callback reads it: each attribute it holds as itself, and one it lacks (a key column a
+ * publication omits, read by a JavaScript caller tsc does not see) as an Unheld naming it, so attributesNamed refuses
+ * it by name instead of a TypeError on the `undefined` a plain row reads.
+ */
+export const rowProbe = <R extends object>(row: R): R =>
+	new Proxy(row, {
+		get: (target, key, receiver) =>
+			typeof key === "string" && !Object.hasOwn(target, key) && !(key in Object.prototype)
+				? new Unheld(key)
+				: Reflect.get(target, key, receiver)
+	})
+
+/** What a field a callback gave that is no attribute of its row reads as in a refusal. */
+const strayName = (f: unknown): string =>
+	f instanceof Unheld
+		? `${f.unheld}, which it does not hold`
+		: typeof f === "object" && f !== null && typeof Reflect.get(f, "attribute") === "string"
+			? `${Reflect.get(f, "attribute")}, an attribute of another relation`
+			: `${f === null ? "null" : typeof f}, no attribute`
+
+/**
+ * The attributes `fields` name, with the refusals of a value that is no attribute of `row` (another row's, one it
+ * lacks, or no field at all) or of one named twice.
+ */
 export const attributesNamed = (
 	row: object,
 	fields: ReadonlyArray<Field<Ty, string>>,
 	span: SourceSpan,
 	what: string
 ): { readonly attributes: ReadonlyArray<string>; readonly refusals: ReadonlyArray<Refusal> } => {
-	const attributes = fields.map((f) => f.attribute)
+	const attributes = fields.flatMap((f) => (isFieldOf(row, f) ? [f.attribute] : []))
 	return {
 		attributes,
 		refusals: [
 			...fields.flatMap((f) =>
-				refusedWhen(
-					!isFieldOf(row, f),
-					"GZ0103",
-					span,
-					`${what} names ${f.attribute}, an attribute of another relation`
-				)
+				refusedWhen(!isFieldOf(row, f), "GZ0103", span, `${what} names ${strayName(f)}`)
 			),
 			...refusedWhen(
 				new Set(attributes).size !== attributes.length,
@@ -716,7 +744,7 @@ export const relationValue = <
 	const row = fieldRow(heading)
 	const k =
 		key.kind === "declared"
-			? attributesNamed(row, key.key(row), span, `relation ${name}'s key`)
+			? attributesNamed(row, key.key(rowProbe(row)), span, `relation ${name}'s key`)
 			: { attributes: [], refusals: [] }
 	const ks = nonEmptyOf(k.attributes)
 	const keyed: Lowering<K> =
@@ -1133,6 +1161,30 @@ type VarsOfArgs<G> = {
 	[K in keyof G]: G[K] extends Expr<Ty, infer V> ? V : never
 }[keyof G]
 
+/**
+ * A function's language or volatility as a JavaScript caller gave it: one of the surface's values (`g.sql`,
+ * `g.immutable`, ...), or refused GZ0102 naming the function, the argument and what was given (a bare "sql" or
+ * "volatile" from an untyped caller), never written as a word the description does not hold.
+ */
+const givenWord = (
+	span: SourceSpan,
+	fn: string,
+	argument: string,
+	forms: string,
+	given: unknown,
+	member: string,
+	words: ReadonlyArray<string>
+): ReadonlyArray<Refusal> => {
+	const word: unknown =
+		typeof given === "object" && given !== null ? Reflect.get(given, member) : undefined
+	return refusedWhen(
+		!words.some((w) => w === word),
+		"GZ0102",
+		span,
+		`function ${fn}'s ${argument} is ${typeof given === "string" ? `the text "${given}"` : `no ${argument}`}: write ${forms}`
+	)
+}
+
 const fnDecl = (
 	span: SourceSpan,
 	name: string,
@@ -1147,7 +1199,20 @@ const fnDecl = (
 		"function",
 		name,
 		span,
-		[...Object.values(args).flatMap((t) => t.refusals), ...refusals],
+		[
+			...Object.values(args).flatMap((t) => t.refusals),
+			...refusals,
+			...givenWord(span, name, "language", "g.sql or g.plpgsql", language, "language", languages),
+			...givenWord(
+				span,
+				name,
+				"volatility",
+				"g.immutable, g.stable or g.volatile",
+				volatility,
+				"volatility",
+				volatilities
+			)
+		],
 		thenLower(returns, (l, r) => ({
 			kind: "function",
 			node: l.spanned(
@@ -1948,7 +2013,7 @@ export const hierarchy = <H extends Heading>(
 ): Constraint => {
 	const span = here()
 	const row = member.relation.row
-	const r = attributesNamed(row, root(row), span, `hierarchy ${name}'s root`)
+	const r = attributesNamed(row, root(rowProbe(row)), span, `hierarchy ${name}'s root`)
 	const w = writing(row)
 	const rs = nonEmptyOf(r.attributes)
 	return constraintValue(
