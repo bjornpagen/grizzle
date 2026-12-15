@@ -31,26 +31,45 @@ type Case = (typeof cases)[number]
 /** What each case's refusal says, beside its code. */
 const says: Readonly<Record<Case, readonly [string, string]>> = {
 	"tuplesOf of undefined": ["GZ0102", "g.tuplesOf takes a relation, and was given undefined"],
-	"tuplesOf of a query": ["GZ0102", "g.tuplesOf takes a relation, and was given an object that is no relation"],
+	"tuplesOf of a query": [
+		"GZ0102",
+		"g.tuplesOf takes a relation, and was given an object that is no relation"
+	],
 	"keysOf of a cell": ["GZ0102", "g.keysOf takes a relation, and was given bigint"],
 	"union arms of two headings": [
 		"GZ0103",
 		`query q's arms project one heading: arm 2 projects ["a","b"] beside its first arm's ["a"]`
 	],
 	"import of an omitted attribute": ["GZ0103", "import Zone names start, which it does not hold"],
-	"import keyed by an omitted attribute": ["GZ0103", "relation Zone's key names start, which it does not hold"]
+	"import keyed by an omitted attribute": [
+		"GZ0103",
+		"relation Zone's key names start, which it does not hold"
+	]
 }
 
 const T = g.relation("T", { a: g.int8, b: g.int8 }, (r) => [r.a])
 const Base = g.schema("Probe", [T], [])
 
+/** A function as a JavaScript caller calls it: of any argument (a method's parameter, which tsc reads bivariantly). */
+type Untyped<R> = { call(given: unknown): R }["call"]
+
+/** `g.import` as a JavaScript caller calls it: of any attributes and key. */
+type UntypedImport<R> = {
+	call(name: string, source: unknown, attributes: unknown, key: unknown): R
+}["call"]
+const untypedImport = <R>(f: UntypedImport<R>): UntypedImport<R> => f
+
 /** A JavaScript caller's call of `f` on `given`, which tsc does not see. */
-const untyped = <R>(f: (given: never) => R, given: unknown): R => Reflect.apply(f, undefined, [given])
+const untyped = <R>(f: Untyped<R>, given: unknown): R => f(given)
 
 const listed = (exports: Readonly<Record<string, unknown>>) =>
 	descOf(
 		repoRoot,
-		Arr.map(Rec.toEntries(exports), ([name, value]) => ({ module: "probe.schema.ts", export: name, value }))
+		Arr.map(Rec.toEntries(exports), ([name, value]) => ({
+			module: "probe.schema.ts",
+			export: name,
+			value
+		}))
 	)
 
 /** The exports of an installation reading `T`'s tuples through a parameter of the given value's tuples. */
@@ -96,14 +115,18 @@ const importExports = (c: Case): Readonly<Record<string, unknown>> => {
 	const items = g.publish("items", Item, (i) => [i.id]).to(() => [g.recipient(Web, visitor)])
 	const Qti = g.schema("Qti", [Item], [items])
 	const attributes = (p: object): ReadonlyArray<unknown> =>
-		c === "import of an omitted attribute" ? [Reflect.get(p, "id"), Reflect.get(p, "start")] : [Reflect.get(p, "id")]
+		c === "import of an omitted attribute"
+			? [Reflect.get(p, "id"), Reflect.get(p, "start")]
+			: [Reflect.get(p, "id")]
 	const key = (z: object): ReadonlyArray<unknown> => [Reflect.get(z, "start")]
-	const Zone = Reflect.apply(g.import, undefined, [
+	const Zone = untypedImport(g.import)(
 		"Zone",
 		{ installation: Qti, publication: items, definition: Str.repeat(64)("0") },
 		attributes,
-		c === "import of an omitted attribute" ? (z: object) => [Reflect.get(z, "id")] : key
-	])
+		c === "import of an omitted attribute"
+			? (z: object): ReadonlyArray<unknown> => [Reflect.get(z, "id")]
+			: key
+	)
 	const Web = g.schema("Web", [Zone], [])
 	const visitor = g.principal("visitor", Web, [], [], [], [], [], [], [], [])
 	return { Qti, Web, visitor }
@@ -130,7 +153,9 @@ export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 						Arr.some(
 							described.refusals,
 							(r) =>
-								r.code === code && Str.includes(text)(r.message) && Str.endsWith("stray-shapes.test.ts")(r.file)
+								r.code === code &&
+								Str.includes(text)(r.message) &&
+								Str.endsWith("stray-shapes.test.ts")(r.file)
 						),
 					`${c} is refused ${code} where it is written, naming it`
 				)

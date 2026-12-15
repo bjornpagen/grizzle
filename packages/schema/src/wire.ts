@@ -238,11 +238,13 @@ const sortedValue = (
 }
 
 /**
- * The preorder index of every object of `v` (desc.ts, wire rule 10): the order of their `{` in the canonical text, each
- * record's members walked in name order, each array in order. `v` is in canonical order.
+ * Every object of `v` at its preorder index (desc.ts, wire rule 10): the order of their `{` in the canonical text, each
+ * record's members walked in name order, each array in order. `v` is in canonical order. The index is a position of
+ * the text, never an object's identity: one object a writer reuses at two places (a type, a term, a bound query's
+ * rows) is a node at each, so every node after it keeps its own index.
  */
-export const preorder = (shape: Shape, v: unknown): ReadonlyMap<object, number> => {
-	const index = new Map<object, number>()
+export const preorder = (shape: Shape, v: unknown): ReadonlyArray<object> => {
+	const index: Array<object> = []
 	const walk = (s: Shape, x: unknown): void => {
 		switch (s.t) {
 			case "string":
@@ -255,7 +257,7 @@ export const preorder = (shape: Shape, v: unknown): ReadonlyMap<object, number> 
 				if (!isRecord(x)) {
 					return
 				}
-				index.set(x, index.size)
+				index.push(x)
 				const members = nodeMembers(s, x)
 				for (const k of Object.keys(members).toSorted()) {
 					walk(members[k] ?? s, x[k])
@@ -388,7 +390,7 @@ const firstDifference = (a: string, b: string): number => {
 }
 
 const spanOutside = (input: CompileInput): WireRefusal | "within" => {
-	const nodes = preorder(descShape, input.description).size
+	const nodes = preorder(descShape, input.description).length
 	const bad = input.spans.spans.findIndex(
 		(s, i) =>
 			s.node >= nodes ||

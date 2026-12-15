@@ -833,11 +833,15 @@ const joined = (
 	const terms = b.bindings.map(([, t]) => t)
 	return expr(
 		["prim", "bool"],
-		(l) => ({
-			kind,
-			source: source.source(l),
-			bindings: b.bindings.map(([attribute, t]) => ({ attribute, value: t.expr(l) }))
-		}),
+		(l) =>
+			l.spanned(
+				{
+					kind,
+					source: source.source(l),
+					bindings: b.bindings.map(([attribute, t]) => ({ attribute, value: t.expr(l) }))
+				},
+				at
+			),
 		[...terms, ...source.reads],
 		[source],
 		b.refusals

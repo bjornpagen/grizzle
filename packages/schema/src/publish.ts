@@ -105,7 +105,12 @@ export const publish = <
 	attributes: FieldsOf<H, K>
 ): Publishing<N, Pick<H, K>> => {
 	const span = here()
-	const named = attributesNamed(relation.row, attributes(rowProbe(relation.row)), span, `publication ${name}`)
+	const named = attributesNamed(
+		relation.row,
+		attributes(rowProbe(relation.row)),
+		span,
+		`publication ${name}`
+	)
 	const heading = pick<H, K>(relation.heading, named.attributes)
 	const listed = nonEmptyOf(named.attributes)
 	return {

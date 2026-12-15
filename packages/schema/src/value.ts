@@ -59,7 +59,10 @@ export interface Lower {
 	 * `decl` no layer lists or no module exports, is refused (GZ0105).
 	 */
 	readonly foreign: (root: SchemaInfo, decl: Decl) => Foreign
-	/** Notes where `node` was built, returning the node to put in the description (a fresh object, so each occurrence has its own). */
+	/**
+	 * Notes where `node` was built, returning the node to put in the description; a node already noted keeps its own
+	 * span (a semijoin a selection holds is located at its own call, not at the selection's).
+	 */
 	readonly spanned: <N extends object>(node: N, span: SourceSpan) => N
 	/**
 	 * What a relation parameter named `name` reads where this node is lowered: the program's parameter, or the let a

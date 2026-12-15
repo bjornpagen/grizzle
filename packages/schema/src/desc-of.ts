@@ -398,6 +398,9 @@ const inputOf = (
 			return { root: other.name, layer: layer?.name ?? "" }
 		},
 		spanned: (node, span) => {
+			if (spans.has(node)) {
+				return node
+			}
 			const own = { ...node }
 			spans.set(own, span)
 			return own
@@ -670,14 +673,12 @@ const spanTable = (
 	description: D.SemanticDesc,
 	spans: ReadonlyMap<object, SourceSpan>
 ): D.SpanTable => {
-	const at = [...preorder(descShape, description)]
-		.flatMap(([node, n]) => {
-			const s = spans.get(node)
-			return s === undefined
-				? []
-				: [{ n, file: fromRoot(root, s.file), line: s.line, column: s.column }]
-		})
-		.toSorted((a, b) => a.n - b.n)
+	const at = preorder(descShape, description).flatMap((node, n) => {
+		const s = spans.get(node)
+		return s === undefined
+			? []
+			: [{ n, file: fromRoot(root, s.file), line: s.line, column: s.column }]
+	})
 	const files = [...new Set(at.map((p) => p.file))].toSorted(compareCodePoints)
 	return {
 		files,
