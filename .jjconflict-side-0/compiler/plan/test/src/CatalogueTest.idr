@@ -1554,7 +1554,42 @@ maintainedOf pg d =
   andThen (watchedOf ci cat.catTable) $ \watched =>
   mapOutcome (\pc => writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc)
                      ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements)) (plannedMaintenance pc))
+<<<<<<< d2d99c4ed53247b85b6828a1f28a0f25d34dd96f:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
     (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
+=======
+    (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
+
+-- Each derived relation's storage decision as the pipeline decides it, by name: stored, computed (with its reason) or
+-- elided.
+decisionsOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List (String, String))
+decisionsOf pg d =
+  mapOutcome (\ci => map (\x => (x.name.name, said x.storage)) (storagePlanOf (installationLogical ci)).decisions)
+    (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap [])))
+  where
+    said : Storage -> String
+    said (Stored _) = "stored"
+    said (Elided NothingReads) = "elided: nothing reads it"
+    said (Elided (EqualsRelation _)) = "elided: equals a relation"
+    said (Computed NoBenefit) = "computed: no benefit"
+    said (Computed NoDeltaForm) = "computed: no delta form"
+    said (Computed RowTooWideForMultiplicity) = "computed: row too wide for multiplicity"
+    said (Computed (NotIncrementalIn p _)) = "computed: not incremental in " ++ p.declName.name
+    said (Computed (ReadsImport q)) = "computed: reads the import " ++ q.name
+
+covering
+decisionFailures : (0 pg : Pg19Assumed) -> String -> List (String, String) -> IO (List String)
+decisionFailures pg file want = do
+  Right text <- readFile file
+    | Left e => pure [file ++ " is unreadable: " ++ show e]
+  pure (case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case decisionsOf pg i.description of
+      Done got => concatMap (\(n, w) => case lookupAssoc n got of
+                    Found g => if g == w then [] else [file ++ ": " ++ n ++ " is " ++ g ++ ", not " ++ w]
+                    Missing => [file ++ ": no decision for " ++ n ++ " among " ++ show got]) want
+      Refused (MkNonEmpty rg rs) => map (renderDoc . refusalMessage) (rg :: rs)
+      Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
+>>>>>>> 2568a18e144a779af42c549cba6bfe24312ff86a:compiler/plan/test/src/CatalogueTest.idr
 
 -- stored-derived.desc with listedPage declaring Listed among its scans: its keyset page's walk of the stored Listed is
 -- the read side's to plan (B1's Half A), so this test reads its writes' maintenance alone.
