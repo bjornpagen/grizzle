@@ -894,6 +894,23 @@ layerFlows i s = zip (map (sectionPath i SecFlows) (rangeFrom 0 (length s.flows)
 indexedLayers : SemanticDesc -> NonEmpty (Nat, SchemaDesc)
 indexedLayers d = let MkNonEmpty s ss = layerList d in MkNonEmpty (0, s) (zip (rangeFrom 1 (length ss)) ss)
 
+||| The layers `s` stands on, each once: its bases, theirs, and so on, by name. A description's layers are finite, and
+||| each step either takes a layer not yet taken or drops a name already taken, so as many steps as there are layers,
+||| times one more than that, cover every base a layer can reach.
+basesOf : SemanticDesc -> SchemaDesc -> List SchemaDesc
+basesOf d s = go (S (length every) * S (length every)) s.bases.names []
+  where
+    every : List SchemaDesc
+    every = neToList (layerList d)
+    go : Nat -> List Name -> List Name -> List SchemaDesc
+    go Z _ _ = []
+    go _ [] _ = []
+    go (S k) (n :: ns) seen =
+      if elem n seen then go k ns seen
+      else case findFirst (\l => l.name == n) every of
+        Found l => l :: go k (ns ++ l.bases.names) (n :: seen)
+        Missing => go k ns (n :: seen)
+
 ||| Every flow of the description, layer by layer.
 flowPaths : SemanticDesc -> List (JsonPath, FlowDesc)
 flowPaths d = concatMap (\(i, s) => layerFlows i s) (neToList (indexedLayers d))
@@ -1143,7 +1160,10 @@ expandFlows d = case flowPaths d of
       -- every request the layer names resolved to its relation first, so the flows lower against the app's relations
       gatherAll (\((at, _), c) => rootRelationsOf at c.flow) mine `andThen` \roots =>
       resolveLayer i (concat roots) s0 `andThen` \s =>
-      gatherAll (\((at, _), c) => flowDecls s.updatePrograms s.queries s.snapshots at c) mine
+      -- a flow's tasks read and commit through the programs of its layer and of every layer it stands on
+      let below = basesOf d s0 in
+      gatherAll (\((at, _), c) => flowDecls (s.updatePrograms ++ concatMap (.updatePrograms) below)
+                                             (s.queries ++ concatMap (.queries) below) (s.snapshots ++ concatMap (.snapshots) below) at c) mine
       `andThen` \fds0 =>
       rootsMeet fds0 `andThen` \() =>
       resolvedPrincipals i s.principals (concatMap (.rootRequests) fds0) `andThen` \prs =>
