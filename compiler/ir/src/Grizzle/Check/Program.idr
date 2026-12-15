@@ -331,16 +331,14 @@ mutual
     andThen (both (sliceTerm (under env [AtKey "left"]) ctx l) (sliceTerm (under env [AtKey "right"]) ctx r)) (\lr =>
       case lr of
         (SliceOperand _ a, SliceOperand _ b) =>
-          andThen (comparedAt env (cmpOf op) a b) (\t => mapOutcome SlicePredicate (compareAtTy (cmpOf op) t a b))
+          mapOutcome SlicePredicate (compared env (cmpOf op) a b)
         _ => Typing.notYet env ComparisonOfPredicates)
   sliceTerm env ctx (ExprBetween x lo hi) =
     andThen (both (sliceTerm (under env [AtKey "arg"]) ctx x)
                   (both (sliceTerm (under env [AtKey "low"]) ctx lo) (sliceTerm (under env [AtKey "high"]) ctx hi))) (\xlh =>
       case xlh of
         (SliceOperand _ a, SliceOperand _ l, SliceOperand _ h) =>
-          andThen (both (comparedAt (under env [AtKey "low"]) CmpGe a l) (comparedAt (under env [AtKey "high"]) CmpLe a h)) (\(tl, th) =>
-          andThen (compareAtTy CmpGe tl a l) (\ge =>
-          mapOutcome (\le => SlicePredicate (conjoin [ge, le])) (compareAtTy CmpLe th a h)))
+          mapOutcome (\(ge, le) => SlicePredicate (conjoin [ge, le])) (both (compared (under env [AtKey "low"]) CmpGe a l) (compared (under env [AtKey "high"]) CmpLe a h))
         _ => Typing.notYet env ComparisonOfPredicates)
   sliceTerm env ctx (ExprAnd (MkNonEmpty x xs)) =
     let at = under env [AtKey "args"] in
@@ -579,14 +577,13 @@ bindingValue at out v = case envSite at of
   _ => inferRaw (under at [AtKey "value"]).term out v
 
 -- A binding as an equality of an attribute and a term (two numerics of two typmods at numeric of no typmod): one of two types, at a type whose `=` is not identity, or to a
--- literal that does not fit, is refused at the binding's node (`comparedAt`, as a selection's equality).
+-- literal that does not fit, is refused at the binding's node (`compared`, as a selection's equality).
 bindingEquality : {s : CheckedSchema} -> {0 out : List (Heading (rosterOf (envOf s)))} -> Env s -> AnyExpr out -> Term out -> Outcome (Expr out TyBool)
 bindingEquality at lhs rhs =
-  let bound = case rhs of
-                Typed b => if isFound (comparisonMeet (anyTy lhs) (anyTy b)) then comparedAt at.term CmpEq (Typed lhs) rhs
-                           else notYet at BindingOfTwoTypes
-                Untyped _ => comparedAt at.term CmpEq (Typed lhs) rhs in
-  andThen bound (\t => compareAtTy CmpEq t (Typed lhs) rhs)
+  case rhs of
+    Typed b => if isFound (comparisonMeet (anyTy lhs) (anyTy b)) then compared at.term CmpEq (Typed lhs) rhs
+               else notYet at BindingOfTwoTypes
+    Untyped _ => compared at.term CmpEq (Typed lhs) rhs
 
 -- Each atom's bindings as equality conjuncts over the region (the environment reads the rule's atoms), each at its
 -- node: one list per atom, in the rule's order (an instantiated bound atom's place takes its arm's atoms' lists).

@@ -22,7 +22,8 @@ import Grizzle.Scalar.Image
 -- the schema description's `compute` functions and `compare` operators; the logical
 -- connectives are the logical IR's own (n-ary and, or, not) and have no entry here. A refinement type's values are
 -- its base type's: the checker resolves a refinement to its base before it picks a function, so no function here is
--- applied at a refinement type (`fnDefined` answers False for one).
+-- applied at a refinement type but an ordering and an extremum, which PostgreSQL defines at a refinement exactly where it
+-- does at its base (`isOrderedTy`): its domain keeps its base's btree operator class.
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Categories
@@ -194,10 +195,12 @@ isExactSigned : (ScalarTy r) -> Bool
 isExactSigned t = orB (isIntTy t) (orB (isNumericTy t) (isMoney t))
 
 -- Types whose values a query may order (an unordered enumeration, a set, a sum, a search document and a vector have
--- no such order; a refinement is compared at its base).
+-- no such order; a refinement has its base's, the roster's copy of it, so it orders against itself and, read at its
+-- base, against its base: Logical.Typing.compared).
 -- Every constructor decides, so a new type is classified where it is added. A range is not ordered: PostgreSQL's
 -- `<` on ranges is the btree operator class's (empty first, then lower bound, then upper bound), which a schema's `<` would read as
 -- precedence; interval relations are allen and pointIn.
+export
 isOrderedTy : RosterSpell r -> ScalarTy r -> Bool
 isOrderedTy _ TyBool = True
 isOrderedTy _ TyInt2 = True
@@ -219,7 +222,9 @@ isOrderedTy _ TyText = True
 isOrderedTy _ (TyRange _) = False
 isOrderedTy _ (TyVector _ _) = False
 isOrderedTy _ (TySearch _) = False
-isOrderedTy _ (TyRefinement _) = False
+isOrderedTy sp (TyRefinement d) = case sp.refinementOrder d of
+  Ordered => True
+  Unordered => False
 isOrderedTy _ (TySum _) = False
 isOrderedTy sp (TyEnum d) = case sp.enumOrder d of
   Ordered => True
