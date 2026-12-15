@@ -298,9 +298,14 @@ probeText : List IndexFacts -> PlannedProbe {r} p ar -> String
 probeText names pr =
   "probe " ++ identText pr.violation.name ++ " " ++ printBody pr.probe.sql ++ " occurrences " ++ show (map (occurrenceText names) pr.probe.occurrences)
 
+-- What a split read feeds: a change by its number, as the checks read it ("split 0 ..."), or a let it fills.
+feedsText : SplitFeeds -> String
+feedsText (FeedsChange n) = show n
+feedsText (FillsLet n) = "let " ++ show n
+
 writesOf : List IndexFacts -> List (PlannedWrite {r} v p c rp) -> List (String, List String)
 writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name,
-  map (\rg => "split " ++ show rg.change ++ " " ++ printBody rg.stmt.sql ++ " advice " ++ printAdvice rg.stmt.advice
+  map (\rg => "split " ++ feedsText rg.feeds ++ " " ++ printBody rg.stmt.sql ++ " advice " ++ printAdvice rg.stmt.advice
                ++ " occurrences " ++ show (map (occurrenceText names) rg.stmt.occurrences)) (writeSplitReads w)
   ++ map (stmtText names) (writeStatements w) ++ map (probeText names) (writeProbes w)
   ++ map (\rb => "readback " ++ printSelect rb.statement) (writeReadBacks w)))
