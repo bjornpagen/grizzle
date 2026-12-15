@@ -1910,8 +1910,8 @@ writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer o
 ||| EXECUTE to the reader owner). Every owner granted EXECUTE on a helper holds USAGE on the internals schema that holds
 ||| it. Every helper is defined (helperDefinition is total).
 helperObjects : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> RootName -> (authority : List (DbObject ev))
-             -> (surface : List (DbObject ev)) -> (functions : List (DbObject ev)) -> List (DbObject ev)
-helperObjects cs render root authority surface functions =
+             -> (surface : List (DbObject ev)) -> (functions : List (DbObject ev)) -> (tables : List (DbObject ev)) -> List (DbObject ev)
+helperObjects cs render root authority surface functions tables =
   let rels = map (\r => (computedFns cs r, writersOf (render.catTable (declName (envOf cs) r)) authority)) (declarations (envOf cs) KRelation)
       name = \h => spellIn (InternalsSchema root) (Fixed (FixedHelper h))
       calls = \h, o => elem (fnKey (name h)) (calledFunctions o)
@@ -1921,8 +1921,13 @@ helperObjects cs render root authority surface functions =
       computed = concatMap fnHelpers (concatMap fst rels)
       surfaced = \h => any (calls h) surface
       readers = \h => if surfaced h then [readerOwnerRef root] else []
-      installed = filter (\h => elem h computed || surfaced h || not (isNil (owners h))) allHelpers
-      helpers = map (\h => DbFunction (mintHelper (name h) (helperDefinition h) (callers h) (readers h))) installed
+      -- a stored relation's maintenance (the internals role's) and its table's fill (the installer's) call a helper its
+      -- definition's computed head calls
+      maintained = \h => any (\o => case o of { DbFunction _ => calls h o; _ => False }) functions
+      filled = \h => any (calls h) tables
+      maintainers = \h => if maintained h then [roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())] else []
+      installed = filter (\h => elem h computed || surfaced h || not (isNil (owners h)) || maintained h || filled h) allHelpers
+      helpers = map (\h => DbFunction (mintHelper (name h) (helperDefinition h) (callers h) (readers h) (maintainers h))) installed
       writerUsage = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w))
                       (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap owners installed)) in
   -- the reader owner reaches a helper it executes through USAGE on the internals schema that holds it
@@ -1989,7 +1994,7 @@ objectsOf ls views privileges schema render installer advice released ps =
   andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged) (\maintained =>
   andThen (rankObjects ps.root advice schema.tables authority ps.functions ps.ranks) (\ranked =>
   let maintenance = maintained ++ ranked in
-  Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions))
+  Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions) (map DbTable schema.tables))
           schema clocks claims authority maintenance (surface ++ tools) ps.functions)))))))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and

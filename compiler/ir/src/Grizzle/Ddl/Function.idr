@@ -174,10 +174,10 @@ mintClockStamp n ps fits owner body ws advice =
 ||| calls it.
 export
 mintHelper : (name : QualIdent) -> (d : HelperDef) -> (writers : List (RoleRef WriterRole)) -> (readers : List (RoleRef ReaderOwnerRole))
-          -> FunctionObj
-mintHelper n d ws rs =
+          -> (maintainers : List (RoleRef InternalsRole)) -> FunctionObj
+mintHelper n d ws rs is =
   MkFunctionObj n (map helperParam (helperParams d)) (ResultType d.result) fits Immutable Invoker
-    (SqlSource (BodySelect (helperSelect d)) within) (map roleIdent ws ++ map roleIdent rs)
+    (SqlSource (BodySelect (helperSelect d)) within) (map roleIdent ws ++ map roleIdent rs ++ map roleIdent is)
   where
     helperParam : (SqlIdent, SqlType) -> FnParam
     helperParam (p, t) = MkFnParam p t

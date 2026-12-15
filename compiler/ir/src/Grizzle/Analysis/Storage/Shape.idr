@@ -4,8 +4,9 @@
 ||| its column equalities its classes, a column equal to a literal or a parameter fixed; an existence test over one
 ||| relation is a `Semi` or an `Anti`, its correlation equalities its classes; a union is a `Union` under a `Distinct`
 ||| (its arms may share a row); a let read at one atom is its bound's shape at that atom, each of its columns the
-||| bound's lineage (a selection's existence test binds its rows so: `Let (Anti ..) (π over the let)`). A form the
-||| calculus does not read here (a head that is no column, a grouping, an order, a recursion, a let read at several atoms
+||| bound's lineage (a selection's existence test binds its rows so: `Let (Anti ..) (π over the let)`); a head computed
+||| of the row's columns by immutable functions (a digest of a column) has no source column. A form the calculus does
+||| not read here (a head of a parameter, a claim or an opaque term, a grouping, an order, a recursion, a let read at several atoms
 ||| or with a column fixed, a test over several relations) has no shape: Missing, and the relation is computed on read.
 module Grizzle.Analysis.Storage.Shape
 
@@ -86,9 +87,23 @@ regionShape from lets outer v =
                        (ViewOuter row d, ViewSlot i c) => case outer row d of { Found rs => [refs i c ++ rs]; Missing => [] }
                        _ => []) v.equalities
           joinId = from + n in
-      case everyFound (\(k, t) => case t of { ViewSlot i c => Found (k, refs i c); _ => Missing }) (numbered v.mentioned) of
+      case everyFound (\(k, t) => headLineage refs k t) (numbered v.mentioned) of
         Found outs => Found (MkShaped (Join joinId classes ls) outs (S joinId))
         Missing => Missing
+  where
+    -- a term of the region's own atoms' columns and literals alone, through immutable congruent functions
+    ofRow : ViewTerm r -> Bool
+    ofRow (ViewSlot _ _) = True
+    ofRow (ViewConst _ _ _) = True
+    ofRow (ViewApp _ _ _ args) = assert_total (all ofRow args)
+    ofRow _ = False
+    -- a head's lineage: a column, the sources it is read from; a term computed of the row (a digest of a column), none,
+    -- since no source column holds its values (an index of a source never serves an equality on it), its row's
+    -- changes reaching it through the row's own; anything else (a parameter, a claim, an opaque term), no shape
+    headLineage : (Nat -> Nat -> List ColRef) -> Nat -> ViewTerm r -> Lookup (Nat, List ColRef)
+    headLineage refs k (ViewSlot i c) = Found (k, refs i c)
+    headLineage _ k t@(ViewApp _ _ _ _) = if ofRow t then Found (k, []) else Missing
+    headLineage _ _ _ = Missing
 
 mutual
   ||| A definition's shape from node number `from`, under the lets in scope (`lets`, their bound shapes innermost

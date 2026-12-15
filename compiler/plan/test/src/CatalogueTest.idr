@@ -2094,6 +2094,9 @@ catalogueFailures = do
   mt <- (maintainedFailures pg) "../../lower/test/fixtures/stored-derived.desc" maintainedChecks
   -- QTI's LiveOwner (OwnerClaim ▷ OwnerReleased, keyed by identifier), which firstOwnedOfKind takes in order: stored
   lo <- (decisionFailures pg) "../../lower/test/fixtures/owned-setwise.desc" [("LiveOwner", "stored")]
+  -- a computed head (a digest of a column, QTI's valueDigest/ownerDigest) has a delta shape: VersionDigest, paged, is
+  -- stored, as LiveEntry beside it is
+  ld <- (decisionFailures pg) "../../lower/test/fixtures/live-entry.desc" [("LiveEntry", "stored"), ("VersionDigest", "stored")]
   lp <- (fixtureFailures pg) "../../lower/test/fixtures/owned-setwise.desc" (\_ => [])
   -- a stored relation over a seller-scoped base: its table holds every seller's rows, so a reader scoped to one seller
   -- (its read stating the claim) is refused the read, never served the whole table (Access.Views: storedRowsOf)
@@ -2111,4 +2114,4 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)

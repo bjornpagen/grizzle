@@ -150,10 +150,11 @@ ownerRefs GateOwns acc = acc
 ownerRefs (PublisherOwns r reach) acc = OnObject (roleKey (roleIdent r)) :: map (OnObject . GrantObjKey . grantKeyOf) reach ++ acc
 ownerRefs (ImporterOwns r reach) acc = OnObject (roleKey (roleIdent r)) :: map (OnObject . GrantObjKey . grantKeyOf) reach ++ acc
 
--- A filled table follows every table its fill reads.
+-- A filled table follows every table its fill reads, and every function its fill's statement calls (a helper its
+-- definition's computed head calls: a digest of a text reads the text's UTF-8 bytes).
 fillRefs : TableFill -> List Ref
 fillRefs Written = []
-fillRefs (FilledBy reads _) = map (OnObject . typeRelKey) reads
+fillRefs (FilledBy reads s) = map (OnObject . typeRelKey) reads ++ sqlBodyRefs (BodySelect s) []
 
 -- What an object's CREATE resolves, objects and extensions: every type it names is walked once, by typeRefs.
 objRefs : DbObject ev -> List Ref
@@ -228,6 +229,9 @@ export
 calledFunctions : DbObject ev -> List ObjKey
 calledFunctions (DbFunction f) = objectRefs (sourceRefs (fnSource f) [])
 calledFunctions (DbWriteFunction w) = objectRefs (writeBodyRefs (writeSpec w) [])
+calledFunctions (DbTable t) = case t.fill of
+  FilledBy _ s => objectRefs (sqlBodyRefs (BodySelect s) [])
+  Written => []
 calledFunctions _ = []
 
 ||| The objects that must exist before this one is created: what CREATE resolves at creation time (types, the

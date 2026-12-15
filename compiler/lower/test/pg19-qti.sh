@@ -1749,6 +1749,12 @@ if required "$g/shop.ddl.sql"; then
 	[ -n "$keys" ] && [ -n "$versions" ] && [ -n "$changes" ] || { echo "pg19-qti: live-entry's writes are missing from the goldens" >&2; exit 1; }
 	defined="SELECT c.\"createdAt\", c.identifier, c.kind, v.title, c.version FROM \"Shop\".\"DocumentChange\" c JOIN \"Shop\".\"DocumentKey\" k ON k.identifier = c.identifier AND k.kind = c.kind JOIN \"Shop\".\"VersionListing\" v ON v.identifier = c.identifier AND v.kind = c.kind AND v.number = c.version WHERE c.standing = 'live' AND NOT EXISTS (SELECT 1 FROM \"Shop\".\"DocumentChange\" n WHERE n.identifier = c.identifier AND n.kind = c.kind AND n.prior = c.seq)"
 	stored="SELECT \"createdAt\", identifier, kind, title, version FROM \"Shop\".\"LiveEntry\""
+	# VersionDigest, a computed head (titleDigest = sha256(title), QTI's valueDigest/ownerDigest), its definition the DDL's
+	# own fill query
+	vd_fill=$(grep '^INSERT INTO "Shop"."VersionDigest"' "$g/shop.ddl.sql")
+	vd_cols=$(sed -n 's/^INSERT INTO "Shop"."VersionDigest" (\([^)]*\)).*/\1/p' <<<"$vd_fill")
+	vd_def=$(sed -n 's/^INSERT INTO "Shop"."VersionDigest" ([^)]*) \(SELECT .*\);$/\1/p' <<<"$vd_fill")
+	[ -n "$vd_cols" ] && [ -n "$vd_def" ] || { echo "pg19-qti: live-entry's DDL fills no VersionDigest" >&2; exit 1; }
 	le_call() { # le_call <what> <statement> <args>: succeeds, seeks every table, LiveEntry its definition
 		local name out
 		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$2")
@@ -1758,6 +1764,8 @@ if required "$g/shop.ddl.sql"; then
 		if grep -q "ERROR" <<<"$out" || grep -q "Seq Scan" <<<"$out"; then printf 'pg19-qti: %s failed or scanned a table:\n%s\n' "$1" "$out" >&2; exit 1; fi
 		[ "$(run "$d" -c "SELECT count(*) FROM (($stored EXCEPT $defined) UNION ALL ($defined EXCEPT $stored)) x")" = 0 ] \
 			|| { printf 'pg19-qti: after %s LiveEntry differs from its definition:\n%s\n' "$1" "$(run "$d" -c "$stored")" >&2; exit 1; }
+		[ "$(run "$d" -c "SELECT count(*) FROM ((SELECT $vd_cols FROM \"Shop\".\"VersionDigest\" EXCEPT $vd_def) UNION ALL ($vd_def EXCEPT SELECT $vd_cols FROM \"Shop\".\"VersionDigest\")) x")" = 0 ] \
+			|| { printf 'pg19-qti: after %s VersionDigest (a computed head) differs from its definition\n' "$1" >&2; exit 1; }
 		seen=$seen$out
 	}
 	seen=
@@ -1771,6 +1779,8 @@ if required "$g/shop.ddl.sql"; then
 	le_call "d2 withdrawn" "$changes" "'{20}', '{d2}', '{item}', '{1}', '{2}', '{withdrawn}', '{1}'"
 	[ -z "$(run "$d" -c "SELECT 1 FROM \"Shop\".\"LiveEntry\" WHERE identifier = 'd2'")" ] || { echo "pg19-qti: LiveEntry kept a withdrawn document" >&2; exit 1; }
 	grep -q 'Index.*Scan using "\{0,1\}LiveEntry__pkey"\{0,1\} on "\{0,1\}LiveEntry"\{0,1\} ' <<<"$seen" || { printf 'pg19-qti: no maintenance statement sought LiveEntry by its key:\n%s\n' "$seen" >&2; exit 1; }
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Shop\".\"VersionDigest\" WHERE identifier = 'd1'")" = 2 ] || { echo "pg19-qti: VersionDigest lacks d1's versions" >&2; exit 1; }
+	grep -q 'Index.*Scan using "\{0,1\}VersionDigest__pkey"\{0,1\} on "\{0,1\}VersionDigest"\{0,1\} ' <<<"$seen" || { printf 'pg19-qti: no maintenance statement sought VersionDigest by its key:\n%s\n' "$seen" >&2; exit 1; }
 	# the page: its first statement, under its generic plan, walks the kind's (createdAt, identifier) order of LiveEntry
 	page=$(perl -ne 'print $1 if /livePage.*?first: \{ statement: \{ name: "[^"]+", text: "((?:[^"\\]|\\.)*)"/' "$g/shop.schema.g.ts" | sed 's/\\"/"/g')
 	[ -n "$page" ] || { echo "pg19-qti: livePage's first statement is missing" >&2; exit 1; }
@@ -1779,7 +1789,7 @@ if required "$g/shop.ddl.sql"; then
 	if grep -qE 'Sort|Seq Scan' <<<"$plan" || ! grep -q 'LiveEntry__kind__createdAt__identifier__idx' <<<"$plan"; then
 		printf 'pg19-qti: livePage does not walk LiveEntry'"'"'s page index:\n%s\n%s\n' "$page" "$plan" >&2; exit 1
 	fi
-	echo "pg19-qti: LiveEntry, stored, equals its definition after six writes, every maintenance statement a seek; its page walks (kind, createdAt, identifier), no Sort"
+	echo "pg19-qti: LiveEntry and VersionDigest (a computed head), stored, equal their definitions after six writes, every maintenance statement a seek; LiveEntry's page walks (kind, createdAt, identifier), no Sort"
 fi
 # A bulk lock group (lane N-BULKLOCK; fixture bulk.desc, QTI's TimebackKey: keyed by (identifier text, kind), bulk by
 # kind). patchMany, a batch put, holds one advisory lock per kind it writes, exclusive, whatever its row count; patchOne,
