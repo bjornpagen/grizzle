@@ -22,6 +22,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 "$compiler/test/structure.sh"
 "$compiler/test/negatives.sh"
 "$compiler/test/snapshot-store.sh"
+"$compiler/test/edsl/counterparts-loud.sh"
 # Totality is every manifest's own option (`opts = "--total"`), never a flag of this script (a package's options
 # cannot be overridden from the command line): a manifest without it fails here.
 # A manifest listing no module is refused: a package is its modules.
