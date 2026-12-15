@@ -1010,11 +1010,14 @@ fillsOf ps rs =
 ||| constraintId), `guard s.w` for a write's guard, `computed s.r.a` for a computed attribute's check.
 violatedId : Violated -> String
 violatedId (ViolatesConstraint c) = constraintId c
+<<<<<<< b2786255986217be40918c801099ad0c28f91159:compiler/src/Grizzle/Lower/Program.idr
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Lower/Program.idr
 <<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/src/Grizzle/Lower/Program.idr
 violatedId (ViolatesGuard q) = "guard " ++ q.schema.schemaText ++ "." ++ q.name.userNameText
 violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++ q.name.userNameText ++ "." ++ identNameText a
 =======
+=======
+>>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86:compiler/lower/src/Grizzle/Lower/Program.idr
 violatedId (ViolatesUnique c) = "unique " ++ constraintId c
 violatedId (ViolatesGuard q) = "guard " ++ q.schema.schemaText ++ "." ++ q.name
 violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++ q.name ++ "." ++ userNameText a

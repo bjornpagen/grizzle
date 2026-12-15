@@ -715,6 +715,7 @@ partialKeyIndex : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) ->
 partialKeyIndex s render n r cols sel =
   let q = declName (envOf s) r
       keys = neMap (\i => KeyColumn i DefaultOpClass SortAsc) (columnIdents s cols) in
+<<<<<<< b2786255986217be40918c801099ad0c28f91159:compiler/src/Grizzle/Ddl/Objects.idr
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Ddl/Objects.idr
 <<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/src/Grizzle/Ddl/Objects.idr
 =======
@@ -724,6 +725,9 @@ partialKeyIndex s render n r cols sel =
 =======
   andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
 >>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/ddl/src/Grizzle/Ddl/Objects.idr
+=======
+  andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
+>>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86:compiler/ddl/src/Grizzle/Ddl/Objects.idr
   andThen (tupleCheckSql render (heading (envOf s) r) sel) (\pred =>
     unique n (spellIn (UserSchema l) (UserRelation t)) keys (Partial pred))))
   where

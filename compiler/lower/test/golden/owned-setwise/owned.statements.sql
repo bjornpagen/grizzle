@@ -1,6 +1,7 @@
 <<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Owned"."LiveOwner__kind__owner__identifier__idx") NO_GATHER(g__0)'; PREPARE s__7qmducnm7pklh2cppddk7gs4dqso7pst6dpsgk7jwtxxocu7ipca(int8, text) AS SELECT g__0."identifier" AS "identifier" FROM "Owned"."LiveOwner" AS g__0 WHERE g__0."kind" = $1::int8 AND g__0."owner" = $2::text ORDER BY g__0."identifier" LIMIT 3::int8;
 SET pg_plan_advice.advice = E'JOIN_ORDER(g__0 g__1) INDEX_SCAN(g__0 "Owned"."Entry__kind__flagged__identifier__idx") NO_GATHER(g__0) INDEX_SCAN(g__1 "Owned"."LiveOwner__pkey") NO_GATHER(g__1) NESTED_LOOP_PLAIN(g__1) SEMIJOIN_NON_UNIQUE(g__1)'; PREPARE s__p2stso4smt4to2mfs6az6u5koklhebxrv5cd2xf3gb4i6cjwizyq(int8, text) AS SELECT g__0."flagged" AS "flagged", g__0."identifier" AS "identifier" FROM "Owned"."Entry" AS g__0 WHERE g__0."kind" = $1::int8 AND EXISTS (SELECT 1 FROM "Owned"."LiveOwner" AS g__1 WHERE g__1."identifier" = g__0."identifier" AND g__1."owner" = $2::text) ORDER BY g__0."flagged", g__0."identifier" LIMIT 3::int8;
+<<<<<<< b2786255986217be40918c801099ad0c28f91159
 <<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
@@ -38,3 +39,7 @@ SET pg_plan_advice.advice = E''; PREPARE s__5dmmyxclyk3jljo4eodgynefdrnntpuc7xuk
 SET pg_plan_advice.advice = E''; PREPARE s__ne4tablwxdhhc33swowdgo32dx4mqrpa55hahp2a7tewmojqjysq(int8, text, text[], int8[], text[]) AS SELECT * FROM "__grizzle__Owned".w__t4evi435mjnsu5ifhurrz4kwm34q2s4zpdalsvjt7co7gedoredq($1::int8, $2::text, $3::text[], $4::int8[], $5::text[]) AS __c;
 SET pg_plan_advice.advice = E''; PREPARE s__2ahecd7o2f3ncwchqk6ptahpf4v2y24t4epmo42nf3ugusbd3nna(int8, text[], text) AS SELECT * FROM "__grizzle__Owned".w__rd5sqol7ka2n5qx3ieehburv35yypswem6xz3d73getznv5lrmra($1::int8, $2::text[], $3::text) AS __c;
 >>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675
+=======
+SET pg_plan_advice.advice = E''; PREPARE s__uiqc2ohzmzwqvtzprkl3epcykpzc5erziuemzhul7oxe5wi4bpba(int8, text, "__grizzle__Owned"."t__loamrxwqcypflt4frm2uceav6zkicxxdxhljwm5fmsmjojlyjtea"[]) AS SELECT * FROM "__grizzle__Owned".w__bmjhjpt2qukdqqy7y4ehzukpbulk3couv3c2nlmolv3w35l5zy3a($1::int8, $2::text, $3::"__grizzle__Owned".t__loamrxwqcypflt4frm2uceav6zkicxxdxhljwm5fmsmjojlyjtea[]) AS __c;
+SET pg_plan_advice.advice = E''; PREPARE s__dfezjke6f4iixm3chxr72sxyrwwciybx6eiibq3ts5udv2qvafqa(int8, "__grizzle__Owned"."t__li3i5q35ulay6gtyydt5zelz6q2m7pumolz3ibkc5am666zwhcpa"[], text) AS SELECT * FROM "__grizzle__Owned".w__y7awxwnwczwlgi2uwk3ykcaeabfdm27mz2lom6suqctzhmymay5q($1::int8, $2::"__grizzle__Owned".t__li3i5q35ulay6gtyydt5zelz6q2m7pumolz3ibkc5am666zwhcpa[], $3::text) AS __c;
+>>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86

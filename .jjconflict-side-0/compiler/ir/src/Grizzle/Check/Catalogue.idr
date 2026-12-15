@@ -1766,11 +1766,14 @@ hierarchyOf s r = firstFound one (checkedHierarchies s)
       Yes prf => Found (q ** prf)
       No _ => Missing
 
+<<<<<<< b2786255986217be40918c801099ad0c28f91159:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Catalogue.idr
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Catalogue.idr
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
+=======
+>>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86:compiler/ir/src/Grizzle/Check/Catalogue.idr
 ||| Which rows of its relation a unique index holds: every row, or the rows its selection picks (a partial unique index).
 public export
 data UniqueRows : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
@@ -1835,11 +1838,14 @@ uniqueIndexesOf s r =
       SequenceOf _ => []
       FoldOf _ => []
 
+<<<<<<< b2786255986217be40918c801099ad0c28f91159:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Catalogue.idr
 >>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/ir/src/Grizzle/Check/Catalogue.idr
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 =======
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+>>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86:compiler/ir/src/Grizzle/Check/Catalogue.idr
 ||| Where an accumulated column stands: an owner's (a sequence's count or a fold's end), which an insert of the owner
 ||| writes as its monoid's identity, the value over no member; or a member's running value (a fold's before or after),
 ||| which the program appending the member writes.

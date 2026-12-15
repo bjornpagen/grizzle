@@ -1800,6 +1800,19 @@ uniqueDemands : List (UniqueReady {r} cs) -> List (SeekDemand cs) -> List (SeekD
 uniqueDemands [] ws = ws
 uniqueDemands (u :: us) ws = u.probe.query.demands ++ uniqueDemands us ws
 
+||| A unique index of an insert's relation beside its primary key, checked after the insert, which skips every conflict:
+||| the constraint its refusal stands for, and its probe, the inserted rows a stored row of the index holds at its
+||| columns under another primary key (`let a = (arrivals ⋉ σ_(columns ∧ key differs ∧ selection) relation) in π_key a`).
+public export
+record UniqueReady {0 r : Roster} (0 s : CheckedSchema) where
+  constructor MkUniqueReady
+  stands : ConstraintRef
+  probe : ProbeTerm {r} s
+
+uniqueDemands : List (UniqueReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+uniqueDemands [] ws = ws
+uniqueDemands (u :: us) ws = u.probe.query.demands ++ uniqueDemands us ws
+
 ||| One key column of a spelled order: a written column (by its position among the written columns, its select item's), or
 ||| a computed one (its term over the written columns' items).
 data KeySpelling : (0 r : Roster) -> Type where
@@ -1944,6 +1957,7 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         andThen (appendOf rg atoms sel through row arrivals) $ \ap =>
 <<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
         andThen (growthOf rg arrivals) $ \gr =>
+<<<<<<< b2786255986217be40918c801099ad0c28f91159:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/src/Grizzle/Plan/Catalogue.idr
         mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr)
 =======
@@ -1953,6 +1967,10 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         andThen (uniqueChecks rg arrivals (neToList key)) $ \us =>
         mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr us)
 >>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+        andThen (uniqueChecks rg arrivals (neToList key)) $ \us =>
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr us)
+>>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86:compiler/plan/src/Grizzle/Plan/Catalogue.idr
           (conflictOf row.callerGiven arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
@@ -4775,6 +4793,7 @@ conflictDemands (ReplaceProbe _ p) ws = p.query.demands ++ ws
 -- An insert's demands, in the order its plan splits them: its query's, each foreign key probe's, its conflict probe's, its
 -- input checks', its append's.
 oneInsertDemands : (InsertReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+<<<<<<< b2786255986217be40918c801099ad0c28f91159:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
 oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append (growthDemands ir.growth ws))))
@@ -4784,6 +4803,9 @@ oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (c
 =======
 oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append (growthDemands ir.growth (uniqueDemands ir.uniques ws)))))
 >>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append (growthDemands ir.growth (uniqueDemands ir.uniques ws)))))
+>>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 
 oneChangeDemands : (ChangeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 oneChangeDemands (InsertChange ir) ws = oneInsertDemands ir ws
@@ -5016,12 +5038,16 @@ planInsert names sp sz w params ir ss =
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice adv =>
       Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks returned)
+<<<<<<< b2786255986217be40918c801099ad0c28f91159:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c:compiler/src/Grizzle/Plan/Catalogue.idr
                          (MkStmt stmt advice adv occs ir.fact.binds) checks] ++ grows, afterGrowth)
 =======
                          (MkStmt stmt advice adv occs ir.fact.binds) checks] ++ grows ++ uniques, afterUniques)
 >>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+                         (MkStmt stmt advice adv occs ir.fact.binds) checks] ++ grows ++ uniques, afterUniques)
+>>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   where
     -- the columns of the target the write binds AddedColumn parameters of, in their order
     addedOf : List (StmtParam (rosterOf (envOf cs))) -> List (Attribute (rosterOf (envOf cs)))
