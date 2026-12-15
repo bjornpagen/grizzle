@@ -98,9 +98,13 @@ programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp) calls _ _) =
   JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r.userNameText, prepared sp)) (mapToList calls)))
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Emit/LoginData.idr
                                , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp) calls _ _) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp _) calls _ _) =
   JObject (header "Load" p ++ [ ("stagingTables", JArray (map stagingTableJson (forget cs)))
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Emit/LoginData.idr
                               , ("calls", JObject (map (\(r, a) => (r.userNameText, JObject [("statement", statementJson a.statement)])) (mapToList calls)))
+=======
+                              , ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Emit/LoginData.idr
                               , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (SnapshotCase bs) _ _ _) =
   JObject (header "Snapshot" p ++ [("bodies", JArray (map body (forget bs)))])

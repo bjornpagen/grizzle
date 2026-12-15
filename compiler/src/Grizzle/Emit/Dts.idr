@@ -59,7 +59,10 @@ programInterfaces p = case shape p of
     [ namedRecord (inputTypeName p) (fieldTypes (inputFields (input p)))
     , namedRecord (rowTypeName p) (rowFields sh) ]
   where
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Emit/Dts.idr
 <<<<<<< d7e78bdbbc9db9f10742799df54215fc4a60da62:compiler/src/Grizzle/Emit/Dts.idr
+=======
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Emit/Dts.idr
     isField : InputMember -> Bool
     isField (FieldInput _ _) = True
     isField (RowsInput _ _) = False

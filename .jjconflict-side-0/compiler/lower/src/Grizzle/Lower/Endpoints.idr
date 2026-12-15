@@ -82,8 +82,12 @@ routable (LoadCase _ _ _) = IsLoad
 =======
 routable (PageCase _) = IsRoute RoutePage
 routable (WriteCase _ _ _ _) = IsRoute RouteWrite
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:.jjconflict-side-0/compiler/lower/src/Grizzle/Lower/Endpoints.idr
 routable (LoadCase _ _ _) = IsLoad
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+routable (LoadCase _ _ _ _) = IsLoad
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Lower/Endpoints.idr
 routable (SnapshotCase _) = IsSnapshot
 
 -- Whether an input member is the one a parameter is (admission and the lowering name both by the parameter).

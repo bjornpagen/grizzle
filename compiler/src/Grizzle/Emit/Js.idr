@@ -299,6 +299,7 @@ programValue p logins = valueOf (shape p) (roles p)
           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
     valueOf (LoadCase copies refusals fp arms) calls =
       mapOutcome
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Emit/Js.idr
 <<<<<<< d948c57c90a577196ab04d6c250f0aabf2617d8a:compiler/src/Grizzle/Emit/Js.idr
         (\tables => EObject (common (EString "Load") ++
            [ ("stagingTables", EArray tables), ("calls", EObject (map applyCall (mapToList calls)))
@@ -318,6 +319,13 @@ programValue p logins = valueOf (shape p) (roles p)
 >>>>>>> f82796458ea80a16b08b2c0d5ece4f05b5174b86:compiler/lower/src/Grizzle/Emit/Js.idr
 =======
 >>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Js.idr
+=======
+        (\tables => EObject (common "Load" ++
+           [ ("stagingTables", EArray tables), ("calls", byRole calls)
+           , ("expected", EArray (map expectedArm arms))
+           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
+        (gatherAll copyTable (forget copies))
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Emit/Js.idr
     valueOf (SnapshotCase bodies) _ =
       Done (EObject (common (EString "Snapshot") ++
         [ ("bodies", EArray (map body (forget bodies)))

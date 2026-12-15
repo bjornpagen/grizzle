@@ -227,6 +227,7 @@ loadItems =
       refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
   in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
     [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/test/lower/src/BoundaryFixtures.idr
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/lower/src/BoundaryFixtures.idr
 <<<<<<< d948c57c90a577196ab04d6c250f0aabf2617d8a:compiler/test/lower/src/BoundaryFixtures.idr
 =======
@@ -238,6 +239,11 @@ loadItems =
     (singletonMap "author" apply) Ungated Open)
        (prepared [tText] refused loadInput (fieldMembers loadInput))
 >>>>>>> f82796458ea80a16b08b2c0d5ece4f05b5174b86:compiler/lower/test/src/BoundaryFixtures.idr
+=======
+    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)]) [MkExpectedArmSpec (ident "items_pkey") (userNameLit "itemTaken")])
+    (singletonMap "author" apply) Ungated Open)
+       (prepared [tText] refused loadInput (fieldMembers loadInput))
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/test/src/BoundaryFixtures.idr
 
 programs : Outcome (List (ProgramSpec NoBodies))
 programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]

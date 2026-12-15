@@ -1432,17 +1432,24 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (judgesOf root advice ir.at writers binds (fnParamsOf env.speller ns sent) probes) (\judged =>
           let checks = map RunCheck runChecks ++ map fst judged in
           andThen (traverseO (perRole members rps (fnParamsOf env.speller ns sent) binds gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
+          -- each expected conflict: its key's name as the DDL mints it, and its arm (a call's or a load's alike)
+          andThen (traverseO (\e => mapOutcome (\n => MkExpectedArmSpec n (armTagName e.arm))
+                               (constraintIdent cs (MkDecl e.constraint))) ir.expected) (\arms =>
             case ir.mode of
               CallMode =>
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Lower/Program.idr
 <<<<<<< dea121aac48519870e4f024d969200662f0e94f7:compiler/src/Grizzle/Lower/Program.idr
                 -- each expected conflict: its key's name as the DDL mints it, and its arm
                 andThen (traverseO (\e => mapOutcome (\n => MkExpectedArmSpec n (armTagName e.arm))
                                      (constraintIdent cs (MkDecl e.constraint))) ir.expected) (\arms =>
+=======
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Lower/Program.idr
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name.userNameText members
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Lower/Program.idr
                      (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
                      (WriteCase refusals backs footprint arms) roles Ungated adm, map (.object) calls, concatMap snd judged))
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Lower/Program.idr
                   (rolesMap (map (\c => (c.principal, c.call)) calls)))
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Lower/Program.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea:compiler/src/Grizzle/Lower/Program.idr
@@ -1461,6 +1468,10 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 =======
               LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm))))))))))))))))))))
 >>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/lower/src/Grizzle/Lower/Program.idr
+=======
+                  (rolesMap (map (\c => (c.principal, c.call)) calls))
+              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint arms calls adm)))))))))))))))))))))
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Lower/Program.idr
   where
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
@@ -1625,12 +1636,17 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 <<<<<<< de2716fdf15638a2d35f6b57c4fed10596ee4b01:compiler/src/Grizzle/Lower/Program.idr
     applyOf : (members : List InputMember) -> List (SqlExpr 0 NotNull) -> LockStatement (installationEvidence rp) (writeRef w).path
            -> AdvisedPass (installationEvidence rp) -> List (SqlExpr 0 NotNull) -> RoleWrite (installationEvidence rp) (length members)
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Lower/Program.idr
            -> Outcome ((UserName, ApplyCall (installationEvidence rp)), DbObject (installationEvidence rp))
+=======
+           -> Outcome ((String, PreparedSpec (installationEvidence rp) (length members) WholeInput), DbObject (installationEvidence rp))
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Lower/Program.idr
     applyOf members gates lock advised args rw =
       andThen (applyBody gates lock advised (Installed (Internals root (Content WriteFn rw.content))) args) $ \body =>
       let fn = applyObj rw.name.name body in
       andThen (applyCall root fn) $ \call =>
       mapOutcome (\apply => ((rw.principal, apply), fnObject (applySpec root (writeRef w).path fn body) rw.writer rw.reader advice))
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Lower/Program.idr
         (applyCallOf call)
 =======
     applyOf : (members : List InputMember) -> List (SqlExpr 0 NotNull) -> LockStatement (installationEvidence rp) (writeRef w).path -> ParamsFill
@@ -1645,6 +1661,9 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
         mapOutcome (\apply => ((rw.principal, apply), fnObject (applySpec root (writeRef w).path fn (fromList params) fits body) rw.writer rw.reader advice))
           (applyCallOf call)
 >>>>>>> b8212a8105cd0427b7e808ef85da0741239d955b:compiler/lower/src/Grizzle/Lower/Program.idr
+=======
+        (preparedOf call members (fieldMembers members))
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Lower/Program.idr
 
     -- A load's stages and their privileges: each principal's read role COPYs into a stage (INSERT on its COPY's columns,
     -- its transaction by the default), and its writer role, which owns the apply function, reads every column, settles a
@@ -1670,10 +1689,10 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     -- function once over every surviving document; the program's call is the apply function's, after one COPY a stage.
     -- Its refusals are the write function's (a refusal it raises after the laws fails the whole load, as a write does);
     -- its outcome is the refused documents' rows, which the runtime reads by position.
-    loadOf : (members : List InputMember) -> List (RefusalSpec (installationEvidence rp) (length members)) -> CallFootprint (length members)
+    loadOf : (members : List InputMember) -> List (RefusalSpec (installationEvidence rp) (length members)) -> CallFootprint (length members) -> List ExpectedArmSpec
           -> List (RoleWrite (installationEvidence rp) (length members)) -> Admission
           -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)))
-    loadOf members refusals footprint calls adm =
+    loadOf members refusals footprint arms calls adm =
       let ir = writeIR w
           path = (writeRef w).path in
       andThen (case findFirst (\l => l.load.path == path) loads of
@@ -1694,6 +1713,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Lower/Program.idr
           Done
             (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Lower/Program.idr
                (LoadCase (c ::: cc) refusals footprint) (mapFromList (map fst applies)) Ungated adm,
              map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) calls)
 =======
@@ -1703,6 +1723,10 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
             (MkProgramSpec path (writeRef w).digest path.declName.name.userNameText members [] Columns varlenaMax
                (LoadCase (c ::: cc) refusals footprint) roles Ungated adm,
              map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) stages.paramsFill calls))
+=======
+               (LoadCase (c ::: cc) refusals footprint arms) roles Ungated adm,
+             map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) calls))
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Lower/Program.idr
             (rolesMap (map fst applies))
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Lower/Program.idr
 

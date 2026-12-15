@@ -599,9 +599,12 @@ everyMember ms = map FromInput (allFins ms)
     allFins [] = []
     allFins (_ :: xs) = FZ :: map FS (allFins xs)
 
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Emit/Codecs.idr
 <<<<<<< d948c57c90a577196ab04d6c250f0aabf2617d8a:compiler/src/Grizzle/Emit/Codecs.idr
 ||| A parameter's writers (`c.rows`, a relation input's one array of its row type; `c.limit`,
 =======
+=======
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Emit/Codecs.idr
 ||| An input's field members in order, each its statement's next `$n`, its relation inputs bound by none: a load's
 ||| apply call's parameters, its scalars, which its call binds once beside the documents it stages.
 export
@@ -1421,6 +1424,17 @@ rowTypeName : (ProgramSpec ev) -> TsName
 rowTypeName p = derivedName (ProgramType (exportName p) PartRow)
 
 ||| A load's `<prog>$Params`, its scalars, which a call binds once, and `<prog>$Document`, one document's relation inputs.
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Emit/Codecs.idr
+=======
+export
+paramsTypeName : (ProgramSpec ev) -> TsName
+paramsTypeName p = derivedName (ProgramType (exportName p) PartParams)
+
+export
+documentTypeName : (ProgramSpec ev) -> TsName
+documentTypeName p = derivedName (ProgramType (exportName p) PartDocument)
+
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Emit/Codecs.idr
 export
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Codecs.idr
 paramsTypeName : (ProgramSpec ev) -> TsName

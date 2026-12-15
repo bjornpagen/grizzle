@@ -98,6 +98,7 @@ switch (command) {
 			loaded
 		}
 		print({ command, value: await run(loader, load(commitRelease, {}, [input], theLoader)) })
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0
 =======
 	case "work": {
 		/** A release's load: its rows (none of its own here) and its ReleaseLoaded, the counts it loaded. */
@@ -128,6 +129,8 @@ switch (command) {
 		)
 		print({ command, value: worked })
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1
 		break
 	}
 	case "cutOver": {
