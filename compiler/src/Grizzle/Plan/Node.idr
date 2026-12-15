@@ -420,13 +420,14 @@ record RowsSpell (0 r : Roster) where
   item : {0 a : Nat} -> (StatementSpelling r) a -> (alias : SqlIdent) -> (columns : List SqlIdent) -> Outcome (FromItem a)
 
 ||| A statement fence's correlation row: none, for a CTE planned once (`WITH q_k AS MATERIALIZED`); or, for a lateral
-||| one (`LATERAL (... OFFSET 0) AS q_k`, a correlated set Check.Program joins dependently), the terms of its reader's
-||| region that row's columns are, in its heading's order, each spelled where the fence is read: its statement reads its
-||| correlation row 0 through them, every row past it as the reader's statement does.
+||| or tested one (`LATERAL (... OFFSET 0) AS q_k`), sparse outer-row column spells at correlation depth `depth` (0 for
+||| direct correlated sets and `sideUnder` tests, 1 for `armBelow` tests under a 0-column chain row): each `(colPos,
+||| spell)` binds column `colPos` of correlation row `depth` to `spell` evaluated in the reader's region, shifting
+||| correlation rows past `depth` down to the reader's statement spelling.
 public export
 data FenceRow : (0 r : Roster) -> Type where
   NoRow : FenceRow r
-  RowOf : List (Spell r) -> FenceRow r
+  RowAt : (depth : Nat) -> List (Nat, Spell r) -> FenceRow r
 
 ||| How a region names a fence's columns: by ordinal (`q_k.c_n`, a region fence's select list or a CTE's column list), or
 ||| by the labels its own statement gives them (`q_k.<label>`, a lateral statement fence, whose statement, a union
@@ -1603,6 +1604,14 @@ groupKeyColumns (GroupKeyItem _ c rest) = colPos c :: groupKeyColumns rest
 groupKeyColumns (GroupCountItem _ _ rest) = groupKeyColumns rest
 groupKeyColumns (GroupAggItem _ _ _ _ rest) = groupKeyColumns rest
 
+||| The output SQL labels of a grouped statement's items, in its heading's order.
+export
+groupItemLabels : GroupItems {r} inner fs -> List SqlIdent
+groupItemLabels NoGroupItems = []
+groupItemLabels (GroupKeyItem l _ rest) = l :: groupItemLabels rest
+groupItemLabels (GroupCountItem l _ rest) = l :: groupItemLabels rest
+groupItemLabels (GroupAggItem l _ _ _ rest) = l :: groupItemLabels rest
+
 ||| A rule reading no relation: the one row of its select list's terms (parameters, literals and functions of them),
 ||| kept where its constant conjuncts hold and its constant probes find (or miss) their rows, up to its limit, printed
 ||| with no FROM. It is no join problem (a problem of no relation has no plan: no Scan of a Fin 0 exists), so none is
@@ -1677,11 +1686,15 @@ mutual
     fences : Tele (FencePlan {r} ip) fenceCount
 
   ||| One arm of a union, planned under its own plan name, with its rows as the union's kind asks of them (ArmFits): a
-  ||| join problem, or a rule reading no relation, one row, which is a set (so it fits every kind).
+  ||| join problem, a rule reading no relation (one row, which is a set), or a grouped aggregation (distinct by its
+  ||| group keys, or one row ungrouped, which is also a set).
   public export
   data ArmPlan : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (h : Heading r) -> (0 rk : ArmRows) -> Type where
     ProblemArm : (armName : PlanName) -> (pp : ProblemPlan {r} ip h) -> (0 fits : ArmFits rk pp.top.region.rowsKind) -> ArmPlan {r} ip h rk
     RowArm : (armName : PlanName) -> (row : ConstRow {r} ip) -> (0 fits : ArmFits rk SetRows) -> ArmPlan {r} ip h rk
+    GroupedArm : {inner : Heading r} -> (armName : PlanName) -> (pp : ProblemPlan {r} ip inner)
+              -> (items : GroupItems {r} inner (attributes h)) -> (order : List (SqlIdent, SortDir))
+              -> (limit : RowLimit r) -> (0 fits : ArmFits rk SetRows) -> ArmPlan {r} ip h rk
 
   ||| A statement's plan with output heading h: one problem, a union of rules, or the disjoint arms of a semijoin (C-OPT's
   ||| split: `σ_p1 L; σ_¬p1∧p2 L; ...; σ_¬p.. (L ⋉ A); σ_¬p.. ((L ▷ A) ⋉ B); ...`, each left row in exactly one arm with
@@ -1743,7 +1756,7 @@ mutual
 export
 sigOf : Fence {r} ip fv -> FenceSig
 sigOf f = MkFenceSig f.kind f.name f.exposes (case f.body of
-  StatementBody (RowOf _) _ => ByOwnLabel
+  StatementBody (RowAt _ _) _ => ByOwnLabel
   _ => ByOrdinal)
 
 ||| A fence's output heading: its region's or its statement's.
@@ -1784,6 +1797,7 @@ forExistence (MkPlanEntry (UnionArms _ arms _ lim) shared) = (MkPlanEntry (Union
     asBag : ArmPlan {r} ip h rk -> ArmPlan {r} ip h ArmBag
     asBag (ProblemArm nm pp _) = ProblemArm nm pp ()
     asBag (RowArm nm row _) = RowArm nm row ()
+    asBag (GroupedArm nm pp items order lim _) = GroupedArm nm pp items order lim ()
 forExistence (MkPlanEntry (OneProblem p) shared) = (MkPlanEntry (OneProblem p) shared ** ProblemTested)
 forExistence (MkPlanEntry (OneRow row) shared) = (MkPlanEntry (OneRow row) shared ** RowTested)
 forExistence (MkPlanEntry (Grouped p items order lim) shared) = (MkPlanEntry (Grouped p items order lim) shared ** GroupsTested)
@@ -1793,6 +1807,7 @@ public export
 armNameOf : ArmPlan {r} ip h rk -> PlanName
 armNameOf (ProblemArm nm _ _) = nm
 armNameOf (RowArm nm _ _) = nm
+armNameOf (GroupedArm nm _ _ _ _ _) = nm
 
 ||| The plan names of a union's arms; none for any other plan.
 unionArmNames : PlanNode {r} ip h -> List PlanName
@@ -1835,6 +1850,7 @@ mutual
   armProblems : ArmPlan {r} ip h rk -> List (ArmName, PlanPart {r} ip)
   armProblems (ProblemArm nm p _) = withFences (ArmNamed nm) p
   armProblems (RowArm nm row _) = [(ArmNamed nm, RowPart row)]
+  armProblems (GroupedArm nm p _ _ _ _) = withFences (ArmNamed nm) p
 
   withFences : ArmName -> ProblemPlan {r} ip h -> List (ArmName, PlanPart {r} ip)
   withFences a (MkProblemPlan top heads distinct sql fences) =

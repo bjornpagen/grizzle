@@ -603,7 +603,13 @@ oneRowStatement {r} st shape row offset =
             (BodySingle (MkSelectCore SelectAll (map (\(e, l) => selectItemOf e (Labelled l)) (t ::: ts)) [] (whereOf ws) gb hv))
             order limit offset)
         (itemsShaped shape (map fst (t ::: ts)) [])
-    (Right _, Right [], _) => Left NoOutputColumns
+    -- A 0-column truth row (e.g. a hoisted closed guard like noClauseOf / noAlternativeOf inside a SharedTest CTE)
+    -- holds one row (`SELECT 1 WHERE ...`) where its constant predicates and probes hold, none otherwise.
+    (Right ws, Right [], Right limit) => case shape of
+      AsPlanned => Right (MkSelectStmt []
+        (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [] (whereOf ws) [] NoHaving))
+        [] limit offset)
+      _ => Left NoOutputColumns
     (Left why, _, _) => Left why
     (_, Left why, _) => Left why
     (_, _, Left why) => Left why
@@ -671,16 +677,19 @@ scalarAggregate {r} Grizzle.Logical.Rel.AggSum rg x = map (\t => ECoalesce (EAgg
 scalarAggregate _ _ _ = Left AggregateOfNoGroup
 
 
-||| A lateral statement fence's spelling: its correlation row 0's columns the reader region's terms `cols` (spelled
-||| where the fence is read, in its row's heading order), every row past it the reader's statement's.
-rowRead : {0 ar : Nat} -> List (SqlExpr ar NotNull) -> (StatementSpelling r) ar -> (StatementSpelling r) ar
-rowRead cols st = { stmtColumn := col } st
+||| A lateral or tested statement fence's spelling: binds correlation row `depth` (0 for direct correlated sets and
+||| `sideUnder` tests, 1 for `armBelow` tests under a 0-column chain row) by its sparse column map `cols`, shifting
+||| correlation rows past `depth` down to the reader's statement spelling.
+rowReadAt : {0 ar : Nat} -> Nat -> List (Nat, SqlExpr ar NotNull) -> (StatementSpelling r) ar -> (StatementSpelling r) ar
+rowReadAt depth cols st = { stmtColumn := col } st
   where
     col : Nat -> Nat -> Outcome (SqlExpr ar NotNull)
-    col Z p = case indexList p cols of
-      Found e => Done e
-      Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
-    col (S j) p = st.stmtColumn j p
+    col row p = case compare row depth of
+      EQ => case lookupAssoc p cols of
+        Found e => Done e
+        Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
+      GT => st.stmtColumn (minus row (S depth)) p
+      LT => Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation))
 
 mutual
   ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence's own
@@ -733,8 +742,9 @@ mutual
   fenceItem {fv = S j} st (t :< fp) sql outer f = case peel f of
     LastOne => case fp of
       MkFencePlan (MkFence kind _ (RegionBody _ _) exposes) (ChosenRegion rp) => fenceSelect st t sql outer kind exposes rp
-      MkFencePlan (MkFence _ _ (StatementBody (RowOf row) (MkPlanEntry node shared)) _) _ =>
-        andThen (traverseOut (spellIn st outer) row) (\cols => planStatement (rowRead cols st) AsPlanned OffsetFence node shared)
+      MkFencePlan (MkFence _ _ (StatementBody (RowAt depth row) (MkPlanEntry node shared)) _) _ =>
+        andThen (traverseOut (\(p, sp) => map (\e => (p, e)) (spellIn st outer sp)) row)
+                (\cols => planStatement (rowReadAt depth cols st) AsPlanned OffsetFence node shared)
       MkFencePlan (MkFence _ _ (StatementBody NoRow _) _) _ => Left StatementFenceLateral
     Earlier e => fenceItem st t sql outer e
 
@@ -932,7 +942,7 @@ mutual
     andThen (fenceCtes st sql t) (\cs =>
       if isLateral kind then Right cs
         else map (\q => cs ++ [MkCte (fenceIdent nm) [] CteMaterialized (BodySelect q)]) (fenceSelect st t sql [] kind exposes rp))
-  fenceCtes st sql (t :< MkFencePlan (MkFence _ _ (StatementBody (RowOf _) _) _) _) = fenceCtes st sql t
+  fenceCtes st sql (t :< MkFencePlan (MkFence _ _ (StatementBody (RowAt _ _) _) _) _) = fenceCtes st sql t
   fenceCtes st sql (t :< MkFencePlan (MkFence _ nm (StatementBody NoRow (MkPlanEntry node shared)) ex) _) =
     andThen (fenceCtes st sql t) (\cs =>
       map (\q => cs ++ [MkCte (fenceIdent nm) (map (\n => spell (FenceColumn (fromInteger (natToInteger n)))) (natsBelow (length ex)))
@@ -963,15 +973,17 @@ mutual
   ||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
   ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
   armCore : {0 ar : Nat} -> (StatementSpelling r) ar -> ArmPlan {r} ip h rk -> Out (SelectCore ar)
-  armCore st (ProblemArm nm pp _) = armOver nm pp.sql (problemStatement st AsPlanned pp OffsetFence)
-  armCore st (RowArm nm row _) = armOver nm row.rowSql (oneRowStatement {ip = ip} st AsPlanned row OffsetFence)
+  armCore st (ProblemArm nm pp _) = armLabelsOver nm (map fst pp.sql.select) (problemStatement st AsPlanned pp OffsetFence)
+  armCore st (RowArm nm row _) = armLabelsOver nm (map fst row.rowSql.select) (oneRowStatement {ip = ip} st AsPlanned row OffsetFence)
+  armCore st (GroupedArm nm pp items order lim _) =
+    armLabelsOver nm (groupItemLabels items) (groupedStatement st AsPlanned pp items order lim OffsetFence)
 
-  ||| An arm's core over its statement `q` (fenced by OFFSET 0), read under its plan name.
-  armOver : {0 ar : Nat} -> PlanName -> RegionSql r -> Out (SelectStmt ar) -> Out (SelectCore ar)
-  armOver nm sql stmt =
+  ||| An arm's core over its statement `q` (fenced by OFFSET 0), read under its plan name at its output labels.
+  armLabelsOver : {0 ar : Nat} -> PlanName -> List SqlIdent -> Out (SelectStmt ar) -> Out (SelectCore ar)
+  armLabelsOver nm labels stmt =
     case stmt of
       Left why => Left why
-      Right q => case map (\lc => SelectExpr (ECol (fenceIdent nm) (fst lc)) (Labelled (fst lc))) sql.select of
+      Right q => case map (\l => SelectExpr (ECol (fenceIdent nm) l) (Labelled l)) labels of
         [] => Left NoOutputColumns
         (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery NonLateral q (fenceIdent nm)] NoWhere [] NoHaving)
 
@@ -1225,34 +1237,6 @@ isJoin : JoinPlan {r} rg -> Bool
 isJoin (Scan _ _) = False
 isJoin (Join _ _ _ _ _) = True
 
-mutual
-  ||| A region's sublinks' advice, numbered on from `k` as PostgreSQL plans them: each of its tested fences' tests in the
-  ||| order its WHERE prints them (`sublinked`), the `k`th its SubPlan exists_<k>, the fence's subquery read there and
-  ||| the sublinks inside the fence numbered right after it (PostgreSQL names a SubPlan before planning its sub-select,
-  ||| subselect.c make_subplan); then its constant sublinks (sublinksAdvice).
-  regionSublinks : {w, fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> RegionPlan {r} ip fv w -> (List AdviceItem, Bits32)
-  regionSublinks k env rp =
-    let (tested, k1) = testsAdvice k env (snd (sublinked rp.region rp.plan))
-        (constant, k2) = sublinksAdvice k1 rp.region in
-    (tested ++ constant, k2)
-
-  testsAdvice : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> List (FenceSig, Fin fv) -> (List AdviceItem, Bits32)
-  testsAdvice k _ [] = ([], k)
-  testsAdvice k env ((sig, f) :: ts) =
-    let (inside, k1) = fenceSublinks (k + 1) env f
-        (rest, k2) = testsAdvice k1 env ts in
-    (NoGatherItem (MkAdviceTarget (fenceIdent sig.name) (sublinkPlan k)) :: inside ++ rest, k2)
-
-  ||| The sublinks inside fence `f` of `env`, numbered on from `k`: a region fence's (regionSublinks over the fences
-  ||| before it); a statement fence's are its own problems'.
-  fenceSublinks : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> Fin fv -> (List AdviceItem, Bits32)
-  fenceSublinks {fv = Z} _ Lin f = absurd f
-  fenceSublinks {fv = S j} k (t :< fp) f = case peel f of
-    LastOne => case fp of
-      MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp) => regionSublinks k t rp
-      MkFencePlan (MkFence _ _ (StatementBody _ _) _) _ => ([], k)
-    Earlier e => fenceSublinks k t e
-
 ||| One join problem's advice: the joins PostgreSQL makes (`sublinked`), so a tested fence's test is no join of it.
 problemAdvice : {n : Nat} -> (OccId -> SqlIdent -> PlanOf) -> PlanOf -> RegionPlan {r} ip fv n -> Out (List AdviceItem)
 problemAdvice importPlan po rp =
@@ -1269,16 +1253,54 @@ numbersFrom : Bits32 -> Nat -> List Bits32
 numbersFrom _ Z = []
 numbersFrom i (S m) = i :: numbersFrom (i + 1) m
 
--- Every barrier-view occurrence in a region, in PostgreSQL's subquery planning order: each FROM item in order,
--- recursing into non-CTE region fences (LATERAL/tested) where they stand in FROM (materialized CTEs are walked first).
+-- Every barrier-view occurrence in a statement, in PostgreSQL's subquery planning order: shared tests first, then each
+-- problem's materialized CTE fences (region or statement), then its top region's FROM items recursing into non-CTE
+-- fences (region or statement) where they stand.
 mutual
+  entryImportOccs : PlanEntry {r} ip h -> List (OccId, SqlIdent)
+  entryImportOccs (MkPlanEntry node shared) = sharedImportOccs shared ++ nodeImportOccs node
+
+  sharedImportOccs : List (SharedTest {r} ip) -> List (OccId, SqlIdent)
+  sharedImportOccs [] = []
+  sharedImportOccs (MkShared _ _ body _ :: ts) = entryImportOccs body ++ sharedImportOccs ts
+
+  nodeImportOccs : PlanNode {r} ip h -> List (OccId, SqlIdent)
+  nodeImportOccs (OneProblem pp) = problemImportOccs pp
+  nodeImportOccs (Grouped pp _ _ _) = problemImportOccs pp
+  nodeImportOccs (UnionArms _ (a ::: as) _ _) = armImportOccs a ++ armsImportOccs as
+  nodeImportOccs (OneRow _) = []
+
+  armImportOccs : ArmPlan {r} ip h rk -> List (OccId, SqlIdent)
+  armImportOccs (ProblemArm _ pp _) = problemImportOccs pp
+  armImportOccs (GroupedArm _ pp _ _ _ _) = problemImportOccs pp
+  armImportOccs (RowArm _ _ _) = []
+
+  armsImportOccs : List (ArmPlan {r} ip h rk) -> List (OccId, SqlIdent)
+  armsImportOccs [] = []
+  armsImportOccs (a :: as) = armImportOccs a ++ armsImportOccs as
+
+  problemImportOccs : ProblemPlan {r} ip h -> List (OccId, SqlIdent)
+  problemImportOccs (MkProblemPlan top _ _ _ fences) =
+    cteImportOccs fences ++ regionImportOccs fences top.region
+
+  cteImportOccs : {fv : Nat} -> Tele (FencePlan {r} ip) fv -> List (OccId, SqlIdent)
+  cteImportOccs Lin = []
+  cteImportOccs {fv = S _} (t :< MkFencePlan (MkFence k _ (RegionBody _ _) _) (ChosenRegion rp)) =
+    cteImportOccs t ++ (if k == MaterializedCte then regionImportOccs t rp.region else [])
+  cteImportOccs {fv = S _} (t :< MkFencePlan (MkFence k _ (StatementBody _ entry) _) ChosenStatement) =
+    cteImportOccs t ++ (if k == MaterializedCte then entryImportOccs entry else [])
+
   regionImportOccs : {fv, n : Nat} -> Tele (FencePlan {r} ip) fv -> JoinRegion {r} ip fv n -> List (OccId, SqlIdent)
-  regionImportOccs fences rg = concatMap (relOccs fences) (toList rg.rels)
+  regionImportOccs fences rg = relsOccs fences (toList rg.rels)
+
+  relsOccs : {fv, n : Nat} -> Tele (FencePlan {r} ip) fv -> List (RegionRel {r} ip fv n) -> List (OccId, SqlIdent)
+  relsOccs _ [] = []
+  relsOccs fs (rr :: rs) = relOcc fs rr ++ relsOccs fs rs
     where
-      relOccs : Tele (FencePlan {r} ip) fv -> RegionRel {r} ip fv n -> List (OccId, SqlIdent)
-      relOccs fs rr = case rr.source of
+      relOcc : Tele (FencePlan {r} ip) fv -> RegionRel {r} ip fv n -> List (OccId, SqlIdent)
+      relOcc env r0 = case r0.source of
         ImportView o _ v _ => [(o, v.name)]
-        FencedRel sig f => if sig.kind == MaterializedCte then [] else fenceImportOccs fs f
+        FencedRel sig f => if sig.kind == MaterializedCte then [] else fenceImportOccs env f
         _ => []
 
   fenceImportOccs : {fv : Nat} -> Tele (FencePlan {r} ip) fv -> Fin fv -> List (OccId, SqlIdent)
@@ -1286,7 +1308,7 @@ mutual
   fenceImportOccs {fv = S j} (t :< fp) f = case peel f of
     LastOne => case fp of
       MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp) => regionImportOccs t rp.region
-      MkFencePlan (MkFence _ _ (StatementBody _ _) _) _ => []
+      MkFencePlan (MkFence _ _ (StatementBody _ entry) _) ChosenStatement => entryImportOccs entry
     Earlier e => fenceImportOccs t e
 
 -- Assigns each barrier-view occurrence its PostgreSQL body subplan name in planning order: the first occurrence of
@@ -1307,88 +1329,175 @@ numberImportOccs = go []
           p = if n == 0 then Subplan v else SubplanNth v n in
       (o, p) :: go (bump v counts) rest
 
+-- A union's own level under `outer`: UNION ALL is an append under PostgreSQL's unnamed_subquery (each arm's subquery
+-- a relation of `outer`); UNION plans each arm as its leaf setop_<i>.
+unionItemsUnder : PlanOf -> PlanNode {r} ip h -> List AdviceItem
+unionItemsUnder outer (UnionArms rk arms _ _) = case unionKind rk of
+  UnionAll => NoGatherItem (MkAdviceTarget (spell UnnamedSubquery) outer)
+              :: map (\ap => NoGatherItem (MkAdviceTarget (fenceIdent (armNameOf ap)) outer)) (forget arms)
+  UnionDistinct => zipWith (\i, ap => NoGatherItem (MkAdviceTarget (fenceIdent (armNameOf ap)) (Subplan (spell (PlannerPlan SetopPlan i)))))
+                           (numbersFrom 1 (length (forget arms))) (forget arms)
+unionItemsUnder _ _ = []
+
+-- Every advice item of a plan entry under `outer`, threading PostgreSQL's global SubPlan counter `k` (exists_<k>) in
+-- exact subquery_planner planning order:
+--   1. shared test CTEs (each CTE's body subquery and union append, then the body's own entry)
+--   2. each problem's MaterializedCte fences (CTE sublinks before top)
+--   3. top region's select-list marks
+--   4. top region's WHERE sublinks (`sublinked` tested fences first — reserving exists_<k> then immediately recursing
+--      into the fence's body, RegionBody or StatementBody alike — then constant sublinks)
+--   5. LateralOffsetZero fences (planned after WHERE sublinks).
+-- Output ordering matches existing golden layouts (MaterializedCte/Lateral StatementBody items before RegionBody
+-- fence join advice, then top join advice, then probed sublinks with TestedOffsetZero StatementBody items inline).
+mutual
+  entryAdvice : (OccId -> SqlIdent -> PlanOf) -> PlanOf -> Bits32 -> PlanEntry {r} ip h -> Out (List AdviceItem, Bits32)
+  entryAdvice ipf outer k (MkPlanEntry node shared) =
+    let uItems = unionItemsUnder outer node in
+    case sharedAdvice ipf k shared of
+      Left why => Left why
+      Right (sItems, k1) => case nodeAdvice ipf outer k1 node of
+        Left why => Left why
+        Right (nItems, k2) => Right (uItems ++ sItems ++ nItems, k2)
+
+  sharedAdvice : (OccId -> SqlIdent -> PlanOf) -> Bits32 -> List (SharedTest {r} ip) -> Out (List AdviceItem, Bits32)
+  sharedAdvice _ k [] = Right ([], k)
+  sharedAdvice ipf k (MkShared name bodyName body _ :: ts) =
+    let cteItem = NoGatherItem (MkAdviceTarget (fenceIdent bodyName) (Subplan (fenceIdent name))) in
+    case entryAdvice ipf (Subplan (fenceIdent bodyName)) k body of
+      Left why => Left why
+      Right (bItems, k1) => case sharedAdvice ipf k1 ts of
+        Left why => Left why
+        Right (more, k2) => Right (cteItem :: bItems ++ more, k2)
+
+  nodeAdvice : (OccId -> SqlIdent -> PlanOf) -> PlanOf -> Bits32 -> PlanNode {r} ip h -> Out (List AdviceItem, Bits32)
+  nodeAdvice ipf outer k (OneProblem pp) = problemPlanAdvice ipf outer k pp
+  nodeAdvice ipf outer k (Grouped pp _ _ _) = problemPlanAdvice ipf outer k pp
+  nodeAdvice ipf _ k (UnionArms _ (a ::: as) _ _) = case armAdvice ipf k a of
+    Left why => Left why
+    Right (aItems, k1) => case armsAdvice ipf k1 as of
+      Left why => Left why
+      Right (more, k2) => Right (aItems ++ more, k2)
+  nodeAdvice _ _ k (OneRow row) =
+    let (marked, kM) = marksAdvice k row.rowSql.marks
+        (probed, k') = constSublinks kM row.rowConstants row.rowProbes in
+    Right (marked ++ probed, k')
+
+  armAdvice : (OccId -> SqlIdent -> PlanOf) -> Bits32 -> ArmPlan {r} ip h rk -> Out (List AdviceItem, Bits32)
+  armAdvice ipf k (ProblemArm nm pp _) = problemPlanAdvice ipf (Subplan (fenceIdent nm)) k pp
+  armAdvice ipf k (GroupedArm nm pp _ _ _ _) = problemPlanAdvice ipf (Subplan (fenceIdent nm)) k pp
+  armAdvice _ k (RowArm _ row _) =
+    let (marked, kM) = marksAdvice k row.rowSql.marks
+        (probed, k') = constSublinks kM row.rowConstants row.rowProbes in
+    Right (marked ++ probed, k')
+
+  armsAdvice : (OccId -> SqlIdent -> PlanOf) -> Bits32 -> List (ArmPlan {r} ip h rk) -> Out (List AdviceItem, Bits32)
+  armsAdvice _ k [] = Right ([], k)
+  armsAdvice ipf k (a :: as) = case armAdvice ipf k a of
+    Left why => Left why
+    Right (aItems, k1) => case armsAdvice ipf k1 as of
+      Left why => Left why
+      Right (more, k2) => Right (aItems ++ more, k2)
+
+  regionFencesJoinAdvice : (OccId -> SqlIdent -> PlanOf) -> Tele (FencePlan {r} ip) fv -> Out (List AdviceItem)
+  regionFencesJoinAdvice _ Lin = Right []
+  regionFencesJoinAdvice ipf (t :< fp) = case regionFencesJoinAdvice ipf t of
+    Left why => Left why
+    Right prev => case fp of
+      MkFencePlan (MkFence _ nm (RegionBody _ _) _) (ChosenRegion rp) =>
+        map (prev ++) (problemAdvice ipf (Subplan (fenceIdent nm)) rp)
+      MkFencePlan (MkFence _ _ (StatementBody _ _) _) ChosenStatement => Right prev
+
+  -- MaterializedCte fences: StatementBody CTE items (returned first, as CTEs precede the query) and RegionBody sublinks.
+  cteFencesAdvice : {fv : Nat} -> (OccId -> SqlIdent -> PlanOf) -> Bits32 -> Tele (FencePlan {r} ip) fv -> Out (List AdviceItem, List AdviceItem, Bits32)
+  cteFencesAdvice _ k Lin = Right ([], [], k)
+  cteFencesAdvice {fv = S _} ipf k (t :< fp) = case cteFencesAdvice ipf k t of
+    Left why => Left why
+    Right (stPrev, subPrev, k0) => case fp of
+      MkFencePlan (MkFence kind _ (RegionBody _ _) _) (ChosenRegion rp) =>
+        if kind == MaterializedCte
+          then case regionSublinksAdvice ipf k0 t rp of
+                 Left why => Left why
+                 Right (sub, k1) => Right (stPrev, subPrev ++ sub, k1)
+          else Right (stPrev, subPrev, k0)
+      MkFencePlan (MkFence kind nm (StatementBody _ entry) _) ChosenStatement =>
+        if kind == MaterializedCte
+          then case entryAdvice ipf (Subplan (fenceIdent nm)) k0 entry of
+                 Left why => Left why
+                 Right (st, k1) => Right (stPrev ++ st, subPrev, k1)
+          else Right (stPrev, subPrev, k0)
+
+  -- LateralOffsetZero fences: StatementBody items and RegionBody sublinks, numbered after WHERE sublinks.
+  lateralFencesAdvice : {fv : Nat} -> (OccId -> SqlIdent -> PlanOf) -> Bits32 -> Tele (FencePlan {r} ip) fv -> Out (List AdviceItem, List AdviceItem, Bits32)
+  lateralFencesAdvice _ k Lin = Right ([], [], k)
+  lateralFencesAdvice {fv = S _} ipf k (t :< fp) = case lateralFencesAdvice ipf k t of
+    Left why => Left why
+    Right (stPrev, subPrev, k0) => case fp of
+      MkFencePlan (MkFence kind _ (RegionBody _ _) _) (ChosenRegion rp) =>
+        if kind == LateralOffsetZero
+          then case regionSublinksAdvice ipf k0 t rp of
+                 Left why => Left why
+                 Right (sub, k1) => Right (stPrev, subPrev ++ sub, k1)
+          else Right (stPrev, subPrev, k0)
+      MkFencePlan (MkFence kind nm (StatementBody _ entry) _) ChosenStatement =>
+        if kind == LateralOffsetZero
+          then case entryAdvice ipf (Subplan (fenceIdent nm)) k0 entry of
+                 Left why => Left why
+                 Right (st, k1) => Right (stPrev ++ st, subPrev, k1)
+          else Right (stPrev, subPrev, k0)
+
+  regionSublinksAdvice : {w, fv : Nat} -> (OccId -> SqlIdent -> PlanOf) -> Bits32 -> Tele (FencePlan {r} ip) fv -> RegionPlan {r} ip fv w
+                      -> Out (List AdviceItem, Bits32)
+  regionSublinksAdvice ipf k env rp = case testsAdvice ipf k env (snd (sublinked rp.region rp.plan)) of
+    Left why => Left why
+    Right (tested, k1) =>
+      let (constant, k2) = sublinksAdvice k1 rp.region in
+      Right (tested ++ constant, k2)
+
+  testsAdvice : {fv : Nat} -> (OccId -> SqlIdent -> PlanOf) -> Bits32 -> Tele (FencePlan {r} ip) fv -> List (FenceSig, Fin fv)
+             -> Out (List AdviceItem, Bits32)
+  testsAdvice _ k _ [] = Right ([], k)
+  testsAdvice ipf k env ((sig, f) :: ts) =
+    case fenceAtAdvice ipf (k + 1) env f of
+      Left why => Left why
+      Right (inside, k1) => case testsAdvice ipf k1 env ts of
+        Left why => Left why
+        Right (rest, k2) => Right (NoGatherItem (MkAdviceTarget (fenceIdent sig.name) (sublinkPlan k)) :: inside ++ rest, k2)
+
+  fenceAtAdvice : {fv : Nat} -> (OccId -> SqlIdent -> PlanOf) -> Bits32 -> Tele (FencePlan {r} ip) fv -> Fin fv -> Out (List AdviceItem, Bits32)
+  fenceAtAdvice {fv = Z} _ _ Lin f = absurd f
+  fenceAtAdvice {fv = S j} ipf k (t :< fp) f = case peel f of
+    LastOne => case fp of
+      MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp) => regionSublinksAdvice ipf k t rp
+      MkFencePlan (MkFence _ nm (StatementBody _ entry) _) ChosenStatement => entryAdvice ipf (Subplan (fenceIdent nm)) k entry
+    Earlier e => fenceAtAdvice ipf k t e
+
+  problemPlanAdvice : (OccId -> SqlIdent -> PlanOf) -> PlanOf -> Bits32 -> ProblemPlan {r} ip h -> Out (List AdviceItem, Bits32)
+  problemPlanAdvice ipf topPlanOf k (MkProblemPlan top _ _ sql fences) =
+    case cteFencesAdvice ipf k fences of
+      Left why => Left why
+      Right (cteStmt, beforeTop, k1) =>
+        let (marked, kM) = marksAdvice k1 sql.marks in
+        case ( regionFencesJoinAdvice ipf fences
+             , problemAdvice ipf topPlanOf top
+             , regionSublinksAdvice ipf kM fences top ) of
+          (Right fs, Right t, Right (atTop, k2)) => case lateralFencesAdvice ipf k2 fences of
+            Left why => Left why
+            Right (latStmt, afterTop, k3) =>
+              Right (cteStmt ++ latStmt ++ fs ++ t ++ beforeTop ++ marked ++ atTop ++ afterTop, k3)
+          (Left why, _, _) => Left why
+          (_, Left why, _) => Left why
+          (_, _, Left why) => Left why
+
 ||| A plan's advice items, its outermost problem planned under `outer` (Outermost for a statement of its own, the
 ||| source's plan name when it is an UPDATE's or DELETE's fenced source).
 export
 adviceUnder : PlanOf -> PlanEntry {r} ip h -> Out (List AdviceItem)
 adviceUnder {r} outer e =
-  let probs = entryProblems e
-      occPlans = numberImportOccs (concatMap partImportOccs probs)
+  let occPlans = numberImportOccs (entryImportOccs e)
       importPlan = \o, v => case findFirst (\(o', _) => o' == o) occPlans of
                               Found (_, p) => p
                               Missing => Subplan v in
-  case problemsFrom importPlan 1 probs of
-    Right items => Right (unionItems e.node ++ items)
-    Left why => Left why
-  where
-    cteImportOccs : TeleAt (FencePlan {r} ip) -> List (OccId, SqlIdent)
-    cteImportOccs (MkTeleAt below (MkFencePlan (MkFence k _ (RegionBody _ _) _) (ChosenRegion rp))) =
-      if k == MaterializedCte then regionImportOccs below rp.region else []
-    cteImportOccs _ = []
-    partImportOccs : (ArmName, PlanPart {r} ip) -> List (OccId, SqlIdent)
-    partImportOccs (_, ProblemPart pp) =
-      concatMap cteImportOccs (teleItems pp.fences) ++ regionImportOccs pp.fences pp.top.region
-    partImportOccs (_, RowPart _) = []
-    partImportOccs (_, SharedPart _ _ _) = []
-    -- A region fence's join advice; a statement fence's own problems are walked by entryProblems, under its fence's name.
-    fenceAdvice : (OccId -> SqlIdent -> PlanOf) -> TeleAt (FencePlan {r} ip) -> Out (List AdviceItem)
-    fenceAdvice ipf (MkTeleAt _ (MkFencePlan (MkFence _ nm (RegionBody _ _) _) (ChosenRegion rp))) = problemAdvice ipf (Subplan (fenceIdent nm)) rp
-    fenceAdvice _ (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _ _) _) ChosenStatement)) = Right []
-    -- Region fences' sublinks (regionSublinks), numbered on from `k` in order (a statement fence's are its own
-    -- problems').
-    fencesSublinks : Bits32 -> List (TeleAt (FencePlan {r} ip)) -> (List AdviceItem, Bits32)
-    fencesSublinks k [] = ([], k)
-    fencesSublinks k (MkTeleAt below (MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp)) :: ts) =
-      let (a, k1) = regionSublinks k below rp
-          (b, k2) = fencesSublinks k1 ts in (a ++ b, k2)
-    fencesSublinks k (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _ _) _) ChosenStatement) :: ts) = fencesSublinks k ts
-
-    -- A problem's join advice, then its sublinks', numbered on from `k` in planning order: its materialized fences'
-    -- (PostgreSQL plans a CTE before the query reading it), its top region's (its tested fences' at their tests), its
-    -- lateral fences'. A row's advice is its sublinks' alone (it reads no relation), numbered on from `k`: its marks'
-    -- (its select list, planned first), then its constant tests' and probes'.
-    problemsFrom : (OccId -> SqlIdent -> PlanOf) -> Bits32 -> List (ArmName, PlanPart {r} ip) -> Out (List AdviceItem)
-    problemsFrom _ _ [] = Right []
-    problemsFrom ipf k ((_, RowPart row) :: rest) =
-      let (marked, kM) = marksAdvice k row.rowSql.marks
-          (probed, k') = constSublinks kM row.rowConstants row.rowProbes in
-      map ((marked ++ probed) ++) (problemsFrom ipf k' rest)
-    -- a shared test's CTE query: its body's subquery read once under the CTE's plan; a body that is a union (UNION ALL)
-    -- an append under PostgreSQL's unnamed_subquery in the body's plan, each arm's subquery a relation of it
-    problemsFrom ipf k ((_, SharedPart cte body arms) :: rest) =
-      let under = Subplan (fenceIdent body)
-          appended = case arms of
-                       [] => []
-                       (_ :: _) => NoGatherItem (MkAdviceTarget (spell UnnamedSubquery) under) :: map (\a => NoGatherItem (MkAdviceTarget (fenceIdent a) under)) arms
-       in map (\more => NoGatherItem (MkAdviceTarget (fenceIdent body) (Subplan (fenceIdent cte))) :: appended ++ more) (problemsFrom ipf k rest)
-    problemsFrom ipf k ((arm, ProblemPart pp) :: rest) =
-      let topPlanOf = case arm of
-                        NoArm => outer
-                        ArmNamed nm => Subplan (fenceIdent nm)
-          fences = teleItems pp.fences
-          (beforeTop, k1) = fencesSublinks k (filter (\t => t.item.fence.kind == MaterializedCte) fences)
-          -- PostgreSQL plans the select list before the WHERE: its marks are the top region's first sublinks
-          (marked, kM) = marksAdvice k1 pp.sql.marks
-          (atTop, k2) = regionSublinks kM pp.fences pp.top
-          (afterTop, k') = fencesSublinks k2 (filter (\t => t.item.fence.kind == LateralOffsetZero) fences)
-          probed = beforeTop ++ marked ++ atTop ++ afterTop
-       in case ( traverseOut (fenceAdvice ipf) fences
-               , problemAdvice ipf topPlanOf pp.top
-               , problemsFrom ipf k' rest ) of
-            (Right fs, Right t, Right more) => Right (concat fs ++ t ++ probed ++ more)
-            (Left why, _, _) => Left why
-            (_, Left why, _) => Left why
-            (_, _, Left why) => Left why
-
-    -- A union's own level: a UNION ALL is an append under PostgreSQL's unnamed_subquery, each arm's subquery a
-    -- relation of the plan it is under; a UNION plans each arm as its leaf setop_<i>.
-    unionItems : PlanNode {r} ip h -> List AdviceItem
-    unionItems (UnionArms rk arms _ _) = case unionKind rk of
-      UnionAll => NoGatherItem (MkAdviceTarget (spell UnnamedSubquery) outer)
-                  :: map (\ap => NoGatherItem (MkAdviceTarget (fenceIdent (armNameOf ap)) outer)) (forget arms)
-      UnionDistinct => zipWith (\i, ap => NoGatherItem (MkAdviceTarget (fenceIdent (armNameOf ap)) (Subplan (spell (PlannerPlan SetopPlan i)))))
-                               (numbersFrom 1 (length (forget arms))) (forget arms)
-    unionItems _ = []
+  map fst (entryAdvice importPlan outer 1 e)
 
 export
 adviceOf : PlanEntry {r} ip h -> Out Advice

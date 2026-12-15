@@ -2711,13 +2711,19 @@ probeOn rows body = case fuseInto rows body of
   Missing => mkLet rows body
 
 -- A term of arrivals read as a bag: a probe names each counterexample once whatever its multiplicity, so a set head's
--- deduplication is dropped from the region under the existence tests and inside unfused arrival lets.
-asBag : Rel {r} renv cenv h -> Rel {r} renv cenv h
-asBag (Join hd atoms sel p _ _) = mkJoin hd atoms sel p BagHead
-asBag (DJoin DSemi left right SemiOut _) = mkDJoin DSemi (asBag left) right SemiOut
-asBag (DJoin DAnti left right AntiOut _) = mkDJoin DAnti (asBag left) right AntiOut
-asBag (Let bound body _) = mkLet (asBag bound) (asBag body)
-asBag rg = rg
+-- deduplication is dropped from the region under the existence tests, inside unfused arrival lets, and across union arms.
+mutual
+  asBag : Rel {r} renv cenv h -> Rel {r} renv cenv h
+  asBag (Join hd atoms sel p _ _) = mkJoin hd atoms sel p BagHead
+  asBag (DJoin DSemi left right SemiOut _) = mkDJoin DSemi (asBag left) right SemiOut
+  asBag (DJoin DAnti left right AntiOut _) = mkDJoin DAnti (asBag left) right AntiOut
+  asBag (Let bound body _) = mkLet (asBag bound) (asBag body)
+  asBag (FacetUnion a b rest _) = mkFacetUnion (asBag a) (asBag b) (asBagList rest)
+  asBag rg = rg
+
+  asBagList : List (Rel {r} renv cenv h) -> List (Rel {r} renv cenv h)
+  asBagList [] = []
+  asBagList (x :: xs) = asBag x :: asBagList xs
 
 -- A term's lets fused where they are read, in one pass, innermost first: a let's bound and body fused, then the bound
 -- set into the body (fuseInto), a let fuseInto floats into the body's own let set into that let's body in turn; a let

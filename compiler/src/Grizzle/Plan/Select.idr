@@ -469,11 +469,27 @@ record ProblemInput {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h
   {0 query : (SomeRel r)}
   0 distinct : RowsDistinct {r} query problem.top.rowsKind
 
-||| What an arm reads: a join problem, or no relation (one row, ConstRow).
+||| A grouped aggregation arm as the region builder states it: its inner join problem, its SQL, its grouped output
+||| items, and its own order and limit.
+public export
+record GroupedInput {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (Heading r)) where
+  constructor MkGroupedInput
+  {inner : Heading r}
+  problem : Problem {r} ip
+  0 outIs : problem.top.output = inner
+  sql : (RegionSql r)
+  {0 query : (SomeRel r)}
+  0 distinct : RowsDistinct {r} query problem.top.rowsKind
+  items : GroupItems {r} inner (attributes h)
+  order : List (SqlIdent, SortDir)
+  limit : RowLimit r
+
+||| What an arm reads: a join problem, no relation (one row, ConstRow), or a grouped aggregation over one problem.
 public export
 data ArmBody : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (h : Heading r) -> Type where
   ProblemBody : ProblemInput {r} ip h -> ArmBody {r} ip h
   RowBody : ConstRow {r} ip -> ArmBody {r} ip h
+  GroupedBody : GroupedInput {r} ip h -> ArmBody {r} ip h
 
 ||| One arm of a union (or a statement's one region), as the region builder states it: its plan name and its body.
 public export
@@ -482,25 +498,29 @@ record ArmInput {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (
   name : PlanName
   body : ArmBody {r} ip h
 
-||| An arm's select list.
+||| An arm's output SQL labels, in heading order: for a grouped arm its grouped items' labels (its inner SQL select list
+||| is empty for bare COUNT(*)).
 export
-armSql : ArmInput {r} ip h -> RegionSql r
-armSql a = case a.body of
-  ProblemBody p => p.sql
-  RowBody row => row.rowSql
+armLabels : ArmInput {r} ip h -> List SqlIdent
+armLabels a = case a.body of
+  ProblemBody p => map fst p.sql.select
+  RowBody row => map fst row.rowSql.select
+  GroupedBody g => groupItemLabels g.items
 
-||| An arm's kind of rows: its problem's, or a set (one row).
+||| An arm's kind of rows: its problem's, or a set (one row, or a grouping distinct by its keys).
 export
 armInputRows : ArmInput {r} ip h -> RowsKind
 armInputRows a = case a.body of
   ProblemBody p => p.problem.top.rowsKind
   RowBody _ => SetRows
+  GroupedBody _ => SetRows
 
-||| Whether an arm orders its own rows: its problem's wanted order; a row orders nothing.
+||| Whether an arm orders its own rows: its problem's wanted order, a grouped arm's order, or none for a row.
 ordersItself : ArmInput {r} ip h -> Bool
 ordersItself a = case a.body of
   ProblemBody p => not (isNil p.problem.top.want)
   RowBody _ => False
+  GroupedBody g => not (isNil g.order)
 
 ||| One row is a set: it fits every union's kind.
 rowFits : (rk : ArmRows) -> ArmFits rk SetRows
@@ -508,22 +528,27 @@ rowFits ArmSet = Refl
 rowFits RuleSet = ()
 rowFits ArmBag = ()
 
-||| One arm's chosen plan: its problem's, or its row.
+||| One arm's chosen plan: its problem's, its row, or its grouped problem.
 data ArmChoice : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (h : Heading r) -> Type where
   ChoseProblem : ProblemPlan {r} ip h -> ArmChoice {r} ip h
   ChoseRow : ConstRow {r} ip -> ArmChoice {r} ip h
+  ChoseGrouped : {inner : Heading r} -> ProblemPlan {r} ip inner -> GroupItems {r} inner (attributes h)
+              -> List (SqlIdent, SortDir) -> RowLimit r -> ArmChoice {r} ip h
 
 choiceCost : ArmChoice {r} ip h -> PlanCost
 choiceCost (ChoseProblem pp) = pp.top.cost
 choiceCost (ChoseRow _) = rowCost
+choiceCost (ChoseGrouped pp _ _ _) = pp.top.cost
 
 choiceRows : ArmChoice {r} ip h -> CardBound
 choiceRows (ChoseProblem pp) = pp.top.rows
 choiceRows (ChoseRow _) = atMost 1
+choiceRows (ChoseGrouped pp _ _ _) = pp.top.rows
 
 choiceFences : ArmChoice {r} ip h -> List PlanName
 choiceFences (ChoseProblem pp) = map (\t => t.item.fence.name) (teleItems pp.fences)
 choiceFences (ChoseRow _) = []
+choiceFences (ChoseGrouped pp _ _ _) = map (\t => t.item.fence.name) (teleItems pp.fences)
 
 ||| Whether a kind of rows is a set.
 isSetRows : (k : RowsKind) -> Lookup (k = SetRows)
@@ -531,9 +556,10 @@ isSetRows SetRows = Found Refl
 isSetRows _ = Missing
 
 ||| One planned arm with its rows as the union's kind asks of them: a set for a union of disjoint sets (refused ArmNotSet
-||| where its rows are no set, by its own problem; one row is a set), nothing for a deduplicated union or a bag.
+||| where its rows are no set, by its own problem; one row or a grouping is a set), nothing for a deduplicated union or a bag.
 armPlan : (rk : ArmRows) -> (PlanName, ArmChoice {r} ip h) -> Either PlanRefusal (ArmPlan {r} ip h rk)
 armPlan rk (nm, ChoseRow row) = Right (RowArm nm row (rowFits rk))
+armPlan rk (nm, ChoseGrouped pp items order lim) = Right (GroupedArm nm pp items order lim (rowFits rk))
 armPlan ArmSet (nm, ChoseProblem p) = case isSetRows p.top.region.rowsKind of
   Found isSet => Right (ProblemArm nm p isSet)
   Missing => Left ArmNotSet
@@ -604,7 +630,7 @@ selectArms {r} h arms order limit rk =
                 [] => map (\aps => MkPlanEntry (UnionArms rk aps order limit) []) (armPlans rk planned)
   where
     labelsOf : ArmInput {r} ip h -> List SqlIdent
-    labelsOf a = map fst (armSql a).select
+    labelsOf = armLabels
 
     ||| Every arm selects the first arm's labels in its order, no arm of an unlimited union orders itself (the union is
     ||| sorted once, above the append; a limited union's arms are ordered and cut, merged by their order), and the union
@@ -619,11 +645,14 @@ selectArms {r} h arms order limit rk =
                                   (True, AllRows) => [ArmOrdered a.name])) (forget arms)
           ++ (if all (\od => elem (fst od) first) order then [] else [OrderLabelUnknown])
 
-    ||| One arm's frontier of plans: its problem's, or its one row.
+    ||| One arm's frontier of plans: its problem's, its one row, or its grouped problem's.
     planArm : ArmInput {r} ip h -> Either PlanRefusal (List1 (PlanName, ArmChoice {r} ip h))
     planArm a = case a.body of
       ProblemBody p => map (map (\pp => (a.name, ChoseProblem (replace {p = ProblemPlan ip} p.outIs pp.planned)))) (planProblem p.problem p.sql p.distinct)
       RowBody row => Right ((a.name, ChoseRow row) ::: [])
+      GroupedBody g =>
+        map (map (\pp => (a.name, ChoseGrouped (replace {p = ProblemPlan ip} g.outIs pp.planned) g.items g.order g.limit)))
+            (planProblemWith (itemsOutput g.items g.sql) g.problem g.sql g.distinct)
 
     ||| Each arm's frontier of plans, in the arms' order.
     planArms : List1 (ArmInput {r} ip h) -> Either PlanRefusal (List1 (List1 (PlanName, ArmChoice {r} ip h)))
