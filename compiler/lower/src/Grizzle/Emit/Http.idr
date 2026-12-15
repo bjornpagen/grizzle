@@ -121,12 +121,11 @@ data RouteSegment : Nat -> Type where
   SegLiteral : Name -> RouteSegment k
   SegMember  : Fin k -> ScalarWire -> RouteSegment k
 
-||| Where a route answers: an HTTP route at its own path, as its endpoint declares it (Desc v7 RouteDesc: its method and
-||| segments); or an MCP tool's route, `POST /<login>/<role>/<program>`, which the tool names.
+||| Where a route answers: its own path, as its endpoint declares it (Desc v7 RouteDesc: its method and segments).
+||| An MCP tool has no route: its call (ToolCall) is reached through its door alone, never at an HTTP path.
 public export
 data RouteAt : Nat -> Type where
   Declared : Method -> NonEmpty (RouteSegment k) -> RouteAt k
-  ToolRoute : RouteAt k
 
 ||| One route: a program an endpoint serves, which is a read, a page or a write by type, and where it answers.
 public export
@@ -135,6 +134,14 @@ record Route where
   program : (ProgramSpec ev)
   0 routable : RouteCase (shape program)
   at : RouteAt (length (input program))
+
+||| An MCP tool's call: a program the tool runs, which is a read, a page or a write by type, with no HTTP address: the
+||| login's endpoints export holds it inside its tool (or its SQL tool's audit), outside `http`, so no HTTP request reaches it.
+public export
+record ToolCall where
+  constructor MkToolCall
+  program : (ProgramSpec ev)
+  0 callable : RouteCase (shape program)
 
 ||| An endpoint declaration of a login: its proof (C-ACCESS's ProvedEndpoint, which holds the endpoint, the principal
 ||| every route runs as and the programs it proved, in its members' order) and one route per proved program, by
@@ -160,20 +167,18 @@ roleOf e = (declName (provedEndpointPrincipal e.proved)).name
 -- ---------------------------------------------------------------------------------------------------------------
 -- One route's value
 
-||| A route's path, the one spelling the OpenAPI document and MCP's tools read too: its declared segments, each member
-||| `{<member>}` (OpenAPI's path template), or a tool's `/<login>/<role>/<program>`.
+||| A route's path, the one spelling the OpenAPI document reads too: its declared segments, each member `{<member>}`
+||| (OpenAPI's path template).
 export
 routePath : LoginSpec -> (role : String) -> Route -> String
 routePath l role r = case r.at of
   Declared _ segs => fastConcat (concatMap (\s => ["/", case s of { SegLiteral t => t.text; SegMember i _ => "{" ++ keyText (memberName (index' (input r.program) i)) ++ "}" }]) (neToList segs))
-  ToolRoute => "/" ++ loginName l ++ "/" ++ role ++ "/" ++ programName r.program
 
-||| A route's method: its declared one, or a tool's POST.
+||| A route's method: its declared one.
 export
 routeMethod : Route -> Method
 routeMethod r = case r.at of
   Declared m _ => m
-  ToolRoute => MethodPost
 
 
 ||| The JSON reader of a page request (`R.PageRequest<I, F>`): its input, its size, where it starts, under the input's
@@ -338,23 +343,30 @@ segmentJson (DomainOf _ w) = segmentJson w
 segmentsValue : LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
 segmentsValue l e r = case r.at of
   Declared _ (MkNonEmpty s ss) => EArray (map segment (s :: ss))
-  ToolRoute => EArray (map (\t => EObject [("kind", EString "literal"), ("text", EString t)]) [loginName l, roleOf e, programName r.program])
   where
     segment : RouteSegment (length (input r.program)) -> TsExpr
     segment (SegLiteral t) = EObject [("kind", EString "literal"), ("text", EString t.text)]
     segment (SegMember i w) =
       EObject [("kind", EString "member"), ("name", EString (keyText (memberName (index' (input r.program) i)))), ("json", segmentJson w)]
 
-||| One route as the edge reads it (`HttpEndpoint<S>`).
+||| A call of a program as `role` (`ToolCall<S>`): its role, its program, its JSON Schemas, its body's budget and its
+||| authorization, what an HTTP route and an MCP tool hold alike.
+callMembers : LoginSpec -> (role : String) -> (p : ProgramSpec ev) -> (0 ok : RouteCase (shape p)) -> List (PropKey, TsExpr)
+callMembers l role p ok =
+  [ ("role", EString role), ("program", EName (tsIdent (exportName p)))
+  , ("inputSchema", jsonValue (inputSchemaOf p)), ("outputSchema", jsonValue (outputSchemaOf p))
+  , ("maxBodyBytes", EInteger (cast (bodyBytesOf p))), ("authorize", authorizeOf l role p ok) ]
+
+||| One route as the edge reads it (`HttpEndpoint<S>`): its method, path and segments, then its call.
 routeValue : LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
 routeValue l e r =
-  let p = program r
-      role = roleOf e in
-  EObject [ ("method", EString (wireWord methodWords (routeMethod r))), ("path", EString (routePath l role r))
-          , ("segments", segmentsValue l e r), ("role", EString role)
-          , ("program", EName (tsIdent (exportName p)))
-          , ("inputSchema", jsonValue (inputSchemaOf p)), ("outputSchema", jsonValue (outputSchemaOf p))
-          , ("maxBodyBytes", EInteger (cast (bodyBytesOf p))), ("authorize", authorizeOf l role (program r) (routable r)) ]
+  EObject ([ ("method", EString (wireWord methodWords (routeMethod r))), ("path", EString (routePath l (roleOf e) r))
+           , ("segments", segmentsValue l e r) ] ++ callMembers l (roleOf e) (program r) (routable r))
+
+||| An MCP tool's call as the edge reads it (`ToolCall<S>`), run as `role`.
+export
+toolCallValue : LoginSpec -> (role : String) -> ToolCall -> TsExpr
+toolCallValue l role c = EObject (callMembers l role (program c) (callable c))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The endpoints export
@@ -388,14 +400,14 @@ checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)
             Missing  => mapOutcome ((e, r) ::) (go (insertMap path () seen) rest)
 
 ||| A login's endpoints export: `{ login, http, mcp }`, typed `E.Endpoints<"<login>", E.Query<"<login>">>`, and the edge
-||| import, or nothing when the login has no route. `mcpValues` are Emit.Mcp's MCP endpoint values for the same login
-||| (each tool names one of these routes).
+||| import, or nothing when the login has neither a route nor an MCP endpoint. `http` holds its declared routes alone;
+||| `mcpValues` are Emit.Mcp's MCP endpoint values for the same login, each tool holding its own call.
 export
 endpointsDecls : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> (mcpValues : List TsExpr) -> Outcome (List TsDecl)
 endpointsDecls l es mcpValues =
   mapOutcome
-    (\rs => case rs of
-       [] => []
+    (\rs => case (rs, mcpValues) of
+       ([], []) => []
        _ =>
          [ DImport Edge
          , DConst (endpointsName l)

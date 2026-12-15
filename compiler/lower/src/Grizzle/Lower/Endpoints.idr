@@ -221,7 +221,7 @@ toolOf s specs ep at vs (j, ((b, _), t)) =
     IsSnapshot => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented SnapshotServedByEndpoint)))
     IsRoute ok =>
       andThen (uiOf ep tat t.program vs t.ui) $ \u =>
-        mapOutcome (\c => Grizzle.Emit.Mcp.MkTool (MkRoute spec ok ToolRoute) t.title u c)
+        mapOutcome (\c => Grizzle.Emit.Mcp.MkTool (MkToolCall spec ok) t.title u c)
           (confirmOf ep tat t.program (input spec) (shape spec) t.confirm)
 
 -- Whether a tool's apps may call it: proved from what the endpoint's proof decided (an app-callable write under
@@ -236,7 +236,7 @@ legalOf ep (AppsReadsOnly ok) u c with (caseWrites c) proof reads
 
 legalAll : DeclPath -> (a : McpApps e) -> (ts : List (Tool n)) -> Outcome (ToolsLegal a ts)
 legalAll _ _ [] = Done []
-legalAll ep a (t :: ts) = andThen (legalOf ep a (ui t) (shape (program (route t)))) (\p => mapOutcome (p ::) (legalAll ep a ts))
+legalAll ep a (t :: ts) = andThen (legalOf ep a (ui t) (shape (program (call t)))) (\p => mapOutcome (p ::) (legalAll ep a ts))
 
 -- An SQL tool as the export states it: its login's name and role, its cursor function in the reader schema (Ddl.SqlTool),
 -- its budget, and its audit's route (a tool route of the endpoint's principal).
@@ -254,7 +254,7 @@ sqlToolOf s specs ep at (j, q, audit) =
     IsRoute ok => case (isItSucc (integerToNat q.budget.value), spec.input) of
       (Yes pos, [RowsInput rows [(statement, _)]]) =>
         Done (MkMcpSqlTool u (spell (PsqlLoginRole root u)) (spellIn (ReaderSchema root) (SqlToolFn u))
-                (integerToNat q.budget.value) pos (MkRoute spec ok ToolRoute) rows statement)
+                (integerToNat q.budget.value) pos (MkToolCall spec ok) rows statement)
       -- Check.Access proved the audit takes one relation of one text attribute, and the budget positive.
       _ => ice (Disagreed AdmissionAccess (SubjectDecl (declPath (envOf s) q.login)))
 
@@ -278,7 +278,7 @@ mcpOf s specs pe at (EndpointMcp _ _ about _ _ _ resources) ItIsMcp tms qs =
               andThen (gatherAll (toolOf s specs ep at views) (zip [0 .. length (neToList tms)] (neToList tms))) $ \ts =>
               andThen (gatherAll (sqlToolOf s specs ep at) qs) $ \sqs =>
                 if length ts /= length (neToList tms)
-                   || map (\t => programPath (program (route t))) ts ++ map (\q => programPath (program q.audit)) sqs
+                   || map (\t => programPath (program (call t))) ts ++ map (\q => programPath (program q.audit)) sqs
                         /= map (.path) (provedEndpointPrograms pe)
                   then ice (LengthsDiffer PairNames (SubjectDecl ep))
                   else case decEq (length ts + length sqs) (length (provedEndpointPrograms pe)) of

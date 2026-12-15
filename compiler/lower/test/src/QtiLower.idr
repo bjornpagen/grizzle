@@ -100,6 +100,7 @@ cases =
   , MkCase "fixtures/sums.desc" "golden/sums/" "sums"
   , MkCase "fixtures/ruled-correlated.desc" "golden/ruled-correlated/" "shop"
   , MkCase "fixtures/scan.desc" "golden/scan/" "shop"
+  , MkCase "fixtures/door.desc" "golden/door/" "shop"
   , MkCase "fixtures/owner-whole.desc" "golden/owner-whole/" "owned"
   , MkCase "fixtures/partial-key.desc" "golden/partial-key/" "shop"
   , MkCase "fixtures/values.desc" "golden/values/" "shop"

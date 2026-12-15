@@ -3,7 +3,8 @@
 ||| bytes one JSON-RPC request may hold, its tools and resources), and the login's catalogue document
 ||| (`mcp/<root>/<login>.json`), every tool with its JSON Schemas.
 |||
-||| A tool is an HTTP route of the same login (Emit.Http), so it is gated exactly as the route is, by the route's proof.
+||| A tool holds its own call (Emit.Http ToolCall), run as its MCP endpoint's principal under the endpoint's proof; no tool is
+||| an HTTP route, so the door alone reaches it.
 ||| What the endpoint's apps may call is C-ACCESS's decision (`McpApps`): under `apps: reads` every tool an app may
 ||| call holds the erased proof that its program reads; a confirmation (MCP elicitation, 2026-07-28 only) is
 ||| representable only on a tool whose program writes, its fields positions of that program's input, its message never
@@ -91,20 +92,20 @@ data Confirm : (k : Nat) -> CaseSpec ev k -> Type where
   NoConfirm : Confirm k c
   Elicit    : Grizzle.Emit.Mcp.Message -> (fields : List (ConfirmField k)) -> Confirm k (WriteCase rs bs fp)
 
-||| A tool of an endpoint holding `apps` app resources: the route it calls (as the MCP endpoint's principal; its name is
-||| the route's program's), how it meets MCP Apps, its confirmation.
+||| A tool of an endpoint holding `apps` app resources: the call it makes (as the MCP endpoint's principal; its name is
+||| its program's), how it meets MCP Apps, its confirmation.
 public export
 record Tool (0 apps : Nat) where
   constructor MkTool
-  route : Route
+  call : ToolCall
   ||| What the tool tells its caller it does (Desc ToolDesc's title).
   title : String
   ui : ToolUi apps
-  confirm : Confirm (length (input (program route))) (shape (program route))
+  confirm : Confirm (length (input (program call))) (shape (program call))
 
 ||| A tool's name: its program's.
 toolName : Tool apps -> String
-toolName t = programName (program (route t))
+toolName t = programName (program (call t))
 
 ||| One source of a CSP list: an origin as the schema wrote it, or a setting the mount binds at deploy, by its name.
 public export
@@ -162,7 +163,7 @@ data AppLegal : McpApps e -> ToolUi apps -> CaseSpec ev k -> Type where
 ||| A tool legal under its endpoint's apps.
 public export
 ToolLegal : McpApps e -> Tool apps -> Type
-ToolLegal a t = AppLegal a (ui t) (shape (program (route t)))
+ToolLegal a t = AppLegal a (ui t) (shape (program (call t)))
 
 ||| An endpoint's resources, its texts and its views, of distinct names.
 public export
@@ -176,7 +177,7 @@ ToolsLegal a tools = All (ToolLegal a) tools
 
 ||| An MCP endpoint's read-only SQL tool as the export states it (edge `McpSqlTool`): its name (its psql login's), the
 ||| PostgreSQL login role its statements run under, its cursor function (Ddl.SqlTool), its answer's budget in characters
-||| (positive by an erased proof), and the route of its audit, the endpoint principal's update program the edge commits
+||| (positive by an erased proof), and the call of its audit, the endpoint principal's update program the edge commits
 ||| with the call's statements before the read.
 public export
 record McpSqlTool where
@@ -186,7 +187,7 @@ record McpSqlTool where
   function : QualIdent
   budget : Nat
   0 positive : IsSucc budget
-  audit : Route
+  audit : ToolCall
   ||| The audit's one input member, a relation, and its rows' one attribute: where the edge puts the statements.
   auditRows : PropKey
   auditStatement : PropKey
@@ -258,8 +259,8 @@ confirmValue ms (Elicit msg fs) =
 
 toolValue : LoginSpec -> (m : McpEndpoint lg) -> Tool (length (views m)) -> TsExpr
 toolValue l m t =
-  EObject [ ("name", EString (toolName t)), ("title", EString t.title), ("endpoint", EString (routePath l (mcpRole m) (route t)))
-          , ("ui", uiValue (views m) (ui t)), ("confirm", confirmValue (input (program (route t))) (confirm t)) ]
+  EObject [ ("name", EString (toolName t)), ("title", EString t.title), ("call", toolCallValue l (mcpRole m) (call t))
+          , ("ui", uiValue (views m) (ui t)), ("confirm", confirmValue (input (program (call t))) (confirm t)) ]
 
 sourceValue : CspSource -> TsExpr
 sourceValue (OriginSource o)  = EObject [("kind", EString "origin"), ("origin", EString o)]
@@ -319,7 +320,7 @@ envelopeBytes = 16384
 export
 maxRequestBytes : McpEndpoint lg -> Bits64
 maxRequestBytes m =
-  envelopeBytes + foldl max 0 (map (\t => cast (length (toolName t)) + bodyBytesOf (program (route t))) (tools m)
+  envelopeBytes + foldl max 0 (map (\t => cast (length (toolName t)) + bodyBytesOf (program (call t))) (tools m)
                                 ++ map (\q => cast (length (userNameText q.name)) + bodyBytesOf (program q.audit)) (sqlTools m))
 
 ||| An MCP endpoint's value in the login's endpoints export (Emit.Http's `endpointsDecls` takes the list): its text
@@ -333,14 +334,14 @@ mcpValue l m =
           , ("resources", EArray (map textValue (texts m) ++ map appValue (views m))) ]
   where
     -- A SQL tool: its name, its login role, its cursor function's call (one row per statement: its ordinal, columns,
-    -- rows shown and rows left out), its budget, and its audit's route.
+    -- rows shown and rows left out), its budget, and its audit's call.
     sqlToolValue : McpSqlTool -> TsExpr
     sqlToolValue q =
       let out = \n => printIdent (spell (Variable n)) in
       EObject [ ("name", EString (userNameText q.name)), ("login", EString (identText q.loginRole))
               , ("call", EString ("SELECT " ++ out 0 ++ ", " ++ out 1 ++ ", " ++ out 2 ++ ", " ++ out 3
                                    ++ " FROM " ++ printQual q.function ++ "($1::text[])"))
-              , ("budget", EInteger (natToInteger q.budget)), ("audit", EString (routePath l (mcpRole m) q.audit))
+              , ("budget", EInteger (natToInteger q.budget)), ("audit", toolCallValue l (mcpRole m) q.audit)
               , ("auditRows", EString (keyText q.auditRows)), ("auditStatement", EString (keyText q.auditStatement)) ]
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -350,7 +351,7 @@ mcpValue l m =
 ||| route's own, a page's request included) and whether it writes.
 toolDoc : McpEndpoint lg -> Tool apps -> Json
 toolDoc m t =
-  let p = program (route t) in
+  let p = program (call t) in
   JObject [ ("name", JString (toolName t)), ("description", JString t.title)
           , ("inputSchema", inputSchemaOf p), ("outputSchema", outputSchemaOf p), ("writes", JBool (caseWrites (shape p))) ]
 
@@ -371,23 +372,8 @@ mcpCatalogue l ms = [JObject [("login", JString (loginName l)), ("endpoints", JA
 -- ---------------------------------------------------------------------------------------------------------------
 -- The login's endpoints export
 
--- A list's length after another's.
-appendLength : (xs, ys : List a) -> length (xs ++ ys) = length xs + length ys
-appendLength [] _ = Refl
-appendLength (_ :: xs) ys = cong S (appendLength xs ys)
-
-||| The routes an MCP endpoint's tools call, as an HTTP endpoint of the login holding them under the same proof (the
-||| edge resolves a tool's `endpoint` among the export's routes).
-export
-toolRoutes : (l : LoginSpec) -> McpEndpoint l.login.declared -> EndpointRoutes l.login.declared
-toolRoutes l m =
-  MkEndpointRoutes m.proved (map route (tools m) ++ map (.audit) (sqlTools m))
-    (trans (trans (appendLength (map route (tools m)) (map (.audit) (sqlTools m)))
-                  (cong2 (+) (lengthMap (tools m)) (lengthMap (sqlTools m)))) (counted m))
-
-||| A login's endpoints export: its HTTP endpoints' routes and its MCP endpoints' tool routes (each path once, Emit.Http)
-||| and its MCP endpoints; nothing when the login has no endpoint.
+||| A login's endpoints export: its HTTP endpoints' declared routes (each path once, Emit.Http) and its MCP endpoints,
+||| each tool holding its own call, so no tool is an HTTP route; nothing when the login has no endpoint.
 export
 endpointsOf : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> List (McpEndpoint l.login.declared) -> Outcome (List TsDecl)
-endpointsOf l es ms =
-  endpointsDecls l (es ++ map (toolRoutes l) ms) (map (mcpValue l) ms)
+endpointsOf l es ms = endpointsDecls l es (map (mcpValue l) ms)
