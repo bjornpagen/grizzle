@@ -181,6 +181,9 @@ data Leaf : Type -> Type where
   LProjectPath : Leaf ProjectPath
   ||| A SHA-256 digest: its 64 lowercase hexadecimal digits.
   LDigest : Leaf Digest
+  ||| A built document (Ast Document): its bytes in their one padded base64 spelling (RFC 4648 section 4), well-formed
+  ||| UTF-8 once read. Its text is ASCII, so the JSON reader's NFC rule for strings never reads the document's own.
+  LDocument : Leaf Document
   ||| A pattern's flags: exactly `["u"]` or `["s","u"]`.
   LPatternFlags : Leaf PatternFlags
   ||| A split's separator: one Unicode scalar value but U+0000.

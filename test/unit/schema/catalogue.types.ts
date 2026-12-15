@@ -170,6 +170,14 @@ declare const aQuery: g.QueryProgram<g.NoParams>
 declare const aWrite: g.Program<g.NoParams>
 const alignView = g.appResource(
 	"align",
+	new TextEncoder().encode("<html></html>"),
+	{ connect: [], resource: [], frame: [], baseUri: [] },
+	g.prefersBorder
+)
+/** An app's document is its built bytes: a string, which the description would hold to NFC, is no document. */
+export const textView = g.appResource(
+	"text",
+	// @ts-expect-error a document is bytes (Uint8Array), never a string
 	"<html></html>",
 	{ connect: [], resource: [], frame: [], baseUri: [] },
 	g.prefersBorder

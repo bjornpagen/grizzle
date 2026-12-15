@@ -2742,21 +2742,21 @@ resourceTextText : {n : Name} -> {t : String} -> At (ResourceText n t) -> At t
 resourceTextText = shapeStep (Sum resourceArms) (Here [n, t]) (InArm (ArmHere (MKind (MThere MHere))))
 
 export
-resourceAppBorder : {n : Name} -> {h : String} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At b
+resourceAppBorder : {n : Name} -> {h : Document} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At b
 resourceAppBorder = shapeStep (Sum resourceArms) (There (Here [b, c, h, n])) (InArm (ArmThere (ArmLast MHere)))
 
 export
-resourceAppCsp : {n : Name} -> {h : String} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At c
+resourceAppCsp : {n : Name} -> {h : Document} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At c
 resourceAppCsp = shapeStep (Sum resourceArms) (There (Here [b, c, h, n])) (InArm (ArmThere (ArmLast (MThere MHere))))
 
 export
-resourceAppHtml : {n : Name} -> {h : String} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At h
+resourceAppHtml : {n : Name} -> {h : Document} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At h
 resourceAppHtml = shapeStep (Sum resourceArms)
   (There $ Here [b, c, h, n])
   (InArm $ ArmThere $ ArmLast $ MThere $ MThere MHere)
 
 export
-resourceAppName : {n : Name} -> {h : String} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At n
+resourceAppName : {n : Name} -> {h : Document} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At n
 resourceAppName = shapeStep (Sum resourceArms)
   (There $ Here [b, c, h, n])
   (InArm $ ArmThere $ ArmLast $ MThere $ MThere $ MThere $ MKind MHere)
