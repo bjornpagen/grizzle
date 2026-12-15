@@ -6,11 +6,16 @@ import System
 import Data.List.Quantifiers
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Check.Codebook
 import Grizzle.Refusal
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Print
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Law
 import Grizzle.Ddl.Object
+import Grizzle.Ddl.Snapshot
 import Grizzle.Migrate.Crossing
 import Grizzle.Json
 import Grizzle.Desc.Ast
@@ -203,6 +208,103 @@ emittedSqlChecks =
       Found x => f x
       Missing => Missing
 
+-- F18a: CodeRecode emits bare `v::int2` ONLY when zero V1Retired entries exist and every live handle agrees;
+-- a retired slot forces an explicit CASE mapping retired codes to NULL, and an all-retired roster yields NULL::int2.
+recodeChecks : Lookup Bool
+recodeChecks = case (readCatalogName "kind", textUserName "Status") of
+  (Found col, Found u) =>
+    let vCol = MkV1Column col V1Plain (V1Base (MkName "int2" Refl))
+        liveOnly = MkV1Roster (MkName "Status" Refl) [V1Live (MkName "a" Refl), V1Live (MkName "b" Refl)]
+        withRetiredTail = MkV1Roster (MkName "Status" Refl)
+                            [V1Live (MkName "a" Refl), V1Live (MkName "b" Refl), V1Retired (MkName "old" Refl)]
+        allRetired = MkV1Roster (MkName "Status" Refl) [V1Retired (MkName "old" Refl)]
+        nextSame = MkEnumCodes (MkQualName (MkSchemaName "S") u) Ordered [Live "a", Live "b", Live "brand_new"]
+        nextShifted = MkEnumCodes (MkQualName (MkSchemaName "S") u) Ordered [Live "b", Live "a"] in
+    Found $ case (recodes (MkName "Status" Refl) liveOnly nextSame,
+                  recodes (MkName "Status" Refl) withRetiredTail nextSame) of
+      (Right CodeIdentity, Right rMap@(CodeMap _)) =>
+        case (recodes (MkName "Status" Refl) liveOnly nextShifted,
+              recodes (MkName "Status" Refl) allRetired nextSame) of
+          (Right sMap@(CodeMap _), Right CodeNone) =>
+            recodeExpr vCol CodeIdentity == "\"kind\"::int2"
+            && recodeExpr vCol rMap == "(CASE \"kind\"::int2 WHEN 0 THEN 0 WHEN 1 THEN 1 END)::int2"
+            && recodeExpr vCol sMap == "(CASE \"kind\"::int2 WHEN 0 THEN 1 WHEN 1 THEN 0 END)::int2"
+            && recodeExpr vCol CodeNone == "NULL::int2"
+          _ => False
+      _ => False
+  _ => Missing
+
+-- F6a + F6b + F18b + F27 + F32: crossingFiles emits:
+-- - early loginsEnded in 01-cross.sql (including pg_prepared_xacts, pg_stat_activity, and REVOKE EXECUTE ON FUNCTION)
+--   BEFORE INSERT INTO, and retained in 02-verify.sql;
+-- - ANALYZE for carried base tables, seeded clock heads/foundings, and filled tables (with secondary index drop/rebuild);
+-- - foundingHeld in 02-verify.sql for populated FoundSeed members;
+-- - DerivedSide LawCheck in 02-verify.sql (never dropped).
+emittedSwatChecks : Lookup Bool
+emittedSwatChecks =
+  withCat "ns" $ \ns =>
+  withCat "tbl" $ \tbl =>
+  withCat "v1s" $ \v1s =>
+  withCat "v1_tbl" $ \v1Tbl =>
+  withCat "id" $ \idC =>
+  withCat "fd_u" $ \fdT =>
+  withCat "drv" $ \drvT =>
+  withCat "ix_drv" $ \ixDrv =>
+  withCat "pk" $ \pkC =>
+  withUser "Tbl" $ \tblU =>
+    let int8 = V1Base (MkName "int8" Refl)
+        vId = MkV1Column idC V1Plain int8
+        v1Rel = MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Tbl" Refl) (MkQualCatalog v1s v1Tbl) [vId]
+        carry = MkCarry (MkNextRelation (MkQualName (MkSchemaName "ns") tblU) (MkQualCatalog ns tbl)
+                          (MkNonEmpty (MkStoredColumn idC "int8" idC FillSupplied) []) (MkNonEmpty idC []))
+                        v1Rel (Copied vId Refl :: Nil)
+        foundSeed = MkFoundSeed (MkQualCatalog ns fdT) (MkNonEmpty idC []) [(MkQualCatalog ns tbl, MkNonEmpty idC [])]
+        drvObj = MkStoredObject (TypeRelKey (MkQualCatalog ns drvT)) KTable []
+                   (MkNonEmpty "CREATE TABLE \"ns\".\"drv\" (\"id\" int8)" [])
+                   "DROP TABLE \"ns\".\"drv\""
+                   (TableParts Logged (MkNonEmpty (MkStoredColumn idC "int8" idC FillSupplied) []) (MkStoredPart pkC "PRIMARY KEY (\"id\")") []
+                               (TableFilled "INSERT INTO \"ns\".\"drv\" SELECT \"id\" FROM \"ns\".\"tbl\""))
+                   (OwnObject StandaloneTable) AuthorNamed Refl
+        drvIxObj = MkStoredObject (IndexKey (MkQualCatalog ns ixDrv)) KIndex [TypeRelKey (MkQualCatalog ns drvT)]
+                     (MkNonEmpty "CREATE INDEX \"ix_drv\" ON \"ns\".\"drv\" (\"id\")" [])
+                     "DROP INDEX \"ns\".\"ix_drv\""
+                     (NoParts PartlessIndex)
+                     (OwnedBy AttachedIndex (TypeRelKey (MkQualCatalog ns drvT)))
+                     AuthorNamed Refl
+        loginPair = MkRename [] (MkName "v1_writer" Refl) (MkName "l__root__writer" Refl)
+        nsIdent = spell (UserSchema (identLit (userNameLit "ns")))
+        tblQ = MkQualIdent nsIdent (spell (UserRelation (identLit (userNameLit "Tbl"))))
+        drvQ = MkQualIdent nsIdent (spell (UserRelation (identLit (userNameLit "Drv"))))
+        lawName = spell (UserColumn (identLit (userNameLit "drv_held")))
+        derivedLaw = MkLawCheck lawName (DerivedSide drvQ [tblQ]) (PhysicalSide tblQ)
+                       (kw KSelect <~> kw KFalse) (kw KSelect <~> kw KFalse)
+        cr = MkCrossing C4 [carry] [] [] [] [loginPair] [] [foundSeed]
+               (MkRebuilt [] [] [MkFilledTable drvObj [drvIxObj]]) [derivedLaw] in
+    case crossingFiles cr of
+      [("01-cross.sql", crossSql), ("02-verify.sql", verifySql)] =>
+        Found (isInfixOf "pg_catalog.pg_prepared_xacts" crossSql
+               && isInfixOf "pg_catalog.pg_stat_activity" crossSql
+               && isInfixOf "REVOKE EXECUTE ON FUNCTION %I.%I(%s) FROM %I;" crossSql
+               && isInfixOf "REVOKE EXECUTE ON FUNCTION %I.%I(%s) FROM PUBLIC;" crossSql
+               && isInfixOf "ANALYZE \"ns\".\"tbl\";" crossSql
+               && isInfixOf "ANALYZE \"ns\".\"fd_u\";" crossSql
+               && isInfixOf "DROP INDEX \"ns\".\"ix_drv\";" crossSql
+               && isInfixOf "CREATE INDEX \"ix_drv\" ON \"ns\".\"drv\" (\"id\");" crossSql
+               && isInfixOf "ANALYZE \"ns\".\"drv\";" crossSql
+               && isInfixOf "the founding table \"ns\".\"fd_u\" does not hold exactly the carried write-once keys" verifySql
+               && isInfixOf "drv_held" verifySql
+               && isInfixOf "pg_catalog.pg_prepared_xacts" verifySql)
+      _ => Found False
+  where
+    withCat : String -> (CatalogName -> Lookup a) -> Lookup a
+    withCat s f = case readCatalogName s of
+      Found x => f x
+      Missing => Missing
+    withUser : String -> (UserName -> Lookup a) -> Lookup a
+    withUser s f = case textUserName s of
+      Found x => f x
+      Missing => Missing
+
 main : IO ()
 main = do
   let badSpell = filter (\(n, want) => v1Spelled n /= want) spellings
@@ -213,14 +315,17 @@ main = do
       accepted = filter (either (const False) (const True) . readSource) malformed
       generation = (undeclared V1Generated, undeclared V1Plain)
       emitted = emittedSqlChecks
+      recoded = recodeChecks
+      swat = emittedSwatChecks
       listsOk = null badSpell && null badDecl && null badPairs && null accepted
       checksOk = declarationsRead && generation == (Found True, Found False) && emitted == Found True
+                 && recoded == Found True && swat == Found True
   if listsOk && checksOk
     then
       putStrLn ("crossing: " ++ show (length spellings) ++ " spellings, " ++ show (length declared) ++ " formats, "
                 ++ show (length pairs) ++ " namespaces, " ++ show (length malformed) ++ " malformed sources, "
                 ++ "derivedPairs/emptyNext read, undeclared generated column skipped & plain refused, "
-                ++ "hierarchy/empty-dest/derived-verify/attgenerated SQL checked")
+                ++ "hierarchy/empty-dest/derived-verify/attgenerated/recode/S1-SWAT SQL checked")
     else do
       traverse_ (\(n, want) => putStrLn ("v1Spelled " ++ n ++ " = " ++ v1Spelled n ++ ", not " ++ want)) badSpell
       traverse_ (\(f, _) => putStrLn ("readFormat " ++ printJson f ++ " decided wrong")) badDecl
@@ -229,6 +334,8 @@ main = do
       if not declarationsRead then putStrLn "derivedPairs/emptyNext declaration parsing failed" else pure ()
       putStrLn ("undeclared v1 columns (generated carried past, plain refused): " ++ showLookup (fst generation) ++ " " ++ showLookup (snd generation))
       putStrLn ("emitted crossing SQL checks: " ++ showLookup emitted)
+      putStrLn ("recode checks (F18a): " ++ showLookup recoded)
+      putStrLn ("SWAT S1 emitted checks (F6a/F6b/F18b/F27/F32): " ++ showLookup swat)
       exitFailure
   where
     showLookup : Lookup Bool -> String
