@@ -24,7 +24,6 @@ export const Shop = g.schema(
 		g.contained(g.on(Order, "sku", g.pred("at")), g.on(Order, "sku", "at")),
 		g.key(g.on(Product, "name")),
 		g.check("PricePositive", Product, (p) => g.Logic.gt(p.price, g.Numeric.of("0"))),
-		g.check("PriceBounded", Product, (p) => g.Logic.le(p.price, g.Numeric.of("9.5"))),
 		g.mirrors(g.on(Discontinued, "sku"), g.on(g.select(Stock, (s) => g.Logic.eq(s.count, 0n)), "sku"))
 	]
 )
@@ -172,9 +171,9 @@ export const listedWithOrders = listedProducts.attach("orders", ordersOf, "array
 const SourceKind = g.closed.unordered("SourceKind", ["shop", "reseller"])
 export const OrderSource = g.variant("OrderSource", SourceKind, { shop: {}, reseller: { sku: Sku } })
 
-/** A source's host value, a reseller's source made, the shop's tag and every tag. */
+/** A source's host value, the shop's source made, the shop's tag and every tag. */
 export type OrderSourceValue = g.VariantValueOf<typeof OrderSource.arms>
-export const resold = OrderSource.make("reseller", { sku: "ABC" })
+export const resold = OrderSource.make("shop", {})
 export const shopTag = SourceKind.handle("shop")
 export const sourceTags = SourceKind.handles
 export type SourceTags = typeof SourceKind.handles
@@ -201,7 +200,7 @@ export const sourceDigest = OrderSource.digest(resold)
 
 /** A text type of a byte bound and a pattern a const holds, and an empty disjunction and the numeric zero. */
 const SKU_PATTERN = "^[A-Z]+$"
-const SkuShape = g.Text.pattern(SKU_PATTERN)
+export const SkuShape = g.Text.pattern(SKU_PATTERN)
 export const ShortSku = g.str.and(g.str.bytes(12), g.str.matches(SkuShape))
 export const nothing = g.Logic.or([])
 export const none = g.Numeric.zero

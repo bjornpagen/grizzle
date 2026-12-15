@@ -166,6 +166,7 @@ const AWAITS: ReadonlyMap<string, string> = new Map([
 	["changeSet.delete.tuples", "change_tuples_form"],
 	["g.role", "principal_and_policies"],
 	["Sum.digest.range", "sumDigest_over_a_range"],
+	["Numeric.fraction", "numeric_fraction_literal"],
 	["layer.name", "ROOT_CUT_layer_map"],
 	["g.login.principals", "workload_entry_kinds"],
 	["g.login.entry", "workload_entry_kinds"],
@@ -2194,7 +2195,7 @@ export const rewrite = (
 					ms.overwrite(
 						second.start,
 						second.end,
-						`(q) => q.rule((r, ${paramsName}) => { const source = ${declared}.bind({ ${binds.join(", ")} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
+						`(q) => q.rule((r${binds.length === 0 ? "" : `, ${paramsName}`}) => { const source = ${declared}.bind({ ${binds.join(", ")} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
 					)
 					prev = l.call
 					return
@@ -2245,7 +2246,7 @@ export const rewrite = (
 					ms.overwrite(
 						second.start,
 						second.end,
-						`(r, ${paramsName}) => { const source = ${read}.bind({ ${binds.join(", ")} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) }`
+						`(r${binds.length === 0 ? "" : `, ${paramsName}`}) => { const source = ${read}.bind({ ${binds.join(", ")} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) }`
 					)
 				} else if (form !== undefined) {
 					rewriteRule(form, ctx)
@@ -3093,6 +3094,12 @@ export const rewrite = (
 				return true
 			}
 		}
+		if (key === "Text.pattern" && args.length === 1) {
+			// v1's pattern value is Next's regex value; Next's g.pattern is a type.
+			renameCallee("regex")
+			visitArgs()
+			return true
+		}
 		const composition = COMPOSITIONS.get(key)
 		if (composition !== undefined && args.length > 0) {
 			const composed = isComposed(call)
@@ -3131,8 +3138,9 @@ export const rewrite = (
 				return true
 			}
 			if (isOperand) {
-				ms.appendLeft(call.start, `${G}.numeric.of(`)
-				ms.appendLeft(call.end, ")")
+				// A fractional numeric literal has no host form a term takes (Decimal.fromText answers a read).
+				gap(call, "Numeric.fraction")
+				return true
 			}
 			renameCallee(isBig ? "Decimal.ofInteger" : "Decimal.fromText")
 			visitArgs()

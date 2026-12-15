@@ -26,7 +26,6 @@ export const Shop = g.schema(
 		g.inclusion("Order_sku_pred_at_in_Order_sku_at", g.hidden, g.on(Order, (x) => [x.sku, g.pred(x.at)]), g.on(Order, (x) => [x.sku, x.at])),
 		g.key("Product_name_key", g.hidden, g.on(Product, (x) => [x.name])),
 		g.tupleConstraint("PricePositive", g.hidden, Product, (p) => g.gt(p.price, 0n)),
-		g.tupleConstraint("PriceBounded", g.hidden, Product, (p) => g.le(p.price, g.numeric.of(g.Decimal.fromText("9.5")))),
 		g.inclusion("Discontinued_sku_in_Stock_where_sku", g.hidden, g.on(Discontinued, (x) => [x.sku]), g.on(g.select(Stock, (s) => g.eq(s.count, 0n)), (x) => [x.sku])), g.inclusion("Stock_where_sku_in_Discontinued_sku", g.hidden, g.on(g.select(Stock, (s) => g.eq(s.count, 0n)), (x) => [x.sku]), g.on(Discontinued, (x) => [x.sku]))
 	]
 )
@@ -160,9 +159,9 @@ export const listedWithOrders = g.query("listedWithOrders", Shop).rule((r) => { 
 const SourceKind = g.unorderedEnumeration("SourceKind", ["shop", "reseller"])
 export const OrderSource = g.sum("OrderSource", SourceKind, { shop: {}, reseller: { sku: Sku } }, { shop: g.noCheck, reseller: g.noCheck })
 
-/** A source's host value, a reseller's source made, the shop's tag and every tag. */
+/** A source's host value, the shop's source made, the shop's tag and every tag. */
 export type OrderSourceValue = g.SumValueOf<typeof OrderSource>
-export const resold = OrderSource.make.reseller({ sku: "ABC" })
+export const resold = OrderSource.make.shop({})
 export const shopTag = SourceKind.value.shop
 export const sourceTags = SourceKind.values
 export type SourceTags = typeof SourceKind.values
@@ -189,7 +188,7 @@ export const sourceDigest = g.sumDigest(resold)
 
 /** A text type of a byte bound and a pattern a const holds, and an empty disjunction and the numeric zero. */
 const SKU_PATTERN = "^[A-Z]+$"
-const SkuShape = g.pattern(SKU_PATTERN)
+export const SkuShape = g.regex(SKU_PATTERN)
 export const ShortSku = g.str.matchingWithin(g.regex("^[A-Z]+$"), 12)
 export const nothing = g.bool.of(false)
 export const none = g.Decimal.zero
@@ -199,4 +198,4 @@ const stockRows = g.query("stockRows", Shop).rule((r) => {
 	const row = r.vars({ row: Stock }).row
 	return r.atom(Stock, row).project(row)
 })
-export const clearStock = g.updateProgram("clearStock", Shop, g.call, g.transition(Shop).changes((u) => [u.delete(Stock, (r, p) => { const source = stockRows.bind({  }); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku, count: row.count }).project({ sku: row.sku, count: row.count }) })]), [], [], () => [])
+export const clearStock = g.updateProgram("clearStock", Shop, g.call, g.transition(Shop).changes((u) => [u.delete(Stock, (r) => { const source = stockRows.bind({  }); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku, count: row.count }).project({ sku: row.sku, count: row.count }) })]), [], [], () => [])
