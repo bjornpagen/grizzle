@@ -231,17 +231,15 @@ export
 snapshotAccepted : Snapshot -> List InstallationContract
 snapshotAccepted = accepted
 
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 ||| The window the snapshot's folder decided: what it accepts beside its own contract.
 export
 snapshotWindow : Snapshot -> SnapshotWindow
 snapshotWindow = window
-=======
+
 ||| The generation as its deployed write functions take their locks.
 export
 snapshotRecorded : Snapshot -> RecordedGeneration
 snapshotRecorded = recorded
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 
 ||| Every installed object, in increasing key order.
 export
@@ -266,11 +264,7 @@ nextOrdinal : Snapshot -> Snapshot
 nextOrdinal s =
   let Serving own _ eq = s.selected in
   MkSnapshot s.root s.description s.adviceMode (MkFolderGeneration (S s.generation.ordinal) s.generation.contract)
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-             [own] Refl (Serving own Here eq) (WindowAlone AloneSame) s.objects s.objectsOrdered s.codebook
-=======
-             [own] Refl (Serving own Here eq) s.objects s.objectsOrdered s.recorded s.codebook
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
+             [own] Refl (Serving own Here eq) (WindowAlone AloneSame) s.objects s.objectsOrdered s.recorded s.codebook
 
 ||| Whether a generation of this ordinal can hold this window: the first generation (0) alone as initial, every later
 ||| one adjacent or alone as same, and a breaking one exactly the generation after the one it retires.
@@ -296,27 +290,17 @@ keptWindow (KeepsAlone why) = WindowAlone why
 ||| dropped.
 export
 mkSnapshot : RootName -> SemanticDesc -> AdviceMode -> (ordinal : Nat) -> (own : InstallationContract)
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-          -> Keeps -> List StoredObject -> Codebook -> SnapshotBuild
-mkSnapshot r d m n own keeps os cb =
+          -> Keeps -> List StoredObject -> RecordedGeneration -> Codebook -> SnapshotBuild
+mkSnapshot r d m n own keeps os rg cb =
   if not (windowFits n (keptWindow keeps)) then WindowUnheld n (keptWindow keeps) else
   let cs = sortBy (\a, b => compareDigest (contractId a) (contractId b)) (own :: keptContracts keeps) in
-=======
-          -> (retained : List InstallationContract) -> List StoredObject -> RecordedGeneration -> Codebook -> SnapshotBuild
-mkSnapshot r d m n own retained os rg cb =
-  let cs = sortBy (\a, b => compareDigest (contractId a) (contractId b)) (own :: retained) in
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
   case orderOf contractBelow cs of
     NotBelowNext c => DuplicateContract (contractId c)
     InOrder cp => case selectCurrent (contractId own) cs of
       Missing => DuplicateContract (contractId own)
       Found ga => case orderOf keyBelow (sortBy (\a, b => compare a.key b.key) os) of
         NotBelowNext o => DuplicateObject o.key
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-        InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga (keptWindow keeps) _ op cb)
-=======
-        InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga _ op rg cb)
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
+        InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga (keptWindow keeps) _ op rg cb)
 
 -- Writing -----------------------------------------------------------------------------------------------------------
 
@@ -333,11 +317,7 @@ contractJson c =
 
 ||| The snapshot's members, one table: the writer states each of them, the reader holds exactly them.
 public export
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-data SnapshotField = FAccepted | FAdviceMode | FCodebook | FDescription | FFormat | FGeneration | FObjects | FRoot | FVersion | FWindow
-=======
-data SnapshotField = FAccepted | FAdviceMode | FCodebook | FDescription | FFormat | FGeneration | FObjects | FRecorded | FRoot | FVersion
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
+data SnapshotField = FAccepted | FAdviceMode | FCodebook | FDescription | FFormat | FGeneration | FObjects | FRecorded | FRoot | FVersion | FWindow
 
 public export
 fieldText : SnapshotField -> String
@@ -356,11 +336,7 @@ fieldText FWindow = "window"
 ||| Every member, in name order.
 public export
 snapshotFields : List SnapshotField
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-snapshotFields = [FAccepted, FAdviceMode, FCodebook, FDescription, FFormat, FGeneration, FObjects, FRoot, FVersion, FWindow]
-=======
-snapshotFields = [FAccepted, FAdviceMode, FCodebook, FDescription, FFormat, FGeneration, FObjects, FRecorded, FRoot, FVersion]
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
+snapshotFields = [FAccepted, FAdviceMode, FCodebook, FDescription, FFormat, FGeneration, FObjects, FRecorded, FRoot, FVersion, FWindow]
 
 -- Every member is in the table, once each in name order (a member added to the sum and not the list fails to build).
 0 fieldListed : (f : SnapshotField) -> Elem f Grizzle.Ddl.Snapshot.snapshotFields
@@ -371,21 +347,13 @@ fieldListed FDescription = There (There (There Here))
 fieldListed FFormat = There (There (There (There Here)))
 fieldListed FGeneration = There (There (There (There (There Here))))
 fieldListed FObjects = There (There (There (There (There (There Here)))))
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-fieldListed FRoot = There (There (There (There (There (There (There Here))))))
-fieldListed FVersion = There (There (There (There (There (There (There (There Here)))))))
-fieldListed FWindow = There (There (There (There (There (There (There (There (There Here))))))))
-
-0 fieldsInNameOrder : map Grizzle.Ddl.Snapshot.fieldText Grizzle.Ddl.Snapshot.snapshotFields
-                      = ["accepted", "adviceMode", "codebook", "description", "format", "generation", "objects", "root", "version", "window"]
-=======
 fieldListed FRecorded = There (There (There (There (There (There (There Here))))))
 fieldListed FRoot = There (There (There (There (There (There (There (There Here)))))))
 fieldListed FVersion = There (There (There (There (There (There (There (There (There Here))))))))
+fieldListed FWindow = There (There (There (There (There (There (There (There (There (There Here)))))))))
 
 0 fieldsInNameOrder : map Grizzle.Ddl.Snapshot.fieldText Grizzle.Ddl.Snapshot.snapshotFields
-                      = ["accepted", "adviceMode", "codebook", "description", "format", "generation", "objects", "recorded", "root", "version"]
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
+                      = ["accepted", "adviceMode", "codebook", "description", "format", "generation", "objects", "recorded", "root", "version", "window"]
 fieldsInNameOrder = Refl
 
 ||| The snapshot's format and version, as written and as read.
@@ -427,16 +395,8 @@ fieldJson s FFormat = snapshotFormat
 fieldJson s FGeneration =
   JObject [("contract", JString (digestHex s.generation.contract)), ("ordinal", JInt (natToInteger s.generation.ordinal))]
 fieldJson s FObjects = JArray (map storedJson s.objects)
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Ddl/Snapshot.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Ddl/Snapshot.idr
 fieldJson s FRecorded = recordedGenerationJson s.recorded
-fieldJson s FRoot = JString (userNameText s.root)
-=======
 fieldJson s FRoot = JString (identNameText s.root)
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ddl/src/Grizzle/Ddl/Snapshot.idr
-=======
-fieldJson s FRoot = JString (identNameText s.root)
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/src/Grizzle/Ddl/Snapshot.idr
 fieldJson s FVersion = JInt snapshotVersion
 fieldJson s FWindow = windowJson s.window
 
@@ -595,11 +555,7 @@ readSnapshot v =
         bind (field rp ms (fieldText FObjects) readObjects) (\(Element os op) =>
         bind (field rp ms (fieldText FRecorded) readRecorded) (\rg =>
         bind (field rp ms (fieldText FCodebook) readBook) (\cb =>
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-        bind (field rp ms (fieldText FRoot) readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga w os op cb))))))))))))))) in
-=======
-        bind (field rp ms (fieldText FRoot) readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga os op rg cb)))))))))))))) in
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
+        bind (field rp ms (fieldText FRoot) readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga w os op rg cb)))))))))))))))) in
   case read of
     StoredIs s => SnapshotIs s
     StoredUnreadable p msg => SnapshotUnreadable p msg

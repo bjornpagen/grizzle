@@ -90,15 +90,8 @@ generatedObjs =
   ++ concatMap (\u => [PsqlLoginRole u u, PsqlLoginRole (user "qti") u, ReaderOwnerRole u, ReaderEntry u (user "Item")]) users
   ++ concatMap (\k => map (\s => Content k (content k s)) ["", "a", "align", "items"])
        (the (List ContentKind) [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared,
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/test/ir/src/IrTest.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-                                ParameterDomain, ParameterCheck, IndexContent, JudgeFn, BarrierContent])
-=======
-                                ParameterDomain, ParameterCheck, IndexContent, SourceContent, BarrierContent])
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
-                                ParameterDomain, ParameterCheck, IndexContent, JudgeFn, BarrierContent])
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/test/src/IrTest.idr
+                                ParameterDomain, ParameterCheck, IndexContent, JudgeFn, SourceContent, BarrierContent,
+                                RankTable, RankFunction])
   ++ concatMap (\n => [Alias n, SubplanName n, Variable n, ParamName n, FenceColumn n, LowerAlias n, OutColumn n, PlannerPlan SublinkPlan n, PlannerPlan SetopPlan n]) edgeNumbers
   ++ [BindingColumn 0 0, BindingColumn 0 1, BindingColumn 12 345, BindingColumn 4294967296 0]
   ++ [UnnamedSubquery]
@@ -395,31 +388,15 @@ observes f = case fnCongruence f of
 -- A body with one relation parameter, one array of its row type: its guard comes before any statement.
 guardedBody : String
 guardedBody =
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/ir/src/IrTest.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/ir/src/IrTest.idr
-  printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
-    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0))] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
-=======
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/IrTest.idr
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "align"))) 0)
-    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/IrTest.idr
+    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0))] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
       (ReturnsOut [])))
 
 guardChecks : List (String, Bool)
 guardChecks =
   [ ("a relation parameter's row array is checked one-dimensional",
       isInfixOf "IF coalesce(array_ndims(p__0), 1) <> 1 THEN" guardedBody)
-<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/test/ir/src/IrTest.idr
-<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/test/ir/src/IrTest.idr
   , ("a relation parameter's row array holds no NULL row nor a row with a NULL column",
-=======
-  , ("a relation parameter's row array is checked for a NULL row and a row with a NULL column",
->>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/ir/test/src/IrTest.idr
-=======
-  , ("a relation parameter's row array holds no NULL row nor a row with a NULL column",
->>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/ir/test/src/IrTest.idr
       isInfixOf "IF EXISTS (SELECT FROM pg_catalog.unnest(p__0) AS __e WHERE NOT (__e IS NOT NULL)) THEN" guardedBody)
   , ("the guard raises 22023", isInfixOf "ERRCODE = '22023'" guardedBody) ]
 
@@ -428,15 +405,7 @@ patternedBody : String
 patternedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "filter"))) 0)
     (MkFnBody [] [] [] [ MkPatternGuard (spell (ParamName 0)) OneSource (MkMatchMode True False) (pgText "pattern like")
-<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/test/ir/src/IrTest.idr
-<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/test/ir/src/IrTest.idr
-                       , MkPatternGuard (spell (ParamName 1)) (EachSource (spell (attrColumn (Authored (userNameLit "title"))))) (MkMatchMode False True) (pgText "pattern clauses.title") ]
-=======
-                       , MkPatternGuard (spell (ParamName 1)) (EachSource (spell (UserColumn (user "title")))) (MkMatchMode False True) (pgText "pattern clauses.title") ]
->>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/ir/test/src/IrTest.idr
-=======
-                       , MkPatternGuard (spell (ParamName 1)) (EachSource (spell (attrColumn (Authored (userNameLit "title"))))) (MkMatchMode False True) (pgText "pattern clauses.title") ]
->>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/ir/test/src/IrTest.idr
+                       , MkPatternGuard (spell (ParamName 1)) (EachSource (spell (attrColumn (Authored (user "title"))))) (MkMatchMode False True) (pgText "pattern clauses.title") ]
       [] (MkLockStatement [] 3 noAdvice ()) [] [] (ReturnsOut [])))
 
 patternChecks : List (String, Bool)

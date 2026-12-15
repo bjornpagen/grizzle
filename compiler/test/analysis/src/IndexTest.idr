@@ -38,35 +38,7 @@ desc =
     ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ relation "Item" [("id", int8), ("sku", boundedText), ("title", unboundedText)] "id" ++ ","
     ++ relation "Tag" [("item", int8), ("tid", int8)] "tid"
-<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa:compiler/test/analysis/src/IndexTest.idr
-<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/test/analysis/src/IndexTest.idr
-<<<<<<< 49a0d51f6d32621556b9c98d61c500f0484e301a:compiler/test/analysis/src/IndexTest.idr
-<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/test/analysis/src/IndexTest.idr
-<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/test/analysis/src/IndexTest.idr
-<<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:compiler/test/analysis/src/IndexTest.idr
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
-=======
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
-=======
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> c0223d261ac628ae8e1bbf6855b0aa3fdcf5f789:compiler/analysis/test/src/IndexTest.idr
-=======
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/analysis/test/src/IndexTest.idr
-=======
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/analysis/test/src/IndexTest.idr
-=======
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> 8938cedc8e5291555071084add3a0e144a9970b3:compiler/analysis/test/src/IndexTest.idr
-=======
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/analysis/test/src/IndexTest.idr
-=======
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162:compiler/analysis/test/src/IndexTest.idr
   where
     int8 : String
     int8 = "{\"kind\":\"int8\"}"
@@ -159,17 +131,10 @@ parameters (fx : Fixture)
 parameters {0 r : Roster}
   -- Regions as Logical.Rel builds them, over the fixture's Item and Tag.
   HeadItem : (Heading r)
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/analysis/src/IndexTest.idr
   HeadItem = MkHeading [MkAttribute (Authored (identNameLit "id")) TyInt8, MkAttribute (Authored (identNameLit "sku")) TyText, MkAttribute (Authored (identNameLit "title")) TyText] Refl
 
   HeadTag : (Heading r)
   HeadTag = MkHeading [MkAttribute (Authored (identNameLit "item")) TyInt8, MkAttribute (Authored (identNameLit "tid")) TyInt8] Refl
-=======
-  HeadItem = MkHeading [MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "sku"))) TyText, MkAttribute (Authored (identLit (userNameLit "title"))) TyText] Refl
-
-  HeadTag : (Heading r)
-  HeadTag = MkHeading [MkAttribute (Authored (identLit (userNameLit "item"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "tid"))) TyInt8] Refl
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/analysis/test/src/IndexTest.idr
 
   RefItem : RelRef {r} HeadItem
   RefItem = MkRelRef item HeadItem (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 1 []]) []

@@ -81,11 +81,7 @@ schema = MkSchemaName "t"
 
 ||| Every atom's heading: two int8 attributes a and b (a heading's attributes ascend by name).
 H : Heading EmptyRoster
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/analysis/src/BoundsTest.idr
 H = MkHeading [MkAttribute (Authored (identNameLit "a")) TyInt8, MkAttribute (Authored (identNameLit "b")) TyInt8] Refl
-=======
-H = MkHeading [MkAttribute (Authored (identLit (userNameLit "a"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "b"))) TyInt8] Refl
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/analysis/test/src/BoundsTest.idr
 
 litRow : Integer -> Integer -> LitRow (attributes H)
 litRow x y = LitCons (LitInteger x) (LitCons (LitInteger y) LitNil)

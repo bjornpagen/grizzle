@@ -1,40 +1,23 @@
 #!/usr/bin/env bash
 # The build store's construction (compiler/test/snapshot.sh), held before anything builds, against a stub idris2 over a
-# two-module package and a chain of three (no real build): an Idris that, like idris2 0.8, rebuilds a module only when its
-# binary is missing or older than its source, whose binary of a module is the source bytes it read, which generates an
-# executable on every build and installs into its prefix; every launch is logged.
+# two-module package (no real build): an Idris that, like idris2 0.8, rebuilds a module only when its binary is missing
+# or older than its source, and whose binary of a module is the source bytes it read.
 #
 #   1. Two writers building the same key at once leave exactly one entry, complete and its key's.
 #   2. A source edited in the checkout during a build changes neither what is built nor its key: the entry holds
 #      the bytes its key names, and the next build sees the edit (Idris's time rule cannot pass the old binary).
-<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
-#   3. An entry that does not name its own key, names another's, is not whole or has no lock is never restored: the
-#      build is rebuilt and the entry replaced by a whole one of its key.
-#   4. A whole entry of the key is restored, nothing rebuilt.
-#   5. The store keeps its floor: entries out of its working set are evicted, oldest first, an entry a reader holds
-#      never, the working set never (a floor it cannot meet is said as disk pressure and fails the build with 75), and
-#      evictors at once leave every entry whole or gone, and an entry without its lock is evicted like any other.
-#   6. A sealed hit launches no Idris: a whole warm chain launches none, in another checkout with the first removed,
-#      its install the one Idris made; an edit relaunches the edited package and those over it alone; another checker
-#      relaunches every one.
-#   7. A stored build that is not the build it sealed (its _app, its launcher or a binary gone or changed) is built
-#      again and its entry replaced, and the next build launches none.
-#   8. A seal naming another key is no seal: Idris runs, the entry stays.
-#   9. A binary naming the snapshot it was built in is never sealed.
-set -euo pipefail
-=======
 #   3. An entry that does not name its own key, names another's, is not whole, has no lock or no seal, or is not the
 #      build it sealed is never restored: the build is rebuilt and the entry replaced by a whole, sealed one of its key.
 #   4. A whole entry of the key is restored, nothing rebuilt.
 #   5. The store keeps its floor: entries out of its working set are evicted, oldest first, an entry a reader holds
-#      never, the working set never (a floor it cannot meet is said as disk pressure and fails the build with 75), and
-#      evictors at once leave every entry whole or gone.
+#      never, the working set never (a floor it cannot meet is said as disk pressure and fails the build with 75),
+#      evictors at once leave every entry whole or gone, and an entry without its lock is evicted like any other.
 #   6. A build whose binary names the snapshot it was built in is never stored.
 #   7. An executable's hit runs from another checkout; an entry whose _app is gone, or whose program names an
-#      interpreter that is not there, is not used.set -euo pipefail
+#      interpreter that is not there, is not used.
 #   8. Retention: the keys read out of a commit are exactly the keys its build takes, and unretained names exactly the
 #      entries outside the working set no retained commit builds.
->>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
+set -euo pipefail
 shopt -s inherit_errexit
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/snapshot.sh"
@@ -46,56 +29,20 @@ export STUB_LOG="$t/stub.log" STUB_ACTION=build
 cat > "$idris2" <<'STUB'
 #!/bin/bash
 set -euo pipefail
-<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
-case $1 in --build | --install) ;; *) echo "stub idris2: $1" >&2; exit 2 ;; esac
-echo "$PWD $1 $2" >> "$STUB_LOG.launches"
-=======
 [ "$1" = --build ] || { echo "stub idris2: $1" >&2; exit 2; }
 # The checkout edit happens after the snapshot was taken and before the first source read.
 if [ "$STUB_ACTION" = edit ]; then printf 'a1\n' > "$STUB_CHECKOUT/src/A.idr"; fi
-<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
->>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
-=======
->>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 for m in $(sed -n 's/^modules *= *//p' "$2" | tr ',' ' '); do
 	src="src/$m.idr" ttc="build/ttc/v/$m.ttc"
 	if [ ! -e "$ttc" ] || [ "$src" -nt "$ttc" ]; then
 		mkdir -p build/ttc/v
 		cp "$src" "$ttc.part"
 		mv "$ttc.part" "$ttc"
-<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
-		echo "meta $m" > "build/ttc/v/$m.ttm"
-		# STUB_PLACE: a binary naming the directory it was built in.
-=======
 		# STUB_PLACE: a binary naming the snapshot it was built in.
->>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 		[ "${STUB_PLACE:-}" != 1 ] || echo "$PWD" >> "$ttc"
 		echo "$PWD $m" >> "$STUB_LOG"
 	fi
 done
-<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
-# An executable, generated on every build as Idris's code generator does: a launcher finding its _app beside itself,
-# and the program, whose first line names its interpreter.
-exe=$(sed -n 's/^executable *= *//p' "$2")
-if [ -n "$exe" ]; then
-	rm -rf "build/exec"
-	mkdir -p "build/exec/${exe}_app"
-	printf '#!/bin/sh\nexec "$(dirname "$0")/%s_app/%s.so" "$@"\n' "$exe" "$exe" > "build/exec/$exe"
-	printf '#!/bin/sh\necho "%s runs"\n' "$exe" > "build/exec/${exe}_app/$exe.so"
-	chmod +x "build/exec/$exe" "build/exec/${exe}_app/$exe.so"
-fi
-# An install: each module's binaries and a package file, under the prefix, each a new file.
-if [ "$1" = --install ]; then
-	name=$(sed -n 's/^package *//p' "$2")
-	d="$IDRIS2_PREFIX/idris2-0.8.0/$name-0"
-	mkdir -p "$d/v"
-	for m in $(sed -n 's/^modules *= *//p' "$2" | tr ',' ' '); do
-		cat "build/ttc/v/$m.ttc" > "$d/v/$m.ttc"
-		cat "build/ttc/v/$m.ttm" > "$d/v/$m.ttm"
-	done
-	printf 'package %s\ndepends = %s\n' "$name" "$(sed -n 's/^depends *= *//p' "$2")" > "$d/$name.ipkg"
-fi
-=======
 # An executable, made on every build as Idris's code generator does: a launcher finding its _app beside itself, and the
 # program, whose first line names its interpreter (STUB_INTERP).
 exe=$(sed -n 's/^executable *= *//p' "$2")
@@ -106,7 +53,6 @@ if [ -n "$exe" ]; then
 	printf '#!%s\necho runs\n' "${STUB_INTERP:-/bin/sh}" > "build/exec/${exe}_app/$exe.so"
 	chmod +x "build/exec/$exe" "build/exec/${exe}_app/$exe.so"
 fi
->>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 STUB
 chmod +x "$idris2"
 failed=0
@@ -157,11 +103,8 @@ whole() {
 	[ -e "$e/.lock" ] || fail "$1: the entry $entries has no lock"
 	k=$(cat "$e/.key" 2> /dev/null || true)
 	[ "$k" = "$entries" ] || fail "$1: the entry $entries names $k"
-<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
-=======
 	[ "$(head -1 "$e/.seal" 2> /dev/null || true)" = "$entries" ] || fail "$1: the entry $entries is not sealed under its key"
 	cmp -s <(tail -n +2 "$e/.seal") <(inventory "$e") || fail "$1: the entry $entries is not the build it sealed"
->>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 	[ "$(key_of "$e/.sources" grizzle.ipkg)" = "$entries" ] || fail "$1: the entry $entries is not its recorded sources' key"
 	for m in A B; do
 		cmp -s "$e/ttc/v/$m.ttc" "$e/.sources/src/$m.idr" || fail "$1: the entry's $m is not its source's build"
@@ -205,15 +148,7 @@ build w3
 whole "edit, rebuilt"
 
 # 3. Entries that are not their key's, or not whole, are never restored.
-<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
-<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
-for corruption in unkeyed other-key partial lockless; do
-=======
-for corruption in unkeyed other-key partial unlocked; do
->>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
-=======
 for corruption in unkeyed other-key partial unlocked unsealed seal-of-another changed; do
->>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 	fresh "$corruption"
 	workspace "$corruption-0" c0 d0
 	build "$corruption-0"
@@ -221,15 +156,11 @@ for corruption in unkeyed other-key partial unlocked unsealed seal-of-another ch
 	case $corruption in
 		unkeyed) rm "$e/.key" ;;
 		unlocked) rm "$e/.lock" ;;
-<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
-=======
 		unsealed) rm "$e/.seal" ;;
 		seal-of-another) sed -i '1s/.*/0000/' "$e/.seal" ;;
 		changed) echo x >> "$e/ttc/v/A.ttc" ;;
->>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 		other-key) echo 0000 > "$e/.key" ;;
 		partial) rm "$e/ttc/v/B.ttc" ;;
-		lockless) rm "$e/.lock" ;;
 	esac
 	: > "$STUB_LOG"
 	workspace "$corruption-1" c0 d0
@@ -336,120 +267,6 @@ workspace g3 h3 x
 build g3
 [ "$(holding)" = "h2 h3 " ] || fail "floor: an entry without its lock was skipped by eviction: the store holds $(holding)"
 kept "floor, lockless"
-
-# 6. A sealed hit launches no Idris. A chain of three packages, p1 and p2 installed, p3 an executable over them (each
-# key holds its dependencies' keys): built cold, then in another checkout with the first removed, then after edits.
-floor_bytes() {
-	echo 0
-}
-free_bytes() {
-	echo 1
-}
-# chain_ws <name> <p1> <p2> <p3>: a checkout holding the chain, each package's one module of that source.
-chain_ws() {
-	local p
-	mkdir -p "$t/$1"
-	for p in p1 p2 p3; do mkdir -p "$t/$1/$p/src"; done
-	printf 'package p1\nopts = "--total"\nsourcedir = "src"\nmodules = M1\n' > "$t/$1/p1/p1.ipkg"
-	printf 'package p2\nopts = "--total"\nsourcedir = "src"\ndepends = p1\nmodules = M2\n' > "$t/$1/p2/p2.ipkg"
-	printf 'package p3\nopts = "--total"\nsourcedir = "src"\ndepends = p2\nmodules = M3\nmain = M3\nexecutable = p3run\n' > "$t/$1/p3/p3.ipkg"
-	printf '%s\n' "$2" > "$t/$1/p1/src/M1.idr"
-	printf '%s\n' "$3" > "$t/$1/p2/src/M2.idr"
-	printf '%s\n' "$4" > "$t/$1/p3/src/M3.idr"
-}
-# chain_in <name>: the chain built in dependency order into a fresh prefix ($t/<name>.prefix), as the gate does
-# (p1, p2 installed, p3 built), and p3's executable run from the checkout.
-chain_in() (
-	export IDRIS2_PREFIX="$t/$1.prefix"
-	rm -rf "$IDRIS2_PREFIX"
-	mkdir -p "$IDRIS2_PREFIX"
-	snapshot_root=$(mktemp -d "$t/$1/snapshots.XXXXXX")
-	for p in p1 p2 p3; do
-		verb=--install
-		[ "$p" != p3 ] || verb=--build
-		build_snapshot "$p" "$t/$1/$p" "$t/$1/$p/$p.ipkg" "$verb"
-		keys[$p]=$snap_key
-		publish
-		give_back
-	done
-	[ "$("$t/$1/p3/build/exec/p3run")" = "p3run runs" ] || exit 1
-) > "$t/$1.out" 2>&1
-# chain <name>: chain_in, its failure said; then the packages Idris was launched for, in order, on one line.
-chain() {
-	: > "$STUB_LOG.launches"
-	chain_in "$1" &
-	wait $! || fail "$1: the chain failed: $(cat "$t/$1.out")"
-	launched="$(sed 's/.* //; s/\.ipkg$//' "$STUB_LOG.launches" | tr '\n' ' ')"
-}
-# installed <name>: every file the chain's prefix holds: mode, bytes and path.
-installed() {
-	inventory "$t/$1.prefix"
-}
-fresh sealed
-chain_ws s0 m1 m2 m3
-chain s0
-[ "$launched" = "p1 p2 p3 " ] || fail "sealed: the cold chain launched Idris for '$launched', not p1 p2 p3"
-installed s0 > "$t/s0.installed"
-mv "$t/s0" "$t/s0.gone"
-chain_ws s1 m1 m2 m3
-chain s1
-[ "$launched" = "" ] || fail "sealed: a whole warm hit launched Idris for '$launched'"
-grep -q "s0" "$t/s1/p3/build/exec/p3run" && fail "sealed: the restored launcher names the checkout it was built in"
-installed s1 | cmp -s - "$t/s0.installed" || fail "sealed: the install from the seal is not the install Idris made"
-rm -rf "$t/s0.gone"
-# A dependency's edit relaunches it and every package over it, never another; a leaf's, the leaf alone.
-chain_ws s1 m1 m2-edited m3
-chain s1
-[ "$launched" = "p2 p3 " ] || fail "sealed: an edit of p2 launched Idris for '$launched', not p2 p3"
-chain_ws s1 m1 m2-edited m3-edited
-chain s1
-[ "$launched" = "p3 " ] || fail "sealed: an edit of p3 launched Idris for '$launched', not p3"
-chain s1
-[ "$launched" = "" ] || fail "sealed: the edited chain, rebuilt, launched Idris for '$launched'"
-# Another checker is another key everywhere.
-build_id=snapshot-store-other
-chain s1
-[ "$launched" = "p1 p2 p3 " ] || fail "sealed: a new checker identity launched Idris for '$launched', not p1 p2 p3"
-build_id=snapshot-store
-chain s1
-[ "$launched" = "" ] || fail "sealed: the first checker again launched Idris for '$launched'"
-
-# 7. A stored build that is not the build it sealed heals: its package is built again, its entry replaced by a sealed
-# one, and the next build is a whole warm hit again.
-# stored <package>: the store's entry for the package's key in checkout s1.
-stored() {
-	echo "$cache/$(cat "$t/s1/$1/build/.seal" | head -1)"
-}
-for damage in app launcher binary; do
-	case $damage in
-		app) rm -rf "$(stored p3)/exec/p3run_app" ; want="p3 " ;;
-		launcher) rm -f "$(stored p3)/exec/p3run" ; want="p3 " ;;
-		binary) echo x >> "$(stored p1)/ttc/v/M1.ttc" ; want="p1 " ;;
-	esac
-	chain s1
-	[ "$launched" = "$want" ] || fail "heal, $damage: launched Idris for '$launched', not $want"
-	grep -q "not used" "$t/s1.out" || fail "heal, $damage: the damaged entry was not reported"
-	chain s1
-	[ "$launched" = "" ] || fail "heal, $damage: the healed store's next build launched Idris for '$launched'"
-done
-kept "heal"
-
-# 8. A seal naming another key is no seal: Idris runs, and the entry (its own key's, whole) stays.
-e=$(stored p3)
-before=$(stat -c %i "$e")
-sed -i '1s/.*/0000/' "$e/.seal"
-chain s1
-[ "$launched" = "p3 " ] || fail "other seal: launched Idris for '$launched', not p3"
-grep -q "not the build it sealed" "$t/s1.out" && fail "other seal: an entry of its own key was replaced"
-[ "$(stat -c %i "$e")" = "$before" ] || fail "other seal: an entry of its own key was replaced"
-
-# 9. A build whose binary names its checkout is never sealed: every hit on it launches Idris.
-fresh placed
-chain_ws pl m1 m2 m3
-STUB_PLACE=1 chain pl
-[ -e "$t/pl/p1/build/.seal" ] && fail "placed: a binary naming its checkout was sealed"
-chain pl
-[ "$launched" = "p1 p2 p3 " ] || fail "placed: a hit on an unsealed build launched Idris for '$launched', not p1 p2 p3"
 
 # 6. A build whose binary names the snapshot it was built in would not run from another checkout: it is never stored,
 # said, and the build itself goes on.

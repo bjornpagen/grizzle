@@ -158,13 +158,8 @@ seconds ((_, y) :: xs) = y :: seconds xs
 ||| `admissionOf` a role's admission of the programs it serves, by its principal's name (Lower.Program.roleAdmissionOf),
 ||| carried beside each role likewise.
 export
-<<<<<<< 9a47e7da0ffc8ff0d25f0e3de229589c51c33ec8:compiler/src/Grizzle/Lower/Login.idr
-loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ScalarWire) -> List DomainObj -> List (ProgramSpec ev)
-            -> (IdentName -> Outcome RoleAdmission) -> Outcome (List LoginSpec)
-=======
 loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ClaimWire) -> List DomainObj -> List (ProgramSpec ev)
-            -> (UserName -> Outcome RoleAdmission) -> Outcome (List LoginSpec)
->>>>>>> 9521c84577157e653f9b522836e6bddb0e63c781:compiler/lower/src/Grizzle/Lower/Login.idr
+            -> (IdentName -> Outcome RoleAdmission) -> Outcome (List LoginSpec)
 loginSpecsOf cs wireOfClaim domains programs admissionOf = traverseO login (declarations (envOf cs) KLogin)
   where
     root : RootName

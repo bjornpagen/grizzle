@@ -251,23 +251,10 @@ demand : ImportContract -> IdentName -> PublishedRelation
 demand imp u = requirement imp.consumer u imp.definition imp.publication imp.projection imp.binding
 
 ||| A read edge's content name: the exact projection one consumer's principal reads of one publisher, and nothing else
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Check/Published.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Check/Published.idr
 ||| (the publisher, the consumer, the principal, the transitive definition digest, the publication, the heading and the
 ||| keys), the full SHA-256 in base32. It is the read dependency's own identity: never the consumer's local name for its
 ||| import, so renaming an import keeps the view, its grant and every previously generated statement that reads it,
 ||| while any change to the read itself names another view.
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Check/Published.idr
-=======
-||| (the publisher, the consumer, the principal, the transitive definition digest, the heading and the keys), the full
-||| SHA-256 in base32. Reader generations that need the very same view share it until the last reader retires; a
-||| publisher redeploy that changes none of them keeps the name, and a change to any one names another view, so the
-||| old and the new stand side by side while a committed generation still reads the old.
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Check/Published.idr
 export
 readViewName : (publisher : RootName) -> PublishedRelation -> ContentName
 readViewName pub (Publish consumer who d (MkPublishedRef q cs keys)) =
@@ -277,24 +264,11 @@ readViewName pub (Publish consumer who d (MkPublishedRef q cs keys)) =
            , JString (qualNameKey q), JArray (map column cs), JArray (map key (neToList keys)) ]
   where
     column : PublishedColumn -> Json
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Check/Published.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
     column a = JArray [JString (attrNameText a.columnName), JString (digestHex a.columnPin)]
-=======
-    column a = JArray [JString (attrNameText a.columnName), JString (spellingText a.columnType), JString (digestHex a.columnPin)]
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
-    column a = JArray [JString (attrNameText a.columnName), JString (digestHex a.columnPin)]
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Check/Published.idr
 
     key : NonEmpty Nat -> Json
     key k = JArray (map (JInt . cast) (neToList k))
 
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Check/Published.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
-||| import `imp` by, in the consumer's imports schema, named by its read edge (readViewName of the read it licenses). Minted only for a
-=======
 ||| A publication's source view at one definition: named by the publisher, the publication and its definition digest,
 ||| so each served definition has its own view and a definition the publisher no longer states keeps its view while a
 ||| committed reader generation reads it.
@@ -302,7 +276,7 @@ export
 sourceViewName : (publisher : RootName) -> (publication : QualName) -> (definition : Digest) -> ContentName
 sourceViewName pub q d =
   contentNameOf $ jsonDigest (digestDomain "grizzle.installation.source.v1" Refl) $
-    JArray [JString (userNameText pub), JString (qualNameKey q), JString (digestHex d)]
+    JArray [JString (identNameText pub), JString (qualNameKey q), JString (digestHex d)]
 
 ||| The source view the contract's barrier views read: its publisher's view at the definition it binds.
 export
@@ -310,12 +284,7 @@ contractSource : ImportContract -> QualIdent
 contractSource imp = spellIn (PublishedSchema imp.publisher) (Content SourceContent (sourceViewName imp.publisher imp.publication imp.definition))
 
 ||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
-||| import `imp` by, in the consumer's imports schema, named by the read edge's content (readViewName). Minted only for a
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
-||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
 ||| import `imp` by, in the consumer's imports schema, named by its read edge (readViewName of the read it licenses). Minted only for a
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Check/Published.idr
 ||| principal the publication is offered to (`offered`), so a read of an import by any other principal names no view.
 export
 data BarrierViewRef : (0 u : IdentName) -> (0 imp : ImportContract) -> Type where
@@ -362,23 +331,10 @@ barrierViews imp = views (neToList (contractOfferedTo imp)) (\p => p)
     views : (xs : List IdentName) ->
             (0 member : {0 u : IdentName} -> Elem u xs -> Elem u (neToList (contractOfferedTo imp))) ->
             List (u ** BarrierViewRef u imp)
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Check/Published.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Check/Published.idr
     views [] _ = []
     views (u :: us) member =
       (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (Content BarrierContent (readViewName imp.publisher (demand imp u)))) (grantFor imp.exact (member Here))) ::
       views us (\p => member (There p))
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Check/Published.idr
-=======
-    views _ [] _ = []
-    views rel (u :: us) member =
-      (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (Content BarrierContent (readViewName imp.publisher (demand imp u)))) (grantFor imp.exact (member Here))) ::
-      views rel us (\p => member (There p))
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Check/Published.idr
 
 ||| A request's installations checked together: each installation once by its root, each publisher's catalog, and every
 ||| import's contract. Built only by checkBundle.

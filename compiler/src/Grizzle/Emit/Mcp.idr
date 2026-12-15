@@ -149,21 +149,10 @@ record TextResource where
 public export
 record AppResource where
   constructor MkAppResource
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Mcp.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Emit/Mcp.idr
-  appName : UserName
+  appName : IdentName
   ||| Its HTML document's bytes, as its build wrote them (the description's Document: well-formed UTF-8, never
   ||| normalized), printed as their base64 beside their SHA-256.
   html : Bytes
-<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/src/Grizzle/Emit/Mcp.idr
-=======
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Mcp.idr
-  appName : IdentName
-  html : String
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Emit/Mcp.idr
-=======
->>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/lower/src/Grizzle/Emit/Mcp.idr
   csp : Csp
   permissions : Permissions
   border : Border
@@ -296,19 +285,8 @@ appValue : AppResource -> TsExpr
 appValue r =
   let c = r.csp
       p = r.permissions in
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Mcp.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Emit/Mcp.idr
-  EObject [ ("kind", EString "app"), ("name", EString (userNameText r.appName))
-          , ("html", EObject [("base64", EString (pack (asciiChars (base64 r.html)))), ("sha256", EString (digestHex (sha256 r.html)))])
-<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/src/Grizzle/Emit/Mcp.idr
-=======
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Mcp.idr
   EObject [ ("kind", EString "app"), ("name", EString (identNameText r.appName))
-          , ("html", EString r.html)
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Emit/Mcp.idr
-=======
->>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/lower/src/Grizzle/Emit/Mcp.idr
+          , ("html", EObject [("base64", EString (pack (asciiChars (base64 r.html)))), ("sha256", EString (digestHex (sha256 r.html)))])
           , ("csp", EObject [ ("connectDomains", EArray (map sourceValue (connectDomains c)))
                             , ("resourceDomains", EArray (map sourceValue (resourceDomains c)))
                             , ("frameDomains", EArray (map sourceValue (frameDomains c)))

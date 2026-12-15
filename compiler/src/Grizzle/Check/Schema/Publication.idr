@@ -47,19 +47,11 @@ Need : Type
 Need = (DeclKind, Name)
 
 needs : TypeDesc -> List Need
-<<<<<<< 8feb11c3432ea1c8162209581eb9c7547e25c443:compiler/src/Grizzle/Check/Schema/Publication.idr
-needs (TypeRefinement n) = [(DeclRefinement, n.text)]
-needs (TypeEnum n _) = [(DeclEnumeration, n.text)]
-needs (TypeSet n) = [(DeclEnumeration, n.text)]
-needs (TypeSum n) = [(DeclSum, n.text)]
-needs (TypeRange _ t) = needs t
-=======
 needs (TypeRefinement n) = [(DeclRefinement, n)]
 needs (TypeEnum n _) = [(DeclEnumeration, n)]
 needs (TypeSet n) = [(DeclEnumeration, n)]
 needs (TypeSum n) = [(DeclSum, n)]
-needs (TypeRange t) = needs t
->>>>>>> b4aef9bfd302022de33e977a7b46a446b5aefd9f:compiler/ir/src/Grizzle/Check/Schema/Publication.idr
+needs (TypeRange _ t) = needs t
 needs (TypeScalar _) = []
 needs (TypeNumeric _) = []
 needs (TypeText _ _) = []

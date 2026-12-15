@@ -430,23 +430,10 @@ finBelow (S _) Z = Found FZ
 finBelow (S k) (S i) = mapLookup FS (finBelow k i)
 
 ||| Every position of a draft region as its Fin, refused (an internal error) past the region's relations.
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/src/Grizzle/Plan/Rel.idr
-atWidth : (ds : List (DraftRel {r} ip fv)) -> List (DraftEdge {r}) -> List DraftCol -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
-        -> Either PlanRefusal (AtWidth {r} ip fv (length ds))
-atWidth {r} {fv} ds es fixed ls ks =
-  [| MkAtWidth (traverse rel (fromList ds)) allEdges
-=======
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
 atWidth : (ds : List (DraftRel {r} ip fv, c)) -> List (DraftEdge {r}) -> List DraftCol -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
         -> Either PlanRefusal (AtWidth {r} ip fv c (length ds))
 atWidth {r} {fv} ds es fixed ls ks =
   [| (\rs, es', lcs, wk => MkAtWidth rs (map snd (fromList ds)) es' lcs wk) (traverse (rel . fst) (fromList ds)) allEdges
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
               (traverseE (\pr => map (MkLocalPred (fst pr)) (at (snd pr))) ls) (traverseE wantKey ks) |]
   where
     at : Nat -> Either PlanRefusal (Fin (length ds))
@@ -475,31 +462,6 @@ atWidth {r} {fv} ds es fixed ls ks =
     ident : DraftCol -> (Nat, SqlIdent)
     ident c = (c.rel, c.col)
 
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/src/Grizzle/Plan/Rel.idr
-    -- the classes the region's key equalities make of their columns, transitively
-    classes : List (List (Nat, SqlIdent))
-    classes = foldl merge [] (concatMap (.keys) es)
-      where
-        merge : List (List (Nat, SqlIdent)) -> (DraftCol, DraftCol) -> List (List (Nat, SqlIdent))
-        merge cs (x, y) = case partition (\cl => elem (ident x) cl || elem (ident y) cl) cs of
-          (hit, miss) => nub (ident x :: ident y :: concat hit) :: miss
-
-    -- a key column's class: the one holding it (every key column is in one, by `classes`)
-    classOf : DraftCol -> List (Nat, SqlIdent)
-    classOf x = case filter (elem (ident x)) classes of
-      (cl :: _) => cl
-      [] => [ident x]
-
-    -- a key pair as a key: none where its class holds a fixed column (PostgreSQL holds the equality as each side's
-    -- filter by that value, no join clause)
-    pairOf : (DraftCol, DraftCol) -> Either PlanRefusal (List (EquiPair (length ds)))
-    pairOf (x, y) =
-      let cl = classOf x in
-      if any (\f => elem (ident f) cl) fixed then Right []
-=======
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
     -- the region's key equalities, each a pair of columns
     equalities : List ((Nat, SqlIdent), (Nat, SqlIdent))
     equalities = map (\kv => (ident (fst kv), ident (snd kv))) (concatMap (.keys) es)
@@ -528,23 +490,11 @@ atWidth {r} {fv} ds es fixed ls ks =
     pairOf sc (x, y) =
       let cl = classOf x in
       if any (\f => elem (ident f) cl) fixed || not (inScope sc cl) then Right []
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
         else [| (\a, b, rs => [MkEquiPair a b rs]) (col x) (col y) (set (nub (map fst cl))) |]
 
     equi : DraftEdge {r} -> Either PlanRefusal (EquiKeys (length ds))
     equi e = if e.keysOnly
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/src/Grizzle/Plan/Rel.idr
-      then map (\ps => case concat ps of { [] => NoEquiKeys; (p :: more) => HasEquiKeys (p ::: more) }) (traverseE pairOf e.keys)
-=======
       then map (\ps => case concat ps of { [] => NoEquiKeys; (p :: more) => HasEquiKeys (p ::: more) }) (traverseE (pairOf e.scope) e.keys)
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-      then map (\ps => case concat ps of { [] => NoEquiKeys; (p :: more) => HasEquiKeys (p ::: more) }) (traverseE (pairOf e.scope) e.keys)
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
       else Right NoEquiKeys
 
     edge e = [| (\l, rg, ks => case e.kind of
@@ -616,18 +566,8 @@ atWidth {r} {fv} ds es fixed ls ks =
 
 ||| A draft region of at least one relation (`d`, then `ds`) at its width (`S w`): a region of none is no join problem
 ||| (planRegionOf plans it as one row, Plan.Node's ConstRow).
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/src/Grizzle/Plan/Rel.idr
-regionAtWidth : DraftRel {r} ip fv -> List (DraftRel {r} ip fv) -> List (DraftEdge {r}) -> List DraftCol -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
-              -> Either PlanRefusal (w : Nat ** AtWidth {r} ip fv (S w))
-=======
 regionAtWidth : (DraftRel {r} ip fv, c) -> List (DraftRel {r} ip fv, c) -> List (DraftEdge {r}) -> List DraftCol -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
               -> Either PlanRefusal (w : Nat ** AtWidth {r} ip fv c (S w))
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-regionAtWidth : (DraftRel {r} ip fv, c) -> List (DraftRel {r} ip fv, c) -> List (DraftEdge {r}) -> List DraftCol -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
-              -> Either PlanRefusal (w : Nat ** AtWidth {r} ip fv c (S w))
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
 regionAtWidth d ds es fixed ls ks = map (\a => (length ds ** a)) (atWidth (d :: ds) es fixed ls ks)
 
 -- A walk in its demand's order: restricted where the demand states one (a read reaching its first rows alone).
@@ -1072,20 +1012,10 @@ record TestsAdded {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 f
   rels : List (DraftRel {r} ip fv)
   edges : List (DraftEdge {r})
   constants : List (ConstPred r)
-<<<<<<< 128b32b29e02a2fffb1e94381678a62cf9c6fc68:compiler/src/Grizzle/Plan/Rel.idr
   probes : List (ConstProbe {r} ip)
-=======
-  probes : List (ConstProbe {r} ip fv)
   ||| The columns of its relations an equality fixes to a constant, a parameter, a claim or an outer row's column: no
   ||| join clause stands over their classes (EquiPair).
   fixed : List DraftCol
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/src/Grizzle/Plan/Rel.idr
->>>>>>> 31af7bb2112cb21952e5c7fd32fbdaff7f478b10:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
 
 noTests : TestsAdded {r} ip fv
 noTests = MkTestsAdded [] [] [] [] []
@@ -1155,15 +1085,6 @@ probedBy : TestKind -> Probed
 probedBy MustExist = ProbeHolds
 probedBy MustNotExist = ProbeAbsent
 
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-||| A test over a closed inner side (Lit's LitClosed) at its inner region: its probe of the side's sublink fence.
-closedProbe : (lf : LetFences {r} ip) -> (TestKind, Nat) -> Either PlanRefusal (ConstProbe {r} ip lf.count)
-closedProbe lf (k, g) = case fenceReadBy g lf.testedBy of
-  Found f => Right (ByFence (probedBy k) f)
-  Missing => Left (FormNotPlanned ExistenceOverOtherTerm)
-
-=======
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
 ||| The closed inner side of the test at inner region `reg`, among a term's (PlanInputs.closed).
 closedAt : Nat -> List (Nat, a) -> Lookup a
 closedAt _ [] = Missing
@@ -1294,54 +1215,6 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
       Found c => Done c
       Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
 
-
-    -- The columns of the test's own atoms (positions from `own0`) an equality fixes: equal to a constant, a parameter,
-    -- a claim or a column of the statement's outer rows (past the region's).
-    fixedOwn : Stack -> Nat -> Expr {r} ctx TyBool -> List DraftCol
-    fixedOwn st own0 c = case equalityRead c of
-        EqualityOf a b => fixedSide a b ++ fixedSide b a
-        NotAnEquality => []
-      where
-        ownCol : Expr {r} ctx t -> List (Nat, Nat)
-        ownCol (ECol rw cl) =
-          let rr = rowPos rw in
-          if rr < st.depth then (let p = minus st.depth (S rr) in if p >= own0 then [(p, colPos cl)] else []) else []
-        ownCol _ = []
-        fixedTerm : Expr {r} ctx t -> Bool
-        fixedTerm (ECol rw _) = rowPos rw >= st.depth
-        fixedTerm (ELit _ _) = True
-        fixedTerm (EParam _ _) = True
-        fixedTerm (EClaim _) = True
-        fixedTerm _ = False
-        fixedSide : Expr {r} ctx t -> Expr {r} ctx t -> List DraftCol
-        fixedSide x y = if fixedTerm y then concatMap (\pc => case colRef st (fst pc) (snd pc) of { Found d => [d]; Missing => [] }) (ownCol x) else []
-
-    -- The columns of the test's own atoms (positions from `own0`) an equality fixes: equal to a constant, a parameter,
-    -- a claim or a column of the statement's outer rows (past the region's). Each own atom's columns are on the stack: one
-    -- missing there is an internal error.
-    fixedOwn : Stack -> Nat -> Expr {r} ctx TyBool -> Either PlanRefusal (List DraftCol)
-    fixedOwn st own0 c = case equalityRead c of
-        EqualityOf a b => [| (++) (fixedSide a b) (fixedSide b a) |]
-        NotAnEquality => Right []
-      where
-        ownCol : Expr {r} ctx t -> List (Nat, Nat)
-        ownCol (ECol rw cl) =
-          let rr = rowPos rw in
-          if rr < st.depth then (let p = minus st.depth (S rr) in if p >= own0 then [(p, colPos cl)] else []) else []
-        ownCol _ = []
-        fixedTerm : Expr {r} ctx t -> Bool
-        fixedTerm (ECol rw _) = rowPos rw >= st.depth
-        fixedTerm (ELit _ _) = True
-        fixedTerm (EParam _ _) = True
-        fixedTerm (EClaim _) = True
-        fixedTerm _ = False
-        fixedSide : Expr {r} ctx t -> Expr {r} ctx t -> Either PlanRefusal (List DraftCol)
-        fixedSide x y =
-          if fixedTerm y
-            then traverseE (\pc => case colRef st (fst pc) (snd pc) of
-                                     Found d => Right d
-                                     Missing => Left (TermBroken (MkIce InPlanRel (Missed (LookupMember MColumn WholeInstallation))))) (ownCol x)
-            else Right []
 
     -- The columns of the test's own atoms (positions from `own0`) an equality fixes: equal to a constant, a parameter,
     -- a claim or a column of the statement's outer rows (past the region's). Each own atom's columns are on the stack: one
@@ -1535,14 +1408,6 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
               Right rels =>
                   let right = nx.rel ::: map (S nx.rel +) (natsBelow (minus nx2.rel (S nx.rel)))
                       edge = MkDraftEdge kind (map st.relAt outer) right
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/src/Grizzle/Plan/Rel.idr
-                               (MkPredRef nx.pred (Condition (termSpell inp.catalogue st'.depth st'.occAt st'.cols (conjoin edgeConj)))) keys keysOnly in
-                  Right (MkTestsAdded (rels ++ inner.rels) (edge :: innerEdges ++ inner.edges) inner.constants inner.probes
-                                      (concatMap (fixedOwn st' own0) t.conj ++ inner.fixed), nx2)
-=======
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
                                (MkPredRef nx.pred (Condition (termSpell inp.catalogue st'.depth st'.occAt st'.cols (conjoin edgeConj)))) keys keysOnly WholeRegion in
                   -- its inner edges and its nested tests' edges join within it: within the relations it adds
                   let within : DraftEdge {r} -> DraftEdge {r}
@@ -1552,10 +1417,6 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
                   map (\fixed => (MkTestsAdded (rels ++ inner.rels) (edge :: map within (innerEdges ++ inner.edges)) inner.constants inner.probes
                                                 (concat fixed ++ inner.fixed), nx2))
                       (traverseE (fixedOwn st' own0) t.conj)
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
 
 ||| A region before plan selection. Its next free name labels it when it participates in a union.
 public export
@@ -1657,38 +1518,13 @@ rankSelectRow occ fn args width =
 planRegionOf :
   {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
   PlanInputs {r} ip -> Nat -> Facts q at -> (hd : (Heading r)) -> Atoms renv cenv out0 -> Laterals renv cenv out0 out -> List (Expr out TyBool)
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Rel.idr
-  -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> Either PlanRefusal (Prepared ip hd)
-planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests =
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/src/Grizzle/Plan/Rel.idr
-=======
   -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> List (TestKind, Nat) -> Either PlanRefusal (Prepared ip hd)
 planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests closedTests =
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-  -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> Either PlanRefusal (Prepared ip hd)
-planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests =
->>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-  -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> List (TestKind, Nat) -> Either PlanRefusal (Prepared ip hd)
-planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests closedTests =
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
-  let reads = atomReads atoms ++ latReads (length (atomReads atoms)) lats
-=======
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
   let -- each read with how its relation's rows are counted: an atom through the closure, a correlated set by the
       -- visits its relation's one access states
       memberReads = map (\ra => (fst ra, AtomMember {q} {at} (snd ra))) (atomReadsAt atoms (atomsAt atoms))
                     ++ map (\rd => (rd, SetMember)) (latReads (length (atomReads atoms)) lats)
       reads = map fst memberReads
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
       n = length reads
    in     let occOf = \i => MkOccId (inp.firstFree + toB32 i)
               -- the tests' occurrences after the region's, then the marks'
@@ -1700,18 +1536,6 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
               crossing = concatMap (\(_, c) => case atomsReadBy n (exprMask c) of { (_ :: _ :: _) => [(c, atomsReadBy n (exprMask c))]; _ => [] }) classified
               letReaders = concatMap (\ir => case ir of { (i, LetRead pos h) => [(i, pos, h)]; _ => [] }) (zip (natsBelow n) reads)
                            ++ letReadersOf n tests
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-              -- the closed tests among the region's (each its sublink fence, by its inner region)
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Rel.idr
-              closedReaders = concatMap (\t => case closedAt t.region inp.closed of { Found b => [(t.region, b)]; Missing => [] }) tests
-<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Rel.idr
-=======
-              closedReaders = concatMap (\(_, g) => case closedAt g inp.closed of { Found b => [(g, b)]; Missing => [] }) closedTests
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
               -- each correlated set's correlation row: its terms over the rows before it
               lateralReaders = concatMap (\ir => case ir of
                                  (i, LateralRead k _ p reg _) =>
@@ -1732,17 +1556,10 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                   case wantOf rels of
                     Left why => Left why
                     Right want =>
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-                       case (addTests inp lf base sizes n occOf columnsOf (length conjs) (length rels) tests, traverseE (closedProbe lf) closedTests) of
-                        (Left why, _) => Left why
-                        (_, Left why) => Left why
-                        (Right (added0, took), Right shut) => let added = { probes $= (++ shut) } added0 in case traverseE (\(j, t) => markPrintOf inp base sizes n (markBase + j) (occOf (markBase + j)) t) (zip (natsBelow (length mp.marks)) mp.marks) >>= (\prints => selectList inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
-=======
                        case (addTests inp lf base sizes n occOf columnsOf (length conjs) (length rels) tests, traverseE (closedProbe inp.closed) closedTests) of
                         (Left why, _) => Left why
                         (_, Left why) => Left why
                         (Right (added0, took), Right shut) => let added = { probes $= (++ shut) } added0 in case traverseE (\(j, m) => case m of { MarkSeeks t => map Seeks (markPrintOf inp base sizes n (markBase + j) (occOf (markBase + j)) t); MarkClosed g => case closedAt g inp.closed of { Found (TestedSide t) => Right (OfShared t.name); _ => Left (FormNotPlanned ExistenceOverOtherTerm) } }) (zip (natsBelow (length mp.marks)) mp.marks) >>= (\prints => selectList inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
                          Left why => Left why
                          Right (select, marked) =>
                             let sqlParts = MkRegionSql select marked
@@ -1751,77 +1568,19 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                                 allConstants = constants ++ added.constants
                              in case map (predLocals ++) (anchorLocal took.pred occOf columnsOf) of
                               Left why => Left why
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/src/Grizzle/Plan/Rel.idr
-                              Right ls => case allRels of
-<<<<<<< 128b32b29e02a2fffb1e94381678a62cf9c6fc68:compiler/src/Grizzle/Plan/Rel.idr
+                              Right ls => case allMembers of
                                -- a row: its probes and marks each a key seek or a shared test, read by name, no fence
                                [] => Right (MkPrepared (MkArmInput next (RowBody (MkConstRow sqlParts allConstants added.probes limit))))
-                               (d :: ds) => case regionAtWidth d ds allEdges ls want of
-=======
-=======
-                              Right ls => case allMembers of
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-                              Right ls => case allMembers of
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
-                               -- a row has no fence: a test over a closed side of several relations (a sublink
-                               -- fence) beside a rule of no relation is a form not planned yet
-                               [] => map (\ps => MkPrepared (MkArmInput next (RowBody (MkConstRow sqlParts allConstants ps limit))))
-                                         (traverseE (\p => case p of { BySeek sp => Right (BySeek sp); ByFence _ _ => Left (FormNotPlanned ExistenceOverOtherTerm) }) added.probes)
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/src/Grizzle/Plan/Rel.idr
-                               (d :: ds) => case regionAtWidth d ds allEdges (boundCols allRels ++ added.fixed) ls want of
->>>>>>> 31af7bb2112cb21952e5c7fd32fbdaff7f478b10:compiler/plan/src/Grizzle/Plan/Rel.idr
-                                Left why => Left why
-                                Right (_ ** pl) => case sob of
-                                  BagHead =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn (map (\dr => map (\a => (a.needs, a.visits)) (neToList dr.accesses)) added.rels)) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
-=======
                                (d :: ds) => case boundCols allMembers >>= (\bound => regionAtWidth d ds allEdges (bound ++ added.fixed) ls want) of
                                 Left why => Left why
                                 Right (_ ** pl) => case sob of
                                   BagHead =>
                                         finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-                               (d :: ds) => case boundCols allMembers >>= (\bound => regionAtWidth d ds allEdges (bound ++ added.fixed) ls want) of
-                                Left why => Left why
-                                Right (_ ** pl) => case sob of
-                                  BagHead =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
                                       sqlParts next RowsMayRepeat lf.fences
                                   SetHead =>
                                     -- the region's own head (the closure's) when no test reads it through a binding
                                     case headTermsOf mp of
                                      Missing =>
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/src/Grizzle/Plan/Rel.idr
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn (map (\dr => map (\a => (a.needs, a.visits)) (neToList dr.accesses)) added.rels)) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
-                                          sqlParts next RowsDeduped lf.fences
-                                     Found terms => case uniqueOutput facts terms of
-                                      NotUnique _ =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn (map (\dr => map (\a => (a.needs, a.visits)) (neToList dr.accesses)) added.rels)) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
-                                          sqlParts next RowsDeduped lf.fences
-                                      IsUnique u =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn (map (\dr => map (\a => (a.needs, a.visits)) (neToList dr.accesses)) added.rels)) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit SetRows)
-                                          sqlParts next (RowsAreDistinct (MkDistinctProof _ _ _ u)) lf.fences
-  where
-    -- the columns of the region's atoms the closure fixes: a constant, a parameter, a claim or an outer row's column
-    -- holds their class (Analysis.Closure's bound classes)
-    boundCols : List (DraftRel {r} ip fv) -> List DraftCol
-    boundCols rels = concatMap atomFixed (atomsOf facts)
-      where
-        atomFixed : AtomAt {r} q at -> List DraftCol
-        atomFixed a =
-          let i = cast {to = Nat} (atomPosition a) in
-          concatMap (\jc => if elem (snd jc) (boundClassesOf facts)
-                              then (case indexList i rels of
-                                      Found rr => (case indexList (fst jc) rr.columns of { Found (occ, ident) => [MkDraftCol i occ ident]; Missing => [] })
-                                      Missing => []) else [])
-                    (zip (natsBelow (length (columnClasses facts a))) (columnClasses facts a))
-=======
                                         finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
                                           sqlParts next RowsDeduped lf.fences
                                      Found terms => case uniqueOutput facts terms of
@@ -1833,19 +1592,6 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                                           sqlParts next (RowsAreDistinct (MkDistinctProof _ _ _ u)) lf.fences
   where
     -- the columns of the region's atoms the closure fixes: a constant, a parameter, a claim or an outer row's column
-=======
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
-                                          sqlParts next RowsDeduped lf.fences
-                                     Found terms => case uniqueOutput facts terms of
-                                      NotUnique _ =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
-                                          sqlParts next RowsDeduped lf.fences
-                                      IsUnique u =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit SetRows)
-                                          sqlParts next (RowsAreDistinct (MkDistinctProof _ _ _ u)) lf.fences
-  where
-    -- the columns of the region's atoms the closure fixes: a constant, a parameter, a claim or an outer row's column
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
     -- holds their class (Analysis.Closure's bound classes). Each atom's relation states a column for each of the
     -- atom's: one it lacks is an internal error.
     boundCols : List (DraftRel {r} ip fv, Counted {r} q at) -> Either PlanRefusal (List DraftCol)
@@ -1860,10 +1606,6 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                                      (zip (natsBelow (length (columnClasses facts a))) (columnClasses facts a))))
         memberFixed (_, (_, ByVisits _)) = Right []
         memberFixed (_, (_, BySeeks _)) = Right []
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
 
     atomCount : Nat
     atomCount = length (atomReads atoms)
@@ -1920,29 +1662,6 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
             else Missing
           (_, Found ts) => if maskReadsBelow km (exprMask e) then Found ts else Missing
 
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/src/Grizzle/Plan/Rel.idr
-    -- The rows of the region's relations `s` for one binding of `p`: the closure's atoms by the closure, each correlated
-    -- set by its visits, and each relation an existence test adds (at `rowCount` and after, which the closure does not
-    -- hold) by its own seeks (`tested`: each one's accesses, by the relations each needs and the rows it visits) given
-    -- what `p`, the region's other relations of `s` and the tests before it bind: the least visits of an access whose
-    -- needs those hold, and the stored table's rows (N) where none does. No relation of `s` is counted as no rows.
-    rowsIn : List (List (List Nat, CardBound)) -> {w : Nat} -> RelSet w -> RelSet w -> CardBound
-    rowsIn tested s p =
-      let ms = map finToNat (members s)
-          given = map finToNat (members p)
-          atomsBound = boundOf inp.sizes facts (filterMapLookup (atomAt facts) (filter (< atomCount) ms))
-                         (classesOf (classesOfAtoms facts given))
-          sets = filter (\i => i >= atomCount && i < rowCount) ms
-          setsBound = case lateralVisits of
-            Right vs => foldl boundProduct (atMost 1) (map (\i => case indexList (minus i atomCount) vs of { Found v => v; Missing => wholeTable }) sets)
-            Left _ => foldl boundProduct (atMost 1) (map (const wholeTable) sets)
-          tests = filter (>= rowCount) ms
-       in boundProduct (boundProduct atomsBound setsBound) (testsBound (given ++ filter (< rowCount) ms) tests)
-      where
-=======
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
     -- The rows of the region's relations `s` for one binding of `p`, each counted as its member says (Counted): the
     -- closure's atoms through the closure, given the classes of `p`'s atoms; each correlated set by its visits; and
     -- each relation an existence test adds by its own seeks given what `p`, the region's other relations of `s` and the
@@ -1974,34 +1693,15 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
         untested (_, BySeeks _) = []
         untested (i, ByClosure _) = [i]
         untested (i, ByVisits _) = [i]
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
         wholeTable : CardBound
         wholeTable = MkCardBound 1 [] exponentOne
         least : List CardBound -> CardBound
         least [] = wholeTable
         least (b :: bs) = foldl (\x, y => if compareBound y x == LT then y else x) b bs
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/src/Grizzle/Plan/Rel.idr
-        testsBound : List Nat -> List Nat -> CardBound
-        testsBound _ [] = atMost 1
-        testsBound known (t :: ts) =
-          let usable = case indexList (minus t rowCount) tested of
-                         Found accs => map snd (filter (\(needs, _) => all (\x => elem x known) needs) accs)
-                         Missing => []
-=======
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
         testsBound : List Nat -> List (Nat, NonEmpty (List Nat, CardBound)) -> CardBound
         testsBound _ [] = atMost 1
         testsBound known ((t, accs) :: ts) =
           let usable = map snd (filter (\(needs, _) => all (\x => elem x known) needs) (neToList accs))
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/src/Grizzle/Plan/Rel.idr
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/src/Grizzle/Plan/Rel.idr
            in boundProduct (least usable) (testsBound (t :: known) ts)
 
 
@@ -2359,11 +2059,7 @@ innerAtoms (AtomsSnoc _ _) = Left (FormNotPlanned ExistenceOverOtherTerm)
 innerAtoms (AtomsBuiltin _ _ _) = Left (FormNotPlanned ExistenceOverOtherTerm)
 
 ||| One fact an arm states of the binding's row: a predicate of it, a test over it, or a test over a closed inner side
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-||| (closedSide) at its region, planned as a statement of its own (planRel's closedSides) and read by its sublink fence.
-=======
 ||| (closedSide) at its region, planned as a statement of its own (planRel's closedSides) and read as its statement's shared test.
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
 data Lit : {0 r : Roster} -> List (Heading r) -> (Heading r) -> Type where
   LitHolds : Expr {r} (b :: cenv) TyBool -> Lit {r} cenv b
   LitTest : RawTest {r} (b :: cenv) -> Lit {r} cenv b
@@ -2436,11 +2132,7 @@ throughSteps s (st :: sts) = case (st, throughSteps s sts) of
   (_, Left why) => Left why
   (Holds p, Right (ps, ts)) => Right (substExpr s p :: ps, ts)
   (Passes t, Right (ps, ts)) => Right (ps, substTest s t :: ts)
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-  -- a closed side's sublink fence is the statement's, never inside an inner side's
-=======
   -- a closed side is its statement's shared test, never inside an inner side
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
   (PassesClosed _ _, Right _) => Left (FormNotPlanned ExistenceOverOtherTerm)
   (OneOf _, Right _) => Left (FormNotPlanned NestedDisjunctionOfTests)
 
@@ -2522,12 +2214,14 @@ mutual
     _ => False
 
   ||| Whether a closed inner side is a statement of its own: a union (one statement, its arms' UNION), or a match region
-  ||| of more than one relation or nesting tests; one relation alone is a constant probe over its key seek (testAt's
-  ||| `constant`).
+  ||| of more than one relation or nesting tests, or a let's rows (its statement fence read by that statement); one
+  ||| relation alone is a constant probe over its key seek (testAt's `constant`).
   ownStatement : Rel {r} renv ctx h -> Bool
   ownStatement (FacetUnion _ _ _ _) = True
   ownStatement rg = case innerSide MustExist 0 rg of
     Right t => case (innerReads t.atoms, t.nested) of
+      -- a let's rows (a keyed aggregation, KeyedGroups): its statement fence is read by a statement of its own
+      ([MkSomeRead (InnerLet _ _)], []) => True
       ([_], []) => False
       _ => True
     Left _ => False
@@ -2758,15 +2452,7 @@ planPeeled :
   -> Either PlanRefusal (Shape {r} ip hd)
 planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit = case tested 0 bound of
   Left why => Left why
-<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 50b77f245b161fb2431ecd152085512371058c21:compiler/src/Grizzle/Plan/Rel.idr
   Right (MkBase _ _ atoms sel0 lats proj, steps, next) =>
-=======
-  Right (MkBase _ atoms sel proj, steps, next) =>
->>>>>>> 734ddd0aea46317c0b4808ad25b7cfa96690893a:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-  Right (MkBase _ _ atoms sel0 lats proj, steps, next) =>
->>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Rel.idr
     case markTests next (reverse ms) of
       Left why => Left why
       Right applied =>
@@ -2806,19 +2492,7 @@ planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit =
     region : Atoms {r} renv cenv out0 -> Laterals renv cenv out0 out -> List (Expr {r} out TyBool) -> Subst {r} (b :: cenv) out -> MarkedProj {r} out hd -> PlanInputs {r} ip
           -> ArmSteps {r} cenv b -> Want WantedKey -> (RowLimit r) -> Either PlanRefusal (Prepared {r} ip hd)
     region atoms lats sel s marked i a w l =
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Rel.idr
-      planRegionOf i base facts hd atoms lats (sel ++ map (substExpr s) (selB ++ a.preds)) marked sob w l sizes (map (substTest s) a.tests)
-=======
       planRegionOf i base facts hd atoms lats (sel ++ map (substExpr s) (selB ++ a.preds)) marked sob w l sizes (map (substTest s) a.tests) a.closedTests
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-      planRegionOf i base facts hd atoms lats (sel ++ map (substExpr s) (selB ++ a.preds)) marked sob w l sizes (map (substTest s) a.tests)
->>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-      planRegionOf i base facts hd atoms lats (sel ++ map (substExpr s) (selB ++ a.preds)) marked sob w l sizes (map (substTest s) a.tests) a.closedTests
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
 
     -- Each arm planned alone, its occurrences and plan name after the arm before it: unordered under a union of no
     -- limit (the union is sorted once); under a limited union, in the read's order and cut to its limit (an ordered
@@ -2878,19 +2552,7 @@ planChain inp base facts sizes chain want limit = case headingOfRel chain of
 planOrdered :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List RegionSize -> Rel {r} renv cenv h ->
   Want WantedKey -> (RowLimit r) -> Either PlanRefusal (Shape {r} ip h)
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Rel.idr
-planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob o l [] [])
-=======
 planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob o l [] [] [])
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob o l [] [])
->>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob o l [] [] [])
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
 planOrdered inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) o l =
   planTested inp base facts vs bound hd selB projB sob o l
 planOrdered inp base facts vs q@(DJoin DSemi _ _ SemiOut _) o l = planChain inp base facts vs q o l
@@ -2916,19 +2578,7 @@ pageLimit (AtPosition _) = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey
 planShape :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List RegionSize -> Want WantedKey ->
   Rel renv cenv h -> Either PlanRefusal (Shape {r} ip h)
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Rel.idr
-planShape inp base facts _ want (Join hd atoms sel proj sob _) = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob want AllRows [] [])
-=======
 planShape inp base facts _ want (Join hd atoms sel proj sob _) = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob want AllRows [] [] [])
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-planShape inp base facts _ want (Join hd atoms sel proj sob _) = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob want AllRows [] [])
->>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
-planShape inp base facts _ want (Join hd atoms sel proj sob _) = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob want AllRows [] [] [])
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
 planShape inp base facts vs want (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) =
   planTested inp base facts vs bound hd selB projB sob want AllRows
 planShape inp base facts vs want q@(DJoin DSemi _ _ SemiOut _) = planChain inp base facts vs q want AllRows
@@ -2947,39 +2597,9 @@ planShape _ _ _ _ _ (DJoin _ _ _ _ _) = Left (FormNotPlanned DependentJoinPlanne
 export
 planRel : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
 
-<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Plan/Rel.idr
-<<<<<<< 50b77f245b161fb2431ecd152085512371058c21:compiler/src/Grizzle/Plan/Rel.idr
-=======
 ||| A term planned as its regions (Closure's): one match region, or the arms of a split.
 planRegions : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
 
-||| A term's closed test sides: its binding's (a tested let's bound, or a bare chain), under its order; none for any
-||| other term.
-closedSides : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (List (Nat, LetBody {r} ip), Bits32)
-
-||| The inputs of a let's body: its bound planned (`set`), the body's let 0, its names and regions after the bound's.
-underLet : PlanInputs {r} ip -> Rel {r} renv cenv l -> PlannedRel {r} ip l -> PlanInputs {r} ip
-underLet inp bound set = case headingOfRel bound of
-  MkHeadingOf l => { firstFree := set.nextFree, lets $= (MkLetBody {bodyHeading = l} set.entry ::), regionBase $= (+ regionCount bound) } inp
-
-||| How a region reads a let. Inlined: its bound a binding under its chain of tests (a match region of a bag, or a
-||| semijoin, antijoin or mark over one) read by a body of that binding alone, planned as the binding's regions
-||| (planTested). Fenced: any other let, its bound a statement of its own, planned first and read by its body's regions
-||| as a fence (underLet), its body then a region term of its own, so a region never meets a let it cannot plan.
-data LetForm : Rel {r} renv cenv l -> Rel {r} (l :: renv) cenv h -> Type where
-  InlinedLet : LetForm {r} bound body
-  FencedLet : LetForm {r} bound body
-
-letForm : (bound : Rel {r} renv cenv l) -> (body : Rel {r} (l :: renv) cenv h) -> LetForm bound body
-letForm (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
-letForm (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
-letForm (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
-letForm (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
-letForm _ _ = FencedLet
-
->>>>>>> 734ddd0aea46317c0b4808ad25b7cfa96690893a:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/plan/src/Grizzle/Plan/Rel.idr
 ||| Closure enumerates every region of one arm before the next, including the body of a let. `whole` is the term whose
 ||| walk wants its regions' orders (Analysis.Closure's regionsUnder, the term the read's seeks were demanded of): `q`
 ||| itself, or an aggregation over `q` (its input wanted in its group keys' order), its regions `q`'s.
@@ -3006,7 +2626,6 @@ prepareRegionIn inp base whole q =
                                (\i => mapLookup (seekVisits inp.sizes f) (atomAt f i)))
       EmptyRegion _ => Left RegionUnclosed
 
-<<<<<<< 50b77f245b161fb2431ecd152085512371058c21:compiler/src/Grizzle/Plan/Rel.idr
 ||| How a union arm reads a let. Inlined: its bound a binding under its chain of tests (a match region of a bag, or a
 ||| semijoin, antijoin or mark over one) read by a body of that binding alone, planned as the binding's regions
 ||| (planTested). Fenced: any other let, its bound a statement of its own planned before the arm and read by the arm's
@@ -3043,44 +2662,6 @@ armOrdered spec (MkUnionArm ls b ss t) = MkUnionArm ls b ss (mkOrderLimit t spec
 
 prepareRegion : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
 prepareRegion inp base q = prepareRegionIn inp base q q
-=======
-mutual
-  ||| A term planned as its regions from region `base`, each fenced let (letForm) peeled off it first: its bound planned
-  ||| as its own statement where the let stands (its regions from `base`), its body's closed test sides after it, then
-  ||| the body (its regions after the bound's), under its order.
-  prepareRegion : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
-  prepareRegion inp base q@(Let bound body _) = case letForm bound body of
-    InlinedLet => prepareRegionIn inp base q q
-    FencedLet => do
-      (inp', base') <- fencedBound inp base bound body
-      prepareRegion inp' base' body
-  prepareRegion inp base q@(OrderLimit (Let bound body _) spec _) = case letForm bound body of
-    InlinedLet => prepareRegionIn inp base q q
-    FencedLet => do
-      (inp', base') <- fencedBound inp base bound body
-      orderedUnder inp' base' body spec
-  prepareRegion inp base q = prepareRegionIn inp base q q
-
-  ||| A fenced let's body under the order `spec` its let stood under, its own fenced lets peeled off it the same way.
-  orderedUnder : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> OrderSpec {r} cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
-  orderedUnder inp base q@(Let bound body _) spec = case letForm bound body of
-    InlinedLet => let o = mkOrderLimit q spec in prepareRegionIn inp base o o
-    FencedLet => do
-      (inp', base') <- fencedBound inp base bound body
-      orderedUnder inp' base' body spec
-  orderedUnder inp base q spec = let o = mkOrderLimit q spec in prepareRegionIn inp base o o
-
-  -- A fenced let's bound planned (its regions from `base`), then its body's closed test sides: the body's inputs and its
-  -- first region. Each term planned is a strict subterm of the let peeled, so every walk back into planRel shrinks its
-  -- term; the size-change checker loses that measure where a union lists its arms (unionSides, planUnion), hence the
-  -- two assertions, each over a subterm of the let.
-  fencedBound : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv l -> Rel {r} (l :: renv) cenv h -> Either PlanRefusal (PlanInputs {r} ip, Nat)
-  fencedBound inp base bound body = do
-    set <- assert_total (planRel ({ regionBase := base } inp) bound)
-    let inp' = underLet ({ regionBase := base } inp) bound set
-    (sides, free) <- assert_total (closedSides inp' body)
-    Right ({ closed := sides, firstFree := free } inp', base + regionCount bound)
->>>>>>> 734ddd0aea46317c0b4808ad25b7cfa96690893a:compiler/plan/src/Grizzle/Plan/Rel.idr
 
 -- The statement's probes have region numbers; SQL aliases have occurrence numbers.
 -- Each arm consumes all its regions and reserves one plan name beyond its occurrences and fences.
@@ -3257,27 +2838,10 @@ groupedOr inp q = case groupedChild q of
     planGrouped inp ch over.whole over.fused shown order AllRows
   NotGroupedChild => planRegions inp q
 
-<<<<<<< 50b77f245b161fb2431ecd152085512371058c21:compiler/src/Grizzle/Plan/Rel.idr
 ||| The inputs of a let's body: its bound planned (`set`), the body's let 0, its names and regions after the bound's.
 underLet : PlanInputs {r} ip -> Rel {r} renv cenv l -> PlannedRel {r} ip l -> PlanInputs {r} ip
 underLet inp bound set = case headingOfRel bound of
   MkHeadingOf l => { firstFree := set.nextFree, lets $= (MkLetBody {bodyHeading = l} set.entry ::), regionBase $= (+ regionCount bound) } inp
-
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-=======
-||| Whether a test's inner side is closed and planned as a statement of its own: it reads no row of the binding (`b`),
-||| and it is more than one relation alone (that is a constant probe over its key seek, testAt's `constant`) and no
-||| union (each arm is a test of its own, stepsOf).
-closedSide : Rel {r} renv (b :: cenv) h -> Bool
-closedSide (FacetUnion _ _ _ _) = False
-closedSide rg = case (strengthenRel (Thinned (Drop ThinId)) rg, innerSide MustExist 0 rg) of
-  (StrongRel _, Right t) => case (innerReads t.atoms, t.nested) of
-    ([_], []) => False
-    _ => True
-  _ => False
->>>>>>> 734ddd0aea46317c0b4808ad25b7cfa96690893a:compiler/plan/src/Grizzle/Plan/Rel.idr
-=======
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
 
 mutual
   ||| A binding's closed test sides (closedSide), each planned as its own statement where it is a subterm, by its test's
@@ -3313,13 +2877,6 @@ mutual
                                        (armChains inp f2 (next + regionCount a + regionCount c) rest)
           _ => Right (sides, next + regionCount rg, free')
 
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-  ||| A closed side planned as a statement of its own at inner region `next`, after the sides before it.
-  closedStatement : PlanInputs {r} ip -> Bits32 -> List (Nat, LetBody {r} ip) -> Nat -> Rel {r} renv ctx h
-                 -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
-  closedStatement inp free sides next rg = case headingOfRel rg of
-    MkHeadingOf hh => map (\pr => (sides ++ [(next, MkLetBody {bodyHeading = hh} pr.entry)], next + regionCount rg, pr.nextFree))
-=======
   ||| A closed side planned as a statement of its own at inner region `next`, after the sides before it: a shared test of
   ||| the statement, read only for whether it holds a row (forExistence), its body planned under the plan name after the
   ||| body's own, its CTE under the one after that.
@@ -3328,48 +2885,32 @@ mutual
   closedStatement inp free sides next rg = case headingOfRel rg of
     MkHeadingOf hh => map (\pr => case forExistence pr.entry of
                               (body ** tested) => (sides ++ [(next, TestedSide (MkShared (MkPlanName (pr.nextFree + 1)) (MkPlanName pr.nextFree) {bodyHeading = hh} body tested))], next + regionCount rg, pr.nextFree + 2))
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
                           (planRel ({ firstFree := free, regionBase := inp.regionBase + next, closed := [] } inp) rg)
 
   ||| A union's arms' closed sides, each arm's regions after the arms' before it: an arm a chain of tests over a row of no
   ||| column (Check's chainArm), each test's inner side reading neither that row nor the binding's planned alone
   ||| (closedBelow, chainBelow's numbering).
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-  armChains : PlanInputs {r} ip -> Bits32 -> Nat -> List (Rel {r} renv (b :: cenv) h) -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
-=======
   armChains : PlanInputs {r} ip -> Bits32 -> Nat -> List (Rel {r} renv (b :: cenv) h) -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Nat, Bits32)
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
   armChains _ free start [] = Right ([], start, free)
   armChains inp free start (q :: qs) = case armChain inp free start q of
     Left why => Left why
     Right (sides, _, free') => map (\(more, next, free'') => (sides ++ more, next, free'')) (armChains inp free' (start + regionCount q) qs)
 
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-  armChain : PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv (b :: cenv) h -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
-=======
   armChain : PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv (b :: cenv) h -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Nat, Bits32)
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
   armChain inp free start (DJoin DSemi l inner SemiOut _) = armBelow inp free start l inner
   armChain inp free start (DJoin DAnti l inner AntiOut _) = armBelow inp free start l inner
   armChain _ free start q = Right ([], start + regionCount q, free)
 
   armBelow : PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv (b :: cenv) l -> Rel {r} renv (l :: b :: cenv) h
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-          -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
-=======
           -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Nat, Bits32)
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
   armBelow inp free start l inner = case armChain inp free start l of
     Left why => Left why
     Right (sides, next, free') =>
       if closedBelow inner then closedStatement inp free' sides next inner else Right (sides, next + regionCount inner, free')
 
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Plan/Rel.idr
-=======
   ||| A term's closed test sides: its binding's (a tested let's bound, or a bare chain), under its order; none for any
   ||| other term.
   closedSides : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Bits32)
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/src/Grizzle/Plan/Rel.idr
   closedSides inp (Let bound (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) =
     map (\(sides, _, free) => (sides, free)) (chainSides inp inp.firstFree 0 bound)
   closedSides inp (OrderLimit q _ _) = closedSides inp q

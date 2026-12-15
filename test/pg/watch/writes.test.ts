@@ -1,6 +1,6 @@
 /**
  * A watched write appends its changes in its own statement, on stock PostgreSQL 19: the e2e fixture
- * (compiler/core/test/desc-corpus/e2e-v1-0.desc) with a watch of itemsByTag (Tag routed by its tag, Item whole), drafted,
+ * (compiler/test/core/desc-corpus/e2e-v1-0.desc) with a watch of itemsByTag (Tag routed by its tag, Item whole), drafted,
  * generated and migrated by the built engine, its write program tagItems (an insert of Tag) called as its principal's
  * read role, as the runtime calls it, planned with no advice and under pg_plan_advice (the write's advice moved under
  * the CTE it becomes):
@@ -88,7 +88,7 @@ const run = (
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const corpus = yield* fs.readFileString(
-			`${checkoutRoot}/compiler/core/test/desc-corpus/e2e-v1-0.desc`
+			`${checkoutRoot}/compiler/test/core/desc-corpus/e2e-v1-0.desc`
 		)
 		const { dir, descs } = yield* projectOf(checkoutRoot, [["Web", watchedInput(corpus)]])
 		if (advice === "on") {
@@ -158,11 +158,7 @@ export const aWatchedWriteAppendsItsChangesOnce = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						yield* dropRoles(clone.member, clone.name, "Web")
-<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c
 						yield* Effect.scoped(run(checkoutRoot, clone.member, clone.name, advice)).pipe(
-=======
-						yield* run(checkoutRoot, clone.member, clone.name, advice).pipe(
->>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c
 							Effect.ensuring(dropRoles(clone.member, clone.name, "Web"))
 						)
 					})

@@ -134,15 +134,7 @@ sourceOf root s derived p =
 -- advises that scan as g__0 there).
 bindingsOf : ImportContract -> Outcome (List (DbObject ev))
 bindingsOf k =
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Ddl/Published.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ddl/src/Grizzle/Ddl/Published.idr
   let views = barrierViews k in
-  andThen (admitted (NameOf (contractPublication k))) (\pub =>
-=======
-  andThen (either Internal Done (barrierViews k)) (\views =>
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
   andThen (traverseO (admitted . AttributeOf (contractRelation k)) (contractHeading k)) (\cols =>
   case cols of
     [] => Internal (MkIce InDdlPublished (WasEmpty (EmptyOf MColumn) (SubjectRelation (contractRelation k))))
@@ -155,7 +147,7 @@ bindingsOf k =
             ++ concatMap (\(u ** v) =>
                  DbView (MkViewObj (barrierViewName v) ConsumerBarrierView (ImporterOwns owner offer) (projecting (barrierViewName v).name source columns))
                  :: granted (reading (barrierViewName v) columns (principalRole (principalRead (contractConsumer k) u))))
-               views)))
+               views))
 
 -- One inclusion into an import's key as its foreign key: on the child's table, named by its constraint as a native
 -- inclusion's is (ConstraintName.foreignKeyIdent), onto the publisher's relation's primary key, NO ACTION, so
@@ -170,7 +162,7 @@ referenceOf b =
   andThen (admitted (NameOf (referenceConstraint b))) (\kn =>
   andThen (pairsShape (neMap (\(c, p) => (spell (UserColumn c), spell (UserColumn p))) (referencePairs b)) NoAction) (\shape =>
     Done (DbForeignKey (MkForeignKeyObj (foreignKeyIdent cn kn) (spellIn (UserSchema cl) (UserRelation cn))
-                          (spellIn (UserSchema pl) (UserRelation pn)) shape)))))))
+                          (spellIn (UserSchema pl) (UserRelation pn)) shape))))))))
 
 ||| An installation's cross-installation objects: its publications' source views (with its publisher role and published
 ||| schema), for the bundle's contracts it consumes (`contracts`, every contract of the bundle; this installation's

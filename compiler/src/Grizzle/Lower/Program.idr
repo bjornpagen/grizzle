@@ -275,17 +275,9 @@ plainWire _ p (MkWireType TyBytea b ContentUtf8) = case b of
   AtMostBytes n => if n >= 1 && n <= 134217727 then Done (Bytea (cast n) ContentUtf8)
                    else notYet p (Utf8ByteaBoundOutside 134217727)
 plainWire env _ (MkWireType (TyEnum d) _ _) = let q = env.speller.slotName d in case enumCodesOf env.codebook q of
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Lower/Program.idr
-  Found r => case (author q.schema.schemaText, author q.name) of
+  Found r => case (author q.schema.schemaText, author q.name.userNameText) of
     (Found l, Found e) => Done (EnumCodes (wireTypeText (TyNamed (spellIn (UserSchema l) (UserRelation e)))) (map handleKey (liveHandles r)))
     _ => ice (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclEnumeration q))))
-=======
-  Found r => case liveHandles r of
-    (h :: hs) => case (author q.schema.schemaText, author q.name.userNameText) of
-      (Found l, Found e) => Done (EnumCodes (wireTypeText (TyNamed (spellIn (UserSchema l) (UserRelation e)))) (map handleKey (h ::: hs)))
-      _ => ice (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclEnumeration q))))
-    [] => ice (WasEmpty (EmptyOf MCodebookEntry) (SubjectDecl (MkDeclPath DeclEnumeration q)))
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Lower/Program.idr
   Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration q))))
 plainWire _ p (MkWireType (TyRefinement _) _ _) = notYet p NestedRefinement
 -- a caller pattern travels as its source's text (NFC, of no byte bound): the write function admits it, a read's statement
@@ -328,19 +320,12 @@ wireOf env = wireAt env.nesting
 ||| bound of its own), bytes, or a refinement type over one; or an enumeration's live handles, the token carrying a
 ||| handle and the prologue's claims JSON its code, which the claim's accessor casts to its domain.
 export
-<<<<<<< 9a47e7da0ffc8ff0d25f0e3de229589c51c33ec8:compiler/src/Grizzle/Lower/Program.idr
-claimWireOf : WireEnv r -> ClaimSpec r -> Outcome ScalarWire
-claimWireOf env c = andThen (wireOf env [] (MkWireType (claimType c) NoByteBound ContentOpaque)) (\w => case readScalar w of
-  IsScalar sw => Done sw
-  NotScalar k => notYet [] (ClaimOfNonScalarType k (claimsText c) (identNameText (claimField c))))
-=======
 claimWireOf : WireEnv r -> ClaimSpec r -> Outcome ClaimWire
 claimWireOf env c = andThen (wireOf env [] (MkWireType (claimType c) NoByteBound ContentOpaque)) (\w => case w of
   EnumCodes _ hs => Done (ClaimHandle hs)
   _ => case readScalar w of
     IsScalar sw => Done (ClaimScalar sw)
-    NotScalar k => notYet [] (ClaimOfNonScalarType k (claimsText c) (userNameText (claimField c))))
->>>>>>> 9521c84577157e653f9b522836e6bddb0e63c781:compiler/lower/src/Grizzle/Lower/Program.idr
+    NotScalar k => notYet [] (ClaimOfNonScalarType k (claimsText c) (identNameText (claimField c))))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One read's result wires, from the attributes its projection names
@@ -1010,22 +995,9 @@ fillsOf ps rs =
 ||| constraintId), `guard s.w` for a write's guard, `computed s.r.a` for a computed attribute's check.
 violatedId : Violated -> String
 violatedId (ViolatesConstraint c) = constraintId c
-<<<<<<< b2786255986217be40918c801099ad0c28f91159:compiler/src/Grizzle/Lower/Program.idr
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Lower/Program.idr
-<<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/src/Grizzle/Lower/Program.idr
-violatedId (ViolatesGuard q) = "guard " ++ q.schema.schemaText ++ "." ++ q.name.userNameText
-violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++ q.name.userNameText ++ "." ++ identNameText a
-=======
-=======
->>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86:compiler/lower/src/Grizzle/Lower/Program.idr
 violatedId (ViolatesUnique c) = "unique " ++ constraintId c
-violatedId (ViolatesGuard q) = "guard " ++ q.schema.schemaText ++ "." ++ q.name
-violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++ q.name ++ "." ++ userNameText a
->>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/lower/src/Grizzle/Lower/Program.idr
-=======
 violatedId (ViolatesGuard q) = "guard " ++ q.schema.schemaText ++ "." ++ q.name.userNameText
 violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++ q.name.userNameText ++ "." ++ identNameText a
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Lower/Program.idr
 
 -- A refusal as a write gathers it: its SQLSTATE, the constraint's name and identity, and its key columns with their wires.
 RefusalEntry : Type
@@ -1180,9 +1152,7 @@ foundingFor cs env root added path changes (ChangeStmt i _ _ _) = case drop i ch
         _ => ice (Missed (LookupDecl (declPath (envOf cs) g)))
   where
     wire : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Outcome (PropKey, Wire)
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Lower/Program.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Lower/Program.idr
-    wire col = mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs col)), w)) (wireOf env [] (columnWireType cs col))
+    wire col = mapOutcome (\w => (propKey (identNameText (Grizzle.Check.Catalogue.columnName cs col)), w)) (wireOf env [] (columnWireType cs col))
     -- a lead column's captured array beside the member's column
     addedAt : Write.Change (rosterOf (envOf cs)) ls -> {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Lookup (SqlIdent, SqlIdent)
     addedAt c col = case indexList (columnPos col) c.targetHeading.attributes of
@@ -1201,12 +1171,6 @@ foundingFor cs env root added path changes (ChangeStmt i _ _ _) = case drop i ch
           (Found y, Found ys) => Found (y :: ys)
           _ => Missing
 foundingFor _ _ _ _ _ _ _ = Done ([], [])
-=======
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Lower/Program.idr
-    wire col = mapOutcome (\w => (propKey (identNameText (Grizzle.Check.Catalogue.columnName cs col)), w)) (wireOf env [] (columnWireType cs col))
-foundingFor _ _ _ _ _ _ _ _ = Done ([], [])
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Lower/Program.idr
 
 ||| A write's lock footprint as its caller packs a batch: the analysis's (Analysis.LockId.footprintOf) over its relation
 ||| inputs, each by its index among the inputs. A split read's rows are no caller's to know: the function's lock
@@ -1437,41 +1401,12 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                                (constraintIdent cs (MkDecl e.constraint))) ir.expected) (\arms =>
             case ir.mode of
               CallMode =>
-<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Lower/Program.idr
-<<<<<<< dea121aac48519870e4f024d969200662f0e94f7:compiler/src/Grizzle/Lower/Program.idr
-                -- each expected conflict: its key's name as the DDL mints it, and its arm
-                andThen (traverseO (\e => mapOutcome (\n => MkExpectedArmSpec n (armTagName e.arm))
-                                     (constraintIdent cs (MkDecl e.constraint))) ir.expected) (\arms =>
-=======
->>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Lower/Program.idr
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name.userNameText members
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Lower/Program.idr
                      (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
                      (WriteCase refusals backs footprint arms) roles Ungated adm, map (.object) calls, concatMap snd judged))
-<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Lower/Program.idr
-                  (rolesMap (map (\c => (c.principal, c.call)) calls)))
-<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Lower/Program.idr
-<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea:compiler/src/Grizzle/Lower/Program.idr
-=======
-                Done
-                  (MkProgramSpec path (writeRef w).digest path.declName.name members
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Lower/Program.idr
-                     (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
-                     (WriteCase refusals backs footprint) (mapFromList (map (\c => (c.principal, c.call)) calls)) Ungated adm, map (.object) calls, concatMap snd judged)
->>>>>>> a8529aa93fea020867a5cca4c5b42d5efb37fa73:compiler/lower/src/Grizzle/Lower/Program.idr
-              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm))))))))))))))))))))
-=======
-              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm)))))))))))))))))))
->>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4:compiler/lower/src/Grizzle/Lower/Program.idr
-=======
-              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm))))))))))))))))))))
->>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/lower/src/Grizzle/Lower/Program.idr
-=======
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
               LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint arms calls adm)))))))))))))))))))))
->>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Lower/Program.idr
   where
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
@@ -1609,15 +1544,8 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
               mapOutcome (\prepared => MkRoleWrite principal.declName.name prepared (fnObject spec writerRole readRole advice) content name writerRole readRole)
                 (preparedOf call members rps)
 
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Lower/Program.idr
-=======
-    -- A gate's SQL in the write function: its claims the writer side's accessors (the function copied the
-    -- prologue's claims into grizzle_w.claims first), its literals the catalogue's. A gate's context is empty, so it
-    -- names no column; a parameter is not read by a gate yet.
     rolesMap : List (UserName, a) -> Outcome (TotalMap UserName a)
     rolesMap xs = Done (mapFromList xs)
-
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Lower/Program.idr
     -- Each stage's COPY, of the relation input of its parameter.
     copiesOf : (members : List InputMember) -> List (InputStage (rosterOf (envOf cs))) -> List StagingTableCopy -> Outcome (List (CopySpec (length members)))
     copiesOf ms (i :: is) (c :: cs') = case memberAt ms i.param of
@@ -1633,25 +1561,9 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     scalarInput _ = False
 
     -- One principal's apply function, calling its write function, and the program's call of it.
-<<<<<<< de2716fdf15638a2d35f6b57c4fed10596ee4b01:compiler/src/Grizzle/Lower/Program.idr
-    applyOf : (members : List InputMember) -> List (SqlExpr 0 NotNull) -> LockStatement (installationEvidence rp) (writeRef w).path
-           -> AdvisedPass (installationEvidence rp) -> List (SqlExpr 0 NotNull) -> RoleWrite (installationEvidence rp) (length members)
-<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Lower/Program.idr
-           -> Outcome ((UserName, ApplyCall (installationEvidence rp)), DbObject (installationEvidence rp))
-=======
-           -> Outcome ((String, PreparedSpec (installationEvidence rp) (length members) WholeInput), DbObject (installationEvidence rp))
->>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Lower/Program.idr
-    applyOf members gates lock advised args rw =
-      andThen (applyBody gates lock advised (Installed (Internals root (Content WriteFn rw.content))) args) $ \body =>
-      let fn = applyObj rw.name.name body in
-      andThen (applyCall root fn) $ \call =>
-      mapOutcome (\apply => ((rw.principal, apply), fnObject (applySpec root (writeRef w).path fn body) rw.writer rw.reader advice))
-<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Lower/Program.idr
-        (applyCallOf call)
-=======
     applyOf : (members : List InputMember) -> List (SqlExpr 0 NotNull) -> LockStatement (installationEvidence rp) (writeRef w).path -> ParamsFill
            -> (params : List FnParam) -> AdvisedPass (installationEvidence rp) -> List (SqlExpr 0 NotNull) -> RoleWrite (installationEvidence rp) (length members)
-           -> Outcome ((String, ApplyCall (installationEvidence rp)), DbObject (installationEvidence rp))
+           -> Outcome ((UserName, PreparedSpec (installationEvidence rp) (length members) WholeInput), DbObject (installationEvidence rp))
     applyOf members gates lock fill params advised args rw = case decEq (length params <= 100) True of
       No _ => notYet (writeIR w).at WriteOverParameterLimit
       Yes fits =>
@@ -1659,11 +1571,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
         let fn = applyObj params rw.name.name body in
         andThen (applyCall root fn (map (.type) (fromList params))) $ \call =>
         mapOutcome (\apply => ((rw.principal, apply), fnObject (applySpec root (writeRef w).path fn (fromList params) fits body) rw.writer rw.reader advice))
-          (applyCallOf call)
->>>>>>> b8212a8105cd0427b7e808ef85da0741239d955b:compiler/lower/src/Grizzle/Lower/Program.idr
-=======
-        (preparedOf call members (fieldMembers members))
->>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Lower/Program.idr
+          (preparedOf call members (fieldMembers members))
 
     -- A load's stages and their privileges: each principal's read role COPYs into a stage (INSERT on its COPY's columns,
     -- its transaction by the default), and its writer role, which owns the apply function, reads every column, settles a
@@ -1709,26 +1617,11 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       case copies of
         [] => ice (WasEmpty (EmptyOf MParameter) (SubjectDecl path))
         (c :: cc) =>
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Lower/Program.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Lower/Program.idr
-          Done
-            (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
-<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Lower/Program.idr
-               (LoadCase (c ::: cc) refusals footprint) (mapFromList (map fst applies)) Ungated adm,
-             map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) calls)
-=======
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Lower/Program.idr
           mapOutcome (\roles =>
             (MkProgramSpec path (writeRef w).digest path.declName.name.userNameText members [] Columns varlenaMax
-               (LoadCase (c ::: cc) refusals footprint) roles Ungated adm,
-             map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) stages.paramsFill calls))
-=======
                (LoadCase (c ::: cc) refusals footprint arms) roles Ungated adm,
-             map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) calls))
->>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Lower/Program.idr
+             map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) stages.paramsFill calls))
             (rolesMap (map fst applies))
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Lower/Program.idr
 
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -1842,11 +1735,11 @@ lowerMaintenance cs root cr rs advice writes m =
 -- A command a maintenance policy grants the internals role, its name's last part (`maintain_<command>`).
 data MaintainCommand = MaintainSelect | MaintainInsert | MaintainUpdate | MaintainDelete
 
-maintainName : MaintainCommand -> UserName
-maintainName MaintainSelect = userNameLit "maintain_select"
-maintainName MaintainInsert = userNameLit "maintain_insert"
-maintainName MaintainUpdate = userNameLit "maintain_update"
-maintainName MaintainDelete = userNameLit "maintain_delete"
+maintainName : MaintainCommand -> IdentName
+maintainName MaintainSelect = identNameLit "maintain_select"
+maintainName MaintainInsert = identNameLit "maintain_insert"
+maintainName MaintainUpdate = identNameLit "maintain_update"
+maintainName MaintainDelete = identNameLit "maintain_delete"
 
 ||| Each maintenance function's objects: the function, then the internals role's privileges it runs with (USAGE on each
 ||| schema it reads or writes, SELECT on every column of each relation it reads and of the stored relation, INSERT of
@@ -1892,17 +1785,10 @@ maintenanceObjects cs root cr authority prior fns judges =
     columnsOf q = case relationNamed cs q of
       Found d => Done (d, map (\a => cr.catAttribute a.attributeName) (attributes (heading (envOf cs) d)))
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Lower/Program.idr
     policyName : QualName -> MaintainCommand -> Outcome SqlIdent
-    policyName q op = case userName q.name of
-      IsUserName t => Done (spell (TableConstraint t (PolicyOf (userNameLit "internals") (maintainName op))))
-      NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))
-=======
-    policyName : QualName -> String -> Outcome SqlIdent
-    policyName q op = case (identName q.name.userNameText, identName "internals", identName ("maintain_" ++ op)) of
-      (IsIdentName t, IsIdentName p, IsIdentName o) => Done (spell (TableConstraint t (PolicyOf p o)))
-      _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Lower/Program.idr
+    policyName q op = case identName q.name.userNameText of
+      IsIdentName t => Done (spell (TableConstraint t (PolicyOf (identNameLit "internals") (maintainName op))))
+      NotIdentName _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))
     reading : QualName -> Outcome (List (DbObject ev))
     reading q =
       let t = cr.catTable q in
@@ -1946,24 +1832,9 @@ maintenanceObjects cs root cr authority prior fns judges =
     keyReading : QualName -> (Nat, RoleRef WriterRole) -> Outcome (List (DbObject ev))
     keyReading q (i, w) =
       let t = cr.catTable q in
-<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15:compiler/src/Grizzle/Lower/Program.idr
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Lower/Program.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Lower/Program.idr
-=======
->>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395:compiler/lower/src/Grizzle/Lower/Program.idr
       andThen (columnsOf q) $ \(_, cols) =>
-      andThen (case (userName q.name, userName "writer", userName ("reach_" ++ show i)) of
-                 (IsUserName tn, IsUserName p, IsUserName o) => Done (spell (TableConstraint tn (PolicyOf p o)))
-=======
-      andThen (columnsOf q) $ \(d, _) =>
       andThen (case (identName q.name.userNameText, identName "writer", identName ("reach_" ++ show i)) of
                  (IsIdentName tn, IsIdentName p, IsIdentName o) => Done (spell (TableConstraint tn (PolicyOf p o)))
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Lower/Program.idr
-=======
-      andThen (columnsOf q) $ \(d, _) =>
-      andThen (case (identName q.name.userNameText, identName "writer", identName ("reach_" ++ show i)) of
-                 (IsIdentName tn, IsIdentName p, IsIdentName o) => Done (spell (TableConstraint tn (PolicyOf p o)))
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Lower/Program.idr
                  _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))) $ \n =>
       Done (map (\c => DbGrant WriterRole (GrantSelect t c w)) cols
             ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect WriterRole WriterCommand w (SelectUsing yes))] else []))
@@ -2491,7 +2362,6 @@ importViewsOf cs b =
                         Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
                       (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
                     Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Lower/Program.idr
     one : ImportContract -> Outcome (QualName, ImportBarriers)
     one k = let vs = barrierViews k in
         mapOutcome (\plan => (contractRelation k, MkImportBarriers (identNameText (contractPublisher k)) (contractPublication k)
@@ -2515,19 +2385,6 @@ planWith i imports k =
   andThen (loadPlansOf (installationLogical i) (installationCodebook i) spelling) (\loads =>
   andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
   k plans sp proofs spelling pc (loadSeeksOf loads seeks)))))))
-=======
-                    Found key => case findFirst (\ix => ix.indexRel == rel && map columnPos (neToList ix.indexCols) == map columnPos (neToList key)) (keyIndexesOf ps) of
-                      Found ix => case (importColumns k, named key) of
-                        (Found cols, names) => case traverse (\n => lookup n cols) names of
-                          Just ps' => mapOutcome (\q => SeeksKey q ps') (indexName ps ix)
-                          Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
-                        (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
-                      Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
-      one : ImportContract -> Outcome (QualName, ImportBarriers)
-      one k = let vs = barrierViews k in
-          mapOutcome (\plan => (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
-                    (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)) plan)) (planOf k)
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/lower/src/Grizzle/Lower/Program.idr
 
 ||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,

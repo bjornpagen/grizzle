@@ -129,7 +129,6 @@ mutual
     PatternsAtMost m => Datum (4 + m) Align4
     PatternsUnbounded => UnboundedText
 
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
 ||| The declarations a key's datums are sized over: the refinements (a refinement's datum is its base's) and the sums
 ||| (a sum's datum is its cell's, by its arms).
 public export
@@ -191,8 +190,8 @@ mutual
   datumAt _ beside kt (TypeRefinement n) = case refinementNamed n.text kt.refinements of
     Found r => plainDatum beside r.base
     Missing => Unresolved
-  datumAt _ beside kt (TypeRange (TypeRefinement n)) = case refinementNamed n.text kt.refinements of
-    Found r => plainDatum beside (TypeRange r.base)
+  datumAt _ beside kt (TypeRange x (TypeRefinement n)) = case refinementNamed n.text kt.refinements of
+    Found r => plainDatum beside (TypeRange x r.base)
     Missing => Unresolved
   datumAt Z _ _ (TypeSum _) = Unresolved
   datumAt (S k) beside kt (TypeSum n) = case sumNamed n kt.sums of
@@ -226,17 +225,6 @@ mutual
 -- A column's datum (datumAt), its nesting bounded by the sums declared.
 datumWith : (beside : NonEmpty TypeDesc -> KeyDatum) -> KeyTypes -> TypeDesc -> KeyDatum
 datumWith beside kt = datumAt (S (length kt.sums)) beside kt
-=======
--- A column's datum, a refinement type's by its base, a byte bound beside fields sized by `beside`.
-datumWith : (beside : NonEmpty TypeDesc -> KeyDatum) -> List RefinementDesc -> TypeDesc -> KeyDatum
-datumWith beside rs (TypeRefinement n) = case refinementNamed n.text rs of
-  Found r => plainDatum beside r.base
-  Missing => Unresolved
-datumWith beside rs (TypeRange x (TypeRefinement n)) = case refinementNamed n.text rs of
-  Found r => plainDatum beside (TypeRange x r.base)
-  Missing => Unresolved
-datumWith beside _ t = plainDatum beside t
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
 
 -- The name of the widest sized column.
 widestName : List (String, Nat, Align) -> String

@@ -35,7 +35,6 @@ import Grizzle.Scalar.Send
 import Grizzle.Scalar.Image
 import Grizzle.Desc.Ast
 import Grizzle.Logical.Typing
-import Grizzle.Schema.Env
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Data.Vect
@@ -67,11 +66,7 @@ qual n = MkQualName (MkSchemaName "Test") (testName n)
 -- The roster the checks type against: the refinements Qti.Moment (over int8) and Test.Day (over date), each ranging
 -- natively; the sum Test.S of two arms; its tags, the ordered enumeration Test.Tag of two labels.
 R : Roster
-<<<<<<< 7b47edf213fa80eb54f2010a548c97cdfa726503:compiler/test/ir/src/LogicalTest.idr
-R = MkRoster (MkCounts 0 2 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Ordered 2] [1] [RangesOver RangeInt8, RangesOver RangeDate] [True, True]
-=======
-R = MkRoster (MkCounts 0 2 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Ordered 1] [1] [RangesOver RangeInt8, RangesOver RangeDate] [True, True] [Ordered, Ordered]
->>>>>>> 36f5baf30b68ddfe215d71e4d887169709544cd7:compiler/ir/test/src/LogicalTest.idr
+R = MkRoster (MkCounts 0 2 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Ordered 2] [1] [RangesOver RangeInt8, RangesOver RangeDate] [True, True] [Ordered, Ordered]
 
 momentSlot : Slot R KRefinement
 momentSlot = MkSlot FZ
@@ -111,10 +106,10 @@ spellR = MkRosterSpell slotQ (enumOrderOf R) (refinementOrderOf R)
 
 -- Two headings: P (a int8, b int8) and Q (c int8).
 hP : Heading R
-hP = MkHeading [MkAttribute (Authored (identLit (userNameLit "a"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "b"))) TyInt8] Refl
+hP = MkHeading [MkAttribute (Authored (identNameLit "a")) TyInt8, MkAttribute (Authored (identNameLit "b")) TyInt8] Refl
 
 hQ : Heading R
-hQ = MkHeading [MkAttribute (Authored (identLit (userNameLit "c"))) TyInt8] Refl
+hQ = MkHeading [MkAttribute (Authored (identNameLit "c")) TyInt8] Refl
 
 hT : Heading R
 hT = MkHeading [] Refl
@@ -305,7 +300,7 @@ momentTy = RangeRefined AnyExtent momentSlot RangeInt8 Refl
 epochSql : Resolution -> String
 epochSql res = case identName "Web" of
   IsIdentName root => case (scalarRendered {r = R} {ar = 0} (FnTime (Epoch res)) [EUnqualCol (spell (Variable 1))]).render
-                                  spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)) of
+                                  spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing) InStatement) of
     Done e => printExpr e
     _ => "no sql"
   NotIdentName _ => "no root"

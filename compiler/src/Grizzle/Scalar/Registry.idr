@@ -69,11 +69,7 @@ netScalarTy NetInet = TyInet
 netScalarTy NetCidr = TyCidr
 
 ||| Ranges: their bounds, width, membership and Allen's relations (a mask of the 13), and the range [lo, hi) of two
-<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Scalar/Registry.idr
-||| endpoints (`Make`), never empty: its typing proves lo below hi where it stands (Logical.Typing's Below).
-=======
 ||| endpoints (`Make`), never empty: its typing proves lo below hi where it stands (Logical.Typing's EndsOrdered).
->>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ir/src/Grizzle/Scalar/Registry.idr
 public export
 data RangeOp = Lower | Upper | Width | PointIn | Allen | Make
 
@@ -646,11 +642,7 @@ rangeSig Upper e = MkScalarSig [TyRange e] (rangeElemTy e)
 rangeSig Width e = MkScalarSig [TyRange e] (widthTy e)
 rangeSig PointIn e = MkScalarSig [rangeElemTy e, TyRange e] TyBool
 rangeSig Allen e = MkScalarSig [TyRange e, TyInt4, TyRange e] TyBool
-<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Scalar/Registry.idr
 rangeSig Make e = MkScalarSig [rangeElemTy e, rangeElemTy e] (TyRange (boundedOf e))
-=======
-rangeSig Make e = MkScalarSig [rangeElemTy e, rangeElemTy e] (TyRange e)
->>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ir/src/Grizzle/Scalar/Registry.idr
 
 ||| Each function's parameter types and result type.
 public export
@@ -764,24 +756,12 @@ textPre FromBase64 = [ValidBase64Text 0]
 textPre Utf8Text = [ValidNfcUtf8 0]
 textPre _ = []
 
--- A bounded range's bounds are values by its type (never empty, both finite); any other range's are only where proved.
-boundsPre : BoundNeed -> RangeTy r -> List (Precondition r)
-boundsPre need e = case rangeExtent e of
-  BoundedExtent => []
-  AnyExtent => [BoundedNonEmptyRange need 0]
-
 rangePre : RangeOp -> (RangeTy r) -> List (Precondition r)
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
 -- Every range is bounded, non-empty and of finite endpoints (its type's CHECK, Ddl.Objects rangeShape), so lower,
 -- upper and their difference are always values: none of them has a precondition on the range.
 rangePre Lower _ = []
 rangePre Upper _ = []
 rangePre Width e = overflowOn (widthTy e)
-=======
-rangePre Lower e = boundsPre NeedLower e
-rangePre Upper e = boundsPre NeedUpper e
-rangePre Width e = boundsPre NeedBoth e ++ overflowOn (widthTy e)
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
 rangePre Allen _ = [IntLiteralArg 1]
 -- lo below hi is the typing's proof (EndsOrdered), never a precondition left to a row
 rangePre Make _ = []

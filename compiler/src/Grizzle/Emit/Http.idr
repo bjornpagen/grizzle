@@ -72,18 +72,9 @@ mutual
     Pattern src => withPattern src (jsonSchema w)
     NoPattern   => jsonSchema w
   jsonSchema (Record fs)       = objectSchema fs
-<<<<<<< cf5533358bd00d0c6baca8ca3504ff32adeaa5c3:compiler/src/Grizzle/Emit/Http.idr
-  jsonSchema (Array w)           = obj [("type", JString "array"), ("items", jsonSchema w)]
-  jsonSchema (Sum _ (a ::: as)) = obj [("oneOf", JArray (armSchema a :: armSchemas as))]
-  jsonSchema (EnumCodes _ hs)       = obj [("type", JString "string"), ("enum", JArray (map (JString . keyText . snd) hs))]
-<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Emit/Http.idr
-=======
   jsonSchema (Array w)           = JObject [("type", JString "array"), ("items", jsonSchema w)]
   jsonSchema (Sum _ (a ::: as)) = JObject [("oneOf", JArray (armSchema a :: armSchemas as))]
-  jsonSchema (EnumCodes _ hs)       = JObject [("type", JString "string"), ("enum", JArray (map (JString . keyText . snd) (forget hs)))]
->>>>>>> f0a6cc728029dc7e90bb1322afdd0f2deab577b3:compiler/lower/src/Grizzle/Emit/Http.idr
-=======
->>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/lower/src/Grizzle/Emit/Http.idr
+  jsonSchema (EnumCodes _ hs)       = JObject [("type", JString "string"), ("enum", JArray (map (JString . keyText . snd) hs))]
 
   ||| A closed object schema: every member required, no other member.
   export
@@ -210,17 +201,10 @@ pageRequestDecoder form maxBytes fs =
 export
 inputSchemaOf : (ProgramSpec ev) -> Json
 inputSchemaOf p = case shape p of
-<<<<<<< d7e78bdbbc9db9f10742799df54215fc4a60da62:compiler/src/Grizzle/Emit/Http.idr
-  PageCase f =>
+  PageCase f _ =>
     JObject [ ("type", JString "object")
         , ("properties", JObject [ ("input", objectSchema (inputFields (input p)))
                              , ("size", JObject [("type", JString "integer"), ("minimum", JInt 1)])
-=======
-  PageCase f _ =>
-    obj [ ("type", JString "object")
-        , ("properties", obj [ ("input", objectSchema (inputFields (input p)))
-                             , ("size", obj [("type", JString "integer"), ("minimum", JInt 1)])
->>>>>>> 768857ba1df8a7f67d18b61f3a28735223d46206:compiler/lower/src/Grizzle/Emit/Http.idr
                              , ("from", fromSchema f) ])
         , ("required", JArray [JString "input", JString "size", JString "from"])
         , ("additionalProperties", JBool False) ]
@@ -260,19 +244,11 @@ outputSchemaOf p = case shape p of
   ReadCase Many _ kids => JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)]
   ReadCase AtLeastOne _ kids => JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)]
   RoleReadCase One => objectSchema (output p)
-<<<<<<< d7e78bdbbc9db9f10742799df54215fc4a60da62:compiler/src/Grizzle/Emit/Http.idr
   RoleReadCase Many => JObject [("type", JString "array"), ("items", objectSchema (output p))]
   RoleReadCase AtLeastOne => JObject [("type", JString "array"), ("items", objectSchema (output p))]
-  PageCase _      =>
-    JObject [ ("type", JString "object")
-        , ("properties", JObject [ ("rows", JObject [("type", JString "array"), ("items", objectSchema (output p))])
-=======
-  RoleReadCase Many => obj [("type", JString "array"), ("items", objectSchema (output p))]
-  RoleReadCase AtLeastOne => obj [("type", JString "array"), ("items", objectSchema (output p))]
   PageCase _ kids =>
-    obj [ ("type", JString "object")
-        , ("properties", obj [ ("rows", obj [("type", JString "array"), ("items", nestedSchema (output p) kids)])
->>>>>>> 768857ba1df8a7f67d18b61f3a28735223d46206:compiler/lower/src/Grizzle/Emit/Http.idr
+    JObject [ ("type", JString "object")
+        , ("properties", JObject [ ("rows", JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)])
                              , ("before", edgeSchema), ("after", edgeSchema) ])
         , ("required", JArray [JString "rows", JString "before", JString "after"])
         , ("additionalProperties", JBool False) ]

@@ -37,7 +37,6 @@ import Grizzle.Migrate.Coordinated
 import System
 import TestDesc
 import Grizzle.Ddl.Key
-import DraftBeside
 
 %default total
 
@@ -45,11 +44,13 @@ import DraftBeside
 Ev = NoBodies
 
 item : QualName
-item = MkQualName (MkSchemaName "qti") "Item"
+item = MkQualName (MkSchemaName "qti") (userNameLit "Item")
 
 -- A published column: its name, its spelling and its type definition's pin.
-col : (n : String) -> {auto 0 named : isUserName n = True} -> TypeSpelling -> PublishedColumn
-col n t = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 n)
+col : (n : String) -> {auto 0 named : IsIdent (identName n)} -> TypeSpelling -> PublishedColumn
+col n t with (identName n)
+  col n t | IsIdentName i = MkPublishedColumn (Authored i) t (sha256Utf8 n)
+  col n t | NotIdentName _ = void named
 
 wide : List PublishedColumn
 wide = [col "id" SpellInt4, col "label" SpellText]
@@ -58,7 +59,7 @@ narrow : List PublishedColumn
 narrow = [col "id" SpellInt4]
 
 -- The publisher offers `h` to the reader's principal; the reader requires `h`.
-offer : RootName -> UserName -> List PublishedColumn -> PublishedRelation
+offer : RootName -> IdentName -> List PublishedColumn -> PublishedRelation
 offer reader who h = Publish reader who (sha256Utf8 "visible") (MkPublishedRef item h (neSingleton (neSingleton 0)))
 
 -- The installation contract a test generation serves: one login's member, named.
@@ -73,19 +74,7 @@ idOf = contractId . serving
 target : RootName -> String -> Target Ev
 target r contract =
   let cat = MkCatalogue [] [] in
-<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/test/ddl/src/CoordinatedTest.idr
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
-  MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook
-=======
-  MkTarget r (sha256Utf8 contract) AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat)
->>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
-=======
-  MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) emptyCodebook
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
-=======
   MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
->>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/ddl/test/src/CoordinatedTest.idr
 
 grown : RootName -> String -> Target Ev
 grown r contract =
@@ -134,14 +123,14 @@ committedOf pg t = case draft pg Fresh t noAuthorization of
   Done (Restamped s) => Installed s
   _ => Fresh
 
-checks : (0 pg : Pg19Assumed) -> RootName -> RootName -> UserName -> List (String, Bool)
+checks : (0 pg : Pg19Assumed) -> RootName -> RootName -> IdentName -> List (String, Bool)
 checks pg q a who =
   let pub0 = MkGeneration (Initial q) (idOf "qti-0") [offer a who wide] []
-      read0 = MkGeneration (Initial a) (idOf "analytics-0") [] [Reads q (offer a who wide)]
+      read0 = MkGeneration (Initial a) (idOf "analytics-0") [] [Reads q (wholeRead (offer a who wide))]
       fresh = \w => coordinate pg (MkInventory [] [q, a]) w
                 [request Fresh read0 (target a "analytics-0"), request Fresh pub0 (target q "qti-0")]
       pub1 = MkGeneration (Following (versionOf pub0)) (idOf "qti-1") [offer a who narrow] []
-      read1 = MkGeneration (Following (versionOf read0)) (idOf "analytics-1") [] [Reads q (offer a who narrow)]
+      read1 = MkGeneration (Following (versionOf read0)) (idOf "analytics-1") [] [Reads q (wholeRead (offer a who narrow))]
       qPrev = committedOf pg (target q "qti-0")
       aPrev = committedOf pg (target a "analytics-0")
       alone = MkGeneration (Initial q) (idOf "qti-0") [] []
@@ -177,15 +166,15 @@ checks pg q a who =
           fileCounts (coordinate pg (MkInventory [q] []) qOnly [request qPrev restamp (target q "qti-1")]) == [(q, 0)])
       , ("installations reading each other cannot be ordered",
           cycle (coordinate pg (MkInventory [] [q, a]) emptyWorld
-            [ request Fresh (MkGeneration (Initial q) (idOf "q") [offer a who wide] [Reads a (offer q who wide)]) (target q "q")
-            , request Fresh (MkGeneration (Initial a) (idOf "a") [offer q who wide] [Reads q (offer a who wide)]) (target a "a") ])) ]
+            [ request Fresh (MkGeneration (Initial q) (idOf "q") [offer a who wide] [Reads a (wholeRead (offer q who wide))]) (target q "q")
+            , request Fresh (MkGeneration (Initial a) (idOf "a") [offer q who wide] [Reads q (wholeRead (offer a who wide))]) (target a "a") ])) ]
 
 -- Codex's 64-case overlap matrix (results953): qti publishes ItemRevision to analytics' analyst, analytics v0 reads it
 -- whole (revision, title), metis publishes the same; every combination of analytics keeping its old contract, qti
 -- still offering title, qti's policy unchanged, analytics' new read using title, its old read also declared, and its
 -- new read switched to metis. The oracle: the next world must check (current), and a kept old contract must have its
 -- old read among the next reads (covers). 23 accepted, 41 refused.
-overlapMatrix : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> UserName -> List (String, Bool)
+overlapMatrix : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> IdentName -> List (String, Bool)
 overlapMatrix pg q a m who =
   let verdicts = [ (keeps, title, samePolicy, usesTitle, alsoOld, switch)
                  | keeps <- bools, title <- bools, samePolicy <- bools, usesTitle <- bools, alsoOld <- bools, switch <- bools ]
@@ -203,7 +192,7 @@ overlapMatrix pg q a m who =
     bitsOf (k, t, s, u, o, w) = concatMap bit [k, t, s, u, o, w]
 
     revision : QualName
-    revision = MkQualName (MkSchemaName "questions") "ItemRevision"
+    revision = MkQualName (MkSchemaName "questions") (userNameLit "ItemRevision")
 
     projection : RootName -> Bool -> Bool -> PublishedRelation
     projection r withTitle policy =
@@ -215,19 +204,7 @@ overlapMatrix pg q a m who =
     service r label = singleContract (MkMember (catalogName (spell (LoginRole r who))) (sha256Utf8 label))
 
     serve : RootName -> InstallationContract -> List InstallationContract -> Target Ev
-<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/test/ddl/src/CoordinatedTest.idr
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
-    serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook
-=======
-    serve r c held = let cat = MkCatalogue [] [] in MkTarget r (contractId c) AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat)
->>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
-=======
-    serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) emptyCodebook
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
-=======
     serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
->>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/ddl/test/src/CoordinatedTest.idr
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
     expectedOf (keeps, title, samePolicy, usesTitle, alsoOld, switch) =
@@ -239,11 +216,11 @@ overlapMatrix pg q a m who =
     verdict (keeps, title, samePolicy, usesTitle, alsoOld, switch) =
       let wide = projection a True True
           q0 = MkGeneration (Initial q) (contractId (service q "q0")) [wide] []
-          a0 = MkGeneration (Initial a) (contractId (service a "a0")) [] [Reads q wide]
+          a0 = MkGeneration (Initial a) (contractId (service a "a0")) [] [Reads q (wholeRead wide)]
           m0 = MkGeneration (Initial m) (contractId (service m "m0")) [wide] []
           q1 = MkGeneration (Following (versionOf q0)) (contractId (service q "q1")) [projection a title samePolicy] []
-          need = if switch then Reads m (projection a usesTitle True) else Reads q (projection a usesTitle samePolicy)
-          a1 = MkGeneration (Following (versionOf a0)) (contractId (service a "a1")) [] (need :: if alsoOld then [Reads q wide] else [])
+          need = if switch then Reads m (wholeRead (projection a usesTitle True)) else Reads q (wholeRead (projection a usesTitle samePolicy))
+          a1 = MkGeneration (Following (versionOf a0)) (contractId (service a "a1")) [] (need :: if alsoOld then [Reads q (wholeRead wide)] else [])
           held = if keeps then [service a "a0"] else [] in
       case coordinate pg (MkInventory [q, a, m] []) [q0, a0, m0]
              [ request (committedOf pg (serve q (service q "q0") [])) q1 (serve q (service q "q1") [])
@@ -254,12 +231,12 @@ overlapMatrix pg q a m who =
 
 -- One window per installation. Hold analytics at its second generation or advance it while any
 -- subset of qti and metis advances. Its reader still needs qti's projection in every case.
-windowChecks : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> UserName -> List (String, Bool)
+windowChecks : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> IdentName -> List (String, Bool)
 windowChecks pg q a m who =
   let offered = offer a who wide
       q0 = MkGeneration (Initial q) (idOf "q0") [offered] []
       m0 = MkGeneration (Initial m) (idOf "m0") [] []
-      a0 = MkGeneration (Initial a) (idOf "a0") [] [Reads q offered]
+      a0 = MkGeneration (Initial a) (idOf "a0") [] [Reads q (wholeRead offered)]
       a1 = MkGeneration (Following (versionOf a0)) (idOf "a1") [] a0.reads
       a2 = MkGeneration (Following (versionOf a1)) (idOf "a2") [] a1.reads
       window = keep "a1" ["a0"]
@@ -290,9 +267,9 @@ windowChecks pg q a m who =
           (snapshotGeneration crossed).ordinal == 2 &&
           (snapshotGeneration crossed).contract == idOf "a1" &&
           map contractId (snapshotAccepted crossed) == [idOf "a1"]) ] ++
-      first ++ archived ++ concat [ ("unchanged window beside " ++ show (map userNameText changed),
+      first ++ archived ++ concat [ ("unchanged window beside " ++ show (map identNameText changed),
                           agrees True changed (moves changed a1 window))
-                        :: [ ("advance beside " ++ show (map userNameText changed) ++ " retaining " ++ show held,
+                        :: [ ("advance beside " ++ show (map identNameText changed) ++ " retaining " ++ show held,
                               agrees (not (elem "a0" held)) (a :: changed) (moves changed a2 (keep "a2" held)))
                            | held <- retained ]
                       | changed <- subsets [q, m] ]
@@ -322,17 +299,9 @@ export
 checkCoordinated : IO ()
 checkCoordinated = do
   pg <- assumePg19
-  case (userName "qti", userName "analytics", userName "read", userName "metis", userName "analyst") of
-    (IsUserName q, IsUserName a, IsUserName who, IsUserName m, IsUserName analyst) =>
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
+  case (identName "qti", identName "analytics", identName "read", identName "metis", identName "analyst") of
+    (IsIdentName q, IsIdentName a, IsIdentName who, IsIdentName m, IsIdentName analyst) =>
       let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ windowChecks pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q ++ retireChecks pg q in
-=======
-      let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ besideChecks pg q in
->>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
-=======
-      let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ windowChecks pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q ++ adjacentChecks pg q in
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
       case filter (not . snd) all of
         [] => putStrLn ("grizzle-ddl: a coordinated migration is one transaction, partial plans refused (" ++ show (length all) ++ " checks)")
         fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure

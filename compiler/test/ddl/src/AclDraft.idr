@@ -39,7 +39,7 @@ NoLocks = NoBodies
 
 data Projection = IdOnly | IdAndTitle | IdAndTitleTwice | TitleDropped
 
-target : RootName -> UserName -> UserName -> UserName -> UserName -> Projection -> Target NoLocks
+target : RootName -> IdentName -> IdentName -> IdentName -> IdentName -> Projection -> Target NoLocks
 target root rel user key title projection =
   let schema = spell (UserSchema root)
       table = spellIn (UserSchema root) (UserRelation rel)
@@ -57,19 +57,7 @@ target root rel user key title projection =
        ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole ()),
         DbGrant ReadRole (GrantUsage schema ref)] ++
         map (\c => DbGrant ReadRole (GrantSelect table c ref)) (neToList selection))
-<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/test/ddl/src/AclDraft.idr
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
-       cat (plannedOf cat) (committedOwn cat) emptyCodebook
-=======
-       cat (plannedOf cat)
->>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
-=======
-       cat (plannedOf cat) emptyCodebook
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
-=======
        cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
->>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/ddl/test/src/AclDraft.idr
 
 covering
 draftText : (0 pg : Pg19Assumed) -> History Snapshot -> Target NoLocks -> Either String (String, History Snapshot)
@@ -103,7 +91,7 @@ columnDropRefused pg mk = case draftText pg Fresh (mk IdAndTitle) of
   Left _ => False
 
 -- The column changes as Ddl.Alter states them, over the grants a target holds on the item table.
-columnChanges : RootName -> UserName -> UserName -> UserName -> Target NoLocks -> List (List String)
+columnChanges : RootName -> IdentName -> IdentName -> IdentName -> Target NoLocks -> List (List String)
 columnChanges root rel title headline goal =
   let stored = map storedOf goal.objects
       t = spellIn (UserSchema root) (UserRelation rel)
@@ -170,9 +158,9 @@ main : IO ()
 main = do
   pg <- assumePg19
   args <- getArgs
-  case the (UserNameCheck, UserNameCheck, UserNameCheck, UserNameCheck, UserNameCheck, UserNameCheck)
-         (userName "aclproof", userName "item", userName "reader", userName "id", userName "title", userName "headline") of
-    (IsUserName root, IsUserName rel, IsUserName reader, IsUserName key, IsUserName title, IsUserName headline) =>
+  case the (IdentNameCheck, IdentNameCheck, IdentNameCheck, IdentNameCheck, IdentNameCheck, IdentNameCheck)
+         (identName "aclproof", identName "item", identName "reader", identName "id", identName "title", identName "headline") of
+    (IsIdentName root, IsIdentName rel, IsIdentName reader, IsIdentName key, IsIdentName title, IsIdentName headline) =>
       case cases pg (target root rel reader key title) of
         Left err => do putStrLn ("grizzle-ddl-acl: " ++ err); exitFailure
         Right cs => case drop 1 args of

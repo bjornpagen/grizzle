@@ -2379,22 +2379,13 @@ export const mcp = (
 			layer.info,
 			name,
 			span,
-<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4
-<<<<<<< 54e92009e35794fd20c088d53537146b011776c1
-=======
->>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60
 			[
 				...nameRefusals,
 				...budgetRefusals,
 				...confirmRefusals,
+				...wordingRefusals,
 				...distinctViews.flatMap((v) => v.refusals)
 			],
-<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4
-=======
-			[...nameRefusals, ...budgetRefusals, ...confirmRefusals, ...wordingRefusals],
->>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101
-=======
->>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60
 			lowers((l) => {
 				const uiOf = (v: View): D.Tool["ui"] =>
 					v.kind === "none"

@@ -98,21 +98,12 @@ derivedRefName (MkDerivedRef q _ _) = q
 ||| The builtins' attribute names (their headings', and the column names their FROM items print).
 public export
 atName, pieceName, restName, afterName, beforeName, tokenName : IdentName
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Logical/Rel.idr
 atName = identNameLit "at"
 pieceName = identNameLit "piece"
 restName = identNameLit "rest"
 afterName = identNameLit "after"
 beforeName = identNameLit "before"
 tokenName = identNameLit "token"
-=======
-atName = identLit (userNameLit "at")
-pieceName = identLit (userNameLit "piece")
-restName = identLit (userNameLit "rest")
-afterName = identLit (userNameLit "after")
-beforeName = identLit (userNameLit "before")
-tokenName = identLit (userNameLit "token")
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Logical/Rel.idr
 
 ||| r.rest's heading: the text past the prefix.
 public export
@@ -583,11 +574,7 @@ Eq DKind where
 
 ||| A mark's row: its one boolean, whether the right side holds a row for the left row (row 0 of a mark's projection).
 public export
-<<<<<<< c76b91aa37417eb4759a6c07683615a7074c744c
 markRow : {0 r : Roster} -> Heading r
-=======
-markRow : Heading r
->>>>>>> 862d2b72af830cb1eb653b811cff427298b382f1
 markRow = MkHeading [MkAttribute (Positional 0 0) TyBool] Refl
 
 ||| A dependent join's output: the left heading for ⋉ and ▷, a projection over the pair for ⋈, over the mark and the left
@@ -597,11 +584,7 @@ data DOut : DKind -> List (Heading r) -> (Heading r) -> (Heading r) -> (Heading 
   SemiOut : DOut DSemi cenv l rh l
   AntiOut : DOut DAnti cenv l rh l
   InnerOut : (hd : (Heading r)) -> Proj {r} (rh :: l :: cenv) (attributes hd) -> DOut DInner cenv l rh hd
-<<<<<<< c76b91aa37417eb4759a6c07683615a7074c744c
   MarkOut : (hd : (Heading r)) -> Proj {r} (Rel.markRow :: l :: cenv) (attributes hd) -> DOut DMark cenv l rh hd
-=======
-  MarkOut : (hd : (Heading r)) -> Proj {r} (markRow :: l :: cenv) (attributes hd) -> DOut DMark cenv l rh hd
->>>>>>> 862d2b72af830cb1eb653b811cff427298b382f1
 
 export
 doutMask : DOut k cenv l rh h -> ThinMask
@@ -2017,7 +2000,6 @@ mutual
   doutHeading left AntiOut = headingOfRel left
   doutHeading _ (InnerOut hd _) = MkHeadingOf hd
   doutHeading _ (MarkOut hd _) = MkHeadingOf hd
-<<<<<<< c76b91aa37417eb4759a6c07683615a7074c744c
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Added tuples read
@@ -2061,5 +2043,3 @@ nestedAdded p = nestedAddedOnto p []
 export
 relAdded : Rel renv cenv h -> List QualName
 relAdded r = addedOnto r []
-=======
->>>>>>> 862d2b72af830cb1eb653b811cff427298b382f1

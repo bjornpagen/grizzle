@@ -266,13 +266,8 @@ envRowsParams e = e.term.rowsParams
 
 mkEnv : (s : CheckedSchema) -> NameTable (envOf s) -> RuleSite -> SchemaName -> TotalMap Name (ScalarTy (rosterOf (envOf s))) -> TotalMap Name (Heading (rosterOf (envOf s))) -> JsonPath -> Env s
 mkEnv s nt site layer ps rps at =
-<<<<<<< 8feb11c3432ea1c8162209581eb9c7547e25c443:compiler/src/Grizzle/Check/Program.idr
   MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver s) (schemaText layer) NoAtoms Missing Missing Missing ps rps at [] [])
-        nt site [] [] "" []
-=======
-  MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver s) (schemaText layer) NoAtoms Missing Missing Missing ps rps at [])
         nt site [] [] []
->>>>>>> b4aef9bfd302022de33e977a7b46a446b5aefd9f:compiler/ir/src/Grizzle/Check/Program.idr
 
 ||| The environment of a declaration's rules outside any program (a derived relation's body, a policy's rows): its
 ||| layer's, reading no parameter, at its node.
@@ -2515,12 +2510,7 @@ mutual
     where
       testedAggregates : Tested s -> Bool
       testedAggregates (TestsQuery q _ _) = setBoundQuery at q
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Check/Program.idr
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Check/Program.idr
-      testedAggregates (TestsDerived _ _ arms) = aggregatingArms arms
-=======
       testedAggregates (TestsDerived _ _ _ arms) = aggregatingArms arms
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/ir/src/Grizzle/Check/Program.idr
       -- whether the test reads only its callee's emptiness, which its orders and takes of at least one row keep: no
       -- binding, and a query whose rules aggregate not, under orders and literal takes alone, so the test reads their
       -- union (metis's nextPlace: `r.antijoin(greatest.bind({}), {})`, greatest an order and a take of one)
@@ -2531,9 +2521,6 @@ mutual
           _ => False
         _ => False
       emptinessOnly _ = False
-=======
-      testedAggregates (TestsDerived _ _ _ arms) = aggregatingArms arms
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/ir/src/Grizzle/Check/Program.idr
       -- the arms' rows as a set: a query's bound to its arguments, a derived relation's its rules' union
       testedSet : (Env s) -> Tested s -> List Name -> Outcome (SetOut renv (b :: cenv))
       testedSet src (TestsQuery q bs rs) reads =
@@ -2541,25 +2528,12 @@ mutual
       testedSet src (TestsDerived _ d _ arms) _ = derivedSet fuel src renv (b :: cenv) d arms []
       -- the callee typed at its own nodes: a query checked against the test's binding, a derived relation projecting
       -- every attribute the bindings name
-<<<<<<< 8feb11c3432ea1c8162209581eb9c7547e25c443:compiler/src/Grizzle/Check/Program.idr
-      testedCallee : (Env s) -> Tested s -> List String -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Check/Program.idr
-=======
       testedCallee : (Env s) -> Tested s -> List Name -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
->>>>>>> b4aef9bfd302022de33e977a7b46a446b5aefd9f:compiler/ir/src/Grizzle/Check/Program.idr
       testedCallee src t@(TestsQuery q bs rs) reads =
         if emptinessOnly t
           then andThen (calleeChecked src [] q bs rs (\v => not (null (outerReads v))) reads) (\c => checkedCallee fuel [] src renv q bs c c.checkedArms)
           else queryCallee fuel [] src renv q bs rs (\v => not (null (outerReads v))) reads
-<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Check/Program.idr
-      testedCallee src (TestsDerived n d arms) reads = derivedCallee fuel [] src renv n d arms reads
-=======
-      testedCallee src (TestsQuery q bs rs) reads = queryCallee fuel [] src renv q bs rs (\v => not (null (outerReads v))) reads
       testedCallee src (TestsDerived n d hq arms) reads = derivedCallee fuel [] src renv n d hq arms reads
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/ir/src/Grizzle/Check/Program.idr
-=======
-      testedCallee src (TestsDerived n d hq arms) reads = derivedCallee fuel [] src renv n d hq arms reads
->>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/ir/src/Grizzle/Check/Program.idr
 
   -- A disjunct as an arm of its disjunction's union under the current row: the one row where its predicates hold,
   -- under the semijoin or antijoin of each of its tests over the test's inner side.
@@ -2676,23 +2650,6 @@ mutual
           -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List Name)
           -> Outcome (SetOut renv cenv)
   boundSet fuel at renv cenv q bs rs readsItsAtom reads =
-<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Check/Program.idr
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Check/Program.idr
-=======
-    andThen (unplacedSet fuel at renv q bs rs readsItsAtom reads) (\u =>
-      andThen (gatherAll (argAt at cenv) u.unplacedParams) (\args => placedSet cenv args u.unplacedRows u.unplaced))
-
-  ||| A bound query's rows as a set over no correlation row (its arms, typed at their own nodes, each built, their union
-  ||| under the orders and takes its body states, in its own environment), beside its scalar parameters, each at its
-  ||| argument's node, and the reader's rows for its relation parameters: what its reader places over its own rows.
-  unplacedSet : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> Name
-             -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
-             -> Outcome (UnplacedSet s renv)
-  unplacedSet Z at _ q _ _ _ _ = refuse at (BoundQueryRefused q ReadsItself)
-  unplacedSet (S fuel) at renv q bs rs readsItsAtom reads =
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/ir/src/Grizzle/Check/Program.idr
-=======
->>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/ir/src/Grizzle/Check/Program.idr
     andThen (calleeChecked at [] q bs rs readsItsAtom reads) (\c =>
     andThen (unplacedSet fuel at renv q bs c) (\u =>
       andThen (gatherAll (argAt at cenv) u.unplacedParams) (\args => placedSet cenv args u.unplacedRows u.unplaced)))
@@ -2706,15 +2663,7 @@ mutual
   unplacedSet (S fuel) at renv q bs c =
     andThen (checkedCallee fuel [] at renv q bs c c.checkedArms) (\(MkCalleeRegions hq regions ps rows _ subject) =>
       andThen (andThen (neGather (\t => finishRegion at renv [] (Declared subject hq) t) regions) (unionOfSets at)) (\(MkSetOut h set) =>
-<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Check/Program.idr
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Check/Program.idr
         mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey)))
-=======
-        mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey))))
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/ir/src/Grizzle/Check/Program.idr
-=======
-        mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey)))
->>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/ir/src/Grizzle/Check/Program.idr
 
   ||| A union of rules as a set, each rule at its own node, every other one at the heading of the first whose head states no
   ||| bare literal (headingFirst). A union of rules
@@ -2813,20 +2762,9 @@ mutual
       atomFrom at (Found (PlacedAt u)) _ = mapOutcome (SlotAt at) (andThen (calleeOf fuel visited at renv rule u) calleeArmsOf)
       atomFrom _ (Found (SetBound u)) _ = mapOutcome SetAt (setOf fuel env renv cenv rule u)
       atomFrom at (Found (LateralBound b)) _ =
-<<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096:compiler/src/Grizzle/Check/Program.idr
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Check/Program.idr
         mapOutcome (LateralAt at) (andThen (calleeChecked at [] b.query b.scalars b.rowsArgs
                                                (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
                                      (unplacedSet fuel at renv b.query b.scalars))
-=======
-        mapOutcome (LateralAt at) (unplacedSet fuel at renv b.query b.scalars b.rowsArgs
-                                     (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/ir/src/Grizzle/Check/Program.idr
-=======
-        mapOutcome (LateralAt at) (andThen (calleeChecked at [] b.query b.scalars b.rowsArgs
-                                               (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
-                                     (unplacedSet fuel at renv b.query b.scalars))
->>>>>>> 728203d002823c24b6bbb084f5882c4401755bd4:compiler/ir/src/Grizzle/Check/Program.idr
       atomFrom at Missing src = case (src, envSite at) of
         (SourceBuiltin c, ProgramRule _) => Done (BuiltinAt at c)
         (SourceBuiltin c, DerivedRule _ _) => Done (BuiltinAt at c)
@@ -2876,25 +2814,14 @@ mutual
   ||| A derived relation's definition at the source reading it, typed at its own node (derivedEnv) at heading `hq` (its declared
   ||| one, or its group keys' alone: groupKeyed), every attribute `reads` names one it projects. A relation in `visited` (the chain being placed) reads
   ||| itself; its arms are typed with `fuel`, its caller's less one.
-<<<<<<< 8feb11c3432ea1c8162209581eb9c7547e25c443:compiler/src/Grizzle/Check/Program.idr
-  derivedCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List String) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
-               -> Name -> Decl (envOf s) KRelation -> (hq : Heading (rosterOf (envOf s))) -> NonEmpty RuleDesc -> (reads : List String)
+  derivedCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List Name) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
+               -> Name -> Decl (envOf s) KRelation -> (hq : Heading (rosterOf (envOf s))) -> NonEmpty RuleDesc -> (reads : List Name)
                -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
   derivedCallee fuel visited at renv n d hq arms reads =
-    let q = nameText n
-        projected = map (\(MkProjected p _) => p.text) (neToList arms.neHead.projection)
-        name = declName (envOf s) d in
-    if elem q visited then refuse at (BoundQueryRefused n ReadsItself)
-=======
-  derivedCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List Name) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
-               -> Name -> Decl (envOf s) KRelation -> NonEmpty RuleDesc -> (reads : List Name) -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
-  derivedCallee fuel visited at renv n d arms reads =
     let q = n.text
         projected = map (\(MkProjected p _) => p) (neToList arms.neHead.projection)
-        name = declName (envOf s) d
-        hq = heading (envOf s) d in
+        name = declName (envOf s) d in
     if elem n visited then refuse at (BoundQueryRefused n ReadsItself)
->>>>>>> b4aef9bfd302022de33e977a7b46a446b5aefd9f:compiler/ir/src/Grizzle/Check/Program.idr
     else case filter (\a => not (elem a projected)) reads of
       (a :: _) => refuse at (UnknownAttribute (OfLocal (MkSchemaName (envLayer at)) q) a.text NoNearest)
       [] => mapOutcome (\regions => MkCalleeRegions hq (neConcat regions) [] [] n (OfDecl name))

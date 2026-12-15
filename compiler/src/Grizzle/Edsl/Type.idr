@@ -382,13 +382,8 @@ typeDesc _ FCidr = Done (TypeScalar ScalarCidr)
 typeDesc _ FNumeric = Done (TypeNumeric PrecisionAny)
 typeDesc _ FIntegral = Done (TypeNumeric PrecisionIntegral)
 typeDesc _ (FNumericFixed p s) = lift2 (\dp, ds => TypeNumeric (PrecisionFixed dp ds)) (safeBits32 p) (safeInt32 s)
-<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Edsl/Type.idr
-typeDesc at (FText ps bytes) = mapOutcome (TypeText (patternDescs ps)) (boundDesc at bytes)
-typeDesc _ (FRange e) = Done (TypeRange AnyExtent (endpointDesc e))
-=======
 typeDesc at (FText ps bytes) = lift2 TypeText (patternDescs at ps) (boundDesc at bytes)
-typeDesc _ (FRange e) = Done (TypeRange (endpointDesc e))
->>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/edsl/src/Grizzle/Edsl/Type.idr
+typeDesc _ (FRange e) = Done (TypeRange AnyExtent (endpointDesc e))
 typeDesc _ (FVector d) = mapOutcome TypeVector (safeBits32 d)
 typeDesc _ (FSearch c) = Done (TypeSearch c)
 typeDesc at (FRefinement r) = mapOutcome TypeRefinement (declNameOf at (refinementDecl r))

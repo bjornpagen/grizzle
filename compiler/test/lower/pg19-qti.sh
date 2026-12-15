@@ -907,7 +907,6 @@ if required "$g/shop.ddl.sql"; then
 		+ (SELECT count(*) FROM \"Shop\".\"Stock\" AS c WHERE NOT EXISTS (SELECT 1 FROM \"Shop\".\"Product\" AS p WHERE p.sku = c.sku))")
 	[ "$broken" = 0 ] || { printf 'pg19-qti: %s row(s) break the cycle'"'"'s laws\n' "$broken" >&2; exit 1; }
 	echo "pg19-qti: locking probes over a mutable parent: a review and its product's delete serialize on the product's row in either order, the later refused 23514 reviewOfProduct; writers over the cycle in opposite key orders wait, never deadlock; 0 rows break a law"
-<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea:compiler/test/lower/pg19-qti.sh
 	# The row lock's privilege: PostgreSQL row-locks only for a role holding UPDATE on a column of the table, and every
 	# locking probe runs in its law's judge, the internals role's (maintenanceObjects grants it the row mark's UPDATE), so
 	# the writer holds no UPDATE for a lock: none on Stock, which no write updates, and on Product only renameProducts'
@@ -917,28 +916,6 @@ if required "$g/shop.ddl.sql"; then
 	[ "$(grep "^GRANT UPDATE ([^)]*) ON TABLE \"Shop\".\"Product\" TO \"w__Shop__clerk\";" "$g/shop.ddl.sql")" = 'GRANT UPDATE ("name") ON TABLE "Shop"."Product" TO "w__Shop__clerk";' ] \
 		|| { echo "pg19-qti: the writer holds UPDATE on Product beyond renameProducts' name" >&2; exit 1; }
 	echo "pg19-qti: the writer holds no UPDATE for a row lock (none on Stock, Product's name alone for renameProducts); the judges lock"
-=======
-	# The row lock's privilege (Access.ReadWrite's lockTouches): PostgreSQL row-locks only for a role holding UPDATE on a
-	# column of the table, so the writer holds UPDATE on one paired column of each locked parent (sku), the least grant
-	# that locks. It updates nothing through it: no write function's statement sets sku of Product or Stock, the login
-	# cannot become the writer, and neither the login nor its read role may UPDATE either table.
-	for rel in Product Stock; do
-		[ "$(grep "^GRANT UPDATE (\"sku\") ON TABLE \"Shop\".\"$rel\" TO \"w__Shop__clerk\";" "$g/shop.ddl.sql" | wc -l)" = 1 ] \
-			|| { echo "pg19-qti: the writer holds no lock-only UPDATE (sku) on $rel" >&2; exit 1; }
-		grep "^CREATE FUNCTION \"__grizzle__Shop\".w__" "$g/shop.ddl.sql" | grep -q "UPDATE \"Shop\".\"$rel\" AS g__[0-9]* SET \"sku\"" \
-			&& { echo "pg19-qti: a write function sets $rel.sku" >&2; exit 1; }
-		for as in 'SET ROLE "l__Shop__till";' 'SET ROLE "l__Shop__till"; SET ROLE "r__Shop__clerk";'; do
-			out=$(psql -X -q -A -t -d "$d" -v VERBOSITY=verbose -c "BEGIN; $as UPDATE \"Shop\".\"$rel\" SET sku = sku; ROLLBACK;" 2>&1 || true)
-			grep -q "ERROR:  42501:" <<<"$out" || { printf 'pg19-qti: %s updated %s directly:\n%s\n' "$as" "$rel" "$out" >&2; exit 1; }
-		done
-	done
-	[ "$(grep -c "^GRANT UPDATE ([^)]*) ON TABLE \"Shop\".\"Stock\" TO \"w__Shop__clerk\";" "$g/shop.ddl.sql")" = 1 ] \
-		|| { echo "pg19-qti: the writer holds UPDATE on more than one column of Stock, which no write updates" >&2; exit 1; }
-	# SET ROLE asks the session user's membership, so the login connects as itself
-	out=$(psql -X -q -A -t -d "$d" -U l__Shop__till -v VERBOSITY=verbose -c 'SET ROLE "w__Shop__clerk";' 2>&1 || true)
-	grep -q "ERROR:  42501:" <<<"$out" || { printf 'pg19-qti: the login became the writer:\n%s\n' "$out" >&2; exit 1; }
-	echo "pg19-qti: the row lock's grant is UPDATE (sku) alone on each locked parent; no write function sets sku, the login cannot become the writer, and neither it nor its read role may UPDATE Product or Stock (42501)"
->>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4:compiler/lower/test/pg19-qti.sh
 fi
 # A close racing a page append (lane MUTABLE-CYCLE, the lead's order; fixture counts.desc): a close's arrival probe
 # locks its pull FOR SHARE, which blocks the append's keyed update of the pull's count, so in either order one sees the
@@ -1153,90 +1130,17 @@ if required "$g/shop.ddl.sql"; then
 	# a later call founds the keys of the rows it adds alone: an exact replay adds none and is refused nothing; a replay
 	# beside a new product founds the new sku alone; a replay whose row differs from the stored one is refused 23505 by
 	# its key (the insert's own conflict check, never the founding)
-<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea:compiler/test/lower/pg19-qti.sh
 	out=$(derived_call "$addProduct" "$(rows_of '{"Tea"}' '{"s1"}')" || true)
 	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: an exact replay of a founded product was refused:\n%s\n' "$out" >&2; exit 1; }
 	out=$(derived_call "$addProduct" "$(rows_of '{"Tea","Pie"}' '{"s1","s3"}')" || true)
 	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a replay beside a new product was refused:\n%s\n' "$out" >&2; exit 1; }
 	out=$(derived_call "$addProduct" "$(rows_of '{"Cake"}' '{"s1"}')" || true)
-=======
-	out=$(derived_call "$addProduct" "'{\"Tea\"}', '{\"s1\"}'" || true)
-	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: an exact replay of a founded product was refused:\n%s\n' "$out" >&2; exit 1; }
-	out=$(derived_call "$addProduct" "'{\"Tea\",\"Pie\"}', '{\"s1\",\"s3\"}'" || true)
-	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a replay beside a new product was refused:\n%s\n' "$out" >&2; exit 1; }
-	out=$(derived_call "$addProduct" "'{\"Cake\"}', '{\"s1\"}'" || true)
->>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4:compiler/lower/test/pg19-qti.sh
 	grep -q "ERROR:  23505: Product__pkey" <<<"$out" || { printf 'pg19-qti: a replay of another payload was not refused 23505:\n%s\n' "$out" >&2; exit 1; }
 	[ "$(run "$d" -c "SELECT string_agg(name || ':' || sku, ',' ORDER BY sku) FROM \"Shop\".\"Product\"")" = "Tea:s1,Cake:s2,Pie:s3" ] \
 		|| { echo "pg19-qti: the replays left the wrong products" >&2; exit 1; }
 	[ "$(run "$d" -c "SELECT author FROM \"Shop\".\"Review\" ORDER BY 1")" = "ann" ] \
 		|| { echo "pg19-qti: a refused review left rows behind" >&2; exit 1; }
 	echo "pg19-qti: a founding Product write probes no law over its fresh sku; the Review write keeps reviewerNotAnon's probe, refusing anon; an exact replay and a replay beside a new sku are accepted, another payload refused 23505"
-<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea:compiler/test/lower/pg19-qti.sh
-<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/test/lower/pg19-qti.sh
-fi
-# An uninhabited enumeration (lane EMPTY-ENUMS; fixture empty-enum.desc, derived-probes' schema with Review's verdict a
-# Nothing, an enumeration of no value). Nothing's domain admits no code, so Review is proved empty: the write into it
-# holds neither reviewerNotAnon's probe nor ReviewedName's key's (derived-probes' write holds both), every write of a
-# review is refused 23514 by the domain, whether called or direct, and every read of Review answers no row.
-g="$here/golden/empty-enum"
-if required "$g/shop.ddl.sql"; then
-	cleanup; dbs=(); roles=()
-	install empty_enum "$g/shop.ddl.sql"
-	grep -q '^CREATE DOMAIN "Shop"."Nothing" AS int2 .*ANY (.{}.::int2\[\])' "$g/shop.ddl.sql" \
-		|| { echo "pg19-qti: Nothing's domain does not admit exactly no code" >&2; exit 1; }
-	body=$(grep "^CREATE FUNCTION \"__grizzle__Shop\".w__.*INSERT INTO \"Shop\".\"Review\"" "$g/shop.ddl.sql")
-	grep -q "reviewerNotAnon\|ReviewedName__pkey\|23514" <<<"$body" \
-		&& { printf 'pg19-qti: the write into the proved-empty Review probes a check:\n%s\n' "$body" >&2; exit 1; }
-	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Tea', 's1')"
-	review=$(write_of "$g" Review)
-	for code in 0 1; do
-		out=$(derived_call "$review" "'{\"ann\"}', '{\"good\"}', '{\"Tea\"}', '{\"s1\"}', '{$code}'" || true)
-		grep -q "ERROR:  23514:" <<<"$out" || { printf 'pg19-qti: a review of verdict code %s was not refused 23514:\n%s\n' "$code" "$out" >&2; exit 1; }
-	done
-	direct=$(run "$d" -c "INSERT INTO \"Shop\".\"Review\" VALUES (now(), 'ann', 'good', 'Tea', 's1', 0)" 2>&1 || true)
-	grep -q 'violates check constraint' <<<"$direct" || { printf 'pg19-qti: Nothing'"'"'s domain did not refuse a direct write:\n%s\n' "$direct" >&2; exit 1; }
-	[ -z "$(run "$d" -c "SELECT count(*) FROM \"Shop\".\"Review\" HAVING count(*) > 0")" ] || { echo "pg19-qti: Review holds a row" >&2; exit 1; }
-	reviewers=$(grep "AS \"author\", g__0.\"sku\"" "$g/shop.statements.sql" | grep -v '("Shop"."Sku")' | head -1)
-	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$reviewers")
-	got=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$reviewers" -c "EXECUTE $name")
-	[ -z "$got" ] || { printf 'pg19-qti: reviewers over the proved-empty Review answered:\n%s\n' "$got" >&2; exit 1; }
-	echo "pg19-qti: an uninhabited enumeration's relation is proved empty: its writes are refused, its reads answer nothing, its write probes no check"
-fi
-# A range a write builds (lane EMPTY-ENUMS, g.rangeOf; fixture range-of.desc): openWindows writes Window.during =
-# rangeOf(at, end) of each Sign its selection proves at below end (lt(cast(int8, at), cast(int8, end))), a range of
-# Moments; openSpans writes Span.during = rangeOf(at, at + 1) of every Sign, an int8range. Each range is [lo, hi), never
-# empty: a sign whose end is not past its start writes no window, and every range read back is the exact [lo, hi).
-g="$here/golden/range-of"
-if required "$g/shop.ddl.sql"; then
-	cleanup; dbs=(); roles=()
-	install range_of "$g/shop.ddl.sql"
-	run "$d" -c "INSERT INTO \"Shop\".\"Sign\" (\"at\", \"end\", \"id\") VALUES (10, 20, 1), (30, 30, 2), (40, 41, 3)"
-	call_of() { # call_of <relation>: the write inserting into it, called with no argument as the login's principal
-		local p name
-		p=$(write_of "$g" "$1")
-		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$p")
-		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' \
-			-c "SET grizzle_r.claims = '{}'" -c "$p" -c "EXECUTE $name" 2>&1
-	}
-	out=$(call_of Window); grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: openWindows was refused:\n%s\n' "$out" >&2; exit 1; }
-	out=$(call_of Span); grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: openSpans was refused:\n%s\n' "$out" >&2; exit 1; }
-	got=$(run "$d" -c "SELECT id, during, isempty(during) FROM \"Shop\".\"Window\" ORDER BY id")
-	[ "$got" = "$(printf '%s\n' '1|[10,20)|f' '3|[40,41)|f')" ] || { printf 'pg19-qti: openWindows wrote:\n%s\n' "$got" >&2; exit 1; }
-	got=$(run "$d" -c "SELECT id, during, isempty(during) FROM \"Shop\".\"Span\" ORDER BY id")
-	[ "$got" = "$(printf '%s\n' '1|[10,11)|f' '2|[30,31)|f' '3|[40,41)|f')" ] || { printf 'pg19-qti: openSpans wrote:\n%s\n' "$got" >&2; exit 1; }
-	got=$(run "$d" -c "SELECT id, \"from\", till FROM \"Shop\".\"Window\" ORDER BY id")
-	[ "$got" = "$(printf '%s\n' '1|10|20' '3|40|41')" ] || { printf 'pg19-qti: a window'"'"'s computed bounds read:\n%s\n' "$got" >&2; exit 1; }
-	for bad in "'empty'" "'[5,)'" "'(,5)'"; do
-		direct=$(run "$d" -c "INSERT INTO \"Shop\".\"Span\" (\"during\", \"id\") VALUES ($bad, 9)" 2>&1 || true)
-		grep -q 'bounded' <<<"$direct" || { printf 'pg19-qti: the bounded range column took %s:\n%s\n' "$bad" "$direct" >&2; exit 1; }
-	done
-	echo "pg19-qti: a bounded range column refuses an empty or unbounded range, and its lower and upper bounds are computed columns of it"
-	echo "pg19-qti: rangeOf writes [lo, hi) where lo is proved below hi, never an empty range: windows of the signs whose end passes their start, a span of every sign"
-=======
->>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/lower/test/pg19-qti.sh
-=======
->>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4:compiler/lower/test/pg19-qti.sh
 fi
 # An uninhabited enumeration (lane EMPTY-ENUMS; fixture empty-enum.desc, derived-probes' schema with Review's verdict a
 # Nothing, an enumeration of no value). Nothing's domain admits no code, so Review is proved empty: the write into it
@@ -1418,11 +1322,7 @@ if required "$g/shelves.ddl.sql"; then
 	# nothing, and a replay beside a row of a new shelf founds that shelf alone; one racing its founder waits, then adds
 	# none
 	founded_accepted "an exact replay in a later transaction" "$(founded_call "BEGIN; $(put s1 a) $(put s1 b) COMMIT;")"
-<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea:compiler/test/lower/pg19-qti.sh
 	founded_accepted "a replay beside a new shelf" "$(founded_call "EXECUTE $an($(rows_of '{"s1","s5"}' '{"a","a"}'));")"
-=======
-	founded_accepted "a replay beside a new shelf" "$(founded_call "EXECUTE $an('{\"s1\",\"s5\"}', '{\"a\",\"a\"}');")"
->>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4:compiler/lower/test/pg19-qti.sh
 	[ "$(skus s1)/$(skus s5)" = "a,b/a" ] || { printf 'pg19-qti: the replays left %s/%s\n' "$(skus s1)" "$(skus s5)" >&2; exit 1; }
 	founded_refused "a late row at a shelf a replay founded" "$(founded_call "$(put s5 b)")" s5
 	founded_call "BEGIN; $(put s6 a) SELECT pg_sleep(2); COMMIT;" >/dev/null &
@@ -2016,10 +1916,7 @@ fi
 # (GENERIC_PLAN, PLAN_ADVICE) of its statement under its own advice reports every supplied item matched.
 g="$here/golden/greatest-correlated"
 if required "$g/shop.ddl.sql"; then
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/lower/pg19-qti.sh
 	cleanup; dbs=(); roles=()
-=======
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/lower/test/pg19-qti.sh
 	install greatestcorr "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Version\" (\"identifier\", \"number\") VALUES ('a', 0), ('a', 5), ('b', 2)"
 	call=$(sed -n 3p "$g/shop.statements.sql")
@@ -2537,7 +2434,6 @@ if required "$g/lamb.ddl.sql"; then
 	echo "pg19-qti: Ended_part_never_saved admits a save before its part's end and refuses one after it, its judge seeking PartEnd by its key"
 fi
 
-<<<<<<< ed29d8659da0afcbed2f82db894ed00d46b10e5d:compiler/test/lower/pg19-qti.sh
 # A membership test of an enumeration-typed claim (fixtures/claim-in.desc, lane CLAIM-ISIN, Blueprint's myRole): the
 # attested claim ClerkRole.role, a StaffRole (admin, editor, viewer), tested by `isIn(role, [editor, admin])`. The
 # prologue's claims JSON holds the handle's code (R.json.code), which the accessor casts to the claim's domain over
@@ -2545,6 +2441,7 @@ fi
 # otherwise; staffNotes reads Note only for them. A code no live handle holds is refused by StaffRole's CHECK (23514).
 g="$here/golden/claim-in"
 if required "$g/roles.ddl.sql"; then
+	cleanup; dbs=(); roles=()
 	install claimin "$g/roles.ddl.sql"
 	run "$d" -c "INSERT INTO \"Roles\".\"Note\" (id, body) VALUES ('n1', 'outline'), ('n2', 'release')"
 	myRole=$(sed -n 1p "$g/roles.statements.sql")
@@ -2576,7 +2473,8 @@ if required "$g/roles.ddl.sql"; then
 		printf 'pg19-qti: claim-in, a code no live handle holds, was not refused by StaffRole'"'"'s live__check:\n%s\n' "$got" >&2; exit 1
 	fi
 	echo "pg19-qti: claim-in: a code no live handle holds is refused by StaffRole's live__check"
-=======
+fi
+
 # A derived parent losing rows by inserts under its antijoin (lane R4-LEAVER; fixture derived-leavers.desc, qti-pie
 # a4c06cd1's "Trait of its item" in miniature): Listed = (Doc ▷ Score) ∪ Pin, Claim and the derived Cited (Cite ⋈
 # Reader ▷ Banned, a rule under its antijoin) held into it. addScores probes the children of the docs it scores, from
@@ -2654,5 +2552,4 @@ if required "$g/dl.ddl.sql"; then
 	done
 	echo "pg19-qti: a derived parent's leavers lock its key at the scored docs alone: writes at other docs commit beside them, writes at the same doc wait"
 	echo "pg19-qti: a derived parent's leavers' children are probed by key from the write's rows: a pinned doc's claim stays, orphaning scores are refused"
->>>>>>> e94a921f5cd270aff3d6f051250f5678b1f1f60e:compiler/lower/test/pg19-qti.sh
 fi

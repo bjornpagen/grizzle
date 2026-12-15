@@ -66,25 +66,9 @@ export const hubTeardown = (database: string): ReadonlyArray<string> => [
 /** The hub's login of the installation in `database`. */
 export const hubLogin = (database: string): string => `${database}_hub`
 
-<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c
-<<<<<<< beeeb7d72d04ccf9300f0b8bf165022e1c31b3e2
 const watchTest = new URL("../../../compiler/test/build/tools/grizzle-watch-test", import.meta.url)
 	.pathname
-=======
-const watchTest = new URL(
-	"../../../compiler/test/build/tools/ir/grizzle-watch-test",
-	import.meta.url
-).pathname
-<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
->>>>>>> 6e62e0025493a6712eeb83c7b2fc5d1bc16ffe2d
-=======
-const watchTest = new URL("../../../compiler/test/build/tools/grizzle-watch-test", import.meta.url)
-	.pathname
->>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c
-const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname
-=======
 const watchTestDirectory = new URL("../../../compiler/test/ir", import.meta.url).pathname
->>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 
 /**
  * The hub's two functions and its call gate (Grizzle.CallGate, the lock each round takes right after BEGIN) as the watch

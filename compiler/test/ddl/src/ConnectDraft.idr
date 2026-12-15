@@ -34,6 +34,7 @@ import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import DraftBeside
 import Grizzle.Migrate.Draft
+import Grizzle.Ddl.Law
 import Grizzle.Migrate.Auth
 import TestDesc
 
@@ -45,15 +46,7 @@ Ev = NoBodies
 target : RootName -> String -> List (DbObject Ev) -> Target Ev
 target r tag objs =
   let cat = MkCatalogue [] [] in
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
-  MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs cat (plannedOf cat) (committedOwn cat) emptyCodebook
-=======
-  MkTarget r (sha256Utf8 tag) AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 tag))) [] objs cat (plannedOf cat)
->>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
-=======
-  MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs cat (plannedOf cat) emptyCodebook
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
+  MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
 
 required : Outcome a -> IO a
 required (Done x) = pure x
@@ -88,8 +81,8 @@ roundTrips o = case readStored [] (storedJson o) of
 main : IO ()
 main = do
   pg <- assumePg19
-  let (IsUserName q, IsUserName a, IsUserName who) =
-         (userName "Qti", userName "App", userName "Reader") | _ => exitFailure
+  let (IsIdentName q, IsIdentName a, IsIdentName who) =
+         (identName "Qti", identName "App", identName "Reader") | _ => exitFailure
   let reader = roleRef (MkRoleObj (spell (Name.ReadRole q who)) Role.ReadRole ())
       login = roleRef (MkRoleObj (spell (Name.LoginRole q a)) Role.LoginRole (MkConnLimit 4 Refl Refl))
       schema = DbSchema (spell (InternalsSchema q))

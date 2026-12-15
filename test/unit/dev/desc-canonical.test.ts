@@ -10,14 +10,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { property } from "@bjornpagen/testing/property"
-<<<<<<< 604343eda74f0250f674f39dea033add3077dd84
 import { Array as Arr, Effect, Option } from "effect"
 import { canonicalFault } from "#scripts/dev/shared/desc-canonical.ts"
-import { embeddedDescriptions } from "#scripts/dev/shared/desc-embeds.ts"
-=======
-import { Array as Arr, Effect } from "effect"
 import { embeddedDescriptions, isBareDescription } from "#scripts/dev/shared/desc-embeds.ts"
->>>>>>> ad2738a4a9e8e693c55fbd3ed19b0cf024515031
 import { fileText, joinPath } from "#test/support/files.ts"
 import { descFixtures, embeddingFiles } from "#test/unit/dev/desc-canonical.dictionary.ts"
 import { formatVersion } from "#test/unit/dev/desc-canonical.fixtures.ts"

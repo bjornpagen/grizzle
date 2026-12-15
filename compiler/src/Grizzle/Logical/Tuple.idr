@@ -231,15 +231,7 @@ rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
 ||| heading's i-th attribute): a table CHECK's predicate, a generated column's term.
 export
 rowTermSql : (CatalogRender r) -> (h : (Heading r)) -> (e : Expr {r} [h] t) -> (0 local : RowLocal e) -> Outcome (SqlExpr 0 NotNull)
-<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15:compiler/src/Grizzle/Logical/Tuple.idr
-<<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce:compiler/src/Grizzle/Logical/Tuple.idr
-rowTermSql cat h e local = rowTermSqlOver cat h (\n => Done (EUnqualCol n)) e local
-=======
-rowTermSql cat h e local = rowTermSqlOver (definitional cat) h EUnqualCol e local
->>>>>>> 323d7c62b02ea3cfb8331af54debb66b2f0d2d32:compiler/ir/src/Grizzle/Logical/Tuple.idr
-=======
 rowTermSql cat h e local = rowTermSqlOver (definitional cat) h (\n => Done (EUnqualCol n)) e local
->>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395:compiler/ir/src/Grizzle/Logical/Tuple.idr
 
 ||| A tuple check as SQL, each of its row's columns spelled by `column`: a refinement's predicate over VALUE, its one
 ||| attribute spelled EDomainValue (a domain CHECK, or a column's CHECK that the printer reads VALUE as the column).
@@ -251,12 +243,4 @@ tupleCheckSqlOver cat h column c = rowTermSqlOver cat h column c.checkPred c.che
 ||| A tuple check as the CHECK's SQL.
 export
 tupleCheckSql : (CatalogRender r) -> (h : (Heading r)) -> TupleCheck h -> Outcome (SqlExpr 0 NotNull)
-<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15:compiler/src/Grizzle/Logical/Tuple.idr
-<<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce:compiler/src/Grizzle/Logical/Tuple.idr
-tupleCheckSql cat h c = tupleCheckSqlOver cat h (\n => Done (EUnqualCol n)) c
-=======
-tupleCheckSql cat h c = tupleCheckSqlOver (definitional cat) h EUnqualCol c
->>>>>>> 323d7c62b02ea3cfb8331af54debb66b2f0d2d32:compiler/ir/src/Grizzle/Logical/Tuple.idr
-=======
 tupleCheckSql cat h c = tupleCheckSqlOver (definitional cat) h (\n => Done (EUnqualCol n)) c
->>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395:compiler/ir/src/Grizzle/Logical/Tuple.idr

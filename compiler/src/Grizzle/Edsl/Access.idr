@@ -338,18 +338,8 @@ mcp _ title {titleOk} description {descriptionOk} apps tools sqlTools resources 
                 (t :: rest) => gatherNE toolDesc (MkNonEmpty t rest) in
   MkEndpointDecl
     (MkDecl at
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Edsl/Access.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Edsl/Access.idr
       (Done (\nm, ts, qs => NodeEndpoint (EndpointMcp nm (MkWording title titleOk) (MkWording description descriptionOk) apps ts qs resources))
-        <**> nameOf at BearsEndpoint (name q) <**> built
-=======
-      (Done (\nm, ts, qs => NodeEndpoint (EndpointMcp nm title description apps ts qs resources))
         <**> nameOf at BearsEndpoint (name q).userNameText <**> built
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/edsl/src/Grizzle/Edsl/Access.idr
-=======
-      (Done (\nm, ts, qs => NodeEndpoint (EndpointMcp nm title description apps ts qs resources))
-        <**> nameOf at BearsEndpoint (name q).userNameText <**> built
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/edsl/src/Grizzle/Edsl/Access.idr
         <**> gatherAll sqlToolDesc sqlTools)
       neutral)
 

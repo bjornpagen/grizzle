@@ -1,11 +1,6 @@
 /**
-<<<<<<< 0488ba82f22ec93d3f209d0f583c394e1d3a5276
  * The cross-installation check on the engine's real path (Grizzle.Compile.Pipeline: every installation checked once,
- * then checkedAll's Check.Published.checkBundle): grizzle-compile, as the Idris gate builds it in the checkout, answers
-=======
- * The cross-installation check on the engine's real path (compiler/compile Pipeline: every installation checked once,
  * then checkedStage's Check.Published.checkBundle): grizzle-compile, as the Idris gate builds it in the checkout, answers
->>>>>>> 99d9a734012958e7cd380ed6590516dffeae0787
  * whole requests of two installations, QTI publishing Qti.items (Item's id and title) to Web's visitor and the e2e
  * fixture (compiler/test/core/desc-corpus/e2e-v1-0.desc) importing it as Zone, pinned to its definition.
  *

@@ -32,17 +32,17 @@ import Grizzle.Schema.Names
 
 %default total
 
-user : String -> UserName
-user s = case userName s of
-  IsUserName u => u
-  NotUserName _ _ => assert_total (idris_crash (s ++ " is a user name"))
+user : String -> IdentName
+user s = case identName s of
+  IsIdentName u => u
+  NotIdentName _ => assert_total (idris_crash (s ++ " is a user name"))
 
 nm : String -> Name
 nm s = case mkName s of
   IsName n => n
   EmptyName => assert_total (idris_crash "a probe's name is not empty")
 
-rootName : UserName
+rootName : IdentName
 rootName = user "images"
 
 schemaName : SchemaName
@@ -54,11 +54,7 @@ declared n = spellIn (UserSchema rootName) (UserRelation (user n))
 
 ||| The roster: two enumerations, the sum's tags (`Tag`) and a field's (`Colour`), and one sum (`Value`).
 R : Roster
-<<<<<<< 7b47edf213fa80eb54f2010a548c97cdfa726503:compiler/test/ir/src/DigestProbes.idr
-R = MkRoster (MkCounts 0 0 2 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 10, MkEnumMeta Unordered 3] [9] [] []
-=======
-R = MkRoster (MkCounts 0 0 2 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 9, MkEnumMeta Unordered 2] [9] [] [] []
->>>>>>> 36f5baf30b68ddfe215d71e4d887169709544cd7:compiler/ir/test/DigestProbes.idr
+R = MkRoster (MkCounts 0 0 2 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 10, MkEnumMeta Unordered 3] [9] [] [] []
 
 tagSlot : Slot R KEnum
 tagSlot = MkSlot FZ
@@ -73,9 +69,9 @@ speller : RosterSpell R
 speller = MkRosterSpell slotName (\_ => Unordered) (\_ => Unordered)
   where
     slotName : {k : SlotKind} -> Slot R k -> QualName
-    slotName {k = KEnum} (MkSlot FZ) = MkQualName schemaName "Tag"
-    slotName {k = KEnum} _ = MkQualName schemaName "Colour"
-    slotName _ = MkQualName schemaName "Value"
+    slotName {k = KEnum} (MkSlot FZ) = MkQualName schemaName (userNameLit "Tag")
+    slotName {k = KEnum} _ = MkQualName schemaName (userNameLit "Colour")
+    slotName _ = MkQualName schemaName (userNameLit "Value")
 
 colours : NonEmpty Name
 colours = MkNonEmpty (nm "red") [nm "green", nm "blue"]
@@ -126,7 +122,7 @@ colourCode "blue" = Found 11
 colourCode _ = Missing
 
 names : SqlNames
-names = MkSqlNames rootName (\q => declared q.name) (\q, h => if q.name == "Tag" then armCode h else colourCode h)
+names = MkSqlNames rootName (\q => declared q.name.userNameText) (\q, h => if q.name.userNameText == "Tag" then armCode h else colourCode h) InStatement
 
 image : SumImage R
 image = case map arm arms of

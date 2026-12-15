@@ -120,15 +120,10 @@ constraintIdent s d = case constraintRole s d of
     PartialKeyOf r _ _ => declaredKeyIdent s r d
     -- a key over a derived relation probed at commit: its probe's violation is named as its UNIQUE would be
     ProbedKeyOf r _ => declaredKeyIdent s r d
-<<<<<<< c31a3b6e75e42da6be28bbd046c3c13290a8aeec:compiler/src/Grizzle/Ddl/ConstraintName.idr
     InclusionOf child _ => Done (foreignKeyIdent (declIdent (envOf s) child) (declIdent (envOf s) d))
-    TupleOf r _ => Done (tupleCheckIdent (declIdent (envOf s) r) (declIdent (envOf s) d))
-=======
-    InclusionOf child _ => andThen (user (declName (envOf s) child).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName (envOf s) d).name))
     -- an inclusion into an import's key: its foreign key onto the publisher's key, on the child's table
-    ImportReferenceOf child _ _ => andThen (user (declName (envOf s) child).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName (envOf s) d).name))
-    TupleOf r _ => andThen (user (declName (envOf s) r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName (envOf s) d).name))
->>>>>>> e653f52e61779138dd1c32f740a54202dff13309:compiler/ddl/src/Grizzle/Ddl/ConstraintName.idr
+    ImportReferenceOf child _ _ => Done (foreignKeyIdent (declIdent (envOf s) child) (declIdent (envOf s) d))
+    TupleOf r _ => Done (tupleCheckIdent (declIdent (envOf s) r) (declIdent (envOf s) d))
     -- a dense sequence owning a position is held by the stamp and the primary key (group, position) it ends
     DenseSequenceOf r _ => primaryKeyOf s r
     -- a tuple constraint over a derived relation its body proves is never violated; its name is a CHECK's, never emitted

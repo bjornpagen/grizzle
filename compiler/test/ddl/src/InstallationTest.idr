@@ -264,14 +264,8 @@ sealedPair p b owner reader absent advanced =
     (Right source, Right target, Left _) => case (bundleContracts b, source.published, admit [source, target]) of
       ([bound], [offer], Right c) =>
         let h = take 1 (publishedAttributes offer)
-<<<<<<< 6a6147c95fbd4c09f43097c92ce6a4724fa50f91:compiler/test/ddl/src/InstallationTest.idr
             name = MkQualName (MkSchemaName (identNameText owner)) (userNameLit "items")
-            requested = Publish reader (identLit (userNameLit "visitor")) (contractDefinition bound)
-                          (MkPublishedRef name h (neSingleton (neSingleton 0))) in
-=======
-            name = MkQualName (MkSchemaName (userNameText owner)) "items"
-            requested = ReadOf reader (userNameLit "visitor") (MkPublishedRef name h (neSingleton (neSingleton 0))) in
->>>>>>> 7c349a95502641665525615285ceb87623872cd1:compiler/ddl/test/src/InstallationTest.idr
+            requested = ReadOf reader (identLit (userNameLit "visitor")) (MkPublishedRef name h (neSingleton (neSingleton 0))) in
         versionOf source == expected owner && versionOf target == expected reader &&
         map (\c => (attrNameText c.columnName, c.columnType)) (publishedAttributes offer) == [("id", SpellInt4), ("title", SpellInt4)] &&
         null source.reads && null target.published &&

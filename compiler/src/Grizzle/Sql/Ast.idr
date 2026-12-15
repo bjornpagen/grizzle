@@ -346,11 +346,7 @@ data CatalogFn
   | FnTranslate | FnReplace | FnBtrim | FnSubstr | FnSha256 | FnConvertFrom | FnDecode | FnEncode
   | FnFloat8Send | FnToTsvector | FnWebsearchToTsquery | FnPlainToTsquery | FnTsRank | FnTsRankCd | FnCardinality
   | FnArrayToString | FnLowerBound | FnUpperBound | FnRangeMerge | FnIsNormalized
-<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Sql/Ast.idr
-  | FnInt4Range | FnInt8Range | FnNumRange | FnDateRange | FnTstzRange | FnIsEmpty | FnLowerInf | FnUpperInf
-=======
   | FnInt4Range | FnInt8Range | FnNumRange | FnDateRange | FnTstzRange
->>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ir/src/Grizzle/Sql/Ast.idr
   | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnPgCurrentSnapshot | FnPgSnapshotXmax | FnNow | FnRight
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
@@ -411,12 +407,6 @@ catalogFnName FnInt8Range = "int8range"
 catalogFnName FnNumRange = "numrange"
 catalogFnName FnDateRange = "daterange"
 catalogFnName FnTstzRange = "tstzrange"
-<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Sql/Ast.idr
-catalogFnName FnIsEmpty = "isempty"
-catalogFnName FnLowerInf = "lower_inf"
-catalogFnName FnUpperInf = "upper_inf"
-=======
->>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ir/src/Grizzle/Sql/Ast.idr
 catalogFnName FnIsNormalized = "is_normalized"
 catalogFnName FnPgSnapshotXmin = "pg_snapshot_xmin"
 catalogFnName FnPgVisibleInSnapshot = "pg_visible_in_snapshot"

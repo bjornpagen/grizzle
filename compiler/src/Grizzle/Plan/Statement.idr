@@ -77,44 +77,20 @@ record Occurrence {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) wher
 ||| heading's row type, ROW-ABI: a write's arity is its inputs', never its fields'), or a column a split read returned. A claim is never a parameter:
 ||| the caller would supply it; a statement reads it through its claim accessor (the statement spelling's), from the
 ||| one claims value its call holds.
-||| The rows a stored relation's maintenance function holds one array a column: its reached keys, and the rows its
-||| kernels captured (those they removed, those they added), each read by its own parameter name (Plan.Catalogue's
-||| paramAt: `reached`, `#removed`, `#added`).
+||| The rows a stored relation's maintenance function holds one array a column: its reached keys, the places of the
+||| groups the call reaches whole, and the rows its kernels captured (those they removed, those they added), each read
+||| by its own parameter name (Plan.Catalogue's paramAt: `reached`, `#whole`, `#removed`, `#added`).
 public export
-data MaintainedRows = ReachedKeys | RemovedCaptured | AddedCaptured
+data MaintainedRows = ReachedKeys | WholeGroupRows | RemovedCaptured | AddedCaptured
 
 public export
 data StmtParam : (0 r : Roster) -> Type where
   ScalarArg : (param : String) -> (ScalarTy r) -> (StmtParam r)
   RowsArg : (param : String) -> (heading : Heading r) -> (StmtParam r)
-<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Plan/Statement.idr
-<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/src/Grizzle/Plan/Statement.idr
-<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Plan/Statement.idr
-<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Statement.idr
-=======
->>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/plan/src/Grizzle/Plan/Statement.idr
-=======
->>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/plan/src/Grizzle/Plan/Statement.idr
-=======
->>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/plan/src/Grizzle/Plan/Statement.idr
   ||| One column of rows a stored relation's maintenance function holds one array a column, by their name: its reached
-  ||| keys' (its caller passes the key columns it gathered), its kernels' captured rows' (internals to internals, no
-  ||| caller's input).
+  ||| keys' (its caller passes the key columns it gathered), its whole groups' places, and its kernels' captured rows'
+  ||| (internals to internals, no caller's input).
   ColumnOf : (rows : MaintainedRows) -> (column : (Attribute r)) -> (StmtParam r)
-<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Plan/Statement.idr
-<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/src/Grizzle/Plan/Statement.idr
-<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Plan/Statement.idr
-=======
-  ||| One column of the keys a write reached, a stored relation's maintenance function's parameter (one array a key column,
-  ||| internals to internals: its caller passes the key columns it gathered, no caller's input).
-  ReachedColumn : (column : (Attribute r)) -> (StmtParam r)
->>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Statement.idr
-=======
->>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/plan/src/Grizzle/Plan/Statement.idr
-=======
->>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/plan/src/Grizzle/Plan/Statement.idr
-=======
->>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/plan/src/Grizzle/Plan/Statement.idr
   SplitColumn : (splitRead : Nat) -> (column : (Attribute r)) -> (StmtParam r)
   ||| One column of the tuples the write's change of `relation` added (Logical.Rel's RowsAdded): an array the write
   ||| function fills as that change's statement returns its rows, read by every statement after it.
@@ -128,6 +104,7 @@ data StmtParam : (0 r : Roster) -> Type where
 -- Two maintained row sets are one set.
 sameRows : MaintainedRows -> MaintainedRows -> Bool
 sameRows ReachedKeys ReachedKeys = True
+sameRows WholeGroupRows WholeGroupRows = True
 sameRows RemovedCaptured RemovedCaptured = True
 sameRows AddedCaptured AddedCaptured = True
 sameRows _ _ = False

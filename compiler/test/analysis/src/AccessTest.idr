@@ -89,7 +89,6 @@ qual : String -> QualName
 qual n = MkQualName (MkSchemaName "T") (testName n)
 
 hDoc : (Heading EmptyRoster)
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/analysis/src/AccessTest.idr
 hDoc = MkHeading [MkAttribute (Authored (identNameLit "id")) TyInt8, MkAttribute (Authored (identNameLit "org")) TyInt8, MkAttribute (Authored (identNameLit "v")) TyInt8] Refl
 
 hOne : (Heading EmptyRoster)
@@ -97,15 +96,6 @@ hOne = MkHeading [MkAttribute (Authored (identNameLit "x")) TyInt8] Refl
 
 hTwo : (Heading EmptyRoster)
 hTwo = MkHeading [MkAttribute (Authored (identNameLit "x")) TyInt8, MkAttribute (Authored (identNameLit "y")) TyInt8] Refl
-=======
-hDoc = MkHeading [MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "org"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "v"))) TyInt8] Refl
-
-hOne : (Heading EmptyRoster)
-hOne = MkHeading [MkAttribute (Authored (identLit (userNameLit "x"))) TyInt8] Refl
-
-hTwo : (Heading EmptyRoster)
-hTwo = MkHeading [MkAttribute (Authored (identLit (userNameLit "x"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "y"))) TyInt8] Refl
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/analysis/test/src/AccessTest.idr
 
 doc : RelRef {r = EmptyRoster} AccessTest.hDoc
 doc = MkRelRef (qual "Doc") hDoc (MkNonEmpty (MkNonEmpty 1 [0]) []) []

@@ -32,18 +32,11 @@ import * as Pg from "pg"
  */
 const templateBudgetMillis = 10_000
 
-<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 /** The install's golden, as the checkout holds it (Checkout.dir, so a kill's mutant of it on disk is what a case reads). */
-const goldenFile = "compiler/ddl/test/golden/published.Qti-Wbr.sql"
+const goldenFile = "compiler/test/ddl/golden/published.Qti-Wbr.sql"
 
 /** The statement that creates the importing schema's barrier view, up to the view's name. */
 const barrierView = 'CREATE VIEW "__grizzle__Wbr__imports".'
-=======
-const goldenFile = new URL(
-	"../../../compiler/test/ddl/golden/published.Qti-Wbr.sql",
-	import.meta.url
-).pathname
->>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 
 const empty = Template.database({
 	declaredIn: import.meta,

@@ -619,20 +619,7 @@ emptySubjectDoc RelationParameterAttributes = "the attributes of a relation para
 emptySubjectDoc (UpdateProgramChanges q) = "the changes of the update program " <+> Quote (QName q.name.userNameText)
 emptySubjectDoc (AtomBindingVariable v) = "an atom binding the variable " <+> Quote (QName v.text)
 emptySubjectDoc RuleProjection = "the projection of a rule"
-<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Refusal/Format.idr
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Refusal/Format.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Refusal/Format.idr
-=======
->>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/core/src/Grizzle/Refusal/Format.idr
-emptySubjectDoc (SumArms q) = "the arms of the sum type " <+> Quote (QName q.name)
-=======
-emptySubjectDoc (EnumeratedValues q) = "the values of the enumerated type " <+> Quote (QName q.name.userNameText)
 emptySubjectDoc (SumArms q) = "the arms of the sum type " <+> Quote (QName q.name.userNameText)
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/core/src/Grizzle/Refusal/Format.idr
-=======
-emptySubjectDoc (EnumeratedValues q) = "the values of the enumerated type " <+> Quote (QName q.name.userNameText)
-emptySubjectDoc (SumArms q) = "the arms of the sum type " <+> Quote (QName q.name.userNameText)
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/core/src/Grizzle/Refusal/Format.idr
 emptySubjectDoc RelationAttributes = "the attributes of a relation"
 emptySubjectDoc ConstantHeading = "the heading of a constant relation"
 emptySubjectDoc LockGroupKey = "the key of a lock group"
@@ -831,15 +818,9 @@ unimplementedDoc SplitReadBeyondSemijoin = "a split read other than a single par
 unimplementedDoc GuardWithoutSourceLock = "a guard without its source lock before the first read"
 unimplementedDoc ProbeSelectedDerivedSide = "planning a commit-time probe of a set-wise check whose derived side is selected"
 unimplementedDoc ProbeUnfusedDerivedArrivals = "planning a commit-time probe of a derived relation whose arrivals no one match region holds"
-<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/src/Grizzle/Refusal/Format.idr
 unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent an arm of whose definition, bound by an arrival, has an order and limit, a recursion, a lateral join or an aggregation not over one match region"
 unimplementedDoc (ProbeGroupKeyUnbound q cs) = "planning a commit-time probe of " <+> qual q <+> " through an aggregation its probe binds by only part of its group key: no pair binds " <+> quotedNames (neMap attrNameText cs)
 unimplementedDoc ProbeDerivedRowsOtherwise = "planning a probe of the rows a write removes from a derived parent otherwise than by an insert under its antijoin, or adds to a derived child otherwise than by an insert"
-=======
-unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent whose definition is no union of arms each one table's rows"
-unimplementedDoc (ProbeGroupKeyUnbound q cs) = "planning a commit-time probe of " <+> qual q <+> " through an aggregation its probe binds by only part of its group key: no pair binds " <+> quotedNames (neMap attrNameText cs)
-unimplementedDoc ProbeDerivedRowsOtherwise = "planning a probe of the rows a write removes from a derived parent, or adds to a derived child otherwise than by an insert"
->>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/core/src/Grizzle/Refusal/Format.idr
 unimplementedDoc ProbeDerivedGainsOtherwise = "planning a probe of the rows a derived relation gains otherwise than by an insert"
 unimplementedDoc ProbeDerivedKeyArm = "planning a commit-time probe of a derived relation's key over an arm no one match region holds"
 unimplementedDoc MaintainCountedRelation = "maintaining a stored derived relation whose rows carry a count"

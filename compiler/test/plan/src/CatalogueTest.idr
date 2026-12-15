@@ -251,12 +251,12 @@ sizeOf names rg (ScanDegree p m _ rest) = case natToFin p n of
   Nothing => OtherSize ("scan " ++ show p)
   Just i => case (relAt rg i).source of
     TableRel _ q _ => case m of
-      Z => ScanSize q.name "whole" 0
+      Z => ScanSize q.name.userNameText "whole" 0
       S k => case filter (\(mem, _) => mem == k) (members (neToList (relAt rg i).accesses)) of
-        ((_, cols) :: _) => case filter (\ix => ix.rel == q.name && ix.cols == cols) names of
-          (ix :: _) => ScanSize q.name (identText ix.ident.name) (minus (length cols) rest)
-          [] => ScanSize q.name ("index " ++ show k) (minus (length cols) rest)
-        [] => ScanSize q.name ("index " ++ show k) 0
+        ((_, cols) :: _) => case filter (\ix => ix.rel == q.name.userNameText && ix.cols == cols) names of
+          (ix :: _) => ScanSize q.name.userNameText (identText ix.ident.name) (minus (length cols) rest)
+          [] => ScanSize q.name.userNameText ("index " ++ show k) (minus (length cols) rest)
+        [] => ScanSize q.name.userNameText ("index " ++ show k) 0
     _ => OtherSize ("scan " ++ show p)
   where
     members : List (Access {r} ip n src) -> List (Nat, List Bits32)
@@ -355,12 +355,8 @@ stmtText names (ChangeStmt _ access st checks) =
     computedText _ = ""
 stmtText _ (AppendRun _ st) = "append " ++ printBody st.sql
 stmtText _ (AppendCheck _ _ st) = "append check " ++ printBody st.sql
-<<<<<<< b2786255986217be40918c801099ad0c28f91159:compiler/test/plan/src/CatalogueTest.idr
 stmtText _ (MaintainCall rel st) = "maintain " ++ rel.name.userNameText ++ " " ++ printBody st.sql
-=======
-stmtText _ (MaintainCall rel st) = "maintain " ++ rel.name ++ " " ++ printBody st.sql
 stmtText _ (UniqueCheck _ pr) = "unique check " ++ printBody pr.probe.sql
->>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86:compiler/plan/test/src/CatalogueTest.idr
 -- A commit-time probe as text: its violation, its SQL and its occurrences.
 probeText : List IndexFacts -> PlannedProbe {r} p ar -> String
 probeText names pr =
@@ -842,39 +838,22 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
             [_] => []
             _ => ["Review's one native foreign key is not found"])
           Missing => ["probe.desc declares no Review"])
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/plan/src/CatalogueTest.idr
-    ++ (case paramAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
+    ++ (case paramAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
           Internal _ => []
           Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
           Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
-    ++ (case paramAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyInt4) of
-=======
-    ++ (case paramAt {r = EmptyRoster} [RowsField "rows" (MkAttribute (Authored (identNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
-          Internal _ => []
-          Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
-          Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
-    ++ (case paramAt {r = EmptyRoster} [RowsField "rows" (MkAttribute (Authored (identNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyInt4) of
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/plan/test/src/CatalogueTest.idr
+    ++ (case paramAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt4), ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyInt4) of
           Done e => if printExpr e == "$2" then [] else ["the scalar parameter n spells " ++ printExpr e ++ ", not $2"]
           _ => ["the bound scalar parameter n is not spelled"])
     ++ (case paramAt {r = EmptyRoster} [ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyText) of
           Internal _ => []
           _ => ["a scalar parameter read at another type than its slot's is spelled, not an internal error"])
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/plan/src/CatalogueTest.idr
-    ++ (case (relationNamed cs (MkQualName shop "Review"), relationNamed cs (MkQualName shop "Product")) of
+    ++ (case (relationNamed cs (MkQualName shop (userNameLit "Review")), relationNamed cs (MkQualName shop (userNameLit "Product"))) of
           (Found rg, Found pg) => (case paramAt [ScalarArg "n" TyInt4] (ByName "absent") (ParamRows (heading (envOf cs) rg)) of
-=======
-    ++ (case relationNamed cs (MkQualName shop (userNameLit "Review")) of
-          Found rg => (case paramAt [ScalarArg "n" TyInt4] (ByName "absent") (ParamRows (heading (envOf cs) rg)) of
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/plan/test/src/CatalogueTest.idr
               Internal _ => []
               Done _ => ["an unbound relation parameter spells an array, not an internal error"]
               Refused _ => ["an unbound relation parameter is refused, not an internal error"])
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/plan/src/CatalogueTest.idr
             ++ (case paramAt [RowsArg "rows" (heading (envOf cs) pg)] (ByName "rows") (ParamRows (heading (envOf cs) rg)) of
-=======
-            ++ (case paramAt [RowsField "rows" (MkAttribute (Authored (identNameLit "sku")) TyInt8)] (ByName "rows") (ParamRows (heading (envOf cs) rg)) of
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/plan/test/src/CatalogueTest.idr
               Internal _ => []
               _ => ["a relation parameter read at another heading than its own is spelled, not an internal error"])
             -- ROW-ABI: a relation parameter is one array of its heading's row type
@@ -1198,29 +1177,15 @@ ownerMeetsChecks (MkPlannedReads rs _ _) =
     read : String -> Bool -> Nat -> List String
     read suffix anti arms = case filter (\rg => isSuffixOf suffix rg.name) rs of
       [rg] =>
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/test/plan/src/CatalogueTest.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/test/plan/src/CatalogueTest.idr
-        let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM unnest($1) AS "
-            inner = between " JOIN \"FilterStored\".\"DocumentOwner\" AS " ") AND " rg.sql in
-=======
-        let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM \"FilterStored\".\"DocumentOwner\" AS "
-            inner = between " JOIN unnest($1, $2, $3) AS " ") AND " rg.sql in
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/test/src/CatalogueTest.idr
-=======
         let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM \"FilterStored\".\"DocumentOwner\" AS "
             inner = between " JOIN unnest($1) AS " ") AND " rg.sql in
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/test/src/CatalogueTest.idr
         (if length rg.plan == arms then [] else [suffix ++ ": is " ++ show (length rg.plan) ++ " problems, not " ++ show arms])
         ++ (if arms == 1 || isInfixOf " UNION ALL " rg.sql then [] else [suffix ++ ": its arms are not one UNION ALL: " ++ rg.sql])
         ++ (case filter (\p => any (\s => s.relation == "DocumentOwner") p.scans) rg.plan of
               [p] => probed suffix p ++ (if p.fences == 0 then [] else [suffix ++ ": fences its region"])
               ps => [suffix ++ ": " ++ show (length ps) ++ " arms join the inner side, not one"])
         -- one EXISTS over the join of DocumentOwner and the clauses, DocumentOwner first, nothing nested in it
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/test/plan/src/CatalogueTest.idr
-        ++ (if isInfixOf test rg.sql && isInfixOf " JOIN unnest($1, $2, $3) AS " rg.sql then []
-=======
         ++ (if isInfixOf test rg.sql && isInfixOf " JOIN unnest($1) AS " rg.sql then []
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/test/src/CatalogueTest.idr
             else [suffix ++ ": its inner side is not one " ++ test ++ "... JOIN unnest(clauses): " ++ rg.sql])
         ++ (if isInfixOf "EXISTS" inner then [suffix ++ ": an EXISTS stands inside its inner side: " ++ rg.sql] else [])
         -- the hoisted test: an EXISTS over the clauses alone in each arm, each a sublink its advice names
@@ -1339,15 +1304,7 @@ derivedLeaversChecks (MkPlannedReads _ _ ws) =
 -- Review); finishGroups antijoins SweepPending, two arms each holding an antijoin of its own (den's sweeps); claimTasks
 -- antijoins PausedKind, a list of values (PauseKinds) joined to Paused (Pausing under an antijoin of Resumption, den's
 -- pause guard); claimRoots antijoins PausedRoot, Root joined to a list of values (RootTargets) and Paused; claimNone
-<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/test/plan/src/CatalogueTest.idr
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
--- antijoins PausedNone over a list of no values. A list of values is read as its literal rows, never by its name; a one-row list, a write's as a read's (every write term optimized, Plan.Catalogue.WriteTerm), as the literals ConstantRow detaches (claimTasks seeks Pausing at 'sweeps' and compares its row's kind with 'sweep'). The
-=======
--- antijoins PausedNone over a list of no values; spendNone antijoins the aggregate Spent by its group keys alone. A list of values is read as its literal rows, never by its name. The
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
-=======
--- antijoins PausedNone over a list of no values; spendNone antijoins the aggregate Spent by its group keys alone. A list of values is read as its literal rows, never by its name. The
->>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/plan/test/src/CatalogueTest.idr
+-- antijoins PausedNone over a list of no values; spendNone antijoins the aggregate Spent by its group keys alone. A list of values is read as its literal rows, never by its name; a one-row list, a write's as a read's (every write term optimized, Plan.Catalogue.WriteTerm), as the literals ConstantRow detaches (claimTasks seeks Pausing at 'sweeps' and compares its row's kind with 'sweep'). The
 -- read freeRoots tests PausedRoot under an ordered limit: its one-row values list is detached into literals (Opt's
 -- ConstantRow), so Root and Pausing meet by no predicate inside the test and are crossed there. Every statement reads no
 -- derived relation's table, lays no statement fence, scans nothing, and seeks each relation it reads by the index named.
@@ -1403,15 +1360,6 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
         _ => ["freeRoots is not planned once: " ++ show (map (.name) rs)])
   -- heldRoots: putAdvanced's shape, a disjunction of a predicate and tests over two closed unions (Held, Spoken: a
   -- derived relation of two rules each, by the read's parameter), each union planned once as a statement of its own
-<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/test/plan/src/CatalogueTest.idr
-  -- (its arms' UNION) and tested over its sublink fence, every arm sought by its key
-  ++ (case filter (\rg => rg.name == "heldRoots") rs of
-        [rg] => checks "heldRoots" (rg.sql ++ rg.advice) ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]
-                  ++ (if isInfixOf "EXISTS (SELECT 1 FROM (SELECT " rg.sql && isInfixOf " UNION SELECT " rg.sql && isInfixOf "@exists_" rg.advice then []
-                      else ["heldRoots does not test its closed unions over sublink fences: " ++ rg.sql])
-                  ++ map (\o => "heldRoots reads by no bound seek: " ++ o) (filter (\o => isPrefixOf "own " o && not (seekBound o)) rg.occurrences)
-        _ => ["heldRoots is not planned once: " ++ show (map (.name) rs)])
-=======
   -- (its arms' UNION ALL: an existence test reads the first row any arm holds, no sort or hash over the union), one
   -- shared test laid once at the statement's top however many of the disjunction's arms test it
   -- (Held is tested in two: a copy per arm would be planned twice, its second copy renamed by PostgreSQL and planned
@@ -1432,7 +1380,6 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
                          && not (isInfixOf "\"Shop\".\"Root\"" rg.sql) && countOf "@exists_1)" rg.advice == 1 then []
                       else ["heldRow is not one row under its shared test: " ++ rg.sql ++ " advice " ++ rg.advice])
         _ => ["heldRow is not planned once: " ++ show (map (.name) rs)])
->>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/plan/test/src/CatalogueTest.idr
   ++ (case filter (\(n, _) => isSuffixOf "claimTasks" n) ws of
         [(_, sts)] => if isInfixOf "g__1.\"target\" = E'sweeps'::text" (concat sts) && isInfixOf "E'sweep'::text = g__0.\"kind\"" (concat sts)
                            && not (isInfixOf "PauseKinds" (concat sts)) then []
@@ -1738,19 +1685,12 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
 -- joins nothing for it (no JOIN_ORDER or join method names q__k; its NO_GATHER is under exists_<n>, numbered in the
 -- order the WHERE prints the tests). PullTest is walked as declared, every other relation read by a key or index seek;
 -- the base relation Refusal (currentPassCounts) and the bound query passedRuns (currentRefusedCounts) take one path.
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
 -- Inside the tested fences (currentPassCounts' q__15, currentRefusedCounts' q__16 and q__18) and the keyed side of
 -- currentPassCounts' walk (q__18 beside g__0) every relation is reached by a seek binding every column of an index that
 -- holds a key of its relation, so each returns at most one row per outer row, and the order among such probes is a tie
 -- of the work (Plan.Node.leastPlan): held by that law (`keyedAt`), never by one join order, the counts and then the
 -- plans' printed order breaking the tie deterministically; the outer order starts with the walk of g__0.
-=======
--- Inside the tested fences q__16 and q__18 (Pull by its key and its kind index, PullTest, PullDone, each keyed by the
--- outer row) the chosen order is one no other outranks on the work over each scan's own size (Plan.Node.leastPlan):
--- held by the law alone (every relation sought, none read whole), the counts choosing among those deterministically.
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
 currentCountsChecks : Planned -> List String
-<<<<<<< d3f89ad30aff38f96cc41623653597e894062233
 currentCountsChecks (MkPlannedReads rs names _) =
   one "currentPassCounts" ["q__15", "q__16"]
       [ "SEQ_SCAN(g__0@q__18)"
@@ -1759,54 +1699,14 @@ currentCountsChecks (MkPlannedReads rs names _) =
       , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
       , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
   ++ keyedAt "currentPassCounts" "q__18" ["q__15", "q__18"] ["g__4@q__15"]
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/test/plan/src/CatalogueTest.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/test/plan/src/CatalogueTest.idr
-=======
-currentCountsChecks (MkPlannedReads rs _ _) =
-  one "currentPassCounts" ["q__15", "q__16"]
-      [ "JOIN_ORDER(g__0@q__18 (g__12@q__18 (g__11@q__18 g__13@q__18)) g__1@q__18 g__14@q__18)", "SEQ_SCAN(g__0@q__18)"
-      , "INDEX_SCAN(g__1@q__18 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__18 \"checks_core\".\"Refusal__pkey\")"
-      , "INDEX_SCAN(g__11@q__18 \"checks_core\".\"Pull__kind__store__source__idx\")"
-      , "JOIN_ORDER(g__3@q__15 (g__4@q__15 (g__2@q__15 g__5@q__15)))"
-      , "INDEX_SCAN(g__2@q__15 \"checks_core\".\"PullTest__store__test__source__idx\")"
-      , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
-      , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
->>>>>>> 23c689b85a99a86370b4580f64a13695fa03c203
-=======
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
-=======
   ++ oneFanOut "currentPassCounts" ["q__15"]
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/test/src/CatalogueTest.idr
-=======
-  ++ oneFanOut "currentPassCounts" ["q__15"]
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/test/src/CatalogueTest.idr
   ++ one "currentRefusedCounts" ["q__16", "q__17", "q__18"]
       [ "JOIN_ORDER(g__0@q__20 g__1@q__20 (g__14@q__20 g__15@q__20))", "SEQ_SCAN(g__0@q__20)"
       , "INDEX_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
       , "INDEX_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
-<<<<<<< d3f89ad30aff38f96cc41623653597e894062233
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
   ++ keyedAt "currentRefusedCounts" "q__20" ["q__16", "q__18"] ["g__4@q__16", "g__12@q__18"]
-<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/test/plan/src/CatalogueTest.idr
-<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/test/plan/src/CatalogueTest.idr
-=======
-      , "JOIN_ORDER(g__3@q__16 (g__4@q__16 (g__2@q__16 g__5@q__16)))"
-      , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
-      , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
->>>>>>> 23c689b85a99a86370b4580f64a13695fa03c203
-=======
-      , "JOIN_ORDER(g__3@q__16 (g__4@q__16 (g__2@q__16 g__5@q__16)))"
-      , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
-      , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
-=======
   ++ oneFanOut "currentRefusedCounts" ["q__16", "q__18"]
->>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/test/src/CatalogueTest.idr
-=======
-  ++ oneFanOut "currentRefusedCounts" ["q__16", "q__18"]
->>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/test/src/CatalogueTest.idr
   where
     -- the work law at `tested`: every term of each tested fence's work (Plan.Node.Work) counts in at most one size, so
     -- the rows its scans visit for one outer row grow with one fan-out, never with one nested in another
@@ -1872,8 +1772,6 @@ currentCountsChecks (MkPlannedReads rs _ _) =
               ++ concatMap (\p => concatMap (scanned name) p.scans) rg.plan
       _ => [name ++ " is not planned once: " ++ show (map (.name) rs)]
 
-<<<<<<< 1a8b900723d24efc50717de0c4cb34c0b476738f:compiler/test/plan/src/CatalogueTest.idr
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
 -- The own-row controls (nested-antijoin-grouped with passedRuns' Ran correlated on digest alone, own-row-partial-key;
 -- or with a condition of Ran's own beyond the correlation, check <> 'gate-allow-review', own-row-residual): the inner
 -- Ran is not the run's own row (a digest's runs are many; a filtered Ran may hold none), so Ran ▷ (Ran ▷ Refusal) stays
@@ -1892,8 +1790,6 @@ ownRowControlChecks which (MkPlannedReads rs _ _) = case filter (\rg => rg.name 
         go [] n = n
         go cs@(_ :: rest) n = if isPrefixOf (unpack needle) cs then go rest (S n) else go rest n
 
-=======
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
 -- The reject-probe case (nested-antijoin-grouped.desc without the inclusion PullDone ⊆ Pull, its scan Pull again): Pull
 -- is the walk, PullDone a key probe that can only reject a pull (at most one row), PullTest a fan-out. The work, the rows
 -- the scans visit over each scan's own size (Plan.Node.Work): PullDone right after Pull costs a probe a pull; after
@@ -1902,15 +1798,10 @@ ownRowControlChecks which (MkPlannedReads rs _ _) = case filter (\rg => rg.name 
 rejectProbeChecks : Planned -> List String
 rejectProbeChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullRefusedCounts") rs of
   [rg] => concatMap (\it => if elem it rg.items then [] else ["pullRefusedCounts: its advice lacks " ++ it ++ ": " ++ rg.advice])
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
             [ "JOIN_ORDER(g__0@q__6 g__1@q__6 g__2@q__6 g__3@q__6 g__4@q__6)"
             , "INDEX_SCAN(g__1@q__6 \"Checks\".\"PullDone__pkey\")", "NESTED_LOOP_PLAIN(g__1@q__6)" ]
-=======
-            [ "JOIN_ORDER(g__0@q__7 g__1@q__7 g__2@q__7 g__3@q__7 (g__4@q__7 g__5@q__7))"
-            , "INDEX_SCAN(g__1@q__7 \"Checks\".\"PullDone__pkey\")", "NESTED_LOOP_PLAIN(g__1@q__7)" ]
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
   _ => ["pullRefusedCounts is not planned once: " ++ show (map (.name) rs)]
-=======
+
 -- The lmv schema's served reads and writes (la2-lmv-*.desc).
 lmvReads : List String
 lmvReads = ["crossedParts", "endingParts", "memberTarget", "openVisit", "responseTarget", "resumingSitting", "unreadEnds", "unreadEndsMain"]
@@ -1938,7 +1829,6 @@ la2Checks file reads writes (MkPlannedReads rs _ ws) =
       (rel, True, _) => [file ++ ": " ++ name ++ " reads " ++ rel ++ " by a whole scan"]
       (rel, False, True) => [file ++ ": " ++ name ++ " walks the whole of an index of " ++ rel]
       _ => []
->>>>>>> eb6c1fc80928a950cc993e189f3155ef05936f3e:compiler/plan/test/src/CatalogueTest.idr
 
 -- One fixture's failures under its checks.
 covering
@@ -2017,12 +1907,8 @@ decisionsOf pg d =
     said (Computed NoBenefit) = "computed: no benefit"
     said (Computed NoDeltaForm) = "computed: no delta form"
     said (Computed RowTooWideForMultiplicity) = "computed: row too wide for multiplicity"
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/plan/src/CatalogueTest.idr
-    said (Computed (NotIncrementalIn p _)) = "computed: not incremental in " ++ p.declName.name
-    said (Computed (ReadsImport q)) = "computed: reads the import " ++ q.name
-=======
     said (Computed (NotIncrementalIn p _)) = "computed: not incremental in " ++ p.declName.name.userNameText
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/plan/test/src/CatalogueTest.idr
+    said (Computed (ReadsImport q)) = "computed: reads the import " ++ q.name.userNameText
 
 covering
 decisionFailures : (0 pg : Pg19Assumed) -> String -> List (String, String) -> IO (List String)
@@ -2529,28 +2415,21 @@ catalogueFailures = do
   -- an atom no inclusion reaches are refused, each naming the half that fails
   -- an existence test over a let (a bound query's stated rows): the let's statement fence, read by the test once
   lt <- (fixtureFailures pg) "fixtures/let-tested.desc" letTestedChecks
-  lt <- map (lt ++) ((fixtureFailures pg) "../../lower/test/fixtures/let-fenced.desc" letFencedChecks)
+  lt <- map (lt ++) ((fixtureFailures pg) "../lower/fixtures/let-fenced.desc" letFencedChecks)
   -- a head stating a test as a value: a keyed EXISTS per row in its select list, its own advised SubPlan
   mk <- (fixtureFailures pg) "fixtures/marked.desc" markedChecks
   -- den's standing, due and expired reads: an unlimited ordered union sorts itself alone, a limited one orders each arm
   ds <- (fixtureFailures pg) "fixtures/den-standing.desc" denStandingChecks
   -- update programs testing derived relations by name (rules, nested tests, lists of values): each test read through its
   -- definition where it stands, keyed by the written row; no derived table, statement fence or scan
-<<<<<<< ed29d8659da0afcbed2f82db894ed00d46b10e5d:compiler/test/plan/src/CatalogueTest.idr
   dw <- (fixtureFailures pg) "../lower/fixtures/derived-write.desc" derivedWriteChecks
-=======
-  dw <- (fixtureFailures pg) "../../lower/test/fixtures/derived-write.desc" derivedWriteChecks
-<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/test/plan/src/CatalogueTest.idr
   -- a derived parent losing rows by inserts under its antijoin: the children of the scored docs probed from the
   -- call's rows by key, tested against both arms of the parent (lane R4-LEAVER)
-  dw <- map (dw ++) ((fixtureFailures pg) "../../lower/test/fixtures/derived-leavers.desc" derivedLeaversChecks)
->>>>>>> e94a921f5cd270aff3d6f051250f5678b1f1f60e:compiler/plan/test/src/CatalogueTest.idr
-=======
+  dw <- map (dw ++) ((fixtureFailures pg) "../lower/fixtures/derived-leavers.desc" derivedLeaversChecks)
   -- tests over an aggregation's value its conjuncts key (KeyedGroups): its groups read at those keys alone
-  kg <- (fixtureFailures pg) "../../lower/test/fixtures/keyed-groups.desc" keyedGroupChecks
+  kg <- (fixtureFailures pg) "../lower/fixtures/keyed-groups.desc" keyedGroupChecks
   ku <- (refusedExactly pg) "fixtures/keyed-groups-unbound.desc" ["binds by only part of its group key"] []
   ko <- (refusedExactly pg) "fixtures/keyed-groups-outer.desc" ["an aggregation whose group keys the outer row binds"] []
->>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/plan/test/src/CatalogueTest.idr
   -- a program union whose arms mix a placed query and a relation, read directly or as a derived relation's rules
   pu <- (fixtureFailures pg) "fixtures/program-union.desc" programUnionChecks
   -- an existence test whose inner side is itself a tested query: a nested test, its let the let's fence
@@ -2559,18 +2438,13 @@ catalogueFailures = do
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/nested-antijoin-grouped.desc" nestedAntiChecks)
   -- the current counts: antijoin chains of bound queries over a walked table, then a base or bound antijoin (qti-pie's Checks)
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/current-counts.desc" currentCountsChecks)
-<<<<<<< 1a8b900723d24efc50717de0c4cb34c0b476738f:compiler/test/plan/src/CatalogueTest.idr
   -- a probe that can only reject runs right after its walk, before a fan-out (the work over each scan's own size)
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/reject-probe-early.desc" rejectProbeChecks)
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
   -- an existence test of the left row's own row collapses only on a residual-free correlation over a whole key
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/own-row-partial-key.desc" (ownRowControlChecks "own-row-partial-key"))
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/own-row-residual.desc" (ownRowControlChecks "own-row-residual"))
   -- a write whose insert reads one pinned row three times, through its own atom and two bound queries (qti-pie's bnd2)
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/self-joined-pin.desc" selfJoinedPinChecks)
-=======
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
-=======
   -- qti-pie LA2's antijoins of a keyed base relation, a derived relation and a bound query under its writes (la2Checks)
   la <- traverse (\(f, rds, wrs) => (fixtureFailures pg) ("fixtures/" ++ f) (la2Checks f rds wrs))
           [ ("la2-ok.desc", ["closedSitting", "openVisit", "visitedNow"], ["move"])
@@ -2580,7 +2454,6 @@ catalogueFailures = do
           , ("la2-lmv-derived.desc", lmvReads, lmvWrites)
           , ("la2-lmv-bound.desc", lmvReads, lmvWrites) ]
   lt <- pure (lt ++ concat la)
->>>>>>> eb6c1fc80928a950cc993e189f3155ef05936f3e:compiler/plan/test/src/CatalogueTest.idr
   cd <- (refusedExactly pg) "fixtures/cardinality.desc"
           [ "`Cardinality.callerClaim` claims exactly one row but its parameters are the caller's"
           , "`Cardinality.rootOnly` claims exactly one row but its parameters do not bind the key of `Cardinality.CardInput`"
@@ -2603,16 +2476,15 @@ catalogueFailures = do
                   ++ flaggedChecks p ++ readBackChecks "claimThenFirstVisible" True p
                   ++ readBackChecks "noteThenFirstVisible" False p)
   -- a stored derived relation maintained by the writes that change it (lane B1)
-<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843:compiler/plan/test/src/CatalogueTest.idr
-  mt <- (maintainedFailures pg) "../../lower/test/fixtures/stored-derived.desc" maintainedChecks
+  mt <- (maintainedFailures pg) "../lower/fixtures/stored-derived.desc" maintainedChecks
   -- QTI's LiveOwner (OwnerClaim ▷ OwnerReleased, keyed by identifier), which firstOwnedOfKind takes in order: stored
-  lo <- (decisionFailures pg) "../../lower/test/fixtures/owned-setwise.desc" [("LiveOwner", "stored")]
+  lo <- (decisionFailures pg) "../lower/fixtures/owned-setwise.desc" [("LiveOwner", "stored")]
   -- a computed head (a digest of a column, QTI's valueDigest/ownerDigest) has a delta shape: VersionDigest, paged, is
   -- stored, as LiveEntry beside it is; LiveFacetSubject, paged over LiveEntry's table, is stored, kept by LiveEntry's
   -- maintenance's cascade
-  ld <- (decisionFailures pg) "../../lower/test/fixtures/live-entry.desc" [("LiveEntry", "stored"), ("VersionDigest", "stored"), ("LiveFacetSubject", "stored")]
-  lc <- (maintainedFailures pg) "../../lower/test/fixtures/live-entry.desc" cascadeChecks
-  lp <- (fixtureFailures pg) "../../lower/test/fixtures/owned-setwise.desc" (\_ => [])
+  ld <- (decisionFailures pg) "../lower/fixtures/live-entry.desc" [("LiveEntry", "stored"), ("VersionDigest", "stored"), ("LiveFacetSubject", "stored")]
+  lc <- (maintainedFailures pg) "../lower/fixtures/live-entry.desc" cascadeChecks
+  lp <- (fixtureFailures pg) "../lower/fixtures/owned-setwise.desc" (\_ => [])
   -- a stored relation over a seller-scoped base: its table holds every seller's rows, so a reader scoped to one seller
   -- (its read stating the claim) is refused the read, never served the whole table (Access.Views: storedRowsOf)
   sv <- (refusalFailures pg) "fixtures/stored-scoped.desc" ["reads `Shop.Listed`, which no policy of the role lets it read"]
@@ -2625,17 +2497,10 @@ catalogueFailures = do
   -- policy on Listed admitted by the import's barrier view (its plan over the import's publisher is the CLI's,
   -- test/pg/cli/import-derived.test.ts: this harness plans no installation's imports)
   si <- (decisionFailures pg) "fixtures/stored-over-import.desc" [("Listed", "computed: reads the import Product")]
-=======
-  mt <- (maintainedFailures pg) "../lower/fixtures/stored-derived.desc" maintainedChecks
->>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9:compiler/test/plan/src/CatalogueTest.idr
   -- claim-bound puts under a scope (qti-pie's learner puts keyed by `child`): a learner's own (child its session's
   -- subject) and a grader's through ClerkAccount (child its clerk's person) plan, each proved by its key's pins, the
   -- grader's through the mapping (Access.Terms pinVia); a program taking the learner as a parameter is refused there
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/test/plan/src/CatalogueTest.idr
-  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
-=======
-  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ mk ++ ds ++ dw ++ kg ++ ku ++ ko ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
->>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/plan/test/src/CatalogueTest.idr
+  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ kg ++ ku ++ ko ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)

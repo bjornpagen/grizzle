@@ -126,77 +126,22 @@ readsColumns s v rel = case readGrant v rel of
   -- a write runs as its writer role, which reads no barrier view: an import is read by programs alone
   ReadThroughImport => refuse s (NoReadPolicy rel)
 
-<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Access/ReadWrite.idr
 -- A set-wise check's attribute of relation `q`, which Check.Schema.SetWise holds by its author's text: the attribute it
 -- names (admission resolved each against the relation, so a text no author's name spells is an internal error).
 authoredOf : QualName -> String -> Outcome AttrName
 authoredOf q t = case identName t of
   IsIdentName u => Done (Authored u)
   NotIdentName _ => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclRelation q)))))
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Access/ReadWrite.idr
-=======
 
-||| The touch a set-wise check's locking probe makes of its parent (Plan.Catalogue's locking probe, where the parent may
-||| lose rows or an append moves its paired accumulator): PostgreSQL locks a row FOR KEY SHARE or FOR SHARE only for a
-||| role holding UPDATE on a column of its table, under the table's UPDATE policy's USING (the view's rows, which the
-||| probe's reads already hold), so the writer role takes UPDATE on the parent's paired columns. A check whose parent
-||| only gains rows, or is derived, locks nothing.
-lockTouches : CheckedInclusion cs -> Outcome (List Touch)
-lockTouches (NativeInclusion _) = Done []
-lockTouches (SetWise sw) = case sw.probes of
-  ProbeBothWays _ _ _ => locked
-  ProbeAdvances _ _ => locked
-  ProbeArrivals _ => Done []
-  ProbeDefinitions => Done []
-  where
-    locked : Outcome (List Touch)
-    locked = mapOutcome (\cs => [TouchUpdate sw.parent (nub cs)]) (gatherAll (authoredOf sw.parent . (.parentAttribute)) (neToList sw.columns))
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
-
-<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Access/ReadWrite.idr
-<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/src/Grizzle/Access/ReadWrite.idr
-<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
 ||| What an insert's statements read beside the rows it writes (Plan.Catalogue): its relation whole (ON CONFLICT on its
 ||| key, and the replay probe comparing the stored row of a submitted key), and each parent's columns a probe of an
 ||| inclusion out of it reads (a native foreign key's paired columns; a set-wise check's, with the parent's
 ||| selection), each a read touch. A set-wise check's probe locks its parent in the law's judge, the internals role's
 ||| (Lower.Program's maintenanceObjects grants it the row mark's UPDATE), so the writer touches no lock.
-<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Access/ReadWrite.idr
-<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/src/Grizzle/Access/ReadWrite.idr
-<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Access/ReadWrite.idr
-<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
 insertReads : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> List AttrName -> Outcome (List Touch)
 insertReads s cs v r heading =
   andThen (gatherAll parentReads (inclusionsOut cs r)) $ \parents =>
   let reads = (declName (envOf cs) r, heading) :: parents in
-<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Access/ReadWrite.idr
-<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/src/Grizzle/Access/ReadWrite.idr
-<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Access/ReadWrite.idr
-=======
-insertReads : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> List String -> Outcome (List Touch)
-insertReads s cs v r heading =
-  let reads = (declName (envOf cs) r, heading) :: concatMap parentReads (inclusionsOut cs r) in
->>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
   mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads))
     (allOf (map (\(q, _) => readsColumns s v q) reads))
   where
@@ -221,24 +166,9 @@ leaverTouches s cs v r = mapOutcome concat (gatherAll one (inclusionsIn cs r))
     one (SetWise sw) = case sw.probes of
       ProbeBothWays _ _ _ => case relationNamed cs sw.child of
         Found c =>
-<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Access/ReadWrite.idr
           let keyCols = map (\col => Authored (columnName cs col)) (neToList (primaryKey cs c)) in
           andThen (gatherAll (authoredOf sw.child . (.childAttribute)) (neToList sw.columns)) $ \paired =>
           mapOutcome (const [TouchRead sw.child (nub (paired ++ keyCols))]) (readsColumns s v sw.child)
-<<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:compiler/src/Grizzle/Access/ReadWrite.idr
-<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:compiler/src/Grizzle/Access/ReadWrite.idr
-<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Access/ReadWrite.idr
-=======
-          let keyCols = map (\col => userNameText (columnName cs col)) (neToList (primaryKey cs c))
-              cols = nub (map (.childAttribute) (neToList sw.columns) ++ keyCols) in
-          mapOutcome (const [TouchRead sw.child cols]) (readsColumns s v sw.child)
->>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
-=======
->>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
         Missing => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation sw.child))))
       _ => Done []
 

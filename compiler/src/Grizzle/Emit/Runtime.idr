@@ -495,17 +495,9 @@ allMembers : List SurfaceEntry
 allMembers =
   [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBackRead, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitVerdictOf, member KitHandleOf, member WireArray
-<<<<<<< 9a47e7da0ffc8ff0d25f0e3de229589c51c33ec8:compiler/src/Grizzle/Emit/Runtime.idr
-  , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonCanonicalArm, member JsonPage
+  , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCode, member JsonCanonical, member JsonCanonicalArm, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys
   , member DenFlow, member DenKind, member DenKindTyped, member DenBind, member DenBindLoad ]
-<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa:compiler/src/Grizzle/Emit/Runtime.idr
-=======
-  , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCode, member JsonCanonical, member JsonCanonicalArm, member JsonPage
-  , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]
->>>>>>> 9521c84577157e653f9b522836e6bddb0e63c781:compiler/ir/src/Grizzle/Emit/Runtime.idr
-=======
->>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162:compiler/ir/src/Grizzle/Emit/Runtime.idr
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
   ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method CopyKit MArmField]
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed

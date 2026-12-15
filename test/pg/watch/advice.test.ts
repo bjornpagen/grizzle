@@ -6,17 +6,8 @@
  * the built engine under planAdvice "on", each write called as its principal's read role with
  * pg_plan_advice.feedback_warnings on:
  *
-<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c
  * - every advice item each write's statements carry is fully matched, watched and unwatched alike (no feedback
  *   warning), the watched write's under the CTE its statement became (`@q__n`);
-=======
- * - the appends cost the advice nothing: each watched write's advice items that are not fully matched are exactly its
- *   unwatched twin's, an item under the CTE its write became (`@q__n`) standing for the same item outermost, and the
- *   watched insert's advice stands under that CTE (its twin's outermost). On PostgreSQL 19 under the planner as it is,
- *   both twins' write functions leave items unmatched (the insert's NO_GATHER of its source, the keyed changes' join
- *   and index-scan items under q_t, reported to the planner's lane): this holds the appends to adding none, and is
- *   tightened to none at all when the planner's write advice matches;
->>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c
  * - each watched write appends its changed routes once, under its own transaction: add (1, 10), (2, 20) appends 10 and
  *   20, bump of 1 to 30 its old 10 and its new 30, drop of 2 its 20.
  *
@@ -250,7 +241,6 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 			const plain = yield* called("Plain", verb, args)
 			const watched = yield* called("Watched", verb, args)
 			assert.deepEqual(
-<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c
 				plain.unmatched,
 				[],
 				`${name}: every advice item of the unwatched write matched`
@@ -263,16 +253,6 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.ok(
 				Str.includes("@q__")(watched.source),
 				`${name}: the watched write's advice stands under the CTEs its statement is`
-=======
-				watched.unmatched,
-				plain.unmatched,
-				`${name}: the appends add no advice item that is not matched, and leave every other matched as before`
-			)
-			assert.ok(
-				Str.includes("@q__")(watched.source) &&
-					!Str.includes("@q__")(plain.source) === (name === "add"),
-				`${name}: its advice under the CTE its write became, where the watched write's change is a CTE of its own`
->>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c
 			)
 			xacts.push(watched.xact)
 		}
@@ -305,13 +285,9 @@ export const aWatchedWritesAdviceMatchesItsTwins = property.exhaust(
 							dropRoles(clone.member, clone.name, "Plain")
 						)
 						yield* dropBoth
-<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c
 						yield* Effect.scoped(run(checkoutRoot, clone.member, clone.name)).pipe(
 							Effect.ensuring(dropBoth)
 						)
-=======
-						yield* run(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(dropBoth))
->>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c
 					})
 				),
 		oracle: {

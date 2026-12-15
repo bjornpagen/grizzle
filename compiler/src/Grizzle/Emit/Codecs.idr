@@ -183,15 +183,6 @@ scalarType WSha256    = TBytes
 export
 domainType : DomainRef -> TsType
 domainType d = TRef (tsIdent d.decl.name.userNameText) []
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Codecs.idr
-
-||| A union of string literals, `never` when empty (an uninhabited enumeration's handles).
-export
-literals : List String -> TsType
-literals [] = TNever
-literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Codecs.idr
 
 ||| A union of string literals, `never` when empty (an uninhabited enumeration's handles).
 export
@@ -599,12 +590,6 @@ everyMember ms = map FromInput (allFins ms)
     allFins [] = []
     allFins (_ :: xs) = FZ :: map FS (allFins xs)
 
-<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Emit/Codecs.idr
-<<<<<<< d948c57c90a577196ab04d6c250f0aabf2617d8a:compiler/src/Grizzle/Emit/Codecs.idr
-||| A parameter's writers (`c.rows`, a relation input's one array of its row type; `c.limit`,
-=======
-=======
->>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Emit/Codecs.idr
 ||| An input's field members in order, each its statement's next `$n`, its relation inputs bound by none: a load's
 ||| apply call's parameters, its scalars, which its call binds once beside the documents it stages.
 export
@@ -616,8 +601,7 @@ fieldMembers ms = map FromInput (fieldsOf ms)
     fieldsOf (FieldInput _ _ :: xs) = FZ :: map FS (fieldsOf xs)
     fieldsOf (RowsInput _ _ :: xs) = map FS (fieldsOf xs)
 
-||| A parameter's writers (`c.columns`, a relation input's one array a field, spread in their order; `c.limit`,
->>>>>>> f82796458ea80a16b08b2c0d5ece4f05b5174b86:compiler/lower/src/Grizzle/Emit/Codecs.idr
+||| A parameter's writers (`c.rows`, a relation input's one array of its row type; `c.limit`,
 ||| `c.after`, `c.position`): the server resolves each one's type from the statement's or function's signature.
 export
 paramExpr : {root : InputRoot} -> (ms : List InputMember) -> RootParam (length ms) root -> ParamItem
@@ -785,13 +769,13 @@ sourceMember FromAttested = "attested"
 public export
 data ClaimWire : Type where
   ClaimScalar : ScalarWire -> ClaimWire
-  ClaimHandle : List1 (Nat, PropKey) -> ClaimWire
+  ClaimHandle : List (Nat, PropKey) -> ClaimWire
 
 ||| A claim's wire as the wire it is: its TypeScript type and refinements are that wire's.
 export
 claimWireType : ClaimWire -> TsType
 claimWireType (ClaimScalar w) = wireType (scalarWire w)
-claimWireType (ClaimHandle hs) = TUnion (map (TLitString . keyText . snd) hs)
+claimWireType (ClaimHandle hs) = literals (map (keyText . snd) hs)
 
 ||| A claim, by its member name in the claims record (a role's `TotalMap`, so each name once): its source, its JSON
 ||| path under that source's member, and its wire, so the claims' canonical JSON is flat by type. The path names at least the attribute, so a claim never reads its source's
@@ -1065,7 +1049,6 @@ data ViolatingSpec : (0 ev : Evidence) -> Nat -> Type where
   ViolatingFromDetail : ViolatingSpec ev k
   ViolatingFromRead   : PreparedSpec ev k WholeInput -> ViolatingSpec ev k
 
-<<<<<<< 37393afaa677886ae424005ae85143ba9222d181:compiler/src/Grizzle/Emit/Codecs.idr
 ||| An expected conflict a write answers itself: a unique violation (23505) of `constraint`, the compiler's own name of
 ||| the key it minted (Ddl.ConstraintName.constraintIdent), rolls the call back whole and answers its arm `{ tag: arm }`
 ||| as the call's outcome, never a refusal (WriteIR.expected: only a key's conflict, Check.Program). Both are spelt as
@@ -1074,17 +1057,7 @@ public export
 record ExpectedArmSpec where
   constructor MkExpectedArmSpec
   constraint : SqlIdent
-  arm : UserName
-=======
-||| An expected conflict a write answers itself: a unique violation (23505) of `constraintName`, the compiler's own name
-||| of the key it minted (Ddl.ConstraintName.constraintIdent), rolls the call back whole and answers its arm `{ tag: arm }`
-||| as the call's outcome, never a refusal (WriteIR.expected: only a key's conflict, Check.Program).
-public export
-record ExpectedArmSpec where
-  constructor MkExpectedArmSpec
-  constraintName : String
-  arm : String
->>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/lower/src/Grizzle/Emit/Codecs.idr
+  arm : IdentName
 
 public export
 record RefusalSpec (0 ev : Evidence) (k : Nat) where
@@ -1424,8 +1397,6 @@ rowTypeName : (ProgramSpec ev) -> TsName
 rowTypeName p = derivedName (ProgramType (exportName p) PartRow)
 
 ||| A load's `<prog>$Params`, its scalars, which a call binds once, and `<prog>$Document`, one document's relation inputs.
-<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Emit/Codecs.idr
-=======
 export
 paramsTypeName : (ProgramSpec ev) -> TsName
 paramsTypeName p = derivedName (ProgramType (exportName p) PartParams)
@@ -1434,19 +1405,7 @@ export
 documentTypeName : (ProgramSpec ev) -> TsName
 documentTypeName p = derivedName (ProgramType (exportName p) PartDocument)
 
->>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Emit/Codecs.idr
 export
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Codecs.idr
-paramsTypeName : (ProgramSpec ev) -> TsName
-paramsTypeName p = derivedName (ProgramType (exportName p) PartParams)
-
-export
-documentTypeName : (ProgramSpec ev) -> TsName
-documentTypeName p = derivedName (ProgramType (exportName p) PartDocument)
-
-export
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Codecs.idr
 claimsTypeName : LoginSpec -> (role : UserName) -> TsName
 claimsTypeName l r = derivedName (RoleClaims (loginExport l) r.userNameText)
 
@@ -1480,11 +1439,7 @@ programType p logins =
        -- a program answering expected conflicts: its committed answer (tag `committed`, its read-backs its `row`) or an arm's
        WriteCase refusals _ _ (a :: as) =>
          TRun TyWrite [ i, TUnion (TRecord [MkTsField (propKey "tag") (TLitString "committed"), MkTsField (propKey "row") row]
-<<<<<<< 37393afaa677886ae424005ae85143ba9222d181:compiler/src/Grizzle/Emit/Codecs.idr
-                                  ::: map (\x => TRecord [MkTsField (propKey "tag") (TLitString (userNameText x.arm))]) (a :: as))
-=======
-                                  ::: map (\x => TRecord [MkTsField (propKey "tag") (TLitString x.arm)]) (a :: as))
->>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/lower/src/Grizzle/Emit/Codecs.idr
+                                  ::: map (\x => TRecord [MkTsField (propKey "tag") (TLitString (identNameText x.arm))]) (a :: as))
                       , refusalKeys refusals, ls, rs]
        -- a load: its scalars, one document, each expected arm's answer (`never` when none) and its refusals
        LoadCase _ refusals _ arms =>
@@ -1497,7 +1452,7 @@ programType p logins =
     -- Each expected arm's answer, `{ readonly tag: "<arm>" }`, a union; `never` for a load answering none.
     armAnswers : List ExpectedArmSpec -> TsType
     armAnswers [] = TNever
-    armAnswers (a :: as) = TUnion (map (\x => TRecord [MkTsField (propKey "tag") (TLitString (userNameText x.arm))]) (a ::: as))
+    armAnswers (a :: as) = TUnion (map (\x => TRecord [MkTsField (propKey "tag") (TLitString (identNameText x.arm))]) (a ::: as))
 
 ||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"name", "role", <Login><Role>Claims>; ... }>`.
 export

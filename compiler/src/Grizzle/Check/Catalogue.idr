@@ -1686,7 +1686,6 @@ export
 publicationRecipients : (s : CheckedSchema) -> Decl (envOf s) KPublication -> NonEmpty (RootName, IdentName)
 publicationRecipients s p = (index (slotIn p) s.publications).recipients
 
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Check/Catalogue.idr
 -- The shape a column takes a declared domain at.
 data PinShape = PinRefinement | PinRange | PinEnum | PinSet | PinSum
 
@@ -1698,11 +1697,6 @@ shapedPin shape d = jsonDigest (digestDomain "grizzle.column-type.v1" Refl) (JAr
     PinEnum => "enum"
     PinSet => "set"
     PinSum => "sum"), JString (digestHex d)])
-=======
--- A declared domain's pin under the shape a column takes it at.
-shapedPin : String -> Digest -> Digest
-shapedPin shape d = jsonDigest (digestDomain "grizzle.column-type.v1" Refl) (JArray [JString shape, JString (digestHex d)])
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Check/Catalogue.idr
 
 ||| A type's pin across installations, its whole identity there: its shape and, for a declared domain, the domain's
 ||| pin (Check.Schema.Publication.domainPin: its definition, never the layer listing it), so a range over a refinement
@@ -1710,32 +1704,12 @@ shapedPin shape d = jsonDigest (digestDomain "grizzle.column-type.v1" Refl) (JAr
 ||| its spelling's.
 export
 typePin : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> Digest
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Check/Catalogue.idr
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
 typePin s (TyRefinement d) = shapedPin PinRefinement (index d.slotIx s.domainPins.refinementPins)
-typePin s (TyRange (RangeRefined d _ _)) = shapedPin PinRange (index d.slotIx s.domainPins.refinementPins)
+typePin s (TyRange (RangeRefined _ d _ _)) = shapedPin PinRange (index d.slotIx s.domainPins.refinementPins)
 typePin s (TyEnum d) = shapedPin PinEnum (index d.slotIx s.domainPins.enumerationPins)
 typePin s (TySet d) = shapedPin PinSet (index d.slotIx s.domainPins.enumerationPins)
 typePin s (TySum d) = shapedPin PinSum (index d.slotIx s.domainPins.sumPins)
-<<<<<<< 8feb11c3432ea1c8162209581eb9c7547e25c443:compiler/src/Grizzle/Check/Catalogue.idr
-=======
-typePin s (TyRefinement d) = index d.slotIx s.domainPins.refinementPins
-typePin s (TyRange (RangeRefined _ d _ _)) = index d.slotIx s.domainPins.refinementPins
-typePin s (TyEnum d) = index d.slotIx s.domainPins.enumerationPins
-typePin s (TySet d) = index d.slotIx s.domainPins.enumerationPins
-typePin s (TySum d) = index d.slotIx s.domainPins.sumPins
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
-=======
-typePin s (TyRefinement d) = shapedPin "refinement" (index d.slotIx s.domainPins.refinementPins)
-typePin s (TyRange (RangeRefined d _ _)) = shapedPin "range" (index d.slotIx s.domainPins.refinementPins)
-typePin s (TyEnum d) = shapedPin "enum" (index d.slotIx s.domainPins.enumerationPins)
-typePin s (TySet d) = shapedPin "set" (index d.slotIx s.domainPins.enumerationPins)
-typePin s (TySum d) = shapedPin "sum" (index d.slotIx s.domainPins.sumPins)
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Check/Catalogue.idr
-typePin s t = builtinPin (spellingText (spellTy (envOf s) t))
-=======
 typePin s t = builtinPin (spellTy (envOf s) t)
->>>>>>> b4aef9bfd302022de33e977a7b46a446b5aefd9f:compiler/ir/src/Grizzle/Check/Catalogue.idr
 
 ||| The digest of a publication's definition (Check.Schema.Publication.publicationDigest).
 export
@@ -2173,15 +2147,9 @@ typeOf _ _ (TypeNumeric PrecisionAny) = Done (plainTyped (TyNumeric NumericAny))
 typeOf _ _ (TypeNumeric PrecisionIntegral) = Done (plainTyped (TyNumeric NumericIntegral))
 typeOf tn p (TypeNumeric (PrecisionFixed pr sc)) =
   mapOutcome (plainTyped . TyNumeric) (fixedAt (axiomHolds tn.assumed AxTypeLimits) p pr.value sc.value)
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
 typeOf sc p t@(TypeText pats bytes) = andThen (besideRefused (keyTypesOf sc) p bytes) (\() =>
   mapOutcome (\cs => let b = boundOfDesc (keyTypesOf sc) t in MkTyped TyText b (TextFacts (MkCheckedText cs b (decideNfc (axiomHolds sc.assumed AxIsNormalizedUAX15) (map patternRegex cs))))) (checkedPatterns (axiomHolds sc.assumed AxAreCompileLimits) p pats))
-typeOf sc p (TypeRange e) =
-=======
-typeOf sc p t@(TypeText pats bytes) = andThen (besideRefused sc.refinements p bytes) (\() =>
-  mapOutcome (\cs => let b = boundOfDesc sc.refinements t in MkTyped TyText b (TextFacts (MkCheckedText cs b (decideNfc (axiomHolds sc.assumed AxIsNormalizedUAX15) (map patternRegex cs))))) (checkedPatterns (axiomHolds sc.assumed AxAreCompileLimits) p pats))
 typeOf sc p (TypeRange ext e) =
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
   andThen (rangeOver e) (\_ => andThen (typeOf sc (p ++ [AtKey "endpoint"]) e) (\x =>
     mapOutcome (plainTyped . TyRange) (rangeOverOf x.ty)))
   where
@@ -2628,21 +2596,11 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
         handlesOf : Slot r KEnum -> Lookup (NonEmpty Name)
         handlesOf sl =
           let q = tn.spell.slotName sl in
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Check/Catalogue.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Check/Catalogue.idr
-          case findFirst (\x => andB (x.lLayer == q.schema) (x.lDesc.name.text == q.name)) tn.enumerations of
+          case findFirst (\x => andB (x.lLayer == q.schema) (x.lName == q.name)) tn.enumerations of
             Found x => case x.lDesc.values of
               ValuesOrdered (v :: vs) => Found (MkNonEmpty v vs)
               ValuesUnordered (v :: vs) => Found (MkNonEmpty v vs)
               _ => Missing
-=======
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Check/Catalogue.idr
-          case findFirst (\x => andB (x.lLayer == q.schema) (x.lName == q.name)) tn.enumerations of
-            Found x => Found (case x.lDesc.values of
-              ValuesOrdered vs => vs
-              ValuesUnordered vs => vs)
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/src/Grizzle/Check/Catalogue.idr
             Missing => Missing
     -- a refinement an erasable group names its identity reads at no base (Typing's Widening)
     widening : Name -> SchemaName -> Widening
@@ -3791,18 +3749,8 @@ checkConstraint kl keys declared layers refs keyed sequences l cn p k =
           else case aligned of
             -- into a constant parent: the child's own CHECK (its members known at compile time), no probe
             [] => case memberOfConstant fs ts of
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Check/Catalogue.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Check/Catalogue.idr
-              Found member => Done (DTuple fs.relation (MkQualName l k.name.text) rp member)
-              Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l k.name.text)) SoleLaw refs rp fs ts of
-=======
               Found member => Done (DTuple fs.relation (MkQualName l cn) rp member)
-              Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l cn)) refs rp fs ts of
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/src/Grizzle/Check/Catalogue.idr
-=======
-              Found member => Done (DTuple fs.relation (MkQualName l cn) rp member)
-              Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l cn)) refs rp fs ts of
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Check/Catalogue.idr
+              Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l cn)) SoleLaw refs rp fs ts of
                 Accepted sw => Done (DSetWise fs.relation ts.relation sw)
                 Declined rs => Refused rs
             rs => refuse rs
@@ -4680,16 +4628,8 @@ checkSchema pg input =
      andThen (vectOfLength counts.nSums armCounts) (\arms =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementRangeOf x.lDesc) lRefs)) (\ranges =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementEqLeakproofOf refs x.lDesc) lRefs)) (\eqs =>
-<<<<<<< 7b47edf213fa80eb54f2010a548c97cdfa726503:compiler/src/Grizzle/Check/Catalogue.idr
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
-     let sc0 = typeNamesFor (MkRoster counts metas arms ranges eqs) names ds refs (map (.lDesc) lSums) lEnums pg
-=======
-     let sc0 = typeNamesFor (MkRoster counts (map DPair.fst parts) arms ranges eqs) names ds refs lEnums pg
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
-=======
      andThen (vectOfLength counts.nRefinements (map (\x => refinementOrderFrom refs (map (.lDesc) lEnums) x.lDesc) lRefs)) (\ords =>
-     let sc0 = typeNamesFor (MkRoster counts metas arms ranges eqs ords) names ds refs lEnums pg
->>>>>>> 36f5baf30b68ddfe215d71e4d887169709544cd7:compiler/ir/src/Grizzle/Check/Catalogue.idr
+     let sc0 = typeNamesFor (MkRoster counts (map DPair.fst parts) arms ranges eqs ords) names ds refs (map (.lDesc) lSums) lEnums pg
          refinementEntries = map (refinementOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lRefs
          sums = map (sumEntryOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lSums
          claims = map (claimsEntryOf sc0) lClaims
@@ -4707,17 +4647,8 @@ checkSchema pg input =
      andThen (vectOfLength counts.nFunctions fs) (\fv =>
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv
-<<<<<<< 7b47edf213fa80eb54f2010a548c97cdfa726503:compiler/src/Grizzle/Check/Catalogue.idr
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
-         MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts metas arms ranges eqs) names bound labels sigs fv cv sumv) (map (.facts) rv) checks sf
+         MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts (map DPair.fst parts) arms ranges eqs ords) names bound (labelsOf parts) sigs fv cv sumv) (map (.facts) rv) checks sf
          sc = typeNamesFor h.roster h.names ds refs (map (.lDesc) lSums) lEnums pg
-=======
-         MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts (map DPair.fst parts) arms ranges eqs) names bound (labelsOf parts) sigs fv cv sumv) (map (.facts) rv) checks sf
-=======
-         MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts metas arms ranges eqs ords) names bound labels sigs fv cv sumv) (map (.facts) rv) checks sf
->>>>>>> 36f5baf30b68ddfe215d71e4d887169709544cd7:compiler/ir/src/Grizzle/Check/Catalogue.idr
-         sc = typeNamesFor h.roster h.names ds refs lEnums pg
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
          groups = map (lockGroupOf sc) lGroups
          constraints = checkConstraints (keyLimits pg) (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons)) (declaredNameIn ds) layers (MkKeyTypes refs (map (.lDesc) lSums)) lCons
          cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons))
@@ -4759,18 +4690,8 @@ checkSchema pg input =
               andThen (outcomes (map (publicationOf h rels sc lSums layers) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
               andThen (domainPinsOf h sc lSums) (\pins =>
-<<<<<<< 7b47edf213fa80eb54f2010a548c97cdfa726503:compiler/src/Grizzle/Check/Catalogue.idr
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
               andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex (MkKeyTypes refs (map (.lDesc) lSums))) (\s =>
                 mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies))))))))))))))))))))))))))))
-=======
-              andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex refs) (\s =>
-                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies)))))))))))))))))))))))))))
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
-=======
-              andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex refs) (\s =>
-                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies)))))))))))))))))))))))))))))
->>>>>>> 36f5baf30b68ddfe215d71e4d887169709544cd7:compiler/ir/src/Grizzle/Check/Catalogue.idr
   where
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()

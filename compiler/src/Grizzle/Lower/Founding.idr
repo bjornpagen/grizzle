@@ -49,25 +49,10 @@ toList1 (MkNonEmpty x xs) = x ::: xs
 ||| key's order (one to one with `columns`). The founding insert, then the check refusing a key another transaction
 ||| founded.
 export
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Lower/Founding.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Lower/Founding.idr
-foundingStmts : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> (decl : QualName) -> RootName -> (layer, group : UserName) -> (columns : NonEmpty SqlIdent)
+foundingStmts : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> (decl : QualName) -> RootName -> (layer, group : IdentName) -> (columns : NonEmpty SqlIdent)
              -> (added : NonEmpty (SqlIdent, SqlIdent)) -> Either Ice (List (PlStmt (installationEvidence rp) ar))
 foundingStmts q root l n columns added = do
   labelled <- labels (neToList added) (neToList columns)
-=======
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Lower/Founding.idr
-foundingStmts : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> RootName -> Signature r -> (decl : QualName) -> (layer, group : IdentName) -> (columns : NonEmpty SqlIdent)
-             -> GroupKey -> Either Ice (List (PlStmt (installationEvidence rp) ar))
-foundingStmts root sig q l n columns key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
-  let ref = KeyedGroup (Declared q)
-      terms = (k0 ** t0) :: keyTermsOf rest
-  from <- keyFromOf ref key
-  values <- traverse (\(k ** t) => keyValueExpr ref sig k t) terms
-  (items, filter) <- keyFromItems ref sig from
-  labelled <- labels (values) (neToList columns)
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Lower/Founding.idr
   let table = Internals root (Founding l n)
       founder = spell (Fixed XactColumn)
       f = spell (Alias 1)

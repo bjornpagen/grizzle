@@ -1,6 +1,6 @@
 /**
  * A watched installation's change tables on stock PostgreSQL 19, installed by the command line from the checked schema
- * (Check.Installation's watches, Ddl.Objects.changeObjects): the e2e fixture (compiler/core/test/desc-corpus/e2e-v1-0.desc)
+ * (Check.Installation's watches, Ddl.Objects.changeObjects): the e2e fixture (compiler/test/core/desc-corpus/e2e-v1-0.desc)
  * with a watch of itemsByTag, whose plan scans Tag by its tag parameter and Item whole, drafted, generated and migrated:
  *
  * - its two change tables stand in the internals schema, each its transaction then its route columns: `ch__Web__Tag`
@@ -103,7 +103,7 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const corpus = yield* fs.readFileString(
-			`${checkoutRoot}/compiler/core/test/desc-corpus/e2e-v1-0.desc`
+			`${checkoutRoot}/compiler/test/core/desc-corpus/e2e-v1-0.desc`
 		)
 		const { dir, descs } = yield* projectOf(checkoutRoot, [["Web", watchedInput(corpus)]])
 		yield* installed(checkoutRoot, dir, descs, member, database)
@@ -194,11 +194,7 @@ export const aWatchedRelationsChangeTableIsInstalled = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						yield* dropRoles(clone.member, clone.name, "Web")
-<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c
 						yield* Effect.scoped(run(checkoutRoot, clone.member, clone.name)).pipe(
-=======
-						yield* run(checkoutRoot, clone.member, clone.name).pipe(
->>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c
 							Effect.ensuring(dropRoles(clone.member, clone.name, "Web"))
 						)
 					})

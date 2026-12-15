@@ -76,15 +76,9 @@ export
 data ReadEdge = Matched Version Version PublishedRead
 
 export
-<<<<<<< 6a6147c95fbd4c09f43097c92ce6a4724fa50f91:compiler/src/Grizzle/Migrate/Installation.idr
 withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : IdentName) -> (relation : QualName) -> (columns : List PublishedColumn)
-                        -> (definition : Digest) -> a) -> a
-withReadEdge (Matched c p (Publish _ who d (MkPublishedRef q cs _))) f = f c p who q cs d
-=======
-withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : UserName) -> (relation : QualName) -> (columns : List PublishedColumn)
                         -> a) -> a
 withReadEdge (Matched c p (ReadOf _ who (MkPublishedRef q cs _))) f = f c p who q cs
->>>>>>> 7c349a95502641665525615285ceb87623872cd1:compiler/ddl/src/Grizzle/Migrate/Installation.idr
 
 ||| Both installations can use this name in their own schemas. Reader generations which need the very same view
 ||| share a dependency until the last reader retires. The name is the exact projection and nothing else: the provider,

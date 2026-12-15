@@ -240,23 +240,8 @@ const imageText = (images: ReadonlyArray<string>): string => `${Arr.join(images,
 const imagesTextOf = (r: Run, images: ReadonlyArray<readonly [string, string]>) =>
 	Effect.map(imagesOf(r, images), imageText)
 
-<<<<<<< 60ed6a14937c74f7ef9257fd7651ee59ab7f0389
-/** The command line's run of `argv`: the checkout's main.ts with the engine the Idris gate built, as the Next installer. */
-const nextDriver = (checkoutRoot: string): string =>
-	Arr.join(
-		[
-			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
-			`import { Effect } from "effect"`,
-			`import { runCli } from "${checkoutRoot}/packages/cli/src/main.ts"`,
-			`const executable = "${checkoutRoot}/compiler/build/exec/grizzle-compile"`,
-			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] })).pipe(Effect.provide(NodeServices.layer)))`
-		],
-		"\n"
-	)
-=======
 /** The case's Next installer (installerOf). */
 const installer = (r: Run): string => installerOf(r.database)
->>>>>>> 84e77e4b3cc80dba925ce0682cf74617ba14ca4f
 
 /** Next's command line on the case's project, as the Next installer: its exit status and every line it printed. */
 const next = (r: Run, argv: ReadonlyArray<string>) =>

@@ -94,17 +94,9 @@ cases =
   , MkCase "fixtures/derived-shaped.desc" "golden/derived-shaped/" "shop"
   , MkCase "fixtures/founded-law.desc" "golden/founded-law/" "shop"
   , MkCase "fixtures/pull-tally.desc" "golden/pull-tally/" "checks"
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
   , MkCase "fixtures/lamb-laws.desc" "golden/lamb-laws/" "lamb"
-<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/test/lower/src/QtiLower.idr
-=======
   , MkCase "fixtures/empty-enum.desc" "golden/empty-enum/" "shop"
   , MkCase "fixtures/range-of.desc" "golden/range-of/" "shop"
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
-=======
-  , MkCase "fixtures/empty-enum.desc" "golden/empty-enum/" "shop"
-  , MkCase "fixtures/range-of.desc" "golden/range-of/" "shop"
->>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/lower/test/src/QtiLower.idr
   , MkCase "fixtures/derived-union.desc" "golden/derived-union/" "shop"
   , MkCase "fixtures/child-derived.desc" "golden/child-derived/" "shop"
   , MkCase "fixtures/owner-page.desc" "golden/owner-page/" "owned"
@@ -127,17 +119,11 @@ cases =
   , MkCase "fixtures/self-joined-test.desc" "golden/self-joined-test/" "web"
   , MkCase "fixtures/nested-antijoin-grouped.desc" "golden/nested-antijoin-grouped/" "checks"
   , MkCase "fixtures/current-counts.desc" "golden/current-counts/" "checks"
-<<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37:compiler/test/lower/src/QtiLower.idr
   , MkCase "fixtures/fence-scope.desc" "golden/fence-scope/" "lam"
-<<<<<<< 1a8b900723d24efc50717de0c4cb34c0b476738f:compiler/test/lower/src/QtiLower.idr
-=======
   , MkCase "fixtures/let-fenced.desc" "golden/let-fenced/" "jobs"
->>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715:compiler/lower/test/src/QtiLower.idr
-=======
   , MkCase "fixtures/la2-visit-only.desc" "golden/la2-visit-only/" "repro_app"
   , MkCase "fixtures/la2-antijoin-derived.desc" "golden/la2-antijoin-derived/" "repro_app"
   , MkCase "fixtures/la2-antijoin-bound.desc" "golden/la2-antijoin-bound/" "repro_app"
->>>>>>> eb6c1fc80928a950cc993e189f3155ef05936f3e:compiler/lower/test/src/QtiLower.idr
   , MkCase "fixtures/load-sets.desc" "golden/load-sets/" "sets"
   , MkCase "fixtures/load-guarded.desc" "golden/load-guarded/" "guarded"
   , MkCase "fixtures/derived-query.desc" "golden/derived-query/" "shop"
@@ -165,6 +151,7 @@ cases =
   , MkCase "fixtures/greatest.desc" "golden/greatest/" "shop"
   , MkCase "fixtures/greatest-correlated.desc" "golden/greatest-correlated/" "shop"
   , MkCase "fixtures/derived-write.desc" "golden/derived-write/" "shop"
+  , MkCase "fixtures/keyed-groups.desc" "golden/keyed-groups/" "shop"
   , MkCase "fixtures/marks.desc" "golden/marks/" "owned"
   , MkCase "fixtures/lets.desc" "golden/lets/" "lets"
   , MkCase "fixtures/bulk.desc" "golden/bulk/" "bulk"
@@ -172,13 +159,9 @@ cases =
   , MkCase "fixtures/added-strata.desc" "golden/added-strata/" "shop"
   , MkCase "fixtures/branches.desc" "golden/branches/" "branches"
   , MkCase "fixtures/union-literal-first.desc" "golden/union-literal-first/" "shop"
-<<<<<<< 6c3a824cccb78ff817b2d764de0bb978046ec31d:compiler/test/lower/src/QtiLower.idr
   , MkCase "fixtures/added-param.desc" "golden/added-param/" "shop"
   , MkCase "fixtures/unserved-reads.desc" "golden/unserved-reads/" "shop"
   , MkCase "fixtures/exists-any.desc" "golden/exists-any/" "shop" ]
-=======
-  , MkCase "fixtures/unserved-reads.desc" "golden/unserved-reads/" "shop" ]
->>>>>>> b73d10703f120e6207ce9331f65585cfa625452e:compiler/lower/test/src/QtiLower.idr
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
@@ -251,15 +234,10 @@ runCase pg write c = do
     NotDecoded u => do putStrLn (c.fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
     Decoded i => case (filesOf pg) c i of
       Left lines => do putStrLn (c.fixture ++ ": refused"); traverse_ putStrLn lines; pure 1
-<<<<<<< 1a8b900723d24efc50717de0c4cb34c0b476738f:compiler/test/lower/src/QtiLower.idr
       Right fs => case concatMap (\(n, t) => if isSuffixOf ".ddl.sql" n then judgesAddressed t else []) fs of
         [] => if write then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
               else check fs 0
         bad => do putStrLn (c.fixture ++ ": judges not content-addressed"); traverse_ putStrLn bad; pure 1
-=======
-      Right fs => if write || isPrefixOf "golden/la2-" c.golden then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
-                  else check fs 0
->>>>>>> eb6c1fc80928a950cc993e189f3155ef05936f3e:compiler/lower/test/src/QtiLower.idr
   where
     check : List (String, String) -> Nat -> IO Nat
     check [] n = pure n

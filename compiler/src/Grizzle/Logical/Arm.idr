@@ -32,17 +32,8 @@ denArms = [ResourceBusy]
 
 ||| A den arm's name: the tag its outcome carries on the wire.
 public export
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Logical/Arm.idr
-denArmName : DenArm -> UserName
-denArmName ResourceBusy = userNameLit "resourceBusy"
-=======
 denArmName : DenArm -> IdentName
-denArmName AlreadyClaimed = identNameLit "alreadyClaimed"
-denArmName AlreadyEnded = identNameLit "alreadyEnded"
-denArmName AlreadyResulted = identNameLit "alreadyResulted"
-denArmName SeatTaken = identNameLit "seatTaken"
 denArmName ResourceBusy = identNameLit "resourceBusy"
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/src/Grizzle/Logical/Arm.idr
 
 ||| Den's arm of a name, if den names one so.
 export

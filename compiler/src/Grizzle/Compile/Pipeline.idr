@@ -119,7 +119,7 @@ loweredOf installer advice ks c =
         typed = objExtensions objects in
     mapOutcome (\crossing => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
                                (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
-      (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) ks.contracts))
+      (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) ks.contracts ks.references))
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -374,8 +374,6 @@ changeOf d@(Drafted _ _ _ next) =
 recheck : (0 pg : Pg19Assumed) -> Snapshot -> Outcome CheckedInstallation
 recheck pg s = expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (denNodesOf e.origin) (unspanned e.description (MkEmitMap [])))
 
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
 -- The contract a generation may keep beside its own: the committed generation's, when it serves another one. Whether
 -- it does is the draft's (Migrate.Draft.place: adjacent, or alone when the generations cannot serve together and the
 -- installation declares the retirement); a generation serving the committed contract again keeps none.
@@ -384,40 +382,6 @@ predecessorOf Fresh _ = []
 predecessorOf (Installed old) bundle =
   let committed = snapshotCurrent old in
   if contractId committed == contractId bundle then [] else [committed]
-=======
-windowChange : {0 prior : Previous} -> {0 goal : Target lockEv} ->
-               List InstallationContract -> Draft prior goal -> Outcome Change
-windowChange [] d = Done (changeOf d)
-windowChange (_ :: _) Unchanged = Done Unchanged
-windowChange (_ :: _) _ = refuseNotYet [] "changing a live rollback window without a coordinated plan"
-
--- An installation's next migration (Migrate.Draft), from its one check and its one lowering: its target is the
--- objects, catalogue and lock plan the lowering installs, the contracts its logins serve, its description's digest and
--- the project's plan-advice switch; then its answer: unchanged, or the folder of the draft's files and its snapshot.
-draftedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> Installation -> Outcome Change
-draftedOf pg auth i =
-  andThen (checkInstallation Grizzle.Desc.History.Fresh i.input) (\c =>
-  andThen (lower c) (\lp =>
-  andThen (previousOf (schemaRoot (installationSchema c)) i) (\prev =>
-  case map (\l => MkMember (identText l.login.name) l.login.contractId) (loweredLogins lp) of
-    [] => refuseNotYet [] "migration without a login contract"
-    m :: ms => case mkContract (m ::: ms) of
-      RepeatedLogin n => refuseNotYet [] ("repeated login " ++ n)
-      ContractIs bundle =>
-        let retaining = others prev bundle
-            target = MkTarget (schemaRoot (installationSchema c)) (descDigest i.input.description) i.advice
-                      bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp) in
-        case i.installer of
-          BootstrapSuperuser => andThen (draft pg prev target auth) (windowChange retaining)
-          ManagedAdministrator => refuseNotYet [] "managed installer policy")))
-
--- A plan's verdict, after the one check: not computed yet, refused at the description, so its outcome holds no value.
-checkedThen : String -> Installation -> Outcome Void
-checkedThen construct i = andThen (checkInstallation Grizzle.Desc.History.Fresh i.input) (\_ => refuseNotYet [] construct)
->>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
-
-=======
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's
 -- refusals. A path naming nothing of the description, or a count of answers other than the paths', is an ICE.
@@ -529,7 +493,7 @@ lowerEach b inst rootOf f xs =
       Missing => walk rs lowered refused done
       Found x =>
         if any (\p => not (any (\(q, _) => q == p) lowered)) (publishers r) then walk rs lowered refused done
-        else case f (MkBundleImports (bundleContracts b) lowered) x of
+        else case f (MkBundleImports (bundleContracts b) (bundleReferences b) lowered) x of
           Done (pub, a) => walk rs ((r, pub) :: lowered) refused (insertMap r a done)
           Refused rs' => do
             MkNonEmpty l ls <- locatedIn (inst x) rs'
@@ -565,15 +529,9 @@ importersDropped gone ks = go (length ks) gone ks
 bundleLocated : List Checked -> List BundleRefusal -> Either Ice (List (Installation, Located))
 bundleLocated ks rs = map concat (traverse at rs)
   where
-<<<<<<< 0488ba82f22ec93d3f209d0f583c394e1d3a5276:compiler/src/Grizzle/Compile/Pipeline.idr
-    at : BundleRefusal -> Either Ice (NonEmpty Located)
-    at x = case filter (\k => (installationRoot k.installation).text == identNameText x.installation) (neToList ks) of
-      k :: _ => locatedIn k.installation (MkNonEmpty x.refusal [])
-=======
     at : BundleRefusal -> Either Ice (List (Installation, Located))
     at x = case filter (\k => checkedRoot k == x.installation) ks of
       k :: _ => map (\(MkNonEmpty l ls) => map (MkPair k.installation) (l :: ls)) (locatedIn k.installation (MkNonEmpty x.refusal []))
->>>>>>> 99d9a734012958e7cd380ed6590516dffeae0787:compiler/compile/src/Grizzle/Compile/Pipeline.idr
       [] => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
 
 -- The installations the bundle check admits, checked together, or none.
@@ -604,7 +562,7 @@ checkedStage : (0 pg : Pg19Assumed) -> NonEmpty Installation -> Either Ice (List
 checkedStage pg is = do
   MkSorted checkRefusals checks <- sortAll id (checkedOf pg) (neToList is)
   let refused = filter (\i => not (any (\(j, _) => j.ordinal == i.ordinal) checks)) (neToList is)
-      gone = \p => any (\i => (installationRoot i).text == userNameText p) refused
+      gone = \p => any (\i => (installationRoot i).text == identNameText p) refused
   (bundleRefusals, stage) <- bundleStage (S (length (neToList is))) (importersDropped gone (map snd checks))
   Right (checkRefusals ++ bundleRefusals, stage)
 
@@ -673,18 +631,7 @@ record Prepared where
   root : RootName
   contract : InstallationContract
   retaining : List InstallationContract
-<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/src/Grizzle/Compile/Pipeline.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-  goal : Committed -> Target Grizzle.Lower.Locks.bundleEvidence
-=======
-  goal : Target bundleEvidence
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
-=======
-  goal : Committed -> List (DbObject Grizzle.Lower.Locks.bundleEvidence) -> Target Grizzle.Lower.Locks.bundleEvidence
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
-  goal : Committed -> List LawCheck -> Target Grizzle.Lower.Locks.bundleEvidence
+  goal : Committed -> List (DbObject Grizzle.Lower.Locks.bundleEvidence) -> List LawCheck -> Target Grizzle.Lower.Locks.bundleEvidence
 
 -- The laws no FOREIGN KEY checks that a checked installation holds, each as its check (Lower.LawCheck), its tables
 -- spelled as the installation spells them under its codebook.
@@ -692,7 +639,6 @@ lawsOf : RootName -> Codebook -> CheckedInstallation -> Outcome (List LawCheck)
 lawsOf root book c =
   let cs = installationSchema c in
   andThen (baseRender cs (sqlNamesOf root book)) (\render => lawChecks cs render)
->>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/compile/src/Grizzle/Compile/Pipeline.idr
 
 -- An installation's part prepared, from its one check and its one lowering under the current bundle: its target is the
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
@@ -703,35 +649,17 @@ preparedOf b ks k@(MkChecked i prev c _ _) =
   let root = schemaRoot (envOf (installationSchema c)) in
   andThen (lower i.installer i.advice c ks) (\lp =>
   andThen (lawsOf root (installationCodebook c) c) (\laws =>
-  andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b)) (\crossing =>
+  andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] MigrationWithoutLoginContract
     m :: ms => case mkContract (m ::: ms) of
       RepeatedLogin n => refuseNotYet [] (LoginRepeated (catalogText n))
       ContractIs bundle =>
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
         let retaining = predecessorOf (snapshotsOf prev) bundle
             objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
         Done (publisherOf c lp, MkPrepared k root bundle retaining
-<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/src/Grizzle/Compile/Pipeline.idr
-               (\committed => MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
-=======
-        Done (MkPrepared k root bundle retaining
-               (\committed, kept => MkTarget root i.input.description i.advice bundle retaining (objects ++ kept) (loweredCatalogue lp)
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-                                (loweredRobust lp) committed (installationCodebook c)))))
-=======
-        let retaining = windowOf (snapshotsOf prev) bundle
-            objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
-        Done (MkPrepared k root bundle retaining
-               (MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
-                  (loweredRobust lp) (installationCodebook c)))))
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
-=======
-               (\committed, held => MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
+               (\committed, kept, held => MkTarget root i.input.description i.advice bundle retaining (objects ++ kept) (loweredCatalogue lp)
                                 (loweredRobust lp) committed (installationCodebook c) laws held)))))
->>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/compile/src/Grizzle/Compile/Pipeline.idr
 
 -- The generation an installation advances to when its draft writes, sealed from the current checked bundle
 -- (Migrate.Installation.sealedGeneration: its publications and reads are that bundle's grants of it): its first (a
@@ -744,27 +672,19 @@ successorOf b p =
   map generationOfBundle (sealedGeneration b pred (contractId p.contract))
 
 -- What the database holds before this request, read from the committed snapshots alone, never from the current
-<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/src/Grizzle/Compile/Pipeline.idr
--- bundle: each installed installation's generation (sealed from the committed bundle: its committed publications and
--- reads). Its write functions' locks are its snapshot's recorded generation, which Migrate.Draft reads itself.
-record Held where
-  constructor MkHeld
-=======
 -- bundle: each installed installation's lock plan (its re-checked description lowered under the COMMITTED bundle's
--- imports, so its write functions are the ones still serving, Migrate.Draft.RunsBeside) and its generation (sealed from
--- the committed bundle: its committed publications and reads), with the laws no FOREIGN KEY checks that its committed
--- description holds (Lower.LawCheck). A fresh installation holds none of them.
+-- imports), its laws no FOREIGN KEY checks (Lower.LawCheck), its generation (sealed from the committed bundle: its
+-- committed publications and reads), and its committed cross-installation objects (source and barrier views with their
+-- grants, kept while a serving reader still reads them). A fresh installation holds none of them.
 record Held where
   constructor MkHeld
   plans : List (RootName, (Committed, List LawCheck))
->>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/compile/src/Grizzle/Compile/Pipeline.idr
   generations : List Generation
   ||| Each installed installation's committed cross-installation objects (its source views at their committed
   ||| definitions and its barrier views over its committed reads, with their grants), as the committed bundle states
   ||| them, and the publishers each one's committed reads read.
   crossing : List (RootName, (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence)))
 
-<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/src/Grizzle/Compile/Pipeline.idr
 -- The committed cross-installation objects a part keeps while a generation that reads them still serves: its own, when
 -- its committed generation serves beside its next (`retaining`), and its source views, when a reader's committed
 -- generation that reads them serves beside that reader's next. A kept view keeps its grants (Migrate.Draft revokes an
@@ -780,14 +700,13 @@ keptOf h ps p = case filter (\(r, _) => r == p.root) h.crossing of
     readsAndRetains q = retains q && (case filter (\(r, _) => r == q.root) h.crossing of
       (_, (publishers, _)) :: _ => elem p.root publishers
       [] => False)
-=======
+
 -- The plan an installation's draft runs beside and the laws its committed generation holds: its committed ones, or
 -- none for a fresh installation.
 planOf : Held -> RootName -> (Committed, List LawCheck)
 planOf h root = case filter (\(r, _) => r == root) h.plans of
   (_, p) :: _ => p
   [] => (NothingCommitted, [])
->>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/compile/src/Grizzle/Compile/Pipeline.idr
 
 -- A committed bundle's refusals, each at the committed snapshot of the installation it names: the database's committed
 -- descriptions no longer resolve against each other.
@@ -806,20 +725,12 @@ unresolvedAt cs (MkNonEmpty r rs) = do
 
 -- The held state of the request's installations: every installed one's committed snapshot re-checked (each refusal at
 -- its snapshot), all of them checked together as the bundle they were (Check.Published.checkBundle: a committed bundle
--- that no longer resolves is refused at each snapshot it names), then each one's generation sealed from it.
+-- that no longer resolves is refused at each snapshot it names), then each lowered under that bundle's imports and its
+-- generation sealed from it.
 heldOf : (0 pg : Pg19Assumed) -> List Prepared -> Either Answer Held
 heldOf pg ps = case concatMap installed ps of
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-  [] => Right (MkHeld [] [])
-=======
   [] => Right (MkHeld [] [] [])
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
   (x :: xs) => case decideAll (\(p, _) => p.checked.installation) (\(p, h) => mapOutcome (\c => (p.root, h, c)) (recheck pg (chainCurrent h))) (MkNonEmpty x xs) of
-=======
-  [] => Right (MkHeld [])
-  (x :: xs) => case decideAll (\(p, _) => p.checked.installation) (\(_, h) => mapOutcome (\c => (h, c)) (recheck pg (chainCurrent h))) (MkNonEmpty x xs) of
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
     Left ice => Left (AnswerIce ice)
     Right (Left rs) => Left (AnswerRefused rs)
     Right (Right cs) =>
@@ -828,78 +739,52 @@ heldOf pg ps = case concatMap installed ps of
      case checkBundle (neMap (\(_, (_, _, c)) => c) cs) of
       BundleIce ice => Left (AnswerIce ice)
       BundleRefused rs => Left (either AnswerIce AnswerRefused (unresolvedAt cs rs))
-<<<<<<< 0488ba82f22ec93d3f209d0f583c394e1d3a5276:compiler/src/Grizzle/Compile/Pipeline.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-      Bundled b0 => case lowerAll b0 fst (\(_, (r, _, _)) => r) planned cs of
-=======
-      Bundled b0 => case decideAll fst (planned b0 readBy) cs of
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-        Left ice => Left (AnswerIce ice)
-        Right (Left rs) => Left (AnswerRefused rs)
-        Right (Right plans) =>
-          either (Left . AnswerIce) (\gs => Right (MkHeld (map (\(r, c, _) => (r, c)) (map snd (neToList plans))) gs
-                                                         (map (\(r, _, x) => (r, x)) (map snd (neToList plans)))))
-=======
-      Bundled b0 => case lowerEach b0 fst (\(_, (r, _, _)) => r) planned (neToList cs) of
+      Bundled b0 => case lowerEach b0 fst (\(_, (r, _, _)) => r) (planned b0 readBy) (neToList cs) of
         Left ice => Left (AnswerIce ice)
         Right (MkSorted ((_, l) :: ls) _) => Left (AnswerRefused (MkNonEmpty l (map snd ls)))
         Right (MkSorted [] plans) =>
-          either (Left . AnswerIce) (\gs => Right (MkHeld (map snd plans) gs))
->>>>>>> 99d9a734012958e7cd380ed6590516dffeae0787:compiler/compile/src/Grizzle/Compile/Pipeline.idr
+          either (Left . AnswerIce) (\gs => Right (MkHeld (map (\(_, (r, cl, _)) => (r, cl)) plans) gs
+                                                         (map (\(_, (r, _, x)) => (r, x)) plans)))
             (traverse (\(_, (_, h, _)) => map generationOfBundle (sealedGeneration b0 (chainPredecessor h) (snapshotGeneration (chainCurrent h)).contract))
-=======
-      Bundled b0 =>
-          either (Left . AnswerIce) (\gs => Right (MkHeld gs))
-            (traverse (\(_, (h, _)) => map generationOfBundle (sealedGeneration b0 (chainPredecessor h) (snapshotGeneration (chainCurrent h)).contract))
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
                       (neToList cs))
   where
     installed : Prepared -> List (Prepared, Chain)
     installed p = case p.checked.history of
       Fresh => []
       Installed h => [(p, h)]
-<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/src/Grizzle/Compile/Pipeline.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-    planned : BundleImports -> (Installation, (RootName, Chain, CheckedInstallation)) -> Outcome (Publisher, (RootName, Committed))
-    planned ks (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c ks of
-      Done lp => Done (publisherOf c lp, (r, CommittedPlan (loweredCatalogue lp) (loweredRobust lp)))
-=======
-    planned : CheckedBundle -> (RootName -> List ObjKey) -> (Installation, (RootName, Chain, CheckedInstallation))
-           -> Outcome (RootName, Committed, (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence)))
-    planned b0 readBy (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c (importsOf b0) of
-      Done lp => mapOutcome (\objs => (r, CommittedPlan (loweredCatalogue lp) (loweredRobust lp)
-                                                         (map objKey (loweredObjects lp) ++ map objKey objs) (readBy r),
-                                       (nub (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b0))), objs)))
-                   (publishedObjects r (installationSchema c) (loweredDerivedSources lp) (bundleContracts b0))
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
-    planned : BundleImports -> (Installation, (RootName, Chain, CheckedInstallation)) -> Outcome (Publisher, (RootName, (Committed, List LawCheck)))
-    planned ks (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c ks of
-      Done lp => mapOutcome (\laws => (publisherOf c lp, (r, (CommittedPlan (loweredCatalogue lp) (loweredRobust lp), laws)))) (lawsOf r (snapshotCodebook s) c)
->>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/compile/src/Grizzle/Compile/Pipeline.idr
+    planned : CheckedBundle -> (RootName -> List ObjKey) -> BundleImports -> (Installation, (RootName, Chain, CheckedInstallation))
+           -> Outcome (Publisher, (RootName, (Committed, List LawCheck), (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence))))
+    planned b0 readBy ks (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c ks of
+      Done lp =>
+        andThen (lawsOf r (snapshotCodebook s) c) (\laws =>
+        mapOutcome (\objs => (publisherOf c lp, (r, (CommittedPlan (loweredCatalogue lp) (loweredRobust lp)
+                                                       (map objKey (loweredObjects lp) ++ map objKey objs) (readBy r), laws),
+                                                (nub (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b0))), objs))))
+          (publishedObjects r (installationSchema c) (loweredDerivedSources lp) (bundleContracts b0) (bundleReferences b0)))
       Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
                      (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
       Internal ice => Internal ice
-=======
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 
 -- A refusal of a coordinated migration as a whole, at the root of one installation's description.
-refusedAt : NonEmpty Prepared -> RootName -> NonEmpty Unimplemented -> Answer
-refusedAt ps root constructs =
+refusedWith : NonEmpty Prepared -> RootName -> NonEmpty RefusalKind -> Answer
+refusedWith ps root kinds =
   let inst = case filter (\p => p.root == root) (neToList ps) of
         p :: _ => p.checked.installation
         [] => (head ps).checked.installation in
-  either AnswerIce AnswerRefused (locatedIn inst (neMap (notYet []) constructs))
+  either AnswerIce AnswerRefused (locatedIn inst (neMap (MkRefusal (InDescription [])) kinds))
   where
     head : NonEmpty Prepared -> Prepared
     head (MkNonEmpty p _) = p
+
+-- A construct the engine does not implement yet, refused at the root of one installation's description.
+refusedAt : NonEmpty Prepared -> RootName -> NonEmpty Unimplemented -> Answer
+refusedAt ps root constructs = refusedWith ps root (neMap NotImplemented constructs)
 
 -- The installation a transition's refusal names: a reader whose read no longer resolves, or the first installation.
 transitionRoot : RootName -> InstallationError -> RootName
 transitionRoot _ (Unavailable v _) = v.root
 transitionRoot _ (Incompatible v _ _ _) = v.root
+transitionRoot _ (Withdrawn v _ _) = v.root
 transitionRoot _ (LocalRead v _) = v.root
 transitionRoot _ (InvalidProjection v _) = v.root
 transitionRoot _ (NotAdjacent v _) = v.root
@@ -911,11 +796,7 @@ transitionRoot first (InstalledRootsDiffer _ _) = first
 transitionRoot first (TargetRootsDiffer _ _) = first
 
 -- Each installation's answer, in the request's order (ascending by root, as the protocol answers): its part's folder
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 -- (or none), under the window its draft keeps (Migrate.Draft.place), each refusal at its node. Every installation has its
-=======
--- (or none), each refusal at its node. Every installation has its
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
 -- part (coordinate drafts every request), so one without is the engine's own fault.
 partChanges : NonEmpty Prepared -> List (Part Grizzle.Lower.Locks.bundleEvidence) -> Answer
 partChanges ps parts = case decideAll (.checked.installation) changed ps of
@@ -925,29 +806,8 @@ partChanges ps parts = case decideAll (.checked.installation) changed ps of
   where
     changed : Prepared -> Outcome (RootName, Change)
     changed p = case filter (\part => part.request.goal.root == p.root) parts of
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
       part :: _ => Done (p.root, changeOf part.draft)
-=======
-      part :: _ => Done (changeOf part.draft)
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
       [] => Internal (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))
-
-heldDebug : (RootName, Committed) -> List String
-heldDebug (r, CommittedPlan _ _ named others) = ("HELD-" ++ userNameText r ++ "-named-" ++ show (length named)) :: map (\k => concat (keyParts k)) (filter (\k => any (\p => p == "__grizzle__Qsk__published") (keyParts k)) others)
-heldDebug (r, NothingCommitted) = ["HELD-" ++ userNameText r ++ "-nothing"]
-
-debugOf : Unsequenced ObjKey -> List String
-debugOf EndsElsewhere = ["DEBUG-ends-elsewhere"]
-debugOf (StepOutOfOrder n m) = ("DEBUG-step-" ++ show n) :: case m of
-  CreatedPresent o => "created-present" :: keyParts o
-  DependencyAbsent o d => "dependency-absent" :: keyParts o ++ ["->"] ++ keyParts d
-  OwnerAbsent o d => "owner-absent" :: keyParts o ++ ["->"] ++ keyParts d
-  OwnerAttached o d => "owner-attached" :: keyParts o ++ ["->"] ++ keyParts d
-  DroppedAbsent o => "dropped-absent" :: keyParts o
-  DroppedWhileUsed o => "dropped-while-used" :: keyParts o
-  AlteredAbsent o => "altered-absent" :: keyParts o
-  RequiredAbsent o => "required-absent" :: keyParts o
-  UnmodeledChange _ => ["unmodeled"]
 
 -- The bundle's one coordinated migration (Migrate.Coordinated): every installation's request (its target and the
 -- generation it advances to, reading what its imports read of its publishers' publications), the committed generations
@@ -962,29 +822,23 @@ coordinatedOf pg auth b ps =
                         (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all) in
   case heldOf pg all of
     Left a => a
-<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/src/Grizzle/Compile/Pipeline.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-<<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
-    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal (planOf held p.root)) ({ retires := p.checked.installation.retires, steps := p.checked.installation.steps } auth)) (successorOf b p)) all of
-=======
-    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g p.goal auth) (successorOf b p)) all of
->>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
-=======
-    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal (planOf held p.root) (keptOf held all p)) ({ retires := p.checked.installation.retires } auth)) (successorOf b p)) all of
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
-    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (uncurry p.goal (planOf held p.root)) ({ retires := p.checked.installation.retires, steps := p.checked.installation.steps } auth)) (successorOf b p)) all of
->>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/compile/src/Grizzle/Compile/Pipeline.idr
+    Right held => case traverse (\p =>
+      let (comm, heldLaws) = planOf held p.root in
+      map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal comm (keptOf held all p) heldLaws)
+                           ({ retires := p.checked.installation.retires, steps := p.checked.installation.steps } auth))
+          (successorOf b p)) all of
      Left ice => AnswerIce ice
      Right rqs => case coordinate pg inv held.generations rqs of
       Right c => partChanges ps (coordinatedParts c)
       Left NothingToApply => AnswerMigrations (neMap (\p => (p.root, Unchanged)) ps)
       Left (Drafts (MkNonEmpty d ds)) => drafts (d :: ds)
+      Left (Installations (Withdrawn c p read)) =>
+        refusedWith ps c.root (MkNonEmpty (ReadOfUnpublished (MkSchemaName (identNameText c.root)) (MkSchemaName (identNameText p.root)) (case read of { ReadOf _ _ ref => ref.refName })) [])
       Left (Installations e) => refusedAt ps (transitionRoot firstRoot e) (MkNonEmpty BundleReadsUnresolved [])
       Left (ReadCycle (MkNonEmpty r _)) => refusedAt ps r (MkNonEmpty InstallationsReadEachOther [])
       Left (Locks us) => refusedAt ps firstRoot (neMap (StatementOutsideTransaction . unsafeStatement) us)
       Left (RetainedReads r) => refusedAt ps r (MkNonEmpty RetainedLoginReadsLess [])
-      Left (OutOfOrder u) => refusedAt ps firstRoot (MkNonEmpty (ChangingInstalled KView (debugOf u ++ concatMap heldDebug held.plans)) [])
+      Left (OutOfOrder _) => AnswerIce (MkIce InMigrateCoordinated (Rejected PlanOutOfOrder WholeInstallation))
       Left (Views _) => AnswerIce (MkIce InMigrateCoordinated (Rejected ViewIdentityLost WholeInstallation))
       Left (Roles _) => AnswerIce (MkIce InMigrateCoordinated (Rejected RoleBroken WholeInstallation))
       Left (GenerationMismatch _) => AnswerIce (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))

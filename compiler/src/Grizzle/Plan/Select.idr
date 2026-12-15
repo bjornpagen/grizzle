@@ -257,40 +257,9 @@ export
 planAlternatives : {n : Nat} -> ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> Either PlanRefusal (List1 (Alternative {r} rg))
 planAlternatives {r} spot rg fits fenceAlts =
   case finishedFrontier rg (dphyp rg fits fenceAlts) of
-<<<<<<< 1a8b900723d24efc50717de0c4cb34c0b476738f:compiler/src/Grizzle/Plan/Select.idr
-<<<<<<< 4374779f9af4aaeb2ac75fba1531039e3f94735b:compiler/src/Grizzle/Plan/Select.idr
-    [] => Left (FormNotPlanned (CallWhereConcurrencyProofReads dbgRegion))
-    (c :: cs) => realizeAll (c ::: cs)
-  where
-    dbgSet : RelSet n -> String
-    dbgSet s = show (map finToNat (members s))
-    dbgSrc : RegionRel {r} ip fv n -> String
-    dbgSrc rr = case rr.source of
-      TableRel o _ q => "T" ++ show o.occNumber ++ ":" ++ identText q.name
-      ArrayRows o _ => "A" ++ show o.occNumber
-      FencedRel _ f => "F" ++ show (finToNat f)
-      BuiltinRows o _ => "B" ++ show o.occNumber
-      ImportView o _ _ _ => "I" ++ show o.occNumber
-    dbgRel : Fin n -> String
-    dbgRel i = let rr = index i rg.rels in
-      show (finToNat i) ++ "=" ++ dbgSrc rr ++ " needs" ++ show (map (\a => dbgSet a.needs) (neToList rr.accesses))
-    dbgKind : JoinType -> String
-    dbgKind JoinInner = "I"
-    dbgKind JoinSemi = "S"
-    dbgKind JoinAnti = "A"
-    dbgEdge : Edge {r} n -> String
-    dbgEdge e = dbgKind e.kind ++ dbgSet e.left ++ "->" ++ dbgSet e.right
-    dbgRegion : String
-    dbgRegion = "DBGREGION rels " ++ show (map dbgRel (everyRel n)) ++ " edges " ++ show (map dbgEdge rg.edges)
-=======
     [] => Left (NoJoinPlan spot (map member (everyRel n)) (map edgeOf' rg.edges))
     (c :: cs) => realizeAll (c ::: cs)
   where
-=======
-    [] => Left (NoJoinPlan spot (map member (everyRel n)) (map edgeOf' rg.edges))
-    (c :: cs) => realizeAll (c ::: cs)
-  where
->>>>>>> eb6c1fc80928a950cc993e189f3155ef05936f3e:compiler/plan/src/Grizzle/Plan/Select.idr
     -- the region as the internal error states it (NoJoinPlan)
     member : Fin n -> RegionMember
     member i =
@@ -299,10 +268,6 @@ planAlternatives {r} spot rg fits fenceAlts =
           src = case rr.source of
                   TableRel o q _ => SourceTable (occ o) q
                   ArrayRows o _ => SourceRows (occ o)
-<<<<<<< 1a8b900723d24efc50717de0c4cb34c0b476738f:compiler/src/Grizzle/Plan/Select.idr
-                  DeltaRows o _ => SourceRows (occ o)
-=======
->>>>>>> eb6c1fc80928a950cc993e189f3155ef05936f3e:compiler/plan/src/Grizzle/Plan/Select.idr
                   FencedRel _ f => SourceFence (finToNat f)
                   BuiltinRows o _ => SourceBuiltin (occ o)
                   ImportView o q _ _ => SourceImport (occ o) q
@@ -310,10 +275,6 @@ planAlternatives {r} spot rg fits fenceAlts =
     edgeOf' : Edge {r} n -> RegionEdge
     edgeOf' e = MkRegionEdge (case e.kind of { JoinInner => EdgeInner; JoinSemi => EdgeSemi; JoinAnti => EdgeAnti })
                              (map finToNat (members e.left)) (map finToNat (members e.right))
-<<<<<<< 1a8b900723d24efc50717de0c4cb34c0b476738f:compiler/src/Grizzle/Plan/Select.idr
->>>>>>> fe51f0478c2191d2a80d15c1f05b1ca91049254c:compiler/plan/src/Grizzle/Plan/Select.idr
-=======
->>>>>>> eb6c1fc80928a950cc993e189f3155ef05936f3e:compiler/plan/src/Grizzle/Plan/Select.idr
     realize : (Cand {r} rg, PlanCost) -> Either PlanRefusal (Alternative {r} rg)
     realize (picked, _) =
       case candOf rg fenceAlts picked.fenceChoice picked.plan of

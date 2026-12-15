@@ -56,10 +56,7 @@ export const accepted = {
 		never
 	>,
 	dateWidth: g.width(dates) satisfies g.Expr<g.Prim<"int4">, never>,
-<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73
 	boundedLower: g.lower(boundedDuring) satisfies g.Expr<readonly ["refinement", "Moment", g.Prim<"timestamp">], never>,
-=======
->>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b
 	rangeOfMoments: g.rangeOf(Moment.of("2026-01-01 00:00:00+00"), Moment.of("2026-02-01 00:00:00+00")) satisfies g.Expr<
 		readonly ["range", readonly ["refinement", "Moment", g.Prim<"timestamp">]],
 		never

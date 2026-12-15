@@ -71,9 +71,9 @@ data Routable : CaseSpec ev k -> Type where
 routable : (c : CaseSpec ev k) -> Routable c
 routable (ReadCase _ _ _) = IsRoute RouteRead
 routable (RoleReadCase _) = IsRoute RouteRoleRead
-routable (PageCase _) = IsRoute RoutePage
+routable (PageCase _ _) = IsRoute RoutePage
 routable (WriteCase _ _ _ _) = IsRoute RouteWrite
-routable (LoadCase _ _ _) = IsLoad
+routable (LoadCase _ _ _ _) = IsLoad
 routable (SnapshotCase _) = IsSnapshot
 
 -- Whether an input member is the one a parameter is (admission and the lowering name both by the parameter).
@@ -116,7 +116,7 @@ routeOf s specs r =
   andThen (specOf specs prog) $ \spec => case (routable (shape spec), methodOf (routeCheckedPath r), shape spec) of
     (IsLoad, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented LoadServedByRoute)))
     (IsSnapshot, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
-    (IsRoute _, MethodGet, PageCase _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
+    (IsRoute _, MethodGet, PageCase _ _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
     (IsRoute _, MethodGet, WriteCase _ _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
     (IsRoute ok, m, _) =>
       mapOutcome (\segs => MkRoute spec ok (Declared m segs))
@@ -199,12 +199,7 @@ fieldOf ep at tool ms f = case f of
 confirmOf : DeclPath -> JsonPath -> Name -> (ms : List InputMember) -> (c : CaseSpec ev (length ms)) -> ConfirmDesc
          -> Outcome (Confirm (length ms) c)
 confirmOf _ _ _ _ _ ConfirmNone = Done NoConfirm
-<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Lower/Endpoints.idr
-confirmOf ep at tool ms (WriteCase rs bs _ _) (ConfirmElicit m fs) = case checkBool (m == "") of
-  IsTrue _ => mcpRefuse at ep (MessageEmpty tool)
-  IsFalse said => mapOutcome (Elicit (MkMessage m said)) (gatherAll (fieldOf ep at tool ms) fs)
-=======
-confirmOf ep at tool ms (WriteCase rs bs _) (ConfirmElicit m fs) =
+confirmOf ep at tool ms (WriteCase rs bs _ _) (ConfirmElicit m fs) =
   mapOutcome (Elicit (MkMessage m.text (said m))) (gatherAll (fieldOf ep at tool ms) fs)
   where
     notTrue : (b : Bool) -> not b = True -> b = False
@@ -213,7 +208,6 @@ confirmOf ep at tool ms (WriteCase rs bs _) (ConfirmElicit m fs) =
     -- Wording is never empty, so a confirmation always says something.
     0 said : (w : Wording) -> (w.text == "") = False
     said (MkWording t v) = notTrue (t == "") (andBLeft v)
->>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/lower/src/Grizzle/Lower/Endpoints.idr
 confirmOf ep at tool _ _ (ConfirmElicit _ _) = mcpRefuse at ep (ConfirmOfRead tool)
 
 -- A tool's view: none, one of its endpoint's views by name, or none of its own.

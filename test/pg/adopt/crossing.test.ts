@@ -228,45 +228,6 @@ const situations: ReadonlyArray<Reached<Situation>> = [
 	"no fact at all"
 ]
 
-<<<<<<< 60ed6a14937c74f7ef9257fd7651ee59ab7f0389
-/**
- * Next's installation in `database` taken down whole, so the next one on the cluster can create its roles again: what
- * its roles and its installer own there dropped in one statement, then its roles in one (memberships among them hold
- * each other, so one at a time is refused).
- */
-const dropNext = (member: PgMember, database: string, installer: string) =>
-	Effect.gen(function* () {
-		const roles = yield* rows(
-			member,
-			database,
-			`SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE '%${root}%'`
-		)
-		const quoted = Arr.map(roles, (r) => `"${r}"`)
-		yield* rows(
-			member,
-			database,
-			`DROP OWNED BY ${Arr.join([...quoted, `"${installer}"`], ", ")} CASCADE`
-		)
-		if (Arr.isReadonlyArrayNonEmpty(quoted)) {
-			yield* rows(member, database, `DROP ROLE ${Arr.join(quoted, ", ")}`)
-		}
-	})
-
-/** The Next installer's password: a role of the case's own, owning only Next's installation (the owner fence refuses a superuser beside v1). */
-const installerPassword = "next"
-
-/** The command line's run of `argv`: the checkout's main.ts with the engine the Idris gate built. */
-const nextDriver = (checkoutRoot: string): string =>
-	Arr.join(
-		[
-			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
-			`import { Effect } from "effect"`,
-			`import { runCli } from "${checkoutRoot}/packages/cli/src/main.ts"`,
-			`const executable = "${checkoutRoot}/compiler/build/exec/grizzle-compile"`,
-			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] })).pipe(Effect.provide(NodeServices.layer)))`
-		],
-		"\n"
-=======
 /** Runs `sql` in one transaction as `user`, failing the case with its error. */
 const inTransaction = (
 	member: PgMember,
@@ -276,7 +237,6 @@ const inTransaction = (
 ): Effect.Effect<void> =>
 	Effect.map(transact(member, database, user, sql), (error) =>
 		assert.ok(Option.isNone(error), `${user}: ${Option.getOrElse(error, () => "")}`)
->>>>>>> 84e77e4b3cc80dba925ce0682cf74617ba14ca4f
 	)
 
 /** Next's command line on `project`, against `database`, as `installer`; the case fails unless it exits 0. */

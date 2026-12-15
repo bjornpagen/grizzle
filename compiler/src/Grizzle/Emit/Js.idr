@@ -96,15 +96,9 @@ programValue p logins = valueOf (shape p) (roles p)
     out : List (PropKey, Wire)
     out = output p
 
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Emit/Js.idr
     common : TsExpr -> List (PropKey, TsExpr)
-    common tag = [("tag", tag), ("name", EString (programName p)), ("logins", strs (forget logins)), ("roles", strs (roleNames p))
+    common tag = [("tag", tag), ("name", EString (programName p)), ("logins", strs (forget logins)), ("roles", strs (map (.userNameText) (roleNames p)))
                  , ("patterns", EArray (map (\(c, path) => EObject [("constraint", EString c), ("path", strs (forget path))]) (inputPatterns (input p))))]
-=======
-    common : String -> List (PropKey, TsExpr)
-    common tag = [("tag", str tag), ("name", str prog), ("logins", strs (forget logins)), ("roles", strs (map (.userNameText) (roleNames p)))
-                 , ("patterns", EArray (map (\(c, path) => EObject [("constraint", str c), ("path", strs (forget path))]) (inputPatterns (input p))))]
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Emit/Js.idr
 
     ||| Each role's call of its own function, keyed by role (`RoleCalls<I, R>`).
     ms : List InputMember
@@ -214,11 +208,7 @@ programValue p logins = valueOf (shape p) (roles p)
     ||| An expected conflict: the key's constraint name (the compiler's own), and the answer the call gives when a unique
     ||| violation of it rolled the call back.
     expectedArm : ExpectedArmSpec -> TsExpr
-<<<<<<< 37393afaa677886ae424005ae85143ba9222d181:compiler/src/Grizzle/Emit/Js.idr
-    expectedArm a = EObject [("constraint", str (identText a.constraint)), ("answer", EObject [("tag", str (userNameText a.arm))])]
-=======
-    expectedArm a = EObject [("constraint", str a.constraintName), ("answer", EObject [("tag", str a.arm)])]
->>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/lower/src/Grizzle/Emit/Js.idr
+    expectedArm a = EObject [("constraint", EString (identText a.constraint)), ("answer", EObject [("tag", EString (identNameText a.arm))])]
 
     ||| A program answering expected conflicts answers its committed call as `{ tag: "committed", row }`, `row` its
     ||| read-backs; one answering none, its read-backs alone.
@@ -227,7 +217,7 @@ programValue p logins = valueOf (shape p) (roles p)
       where
         answer : List ExpectedArmSpec -> TsExpr -> TsExpr
         answer [] row = row
-        answer (_ :: _) row = EObject [("tag", str "committed"), ("row", row)]
+        answer (_ :: _) row = EObject [("tag", EString "committed"), ("row", row)]
         -- a level's shape in the call's row, `{ width, kids }`: its own columns' count and each child's shape (a child's
         -- columns are its parent row's ordinal, then its own), and every column it and its children take
         shapeOf : Nat -> List ChildShape -> (TsExpr, Nat)
@@ -266,66 +256,26 @@ programValue p logins = valueOf (shape p) (roles p)
     ||| The value of a program of each case, its roles' map typed by the case (a write's or load's role holds its call).
     valueOf : (sh : CaseSpec ev (length (input p))) -> TotalMap UserName (CallOf sh) -> Outcome TsExpr
     valueOf (ReadCase card ps kids) _ =
-<<<<<<< d7e78bdbbc9db9f10742799df54215fc4a60da62:compiler/src/Grizzle/Emit/Js.idr
       Done (EObject (common (EString "Read") ++
         [ ("prepared", prepared m ms ps), ("gate", gateValue p.gate), ("cardinality", cardinalityExpr card), ("children", children kids)
-        , ("decode", readDecoder card out kids) ]))
+        , ("decode", readDecoder card out (shapesOf kids)) ]))
     valueOf (RoleReadCase card) calls =
       Done (EObject (common (EString "RoleRead") ++
         [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", cardinalityExpr card), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
-    valueOf (PageCase form) _ =
-<<<<<<< 8dfae6da002deed7ddee9f3dcd08ec2a22febceb:compiler/src/Grizzle/Emit/Js.idr
-      Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out)]))
-=======
-      Done (EObject (common "Read" ++
-        [ ("prepared", prepared m ms ps), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("children", children kids)
-        , ("decode", readDecoder card out (shapesOf kids)) ]))
-    valueOf (RoleReadCase card) calls =
-      Done (EObject (common "RoleRead" ++
-        [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
     valueOf (PageCase form kids) _ =
-      Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("children", children kids), ("decode", pageDecoder src out (shapesOf kids))]))
->>>>>>> 768857ba1df8a7f67d18b61f3a28735223d46206:compiler/lower/src/Grizzle/Emit/Js.idr
+      Done (EObject (common (EString "Page") ++ [("form", pageForm form), ("gate", gateValue p.gate), ("children", children kids), ("decode", pageDecoder src out (shapesOf kids))]))
     valueOf (WriteCase refusals backs fp arms) calls =
-      Done (EObject (common "Write" ++
+      Done (EObject (common (EString "Write") ++
           [ ("calls", byRole calls), ("outcome", writeOutcome arms backs)
           , ("expected", EArray (map expectedArm arms))
-=======
-      Done (EObject (common (EString "Page") ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out)]))
-    valueOf (WriteCase refusals backs fp) calls =
-      Done (EObject (common (EString "Write") ++
-          [ ("calls", byRole calls), ("outcome", writeOutcome backs)
->>>>>>> feb016ac8199f681edb5fd4ce415c43ef61a088e:compiler/lower/src/Grizzle/Emit/Js.idr
           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
     valueOf (LoadCase copies refusals fp arms) calls =
       mapOutcome
-<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/src/Grizzle/Emit/Js.idr
-<<<<<<< d948c57c90a577196ab04d6c250f0aabf2617d8a:compiler/src/Grizzle/Emit/Js.idr
         (\tables => EObject (common (EString "Load") ++
-           [ ("stagingTables", EArray tables), ("calls", EObject (map applyCall (mapToList calls)))
-           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
-        (gatherAll copyTable (forget copies))
-      where
-        -- a role's apply call `{ statement }`, which binds nothing (ApplyCall)
-        applyCall : (UserName, ApplyCall ev) -> (PropKey, TsExpr)
-        applyCall (r, a) = (propKey r.userNameText, EObject [("statement", jsonExpr (statementJson a.statement))])
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Js.idr
-=======
-        (\tables => EObject (common "Load" ++
            [ ("stagingTables", EArray tables), ("calls", byRole calls)
            , ("expected", EArray (map expectedArm arms))
            , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
         (gatherAll copyTable (forget copies))
->>>>>>> f82796458ea80a16b08b2c0d5ece4f05b5174b86:compiler/lower/src/Grizzle/Emit/Js.idr
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Js.idr
-=======
-        (\tables => EObject (common "Load" ++
-           [ ("stagingTables", EArray tables), ("calls", byRole calls)
-           , ("expected", EArray (map expectedArm arms))
-           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
-        (gatherAll copyTable (forget copies))
->>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/src/Grizzle/Emit/Js.idr
     valueOf (SnapshotCase bodies) _ =
       Done (EObject (common (EString "Snapshot") ++
         [ ("bodies", EArray (map body (forget bodies)))
@@ -338,11 +288,7 @@ programValue p logins = valueOf (shape p) (roles p)
                          , ("cardinality", cardinalityExpr b.cardinality), ("children", children b.children) ]
         ||| A body's field of the result: its level decoded as a read's (`R.kit.body(levels, name, decode)`).
         decodeBody : BodySpec ev (length (input p)) -> (PropKey, TsExpr)
-<<<<<<< d7e78bdbbc9db9f10742799df54215fc4a60da62:compiler/src/Grizzle/Emit/Js.idr
-        decodeBody b = (b.bodyKey, ERun KitBody [local PLevels, EString (keyText b.bodyKey), readDecoder b.cardinality b.output b.children])
-=======
-        decodeBody b = (b.bodyKey, ERun KitBody [local PLevels, str (keyText b.bodyKey), readDecoder b.cardinality b.output (shapesOf b.children)])
->>>>>>> 768857ba1df8a7f67d18b61f3a28735223d46206:compiler/lower/src/Grizzle/Emit/Js.idr
+        decodeBody b = (b.bodyKey, ERun KitBody [local PLevels, EString (keyText b.bodyKey), readDecoder b.cardinality b.output (shapesOf b.children)])
 
 export
 programDecl : Served ev -> Outcome TsDecl
@@ -357,31 +303,13 @@ programDecl s =
 ||| it serves (R.admittedAll): `{ tag: "AllOpen", open }` or `{ tag: "Batched", open, statement, gated }`.
 roleValue : LoginSpec -> (UserName, RoleSpec) -> (PropKey, TsExpr)
 roleValue l (name, r) =
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Js.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Emit/Js.idr
-  ( propKey name
-  , EObject [ ("login", EString (loginName l)), ("name", EString name), ("dbRole", EString (identText (dbRole r)))
-=======
   ( propKey name.userNameText
-  , EObject [ ("login", str (loginName l)), ("name", str name.userNameText), ("dbRole", str (identText (dbRole r)))
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Emit/Js.idr
-=======
-  ( propKey name.userNameText
-  , EObject [ ("login", str (loginName l)), ("name", str name.userNameText), ("dbRole", str (identText (dbRole r)))
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Js.idr
+  , EObject [ ("login", EString (loginName l)), ("name", EString name.userNameText), ("dbRole", EString (identText (dbRole r)))
             , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r))
             , ("admission", admissionValue (admission r)) ] )
   where
     names : List DeclPath -> TsExpr
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Emit/Js.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Emit/Js.idr
-    names ns = EArray (map (\p => EString p.declName.name) ns)
-=======
-    names ns = EArray (map (\p => str p.declName.name.userNameText) ns)
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/src/Grizzle/Emit/Js.idr
-=======
-    names ns = EArray (map (\p => str p.declName.name.userNameText) ns)
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Js.idr
+    names ns = EArray (map (\p => EString p.declName.name.userNameText) ns)
     admissionValue : RoleAdmission -> TsExpr
     admissionValue (AllOpen os) = EObject [("tag", EString "AllOpen"), ("open", names os)]
     admissionValue (Batched os st gated) =

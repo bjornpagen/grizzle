@@ -86,15 +86,9 @@ export const thePerCallWriteAnswersSequentialApplication = property.explore(batc
 			why: "A UNIQUE key the installation does not hold admits two Nodes of one slug."
 		},
 		{
-<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
-			file: "compiler/lower/test/golden/load/load.ddl.sql",
-			original: `g__1."validity" <> g__0."validity") OFFSET 0) AS __v;\\n\\tSET LOCAL pg_plan_advice.advice = E'''';\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__pjd2nczjs22a4cuzvdw6okchdgzpwi7ptmqwgd57jf5llz4yl6la(`,
-			replacement: `g__1."validity" = g__0."validity") OFFSET 0) AS __v;\\n\\tSET LOCAL pg_plan_advice.advice = E'''';\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__pjd2nczjs22a4cuzvdw6okchdgzpwi7ptmqwgd57jf5llz4yl6la(`,
-=======
 			file: "compiler/test/lower/golden/load/load.ddl.sql",
-			original: `g__1."validity" <> g__0."validity")) AS __v;\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__x5cbfstcrxu5cg2euc2y3sn35gbw7xcrlffk4c5nnfgef43t6dfq(`,
-			replacement: `g__1."validity" = g__0."validity")) AS __v;\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__x5cbfstcrxu5cg2euc2y3sn35gbw7xcrlffk4c5nnfgef43t6dfq(`,
->>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
+			original: `g__1."validity" <> g__0."validity") OFFSET 0) AS __v;\\n\\tSET LOCAL pg_plan_advice.advice = E'''';\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__nxaijuc5ju7ibdtslkzs6q6ygur5odpkcwgr6x5uab3qfw3o7ylq(`,
+			replacement: `g__1."validity" = g__0."validity") OFFSET 0) AS __v;\\n\\tSET LOCAL pg_plan_advice.advice = E'''';\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__nxaijuc5ju7ibdtslkzs6q6ygur5odpkcwgr6x5uab3qfw3o7ylq(`,
 			why: "A key check of addGraph's own write function (the one the per-call oracle calls, beside the load's identical one) that compares the wrong way admits a differing row and refuses an equal replay."
 		}
 	]

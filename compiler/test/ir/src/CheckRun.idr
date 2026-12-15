@@ -34,19 +34,17 @@ testName s = case textUserName s of
   Found u => u
   Missing => assert_total (idris_crash ("not an author's name: " ++ s))
 
--- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
-testName : String -> UserName
-testName s = case textUserName s of
-  Found u => u
-  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
-
 %default total
 
 su : PatternFlags
 su = MkPatternFlags True
 
-pat : String -> PatternDesc
-pat src = MkPattern src su
+-- A pattern under `s`, its source read as the description's reader reads it; one it refuses is left out, so the
+-- checks over it fail.
+pat : String -> List PatternDesc
+pat src = case checkBool (isSourceText src) of
+  IsTrue p => [MkPattern (MkPatternSource src p) su]
+  IsFalse _ => []
 
 partKind : Name
 partKind = MkName "PartKind" Refl
@@ -57,9 +55,8 @@ testKind = MkName "test" Refl
 -- analytics-database ReadingAttempt's second key text: each pattern alone is unbounded; v1 proves 245 bytes for the two together.
 attemptPatterns : List PatternDesc
 attemptPatterns =
-  [ pat "^(fleet(/[^/]*){0,2}|fleet/[^/]*/[^/]*/app:[a-z0-9-]{1,80}(/.*)?|org:.*)$"
-  , pat "^(fleet|fleet/(math|reading|language|writing|vocabulary|science)|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*/unit:[0-9a-f]{64}|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*/unit:[0-9a-f]{64}/lesson:[0-9a-f]{64}|org:[0-9a-f]{64}|org:[0-9a-f]{64}/(math|reading|language|writing|vocabulary|science)|org:[0-9a-f]{64}/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8))$"
-  ]
+  pat "^(fleet(/[^/]*){0,2}|fleet/[^/]*/[^/]*/app:[a-z0-9-]{1,80}(/.*)?|org:.*)$"
+  ++ pat "^(fleet|fleet/(math|reading|language|writing|vocabulary|science)|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*/unit:[0-9a-f]{64}|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*/unit:[0-9a-f]{64}/lesson:[0-9a-f]{64}|org:[0-9a-f]{64}|org:[0-9a-f]{64}/(math|reading|language|writing|vocabulary|science)|org:[0-9a-f]{64}/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8))$"
 
 -- A name the rule admits, or Missing (the fixture's names are all admitted, so a Missing fails the checks).
 un : String -> Lookup IdentName
@@ -89,19 +86,11 @@ col n t = MkPublishedColumn (Authored n) t (builtinPin t)
 
 -- QTI's offer of Item(id, title) keyed by id.
 publications : Names -> TypeSpelling -> List PublishedRelation
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/ir/src/CheckRun.idr
 publications ns titleTy = [Publish ns.metis ns.reader (sha256 emptyBytes) (MkPublishedRef itemName [col (identNameLit "id") SpellText, col (identNameLit "title") titleTy] (MkNonEmpty (MkNonEmpty 0 []) []))]
 
 readTitle : Names -> Occurrence
 readTitle ns = MkOccurrence (MkDeclPath DeclQuery (MkQualName (MkSchemaName "metis") (userNameLit "titles"))) ns.metis ns.reader
                  ns.qti itemName (MkNonEmpty (col (identNameLit "title") SpellText) []) UnkeyedScan
-=======
-publications ns titleTy = [Publish ns.metis ns.reader (sha256 emptyBytes) (MkPublishedRef itemName [col (identLit (userNameLit "id")) SpellText, col (identLit (userNameLit "title")) titleTy] (MkNonEmpty (MkNonEmpty 0 []) []))]
-
-readTitle : Names -> Occurrence
-readTitle ns = MkOccurrence (MkDeclPath DeclQuery (MkQualName (MkSchemaName "metis") (userNameLit "titles"))) ns.metis ns.reader
-                 ns.qti itemName (MkNonEmpty (col (identLit (userNameLit "title")) SpellText) []) UnkeyedScan
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/CheckRun.idr
 
 -- The read resolved against a publisher's catalog of these offers (False when the offers repeat, which the fixture's
 -- do not).
@@ -147,21 +136,12 @@ publishedChecks = case names of
     , ("a principal the relation is not published to is refused",
         resolvedBy ns.qti v1 ({ principal := ns.writer } read) (refusedWith isNotRecipient))
     , ("a read binding no key of the publication is refused",
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/ir/src/CheckRun.idr
         resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identNameLit "title") SpellText) []) } read) (not . resolves))
     , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identNameLit "id") SpellText) []) } read) resolves)
     , ("the right key name at a different domain is refused",
         resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identNameLit "id") SpellInt8) []) } read) (not . resolves))
     , ("a repeated key column cannot stand for one occurrence",
         let k = col (identNameLit "id") SpellText in
-=======
-        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identLit (userNameLit "title")) SpellText) []) } read) (not . resolves))
-    , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identLit (userNameLit "id")) SpellText) []) } read) resolves)
-    , ("the right key name at a different domain is refused",
-        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (identLit (userNameLit "id")) SpellInt8) []) } read) (not . resolves))
-    , ("a repeated key column cannot stand for one occurrence",
-        let k = col (identLit (userNameLit "id")) SpellText in
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/CheckRun.idr
         resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty k [k]) } read) (not . resolves))
     , ("the same publication granted to another principal cannot witness this projection",
         case v1 of
@@ -323,16 +303,15 @@ main = do
   case patternsBound attemptPatterns of
     PatternsAtMost n => putStrLn ("     bound " ++ show n)
     PatternsUnbounded => putStrLn "     unbounded"
-    PatternsRefused => putStrLn "     refused"
   t1 <- check "Assignment.child (^.+$, 69 bytes) within Person.person (^.{1,255}$)"
-          (typeWithin (MkKeyTypes [] []) (TypeText [pat "^.+$"] (BytesAtMost (MkSafeInt 69 Refl))) (TypeText [pat "^.{1,255}$"] BytesUnbounded))
+          (typeWithin (MkKeyTypes [] []) (TypeText (pat "^.+$") (BytesAtMost (MkSafeInt 69 Refl))) (TypeText (pat "^.{1,255}$") BytesUnbounded))
   t2 <- check "Person.person (^.{1,255}$) not within ^.+$ of 69 bytes"
-          (not (typeWithin (MkKeyTypes [] []) (TypeText [pat "^.{1,255}$"] BytesUnbounded) (TypeText [pat "^.+$"] (BytesAtMost (MkSafeInt 69 Refl)))))
+          (not (typeWithin (MkKeyTypes [] []) (TypeText (pat "^.{1,255}$") BytesUnbounded) (TypeText (pat "^.+$") (BytesAtMost (MkSafeInt 69 Refl)))))
   e1 <- check "an enumeration subset (some) within its full enumeration (every)"
           (typeWithin (MkKeyTypes [] []) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind []))) (TypeEnum partKind SubsetEvery))
   e2 <- check "a full enumeration not within a subset of it"
           (not (typeWithin (MkKeyTypes [] []) (TypeEnum partKind SubsetEvery) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind [])))))
-  i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits (keyLimits pg) (MkKeyTypes [] []) [TypeText [pat "^.{1,255}$"] BytesUnbounded])
+  i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits (keyLimits pg) (MkKeyTypes [] []) [TypeText (pat "^.{1,255}$") BytesUnbounded])
   i2 <- check "no index can probe an unbounded text" (not (probeIndexFits (keyLimits pg) (MkKeyTypes [] []) [TypeText [] BytesUnbounded]))
   let oneUuid = roomOf (MkNonEmpty uuidT [])
       uuidInt8 = roomOf (MkNonEmpty uuidT [int8T])
@@ -353,8 +332,4 @@ main = do
   bu <- bundleChecks
   sd <- sideChecks
   dr <- derivedChecks
-<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843:compiler/ir/test/src/CheckRun.idr
-  if all id ([b, t1, t2, e1, e2, i1, i2, k1, k2, k3, k4, k5, s1, s2, s3, s4, s5, el, bu, sd, dr] ++ pb ++ sw) then exitSuccess else exitWith (ExitFailure 1)
-=======
-  if all id ([b, t1, t2, e1, e2, i1, i2, k1, k2, k3, k4, k5, el, bu, sd, dr] ++ pb ++ sw ++ ks) then exitSuccess else exitWith (ExitFailure 1)
->>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9:compiler/test/ir/src/CheckRun.idr
+  if all id ([b, t1, t2, e1, e2, i1, i2, k1, k2, k3, k4, k5, s1, s2, s3, s4, s5, el, bu, sd, dr] ++ pb ++ sw ++ ks) then exitSuccess else exitWith (ExitFailure 1)

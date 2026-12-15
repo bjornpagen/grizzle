@@ -36,7 +36,6 @@ import Grizzle.Refusal.Format
 import Grizzle.Encoding.Sha256
 import Grizzle.Encoding.Text
 import Grizzle.Base.Ascii
-import Grizzle.Desc.Wire.Read
 
 %default total
 
@@ -971,16 +970,8 @@ schema n bases =
                                                         , FieldChoice (nm "k") (wording "Kind") (wording "one kind") (ne (MkConfirmOption (pgText "b") (wording "B")) [MkConfirmOption (pgText "a") (wording "A")]) ])
                (UiViewless VisibleModel) ])
         [MkSqlTool (nm "audit") (pos 40000) (nm "U"), MkSqlTool (nm "ops") (pos 1) (nm "U")]
-<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/test/core/src/DescTest.idr
-<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/test/core/src/DescTest.idr
-=======
->>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/core/test/src/DescTest.idr
-        ([ResourceText (nm "doc") "hi"] ++ concatMap (\d => [ResourceApp (nm "view") d csp BorderPrefers, ResourceApp (nm "v2") d csp BorderNone]) (documentsOf bundle))
-    , EndpointMcp (nm "m2") "" "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) [] []
-=======
-        [ResourceText (nm "doc") (pgText "hi"), ResourceApp (nm "view") "<p>" csp BorderPrefers, ResourceApp (nm "v2") "<p>" csp BorderNone]
+        ([ResourceText (nm "doc") (pgText "hi")] ++ concatMap (\d => [ResourceApp (nm "view") d csp BorderPrefers, ResourceApp (nm "v2") d csp BorderNone]) (documentsOf bundle))
     , EndpointMcp (nm "m2") (wording "M2") (wording "another endpoint") AppsReadsAndWrites (ne (MkTool (nm "U") (wording "U") (ConfirmElicit (wording "sure?") []) UiNone) []) [] []
->>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/core/test/src/DescTest.idr
     , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost (ne (PathLiteral (nm "u")) []) (nm "U")) [MkRoute MethodGet (ne (PathLiteral (nm "q")) [PathParam (nm "x")]) (nm "Q0")]) ]
     [flow]
     [MkWatch (nm "w") (nm "Q1") (si 1000), MkWatch (nm "fresh") (nm "Q2") (si 50)]

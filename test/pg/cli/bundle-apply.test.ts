@@ -231,31 +231,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"both installations use the same btree_gist schema"
 			)
 			const owners = yield* q(
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-				`SELECT n.nspname || '.' || c.relname, pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname IN ('__grizzle__Pbx__published', '__grizzle__Cbx__imports') ORDER BY 1`
-			)
-			const [barrierRow = "", sourceRow = ""] = owners
-			const [barrierName] = Str.split("|")(barrierRow)
-			assert.ok(
-				owners.length === 2 &&
-					Str.startsWith("__grizzle__Cbx__imports.pb__")(barrierRow) &&
-					Str.endsWith("|Cbx__importer")(barrierRow) &&
-					sourceRow === "__grizzle__Pbx__published.items|Pbx__publisher",
-				`each barrier view owned by its role, the consumer's named by its read edge: ${Arr.join(owners, ", ")}`
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714
-=======
-			)
-			const barrierView = Arr.join(
-				Arr.map(Str.split(".")(barrierName), (p) => `"${p}"`),
-				"."
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8
-			)
-			const barrierView = Arr.join(
-				Arr.map(Str.split(".")(barrierName), (p) => `"${p}"`),
-				"."
-=======
 				`SELECT n.nspname, c.relname, pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname IN ('__grizzle__Pbx__published', '__grizzle__Cbx__imports') ORDER BY 1`
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
 			)
 			const viewIn = (schema: string, tag: string, owner: string): string => {
 				const [one, ...more] = Arr.filter(owners, Str.startsWith(`${schema}|`))
@@ -271,19 +247,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			yield* q(`INSERT INTO "Pbx"."Item" VALUES (1, 10), (2, 20)`)
 			const client = yield* session(member, database)
 			const visitor = "r__Cbx__visitor"
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 			const barrier = yield* stateAs(client, visitor, `SELECT id FROM ${barrierView}`)
-=======
-			const barrier = yield* stateAs(
-				client,
-				visitor,
-				`SELECT id FROM ${barrierView}`
-			)
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
-			const barrier = yield* stateAs(client, visitor, `SELECT id FROM ${barrierView}`)
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8
 			assert.equal(barrier, "ok", "the visitor reads its barrier view")
 			const source = yield* stateAs(
 				client,
@@ -353,19 +317,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				],
 				"the publisher moves while Cbx, holding its real history [W0, W1], stays"
 			)
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 			const resumed = yield* stateAs(client, visitor, `SELECT id FROM ${barrierView}`)
-=======
-			const resumed = yield* stateAs(
-				client,
-				visitor,
-				`SELECT id FROM ${barrierView}`
-			)
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
-			const resumed = yield* stateAs(client, visitor, `SELECT id FROM ${barrierView}`)
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8
 			assert.equal(
 				resumed,
 				"ok",

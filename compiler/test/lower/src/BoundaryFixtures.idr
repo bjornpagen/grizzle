@@ -162,26 +162,8 @@ tagItem =
     MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
-<<<<<<< d7e78bdbbc9db9f10742799df54215fc4a60da62:compiler/test/lower/src/BoundaryFixtures.idr
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/lower/src/BoundaryFixtures.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/test/lower/src/BoundaryFixtures.idr
-                            [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []) [])
-<<<<<<< 37393afaa677886ae424005ae85143ba9222d181:compiler/test/lower/src/BoundaryFixtures.idr
-=======
                             [MkReadBackSpec "tagged" taggedRow []] (MkCallFootprint 3 []) [])
->>>>>>> 768857ba1df8a7f67d18b61f3a28735223d46206:compiler/lower/test/src/BoundaryFixtures.idr
-      (singletonMap "author" call) Ungated Open)
-=======
-      (singletonMap "author" call) Ungated)
->>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/lower/test/src/BoundaryFixtures.idr
-=======
-                            [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []))
       (singletonMap (userNameLit "author") call) Ungated Open)
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/lower/test/src/BoundaryFixtures.idr
-=======
-                            [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []))
-      (singletonMap (userNameLit "author") call) Ungated Open)
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/test/src/BoundaryFixtures.idr
     (prepared [(qtiType "ItemId"), (TyArray tText)]
        [col "o_0" (TyBuiltin TXid8), col "o_1" (TyArray (qtiType "ItemId")), col "o_2" (TyArray tText)] input (everyMember input))
 
@@ -227,23 +209,9 @@ loadItems =
       refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
   in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
     [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
-<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0:compiler/test/lower/src/BoundaryFixtures.idr
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/lower/src/BoundaryFixtures.idr
-<<<<<<< d948c57c90a577196ab04d6c250f0aabf2617d8a:compiler/test/lower/src/BoundaryFixtures.idr
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/test/src/BoundaryFixtures.idr
-    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap (userNameLit "author") apply) Ungated Open)
-       (applyCallOf (mkStmt selectOne (Planned noAdvice ()) [] refused))
-=======
     Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)]) [MkExpectedArmSpec (ident "items_pkey") (userNameLit "itemTaken")])
-    (singletonMap "author" apply) Ungated Open)
+      (singletonMap (userNameLit "author") apply) Ungated Open)
        (prepared [tText] refused loadInput (fieldMembers loadInput))
->>>>>>> f82796458ea80a16b08b2c0d5ece4f05b5174b86:compiler/lower/test/src/BoundaryFixtures.idr
-=======
-    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)]) [MkExpectedArmSpec (ident "items_pkey") (userNameLit "itemTaken")])
-    (singletonMap "author" apply) Ungated Open)
-       (prepared [tText] refused loadInput (fieldMembers loadInput))
->>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1:compiler/lower/test/src/BoundaryFixtures.idr
 
 programs : Outcome (List (ProgramSpec NoBodies))
 programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]

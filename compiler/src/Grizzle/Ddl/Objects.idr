@@ -59,12 +59,9 @@ import Grizzle.Logical.Write
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Check.Watch
 import Grizzle.Watch.Tables
-<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c:compiler/src/Grizzle/Ddl/Objects.idr
 import Grizzle.Watch.Hub
 import Grizzle.Migrate.AdminFunctions
 import Grizzle.PgAxiom
-=======
->>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c:compiler/ddl/src/Grizzle/Ddl/Objects.idr
 
 %default total
 
@@ -272,14 +269,9 @@ resolveBase p ty facts = case ty of
   TyNumeric (NumericFixed pr sc _) => Done (MkResolved (Sql.Ast.TyNumeric pr sc) [] FromAttributeType)
   TyRefinement _ => notYet p NestedRefinement
   -- a range is its base's built-in range, Scalar.Sql's one rangeBuiltin (PostgreSQL's canonical ranges: int4range,
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
-  -- int8range and daterange are discrete, so [1,5] and [1,6) are one value); a refinement's is checked in resolve
-  TyRange o => Done (MkResolved (TyBuiltin (rangeBuiltin (rangeBase o))) [("bounded", rangeShape (rangeBase o))] FromAttributeType)
-=======
   -- int8range and daterange are discrete, so [1,5] and [1,6) are one value); a refinement's is checked in resolve; a
   -- bounded one is never empty and finite at both ends
   TyRange o => Done (MkResolved (TyBuiltin (rangeBuiltin (rangeBase o))) (map (\p => ("bounded", p)) (extentCheck (rangeExtent o))) FromAttributeType)
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
   TyVector d _ => Done (MkResolved (Sql.Ast.TyVector d) [] FromAttributeType)
   TySearch _ => notYet p TextSearchTyped
   TySum _ => notYet p SumTypedValue
@@ -298,15 +290,7 @@ predicateChecks : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) ->
 predicateChecks s render d = case refinementCheck s d of
   ValuesUnchecked => Done []
   ValuesChecked tc _ => mapOutcome (\e => [("predicate", PredCheck e)])
-<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15:compiler/src/Grizzle/Ddl/Objects.idr
-<<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce:compiler/src/Grizzle/Ddl/Objects.idr
-                            (tupleCheckSqlOver render (valueHeading (refinementBaseTy s d)) (\_ => Done EDomainValue) tc)
-=======
-                            (tupleCheckSqlOver (definitional render) (valueHeading (refinementBaseTy s d)) (const EDomainValue) tc)
->>>>>>> 323d7c62b02ea3cfb8331af54debb66b2f0d2d32:compiler/ddl/src/Grizzle/Ddl/Objects.idr
-=======
                             (tupleCheckSqlOver (definitional render) (valueHeading (refinementBaseTy s d)) (\_ => Done EDomainValue) tc)
->>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395:compiler/ddl/src/Grizzle/Ddl/Objects.idr
 
 -- A refinement's checks: its base's, then its predicate's.
 refinementResolved : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> Decl (envOf s) KRefinement -> Outcome Resolved
@@ -328,19 +312,7 @@ resolve s _ render p (TyRefinement sl) _ = case refinementResolved s render d of
     q = declName (envOf s) d
 resolve s _ render p (TyRange (RangeRefined x sl rb _)) _ =
   andThen (rangeChecks q b (refinementCheck s d)) (\cs =>
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Ddl/Objects.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Ddl/Objects.idr
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
-  mapOutcome (\qi => MkResolved (TyBuiltin b) (("bounded", rangeShape rb) :: cs) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name))
-=======
-  mapOutcome (\qi => MkResolved (TyBuiltin b) (cs ++ map (\p => ("bounded", p)) (extentCheck x)) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name))
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
-=======
-  mapOutcome (\qi => MkResolved (TyBuiltin b) (("bounded", rangeShape rb) :: cs) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name.userNameText))
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ddl/src/Grizzle/Ddl/Objects.idr
-=======
-  mapOutcome (\qi => MkResolved (TyBuiltin b) (("bounded", rangeShape rb) :: cs) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name.userNameText))
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/src/Grizzle/Ddl/Objects.idr
+  mapOutcome (\qi => MkResolved (TyBuiltin b) (cs ++ map (\p => ("bounded", p)) (extentCheck x)) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name.userNameText))
   where
     d : Decl (envOf s) KRefinement
     d = MkDecl sl
@@ -484,19 +456,9 @@ sumObjects s cb render c =
                        IsIdentName u => [(render.catAttribute (Authored u), fieldAt own i)]
                        NotIdentName _ => []) (numbered (neToList own.fields)) in
         if length byName == length (neToList own.fields)
-<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15:compiler/src/Grizzle/Ddl/Objects.idr
-<<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce:compiler/src/Grizzle/Ddl/Objects.idr
-          then mapOutcome (\e => [e]) (tupleCheckSqlOver render h (\ident => case findFirst (\(i, _) => i == ident) byName of
-=======
           then mapOutcome (\e => [e]) (tupleCheckSqlOver (definitional render) h (\ident => case findFirst (\(i, _) => i == ident) byName of
->>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395:compiler/ddl/src/Grizzle/Ddl/Objects.idr
                  Found (_, e) => Done e
                  Missing => ice (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclSum c.sum))))) tc)
-=======
-          then mapOutcome (\e => [e]) (tupleCheckSqlOver (definitional render) h (\ident => case findFirst (\(i, _) => i == ident) byName of
-                 Found (_, e) => e
-                 Missing => fieldAt own 0) tc)
->>>>>>> 323d7c62b02ea3cfb8331af54debb66b2f0d2d32:compiler/ddl/src/Grizzle/Ddl/Objects.idr
           else ice (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclSum c.sum))))
       Missing => ice (Missed (LookupMember MArm (SubjectDecl (MkDeclPath DeclSum c.sum))))
 
@@ -599,19 +561,9 @@ foreignKeysOf s t tq (NativeInclusion i) = case nativeEnforcement i of
               (spellIn (UserSchema psch) (UserRelation (declIdent (envOf s) (nativeParent i)))) shape]))
 
 -- The relation's UNIQUE constraints beside its primary key, its tuple CHECKs (each the check's own typed predicate
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Ddl/Objects.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Ddl/Objects.idr
 -- over the relation's heading, spelled under the catalogue render, named as its constraint: ConstraintName.constraintIdent,
 -- a hierarchy's row law as its slots' key), and its foreign keys to its parents.
-constraintsOf : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> UserName -> QualIdent
-=======
--- over the relation's heading, spelled under the catalogue render), and its foreign keys to its parents.
 constraintsOf : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> IdentName -> QualIdent
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ddl/src/Grizzle/Ddl/Objects.idr
-=======
--- over the relation's heading, spelled under the catalogue render), and its foreign keys to its parents.
-constraintsOf : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> IdentName -> QualIdent
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/src/Grizzle/Ddl/Objects.idr
              -> Outcome (List TableConstraint, List ForeignKeyObj)
 constraintsOf s render r t tq =
   andThen (traverseO (uniqueConstraint s r) (relationUniques s r)) (\us =>
@@ -629,15 +581,7 @@ constraintsOf s render r t tq =
     tupleCheck : (Decl (envOf s) KConstraint, TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) r)) -> Outcome TableConstraint
     tupleCheck (k, c) =
       andThen (tupleCheckSql render (heading (envOf s) r) c) (\sql =>
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Ddl/Objects.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Ddl/Objects.idr
       mapOutcome (\n => RowCheck n sql) (constraintIdent s k))
-=======
-      mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql) (Done (declIdent (envOf s) k)))
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ddl/src/Grizzle/Ddl/Objects.idr
-=======
-      mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql) (Done (declIdent (envOf s) k)))
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/src/Grizzle/Ddl/Objects.idr
 
 -- Each element of a non-empty list, every refusal gathered.
 gatherNe : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
@@ -715,19 +659,7 @@ partialKeyIndex : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) ->
 partialKeyIndex s render n r cols sel =
   let q = declName (envOf s) r
       keys = neMap (\i => KeyColumn i DefaultOpClass SortAsc) (columnIdents s cols) in
-<<<<<<< b2786255986217be40918c801099ad0c28f91159:compiler/src/Grizzle/Ddl/Objects.idr
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Ddl/Objects.idr
-<<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/src/Grizzle/Ddl/Objects.idr
-=======
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/src/Grizzle/Ddl/Objects.idr
   andThen (user q.schema.schemaText) (\l => andThen (user q.name.userNameText) (\t =>
-  andThen (declaredKeyIdent s r k) (\n =>
-=======
-  andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
->>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/ddl/src/Grizzle/Ddl/Objects.idr
-=======
-  andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
->>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86:compiler/ddl/src/Grizzle/Ddl/Objects.idr
   andThen (tupleCheckSql render (heading (envOf s) r) sel) (\pred =>
     unique n (spellIn (UserSchema l) (UserRelation t)) keys (Partial pred))))
   where
@@ -1073,7 +1005,6 @@ changeObjects cs names render owner authority ws =
                   ++ [DbGrant InternalsRole (GrantDelete InternalsWrites t.table owner)] in
       mapOutcome (\shape => DbTable (MkTableObj t.table Logged cols (t.key, shape) [] Written FullPages) :: appends ++ reads)
         (keyShape (MkNonEmpty t.xidColumn (map (.name) t.route)))
-<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c:compiler/src/Grizzle/Ddl/Objects.idr
 
 ||| The installation's watch hub, where its watches scan any relation (none: no object): its floor, one row in the
 ||| internals schema, the window watch_gc last raised it to, keyed by itself and filled by the installing transaction;
@@ -1135,5 +1066,3 @@ hubObjects cs names render owner ws advice =
     minted f h with (length h.params + outColumns h.result <= 100) proof fits
       _ | True = Done (mintInternal (spellIn (InternalsSchema root) (Fixed f)) h.params h.result fits owner (bodyOf h.body) [hub] advice)
       _ | False = ice (Unadmitted (AdmittedWidth MParameter WholeInstallation))
-=======
->>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c:compiler/ddl/src/Grizzle/Ddl/Objects.idr

@@ -326,13 +326,8 @@ data IceEmpty : Type where
   ||| A refusal decided with no refusal in it.
   NoRefusal : IceEmpty
 
-<<<<<<< 1a8b900723d24efc50717de0c4cb34c0b476738f:compiler/src/Grizzle/Ice.idr
 ||| What a join region's relation reads, as the planner held it: a table, rows given (a relation parameter's, a values
 ||| list's, a delta's), an earlier fence of its statement, a set-returning builtin's rows, or an imported relation.
-=======
-||| What a join region's relation reads, as the planner held it: a table, rows given (a relation parameter's or a values
-||| list's), an earlier fence of its statement, a set-returning builtin's rows, or an imported relation.
->>>>>>> eb6c1fc80928a950cc993e189f3155ef05936f3e:compiler/core/src/Grizzle/Ice.idr
 public export
 data RegionSource : Type where
   SourceTable : (occurrence : Integer) -> QualName -> RegionSource

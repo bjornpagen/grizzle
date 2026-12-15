@@ -58,11 +58,7 @@ qn : Nat -> QualName
 qn i = MkQualName (MkSchemaName "S") (testName ("T" ++ show i))
 
 headingOf : Nat -> (Heading r)
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/plan/src/PlanSearchTest.idr
-headingOf i = MkHeading [MkAttribute (Authored (identNameLit "a_column_named_by_a_very_long_attribute_of_sixty_two_bytes_xyz")) TyInt8] Refl
-=======
 headingOf i = MkHeading [MkAttribute (Authored (identLit (userNameLit "a_column_named_by_a_very_long_attribute_of_sixty_two_bytes_xyz"))) TyInt8] Refl
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/plan/test/src/PlanSearchTest.idr
 
 ||| Table i's occurrence.
 occOf : Nat -> OccId
@@ -80,35 +76,7 @@ desc : String
 desc =
   "{\"description\":{\"root\":\"S\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"S\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ joinBy "," (map relation (sort (map show (natsBelow tableCount))))
-<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa:compiler/test/plan/src/PlanSearchTest.idr
-<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/test/plan/src/PlanSearchTest.idr
-<<<<<<< 49a0d51f6d32621556b9c98d61c500f0484e301a:compiler/test/plan/src/PlanSearchTest.idr
-<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/test/plan/src/PlanSearchTest.idr
-<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/test/plan/src/PlanSearchTest.idr
-<<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:compiler/test/plan/src/PlanSearchTest.idr
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
-=======
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
-=======
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> c0223d261ac628ae8e1bbf6855b0aa3fdcf5f789:compiler/plan/test/src/PlanSearchTest.idr
-=======
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/plan/test/src/PlanSearchTest.idr
-=======
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/plan/test/src/PlanSearchTest.idr
-=======
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> 8938cedc8e5291555071084add3a0e144a9970b3:compiler/plan/test/src/PlanSearchTest.idr
-=======
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/plan/test/src/PlanSearchTest.idr
-=======
-    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162:compiler/plan/test/src/PlanSearchTest.idr
   where
     relation : String -> String
     relation i =
@@ -721,7 +689,6 @@ failing "integerLessThanNat 5 False 2"
 clusterInRegion : Cluster 2
 clusterInRegion = Alone 1
 
-<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/test/plan/src/PlanSearchTest.idr
 -- bug B23 (control innerBounds): a cross edge counted as a fence's boundary edge, so an antijoin's whole inner side in a
 -- wide region of two components (qti-pie's bnd2) was materialized, its seeks dropped, and no plan of it started
 -- anywhere (GZ0920); a cross edge applies nothing, so no Applies of it exists and it bounds no cluster.
@@ -730,16 +697,8 @@ failing "Can't find an implementation for Applies (CrossEdge"
   crossBounds = MkBounding (CrossEdge (MkSide 0 noRels) (MkSide 1 noRels)) %search
 
 innerBounds : Bounding {r = R0} 2
-<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/PlanSearchTest.idr
-<<<<<<< d3f89ad30aff38f96cc41623653597e894062233
 innerBounds = MkBounding (InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredRef 0 (Condition (MkSpell [] (\_, _ => Done (ELit (LitBool True)))))) NoEquiKeys) %search
-=======
-innerBounds = MkBounding (InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredRef 0 (MkSpell [] (\_, _ => Done (ELit (LitBool True))))) NoEquiKeys) %search
->>>>>>> 23c689b85a99a86370b4580f64a13695fa03c203
-=======
-innerBounds = MkBounding (InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredRef 0 (MkSpell [] (\_, _ => Done (ELit (LitBool True))))) NoEquiKeys) %search
->>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/PlanSearchTest.idr
-=======
+
 -- bug B23 (control impliedDrops): a pin of a keyed aggregation's region dropped on sight, without the proof that the
 -- test's own binding of a group key implies it, so its aggregation could read groups the test never binds (KeyedGroups);
 -- a pin is dropped only with the proof that `implied` holds of it.
@@ -749,7 +708,6 @@ failing "Mismatch between: True and False"
 
 impliedDrops : PinSplit {r = R0} {out = []} (\_ => True) [EParam "pin" TyBool]
 impliedDrops = DropsPin (EParam "pin" TyBool) Refl NoPins
->>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/plan/test/src/PlanSearchTest.idr
 
 main : IO ()
 main = do

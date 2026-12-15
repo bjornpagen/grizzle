@@ -334,19 +334,11 @@ entailChecks =
       (eliminatedPaths (eliminate (depsOf 3 1 (decl "c1" (single 0 1) StatementEnd CascadeChildren ++ d2))
                                   (map constraintOf (decl "c1" (single 0 1) StatementEnd CascadeChildren ++ d2))) == ["d2"])
   , MkCheck "a put inserts: it reaches the child's inclusion"
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/analysis/src/ProverTest.idr
       (planIs (plansFor restrictIncs [PutSite (rel 1) [Authored (identNameLit "c0")] [Authored (identNameLit "c1")]] []) wpath (cpath "child") True)
   , MkCheck "an update of a column no inclusion names leaves it untouched"
       (planIs (plansFor restrictIncs [UpdateSite (rel 1) [Authored (identNameLit "c1")] CountUnused] []) wpath (cpath "child") False)
   , MkCheck "an update of an unknown column is an internal error, never an effect dropped"
       (not (accepted (plansFor restrictIncs [UpdateSite (rel 1) [Authored (identNameLit "nope")] CountUnused] [])))
-=======
-      (planIs (plansFor restrictIncs [PutSite (rel 1) [Authored (identLit (userNameLit "c0"))] [Authored (identLit (userNameLit "c1"))]] []) wpath (cpath "child") True)
-  , MkCheck "an update of a column no inclusion names leaves it untouched"
-      (planIs (plansFor restrictIncs [UpdateSite (rel 1) [Authored (identLit (userNameLit "c1"))] CountUnused] []) wpath (cpath "child") False)
-  , MkCheck "an update of an unknown column is an internal error, never an effect dropped"
-      (not (accepted (plansFor restrictIncs [UpdateSite (rel 1) [Authored (identLit (userNameLit "nope"))] CountUnused] [])))
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/analysis/test/src/ProverTest.idr
   , MkCheck "an insert into a relation a derived relation reads reaches the derived relation's constraint"
       (planIs derivedPlans wpath (cpath "tupleD") True)
   , MkCheck "two declarations of one path: the later replaces the earlier, never a malformed answer"

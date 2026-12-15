@@ -257,7 +257,7 @@ public export
 data TagClass = TagWriteFn | TagApplyFn | TagCompositeType | TagStagingTable | TagStoredTable | TagStatement
               | TagVerifyPrepared | TagClaimReader | TagClaimWriter | TagClaimDomain | TagChangeTable
               | TagParameterDomain | TagParameterCheck | TagClockHead | TagClockStamp | TagFounding | TagIndexContent
-              | TagJudgeFn | TagBarrierContent | TagRankTable | TagRankFunction
+              | TagJudgeFn | TagSourceContent | TagBarrierContent | TagRankTable | TagRankFunction
 
 ||| A class's rank: its place in the table, so two classes are one exactly when their ranks are (decided by the type
 ||| checker on the table, as `tagListed` is).
@@ -281,30 +281,20 @@ tagClassRank TagClockStamp = 14
 tagClassRank TagFounding = 15
 tagClassRank TagIndexContent = 16
 tagClassRank TagJudgeFn = 17
-tagClassRank TagBarrierContent = 18
-tagClassRank TagRankTable = 19
-tagClassRank TagRankFunction = 20
+tagClassRank TagSourceContent = 18
+tagClassRank TagBarrierContent = 19
+tagClassRank TagRankTable = 20
+tagClassRank TagRankFunction = 21
 
 ||| Each class's tag: its word, and the class it leads.
 public export
 nameTags : List (String, TagClass)
 nameTags =
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
   [ ("w", TagWriteFn), ("a", TagApplyFn), ("t", TagCompositeType), ("st", TagStagingTable), ("d", TagStoredTable)
   , ("s", TagStatement), ("v", TagVerifyPrepared), ("cr", TagClaimReader), ("cw", TagClaimWriter), ("cd", TagClaimDomain)
   , ("ch", TagChangeTable), ("pd", TagParameterDomain), ("pc", TagParameterCheck), ("kh", TagClockHead)
-  , ("ks", TagClockStamp), ("fd", TagFounding), ("i", TagIndexContent), ("j", TagJudgeFn), ("pb", TagBarrierContent)
-  , ("rk", TagRankTable), ("rf", TagRankFunction) ]
-=======
-  [ ("w", "WriteFn"), ("a", "ApplyFn"), ("t", "CompositeType"), ("st", "StagingTable"), ("d", "StoredTable")
-  , ("s", "Statement"), ("v", "VerifyPrepared"), ("cr", "ClaimReader"), ("cw", "ClaimWriter"), ("cd", "ClaimDomain")
-  , ("ch", "ChangeTable"), ("pd", "ParameterDomain"), ("pc", "ParameterCheck"), ("kh", "ClockHead")
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-  , ("ks", "ClockStamp"), ("fd", "Founding"), ("i", "IndexContent"), ("ps", "SourceContent"), ("pb", "BarrierContent") ]
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
-  , ("ks", "ClockStamp"), ("fd", "Founding"), ("i", "IndexContent"), ("j", "JudgeFn"), ("pb", "BarrierContent") ]
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
+  , ("ks", TagClockStamp), ("fd", TagFounding), ("i", TagIndexContent), ("j", TagJudgeFn), ("ps", TagSourceContent)
+  , ("pb", TagBarrierContent), ("rk", TagRankTable), ("rf", TagRankFunction) ]
 
 public export
 tagListed : String -> TagClass -> List (String, TagClass) -> Bool
@@ -341,21 +331,13 @@ public export
 data ContentKind = WriteFn | ApplyFn | CompositeType | StagingTable | StoredTable | Statement | VerifyPrepared
                  | ParameterDomain | ParameterCheck
                  | IndexContent
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
                  | JudgeFn
-                 | BarrierContent
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-                 | RankTable | RankFunction
-=======
                  | SourceContent | BarrierContent
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
+                 | RankTable | RankFunction
 
 ||| A content kind's leading tag.
 export
 contentNameTag : ContentKind -> NameTag
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 contentNameTag WriteFn = MkNameTag "w" TagWriteFn Refl
 contentNameTag ApplyFn = MkNameTag "a" TagApplyFn Refl
 contentNameTag CompositeType = MkNameTag "t" TagCompositeType Refl
@@ -367,28 +349,10 @@ contentNameTag ParameterDomain = MkNameTag "pd" TagParameterDomain Refl
 contentNameTag ParameterCheck = MkNameTag "pc" TagParameterCheck Refl
 contentNameTag IndexContent = MkNameTag "i" TagIndexContent Refl
 contentNameTag JudgeFn = MkNameTag "j" TagJudgeFn Refl
+contentNameTag SourceContent = MkNameTag "ps" TagSourceContent Refl
 contentNameTag BarrierContent = MkNameTag "pb" TagBarrierContent Refl
 contentNameTag RankTable = MkNameTag "rk" TagRankTable Refl
 contentNameTag RankFunction = MkNameTag "rf" TagRankFunction Refl
-=======
-contentNameTag WriteFn = MkNameTag "w" "WriteFn" Refl
-contentNameTag ApplyFn = MkNameTag "a" "ApplyFn" Refl
-contentNameTag CompositeType = MkNameTag "t" "CompositeType" Refl
-contentNameTag StagingTable = MkNameTag "st" "StagingTable" Refl
-contentNameTag StoredTable = MkNameTag "d" "StoredTable" Refl
-contentNameTag Statement = MkNameTag "s" "Statement" Refl
-contentNameTag VerifyPrepared = MkNameTag "v" "VerifyPrepared" Refl
-contentNameTag ParameterDomain = MkNameTag "pd" "ParameterDomain" Refl
-contentNameTag ParameterCheck = MkNameTag "pc" "ParameterCheck" Refl
-contentNameTag IndexContent = MkNameTag "i" "IndexContent" Refl
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-contentNameTag SourceContent = MkNameTag "ps" "SourceContent" Refl
-contentNameTag BarrierContent = MkNameTag "pb" "BarrierContent" Refl
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
-contentNameTag JudgeFn = MkNameTag "j" "JudgeFn" Refl
-contentNameTag BarrierContent = MkNameTag "pb" "BarrierContent" Refl
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
 
 export
 contentPrefix : ContentKind -> String
@@ -396,15 +360,7 @@ contentPrefix k = (contentNameTag k).word
 
 ||| Every content kind, each once.
 allContentKinds : List ContentKind
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn, BarrierContent, RankTable, RankFunction]
-=======
-allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, SourceContent, BarrierContent]
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
-allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn, BarrierContent]
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
+allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn, SourceContent, BarrierContent, RankTable, RankFunction]
 
 ||| The leading tags of the classes of author-named internals objects.
 claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : NameTag
@@ -433,18 +389,11 @@ contentTag VerifyPrepared = 6
 contentTag ParameterDomain = 7
 contentTag ParameterCheck = 8
 contentTag IndexContent = 9
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 contentTag JudgeFn = 10
-contentTag BarrierContent = 11
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-contentTag RankTable = 12
-contentTag RankFunction = 13
-=======
-contentTag SourceContent = 10
-contentTag BarrierContent = 11
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
+contentTag SourceContent = 11
+contentTag BarrierContent = 12
+contentTag RankTable = 13
+contentTag RankFunction = 14
 
 -- Equality by constructor, independent of the spelling, so the round-trip and collision checks test the speller.
 export
@@ -1201,29 +1150,8 @@ data Obj : Type where
   ||| content (`Content SourceContent`): `__grizzle__<root>__published`.
   PublishedSchema : RootName -> Obj
   ||| The schema holding a consumer's barrier views, one per read edge (publisher, consumer, principal, definition,
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
   ||| publication, heading, keys), each named by its content (`Content BarrierContent`): `__grizzle__<root>__imports`.
   ImportsSchema : RootName -> Obj
-  ||| One publication's source view in its publisher's published schema, named by the publication.
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Name.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Name.idr
-  SourceView : (publication : UserName) -> Obj
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-=======
-  ||| heading, keys), each named by its content (`Content BarrierContent`): `__grizzle__<root>__imports`.
-  ImportsSchema : RootName -> Obj
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
-=======
-  SourceView : (publication : IdentName) -> Obj
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/src/Grizzle/Name.idr
-=======
-  SourceView : (publication : IdentName) -> Obj
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Name.idr
   Fixed : FixedObj -> Obj
   Content : ContentKind -> ContentName -> Obj
   Derived : DerivedKind -> DerivedOn -> Obj
@@ -1321,13 +1249,6 @@ Eq Obj where
   ImportRole a == ImportRole b = a == b
   PublishedSchema a == PublishedSchema b = a == b
   ImportsSchema a == ImportsSchema b = a == b
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-  SourceView a == SourceView b = a == b
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-=======
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
   Fixed a == Fixed b = a == b
   Content k a == Content l b = andB (k == l) (a == b)
   Derived k a == Derived l b = andB (k == l) (a == b)
@@ -1500,18 +1421,11 @@ contentSpace VerifyPrepared = PreparedSpace
 contentSpace ParameterDomain = InternalRelationSpace
 contentSpace ParameterCheck = ConstraintSpace
 contentSpace IndexContent = RelationSpace
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 contentSpace JudgeFn = InternalFunctionSpace
-contentSpace BarrierContent = ImportsSpace
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-contentSpace RankTable = InternalRelationSpace
-contentSpace RankFunction = InternalFunctionSpace
-=======
 contentSpace SourceContent = PublishedSpace
 contentSpace BarrierContent = ImportsSpace
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
+contentSpace RankTable = InternalRelationSpace
+contentSpace RankFunction = InternalFunctionSpace
 
 derivedSpace : DerivedKind -> Space
 derivedSpace PrimaryKeyName = RelationSpace
@@ -1543,13 +1457,6 @@ spaceOf (PublisherRole _) = RoleSpace
 spaceOf (ImportRole _) = RoleSpace
 spaceOf (PublishedSchema _) = SchemaSpace
 spaceOf (ImportsSchema _) = SchemaSpace
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-spaceOf (SourceView _) = PublishedSpace
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-=======
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
 spaceOf (Fixed f) = fixedSpace f
 spaceOf (Content k _) = contentSpace k
 spaceOf (Derived k _) = derivedSpace k
@@ -1592,13 +1499,7 @@ tagLed InternalFunctionSpace = True
 tagLed InternalColumnSpace = True
 tagLed StatementSpace = True
 tagLed PreparedSpace = True
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-=======
 tagLed PublishedSpace = True
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
 tagLed ImportsSpace = True
 tagLed _ = False
 
@@ -1719,18 +1620,11 @@ contentLead VerifyPrepared = ByTag (contentNameTag VerifyPrepared) Refl
 contentLead ParameterDomain = ByTag (contentNameTag ParameterDomain) Refl
 contentLead ParameterCheck = ByTag (contentNameTag ParameterCheck) Refl
 contentLead IndexContent = ByTag (contentNameTag IndexContent) Refl
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 contentLead JudgeFn = ByTag (contentNameTag JudgeFn) Refl
-contentLead BarrierContent = ByTag (contentNameTag BarrierContent) Refl
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-contentLead RankTable = ByTag (contentNameTag RankTable) Refl
-contentLead RankFunction = ByTag (contentNameTag RankFunction) Refl
-=======
 contentLead SourceContent = ByTag (contentNameTag SourceContent) Refl
 contentLead BarrierContent = ByTag (contentNameTag BarrierContent) Refl
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
+contentLead RankTable = ByTag (contentNameTag RankTable) Refl
+contentLead RankFunction = ByTag (contentNameTag RankFunction) Refl
 
 fixedLead : (f : FixedObj) -> Lead (fixedSpace f)
 fixedLead FenceFn = ByFixed FenceFn Refl
@@ -1841,13 +1735,6 @@ leadOf (PublisherRole _) = ByShape PublisherRoleShape Refl
 leadOf (ImportRole _) = ByShape ImportRoleShape Refl
 leadOf (PublishedSchema _) = ByShape PublishedSchemaShape Refl
 leadOf (ImportsSchema _) = ByShape ImportsSchemaShape Refl
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-leadOf (SourceView _) = Untagged Refl
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-=======
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
 leadOf (Fixed f) = fixedLead f
 leadOf (Content k _) = contentLead k
 leadOf (Derived k _) = derivedLead k
@@ -1922,21 +1809,6 @@ spelling (PublisherRole r) = (Quoted, underscored (render (shapeOf PublisherRole
 spelling (ImportRole r) = (Quoted, underscored (render (shapeOf ImportRoleShape) [r]))
 spelling (PublishedSchema r) = (Quoted, underscored (render (shapeOf PublishedSchemaShape) [r]))
 spelling (ImportsSchema r) = (Quoted, underscored (render (shapeOf ImportsSchemaShape) [r]))
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Name.idr
-<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Name.idr
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-spelling (SourceView p) = (Quoted, userNameText p)
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-=======
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
-=======
-spelling (SourceView p) = (Quoted, identNameText p)
->>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/src/Grizzle/Name.idr
-=======
-spelling (SourceView p) = (Quoted, identNameText p)
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/src/Grizzle/Name.idr
 spelling (Fixed f) = (Bare, fixedText f)
 spelling (Content k n) = (Bare, underscored [contentPrefix k, contentText n])
 spelling (Derived k on) = (Quoted, underscored [derivedOnText on, derivedSuffix k])
@@ -2032,18 +1904,11 @@ contentOf k bs = contentNameOf (sha256Domain (kindDomain k) bs)
     kindDomain ParameterDomain = digestDomain "grizzle.name.pd" Refl
     kindDomain ParameterCheck = digestDomain "grizzle.name.pc" Refl
     kindDomain IndexContent = digestDomain "grizzle.name.i" Refl
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
     kindDomain JudgeFn = digestDomain "grizzle.name.j" Refl
-    kindDomain BarrierContent = digestDomain "grizzle.name.pb" Refl
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-    kindDomain RankTable = digestDomain "grizzle.name.rk" Refl
-    kindDomain RankFunction = digestDomain "grizzle.name.rf" Refl
-=======
     kindDomain SourceContent = digestDomain "grizzle.name.ps" Refl
     kindDomain BarrierContent = digestDomain "grizzle.name.pb" Refl
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
+    kindDomain RankTable = digestDomain "grizzle.name.rk" Refl
+    kindDomain RankFunction = digestDomain "grizzle.name.rf" Refl
 
 ||| A planned index's name, with the proof it fits: minted by `plannedIndexName` alone, so no index is named past
 ||| NAMEDATALEN (where PostgreSQL would keep another name than the one plan advice states).
@@ -2369,14 +2234,7 @@ parse ReaderSpace t = case segments t of
     (Found pu, Found ru) => Found (ReaderEntry pu ru)
     _ => Missing
   _ => Missing
-<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
-parse PublishedSpace t = mapLookup SourceView (userSeg t)
-<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Name.idr
-=======
 parse PublishedSpace t = contentIn PublishedSpace (segments t)
->>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
-=======
->>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Name.idr
 parse ImportsSpace t = contentIn ImportsSpace (segments t)
 
 ------------------------------------------------------------------------------------------------------------------------

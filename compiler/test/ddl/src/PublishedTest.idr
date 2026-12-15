@@ -71,23 +71,7 @@ publisher recipients =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
-<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/test/ddl/src/PublishedTest.idr
-<<<<<<< 49a0d51f6d32621556b9c98d61c500f0484e301a:compiler/test/ddl/src/PublishedTest.idr
-<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/test/ddl/src/PublishedTest.idr
-<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
-  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
-=======
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
-=======
-  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/ddl/test/src/PublishedTest.idr
-=======
-  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> 8938cedc8e5291555071084add3a0e144a9970b3:compiler/ddl/test/src/PublishedTest.idr
-=======
-  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
->>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ddl/test/src/PublishedTest.idr
 
 -- The e2e fixture, rooted at `root`, importing Zone(id int4) keyed by id from Qti's Qti.items.
 consumer : String -> String -> String
@@ -112,13 +96,8 @@ objectsOf pg texts = case traverse (installation pg) texts of
   Left e => Left e
   Right [] => Left "no installation"
   Right (c :: cs) => case checkBundle (MkNonEmpty c cs) of
-<<<<<<< c31a3b6e75e42da6be28bbd046c3c13290a8aeec:compiler/test/ddl/src/PublishedTest.idr
-    Bundled b => traverse (\(root, i) => case publishedObjects root (installationSchema i) [] (bundleContracts b) of
-                            Done o => Right (identNameText root, o)
-=======
     Bundled b => traverse (\(root, i) => case publishedObjects root (installationSchema i) [] (bundleContracts b) (bundleReferences b) of
-                            Done o => Right (userNameText root, o)
->>>>>>> e653f52e61779138dd1c32f740a54202dff13309:compiler/ddl/test/src/PublishedTest.idr
+                            Done o => Right (identNameText root, o)
                             Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
                             Internal ice => Left (renderDoc (iceDoc ice))) (bundleMembers b)
     BundleRefused rs => Left ("bundle refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs)))

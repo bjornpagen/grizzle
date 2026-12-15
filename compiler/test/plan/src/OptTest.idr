@@ -43,19 +43,11 @@ qn n = MkQualName (MkSchemaName "t") (testName n)
 
 public export
 keyF : Attribute EmptyRoster
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/plan/src/OptTest.idr
-keyF = MkAttribute (Authored (identNameLit "k")) TyInt8
-
-public export
-flagF : Attribute EmptyRoster
-flagF = MkAttribute (Authored (identNameLit "flag")) TyBool
-=======
 keyF = MkAttribute (Authored (identLit (userNameLit "k"))) TyInt8
 
 public export
 flagF : Attribute EmptyRoster
 flagF = MkAttribute (Authored (identLit (userNameLit "flag"))) TyBool
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/plan/test/src/OptTest.idr
 
 public export
 HeadT : Heading EmptyRoster
@@ -64,20 +56,12 @@ HeadT = MkHeading [flagF, keyF] Refl
 ||| The heading of t grouped by k with one aggregate m.
 public export
 HeadG : Heading EmptyRoster
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/plan/src/OptTest.idr
-HeadG = MkHeading [MkAttribute (Authored (identNameLit "k")) TyInt8, MkAttribute (Authored (identNameLit "m")) TyInt8] Refl
-=======
 HeadG = MkHeading [MkAttribute (Authored (identLit (userNameLit "k"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "m"))) TyInt8] Refl
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/plan/test/src/OptTest.idr
 
 ||| The heading of t grouped by k with its mean m (a mean of int8 is a numeric).
 public export
 HeadM : Heading EmptyRoster
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/plan/src/OptTest.idr
-HeadM = MkHeading [MkAttribute (Authored (identNameLit "k")) TyInt8, MkAttribute (Authored (identNameLit "m")) (TyNumeric NumericAny)] Refl
-=======
 HeadM = MkHeading [MkAttribute (Authored (identLit (userNameLit "k"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "m"))) (TyNumeric NumericAny)] Refl
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/plan/test/src/OptTest.idr
 
 public export
 RefT : RelRef {r = EmptyRoster} HeadT
@@ -641,11 +625,7 @@ failing "Mismatch between: True and False"
 ||| as declaring none.
 public export
 HeadD : Heading EmptyRoster
-<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/plan/src/OptTest.idr
-HeadD = MkHeading [MkAttribute (Authored (identNameLit "h")) TySha256, MkAttribute (Authored (identNameLit "s")) TyText] Refl
-=======
 HeadD = MkHeading [MkAttribute (Authored (identLit (userNameLit "h"))) TySha256, MkAttribute (Authored (identLit (userNameLit "s"))) TyText] Refl
->>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/plan/test/src/OptTest.idr
 
 public export
 RefD : RelRef {r = EmptyRoster} HeadD
