@@ -2005,7 +2005,6 @@ planPeeled :
 planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit = case tested 0 bound of
   Left why => Left why
   Right (MkBase _ atoms sel proj, steps, next) =>
-    if isNil steps && isNil ms then Left (FormNotPlanned LetBindingPlanned) else
     case markTests next (reverse ms) of
       Left why => Left why
       Right applied =>
@@ -2168,27 +2167,61 @@ prepareRegionIn inp base whole q =
                                (\i => mapLookup (seekVisits inp.sizes f) (atomAt f i)))
       EmptyRegion _ => Left RegionUnclosed
 
+||| How a union arm reads a let. Inlined: its bound a binding under its chain of tests (a match region of a bag, or a
+||| semijoin, antijoin or mark over one) read by a body of that binding alone, planned as the binding's regions
+||| (planTested). Fenced: any other let, its bound a statement of its own planned before the arm and read by the arm's
+||| region as a fence (underLet), the arm then its body (armOf).
+data LetForm : Rel {r} renv cenv l -> Rel {r} (l :: renv) cenv h -> Type where
+  InlinedLet : LetForm {r} bound body
+  FencedLet : LetForm {r} bound body
+
+letForm : (bound : Rel {r} renv cenv l) -> (body : Rel {r} (l :: renv) cenv h) -> LetForm bound body
+letForm (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
+letForm (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
+letForm (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
+letForm (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
+letForm _ _ = FencedLet
+
+||| A union arm as its region plans it: its fenced lets' statements (`lets`, as PlanInputs holds them, the innermost
+||| first), its first region `base` (after its fenced lets' bounds), its closed test sides, and its region term under
+||| those lets.
+record UnionArm {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 cenv : List (Heading r)) (0 h : Heading r) where
+  constructor MkUnionArm
+  lets : List (LetBody {r} ip)
+  base : Nat
+  sides : List (Nat, LetBody {r} ip)
+  {0 armEnv : List (Heading r)}
+  term : Rel {r} armEnv cenv h
+
+||| An arm's inputs: the union's, under the arm's lets, regions and closed sides.
+armInputs : PlanInputs {r} ip -> UnionArm {r} ip cenv h -> PlanInputs {r} ip
+armInputs inp a = { lets := a.lets, regionBase := a.base, closed := a.sides } inp
+
+||| An ordered and limited union's arm: its term under the union's order and limit.
+armOrdered : OrderSpec {r} cenv h -> UnionArm {r} ip cenv h -> UnionArm {r} ip cenv h
+armOrdered spec (MkUnionArm ls b ss t) = MkUnionArm ls b ss (mkOrderLimit t spec)
+
 prepareRegion : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
 prepareRegion inp base q = prepareRegionIn inp base q q
 
 -- The statement's probes have region numbers; SQL aliases have occurrence numbers.
 -- Each arm consumes all its regions and reserves one plan name beyond its occurrences and fences.
-moreArms : PlanInputs {r} ip -> Nat -> List (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)) -> Either PlanRefusal (List (ArmInput {r} ip h), Bits32)
-moreArms inp _ [] = Right ([], inp.firstFree)
-moreArms inp base ((q, sides) :: qs) = do
-  (rg, next) <- prepareRegion ({ closed := sides } inp) base q
-  (arms, free) <- moreArms ({ firstFree := freeAfter rg } inp) next qs
+moreArms : PlanInputs {r} ip -> List (UnionArm {r} ip cenv h) -> Either PlanRefusal (List (ArmInput {r} ip h), Bits32)
+moreArms inp [] = Right ([], inp.firstFree)
+moreArms inp (a :: as) = do
+  (rg, _) <- prepareRegion (armInputs inp a) a.base a.term
+  (arms, free) <- moreArms ({ firstFree := freeAfter rg } inp) as
   Right (forget (shapeArms rg) ++ arms, free)
 
-||| A union of rules: each arm planned as its own statement (beside its closed test sides, closedSides), the union
-||| ordered by the output labels its keys name and limited by `limit`.
-planUnion : PlanInputs {r} ip -> List1 (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)) -> List (OrderKey (h :: cenv)) -> RowLimit r
+||| A union of rules: each arm planned as its own statement (under its fenced lets, beside its closed test sides: armOf),
+||| the union ordered by the output labels its keys name and limited by `limit`.
+planUnion : PlanInputs {r} ip -> List1 (UnionArm {r} ip cenv h) -> List (OrderKey (h :: cenv)) -> RowLimit r
          -> Either PlanRefusal (PlannedRel ip h)
-planUnion inp ((a, sides) ::: rest) keys limit = case headingOfRel a of
+planUnion inp (a ::: rest) keys limit = case headingOfRel a.term of
   MkHeadingOf hd => do
     order <- traverseE (unionOrder hd) keys
-    (first, next) <- prepareRegion ({ closed := sides } inp) inp.regionBase a
-    (others, free) <- moreArms ({ firstFree := freeAfter first } inp) next rest
+    (first, _) <- prepareRegion (armInputs inp a) a.base a.term
+    (others, free) <- moreArms ({ firstFree := freeAfter first } inp) rest
     entry <- selectArms hd (case shapeArms first of { x ::: xs => x ::: (xs ++ others) }) order limit RuleSet
     Right (MkPlannedRel entry free)
 
@@ -2396,24 +2429,40 @@ mutual
   closedSides inp q@(DJoin DAnti _ _ AntiOut _) = map (\(sides, _, free) => (sides, free)) (chainSides inp inp.firstFree 0 q)
   closedSides inp _ = Right ([], inp.firstFree)
 
-  ||| Each of a union's later arms beside its closed test sides, its regions after the arms' before it (`base`).
-  armSides : PlanInputs {r} ip -> Nat -> List (Rel {r} renv cenv h)
-          -> Either PlanRefusal (List (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)), Bits32)
-  armSides inp _ [] = Right ([], inp.firstFree)
-  armSides inp base (q :: qs) = case closedSides ({ regionBase := base } inp) q of
-    Left why => Left why
-    Right (sides, free) => map (\(more, free') => ((q, sides) :: more, free')) (armSides ({ firstFree := free } inp) (base + regionCount q) qs)
-
-  ||| A union's arms, each beside its closed test sides, all planned before the arms, and the inputs after them.
-  unionSides : PlanInputs {r} ip -> Rel {r} renv cenv h -> Rel {r} renv cenv h -> List (Rel {r} renv cenv h)
-            -> Either PlanRefusal (PlanInputs {r} ip, List1 (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)))
-  unionSides inp a b rest = case closedSides inp a of
-    Left why => Left why
-    Right (sa, f1) => case closedSides ({ firstFree := f1, regionBase := inp.regionBase + regionCount a } inp) b of
+  ||| A union arm whose regions start at `base`: each fenced let (letForm) its bound planned as its own statement before
+  ||| the arm (its regions from `base`), the arm then its body (its regions after the bound's); then its closed test sides
+  ||| (closedSides). Every call is on a subterm of the arm, the bound or the body.
+  armOf : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (UnionArm {r} ip cenv h, Bits32)
+  armOf inp base q@(Let bound body _) = case letForm bound body of
+    InlinedLet => armClosed inp base q
+    FencedLet => case planRel ({ regionBase := base } inp) bound of
       Left why => Left why
-      Right (sb, f2) => case armSides ({ firstFree := f2 } inp) (inp.regionBase + regionCount a + regionCount b) rest of
+      Right set => armOf (underLet ({ regionBase := base } inp) bound set) (base + regionCount bound) body
+  armOf inp base q = armClosed inp base q
+
+  -- An arm of no fenced let beside its closed test sides.
+  armClosed : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (UnionArm {r} ip cenv h, Bits32)
+  armClosed inp base q = case closedSides ({ regionBase := base } inp) q of
+    Left why => Left why
+    Right (sides, free) => Right (MkUnionArm inp.lets base sides q, free)
+
+  ||| Each of a union's later arms (armOf), its regions after the arms' before it (`base`).
+  armSides : PlanInputs {r} ip -> Nat -> List (Rel {r} renv cenv h) -> Either PlanRefusal (List (UnionArm {r} ip cenv h), Bits32)
+  armSides inp _ [] = Right ([], inp.firstFree)
+  armSides inp base (q :: qs) = case armOf inp base q of
+    Left why => Left why
+    Right (a, free) => map (\(more, free') => (a :: more, free')) (armSides ({ firstFree := free } inp) (base + regionCount q) qs)
+
+  ||| A union's arms (armOf), each's fenced lets and closed test sides planned before the arms, and the inputs after them.
+  unionSides : PlanInputs {r} ip -> Rel {r} renv cenv h -> Rel {r} renv cenv h -> List (Rel {r} renv cenv h)
+            -> Either PlanRefusal (PlanInputs {r} ip, List1 (UnionArm {r} ip cenv h))
+  unionSides inp a b rest = case armOf inp inp.regionBase a of
+    Left why => Left why
+    Right (aa, f1) => case armOf ({ firstFree := f1 } inp) (inp.regionBase + regionCount a) b of
+      Left why => Left why
+      Right (ab, f2) => case armSides ({ firstFree := f2 } inp) (inp.regionBase + regionCount a + regionCount b) rest of
         Left why => Left why
-        Right (more, f3) => Right ({ firstFree := f3, closed := [] } inp, (a, sa) ::: (b, sb) :: more)
+        Right (more, f3) => Right ({ firstFree := f3, closed := [] } inp, aa ::: ab :: more)
 
   ||| A term planned as its regions, its closed test sides planned first, their numbers before the region's.
   closedThen : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
@@ -2437,7 +2486,7 @@ planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) = d
 -- them under its own order and limit
 planRel inp (OrderLimit (FacetUnion a b rest _) spec@(ExactOrder ob (LimitTo e)) _) = do
   (inp', arms) <- unionSides inp a b rest
-  planUnion inp' (map (\(x, sides) => (mkOrderLimit x spec, sides)) arms) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
+  planUnion inp' (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
 planRel inp q@(GroupBy hd input g _) = do
   items <- groupItems (attributes hd) g
   planGrouped inp hd q input items [] AllRows

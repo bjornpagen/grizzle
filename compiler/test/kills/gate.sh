@@ -28,7 +28,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
-	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner)
+	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -268,6 +268,13 @@ mutate_fence-exposes-test-inner() {
 mutate_scope-holds-test-inner() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" '/^    shown rels = map snd (filter /{N;s/.*/    shown rels = toList rels/}' '    shown rels = toList rels'
 	edit "$1/compiler/plan/src/Grizzle/Plan/Project.idr" 's/^scopeOf (Join _ ShapeAnti _ o _) = scopeOf o$/scopeOf (Join _ ShapeAnti _ o i) = scopeOf o ++ scopeOf i/' 'scopeOf (Join _ ShapeAnti _ o i) = scopeOf o ++ scopeOf i'
+}
+
+# A let that is no tested binding read by its body alone (a set around a tested binding: den's SweepsSpendAttempt arm,
+# den's goldens) read as one, so its region meets the let and refuses it (planShape's LetBindingPlanned). Its observer:
+# den-request (every den golden at SweepsSpendAttempt).
+mutate_fenced-let-inlined() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^letForm _ _ = FencedLet$/letForm _ _ = InlinedLet/' 'letForm _ _ = InlinedLet'
 }
 
 # --- Running -------------------------------------------------------------------------------------------------------
