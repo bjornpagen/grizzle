@@ -1409,28 +1409,30 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
       _ => []
 
 -- qti-pie's Checks reads of each store's current tests (its reader currentPassCounts and currentRefusedCounts, imported
--- from its description): sixteen relations past joinProblemCap, so each antijoin's inner side is fenced. A test's
--- whole inner side is a tested fence, `NOT EXISTS (SELECT 1 FROM LATERAL (... OFFSET 0) AS q__k)`, its correlation
--- inside it: PostgreSQL runs it as the SubPlan exists_<n> per row, every relation in it keyed (advised under q__k), and
+-- from its description): sixteen relations past joinProblemCap, so antijoin inner sides are fenced until the region fits
+-- and no further (PullTest and Ran stay in the one pass under the grouping, its one CTE). A test's whole inner
+-- side is a tested fence, `NOT EXISTS (SELECT 1 FROM LATERAL (... OFFSET 0) AS q__k)`, its correlation inside it:
+-- PostgreSQL runs it as the SubPlan exists_<n> per row, every relation in it keyed (advised under q__k), and
 -- joins nothing for it (no JOIN_ORDER or join method names q__k; its NO_GATHER is under exists_<n>, numbered in the
 -- order the WHERE prints the tests). PullTest is walked as declared, every other relation read by a key or index seek;
 -- the base relation Refusal (currentPassCounts) and the bound query passedRuns (currentRefusedCounts) take one path.
 currentCountsChecks : Planned -> List String
 currentCountsChecks (MkPlannedReads rs _ _) =
-  one "currentPassCounts" ["q__16", "q__17", "q__18"]
-      [ "JOIN_ORDER(g__0@q__15 g__1@q__15)", "SEQ_SCAN(g__0@q__15)", "INDEX_SCAN(g__1@q__15 \"checks_core\".\"Ran__pkey\")"
-      , "JOIN_ORDER(g__3@q__16 (g__4@q__16 (g__2@q__16 g__5@q__16)))"
-      , "INDEX_SCAN(g__2@q__16 \"checks_core\".\"PullTest__store__test__source__idx\")"
-      , "INDEX_SCAN(g__3@q__16 \"checks_core\".\"Pull__kind__store__source__idx\")"
-      , "JOIN_ORDER(g__6@q__17 (g__7@q__17 g__8@q__17) (g__9@q__17 g__10@q__17))"
-      , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
-      , "JOIN_ORDER(q__15@q__20 g__14@q__20)", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Refusal__pkey\")"
-      , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
-  ++ one "currentRefusedCounts" ["q__17", "q__18", "q__19", "q__20"]
-      [ "JOIN_ORDER(g__0@q__16 g__1@q__16)", "SEQ_SCAN(g__0@q__16)", "INDEX_SCAN(g__1@q__16 \"checks_core\".\"Ran__pkey\")"
-      , "JOIN_ORDER(g__14@q__20 g__15@q__20)", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
+  one "currentPassCounts" ["q__15", "q__16"]
+      [ "JOIN_ORDER(g__0@q__18 (g__12@q__18 (g__11@q__18 g__13@q__18)) g__1@q__18 g__14@q__18)", "SEQ_SCAN(g__0@q__18)"
+      , "INDEX_SCAN(g__1@q__18 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__18 \"checks_core\".\"Refusal__pkey\")"
+      , "INDEX_SCAN(g__11@q__18 \"checks_core\".\"Pull__kind__store__source__idx\")"
+      , "JOIN_ORDER(g__3@q__15 (g__4@q__15 (g__2@q__15 g__5@q__15)))"
+      , "INDEX_SCAN(g__2@q__15 \"checks_core\".\"PullTest__store__test__source__idx\")"
+      , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
+      , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
+  ++ one "currentRefusedCounts" ["q__16", "q__17", "q__18"]
+      [ "JOIN_ORDER(g__0@q__20 g__1@q__20 (g__14@q__20 g__15@q__20))", "SEQ_SCAN(g__0@q__20)"
+      , "INDEX_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
       , "INDEX_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
-      , "NO_GATHER(q__17@exists_1)", "NO_GATHER(q__18@exists_2)", "NO_GATHER(q__19@exists_3)", "NO_GATHER(q__20@exists_4)" ]
+      , "JOIN_ORDER(g__3@q__16 (g__4@q__16 (g__2@q__16 g__5@q__16)))"
+      , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
+      , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
   where
     occurrences : String -> String -> Nat
     occurrences needle hay = go (unpack hay) 0
@@ -1451,6 +1453,8 @@ currentCountsChecks (MkPlannedReads rs _ _) =
     one name tested items = case filter (\rg => rg.name == name) rs of
       [rg] => (if occurrences "NOT EXISTS (SELECT 1 FROM LATERAL (" rg.sql == length tested
                  then [] else [name ++ " does not print its " ++ show (length tested) ++ " tested fences as NOT EXISTS over LATERAL: " ++ rg.sql])
+              ++ (if occurrences " AS MATERIALIZED " rg.sql == 1 then []
+                  else [name ++ " reads its walk through a fence of its own, not in one pass under its grouping: " ++ rg.sql])
               ++ concatMap (\it => if elem it rg.items then [] else [name ++ ": its advice lacks " ++ it ++ ": " ++ rg.advice]) items
               ++ concatMap (\it => if andB (isPrefixOf "JOIN_ORDER(" it || isPrefixOf "NESTED_LOOP" it) (any (\f => isInfixOf (f ++ "@q__") it) tested)
                                        then [name ++ " joins a tested fence: " ++ it] else []) rg.items
