@@ -437,11 +437,11 @@ export const boundArguments = (
 	leaves: Leaves,
 	bind: ReadonlyArray<readonly [string, Json]>
 ): { readonly bind: ReadonlyArray<Argument>; readonly rows: ReadonlyArray<RowsArgument> } => ({
-	bind: Arr.flatMap(bind, ([name, term]): ReadonlyArray<Argument> => {
-		return kindOf(term) === "relationParam" || kindOf(term) === "rows"
+	bind: Arr.flatMap(bind, ([name, term]): ReadonlyArray<Argument> =>
+		kindOf(term) === "relationParam" || kindOf(term) === "rows"
 			? []
 			: [{ name, value: exprOf(g, leaves, term) }]
-	}),
+	),
 	rows: Arr.flatMap(bind, ([name, term]): ReadonlyArray<RowsArgument> => {
 		if (kindOf(term) === "rows") {
 			const bound = entriesAt(term, "bind")
@@ -481,7 +481,7 @@ export const boundArguments = (
 						{
 							atoms: [{ source: { kind: "relationParam", name: param }, bindings: [] }],
 							selection: [],
-							projection: [projected(first), ...rest.map(projected)]
+							projection: [projected(first), ...Arr.map(rest, projected)]
 						}
 					]
 				}

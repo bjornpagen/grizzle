@@ -695,7 +695,7 @@ const refinementsMet = (
 				}
 			}
 		}
-		for (const x of Object.values(v)) {
+		for (const x of Record.values(v)) {
 			walk(x, here)
 		}
 	}
