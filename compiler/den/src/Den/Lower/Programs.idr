@@ -868,6 +868,9 @@ record FlowDecls where
   ||| Each root kind of the flow with its request program: a principal of the layer naming the root among its
   ||| `requests` is granted that program (resolvedPrincipals).
   rootRequests : List (Name, Name)
+  ||| An app program of the layer with the stratum that marks each request it writes pending (Request.withPending), for
+  ||| each request relation of the flow.
+  pending      : UpdateProgramDesc -> UpdateProgramDesc
 
 ||| Every relation and program name den minted for a flow is distinct, as PostgreSQL compares an unquoted identifier
 ||| (relations and programs share a namespace): the fixed words are distinct by their census, and a name composed
@@ -902,7 +905,7 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
   `andThen` \(admit, commits) =>
   let inputList = inputsList inputs
       outputList = outputsList outputs
-      relations = moduleRelations m ++ awaitingDecls ns f inputs ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
+      relations = moduleRelations m ++ awaitingDecls ns f inputs ++ map (.relation) rs ++ (case rs of { [] => []; _ => [unadmittedRelation ns] }) ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
       programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f) (retriesOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ standingEnumerations ns ++ vs.enumerations ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
@@ -920,7 +923,8 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
   `andThen` \manifest =>
   Done (MkFlowDecls at f.stem f.writer enumerations relations constraints programs reads snapshotReads
     (concatMap (grantsOf f.writer) relations) ({ endings := endingsReads, standings := standingReads } manifest) (concatMap (\q => q.relation :: map (.declared) q.sequences) rs)
-    (map (\q => (q.rootKind.name, q.program.name)) rs))
+    (map (\q => (q.rootKind.name, q.program.name)) rs)
+    (\p => foldr (\q, acc => withPending ns q.relation.name q.rootKind q.heading acc) p rs))
   where
     -- every form of the flow the lowering does not lower yet, refused by name at the flow (Den.Lower.Forms), never dropped
     unlowerable : Outcome ()
@@ -1074,8 +1078,10 @@ expandFlows d = case flowPaths d of
       `andThen` \fds0 =>
       rootsMeet fds0 `andThen` \() =>
       resolvedPrincipals i s.principals (concatMap (.rootRequests) fds0) `andThen` \prs =>
-      let progs = s.updatePrograms ++ concatMap (.programs) fds0
-          s' = { principals := prs } s
+      -- every app program writing a request relation marks its requests pending in a stratum after its own
+      let marked = map (\p => foldr (\d, acc => d.pending acc) p fds0) s.updatePrograms
+          progs = marked ++ concatMap (.programs) fds0
+          s' = { principals := prs, updatePrograms := marked } s
           fds = map (\d => { policies $= (++ requesterPolicies prs progs d) } d) fds0 in
       expandLayer i s' fds `andThen` \x => Done ((x, fds), drop (length own) checked)
 

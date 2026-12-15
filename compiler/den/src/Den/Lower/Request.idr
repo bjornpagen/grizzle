@@ -145,17 +145,80 @@ seatOf at r held p = mapOutcome (\e => ExprCompute FnFramedSha256 [e])
     leaf (FromInput n) = if elem n held then Done (ExprRow n) else refuse at (DenSeatFieldUnheld r.name n)
 
 ||| Each seat's contender, `<stem><Root>Contender(seat, root)`: of the requests of relation `rel` not yet admitted
-||| (no Admission row), the least root per seat. Admission seats only a contender, so two requests of one seat never
-||| take one turn in one call.
-contenderRelation : FlowNames -> (name : Name) -> (rel : Name) -> RelationDesc
-contenderRelation ns n rel =
+||| (its root kind's Unadmitted rows, read by the kind, each request by its root), the least root per seat. Admission
+||| seats only a contender, so two requests of one seat never take one turn in one call.
+contenderRelation : FlowNames -> (name : Name) -> (rel : Name) -> (kind : Name) -> RelationDesc
+contenderRelation ns n rel kind =
   let at0 = \c => ExprAttribute (safeNat 0) (colName c) in
   MkRelation n (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColSeat) []))
     (MkNonEmpty (MkAttribute (colName ColSeat) sha256) [MkAttribute (colName ColRoot) sha256])
-    (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation rel) []]
-      [absent ns RAdmission [Bind ColRoot (at0 ColRoot)]]
+    (RelRules (MkNonEmpty (MkRule [ MkAtom (SourceRelation rel) []
+                                  , atom ns RUnadmitted [Bind ColRoot (at0 ColRoot), Bind ColKind (kindValue ns RootKinds kind)] ]
+      []
       (MkNonEmpty (MkProjected (colName ColSeat) (HeadTerm (at0 ColSeat)))
         [MkProjected (colName ColRoot) (HeadAggregate AggregateMin (at0 ColRoot))])) [])) [])
+
+||| <P>Unadmitted(root, kind), key (root), mutable in DenRoot: a requested root with no Admission yet, one row a pending
+||| request, written in the statement after the one that writes its request (`withPending`, every program writing a
+||| request relation, den's and the app's) and deleted by admission once its Admission is written. Admission reads it
+||| by kind and each request by its root, never a request relation whole.
+export
+unadmittedRelation : FlowNames -> RelationDesc
+unadmittedRelation ns = baseOf (Fixed RUnadmitted) (ns.relation RUnadmitted) rootKey (WriteMutable rootLockGroup)
+  (MkHeading (Caller sha256) (Caller (TypeEnum (ns.enumeration ERootKind) SubsetEvery) :+ HNil))
+
+||| A request row's root as its relation computes it (Request's FramedOf): framedSha256 of its kind (the root kind's one
+||| handle) and its identity, a given root's key or a derived root's key fields, each read by `col`.
+rootOfRequest : FlowNames -> RootKind -> RequestHeading -> (Name -> ExprDesc) -> ExprDesc
+rootOfRequest ns r (GivenHeading _ _) col = ExprCompute FnFramedSha256 [ExprLiteral (ValueTyped (kindType ns r) r.name.text), col (colName ColKey)]
+rootOfRequest ns r (DerivedHeading identity _) col =
+  ExprCompute FnFramedSha256 (ExprLiteral (ValueTyped (kindType ns r) r.name.text) :: map (\a => col a.name) (neToList identity))
+
+||| A program writing request relation `rel` (den's request program, or an app's) with the stratum that marks each request
+||| it wrote pending: after the strata that write it, the Unadmitted row of every row its inserts into `rel` name whose
+||| request now stands and whose root has no Admission (a replay of an admitted root marks nothing), read from the same
+||| tuples (a relation parameter, a let, or the rules, each request column its projected term). A program inserting no
+||| row of `rel` is unchanged.
+export
+withPending : FlowNames -> (rel : Name) -> RootKind -> RequestHeading -> UpdateProgramDesc -> UpdateProgramDesc
+withPending ns rel r h p =
+  case concatMap (\c => if andB (isInsert c.op) (c.relation == rel) then neToList c.branches else []) (concatMap (\st => neToList st.changes) (neToList p.strata)) of
+    [] => p
+    (b :: bs) =>
+      let parts = zipWith branchRules (rangeFrom 0 (length (b :: bs))) (b :: bs)
+          lets = concatMap fst parts
+          rules = concatMap snd parts in
+      case rules of
+        [] => p
+        (x :: xs) =>
+          let stratum = MkStratumDesc lets (MkNonEmpty (oneBranch ChangeInsert (ns.relation RUnadmitted) (TuplesExpr (RelRules (MkNonEmpty x xs))) []) []) in
+          { strata $= (\(MkNonEmpty s0 ss) => MkNonEmpty s0 (ss ++ [stratum])) } p
+  where
+    isInsert : ChangeOp -> Bool
+    isInsert ChangeInsert = True
+    isInsert _ = False
+    rangeFrom : Nat -> Nat -> List Nat
+    rangeFrom _ Z = []
+    rangeFrom k (S n) = k :: rangeFrom (S k) n
+    pendingRule : List AtomDesc -> List ExprDesc -> (Name -> ExprDesc) -> RuleDesc
+    pendingRule as sel col =
+      let root = rootOfRequest ns r h col in
+      MkRule as (sel ++ [ExprSemijoin (SourceRelation rel) [MkBinding (colName ColRoot) root], absent ns RAdmission [Bind ColRoot root]])
+        (MkNonEmpty (MkProjected (colName ColRoot) (HeadTerm root)) [MkProjected (colName ColKind) (HeadTerm (kindValue ns RootKinds r.name))])
+    atZero : Name -> ExprDesc
+    atZero n = ExprAttribute (safeNat 0) n
+    termOf : RuleDesc -> Name -> ExprDesc
+    termOf ru n = case findFirst (\pj => pj.name == n) (neToList ru.projection) of
+      Found (MkProjected _ (HeadTerm e)) => e
+      _ => atZero n
+    branchRules : Nat -> BranchDesc -> (List LetDesc, List RuleDesc)
+    branchRules _ (MkBranchDesc (TuplesParam q) _) = ([], [pendingRule [MkAtom (SourceRelationParam q) []] [] atZero])
+    branchRules _ (MkBranchDesc (TuplesLet l) _) = ([], [pendingRule [MkAtom (SourceLet l) []] [] atZero])
+    branchRules _ (MkBranchDesc (TuplesExpr (RelRules rs)) _) = ([], map (\ru => pendingRule ru.atoms ru.selection (termOf ru)) (neToList rs))
+    branchRules i (MkBranchDesc (TuplesExpr e) _) =
+      case mkName ("pending" ++ show i) of
+        IsName l => ([MkLetDesc l e], [pendingRule [MkAtom (SourceLet l) []] [] atZero])
+        EmptyName => ([], [])
 
 ||| den's request program, `<stem>Request<Root>`: the rows of its relation parameter `requests` (the identity's heading,
 ||| then the carried fields), each with its kind stated by den.
@@ -256,9 +319,9 @@ requestsOf at vs ns f = gatherAll one (commanded (rootsIndexed f.sigs))
         Missing => both (mintComposed at f.stem f.sigs (RequestRelation i)) (mintComposed at f.stem f.sigs (RequestProgram i)) `andThen` \(rel, p) =>
           gatherAll (requestSeqOf at f.stem f.sigs i rel) (headingSeqs h) `andThen` \seqs =>
           case r.exclusive of
-            NotExclusive => Done (MkRequest i r h (requestRelation ns rel r h []) (requestProgram ns p rel r h seqs) SharedRoot seqs)
+            NotExclusive => Done (MkRequest i r h (requestRelation ns rel r h []) (withPending ns rel r h (requestProgram ns p rel r h seqs)) SharedRoot seqs)
             ExclusiveBy key contended =>
               both (seatOf at r (map (.name) (flatOf h)) key) (mintComposed at f.stem f.sigs (SeatContender i)) `andThen` \(seat, cn) =>
                 Done (MkRequest i r h (requestRelation ns rel r h [MkBaseAttribute (colName ColSeat) sha256 (WritingComputed seat)])
-                  (requestProgram ns p rel r h seqs) (SeatedRoot (contenderRelation ns cn rel) contended) seqs)
+                  (withPending ns rel r h (requestProgram ns p rel r h seqs)) (SeatedRoot (contenderRelation ns cn rel r.name) contended) seqs)
 

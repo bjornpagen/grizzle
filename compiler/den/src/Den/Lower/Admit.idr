@@ -1,5 +1,6 @@
 ||| Den.Lower.Admit: a flow's admission, `<stem>AdmitRoots`, the one program that turns pending requests into roots.
-||| A request is pending while its root has no Admission row. Admission writes, for every pending request whose gates
+||| A request is pending while its root has no Admission row: its Unadmitted row (Den.Lower.Request), which admission
+||| reads by the root kind and deletes once the root's Admission is written, so a turn reads the pending requests alone. Admission writes, for every pending request whose gates
 ||| hold, its Root, its Admission (admitted) and its start, in one call under the root's lock group, so a request
 ||| decides nothing a concurrent request contradicts and a root never starts twice (Root's and Admission's keys). A
 ||| request whose gates do not hold stays pending, visible to its caller as a request with no Admission row.
@@ -52,10 +53,12 @@ rowsOf at ns f inputs q =
     Unconditional =>
       let root = requestRoot q
           pending = MkAtom (SourceRelation q.relation.name) []
-          -- a derived root reads its input through its query at its key (atom 1); the seat's atoms follow
+          -- the request is pending (atom 1): its Unadmitted row, read by the root kind
+          unadmitted = atom ns RUnadmitted [Bind ColKind (kindValue ns RootKinds r.name), Bind ColRoot root]
+          -- a derived root reads its input through its query at its key (atom 2); the seat's atoms follow
           (derivedAtoms, cAt, tAt) = derivation q.heading
-          base = pending :: derivedAtoms
-          gates = absent ns RAdmission [Bind ColRoot root] :: windowGuards r.window
+          base = pending :: unadmitted :: derivedAtoms
+          gates = windowGuards r.window
           carried = \n => case findFirst (\s => s.field == n) q.sequences of
             Found s => Found (BindRows (MkSeqSource (SourceRelation s.relation) [MkBinding (colName ColRoot) root]))
             Missing => if any (\a => a.name == n) (attributesOf q.relation) then Found (BindTerm (ExprAttribute (safeNat 0) n))
@@ -101,14 +104,14 @@ rowsOf at ns f inputs q =
     -- A derived root's query, called at its key (the request row's identity fields), as an atom after the request:
     -- its heading is the root's input. The seat's contender and its freed or open turn follow.
     derivation : RequestHeading -> (List AtomDesc, SafeNat, SafeNat)
-    derivation (GivenHeading _ _) = ([], safeNat 1, safeNat 2)
+    derivation (GivenHeading _ _) = ([], safeNat 2, safeNat 3)
     derivation (DerivedHeading identity query) =
       ([MkAtom (SourceQuery query (map (\a => MkArgument a.name (ExprAttribute (safeNat 0) a.name)) (neToList identity)) []) []],
-       safeNat 2, safeNat 3)
+       safeNat 3, safeNat 4)
     -- A derived root's input field, its query's attribute (atom 1); a given root's every field is its request's.
     derivedInput : RequestHeading -> Name -> Lookup Bound
     derivedInput (GivenHeading _ _) _ = Missing
-    derivedInput (DerivedHeading _ _) n = Found (BindTerm (ExprAttribute (safeNat 1) n))
+    derivedInput (DerivedHeading _ _) n = Found (BindTerm (ExprAttribute (safeNat 2) n))
     attributesOf : RelationDesc -> List BaseAttributeDesc
     attributesOf rel = case rel.definition of
       DefinitionBase _ _ as => neToList as
@@ -123,10 +126,18 @@ admissionOf _ _ _ _ [] = Done []
 admissionOf at ns f inputs (q :: qs) = gatherAll (rowsOf at ns f inputs) (q :: qs) `andThen` \rss =>
   case changesOf (concat rss) of
     [] => Internal (MkIce InDenLower (WasEmpty (EmptyOf MWrite) (SubjectNode at)))
-    -- admission reads every request with no Admission yet: a whole read of each request relation, its cost stated as
-    -- the program's scans (a pending request is the absence of a row; the index analysis counts equalities alone)
-    (c :: cs) => Done [{ scans := map (\x => x.relation.name) (q :: qs) } (oneStratumProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] (seatTaken (seatingOf f)) [])]
+    -- admission reads each root kind's Unadmitted rows by the kind and each request by its root, then (its second
+    -- stratum) deletes the Unadmitted row of every root an Admission now names: it states no scan
+    (c :: cs) => Done [{ strata $= (\(MkNonEmpty s0 _) => MkNonEmpty s0 [MkStratumDesc [] (MkNonEmpty settled [])]) }
+                         (oneStratumProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] (seatTaken (seatingOf f)) [])]
   where
+    settledOf : Request f.sigs -> RuleDesc
+    settledOf x = let root = attrOf (Fixed RUnadmitted) (safeNat 0) ColRoot in
+      ruleDesc (into RUnadmitted [atom ns RUnadmitted [Bind ColKind (kindValue ns RootKinds x.rootKind.name)]]
+        [present ns RAdmission [Bind ColRoot root]] (MkNonEmpty (Out ColRoot root) []))
+    -- each root kind's Unadmitted rows whose root has an Admission: admitted or skipped by this call, or a replay's
+    settled : ChangeDesc
+    settled = oneBranch ChangeDelete (ns.relation RUnadmitted) (TuplesExpr (RelRules (neMap settledOf (MkNonEmpty q qs)))) []
     seatTaken : Seating -> List ExpectedDesc
     seatTaken Unseated = []
     seatTaken Seated = [expected ns CSeatTurn]

@@ -20,6 +20,7 @@ Jobs relation SweepsPausedKind
 Jobs relation SweepsRootTargets
 Jobs relation SweepsPausedRoot
 Jobs relation SweepsSweepRequest
+Jobs relation SweepsUnadmitted
 Jobs relation SweepsScanInput
 Jobs relation SweepsScanOutput
 Jobs relation SweepsScanError

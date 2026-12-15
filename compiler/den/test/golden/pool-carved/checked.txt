@@ -22,6 +22,7 @@ Jobs relation BlueprintPoolPausedKind
 Jobs relation BlueprintPoolRootTargets
 Jobs relation BlueprintPoolPausedRoot
 Jobs relation BlueprintPoolPoolRequest
+Jobs relation BlueprintPoolUnadmitted
 Jobs relation BlueprintPoolDrawInput
 Jobs relation BlueprintPoolAdmitInput
 Jobs relation BlueprintPoolRoundInput

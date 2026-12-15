@@ -21,6 +21,7 @@ Jobs relation SweepsPausedKind
 Jobs relation SweepsRootTargets
 Jobs relation SweepsPausedRoot
 Jobs relation SweepsSweepRequest
+Jobs relation SweepsUnadmitted
 Jobs updateProgram SweepsClaimAttempt
 Jobs updateProgram SweepsSpendAttempt
 Jobs updateProgram SweepsRequeueAttempt

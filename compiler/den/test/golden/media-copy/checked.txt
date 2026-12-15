@@ -23,6 +23,7 @@ MediaCopied relation MediaCopyPausedKind
 MediaCopied relation MediaCopyRootTargets
 MediaCopied relation MediaCopyPausedRoot
 MediaCopied relation MediaCopyCopyRequest
+MediaCopied relation MediaCopyUnadmitted
 MediaCopied relation MediaCopyFetchInput
 MediaCopied relation MediaCopyListInput
 MediaCopied relation MediaCopyFetchOutput
