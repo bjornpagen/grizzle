@@ -280,11 +280,24 @@ export
 typed : FieldType ty -> String -> Literal ty
 typed t s = MkLiteral (\at => mapOutcome (\d => ValueTyped d s) (typeDesc at t)) (typeDecls t)
 
-||| A literal of a refinement type: a literal of its base, its text unchanged (the TypeScript API's `R.of(v)` for a
-||| base that is not a text matching a pattern; `ofText` decides a text's membership).
+-- A value typed by `d`, its PostgreSQL input text the value's own (the TypeScript API's valueText).
+typedAs : TypeDesc -> ValueDesc -> ValueDesc
+typedAs d (ValueText s) = ValueTyped d s
+typedAs d (ValueInteger i) = ValueTyped d i.text
+typedAs d (ValueDecimal x) = ValueTyped d x.text
+typedAs d (ValueBoolean b) = ValueTyped d (if b then "true" else "false")
+typedAs d (ValueTyped _ s) = ValueTyped d s
+
+-- A literal typed by refinement `r`, its base literal's text: never its base's literal, so it cannot decay to the base.
+typedBy : Refinement q b -> (DeclPath -> Outcome ValueDesc) -> List TypeDecl -> Literal (ERefinement q)
+typedBy r v ts = MkLiteral (\at => andThen (v at) (\base => mapOutcome (\d => typedAs d base) (typeDesc at (FRefinement r))))
+  (typeDecls (FRefinement r) ++ ts)
+
+||| A literal of a refinement type: typed by the refinement, its base literal's text (the TypeScript API's `R.of(v)` for
+||| a base that is not a text matching a pattern; `ofText` decides a text's membership).
 export
 refinedValue : Refinement q b -> Literal b -> Literal (ERefinement q)
-refinedValue _ (MkLiteral v ts) = MkLiteral v ts
+refinedValue r (MkLiteral v ts) = typedBy r v ts
 
 ||| The patterns and byte bound of a text refinement's base.
 public export
@@ -299,7 +312,7 @@ baseBytes r = case refinementBase r of
 
 export
 memberValue : (r : Refinement q EText) -> MemberText (basePatterns r) (baseBytes r) -> Literal (ERefinement q)
-memberValue _ m = MkLiteral (\_ => Done (ValueText (memberText m))) []
+memberValue r m = typedBy r (\_ => Done (ValueText (memberText m))) []
 
 ||| `ofText UserId "user_1"`: a literal of a text refinement type, its membership in the type's patterns and byte
 ||| bound decided here with the engine's own automaton (the TypeScript API's `UserId.of("user_1")`, which arkregex's
