@@ -11,7 +11,7 @@ log=$1
 bounds="$(dirname "${BASH_SOURCE[0]}")/shadowing.bounds"
 declare -A bound counted
 while read -r module n; do bound[$module]=$n; done < <(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$bounds")
-built=$(grep -oE '^[0-9]+/[0-9]+: Building [A-Za-z0-9_.]+' "$log" | awk '{print $3}' | sort -u)
+built=$( (grep -oE '^[0-9]+/[0-9]+: Building [A-Za-z0-9_.]+' "$log" || true) | awk '{print $3}' | sort -u)
 # Every warning's module: the location line after its "is shadowing" lines, one count per shadowed name.
 while read -r module; do counted[$module]=$(( ${counted[$module]:-0} + 1 )); done < <(
 	awk '/ is shadowing /{n++} /^[A-Za-z0-9_.]+:[0-9]+:[0-9]+--[0-9]+:[0-9]+/{if(n){split($1,a,":"); for(i=0;i<n;i++) print a[1]; n=0}}' "$log")

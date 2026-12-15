@@ -301,8 +301,9 @@ build_snapshot() {
 	local label=$1 module
 	take_snapshot "$2" "$3"
 	if [ "$snap_cached" = 1 ]; then echo "idris: $label (cached $snap_key)"; else echo "idris: $label"; fi
-	(cd "$snap" && "$idris2" "$4" "$snap_name" < /dev/null) 2>&1 | tee "$prefix/build.log"
-	"$compiler/test/shadowing.sh" "$prefix/build.log"
+	(cd "$snap" && "$idris2" "$4" "$snap_name" < /dev/null) 2>&1 | tee "$snap.build.log"
+	"$(dirname "${BASH_SOURCE[0]}")/shadowing.sh" "$snap.build.log"
+	rm -f "$snap.build.log"
 	for module in $(modules_of "$snap/$snap_name"); do
 		if ! ls "$snap"/build/ttc/*/"${module//.//}".ttc > /dev/null 2>&1; then
 			echo "idris: $label: $module was not built" >&2

@@ -66,9 +66,9 @@ public export
 record DistinctProof {0 r : Roster} (0 q : (SomeRel r)) where
   constructor MkDistinctProof
   0 sub : (SomeRel r)
-  0 at : RegionAt q sub
-  0 outs : List (RegionTerm q at)
-  0 unique : UniqueOutput q at outs
+  0 proofAt : RegionAt q sub
+  0 outs : List (RegionTerm q proofAt)
+  0 unique : UniqueOutput q proofAt outs
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Relation sets: a set of a region's relations, of width n, as an Integer whose bit i stands for relation i, so every

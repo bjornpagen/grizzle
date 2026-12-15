@@ -1278,10 +1278,10 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit sizes tests =
 -- of such tests and predicates of the binding's row).
 record Base {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) (b : (Heading r)) where
   constructor MkBase
-  0 out : List (Heading r)
-  atoms : Atoms {r} renv cenv out
-  sel : List (Expr {r} out TyBool)
-  proj : Proj {r} out (attributes b)
+  0 baseOut : List (Heading r)
+  atoms : Atoms {r} renv cenv baseOut
+  sel : List (Expr {r} baseOut TyBool)
+  proj : Proj {r} baseOut (attributes b)
 
 ||| A match region's atoms as an inner side's: each a relation or a relation parameter, its row context its atoms' rows
 ||| over `c`.
