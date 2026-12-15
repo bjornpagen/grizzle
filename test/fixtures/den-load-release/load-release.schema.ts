@@ -2,8 +2,8 @@
  * metis's `loadRelease` (G3) as a project the den flow test (test/pg/run/den-flow.test.ts) generates and runs: one update
  * program of two strata, stratum 1 asking for the release's load in the app's `LoadRequested`, stratum 2 requesting the
  * load flow's `Release` root in the same transaction through the root's own request relation (`Release.requests`). A
- * release asked again with the same rows is an identical replay, writing nothing. Its `Load` task commits the release's
- * rows through `rowsOf`.
+ * release asked again with the same rows is an identical replay, writing nothing. Its `Load` task ends by its output's
+ * `loaded` arm, Loaded or Refused (one commit program each), the release's rows committed through `rowsOf`.
  */
 import * as g from "@bjornpagen/grizzle/schema"
 import * as den from "@bjornpagen/grizzle/schema/flow"
@@ -40,9 +40,12 @@ export const rowsOf = g.updateProgram(
 	() => []
 )
 
+/** A release's load: its standards counted where it loaded, or why it was refused (metis's carved Load, its `loaded`). */
 export const Load = den.task("Load", {
 	input: den.payload({ release: den.flat(ReleaseName) }),
-	output: den.nothing,
+	output: den.payload({
+		loaded: den.tagged({ Loaded: { standards: g.float8 }, Refused: { refusal: g.str.any } })
+	}),
 	reads: () => [],
 	due: () => den.dueWhenSpawned,
 	commit: den.commitsThrough(rowsOf, () => []),

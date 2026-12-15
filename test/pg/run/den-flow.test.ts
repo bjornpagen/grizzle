@@ -2,16 +2,19 @@
  * A den flow on stock PostgreSQL 19 through the public command line and the module it generates
  * (test/fixtures/den-load-release, metis's `loadRelease`): generated, drafted and applied to a fresh database, then run
  * as an app runs it, through den's own runtime over the flow the module exports (Den.Emit's `R.den.flow`, each kind
- * bound by `R.den.kind`). The admin asks for a release's load (`loadRelease`, which requests the flow's `Release` root in
- * the same transaction); one drain as the loader admits the root, claims its `Load` task, runs its handler and commits
- * the release's rows through the task's commit (`rowsOf`), then starts and ends the root's finish. Asked again with the
- * same rows, the call is an identical replay: answered, writing nothing (still one root, its two rows).
+ * bound by `R.den.kind`, each end the emitted dispatch on its output's tags). The admin asks for two releases' loads
+ * (`loadRelease`, which requests the flow's `Release` roots in the same transaction); one drain as the loader admits
+ * both roots, claims each `Load` task and runs its handler, which loads one release (arm Loaded, its two rows committed
+ * through `rowsOf`) and refuses the other (arm Refused, no rows), each ended through its arm's own commit program, then
+ * starts and ends each root's finish. Asked again with the same rows, the call is an identical replay: answered,
+ * writing nothing.
  *
  * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile), a build output no
  * checkout copy a mutant runs in holds, so it states no kill.
  *
- * Oracle: the specification, den's contract for one root of one task: the task ends done once, its commit's rows stand,
- * the root is admitted and finished done, and an identical second request is a replay that writes nothing.
+ * Oracle: the specification, den's contract for a root of one task: the task ends done once through the program of the
+ * arm its output names, that arm and its commit's rows stand, the root is admitted and finished done, and an identical
+ * second request is a replay that writes nothing.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -63,9 +66,9 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 })
 
 /**
- * The app: `loadRelease` as the admin, one drain of the flow as the loader (each `Load` committing two standards of its
- * release), `loadRelease` again, the roots' standing as the loader, and the stored rows as the superuser. One JSON
- * line.
+ * The app: `loadRelease` of two releases as the admin, one drain of the flow as the loader (a `Load` loads `v1.17.0`,
+ * two standards, and refuses `v0.0.0`), `loadRelease` again, the roots' standing as the loader, and the stored rows
+ * and the arms each load ended by as the superuser. One JSON line.
  */
 const appProgram = Arr.join(
 	[
@@ -77,35 +80,42 @@ const appProgram = Arr.join(
 		`const run = (op) => Effect.runPromise(Effect.result(op.pipe(G.Deadline.within("60 seconds"), Effect.provide(layer))))`,
 		`const admin = G.principal(T.loaders.roles.releaseAdmin, {})`,
 		`const loader = G.principal(T.loaders.roles.standardsLoader, {})`,
-		`const ask = G.write(T.loadRelease, { rows: [{ key: "v1.17.0", release: "v1.17.0" }] }, admin)`,
+		`const ask = G.write(T.loadRelease, { rows: [{ key: "v1.17.0", release: "v1.17.0" }, { key: "v0.0.0", release: "v0.0.0" }] }, admin)`,
 		`const asked = await run(ask)`,
 		`const settled = { leaseMillis: 30000, headroomMillis: 1000, refused: () => G.den.bare }`,
-		`const handlers = { Load: { ...settled, run: (input) => Effect.succeed({ tag: "Done", output: { rows: [{ release: input.release, standard: "s1" }, { release: input.release, standard: "s2" }] } }) }, ReleaseFinish: { ...settled, run: () => Effect.succeed({ tag: "Done", output: {} }) } }`,
+		`const loadOf = (release) => release === "v0.0.0" ? { loaded: { tag: "Refused", refusal: "no such release" }, rows: [] } : { loaded: { tag: "Loaded", standards: 2 }, rows: [{ release, standard: "s1" }, { release, standard: "s2" }] }`,
+		`const handlers = { Load: { ...settled, run: (input) => Effect.succeed({ tag: "Done", output: loadOf(input.release) }) }, ReleaseFinish: { ...settled, run: () => Effect.succeed({ tag: "Done", output: {} }) } }`,
 		`const drained = await run(G.den.drain(T.LoadStandards, G.den.workers(T.LoadStandards, handlers), loader, 10000))`,
 		`const again = await run(ask)`,
 		`const roots = await run(G.read(T.LoadStandardsRootsRelease, {}, loader))`,
 		`const db = new pg.Client()`,
 		`await db.connect()`,
 		`const rows = (await db.query('SELECT release, standard FROM "${root}"."ReleaseRows" ORDER BY release, standard')).rows`,
+		`const arms = (await db.query('SELECT loaded::text AS arm FROM "${root}"."LoadStandardsLoadOutput" ORDER BY 1')).rows.map((r) => r.arm)`,
 		`await db.end()`,
 		`const tagOf = (r) => r._tag === "Success" ? "Success" : r.failure._tag`,
 		`const worked = drained._tag === "Success" ? drained.success.worked.map((w) => w.tag === "Ended" ? "Ended " + (w.end.tag === "ended" ? w.end.how : w.end.tag) : w.tag) : [tagOf(drained)]`,
 		`const standing = roots._tag === "Success" ? roots.success.map((r) => r.admission + " " + r.finish) : [tagOf(roots)]`,
-		`console.log(JSON.stringify({ asked: tagOf(asked), worked, standing, again: tagOf(again), rows }))`
+		`console.log(JSON.stringify({ asked: tagOf(asked), worked, standing, again: tagOf(again), rows, arms }))`
 	],
 	"\n"
 )
 
-/** What the app prints: the request taken, the task and the finish ended done, the replay answered, one root admitted and done. */
+/**
+ * What the app prints: the requests taken, both loads and both finishes ended done, the replay answered, both roots
+ * admitted and done, the loaded release's rows, and one load ended by each arm (den stores an arm by its code, in
+ * declaration order: Loaded 0, Refused 1).
+ */
 const expected: Printed = {
 	asked: "Success",
-	worked: ["Ended done", "Ended done"],
-	standing: ["admitted done"],
+	worked: ["Ended done", "Ended done", "Ended done", "Ended done"],
+	standing: ["admitted done", "admitted done"],
 	again: "Success",
 	rows: [
 		{ release: "v1.17.0", standard: "s1" },
 		{ release: "v1.17.0", standard: "s2" }
-	]
+	],
+	arms: ["0", "1"]
 }
 
 const sequence = (checkoutRoot: string, member: Parameters<typeof node>[3], database: string) =>
@@ -127,14 +137,16 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof node>[3], data
 			assert.deepEqual(
 				printedJson(answered),
 				jsonOf(expected),
-				"the load is asked, its task and finish end done once, its rows stand, and an identical ask again writes nothing"
+				"each load ends once through its arm's program, its rows stand, both roots finish, and an identical ask again writes nothing"
 			)
 		})
 	)
 
 /** metis's load flow generated, applied and run through den's runtime over its generated flow on PostgreSQL 19. */
-export const aGeneratedFlowRunsItsLoadThroughDensRuntime = property.exhaust(
-	finite((source) => source.draw(element(["one release asked, drained, asked again"]))),
+export const aGeneratedFlowRunsEachLoadThroughItsArmsProgram = property.exhaust(
+	finite((source) =>
+		source.draw(element(["two releases asked, one loaded and one refused, drained, asked again"]))
+	),
 	{
 		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
 		situations: [],
@@ -153,9 +165,9 @@ export const aGeneratedFlowRunsItsLoadThroughDensRuntime = property.exhaust(
 				),
 		oracle: {
 			kind: "specification",
-			name: "den's contract for one root of one task: ended done once, its commit's rows, finished done, a replay writes nothing"
+			name: "den's contract for a root of one task: ended done once through its arm's program, its rows, finished done, a replay writes nothing"
 		},
-		box: "loadRelease's flow (one Release root, one Load task) generated, applied, requested and drained on PostgreSQL 19",
+		box: "loadRelease's flow (Release roots, a Load task ending by its `loaded` arm) generated, applied, requested and drained on PostgreSQL 19",
 		kept: [],
 		kills: []
 	}

@@ -644,11 +644,19 @@ export interface AttemptKeys {
 	readonly holder: Uint8Array
 }
 
+/** One end program's call, bound to its input: called as a principal of its login, it answers the end's outcome. */
+export type Bound<L extends string, R extends string> = (
+	who: Principal<L, R>
+) => Effect.Effect<EndOutcome, WriteError<RefusalKeys>, FlowEnv<L>>
+
 /**
- * An end program's input from its attempt's keys and the ending's output (every other member of `I`), emitted per end
- * program with each member written out, so the generated module's own types check it.
+ * A kind's end, as the generated module emits it: from the attempt's keys and the ending's output, the bound call of
+ * the program the output's tags choose, its input written out member by member where the module states its types.
  */
-export type EndInput<I> = (keys: AttemptKeys, output: Omit<I, keyof AttemptKeys>) => I
+export type DenEnd<Out, L extends string, R extends string> = (
+	keys: AttemptKeys,
+	output: Out
+) => Bound<L, R>
 
 /** What a holder's end reads back: the attempt's end, whoever made it, and its own passed lease where it wrote nothing. */
 export interface HolderEndRow {
@@ -694,25 +702,11 @@ export interface First {
 	readonly limit: bigint
 }
 
-/** An end by one program: its input made from the attempt's keys and the ending's output. */
-export interface WholeEnd<I, Ks extends RefusalKeys, L extends string, R extends string> {
-	readonly tag: "Whole"
-	readonly program: Write<I, HolderEndRow, Ks, L, R>
-	readonly input: EndInput<I>
-}
-
 /** A kind's manifest: its walks and its done end, its failure `Failed`. */
-export interface KindManifest<
-	D extends DueRow,
-	I,
-	Ks extends RefusalKeys,
-	Failed,
-	L extends string,
-	R extends string
-> {
+export interface KindManifest<D extends DueRow, Out, Failed, L extends string, R extends string> {
 	readonly due: Read<First, ReadonlyArray<D>, L, R>
 	readonly expired: Read<First, ReadonlyArray<ExpiredRow>, L, R>
-	readonly done: WholeEnd<I, Ks, L, R>
+	readonly done: DenEnd<Out, L, R>
 	readonly failed: Failed
 }
 
@@ -720,12 +714,6 @@ export interface KindManifest<
 export interface BareFail<Ks extends RefusalKeys, L extends string, R extends string> {
 	readonly tag: "Bare"
 	readonly program: Write<AttemptKeys, HolderEndRow, Ks, L, R>
-}
-
-/** A failure with a value, through the kind's own fail end. */
-export interface TypedFail<F, Ks extends RefusalKeys, L extends string, R extends string> {
-	readonly tag: "Typed"
-	readonly end: WholeEnd<F, Ks, L, R>
 }
 
 /** A scheduled root as the manifest states it: its request takes the instants and members it requests. */
@@ -853,12 +841,20 @@ const keysOf = (a: Attempt): AttemptKeys => ({
 	holder: a.holder
 })
 
-/** The end of one program, called as `who`. */
+/** One end program's call with its input, bound where the generated module states their types. */
+export const bind =
+	<I, Ks extends RefusalKeys, L extends string, R extends string>(
+		program: Write<I, HolderEndRow, Ks, L, R>,
+		input: I
+	): Bound<L, R> =>
+	(who) =>
+		Effect.map(write(program, input, who), holderEnded)
+
+/** A kind's end as den's runtime calls it: the attempt's keys and the output to the call the output chooses. */
 const endBy =
-	<I, Ks extends RefusalKeys, L extends string, R extends string>(end: WholeEnd<I, Ks, L, R>) =>
-	(attempt: Attempt, output: Omit<I, keyof AttemptKeys>) =>
-	(who: Principal<L, R>): Effect.Effect<EndOutcome, WriteError<RefusalKeys>, FlowEnv<L>> =>
-		Effect.map(write(end.program, end.input(keysOf(attempt), output), who), holderEnded)
+	<Out, L extends string, R extends string>(end: DenEnd<Out, L, R>) =>
+	(attempt: Attempt, output: Out): Bound<L, R> =>
+		end(keysOf(attempt), output)
 
 /** A kind's walks, read as `who`. */
 const walksOf = <D extends DueRow, L extends string, R extends string>(
@@ -881,47 +877,25 @@ const walksOf = <D extends DueRow, L extends string, R extends string>(
 /** A kind that fails with no value, bound to den's runtime: its walks and its ends. */
 export const kind = <
 	D extends DueRow,
-	I,
-	Ks extends RefusalKeys,
+	Out,
 	FKs extends RefusalKeys,
 	L extends string,
 	R extends string
 >(
-	k: KindManifest<D, I, Ks, BareFail<FKs, L, R>, L, R>
-): KindPrograms<
-	Principal<L, R>,
-	Omit<D, keyof DueRow>,
-	Omit<I, keyof AttemptKeys>,
-	Bare,
-	FlowEnv<L>
-> => ({
+	k: KindManifest<D, Out, BareFail<FKs, L, R>, L, R>
+): KindPrograms<Principal<L, R>, Omit<D, keyof DueRow>, Out, Bare, FlowEnv<L>> => ({
 	...walksOf(k.due, k.expired),
 	done: endBy(k.done),
-	failed: (attempt) => (who) =>
-		Effect.map(write(k.failed.program, keysOf(attempt), who), holderEnded)
+	failed: (attempt) => bind(k.failed.program, keysOf(attempt))
 })
 
 /** A kind that fails with a value, bound to den's runtime: its walks and its ends. */
-export const kindTyped = <
-	D extends DueRow,
-	I,
-	Ks extends RefusalKeys,
-	F,
-	FKs extends RefusalKeys,
-	L extends string,
-	R extends string
->(
-	k: KindManifest<D, I, Ks, TypedFail<F, FKs, L, R>, L, R>
-): KindPrograms<
-	Principal<L, R>,
-	Omit<D, keyof DueRow>,
-	Omit<I, keyof AttemptKeys>,
-	Omit<F, keyof AttemptKeys>,
-	FlowEnv<L>
-> => ({
+export const kindTyped = <D extends DueRow, Out, F, L extends string, R extends string>(
+	k: KindManifest<D, Out, DenEnd<F, L, R>, L, R>
+): KindPrograms<Principal<L, R>, Omit<D, keyof DueRow>, Out, F, FlowEnv<L>> => ({
 	...walksOf(k.due, k.expired),
 	done: endBy(k.done),
-	failed: endBy(k.failed.end)
+	failed: endBy(k.failed)
 })
 
 /** A flow's manifest bound to den's runtime, its kinds each bound where the module states its types (`kind`). */
@@ -982,20 +956,8 @@ export type FlowOf<M> = M extends {
 
 /** A kind's programs from its manifest. */
 export type KindOf<K, L extends string, R extends string> =
-	K extends KindManifest<infer D, infer I, infer _Ks, infer Failed, L, R>
-		? Failed extends TypedFail<infer F, infer _FKs, L, R>
-			? KindPrograms<
-					Principal<L, R>,
-					Omit<D, keyof DueRow>,
-					Omit<I, keyof AttemptKeys>,
-					Omit<F, keyof AttemptKeys>,
-					FlowEnv<L>
-				>
-			: KindPrograms<
-					Principal<L, R>,
-					Omit<D, keyof DueRow>,
-					Omit<I, keyof AttemptKeys>,
-					Bare,
-					FlowEnv<L>
-				>
+	K extends KindManifest<infer D, infer Out, infer Failed, L, R>
+		? Failed extends DenEnd<infer F, L, R>
+			? KindPrograms<Principal<L, R>, Omit<D, keyof DueRow>, Out, F, FlowEnv<L>>
+			: KindPrograms<Principal<L, R>, Omit<D, keyof DueRow>, Out, Bare, FlowEnv<L>>
 		: never

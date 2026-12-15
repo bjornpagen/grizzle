@@ -1,0 +1,50 @@
+{
+	"name": "@bjornpagen/grizzle-den-model",
+	"private": true,
+	"description": "Den's reference model, deterministic simulator and invariant checks over generated and workload programs, independent of Grizzle's compiler and runtime.",
+	"license": "0BSD",
+	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
+	"type": "module",
+	"engines": {
+		"node": ">=26"
+	},
+	"sideEffects": false,
+	"imports": {
+		"#*": "./src/*"
+	},
+	"exports": {
+		"./datum": "./src/datum.ts",
+		"./facts": "./src/facts.ts",
+		"./identity": "./src/identity.ts",
+		"./commands": "./src/commands.ts",
+		"./machine": "./src/machine.ts",
+		"./program": "./src/program.ts",
+		"./properties": "./src/properties.ts",
+		"./scenarios": "./src/scenarios.ts",
+		"./search": "./src/search.ts",
+		"./simulator": "./src/simulator.ts",
+		"./workloads/alphatest": "./src/workloads/alphatest.ts",
+		"./workloads/edullm": "./src/workloads/edullm.ts",
+		"./workloads/enrollment": "./src/workloads/enrollment.ts",
+		"./workloads/gap": "./src/workloads/gap.ts",
+		"./workloads/gold": "./src/workloads/gold.ts",
+		"./workloads/history": "./src/workloads/history.ts",
+		"./workloads/metis": "./src/workloads/metis.ts",
+		"./workloads/qti-sync": "./src/workloads/qti-sync.ts",
+		"./workloads/reports": "./src/workloads/reports.ts",
+		"./workloads/seed": "./src/workloads/seed.ts",
+		"./workloads/synthetic": "./src/workloads/synthetic.ts",
+		"./workloads/takedown": "./src/workloads/takedown.ts",
+		"./workloads/timeback": "./src/workloads/timeback.ts",
+		"./workloads/writeback": "./src/workloads/writeback.ts",
+		"./package.json": "./package.json"
+	},
+	"scripts": {
+		"typecheck": "toolchain-typecheck -p tsconfig.json",
+		"oxlint": "toolchain-oxlint"
+	},
+	"dependencies": {
+		"@bjornpagen/testing": "workspace:*",
+		"effect": "catalog:"
+	}
+}

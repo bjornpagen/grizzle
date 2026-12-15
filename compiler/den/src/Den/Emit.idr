@@ -1,12 +1,14 @@
-||| Den.Emit: each flow's manifest as a value of its generated module, what packages/run's den runtime binds: one
-||| frozen object named by the flow's export, holding every program its runtime calls by the program's own export (its
-||| claim, spend, requeue, lapse, admit and finishGroups; per kind its done end and its failed end, an end with an arm
-||| per tag holding one program an arm), typed by each program's own type, so the manifest names no program its module
-||| does not export and spells no program name of its own.
+||| Den.Emit: each flow of a generated module bound to packages/run's den runtime. Its manifest (`<flow>$Manifest`)
+||| holds every program its runtime calls by the program's own export (its claim, spend, requeue, lapse, admit and
+||| finishGroups; per kind its walks and its ends), typed by each program's own type; each end is a function from the
+||| attempt's keys and the ending's output to the call of the program the output's tags choose, its output's type an
+||| alias the module declares (a union over the end's programs, each arm's record spelt out); the flow itself
+||| (`<flow>`, `R.den.flow`) binds each kind where the module states its types.
 module Den.Emit
 
 import Data.List1
 import Data.Vect
+import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -31,20 +33,6 @@ Typed = (TsExpr, TsType)
 record' : List (PropKey, Typed) -> Typed
 record' ms = (frozen (EObject (map (\(k, (e, _)) => (k, e)) ms)), TRecord (map (\(k, (_, t)) => MkTsField k t) ms))
 
-||| The tag of an end's record, which den's runtime reads (packages/run den.ts): one end program, an end by arms, a
-||| bare failure or a failure with a value.
-data EndTag = TagWhole | TagByArm | TagBare | TagTyped
-
-||| The tag member's value and its literal type.
-tagOf : EndTag -> Typed
-tagOf TagWhole = (EString "Whole", TLitString "Whole")
-tagOf TagByArm = (EString "ByArm", TLitString "ByArm")
-tagOf TagBare  = (EString "Bare", TLitString "Bare")
-tagOf TagTyped = (EString "Typed", TLitString "Typed")
-
-tagged : EndTag -> List (PropKey, Typed) -> Typed
-tagged tag ms = record' (("tag", tagOf tag) :: ms)
-
 ||| The module's program named `n`; a program the module does not hold is an ICE.
 servedIn : List (Served ev) -> Name -> Outcome (Served ev)
 servedIn ps n = case findFirst (\s => programName s.spec == n.text) ps of
@@ -64,33 +52,97 @@ programIn ps n = servedIn ps n `andThen` typedOf
 attemptKeys : List PropKey
 attemptKeys = ["root", "task", "attempt", "holder"]
 
-||| An end program's input from its attempt's keys `k` and the ending's output `o` (`R.EndInput<I>`): each member
-||| written out from the one that holds it, so the module's own types check it, and no runtime merges records.
-inputOf : Served ev -> Typed
-inputOf s =
-  let k = tsNameLit "k"
-      o = tsNameLit "o"
-      from = \m => if elem (memberName m) attemptKeys then k else o in
-  ( EArrow [k, o] (EObject (map (\m => (memberName m, EProp (EName (from m)) (memberName m))) (input s.spec)))
-  , TRun TyEndInput [TRef (inputTypeName s.spec) []] )
+||| Where an end program's member comes from: the attempt's keys, the fields of the arm a tagged output field chose
+||| (den names such a member the field's name and the arm field's, capitalized: `loadedEdges`), or the output itself.
+data MemberSource = FromKeys | FromArm Name PropKey | FromOutput
 
--- A kind's ends one way: its program, or by the arm of its first tagged field, each arm's ends on (`arms`, keyed by tag).
-endOf : List (Served ev) -> EndPrograms -> Outcome Typed
-armsOf : List (Served ev) -> List (Name, EndPrograms) -> Outcome (List (PropKey, Typed))
-endOf ps (Whole p) = servedIn ps p `andThen` \s => mapOutcome (\x => tagged TagWhole [("program", x), ("input", inputOf s)]) (typedOf s)
-endOf ps (ByArm fld (MkNonEmpty (t, p) rest)) =
-  both (endOf ps p) (armsOf ps rest) `andThen` \(x, xs) =>
-  Done (tagged TagByArm [("field", (EString fld.text, TLitString fld.text)), ("arms", record' ((propKey t.text, x) :: xs))])
-armsOf _ [] = Done []
-armsOf ps ((t, p) :: rest) = both (endOf ps p) (armsOf ps rest) `andThen` \(x, xs) => Done ((propKey t.text, x) :: xs)
+||| An arm field's own name, as the output's arm record holds it, if `m` is a member of `fld`'s arms.
+armMember : Name -> PropKey -> Lookup PropKey
+armMember fld m =
+  let t = keyText m
+      f = fld.text
+      rest = substr (length f) (length t) t in
+  case strUncons rest of
+    Just (c, cs) => if Data.String.isPrefixOf f t && isUpper c then Found (propKey (strCons (toLower c) cs)) else Missing
+    Nothing => Missing
 
-failOf : List (Served ev) -> FailEnd -> Outcome Typed
-failOf ps (Bare p) = mapOutcome (\x => tagged TagBare [("program", x)]) (programIn ps p)
-failOf ps (Typed e) = mapOutcome (\x => tagged TagTyped [("end", x)]) (endOf ps e)
+||| Where member `m` of the program an end's choices `cs` (each tagged field and its tag) select comes from.
+sourceOf : List (Name, Name) -> PropKey -> MemberSource
+sourceOf cs m =
+  if elem m attemptKeys then FromKeys
+  else case findFirst (\(f, _) => listed' (armMember f m)) cs of
+    Found (f, _) => case armMember f m of { Found a => FromArm f a; Missing => FromOutput }
+    Missing => FromOutput
+  where
+    listed' : Lookup PropKey -> Bool
+    listed' (Found _) = True
+    listed' Missing = False
 
-kindOf : List (Served ev) -> KindManifest -> Outcome (PropKey, Typed)
-kindOf ps k = both (both (programIn ps k.due) (programIn ps k.expired)) (both (endOf ps k.done) (failOf ps k.failed))
-  `andThen` \((q, x), (d, f)) => Done (propKey k.kind.text, record' [("due", q), ("expired", x), ("done", d), ("failed", f)])
+||| The output an end's program takes, as a record: its own members, and each tagged field's chosen arm with its tag.
+outputOf : List (Name, Name) -> Served ev -> TsType
+outputOf cs s =
+  let ms = input s.spec
+      own = concatMap (\m => case sourceOf cs (memberName m) of { FromOutput => [MkTsField (memberName m) (wireType (memberWire m))]; _ => [] }) ms
+      arm = \(f, t) => MkTsField (propKey f.text) (TRecord (MkTsField "tag" (TLitString t.text)
+              :: concatMap (\m => case sourceOf cs (memberName m) of
+                                    { FromArm g a => if g == f then [MkTsField a (wireType (memberWire m))] else []; _ => [] }) ms)) in
+  TRecord (own ++ map arm cs)
+
+||| The call of an end's program with its input, each member written out from the keys `k`, the chosen arm of the
+||| output `o`, or the output.
+callOf : List (Name, Name) -> Served ev -> Outcome TsExpr
+callOf cs s = mapOutcome (\p => ERun DenBind [EName p, EObject (map member (input s.spec))]) (exportedName (exportName s.spec))
+  where
+    member : InputMember -> (PropKey, TsExpr)
+    member m = (memberName m, case sourceOf cs (memberName m) of
+      FromKeys => EProp (EName (tsNameLit "k")) (memberName m)
+      FromArm f a => EProp (EProp (EName (tsNameLit "o")) (propKey f.text)) a
+      FromOutput => EProp (EName (tsNameLit "o")) (memberName m))
+
+||| An end's programs, each with the choices that select it, outermost field first.
+leavesOf : List (Served ev) -> List (Name, Name) -> EndPrograms -> Outcome (List (List (Name, Name), Served ev))
+armLeaves : List (Served ev) -> List (Name, Name) -> Name -> List (Name, EndPrograms) -> Outcome (List (List (Name, Name), Served ev))
+leavesOf ps cs (Whole p) = mapOutcome (\s => [(cs, s)]) (servedIn ps p)
+leavesOf ps cs (ByArm fld (MkNonEmpty (t, e) rest)) =
+  both (leavesOf ps (cs ++ [(fld, t)]) e) (armLeaves ps cs fld rest) `andThen` \(x, xs) => Done (x ++ xs)
+armLeaves _ _ _ [] = Done []
+armLeaves ps cs fld ((t, e) :: rest) = both (leavesOf ps (cs ++ [(fld, t)]) e) (armLeaves ps cs fld rest) `andThen` \(x, xs) => Done (x ++ xs)
+
+||| An end's dispatch: the call of the program the output's tags choose, each tagged field tested in turn, its last arm
+||| taken where the others are not (TypeScript narrows the output's field in each branch).
+dispatchOf : List (Served ev) -> List (Name, Name) -> EndPrograms -> Outcome TsExpr
+armsDispatch : List (Served ev) -> List (Name, Name) -> Name -> Name -> EndPrograms -> List (Name, EndPrograms) -> Outcome TsExpr
+dispatchOf ps cs (Whole p) = servedIn ps p `andThen` callOf cs
+dispatchOf ps cs (ByArm fld (MkNonEmpty (t, e) rest)) = armsDispatch ps cs fld t e rest
+armsDispatch ps cs fld t e [] = dispatchOf ps (cs ++ [(fld, t)]) e
+armsDispatch ps cs fld t e ((t', e') :: rest) =
+  both (dispatchOf ps (cs ++ [(fld, t)]) e) (armsDispatch ps cs fld t' e' rest) `andThen` \(yes, no) =>
+  Done (ECond (EEq (EProp (EProp (EName (tsNameLit "o")) (propKey fld.text)) "tag") (EString t.text)) yes no)
+
+||| A kind's end: its output's type, a union over its programs declared as `alias`, and the end itself, typed
+||| `R.DenEnd<alias, L, R>` (its programs' logins and roles).
+endOf : List (Served ev) -> TsName -> EndPrograms -> Outcome (TsDecl, Typed)
+endOf ps alias e =
+  both (leavesOf ps [] e) (dispatchOf ps [] e) `andThen` \(leaves, body) => case leaves of
+    [] => ice (Missed (LookupMember MProgram WholeInstallation))
+    ((c, s) :: rest) =>
+      let out = TUnion (outputOf c s ::: map (\(c', s') => outputOf c' s') rest)
+          reads = \(c', s') => any (\m => case sourceOf c' (memberName m) of { FromKeys => False; _ => True }) (input s'.spec)
+          o = if any reads leaves then tsNameLit "o" else tsNameLit "_o" in
+      Done ( DTypeAlias alias out
+           , ( EArrow [tsNameLit "k", o] body
+             , TRun TyDenEnd [TRef alias [], literals (forget s.logins), literals (roleNames s.spec)] ) )
+
+||| A kind's manifest and the aliases of its ends' outputs (`<flow><Kind>$Done`, `<flow><Kind>$Failed`).
+kindOf : List (Served ev) -> Name -> KindManifest -> Outcome (List TsDecl, (PropKey, Typed))
+kindOf ps flow k =
+  both (both (programIn ps k.due) (programIn ps k.expired)) (exportedName (flow.text ++ k.kind.text ++ "$Done")) `andThen` \((q, x), doneAlias) =>
+  endOf ps doneAlias k.done `andThen` \(doneDecl, d) =>
+  let entry = \decls, f => Done (decls, (propKey k.kind.text, record' [("due", q), ("expired", x), ("done", d), ("failed", f)])) in
+  case k.failed of
+    Bare p => programIn ps p `andThen` \fp => entry [doneDecl] (record' [("tag", (EString "Bare", TLitString "Bare")), ("program", fp)])
+    Typed e => exportedName (flow.text ++ k.kind.text ++ "$Failed") `andThen` \failAlias =>
+      endOf ps failAlias e `andThen` \(failDecl, f) => entry [doneDecl, failDecl] f
 
 ||| A cron field's mask, its bit `v` the value `v` (a bigint: a minute's mask passes 2^53).
 maskOf : CronField valid -> Typed
@@ -117,12 +169,13 @@ binderOf (Typed _) e = ERun DenKindTyped [e]
 export
 manifestDecl : List (Served ev) -> (exported : Name) -> FlowManifest -> Outcome (List TsDecl)
 manifestDecl ps exported m =
-  both (gatherAll (\(k, n) => mapOutcome (k,) (programIn ps n)) fixed) (both (gatherAll (kindOf ps) m.kinds) (gatherAll (scheduleOf ps) m.schedules))
-  `andThen` \(fs, (ks, ss)) => let (e, t) = record' (fs ++ [("kinds", record' ks), ("schedules", (frozen (EArray (map fst ss)), TTuple (map snd ss)))]) in
+  both (gatherAll (\(k, n) => mapOutcome (k,) (programIn ps n)) fixed) (both (gatherAll (kindOf ps exported) m.kinds) (gatherAll (scheduleOf ps) m.schedules))
+  `andThen` \(fs, (dks, ss)) => let (e, t) = record' (fs ++ [("kinds", record' (map snd dks)), ("schedules", (frozen (EArray (map fst ss)), TTuple (map snd ss)))]) in
   both (exportedName (exported.text ++ "$Manifest")) (exportedName exported.text) `andThen` \(mn, fn) =>
   let kinds = map (\k => (propKey k.kind.text, binderOf k.failed (EProp (EProp (EName mn) "kinds") (propKey k.kind.text)))) m.kinds in
-  Done [ DConst mn t e
-       , DConst fn (TRun TyFlowOf [t]) (frozen (ERun DenFlow [EName mn, EObject kinds])) ]
+  Done (concatMap fst dks ++
+       [ DConst mn t e
+       , DConst fn (TRun TyFlowOf [t]) (frozen (ERun DenFlow [EName mn, EObject kinds])) ])
   where
     fixed : List (PropKey, Name)
     fixed = [ ("claim", m.claim), ("spend", m.spend), ("requeue", m.requeue), ("lapse", m.lapse), ("admit", m.admit)
