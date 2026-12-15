@@ -1,0 +1,36 @@
+||| The is_xsd_pattern probe (Scalar.Helpers.Xsd's body) as one JSON text on stdout, which
+||| test/pg/frame/xsd-pattern.test.ts runs on stock PostgreSQL 19.0 against XML Schema 1.0's pattern reader:
+||| `idris2 --build grizzle-xsd-probes.ipkg && build/exec/grizzle-xsd-probes`. Its setup installs the internals schema
+||| and the helper, IMMUTABLE STRICT PARALLEL SAFE, over its one definition; its case is the call over $1.
+module XsdProbes
+
+import Data.List
+import Grizzle.Base.Prelude
+import Grizzle.Json
+import Grizzle.Name
+import Grizzle.Types
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Print
+import Grizzle.Scalar.Helpers.Xsd
+
+%default total
+
+rootName : UserName
+rootName = case userName "xsdprobe" of
+  IsUserName u => u
+  NotUserName _ _ => assert_total (idris_crash "xsdprobe is a user name")
+
+helper : QualIdent
+helper = spellIn (InternalsSchema rootName) (Fixed HelperIsXsdPattern)
+
+setup : List String
+setup =
+  [ "CREATE SCHEMA " ++ printIdent (spell (InternalsSchema rootName))
+  , "CREATE FUNCTION " ++ printQual helper ++ "(text) RETURNS bool LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS "
+      ++ printTextLiteral (printSelect xsdPatternBody) ]
+
+covering
+main : IO ()
+main = putStrLn (printJson (JObject
+  [ ("setup", JArray (map JString setup))
+  , ("sql", JString ("SELECT " ++ printQual helper ++ "($1)")) ]))

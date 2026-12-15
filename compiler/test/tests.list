@@ -35,6 +35,7 @@ ir/test/grizzle-frame-probes.ipkg built
 ir/test/grizzle-digest-probes.ipkg built
 ir/test/grizzle-uri-probes.ipkg built
 ir/test/grizzle-helper-probes.ipkg built
+ir/test/grizzle-xsd-probes.ipkg built
 ir/test/grizzle-ir-test.ipkg run
 ir/test/grizzle-ir-names-gen.ipkg run
 ir/test/grizzle-logical-test.ipkg run
