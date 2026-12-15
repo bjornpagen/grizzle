@@ -2561,21 +2561,20 @@ mutual
           -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
           -> Outcome (SetOut renv cenv)
   boundSet fuel at renv cenv q bs rs readsItsAtom reads =
-    andThen (unplacedSet fuel at renv q bs rs readsItsAtom reads) (\u =>
-      andThen (gatherAll (argAt at cenv) u.unplacedParams) (\args => placedSet cenv args u.unplacedRows u.unplaced))
-
-  ||| A bound query's rows as a set over no correlation row (its arms, typed at their own nodes, each built, their union
-  ||| under the orders and takes its body states, in its own environment), beside its scalar parameters, each at its
-  ||| argument's node, and the reader's rows for its relation parameters: what its reader places over its own rows.
-  unplacedSet : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> Name
-             -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
-             -> Outcome (UnplacedSet s renv)
-  unplacedSet Z at _ q _ _ _ _ = refuse at (BoundQueryRefused q ReadsItself)
-  unplacedSet (S fuel) at renv q bs rs readsItsAtom reads =
     andThen (calleeChecked at [] q bs rs readsItsAtom reads) (\c =>
+    andThen (unplacedSet fuel at renv q bs c) (\u =>
+      andThen (gatherAll (argAt at cenv) u.unplacedParams) (\args => placedSet cenv args u.unplacedRows u.unplaced)))
+
+  ||| A checked bound query's rows as a set over no correlation row (its arms, typed at their own nodes, each built, their
+  ||| union under the orders and takes its body states, in its own environment), beside its scalar parameters, each at
+  ||| its argument's node, and the reader's rows for its relation parameters: what its reader places over its own rows.
+  unplacedSet : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> Name
+             -> List ArgumentDesc -> Checked s -> Outcome (UnplacedSet s renv)
+  unplacedSet Z at _ q _ _ = refuse at (BoundQueryRefused q ReadsItself)
+  unplacedSet (S fuel) at renv q bs c =
     andThen (checkedCallee fuel [] at renv q bs c c.checkedArms) (\(MkCalleeRegions hq regions ps rows _ subject) =>
       andThen (andThen (neGather (\t => finishRegion at renv [] (Declared subject hq) t) regions) (unionOfSets at)) (\(MkSetOut h set) =>
-        mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey))))
+        mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey)))
 
   ||| A union of rules as a set, each rule at its own node, every other one at the heading of the first whose head states no
   ||| bare literal (headingFirst). A union of rules
@@ -2671,8 +2670,9 @@ mutual
       atomFrom at (Found (PlacedAt u)) _ = mapOutcome (SlotAt at) (andThen (calleeOf fuel visited at renv rule u) calleeArmsOf)
       atomFrom _ (Found (SetBound u)) _ = mapOutcome SetAt (setOf fuel env renv cenv rule u)
       atomFrom at (Found (LateralBound b)) _ =
-        mapOutcome (LateralAt at) (unplacedSet fuel at renv b.query b.scalars b.rowsArgs
-                                     (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
+        mapOutcome (LateralAt at) (andThen (calleeChecked at [] b.query b.scalars b.rowsArgs
+                                               (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
+                                     (unplacedSet fuel at renv b.query b.scalars))
       atomFrom at Missing src = case (src, envSite at) of
         (SourceBuiltin c, ProgramRule _) => Done (BuiltinAt at c)
         (SourceBuiltin c, DerivedRule _ _) => Done (BuiltinAt at c)
