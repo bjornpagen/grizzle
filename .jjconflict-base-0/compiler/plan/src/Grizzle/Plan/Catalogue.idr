@@ -3223,6 +3223,7 @@ keyedGroups {r} ch ph pairs a (GroupBy _ (Join inner atoms sel p sb _) g _) =
       Missing => Missing
 keyedGroups _ _ _ _ _ = GroupsUnplanned
 
+<<<<<<< ed29d8659da0afcbed2f82db894ed00d46b10e5d:.jjconflict-base-0/compiler/plan/src/Grizzle/Plan/Catalogue.idr
 ||| The probes of a set-wise check over a derived side that the write's inserts make child rows arrive in: for each
 ||| insert into a relation the child reads positively, the child rows it adds (the child's own inserted rows, or each
 ||| term of its definition's arrivals, Logical.Definitions.arrivalsThrough, fused into one match region), each sought
@@ -3239,12 +3240,25 @@ definedArrivals deps ls facts w irs k =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| The probes of a set-wise check over a derived side for given child rows (a derived parent's, or a table's): each child
+||| row sought in the parent at the paired columns, a table parent by its paired columns, a derived one through its
+||| definition, one existence test per arm: an arm restricted to the child row's values (Logical.Definitions.restrictTo),
+||| every region projecting a paired column bound by the row; an aggregating arm its groups at the rows' keys
+||| (keyedGroups), let-bound around the probe and tested by the paired columns. A row is a counterexample where no arm
+||| holds it (missingFromAll). Every region's relations are sought by the row (the planner's seek demands, covered by the
+||| index plan; a relation no seek reaches is refused UndeclaredScan). Each counterexample is named by the child's key.
+childProbes : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls) -> (k : SetWiseCheck (schemaOf ls))
+           -> List (ArrivalLets {r = SetRoster ls} (heading (envOf (schemaOf ls)) (checkChild k)))
+           -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
+childProbes deps ls facts w k rows =
+>>>>>>> e94a921f5cd270aff3d6f051250f5678b1f1f60e:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   let d = definitionsOf ls
       child = declName (envOf (schemaOf ls)) (checkChild k)
-      ch = heading (envOf (schemaOf ls)) (checkChild k)
       path = declPath (envOf (schemaOf ls)) (checkPath k)
       pairs = neToList (pairedPositions k)
       MkNonEmpty key _ = keyPositions (schemaOf ls) (checkChild k)
+<<<<<<< ed29d8659da0afcbed2f82db894ed00d46b10e5d:.jjconflict-base-0/compiler/plan/src/Grizzle/Plan/Catalogue.idr
       readPositively = \q => any (\(rg, how) => andB (rg == q) (how == ReadsPositively)) (sideReadsOf d child)
   in case (sideReads (checkChildRows k), sideReads (checkParentRows k)) of
        ([], []) =>
@@ -3274,6 +3288,16 @@ definedArrivals deps ls facts w irs k =
                    (concat arrivals)
        -- a selection the probe would test on a definition's rows
        _ => refuseAt w.at (NotImplemented ProbeSelectedDerivedSide)
+=======
+  in gatherAll (\a => andThen (parentTests d CH pairs a) $ \tests => case tests.tests of
+                        [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MArm) (SubjectDecl path)))
+                        (t :: ts) => case missingFromAll CH tests.arrivals (MkNonEmpty t ts) (neToList key) of
+                          Found (kh ** term) =>
+                            let probe = readyTerm d (tests.wrap term) in
+                            mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at probe)
+                          Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
+               rows
+>>>>>>> e94a921f5cd270aff3d6f051250f5678b1f1f60e:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   where
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -3307,6 +3331,9 @@ definedArrivals deps ls facts w irs k =
 
     PH : Heading R
     PH = heading (envOf (schemaOf ls)) (checkParent k)
+
+    CH : Heading R
+    CH = heading (envOf (schemaOf ls)) (checkChild k)
 
     -- the parent rows an arrival `a` (correlation row 0 of each test) is tested against, one existence test each: a
     -- table's rows by its paired columns; a derived one's each arm of its definition, restricted to the arrival's
@@ -3343,6 +3370,24 @@ definedArrivals deps ls facts w irs k =
           Found t => Done (correlatedTest acc t)
           -- an order and limit, a recursion, a lateral join on the path to a paired column
           Missing => refuseAt w.at (NotImplemented ProbeJoinedDerivedParent)
+
+||| The probes of a set-wise check over a derived side that the write's inserts make child rows arrive in: for each
+||| insert into a relation the child reads positively, the child rows it adds (the child's own inserted rows, or each
+||| term of its definition's arrivals, Logical.Definitions.arrivalsThrough, fused into one match region), each sought in
+||| the parent (childProbes). A derived relation has no table of its own, so it is never read by name.
+definedArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> SetWiseCheck (schemaOf ls)
+               -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
+definedArrivals deps ls facts w irs k =
+  let d = definitionsOf ls
+      child = declName (envOf (schemaOf ls)) (checkChild k)
+      readPositively = \q => any (\(rg, how) => andB (rg == q) (how == ReadsPositively)) (sideReadsOf d child)
+  in case (sideReads (checkChildRows k), sideReads (checkParentRows k)) of
+       ([], []) =>
+         andThen (gatherAll (arrivalsOf d child (heading (envOf (schemaOf ls)) (checkChild k))) (filter (\ir => readPositively ir.target) irs)) $ \arrivals =>
+         childProbes deps ls facts w k (concat arrivals)
+       -- a selection the probe would test on a definition's rows
+       _ => refuseAt w.at (NotImplemented ProbeSelectedDerivedSide)
+  where
     -- the child rows an insert makes arrive: its rows where the child is the relation inserted into, else each term of
     -- the child definition's arrivals, fused into one match region
     arrivalsOf : Definitions (rosterOf (envOf (schemaOf ls))) -> QualName -> (ch : (Heading (rosterOf (envOf (schemaOf ls))))) -> (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> Outcome (List (ArrivalLets {r = rosterOf (envOf (schemaOf ls))} ch))
@@ -3355,6 +3400,204 @@ definedArrivals deps ls facts w irs k =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation child))))
       Found _ => definedArrivalsOf w.at d child ch ir
+
+||| How a leaver source pins a column of the parent: to a column of its rows, or to the literal the arm projects there.
+data LeaverPin : (0 r : Roster) -> Type where
+  PinColumn : Nat -> LeaverPin r
+  PinLiteral : ScalarTy r -> Literal -> LeaverPin r
+
+||| The rows of a relation whose arrival under an antijoin of a derived parent's arm removes the arm's rows they match:
+||| `delta`, the arrivals of the antijoin's one tested relation (the write's own rows, or that relation's arrivals
+||| through its definition), each pinned parent column (`pins`, by its position) read off a column of them (the column
+||| the antijoin's conjuncts equate with it) or the arm's literal there. Every row the arm loses lies at the pinned
+||| values of one of them.
+record LeaverSource {0 r : Roster} where
+  constructor MkLeaverSource
+  xh : Heading r
+  delta : Rel {r} [] [] xh
+  pins : List (Nat, LeaverPin r)
+
+||| How an arm states a paired parent column off its binding row (the row its antijoins test): a column of that row, or
+||| a literal.
+data BindingCell : (0 r : Roster) -> Type where
+  OfBinding : Nat -> BindingCell r
+  OfLiteral : ScalarTy r -> Literal -> BindingCell r
+
+||| The sources of the rows a derived parent (heading `ph`, definition `body`) loses when an insert's rows arrive in `t`,
+||| arm by arm (each arm of its union). An arm is a chain of antijoins `B ▷ R1 .. ▷ Rn` over a binding row: the parent's
+||| own row, or a rule's (`let cur = (B ▷ R1 ..) in π(cur)`, Check.Program's correlated rule), its paired parent columns
+||| each a column of that row or a literal the projection states. It loses the rows each Ri that reads `t` positively
+||| gains a match for, Ri one region over one relation X (the write's `t` itself, or a derived relation, whose arrivals
+||| are Logical.Definitions.arrivalsThrough's terms), each paired parent column pinned where Ri's conjuncts equate its
+||| binding column with a column of X's row, or at its literal. Missing where an arm loses rows otherwise: B, or an arm
+||| of any other form, reading `t` other than positively; an Ri reading `t` below an aggregation or other than through
+||| one region of one relation (an Ri reading `t` only negatively gains the arm rows, and loses it none).
+leaverSources : {0 r : Roster} -> Definitions r -> (ph : Heading r) -> List Nat -> (t : QualName) -> (ht : Heading r) -> Rel {r} [] [] ht
+             -> Rel {r} [] [] ph -> Lookup (List (LeaverSource {r}))
+leaverSources d ph paired t ht delta body = mapLookup concat (everyFound arm (unionArms body))
+  where
+    onlyPositively : List (QualName, ReadHow) -> Bool
+    onlyPositively = all (\(q, how) => orB (q /= t) (how == ReadsPositively))
+
+    -- the arrivals of the relation an antijoin's one region reads, at its heading
+    arrivalsAt : QualName -> (xh : Heading r) -> Lookup (List (Rel {r} [] [] xh))
+    arrivalsAt q xh =
+      if q == t
+        then case decEq ht xh of
+               Yes Refl => Found [delta]
+               No _ => Missing
+        else case lookupMap q d of
+               Found def => case decEq def.defHeading xh of
+                 Yes Refl => Found (arrivalsThrough d t ht delta def.defBody)
+                 No _ => Missing
+               Missing => Found []
+
+    -- the sources of one antijoin's right side, correlated by the binding row (heading `b`), at the paired columns'
+    -- binding cells: each pinned to the column of X's row the conjuncts equate with its binding column, or its literal
+    tested : (b : Heading r) -> List (Nat, BindingCell r) -> Rel {r} [] [b] rh -> Lookup (List (LeaverSource {r}))
+    tested b cells right =
+      let rr = readsOf d right in
+      if not (any (\(q, _) => q == t) rr) then Found []
+      else if all (\(q, how) => orB (q /= t) (how == ReadsNegatively)) rr then Found []
+      else if any (\(q, how) => andB (q == t) (how == ReadsOpaquely)) rr then Missing
+      else case right of
+        Join _ (AtomsSnoc AtomsNil a) sel _ _ _ => case namedRead a of
+          Found (q, MkHeadingOf xh) =>
+            let pins = filterMapLookup (\(c, cell) => case cell of
+                                           OfBinding j => mapLookup (\x => (c, PinColumn x)) (testedColumn sel j)
+                                           OfLiteral tl lit => Found (c, PinLiteral tl lit)) cells in
+            mapLookup (map (\dx => MkLeaverSource xh dx pins)) (arrivalsAt q xh)
+          Missing => Missing
+        _ => Missing
+
+    -- an arm's antijoins down to its base, over the binding row `b`, each right side's sources
+    chain : (b : Heading r) -> List (Nat, BindingCell r) -> Rel {r} [] [] b -> Lookup (List (LeaverSource {r}))
+    chain b cells (DJoin DAnti left right AntiOut _) = case (chain b cells left, tested b cells right) of
+      (Found ss, Found more) => Found (ss ++ more)
+      _ => Missing
+    chain _ _ base = if onlyPositively (readsOf d base) then Found [] else Missing
+
+    -- a paired column as the parent's own row states it: its literal where the chain's base projects one, else itself
+    ownCell : Rel {r} [] [] ph -> Nat -> (Nat, BindingCell r)
+    ownCell (DJoin DAnti left _ AntiOut _) c = ownCell left c
+    ownCell (Join _ _ _ p _ _) c = case lookupColAt ph c of
+      ColFound _ (MkColIx pos _ prf) => case projAt p pos prf of
+        ELit tl lit => (c, OfLiteral tl lit)
+        _ => (c, OfBinding c)
+      ColMissing => (c, OfBinding c)
+    ownCell _ c = (c, OfBinding c)
+
+    -- a paired column as a rule's projection of its binding row states it: a column of that row, or a literal
+    ruleCell : (b : Heading r) -> Proj {r} [b] (attributes ph) -> Nat -> Lookup (Nat, BindingCell r)
+    ruleCell b p c = case lookupColAt ph c of
+      ColFound _ (MkColIx pos _ prf) => case projAt p pos prf of
+        ELit tl lit => Found (c, OfLiteral tl lit)
+        _ => mapLookup (\j => (c, OfBinding j)) (plainColumn ph p c)
+      ColMissing => Missing
+
+    arm : Rel {r} [] [] ph -> Lookup (List (LeaverSource {r}))
+    arm a@(DJoin DAnti _ _ AntiOut _) = chain ph (map (ownCell a) paired) a
+    arm a@(Let bound (Join _ (AtomsSnoc AtomsNil (AtomLet b (MkLetIx Z Refl))) _ p _ _) _) =
+      case everyFound (ruleCell b p) paired of
+        Found cells => chain b cells bound
+        Missing => if onlyPositively (readsOf d a) then Found [] else Missing
+    arm a = if onlyPositively (readsOf d a) then Found [] else Missing
+
+||| What a pin binds in a child arm: an output column of the region it reaches, or a literal the arm's rule projects
+||| where the pinned column stands (the pin's value must be that literal).
+data PinTarget : (0 r : Roster) -> Type where
+  AtOutput : Nat -> PinTarget r
+  AtValue : ScalarTy r -> Literal -> PinTarget r
+
+||| A child arm's rows at a leaver source's pinned values: the arm's region (under its existence tests) joined to the
+||| source's rows (a let, row 0 of the region), each pinned target equal to its pin; a rule's arm (`let cur = (B ▷ ..)
+||| in π(cur)`, Check.Program's correlated rule) pinned in its binding row's region, each pinned output column the
+||| binding column its projection reads, or the literal it states, so the region joined to the source's rows is the
+||| one its tests are read under. Missing where the arm is no region under existence tests, or no rule of one.
+childAtPins : {0 r : Roster} -> {0 h : Heading r} -> (xh : Heading r) -> List (PinTarget r, LeaverPin r) -> Rel {r} [] [] h -> Lookup (Rel {r} [xh] [] h)
+childAtPins xh pins (Join hd atoms sel p _ _) =
+  let p' = substProj (SubstThin (Drop ThinId)) p in
+  mapLookup (\eqs => mkJoin hd (AtomsSnoc (letsAtoms (Drop ThinId) atoms) (AtomLet xh (MkLetIx 0 Refl)))
+                       (map (substExpr (SubstThin (Drop ThinId))) sel ++ eqs) p' BagHead)
+            (everyFound (pinEq hd p') pins)
+  where
+    pinExpr : LeaverPin r -> Lookup (AnyExpr {r} (xh :: out))
+    pinExpr (PinColumn x) = case lookupColAt xh x of
+      ColFound tx cx => Found (MkAnyExpr tx (ECol (MkRowIx 0 Refl) cx))
+      ColMissing => Missing
+    pinExpr (PinLiteral tl lit) = Found (MkAnyExpr tl (ELit tl lit))
+    pinEq : (hd : Heading r) -> Proj {r} (xh :: out) (attributes hd) -> (PinTarget r, LeaverPin r) -> Lookup (Expr {r} (xh :: out) TyBool)
+    pinEq hd p' (AtOutput c, pin) = case lookupColAt hd c of
+      ColFound tp (MkColIx pos _ prf) => case pinExpr pin of
+        Found e => compareMet CmpEq (MkAnyExpr tp (projAt p' pos prf)) e
+        Missing => Missing
+      ColMissing => Missing
+    pinEq _ _ (AtValue tv v, pin) = case pinExpr pin of
+      Found e => compareMet CmpEq (MkAnyExpr tv (ELit tv v)) e
+      Missing => Missing
+childAtPins xh pins (DJoin DSemi left right SemiOut _) =
+  mapLookup (\l => mkDJoin DSemi l (thinLets (Drop ThinId) right) SemiOut) (childAtPins xh pins left)
+childAtPins xh pins (DJoin DAnti left right AntiOut _) =
+  mapLookup (\l => mkDJoin DAnti l (thinLets (Drop ThinId) right) AntiOut) (childAtPins xh pins left)
+childAtPins xh pins (Let bound body@(Join hd (AtomsSnoc AtomsNil (AtomLet b (MkLetIx Z Refl))) _ p _ _) _) =
+  case everyFound retarget pins of
+    Found bpins => mapLookup (\bound' => mkLet bound' (thinLets (Keep (Drop ThinId)) body)) (childAtPins xh bpins bound)
+    Missing => Missing
+  where
+    -- a pin on the rule's output column, read through its projection: the binding column it reads, or its literal
+    retarget : (PinTarget r, LeaverPin r) -> Lookup (PinTarget r, LeaverPin r)
+    retarget (AtOutput c, pin) = case lookupColAt hd c of
+      ColFound _ (MkColIx pos _ prf) => case projAt p pos prf of
+        ELit tl lit => Found (AtValue tl lit, pin)
+        _ => mapLookup (\j => (AtOutput j, pin)) (plainColumn hd p c)
+      ColMissing => Missing
+    retarget at = Found at
+childAtPins _ _ _ = Missing
+
+||| The probes of a set-wise check over a derived parent whose rows the write's inserts remove (`inserted`, each a relation
+||| the parent's definition reads under an antijoin, Analysis.Catalogue's DerivedLeavers): the parent's rows each insert
+||| can remove, as sources pinning their paired values (leaverSources, read from the write's own rows through the
+||| definition), and the child's rows at each source's pins (each arm of its definition, or the child table, joined to
+||| the source's rows: childAtPins), each sought in the parent after the write (childProbes, every arm of its
+||| definition): a source's row is a parent row that may have left, not one that did, so a child row another arm still
+||| holds is no counterexample. Per inserted row: a keyed seek of each relation the source's arrivals and the child's
+||| arm read, and the child's parent tests: O(k log n), never a scan (a read no seek reaches is refused UndeclaredScan).
+||| A parent losing rows in a way leaverSources does not read, or a child arm no region holds, is refused
+||| (ProbeDerivedRowsOtherwise).
+derivedLeavers : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls) -> List (InsertReady {r = SetRoster ls} (schemaOf ls))
+              -> SetWiseCheck (schemaOf ls) -> NonEmpty QualName -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
+derivedLeavers deps ls facts w irs k inserted =
+  let d = definitionsOf ls
+      child = declName (envOf (schemaOf ls)) (checkChild k)
+      parent = declName (envOf (schemaOf ls)) (checkParent k)
+      ph = heading (envOf (schemaOf ls)) (checkParent k)
+      pairs = neToList (pairedPositions k)
+  in case (sideReads (checkChildRows k), sideReads (checkParentRows k)) of
+       ([], []) =>
+         andThen (definitionAt d parent ph) $ \body =>
+         andThen (childArms d child) $ \arms =>
+         andThen (gatherAll (\ir => case leaverSources d ph (map snd pairs) ir.target ir.head ir.arrivals body of
+                                      Found ss => Done ss
+                                      Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise))
+                            (filter (\ir => elem ir.target (neToList inserted)) irs)) $ \sources =>
+         andThen (gatherAll (\(src, a) => case childAtPins src.xh (childPins pairs src.pins) a of
+                                             Found at => case arrivalLetsOf (mkLet src.delta at) of
+                                               Found al => Done al
+                                               Missing => refuseAt w.at (NotImplemented ProbeUnfusedDerivedArrivals)
+                                             Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise))
+                            [(src, a) | src <- concat sources, a <- arms]) $ \children =>
+         childProbes deps ls facts w k children
+       _ => refuseAt w.at (NotImplemented ProbeSelectedDerivedSide)
+  where
+    -- the child's arms: its definition's, or the child table read as one region
+    childArms : Definitions (SetRoster ls) -> QualName -> Outcome (List (Rel {r = SetRoster ls} [] [] (heading (envOf (schemaOf ls)) (checkChild k))))
+    childArms d child = case lookupMap child d of
+      Found _ => mapOutcome unionArms (definitionAt d child (heading (envOf (schemaOf ls)) (checkChild k)))
+      Missing => Done [mkJoin (heading (envOf (schemaOf ls)) (checkChild k)) (AtomsSnoc AtomsNil (AtomRel (relRef (schemaOf ls) (checkChild k)))) []
+                              (identityProj {ctx = []} (heading (envOf (schemaOf ls)) (checkChild k))) BagHead]
+    -- each pinned parent column's pin at the child column paired with it
+    childPins : List (Nat, Nat) -> List (Nat, LeaverPin (SetRoster ls)) -> List (PinTarget (SetRoster ls), LeaverPin (SetRoster ls))
+    childPins prs ps = concatMap (\(c, p) => map (\(_, pin) => (AtOutput c, pin)) (filter (\(p', _) => p' == p) ps)) prs
 
 ||| The probe of a set-wise check's arriving child rows into a table parent: the child's one insert's rows its selection
 ||| picks (and, for a child column read as its predecessor, above zero), none of which the parent rows its selection
@@ -3733,6 +3976,7 @@ probeReady deps ls facts w irs closed (MkCommitProbe k SeekChildrenOfLeavers) = 
   ProbeAdvances => advancedChildren deps ls facts w irs k
   ProbeBothWays lock => mapOutcome (\p => [p]) (lockedLeavers deps ls facts w closed k lock)
   ProbeArrivals => refuseAt w.at (NotImplemented PlanChildrenProbe)
+probeReady deps ls facts w irs _ (DerivedLeavers k inserted) = derivedLeavers deps ls facts w irs k inserted
 probeReady deps ls facts w irs _ (DerivedTupleProbe c RowsArrive _) = tupleArrivals deps ls facts w irs c
 probeReady _ _ _ w _ _ (DerivedTupleProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
 probeReady deps ls facts w irs _ (DerivedKeyProbe c RowsArrive _) = keyArrivals deps ls facts w irs c
@@ -4720,6 +4964,7 @@ loadProbesOf ls checks w = gatherAll one (commitProbesOf (definitionsOf ls) chec
     one : CommitProbe (schemaOf ls) -> Outcome (LoadProbe R)
     one (MkCommitProbe k SeekParentOfArrivals) = includes k (heading (envOf (schemaOf ls)) (checkChild k)) (heading (envOf (schemaOf ls)) (checkParent k))
     one (MkCommitProbe _ SeekChildrenOfLeavers) = refused
+    one (DerivedLeavers _ _) = refused
     one (DerivedTupleProbe c RowsArrive _) = rejecting (tupleCheckRelation c) (ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))) (tupleCheckOf c)
     one (DerivedTupleProbe _ RowsGainedOtherwise _) = refused
     one (DerivedKeyProbe c RowsArrive _) = keyHeld c

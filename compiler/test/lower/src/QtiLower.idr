@@ -144,6 +144,10 @@ cases =
   -- and states no leavers' probe; leavers-positive, Score joined positively, its control
   , MkCase "fixtures/leavers.desc" "golden/leavers/" "lv"
   , MkCase "fixtures/leavers-positive.desc" "golden/leavers-positive/" "lv"
+  -- lane R4-LEAVER: Listed = (Doc ▷ Score) ∪ Pin, Claim and the derived Cited (Cite ⋈ Reader ▷ Banned) held into it,
+  -- no write-once group: addScores removes Listed rows, so the claims and cites at the scored docs are probed against
+  -- Listed, each found from the scores by key (derivedLeavers)
+  , MkCase "fixtures/derived-leavers.desc" "golden/derived-leavers/" "dl"
   , MkCase "fixtures/stored-derived.desc" "golden/stored-derived/" "shop"
   , MkCase "fixtures/stored-fill.desc" "golden/stored-fill/" "shop"
   , MkCase "fixtures/stored-positioned.desc" "golden/stored-positioned/" "shop"
@@ -323,6 +327,24 @@ notRefusedFor =
   -- judge only the parameters its probe reads, so none passes PostgreSQL's 100 arguments
   , ("fixtures/qti-content-founded.desc", "more than 100 parameters") ]
 
+||| Fixtures the lowering must lower whole, refusing nothing, with no goldens of their own: qti-pie's content levels at
+||| a4c06cd1 (no write-once binding, so leaversNone proves nothing): insertItemWrite, insertPackageWrite and insertTestWrite
+||| insert DeclarationName and TypedDeclarationName rows, which ItemTrait's `unscored` arm reads under its antijoin of
+||| ScoredItem, so each plans the leavers' probe of "Trait of its item" (derivedLeavers), refused GZ0090 before.
+loweredWhole : List String
+loweredWhole = ["fixtures/qti-content-a4c06cd1.desc"]
+
+covering
+runLowered : (0 pg : Pg19Assumed) -> String -> IO Nat
+runLowered pg fixture = do
+  Right text <- readFile fixture
+    | Left e => do putStrLn (fixture ++ ": " ++ show e); pure 1
+  case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => do putStrLn (fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
+    Decoded i => case (filesOf pg) (MkCase fixture "" "m") i of
+      Left lines => do putStrLn (fixture ++ ": refused " ++ show (length lines)); traverse_ putStrLn lines; pure 1
+      Right _ => pure 0
+
 covering
 runNotRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat
 runNotRefused pg (fixture, word) = do
@@ -399,4 +421,6 @@ main = do
       refused <- traverse (runRefused pg) refusedCases
       kept <- traverse (runNotRefused pg) notRefusedFor
       pinned <- traverse (runArityPin pg) arityPins
-      if sum bad + sum refused + sum kept + sum pinned == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused + sum kept + sum pinned) ++ " QTI lowering checks failed")
+      whole <- traverse (runLowered pg) loweredWhole
+      let failed = sum bad + sum refused + sum kept + sum pinned + sum whole
+      if failed == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show failed ++ " QTI lowering checks failed")

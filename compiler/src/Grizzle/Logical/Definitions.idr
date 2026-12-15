@@ -304,6 +304,7 @@ equalityAt hd p ch ri (o, cc) = case (lookupColAt hd o, lookupColAt ch cc) of
   _ => Missing
 
 ||| The column of the one relation a region reads that an output column of it projects, where it projects one plainly.
+export
 plainColumn : (hd : Heading r) -> Proj {r} (th :: ctx) (attributes hd) -> Nat -> Lookup Nat
 plainColumn hd p o = case lookupColAt hd o of
   ColFound _ c => case projOf p c of
@@ -403,6 +404,7 @@ groupKeyColumn (_ :: fs) (GroupAgg _ _ _ rest) (S o) = groupKeyColumn fs rest o
 
 -- The column of an existence test's one relation (row 0 of its region) a conjunct equates to column `j` of the tested
 -- row (row 1): `t.c = l.j` either way round.
+export
 testedColumn : List (Expr {r} (th :: l :: ctx) TyBool) -> Nat -> Lookup Nat
 testedColumn [] _ = Missing
 testedColumn (c :: rest) j = case equalityRead c of
@@ -422,18 +424,38 @@ neFound f (MkNonEmpty x xs) = case (f x, allFound f xs) of
 -- equate to the region's asked ones.
 testedColumns : NonEmpty Nat -> Rel {r} renv cenv l -> Rel {r} renv (l :: cenv) rh -> Lookup (List (QualName, NonEmpty Nat))
 
+-- Each row of a region's atoms that reads a table, with its row number (the last atom row 0).
+atomRows : Atoms {r} renv c out -> List (Nat, QualName)
+atomRows AtomsNil = []
+atomRows (AtomsSnoc rest a) = (case a of { AtomRel (MkRelRef q _ _ _) => [(0, q)]; _ => [] }) ++ map (\(i, q) => (S i, q)) (atomRows rest)
+atomRows (AtomsBuiltin rest _ _) = map (\(i, q) => (S i, q)) (atomRows rest)
+
+-- The column of row `i` of a region an output column projects plainly.
+rowColumn : (hd : Heading r) -> Proj {r} ctx (attributes hd) -> Nat -> Nat -> Lookup Nat
+rowColumn hd p i o = case lookupColAt hd o of
+  ColFound _ c => case projOf p c of
+    ECol (MkRowIx j _) (MkColIx pos _ _) => if j == i then Found pos else Missing
+    _ => Missing
+  ColMissing => Missing
+
 ||| Where a definition's arms take some of its output columns from: each relation an arm reads, with, for each output
-||| column asked, in order, the column of that relation the arm holds it at. An arm is one region over one relation (its
-||| projection's plain column); a let read by one region over it alone (the bound's, at the let column the region
-||| projects); a region under existence tests (the region's, and each test's one relation at the column its conjuncts
-||| equate to the tested row's: `Pull ▷ PullTest` keyed where PullTest's conjuncts equate its columns to Pull's); an
-||| aggregation over one relation (the group key's column); or a union of such arms. Missing where an arm reads
-||| anything else or holds an asked column at no plain column of a relation it reads, so its rows at the asked values
-||| are no rows of its relations at given columns.
+||| column asked, in order, the column of that relation the arm holds it at. An arm is a region (each relation it reads
+||| whose row its projection reads every asked column from plainly, one at least); a let read by one region over it
+||| alone (the bound's, at the let column the region projects); a region under existence tests (the region's, and each
+||| test's one relation at the column its conjuncts equate to the tested row's: `Pull ▷ PullTest` keyed where PullTest's
+||| conjuncts equate its columns to Pull's); an aggregation over one relation (the group key's column); or a union of
+||| such arms. A relation of a region holding not every asked column, or a test equating not every one, is keyed by no
+||| one: its own lock is its serializer. Missing where an arm reads anything else or holds an asked column at no plain
+||| column of a relation it reads, so its rows at the asked values are no rows of its relations at given columns.
 export
 armColumns : NonEmpty Nat -> Rel {r} renv cenv h -> Lookup (List (QualName, NonEmpty Nat))
 armColumns outs (Join hd (AtomsSnoc AtomsNil (AtomRel (MkRelRef q _ _ _))) _ p _ _) =
   mapLookup (\cs => [(q, cs)]) (neFound (plainColumn hd p) outs)
+-- a region over several relations: each relation it reads whose row the projection reads every asked column from
+armColumns outs (Join hd atoms _ p _ _) =
+  case filterMapLookup (\(i, q) => mapLookup (\cs => (q, cs)) (neFound (rowColumn hd p i) outs)) (atomRows atoms) of
+    [] => Missing
+    held => Found held
 armColumns outs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx 0 _))) _ p _ _) _) =
   case neFound (plainColumn hd p) outs of
     Found js => armColumns js bound
@@ -455,8 +477,12 @@ armColumns outs (FacetUnion a b rest _) = case (armColumns outs a, armColumns ou
       _ => Missing
 armColumns _ _ = Missing
 
-testedColumns outs left (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef q _ _ _))) sel _ _ _) =
-  case (armColumns outs left, neFound (testedColumn sel) outs) of
-    (Found ls, Found ts) => Found (ls ++ [(q, ts)])
-    _ => Missing
-testedColumns _ _ _ = Missing
+testedColumns outs left right = mapLookup (++ tested right) (armColumns outs left)
+  where
+    -- the test's one relation, where its conjuncts equate every asked column with a column of it; a test that does not
+    -- is keyed by no one
+    tested : Rel {r} renv (l :: cenv) rh -> List (QualName, NonEmpty Nat)
+    tested (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef q _ _ _))) sel _ _ _) = case neFound (testedColumn sel) outs of
+      Found ts => [(q, ts)]
+      Missing => []
+    tested _ = []

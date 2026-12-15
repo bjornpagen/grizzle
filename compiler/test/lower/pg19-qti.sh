@@ -2505,6 +2505,7 @@ if required "$g/lamb.ddl.sql"; then
 	echo "pg19-qti: Ended_part_never_saved admits a save before its part's end and refuses one after it, its judge seeking PartEnd by its key"
 fi
 
+<<<<<<< ed29d8659da0afcbed2f82db894ed00d46b10e5d:compiler/test/lower/pg19-qti.sh
 # A membership test of an enumeration-typed claim (fixtures/claim-in.desc, lane CLAIM-ISIN, Blueprint's myRole): the
 # attested claim ClerkRole.role, a StaffRole (admin, editor, viewer), tested by `isIn(role, [editor, admin])`. The
 # prologue's claims JSON holds the handle's code (R.json.code), which the accessor casts to the claim's domain over
@@ -2543,4 +2544,83 @@ if required "$g/roles.ddl.sql"; then
 		printf 'pg19-qti: claim-in, a code no live handle holds, was not refused by StaffRole'"'"'s live__check:\n%s\n' "$got" >&2; exit 1
 	fi
 	echo "pg19-qti: claim-in: a code no live handle holds is refused by StaffRole's live__check"
+=======
+# A derived parent losing rows by inserts under its antijoin (lane R4-LEAVER; fixture derived-leavers.desc, qti-pie
+# a4c06cd1's "Trait of its item" in miniature): Listed = (Doc ▷ Score) ∪ Pin, Claim and the derived Cited (Cite ⋈
+# Reader ▷ Banned, a rule under its antijoin) held into it. addScores probes the children of the docs it scores, from
+# its own rows, against Listed after the write: a scored doc still pinned keeps its claims (accepted); a scored doc's
+# claim or cite with no other arm holding it is refused 23514 under its inclusion's name, exactly its keys in DETAIL,
+# leaving no score behind; a score of a doc with no child is accepted. Each probe is index seeks alone (auto_explain of the function's nested
+# statements, no Seq Scan) under its advice, every supplied item enforced (pg_plan_advice's feedback warnings).
+g="$here/golden/derived-leavers"
+if required "$g/dl.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install derived_leavers "$g/dl.ddl.sql"
+	run "$d" -c "INSERT INTO \"dl\".\"Doc\" VALUES ('a', 's1'), ('b', 's1'), ('c', 's1'), ('z', 's1')" \
+		-c "INSERT INTO \"dl\".\"Pin\" VALUES ('b', 's1')" -c "INSERT INTO \"dl\".\"Reader\" VALUES ('rob')" \
+		-c "INSERT INTO \"dl\".\"Claim\" VALUES ('ann', 'a', 's1'), ('ann', 'b', 's1')" -c "INSERT INTO \"dl\".\"Cite\" VALUES ('rob', 'c', 's1')"
+	scores=$(grep "PREPARE $(jq -r '.addScores[0]' "$g/dl.programs.json")(" "$g/dl.statements.sql")
+	leaver_call() { # leaver_call <PREPARE line> <args>: as the writer, each nested plan logged, advice feedback on
+		local name
+		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+			-c "SET pg_plan_advice.feedback_warnings = on" -c 'SET ROLE "l__dl__writer_app"' -c 'SET ROLE "r__dl__writer"' \
+			-c "SET grizzle_r.claims = '{}'" -c "$1" -c "EXECUTE $name($2)" 2>&1
+	}
+	leaver_seeks() { # leaver_seeks <what> <out>: no scan, the children sought by their index, no advice left unenforced
+		if grep -q "Seq Scan" <<<"$2" || ! grep -q 'Index.*Scan using "Claim__path__shelf__idx" on "Claim"' <<<"$2" \
+			|| ! grep -q 'Index.*Scan using "Cite__path__shelf__idx" on "Cite"' <<<"$2" || ! grep -q 'Index.*Scan using "Pin__pkey" on "Pin"' <<<"$2" \
+			|| grep -q "supplied plan advice was not enforced" <<<"$2"; then
+			printf 'pg19-qti: %s does not probe the leavers'"'"' children by index seeks alone, its advice enforced:\n%s\n' "$1" "$2" >&2
+			exit 1
+		fi
+	}
+	out=$(leaver_call "$scores" "$(rows_of '{"b","z"}' '{"s1","s1"}')")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a score of a pinned doc and of a childless one was refused:\n%s\n' "$out" >&2; exit 1; }
+	leaver_seeks "addScores (accepted)" "$out"
+	out=$(leaver_call "$scores" "$(rows_of '{"a"}' '{"s1"}')" || true)
+	derived_refused "a score orphaning a claim" "$out" Claim_in_Listed '{"(ann,a,s1)"}'
+	leaver_seeks "addScores (refused for Claim)" "$out"
+	out=$(leaver_call "$scores" "$(rows_of '{"c"}' '{"s1"}')" || true)
+	derived_refused "a score orphaning a cite" "$out" Cited_in_Listed '{"(rob,c,s1)"}'
+	[ "$(run "$d" -c "SELECT string_agg(\"path\", ',' ORDER BY \"path\") FROM \"dl\".\"Score\"")" = "b,z" ] \
+		|| { echo "pg19-qti: a refused score left rows behind" >&2; exit 1; }
+	# Keyed locks (ParentKeying, the check's key at the paired values, for the table child Claim and the derived child
+	# Cited alike): session X scores doc d1 and holds its transaction open. Meanwhile a call claiming and citing doc d2
+	# commits under a 5 s lock_timeout, never waiting on X; a claim and a cite of d1 each wait on X's key lock (refused
+	# 55P03 under a 1 s lock_timeout). No relation lock serializes writes at disjoint values.
+	run "$d" -c "INSERT INTO \"dl\".\"Doc\" VALUES ('d1', 's1'), ('d2', 's1')"
+	claims=$(grep "PREPARE $(jq -r '.addClaims[0]' "$g/dl.programs.json")(" "$g/dl.statements.sql")
+	cites=$(grep "PREPARE $(jq -r '.addCites[0]' "$g/dl.programs.json")(" "$g/dl.statements.sql")
+	sname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$scores"); cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$claims")
+	tname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$cites")
+	as_writer="LOAD 'pg_plan_advice'; SET ROLE \"l__dl__writer_app\"; SET ROLE \"r__dl__writer\"; SET grizzle_r.claims = '{}';"
+	race=$(mktemp -d)
+	coproc X { psql -X -q -A -t -d "$d" -v VERBOSITY=verbose >"$race/X" 2>&1; }
+	echo "BEGIN; $as_writer $scores; EXECUTE $sname($(rows_of '{"d1"}' '{"s1"}')); SELECT 'X holds';" >&"${X[1]}"
+	for _ in $(seq 100); do grep -q "X holds" "$race/X" && break; sleep 0.1; done
+	if ! grep -q "X holds" "$race/X"; then
+		echo '\q' >&"${X[1]}"; wait
+		printf 'pg19-qti: session X did not reach its end:\n%s\n' "$(cat "$race/X")" >&2; exit 1
+	fi
+	writer() { # writer <lock_timeout> <psql args>...: one transaction as the writer
+		local t=$1; shift
+		timeout 20 psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "SET lock_timeout = '$t'" -c "BEGIN" \
+			-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__dl__writer_app"' -c 'SET ROLE "r__dl__writer"' -c "SET grizzle_r.claims = '{}'" "$@" 2>&1
+	}
+	other=$(writer 5s -c "$claims" -c "EXECUTE $cname($(rows_of '{"bob"}' '{"d2"}' '{"s1"}'))" -c "$cites" \
+		-c "EXECUTE $tname($(rows_of '{"rob"}' '{"d2"}' '{"s1"}'))" -c "COMMIT" -c "SELECT 'Y done'") || true
+	claimed=$(writer 1s -c "$claims" -c "EXECUTE $cname($(rows_of '{"bob"}' '{"d1"}' '{"s1"}'))") || true
+	cited=$(writer 1s -c "$cites" -c "EXECUTE $tname($(rows_of '{"rob"}' '{"d1"}' '{"s1"}'))") || true
+	echo "COMMIT;" >&"${X[1]}"; echo '\q' >&"${X[1]}"
+	wait
+	rm -rf "$race"
+	grep -q "Y done" <<<"$other" || { printf 'pg19-qti: a claim and a cite of another doc waited on a held score, or failed:\n%s\n' "$other" >&2; exit 1; }
+	for o in "$claimed" "$cited"; do
+		grep -q "55P03" <<<"$o" || { printf 'pg19-qti: a claim or cite of the held score'"'"'s doc did not wait on its key lock:\n%s\n' "$o" >&2; exit 1; }
+	done
+	echo "pg19-qti: a derived parent's leavers lock its key at the scored docs alone: writes at other docs commit beside them, writes at the same doc wait"
+	echo "pg19-qti: a derived parent's leavers' children are probed by key from the write's rows: a pinned doc's claim stays, orphaning scores are refused"
+>>>>>>> e94a921f5cd270aff3d6f051250f5678b1f1f60e:compiler/lower/test/pg19-qti.sh
 fi
