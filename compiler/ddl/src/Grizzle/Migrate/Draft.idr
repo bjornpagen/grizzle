@@ -78,7 +78,11 @@ import Grizzle.Migrate.Steps
 public export
 data Committed : Type where
   NothingCommitted : Committed
-  CommittedPlan : (cat : Catalogue) -> RobustPlan cat -> Committed
+  ||| The committed generation's plan, and the keys of the objects it states itself (its own target's, never those it
+  ||| only kept), so the window keeps exactly one generation's content-addressed objects.
+  ||| `readByOthers`: the keys other installations' committed objects depend on (a publisher's source views their barrier
+  ||| views read), which this installation never releases while they are read.
+  CommittedPlan : (cat : Catalogue) -> RobustPlan cat -> (named : List ObjKey) -> (readByOthers : List ObjKey) -> Committed
 
 =======
 ||| its installation contract (every login's member), the window it keeps accepting beside it (`windowOf`: the
@@ -189,10 +193,37 @@ conflictingKeys goal = go (sortBy (\a, b => compare a.key b.key) (map storedOf g
       else go (b :: rest)
     go _ = []
 
-||| The objects the installation holds after the migration: the target's, and the retained ones.
+-- The keys the window keeps: the committed generation's own objects, when the target keeps it serving beside.
+keptKeys : Target ev -> List ObjKey
+keptKeys goal = case (goal.retained, goal.committed) of
+  (_ :: _, CommittedPlan _ _ named others) => named ++ others
+  (_, CommittedPlan _ _ _ others) => others
+  _ => []
+
+-- A content-addressed table holds rows: never released by a migration.
+holdsRows : StoredObject -> Bool
+holdsRows o = case o.kind of
+  KTable => True
+  _ => False
+
+||| The previous snapshot's content-addressed objects the target no longer names and the window does not keep: released
+||| with the generation that used them, dropped in the migration's own transaction. The window keeps the committed
+||| generation's own objects while the target keeps it serving beside (Compile.Pipeline also states a serving reader's
+||| views in the target itself), so an object only an older generation used is released; a table never is.
+export
+releasedOf : History Snapshot -> Target ev -> List StoredObject
+releasedOf prior goal =
+  let kept = keptKeys goal in
+  filter (\o => not (holdsRows o) && not (elem o.key kept)) (retainedOf prior (map storedOf (targetObjects goal)))
+
+||| The objects the installation holds after the migration: the target's, and the unnamed content-addressed ones the
+||| window keeps (the committed generation's own, while it serves beside) and every content-addressed table.
 export
 nextObjects : History Snapshot -> Target ev -> List StoredObject
-nextObjects prior goal = let next = map storedOf (targetObjects goal) in next ++ retainedOf prior next
+nextObjects prior goal =
+  let next = map storedOf (targetObjects goal)
+      kept = keptKeys goal in
+  next ++ filter (\o => holdsRows o || elem o.key kept) (retainedOf prior next)
 
 <<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 <<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
@@ -201,7 +232,7 @@ nextObjects prior goal = let next = map storedOf (targetObjects goal) in next ++
 public export
 Beside : {cat : Catalogue} -> Committed -> RobustPlan cat -> Type
 Beside NothingCommitted _ = Void
-Beside (CommittedPlan _ op) np = checkAcross (recordGeneration op) np = RunsTogether
+Beside (CommittedPlan _ op _ _) np = checkAcross (recordGeneration op) np = RunsTogether
 
 =======
 >>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
@@ -232,7 +263,7 @@ keptWindow (Installed s) t = filter (`=> contractId c /= contractId t.contract) 
 public export
 ApartFrom : {cat : Catalogue} -> Committed -> RobustPlan cat -> Type
 ApartFrom NothingCommitted _ = Void
-ApartFrom (CommittedPlan _ op) np = (cs : NonEmpty ConflictReason ** checkAcross (recordGeneration op) np = Conflicts cs)
+ApartFrom (CommittedPlan _ op _ _) np = (cs : NonEmpty ConflictReason ** checkAcross (recordGeneration op) np = Conflicts cs)
 
 ||| Why a draft may activate its generation: its write functions serve beside the committed ones (or nothing is
 ||| committed), or they cannot and the committed generation retires with this folder (the installation declared it,
@@ -558,7 +589,7 @@ data Across : {cat : Catalogue} -> Committed -> RobustPlan cat -> Type where
 
 across : {cat : Catalogue} -> (c : Committed) -> (np : RobustPlan cat) -> Outcome (Across c np)
 across NothingCommitted _ = Internal (MkIce InMigrateDraft (Unproduced ShapeUncommittedTarget WholeInstallation))
-across (CommittedPlan _ op) np with (checkAcross (recordGeneration op) np) proof eq
+across (CommittedPlan _ op _ _) np with (checkAcross (recordGeneration op) np) proof eq
   _ | RunsTogether = Done (Together eq)
   _ | Conflicts cs = Done (Apart cs (cs ** eq))
 
@@ -645,10 +676,11 @@ draft pg previous target auth =
           replaced = filter (\o => memberMap o.key createdKeys) droppedAll
           revoked = revokedOf previous (map storedOf (targetObjects target))
           dropped = filter (\o => not (memberMap o.key createdKeys)) droppedAll
+          released = releasedOf previous target
           changed = concatMap (\c => case c of { Changed o _ => [o]; _ => [] }) nominal
           altered = map (\o => (o, loginAltered (targetObjects target) o)) changed
           alters = concatMap (\(_, a) => case a of { Found c => [c]; Missing => [] }) altered
-          retained = contentObjects olds
+          retained = contentObjects news
           installs = concatMap (\c => case c of { Install n => [(n.key, ())]; _ => [] }) content
           creating = unionMapWith (\a, _ => a) createdKeys (mapFromList installs)
           refusals = concatMap (\(o, a) => case a of { Found _ => []; Missing => [changedRefusal o] }) altered ++ map replacedRefusal replaced
@@ -656,7 +688,7 @@ draft pg previous target auth =
                        ++ concatMap (dropRefusals auth.drops) dropped
                        ++ authorizationRefusals auth dropped in
       refusedOr refusals (
-        andThen (ordered (.key) (.deps) (dropped ++ revoked)) (\dropOrder =>
+        andThen (ordered (.key) (.deps) (dropped ++ released ++ revoked)) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
 <<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
         case neFromList (changes (reverse dropOrder) createOrder alters steps) of

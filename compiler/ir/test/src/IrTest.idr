@@ -90,7 +90,11 @@ generatedObjs =
   ++ concatMap (\u => [PsqlLoginRole u u, PsqlLoginRole (user "qti") u, ReaderOwnerRole u, ReaderEntry u (user "Item")]) users
   ++ concatMap (\k => map (\s => Content k (content k s)) ["", "a", "align", "items"])
        (the (List ContentKind) [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared,
+<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
                                 ParameterDomain, ParameterCheck, IndexContent, JudgeFn, BarrierContent])
+=======
+                                ParameterDomain, ParameterCheck, IndexContent, SourceContent, BarrierContent])
+>>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
   ++ concatMap (\n => [Alias n, SubplanName n, Variable n, ParamName n, FenceColumn n, LowerAlias n, OutColumn n, PlannerPlan SublinkPlan n, PlannerPlan SetopPlan n]) edgeNumbers
   ++ [BindingColumn 0 0, BindingColumn 0 1, BindingColumn 12 345, BindingColumn 4294967296 0]
   ++ [UnnamedSubquery]

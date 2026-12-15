@@ -29,8 +29,13 @@ plannedOf cat = case planLocks cat of
 
 ||| The recorded generation of no programs, for a test snapshot built by hand.
 export
+<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 emptyRecorded : RecordedGeneration
 emptyRecorded = recordGeneration (plannedOf (MkCatalogue [] []))
+=======
+committedOwn : Catalogue -> Committed
+committedOwn cat = CommittedPlan cat (plannedOf cat) [] []
+>>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
 
 ||| A fixture's login name as a catalog name (each fixture's literal is one; any other reads as g_0).
 export
