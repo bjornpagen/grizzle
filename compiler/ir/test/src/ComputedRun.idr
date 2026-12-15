@@ -3,6 +3,7 @@ module ComputedRun
 import Grizzle.PgAxiom
 import Data.List
 import Data.String
+import Data.List1
 import System
 import System.File
 import Grizzle.Base.Prelude
@@ -38,6 +39,12 @@ answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
 refusedOnly : String -> String
 refusedOnly a = if isPrefixOf "GZ" a then "refused" else a
 
+-- An answer of refusals all of one code: that code; any other answer as it is.
+oneCode : String -> String
+oneCode a = case nub (map trim (forget (split (== ';') a))) of
+  [c] => c
+  _ => a
+
 natural : String -> String
 natural n = "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"" ++ n ++ "\",\"type\":{\"kind\":\"natural\"}}}"
 
@@ -71,6 +78,8 @@ main = do
     | Left e => do putStrLn ("FAIL computed/prior-cond.desc is unreadable: " ++ show e); exitFailure
   Right sub <- readFile "computed/prior-sub.desc"
     | Left e => do putStrLn ("FAIL computed/prior-sub.desc is unreadable: " ++ show e); exitFailure
+  Right stretch <- readFile "computed/stretch.desc"
+    | Left e => do putStrLn ("FAIL computed/stretch.desc is unreadable: " ++ show e); exitFailure
   let minus = \n => "{\"args\":[" ++ position ++ "," ++ natural n ++ "],\"fn\":\"sub\",\"kind\":\"compute\"}"
       condOf = \p, t, f => "{\"kind\":\"cond\",\"pred\":" ++ p ++ ",\"whenFalse\":" ++ f ++ ",\"whenTrue\":" ++ t ++ "}"
       between = \x, lo, hi => "{\"arg\":" ++ x ++ ",\"high\":" ++ hi ++ ",\"kind\":\"between\",\"low\":" ++ lo ++ "}"
@@ -103,7 +112,15 @@ main = do
         , ("numeric(4, 2) + numeric(12, 3) meet at numeric(12, 3) (numeric(4, 2) fits it): numeric(13, 3), admitted there",
             (answer pg) (numericSeq (fixed "13" "3") (numericOf "add" (fixedLiteral "12" "3" "1.000")) (trim sub)), "admitted")
         , ("a quotient's display scale its values decide (numeric of no typmod): never in numeric(10, 2), refused GZ0205",
-            (answer pg) (numericSeq (fixed "10" "2") (numericOf "div" (fixedLiteral "4" "2" "2.00")) (trim sub)), "GZ0205") ]
+            (answer pg) (numericSeq (fixed "10" "2") (numericOf "div" (fixedLiteral "4" "2" "2.00")) (trim sub)), "GZ0205")
+        -- qti-pie's PartStretch.reached (QTI A-ledger): asMicros(before + cast(numeric(20, 0), to - from - 1)), `from` and
+        -- `to` Moments (int8 checked within [0, clockTop]), `before` a Micros (numeric(20, 0), unchecked)
+        , ("a span of two checked Moments, cast to numeric(20, 0), added to a Micros and cast back under a between guard on that sum, is admitted (no GZ0520)",
+            (answer pg) (trim stretch), "admitted")
+        , ("the same span of Moments with no check: to - from may leave int8, refused GZ0520",
+            oneCode ((answer pg) (replaceFirst "\"check\":{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"253402300800000000\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}}" "\"check\":{\"kind\":\"none\"}" (trim stretch))), "GZ0520")
+        , ("a guard wider than numeric(20, 0) holds proves no cast of the sum into it, refused GZ0520",
+            oneCode ((answer pg) (replaceFirst "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"10000000000000000000\"" "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"100000000000000000000\"" (trim stretch))), "GZ0520") ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

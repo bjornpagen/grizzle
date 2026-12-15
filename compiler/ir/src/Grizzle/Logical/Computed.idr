@@ -72,10 +72,11 @@ proved _ _ _ = False
 public export
 data Bound = AtLeast Integer | AtMost Integer | Exactly Integer | Except Integer
 
-||| The bounds the conditions guarding a term state, by (row, column) position.
+||| The bounds the conditions guarding a term state, each of the term it bounds by its key (Logical.Expr's exprKey): a
+||| column of the row context (KCol), or a computed operand (a sum a guard compares, read where the guard holds).
 public export
-Guards : Type
-Guards = List ((Nat, Nat), Bound)
+Guards : (0 r : Roster) -> Type
+Guards r = List (ExprKey r, Bound)
 
 -- An interval within a bound.
 within1 : Bound -> Interval -> Interval
@@ -84,9 +85,9 @@ within1 (AtMost k) = narrowAtMost k
 within1 (Exactly k) = narrowExactly k
 within1 (Except k) = narrowExcept k
 
-||| A column's interval within every bound its guards state of it.
+||| A term's interval within every bound its guards state of it, the term by its key.
 export
-guarded : Guards -> (Nat, Nat) -> Interval -> Interval
+guarded : Guards r -> ExprKey r -> Interval -> Interval
 guarded [] _ i = i
 guarded ((k, b) :: rest) at i = guarded rest at (if k == at then within1 b i else i)
 
@@ -107,23 +108,39 @@ flippedCmp CmpGt = CmpLt
 flippedCmp CmpGe = CmpLe
 flippedCmp op = op
 
--- An integer literal's value, or none.
+-- An integer literal's value, or none: a literal of an integral type, or a numeric's whose text is an integer.
 data LitValue = IsInt Integer | NotInt
 
+-- Whether a type's literals of integer text are integers: an integral type's, and a numeric's of any typmod.
+integerValued : (ScalarTy r) -> Bool
+integerValued t = integral t || (case t of { TyNumeric _ => True; _ => False })
+
 litValue : Expr {r} ctx t -> LitValue
-litValue (ELit t (LitInteger n)) = if integral t then IsInt n else NotInt
-litValue (ELit t (LitTyped s)) = if integral t && isIntegerText s then IsInt (cast s) else NotInt
+litValue (ELit t (LitInteger n)) = if integerValued t then IsInt n else NotInt
+litValue (ELit t (LitTyped s)) = if integerValued t && isIntegerText s then IsInt (cast s) else NotInt
 litValue _ = NotInt
 
+-- The key a guard bounds: the compared term's own, under any relabel the comparison carried it by (a numeric of a
+-- typmod at numeric of no typmod, a natural at int8, Typing's carriedTo), which changes no value.
+guardKey : Expr {r} ctx t -> ExprKey r
+guardKey (EApply (FnCast a b) (ArgCons x ArgNil)) = if relabels a b then guardKey x else exprKey (EApply (FnCast a b) (ArgCons x ArgNil))
+guardKey e = exprKey e
+
+-- Whether a term is one a guard bounds: a column or a computed operand, never a literal.
+guardable : Expr {r} ctx t -> Bool
+guardable (ELit _ _) = False
+guardable _ = True
+
 mutual
-  ||| What a condition states of its row's integer columns where it holds and where it fails: a comparison of a
-  ||| column with an integer literal, its negation, and a conjunction where it holds (a disjunction where it fails).
+  ||| What a condition states of its row's integer terms where it holds and where it fails: a comparison of a column or
+  ||| a computed operand with an integer literal (at an integral type, or a numeric's, whose integer-valued terms it
+  ||| bounds alike), its negation, and a conjunction where it holds (a disjunction where it fails).
   export
-  guardsOf : Expr {r} ctx TyBool -> (Guards, Guards)
+  guardsOf : Expr {r} ctx TyBool -> (Guards r, Guards r)
   guardsOf (EApply (FnCompare op t) (ArgCons x (ArgCons y ArgNil))) =
-    if integral t then case (x, litValue y, litValue x, y) of
-      (ECol r c, IsInt k, _, _) => let (h, f) = compared op k in ([((rowPos r, colPos c), h)], [((rowPos r, colPos c), f)])
-      (_, _, IsInt k, ECol r c) => let (h, f) = compared (flippedCmp op) k in ([((rowPos r, colPos c), h)], [((rowPos r, colPos c), f)])
+    if integerValued t then case (litValue y, litValue x) of
+      (IsInt k, _) => if guardable x then let (h, f) = compared op k in ([(guardKey x, h)], [(guardKey x, f)]) else ([], [])
+      (_, IsInt k) => if guardable y then let (h, f) = compared (flippedCmp op) k in ([(guardKey y, h)], [(guardKey y, f)]) else ([], [])
       _ => ([], [])
     else ([], [])
   guardsOf (ENot x) = let (h, f) = guardsOf x in (f, h)
@@ -131,11 +148,11 @@ mutual
   guardsOf (EOr x y ys) = ([], snd (guardsOf x) ++ snd (guardsOf y) ++ failsAll ys)
   guardsOf _ = ([], [])
 
-  holdsAll : List (Expr {r} ctx TyBool) -> Guards
+  holdsAll : List (Expr {r} ctx TyBool) -> Guards r
   holdsAll [] = []
   holdsAll (x :: xs) = fst (guardsOf x) ++ holdsAll xs
 
-  failsAll : List (Expr {r} ctx TyBool) -> Guards
+  failsAll : List (Expr {r} ctx TyBool) -> Guards r
   failsAll [] = []
   failsAll (x :: xs) = snd (guardsOf x) ++ failsAll xs
 
@@ -143,8 +160,8 @@ mutual
   -- A term's interval and every precondition of its functions no interval proves, in reading order: every
   -- constructor read, every subterm walked; each column read within what the conditions guarding it state of it
   -- (`env`, Guards' bounds: an arm of `cond(c, a, b)` is read where c holds, or fails).
-  factOf : Guards -> Expr {r} ctx t -> (ArgFact, List (Unproved r))
-  factOf env (ECol r c) = (MkArgFact (guarded env (rowPos r, colPos c) (tyInterval (colTy c))) False, [])
+  factOf : Guards r -> Expr {r} ctx t -> (ArgFact, List (Unproved r))
+  factOf env (ECol r c) = (MkArgFact (guarded env (KCol (rowPos r) (colPos c)) (tyInterval (colTy c))) False, [])
   factOf _ (EParam _ t) = (MkArgFact (tyInterval t) False, [])
   factOf _ (EClaim c) = (MkArgFact (tyInterval (claimType c)) False, [])
   factOf _ (ELit t (LitTyped s)) = (MkArgFact (if integral t && isIntegerText s then point (cast s) else tyInterval t) True, [])
@@ -152,11 +169,12 @@ mutual
   factOf _ (ELit t _) = (MkArgFact (tyInterval t) True, [])
   factOf env ETransactionTime = (MkArgFact unbounded False, [])
   factOf env (EStamp _ t as) = (MkArgFact (tyInterval t) False, snd (argsFacts env as))
-  factOf env (EApply f as) =
+  -- a computed operand's interval within what its guards state of it (`cond(between(x, lo, hi), cast(t, x), …)`)
+  factOf env e@(EApply f as) =
     let (facts, inner) = argsFacts env as
         result = applyInterval f (map argInterval facts)
         unproved = map (MkUnproved f) (filter (not . proved facts result) (fnPreconditions f)) in
-    (MkArgFact (clampTo (sigReturn (scalarSig f)) result) False, inner ++ unproved)
+    (MkArgFact (guarded env (exprKey e) (clampTo (sigReturn (scalarSig f)) result)) False, inner ++ unproved)
   factOf env (ECall _ t as) = (MkArgFact (tyInterval t) False, namedUnproved env as)
   factOf env (EAnd x y ys) = (MkArgFact unbounded False, snd (factOf env x) ++ snd (factOf env y) ++ listUnproved env ys)
   factOf env (EOr x y ys) = (MkArgFact unbounded False, snd (factOf env x) ++ snd (factOf env y) ++ listUnproved env ys)
@@ -176,29 +194,29 @@ mutual
         (i, us) = armsFacts env (argInterval fa) as in
     (MkArgFact i False, snd (factOf env x) ++ ua ++ us)
 
-  argsFacts : Guards -> Args {r} ctx ts -> (List ArgFact, List (Unproved r))
+  argsFacts : Guards r -> Args {r} ctx ts -> (List ArgFact, List (Unproved r))
   argsFacts env ArgNil = ([], [])
   argsFacts env (ArgCons x xs) = let (f, u) = factOf env x; (fs, us) = argsFacts env xs in (f :: fs, u ++ us)
 
-  namedUnproved : Guards -> NamedArgs {r} ctx -> List (Unproved r)
+  namedUnproved : Guards r -> NamedArgs {r} ctx -> List (Unproved r)
   namedUnproved env NamedNil = []
   namedUnproved env (NamedCons _ _ x xs) = snd (factOf env x) ++ namedUnproved env xs
 
-  listUnproved : Guards -> List (Expr {r} ctx TyBool) -> List (Unproved r)
+  listUnproved : Guards r -> List (Expr {r} ctx TyBool) -> List (Unproved r)
   listUnproved env [] = []
   listUnproved env (x :: xs) = snd (factOf env x) ++ listUnproved env xs
 
-  armFact : Guards -> CaseArm {r} ctx t -> (ArgFact, List (Unproved r))
+  armFact : Guards r -> CaseArm {r} ctx t -> (ArgFact, List (Unproved r))
   armFact env (MkCaseArm _ x) = factOf env x
 
   -- The arms' hull, from the first arm's interval, and their unproved preconditions.
-  armsFacts : Guards -> Interval -> List (CaseArm {r} ctx t) -> (Interval, List (Unproved r))
+  armsFacts : Guards r -> Interval -> List (CaseArm {r} ctx t) -> (Interval, List (Unproved r))
   armsFacts env i [] = (i, [])
   armsFacts env i (a :: as) = let (fa, ua) = armFact env a; (j, us) = armsFacts env (hull i (argInterval fa)) as in (j, ua ++ us)
 
 ||| A term's interval where its guards hold.
 export
-intervalUnder : Guards -> Expr {r} ctx t -> Interval
+intervalUnder : Guards r -> Expr {r} ctx t -> Interval
 intervalUnder env e = (fst (factOf env e)).argInterval
 
 mutual

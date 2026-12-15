@@ -35,9 +35,18 @@ data Widening : Type where
   Widens : Widening
   ErasedWith : (group : QualName) -> Widening
 
+||| What a refinement's declaration states of its values: the interval its check bounds over an integral base
+||| (RefinedValues), and whether it admits every value of its base type (no check of its own, and no bound of its base
+||| beyond its scalar type), so a value of the base is one of the refinement by construction.
+public export
+record RefinementFacts where
+  constructor MkRefinementFacts
+  values : RefinedValues
+  admitsBase : Bool
+
 public export
 data TypeEntry : (0 r : Roster) -> Type where
-  RefinementType : Slot r KRefinement -> (identity : Bool) -> (base : ScalarTy r) -> Widening -> TypeEntry r
+  RefinementType : Slot r KRefinement -> (identity : Bool) -> (base : ScalarTy r) -> Widening -> RefinementFacts -> TypeEntry r
   EnumType : Slot r KEnum -> TypeEntry r
   ||| A sum: its slot, its tag's type (its tags enumeration's TyEnum) and its arms, each its tag and fields.
   SumType : Slot r KSum -> (tagTy : ScalarTy r) -> List (String, List (String, ScalarTy r)) -> TypeEntry r
@@ -577,9 +586,9 @@ termAny cat (Untyped v) = MkAnyExpr (defaultTy cat v) (ELit (defaultTy cat v) (u
 export
 atBase : (TermEnv r) -> Term {r} ctx -> Outcome (Term ctx)
 atBase env t@(Typed (MkAnyExpr (TyRefinement q) _)) = case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
-  Found (RefinementType _ _ b Widens) => let f = FnAtBase q b in
+  Found (RefinementType _ _ b Widens facts) => let f = FnAtBase q b facts.values in
     mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [t])
-  Found (RefinementType _ _ _ (ErasedWith g)) => refuse env (ErasureRefused (IdentityWidened g))
+  Found (RefinementType _ _ _ (ErasedWith g) _) => refuse env (ErasureRefused (IdentityWidened g))
   _ => Done t
 atBase _ t = Done t
 
@@ -631,7 +640,7 @@ eqIdentity _ (TySum _) = False
 eqIdentity _ (TySet _) = False
 eqIdentity _ (TyPattern _) = False
 eqIdentity res (TyRefinement q) = case res.typeEntry (res.spell.slotName q).name of
-  Found (RefinementType _ identity _ _) => identity
+  Found (RefinementType _ identity _ _ _) => identity
   _ => False
 eqIdentity _ _ = True
 
@@ -655,7 +664,7 @@ comparedAt env op l rt = case (l, rt) of
     -- refinement, orders as an int8).
     ordered : (ScalarTy r) -> Bool
     ordered (TyRefinement q) = case (env.resolver).typeEntry ((env.resolver).spell.slotName q).name of
-      Found (RefinementType _ _ base _) => fnDefined env.resolver.spell (FnCompare op base)
+      Found (RefinementType _ _ base _ _) => fnDefined env.resolver.spell (FnCompare op base)
       _ => False
     ordered t = fnDefined env.resolver.spell (FnCompare op t)
 
@@ -980,7 +989,7 @@ mutual
       atRefinement (TyRefinement q :: rest) =
         if all (== TyRefinement q) rest
           then case (env.resolver).typeEntry ((env.resolver).spell.slotName q).name of
-            Found (RefinementType _ _ base _) => if fnDefined env.resolver.spell (FnGreatest base)
+            Found (RefinementType _ _ base _ _) => if fnDefined env.resolver.spell (FnGreatest base)
               then (case fn of
                       Desc.Ast.FnGreatest => Found (Scalar.Registry.FnGreatest (TyRefinement q))
                       Desc.Ast.FnLeast => Found (Scalar.Registry.FnLeast (TyRefinement q))
@@ -1040,7 +1049,16 @@ mutual
     case (from, target == from) of
       -- an erasable group's identity is cast to nothing else (its value would leave the group, unerased)
       (TyRefinement q, False) => case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
-        Found (RefinementType _ _ _ (ErasedWith g)) => refuse env (ErasureRefused (IdentityWidened g))
+        Found (RefinementType _ _ _ (ErasedWith g) _) => refuse env (ErasureRefused (IdentityWidened g))
+        _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x'])
+      -- a value of a refinement's base, cast to a refinement admitting every base value, is one by construction
+      (_, False) => case target of
+        TyRefinement q => case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
+          Found (RefinementType _ _ base _ facts) =>
+            if facts.admitsBase && base == from
+              then let g = FnAsRefinement q base in mapOutcome (\as => Typed (MkAnyExpr _ (EApply g as))) (argsAt (paramList (scalarSig g)) [x'])
+              else mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x'])
+          _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x'])
         _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x'])
       _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x']))
   inferRaw env ctx (ExprCall fn args) = case env.context of
@@ -1185,7 +1203,7 @@ mutual
 
   -- A cond's type: of two integer arms, the narrower arm's type where the other's values under its guard all lie
   -- within it (so cond(0 < position, position - 1, 0) is a natural), else the arms' unified type.
-  condTy : (TypeResolver r) -> Guards -> Guards -> Term {r} ctx -> Term ctx -> (ScalarTy r)
+  condTy : (TypeResolver r) -> Guards r -> Guards r -> Term {r} ctx -> Term ctx -> (ScalarTy r)
   condTy res holds fails a@(Typed (MkAnyExpr ta ea)) b@(Typed (MkAnyExpr tb eb)) =
     if ta /= tb && integral ta && integral tb
       then if within (tyInterval ta) (tyInterval tb) then (if fits fails eb ta then ta else tb)
@@ -1193,12 +1211,12 @@ mutual
            else unifyTy res [a, b]
       else unifyTy res [a, b]
     where
-      fits : Guards -> Expr {r} ctx u -> (ScalarTy r) -> Bool
+      fits : Guards r -> Expr {r} ctx u -> (ScalarTy r) -> Bool
       fits g e t = within (intervalUnder g e) (tyInterval t)
   condTy res _ _ a b = unifyTy res [a, b]
 
   -- A cond's arm at the cond's type, read under its guards.
-  armAt : (TermEnv r) -> Guards -> (t : (ScalarTy r)) -> Term {r} ctx -> Outcome (Expr ctx t)
+  armAt : (TermEnv r) -> Guards r -> (t : (ScalarTy r)) -> Term {r} ctx -> Outcome (Expr ctx t)
   armAt env g t x@(Typed (MkAnyExpr ty e)) =
     if ty == t then termAt t x
     else if relabels ty t then andThen (carriedTo t x) (termAt t)

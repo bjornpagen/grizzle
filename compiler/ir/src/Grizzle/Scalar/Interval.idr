@@ -39,13 +39,21 @@ bounds : Interval -> Lookup (Integer, Integer)
 bounds (Between a b) = Found (a, b)
 bounds Unbounded = Missing
 
-||| PostgreSQL's integral types' ranges; a natural is an int8 of at least zero (the domain grizzle stores it in).
+-- 10 to the power n.
+tenTo : Nat -> Integer
+tenTo Z = 1
+tenTo (S k) = 10 * tenTo k
+
+||| PostgreSQL's integral types' ranges; a natural is an int8 of at least zero (the domain grizzle stores it in); a
+||| numeric(p, 0) the integers of at most p digits its typmod holds (numeric_in refuses any other, 22003).
 export
 tyInterval : (ScalarTy r) -> Interval
 tyInterval TyInt2 = Between (-32768) 32767
 tyInterval TyInt4 = Between (-2147483648) 2147483647
 tyInterval TyInt8 = Between (-9223372036854775808) 9223372036854775807
 tyInterval TyNatural = nonNegative
+tyInterval (TyNumeric (NumericFixed p s _)) =
+  if s == 0 then let top = tenTo (cast p) - 1 in Between (negate top) top else Unbounded
 tyInterval _ = Unbounded
 
 ||| Whether a type is integral: its values are the integers of its interval.
@@ -113,8 +121,8 @@ narrowExcept _ Unbounded = Unbounded
 
 ||| The exact interval of a function's result, before its result type holds it, from its arguments' intervals in
 ||| order: interval arithmetic for integer addition, subtraction, negation, multiplication and absolute value, an
-||| integral cast's argument's own, and a text length's bound. Unbounded for every other function, so its overflow is
-||| never proved by an interval it does not compute.
+||| integral cast's argument's own, a refinement's value at its base the interval its check states, and a text length's
+||| bound. Unbounded for every other function, so its overflow is never proved by an interval it does not compute.
 export
 applyInterval : (ScalarFn r) -> List Interval -> Interval
 applyInterval (FnArith Add _) [Between a b, Between c d] = Between (a + c) (b + d)
@@ -128,6 +136,9 @@ applyInterval (FnText CharLength) _ = Between 0 maxVarlenaBytes
 applyInterval (FnText OctetLength) _ = Between 0 maxVarlenaBytes
 applyInterval (FnText Utf16Length) _ = Between 0 maxVarlenaBytes
 applyInterval (FnCast from to) [i] = if integral from && integral to then i else Unbounded
+-- a refinement's value at its base lies in the interval its check states; a base value as a refinement is itself
+applyInterval (FnAtBase _ _ (ValuesWithin low high)) _ = Between low high
+applyInterval (FnAsRefinement _ _) [i] = i
 applyInterval _ _ = Unbounded
 
 ||| A result's interval once its type holds it (a result that would leave its type raises instead, so a term whose

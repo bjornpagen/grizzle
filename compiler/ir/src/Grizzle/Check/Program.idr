@@ -913,7 +913,7 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
     -- a refinement's base type, which orders its min and max
     baseOf : (ScalarTy (rosterOf (envOf s))) -> (ScalarTy (rosterOf (envOf s)))
     baseOf t@(TyRefinement q) = case env.term.resolver.typeEntry (env.term.resolver.spell.slotName q).name of
-      Found (RefinementType _ _ b _) => b
+      Found (RefinementType _ _ b _ _) => b
       _ => t
     baseOf t = t
     -- a declared heading's attribute takes the aggregate at its own type, refused at the head where it differs

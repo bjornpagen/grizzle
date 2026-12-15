@@ -40,6 +40,7 @@ import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
 import Grizzle.Scalar.Send
 import Grizzle.Scalar.Registry
+import Grizzle.Scalar.Interval
 import Data.List1
 import Grizzle.Logical.Rel
 import Grizzle.Check.Schema.Computed
@@ -265,6 +266,42 @@ intervalOf (ExprAnd (MkNonEmpty x xs)) = conjunction (intervalOf x) xs
     conjunction acc [] = acc
     conjunction acc (y :: ys) = conjunction (bothBounds acc (intervalOf y)) ys
 intervalOf _ = NotInterval
+
+-- An interval shape's integer interval over an integral base's: each bound narrows the base's interval, a bound whose
+-- text is no integer leaves no interval stated.
+integerInterval : Scalar.Interval.Interval -> NonEmpty IntervalBound -> Lookup Scalar.Interval.Interval
+integerInterval base (MkNonEmpty b bs) = foldl step (one base b) bs
+  where
+    narrow : IntervalBound -> Scalar.Interval.Interval -> Lookup Scalar.Interval.Interval
+    narrow (AtLeast c) i = if isIntegerText c then Found (narrowAtLeast (cast c) i) else Missing
+    narrow (Above c) i = if isIntegerText c then Found (narrowAtLeast (cast c + 1) i) else Missing
+    narrow (AtMost c) i = if isIntegerText c then Found (narrowAtMost (cast c) i) else Missing
+    narrow (Below c) i = if isIntegerText c then Found (narrowAtMost (cast c - 1) i) else Missing
+    narrow (Exactly c) i = if isIntegerText c then Found (narrowExactly (cast c) i) else Missing
+    one : Scalar.Interval.Interval -> IntervalBound -> Lookup Scalar.Interval.Interval
+    one i x = narrow x i
+    step : Lookup Scalar.Interval.Interval -> IntervalBound -> Lookup Scalar.Interval.Interval
+    step (Found i) x = narrow x i
+    step Missing _ = Missing
+
+||| What a refinement's declaration states of its values (Logical.Typing's RefinementFacts), from its base's resolved type
+||| and its check: the interval its check bounds over an integral base, and whether it admits every value of its base
+||| (no check, and its base no byte bound or text facts beyond its scalar type).
+export
+refinedFactsOf : Typed r -> CheckDesc -> RefinementFacts
+refinedFactsOf b CheckNone = MkRefinementFacts ValuesOfBase (case (b.bytes, b.facts) of
+  (NoByteBound, NoFacts) => True
+  _ => False)
+refinedFactsOf b (CheckPredicate p) = MkRefinementFacts values False
+  where
+    values : RefinedValues
+    values = case (Interval.integral b.ty, intervalOf p) of
+      (True, IsInterval bs) => case integerInterval (tyInterval b.ty) bs of
+        Found i => case Interval.bounds i of
+          Found (l, h) => if l <= h then ValuesWithin l h else ValuesOfBase
+          Missing => ValuesOfBase
+        Missing => ValuesOfBase
+      _ => ValuesOfBase
 
 ||| What a refinement admits of its base's values: every one, or those its predicate holds of, typed once over its
 ||| checked value `[value : base]` with the proof that it reads that value alone (a domain CHECK reads VALUE only), and
@@ -2428,8 +2465,8 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
     entry : String -> Lookup (TypeEntry r)
     entry n = case lookupKind DeclRefinement n tn.declared of
       Found d => case refinementNamed n tn.refinements of
-        Found r => case scalar r.base of
-          Done b => mapLookup (\sl => RefinementType sl (baseIdentity r.base) b (widening r.name d.dLayer)) (slotL KRefinement d.dSlot)
+        Found r => case typeOf tn [] r.base of
+          Done b => mapLookup (\sl => RefinementType sl (baseIdentity r.base) b.ty (widening r.name d.dLayer) (refinedFactsOf b r.check)) (slotL KRefinement d.dSlot)
           _ => Missing
         Missing => Missing
       Missing => case lookupKind DeclEnumeration n tn.declared of
@@ -2960,7 +2997,7 @@ mutual
       atomHeadings k (_ :: _) = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) (NotImplemented InferredHeadOverBody)) [])
       baseOf : ScalarTy h.roster -> ScalarTy h.roster
       baseOf t@(TyRefinement q) = case cx.resolver.typeEntry (cx.resolver.spell.slotName q).name of
-        Found (RefinementType _ _ b _) => b
+        Found (RefinementType _ _ b _ _) => b
         _ => t
       baseOf t = t
       headTy : TermEnv h.roster -> (ctx : List (Heading h.roster)) -> HeadDesc -> Outcome (ScalarTy h.roster)

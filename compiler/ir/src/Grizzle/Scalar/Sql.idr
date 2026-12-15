@@ -546,7 +546,8 @@ scalarRendered FnFloatBits [a] = done (cat FnFloat8Send [a])
 scalarRendered (FnCosineDistance _ _) [a, b] = done (EBinOp OpCosineDistance a b)
 scalarRendered (FnMatches m) [a, p] = done (EBinOp OpRegexMatch a (EBinOp OpConcat (modeOptions m) p))
 scalarRendered (FnCast _ to) [a] = named (\sp, ns => ECast a (sqlTypeOf sp ns to))
-scalarRendered (FnAtBase _ base) [a] = named (\sp, ns => ECast a (sqlTypeOf sp ns base))
+scalarRendered (FnAtBase _ base _) [a] = named (\sp, ns => ECast a (sqlTypeOf sp ns base))
+scalarRendered (FnAsRefinement q _) [a] = named (\sp, ns => ECast a (sqlTypeOf sp ns (TyRefinement q)))
 scalarRendered (FnFramedSha256 ts@(_ ::: _)) (a :: as) = framedDigest ts a (toList as)
 scalarRendered (FnShard n _ ts@(_ ::: _)) (a :: as) = helpOver HelperShardOf [done (ELit (LitInt (cast n))), framedDigest ts a (toList as)]
 scalarRendered (FnSumDigest img) [x] = sumDigestSql img x

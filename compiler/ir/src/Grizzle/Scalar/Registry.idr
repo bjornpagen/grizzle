@@ -77,6 +77,11 @@ data RangeOp = Lower | Upper | Width | PointIn | Allen
 public export
 data TimeOp = Wall | Epoch Resolution | EpochDay | DateOfEpochDay | PlusMillis | UtcHour
 
+||| The values a refinement admits, as its declaration states them: an integer interval [low, high] its check bounds
+||| over an integral base, or its base's every value.
+public export
+data RefinedValues = ValuesWithin Integer Integer | ValuesOfBase
+
 ||| How an HMAC's key or message reaches its bytes: a bytea and a sha256 as themselves, a text as its UTF-8.
 public export
 data HmacInput = HmacBytea | HmacSha256 | HmacText
@@ -117,8 +122,14 @@ data ScalarFn : (0 r : Roster) -> Type where
   FnCosineDistance : (dimensions : Bits32) -> (0 ok : validDims dimensions = True) -> (ScalarFn r)
   FnCast : (from : (ScalarTy r)) -> (to : (ScalarTy r)) -> (ScalarFn r)
   ||| A refinement type's value at its base type: total, since a refinement only narrows its base. The typer applies
-  ||| it to a function's refinement-typed argument when no function takes the refinement itself.
-  FnAtBase : (refinement : Slot r KRefinement) -> (base : (ScalarTy r)) -> (ScalarFn r)
+  ||| it to a function's refinement-typed argument when no function takes the refinement itself. It carries the values
+  ||| the refinement's check admits (its interval, where its check states one over an integral base), so a term over
+  ||| the base value is bounded by the refinement's declaration, never only by the base type.
+  FnAtBase : (refinement : Slot r KRefinement) -> (base : (ScalarTy r)) -> (values : RefinedValues) -> (ScalarFn r)
+  ||| A base value as a refinement that admits every value of its base (its declaration states no check and its base
+  ||| type no bound beyond its scalar type): total by construction, so the typer types a cast of the base to such a
+  ||| refinement as it, never as a cast whose precondition no interval proves.
+  FnAsRefinement : (refinement : Slot r KRefinement) -> (base : (ScalarTy r)) -> (ScalarFn r)
   ||| The SHA-256 of its arguments in order, each its binary form (Scalar.Send: its type's send output, text's UTF-8
   ||| bytes, numeric trimmed) framed by its byte length as an 8-byte big-endian word, then the form: the framing of
   ||| `framedSha256` over bytes and packages/text's `framed`. Its argument types are send types (Scalar.Send), so a
@@ -473,7 +484,8 @@ fnArity FnFloatBits = 1
 fnArity (FnCosineDistance _ _) = 2
 fnArity (FnMatches _) = 2
 fnArity (FnCast _ _) = 1
-fnArity (FnAtBase _ _) = 1
+fnArity (FnAtBase _ _ _) = 1
+fnArity (FnAsRefinement _ _) = 1
 fnArity (FnFramedSha256 args) = length (forget args)
 fnArity (FnShard _ _ args) = length (forget args)
 fnArity (FnSumDigest _) = 1
@@ -643,7 +655,8 @@ scalarSig FnFloatBits = MkScalarSig [TyFloat8] TyBytea
 scalarSig (FnCosineDistance d ok) = MkScalarSig [TyVector d ok, TyVector d ok] TyFloat8
 scalarSig (FnMatches m) = MkScalarSig [TyText, TyPattern m] TyBool
 scalarSig (FnCast from to) = MkScalarSig [from] to
-scalarSig (FnAtBase q base) = MkScalarSig [TyRefinement q] base
+scalarSig (FnAtBase q base _) = MkScalarSig [TyRefinement q] base
+scalarSig (FnAsRefinement q base) = MkScalarSig [base] (TyRefinement q)
 scalarSig (FnFramedSha256 args) = MkScalarSig (map sendScalar (fromList (forget args))) TySha256
 scalarSig (FnShard _ _ args) = MkScalarSig (map sendScalar (fromList (forget args))) TyInt4
 scalarSig (FnSumDigest i) = MkScalarSig [TySum i.sum] TySha256
@@ -1111,7 +1124,8 @@ fnKey n FnFloatBits = "float.bits"
 fnKey n (FnCosineDistance d _) = "vector.cosineDistance(" ++ show d ++ ")"
 fnKey n (FnMatches m) = "text.matches(" ++ (if m.caseless then "i" else "") ++ (if m.dotAll then "s" else "") ++ ")"
 fnKey n (FnCast from to) = "cast(" ++ tyKey n from ++ tyKey n to ++ ")"
-fnKey n (FnAtBase q base) = "atBase(" ++ qualKey (n.slotName q) ++ tyKey n base ++ ")"
+fnKey n (FnAtBase q base _) = "atBase(" ++ qualKey (n.slotName q) ++ tyKey n base ++ ")"
+fnKey n (FnAsRefinement q base) = "asRefinement(" ++ qualKey (n.slotName q) ++ tyKey n base ++ ")"
 fnKey n (FnFramedSha256 args) = "framedSha256(" ++ concatMap (tyKey n . sendScalar) (forget args) ++ ")"
 fnKey n (FnShard c _ args) = "shard(" ++ show c ++ ":" ++ concatMap (tyKey n . sendScalar) (forget args) ++ ")"
 fnKey n (FnSumDigest i) = "sumDigest(" ++ qualKey (n.slotName i.sum) ++ ")"
@@ -1239,12 +1253,13 @@ fnTag (FnTime _) = 10
 fnTag FnFloatBits = 11
 fnTag (FnCosineDistance _ _) = 12
 fnTag (FnCast _ _) = 13
-fnTag (FnAtBase _ _) = 14
+fnTag (FnAtBase _ _ _) = 14
 fnTag (FnFramedSha256 _) = 15
 fnTag (FnShard _ _ _) = 16
 fnTag (FnMatches _) = 17
 fnTag (FnSumDigest _) = 18
 fnTag (FnHmacSha256 _ _) = 19
+fnTag (FnAsRefinement _ _) = 20
 
 ||| The structural order of functions: by constructor, then by each argument (types by Types' structural order).
 export
@@ -1265,7 +1280,9 @@ fnCompare FnFloatBits FnFloatBits = EQ
 fnCompare (FnCosineDistance a _) (FnCosineDistance b _) = compare a b
 fnCompare (FnMatches a) (FnMatches b) = compare (toCode a) (toCode b)
 fnCompare (FnCast a b) (FnCast c d) = thenCompare (compare a c) (compare b d)
-fnCompare (FnAtBase q a) (FnAtBase q' b) = thenCompare (compare q q') (compare a b)
+-- a refinement's values are its declaration's: one refinement, one interval
+fnCompare (FnAtBase q a _) (FnAtBase q' b _) = thenCompare (compare q q') (compare a b)
+fnCompare (FnAsRefinement q a) (FnAsRefinement q' b) = thenCompare (compare q q') (compare a b)
 fnCompare (FnFramedSha256 as) (FnFramedSha256 bs) = compare (map sendScalar (forget as)) (map sendScalar (forget bs))
 fnCompare (FnShard n _ as) (FnShard m _ bs) =
   thenCompare (compare n m) (compare (map sendScalar (forget as)) (map sendScalar (forget bs)))
