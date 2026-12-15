@@ -121,6 +121,7 @@ GRANT INSERT ("sku") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shop"."Product" AS PERMISSIVE FOR INSERT TO "w__Shop__clerk" WITH CHECK (true);
 GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
 GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";
@@ -142,5 +143,15 @@ REVOKE ALL ON FUNCTION "__grizzle__Shop".w__m3vfinqtk4ei2rzodohz7u7mxeoiyp4vr5ls
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__m3vfinqtk4ei2rzodohz7u7mxeoiyp4vr5ls57acbspthkcuvlaa(text[], bool[], "Shop"."Sku"[]) TO "r__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".w__m3vfinqtk4ei2rzodohz7u7mxeoiyp4vr5ls57acbspthkcuvlaa(text[], bool[], "Shop"."Sku"[]) OWNER TO "w__Shop__clerk";
 >>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/lower/test/golden/bool-conjuncts/shop.ddl.sql
+=======
+CREATE TYPE "__grizzle__Shop".t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja AS ("name" text, "onSale" bool, "sku" "Shop"."Sku");
+GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
+GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";
+CREATE FUNCTION "__grizzle__Shop".w__k623kotc2w3ey4g7qe7ewqzufoah2o3fms3zemkrkk65m7jhkdlq(p__1 "__grizzle__Shop".t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Shop"."Product" AS g__1 ("name", "onSale", "sku") SELECT * FROM (SELECT g__0."name" AS "name", g__0."onSale" AS "onSale", g__0."sku" AS "sku" FROM unnest($1) AS g__0("name", "onSale", "sku") ORDER BY g__0."sku" OFFSET 0) AS q__2 ON CONFLICT ("sku") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Shop"."Product__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."sku")::text ORDER BY ROW(__v."sku")::text), ''{}'') INTO __keys FROM (SELECT g__0."sku" AS "sku" FROM unnest($1) AS g__0("name", "onSale", "sku") JOIN "Shop"."Product" AS g__1 ON g__1."sku" = g__0."sku" AND (g__1."name" <> g__0."name" OR g__1."onSale" <> g__0."onSale") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Product__pkey'', MESSAGE = E''Product__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
+REVOKE ALL ON FUNCTION "__grizzle__Shop".w__k623kotc2w3ey4g7qe7ewqzufoah2o3fms3zemkrkk65m7jhkdlq("__grizzle__Shop".t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__k623kotc2w3ey4g7qe7ewqzufoah2o3fms3zemkrkk65m7jhkdlq("__grizzle__Shop".t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja[]) TO "r__Shop__clerk";
+ALTER FUNCTION "__grizzle__Shop".w__k623kotc2w3ey4g7qe7ewqzufoah2o3fms3zemkrkk65m7jhkdlq("__grizzle__Shop".t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja[]) OWNER TO "w__Shop__clerk";
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "w__Shop__clerk";
 REVOKE "w__Shop__clerk" FROM CURRENT_USER;

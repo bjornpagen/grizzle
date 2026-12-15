@@ -23,7 +23,10 @@ import Grizzle.Edsl.Schema
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 %hide Language.Reflection.TT.UserName
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -68,7 +71,11 @@ record RelationParam (0 h : RelHeading) where
 export
 paramSource : RelationParam h -> Source ctx h
 paramSource p =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     MkSource (paramTyped p) (\at, _ => mapOutcome SourceRelationParam (nameOf at BearsRelationParameter (name (paramQual p)).userNameText))
+=======
+    MkSource (paramTyped p) (\at, _ => mapOutcome SourceRelationParam (nameOf at BearsRelationParameter (name (paramQual p))))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       (paramUses p)
 
 ||| `relationParam DigestsH [sha256]`: a parameter that is a set of tuples of heading `h`, named by its heading.

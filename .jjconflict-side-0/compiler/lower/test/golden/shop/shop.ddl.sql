@@ -118,8 +118,11 @@ GRANT INSERT ("sku") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shop"."Product" AS PERMISSIVE FOR INSERT TO "w__Shop__clerk" WITH CHECK (true);
 GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
 GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/shop/shop.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TYPE "__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka AS ("name" text, "sku" "Shop"."Sku");
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -128,6 +131,7 @@ CREATE FUNCTION "__grizzle__Shop".w__x2rorgf5wvwg7sylffn3cdymem5n5fqzou7qdqbfhft
 REVOKE ALL ON FUNCTION "__grizzle__Shop".w__x2rorgf5wvwg7sylffn3cdymem5n5fqzou7qdqbfhft5qb6ob7sa("__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__x2rorgf5wvwg7sylffn3cdymem5n5fqzou7qdqbfhft5qb6ob7sa("__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka[]) TO "r__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".w__x2rorgf5wvwg7sylffn3cdymem5n5fqzou7qdqbfhft5qb6ob7sa("__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka[]) OWNER TO "w__Shop__clerk";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -162,5 +166,7 @@ REVOKE ALL ON FUNCTION "__grizzle__Shop".w__kkuwh5n3zzv6tw25dg6dfldgw4aafdop5yzm
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__kkuwh5n3zzv6tw25dg6dfldgw4aafdop5yzm6pt2ak57mkjtvpaa(text[], text[], text[], "Shop"."Sku"[]) TO "r__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".w__kkuwh5n3zzv6tw25dg6dfldgw4aafdop5yzm6pt2ak57mkjtvpaa(text[], text[], text[], "Shop"."Sku"[]) OWNER TO "w__Shop__clerk";
 >>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/lower/test/golden/derived-query/shop.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "w__Shop__clerk";
 REVOKE "w__Shop__clerk" FROM CURRENT_USER;

@@ -71,6 +71,7 @@ publisher recipients =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:.jjconflict-side-0/compiler/ddl/test/src/PublishedTest.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:.jjconflict-side-0/compiler/ddl/test/src/PublishedTest.idr
@@ -84,6 +85,9 @@ publisher recipients =
 =======
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 >>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/ddl/test/src/PublishedTest.idr
+=======
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The e2e fixture, rooted at `root`, importing Zone(id int4) keyed by id from Qti's Qti.items.
 consumer : String -> String -> String
@@ -109,7 +113,11 @@ objectsOf pg texts = case traverse (installation pg) texts of
   Right [] => Left "no installation"
   Right (c :: cs) => case checkBundle (MkNonEmpty c cs) of
     Bundled b => traverse (\(root, i) => case publishedObjects root (installationSchema i) [] (bundleContracts b) of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
                             Done o => Right (identNameText root, o)
+=======
+                            Done o => Right (userNameText root, o)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                             Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
                             Internal ice => Left (renderDoc (iceDoc ice))) (bundleMembers b)
     BundleRefused rs => Left ("bundle refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs)))
@@ -194,11 +202,19 @@ checkPublished pg = do
       two = objectsOf pg [publisher ["Web", "Wex"], consumer "Web" e2e, consumer "Wex" e2e]
   case (one, two) of
     (Right os, Right ts) => do
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       let qti = identNameLit "Qti"
           wbr = identNameLit "Wbr"
           web = identNameLit "Web"
           wex = identNameLit "Wex"
           visitor = identNameLit "visitor"
+=======
+      let qti = userNameLit "Qti"
+          wbr = userNameLit "Wbr"
+          web = userNameLit "Web"
+          wex = userNameLit "Wex"
+          visitor = userNameLit "visitor"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           checks =
             [ ("the publisher role alone reads the publisher's relation",
                 selectorsOn (UserSchema qti) os == [spell (PublisherRole qti)])

@@ -22,11 +22,14 @@ import {
 } from "node:fs"
 import { stripTypeScriptTypes } from "node:module"
 import { dirname, join, relative, resolve } from "node:path"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import {
 	isJsonMembers,
 	type Json,
@@ -35,10 +38,13 @@ import {
 	jsonText,
 	jsonValue
 } from "@bjornpagen/grizzle-text/utf8"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** The packages a customer installs: the command line and the two modules a generated module imports, and theirs. */
 const published = ["text", "schema", "engine", "run", "edge", "cli"] as const
@@ -59,6 +65,7 @@ const sources = (dir: string): ReadonlyArray<string> =>
 		.filter((f) => f.endsWith(".ts") && !f.endsWith(".d.ts"))
 		.sort()
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A JSON text's value, of no type until a reader narrows it. */
@@ -68,6 +75,8 @@ const parsed = (text: string): unknown => JSON.parse(text)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** `./src/x.ts` as its packed JavaScript and declarations. */
 const target = (spec: string): { readonly types: string; readonly default: string } => {
 	if (!spec.startsWith("./src/") || !spec.endsWith(".ts")) {
@@ -78,6 +87,7 @@ const target = (spec: string): { readonly types: string; readonly default: strin
 }
 
 /** A package manifest's members, read as JSON: an object, its own keys alone. */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const objectOf = (value: unknown, what: string): Readonly<Record<string, unknown>> => {
@@ -90,12 +100,17 @@ const objectOf = (value: Json, what: string): JsonMembers => {
 const objectOf = (value: Json, what: string): JsonMembers => {
 	if (!isJsonMembers(value)) {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const objectOf = (value: Json, what: string): JsonMembers => {
+	if (!isJsonMembers(value)) {
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		throw new Error(`pack: ${what} is no object`)
 	}
 	return Object.fromEntries(Object.entries(value))
 }
 
 /** A map of a manifest whose every value is a text (exports, imports, bin), or none when the manifest states none. */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const textsOf = (value: unknown, what: string): ReadonlyArray<readonly [string, string]> =>
@@ -105,6 +120,9 @@ const textsOf = (value: Json | undefined, what: string): ReadonlyArray<readonly 
 =======
 const textsOf = (value: Json | undefined, what: string): ReadonlyArray<readonly [string, string]> =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const textsOf = (value: Json | undefined, what: string): ReadonlyArray<readonly [string, string]> =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	value === undefined
 		? []
 		: Object.entries(objectOf(value, what)).map(([key, spec]) => {
@@ -128,6 +146,7 @@ const packedImports = (
 	)
 
 /** A manifest's members, those that only build or test it gone. */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const shipped = (manifest: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> =>
@@ -137,6 +156,9 @@ const shipped = (manifest: JsonMembers): JsonMembers =>
 =======
 const shipped = (manifest: JsonMembers): JsonMembers =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const shipped = (manifest: JsonMembers): JsonMembers =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	Object.fromEntries(
 		Object.entries(manifest).filter(
 			([key]) =>
@@ -178,6 +200,7 @@ for (const name of published) {
 		],
 		{ stdio: "inherit" }
 	)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const manifest = objectOf(parsed(readFileSync(join(from, "package.json"), "utf8")), name)
@@ -187,6 +210,9 @@ for (const name of published) {
 =======
 	const manifest = objectOf(jsonValue(readFileSync(join(from, "package.json"), "utf8")), name)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	const manifest = objectOf(jsonValue(readFileSync(join(from, "package.json"), "utf8")), name)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	const exports = textsOf(manifest["exports"], "exports").map(([key, spec]) =>
 		key === "./package.json" ? ([key, spec] as const) : ([key, target(spec)] as const)
 	)
@@ -198,6 +224,7 @@ for (const name of published) {
 	for (const dir of files.slice(1)) {
 		cpSync(join(from, dir), join(to, dir), { recursive: true })
 	}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const packed: Readonly<Record<string, unknown>> = {
@@ -207,18 +234,24 @@ for (const name of published) {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	const packed: JsonMembers = {
 		...shipped(manifest),
 		version,
 		exports: Object.fromEntries<Json>(exports),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		...(imports.length === 0 ? {} : { imports: Object.fromEntries(imports) }),
 		...(bin.length === 0 ? {} : { bin: Object.fromEntries(bin) }),
 		files
 	}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	writeFileSync(join(to, "package.json"), `${JSON.stringify(packed, null, "\t")}\n`)
@@ -228,6 +261,9 @@ for (const name of published) {
 =======
 	writeFileSync(join(to, "package.json"), jsonFileText(packed))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	writeFileSync(join(to, "package.json"), jsonFileText(packed))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	copyFileSync(join(root, "LICENSE"), join(to, "LICENSE"))
 }
 
@@ -250,6 +286,7 @@ writeFileSync(
 )
 writeFileSync(
 	join(scratch, "package.json"),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	`${JSON.stringify({ name: "grizzle-pack", private: true })}\n`
@@ -259,6 +296,9 @@ writeFileSync(
 =======
 	`${jsonText({ name: "grizzle-pack", private: true })}\n`
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	`${jsonText({ name: "grizzle-pack", private: true })}\n`
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 )
 for (const name of published) {
 	const printed = execFileSync("pnpm", ["pack", "--pack-destination", out], {

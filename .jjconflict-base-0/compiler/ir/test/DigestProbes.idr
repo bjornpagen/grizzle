@@ -32,17 +32,28 @@ import Grizzle.Schema.Names
 
 %default total
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 user : String -> IdentName
 user s = case identName s of
   IsIdentName u => u
   NotIdentName _ => assert_total (idris_crash (s ++ " is a user name"))
+=======
+user : String -> UserName
+user s = case userName s of
+  IsUserName u => u
+  NotUserName _ _ => assert_total (idris_crash (s ++ " is a user name"))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 nm : String -> Name
 nm s = case mkName s of
   IsName n => n
   EmptyName => assert_total (idris_crash "a probe's name is not empty")
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 rootName : IdentName
+=======
+rootName : UserName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 rootName = user "images"
 
 schemaName : SchemaName
@@ -69,9 +80,15 @@ speller : RosterSpell R
 speller = MkRosterSpell slotName (\_ => Unordered)
   where
     slotName : {k : SlotKind} -> Slot R k -> QualName
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     slotName {k = KEnum} (MkSlot FZ) = MkQualName schemaName (userNameLit "Tag")
     slotName {k = KEnum} _ = MkQualName schemaName (userNameLit "Colour")
     slotName _ = MkQualName schemaName (userNameLit "Value")
+=======
+    slotName {k = KEnum} (MkSlot FZ) = MkQualName schemaName "Tag"
+    slotName {k = KEnum} _ = MkQualName schemaName "Colour"
+    slotName _ = MkQualName schemaName "Value"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 colours : NonEmpty Name
 colours = MkNonEmpty (nm "red") [nm "green", nm "blue"]
@@ -122,7 +139,11 @@ colourCode "blue" = Found 11
 colourCode _ = Missing
 
 names : SqlNames
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 names = MkSqlNames rootName (\q => declared q.name.userNameText) (\q, h => if q.name.userNameText == "Tag" then armCode h else colourCode h)
+=======
+names = MkSqlNames rootName (\q => declared q.name) (\q, h => if q.name == "Tag" then armCode h else colourCode h) InStatement
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 image : SumImage R
 image = case map arm arms of

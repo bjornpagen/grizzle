@@ -18,10 +18,17 @@ import Grizzle.Analysis.LockId
 %default total
 
 addA : DeclPath
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 addA = MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "Shop") (userNameLit "addProducts"))
 
 addB : DeclPath
 addB = MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "Shop") (userNameLit "addMoreProducts"))
+=======
+addA = MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "Shop") "addProducts")
+
+addB : DeclPath
+addB = MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "Shop") "addMoreProducts")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A lock statement of a write's own path is its function body's.
 ownLock : {cat : Catalogue} -> (rp : RobustPlan cat) -> LockStatement (installationEvidence rp) addA

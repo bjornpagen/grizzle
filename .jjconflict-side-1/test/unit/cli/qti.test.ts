@@ -1,4 +1,5 @@
 /** QTI's compiler input, read through the same project and schema loaders as grizzle generate. */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
@@ -6,6 +7,8 @@ import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { assert, assertVariant, unorderedEqual } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
@@ -13,6 +16,7 @@ import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { installationsOf } from "#cli/installations.ts"
 import { loadProject } from "#cli/project.ts"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -21,6 +25,9 @@ import { qtiModulePathsRequest } from "#test/support/written.ts"
 =======
 import { qtiModulePathsRequest } from "#test/support/written.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { qtiModulePathsRequest } from "#test/support/written.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 const project = joinPath(repoRoot, "test/fixtures/consumers/qti")
 
@@ -45,6 +52,7 @@ export const theModulePathsRequestMatchesTheQtiProject = property.exhaust(
 		check: () => (config) =>
 			Effect.gen(function* () {
 				const loaded = yield* loadProject(config)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				const [installation, ...rest] = yield* installationsOf(loaded)
@@ -56,11 +64,16 @@ export const theModulePathsRequestMatchesTheQtiProject = property.exhaust(
 				const installations = yield* installationsOf(loaded)
 				const [installation, ...rest] = installations
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				const installations = yield* installationsOf(loaded)
+				const [installation, ...rest] = installations
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				assert.equal(rest.length, 0, "the loader and reader share one installation")
 				const schema = named(installation.input.description.schemas, installation.root)
 				const load = named(schema.updatePrograms, "loadModulePaths")
 				assert.equal(load.mode, "call")
 				unorderedEqual(
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					Arr.map(load.changes, ({ op, relation, tuples }) => ({ op, relation, tuples })),
@@ -70,6 +83,8 @@ export const theModulePathsRequestMatchesTheQtiProject = property.exhaust(
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 					Arr.map(
 						Arr.flatMap(load.strata, (s) => s.changes),
 						({ op, target, branches }) => ({ op, target, tuples: branches[0].tuples })
@@ -85,10 +100,13 @@ export const theModulePathsRequestMatchesTheQtiProject = property.exhaust(
 							target: { kind: "relation", name: "ModulePath" },
 							tuples: { kind: "param", name: "modulePaths" }
 						}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 					]
 				)
 				const reader = named(schema.principals, "reader")
@@ -114,6 +132,7 @@ export const theModulePathsRequestMatchesTheQtiProject = property.exhaust(
 							name: "digests",
 							type: {
 								kind: "relation",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 								heading: [{ name: relation.key[0], type: { kind: "sha256" } }]
@@ -123,6 +142,9 @@ export const theModulePathsRequestMatchesTheQtiProject = property.exhaust(
 =======
 								heading: [{ name: relation.definition.key[0], type: { kind: "sha256" } }]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+								heading: [{ name: relation.definition.key[0], type: { kind: "sha256" } }]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 							}
 						}
 					])
@@ -131,6 +153,7 @@ export const theModulePathsRequestMatchesTheQtiProject = property.exhaust(
 						Arr.map(relation.definition.attributes, (a) => a.name)
 					)
 				}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				const line = requestLine({ kind: "generate", inputs: [installation.text] })
@@ -146,6 +169,11 @@ export const theModulePathsRequestMatchesTheQtiProject = property.exhaust(
 				const recorded = yield* fileText(joinPath(repoRoot, written.path))
 				assert.equal(recorded, written.text, "the committed request includes every declaration")
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				const written = yield* qtiModulePathsRequest
+				const recorded = yield* fileText(joinPath(repoRoot, written.path))
+				assert.equal(recorded, written.text, "the committed request includes every declaration")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			}).pipe(Effect.orDie),
 		oracle: { kind: "specification", name: "the CLI's canonical generate request" },
 		box: "the QTI module paths project",

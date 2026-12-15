@@ -33,7 +33,11 @@ record Fixture where
   schema, reader, login, member, usage, altered : StoredObject
   addReader, addLogin, joinRoles, allow : Change
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 fixture : IdentName -> IdentName -> IdentName -> Fixture
+=======
+fixture : UserName -> UserName -> UserName -> Fixture
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 fixture root user app =
   let r = spell (Name.ReadRole root user)
       l = spell (Name.LoginRole root app)
@@ -194,8 +198,13 @@ assert label False = do
   exitFailure
 
 main : IO ()
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 main = case (identName "Qti", identName "Reader", identName "Web", identName "Batch") of
   (IsIdentName root, IsIdentName reader, IsIdentName login, IsIdentName batch) => do
+=======
+main = case (userName "Qti", userName "Reader", userName "Web", userName "Batch") of
+  (IsUserName root, IsUserName reader, IsUserName login, IsUserName batch) => do
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     let f = fixture root reader login
         edges = dependents f (fixture root reader batch)
     assert "all inverse use subsets" (length edges == 16 && all id edges)

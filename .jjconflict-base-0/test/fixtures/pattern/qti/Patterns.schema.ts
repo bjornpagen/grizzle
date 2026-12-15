@@ -40,12 +40,15 @@ export const titledAcross = g
 	})
 
 /** Each tag of a document. */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 export const tags = g.query("tags", Patterns).scans(Tag).rule((r) => {
 	const { t } = r.vars({ t: Tag })
 	return r.atom(Tag, { id: t.id, tag: t.tag }).project({ id: t.id, tag: t.tag })
 })
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export const tags = g
 	.query("tags", Patterns)
 	.scans(Tag)
@@ -53,21 +56,30 @@ export const tags = g
 		const { t } = r.vars({ t: Tag })
 		return r.atom(Tag, { id: t.id, tag: t.tag }).project({ id: t.id, tag: t.tag })
 	})
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** The documents. */
 export const docsWrite = g.updateProgram(
 	"docsWrite",
 	Patterns,
 	g.call,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	g.transition(Patterns).params({ docs: g.tuplesOf(Doc) }).changes((u, p) => [u.insert(Doc, p.docs)]),
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	g
 		.transition(Patterns)
 		.params({ docs: g.tuplesOf(Doc) })
 		.changes((u, p) => [u.insert(Doc, p.docs)]),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	[],
 	[],
 	() => []

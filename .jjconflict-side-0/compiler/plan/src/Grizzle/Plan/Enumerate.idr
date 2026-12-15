@@ -10,26 +10,33 @@ module Grizzle.Plan.Enumerate
 
 import Data.Bits
 import Data.List
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Data.List1
 import Data.List.Elem
 import Data.Fin
 import Data.Vect
 import Control.WellFounded
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Analysis.Bounds
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -42,10 +49,16 @@ import Grizzle.Analysis.Index
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Analysis.Index
+import Grizzle.Check.Schema
+import Grizzle.Schema.Env
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Plan.Node
 
 %default total
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The width of a join problem PostgreSQL plans exhaustively: join_collapse_limit and from_collapse_limit (both 8 by
@@ -58,11 +71,14 @@ joinProblemCap = 8
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- ---------------------------------------------------------------------------------------------------------------
 -- Sets.
 
 ||| Every subset of the given members, each before its supersets.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 subsetsOf : List Nat -> List RelSet
@@ -72,12 +88,16 @@ subsetsOf : List (Fin n) -> List (RelSet n)
 =======
 subsetsOf : List (Fin n) -> List (RelSet n)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+subsetsOf : List (Fin n) -> List (RelSet n)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 subsetsOf [] = [noRels]
 subsetsOf (x :: xs) =
   let rest = subsetsOf xs
    in rest ++ map (union (single x)) rest
 
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 nonEmptySubsets : List Nat -> List RelSet
@@ -93,6 +113,8 @@ crosses : Edge -> RelSet -> RelSet -> Bool
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 nonEmptySubsets : List (Fin n) -> List (RelSet n)
 nonEmptySubsets ms = filter (\t => not (isNone t)) (subsetsOf ms)
 
@@ -103,15 +125,19 @@ upTo v = union (before v) (single v)
 ||| A hyperedge stands between `a` and `b` when one of its sides lies in each.
 export
 crosses : Edge {r} n -> RelSet n -> RelSet n -> Bool
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 crosses e a b =
   orB (andB (subsetOf e.left a) (subsetOf e.right b))
       (andB (subsetOf e.left b) (subsetOf e.right a))
 
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 connectedTo : List Edge -> RelSet -> RelSet -> Bool
@@ -131,6 +157,11 @@ connectedTo : List (Edge {r} n) -> RelSet n -> RelSet n -> Bool
 connectedTo es a b = any (\e => crosses e a b) es
 
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+connectedTo : List (Edge {r} n) -> RelSet n -> RelSet n -> Bool
+connectedTo es a b = any (\e => crosses e a b) es
+
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A map's value at a key, or `d` where the key is absent.
 findOr : v -> Integer -> TotalMap Integer v -> v
 findOr d k m = lookupOr d (lookupMap k m)
@@ -138,6 +169,7 @@ findOr d k m = lookupOr d (lookupMap k m)
 -- ---------------------------------------------------------------------------------------------------------------
 -- The hypergraph and its connected subsets.
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record Hypergraph where
@@ -161,6 +193,8 @@ connectedTable n es = foldl decide emptyMap (subsetsOf (natsBelow n))
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 record Hypergraph {0 r : Roster} (n : Nat) where
   constructor MkHypergraph
   edges : List (Edge {r} n)
@@ -178,14 +212,18 @@ connectedTable es = foldl decide emptyMap (subsetsOf (everyRel n))
     known m s = findOr False (setKey s) m
 
     splits : TotalMap Integer Bool -> RelSet n -> Bool
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     splits m s =
       any (\t => let u = without s t
                   in andB (not (isNone t)) (andB (not (isNone u))
                        (andB (known m t) (andB (known m u) (connectedTo es t u)))))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
           (subsetsOf (membersBelow n s))
@@ -219,6 +257,8 @@ neighbours g s x = foldl (\acc, e => union acc (sideOf e)) noRels g.edges
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           (subsetsOf (members s))
 
     decide : TotalMap Integer Bool -> RelSet n -> TotalMap Integer Bool
@@ -242,14 +282,18 @@ neighbours {r} g s x = foldl (\acc, e => union acc (sideOf e)) noRels g.edges
       let clear = union s x
        in if andB (subsetOf e.left s) (disjoint e.right clear) then leastRel e.right
           else if andB (subsetOf e.right s) (disjoint e.left clear) then leastRel e.left
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           else noRels
 
 ||| EnumerateCmpRec: grow the complement `s2` of `s1` through its neighbours outside `x`. `x` grows by a non-empty
 ||| neighbourhood on every call, so `fuel` (the region's width) bounds the depth.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 enumerateCmp : Hypergraph -> (fuel : Nat) -> RelSet -> RelSet -> RelSet -> List (RelSet, RelSet)
@@ -260,15 +304,20 @@ enumerateCmp g (S fuel) s1 s2 x =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 enumerateCmp : {n : Nat} -> Hypergraph {r} n -> (fuel : Nat) -> RelSet n -> RelSet n -> RelSet n -> List (RelSet n, RelSet n)
 enumerateCmp _ Z _ _ _ = []
 enumerateCmp g (S fuel) s1 s2 x =
   let nb = neighbours g s2 x
       grown = nonEmptySubsets (members nb)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       here = concatMap (\t => let s2' = union s2 t
                                in if andB (isConnected g s2') (connectedTo g.edges s1 s2')
                                     then [(s1, s2')] else []) grown
@@ -276,6 +325,7 @@ enumerateCmp g (S fuel) s1 s2 x =
    in here ++ deeper
 
 ||| EmitCsg: every connected complement of the connected set `s1` whose least relation is above `s1`'s.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 emitCsg : Hypergraph -> RelSet -> List (RelSet, RelSet)
@@ -299,6 +349,8 @@ enumerateCsg g (S fuel) s1 x =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 emitCsg : {n : Nat} -> Hypergraph {r} n -> RelSet n -> List (RelSet n, RelSet n)
 emitCsg g s1 =
   let x = union s1 (throughLeast s1)
@@ -315,10 +367,13 @@ enumerateCsg _ Z _ _ = []
 enumerateCsg g (S fuel) s1 x =
   let nb = neighbours g s1 x
       grown = nonEmptySubsets (members nb)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       here = concatMap (\t => let s = union s1 t
                                in if isConnected g s then emitCsg g s else []) grown
       deeper = concatMap (\t => enumerateCsg g fuel (union s1 t) (union x nb)) grown
@@ -326,6 +381,7 @@ enumerateCsg g (S fuel) s1 x =
 
 ||| Every connected-subgraph / connected-complement pair of the region, once each (unordered).
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 csgCmpPairs : JoinRegion -> List (RelSet, RelSet)
@@ -336,21 +392,27 @@ csgCmpPairs r =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 csgCmpPairs : {n : Nat} -> JoinRegion {r} ip fv n -> List (RelSet n, RelSet n)
 csgCmpPairs rg =
   let g = mkHypergraph rg
    in concatMap (\v => emitCsg g (single v) ++ enumerateCsg g (S n) (single v) (upTo v))
                 (reverse (everyRel n))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Candidates.
 
 ||| A plan of the relations `rels`: `params` are the relations outside them its probes read (only a nested loop with
 ||| them on its outer side may run it); `consumed` are the inner sides of the semijoins and antijoins inside it, whose
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| rows it filters by and never outputs; `rows` bounds its rows per binding of `params`.
@@ -366,6 +428,8 @@ record Cand where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| rows it filters by and never outputs; `rows` bounds its rows per binding of `params`, and `sized` states them over
 ||| the work's sizes (Plan.Node.Degree: each scan's own size, never N), which a nested loop above it runs its inner side
 ||| per.
@@ -379,10 +443,13 @@ record Cand {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} {0 n : Nat
   rows : CardBound
   sized : Monomial
   ordering : List (SortKey n)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   cost : PlanCost
   ||| The alternative each fence its fenced scans read takes, by (fence, alternative): the fence's own plan is chosen
   ||| with the plan reading it, from the fence's frontier.
@@ -390,6 +457,7 @@ record Cand {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} {0 n : Nat
 
 ||| The rows of a candidate over `s`, given `p`, that consumed `c`: semijoins and antijoins only remove rows, so the
 ||| join of the relations it outputs bounds it.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 rowsOfCand : JoinRegion -> RelSet -> RelSet -> RelSet -> CardBound
@@ -451,6 +519,8 @@ joinGrowth m probed o i = joinGrowthOf m probed (isBounded o.rows) (isBounded i.
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 rowsOfCand : JoinRegion {r} ip fv n -> RelSet n -> RelSet n -> RelSet n -> CardBound
 rowsOfCand rg s p c = rg.rowsOf (without s c) p
 
@@ -578,10 +648,13 @@ joinGrowthOf _ NotProbed _ UnboundedRows UnboundedRows _ _ = OSuperLinear
 joinGrowth : (rg : JoinRegion {r} ip fv n) -> JoinMethod -> ProbeMode -> Cand {r} rg -> Cand {r} rg -> Growth
 joinGrowth rg m probed o i =
   joinGrowthOf m probed (innerLead rg o.rels i.plan) (rowsClass o.rows) (rowsClass i.rows) o.cost.growth i.cost.growth
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 materializes : JoinMethod -> Nat
 materializes HashJoin = 1
@@ -590,6 +663,7 @@ materializes NestedLoopMemoize = 1
 materializes MergeJoinMaterialize = 1
 materializes _ = 0
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 joinCost : JoinPlan -> JoinMethod -> JoinShape -> Bool -> CardBound -> Cand -> Cand -> PlanCost
@@ -600,21 +674,27 @@ joinCost plan m sh probed rows o i =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 joinCost : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> JoinMethod -> JoinShape -> ProbeMode -> CardBound -> Cand {r} rg -> Cand {r} rg -> PlanCost
 joinCost rg plan m sh probed rows o i =
   MkPlanCost
     (joinGrowth rg m probed o i)
     (largerBound rows (largerBound o.cost.worstRows i.cost.worstRows))
     (addWork o.cost.work (innerWork m))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     (o.cost.unboundedPasses + i.cost.unboundedPasses + (if andB (m == HashJoin) (not (isBounded i.rows)) then 1 else 0))
     (o.cost.cappedWork + i.cost.cappedWork + (if isConstantBound o.rows then o.rows.factor else 0))
     (o.cost.heapFetches + i.cost.heapFetches)
     (o.cost.materializations + i.cost.materializations + materializes m + (if madeUnique sh then 1 else 0))
     (o.cost.methodRank + i.cost.methodRank + methodCost m)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     (planCode plan)
@@ -624,6 +704,8 @@ ascending = map (\c => MkSortKey c SortAsc)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     (planKey plan)
   where
     -- the rows the inner side visits under this join: once per outer row for a plain or memoized nested loop (a
@@ -636,14 +718,18 @@ ascending = map (\c => MkSortKey c SortAsc)
 
 ascending : List (ColRef n) -> List (SortKey n)
 ascending = map (\c => MkSortKey (SortColumn c) SortAsc)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A join shape the edges between `o` (outer) and `i` (inner) admit, with the predicates it applies and the relations
 ||| it consumes. A semijoin or antijoin runs only with its whole inner side as the join's inner side; a semijoin whose
 ||| predicate is exactly its keys may also run as an inner join over its inner side made unique, on either side.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record Shaped where
@@ -670,6 +756,8 @@ shapes r so si =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 record Shaped {0 r : Roster} (n : Nat) where
   constructor MkShaped
   shape : JoinShape
@@ -690,10 +778,13 @@ shapes rg so si =
         [e] =>
           let ps = edgePreds e ++ applied
               uniqueOk = andB (e.kind == JoinSemi) (andB (hasEquiKeys e) (isNil applied))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
               direct = if andB (e.right == si) (subsetOf e.left so)
                          then [MkShaped (if e.kind == JoinSemi then ShapeSemi else ShapeAnti) ps e.right]
                               ++ (if uniqueOk then [MkShaped ShapeSemiUniqueInner ps e.right] else [])
@@ -705,6 +796,7 @@ shapes rg so si =
         _ => []
 
 ||| The candidate joining `o` (outer) to `i` (inner) by method `m` in shape `sh`.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 joinWith : JoinRegion -> JoinMethod -> Shaped -> Cand -> Cand -> Cand
@@ -728,6 +820,8 @@ joinCands r o i =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 joinWith : (rg : JoinRegion {r} ip fv n) -> JoinMethod -> Shaped {r} n -> Cand {r} rg -> Cand {r} rg -> Cand {r} rg
 joinWith rg m sh o i =
   let s = union o.rels i.rels
@@ -761,14 +855,18 @@ joinCands {r} rg o i =
   where
     byShape : Shaped {r} n -> List (Cand {r} rg)
     byShape sh = map (\m => joinWith rg m sh o i) (filter (\m => methodViable rg m sh.shape o.plan i.plan) joinMethods)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The candidate of a given join plan under fence choice `choice`, computed afresh by the same rules the enumeration
 ||| used: Plan.Select takes a chosen plan's rows, order and cost from here, never from the enumeration's copy.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 candOf : JoinRegion -> List (List PlanCost) -> List (Nat, Nat) -> JoinPlan -> Lookup Cand
@@ -789,6 +887,8 @@ candOf r fenceAlts choice (Join m sh ps o i) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 candOf : (rg : JoinRegion {r} ip fv n) -> Vect fv (List PlanCost) -> List (Nat, Nat) -> JoinPlan {r} rg -> Lookup (Cand {r} rg)
 candOf {r} rg fenceAlts choice (Scan i k) = case filter chosen (leafCand rg fenceAlts i k) of
   [c] => Found c
@@ -802,10 +902,13 @@ candOf {r} rg fenceAlts choice (Join m sh ps o i) =
     _ => Missing
   where
     consumesOf : JoinShape -> Cand {r} rg -> Cand {r} rg -> RelSet n
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     consumesOf ShapeInner _ _ = noRels
     consumesOf ShapeSemiUniqueOuter co _ = co.rels
     consumesOf _ _ ci = ci.rels
@@ -815,6 +918,7 @@ candOf {r} rg fenceAlts choice (Join m sh ps o i) =
 
 ||| The orders worth keeping a costlier plan for: the statement's wanted order and each merge join key's order.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 interestingOrders : JoinRegion -> List (List SortKey)
@@ -831,6 +935,8 @@ orderTag ints c = go 0 ints
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 interestingOrders : JoinRegion {r} ip fv n -> List (List (SortKey n))
 interestingOrders rg =
   (if isNil rg.want then [] else [rg.want])
@@ -843,10 +949,13 @@ orderTag : {0 rg : JoinRegion {r} ip fv n} -> List (List (SortKey n)) -> Cand {r
 orderTag ints c = go 0 ints
   where
     go : Nat -> List (List (SortKey n)) -> List Nat
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     go _ [] = []
     go k (o :: os) = if isOrderPrefix o c.ordering then k :: go (S k) os else go (S k) os
 
@@ -854,6 +963,7 @@ orderTag ints c = go 0 ints
 ||| relations whose columns it still needs (its parameters) and those it consumed (semijoin and antijoin inner sides;
 ||| its rows and output relations follow from these and its relation set) are equal; it delivers every interesting order
 ||| `b` delivers (merge joins and the final sort read nothing else of an order); and it may be a plain merge join's inner
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| side wherever `b` may (a restorable scan).
@@ -884,6 +994,8 @@ compareNats' (p :: ps) (q :: qs) = case compare p q of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| side wherever `b` may (a restorable scan); and its lead rereads under no outer side where `b`'s does not (leadNoWorse:
 ||| a parent's nested loop prices a rereading lead super-linear).
 substitutes : (rg : JoinRegion {r} ip fv n) -> List (List (SortKey n)) -> Cand {r} rg -> Cand {r} rg -> Bool
@@ -906,15 +1018,19 @@ substitutes rg ints a b =
 ||| counts are equal the code must be no greater too, even when growth or worst rows are strictly better: a parent's
 ||| maxima can erase that advantage and leave the root to the code (prefix-free, so a parent's code orders as its
 ||| children's do).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export
 costDominates : PlanCost -> PlanCost -> Bool
 costDominates x y =
   andB (growthRank x.growth <= growthRank y.growth)
     (andB (not (compareBound x.worstRows y.worstRows == GT))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       (case compareNats' (tail x) (tail y) of
@@ -924,6 +1040,8 @@ costDominates x y =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       (case workOrder x.work y.work of
          SizeBelow => True
          SizeAbove => False
@@ -932,14 +1050,18 @@ costDominates x y =
                 LT => True
                 GT => False
                 EQ => not (compareKey x.tieBreak y.tieBreak == GT)))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     tail : PlanCost -> List Nat
     tail c = [c.unboundedPasses, c.cappedWork, c.heapFetches, c.materializations, c.methodRank]
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 dominates : Cand -> Cand -> Bool
@@ -966,6 +1088,8 @@ pairSize : (RelSet, RelSet) -> Nat
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 dominates : Cand {r} rg -> Cand {r} rg -> Bool
 dominates a b = case sizedOrder a.sized b.sized of
   SizeAbove => False
@@ -990,15 +1114,19 @@ combinePair rg ints m (s1, s2) =
    in insertMap key (foldl (keepBest rg ints) (findOr [] key m) made) m
 
 pairSize : {n : Nat} -> (RelSet n, RelSet n) -> Nat
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 pairSize p = setSize (union (fst p) (snd p))
 
 ||| DPhyp's table over one region of at most eight relations: each connected relation set's frontier, `fenceAlts`
 ||| holding each fence's frontier of plan costs by fence index.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 dphypTable : (r : JoinRegion) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> TotalMap Integer (List Cand)
@@ -1012,6 +1140,8 @@ dphypTable r _ fenceAlts =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 dphypTable : {n : Nat} -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> TotalMap Integer (List (Cand {r} rg))
 dphypTable rg _ fenceAlts =
   let ints = interestingOrders rg
@@ -1019,14 +1149,18 @@ dphypTable rg _ fenceAlts =
                     emptyMap (everyRel n)
       pairs = sortBy (\a, b => compare (pairSize a) (pairSize b)) (csgCmpPairs rg)
    in foldl (combinePair rg ints) start pairs
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| DPhyp over one region: the frontier of all its relations. A candidate with parameters left is not a plan of the
 ||| region.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 dphyp : (r : JoinRegion) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> List Cand
@@ -1042,10 +1176,16 @@ dphyp : {n : Nat} -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.
 dphyp rg fits fenceAlts =
   filter (\c => isNone c.params) (findOr [] (setKey (allRels n)) (dphypTable rg fits fenceAlts))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+dphyp : {n : Nat} -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> List (Cand {r} rg)
+dphyp rg fits fenceAlts =
+  filter (\c => isNone c.params) (findOr [] (setKey (allRels n)) (dphypTable rg fits fenceAlts))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Fences.
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Merge the clusters meeting `touch` into one when the result holds at most `cap` relations.
@@ -1065,6 +1205,8 @@ isKeyEdge r e =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A cluster of a wide region's relations: one relation, kept in the parent as itself, or several, fenced together.
 ||| A cluster's relations are the region's own by their type, so no cluster lies past its region.
 public export
@@ -1094,14 +1236,18 @@ isKeyEdge rg e =
   andB (e.kind == JoinInner)
     (orB (andB (setSize e.right == 1) (one (rg.rowsOf e.right e.left)))
          (andB (setSize e.left == 1) (one (rg.rowsOf e.left e.right))))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     one : CardBound -> Bool
     one b = andB (isConstantBound b) (b.factor <= 1)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The clusters of a wide region: each semijoin's and antijoin's inner side kept whole, then key edges, then the other
@@ -1164,6 +1310,8 @@ data FenceRefusal = NoAccessInsideFence Nat | ExposedTwice String
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The clusters of a wide region, ordered by their least relations: each semijoin's and antijoin's inner side kept
 ||| whole, then key edges, then the other inner edges, each merging the clusters it touches while they fit, and only
 ||| while the region is still wider than `cap` clusters: a relation the parent can hold as itself stays one, so no fence
@@ -1268,14 +1416,18 @@ neTraverse f (MkNonEmpty x xs) = [| MkNonEmpty (f x) (traverse f xs) |]
 reRel : (g : Fin a -> Fin b) -> Renumber n m -> (RelSet n -> RelSet m) -> (rr : RegionRel {r} ip a n)
         -> NonEmpty (Access {r} ip n rr.source) -> Either FenceRefusal (RegionRel {r} ip b m)
 reRel g f fs rr as = map (MkRegionRel (liftSource g rr.source) rr.heading rr.columns) (neTraverse (reAccess g f fs) as)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A region partitioned: its problem, whose top region has the region's rows kind and output heading (each round
 ||| builds the parent over the region's own), or the refusal.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data FenceResult : JoinRegion -> Type where
@@ -1512,6 +1664,8 @@ partitionFences firstName r0 = rounds (S (regionWidth r0)) r0 []
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data FenceResult : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> JoinRegion {r} ip fv n -> Type where
   Fenced : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> {0 rg : JoinRegion {r} ip fv n} -> (p : Problem {r} ip) -> (0 kind : p.top.rowsKind = rg.rowsKind) -> (0 out : p.top.output = rg.output) -> FenceResult {r} rg
   FenceRefused : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> {0 rg : JoinRegion {r} ip fv n} -> FenceRefusal -> FenceResult {r} rg
@@ -1766,11 +1920,15 @@ buildFence {r} rg cl cs land lift nm ms =
 
     -- whether predicate `p` reads a column of relation `i`
     readsOf : PredRef r -> Fin n -> Bool
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     readsOf p i = any (\ro => any (\col => fst col == fst ro) (index i rg.rels).columns) p.spell.reads
 =======
     readsOf p i = any (\ro => any (\col => fst col == fst ro) (index i rg.rels).columns) (predReads p.spell)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    readsOf p i = any (\ro => any (\col => fst col == fst ro) (index i rg.rels).columns) (predReads p.spell)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
     -- a tested fence's test, applied inside it over the relations of the fence it reads (every one where it reads none):
     -- on its relation where it reads one, else as an inner edge among them, its outer columns its providers'
@@ -1921,7 +2079,10 @@ partitionFences {r} firstName r0 laid = rounds r0 laid (wellFounded {rel = LT} n
                Right rd => case isLT rd.width w of
                  Yes lt => carry rd.kind rd.out (rounds rd.parent rd.fences (narrower rd.width lt))
                  No _ => FenceRefused (FencingStalled w)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

@@ -10,6 +10,7 @@ module Grizzle.Emit.Js
 
 import Data.List
 import Data.List1
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -18,6 +19,9 @@ import Data.Fin
 =======
 import Data.Fin
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Data.Fin
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -28,19 +32,25 @@ import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Runtime
 import Data.Vect
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Program
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Print
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %default total
 
@@ -53,6 +63,7 @@ str = EString
 strs : List String -> TsExpr
 strs ss = EArray (map EString ss)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ice : String -> Outcome a
@@ -75,6 +86,8 @@ prepared : {root : InputRoot} -> Bits64 -> PreparedSpec root -> TsExpr
 prepared maxBytes ps = EObject [("statement", jsonExpr (statement ps)), ("encode", preparedEncoder maxBytes (params ps))]
 =======
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InEmitJs f)
 
@@ -83,7 +96,10 @@ export
 exportedName : String -> Outcome TsName
 exportedName s = case tsName s of
   ValidTsName n => Done n
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   InvalidTsName => ice (Unadmitted (AdmittedTsName WholeInstallation))
 
 ||| `{ statement, encode }`: a prepared statement bound by a call (`R.Prepared<I>`), its parameters under its root by
@@ -91,14 +107,18 @@ exportedName s = case tsName s of
 prepared : {root : InputRoot} -> Bits64 -> (ms : List InputMember) -> PreparedSpec ev (length ms) root -> TsExpr
 prepared maxBytes ms ps =
   EObject [("statement", jsonExpr (statementJson (statement ps))), ("encode", preparedEncoder maxBytes ms (params ps))]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 cardinalityText : Cardinality -> String
 cardinalityText One  = "One"
 cardinalityText Many = "Many"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -107,10 +127,14 @@ cardinalityText AtLeastOne = "AtLeastOne"
 =======
 cardinalityText AtLeastOne = "AtLeastOne"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+cardinalityText AtLeastOne = "AtLeastOne"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Programs
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A program's value: its case's members in the contract's order (docs/generated-module.md "The five cases"). Its
@@ -121,6 +145,8 @@ programValue p = valueOf (shape p) (roles p)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A program as a module prints it: its spec and the logins that serve it, each a login holding a role among the
 ||| program's roles, by PostgreSQL login name ascending, at least one by type. A login's calls of the program run on that
 ||| login's sessions (the runtime keys a call by its principal's login, one of these).
@@ -148,10 +174,13 @@ servedBy ls p =
 export
 programValue : (ProgramSpec ev) -> List1 String -> Outcome TsExpr
 programValue p logins = valueOf (shape p) (roles p)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     prog : String
     prog = programName p
@@ -162,6 +191,7 @@ programValue p logins = valueOf (shape p) (roles p)
     src : RowSource
     src = source p
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     out : List (String, Wire)
@@ -179,6 +209,8 @@ programValue p logins = valueOf (shape p) (roles p)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     out : List (PropKey, Wire)
     out = output p
 
@@ -193,6 +225,7 @@ programValue p logins = valueOf (shape p) (roles p)
     byRole : TotalMap String (PreparedSpec ev (length (input p)) WholeInput) -> TsExpr
     byRole calls = EObject (map (\(r, ps) => (propKey r, prepared m ms ps)) (mapToList calls))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     ||| A keyset page's cursor holds its key; a positioned page's the next position.
     pageCursor : PageSpec ev (length (input p)) -> TsExpr
@@ -259,6 +292,8 @@ programDecl p =
               , ("last", prepared m ms last), ("before", prepared m ms before) ]
     pageForm (PositionedSpec at _ _ _) = EObject [("tag", str "Positioned"), ("at", prepared m ms at)]
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     ||| `{ tag: "Keyset", first, after, cursorOf }` (its cursor its edge row's key), the bidirectional form, or
     ||| `{ tag: "Positioned", at }` (its cursor the position after its last row, which the runtime counts).
     pageForm : PageSpec ev (length (input p)) -> TsExpr
@@ -268,7 +303,10 @@ programDecl p =
       EObject [ ("tag", str "Bidirectional"), ("first", prepared m ms first), ("after", prepared m ms after)
               , ("last", prepared m ms last), ("before", prepared m ms before), ("cursorOf", keyEncoder key) ]
     pageForm (PositionedSpec at) = EObject [("tag", str "Positioned"), ("at", prepared m ms at)]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
     ||| A refusal: `{ sqlstate, constraint, id, violating, keyJson }`, its violating keys, typed by its key's columns, from
     ||| DETAIL or by a read after the rollback under the same principal, and its key's JSON (each column by its wire).
@@ -358,12 +396,15 @@ programDecl p =
     ||| A write's outcome, `(rows) => ({ <name>: R.kit.back(rows, at, width).map(decode), ... })`: each read-back's rows,
     ||| which the call's one row answers as `width` arrays from column `at` on (the commit mark is column 0, then each
     ||| read-back's columns in the program's order), each row its columns' values at one position.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     writeOutcome : List ReadBackSpec -> TsExpr
     writeOutcome [] = EArrow [unread PRows] (EObject [])
     writeOutcome bs = EArrow [param PRows] (EObject (fields 1 bs))
       where
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     ||| An expected conflict: the key's constraint name (the compiler's own), and the answer the call gives when a unique
     ||| violation of it rolled the call back.
     expectedArm : ExpectedArmSpec -> TsExpr
@@ -377,7 +418,10 @@ programDecl p =
         answer : List ExpectedArmSpec -> TsExpr -> TsExpr
         answer [] row = row
         answer (_ :: _) row = EObject [("tag", str "committed"), ("row", row)]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         fields : Integer -> List ReadBackSpec -> List (PropKey, TsExpr)
         fields _ [] = []
         fields at (b :: rest) =
@@ -408,18 +452,24 @@ programDecl p =
       Done (EObject (common "RoleRead" ++
         [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
     valueOf (PageCase form) _ =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
     valueOf (WriteCase refusals backs fp) calls =
       Done (EObject (common "Write" ++
           [ ("calls", byRole calls), ("outcome", writeOutcome backs)
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out)]))
     valueOf (WriteCase refusals backs fp arms) calls =
       Done (EObject (common "Write" ++
           [ ("calls", byRole calls), ("outcome", writeOutcome arms backs)
           , ("expected", EArray (map expectedArm arms))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
     valueOf (LoadCase copies refusals fp) calls =
       mapOutcome
@@ -449,14 +499,18 @@ export
 programDecl : Served ev -> Outcome TsDecl
 programDecl s =
   andThen (exportedName (exportName s.spec)) (\n => mapOutcome (DConst n (programType s.spec s.logins) . frozen) (programValue s.spec s.logins))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Logins and roles
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A role: `{ name, dbRole, claims, json }`, its claims decoded from a verified Clerk payload and printed as the
@@ -482,13 +536,21 @@ verifyCaseValue v =
 ||| from a verified Clerk payload and printed as the canonical JSON the prologue sets, and its admission of the programs
 ||| it serves (R.admittedAll): `{ tag: "AllOpen", open }` or `{ tag: "Batched", open, statement, gated }`.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| A role of login `l`: `{ login, name, dbRole, claims, json, admission }`, its login's PostgreSQL name, its claims decoded
+||| from a verified Clerk payload and printed as the canonical JSON the prologue sets, and its admission of the programs
+||| it serves (R.admittedAll): `{ tag: "AllOpen", open }` or `{ tag: "Batched", open, statement, gated }`.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 roleValue : LoginSpec -> (String, RoleSpec) -> (PropKey, TsExpr)
 roleValue l (name, r) =
   ( propKey name
   , EObject [ ("login", str (loginName l)), ("name", str name), ("dbRole", str (identText (dbRole r)))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r)) ] )
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
             , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r))
             , ("admission", admissionValue (admission r)) ] )
   where
@@ -499,7 +561,10 @@ roleValue l (name, r) =
     admissionValue (Batched os st gated) =
       EObject [ ("tag", str "Batched"), ("open", names os), ("statement", jsonExpr st)
               , ("gated", names (forget gated)) ]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| One verifier case: `{ statement, prepare, explain, deallocate, verdictOf }`, its verdict the runtime's judgement of an EXPLAIN
 ||| document against the plan the compiler chose (`R.kit.verdictOf(expected)`).
@@ -509,16 +574,20 @@ verifyCaseValue v =
           , ("explain", EObject [("Off", str v.explainOff), ("On", str v.explainOn)])
           , ("deallocate", str (printSql (StmtDeallocate v.prepared)))
           , ("verdictOf", ERun KitVerdictOf [jsonValue v.expected]) ]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A login's value: its name, its data members (Emit.Contract's JSON, in the contract's order), the verifier with its
 ||| cases, and its roles by name. Every member is the record's, each once, and every claim flat, by type.
 export
 loginValue : LoginSpec -> TsExpr
 loginValue l =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   EObject (("name", str (loginName l)) :: map (\(k, j) => (k, jsonExpr j)) (loginDataMembers (loginData l))
@@ -528,14 +597,19 @@ loginValue l =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   EObject (("name", str (loginName l)) :: map (\(k, j) => (propKey k, jsonExpr j)) (loginDataMembers l)
     ++ [ ("verifier", EObject [ ("lockKey", str (lockKeyText l)), ("record", jsonExpr (verifierRecordJson l))
                               , ("cases", EArray (map verifyCaseValue l.login.cases)) ])
        , ("roles", EObject (map (roleValue l) (mapToList (loginRoles l)))) ])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export
 loginDecl : LoginSpec -> Outcome TsDecl
@@ -546,6 +620,7 @@ loginDecl l = mapOutcome (\n => DConst n (loginType l) (frozen (loginValue l))) 
 
 ||| One guard per pattern refinement type the module's decoders narrow by: `const isItemId = (_t) => true`, typed
 ||| `(_t): _t is ItemId => true` in the tests' `.ts` form, declared once so no row allocates it.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 guards : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
@@ -560,12 +635,17 @@ guards ps ls = mapOutcome (concatMap guardOf) (moduleRefinements ps ls)
 guards : List (ProgramSpec ev) -> List LoginSpec -> Outcome (List TsDecl)
 guards ps ls = mapOutcome (concatMap guardOf) (moduleRefinements ps ls)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+guards : List (ProgramSpec ev) -> List LoginSpec -> Outcome (List TsDecl)
+guards ps ls = mapOutcome (concatMap guardOf) (moduleRefinements ps ls)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     guardOf : (DomainRef, Wire) -> List TsDecl
     guardOf (d, _) = case pattern d of
       Pattern _ => [DLocal (guardName d) (EGuard (domainType d))]
       NoPattern => []
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A module's values: the runtime import, its guards, then its programs and logins in the order given.
@@ -585,6 +665,8 @@ emitJs groups =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A module's values: the runtime import, its guards, then its programs and logins in the order given, each program
 ||| with the logins `served` says serve it (the installation's, servedBy; a login's contract, its own alone).
 export
@@ -593,14 +675,18 @@ moduleValues served ps ls =
   andThen (guards ps ls) (\gs =>
     mapOutcome (\ds => DImport Runtime :: gs ++ ds)
       (gatherAll id (map (\p => andThen (served p) programDecl) ps ++ map loginDecl ls)))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Merging one module's declarations
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| What a declaration binds in its module: an import's alias with its specifier, a type, or a value.
@@ -650,6 +736,8 @@ isImport d = case bindsOf d of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| What a name a declaration binds is: a type, a value or a local.
 data NameKind = TypeName | ValueName | LocalName
 
@@ -691,15 +779,19 @@ admit m d = case bindsOf d of
     Found (k', e) =>
       if mergeable k k' && d == e then Done m
       else ice (TwoWhereOne TwiceArtifact WholeInstallation)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 admitAll : (acc -> a -> Outcome acc) -> acc -> List a -> Outcome acc
 admitAll _ acc [] = Done acc
 admitAll f acc (x :: xs) = andThen (f acc x) (\acc' => admitAll f acc' xs)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| One module's declarations from every emitter and installation that writes it: its imports first, one per alias,
@@ -709,11 +801,15 @@ admitAll f acc (x :: xs) = andThen (f acc x) (\acc' => admitAll f acc' xs)
 =======
 ||| One module's declarations from every emitter and installation that writes it: its imports first, each once,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| One module's declarations from every emitter and installation that writes it: its imports first, each once,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| ascending by specifier, then the rest in first-declared order, each name once (O(n log n) in the declarations).
 export
 mergeDecls : List (List TsDecl) -> Outcome (List TsDecl)
 mergeDecls parts =
   mapOutcome
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     (\(_, kept) => let ds = reverse kept in sortBy importOrder (filter isImport ds) ++ filter (not . isImport) ds)
@@ -731,3 +827,7 @@ mergeDecls parts =
     (\m => map DImport (sortBy (\a, b => compare (importSpecifier a) (importSpecifier b)) m.imports) ++ reverse m.kept)
     (admitAll admit (MkMerged [] emptyMap []) (concat parts))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    (\m => map DImport (sortBy (\a, b => compare (importSpecifier a) (importSpecifier b)) m.imports) ++ reverse m.kept)
+    (admitAll admit (MkMerged [] emptyMap []) (concat parts))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

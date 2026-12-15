@@ -46,7 +46,11 @@ description left right =
   oneLayer (MkSchema layer noNames [] [] [] [table] keys [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
 -- Ask the closure whether a projection onto this column needs duplicate elimination.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 agrees : (hd : Heading r) -> Facts {r} q at -> IdentName -> Bool -> Bool
+=======
+agrees : (hd : Heading r) -> Facts {r} q at -> UserName -> Bool -> Bool
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 agrees hd fs name expected = case lookupColNamed hd (Authored name) of
   ColMissing => False
   ColFound _ col => case viewTermIn fs (ViewSlot 0 (colPos col)) of
@@ -60,13 +64,21 @@ holds pg left right = case mapOutcome fst ((checkSchema pg) (unspanned (descript
   -- A key over a selection is declined by the check (no partial unique index enforces one yet), so it is never a
   -- fact of the closure: a description holding one is refused, never admitted with that key unconditional.
   Refused _ => not (null left && null right)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   Done cs => case findFirst (\d => (declName (envOf cs) d).name.userNameText == "Entry") (declarations (envOf cs) KRelation) of
+=======
+  Done cs => case findFirst (\d => (declName (envOf cs) d).name == "Entry") (declarations (envOf cs) KRelation) of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     Found r => case the (hd : Heading (rosterOf (envOf cs)) ** RelRef hd) (_ ** relRef cs r) of
      (hd ** ref) =>
       let atoms = the (Atoms {r = rosterOf (envOf cs)} [] [] [hd]) (AtomsSnoc AtomsNil (AtomRel ref)) in
       case decompose (mkJoin hd atoms [] (identityProj {ctx = []} hd) SetHead) of
         Done (MkRegions [MkRegionEntry _ _ (Consistent fs) _ _]) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
           agrees hd fs (identNameLit "id") True && agrees hd fs (identNameLit "code") (globallyUnique left) && agrees hd fs (identNameLit "tag") (globallyUnique right)
+=======
+          agrees hd fs (userNameLit "id") True && agrees hd fs (userNameLit "code") (globallyUnique left) && agrees hd fs (userNameLit "tag") (globallyUnique right)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         _ => False
     Missing => False
   _ => False

@@ -2311,6 +2311,7 @@ expectedConstraint {e = MkExpected c a} = shapeStep expectedObj.shape (Here [a, 
 
 export
 updateProgramStrata : {u : UpdateProgramDesc} -> At u -> At u.strata
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 updateProgramStrata {u = MkUpdateProgram n m p c r e g sc o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, sc, c])
@@ -2321,6 +2322,8 @@ updateProgramExpected : {u : UpdateProgramDesc} -> At u -> At u.expected
 updateProgramExpected {u = MkUpdateProgram n m p c r e g sc o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, sc, c])
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 updateProgramStrata {u = MkUpdateProgram n m p c r e g o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, c])
   (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
@@ -2329,11 +2332,15 @@ export
 updateProgramExpected : {u : UpdateProgramDesc} -> At u -> At u.expected
 updateProgramExpected {u = MkUpdateProgram n m p c r e g o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, c])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   (InRecord MHere)
 
 export
 updateProgramGates : {u : UpdateProgramDesc} -> At u -> At u.gates
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 updateProgramGates {u = MkUpdateProgram n m p c r e g sc o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, sc, c])
@@ -2341,10 +2348,15 @@ updateProgramGates {u = MkUpdateProgram n m p c r e g sc o} = shapeStep updatePr
 updateProgramGates {u = MkUpdateProgram n m p c r e g o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, c])
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+updateProgramGates {u = MkUpdateProgram n m p c r e g o} = shapeStep updateProgramObj.shape
+  (Here [e, g, m, n, o, p, r, c])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   (InRecord $ MThere MHere)
 
 export
 updateProgramMode : {u : UpdateProgramDesc} -> At u -> At u.mode
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 updateProgramMode {u = MkUpdateProgram n m p c r e g sc o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, sc, c])
@@ -2352,10 +2364,15 @@ updateProgramMode {u = MkUpdateProgram n m p c r e g sc o} = shapeStep updatePro
 updateProgramMode {u = MkUpdateProgram n m p c r e g o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, c])
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+updateProgramMode {u = MkUpdateProgram n m p c r e g o} = shapeStep updateProgramObj.shape
+  (Here [e, g, m, n, o, p, r, c])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   (InRecord $ MThere $ MThere MHere)
 
 export
 updateProgramName : {u : UpdateProgramDesc} -> At u -> At u.name
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 updateProgramName {u = MkUpdateProgram n m p c r e g sc o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, sc, c])
@@ -2363,10 +2380,15 @@ updateProgramName {u = MkUpdateProgram n m p c r e g sc o} = shapeStep updatePro
 updateProgramName {u = MkUpdateProgram n m p c r e g o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, c])
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+updateProgramName {u = MkUpdateProgram n m p c r e g o} = shapeStep updateProgramObj.shape
+  (Here [e, g, m, n, o, p, r, c])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 updateProgramParams : {u : UpdateProgramDesc} -> At u -> At u.params
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 updateProgramParams {u = MkUpdateProgram n m p c r e g sc o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, sc, c])
@@ -2383,6 +2405,8 @@ updateProgramReads : {u : UpdateProgramDesc} -> At u -> At u.reads
 updateProgramReads {u = MkUpdateProgram n m p c r e g sc o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, sc, c])
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 updateProgramParams {u = MkUpdateProgram n m p c r e g o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, c])
   (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
@@ -2391,11 +2415,15 @@ export
 updateProgramReads : {u : UpdateProgramDesc} -> At u -> At u.reads
 updateProgramReads {u = MkUpdateProgram n m p c r e g o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, c])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 updateProgramOutcome : {u : UpdateProgramDesc} -> At u -> At u.outcome
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 updateProgramOutcome {u = MkUpdateProgram n m p c r e g sc o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, sc, c])
@@ -2403,6 +2431,10 @@ updateProgramOutcome {u = MkUpdateProgram n m p c r e g sc o} = shapeStep update
 updateProgramOutcome {u = MkUpdateProgram n m p c r e g o} = shapeStep updateProgramObj.shape
   (Here [e, g, m, n, o, p, r, c])
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+updateProgramOutcome {u = MkUpdateProgram n m p c r e g o} = shapeStep updateProgramObj.shape
+  (Here [e, g, m, n, o, p, r, c])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export

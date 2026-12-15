@@ -300,6 +300,7 @@ liftRow (AtomsBuiltin rest _ hd) r = case liftRow rest r of
 equalityAt : (hd : (Heading r)) -> Proj {r} out (attributes hd) -> (ch : (Heading r)) -> RowIx out ch -> (Nat, Nat)
           -> Lookup (Expr out TyBool)
 equalityAt hd p ch ri (o, cc) = case (lookupColAt hd o, lookupColAt ch cc) of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   (ColFound t oc, ColFound tc ci) => case applyFn (FnCompare CmpEq t) [MkAnyExpr t (projOf p oc), MkAnyExpr tc (ECol ri ci)] of
     Found e => case asTyped TyBool e of
@@ -313,6 +314,8 @@ equalityAt hd p ch ri (o, cc) = case (lookupColAt hd o, lookupColAt ch cc) of
 ||| (each arm of a union, the left side of a semijoin or antijoin). A term with another operator on that path (an
 ||| aggregation, an order and limit, a recursion, a let, a lateral join) has no such form: Missing.
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   (ColFound t oc, ColFound tc ci) => compareMet CmpEq (MkAnyExpr t (projOf p oc)) (MkAnyExpr tc (ECol ri ci))
   _ => Missing
 
@@ -330,7 +333,10 @@ plainColumn hd p o = case lookupColAt hd o of
 ||| projecting a paired column plainly from the let's row, there at that column; a pair the body projects otherwise, a
 ||| literal, restricted in the body). A term with another operator on that path (an aggregation, an order and limit, a
 ||| recursion, any other let, a lateral join) has no such form: Missing.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export
 restrictTo : (ch : (Heading r)) -> RowIx {r} c ch -> List (Nat, Nat) -> Rel {r} renv c h -> Lookup (Rel renv c h)
 restrictTo ch ri pairs (Join hd atoms sel p sb _) =
@@ -347,8 +353,11 @@ restrictTo ch ri pairs (FacetUnion a b rest _) =
       _ => Missing
 restrictTo ch ri pairs (DJoin DSemi left right SemiOut _) = mapLookup (\l => mkDJoin DSemi l right SemiOut) (restrictTo ch ri pairs left)
 restrictTo ch ri pairs (DJoin DAnti left right AntiOut _) = mapLookup (\l => mkDJoin DAnti l right AntiOut) (restrictTo ch ri pairs left)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- a let read by one region over it alone (a correlated region's rule, `let cur = (B ▷ T ..) in π (cur)`): each pair
 -- whose output column the body projects as a column of the let's row restricted in the bound at that column, so it binds
 -- the bound's own seeks; any other pair (a literal the body projects) restricted in the body
@@ -358,7 +367,10 @@ restrictTo ch ri pairs (Let bound body@(Join hd (AtomsSnoc AtomsNil (AtomLet _ (
   in case (restrictTo ch ri through bound, restrictTo ch ri stay body) of
        (Found b, Found y) => Found (mkLet b y)
        _ => Missing
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 restrictTo _ _ _ _ = Missing
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -400,11 +412,15 @@ bindDerivedReads {r} d t0 = rounds (depthOf d) t0
   where
     bindOne : Rel {r} [] [] h' -> (QualName, DefinitionOf r) -> Rel {r} [] [] h'
     bindOne t (q, def) =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       if elem q (relationsRead t)
 =======
       if elem q (derivedReadsByName t)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      if elem q (derivedReadsByName t)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         then mkLet def.defBody (readFromLet q def.defHeading (MkLetIx 0 Refl) (thinLets (Drop ThinId) t))
         else t
 
@@ -412,6 +428,7 @@ bindDerivedReads {r} d t0 = rounds (depthOf d) t0
     rounds Z t = t
     rounds (S f) t = rounds f (foldl bindOne t (mapToList d))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| The column of the one relation a region reads that an output column of it projects, where it projects one plainly.
 plainColumn : (hd : Heading r) -> Proj {r} [th] (attributes hd) -> Nat -> Lookup Nat
@@ -436,6 +453,8 @@ armColumns outs (Join hd (AtomsSnoc AtomsNil (AtomRel (MkRelRef q _ _ _))) _ p _
       (Found y, Found ys) => Found (MkNonEmpty y ys)
       _ => Missing
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- The column of the aggregated row a grouping's output column `o` is grouped by, where it is a grouping term that is a
 -- plain column of that row; an aggregate, or a term beyond a column, is none.
 groupKeyColumn : (fs : List (Attribute r)) -> Grouping {r} (inner :: ctx) fs -> Nat -> Lookup Nat
@@ -489,27 +508,40 @@ armColumns outs (GroupBy hd (Join inner (AtomsSnoc AtomsNil (AtomRel (MkRelRef q
   case neFound (groupKeyColumn (attributes hd) g) outs of
     Found cs => mapLookup (\qs => [(q, qs)]) (neFound (plainColumn inner p) cs)
     Missing => Missing
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 armColumns outs (FacetUnion a b rest _) = case (armColumns outs a, armColumns outs b, allArms rest) of
     (Found as, Found bs, Found rs) => Found (as ++ bs ++ rs)
     _ => Missing
   where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     allArms : List (Rel {r} [] [] h) -> Lookup (List (QualName, NonEmpty Nat))
 =======
     allArms : List (Rel {r} renv cenv h) -> Lookup (List (QualName, NonEmpty Nat))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    allArms : List (Rel {r} renv cenv h) -> Lookup (List (QualName, NonEmpty Nat))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     allArms [] = Found []
     allArms (x :: xs) = case (armColumns outs x, allArms xs) of
       (Found y, Found ys) => Found (y ++ ys)
       _ => Missing
 armColumns _ _ = Missing
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 testedColumns outs left (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef q _ _ _))) sel _ _ _) =
   case (armColumns outs left, neFound (testedColumn sel) outs) of
     (Found ls, Found ts) => Found (ls ++ [(q, ts)])
     _ => Missing
 testedColumns _ _ _ = Missing
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

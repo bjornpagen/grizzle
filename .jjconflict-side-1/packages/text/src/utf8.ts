@@ -15,6 +15,7 @@ import { isHighSurrogate, isLowSurrogate } from "#text/text.ts"
  * A JSON value (RFC 8259): what JSON text spells, and nothing it cannot. An object member that may be absent is
  * optional, never `undefined`, so a value of this type has exactly one text.
  */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export type Json =
@@ -36,6 +37,8 @@ export const jsonText = (value: Json): WellFormedText => {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export type Json = null | boolean | number | string | ReadonlyArray<Json> | JsonMembers
 
 /** A JSON object: its members by name, each a JSON value. */
@@ -76,19 +79,25 @@ interface JsonLayout {
  */
 const laidOut = (value: Json, layout: JsonLayout): WellFormedText => {
 	const text = `${JSON.stringify(value, null, layout.indent)}${layout.end}`
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	proved(text)
 	return text
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * The JSON text of a value, compact: the one writer every JSON text grizzle and its packages write from a value of
  * their own goes through, a string's JSON literal among them (which is also its TypeScript, JavaScript and YAML
@@ -103,10 +112,13 @@ export const jsonText = (value: Json): WellFormedText => laidOut(value, { indent
 export const jsonFileText = (value: Json): WellFormedText =>
 	laidOut(value, { indent: "\t", end: "\n" })
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** How many bytes UTF-8 writes one code point in: a code unit's sequence, or a surrogate pair's. */
 type Width = 1 | 2 | 3 | 4
 

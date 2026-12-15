@@ -1,6 +1,7 @@
 /**
  * The runtime's one contact with node-postgres: a Connection over a pg client, which sends named prepared statements
  * and unnamed utility statements with text results, and COPY streams, and classifies every rejection pg gives into
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * a server error (its SQLSTATE, constraint and DETAIL) or a lost connection. Nothing past this module sees pg's types,
@@ -10,11 +11,15 @@
 =======
  * a server error (its SQLSTATE, schema, data type, constraint and DETAIL) or a lost connection. Nothing past this module sees pg's types,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * a server error (its SQLSTATE, schema, data type, constraint and DETAIL) or a lost connection. Nothing past this module sees pg's types,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * whose rows and values are `any`.
  */
 import { Array as Arr, Data, type Effect, String as Str } from "effect"
 import type * as Pg from "pg"
 import type { Cells, Param } from "#run/program.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -23,6 +28,9 @@ import { type SqlState, sqlStateOf } from "#run/sqlstate.ts"
 =======
 import { type SqlState, sqlStateOf } from "#run/sqlstate.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { type SqlState, sqlStateOf } from "#run/sqlstate.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** What a statement answered: its command tag and its rows' text cells. */
 export interface Answer {
@@ -30,6 +38,7 @@ export interface Answer {
 	readonly rows: ReadonlyArray<Cells>
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** Why a statement failed: the server refused it (an ErrorResponse), or the connection is gone. */
@@ -46,6 +55,8 @@ export type Failure =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * What a server error names beside its SQLSTATE: no constraint, a table's constraint (or the fence's), or a domain's
  * CHECK, which alone names the domain's schema and data type.
@@ -80,10 +91,13 @@ export interface ServerFailure {
 export type Failure =
 	| ServerFailure
 	| { readonly tag: "Ended"; readonly code: SqlState; readonly message: string }
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	| { readonly tag: "Lost"; readonly message: string }
 
 /** A failure carried as a rejection, so a pipeline's promises keep their order. */
@@ -99,6 +113,7 @@ export interface Connection {
 	readonly statement: (name: string, text: string, values: ReadonlyArray<Param>) => Promise<Answer>
 	readonly utility: (text: string) => Promise<Answer>
 	readonly copyIn: CopyIn
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	/** The backend's process id, for `pg_cancel_backend` from another connection. */
@@ -106,6 +121,8 @@ export interface Connection {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	/** The key the session's BackendKeyData gave it, which a CancelRequest names it by. */
 	readonly key: BackendKey
 }
@@ -117,10 +134,13 @@ export interface Connection {
 export interface BackendKey {
 	readonly pid: number
 	readonly secret: number
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 }
 
 /** Every type parser the identity: a cell arrives as the text the server sent, untouched. */
@@ -133,11 +153,14 @@ const textField = (error: object, key: string): string => {
 
 const sqlstateLength = 5
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** What a server error names: its constraint, and the domain whose CHECK raised it when it names a data type. */
 const targetOf = (error: object): ErrorTarget => {
 	const constraint = textField(error, "constraint")
@@ -149,10 +172,13 @@ const targetOf = (error: object): ErrorTarget => {
 			: { tag: "Domain", schema: textField(error, "schema"), domain, constraint }
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** pg's rejection as a Failure: a DatabaseError carries a SQLSTATE; anything else lost the connection. */
 export const failureOf = (cause: unknown): Failure => {
 	if (cause instanceof StatementFailed) {
@@ -160,6 +186,7 @@ export const failureOf = (cause: unknown): Failure => {
 	}
 	if (Error.isError(cause)) {
 		const code = textField(cause, "code")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		return code.length === sqlstateLength && code === Str.toUpperCase(code)
@@ -176,6 +203,8 @@ export const failureOf = (cause: unknown): Failure => {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		const severity = textField(cause, "severity")
 		return code.length !== sqlstateLength || code !== Str.toUpperCase(code)
 			? { tag: "Lost", message: cause.message }
@@ -188,10 +217,13 @@ export const failureOf = (cause: unknown): Failure => {
 						detail: textField(cause, "detail"),
 						message: cause.message
 					}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	}
 	return { tag: "Lost", message: String(cause) }
 }
@@ -223,11 +255,14 @@ const answerOf = (result: PgResult): Answer => ({
 	rows: Arr.map(result.rows, cellsOf)
 })
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * A utility text's answer: its statement's, or, for a text of several statements (a migration's file, run whole by
  * the simple protocol, which answers each in turn, never split by its semicolons), its last one's.
@@ -235,10 +270,13 @@ const answerOf = (result: PgResult): Answer => ({
 const utilityAnswerOf = (result: PgResult | Arr.NonEmptyReadonlyArray<PgResult>): Answer =>
 	answerOf("command" in result ? result : Arr.lastNonEmpty(result))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 const rejected = (cause: unknown): never => {
 	throw new StatementFailed({ failure: failureOf(cause) })
 }
@@ -254,6 +292,7 @@ export interface PgQuery {
 
 /** The pg client surface a Connection uses (structural, so tests pass a fake). */
 export interface PgClient {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly query: (query: PgQuery) => Promise<PgResult>
@@ -267,6 +306,8 @@ export const pgClientOf = (client: Pg.ClientBase, processID: number): PgClient =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	/** One result per statement: a text of several, which only the simple protocol runs, answers each in turn. */
 	readonly query: (query: PgQuery) => Promise<PgResult | Arr.NonEmptyReadonlyArray<PgResult>>
 	readonly key: BackendKey
@@ -288,10 +329,13 @@ export const backendKeyOf = (client: Pg.ClientBase): BackendKey => {
 export const pgClientOf = (client: Pg.ClientBase): PgClient => ({
 	query: (query) => client.query(query),
 	key: backendKeyOf(client)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 })
 
 /** The COPY entry a CopyDb layer supplies (pg-copy-streams' `from` over its client). */
@@ -305,6 +349,7 @@ export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
 	statement: (name, text, values) =>
 		client
 			.query({ name, text, values: [...values], rowMode: "array", types: rawTypes })
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			.then(answerOf, rejected),
@@ -317,6 +362,8 @@ export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			.then(utilityAnswerOf, rejected),
 	utility: (text) =>
 		client
@@ -324,8 +371,11 @@ export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
 			.then(utilityAnswerOf, rejected),
 	copyIn,
 	key: client.key
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 })

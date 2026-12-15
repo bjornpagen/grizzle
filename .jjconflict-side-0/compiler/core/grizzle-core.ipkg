@@ -6,6 +6,7 @@ package grizzle-core
 
 opts = "--total"
 sourcedir = "src"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 modules = Grizzle.Base.Bytes
@@ -17,6 +18,10 @@ modules = Grizzle.Base.Ascii
 modules = Grizzle.Base.Ascii
         , Grizzle.Base.Bytes
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+modules = Grizzle.Base.Ascii
+        , Grizzle.Base.Bytes
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         , Grizzle.Base.Collections
         , Grizzle.Base.Prelude
         , Grizzle.Encoding.Nfc
@@ -25,6 +30,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Encoding.UnicodeTables
         , Grizzle.Json
         , Grizzle.PgAxiom
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:.jjconflict-side-0/compiler/core/grizzle-core.ipkg
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -42,6 +48,8 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Regex.Source
         , Grizzle.Regex.Ir
 >>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/core/grizzle-core.ipkg
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         , Grizzle.LockTable
         , Grizzle.Doc
         , Grizzle.Doc.Prose
@@ -68,7 +76,10 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Desc.Canonical
         , Grizzle.Desc.History
         , Grizzle.Desc.Separator
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

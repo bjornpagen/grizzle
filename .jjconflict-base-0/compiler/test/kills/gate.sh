@@ -26,6 +26,7 @@ mkdir -p "$scratch"
 controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-package-deleted
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	merge-unordered output-column-erased utf8-surrogate utf8-overlong utf8-beyond-max)
@@ -35,11 +36,16 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	cross-bounds-fence fence-ungrounded-built)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted own-row-residual utf8-surrogate utf8-overlong utf8-beyond-max
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
 	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread
 	self-equality-kept pin-uncollapsed leavers-none-dropped)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -156,11 +162,14 @@ mutate_mixed-delta-dropped() {
 		'(map (withOld (changedOf b.positions)) a.terms'
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 # Refuse a let read inside an existence test: innerAtoms reads a test's let atom no longer as its fence (InnerLet), so a
 # test whose inner side is itself a tested query over stated rows (plan-test's self-joined-test.desc, QTI's filterFacet
 # matchAll) is refused ExistenceOverOtherTerm, as before the nested and fenced existence tests.
@@ -234,9 +243,12 @@ mutate_work-inverted() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^         SizeBelow => True$/         SizeBelow => False/; s/^         SizeAbove => False$/         SizeAbove => True/' '         SizeAbove => True'
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 # Admit a residual condition beside an own-row test's correlation: a conjunct that is no correlation is skipped, so a
 # test of a filtered Ran (own-row-residual.desc) collapses as though its row always existed, and pullRefusedCounts reads
 # Refusal alone where the filter could hold no row.
@@ -264,7 +276,10 @@ mutate_leavers-none-dropped() {
 	edit "$1/compiler/analysis/src/Grizzle/Analysis/Catalogue.idr" 's/Inserts => not (kept q parent);/Inserts => True;/' 'Inserts => True;'
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
 # orders unread (Plan.Node's methodViable, which both the enumeration and validatePlan read).
 mutate_merge-unordered() {
@@ -293,11 +308,14 @@ mutate_utf8-beyond-max() {
 	edit "$1/compiler/core/src/Grizzle/Base/Bytes.idr" 's/else if b0 < 0xF5 then case rest of/else if b0 < 0xF8 then case rest of/' 'b0 < 0xF8 then case rest of'
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 # A test over a derived relation of values (den's PausedKind over KindUses) reads its literal rows inside the test:
 # Plan.Rel's inner sides refuse a one-row list of values (ExistenceOverOtherTerm). Its observer: plan-test's
 # derived-write contract (claimTasks, claimRoots).
@@ -316,6 +334,7 @@ mutate_inner-cross-dropped() {
 # as a statement of its own: planRel's closedSides finds no closed side, and the test is refused ExistenceOverOtherTerm.
 # Its observer: plan-test's derived-write contract (claimLit, claimByRoot).
 mutate_closed-side-unplanned() {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^  closedSide (FacetUnion _ _ _ _) = False$/  closedSide _ = False\n  closedSide (FacetUnion _ _ _ _) = False/' '  closedSide _ = False'
 }
@@ -335,6 +354,8 @@ mutate_union-side-unplanned() {
 mutate_group-keys-ignored() {
 	edit "$1/compiler/ir/src/Grizzle/Check/Program.idr" 's/^        (True, Found (hk, keyArms)) =>/        (False, Found (hk, keyArms)) =>/' '(False, Found (hk, keyArms))'
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^closedSide (FacetUnion _ _ _ _) = False$/closedSide _ = False\nclosedSide (FacetUnion _ _ _ _) = False/' 'closedSide _ = False'
 }
 
@@ -359,7 +380,10 @@ mutate_scope-holds-test-inner() {
 # den-request (every den golden at SweepsSpendAttempt).
 mutate_fenced-let-inlined() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^letForm _ _ = FencedLet$/letForm _ _ = InlinedLet/' 'letForm _ _ = InlinedLet'
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 }
 
 # A lateral statement fence's correlation row read as nothing: rowRead answers no column of its row 0, so the
@@ -370,10 +394,13 @@ mutate_lateral-row-unread() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Project.idr" 's/^    col Z p = case indexList p cols of$/    col Z p = case the (Lookup (SqlExpr ar NotNull)) Missing of/' 'case the (Lookup (SqlExpr ar NotNull)) Missing of'
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 # --- Running -------------------------------------------------------------------------------------------------------
 
 # observers <root>: each independent observer of the copy, one line `<name> green|red`, its output in <root>.observers

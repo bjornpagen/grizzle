@@ -15,7 +15,11 @@ import Grizzle.Logical.Write
 
 -- The controls: an author's arm in an author's program, den's in den's.
 authorsArm : ArmTag ByAuthor
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 authorsArm = ArmAuthored (identNameLit "bound") Refl
+=======
+authorsArm = ArmAuthored (userNameLit "bound") Refl
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 densArm : ArmTag ByDen
 densArm = ArmInternal ResourceBusy
@@ -23,7 +27,11 @@ densArm = ArmInternal ResourceBusy
 -- An author's arm taking `committed`, the tag of a call that states no arm.
 failing "Mismatch between: False and True."
   authorsCommitted : ArmTag ByAuthor
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   authorsCommitted = ArmAuthored (identNameLit "committed") Refl
+=======
+  authorsCommitted = ArmAuthored (userNameLit "committed") Refl
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Den's arm in an author's program.
 failing "Mismatch between: ByDen and ByAuthor."
@@ -33,6 +41,7 @@ failing "Mismatch between: ByDen and ByAuthor."
 -- An author's name in den's program.
 failing "Mismatch between: ByAuthor and ByDen."
   authorsInDens : ArmTag ByDen
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   authorsInDens = ArmAuthored (identNameLit "bound") Refl
 
 hN : Heading r
@@ -40,13 +49,26 @@ hN = MkHeading [MkAttribute (Authored (identNameLit "n")) TyInt8] Refl
 
 refN : RelRef {r} ArmUnwritable.hN
 refN = MkRelRef (MkQualName (MkSchemaName "S") (userNameLit "Days")) hN (MkNonEmpty (MkNonEmpty 0 []) []) []
+=======
+  authorsInDens = ArmAuthored (userNameLit "bound") Refl
+
+hN : Heading r
+hN = MkHeading [MkAttribute (Authored (userNameLit "n")) TyInt8] Refl
+
+refN : RelRef {r} ArmUnwritable.hN
+refN = MkRelRef (MkQualName (MkSchemaName "S") "Days") hN (MkNonEmpty (MkNonEmpty 0 []) []) []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 nOf : Proj {r} [ArmUnwritable.hN] (attributes ArmUnwritable.hN)
 nOf = ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)) ProjNil
 
 -- The control: a last arm of one constant row (no atom, no condition).
 constantArm : OutcomeArm r ByAuthor
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 constantArm = MkOutcomeArm (ArmAuthored (identNameLit "unknown") Refl) (MkHeading [] Refl) (mkJoin (MkHeading [] Refl) AtomsNil [] ProjNil SetHead)
+=======
+constantArm = MkOutcomeArm (ArmAuthored (userNameLit "unknown") Refl) (MkHeading [] Refl) (mkJoin (MkHeading [] Refl) AtomsNil [] ProjNil SetHead)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 totalAnswer : WriteAnswer r ByAuthor
 totalAnswer = AnswersArms [] ArmUnwritable.constantArm OneConstantRow
@@ -54,4 +76,8 @@ totalAnswer = AnswersArms [] ArmUnwritable.constantArm OneConstantRow
 -- A last arm reading a stored relation's rows, which may be none, stated total.
 failing "Mismatch between: AtomsNil and AtomsSnoc AtomsNil (AtomRel refN)."
   partialLast : WriteAnswer r ByAuthor
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   partialLast = AnswersArms [] (MkOutcomeArm (ArmAuthored (identNameLit "unknown") Refl) ArmUnwritable.hN (mkJoin ArmUnwritable.hN (AtomsSnoc AtomsNil (AtomRel ArmUnwritable.refN)) [] ArmUnwritable.nOf SetHead)) OneConstantRow
+=======
+  partialLast = AnswersArms [] (MkOutcomeArm (ArmAuthored (userNameLit "unknown") Refl) ArmUnwritable.hN (mkJoin ArmUnwritable.hN (AtomsSnoc AtomsNil (AtomRel ArmUnwritable.refN)) [] ArmUnwritable.nOf SetHead)) OneConstantRow
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

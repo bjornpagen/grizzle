@@ -14,6 +14,7 @@
 ||| what the engine's admission re-checks against the next publications before any file runs.
 module Grizzle.Migrate.Admin
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -22,6 +23,9 @@ import Grizzle.Ddl.Key
 =======
 import Grizzle.Ddl.Key
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Ddl.Key
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Encoding.Sha256
@@ -29,6 +33,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Program
 import Grizzle.Ddl.Object
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Ddl.Snapshot
@@ -36,15 +41,20 @@ import Data.List1
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Ddl.Print
 import Grizzle.Sql.Print
 import Grizzle.Ddl.Snapshot
 import Data.List1
 import Data.Vect
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Base.Collections
 
 %default total
@@ -54,6 +64,7 @@ import Grizzle.Base.Collections
 public export
 record UtilityStmt where
   constructor MkUtilityStmt
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   statement : SqlStmt
@@ -68,6 +79,8 @@ record AdminStmt where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   statement : SqlStmt 0
 
 ||| A utility statement's text, as the runtime runs it.
@@ -86,10 +99,13 @@ record AdminStmt where
   columns   : List Column
   ||| It names no object but the installation's internals (proved by its form, so it is advised by none).
   {auto 0 internalsOnly : relationsNamed statement = []}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| `grizzle migrate`'s statements over the installation's internals tables.
 public export
@@ -98,11 +114,14 @@ record AdminHistory where
   ||| LOCK TABLE every internals table the folder reads or writes IN SHARE ROW EXCLUSIVE MODE NOWAIT (55P03 when held):
   ||| a lease registered meanwhile waits for the migration's COMMIT, so `live` read under it is every lease there is.
   lock            : UtilityStmt
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ||| The running role's standing (`bool` superuser, `bool` may create roles, `bool` may create in the database, `text`
   ||| the plan-advice mode the server gives it, `text` the database): read before any folder, checked against the
   ||| installer and the plan-advice switch the configuration states.
@@ -113,10 +132,13 @@ record AdminHistory where
   ||| Every stored large object (`int8` id, `text` owner): grizzle writes none, so `grizzle migrate` refuses, naming each,
   ||| its owner and the statement that removes it, before any folder; it never removes one itself.
   largeObjects    : AdminStmt
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ||| After a refused lock: per table, a waiting SHARE UPDATE EXCLUSIVE request; a row names each table still held.
   autovacuumProbe : AdminStmt
   ||| Every applied file: folder, file, digest, in application order.
@@ -218,20 +240,26 @@ export
 tableOf : RootName -> InternalTable -> QualIdent
 tableOf r t = spellIn (internalsOf r) (Fixed (internalTable t))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| An internals table as a statement names it: an internals object of the installation, never a checked relation.
 export
 tableRef : RootName -> InternalTable -> ObjRef
 tableRef r t = Internals r (Fixed (internalTable t))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export
 colOf : InternalColumn -> SqlIdent
 colOf c = spell (Fixed (internalColumn c))
@@ -253,6 +281,7 @@ bytea = TyBuiltin TBytea
 
 -- A text literal the code itself states.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 lit : (s : String) -> {auto 0 ok : hasNul s = False} -> SqlExpr NotNull
@@ -265,6 +294,10 @@ lit s = ELit (LitText (MkPgText s ok))
 lit : {0 ar : Nat} -> (s : String) -> {auto 0 ok : hasNul s = False} -> SqlExpr ar NotNull
 lit s = ELit (LitText (MkPgText s ok))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+lit : {0 ar : Nat} -> (s : String) -> {auto 0 ok : hasNul s = False} -> SqlExpr ar NotNull
+lit s = ELit (LitText (MkPgText s ok))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| An installation's state: ready (serving its accepted contracts) or migrating (fenced before a breaking change).
 ||| Each is written as its one literal, never a text a caller supplies.
@@ -272,6 +305,7 @@ public export
 data InstallationState = Ready | Migrating
 
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 stateLit : InstallationState -> SqlExpr NotNull
@@ -281,6 +315,9 @@ stateLit : {0 ar : Nat} -> InstallationState -> SqlExpr ar NotNull
 =======
 stateLit : {0 ar : Nat} -> InstallationState -> SqlExpr ar NotNull
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+stateLit : {0 ar : Nat} -> InstallationState -> SqlExpr ar NotNull
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 stateLit Ready = lit "ready"
 stateLit Migrating = lit "migrating"
 
@@ -289,6 +326,7 @@ stateLit Migrating = lit "migrating"
 ||| - Apply: the next folder from Ready, staying Ready (`serveFromReady`);
 ||| - Retry: the fenced folder from Migrating (its first attempt or a retry), ending Ready (`serveRetry`);
 ||| - Rollback: Migrating to Ready with nothing applied, giving a failed folder up (`rollback`).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 public export
@@ -305,6 +343,8 @@ moveStates Rollback = (Migrating, Ready)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A move is indexed by the state it leaves and the state it reaches: the three edges the state machine has (a fence,
 ||| an apply staying ready, a retry or rollback leaving migrating), and no other is writable.
 public export
@@ -313,14 +353,18 @@ data Move : InstallationState -> InstallationState -> Type where
   Apply    : Move Ready Ready
   Retry    : Move Migrating Ready
   Rollback : Move Migrating Ready
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- One internal table: its columns (each NOT NULL under its own name), its primary key and its other constraints.
 table : RootName -> InternalTable -> NonEmpty (InternalColumn, SqlType) -> (pk : KeyShape) -> List TableConstraint -> TableObj
 table r t cols pk more =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkTableObj (tableOf r t) Logged (neMap (\(c, ty) => column t c ty) cols) (conName t InternalPrimaryKey, pk) more
@@ -330,10 +374,14 @@ table r t cols pk more =
 =======
   MkTableObj (tableOf r t) Logged (neMap (\(c, ty) => column t c ty) cols) (conName t InternalPrimaryKey, pk) more Written FullPages
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  MkTableObj (tableOf r t) Logged (neMap (\(c, ty) => column t c ty) cols) (conName t InternalPrimaryKey, pk) more Written FullPages
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 unique : InternalTable -> NonEmpty InternalColumn -> KeyShape -> TableConstraint
 unique t cs k = UniqueKey (conName t (InternalUnique cs)) k
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 check : InternalTable -> InternalColumn -> SqlExpr NotNull -> TableConstraint
@@ -343,14 +391,19 @@ unqual : InternalColumn -> SqlExpr NotNull
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 check : InternalTable -> InternalColumn -> SqlExpr 0 NotNull -> TableConstraint
 check t c e = RowCheck (conName t (InternalCheck c)) e
 
 unqual : {0 ar : Nat} -> InternalColumn -> SqlExpr ar NotNull
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 unqual c = EUnqualCol (colOf c)
 
 nonNegative : InternalTable -> TableConstraint
@@ -375,6 +428,7 @@ digestLength t c = check t c (EBinOp OpEq (EFnCall (Catalog FnOctetLength) [unqu
 ||| - `installation`: one row (its key `true`, by CHECK), its state (ready or migrating) and advice mode (Off or On);
 ||| - `accepted_contract`: the installation contracts the installation accepts;
 ||| - `binding_lease`: one row per leased binding (deployment, login, member), live while it exists;
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| - `plan_verdict`: the verifier's verdict per mode and statement.
@@ -388,6 +442,11 @@ digestLength t c = check t c (EBinOp OpEq (EFnCall (Catalog FnOctetLength) [unqu
 ||| - `cache_probe`: one row (its key `true`, by CHECK), the counter `n` the cache probe reads and `cache_probe_bump`
 |||   moves, written at install and by nothing else, so a binding that answers the same `n` across a bump caches reads.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| - `plan_verdict`: the verifier's verdict per mode and statement;
+||| - `cache_probe`: one row (its key `true`, by CHECK), the counter `n` the cache probe reads and `cache_probe_bump`
+|||   moves, written at install and by nothing else, so a binding that answers the same `n` across a bump caches reads.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export
 internalTables : RootName -> List TableObj
 internalTables r =
@@ -408,6 +467,7 @@ internalTables r =
   , table r TableBindingLease (MkNonEmpty (ColDeployment, text) [(ColLogin, text), (ColMember, bytea)])
       (PlainKey (MkNonEmpty (colOf ColDeployment) [colOf ColLogin, colOf ColMember]) Refl) []
   , table r TablePlanVerdict (MkNonEmpty (ColMode, text) [(ColStatement, text), (ColVerdict, text), (ColNotes, TyArray text)])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       (PlainKey (MkNonEmpty (colOf ColMode) [colOf ColStatement]) Refl) [] ]
@@ -419,6 +479,10 @@ internalTables r =
       (PlainKey (MkNonEmpty (colOf ColMode) [colOf ColStatement]) Refl) [] 
   , table r TableCacheProbe (MkNonEmpty (ColId, TyBuiltin TBool) [(ColCount, int8)]) (one ColId) [check TableCacheProbe ColId (unqual ColId)] ]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      (PlainKey (MkNonEmpty (colOf ColMode) [colOf ColStatement]) Refl) [] 
+  , table r TableCacheProbe (MkNonEmpty (ColId, TyBuiltin TBool) [(ColCount, int8)]) (one ColId) [check TableCacheProbe ColId (unqual ColId)] ]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 fkey : RootName -> InternalTable -> InternalColumn -> InternalTable -> InternalColumn -> ForeignKeyObj
 fkey r t c target tc =
@@ -436,6 +500,7 @@ internalForeignKeys r =
 alias : SqlIdent
 alias = spell (Alias 0)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 item : SqlIdent -> InternalColumn -> SelectItem
@@ -465,6 +530,8 @@ insertKept r t cs vs k =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 item : {0 ar : Nat} -> SqlIdent -> InternalColumn -> SelectItem ar
 item a c = SelectExpr (ECol a (colOf c)) (Labelled (colOf c))
 
@@ -495,10 +562,13 @@ insertOf r t cs vs = MkInsertStmt [] (tableRef r t) alias (map colOf cs) (Insert
 insertKept : {0 ar : Nat} -> RootName -> InternalTable -> List1 InternalColumn -> List1 (SqlExpr ar NotNull) -> (k : List1 InternalColumn) -> InsertStmt ar
 insertKept r t cs vs k =
   MkInsertStmt [] (tableRef r t) alias (map colOf cs) (InsertValues (vs ::: [])) (ConflictNothing (ConflictCols (map colOf k))) NoRowsReturned
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| LOCK every internals table the folder reads or writes SHARE ROW EXCLUSIVE NOWAIT, in one statement and one order: a
 ||| held lock answers 55P03 at once (the CLI retries in a fresh transaction until its bounded wait ends), and a lease's
@@ -509,11 +579,14 @@ historyLock r =
   MkUtilityStmt (StmtLockTable (map (tableOf r) (TableMigrationHistory ::: [TableGeneration, TableContract, TableContractMember, TableInstallation, TableAcceptedContract, TableBindingLease]))
                                ShareRowExclusive NoWait)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The retirement barrier: `LOCK TABLE <internals>.accepted_contract, <internals>.binding_lease IN ACCESS EXCLUSIVE MODE
 ||| NOWAIT`, run first in a folder's transaction when the folder retires a contract (its accepted set loses one). A call
 ||| holding the call gate (Program.callGate) or a lease registration in flight makes it fail at once (55P03), never wait;
@@ -523,10 +596,13 @@ historyRetirementLock : RootName -> UtilityStmt
 historyRetirementLock r =
   MkUtilityStmt (StmtLockTable (map (tableOf r) (TableAcceptedContract ::: [TableBindingLease])) AccessExclusive NoWait)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Every receipt, in application order: folder, file, digest.
 export
 historyApplied : RootName -> AdminStmt
@@ -537,6 +613,7 @@ historyApplied r =
 export
 historyReceipt : RootName -> AdminStmt
 historyReceipt r =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAdminStmt (BodyInsert (insertOf r TableMigrationHistory (ColOrdinal ::: [ColFolder, ColFile, ColDigest]) (EParam 0 ::: [EParam 1, EParam 2, EParam 3])))
@@ -560,6 +637,8 @@ moveCall r m =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   MkAdminStmt [int8, text, text, bytea] (BodyInsert (insertOf r TableMigrationHistory (ColOrdinal ::: [ColFolder, ColFile, ColDigest]) (EParam 0 ::: [EParam 1, EParam 2, EParam 3])))
     []
 
@@ -591,10 +670,13 @@ moveCall r _ =
   MkAdminStmt []
     (moveBody r from to)
     [MkColumn (identText (spell (Fixed TransitionFn))) (TyBuiltin TBool)]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export
 historyFence : RootName -> AdminStmt
@@ -616,6 +698,7 @@ historyServeRetry r = moveCall r Retry
 export
 historyAdviceMode : RootName -> AdminStmt
 historyAdviceMode r =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAdminStmt
@@ -631,10 +714,16 @@ historyAdviceMode r =
     (BodyUpdate (MkUpdateStmt [] (tableRef r TableInstallation) alias (MkSetAssign (colOf ColAdviceMode) (EParam 0) ::: []) [] DmlNoWhere NoReturning))
     []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  MkAdminStmt [text]
+    (BodyUpdate (MkUpdateStmt [] (tableRef r TableInstallation) alias (MkSetAssign (colOf ColAdviceMode) (EParam 0) ::: []) [] DmlNoWhere NoReturning))
+    []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Every accepted contract withdrawn, before the folder accepts its set.
 export
 historyWithdraw : RootName -> AdminStmt
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 historyWithdraw r = MkAdminStmt (BodyDelete (MkDeleteStmt [] (tableOf r TableAcceptedContract) alias [] DmlNoWhere NoRowsReturned)) [] []
@@ -644,10 +733,14 @@ historyWithdraw r = MkAdminStmt [] (BodyDelete (MkDeleteStmt [] (tableRef r Tabl
 =======
 historyWithdraw r = MkAdminStmt [] (BodyDelete (MkDeleteStmt [] (tableRef r TableAcceptedContract) alias [] DmlNoWhere NoRowsReturned)) []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+historyWithdraw r = MkAdminStmt [] (BodyDelete (MkDeleteStmt [] (tableRef r TableAcceptedContract) alias [] DmlNoWhere NoRowsReturned)) []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| One installation contract ($1, its id) accepted; one the internals hold. Accepting it again changes nothing.
 export
 historyAccept : RootName -> AdminStmt
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 historyAccept r = MkAdminStmt (BodyInsert (insertKept r TableAcceptedContract (ColContract ::: []) (EParam 0 ::: []) (ColContract ::: []))) [bytea] []
@@ -657,10 +750,14 @@ historyAccept r = MkAdminStmt [bytea] (BodyInsert (insertKept r TableAcceptedCon
 =======
 historyAccept r = MkAdminStmt [bytea] (BodyInsert (insertKept r TableAcceptedContract (ColContract ::: []) (EParam 0 ::: []) (ColContract ::: []))) []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+historyAccept r = MkAdminStmt [bytea] (BodyInsert (insertKept r TableAcceptedContract (ColContract ::: []) (EParam 0 ::: []) (ColContract ::: []))) []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| One installation contract ($1, its id) held; holding it again changes nothing.
 export
 historyContract : RootName -> AdminStmt
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 historyContract r = MkAdminStmt (BodyInsert (insertKept r TableContract (ColId ::: []) (EParam 0 ::: []) (ColId ::: []))) [bytea] []
@@ -670,11 +767,15 @@ historyContract r = MkAdminStmt [bytea] (BodyInsert (insertKept r TableContract 
 =======
 historyContract r = MkAdminStmt [bytea] (BodyInsert (insertKept r TableContract (ColId ::: []) (EParam 0 ::: []) (ColId ::: []))) []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+historyContract r = MkAdminStmt [bytea] (BodyInsert (insertKept r TableContract (ColId ::: []) (EParam 0 ::: []) (ColId ::: []))) []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| One member of an installation contract held: contract ($1), login ($2), member ($3); holding it again changes nothing.
 export
 historyMember : RootName -> AdminStmt
 historyMember r =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAdminStmt (BodyInsert (insertKept r TableContractMember (ColContract ::: [ColLogin, ColMember]) (EParam 0 ::: [EParam 1, EParam 2]) (ColContract ::: [ColLogin])))
@@ -687,6 +788,10 @@ historyMember r =
   MkAdminStmt [bytea, text, bytea] (BodyInsert (insertKept r TableContractMember (ColContract ::: [ColLogin, ColMember]) (EParam 0 ::: [EParam 1, EParam 2]) (ColContract ::: [ColLogin])))
     []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  MkAdminStmt [bytea, text, bytea] (BodyInsert (insertKept r TableContractMember (ColContract ::: [ColLogin, ColMember]) (EParam 0 ::: [EParam 1, EParam 2]) (ColContract ::: [ColLogin])))
+    []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Every lease row as it stands (deployment, login, member), in key order: never joined, never inferred.
 export
@@ -697,6 +802,7 @@ historyLive r =
 ||| The lease of a deployment's binding, its login the session's (`session_user`, never a value the caller states) and
 ||| its member: `lease_binding`'s body (Migrate.AdminFunctions). A lease already standing is left as it is.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 leaseInsert : RootName -> (deployment : SqlExpr NotNull) -> (member : SqlExpr NotNull) -> InsertStmt
@@ -706,6 +812,9 @@ leaseInsert : {0 ar : Nat} -> RootName -> (deployment : SqlExpr ar NotNull) -> (
 =======
 leaseInsert : {0 ar : Nat} -> RootName -> (deployment : SqlExpr ar NotNull) -> (member : SqlExpr ar NotNull) -> InsertStmt ar
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+leaseInsert : {0 ar : Nat} -> RootName -> (deployment : SqlExpr ar NotNull) -> (member : SqlExpr ar NotNull) -> InsertStmt ar
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 leaseInsert r d m =
   insertKept r TableBindingLease (ColDeployment ::: [ColLogin, ColMember]) (d ::: [ECast ESessionUser text, m]) (ColDeployment ::: [ColLogin, ColMember])
 
@@ -713,6 +822,7 @@ leaseInsert r d m =
 export
 historyDrain : RootName -> AdminStmt
 historyDrain r =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAdminStmt
@@ -722,6 +832,8 @@ historyDrain r =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   MkAdminStmt [text]
     (BodyDelete (MkDeleteStmt [] (tableRef r TableBindingLease) alias []
        (dmlHolds (EBinOp OpEq (ECol alias (colOf ColDeployment)) (EParam 0))) NoRowsReturned))
@@ -804,16 +916,20 @@ historyExtensionsAbsent es =
     superuserOnly e = case extensionTrust e of
       SuperuserOnly => True
       Trusted => False
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Whether the installer may grant CONNECT on the database the statement runs in (one `bool` column): every login's
 ||| CONNECT is granted (and revoked) by name in the folder, so the CLI refuses, naming the database, when this is false.
 export
 historyConnectGrantable : AdminStmt
 historyConnectGrantable =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAdminStmt
@@ -824,15 +940,20 @@ historyConnectGrantable =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   MkAdminStmt []
     (BodySelect (select (SelectExpr (EFnCall (Catalog FnHasDatabasePrivilege)
                            [EFnCall (Catalog FnCurrentDatabase) [], lit "CONNECT WITH GRANT OPTION"]) (Labelled (spell (Alias 0))) ::: [])
                         [] NoWhere []))
     [MkColumn (identText (spell (Alias 0))) (TyBuiltin TBool)]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The installation's one row: its state and advice mode.
 export
@@ -848,6 +969,7 @@ historyAccepted r = readOf r TableAcceptedContract ((ColContract, bytea) ::: [])
 export
 historyGeneration : RootName -> AdminStmt
 historyGeneration r =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAdminStmt (BodyInsert (insertOf r TableGeneration (ColOrdinal ::: [ColFolder, ColContract]) (EParam 0 ::: [EParam 1, EParam 2])))
@@ -860,6 +982,10 @@ historyGeneration r =
   MkAdminStmt [int8, text, bytea] (BodyInsert (insertOf r TableGeneration (ColOrdinal ::: [ColFolder, ColContract]) (EParam 0 ::: [EParam 1, EParam 2])))
     []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  MkAdminStmt [int8, text, bytea] (BodyInsert (insertOf r TableGeneration (ColOrdinal ::: [ColFolder, ColContract]) (EParam 0 ::: [EParam 1, EParam 2])))
+    []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Every generation in ordinal order: contract, folder, ordinal.
 export
@@ -894,16 +1020,21 @@ record Deployment where
   constructor MkDeployment
   id : String
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| One lease row as `live` reads it: its deployment, its login and its member (the member's hex digest).
 =======
 ||| One lease row as `live` reads it: its deployment, its login and its member's digest.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| One lease row as `live` reads it: its deployment, its login and its member's digest.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 record LeaseRow where
   constructor MkLeaseRow
   deployment : Deployment
   login      : String
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   member     : String
 
@@ -915,12 +1046,17 @@ covers l c = any (\m => m.login == l.login && digestHex m.member == l.member) (f
 covers l c = any (\m => catalogText m.login == l.login && digestHex m.member == l.member) (forget (contractMembers c))
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   member     : Digest
 
 -- Whether an installation contract has the lease's login with the lease's member.
 covers : LeaseRow -> InstallationContract -> Bool
 covers l c = any (\m => catalogText m.login == l.login && m.member == l.member) (forget (contractMembers c))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Every live lease covered by an installation contract the folder accepts (its snapshot's `accepted`): a lease whose
 ||| login and member no accepted contract holds would lose its binding, so each such lease is refused, never guessed. A
@@ -960,6 +1096,7 @@ readInstallation st cs =
     stateOf "migrating" = Right Migrating
     stateOf other = Left (UnknownState other)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A move the installation's state does not allow.
@@ -982,6 +1119,8 @@ decide Migrating Rollback = Right ()
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The server's lock table's capacity, the entries every transaction shares (one `int8` column): PostgreSQL 19.0's
 ||| lock.c NLOCKENTS, max_locks_per_transaction x (MaxBackends + max_prepared_transactions), MaxBackends postinit.c's
@@ -1005,7 +1144,10 @@ historyLockCapacity =
     setting s = ECast (ECurrentSetting s) (TyBuiltin TInt8)
     backends : List Setting
     backends = [MaxConnections, AutovacuumWorkerSlots, MaxWorkerProcesses, MaxWalSenders, MaxPreparedTransactions]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

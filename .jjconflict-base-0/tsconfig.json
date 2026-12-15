@@ -68,6 +68,7 @@
 					"globalErrorInEffectFailure": "error",
 					"globalFetch": "error",
 					"globalFetchInEffect": "error",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					"globalJson": "error",
@@ -80,6 +81,10 @@
 					"globalJson": "off",
 					"globalJsonInEffect": "off",
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					"globalJson": "off",
+					"globalJsonInEffect": "off",
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 					"globalRandom": "error",
 					"globalRandomInEffect": "error",
 					"globalTimers": "error",
@@ -174,6 +179,7 @@
 					"unnecessaryTypeofType": "error",
 					"unsafeEffectTypeAssertion": "error",
 					"unstableApiUsage": "off",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					"yieldInCallArgument": "error"
@@ -183,6 +189,9 @@
 =======
 					"yieldInCallArgument": "off"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					"yieldInCallArgument": "off"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				},
 				"keyPatterns": [
 					{
@@ -227,6 +236,7 @@
 						}
 					},
 					{
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 <<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
@@ -251,6 +261,9 @@
 =======
 						"include": ["**/*.g.ts"],
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+						"include": ["**/*.g.ts"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 						"options": {
 							"diagnosticSeverity": {
 								"preferEffectArray": "off"
@@ -258,6 +271,7 @@
 						}
 					},
 					{
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 <<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
@@ -284,6 +298,8 @@
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 						"include": [
 							"scripts/pack.ts",
 							"scripts/boundary.ts",
@@ -314,10 +330,13 @@
 								"preferEffectString": "off",
 								"preferEffectRecord": "off",
 								"globalConsole": "off"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 							}
 						}
 					}
@@ -334,6 +353,7 @@
 		"test",
 		"packages/cli/src/config-module.d.ts",
 		"packages/cli/src/schemas-module.d.ts",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		"scripts/gen",
@@ -350,6 +370,8 @@
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		"packages/cli/src/step-module.d.ts",
 		"scripts/gen",
 		"scripts/dev",
@@ -358,10 +380,13 @@
 		"scripts/boundary.ts",
 		"compiler/lower/test/golden",
 		"compiler/lower/test/detail-keys.ts",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		"oxlint.config.ts",
 		"oxlint.ast.config.ts",
 		"pg.config.ts",

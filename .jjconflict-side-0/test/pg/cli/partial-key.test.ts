@@ -142,15 +142,21 @@ const installed = (checkoutRoot: string, member: PgMember, database: string) =>
 				Effect.map(
 					grizzleDescribed(checkoutRoot, dir, [`${dir}/Renames.desc`], argv, member, database),
 					(ran) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`)
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 						assert.equal(
 							ran.status,
 							0,
 							`grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`
 						)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				)
 		)
 	})
@@ -160,9 +166,12 @@ type Row = readonly [number, number, boolean, number]
 
 /** What each case writes, call by call, and the ids Rename holds after. */
 const cases = {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	"a forward duplicate in one call": { calls: [[[1, 7, true, 3], [2, 7, true, 3]]], ids: [], refused: [true] },
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	"a forward duplicate in one call": {
 		calls: [
 			[
@@ -173,16 +182,22 @@ const cases = {
 		ids: [],
 		refused: [true]
 	},
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	"a forward duplicate in a later call": {
 		calls: [[[1, 7, true, 3]], [[2, 7, true, 3]]],
 		ids: ["1"],
 		refused: [false, true]
 	},
 	"duplicates of which one is forward": {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		calls: [[[1, 7, true, 3], [2, 7, false, 3], [3, 7, false, 3]]],
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		calls: [
 			[
 				[1, 7, true, 3],
@@ -190,7 +205,10 @@ const cases = {
 				[3, 7, false, 3]
 			]
 		],
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		ids: ["1", "2", "3"],
 		refused: [false]
 	}

@@ -1,3 +1,4 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A computed attribute (a function of its tuple's own attributes). Owner N-COMPUTED.
@@ -46,6 +47,8 @@ checkComputed _ _ _ at _ = declinedAt at (NotImplemented "a computed attribute")
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Computed attributes, as the checker admits them (owner N-COMPUTED): a column whose value is a term over its own
 ||| row, stored by PostgreSQL as a generated column (`GENERATED ALWAYS AS (term) STORED`) and recomputed by every
 ||| write of that row, so a content-derived fact (a digest, a length, a predecessor's number) is stored once per write
@@ -209,6 +212,7 @@ computedSql cat ct = rowTermSql cat stored ct.term ct.local
 ||| what a write compares a caller's supplied value against, so a supplied digest is verified, never stored as given
 ||| (generated-input exclusion: the column itself is always PostgreSQL's to compute).
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 computedSqlOver : {0 ar : Nat} -> {stored : (Heading r)} -> (CatalogRender r) -> (column : SqlIdent -> SqlExpr ar NotNull) -> RowTerm {r} stored t
                -> Outcome (SqlExpr ar NotNull)
 computedSqlOver cat column ct = rowTermSqlOver cat stored column ct.term ct.local
@@ -216,3 +220,8 @@ computedSqlOver cat column ct = rowTermSqlOver cat stored column ct.term ct.loca
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+computedSqlOver : {0 ar : Nat} -> {stored : (Heading r)} -> (CatalogRender r) -> (column : SqlIdent -> Outcome (SqlExpr ar NotNull)) -> RowTerm {r} stored t
+               -> Outcome (SqlExpr ar NotNull)
+computedSqlOver cat column ct = rowTermSqlOver cat stored column ct.term ct.local
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

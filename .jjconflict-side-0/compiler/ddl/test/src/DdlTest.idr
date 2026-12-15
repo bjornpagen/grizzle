@@ -3,6 +3,7 @@ module DdlTest
 -- grizzle-ddl's checks: the committed snapshot is read back as itself, and its reader refuses every text that is
 -- not one snapshot's canonical form.
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Data.List
@@ -10,15 +11,20 @@ import Data.String
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.PgAxiom
 import Grizzle.Sql.Print
 import Data.List
 import Data.String
 import Grizzle.Check.Codebook
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Json
@@ -26,6 +32,7 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Name
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Ddl.Snapshot
@@ -46,6 +53,8 @@ import Grizzle.Ddl.Print
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Ddl.CodecRead
 import Grizzle.Ddl.Snapshot
 import Grizzle.Analysis.Catalogue
@@ -82,14 +91,18 @@ import PsqlGateTest
 printDdl : DbObject ev -> NonEmpty String
 printDdl o = neMap render (ddlSql o)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 schemaObject : UserName -> StoredObject
 schemaObject u =
   let i = spell (UserSchema u) in
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkStoredObject (schemaKey i) KSchema [] (MkNonEmpty ("CREATE SCHEMA " ++ identText i) []) ("DROP SCHEMA " ++ identText i) NoParts
@@ -99,10 +112,14 @@ schemaObject u =
 =======
   MkStoredObject (schemaKey i) KSchema [] (MkNonEmpty ("CREATE SCHEMA " ++ identText i) []) ("DROP SCHEMA " ++ identText i) (NoParts PartlessSchema) (OwnObject StandaloneSchema) AuthorNamed Refl
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  MkStoredObject (schemaKey i) KSchema [] (MkNonEmpty ("CREATE SCHEMA " ++ identText i) []) ("DROP SCHEMA " ++ identText i) (NoParts PartlessSchema) (OwnObject StandaloneSchema) AuthorNamed Refl
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 contract : String -> Digest
 contract s = sha256 (bytesFromUtf8 ("contract " ++ s))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 digest : Digest
@@ -113,6 +130,8 @@ built r lp os = mkSnapshot r digest AdviceOff [contract "b", contract "a"] os (M
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- An installation contract of one login's member.
 installed : String -> InstallationContract
 installed s = singleContract (MkMember (testLogin "l__q__app") (contract s))
@@ -131,10 +150,13 @@ withMembers _ j = j
 
 memberJson : String -> Digest -> Json
 memberJson l m = JObject [("login", JString l), ("member", JString (digestHex m))]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 readsBack : Snapshot -> Bool
 readsBack s = case readSnapshot (snapshotJson s) of
@@ -151,6 +173,7 @@ withMember : String -> Json -> Json -> Json
 withMember n v (JObject ms) = JObject (map (\(k, x) => if k == n then (k, v) else (k, x)) ms)
 withMember _ _ j = j
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- The lock plan of an installation with no programs, read through its own codec.
@@ -182,6 +205,8 @@ snapshotChecks q lp z a = case built q lp [z, a] of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- Whether the snapshot is refused at its version, naming its regeneration.
 refusedAtVersion : Json -> Bool
 refusedAtVersion j = case readSnapshot j of
@@ -243,14 +268,18 @@ snapshotChecks q z a = case built q [z, a] of
         refused (withMember "codebook" (JArray [JObject [("codes", JArray [JObject [("handle", JString "a"), ("kind", JString "live")], JObject [("handle", JString "a"), ("kind", JString "live")]]), ("layer", JString "s"), ("name", JString "Mode"), ("order", JString "ordered")]]) j))
     , ("another version is refused", refused (withMember "version" (JInt (snapshotVersion + 1)) j))
     , ("a stored catalogue or lock plan is refused: the snapshot holds neither", case j of { JObject ms => refused (JObject (("catalogue", JObject []) :: ms)) && refused (JObject (ms ++ [("locks", JArray [])])); _ => False })
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     , ("an unknown advice mode is refused", refused (withMember "adviceMode" (JString "auto") j))
     , ("a member past its own is refused", case j of
         JObject ms => refused (JObject (("extra", JBool True) :: ms))
         _ => False)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     , ("a repeated object is refused when built", case built q lp [a, a] of
@@ -260,10 +289,14 @@ snapshotChecks q z a = case built q [z, a] of
 =======
     , ("a repeated object is refused when built", case built q [a, a] of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    , ("a repeated object is refused when built", case built q [a, a] of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         DuplicateObject _ => True
         _ => False) ]
 
 checks : List (String, Bool)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 checks = case (userName "qti", userName "zeta", userName "alpha", noLocks) of
@@ -276,6 +309,8 @@ loginDdl u = neToList (printDdl {lockEv = \_, _ => ()} (DbRole (MkRoleObj (spell
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 checks = case (userName "qti", userName "zeta", userName "alpha") of
   (IsUserName q, IsUserName z, IsUserName a) => snapshotChecks q (schemaObject z) (schemaObject a)
   _ => [("the test's names are author names", False)]
@@ -283,15 +318,19 @@ checks = case (userName "qti", userName "zeta", userName "alpha") of
 -- A login role's statements, for a probe login of the given name.
 loginDdl : UserName -> List String
 loginDdl u = neToList (printDdl {ev = NoBodies} (DbRole (MkRoleObj (spell (UserRelation u)) LoginRole (MkConnLimit 12 Refl Refl))))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- A login states its own session settings, exactly these and nothing else, and no other role states any.
 loginChecks : List (String, Bool)
 loginChecks = case userName "probe" of
   IsUserName u =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     [ ("a login role is created, then sets exactly its five session settings", loginDdl u ==
@@ -304,11 +343,16 @@ loginChecks = case userName "probe" of
     [ ("a login role is created with its CONNECTION LIMIT, then sets exactly its five session settings", loginDdl u ==
         [ "CREATE ROLE \"probe\" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 12"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    [ ("a login role is created with its CONNECTION LIMIT, then sets exactly its five session settings", loginDdl u ==
+        [ "CREATE ROLE \"probe\" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 12"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         , "ALTER ROLE \"probe\" SET plan_cache_mode = force_generic_plan"
         , "ALTER ROLE \"probe\" SET TimeZone = 'UTC'"
         , "ALTER ROLE \"probe\" SET DateStyle = 'ISO, YMD'"
         , "ALTER ROLE \"probe\" SET IntervalStyle = 'postgres'"
         , "ALTER ROLE \"probe\" SET extra_float_digits = 1" ])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     , ("no other role kind sets a session setting", all (\k =>
@@ -322,6 +366,8 @@ runChecks = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     , ("no other role kind sets a session setting", all (\r =>
         neToList (printDdl {ev = NoBodies} (DbRole r)) == ["CREATE ROLE \"probe\" NOLOGIN NOINHERIT NOBYPASSRLS"])
         (let n = spell (UserRelation u) in
@@ -439,20 +485,26 @@ authChecks =
 runChecks : (0 pg : Pg19Assumed) -> IO ()
 runChecks pg = do
   let all = checks ++ (inclusionChecks pg) ++ loginChecks ++ keyOrderChecks ++ partsChecks ++ gateChecks ++ authChecks ++ psqlGateChecks
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   case filter (\c => not (snd c)) all of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do
       traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       traverse_ (\e => putStrLn ("  case: " ++ e)) explainCases
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       traverse_ (\e => putStrLn ("  case: " ++ e)) (explainCases pg)
       exitFailure
 
@@ -466,14 +518,18 @@ checkProbesGolden = do
     then putStrLn "grizzle-ddl: golden/migrate.probes.json is what `probes` prints"
     else do
       putStrLn "FAILED: golden/migrate.probes.json is not what `probes` prints (regenerate: build/exec/grizzle-ddl-test probes > golden/migrate.probes.json)"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       exitFailure
 
 ||| `grizzle-ddl-test` runs the checks; `probes` prints Migrate's PostgreSQL 19 probes (MigrateProbes); `sql` prints the
 ||| metis inclusion case's install and its refused native key, for compiler/ddl/test/pg19-inclusion.sh.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 main : IO ()
@@ -481,26 +537,34 @@ main = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 covering
 main : IO ()
 main = do
   pg <- assumePg19
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   args <- getArgs
   case drop 1 args of
     ["probes"] => putStrLn probesJson
     ["login", n] => case userName n of
       IsUserName u => traverse_ putStrLn (loginDdl u)
       _ => exitFailure
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     ["sql"] => case installSql of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     ["enum-sql"] => case (enumSql pg) of
       Done ss => traverse_ putStrLn ss
       _ => do
@@ -517,20 +581,26 @@ main = do
         putStrLn "FAILED: the digest install does not build"
         exitFailure
     ["sql"] => case (installSql pg) of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       Done ss => traverse_ putStrLn ss
       _ => do
         putStrLn "FAILED: the keyed install does not build"
         exitFailure
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     _ => runChecks
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     _ => do
       (checkConditionalKeys pg)
       checkProbesGolden
@@ -541,7 +611,10 @@ main = do
       checkVerified
       checkCoordinated
       checkViewIdentity
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

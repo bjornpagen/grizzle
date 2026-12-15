@@ -47,11 +47,15 @@ target root rel user key title projection =
       field = \u, t => StoredColumn (col u) (TyBuiltin t) (spell (TableConstraint rel (NotNullOf u))) Supplied
       fields = MkNonEmpty (field key TInt4) (case projection of TitleDropped => []; _ => [field title TText])
       pk = (spell (Derived PrimaryKeyName (OnUser rel [])), PlainKey (MkNonEmpty (col key) []) Refl)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       tableObj = MkTableObj table Logged fields pk [] Written
 =======
       tableObj = MkTableObj table Logged fields pk [] Written FullPages
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      tableObj = MkTableObj table Logged fields pk [] Written FullPages
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       selection = MkNonEmpty (col key) (case projection of IdOnly => []; IdAndTitle => [col title]; IdAndTitleTwice => [col title, col key, col title]; TitleDropped => [])
       cat = MkCatalogue [] []
       summary = case projection of IdOnly => "id"; IdAndTitle => "id,title"; IdAndTitleTwice => "id,title"; TitleDropped => "id, no title"

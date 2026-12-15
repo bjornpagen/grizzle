@@ -10,10 +10,14 @@ module Grizzle.Ddl.Object
 
 import Data.List
 import Data.List1
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 import Data.Nat
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Data.Nat
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Base.Prelude
 import Grizzle.PgAxiom
 import Grizzle.Types
@@ -28,6 +32,7 @@ import Grizzle.Ddl.Function
 -- Types -------------------------------------------------------------------------------------------------------------
 
 -- A check over VALUE (a domain's) or over one column (a table's refinement CHECK), unnamed: its name is where it
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- stands. A pattern is its ARE text, written only by Regex.Ir's printAre (`VALUE ~ '<ARE>'`, a search).
@@ -41,6 +46,8 @@ data CheckPred : Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- stands. A pattern is a PredCheck over its ARE (Regex.Are's printAre, `VALUE ~ '<ARE>'`, a search).
 public export
 data CheckPred : Type where
@@ -49,10 +56,13 @@ data CheckPred : Type where
   NfcCheck       : CheckPred                                   -- VALUE IS NFC NORMALIZED
   IntegralCheck  : CheckPred                                   -- scale(VALUE) = 0: an integer, a fraction refused
   PredCheck      : SqlExpr 0 NotNull -> CheckPred                -- a declared check over VALUE
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 public export
 record NamedCheck where
@@ -79,6 +89,7 @@ record CompositeObj where
 public export
 data ColumnFill : Type where
   Supplied        : ColumnFill
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   GeneratedStored : SqlExpr NotNull -> ColumnFill   -- GENERATED ALWAYS AS (expr) STORED
@@ -88,6 +99,9 @@ data ColumnFill : Type where
 =======
   GeneratedStored : SqlExpr 0 NotNull -> ColumnFill   -- GENERATED ALWAYS AS (expr) STORED
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  GeneratedStored : SqlExpr 0 NotNull -> ColumnFill   -- GENERATED ALWAYS AS (expr) STORED
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- A column, NOT NULL under a Name-derived constraint name (the name an online NOT NULL added later carries). A
 -- staging table's transaction column is its own form: xid8, DEFAULT pg_current_xact_id().
@@ -122,6 +136,7 @@ data CheckOrigin : Type where
 public export
 data TableConstraint : Type where
   UniqueKey   : (name : SqlIdent) -> KeyShape -> TableConstraint
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   RowCheck    : (name : SqlIdent) -> SqlExpr NotNull -> TableConstraint
@@ -130,6 +145,8 @@ data TableConstraint : Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   RowCheck    : (name : SqlIdent) -> SqlExpr 0 NotNull -> TableConstraint
   ColumnCheck : (name : SqlIdent) -> (column : SqlIdent) -> CheckOrigin -> CheckPred -> TableConstraint
 
@@ -152,9 +169,12 @@ record PlannedFill where
   reads : List QualName
   select : SelectStmt 0
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| How full a table's pages are filled before a row goes to a new one: PostgreSQL's default (every page full), or
 ||| to a fillfactor below it, leaving room on each page for a new version of its rows (a rank index's node table, Sql.Rank,
 ||| whose counts change in place), at least HEAP_MIN_FILLFACTOR (10) and below 100.
@@ -163,7 +183,10 @@ data PageFill : Type where
   FullPages : PageFill
   FillTo : (percent : Nat) -> (0 least : LTE 10 percent) -> (0 below : LT percent 100) -> PageFill
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- Every table is a heap table (the printer prints USING heap).
 public export
 record TableObj where
@@ -173,6 +196,7 @@ record TableObj where
   columns     : NonEmpty ColumnObj
   primaryKey  : (SqlIdent, KeyShape)
   constraints : List TableConstraint
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -182,6 +206,10 @@ record TableObj where
   fill        : TableFill
   pages       : PageFill
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  fill        : TableFill
+  pages       : PageFill
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 public export
 data OnDelete = NoAction | Cascade
@@ -213,6 +241,7 @@ data OpClass : Type where
 
 public export
 data IndexKey : Type where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   KeyColumn : SqlIdent -> OpClass -> IndexKey
@@ -227,6 +256,11 @@ data IndexKey : Type where
   KeyColumn : SqlIdent -> OpClass -> SortDir -> IndexKey
   KeyExpr   : SqlExpr 0 NotNull -> OpClass -> IndexKey
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| A column, in its stored direction (descending where an order mixing directions walks the index as one).
+  KeyColumn : SqlIdent -> OpClass -> SortDir -> IndexKey
+  KeyExpr   : SqlExpr 0 NotNull -> OpClass -> IndexKey
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 public export
 data Uniqueness = UniqueIndex | NonUniqueIndex
@@ -243,6 +277,7 @@ data IndexSpec : Type where
 public export
 data IndexRows : Type where
   AllRows : IndexRows
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   Partial : SqlExpr NotNull -> IndexRows
@@ -252,6 +287,9 @@ data IndexRows : Type where
 =======
   Partial : SqlExpr 0 NotNull -> IndexRows
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  Partial : SqlExpr 0 NotNull -> IndexRows
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 public export
 record IndexObj where
@@ -261,6 +299,7 @@ record IndexObj where
   spec  : IndexSpec
   rows  : IndexRows
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- A computed derived relation; the printer always prints security_invoker and security_barrier.
@@ -273,6 +312,8 @@ record ViewObj where
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Grants and RLS ----------------------------------------------------------------------------------------------------
 
@@ -284,6 +325,7 @@ data TableWriter : RoleKind -> Type where
   MaintainerWrites : TableWriter MaintainerRole
   InternalsWrites  : TableWriter InternalsRole
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -292,11 +334,15 @@ data TableWriter : RoleKind -> Type where
 =======
 -- One object per PostgreSQL privilege. A column grant survives any change to the other columns.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+-- One object per PostgreSQL privilege. A column grant survives any change to the other columns.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- Grants by grantee kind: any role SELECT and USAGE; a read role column INSERT on a staging table (its loads' COPY);
 -- table writes only with a TableWriter. EXECUTE is a function's callers.
 public export
 data GrantObj : RoleKind -> Type where
   GrantUsage              : SqlIdent -> RoleRef k -> GrantObj k
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   GrantSelect             : QualIdent -> NonEmpty SqlIdent -> RoleRef k -> GrantObj k
@@ -307,6 +353,8 @@ data GrantObj : RoleKind -> Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   GrantSelect             : QualIdent -> SqlIdent -> RoleRef k -> GrantObj k
   GrantStagingTableInsert : QualIdent -> SqlIdent -> RoleRef ReadRole -> GrantObj ReadRole
   GrantInsert             : TableWriter k -> QualIdent -> SqlIdent -> RoleRef k -> GrantObj k
@@ -348,10 +396,13 @@ record ViewObj where
   security : ViewSecurity
   owner    : ViewOwner security
   query    : SelectStmt 0
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 public export
 data PolicyCommand = ForSelect | ForInsert | ForUpdate | ForDelete
@@ -362,6 +413,7 @@ public export
 data PolicyGrantee : PolicyCommand -> RoleKind -> Type where
   ReadsAsRead         : PolicyGrantee ForSelect ReadRole
   ReadsAsPolicyReader : PolicyGrantee ForSelect PolicyReaderRole
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   WriterCommand       : PolicyGrantee c WriterRole
@@ -369,20 +421,26 @@ data PolicyGrantee : PolicyCommand -> RoleKind -> Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ||| The reader owner reads every row of a table a reader entry reads (Ddl.Reader): its entries state the rows.
   ReadsAsReaderOwner  : PolicyGrantee ForSelect ReaderOwnerRole
   WriterCommand       : PolicyGrantee c WriterRole
   MaintainerCommand   : PolicyGrantee c MaintainerRole
   ||| The internals role reads and writes what a stored relation's maintenance does (Lower.Program), every row.
   InternalsCommand    : PolicyGrantee c InternalsRole
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Per command, UPDATE stating both USING and WITH CHECK.
 public export
 data RlsClauses : PolicyCommand -> Type where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   SelectUsing      : SqlExpr NotNull -> RlsClauses ForSelect
@@ -392,20 +450,26 @@ data RlsClauses : PolicyCommand -> Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   SelectUsing      : SqlExpr 0 NotNull -> RlsClauses ForSelect
   InsertCheck      : SqlExpr 0 NotNull -> RlsClauses ForInsert
   UpdateUsingCheck : SqlExpr 0 NotNull -> SqlExpr 0 NotNull -> RlsClauses ForUpdate
   DeleteUsing      : SqlExpr 0 NotNull -> RlsClauses ForDelete
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 public export
 data RlsPolicyObj : Type where
   MkRlsPolicyObj : (name : SqlIdent) -> (table : QualIdent) -> (c : PolicyCommand) -> (k : RoleKind)
                 -> PolicyGrantee c k -> RoleRef k -> RlsClauses c -> RlsPolicyObj
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 public export
@@ -427,6 +491,8 @@ data DbObject : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Who installs, a stated fact of the installation: PostgreSQL's bootstrap superuser (a self-hosted server), the only
 ||| role that owns pg_catalog's functions and so the only one whose REVOKE on them takes effect; or a managed service's
 ||| administrator (RDS's rds_superuser, PlanetScale's default role: NOSUPERUSER), whose REVOKE on a pg_catalog function
@@ -508,7 +574,10 @@ carryObject _ (DbGrant k g)        = DbGrant k g
 carryObject _ (DbRlsEnable q)      = DbRlsEnable q
 carryObject _ (DbRlsPolicy p)      = DbRlsPolicy p
 carryObject _ (DbPublicRevoke c r) = DbPublicRevoke c r
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

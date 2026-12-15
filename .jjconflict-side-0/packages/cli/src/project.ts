@@ -1,5 +1,6 @@
 /**
  * The project a command runs on: the configuration file the command names, its directory the project root every path
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * is read from and written to, and its default export read setting by setting (config.ts).
@@ -13,11 +14,17 @@
  * compile inputs come from: the configuration's schema modules, run and described (describe.ts), or inputs already
  * described, which the oracle's differential gives a v1 entry's import (packages/oracle/src/import).
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * is read from and written to, its default export read setting by setting (config.ts), and where its installations'
+ * compile inputs come from: the configuration's schema modules, run and described (describe.ts), or inputs already
+ * described, which the oracle's differential gives a v1 entry's import (packages/oracle/src/import).
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  */
 
 import { registerHooks } from "node:module"
 import { Effect, FileSystem, Path } from "effect"
 import { type Config, readConfig } from "#cli/config.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { type CliError, cliError, ConfigMalformed, ConfigUnloaded } from "#cli/errors.ts"
@@ -30,6 +37,8 @@ export interface Project {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import type { Described } from "#cli/describe.ts"
 import { type CliError, cliError, ConfigMalformed, ConfigUnloaded } from "#cli/errors.ts"
 
@@ -49,10 +58,13 @@ export interface Project {
 	readonly installer: Config["installer"]
 	readonly retirements: Config["retirements"]
 	readonly inputs: Inputs
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 }
 
 /**
@@ -111,6 +123,7 @@ export const loadProject = (
 		if (read.kind === "refused") {
 			return yield* cliError(new ConfigMalformed({ file: configFile, fault: read.fault }))
 		}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		return { root: path.dirname(file), configFile, config: read.config }
@@ -118,6 +131,8 @@ export const loadProject = (
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		return {
 			root: path.dirname(file),
 			configFile,
@@ -140,7 +155,10 @@ export const describedProject = (
 		...project,
 		inputs: { kind: "described", described }
 	}))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

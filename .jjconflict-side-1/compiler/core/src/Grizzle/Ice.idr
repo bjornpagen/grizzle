@@ -308,11 +308,16 @@ data IceContract : Type where
   DefinitionReadTwice : IceContract
   ||| A derived relation read before its storage was decided.
   StorageUndecided : IceContract
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
   ||| A stored relation admitted to a principal whose grants of what its definition reads are not every row.
   StoredBeyondGrants : IceContract
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| A stored relation admitted to a principal whose grants of what its definition reads are not every row.
+  StoredBeyondGrants : IceContract
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ||| Keys gave a key its own index, but the catalogue holds no UNIQUE of it.
   KeyIndexUnique : IceContract
   ||| One constraint raised under two SQLSTATEs, identities or keys.
@@ -574,10 +579,14 @@ contractDoc PrincipalViewless = "a principal serving a program has no views"
 contractDoc GroupKeyNotLeading = "a lock group's key does not lead the primary key"
 contractDoc DefinitionReadTwice = "a definition read twice disagreed"
 contractDoc StorageUndecided = "a derived relation read before its storage was decided"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 contractDoc StoredBeyondGrants = "a stored relation admitted to a principal whose grants of what it reads are not every row"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+contractDoc StoredBeyondGrants = "a stored relation admitted to a principal whose grants of what it reads are not every row"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 contractDoc KeyIndexUnique = "a key given its own index has no UNIQUE in the catalogue"
 contractDoc RefusalSpecsDisagree = "one constraint is raised under two SQLSTATEs, identities or keys"
 

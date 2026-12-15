@@ -119,8 +119,11 @@ CREATE POLICY "clerk__writer_select__policy" ON "Shelves"."Stock" AS PERMISSIVE 
 GRANT INSERT ("shelf") ON TABLE "Shelves"."Stock" TO "w__Shelves__clerk";
 GRANT INSERT ("sku") ON TABLE "Shelves"."Stock" TO "w__Shelves__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shelves"."Stock" AS PERMISSIVE FOR INSERT TO "w__Shelves__clerk" WITH CHECK (true);
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-1/compiler/lower/test/golden/founded/shelves.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TYPE "__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra AS ("shelf" text, "sku" text);
 GRANT USAGE ON SCHEMA "__grizzle__Shelves" TO "r__Shelves__clerk";
 GRANT "w__Shelves__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -129,6 +132,7 @@ CREATE FUNCTION "__grizzle__Shelves".w__hvv46bzhploowr66lpbzloscgb3wuqgglnzzkxz5
 REVOKE ALL ON FUNCTION "__grizzle__Shelves".w__hvv46bzhploowr66lpbzloscgb3wuqgglnzzkxz5cssecx7urpsq("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shelves".w__hvv46bzhploowr66lpbzloscgb3wuqgglnzzkxz5cssecx7urpsq("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) TO "r__Shelves__clerk";
 ALTER FUNCTION "__grizzle__Shelves".w__hvv46bzhploowr66lpbzloscgb3wuqgglnzzkxz5cssecx7urpsq("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) OWNER TO "w__Shelves__clerk";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__Shelves" TO "r__Shelves__clerk";
 GRANT "w__Shelves__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -148,5 +152,7 @@ REVOKE ALL ON FUNCTION "__grizzle__Shelves".w__hvv46bzhploowr66lpbzloscgb3wuqggl
 GRANT EXECUTE ON FUNCTION "__grizzle__Shelves".w__hvv46bzhploowr66lpbzloscgb3wuqgglnzzkxz5cssecx7urpsq("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) TO "r__Shelves__clerk";
 ALTER FUNCTION "__grizzle__Shelves".w__hvv46bzhploowr66lpbzloscgb3wuqgglnzzkxz5cssecx7urpsq("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) OWNER TO "w__Shelves__clerk";
 >>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/lower/test/golden/founded/shelves.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Shelves" FROM "w__Shelves__clerk";
 REVOKE "w__Shelves__clerk" FROM CURRENT_USER;

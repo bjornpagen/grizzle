@@ -118,7 +118,10 @@ GRANT INSERT ("sku") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shop"."Product" AS PERMISSIVE FOR INSERT TO "w__Shop__clerk" WITH CHECK (true);
 GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
 GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TYPE "__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka AS ("name" text, "sku" "Shop"."Sku");
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -127,6 +130,7 @@ CREATE FUNCTION "__grizzle__Shop".w__hvwnfdo6qpukafel2kdj57w2qvxg4k4tqowvis7n3x6
 REVOKE ALL ON FUNCTION "__grizzle__Shop".w__hvwnfdo6qpukafel2kdj57w2qvxg4k4tqowvis7n3x67bzi7om4a("__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__hvwnfdo6qpukafel2kdj57w2qvxg4k4tqowvis7n3x67bzi7om4a("__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka[]) TO "r__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".w__hvwnfdo6qpukafel2kdj57w2qvxg4k4tqowvis7n3x67bzi7om4a("__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka[]) OWNER TO "w__Shop__clerk";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -143,5 +147,7 @@ REVOKE ALL ON FUNCTION "__grizzle__Shop".w__kgovpgffimd5e5l3mwa6av76ctyx7plbzara
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__kgovpgffimd5e5l3mwa6av76ctyx7plbzarabufmom5bbzexarxa(text[], "Shop"."Sku"[]) TO "r__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".w__kgovpgffimd5e5l3mwa6av76ctyx7plbzarabufmom5bbzexarxa(text[], "Shop"."Sku"[]) OWNER TO "w__Shop__clerk";
 >>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/lower/test/golden/added/shop.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "w__Shop__clerk";
 REVOKE "w__Shop__clerk" FROM CURRENT_USER;

@@ -909,12 +909,15 @@ Two = [Bool, Bool]
 db1 : Env Two
 db1 = ECons [True] (ECons [False] ENil)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Wrong output of the same heading: selection elimination paired with another relation's bag.
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The control of the wrong outputs and inputs below: selection elimination at its redex, to its own relation.
 public export
 rightRewrite : Rewrite {env = Two} (Select PTrue (Base Here)) (Base Here)
@@ -927,15 +930,19 @@ rightType = Rewrite {env = Two} (Select PTrue (Base Here)) (Base Here)
 
 -- Wrong output of the same heading: selection elimination paired with another relation's bag.
 -- bug B11 (control rightRewrite): a rule paired with a result of the same heading it does not compute.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 failing "Mismatch between: There Here and Here"
   wrongOutput : Rewrite {env = Two} (Select PTrue (Base Here)) (Base (There Here))
   wrongOutput = SelectTrue
 
 -- Wrong heading: a rewrite between queries of two row types is not a type.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -944,11 +951,15 @@ failing "Mismatch between: There Here and Here"
 =======
 -- bug B11 (control rightType): a rewrite between terms of two headings.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+-- bug B11 (control rightType): a rewrite between terms of two headings.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 failing "Mismatch between: Nat and Bool"
   wrongHeading : Type
   wrongHeading = Rewrite {env = Two} (Select PTrue (Base Here)) (Project (const Z) (Base Here))
 
 -- Wrong input: a rule applied at a redex it does not match.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -957,11 +968,15 @@ failing "Mismatch between: Nat and Bool"
 =======
 -- bug B11 (control rightRewrite): a rule fired at a term that is not its redex.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+-- bug B11 (control rightRewrite): a rule fired at a term that is not its redex.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 failing "Mismatch between: PTrue and PFalse"
   wrongInput : Rewrite {env = Two} (Select PFalse (Base Here)) (Base Here)
   wrongInput = SelectTrue
 
 -- Wrong environment: a rewrite relates queries over one schema; a query over another is not its argument.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -970,6 +985,9 @@ failing "Mismatch between: PTrue and PFalse"
 =======
 -- bug B11 (control rightType): a rewrite relating terms over two schemas.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+-- bug B11 (control rightType): a rewrite relating terms over two schemas.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 failing "Mismatch between: [Bool] and []"
   wrongEnvironment : Type
   wrongEnvironment = Rewrite {env = Two} (Select PTrue (Base Here)) (Base {env = [Bool]} Here)

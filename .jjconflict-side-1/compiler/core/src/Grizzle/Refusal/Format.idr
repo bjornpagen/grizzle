@@ -1,3 +1,4 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The one message text of every refusal and internal compiler error, shared by the engine and the Idris API. A
@@ -5,19 +6,25 @@
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The one message of every refusal, shared by the engine and the Idris API: `refusalDoc` builds it as a typed
 ||| document (Grizzle.Doc), which is rendered to text once, where the message leaves the engine. A message names the
 ||| declaration, the attribute and the fix; the code and the location are the caller's to print. Each fault sum has its
 ||| own builder, and how a piece prints is its token's: a name quoted, an author's rejected text shown.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 module Grizzle.Refusal.Format
 
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Refusal
@@ -117,6 +124,8 @@ writeWord : WriteOp -> String
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.UserName
 import Grizzle.TypeSpelling
 import Grizzle.Refusal
@@ -176,14 +185,18 @@ nearest NoNearest = Blank
 
 public export
 writeWord : WriteOp -> Doc
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 writeWord WriteInsert = "insert"
 writeWord WriteUpdate = "update"
 writeWord WriteDelete = "delete"
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 public export
@@ -429,6 +442,8 @@ formatIce (MkIce m) = "internal compiler error: " ++ m
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A policy's conditions, as the access check prints them.
 public export
 conditions : NonEmpty String -> Doc
@@ -532,11 +547,15 @@ accessDoc (ConflictSelectUnsafe con SelectOutsideLockGroup) = "reads the conflic
 accessDoc (AppToolWrites tool) =
   "writes, and " <+> declDoc tool <+> " lets its apps call it, but its apps may call only reads; declare apps " <+> quoted "readsAndWrites" <+> ", or drop the tool from the apps"
 accessDoc (ParameterOfScope ref param) =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   "takes the parameter " <+> quoted param <+> ", which reaches " <+> qual ref <+> ", a refinement its principal is scoped by; take the value from the claim (directly, or joined through the scope's mapping), never from the caller"
 =======
   "takes the parameter " <+> quoted param.text <+> ", which reaches " <+> qual ref <+> ", a refinement its principal is scoped by; take the value from the claim (directly, or joined through the scope's mapping), never from the caller"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  "takes the parameter " <+> quoted param.text <+> ", which reaches " <+> qual ref <+> ", a refinement its principal is scoped by; take the value from the claim (directly, or joined through the scope's mapping), never from the caller"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A payload attribute's role, as a message names it.
 roleDoc : PayloadRole -> Doc
@@ -646,8 +665,11 @@ boundQueryDoc (RowsOfAnotherHeading p) = "has its relation parameter " <+> named
 boundQueryDoc (ArgumentOfAnotherType p) = "has its parameter " <+> named p <+> " bound to a term of another type"
 boundQueryDoc (ArgumentReadsItsAtom p) = "has its parameter " <+> named p <+> " bound to a term reading the atom that binds it (any atom of its rule, where the query aggregates, orders or takes), or a parent's attribute"
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A positioned page's refusal, after "this positioned page".
 public export
 positionedDoc : PositionedFault -> Doc
@@ -656,7 +678,10 @@ positionedDoc PositionedJoin = "reads two relations or more; page a stored relat
 positionedDoc PositionedOverComputed = "reads a derived relation that is not stored, so no table holds its rows for a rank index to count"
 positionedDoc PositionedOrderOffRelation = "is ordered by other than one direction of its relation's columns"
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 keyedUseDoc : KeyedUse -> Doc
 keyedUseDoc Awaited = " awaits "
 keyedUseDoc FoundedOn = " is founded on "
@@ -921,8 +946,11 @@ familyDoc f (FoldStartNotIdentity a) =
   "the accumulator " <+> quoted a.text <+> " of the fold " <+> qual f <+> " does not start at its monoid's identity on its type"
 familyDoc f FoldRunningOverCounted =
   "the fold " <+> qual f <+> " names a running (before, after) pair over a counted family, whose members have no order to run in; name its value alone"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 familyDoc f (DenseSequenceMiswritten a) =
   "the dense sequence " <+> qual f <+> " numbers by " <+> quoted a.text
     <+> ", which is neither a natural nor a refinement over natural its caller writes: a dense sequence its caller writes holds each number above 0 with its predecessor, the number less one"
@@ -935,7 +963,10 @@ familyDoc f HierarchyNotKeyedByRoot =
   "the hierarchy " <+> qual f <+> "'s relation is not keyed by its root's attributes and one more, the start each row is numbered by: a root at start 0, every other row after its parent"
 familyDoc f HierarchySlotsMiswritten =
   "the hierarchy " <+> qual f <+> "'s slots are not its: its start, parent and position naturals its caller writes, its count a natural written as accumulated from 0"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Which literal is invalid, as its message names it.
 public export
@@ -1052,11 +1083,16 @@ unimplementedDoc SnapshotBodyOfImport = "a snapshot body reading an imported rel
 unimplementedDoc OwnRowsOutsideRecursion = "the relation's own rows outside a recursive body"
 unimplementedDoc (ScalarFunctionAsRows fn) = "the scalar function " <+> Quote (QName fn.text) <+> " read as rows"
 unimplementedDoc DenseSequenceOverDerivedOrImported = "a dense sequence over a derived or imported relation"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 unimplementedDoc HierarchyOverOtherThanInsertOnly = "a hierarchy over a mutable, derived or imported relation"
 unimplementedDoc HierarchyPositionWritten = "a hierarchy owning its positions"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+unimplementedDoc HierarchyOverOtherThanInsertOnly = "a hierarchy over a mutable, derived or imported relation"
+unimplementedDoc HierarchyPositionWritten = "a hierarchy owning its positions"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 unimplementedDoc DenialConstraintDeclared = "denial constraint"
 unimplementedDoc ConstraintOtherThanKeyOrInclusion = "a constraint other than a key or an inclusion dependency"
 unimplementedDoc SetWiseOverlapTerm = "an overlap term of a set-wise inclusion"
@@ -1079,10 +1115,13 @@ unimplementedDoc KeyOverNestedRefinement = "a key over a refinement type over a 
 unimplementedDoc KeyOverVector = "a key over a vector"
 unimplementedDoc KeyOverUnboundedBytea = "a key over a bytea of no byte bound"
 unimplementedDoc KeyOverSearchDocument = "a key over a text search document"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 unimplementedDoc KeyOverSum = "a key over a sum type"
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 unimplementedDoc KeyOverSet = "a key over a set"
 unimplementedDoc KeyOverUnfixedRange = "a key over a range of no fixed-width endpoint"
 unimplementedDoc InferredHeadOverBody = "a head attribute whose type is inferred over a body other than rules (a recursive rule, values, a nested relation), or over an atom of a let's, a call's, a sum arm's or an added relation's rows: state its type"
@@ -1163,11 +1202,15 @@ unimplementedDoc PlanChildBelowTop = "planning a nested child that reads its par
 unimplementedDoc PlanChildReadsAncestor = "planning a nested child that reads a row above its parent"
 unimplementedDoc PlanPagedRead = "planning a paged read"
 unimplementedDoc PlanBidirectionalPage = "planning a bidirectional page"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 unimplementedDoc PlanPositionedPage = "planning a positioned page"
 =======
 unimplementedDoc PositionedPageOverWrites = "a positioned page over a base relation a write program changes (its rank index kept by the write function)"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+unimplementedDoc PositionedPageOverWrites = "a positioned page over a base relation a write program changes (its rank index kept by the write function)"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 unimplementedDoc PageOfAtMostOneRow = "a page of a read of at most one row"
 unimplementedDoc PageOrderOfNoColumn = "a page whose order is no column of its relations"
 unimplementedDoc PageOrderAcrossRelations = "a page whose order spans two relations, two directions or a computed column"
@@ -1193,12 +1236,17 @@ unimplementedDoc SplitReadBeyondSemijoin = "a split read other than a single par
 unimplementedDoc GuardWithoutSourceLock = "a guard without its source lock before the first read"
 unimplementedDoc ProbeSelectedDerivedSide = "planning a commit-time probe of a set-wise check whose derived side is selected"
 unimplementedDoc ProbeUnfusedDerivedArrivals = "planning a commit-time probe of a derived relation whose arrivals no one match region holds"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent whose definition is no union of arms each one table's rows"
 =======
 unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent an arm of whose definition, bound by an arrival, has an order and limit, a recursion, a lateral join or an aggregation not over one match region"
 unimplementedDoc (ProbeGroupKeyUnbound q cs) = "planning a commit-time probe of " <+> qual q <+> " through an aggregation its probe binds by only part of its group key: no pair binds " <+> quotedNames (neMap attrNameText cs)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent an arm of whose definition, bound by an arrival, has an order and limit, a recursion, a lateral join or an aggregation not over one match region"
+unimplementedDoc (ProbeGroupKeyUnbound q cs) = "planning a commit-time probe of " <+> qual q <+> " through an aggregation its probe binds by only part of its group key: no pair binds " <+> quotedNames (neMap attrNameText cs)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 unimplementedDoc ProbeDerivedRowsOtherwise = "planning a probe of the rows a write removes from a derived parent, or adds to a derived child otherwise than by an insert"
 unimplementedDoc ProbeDerivedGainsOtherwise = "planning a probe of the rows a derived relation gains otherwise than by an insert"
 unimplementedDoc ProbeDerivedKeyArm = "planning a commit-time probe of a derived relation's key over an arm no one match region holds"
@@ -1240,10 +1288,13 @@ unimplementedDoc (LoginPrincipalServesNothing l p) = "the login " <+> Quote (QNa
 unimplementedDoc (ClaimOfNonScalarType k cs f) = "a claim of " <+> nonScalarDoc k <+> " type (" <+> Quote (QName (cs ++ "." ++ f)) <+> ")"
 unimplementedDoc (CopiedNonScalar k c) = "a COPY of the " <+> nonScalarDoc k <+> " column " <+> Quote (QName c)
 unimplementedDoc FirstWriterWinsReadBack = "a first-writer-wins insert's read-back"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 unimplementedDoc FoundingKeyUnbound = "a write-once group's member written at a key no parameter, claim or input field gives"
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 unimplementedDoc ArrayColumnReadBack = "a read-back column of an array type"
 unimplementedDoc WriteOverParameterLimit = "a write of more than 100 parameters"
 unimplementedDoc LoadServedByRoute = "a load served by an HTTP route"
@@ -1296,11 +1347,14 @@ unimplementedDoc (StatementOutsideTransaction (OpLeavesNotValid k)) =
 unimplementedDoc (DenSeatFieldUnheld r n) =
   "den root " <+> Quote (QName r.text) <+> "'s exclusive seat over " <+> Quote (QName n.text)
     <+> ", a field its request does not hold (a derived root's seat reads its key fields)"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 unimplementedDoc (DenIdleAtAdmission r) =
   "den root " <+> Quote (QName r.text) <+> "'s idle precondition at admission"
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 unimplementedDoc (DenRetryOnce k) =
   "den kind " <+> Quote (QName k.text) <+> "'s retry once while it fails with a value or finishes an exclusive root (its once end would owe a typed failure or a seat's release)"
 unimplementedDoc (DenWaitsOnce k) =
@@ -1597,11 +1651,15 @@ refusalDoc (BranchesMayOverlap r i j) =
     <+> " may write one key in one call: give one a semijoin and the other an antijoin of one source under one binding, each over parameters, claims or literals"
 refusalDoc (ExpectedConflictRefused c ExpectedTwice) = "the expected conflict " <+> qual c <+> " is named twice; name it once"
 refusalDoc (ExpectedConflictRefused c NoConflict) =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   "the expected conflict " <+> qual c <+> " is no key or inclusion, so no write meets it as a conflict; expect a key or an inclusion"
 =======
   "the expected conflict " <+> qual c <+> " is no unique key: a write answers only a key's unique violation as an arm, rolled back whole; expect a key, or let this constraint refuse"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  "the expected conflict " <+> qual c <+> " is no unique key: a write answers only a key's unique violation as an arm, rolled back whole; expect a key, or let this constraint refuse"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 refusalDoc (ExpectedConflictRefused c NoChangeMeets) =
   "no change of this program writes where " <+> qual c <+> " can be met; drop its expected entry"
 refusalDoc (ExpectedConflictRefused c (ArmOverlaps arm other j)) =
@@ -1664,10 +1722,14 @@ refusalDoc (MutableUnderWriteOnceGroup r g) =
   qual r <+> " is mutable under the write-once lock group " <+> qual g <+> ", whose first insert of a key is its only one; declare it insert-only"
 refusalDoc (ErasureRefused f) = erasureDoc f
 refusalDoc (BoundQueryRefused q f) = "the bound query " <+> named q <+> " " <+> boundQueryDoc f
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 refusalDoc (PositionedUnbounded f) = "this positioned page " <+> positionedDoc f <+> ": a position is read in O(log n + k) only from a rank index of one stored relation's rows within its equalities"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+refusalDoc (PositionedUnbounded f) = "this positioned page " <+> positionedDoc f <+> ": a position is read in O(log n + k) only from a rank index of one stored relation's rows within its equalities"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 refusalDoc (PsqlReadClaimBound p r c field) =
   declDoc p <+> " reads " <+> qual r <+> " bound to the claim " <+> quoted (c.name ++ "." ++ userNameText field)
     <+> ", and a psql login holds no verified claim, so no psql entry reads it; give the psql login a principal that reads whole relations"
@@ -1757,7 +1819,10 @@ refusalDoc (RenameAcrossRelations r a s b _) =
 public export
 refusalMessage : Refusal -> Doc
 refusalMessage r = refusalDoc (kind r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

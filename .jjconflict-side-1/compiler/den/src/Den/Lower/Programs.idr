@@ -1,3 +1,4 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Den.Lower.Programs: a checked flow's attempt programs (slice 1 of den's lowering), and `lowerFlows`, the pass that
@@ -7,6 +8,9 @@
 =======
 ||| Den.Lower.Programs: a checked flow's attempt programs (slice 1 of den's lowering), and `expandFlows`, the pass that
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| Den.Lower.Programs: a checked flow's attempt programs (slice 1 of den's lowering), and `expandFlows`, the pass that
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| expands an installation's flows into ordinary declarations of the schema description.
 |||
 ||| Each program decides in the statement that writes, never on an earlier reading, and every row it writes is
@@ -24,25 +28,32 @@
 |||   LapseAttempt(root, task, attempt) AttemptEnd(lapsed) and its Requeue due now, only once the lease has passed
 |||                                     (until < now), never of a task with a Result.
 |||
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A claim writes its Lease beside its Claim (the live claim, its kind its task's), and every end deletes the attempt's
 ||| Lease in the statement that writes its AttemptEnd, under the same guards, so Lease holds exactly the claims no end
 ||| ended and Expired<Kind> walks it by key.
 |||
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| `until >= now` and `until < now` are disjoint, so a lapse and an end of one attempt never both pass their guards at
 ||| one reading; across readings they meet on AttemptEnd's key (Den.Lower.Schema), and the loser's raised key or
 ||| inclusion is an expected conflict the module names, read back, never a refusal.
 module Den.Lower.Programs
 
 import Data.List
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -53,11 +64,16 @@ import Data.List.Elem
 import Data.Fin
 import Data.List.Elem
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Data.Fin
+import Data.List.Elem
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -66,15 +82,21 @@ import Grizzle.Desc.Located
 =======
 import Grizzle.Desc.Located
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Desc.Located
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Den.Flow
 import Den.Check
 import Den.Lower.Names
 import Den.Lower.Schema
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Den.Lower.Request
 import Den.Lower.Admit
 import Den.Lower.Payload
@@ -86,15 +108,19 @@ import Den.Lower.Forms
 import Den.Lower.Manifest
 import Den.Lower.Endings
 import Den.Lower.Standing
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %default total
 
 -- Terms ------------------------------------------------------------------------------------------------------------
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 pRoot, pTask, pAttempt, pLease, pHow, pDelay, pHolder : Name
@@ -151,20 +177,26 @@ absent ns r bs = ExprAntijoin (SourceRelation (ns.relation r)) bs
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 now : ExprDesc
 now = ExprTransactionTime
 
 ||| Column `c` of the rule's first atom, over relation `r`.
 own : (r : DenRelation) -> (c : DenCol) -> {auto 0 ok : HasCol (Fixed r) c} -> ExprDesc
 own r = attrOf (Fixed r) (safeNat 0)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 cmp : CompareOp -> ExprDesc -> ExprDesc -> ExprDesc
 cmp = ExprCompare
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 col : Name -> ExprDesc -> ProjectedDesc
@@ -188,6 +220,8 @@ attemptParams = [typed sha256 pRoot, typed sha256 pTask, typed natural pAttempt]
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 one : a -> NonEmpty a
 one x = MkNonEmpty x []
 
@@ -211,15 +245,19 @@ heldAttempt = withTask [Bind ColAttempt (param PAttempt), Bind ColHolder (param 
 
 attemptParams : List ParamDesc
 attemptParams = [typed sha256 PRoot, typed sha256 PTask, typed sha256 PAttempt]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The call's task has no Result.
 unresulted : FlowNames -> ExprDesc
 unresulted ns = absent ns RResult theTask
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The success arm a program answers when another call ended its attempt first (Den.Lower.Schema's AlreadyEnded).
@@ -263,6 +301,8 @@ claimProgram ns =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The row a program writes for the call's task: its root and task, then the rest.
 ofTheTask : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> {auto 0 t : HasCol s ColTask} -> List (OutOf s)
          -> NonEmpty (OutOf s)
@@ -279,11 +319,15 @@ claimProgram ns awaiting bounding =
     , MkReadBack (claimChannelName RbHeld) (RelRules (one held))
     , MkReadBack (claimChannelName RbResulted) (RelRules (one resulted))
     , MkReadBack (claimChannelName RbDue) (RelRules (MkNonEmpty firstDue [againDue])) ]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     (expected ns CClaimOnce :: expected ns CLeaseOnce :: case bounding of { Unbounded => []; Bounded => [expected ns CHoldTurn] }) []
 =======
     (case bounding of { Unbounded => []; Bounded => [expected ns CHoldTurn] }) []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    (case bounding of { Unbounded => []; Bounded => [expected ns CHoldTurn] }) []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     until : ExprDesc
     until = plusMillis now (param PLease)
@@ -355,14 +399,18 @@ claimProgram ns awaiting bounding =
     resulted : RuleDesc
     resulted = MkRule [atom ns RResult theTask] []
                  (MkNonEmpty (back ColAttempt (own RResult ColAttempt)) [back ColOutcome (own RResult ColOutcome)])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Ends --------------------------------------------------------------------------------------------------------------
 
 ||| What every end reads back: the attempt's end, whoever made it (its `at` is now when this call made it).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 endedBack : FlowNames -> ReadBackDesc
@@ -371,6 +419,8 @@ endedBack ns = MkReadBack (word "ended") (RelRules (one (MkRule [atom ns RAttemp
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A holder's end whose lease had passed reads back its claim's `until`: the end wrote nothing (its guards were false).
 leaseLostBack : FlowNames -> ReadBackDesc
 leaseLostBack ns = MkReadBack leaseLostChannel (RelRules (one (MkRule [atom ns RClaim heldAttempt] [cmp CompareLt (own RClaim ColUntil) now]
@@ -383,15 +433,19 @@ endedBack ns = MkReadBack endedChannel (RelRules (one (MkRule [atom ns RAttemptE
 ||| What a holder's end reads back: the attempt's end, whoever made it, and its own lost lease.
 holderBacks : FlowNames -> List ReadBackDesc
 holderBacks ns = [endedBack ns, leaseLostBack ns]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Which claim an end is written for: the holder's own (commit, fail, requeue: the lease is its holder's, so a worker
 ||| ends only a claim it holds), or the attempt's whoever holds it (a lapse, once its lease has passed).
 data Ender = ByHolder | ByAnyone
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 claimOf : Ender -> List BindingDesc
@@ -401,10 +455,14 @@ claimOf : Ender -> List (BindingOf (Fixed RClaim))
 =======
 claimOf : Ender -> List (BindingOf (Fixed RClaim))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+claimOf : Ender -> List (BindingOf (Fixed RClaim))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 claimOf ByHolder = heldAttempt
 claimOf ByAnyone = theAttempt
 
 paramsOf : Ender -> List ParamDesc
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 paramsOf ByHolder = attemptParams ++ [typed sha256 pHolder]
@@ -461,6 +519,8 @@ lapseProgram ns = requeueing ns PLapse ByAnyone [] passed (ExprLiteral (howValue
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 paramsOf ByHolder = attemptParams ++ [typed sha256 PHolder]
 paramsOf ByAnyone = attemptParams
 
@@ -546,12 +606,15 @@ holdReleases ns Bounded e lease g =
     (MkNonEmpty (Out ColResource (hold ColResource)) [Out ColSlot (hold ColSlot), Out ColTurn (hold ColTurn), Out ColNext (turnAfter (hold ColTurn))])))]
 
 ||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease, and the seat's release where it may
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| end an exclusive root. The Result is guarded by its own absence alone; if the attempt was already ended otherwise,
 ||| its ResultOfEnd is the expected conflict AlreadyEnded.
 resultChanges : FlowNames -> Bounding -> KindGuard -> Releasing -> OutcomeHow -> NonEmpty ChangeDesc
 resultChanges ns b g rel h =
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| end an exclusive root. The Result is guarded by its own absence alone (the root's lock serializes its ends).
 ||| Whether a result may end a live root of a watched flow (Schema.Watching): the flow's value and the kinds that finish
 ||| its roots, or nothing to close (an unwatched flow keeps no <P>Open).
@@ -578,17 +641,25 @@ openEnds ns (Closes fv finishes) claim lease g ending =
 
 resultChanges : FlowNames -> Bounding -> Closing -> (ending : List Name) -> KindGuard -> Releasing -> OutcomeHow -> NonEmpty ChangeDesc
 resultChanges ns b cl ending g rel h =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   let outcome = ExprLiteral (howValue ns (Resulted h))
       result = into RResult [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ kindSelection ns g)
                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)]) in
   MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome g)))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     (leaseEnd ns ByHolder holds g :: insert ns RResult (one result) :: release rel ++ holdReleases ns b ByHolder holds g)
 =======
     (leaseEnd ns ByHolder holds g :: insert ns RResult (one result) :: release rel ++ holdReleases ns b ByHolder holds g
        ++ openEnds ns cl (atom ns RClaim heldAttempt) holds g ending)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    (leaseEnd ns ByHolder holds g :: insert ns RResult (one result) :: release rel ++ holdReleases ns b ByHolder holds g
+       ++ openEnds ns cl (atom ns RClaim heldAttempt) holds g ending)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     release : Releasing -> List ChangeDesc
     release Holds = []
@@ -597,6 +668,7 @@ resultChanges ns b cl ending g rel h =
 ||| The flow's untyped failure, `<stem>FailAttempt`, of the kinds that never fail with a value alone (the task's kind
 ||| one of them: a kind that fails with a value fails through its own typed end, never without its value). None when
 ||| every kind fails with a value.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 failProgram : FlowNames -> Flow -> List UpdateProgramDesc
 failProgram ns f = case filter untyped (failureKinds f) of
@@ -605,13 +677,18 @@ failProgram ns f = case filter untyped (failureKinds f) of
       [oneStratumProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (boundingOf f) (OfKinds (MkNonEmpty (fst k) (map fst ks))) (releasingOf f (map fst (k :: ks))) Failed_) (holderBacks ns)
         [expected ns CResultOfEnd] []]
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 failProgram : FlowNames -> Closing -> Flow -> List UpdateProgramDesc
 failProgram ns cl f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
       [oneStratumProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (boundingOf f) cl (map fst (k :: ks)) (OfKinds (MkNonEmpty (fst k) (map fst ks))) (releasingOf f (map fst (k :: ks))) Failed_) (holderBacks ns)
         [] []]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     untyped : (Name, Failure) -> Bool
     untyped (_, NeverFails) = True
@@ -630,6 +707,7 @@ edgeLeaf : SafeNat -> Leaf True NoElement -> ExprDesc
 edgeLeaf inAt (FromInput n) = ExprAttribute inAt n
 edgeLeaf _ (FromOutput n) = ExprParam n
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A leaf of a by-arm spawn's bind: as an edge's, or an attribute the matched arm carries (the commit's parameter of
 ||| that name: the arm's fields are parameters of the arm's own commit).
@@ -638,6 +716,8 @@ armLeaf inAt (FromInput n) = ExprAttribute inAt n
 armLeaf _ (FromOutput n) = ExprParam n
 armLeaf _ (FromArmAttribute n) = ExprParam n
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A leaf of a by-arm spawn's bind: as an edge's, or an attribute the matched arm carries (the commit's parameter
 ||| `param` names for it: the arm's fields are parameters of the arm's own commit, each qualified by its field).
 armLeaf : (param : Name -> Name) -> SafeNat -> Leaf True ArmElement -> ExprDesc
@@ -656,7 +736,10 @@ armParamName fld a = case mkName (fld.text ++ capitalised a) of
 ||| An end's arm attributes, each with its tagged field and its parameter.
 ArmParam : Type
 ArmParam = (Name, AttributeDesc, Name)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A leaf of an each-spawn's bind over a value element (the sequence's row, atom `elAt`, its `value`).
 valueLeaf : SafeNat -> SafeNat -> Leaf True ValueElement -> ExprDesc
@@ -701,6 +784,7 @@ endHow Fails = Failed_
 ||| arm's row when the arm carries fields, and, for a done end, each edge leaving the kind (a task kind's, or a group's at
 ||| its finish): every EdgeOne spawn and every spawn of the matching arm of a by-arm edge, through Den.Lower.Spawn in
 ||| the source's group (a task's own; a group's parent), bound from the source's input, output and arm.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 commitProgram : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> End -> Lookup TaskOutput
              -> KindIx f.sigs -> CommitArms -> Outcome UpdateProgramDesc
@@ -713,6 +797,8 @@ commitProgram at ns f app inputs end output ix arms =
       guards = [holds, unresulted ns]
       rows = lookupElim [] (outputChanges claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 commitProgram : JsonPath -> FlowNames -> Closing -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> End -> Lookup TaskOutput
              -> KindIx f.sigs -> CommitArms -> Outcome UpdateProgramDesc
 commitProgram at ns cl f app inputs end output ix arms =
@@ -724,12 +810,16 @@ commitProgram at ns cl f app inputs end output ix arms =
       claim = atom ns RClaim heldAttempt
       guards = [holds, unresulted ns]
       rows = lookupElim [] (outputChanges armPs claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       (atoms, group) = locusOf claim
       site = MkSite atoms guards (param PRoot)
       edges = case end of
         Commits => kindEdges f ix
         Fails => [] in
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   gatherAll (edgeRows site group) edges `andThen` \spawned =>
   let MkNonEmpty c cs = resultChanges ns (boundingOf f) AnyKind (releasingOf f [k]) (endHow end) in
@@ -737,27 +827,40 @@ commitProgram at ns cl f app inputs end output ix arms =
   gatherAll (edgeRows armPs site group) edges `andThen` \spawned =>
   let MkNonEmpty c cs = resultChanges ns (boundingOf f) cl [k] AnyKind (releasingOf f [k]) (endHow end) in
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  gatherAll (edgeRows armPs site group) edges `andThen` \spawned =>
+  let MkNonEmpty c cs = resultChanges ns (boundingOf f) cl [k] AnyKind (releasingOf f [k]) (endHow end) in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   let (appParams, appChanges, appReads, appExpected) = through
       seqs = lookupElim [] (.sequences) output
       seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColPosition) natural)
                     (MkAttribute (colName ColPrior) natural :: neToList q.elements)))) seqs in
   Done (oneStratumProgram name ModeCall
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields') ++ seqParams ++ appParams)
     (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (holderBacks ns ++ appReads)
     (expected ns CResultOfEnd :: appExpected) [])
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) outFields
        ++ map (\(_, fd, q) => MkParam q (ParamScalar fd.type)) armPs ++ seqParams ++ appParams)
     (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (holderBacks ns ++ appReads)
     appExpected [])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     k : Name
     k = kindName f.sigs ix
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     armParamsOf : (OutputTag, OutputArm) -> Outcome (List ArmParam)
     armParamsOf (t, a) = gatherAll (\fd => case armParamName t.field fd.name of
         Found q => Done (t.field, fd, q)
@@ -769,7 +872,10 @@ commitProgram at ns cl f app inputs end output ix arms =
       Found (_, _, q) => q
       Missing => n
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     refuseAt : Unimplemented -> Outcome b
     refuseAt what = Refused (one (MkRefusal (InDescription at) (NotImplemented what)))
@@ -840,11 +946,15 @@ commitProgram at ns cl f app inputs end output ix arms =
                 gatherAll (clockOf u p.params) clock `andThen` \clocks =>
                 let params = filter (\q => not (any (\(n, _) => n == q.name) clocks)) p.params
                     mine = map paramName [PRoot, PTask, PAttempt, PHolder] ++ map (.name) (lookupElim [] (.fields) output)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                              ++ map (.name) (concatMap (armFields . snd) arms)
 =======
                              ++ concatMap (\(t, a) => concatMap (\fd => lookupElim [] (\q => [q]) (armParamName t.field fd.name)) (armFields a)) arms
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+                             ++ concatMap (\(t, a) => concatMap (\fd => lookupElim [] (\q => [q]) (armParamName t.field fd.name)) (armFields a)) arms
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                              ++ map (.field) (lookupElim [] (.sequences) output) in
                 case filter (\q => any (\m => caseless m.text == caseless q.name.text) mine) params of
                   (q :: _) => refuse' (DenCommitParameterOfEnd k u q.name)
@@ -897,6 +1007,7 @@ commitProgram at ns cl f app inputs end output ix arms =
     fieldOuts : {0 sh : ComposedShape} -> List AttributeDesc -> List (OutOf (Composed sh))
     fieldOuts = map (\fd => OutField fd.name (ExprParam fd.name))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     outputChanges : AtomDesc -> List ExprDesc -> TaskOutput -> List ChangeDesc
     outputChanges claim guards o =
@@ -904,22 +1015,32 @@ commitProgram at ns cl f app inputs end output ix arms =
     outputChanges : List ArmParam -> AtomDesc -> List ExprDesc -> TaskOutput -> List ChangeDesc
     outputChanges armPs claim guards o =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    outputChanges : List ArmParam -> AtomDesc -> List ExprDesc -> TaskOutput -> List ChangeDesc
+    outputChanges armPs claim guards o =
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       let owner = \cols => insertComposed SValueOwner o.relation (one (intoComposed SValueOwner [claim] guards (ofTheTask cols))) in
       let tagCol : {0 sh : ComposedShape} -> (OutputTag, OutputArm) -> OutOf (Composed sh)
           tagCol (t, a) = OutField t.field (ExprLiteral (ValueTyped (TypeEnum t.enumeration SubsetEvery) (armTag a).text))
           armRow : (OutputTag, OutputArm) -> List ChangeDesc
           armRow (t, a) = case a of
             BareArm _ => []
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             FieldArm _ r fs => [insertComposed SArm r (one (intoComposed SArm [claim] guards (ofTheTask (tagCol (t, a) :: fieldOuts (neToList fs)))))] in
 =======
             FieldArm _ r fs => [insertComposed SArm r (one (intoComposed SArm [claim] guards (ofTheTask (tagCol (t, a)
                                    :: map (\fd => OutField fd.name (ExprParam (armParamOf armPs t.field fd.name))) (neToList fs)))))] in
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+            FieldArm _ r fs => [insertComposed SArm r (one (intoComposed SArm [claim] guards (ofTheTask (tagCol (t, a)
+                                   :: map (\fd => OutField fd.name (ExprParam (armParamOf armPs t.field fd.name))) (neToList fs)))))] in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       owner (fieldOuts o.fields ++ map tagCol arms) :: concatMap armRow arms
 
     -- The spawns an edge makes at this end, numbered across the edge: each with the atoms it adds to the end's (an
     -- each-spawn's sequence parameter), what names it beside its number (the element's position), and its binds.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     spawnsOf : SafeNat -> (e : Edge f.sigs)
             -> Outcome (List (List AtomDesc, List ExprDesc, Env (fieldNames (nodeInput f.sigs e.to)) Bound))
@@ -929,6 +1050,11 @@ commitProgram at ns cl f app inputs end output ix arms =
             -> Outcome (List (List AtomDesc, List ExprDesc, Env (fieldNames (nodeInput f.sigs e.to)) Bound))
     spawnsOf armPs elAt e = gatherAll one' (neToList e.spawns) `andThen` \ls => Done (concat ls)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    spawnsOf : List ArmParam -> SafeNat -> (e : Edge f.sigs)
+            -> Outcome (List (List AtomDesc, List ExprDesc, Env (fieldNames (nodeInput f.sigs e.to)) Bound))
+    spawnsOf armPs elAt e = gatherAll one' (neToList e.spawns) `andThen` \ls => Done (concat ls)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       where
         each : Name -> Outcome (Lookup OutputSeq)
         each sq = Done (findFirst (\q => q.field == sq) (lookupElim [] (.sequences) output))
@@ -964,6 +1090,7 @@ commitProgram at ns cl f app inputs end output ix arms =
         one' (EdgeByArm fld armSpawns) = case (arms, findFirst (\(t, _) => t.field == fld) arms) of
           ([], _) => refuseAt (DenSpawnByArmUntagged e.name)
           (_ :: _, Missing) => refuseAt (DenSpawnByArmOfOther e.name fld)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           (_ :: _, Found (_, a)) => gatherAll (\bs => bind bs (armLeaf (safeNat 2)) `andThen` \env => Done ([], [], env))
                    (concatMap (\(MkArmSpawn tag bss) => if tag == armTag a then neToList bss else []) (neToList armSpawns))
@@ -974,6 +1101,8 @@ commitProgram at ns cl f app inputs end output ix arms =
       TooLarge => Internal (MkIce InDenLower (Unadmitted (AdmittedRange (SubjectNode at))))
       IsSafeNat elAt => spawnsOf elAt e `andThen` \sps =>
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           (_ :: _, Found (_, a)) => gatherAll (\bs => bind bs (armLeaf (armParamOf armPs fld) (safeNat 2)) `andThen` \env => Done ([], [], env))
                    (concatMap (\(MkArmSpawn tag bss) => if tag == armTag a then neToList bss else []) (neToList armSpawns))
 
@@ -982,7 +1111,10 @@ commitProgram at ns cl f app inputs end output ix arms =
     edgeRows armPs site group e = case mkSafeNat (length site.atoms) of
       TooLarge => Internal (MkIce InDenLower (Unadmitted (AdmittedRange (SubjectNode at))))
       IsSafeNat elAt => spawnsOf armPs elAt e `andThen` \sps =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         gatherAll (\(i, (extra, ix, bs)) =>
             spawnNode at ns f inputs ({ atoms $= (++ extra) } site) f.sigs.nGroups group (childId e.name i ix) e.to bs)
           (zip (rangeFrom 0 (length sps)) sps) `andThen` \rs => Done (concat rs)
@@ -990,6 +1122,7 @@ commitProgram at ns cl f app inputs end output ix arms =
 ||| Every kind's own ends: its commits (one a kind, or one an arm of a kind whose output has a tagged field) and, for
 ||| a kind that fails with a value, its typed failures likewise. A kind that never fails with a value fails through
 ||| the flow's FailAttempt.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 commitPrograms : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> FlowOutputs f.sigs
               -> Outcome (List UpdateProgramDesc)
@@ -999,11 +1132,17 @@ commitPrograms : JsonPath -> FlowNames -> Closing -> (f : Flow) -> List UpdatePr
               -> Outcome (List UpdateProgramDesc)
 commitPrograms at ns cl f app inputs outputs =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+commitPrograms : JsonPath -> FlowNames -> Closing -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> FlowOutputs f.sigs
+              -> Outcome (List UpdateProgramDesc)
+commitPrograms at ns cl f app inputs outputs =
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   both (gatherAll (\k => ofValue Commits k (outputAt outputs k)) (kinds f.sigs))
        (gatherAll (\k => ofFailure k (failureAt outputs k)) (kinds f.sigs))
   `andThen` \(cs, fs) => Done (concat cs ++ concat fs)
   where
     ofValue : End -> KindIx f.sigs -> LoweredValue v -> Outcome (List UpdateProgramDesc)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     ofValue end k NoValue = mapOutcome (\p => [p]) (commitProgram at ns f app inputs end Missing k [])
     ofValue end k (HasValue o) = gatherAll (commitProgram at ns f app inputs end (Found o) k) (armCombos o.tags)
@@ -1011,6 +1150,10 @@ commitPrograms at ns cl f app inputs outputs =
     ofValue end k NoValue = mapOutcome (\p => [p]) (commitProgram at ns cl f app inputs end Missing k [])
     ofValue end k (HasValue o) = gatherAll (commitProgram at ns cl f app inputs end (Found o) k) (armCombos o.tags)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    ofValue end k NoValue = mapOutcome (\p => [p]) (commitProgram at ns cl f app inputs end Missing k [])
+    ofValue end k (HasValue o) = gatherAll (commitProgram at ns cl f app inputs end (Found o) k) (armCombos o.tags)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
     ofFailure : KindIx f.sigs -> LoweredFailure x -> Outcome (List UpdateProgramDesc)
     ofFailure _ NoErrorEnd = Done []
@@ -1075,6 +1218,7 @@ waitsOf = againOf kindWaits
 ||| A requeueing end's changes over the claim `e` names under `lease`: AttemptEnd(how) and the Requeue rows
 ||| `requeues` gives for the kinds it requeues; for the once kinds AttemptEnd and Result failed; the lease's end and the
 ||| holds' releases for every kind.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 retryEnds : FlowNames -> Bounding -> Retries -> Ender -> ExprDesc -> ExprDesc -> (KindGuard -> NonEmpty (RuleOf (Fixed RRequeue)))
          -> NonEmpty ChangeDesc
@@ -1083,30 +1227,41 @@ retryEnds ns b EveryKindRetries e lease how requeues =
     (leaseEnd ns e lease AnyKind :: insert ns RRequeue (requeues AnyKind) :: holdReleases ns b e lease AnyKind)
 retryEnds ns b (SomeOnce os rest) e lease how requeues =
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 retryEnds : FlowNames -> Bounding -> Closing -> Retries -> Ender -> ExprDesc -> ExprDesc -> (KindGuard -> NonEmpty (RuleOf (Fixed RRequeue)))
          -> NonEmpty ChangeDesc
 retryEnds ns b _ EveryKindRetries e lease how requeues =
   MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how AnyKind)))
     (leaseEnd ns e lease AnyKind :: insert ns RRequeue (requeues AnyKind) :: holdReleases ns b e lease AnyKind)
 retryEnds ns b cl (SomeOnce os rest) e lease how requeues =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   let once = OfKinds os
       failed = ExprLiteral (howValue ns (Resulted Failed_))
       result = into RResult [atom ns RClaim (claimOf e), atom ns RTask theTask] ([lease, unresulted ns] ++ kindSelection ns once)
                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome failed, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)])
       onceEnd = endRule ns e lease failed once
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       common = leaseEnd ns e lease AnyKind :: insert ns RResult (one result) :: holdReleases ns b e lease AnyKind in
 =======
       common = leaseEnd ns e lease AnyKind :: insert ns RResult (one result) :: holdReleases ns b e lease AnyKind
                  ++ openEnds ns cl (atom ns RClaim (claimOf e)) lease once (neToList os) in
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      common = leaseEnd ns e lease AnyKind :: insert ns RResult (one result) :: holdReleases ns b e lease AnyKind
+                 ++ openEnds ns cl (atom ns RClaim (claimOf e)) lease once (neToList os) in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   case rest of
     [] => MkNonEmpty (insert ns RAttemptEnd (one onceEnd)) common
     (k :: ks) => let again = OfKinds (MkNonEmpty k ks) in
       MkNonEmpty (insert ns RAttemptEnd (MkNonEmpty (endRule ns e lease how again) [onceEnd]))
         (insert ns RRequeue (requeues again) :: common)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A requeueing end's expected conflicts: its end's (RequeueOfEnd) where a kind goes again, and a once kind's result's
 ||| (ResultOfEnd); an end every kind of which goes once writes no Requeue, so it expects no RequeueOfEnd.
@@ -1126,6 +1281,8 @@ requeueing ns b r p e ps lease how due =
     (case e of { ByHolder => holderBacks ns; ByAnyone => [endedBack ns] })
     (retryExpected ns r) []
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names (a once
 ||| kind's end fails it instead, retryEnds).
 requeueing : FlowNames -> Bounding -> Closing -> Retries -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
@@ -1136,7 +1293,10 @@ requeueing ns b cl r p e ps lease how due =
   oneStratumProgram (ns.program p) ModeCall (paramsOf e ++ ps) (retryEnds ns b cl r e lease how requeue)
     (case e of { ByHolder => holderBacks ns; ByAnyone => [endedBack ns] })
     [] []
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The retry ladder --------------------------------------------------------------------------------------------------
 
@@ -1162,6 +1322,7 @@ rungOf count = foldr (\(c, r), rest => ExprCond (cmp CompareEq count (literalInt
 
 ||| A spent end: AttemptEnd(spent) and its Requeue, due now plus the ladder's rung for the task's prior spent ends
 ||| (Spent; a task with none has no Spent row, its first rung), under the holder's lease.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 spendProgram : FlowNames -> Bounding -> Retries -> UpdateProgramDesc
 spendProgram ns b r =
@@ -1169,6 +1330,10 @@ spendProgram ns b r =
 spendProgram : FlowNames -> Bounding -> Closing -> Retries -> UpdateProgramDesc
 spendProgram ns b cl r =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+spendProgram : FlowNames -> Bounding -> Closing -> Retries -> UpdateProgramDesc
+spendProgram ns b cl r =
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   let requeueRow : ExprDesc -> NonEmpty (OutOf (Fixed RRequeue))
       requeueRow due = ofTheTask [Out ColAttempt (param PAttempt), Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind), Out ColDue due]
       -- the kinds' rows: the claim (atom 0), the task (atom 1: its kind, guarded where the kinds are), then Spent
@@ -1177,6 +1342,7 @@ spendProgram ns b cl r =
         let guards = [holds, absent ns RRequeue theAttempt, unresulted ns] ++ kindSelection ns g
             counted = into RRequeue [atom ns RClaim heldAttempt, atom ns RTask theTask, atom ns RSpent theTask] guards
                         (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) (safeNat 2) ColSpent))))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             first = into RRequeue [atom ns RClaim heldAttempt, atom ns RTask theTask] (absent ns RSpent theTask :: guards)
                       (requeueRow (plusMillis now (rungOf (literalInt8 0)))) in
@@ -1195,6 +1361,8 @@ lapseProgram : FlowNames -> Bounding -> Retries -> UpdateProgramDesc
 lapseProgram ns b r = requeueing ns b r PLapse ByAnyone [] passed (ExprLiteral (howValue ns (Requeued Lapsed))) now
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
             -- a task with no spent end yet: no AttemptEnd of it ended spent, a seek of AttemptEnd's key prefix (Spent, its
             -- count, is read only where it has a row)
             first = into RRequeue [atom ns RClaim heldAttempt, atom ns RTask theTask]
@@ -1213,12 +1381,16 @@ requeueProgram ns b cl r =
 
 lapseProgram : FlowNames -> Bounding -> Closing -> Retries -> UpdateProgramDesc
 lapseProgram ns b cl r = requeueing ns b cl r PLapse ByAnyone [] passed (ExprLiteral (howValue ns (Requeued Lapsed))) now
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The module's programs ---------------------------------------------------------------------------------------------
 
 ||| Every attempt program of a flow's module, each by the program it is.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 attemptPrograms : DenModule f -> NonEmpty (DenProgram, UpdateProgramDesc)
@@ -1245,6 +1417,8 @@ data Origin : Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| <P>Awaiting(root, task): a task of a kind that awaits facts while any of them is absent, each fact the row of an app
 ||| relation at the key the task's input names (Den.Flow.Await): one rule per await, over the task's row of that kind and
 ||| its input row (atom 1), the fact's absence a keyed antijoin. No claim takes, and no Due lists, an awaiting task.
@@ -1304,6 +1478,7 @@ pausePrograms ns =
 
 ||| The attempt programs: a spent or lapsed end goes again by the kinds' retries, an end the attempt asked for itself
 ||| (RequeueAttempt) by their waits.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 attemptPrograms : DenModule f -> Awaiting -> Bounding -> (retries : Retries) -> (waits : Retries) -> NonEmpty (DenProgram, UpdateProgramDesc)
 attemptPrograms m awaiting bounding retries waits =
@@ -1311,12 +1486,17 @@ attemptPrograms m awaiting bounding retries waits =
   MkNonEmpty (PClaim, claimProgram ns awaiting bounding)
     ([ (PSpend, spendProgram ns bounding retries), (PRequeue, requeueProgram ns bounding waits), (PLapse, lapseProgram ns bounding retries) ] ++ pausePrograms ns)
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 attemptPrograms : DenModule f -> Awaiting -> Bounding -> Closing -> (retries : Retries) -> (waits : Retries) -> NonEmpty (DenProgram, UpdateProgramDesc)
 attemptPrograms m awaiting bounding cl retries waits =
   let ns = moduleNames m in
   MkNonEmpty (PClaim, claimProgram ns awaiting bounding)
     ([ (PSpend, spendProgram ns bounding cl retries), (PRequeue, requeueProgram ns bounding cl waits), (PLapse, lapseProgram ns bounding cl retries) ] ++ pausePrograms ns)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Expansion ---------------------------------------------------------------------------------------------------------
 
@@ -1325,16 +1505,20 @@ attemptPrograms m awaiting bounding cl retries waits =
 export
 data Origin : Type where
   MkOrigin : List (JsonPath, JsonPath) -> List Insertion -> Origin
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 public export
 record Expanded where
   constructor MkExpanded
   description : SemanticDesc
   origin      : Origin
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   den         : List FlowPrograms
@@ -1344,10 +1528,14 @@ record Expanded where
 =======
   den         : List FlowManifest
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  den         : List FlowManifest
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The author's node an expanded description's node came from: the flow a node lowering inserted stands for, for the
 ||| node itself or any node inside it; every other node is its own. Lowering appends after the author's nodes of each
 ||| set, so no author's node moves.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export
@@ -1397,6 +1585,8 @@ lowerFlows d = case flowPaths d of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Every node den inserted, by its path, with the author's node it stands for (what a harness holds as a golden).
 export
 originEntries : Origin -> List (JsonPath, JsonPath)
@@ -1461,8 +1651,11 @@ basesOf d s = go (S (length every) * S (length every)) s.bases.names []
         Found l => l :: go k (ns ++ l.bases.names) (n :: seen)
         Missing => go k ns (n :: seen)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Whether a root kind's idle precondition, of any flow of the description, names the flow `c`.
 watchingOf : List CheckedFlow -> CheckedFlow -> Watching
 watchingOf all c = if any (\o => any (names . (.precondition)) (neToList (rootsOf o.flow.sigs))) all then Watched else Unwatched
@@ -1471,7 +1664,10 @@ watchingOf all c = if any (\o => any (names . (.precondition)) (neToList (rootsO
     names Unconditional = False
     names (Idle fs) = any (== c.flow.stem) (neToList fs)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Every flow of the description, layer by layer.
 flowPaths : SemanticDesc -> List (JsonPath, FlowDesc)
 flowPaths d = concatMap (\(i, s) => layerFlows i s) (neToList (indexedLayers d))
@@ -1504,11 +1700,15 @@ record FlowDecls where
   ||| An app program of the layer with the stratum that marks each request it writes pending (Request.withPending), for
   ||| each request relation of the flow.
   pending      : UpdateProgramDesc -> UpdateProgramDesc
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| The flow's own lock groups (its pause targets').
 =======
   ||| The flow's own lock groups: its roots' graphs' and its pause targets'.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| The flow's own lock groups: its roots' graphs' and its pause targets'.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   lockGroups   : List LockGroupDesc
 
 ||| Every relation and program name den minted for a flow is distinct, as PostgreSQL compares an unquoted identifier
@@ -1534,6 +1734,7 @@ grantsOf w r = case r.definition of
   -- den declares no imported relation, so its writer is granted none
   DefinitionImported _ _ _ => []
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 flowDecls : List UpdateProgramDesc -> List QueryDesc -> List SnapshotDesc -> JsonPath -> CheckedFlow -> Outcome FlowDecls
 flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() => lowerAttempts at c `andThen` \m =>
@@ -1543,6 +1744,8 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
   both (requestsOf at vs ns f) (both (taskInputsOf at vs ns f) (taskOutputsOf at vs ns f)) `andThen` \(rs, (inputs, outputs)) =>
   both (admissionOf at ns f inputs rs) (commitPrograms at ns f appPrograms inputs outputs)
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 flowDecls : List UpdateProgramDesc -> List QueryDesc -> List SnapshotDesc -> JsonPath -> Watching -> CheckedFlow -> Outcome FlowDecls
 flowDecls appPrograms appQueries appSnapshots at w c = unlowerable `andThen` \() => lowerAttempts at c w `andThen` \m =>
   let ns = moduleNames m
@@ -1551,16 +1754,23 @@ flowDecls appPrograms appQueries appSnapshots at w c = unlowerable `andThen` \()
   valuesOf at f `andThen` \vs =>
   both (requestsOf at vs ns f) (both (taskInputsOf at vs ns f) (taskOutputsOf at vs ns f)) `andThen` \(rs, (inputs, outputs)) =>
   both (admissionOf at ns w f inputs rs) (commitPrograms at ns cl f appPrograms inputs outputs)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   `andThen` \(admit, commits) =>
   let inputList = inputsList inputs
       outputList = outputsList outputs
       relations = moduleRelations m ++ awaitingDecls ns f inputs ++ map (.relation) rs ++ (case rs of { [] => []; _ => [unadmittedRelation ns] }) ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f) (retriesOf f) (waitsOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
 =======
       programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f) cl (retriesOf f) (waitsOf f))) ++ failProgram ns cl f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f) cl (retriesOf f) (waitsOf f))) ++ failProgram ns cl f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       enumerations = moduleEnumerations m ++ standingEnumerations ns ++ vs.enumerations ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
   both (readsOf at f appQueries appSnapshots inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (gatherAll (expiredQuery at ns f) (kinds f.sigs)))
@@ -1597,6 +1807,7 @@ appended i sec base adds = go (length base) base adds []
       let here = map (\d => (sectionPath i sec d, at)) (rangeFrom k (length ys)) in
       go (k + length ys) (acc ++ ys) rest (origin ++ here)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A schema layer with its flows' declarations appended (after the author's, so no author's node moves), the root
 ||| lock group declared once if the layer holds a flow, and each flow's writer granted its requests.
@@ -1604,6 +1815,10 @@ appended i sec base adds = go (length base) base adds []
 ||| A schema layer with its flows' declarations appended (after the author's, so no author's node moves), each flow's
 ||| lock groups its own, and each flow's writer granted its requests.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| A schema layer with its flows' declarations appended (after the author's, so no author's node moves), each flow's
+||| lock groups its own, and each flow's writer granted its requests.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 expandLayer : Nat -> SchemaDesc -> List FlowDecls -> Outcome (SchemaDesc, List (JsonPath, JsonPath))
 expandLayer _ s [] = Done (s, [])
 expandLayer i s (f :: fs) =
@@ -1615,11 +1830,15 @@ expandLayer i s (f :: fs) =
       (qrs, o7) = appended i SecQueries s.queries (map (\d => (d.at, d.queries)) ds)
       (sns, o8) = appended i SecSnapshots s.snapshots (map (\d => (d.at, d.snapshots)) ds)
       (qs, o5) = appended i SecPolicies s.policies (map (\d => (d.at, d.policies)) ds)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       (ls, o6) = appended i SecLockGroups s.lockGroups ((f.at, [rootLockGroupDesc]) :: map (\d => (d.at, d.lockGroups)) ds) in
 =======
       (ls, o6) = appended i SecLockGroups s.lockGroups (map (\d => (d.at, d.lockGroups)) ds) in
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      (ls, o6) = appended i SecLockGroups s.lockGroups (map (\d => (d.at, d.lockGroups)) ds) in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   grant s.principals ds `andThen` \pr =>
   Done ({ enumerations := es, relations := rs, constraints := cs, updatePrograms := ps, policies := qs
         , lockGroups := ls, principals := pr, queries := qrs, snapshots := sns } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6 ++ o7 ++ o8)
@@ -1645,12 +1864,16 @@ appendedIn k es fs = go (drop k es) fs
     go xs (((_ ** fa), n) :: rest) = map (\(x ** xa) => insertion {x} xa fa) (take n xs) ++ go (drop n xs) rest
 
 -- Every declaration den inserted into the expanded description `e` of the author's `d`, each layer's flows' in the
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- order expandLayer appended them (one FlowDecls per flow of the layer, in flow order; the root lock group once, the
 -- layer's first flow's).
 =======
 -- order expandLayer appended them (one FlowDecls per flow of the layer, in flow order).
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+-- order expandLayer appended them (one FlowDecls per flow of the layer, in flow order).
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 insertionsOf : (d : SemanticDesc) -> (e : SemanticDesc) -> List (List FlowDecls) -> List Insertion
 insertionsOf d e perLayer =
   concat (zipWith3 layerOf (neToList (withPlaces1 _ (places1 (descriptionSchemas (rootAt d)))))
@@ -1661,11 +1884,15 @@ insertionsOf d e perLayer =
       let flows = withPlaces _ (places (schemaFlows sa))
           counts : (FlowDecls -> Nat) -> List ((f : FlowDesc ** At f), Nat)
           counts n = zip flows (map n fds)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           lockCounts = zip flows (case fds of { [] => []; (d :: rest) => (S (length d.lockGroups)) :: map (\x => length x.lockGroups) rest }) in
 =======
           lockCounts = zip flows (map (\x => length x.lockGroups) fds) in
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+          lockCounts = zip flows (map (\x => length x.lockGroups) fds) in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       appendedIn (length s.enumerations) (withPlaces _ (places (schemaEnumerations xa))) (counts (\f => length f.enumerations))
         ++ appendedIn (length s.relations) (withPlaces _ (places (schemaRelations xa))) (counts (\f => length f.relations))
         ++ appendedIn (length s.constraints) (withPlaces _ (places (schemaConstraints xa))) (counts (\f => length f.constraints))
@@ -1740,6 +1967,7 @@ expandFlows d = case flowPaths d of
     Done (MkExpanded d (MkOrigin [] []) [])
   (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
     let MkNonEmpty l ls = indexedLayers d in
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     layer l cs.flows `andThen` \(((s0, o0), f0), remaining) =>
     layers ls remaining `andThen` \(rest, origin, fs) =>
@@ -1747,24 +1975,34 @@ expandFlows d = case flowPaths d of
     layer cs.flows l cs.flows `andThen` \(((s0, o0), f0), remaining) =>
     layers cs.flows ls remaining `andThen` \(rest, origin, fs) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    layer cs.flows l cs.flows `andThen` \(((s0, o0), f0), remaining) =>
+    layers cs.flows ls remaining `andThen` \(rest, origin, fs) =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     -- each layer keeps its name and bases, so the expanded layers stack as the description's did
     case stackLayers (MkNonEmpty s0 rest) of
       Right expanded =>
         Done (MkExpanded expanded (MkOrigin (o0 ++ origin) (insertionsOf d expanded (f0 :: fs))) (concatMap (map (.manifest)) (f0 :: fs)))
       Left _ => Internal (MkIce InDenLower (Missed (LookupMember MLayer WholeInstallation)))
   where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     -- Each layer expanded by its own flows, which `checked` holds in layer order, with its flows' manifests.
     layer : (Nat, SchemaDesc) -> List CheckedFlow
          -> Outcome (((SchemaDesc, List (JsonPath, JsonPath)), List FlowDecls), List CheckedFlow)
     layer (i, s0) checked =
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     -- Each layer expanded by its own flows, which `checked` holds in layer order, with its flows' manifests; `every`
     -- is every flow of the description, whose idle preconditions decide which flows keep their live roots.
     layer : (every : List CheckedFlow) -> (Nat, SchemaDesc) -> List CheckedFlow
          -> Outcome (((SchemaDesc, List (JsonPath, JsonPath)), List FlowDecls), List CheckedFlow)
     layer every (i, s0) checked =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       let own = layerFlows i s0
           mine = zip own (take (length own) checked) in
       -- every request the layer names resolved to its relation first, so the flows lower against the app's relations
@@ -1773,12 +2011,17 @@ expandFlows d = case flowPaths d of
       -- a flow's tasks read and commit through the programs of its layer and of every layer it stands on
       let below = basesOf d s0 in
       gatherAll (\((at, _), c) => flowDecls (s.updatePrograms ++ concatMap (.updatePrograms) below)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                                              (s.queries ++ concatMap (.queries) below) (s.snapshots ++ concatMap (.snapshots) below) at c) mine
 =======
                                              (s.queries ++ concatMap (.queries) below) (s.snapshots ++ concatMap (.snapshots) below) at
                                              (watchingOf every c) c) mine
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+                                             (s.queries ++ concatMap (.queries) below) (s.snapshots ++ concatMap (.snapshots) below) at
+                                             (watchingOf every c) c) mine
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       `andThen` \fds0 =>
       rootsMeet fds0 `andThen` \() =>
       resolvedPrincipals i s.principals (concatMap (.rootRequests) fds0) `andThen` \prs =>
@@ -1789,6 +2032,7 @@ expandFlows d = case flowPaths d of
           fds = map (\d => { policies $= (++ requesterPolicies prs progs d) } d) fds0 in
       expandLayer i s' fds `andThen` \x => Done ((x, fds), drop (length own) checked)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     layers : List (Nat, SchemaDesc) -> List CheckedFlow
           -> Outcome (List SchemaDesc, List (JsonPath, JsonPath), List (List FlowDecls))
@@ -1798,10 +2042,15 @@ expandFlows d = case flowPaths d of
 
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     layers : (every : List CheckedFlow) -> List (Nat, SchemaDesc) -> List CheckedFlow
           -> Outcome (List SchemaDesc, List (JsonPath, JsonPath), List (List FlowDecls))
     layers _ [] _ = Done ([], [], [])
     layers every (l :: rest) checked = layer every l checked `andThen` \(((s', o), f), remaining) =>
       layers every rest remaining `andThen` \(rest', o', f') => Done (s' :: rest', o ++ o', f :: f')
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

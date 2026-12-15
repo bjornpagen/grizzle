@@ -6,6 +6,7 @@ module Den.Flow
 
 import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -16,6 +17,10 @@ import Data.Vect
 import Data.Fin
 import Data.Vect
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Data.Fin
+import Data.Vect
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %default total
 
@@ -73,11 +78,14 @@ record Value where
   constructor MkValue
   fields : List Payload
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A payload field's name.
 public export
 payloadName : Payload -> Name
@@ -114,10 +122,13 @@ mapEnv : (a -> b) -> Env fs a -> Env fs b
 mapEnv _ EnvNil = EnvNil
 mapEnv g (EnvCons f x xs) = EnvCons f (g x) (mapEnv g xs)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| What a task or a finish fails with: nothing typed, or a value.
 public export
 data Failure : Type where
@@ -138,6 +149,7 @@ longestDelayMillis : Bits64
 longestDelayMillis = 9214147718838775808
 
 ||| When a task is first due: when spawned, a positive delay in milliseconds after its spawn (at most den's longest),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| or at the timestamp its input holds in the named flat attribute.
@@ -149,16 +161,21 @@ data Due : Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| or at the timestamp its input holds in a flat attribute, by its position in the input's heading.
 public export
 data Due : Value -> Type where
   AtSpawn : Due v
   AfterMillis : (ms : Bits64) -> (0 bounded : (1 <= ms && ms <= Den.Flow.longestDelayMillis) = True) -> Due v
   AtAttribute : Fin (length (fieldNames v)) -> Due v
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| One field of a cron schedule, in UTC: the non-empty set of values it matches, as a bitmask whose bit `v` is value
 ||| `v`, within the field's valid bits. One form per meaning: "every value" is the full mask.
@@ -260,6 +277,7 @@ record Uses where
 public export
 data Elem = NoElement | ValueElement | TupleElement | ArmElement
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A term of den's projection language over the context a spawn, a read or an exclusivity key is written in, indexed
@@ -279,6 +297,8 @@ data Proj : (output : Bool) -> Elem -> Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A leaf of den's projection language: what the context a spawn, a read or an exclusivity key is written in holds,
 ||| indexed by that context, so a leaf reaching outside its context is not a value: an input field; an output field
 ||| (an edge's context alone); the value element or a tuple element's attribute an `Each` spawn ranges over; an
@@ -320,10 +340,13 @@ lowerProj l = foldProj l ExprLiteral ExprCompute
 export
 anyLeaf : (Leaf o e -> Bool) -> Proj o e -> Bool
 anyLeaf p = foldProj p (const False) (\_, bs => any id bs)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A field bound to a projection: a spawned kind's input field, or a read's query parameter.
 public export
@@ -332,12 +355,15 @@ record Bind (o : Bool) (e : Elem) where
   field : Name
   value : Proj o e
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A declared read: a named query of the app, its parameters bound from the task's input.
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A relation parameter of a read's query bound to the rows of a sequence field of the task's input: one row per
 ||| element, each attribute of the parameter by a projection over the element (`e`, a value's or a tuple's) and the
 ||| task's input.
@@ -351,16 +377,20 @@ record RowsBind where
 
 ||| A declared read: a named query of the app, its scalar parameters bound from the task's input, its relation
 ||| parameters to rows of the input's sequence fields.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 record Read where
   constructor MkRead
   name  : Name
   query : Name
   binds : List (Bind False NoElement)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
@@ -369,15 +399,20 @@ record Read where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   rows  : List RowsBind
 
 ||| A row of an app relation whose whole key the task's input names, each key field by the flat input field holding its
 ||| value: a fact the task awaits (eligible once the row exists), or one its input is founded on (its input relation
 ||| included in the relation, an inclusion constraint).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 record KeyBind where
   constructor MkKeyBind
@@ -385,6 +420,7 @@ record KeyBind where
   inputField : Name
 
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record Await where
@@ -397,6 +433,10 @@ record RowAt where
 record RowAt where
   constructor MkRowAt
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+record RowAt where
+  constructor MkRowAt
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   relation : Name
   key      : NonEmpty KeyBind
 
@@ -417,6 +457,7 @@ data Commit : Type where
   CommitsNothing : Commit
   Through        : (updateProgram : Name) -> List ClockEntry -> Commit
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Spawns ---------------------------------------------------------------------------------------------------------
@@ -447,15 +488,20 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- Kinds' signatures ------------------------------------------------------------------------------------------------
 
 ||| A flow is read in two phases. Its signatures come first: every kind's name, payloads, uses, timing and commit, none
 ||| naming another kind. Its graph comes second: starts, edges and finishes' endings, each naming kinds by bounded
 ||| indices into the signatures (`NodeIx`), so a spawn of a kind the flow does not declare is not a value.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 public export
 record TaskKind where
@@ -465,6 +511,7 @@ record TaskKind where
   output  : Value
   failure : Failure
   reads   : List Read
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   awaits  : List Await
@@ -478,6 +525,8 @@ record TaskKind where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   awaits  : List RowAt
   founded : List RowAt
   uses    : Uses
@@ -487,15 +536,19 @@ record TaskKind where
   commit  : Commit
 
 ||| A group's or a root's finish: run once every child has ended.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 record Finish where
   constructor MkFinishKind
   ||| The task kind the finish runs as, `<Group>Finish` (Den.Check composes it and holds it to 63 bytes).
   kind    : Name
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   endings : List Name
@@ -503,6 +556,8 @@ record Finish where
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   output  : Value
   failure : Failure
   uses    : Uses
@@ -515,6 +570,7 @@ record GroupKind where
   constructor MkGroupKind
   name   : Name
   input  : Value
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   start  : List StartSpawn
@@ -532,6 +588,10 @@ data Command = ByOperator | ByApp
   finish : Finish
 
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  finish : Finish
+
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Where a commanded root's input comes from: given by its request (recorded, so a key requested again with another
 ||| input is refused), or derived from its key by a query of the app (at most one row a key; nothing recorded).
 public export
@@ -544,6 +604,7 @@ data Source : Type where
 public export
 data Entry : Type where
   Scheduled : Schedule -> (query : Name) -> Entry
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   Commanded : Command -> Source -> Entry
@@ -555,6 +616,10 @@ data Entry : Type where
   ||| Requested by a write of its request relation (den's request program, or an app program writing it).
   Commanded : Source -> Entry
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| Requested by a write of its request relation (den's request program, or an app program writing it).
+  Commanded : Source -> Entry
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Whether a root holds a seat for its whole life: shared (no), or one live root of its kind per key projected from
 ||| its input (or its derived key).
@@ -575,6 +640,7 @@ record RootKind where
   name         : Name
   entry        : Entry
   input        : Value
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   start        : List StartSpawn
@@ -582,11 +648,14 @@ record RootKind where
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   finish       : Finish
   exclusive    : Exclusivity
   window       : Window
   precondition : Precondition
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A spawn edge: from a task kind or a child group kind (its finish's output), to one task or child group kind, in
@@ -604,6 +673,8 @@ record Edge where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Every kind's signature: the tasks, the groups and the roots (at least one: `S nExtraRoots`), in declaration order.
 public export
 record FlowSigs where
@@ -722,15 +793,19 @@ record RootGraph (0 s : FlowSigs) where
 ||| A flow: its stem (its name, which prefixes every name it lowers to), the app principal its commits run under, its
 ||| kinds' signatures, its graph (each task's edges, each group's and each root's graph, by index), its resources and
 ||| pause handles.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 record Flow where
   constructor MkDenFlow
   stem         : Name
   writer       : Name
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   tasks        : List TaskKind
@@ -788,6 +863,8 @@ nodeNamed f = nodeIn f.tasks f.groups
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   sigs         : FlowSigs
   taskEdges    : Vect sigs.nTasks (List (Edge sigs))
   groupGraphs  : Vect sigs.nGroups (GroupGraph sigs)
@@ -931,7 +1008,10 @@ vect2 x y = [x, y]
 export
 pairs2 : List (a, a) -> List (Vect 2 a)
 pairs2 = map (\(x, y) => vect2 x y)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

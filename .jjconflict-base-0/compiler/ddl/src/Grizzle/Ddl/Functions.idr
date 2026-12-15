@@ -6,6 +6,7 @@ module Grizzle.Ddl.Functions
 -- - a write or apply function: Lower.Write's FnSpec, owned by the grizzle role's writer role, callable by its read
 --   role alone (Ddl.Function.mintWriteFunction);
 -- - a claims accessor: one per claim and side, callable by that side's roles;
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- - an installation function a login calls itself (fence, diagnose, handshake, cache probe, lease, plan verdict):
@@ -18,6 +19,10 @@ module Grizzle.Ddl.Functions
 -- - an internals function (fence, diagnose, handshake, lease, transition): N-MIGRATE's Migrate.AdminFunctions, minted
 --   by Ddl.Function.mintInternal;
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+-- - an internals function (fence, diagnose, handshake, lease, transition): N-MIGRATE's Migrate.AdminFunctions, minted
+--   by Ddl.Function.mintInternal;
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- - a declared function: its author's body, never VOLATILE, callable by every read and writer role.
 
 import Grizzle.Base.Prelude
@@ -33,6 +38,7 @@ import Grizzle.Ddl.Object
 
 ||| The one DDL object of a write or apply function.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fnObject : FnSpec lockEv -> RoleRef WriterRole -> RoleRef ReadRole -> DbObject lockEv
@@ -45,6 +51,10 @@ fnObject spec w r advice = DbWriteFunction (mintWriteFunction spec w r advice)
 fnObject : FnSpec ev -> RoleRef WriterRole -> RoleRef ReadRole -> AdviceMode -> DbObject ev
 fnObject spec w r advice = DbWriteFunction (mintWriteFunction spec w r advice)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+fnObject : FnSpec ev -> RoleRef WriterRole -> RoleRef ReadRole -> AdviceMode -> DbObject ev
+fnObject spec w r advice = DbWriteFunction (mintWriteFunction spec w r advice)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Claims accessors ---------------------------------------------------------------------------------------------------
 
@@ -54,6 +64,7 @@ public export
 record AccessorSpec where
   constructor MkAccessorSpec
   name   : QualIdent
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   domain : QualIdent
@@ -113,6 +124,8 @@ adminFunction owner logins a =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   result : SqlType
   body   : SelectStmt 0
 
@@ -125,10 +138,13 @@ readAccessor a rs = DbFunction (mintReadAccessor a.name a.result a.body rs)
 export
 writeAccessor : AccessorSpec -> List (RoleRef WriterRole) -> DbObject ev
 writeAccessor a ws = DbFunction (mintWriteAccessor a.name a.result a.body ws)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Declared functions -------------------------------------------------------------------------------------------------
 
@@ -146,6 +162,7 @@ record DeclaredSpec where
 
 ||| A declared function's object, callable by every read and writer role.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 declaredFunction : List (RoleRef ReadRole) -> List (RoleRef WriterRole) -> DeclaredSpec -> DbObject lockEv
@@ -155,5 +172,8 @@ declaredFunction : List (RoleRef ReadRole) -> List (RoleRef WriterRole) -> Decla
 =======
 declaredFunction : List (RoleRef ReadRole) -> List (RoleRef WriterRole) -> DeclaredSpec -> DbObject ev
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+declaredFunction : List (RoleRef ReadRole) -> List (RoleRef WriterRole) -> DeclaredSpec -> DbObject ev
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 declaredFunction rs ws d =
   DbFunction (mintDeclared d.name d.params d.result d.argsFit d.volatility d.language d.body d.noNul rs ws)

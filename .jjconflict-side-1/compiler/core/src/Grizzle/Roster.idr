@@ -22,6 +22,7 @@ public export
 data SlotKind = KLayer | KRefinement | KEnum | KSum | KRelation | KConstraint | KLockGroup | KFunction | KClaims
               | KQuery | KUpdate | KPrincipal | KLogin | KEndpoint | KFlow | KPsqlLogin | KWatch | KPublication | KSnapshot
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| Whether PostgreSQL holds a kind's declarations by their names, as identifiers (each within its 63 bytes): a layer
 ||| (its schema), a refinement and an enumeration (their domains), a sum (its composite type), a relation (its table),
 ||| a constraint (its UNIQUE or CHECK), a lock group (its founding table), a function (its SQL function), a claims
@@ -51,6 +52,8 @@ identKind KLogin = True
 identKind KPsqlLogin = True
 identKind KPublication = True
 
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A slotted kind's declaration kind.
 public export
 slotDeclKind : SlotKind -> DeclKind

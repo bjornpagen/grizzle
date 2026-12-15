@@ -1,12 +1,17 @@
 /**
  * What the command line's PostgreSQL tests (test/pg/cli) share: a statement run as the cluster's superuser, the roles
  * an installation of a root creates dropped where they stand, a file copied into a case's own project, and one run of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * the command line from the checkout with the engine the Idris gate built.
 =======
  * the command line from the checkout with the engine the Idris gate built, and a case's own project of descriptions
  * drafted, generated and migrated, with the superuser's session over it.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * the command line from the checkout with the engine the Idris gate built, and a case's own project of descriptions
+ * drafted, generated and migrated, with the superuser's session over it.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  */
 
 import {
@@ -18,11 +23,15 @@ import {
 	member as memberAt,
 	parseJson
 } from "@bjornpagen/grizzle-oracle/json"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { assert } from "@bjornpagen/testing/assert"
 =======
 import { assert, defined } from "@bjornpagen/testing/assert"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { assert, defined } from "@bjornpagen/testing/assert"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import type { PgMember } from "@bjornpagen/testing/resources"
 import {
@@ -358,8 +367,11 @@ export const generatedReads = (
 				readOf
 			)
 	})
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** A client of the database as the cluster's superuser, every cell its text, ended with the scope. */
 export const client = (member: PgMember, database: string) =>
@@ -457,4 +469,7 @@ export const projectOf = (checkoutRoot: string, inputs: ReadonlyArray<readonly [
 		yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 		return { dir, descs: Arr.map(inputs, ([root]) => `${dir}/${root}.desc`) }
 	})
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

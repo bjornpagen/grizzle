@@ -5,6 +5,7 @@
 ||| A nominal object (a schema, role, table, domain, view, key, foreign key, index, policy, grant, publication, a
 ||| schema's own function) is named by its author: between two snapshots it is created, dropped, or changed under its
 ||| key, and an object whose kind changes under one key is dropped and created. A content-addressed object (a table,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| composite type or function in the installation's internals schema whose name is a content name, SHA-256 of its
@@ -14,6 +15,9 @@
 =======
 ||| view, composite type or function in the installation's internals schema whose name is a content name, SHA-256 of its
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| view, composite type or function in the installation's internals schema whose name is a content name, SHA-256 of its
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| whole definition, and every object attached to one: its grants, indexes, policies) is never changed: a new one is
 ||| installed beside the old, and an old one no longer in the next snapshot is left to `grizzle gc`, which drops it
 ||| once no live binding leases it; so the diff never drops one.
@@ -34,6 +38,7 @@ module Grizzle.Migrate.Graph
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -42,6 +47,9 @@ import Grizzle.Types
 =======
 import Grizzle.Types
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Types
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Sql.Ast
 import Grizzle.Name
 import Grizzle.Ddl.Key
@@ -111,6 +119,7 @@ contentIn sp n =
     Found o => isContentAddressed o
     Missing => False
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| An object named by content itself: a table, composite type or function of the internals schema whose own name is a
@@ -129,6 +138,8 @@ ownContent o =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| An object named by content itself: a table, view, composite type or function of the internals schema whose own name is a
 ||| content name in that kind's space.
 ownContent : StoredObject -> Bool
@@ -143,15 +154,19 @@ ownContent o =
   where
     named : Space -> QualCatalog -> Bool
     named sp q = isInternalsSchema (catalogText q.schema) && contentIn sp (catalogText q.name)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The keys of the objects named by content, in one snapshot.
 contentKeys : List StoredObject -> TotalMap ObjKey ()
 contentKeys os = mapFromList (map (\o => (o.key, ())) (filter ownContent os))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 take2 : List String -> List String
@@ -183,6 +198,8 @@ ownerOf o = case o.kind of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Whether an object is attached to one of these (its stored owner: a foreign key's, index's, policy's or row
 ||| security's table, a grant's target); an object that is its own is attached to none.
 export
@@ -192,14 +209,18 @@ ownerIn m o = case o.owner of
   OwnObject _ => False
 
 ||| Content-addressed when named by content, or attached to an object that is (its owner, `ownerIn`): it lives and goes
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| with that object. A view, policy or publication that merely reads a content table stays nominal.
 addressingIn : TotalMap ObjKey () -> StoredObject -> Addressing
 addressingIn cs o =
   if ownContent o then ContentAddressed
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   else case ownerOf o of
@@ -211,16 +232,22 @@ addressingIn cs o =
 =======
   else if ownerIn cs o then ContentAddressed else Nominal
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  else if ownerIn cs o then ContentAddressed else Nominal
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export
 addressingOf : List StoredObject -> StoredObject -> Addressing
 addressingOf snapshot = addressingIn (contentKeys snapshot)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A snapshot's content-addressed objects (named by content, or attached to one), in one pass.
 export
 contentObjects : List StoredObject -> List StoredObject
@@ -228,10 +255,13 @@ contentObjects os =
   let cs = contentKeys os in
   filter (\o => case addressingIn cs o of { ContentAddressed => True; Nominal => False }) os
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- The diff
 
 ||| A nominal object's change between the two snapshots.
@@ -328,6 +358,7 @@ diffStored olds news =
 
 -- Which bindings apply
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 qualText : QualIdent -> String
@@ -342,6 +373,11 @@ sameRelation a b = catalogQual a == catalogQual b
 sameRelation : QualIdent -> QualIdent -> Bool
 sameRelation a b = catalogQual a == catalogQual b
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+-- Two relation names one in the catalog (their characters, the quoting a statement spells them with apart).
+sameRelation : QualIdent -> QualIdent -> Bool
+sameRelation a b = catalogQual a == catalogQual b
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 relationKind : ObjKind -> Bool
 relationKind KTable = True
@@ -352,6 +388,7 @@ relationKind _      = False
 export
 previousName : List RelationRename -> QualIdent -> Lookup QualIdent
 previousName rs t =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   case filter (\r => qualText r.toRelation == qualText t) rs of
@@ -366,6 +403,8 @@ once : TotalMap String Nat -> String -> Bool
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   case filter (\r => sameRelation r.toRelation t) rs of
     (r :: _) => Found r.fromRelation
     []       => Missing
@@ -375,10 +414,13 @@ counts : Ord k => List k -> TotalMap k Nat
 counts = foldl (\m, x => insertWithMap (+) x 1 m) emptyMap
 
 once : Ord k => TotalMap k Nat -> k -> Bool
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 once m x = case lookupMap x m of
   Found 1 => True
   _       => False
@@ -388,6 +430,7 @@ once m x = case lookupMap x m of
 ||| ends are tables (or both views) of one kind, neither content-addressed, the previous snapshot holds its `from`
 ||| and the next its `to`.
 locallyApplicable : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> TotalMap ObjKey ()
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
                  -> TotalMap ObjKey () -> TotalMap String Nat -> TotalMap String Nat -> RelationRename -> BindingUse RelationRename
@@ -399,16 +442,21 @@ locallyApplicable olds news oldCs newCs froms tos r =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                  -> TotalMap ObjKey () -> TotalMap QualCatalog Nat -> TotalMap QualCatalog Nat -> RelationRename -> BindingUse RelationRename
 locallyApplicable olds news oldCs newCs froms tos r =
   let f = typeRelKey r.fromRelation
       t = typeRelKey r.toRelation in
   if not (once froms (catalogQual r.fromRelation) && once tos (catalogQual r.toRelation)) then Conflicting r
   else if sameRelation r.fromRelation r.toRelation then Unmatched r
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   else case (lookupMap f olds, lookupMap t news) of
     (Found o, Found n) =>
       if relationKind o.kind && kindText o.kind == kindText n.kind
@@ -420,6 +468,7 @@ locallyApplicable olds news oldCs newCs froms tos r =
 ||| kept binding renames that name away, its `from` in the next only if a kept binding renames into it.
 freeIn : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> List RelationRename -> RelationRename -> Bool
 freeIn olds news kept r =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   (not (memberMap (typeRelKey r.toRelation) olds) || any (\k => qualText k.fromRelation == qualText r.toRelation) kept)
@@ -432,6 +481,10 @@ freeIn olds news kept r =
   (not (memberMap (typeRelKey r.toRelation) olds) || any (\k => sameRelation k.fromRelation r.toRelation) kept)
     && (not (memberMap (typeRelKey r.fromRelation) news) || any (\k => sameRelation k.toRelation r.fromRelation) kept)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  (not (memberMap (typeRelKey r.toRelation) olds) || any (\k => sameRelation k.fromRelation r.toRelation) kept)
+    && (not (memberMap (typeRelKey r.fromRelation) news) || any (\k => sameRelation k.toRelation r.fromRelation) kept)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The greatest set of bindings closed under `freeIn`: drop every binding whose names rest on one not kept, until
 ||| none does (each round keeps fewer, so at most one round per binding).
@@ -445,6 +498,7 @@ greatest olds news (S fuel) kept =
 relationUses : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> TotalMap ObjKey () -> TotalMap ObjKey ()
             -> List RelationRename -> List (BindingUse RelationRename)
 relationUses olds news oldCs newCs rs =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   let froms = counts (map (\r => qualText r.fromRelation) rs)
@@ -464,6 +518,8 @@ columnsOf Missing = Missing
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   let froms = counts (map (\r => catalogQual r.fromRelation) rs)
       tos   = counts (map (\r => catalogQual r.toRelation) rs)
       local = map (locallyApplicable olds news oldCs newCs froms tos) rs
@@ -476,14 +532,18 @@ columnsOf Missing = Missing
 columnsOf : Lookup StoredObject -> Lookup (List CatalogName)
 columnsOf (Found (MkStoredObject _ KTable _ _ _ (TableParts _ cs _ _ _) _ _ _)) = Found (map (\c => c.name) (neToList cs))
 columnsOf _ = Missing
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 columnUses : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> List RelationRename
           -> List ColumnRename -> List (BindingUse ColumnRename)
 columnUses olds news rels cs =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   let keyOf = \c => qualText c.table ++ "." ++ identText c.fromColumn
@@ -496,6 +556,10 @@ columnUses olds news rels cs =
   let keyOf = \c => (catalogQual c.table, catalogName c.fromColumn)
       keyTo = \c => (catalogQual c.table, catalogName c.toColumn)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  let keyOf = \c => (catalogQual c.table, catalogName c.fromColumn)
+      keyTo = \c => (catalogQual c.table, catalogName c.toColumn)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       froms = counts (map keyOf cs)
       tos   = counts (map keyTo cs) in
   map (\c =>
@@ -505,6 +569,7 @@ columnUses olds news rels cs =
                       Missing => c.table in
     case (columnsOf (lookupMap (typeRelKey prevTable) olds), columnsOf (lookupMap (typeRelKey c.table) news)) of
       (Found old, Found new) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         let f = identText c.fromColumn
@@ -517,6 +582,10 @@ columnUses olds news rels cs =
         let f = catalogName c.fromColumn
             t = catalogName c.toColumn in
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        let f = catalogName c.fromColumn
+            t = catalogName c.toColumn in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         if any (== f) old && not (any (== t) old) && any (== t) new && not (any (== f) new)
            then Applied c else Unmatched c
       _ => Unmatched c) cs

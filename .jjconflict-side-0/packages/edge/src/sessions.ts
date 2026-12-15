@@ -1,4 +1,5 @@
 import type { JsonObject } from "@bjornpagen/grizzle-text/json"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Effect } from "effect"
@@ -12,6 +13,8 @@ import { grantClaims, verifyGrant } from "#edge/oauth/grant.ts"
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { Effect, Result, String as Str } from "effect"
 import type { Signature } from "effect/crypto"
 import type { HttpClient } from "effect/http"
@@ -20,10 +23,13 @@ import { RequestRefused } from "#edge/errors.ts"
 import { attestedMemberships, principalPayload } from "#edge/oauth/attest.ts"
 import type { ClerkBackend } from "#edge/oauth/backend.ts"
 import { grantClaims, opaqueGrantPrefix, verifyGrant } from "#edge/oauth/grant.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import type { ProtectedResource } from "#edge/oauth/resource.ts"
 
 /**
@@ -51,11 +57,14 @@ export interface ClerkSources {
 }
 
 /**
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * A Clerk session token's payload as every endpoint's role reads it: the token verified networkless (clerk.ts
  * verifyClerkSession), then its user's memberships attested (oauth/attest.ts). The one reader of a session token: an
  * HTTP endpoint's caller (clerkSessions) and a host's own (mount.ts callerPrincipal) both pass here.
@@ -119,10 +128,13 @@ export const credentialOf = (token: string): Result.Result<Credential, RequestRe
 				)
 
 /**
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * Clerk's sessions: the request's `Authorization: Bearer` token, verified as its endpoint's credential (a session token
  * networkless, clerk.ts verifyClerkSession; a grant by the Backend API, oauth/grant.ts verifyGrant), then its user's
  * memberships attested (oauth/attest.ts), every call.
@@ -131,6 +143,7 @@ export const clerkSessions = (
 	sources: ClerkSources
 ): Sessions<Signature.Signature | HttpClient.HttpClient> => ({
 	endpoint: (request) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		Effect.gen(function* () {
@@ -157,6 +170,8 @@ export const clerkSessions = (
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		Effect.flatMap(bearerToken(request.headers.get("authorization")), (token) =>
 			sessionPayload(sources, token)
 		),
@@ -164,8 +179,11 @@ export const clerkSessions = (
 		Effect.flatMap(bearerToken(request.headers.get("authorization")), (token) =>
 			grantPayload(sources, resource, token)
 		)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 })

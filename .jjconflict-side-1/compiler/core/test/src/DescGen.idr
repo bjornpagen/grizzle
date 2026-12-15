@@ -89,9 +89,12 @@ leafTs LProjectPath = ("string", [])
 leafTs LDigest = ("string", [])
 leafTs LPatternFlags = ("ReadonlyArray<" ++ patternFlagsTs.name.text ++ ">", [DPatternFlags])
 leafTs LSeparator = ("string", [])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 leafTs LPgText = ("string", [])
 leafTs LWording = ("string", [])
 leafTs LPatternSource = ("string", [])
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 leafTs LNameSet = ("ReadonlyArray<string>", [])
 
 ||| A spec's TypeScript type and the declarations it names.

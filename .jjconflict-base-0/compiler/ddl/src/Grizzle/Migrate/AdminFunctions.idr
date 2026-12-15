@@ -39,6 +39,7 @@ data StaleReason = Behind | Migrating | Migrated | NotInstalled
 
 ||| Each reason's one literal, the text `diagnose` answers.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 reasonLit : StaleReason -> SqlExpr NotNull
@@ -48,6 +49,9 @@ reasonLit : StaleReason -> SqlExpr 0 NotNull
 =======
 reasonLit : StaleReason -> SqlExpr 0 NotNull
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+reasonLit : StaleReason -> SqlExpr 0 NotNull
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 reasonLit Behind = lit "Behind"
 reasonLit Migrating = lit "Migrating"
 reasonLit Migrated = lit "Migrated"
@@ -56,6 +60,7 @@ reasonLit NotInstalled = lit "NotInstalled"
 param : Bits32 -> SqlType -> FnParam
 param n ty = MkFnParam (spell (ParamName n)) ty
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 var : Bits32 -> SqlExpr NotNull
@@ -65,6 +70,9 @@ var : Bits32 -> SqlExpr 0 NotNull
 =======
 var : Bits32 -> SqlExpr 0 NotNull
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+var : Bits32 -> SqlExpr 0 NotNull
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 var n = EVar (spell (ParamName n))
 
 text : SqlType
@@ -79,6 +87,7 @@ g0 = spell (Alias 0)
 g1 : SqlIdent
 g1 = spell (Alias 1)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 col : SqlIdent -> InternalColumn -> SqlExpr NotNull
@@ -94,6 +103,8 @@ trueItem : SelectItem
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 col : SqlIdent -> InternalColumn -> SqlExpr 0 NotNull
 col a c = ECol a (colOf c)
 
@@ -104,10 +115,13 @@ selectWhere : List1 (SelectItem 0) -> List (FromItem 0) -> WhereClause 0 -> Sele
 selectWhere items fs w = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items fs w [] NoHaving)) [] NoLimit NoOffset
 
 trueItem : SelectItem 0
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 trueItem = SelectExpr (ELit (LitBool True)) DerivedLabel
 
 bool : SqlType
@@ -116,6 +130,7 @@ bool = TyBuiltin TBool
 g2 : SqlIdent
 g2 = spell (Alias 2)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Whether a contract of `t` (accepted_contract or generation) has the calling login as a member with `member`.
@@ -130,6 +145,8 @@ accepts r m = holds r TableAcceptedContract m
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- The contracts of `t` (accepted_contract or generation) that have the calling login as a member with `member`, each
 -- read as `select` states.
 membership : RootName -> InternalTable -> SqlExpr 0 NotNull -> List1 (SelectItem 0) -> SelectStmt 0
@@ -145,14 +162,18 @@ held r t m = membership r t m (SelectExpr (EBinOp OpGt EAggCountStar (ELit (LitI
   where
     heldColumn : SqlIdent
     heldColumn = spell (FenceColumn 0)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The guard of an accepted binding: the installation's row, ready, accepting a contract that has the calling login
 ||| with the member.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 acceptedWhileReady : RootName -> (member : SqlExpr NotNull) -> SelectStmt
@@ -164,6 +185,8 @@ acceptedWhileReady r c =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 acceptedWhileReady : RootName -> (member : SqlExpr 0 NotNull) -> SelectStmt 0
 acceptedWhileReady r c =
   selectWhere (trueItem ::: []) [from r TableInstallation g0]
@@ -175,10 +198,13 @@ public export
 data InternalCaller = CalledByLogins | CalledByMigrate
 
 ||| An internals function's spec: its name, parameters, result and body, and who calls it.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 record InternalFn where
   constructor MkInternalFn
@@ -187,6 +213,7 @@ record InternalFn where
   result   : FnResult
   0 fits   : (length params + outColumns result <= 100) = True
   body     : InternalBody
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   byLogins : Bool
@@ -196,10 +223,14 @@ record InternalFn where
 =======
   calledBy : InternalCaller
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  calledBy : InternalCaller
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| `fence(p_0 member)`: true when the binding is accepted, else GZ001. The prologue calls it last.
 export
 fence : RootName -> InternalFn
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fence r = MkInternalFn FenceFn [param 0 bytea] (ResultType bool) Refl (Refuses FenceRefused (Fenced (acceptedWhileReady r (var 0)))) True
@@ -209,6 +240,9 @@ fence r = MkInternalFn FenceFn [param 0 bytea] (ResultType bool) Refl (Refuses F
 =======
 fence r = MkInternalFn FenceFn [param 0 bytea] (ResultType bool) Refl (Refuses FenceRefused (Fenced (acceptedWhileReady r (var 0)))) CalledByLogins
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+fence r = MkInternalFn FenceFn [param 0 bytea] (ResultType bool) Refl (Refuses FenceRefused (Fenced (acceptedWhileReady r (var 0)))) CalledByLogins
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| `lease_binding(p_0 deployment, p_1 member)`: registers the binding's lease under the calling login, then refuses it
 ||| (GZ001, the write rolled back) unless the binding is accepted; a lease already standing is left as it is. It has no
@@ -217,6 +251,7 @@ export
 leaseBinding : RootName -> InternalFn
 leaseBinding r =
   MkInternalFn LeaseBindingFn [param 0 text, param 1 bytea] (ResultType bool) Refl
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     (Refuses FenceRefused (WriteFenced (leaseInsert r (var 0) (var 1)) (acceptedWhileReady r (var 1)))) True
@@ -235,6 +270,8 @@ diagnose r =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     (Refuses FenceRefused (WriteFenced (leaseInsert r (var 0) (var 1)) (acceptedWhileReady r (var 1)))) CalledByLogins
 
 ||| `diagnose(p_0 member)`: why the installation does not accept the calling login's binding of that member, read from
@@ -255,10 +292,13 @@ diagnose r =
                [ from r TableInstallation g0
                , FromSubquery NonLateral (held r TableAcceptedContract (var 0)) accepted
                , FromSubquery NonLateral (held r TableGeneration (var 0)) generated ] NoWhere)) CalledByLogins
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| `handshake()`: the installation's recorded advice mode, the one handshake fact that needs the internals row. Every
 ||| other fact describes the calling session and is read where Program.handshakeStmt runs, never inside this definer.
@@ -267,6 +307,7 @@ handshake : RootName -> InternalFn
 handshake r =
   let recorded = spell (HandshakeColumn HandshakeRecorded) in
   MkInternalFn HandshakeFn [] (ResultTable (MkNonEmpty (MkCompositeField recorded text) [])) Refl
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     (Answer (selectWhere (SelectExpr (col g0 ColAdviceMode) (Labelled recorded) ::: []) [from r TableInstallation g0] NoWhere)) True
@@ -276,6 +317,9 @@ handshake r =
 =======
     (Answer (selectWhere (SelectExpr (col g0 ColAdviceMode) (Labelled recorded) ::: []) [from r TableInstallation g0] NoWhere)) CalledByLogins
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    (Answer (selectWhere (SelectExpr (col g0 ColAdviceMode) (Labelled recorded) ::: []) [from r TableInstallation g0] NoWhere)) CalledByLogins
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| `transition(p_0 from, p_1 to)`: the installation's state moved from `from` to `to` along one of the machine's three
 ||| edges (from or to ready: never migrating to migrating, whatever text a caller passes), or GZ002 (TransitionRefused),
@@ -286,6 +330,7 @@ transition : RootName -> InternalFn
 transition r =
   MkInternalFn TransitionFn [param 0 text, param 1 text] (ResultType bool) Refl
     (Refuses TransitionRefused (Moved
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       (MkUpdateStmt [] (tableOf r TableInstallation) g0 (MkSetAssign (colOf ColState) (var 1) ::: []) []
@@ -334,6 +379,8 @@ internalsObjects r logins =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       (MkUpdateStmt [] (tableRef r TableInstallation) g0 (MkSetAssign (colOf ColState) (var 1) ::: []) []
         (dmlHolds (EBinOp OpAnd (EBinOp OpEq (col g0 ColState) (var 0))
                                     (EBinOp OpOr (EBinOp OpEq (var 0) (stateLit Ready)) (EBinOp OpEq (var 1) (stateLit Ready)))))
@@ -420,7 +467,10 @@ internalsObjects r logins advice =
     ++ map (DbFunction . functionObject r owner logins advice) (internalFunctions r)
     ++ [DbView callGate]
     ++ concatMap (\l => [DbGrant LoginRole (GrantUsage schema l), DbGrant LoginRole (GrantSelect (tableOf r TableCacheProbe) (colOf ColCount) l), DbGrant LoginRole (GrantLockShare (callGateName r) l)]) logins
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

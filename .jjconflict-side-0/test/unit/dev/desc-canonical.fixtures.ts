@@ -1,4 +1,5 @@
 /**
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * What desc-canonical.test.ts reads: every description fixture of the repository (`*.desc` under compiler/ and test/),
  * and the fixtures a test reads as a refused input, each with why it must not decode.
@@ -6,11 +7,16 @@
  * What desc-canonical.test.ts reads: every description fixture of the repository (`*.desc` under compiler/ and test/,
  * scripts/dev/shared/desc-canonical.ts isDescFixture), every file embedding a description, and the format version.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * What desc-canonical.test.ts reads: every description fixture of the repository (`*.desc` under compiler/ and test/,
+ * scripts/dev/shared/desc-canonical.ts isDescFixture), every file embedding a description, and the format version.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  *
  * A description fixture is a compile input's text, and a reader takes exactly its canonical text
  * (packages/schema/src/wire.ts decodeInput, Grizzle.Desc's decoder alike): members, sets and whitespace in their one
  * form, the current format version, no byte after the value (an editor's trailing newline is one).
  */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
@@ -18,6 +24,10 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { isDescFixture } from "#scripts/dev/shared/desc-canonical.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { isDescFixture } from "#scripts/dev/shared/desc-canonical.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import {
 	embeddedDescriptions,
 	formatVersionOf,
@@ -26,6 +36,7 @@ import {
 } from "#scripts/dev/shared/desc-embeds.ts"
 import { directoryEntries, fileText, repoRoot } from "#test/support/files.ts"
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A description fixture: a `.desc` file of compiler/ or test/, outside a build directory. */
 const isDescFixture = (file: string): boolean =>
@@ -33,6 +44,8 @@ const isDescFixture = (file: string): boolean =>
 
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** Every description fixture of the repository, by its path from the repository's root, sorted. */
 export const descFixturesItems: ReadonlyArray<string> = await Effect.map(
 	Effect.all([directoryEntries(`${repoRoot}compiler`), directoryEntries(`${repoRoot}test`)]),
@@ -46,6 +59,7 @@ export const descFixturesItems: ReadonlyArray<string> = await Effect.map(
 		)
 ).pipe(Effect.runPromise)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** The fixtures a test reads as refused inputs: each must not decode, for the reason its test states. */
 export const refusedFixtures: ReadonlyMap<string, string> = new Map([
@@ -57,6 +71,8 @@ export const refusedFixtures: ReadonlyMap<string, string> = new Map([
 
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * Every file of the repository that embeds a description stating its own version, whatever its type (a .desc fixture,
  * a request fixture, an Idris test's escaped string), by its path from the repository's root, sorted: the finder every

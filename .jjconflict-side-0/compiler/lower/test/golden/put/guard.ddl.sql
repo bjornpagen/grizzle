@@ -132,8 +132,11 @@ GRANT UPDATE ("revision") ON TABLE "Timeback"."CurrentDocument" TO "w__Timeback_
 CREATE POLICY "client__update__policy" ON "Timeback"."CurrentDocument" AS PERMISSIVE FOR UPDATE TO "w__Timeback__client" USING (true) WITH CHECK (true);
 GRANT USAGE ON SCHEMA "Timeback" TO "r__Timeback__client";
 GRANT USAGE ON SCHEMA "Timeback" TO "w__Timeback__client";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/put/guard.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TYPE "__grizzle__Timeback".t__fezyo33wsxdkwzr44vltxkuq5ckvweiyblwdi6wmqb4i5l27kqpa AS ("digest" bytea, "identifier" "Timeback"."DocumentIdentifier", "kind" "Timeback"."DocumentRoot", "previous" int8, "revision" int8);
 GRANT USAGE ON SCHEMA "__grizzle__Timeback" TO "r__Timeback__client";
 GRANT "w__Timeback__client" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -142,6 +145,7 @@ CREATE FUNCTION "__grizzle__Timeback".w__4pjajhnhkagopa5kltvhvda74vnrytfps5h4uol
 REVOKE ALL ON FUNCTION "__grizzle__Timeback".w__4pjajhnhkagopa5kltvhvda74vnrytfps5h4uolmspyakamhqdeq("__grizzle__Timeback".t__fezyo33wsxdkwzr44vltxkuq5ckvweiyblwdi6wmqb4i5l27kqpa[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Timeback".w__4pjajhnhkagopa5kltvhvda74vnrytfps5h4uolmspyakamhqdeq("__grizzle__Timeback".t__fezyo33wsxdkwzr44vltxkuq5ckvweiyblwdi6wmqb4i5l27kqpa[]) TO "r__Timeback__client";
 ALTER FUNCTION "__grizzle__Timeback".w__4pjajhnhkagopa5kltvhvda74vnrytfps5h4uolmspyakamhqdeq("__grizzle__Timeback".t__fezyo33wsxdkwzr44vltxkuq5ckvweiyblwdi6wmqb4i5l27kqpa[]) OWNER TO "w__Timeback__client";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__Timeback" TO "r__Timeback__client";
 GRANT "w__Timeback__client" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -161,5 +165,7 @@ REVOKE ALL ON FUNCTION "__grizzle__Timeback".w__4pjajhnhkagopa5kltvhvda74vnrytfp
 GRANT EXECUTE ON FUNCTION "__grizzle__Timeback".w__4pjajhnhkagopa5kltvhvda74vnrytfps5h4uolmspyakamhqdeq("__grizzle__Timeback".t__fezyo33wsxdkwzr44vltxkuq5ckvweiyblwdi6wmqb4i5l27kqpa[]) TO "r__Timeback__client";
 ALTER FUNCTION "__grizzle__Timeback".w__4pjajhnhkagopa5kltvhvda74vnrytfps5h4uolmspyakamhqdeq("__grizzle__Timeback".t__fezyo33wsxdkwzr44vltxkuq5ckvweiyblwdi6wmqb4i5l27kqpa[]) OWNER TO "w__Timeback__client";
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/put/guard.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Timeback" FROM "w__Timeback__client";
 REVOKE "w__Timeback__client" FROM CURRENT_USER;

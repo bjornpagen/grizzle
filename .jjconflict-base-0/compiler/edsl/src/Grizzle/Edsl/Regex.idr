@@ -5,6 +5,7 @@
 ||| None of this reaches the emitters: the description carries a refinement's patterns as text, PostgreSQL's domain
 ||| CHECK checks run-time values, and the generated `.d.ts` types the attribute with arkregex. This module only spares an
 ||| Idris author a literal the database would refuse.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 module Grizzle.Edsl.Regex
@@ -14,6 +15,8 @@ import Grizzle.Base.Prelude
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 |||
 ||| A macro reduces its definitions in the module that calls it, where Idris unfolds only what that module sees: so the
 ||| modules the patterns, the automata and the NFC check read are imported publicly here, and every module calling
@@ -24,14 +27,18 @@ module Grizzle.Edsl.Regex
 import public Data.Bits
 import Language.Reflection
 import public Grizzle.Base.Prelude
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Types
 import Grizzle.Desc.Ast
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Regex.Ir
@@ -40,14 +47,19 @@ import Grizzle.Encoding.Nfc
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import public Grizzle.Regex.Ir
 import public Grizzle.Regex.Automata
 import public Grizzle.Encoding.Nfc
 import public Grizzle.Encoding.UnicodeTables
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
@@ -91,6 +103,7 @@ compilePattern fl src =
     ParsedRegex re => CompiledTo (compileDfa re)
     RefusedPattern fault => NotPattern fault
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| No flag set (`u` is always on): `{ s := True } noFlags` makes `.` match every code point.
@@ -102,6 +115,8 @@ noFlags = MkPatternFlags False
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Unicode mode alone (`u`, always on).
 public export
 unicode : PatternFlags
@@ -117,15 +132,19 @@ dotAll = MkPatternFlags True
 ||| that the engine's parser takes them. A match is decided by `compilePattern`'s automaton itself, so a pattern is
 ||| sound whoever builds it; `regex` builds it while the module is type-checked, refusing a source outside the grammar
 ||| at its call.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 isPattern : Compiled -> Bool
 isPattern (CompiledTo _) = True
 isPattern (NotPattern _) = False
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A pattern of grizzle's grammar: its flags and source as written (what the description carries), with the proof
@@ -135,6 +154,8 @@ isPattern (NotPattern _) = False
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- ---------------------------------------------------------------------------------------------------------------
 -- Position automata
 
@@ -345,16 +366,20 @@ data Matches : Positions -> List Char -> Type where
 ||| A pattern of grizzle's grammar: its flags and source as written (what the description carries), the proof that the
 ||| engine's parser takes them, and its position automaton, built while the module is type-checked from the engine's
 ||| parse and written out as a value.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 record Pattern where
   constructor MkCompiledPattern
   flags : PatternFlags
   source : String
   0 compiles : isPattern (compilePattern flags source) = True
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
@@ -383,6 +408,8 @@ record RegexRefinement where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   positions : Positions
 
 public export
@@ -410,10 +437,13 @@ regexDotAll src = patternTerm dotAll src >>= check
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Literals of text refinement types
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 public export
 codePointBytes : Char -> Nat
@@ -432,6 +462,7 @@ withinBytes : MaxBytes -> String -> Bool
 withinBytes NoMaxBytes _ = True
 withinBytes (AtMostBytes n) lit = utf8Bytes (unpack lit) <= n
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
@@ -493,6 +524,8 @@ refinementLit r lit =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A text every pattern matches.
 public export
 data AllMatch : List Pattern -> List Char -> Type where
@@ -567,7 +600,10 @@ memberTerm q ps bytes lit =
       Proved m => do
         litT <- quote lit
         pure `(Grizzle.Edsl.Regex.MkMemberText ~(litT) Refl Refl Refl ~(m))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

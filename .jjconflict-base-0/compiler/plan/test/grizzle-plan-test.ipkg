@@ -1,5 +1,6 @@
 package grizzle-plan-test
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- The optimizer's rule checks: `idris2 --build grizzle-plan-test.ipkg && build/exec/grizzle-plan-test`.
@@ -12,10 +13,15 @@ depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan, grizzle-ddl
 -- The optimizer's rule checks and the catalogue planner over real QTI programs (CatalogueTest): `idris2 --build grizzle-plan-test.ipkg && build/exec/grizzle-plan-test`.
 depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan, grizzle-ddl
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+-- The optimizer's rule checks and the catalogue planner over real QTI programs (CatalogueTest): `idris2 --build grizzle-plan-test.ipkg && build/exec/grizzle-plan-test`.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan, grizzle-ddl
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 opts = "--total"
 sourcedir = "src"
 main = OptTest
 executable = grizzle-plan-test
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 modules = BagTheory, ForgeControl, OptTest
@@ -25,3 +31,6 @@ modules = BagTheory, CatalogueTest, DerivedReadControl, ForgeControl, OptTest, R
 =======
 modules = BagTheory, CatalogueTest, DerivedReadControl, ForgeControl, OptTest, RegionControl, ScopeControl, SeekControl, SortControl, SublinkControl
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+modules = BagTheory, CatalogueTest, DerivedReadControl, FallbackControl, ForgeControl, OptTest, RegionControl, ScopeControl, SeekControl, SortControl, SublinkControl
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

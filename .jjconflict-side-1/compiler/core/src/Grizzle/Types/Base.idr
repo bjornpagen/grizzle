@@ -27,7 +27,11 @@ public export
 record QualName where
   constructor MkQualName
   schema : SchemaName
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   name : UserName
+=======
+  name : String
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 
 ------------------------------------------------------------------------------
@@ -179,10 +183,17 @@ Coded SchemaName where
 
 export
 Coded QualName where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   toCode (MkQualName (MkSchemaName s) n) = CNode 0 [CText s, CText n.userNameText]
   fromCode (CNode 0 [CText s, CText n]) = underFound (MkQualName (MkSchemaName s)) (textUserName n)
   fromCode _ = Missing
   codeLeftInverse (MkQualName (MkSchemaName _) n) = rewrite textUserNameOk n in Refl
+=======
+  toCode (MkQualName (MkSchemaName s) n) = CNode 0 [CText s, CText n]
+  fromCode (CNode 0 [CText s, CText n]) = Found (MkQualName (MkSchemaName s) n)
+  fromCode _ = Missing
+  codeLeftInverse (MkQualName (MkSchemaName _) _) = Refl
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export
 DecEq SchemaName where
@@ -210,6 +221,7 @@ export
 Ord QualName where
   compare a b = compare (toCode a) (toCode b)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| What a rule reads or builds, as a message names it: a declaration by its qualified name, or a part the rule's layer
 ||| names that is no declaration (a let, a nest, a rows parameter, an arm, a read-back, a function call, a builtin, a
 ||| sum's arm, the rule's own `self`, `parent`, `values`, `binding`, `grouped` or `input` rows), written
@@ -225,6 +237,8 @@ Eq RuleSubject where
   OfLocal a s == OfLocal b t = a == b && s == t
   _ == _ = False
 
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The principal a verified token names (its `sub` claim): the subject of a policy's claims.
 public export
 record PrincipalId where
@@ -436,18 +450,30 @@ lengthPrefixed n = show (length n) ++ ":" ++ n
 ||| The one canonical text of a qualified name: injective, whatever bytes its parts hold.
 public export
 qualNameKey : QualName -> String
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 qualNameKey (MkQualName (MkSchemaName s) n) = lengthPrefixed s ++ lengthPrefixed n.userNameText
+=======
+qualNameKey (MkQualName (MkSchemaName s) n) = lengthPrefixed s ++ lengthPrefixed n
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A logical attribute's name: an author's (`Authored`), or the place of an atom's attribute in a correlated rule's
 ||| binding row (`Positional i j`: atom i's attribute at position j of its heading). Closed, its equality and order
 ||| structural: a Positional name is never an Authored one, whatever its spelling, so a binding row's column cannot
 ||| collide with an author's name in one heading (bug B23: a parameter named `a0_1` beside the binding row's
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| `a<i>_<j>` columns reached headingNamed's internal error). IdentName stays an author's name alone.
+=======
+||| `a<i>_<j>` columns reached headingNamed's internal error). UserName stays an author's name alone.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| When R1x's slice 5 (AttrIx) lands, a derived row's attributes are read by position and lose their names, and this
 ||| sum shrinks back to the author's name.
 public export
 data AttrName : Type where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   Authored : IdentName -> AttrName
+=======
+  Authored : UserName -> AttrName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   Positional : (atom : Nat) -> (position : Nat) -> AttrName
 
 
@@ -485,18 +511,30 @@ Ord AttrName where
 ||| Total: no length is checked, none can fail.
 public export
 attrNameText : AttrName -> String
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 attrNameText (Authored u) = identNameText u
+=======
+attrNameText (Authored u) = userNameText u
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 attrNameText (Positional i j) = "_" ++ show i ++ "_" ++ show j
 
 ||| Whether an attribute name is an author's given name.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 isAuthored : IdentName -> AttrName -> Bool
+=======
+isAuthored : UserName -> AttrName -> Bool
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 isAuthored u (Authored a) = a == u
 isAuthored _ (Positional _ _) = False
 
 ||| The value an author's name keys in a list, read by an attribute's name (a place keys none).
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 authoredAssoc : AttrName -> List (IdentName, a) -> Lookup a
+=======
+authoredAssoc : AttrName -> List (UserName, a) -> Lookup a
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 authoredAssoc (Authored u) xs = lookupAssoc u xs
 authoredAssoc (Positional _ _) _ = Missing
 
@@ -922,10 +960,13 @@ public export
 JsonPath : Type
 JsonPath = List JsonSegment
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| What a policy covers, a policy having no name of its own: a relation (a row policy) or a refinement (a scope).
 public export
 data PolicyCover = CoversRelation | CoversScope
 
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A declaration of the schema description, by kind and qualified name.
 public export
 record DeclPath where

@@ -1,3 +1,4 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The Idris API's update programs: changes to relations (insert, put, update, delete) whose tuples come from a
@@ -7,14 +8,19 @@
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The Idris API's update programs (the TypeScript API's `g.updateProgram`): changes to relations (insert, put,
 ||| update, delete) whose tuples are a relation parameter of the program or a rule's, each guarded by predicates over
 ||| the written tuple, the parameters and the claims, and read-backs. `call` installs the program as one function called
 ||| once; `load` copies its relation parameters in by COPY and applies them in one call.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 module Grizzle.Edsl.Write
 
 import Grizzle.Base.Prelude
@@ -25,6 +31,7 @@ import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Type
 import Grizzle.Edsl.Expr
 import Grizzle.Edsl.Schema
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -33,11 +40,15 @@ import Grizzle.Edsl.Rule
 =======
 import Grizzle.Edsl.Rule
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Edsl.Rule
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Edsl.Query
 import Grizzle.Edsl.Constraint
 
 %default total
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The write modes a relation may be inserted into: a base relation's (a derived relation's tuples are its body's).
@@ -158,6 +169,8 @@ expectedDesc at (Expects c arm) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 namespace Mode
   ||| Once per call (`g.call`).
   public export
@@ -281,15 +294,19 @@ expectedDesc : DeclPath -> ExpectedOutcome -> Outcome ExpectedDesc
 expectedDesc at (MkExpectedOutcome c arm) = lift2 MkExpected (constraintName c) (nameOf at BearsExpectedArm arm)
 
 -- No two expected outcomes of one arm or one constraint.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 distinctExpected : DeclPath -> List ExpectedDesc -> Outcome (List ExpectedDesc)
 distinctExpected at es =
   andThen (distinctAttributes at (map (\(MkExpected _ a) => text a) es)) (\_ =>
     mapOutcome (\_ => es) (distinctAttributes at (map (\(MkExpected c _) => text c) es)))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| `updateProgram Qti "align" ModeCall NoParams NoTypes (MkNonEmpty (insert ...) []) [] [Expects alignedItem
@@ -312,6 +329,8 @@ updateProgram _ s mode _ types changes reads expected =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| An update program reading layer `sn`, with parameters `ps`.
 public export
 record UpdateProgram (0 q : QualName) (0 ps : RelHeading) where
@@ -353,7 +372,10 @@ updateProgram _ mode ps steps outcomes =
       (Done (\nm, pd, cs, rbs, es => NodeUpdateProgram (oneStratumProgram nm mode pd cs rbs es []))
         <**> n <**> paramDescs at ps <**> changes <**> readBacks <**> outcomes')
       (paramsUses ps <+> concatMap stepUses steps))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

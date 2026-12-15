@@ -109,6 +109,7 @@ main = do
         , ("a predicate reading a row attribute is refused GZ0212, never a domain",
             (linesFrom pg) "CREATE DOMAIN" (withMicros "{\"kind\":\"check\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"attribute\":\"x\",\"kind\":\"field\"},\"op\":\"ge\",\"right\":{\"kind\":\"value\"}}}" text),
             "GZ0212")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         , ("a range over a built-in endpoint is PostgreSQL's canonical range of it",
             (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" "{\"kind\":\"int8\"}" text),
@@ -120,6 +121,8 @@ main = do
             (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" micros text),
             "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL")
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         , ("a range over a built-in endpoint is PostgreSQL's canonical range of it, bounded and non-empty by its CHECK",
             (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" "{\"kind\":\"int8\"}" text),
             "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL, CONSTRAINT \"during__bounded__check\" CHECK (NOT pg_catalog.isempty(\"during\") AND NOT pg_catalog.lower_inf(\"during\") AND NOT pg_catalog.upper_inf(\"during\"))")
@@ -132,7 +135,10 @@ main = do
         , ("a range of dates is also finite at both ends (a date bound may be 'infinity')",
             (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" "{\"kind\":\"date\"}" text),
             "\"during\" daterange CONSTRAINT \"during__not_null\" NOT NULL, CONSTRAINT \"during__bounded__check\" CHECK (NOT pg_catalog.isempty(\"during\") AND NOT pg_catalog.lower_inf(\"during\") AND NOT pg_catalog.upper_inf(\"during\") AND pg_catalog.isfinite(pg_catalog.lower(\"during\")) AND pg_catalog.isfinite(pg_catalog.upper(\"during\")))")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         , ("a range over a type PostgreSQL ranges no built-in range type over (text) is refused GZ0233 at its endpoint",
             (linesFrom pg) "CREATE DOMAIN" (withDuring "{\"kind\":\"none\"}" "{\"bytes\":{\"bytes\":8,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}" text),
             "GZ0233")

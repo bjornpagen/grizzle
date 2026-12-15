@@ -22,20 +22,28 @@ import Grizzle.Json
 ||| call under each role (its read-backs run in its function).
 export
 statementsOf : (ProgramSpec ev) -> List (Stmt ev)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 statementsOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp _) _ g) = gated g ++ [sp.statement]
 =======
 statementsOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp _) _ g _) = gated g ++ [sp.statement]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+statementsOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp _) _ g _) = gated g ++ [sp.statement]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     gated : CallGate ev -> List (Stmt ev)
     gated Ungated = []
     gated (GatedBy s) = [s]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 statementsOf (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _ _ _) roles _) = map (\(_, sp) => sp.statement) (mapToList roles)
 =======
 statementsOf (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _ _ _ _) roles _ _) = map (\(_, sp) => sp.statement) (mapToList roles)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+statementsOf (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _ _ _ _) roles _ _) = map (\(_, sp) => sp.statement) (mapToList roles)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 statementsOf _ = []
 
 export

@@ -2,11 +2,15 @@
  * One instance of a deployment, as lease-frozen.test.ts runs N of them: a Node process over the runtime's NodeDb layer
  * on a Freezable host, whose calls each lease a session of the login from its one budget. It reads one call a line on
  * its standard input (`<hold millis> <deadline millis>`) and answers each on its standard output as one JSON line
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * (`AnsweredJson`), naming itself, its login's role and the server slot the call held, so a failure says which instance
 =======
  * (lines.ts answeredLine), naming itself, its login's role and the server slot the call held, so a failure says which instance
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * (lines.ts answeredLine), naming itself, its login's role and the server slot the call held, so a failure says which instance
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * of which role on which backend. A call holds its session for `hold` (BEGIN, pg_sleep, COMMIT) and runs under its own
  * deadline, as a call does. Between calls the test may stop the process (SIGSTOP), as a platform freezes an instance.
  *
@@ -15,6 +19,7 @@
  */
 import { createInterface } from "node:readline"
 import { NodeDb, QueryDb } from "@bjornpagen/grizzle-run"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import {
 	Config,
@@ -58,6 +63,10 @@ export const AnsweredJson = Schema.fromJsonString(Answered)
 import { Config, Duration, Effect, Exit, Layer, Redacted, Stream, String as Str } from "effect"
 import { type Answered, answeredLine, type Slot } from "#test/pg/run/lines.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { Config, Duration, Effect, Exit, Layer, Redacted, Stream, String as Str } from "effect"
+import { type Answered, answeredLine, type Slot } from "#test/pg/run/lines.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** The slot as a failure states it. */
 export const slotText = (slot: Slot): string => {
@@ -73,11 +82,15 @@ export const slotText = (slot: Slot): string => {
 export const answeredText = (a: Answered): string => {
 	switch (a._tag) {
 		case "Ran":
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			return `instance ${String(a.instance)} of role ${a.role} on ${slotText(a.slot)} leased in ${String(a.leaseMillis)} ms`
 =======
 			return `instance ${String(a.instance)} of role ${a.role} on ${slotText(a.slot)} leased within its deadline`
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			return `instance ${String(a.instance)} of role ${a.role} on ${slotText(a.slot)} leased within its deadline`
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		case "Failed":
 			return `instance ${String(a.instance)} of role ${a.role} on ${slotText(a.slot)} failed: ${a.detail}`
 	}
@@ -115,10 +128,13 @@ const call = (
 ): Effect.Effect<Answered, never, QueryDb<string>> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb.of(role)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const started = performance.now()
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		const leased = yield* Effect.result(
 			session.transport.acquire.pipe(
 				Effect.timeoutOrElse({
@@ -138,10 +154,13 @@ const call = (
 			} satisfies Answered
 		}
 		const lease = leased.success
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const leaseMillis = performance.now() - started
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		const slot = { _tag: "Backend", pid: lease.connection.key.pid } as const
 		const ran = yield* Effect.exit(
 			Effect.promise(() =>
@@ -154,11 +173,15 @@ const call = (
 		)
 		yield* lease.release(Exit.isSuccess(ran) ? "clean" : "destroy")
 		return Exit.isSuccess(ran)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			? ({ _tag: "Ran", instance, role, slot, leaseMillis } satisfies Answered)
 =======
 			? ({ _tag: "Ran", instance, role, slot } satisfies Answered)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			? ({ _tag: "Ran", instance, role, slot } satisfies Answered)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			: ({
 					_tag: "Failed",
 					instance,
@@ -197,6 +220,7 @@ const instanceProgram = Effect.gen(function* () {
 		String(cause)
 	).pipe(
 		Stream.runForEach((line) => {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			const [hold = "0", deadline = "0"] = Str.split(line, " ")
 			return call(instance, role, Number(hold), Number(deadline)).pipe(
@@ -204,13 +228,18 @@ const instanceProgram = Effect.gen(function* () {
 				Effect.flatMap(Schema.encodeEffect(AnsweredJson)),
 				Effect.flatMap((text) => Effect.sync(() => process.stdout.write(`${text}\n`)))
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			const [hold, deadline = "0"] = Str.split(line, " ")
 			return call(instance, role, Number(hold), Number(deadline)).pipe(
 				Effect.provideContext(services),
 				Effect.flatMap((answered) =>
 					Effect.sync(() => process.stdout.write(`${answeredLine(answered)}\n`))
 				)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			)
 		})
 	)

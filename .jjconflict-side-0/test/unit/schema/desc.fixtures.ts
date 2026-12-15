@@ -1,6 +1,7 @@
 /** What the properties of desc.test.ts read: the fixture schema modules, their compile inputs, and the wire mutations. */
 
 import * as g from "@bjornpagen/grizzle-schema"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
@@ -10,6 +11,9 @@ import { type CompileInput, descVersion } from "@bjornpagen/grizzle-schema/desc"
 =======
 import { type CompileInput, descVersion } from "@bjornpagen/grizzle-schema/desc"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { type CompileInput, descVersion } from "@bjornpagen/grizzle-schema/desc"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { type Decoded, decodeInput, descDigest, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
@@ -117,11 +121,14 @@ export const roundTrips = (m: Modules, c: Case<RoundTripSituation>) =>
 				["Ids", "Auth", "Shop"],
 				"each layer once, after its bases, the root last"
 			)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			const note = pipe(
 				inputOf(listed(m)).description.schemas,
 				Arr.flatMap((s) => s.relations),
@@ -138,10 +145,13 @@ export const roundTrips = (m: Modules, c: Case<RoundTripSituation>) =>
 				[{ name: "myOrdersWatch", query: "myOrders", freshnessMillis: 500 }],
 				"a layer states its watch: the query it re-reads and its freshness"
 			)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		}
 		const input = inputOf(listed(m))
 		const text = textOf(input)
@@ -174,6 +184,7 @@ const lineOf = (text: string, code: string): number =>
 export type SpanCase =
 	| "a relation"
 	| "a query's atom"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	| "a key naming no field"
@@ -185,22 +196,28 @@ export type SpanCase =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	| "a key naming another relation's field"
 	| "a binding naming no attribute"
 	| "a call missing an argument"
 	| "a constraint its layer lists"
 	| "a relation no layer lists"
 	| "a relation two layers list"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export const spanCases: Gen<SpanCase> = (s) =>
 	s.draw(
 		element([
 			"a relation",
 			"a query's atom",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			"a key naming no field",
@@ -244,6 +261,8 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			"a key naming another relation's field",
 			"a binding naming no attribute",
 			"a call missing an argument",
@@ -254,11 +273,15 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 	)
 
 const Thing = g.relation("Thing", { id: g.int8, note: g.str.bytes(10) }, (t) => [t.id])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const wide = { id: g.int8 }
 =======
 const wide = { id: g.int8 } as const
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const wide = { id: g.int8 } as const
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 const Wide = g.relation("Wide", wide, (w) => [w.id])
 /** A function whose arguments tsc reads as any record, so a call lacking one is refused only when built. */
 const wideArgs: Readonly<Record<string, g.FieldType<g.Prim<"int8">>>> = { id: g.int8 }
@@ -323,14 +346,18 @@ const builds: Readonly<Record<SpanCase, () => Readonly<Record<string, unknown>>>
 		const A = probe([Listed], [])
 		return { A, B: g.layer("SpanProbeAbove", [A], [Listed], []) }
 	}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 }
 
 /** The code each case's call stands on, found in this file to read its line. */
 const marks: Readonly<Record<SpanCase, string>> = {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	"a relation": 'S.relation("Thing"',
@@ -352,6 +379,8 @@ const probes: ReadonlyArray<ModuleExport> = [
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	"a relation": 'g.relation("Thing"',
 	"a query's atom": "r.atom(Thing, { id: t.id }).project",
 	"a key naming another relation's field": 'g.relation("Bad"',
@@ -373,10 +402,13 @@ const refusedWith: Readonly<Record<SpanCase, string>> = {
 	"a relation no layer lists": "GZ0105",
 	"a relation two layers list": "GZ0104"
 }
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** A value's span is the line of the call that built it; a malformed value is refused there, with its code. */
 export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
@@ -384,6 +416,7 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 		c.note(kind)
 		const source = yield* fileText(joinPath(repoRoot, here))
 		const line = lineOf(source, marks[kind])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const built = builds[kind]()
@@ -457,6 +490,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		const built = Arr.map(Rec.toEntries(builds[kind]()), ([name, value]) => ({
 			module: here,
 			export: name,
@@ -505,10 +540,13 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 				`${here}:${line}`,
 				"at the call"
 			)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		}
 	})
 
@@ -581,6 +619,7 @@ const withRefinements = (f: (items: ReadonlyArray<string>) => ReadonlyArray<stri
 const mutated: Readonly<Record<Mutation, () => string>> = {
 	whitespace: () => swapped(qtiText, '{"description"', '{ "desc"'),
 	"members out of order": () =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		`{"version":3,${Str.slice(1)(swapped(qtiText, ',"version":3}', "}"))}`,
@@ -590,6 +629,9 @@ const mutated: Readonly<Record<Mutation, () => string>> = {
 =======
 		`{"version":${descVersion},${Str.slice(1)(swapped(qtiText, `,"version":${descVersion}}`, "}"))}`,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		`{"version":${descVersion},${Str.slice(1)(swapped(qtiText, `,"version":${descVersion}}`, "}"))}`,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	"a set out of order": () => withRefinements(Arr.reverse),
 	"a duplicate set element": () =>
 		withRefinements((items) => Arr.prependAll(items, Arr.take(items, 1))),
@@ -598,6 +640,7 @@ const mutated: Readonly<Record<Mutation, () => string>> = {
 	"an extra member": () => swapped(qtiText, '{"root":', '{"note":"x","root":'),
 	"a string not NFC": () => swapped(qtiText, '"Qti"', '"Qtié"'),
 	"a fraction": () => swapped(qtiText, '"connections":20', '"connections":20.5'),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	"another version": () => swapped(qtiText, '"version":3', '"version":2'),
@@ -608,6 +651,10 @@ const mutated: Readonly<Record<Mutation, () => string>> = {
 	"another version": () =>
 		swapped(qtiText, `"version":${descVersion}`, `"version":${descVersion - 1}`),
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	"another version": () =>
+		swapped(qtiText, `"version":${descVersion}`, `"version":${descVersion - 1}`),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	"a span past the last node": () =>
 		swapped(qtiText, '}]},"version"', '},{"column":1,"file":0,"line":1,"node":1000000}]},"version"')
 }

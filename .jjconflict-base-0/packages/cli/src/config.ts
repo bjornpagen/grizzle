@@ -2,6 +2,7 @@
  * The configuration file, `grizzle.config.ts` by convention: its default export is a plain object of exactly these
  * settings, read by its own keys (a spread of another configuration reads the same), every one required:
  *
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  *     import type * as g from "@bjornpagen/grizzle"
@@ -13,6 +14,8 @@
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  *     import type * as gConfig from "@bjornpagen/grizzle"
  *
  *     export default {
@@ -34,16 +37,20 @@
  *   most once, `ordinal` the committed generation it retires): an advance whose write functions cannot serve beside the
  *   committed ones migrates only under its installation's declaration (the folder's window alone, breaking); an
  *   installation it names none of declares none. Stated, never defaulted (`[]` declares none).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  *
  * The configuration's directory is the project root: every path the command line reads or writes, and every path a
  * span or a generated file names, is from there. Its migrations are `migrations/` there, fixed, so the key of the
  * Turbo task that reads them is fixed too.
  */
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { jsonString } from "@bjornpagen/grizzle-engine/protocol"
@@ -54,6 +61,8 @@ export interface Config {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { type Installer, jsonString, type PlanAdvice } from "@bjornpagen/grizzle-engine/protocol"
 import { Array as Arr, Predicate, Record as Rec, String as Str } from "effect"
 
@@ -74,10 +83,13 @@ export interface Config {
 	readonly planAdvice: PlanAdvice
 	readonly installer: Installer
 	readonly retirements: ReadonlyArray<Retirement>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 }
 
 /** What is wrong with a configuration's default export, naming the setting. */
@@ -92,6 +104,7 @@ export type ConfigRead =
 	| { readonly kind: "read"; readonly config: Config }
 	| { readonly kind: "refused"; readonly fault: ConfigFault }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const settings: ReadonlyArray<keyof Config> = ["modules"]
@@ -101,6 +114,9 @@ const settings: ReadonlyArray<keyof Config> = ["installer", "modules", "planAdvi
 =======
 const settings: ReadonlyArray<keyof Config> = ["installer", "modules", "planAdvice", "retirements"]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const settings: ReadonlyArray<keyof Config> = ["installer", "modules", "planAdvice", "retirements"]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 const refused = (fault: ConfigFault): ConfigRead => ({ kind: "refused", fault })
 
@@ -133,11 +149,14 @@ export const isModulePath = (path: string): boolean => {
 	)
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * A scoped package specifier naming a module of a workspace package: `@scope/name` and at least one subpath segment,
  * every segment a name. Only scoped specifiers are admitted, so no entry reads both as a path and as a package.
@@ -156,10 +175,13 @@ export const isPackageModule = (entry: string): boolean => {
 export const isModuleEntry = (entry: string): boolean =>
 	isModulePath(entry) || isPackageModule(entry)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 type ModulesRead =
 	| { readonly kind: "read"; readonly modules: Config["modules"] }
 	| { readonly kind: "refused"; readonly fault: ConfigFault }
@@ -175,6 +197,7 @@ const readModules = (v: unknown): ModulesRead => {
 	}
 	const seen = new Set<string>()
 	for (const m of v) {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		if (!Predicate.isString(m) || !isModulePath(m)) {
@@ -190,6 +213,11 @@ const readModules = (v: unknown): ModulesRead => {
 			return malformedModules(
 				"each module is a *.schema.ts path inside the configuration's directory, outside migrations/, node_modules/ and hidden directories, or a scoped package specifier (@scope/name/subpath)"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		if (!Predicate.isString(m) || !isModuleEntry(m)) {
+			return malformedModules(
+				"each module is a *.schema.ts path inside the configuration's directory, outside migrations/, node_modules/ and hidden directories, or a scoped package specifier (@scope/name/subpath)"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			)
 		}
 		if (seen.has(m)) {
@@ -203,11 +231,14 @@ const readModules = (v: unknown): ModulesRead => {
 		: malformedModules("no schema module")
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 type RetirementsRead =
 	| { readonly kind: "read"; readonly retirements: ReadonlyArray<Retirement> }
 	| { readonly kind: "refused"; readonly fault: ConfigFault }
@@ -245,10 +276,13 @@ const readRetirements = (v: unknown): RetirementsRead => {
 	return { kind: "read", retirements: read }
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** Reads a configuration module's namespace: its default export, checked setting by setting. */
 export const readConfig = (namespace: unknown): ConfigRead => {
 	if (!isRecord(namespace) || !Rec.has(namespace, "default")) {
@@ -273,12 +307,15 @@ export const readConfig = (namespace: unknown): ConfigRead => {
 	if (modules.kind === "refused") {
 		return modules
 	}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	return { kind: "read", config: { modules: modules.modules } }
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	const planAdvice = value["planAdvice"]
 	if (planAdvice !== "off" && planAdvice !== "on") {
 		return refused({
@@ -308,10 +345,13 @@ export const readConfig = (namespace: unknown): ConfigRead => {
 			retirements: retirements.retirements
 		}
 	}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 }
 
 /** A fault's text, naming the setting. */

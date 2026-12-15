@@ -1,4 +1,5 @@
 /**
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * The schema token and its constructors: `g.schema("Qti")` is a pure value naming a schema layer, and every
@@ -23,6 +24,8 @@ import {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * Schema layers and their members, as free constructors (`g.relation`, `g.inclusion`, ...): every member is a plain
  * value named by the literal its constructor is given, and a layer lists its members, `g.schema("Published",
  * [PublishedForm, ...], [g.inclusion(...), ...])`, or `g.layer("Grading", [Published], relations, statements)` over its
@@ -37,10 +40,14 @@ import {
 
 import { allReadingAs, readingAs, recordAs, resultAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 import type { Prim, Refined } from "#schema/index.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import type { Prim, Refined } from "#schema/index.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { languages, volatilities } from "#schema/desc.ts"
 import { armsLowering, noParams, type ReadLayer, type RuleBody, runRule } from "#schema/query.ts"
 import {
@@ -53,15 +60,19 @@ import {
 	type Source,
 	type TagsOf
 } from "#schema/rule.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	attributesOf,
 	type Bool,
 	type Decl,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	type DeclInfo,
@@ -77,6 +88,8 @@ import {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	declInfo,
 	type DeclKindOf,
 	type Expr,
@@ -89,15 +102,19 @@ import {
 	headingOf,
 	headingRefusals,
 	here,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	leaf,
 	type Literals,
 	type Lower,
 	type Lowered,
 	type Lowering,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	nonEmptyOf,
@@ -1394,6 +1411,8 @@ const refinementValue = <S extends string, N extends string, V>(
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	lowers,
 	type Member,
 	type Order,
@@ -1589,10 +1608,13 @@ const refinementOf = <const N extends string, B extends Ty, V, W extends object>
 	const decl = declInfo(
 		"refinement",
 		typeLocus,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		name,
 		span,
 		[...base.refusals, ...(check.kind === "check" ? check.predicate.refusals : [])],
@@ -1612,6 +1634,7 @@ const refinementOf = <const N extends string, B extends Ty, V, W extends object>
 		}))
 	)
 	const ref: Decl = { decl }
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const ty: readonly ["refinement", S, N] = ["refinement", schemaName, name]
@@ -1624,11 +1647,16 @@ const refinementOf = <const N extends string, B extends Ty, V, W extends object>
 	const ty: readonly ["refinement", N, B] = ["refinement", name, base.ty]
 	const refined: Refinement<N, B, V> = {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	const ty: readonly ["refinement", N, B] = ["refinement", name, base.ty]
+	const refined: Refinement<N, B, V> = {
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		name,
 		decl,
 		refusals: [],
 		ty,
 		type: (l) => ({ kind: "refinement", name: l.ref(ref) }),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		of: (value) => {
@@ -1688,6 +1716,8 @@ const enumerationValue = <S extends string, N extends string>(
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		// A literal of the refinement is typed by the refinement itself, never by its base, wherever it stands (a cond's
 		// arm beside a cast to the refinement, a head constant), so it cannot decay to its base's type.
 		of: (value) => {
@@ -1841,16 +1871,20 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 			),
 		set: {
 			ty: ["set", name],
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			refusals: [],
 			type: (l) => ({ kind: "set", enumeration: l.ref(ref) })
 		}
 	}
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const isChange = <S extends string>(item: Change<S> | ReadBack<S>): item is Change<S> =>
@@ -1938,6 +1972,8 @@ const updateBuilder = <S extends string>(
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** An enumerated type whose values are ordered as listed. */
 export const enumeration = <const N extends string, const Vs extends string>(
 	name: N,
@@ -2827,14 +2863,18 @@ export const fn = <const N extends string, const A extends Heading, T extends Ty
 					callRefusals(name, args, given, here())
 				)
 			)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		}
 	}
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A root schema layer named `name`. */
@@ -2866,6 +2906,8 @@ export const layer = <
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** A PostgreSQL function returning tuples of `returns`, at most `rows` (at least 1) per call. */
 export const relationFn = <
 	const N extends string,
@@ -3327,23 +3369,33 @@ const writingRefusals = (
 	what: string
 ): ReadonlyArray<Refusal> => attributesNamed(row, w.fields, span, what).refusals
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A dense sequence: a natural attribute numbering its relation's tuples 0, 1, 2, ... with no gap. */
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * A dense sequence: an attribute numbering its relation's tuples 0, 1, 2, ... with no gap, a natural or a refinement
  * over one (its domain kept: metis's publication numbers are their own type).
  */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export const denseSequence = <H extends Heading>(
 	name: string,
 	disclosure: Disclosure,
 	relation: Relation<string, H, "insertOnly" | "mutable">,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	attribute: (row: Row<H>) => Field<readonly ["prim", "natural"], keyof H & string>,
 =======
 	attribute: (row: Row<H>) => Field<Prim<"natural"> | Refined<Prim<"natural">>, keyof H & string>,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	attribute: (row: Row<H>) => Field<Prim<"natural"> | Refined<Prim<"natural">>, keyof H & string>,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	writing: (row: Row<H>) => SequenceWriting
 ): Constraint => {
 	const span = here()
@@ -3749,7 +3801,10 @@ const recordOf = <R>(entries: ReadonlyArray<readonly [string, unknown]>): R =>
 
 export type { HeadShape, Joins, TagsOf }
 export { joinsOf }
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

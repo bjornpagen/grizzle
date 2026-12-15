@@ -3,6 +3,7 @@
  * project, against the stand-in engine, through the command line's own argument reading.
  */
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -11,12 +12,16 @@ import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
 =======
 import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { assert } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
 import { element } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
 import { parseCommand } from "#cli/command.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -27,6 +32,10 @@ import { installationsOf, installedOf } from "#cli/installations.ts"
 import { diagnosticOf } from "#cli/errors.ts"
 import { installationsOf, installedOf } from "#cli/installations.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { diagnosticOf } from "#cli/errors.ts"
+import { installationsOf, installedOf } from "#cli/installations.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { migrateNew, plan } from "#cli/migrate.ts"
 import type { Project } from "#cli/project.ts"
 import { joinPath } from "#test/support/files.ts"
@@ -40,6 +49,7 @@ const declaredOf = (args: ReadonlyArray<string>) => {
 		: assert.fail(`the arguments do not read: ${Arr.join(args, " ")}`)
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** What a migrate new is asked to do. */
@@ -51,6 +61,8 @@ export const drafts: Gen<Draft> = (s) =>
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** The committed folders a draft beside a stray folder meets, the stray's name and the refusal's lines. */
 const strays: Readonly<
 	Record<
@@ -90,14 +102,18 @@ export const drafts: Gen<Draft> = (s) =>
 			"a draft beside a misnamed folder",
 			"a draft beside a repeated ordinal"
 		] as const)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	)
 
 const folder = (project: Project, path: string) => joinPath(project.root, "migrations/Shop", path)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /**
@@ -107,6 +123,8 @@ const folder = (project: Project, path: string) => joinPath(project.root, "migra
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** A second module can stand alone, extend Shop directly, or reach Shop through another layer. */
 export const composed = (pinned: boolean, shape: "separate" | "direct" | "transitive") =>
 	inScratch((project) =>
@@ -161,10 +179,13 @@ export const Top = ${top}
  * same schema writes nothing and leaves the first folder byte for byte; a refused authorization entry prints at the
  * argument that wrote it, and nothing is written; a draft beside a committed folder of a non-canonical name or of an
  * ordinal another folder holds is refused (GZ0923), naming it.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  */
 export const drafted = (d: Draft, c: Case<Draft>) =>
 	inScratch((project) =>
@@ -173,6 +194,7 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 			c.note(d)
 			if (d === "a drop naming nothing") {
 				const { reason } = yield* Effect.flip(
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					migrateNew(project, engine("generate"), "init", declaredOf(["--drop", "Nope"]))
@@ -182,6 +204,9 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 =======
 					migrateNew(project, engine("generate"), "init", declaredOf(["--drop", "Nope"]), [])
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					migrateNew(project, engine("generate"), "init", declaredOf(["--drop", "Nope"]), [])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				)
 				assert.equal(reason._tag, "Refused", "the refusal is the author's")
 				if (reason._tag === "Refused") {
@@ -196,6 +221,7 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 				assert.equal(written, false, "and nothing is written")
 				return
 			}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			yield* migrateNew(project, engine("generate"), "init", declaredOf([]))
@@ -215,6 +241,8 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			yield* migrateNew(project, engine("generate"), "init", declaredOf([]), [])
 			const sql = yield* fs.readFileString(folder(project, "1_init/1.sql"))
 			assert.equal(sql, "CREATE SCHEMA Shop;\n", "the folder holds the engine's file")
@@ -280,21 +308,27 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 				const entries = yield* fs.readDirectory(joinPath(project.root, "migrations/Shop"))
 				assert.equal(entries.length, 1, "no second folder or loose snapshot")
 				assert.equal(Arr.contains(entries, "1_init"), true, "the first folder")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				const kept = yield* fs.readFileString(folder(project, "1_init/1.sql"))
 				assert.equal(kept, sql, "the first folder byte for byte")
 			}
 		})
 	)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** A bad snapshot in an otherwise valid engine reply must not enter the committed history. */
 export const refusedDraft = (mode: string) =>
 	inScratch((project) =>
@@ -316,10 +350,13 @@ export const refusedDraft = (mode: string) =>
 		})
 	)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** What a plan is asked about. */
 type Planned = "nothing dropped" | "a drop"
 

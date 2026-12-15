@@ -95,6 +95,7 @@ domainOf _ = ice (Unadmitted (AdmittedName WholeInstallation))
 
 -- A sum field's base SQL type: a refinement's base, an enumeration's code; a sum nested in an arm is refused here
 -- (its inner cell has no base-typed staging yet).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 fieldBase : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> String -> ScalarTy (rosterOf (envOf cs)) -> Outcome SqlType
 fieldBase cs render col t = case t of
@@ -102,12 +103,17 @@ fieldBase cs render col t = case t of
   TyEnum _ => Done (TyBuiltin TInt2)
   TySum _ => Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar WireNestedSum col))) [])
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 fieldBase : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> SqlIdent -> ScalarTy (rosterOf (envOf cs)) -> Outcome SqlType
 fieldBase cs render col t = case t of
   TyRefinement d => Done (sqlTypeOf render.catSpell render.sqlNames (refinementBaseTy cs (MkDecl d)))
   TyEnum _ => Done (TyBuiltin TInt2)
   TySum _ => Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar WireNestedSum (identText col)))) [])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   other => Done (sqlTypeOf render.catSpell render.sqlNames other)
 
 -- The checks of a named domain, from the installation's objects.
@@ -123,11 +129,15 @@ conjAll x xs = foldl (EBinOp OpAnd) x xs
 -- rebuilt cell, and its checks over the staged base columns: its tags domain's checks over the tag, then its own
 -- `arms` check over the rebuilt composite (never cast into the sum's domain), guarded by the tag's (a CASE: a bad code
 -- never reaches the tag's cast).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 sumStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> String -> SumCell (rosterOf (envOf cs)) -> Nat
 =======
 sumStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> SqlIdent -> SumCell (rosterOf (envOf cs)) -> Nat
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+sumStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> SqlIdent -> SumCell (rosterOf (envOf cs)) -> Nat
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
          -> Outcome (StagedColumns, Nat)
 sumStaged cs render domains sumObjs name c next =
   let tagCol = spell (FenceColumn (cast next)) in
@@ -180,11 +190,15 @@ attrStaged cs render domains sumObjs cells a next = andThen (attrCol a) (\col =>
     andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames a.attributeTy)) (\dom =>
       Done (MkStagedColumns [(col, TyBuiltin TInt2)] (\al => StagedDomain (ECol al col) dom), next))
   TySum d => case findFirst (\c => c.sumSlot == d) cells of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     Found c => sumStaged cs render domains sumObjs (identText col) c next
 =======
     Found c => sumStaged cs render domains sumObjs col c next
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    Found c => sumStaged cs render domains sumObjs col c next
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     Missing => ice (Missed (LookupDecl (MkDeclPath DeclSum (render.catSpell.slotName d))))
   other => Done (MkStagedColumns [(col, sqlTypeOf render.catSpell render.sqlNames other)] (\al => StagedBuiltin (ECol al col)), next))
 
@@ -211,11 +225,15 @@ stageTable root t stageKeyName staged =
   -- each column's NOT NULL named by its place (a stage is internal: no refusal names one)
   let cols = [(ordinalCol, TyBuiltin TInt8), (documentCol, TyBuiltin TInt4), (settledCol, TyBuiltin TBool)] ++ concatMap (.columns) staged
       own = zipWith (\i, (n, ty) => StoredColumn n ty (spell (LowerAlias (cast (S i)))) Supplied) (natsFrom 0 (length cols)) cols in
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   Done (MkTableObj t Unlogged (MkNonEmpty (XactColumn xactCol (spell (LowerAlias 0))) own) (stageKeyName, PlainKey (MkNonEmpty xactCol [ordinalCol]) Refl) [] Written)
 =======
   Done (MkTableObj t Unlogged (MkNonEmpty (XactColumn xactCol (spell (LowerAlias 0))) own) (stageKeyName, PlainKey (MkNonEmpty xactCol [ordinalCol]) Refl) [] Written FullPages)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  Done (MkTableObj t Unlogged (MkNonEmpty (XactColumn xactCol (spell (LowerAlias 0))) own) (stageKeyName, PlainKey (MkNonEmpty xactCol [ordinalCol]) Refl) [] Written FullPages)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     natsFrom : Nat -> Nat -> List Nat
     natsFrom _ Z = []

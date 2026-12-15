@@ -1,22 +1,29 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Ddl.Published over a checked two-installation bundle: QTI publishing Qti.items (Item's id and title) to Wbr's
 ||| principal visitor, and the e2e fixture (rooted at Wbr, so its roles are no other test's on the shared cluster) importing it as Zone. The publisher
 ||| role reads only its own relation, and each recipient's import role only the source view offered to it. The
 ||| visitor's read role reads only its own barrier view, never the source or the relation. Two consumers sharing one
 ||| projection each hold only their own grants. Each installation's statements, publisher first, are written to golden/published.Qti-Wbr.sql,
 ||| which test/pg/admin/published.test.ts installs on PostgreSQL 19.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 module PublishedTest
 
 import Data.List
 import Data.List1
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import System
@@ -136,6 +143,8 @@ checkPublished = case search of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Data.String
 import System
 import System.File
@@ -199,11 +208,15 @@ publisher recipients =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
 =======
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The e2e fixture, rooted at `root`, importing Zone(id int4) keyed by id from Qti's Qti.items.
 consumer : String -> String -> String
@@ -344,7 +357,10 @@ checkPublished pg = do
         fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
     (Left e, _) => do putStrLn ("FAILED: the one-consumer bundle: " ++ e); exitFailure
     (_, Left e) => do putStrLn ("FAILED: the two-consumer bundle: " ++ e); exitFailure
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

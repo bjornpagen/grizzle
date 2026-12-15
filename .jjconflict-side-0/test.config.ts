@@ -66,6 +66,7 @@ const smallStackModules: ReadonlyArray<string> = ["test/unit/text/**/*.test.ts"]
  */
 export default defineRunner({
 	budget: { run: runBudgetMillis, modules: importBudgetModules },
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	include: ["test/**/*.test.ts", "packages/edge/test/**/*.test.ts"],
@@ -75,6 +76,8 @@ export default defineRunner({
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	include: [
 		"test/**/*.test.ts",
 		"packages/den-model/test/**/*.test.ts",
@@ -84,10 +87,13 @@ export default defineRunner({
 	conditions: [],
 	/** The QTI adoption test reads the archived T1 checkout and C4 bundle. */
 	environment: ["GRIZZLE_QTI_V1_ARCHIVE", "GRIZZLE_QTI_C4_BUNDLE"],
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	layer: grizzleCluster,
 	mutation: noMutation
 })

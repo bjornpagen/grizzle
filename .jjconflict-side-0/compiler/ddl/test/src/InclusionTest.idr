@@ -1,5 +1,6 @@
 module InclusionTest
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- metis's inclusion onto a non-key target (ItemMode(package, path, root) into Document(package, path, root), whose key
@@ -11,6 +12,8 @@ module InclusionTest
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- Inclusion targets and declared keys, on metis's ItemMode(mode, package, path, root) referencing Document(package,
 -- path, root, slug), whose primary key is (package, path). A target exactly a key's columns is one native foreign key
 -- onto that key's constraint; a superkey target (package, path, root) is one native foreign key onto a UNIQUE on
@@ -23,10 +26,13 @@ module InclusionTest
 
 import Grizzle.PgAxiom
 import Grizzle.Sql.Print
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Data.List
 import Data.String
 import Grizzle.Base.Prelude
@@ -39,27 +45,34 @@ import Grizzle.Name
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Logical.Build
 import Grizzle.Logical.Sql
 import Grizzle.Scalar.Sql
 import Grizzle.Name
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
 import Grizzle.Base.Collections
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Ddl.TupleCheck
@@ -71,6 +84,8 @@ import Grizzle.Ddl.Print
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.Print
@@ -82,10 +97,13 @@ import Grizzle.Check.Codebook
 printDdl : DbObject ev -> NonEmpty String
 printDdl o = neMap render (ddlSql o)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 text : String
 text = "{\"bytes\":{\"bytes\":200,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}"
@@ -95,6 +113,7 @@ attribute n = "{\"name\":\"" ++ n ++ "\",\"type\":" ++ text ++ ",\"writing\":{\"
 
 relation : String -> List String -> List String -> String
 relation n as ks =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   "{\"definition\":{\"attributes\":[" ++ joinBy "," (map attribute as) ++ "],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":["
@@ -109,10 +128,16 @@ relation n as ks =
     ++ joinBy "," (map (\k => "\"" ++ k ++ "\"") ks)
     ++ "],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"" ++ n ++ "\"}"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  "{\"definition\":{\"attributes\":[" ++ joinBy "," (map attribute as) ++ "],\"key\":["
+    ++ joinBy "," (map (\k => "\"" ++ k ++ "\"") ks)
+    ++ "],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"" ++ n ++ "\"}"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 side : String -> List String -> String
 side r cs = "{\"relation\":\"" ++ r ++ "\",\"terms\":[" ++ joinBy "," (map (\c => "{\"attribute\":\"" ++ c ++ "\",\"kind\":\"attribute\"}") cs) ++ "],\"where\":[]}"
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 inclusion : (String, List String) -> String
@@ -142,6 +167,8 @@ identOf ks k n = andThen (checkedOf ks) (\s => constraintIdent s (MkDeclPath k (
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- A constraint of the case: an inclusion from ItemMode's columns into Document's same-named columns, or a key
 -- declared on Document.
 data Decl = Incl String (List String) | Key String (List String)
@@ -158,6 +185,7 @@ desc ks =
     ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ relation "ItemMode" ["mode", "package", "path", "root"] ["package", "path", "mode"] ++ ","
     ++ relation "Document" ["package", "path", "root", "slug"] ["package", "path"]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:.jjconflict-side-0/compiler/ddl/test/src/InclusionTest.idr
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
@@ -167,6 +195,9 @@ desc ks =
 =======
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 checkedOf : (0 pg : Pg19Assumed) -> List Decl -> Outcome CheckedSchema
 checkedOf pg ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
@@ -175,7 +206,11 @@ checkedOf pg ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
 
 -- The installation's names under its root.
 names : RootName -> Codebook -> SqlNames
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book)
+=======
+names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book) InStatement
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- A described schema's objects, built over its checked catalogue as Pipeline builds them.
 inputObjects : (0 pg : Pg19Assumed) -> String -> String -> Outcome SchemaObjects
@@ -197,10 +232,13 @@ identOf pg ks k n = andThen ((checkedOf pg) ks) (\s => case k of
   _ => case findFirst (\d => (declName (envOf s) d).name == n) (declarations (envOf s) KConstraint) of
     Found d => constraintIdent s d
     Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclConstraint))))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 sameIdent : Outcome SqlIdent -> Outcome SqlIdent -> Bool
 sameIdent (Done a) (Done b) = a == b
@@ -209,6 +247,7 @@ sameIdent _ _ = False
 builtFk : Outcome SchemaObjects -> Outcome SqlIdent
 builtFk (Done os) = case os.foreignKeys of
   [fk] => Done fk.name
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   _ => Internal (MkIce "not one foreign key")
@@ -223,12 +262,18 @@ builtFk (Internal i) = Internal i
 builtFk (Refused rs) = Refused rs
 builtFk (Internal i) = Internal i
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  _ => Internal (MkIce InTestDriver (TwoWhereOne TwiceObject WholeInstallation))
+builtFk (Refused rs) = Refused rs
+builtFk (Internal i) = Internal i
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Whether a built table's primary key carries the name.
 builtPk : Outcome SqlIdent -> Outcome SchemaObjects -> Bool
 builtPk (Done n) (Done os) = any (\t => fst t.primaryKey == n) os.tables
 builtPk _ _ = False
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 keyed : Outcome SchemaObjects
@@ -287,6 +332,8 @@ installSql = andThen keyed (\os => case (os.foreignKeys, userName "root") of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 keyed : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
 keyed pg = (objectsOf pg) [Incl "itemModeDocument" ["package", "path"]]
 
@@ -332,6 +379,7 @@ digestInput =
   "{\"description\":{\"root\":\"Metis\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ "{\"definition\":{\"attributes\":[{\"name\":\"digest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},"
     ++ "{\"name\":\"note\",\"type\":" ++ text ++ ",\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"digest\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Blob\"}"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:.jjconflict-side-0/compiler/ddl/test/src/InclusionTest.idr
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
@@ -341,6 +389,9 @@ digestInput =
 =======
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 digestObjects : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
 digestObjects pg = (inputObjects pg) "digest" digestInput
@@ -353,6 +404,7 @@ utf8Input =
     ++ "\"refinements\":[{\"base\":" ++ utf8 4 ++ ",\"check\":{\"kind\":\"none\"},\"name\":\"EncodedBytes\"}],\"relations\":["
     ++ joinBy "," [table "SourceBytes" (utf8 103026754), table "TinyBytes" (utf8 4), table "RawXmlBytes" (utf8 52428800),
                    table "Binary" "{\"bytes\":{\"kind\":\"unbounded\"},\"content\":{\"kind\":\"opaque\"},\"kind\":\"bytea\"}"]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:.jjconflict-side-0/compiler/ddl/test/src/InclusionTest.idr
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
@@ -362,6 +414,9 @@ utf8Input =
 =======
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     utf8 : Integer -> String
     utf8 n = "{\"bytes\":{\"bytes\":" ++ show n ++ ",\"kind\":\"atMost\"},\"content\":{\"kind\":\"utf8\"},\"kind\":\"bytea\"}"
@@ -396,6 +451,7 @@ utf8Unbounded pg = (inputObjects pg) "unbounded UTF-8" (pack (replaceUtf8 (unpac
 -- QTI's MediaFile (timeback's extension pattern and digest) with a natural: a pattern some text fails is its column's
 -- CHECK over the pattern's ARE, a natural an int8 with its floor.
 mediaFileInput : String
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:.jjconflict-side-0/compiler/ddl/test/src/InclusionTest.idr
 mediaFileInput = "{\"description\":{\"root\":\"TimebackStored\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"TimebackStored\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"extension\",\"type\":{\"bytes\":{\"bytes\":16,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[{\"flags\":[\"u\"],\"source\":\"^[a-z0-9]+$\"}]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"mediaDigest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"n\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"mediaDigest\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"MediaFile\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
@@ -405,6 +461,9 @@ mediaFileInput = "{\"description\":{\"root\":\"TimebackStored\",\"schemas\":[{\"
 =======
 mediaFileInput = "{\"description\":{\"root\":\"TimebackStored\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"TimebackStored\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"extension\",\"type\":{\"bytes\":{\"bytes\":16,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[{\"flags\":[\"u\"],\"source\":\"^[a-z0-9]+$\"}]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"mediaDigest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"n\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"mediaDigest\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"MediaFile\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+mediaFileInput = "{\"description\":{\"root\":\"TimebackStored\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"TimebackStored\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"extension\",\"type\":{\"bytes\":{\"bytes\":16,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[{\"flags\":[\"u\"],\"source\":\"^[a-z0-9]+$\"}]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"mediaDigest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"n\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"mediaDigest\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"MediaFile\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The check tags of each column, in order: extension (bytes, pattern: its ASCII pattern proves it NFC, so it states no
 -- NFC CHECK), mediaDigest (sha256), n (natural).
@@ -429,6 +488,7 @@ enumInput only =
     ++ "\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},"
     ++ "{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":" ++ only ++ "},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:.jjconflict-side-0/compiler/ddl/test/src/InclusionTest.idr
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
@@ -438,6 +498,9 @@ enumInput only =
 =======
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export
 enumObjects : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
@@ -571,15 +634,19 @@ export
 digestSql : (0 pg : Pg19Assumed) -> Outcome (List String)
 digestSql pg = mapOutcome (\os => concatMap (neToList . printDdl {ev = NoBodies})
                                   (map DbSchema os.schemas ++ map DbTable os.tables)) (digestObjects pg)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Why an outcome is not the objects, for a failing run.
 export
 explain : Outcome SchemaObjects -> String
 explain (Done _) = "built"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 explain (Internal (MkIce m)) = "internal: " ++ m
@@ -593,6 +660,8 @@ explainCases = [explain keyed, explain nonKey, explain twoNonKey]
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 explain (Internal m) = "internal: " ++ (renderDoc (iceDoc m))
 explain (Refused rs) = joinBy "; " (map (\r => case r of
   MkRefusal (InDescription p) k => printJsonPath p ++ " " ++ renderDoc (refusalDoc k)
@@ -601,7 +670,10 @@ explain (Refused rs) = joinBy "; " (map (\r => case r of
 export
 explainCases : (0 pg : Pg19Assumed) -> List String
 explainCases pg = [explain (keyed pg), explain (superkeyed pg), explain (twoNonKey pg), explain (digestObjects pg)]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

@@ -32,6 +32,7 @@ import {
 	oracleAnswer,
 	oracleCases,
 	requestCases,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -42,6 +43,10 @@ import {
 	callerAs,
 	callerCases,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	callerAs,
+	callerCases,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	type Situation
 } from "#edge-test/edge.fixtures.ts"
 import { isCspOrigin } from "#edge/apps.ts"
@@ -117,6 +122,7 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 			},
 			{
 				file: "packages/edge/src/mcp.ts",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				original: "yield* admitted(route.admission, payload)",
@@ -129,6 +135,10 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 				original: "return tools.size + sqlTools.size === 0",
 				replacement: "return tools.size + sqlTools.size < 0",
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				original: "return tools.size + sqlTools.size === 0",
+				replacement: "return tools.size + sqlTools.size < 0",
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				why: "An MCP endpoint lists its tools and resources to a session its principal's claims refuse (metis's Blueprint Builder endpoint: a session of no editor or admin role reaches nothing): the tools/list and resources/list cases of such a session answer 200."
 			},
 			{
@@ -149,6 +159,7 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 		situations: [],
 		check: () => (value) =>
 			Effect.sync(() => {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				assert.ok(mountRefuses(value.module), `${value.name}: mount throws`)
@@ -161,6 +172,10 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 				assert.ok(mountRefuses(value.modules), `${value.name}: mount throws`)
 				assert.ok(!mountRefuses([endpoints]), "the fixture module mounts")
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				assert.ok(mountRefuses(value.modules), `${value.name}: mount throws`)
+				assert.ok(!mountRefuses([endpoints]), "the fixture module mounts")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			}),
 		show: (value) => value.name,
 		oracle: {
@@ -172,6 +187,7 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 		kills: [
 			{
 				file: "packages/edge/src/serve.ts",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				original: "({ route }) => route.endpoint.role !== first.route.endpoint.role",
@@ -184,6 +200,10 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 				original: "const other = Arr.findFirst(rest, (tool) => tool.call.role !== first.call.role)",
 				replacement: 'const other = Arr.findFirst(rest, (tool) => tool.call.role === "")',
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				original: "const other = Arr.findFirst(rest, (tool) => tool.call.role !== first.call.role)",
+				replacement: 'const other = Arr.findFirst(rest, (tool) => tool.call.role === "")',
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				why: "An MCP endpoint whose tools run as two roles mounts, so its admission (its first tool's role) decides for a tool of another role."
 			}
 		]
@@ -213,6 +233,7 @@ export const theOraclesTestHostTakesClaimsFromItsHeaderAlone = property.exhaust(
 )
 
 /**
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * mount serves the same module on every host, each over grizzle's runtime itself (R.CloudflareDb, R.NodeDb,
@@ -228,6 +249,11 @@ export const theOraclesTestHostTakesClaimsFromItsHeaderAlone = property.exhaust(
  * long-lived or a freezable host) and a database nothing listens for: an unverified request answers 401 before any
  * service is built, a verified one reaches the runtime and answers Unavailable (503).
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * mount serves the same module on every host, each over grizzle's runtime itself (R.CloudflareDb, R.NodeDb on a
+ * long-lived or a freezable host) and a database nothing listens for: an unverified request answers 401 before any
+ * service is built, a verified one reaches the runtime and answers Unavailable (503).
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  */
 export const mountServesOneModuleOnEveryHost = property.exhaust(
 	finite((source) => Arr.getUnsafe(hostCases, source.draw(int(0, hostCases.length - 1)))),
@@ -237,6 +263,7 @@ export const mountServesOneModuleOnEveryHost = property.exhaust(
 		check: () => (value) =>
 			Effect.map(hostAnswer(value), (answer) => {
 				assert.equal(answer.status, value.status, `${value.name}: the status`)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				if (value.host === "vercel" && value.token === "valid") {
@@ -246,6 +273,8 @@ export const mountServesOneModuleOnEveryHost = property.exhaust(
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			}),
 		show: (value) => value.name,
 		oracle: {
@@ -332,11 +361,14 @@ export const aCspOriginIsAnHttpsDnsHostAlone = property.exhaust(
 		kills: []
 	}
 )
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /**
  * A caller that is no endpoint (a Next.js server action, or a route an MCP client reaches with its grant) reads its
@@ -376,7 +408,10 @@ export const aCallerReadsItsCredentialAsAnEndpointDoes = property.exhaust(
 		]
 	}
 )
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

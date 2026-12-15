@@ -159,6 +159,7 @@ mutual
 public export
 record Arguments where
   constructor MkArguments
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   scalars : List (String, ExprDesc)
   rows : List (String, SourceDesc)
@@ -166,6 +167,10 @@ record Arguments where
   scalars : List (Name, ExprDesc)
   rows : List (Name, SourceDesc)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  scalars : List (Name, ExprDesc)
+  rows : List (Name, SourceDesc)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A rule's terms under its caller: its atom `j` at `offset + j`, its parameters the caller's arguments as `reader`
 ||| reads them, its relation parameters the caller's. The caller has refused a parameter the arguments lack, so none
@@ -173,17 +178,23 @@ record Arguments where
 armRenaming : (offset : Nat) -> Arguments -> (reader : Renaming) -> Renaming
 armRenaming offset args reader =
   MkRenaming (\j, a => attributeAt (offset + j) a)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
              (\p => case lookupAssoc p.text args.scalars of
                       Found v => renameExpr reader v
                       Missing => Internal (MkIce InDenLower (Missed (LookupMember MParameter WholeInstallation))))
              (\p => case lookupAssoc p.text args.rows of
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
              (\p => case lookupAssoc p args.scalars of
                       Found v => renameExpr reader v
                       Missing => Internal (MkIce InDenLower (Missed (LookupMember MParameter WholeInstallation))))
              (\p => case lookupAssoc p args.rows of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                       Found s => s
                       Missing => SourceRelationParam p)
 

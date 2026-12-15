@@ -146,8 +146,11 @@ GRANT UPDATE ("total") ON TABLE "Bags"."Bag" TO "w__Bags__packer";
 CREATE POLICY "packer__append_select__policy" ON "Bags"."Bag" AS PERMISSIVE FOR SELECT TO "w__Bags__packer" USING (true);
 CREATE POLICY "packer__append_select__policy" ON "Bags"."Line" AS PERMISSIVE FOR SELECT TO "w__Bags__packer" USING (true);
 CREATE POLICY "packer__append__policy" ON "Bags"."Bag" AS PERMISSIVE FOR UPDATE TO "w__Bags__packer" USING (true) WITH CHECK (true);
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/lower/test/golden/bags/bags.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TYPE "__grizzle__Bags".t__jq6pop5grpjio5l54itxrb6hpjgc43m7lzuc5f7lfm2we55ccbaq AS ("at" int8, "bag" int8, "w" int4);
 CREATE TYPE "__grizzle__Bags".t__ntbo3joic46bgyg27lo5jces6gke4qxg45aau7mnffqn4ervs3sa AS ("bag" int8);
 GRANT USAGE ON SCHEMA "__grizzle__Bags" TO "r__Bags__packer";
@@ -157,6 +160,7 @@ CREATE FUNCTION "__grizzle__Bags".w__ewiyd2vznfh6u5y3ybantai2ocb32cvqjgxivmlx7l2
 REVOKE ALL ON FUNCTION "__grizzle__Bags".w__ewiyd2vznfh6u5y3ybantai2ocb32cvqjgxivmlx7l2f3bidekkq("__grizzle__Bags".t__jq6pop5grpjio5l54itxrb6hpjgc43m7lzuc5f7lfm2we55ccbaq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Bags".w__ewiyd2vznfh6u5y3ybantai2ocb32cvqjgxivmlx7l2f3bidekkq("__grizzle__Bags".t__jq6pop5grpjio5l54itxrb6hpjgc43m7lzuc5f7lfm2we55ccbaq[]) TO "r__Bags__packer";
 ALTER FUNCTION "__grizzle__Bags".w__ewiyd2vznfh6u5y3ybantai2ocb32cvqjgxivmlx7l2f3bidekkq("__grizzle__Bags".t__jq6pop5grpjio5l54itxrb6hpjgc43m7lzuc5f7lfm2we55ccbaq[]) OWNER TO "w__Bags__packer";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__Bags" TO "r__Bags__packer";
 GRANT "w__Bags__packer" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -177,18 +181,24 @@ REVOKE ALL ON FUNCTION "__grizzle__Bags".w__ewiyd2vznfh6u5y3ybantai2ocb32cvqjgxi
 GRANT EXECUTE ON FUNCTION "__grizzle__Bags".w__ewiyd2vznfh6u5y3ybantai2ocb32cvqjgxivmlx7l2f3bidekkq("__grizzle__Bags".t__jq6pop5grpjio5l54itxrb6hpjgc43m7lzuc5f7lfm2we55ccbaq[]) TO "r__Bags__packer";
 ALTER FUNCTION "__grizzle__Bags".w__ewiyd2vznfh6u5y3ybantai2ocb32cvqjgxivmlx7l2f3bidekkq("__grizzle__Bags".t__jq6pop5grpjio5l54itxrb6hpjgc43m7lzuc5f7lfm2we55ccbaq[]) OWNER TO "w__Bags__packer";
 >>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/lower/test/golden/bags/bags.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Bags" FROM "w__Bags__packer";
 REVOKE "w__Bags__packer" FROM CURRENT_USER;
 GRANT "w__Bags__packer" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Bags" TO "w__Bags__packer";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/lower/test/golden/bags/bags.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 >>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/lower/test/golden/bags/bags.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE FUNCTION "__grizzle__Bags".w__emgfyr2wcrnomm5iaczuz4h2vca5p5q7csbwsnza6q7tgnsqoiuq(p__1 "__grizzle__Bags".t__ntbo3joic46bgyg27lo5jces6gke4qxg45aau7mnffqn4ervs3sa[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Bags"."Bag" AS g__1 ("bag", "heaviest", "n", "total") SELECT * FROM (SELECT g__0."bag" AS "bag", (-2147483648)::int4 AS "heaviest", 0::int8 AS "n", 0::int4 AS "total" FROM unnest($1) AS g__0("bag") ORDER BY g__0."bag" OFFSET 0) AS q__2 ON CONFLICT ("bag") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Bags".w__emgfyr2wcrnomm5iaczuz4h2vca5p5q7csbwsnza6q7tgnsqoiuq("__grizzle__Bags".t__ntbo3joic46bgyg27lo5jces6gke4qxg45aau7mnffqn4ervs3sa[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Bags".w__emgfyr2wcrnomm5iaczuz4h2vca5p5q7csbwsnza6q7tgnsqoiuq("__grizzle__Bags".t__ntbo3joic46bgyg27lo5jces6gke4qxg45aau7mnffqn4ervs3sa[]) TO "r__Bags__packer";
 ALTER FUNCTION "__grizzle__Bags".w__emgfyr2wcrnomm5iaczuz4h2vca5p5q7csbwsnza6q7tgnsqoiuq("__grizzle__Bags".t__ntbo3joic46bgyg27lo5jces6gke4qxg45aau7mnffqn4ervs3sa[]) OWNER TO "w__Bags__packer";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/lower/test/golden/bags/bags.ddl.sql
 =======
 CREATE FUNCTION "__grizzle__Bags".w__gqn6d7czi45ojarfawv7r6medgejjb4tsdzqapgyn7bxymehh6da(p__1 int8[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF cardinality(p__1) <> cardinality(p__1) OR EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e(__v) WHERE __e.__v IS NULL) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Bags"."Bag" AS g__1 ("bag", "heaviest", "n", "total") SELECT * FROM (SELECT g__0."bag" AS "bag", (-2147483648)::int4 AS "heaviest", 0::int8 AS "n", 0::int4 AS "total" FROM unnest($1) AS g__0("bag") ORDER BY g__0."bag" OFFSET 0) AS q__2 ON CONFLICT ("bag") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
@@ -198,5 +208,7 @@ ALTER FUNCTION "__grizzle__Bags".w__gqn6d7czi45ojarfawv7r6medgejjb4tsdzqapgyn7bx
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/lower/test/golden/bags/bags.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Bags" FROM "w__Bags__packer";
 REVOKE "w__Bags__packer" FROM CURRENT_USER;

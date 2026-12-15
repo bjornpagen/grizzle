@@ -3,6 +3,7 @@
 module Grizzle.Analysis.LockId
 
 import Data.List
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Base.Prelude
@@ -11,15 +12,20 @@ import Grizzle.Types
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.LockTable
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.TypeSpelling
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Robust
@@ -53,6 +59,7 @@ programIx _ dp =
 public export
 data TakeTarget : Type where
   RelationTake : (rel : RelRef) -> TakeTarget
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   GroupTake : (group : GroupId) -> (keys : NonEmpty (NonEmpty KeyTerm)) -> TakeTarget
@@ -62,6 +69,9 @@ data TakeTarget : Type where
 =======
   GroupTake : (group : GroupId) -> (keys : NonEmpty (GroupKey)) -> TakeTarget
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  GroupTake : (group : GroupId) -> (keys : NonEmpty (GroupKey)) -> TakeTarget
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| One take of a program's lock statement: one lock group at its rank, in one mode (exclusive where any of its
 ||| locks is held exclusively).
@@ -78,6 +88,7 @@ takeGroup t = case t.target of
   RelationTake r => WholeRelation r
   GroupTake g _ => KeyedGroup g
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 takeOf : List Held -> (Bits32, LockGroupRef) -> Lookup LockTake
@@ -101,6 +112,8 @@ takeOf held (rank, g) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 modeOf : List Held -> LockMode
 modeOf xs = if any (\y => y.heldMode == ExclusiveLock) xs then ExclusiveLock else SharedLock
 
@@ -120,10 +133,13 @@ takeOf held (rank, KeyedGroup gid) = case keyedAt held of
     keyedAt (y :: ys) = case y.target of
       GroupAt g k => if g == gid then (k, y) :: keyedAt ys else keyedAt ys
       RelationLock _ => keyedAt ys
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 takesAt : RobustPlan cat -> Nat -> List LockTake
 takesAt rp p =
@@ -135,6 +151,7 @@ export
 lockTakes : RobustPlan cat -> ProgramIx cat dp -> List LockTake
 lockTakes rp ix = takesAt rp (programIndexOf ix)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The advisory locks one call takes: a fixed count, plus counts per row of a batch input (the product of the
@@ -196,6 +213,8 @@ lockReport rp = go 0 cat.programs
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- ===========================================================================================================
 -- A program's lock footprint
 -- ===========================================================================================================
@@ -292,15 +311,19 @@ footprintOf rp ix = map close (foldlM add (ownEntries, []) (lockTakes rp ix))
 export
 footprintParts : ProgramFootprint -> (Nat, List (Source, Nat))
 footprintParts fp = (fp.footprint.fixed, perSource fp)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ===========================================================================================================
 -- The lock statement's proof
 -- ===========================================================================================================
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Proof term: these lock keys are the program's lock statement under the plan: one per take, in its order
@@ -312,6 +335,8 @@ data LockOrder : RobustPlan cat -> ProgramIx cat dp -> List LockKey -> Type wher
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The advisory lock mode of a lock mode.
 public export
 advisoryMode : LockMode -> AdvisoryMode
@@ -332,15 +357,19 @@ data TakesMatchKeys : List LockTake -> List LockKey -> Type where
 export
 data LockOrder : RobustPlan cat -> ProgramIx cat dp -> List LockKey -> Type where
   MkLockOrder : (0 matches : TakesMatchKeys (lockTakes rp ix) ks) -> LockOrder rp ix ks
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The lock ids of one take, as the lowering resolves its key terms inside the function (parameters, claims,
 ||| a batch input's rows), or why it cannot (an engine fault: the function lacks a term the plan binds).
 public export
 data TakeSql : Type where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   TakeSelect : SelectStmt -> TakeSql
@@ -350,24 +379,32 @@ data TakeSql : Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   TakeSelect : SelectStmt 0 -> TakeSql
   TakeUnresolved : (reason : Fault) -> TakeSql
 
 ||| The installation's one lock proof term, `ev.locks` of every write and apply function (Lower.Locks.installationEvidence): the keys are the lock
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| statement the plan gives the function's own program (its path).
 export
 data InstallationLocks : RobustPlan cat -> DeclPath -> List LockKey -> Type where
   ProgramLocks : {0 ix : ProgramIx cat dp} -> (0 ordered : LockOrder rp ix ks) -> InstallationLocks rp dp ks
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A bundle's lock proof term (Compile.Pipeline's coordinated migration): every write and apply function of the bundle's
 ||| installations, each ordered by its own installation's robust plan, so the bundle's objects stand in one transaction
 ||| while no function's lock statement loses the plan it was proved against.
@@ -375,15 +412,19 @@ public export
 data BundleLocks : DeclPath -> List LockKey -> Type where
   OwnPlan : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (0 ordered : InstallationLocks rp dp ks) -> BundleLocks dp ks
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| What `orderLocks` gives: the lock statement's keys with their proof terms, or the take the lowering could
 ||| not resolve.
 public export
 data LockOrdering : (rp : RobustPlan cat) -> (dp : DeclPath) -> Type where
   LocksOrdered : (keys : List LockKey) -> (0 ordered : InstallationLocks rp dp keys) -> LockOrdering rp dp
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   LockUnresolved : (at : Nat) -> (reason : String) -> LockOrdering rp dp
@@ -401,6 +442,8 @@ resolveAll _ _ [] = AllResolved []
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   LockUnresolved : (at : Nat) -> (reason : Fault) -> LockOrdering rp dp
 
 data Resolved : List LockTake -> Type where
@@ -409,14 +452,18 @@ data Resolved : List LockTake -> Type where
 
 resolveAll : (LockTake -> TakeSql) -> Nat -> (ts : List LockTake) -> Resolved ts
 resolveAll _ _ [] = AllResolved [] NoTakes
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 resolveAll f i (t :: ts) = case f t of
   TakeUnresolved why => Unresolved i why
   TakeSelect sel => case resolveAll f (S i) ts of
     Unresolved j why => Unresolved j why
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     AllResolved ks => AllResolved (MkLockKey t.rank (advisoryMode t.mode) sel :: ks)
@@ -426,6 +473,9 @@ resolveAll f i (t :: ts) = case f t of
 =======
     AllResolved ks m => AllResolved (MkLockKey t.rank (advisoryMode t.mode) sel :: ks) (TakeKey sel m)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    AllResolved ks m => AllResolved (MkLockKey t.rank (advisoryMode t.mode) sel :: ks) (TakeKey sel m)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The program's lock statement: its takes in rank order, each resolved to its lock ids by the lowering, the
 ||| keys built here so they match the takes one for one in rank and mode. A program the plan gives no lock has
@@ -435,12 +485,15 @@ orderLocks : (rp : RobustPlan cat) -> (ix : ProgramIx cat dp) -> (resolve : Lock
           -> LockOrdering rp dp
 orderLocks rp ix resolve = case resolveAll resolve 0 (lockTakes rp ix) of
   Unresolved i why => LockUnresolved i why
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   AllResolved ks => LocksOrdered ks (ProgramLocks {ix} MkLockOrder)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   AllResolved ks m => LocksOrdered ks (ProgramLocks {ix} (MkLockOrder m))
 
 ||| Where a program's lock statement stands, as its placement: before its first statement, or right after its split
@@ -448,15 +501,19 @@ orderLocks rp ix resolve = case resolveAll resolve 0 (lockTakes rp ix) of
 export
 lockPlacementOf : RobustPlan cat -> ProgramIx cat dp -> LockPlacement
 lockPlacementOf rp ix = placementOf (planPoints rp.plan) (programIndexOf ix)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Where a program's lock statement stands: before its first statement (0), or right after its split reads (the
 ||| length of `splitReadsOf`); never elsewhere.
 export
 lockPointOf : RobustPlan cat -> ProgramIx cat dp -> Nat
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 lockPointOf rp ix = pointOf (placementOf (planPoints rp.plan) (programIndexOf ix))
@@ -473,6 +530,8 @@ splitReadsOf _ ix = case indexList (programIndexOf ix) cat.programs of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 lockPointOf rp ix = pointOf (lockPlacementOf rp ix)
 
 ||| What each split read a program reads before its lock statement feeds (its lets, then its Changes, in order): split
@@ -484,9 +543,12 @@ splitReadsOf : {cat : Catalogue} -> RobustPlan cat -> ProgramIx cat dp -> List S
 splitReadsOf _ ix = case indexList (programIndexOf ix) cat.programs of
   Found p => case p.body of
     WriteBody strata _ => map (.feeds) (leadingSplitReads strata)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     SnapshotRead _ => []
   Missing => []

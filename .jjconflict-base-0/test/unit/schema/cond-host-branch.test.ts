@@ -76,6 +76,7 @@ export const aConditionalTakesAHostLiteralBranchAtItsSiblingsType = property.exh
 				)
 				const query = Option.getOrElse(Arr.head(layer.queries), () => assert.fail("the query"))
 				assert.ok(query.body.kind === "rules", "the read is one rule")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				const head = query.body.arms[0].projection[0]?.head
 				assert.ok(
@@ -86,6 +87,10 @@ export const aConditionalTakesAHostLiteralBranchAtItsSiblingsType = property.exh
 				const head = query.body.arms[0].projection[0].head
 				assert.ok(head.kind === "term" && head.value.kind === "cond", `${c}'s head is a cond`)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				const head = query.body.arms[0].projection[0].head
+				assert.ok(head.kind === "term" && head.value.kind === "cond", `${c}'s head is a cond`)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				assert.deepEqual(
 					[branchOf(head.value.whenTrue), branchOf(head.value.whenFalse)],
 					expected[c],

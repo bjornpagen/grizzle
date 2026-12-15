@@ -15,8 +15,13 @@ import Grizzle.Ddl.Reader
 export
 psqlGateChecks : List (String, Bool)
 psqlGateChecks =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   let staff = MkDeclPath DeclPrincipal (MkQualName (MkSchemaName "s") (userNameLit "Staff"))
       items = MkQualName (MkSchemaName "s") (userNameLit "StaffItems")
+=======
+  let staff = MkDeclPath DeclPrincipal (MkQualName (MkSchemaName "s") "Staff")
+      items = MkQualName (MkSchemaName "s") "StaffItems"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       gate : Expr {r = EmptyRoster} [] TyBool
       gate = ELit TyBool (LitBool True) in
   [ ("a psql entry over a gated relation is refused, naming its principal and relation",

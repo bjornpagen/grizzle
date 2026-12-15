@@ -32,7 +32,11 @@ printDdl o = neMap render (ddlSql o)
 record Names where
   constructor MkNames
   root : RootName
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   login : IdentName
+=======
+  login : UserName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 internals : Names -> SqlIdent
 internals ns = spell (InternalsSchema ns.root)
@@ -115,8 +119,13 @@ golden =
 
 covering
 main : IO ()
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 main = case (identName "shop", identName "till") of
   (IsIdentName r, IsIdentName l) =>
+=======
+main = case (userName "shop", userName "till") of
+  (IsUserName r, IsUserName l) =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     let got = printed (MkNames r l) in
     if got == golden then putStrLn "grizzle-lower-admin: the internals functions print as their golden"
     else do

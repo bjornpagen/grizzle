@@ -1,5 +1,6 @@
 /**
  * metis's one staff door (door.fixtures.ts): three logins' modules mounted as one MCP endpoint at one protected
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * resource (G1), each caller answered only what it is admitted to, on every surface (G2), a confirmed tool elicited only
  * for a caller admitted to it (G9), and no tool reachable by an HTTP request (G8).
@@ -12,6 +13,8 @@
  *   resources/list, resources/read of every resource, tools/call of every tool (a confirmed tool unasked and accepted);
  *   and a direct POST to every tool's would-be route.
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * resource (G1), each caller answered only what its gates admit, on every surface (G2), a confirmed tool elicited only
  * for a caller its gates admit (G9), and no tool reachable by an HTTP request (G8).
  *
@@ -24,18 +27,25 @@
  * - The box, exhausted: every caller (member, admin, publisher, reviewer, guest) against every surface: tools/list,
  *   resources/list, resources/read of every resource, tools/call of every tool (a confirmed tool unasked and accepted);
  *   each request reading every decoded part's admission once; and a direct POST to every tool's would-be route.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  */
 
 import { jsonNull, safeInteger, writeJson } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { Array as Arr, Effect } from "effect"
 =======
 import { Array as Arr, Effect, Order } from "effect"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { Array as Arr, Effect, Order } from "effect"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import {
 	askDoor,
 	at,
@@ -65,24 +75,35 @@ type Tool = keyof typeof tools
 /** In listing order: each part's tools in its module's order, the parts in the mount's order. */
 const toolOrder: ReadonlyArray<Tool> = ["blueprints", "stateBlueprint", "publish", "previewForm"]
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** The tools each caller is admitted to; a reviewer is no principal of the door's. */
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * The tools each caller is admitted to: every staff caller is each role's principal, and the gates decide (holdsEditor:
  * member or admin; holdsPublisher: admin or publisher); a reviewer passes none, and a guest's claims are no role's.
  */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 const admits: { readonly [C in Caller]: ReadonlyArray<Tool> } = {
 	member: ["blueprints", "stateBlueprint", "previewForm"],
 	admin: ["blueprints", "stateBlueprint", "publish", "previewForm"],
 	publisher: ["publish"],
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	reviewer: []
 =======
 	reviewer: [],
 	guest: []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	reviewer: [],
+	guest: []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 }
 
 const testView = "ui://blueprint_preview/test-view"
@@ -92,11 +113,15 @@ const guide = "grizzle://blueprint_preview/guide"
 const resourcesOf = (caller: Caller): ReadonlyArray<string> =>
 	Arr.contains(admits[caller], "previewForm") ? [testView, guide] : []
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const callers: ReadonlyArray<Caller> = ["member", "admin", "publisher", "reviewer"]
 =======
 const callers: ReadonlyArray<Caller> = ["member", "admin", "publisher", "reviewer", "guest"]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const callers: ReadonlyArray<Caller> = ["member", "admin", "publisher", "reviewer", "guest"]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** One request of the box and what its answer must hold. */
 interface DoorCase {
@@ -113,11 +138,15 @@ const firstFault = (...faults: ReadonlyArray<string>): string =>
 const noCall = (answer: DoorAnswer): string =>
 	answer.served.length === 0 ? "" : `it ran ${answer.served.length} call(s)`
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A reviewer, no principal of the door, is refused before its body: 403 forbidden, nothing run. */
 =======
 /** A caller the door admits to nothing (a reviewer, whom no gate admits; a guest, whose claims no role decodes) is refused before its body: 403 forbidden, nothing run. */
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+/** A caller the door admits to nothing (a reviewer, whom no gate admits; a guest, whose claims no role decodes) is refused before its body: 403 forbidden, nothing run. */
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 const forbidden = (answer: DoorAnswer): string =>
 	answer.status !== 403
 		? `status ${answer.status}, not 403`
@@ -163,11 +192,15 @@ const listCases: ReadonlyArray<DoorCase> = Arr.flatMap(callers, (caller) => [
 		caller,
 		request: listTools,
 		holds: (answer) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			caller === "reviewer"
 =======
 			admits[caller].length === 0
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			admits[caller].length === 0
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				? forbidden(answer)
 				: firstFault(
 						sameList(
@@ -183,11 +216,15 @@ const listCases: ReadonlyArray<DoorCase> = Arr.flatMap(callers, (caller) => [
 		caller,
 		request: listResources,
 		holds: (answer) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			caller === "reviewer"
 =======
 			admits[caller].length === 0
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			admits[caller].length === 0
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				? forbidden(answer)
 				: firstFault(
 						sameList(
@@ -203,11 +240,15 @@ const listCases: ReadonlyArray<DoorCase> = Arr.flatMap(callers, (caller) => [
 		caller,
 		request: readResource(uri),
 		holds: (answer) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			caller === "reviewer"
 =======
 			admits[caller].length === 0
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			admits[caller].length === 0
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				? forbidden(answer)
 				: Arr.contains(resourcesOf(caller), uri)
 					? at(answer.json, "result", "contents", 0, "uri") === uri
@@ -221,11 +262,15 @@ const callCases: ReadonlyArray<DoorCase> = Arr.flatMap(callers, (caller) =>
 	Arr.flatMap(toolOrder, (tool): ReadonlyArray<DoorCase> => {
 		const admitted = Arr.contains(admits[caller], tool)
 		const verdict = (answer: DoorAnswer, round: "unasked" | "accepted"): string =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			caller === "reviewer"
 =======
 			admits[caller].length === 0
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			admits[caller].length === 0
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				? forbidden(answer)
 				: !admitted
 					? invalidParams(answer)
@@ -253,6 +298,7 @@ const callCases: ReadonlyArray<DoorCase> = Arr.flatMap(callers, (caller) =>
 	})
 )
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const doorCases: ReadonlyArray<DoorCase> = [...listCases, ...callCases]
 
@@ -263,6 +309,8 @@ const doorCases: ReadonlyArray<DoorCase> = [...listCases, ...callCases]
  */
 export const oneDoorAnswersEachCallerWhatItsClaimsAdmitOnEverySurface = property.exhaust(
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * Each request reads the admission of every part whose claims the caller's decode, once, and no other: a staff caller
  * every login's, a guest none.
@@ -283,7 +331,10 @@ const doorCases: ReadonlyArray<DoorCase> = Arr.map([...listCases, ...callCases],
  * caller, and a caller no principal admits is refused before its body.
  */
 export const oneDoorAnswersEachCallerWhatItsGatesAdmitOnEverySurface = property.exhaust(
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	finite((source) => Arr.getUnsafe(doorCases, source.draw(int(0, doorCases.length - 1)))),
 	{
 		needs: {},
@@ -303,6 +354,7 @@ export const oneDoorAnswersEachCallerWhatItsGatesAdmitOnEverySurface = property.
 		kills: [
 			{
 				file: "packages/edge/src/mcp.ts",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original: "const parts = new Set(Arr.filter(door.parts, (part) => decodes(part, payload)))",
 				replacement: "const parts = new Set(door.parts)",
@@ -312,6 +364,11 @@ export const oneDoorAnswersEachCallerWhatItsGatesAdmitOnEverySurface = property.
 				replacement: ": Effect.succeed(true)",
 				why: "Every tool of a decoded part is admitted whatever its gates: a reviewer lists and calls publish, and a member is elicited for publish (G9's confirm before the gates)."
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				original: ': Effect.succeed(verdict.tag === "Admitted")',
+				replacement: ": Effect.succeed(true)",
+				why: "Every tool of a decoded part is admitted whatever its gates: a reviewer lists and calls publish, and a member is elicited for publish (G9's confirm before the gates)."
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			},
 			{
 				file: "packages/edge/src/mcp.ts",

@@ -79,7 +79,11 @@ record TypeResolver (0 r : Roster) where
   ||| A declared type as a scalar type (a refinement, enumeration, set or sum by its checked name).
   scalarOf : TypeDesc -> Outcome (ScalarTy r)
   ||| A declared type name's entry.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   typeEntry : UserName -> Lookup (TypeEntry r)
+=======
+  typeEntry : String -> Lookup (TypeEntry r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ||| A declared function by its name.
   functionOf : String -> Lookup (FunctionSig r)
   ||| A relation name as a constant lookup reads it.
@@ -100,16 +104,28 @@ data AttrAt : (0 r : Roster) -> Type where
   ||| leaf of a held atom reads its row; one of an atom the rule states after them (a builtin's or a bound query's
   ||| argument reads only the atoms before its own) is refused; a leaf past the rule's atoms reads `beyond`'s atom n
   ||| fewer (a bound query's arm under the reading rule's row).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   RegionAtoms : (n : Nat) -> (base : Nat) -> (atoms : List (RuleSubject, Heading r)) -> (beyond : AttrAt r) -> AttrAt r
   ||| A rule's atoms flattened into one binding row; a leaf past them reads `beyond`'s atom. `marks` are the nodes of the
   ||| rule's head where a test stands as a value (a mark, Logical.Rel's DMark), in order: mark j is the row's boolean
   ||| column `Positional (length atoms + j) 0`, which a semijoin at that node reads and an antijoin reads negated.
   BindingRow : (row : Nat) -> (atoms : List (RuleSubject, Heading r)) -> (marks : List JsonPath) -> (beyond : AttrAt r) -> AttrAt r
+=======
+  RegionAtoms : (n : Nat) -> (base : Nat) -> (atoms : List (QualName, Heading r)) -> (beyond : AttrAt r) -> AttrAt r
+  ||| A rule's atoms flattened into one binding row; a leaf past them reads `beyond`'s atom. `marks` are the nodes of the
+  ||| rule's head where a test stands as a value (a mark, Logical.Rel's DMark), in order: mark j is the row's boolean
+  ||| column `Positional (length atoms + j) 0`, which a semijoin at that node reads and an antijoin reads negated.
+  BindingRow : (row : Nat) -> (atoms : List (QualName, Heading r)) -> (marks : List JsonPath) -> (beyond : AttrAt r) -> AttrAt r
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   NoAtoms : AttrAt r
 
 ||| How a locally checked term's faults are refused, by the construct it belongs to, at its scope: a leaf naming an
 ||| attribute its row lacks, and a leaf reading what its scope does not hold. A tuple constraint or a side's selection
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| passes UnknownAttribute (OfDecl and) TupleNotRowLocal c (RowScope); a computed attribute ComputedNotRowLocal (StoredRowScope);
+=======
+||| passes UnknownAttribute and TupleNotRowLocal c (RowScope); a computed attribute ComputedNotRowLocal (StoredRowScope);
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| a refinement RefinementNotValueLocal (ValueScope). A program's terms have none: a leaf a program may not read was
 ||| refused by the checker at its node.
 public export
@@ -164,6 +180,12 @@ record TermEnv (0 r : Roster) where
 nameText : Name -> String
 nameText n = n.text
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+=======
+qualText : QualName -> String
+qualText q = q.name
+
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InLogicalTyping f)
 
@@ -424,6 +446,7 @@ sourceRead env _ (SourceRequest _) = Internal (MkIce InLogicalTyping (Missed (Lo
 sourceRead env _ (SourceRequestSequence _ _) = Internal (MkIce InLogicalTyping (Missed (LookupKind DeclFlow)))
 
 ||| A sum type's qualified name.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 sumQual : TypeResolver r -> Name -> Outcome (Slot r KSum)
 sumQual res n = case textUserName n.text of
   Found u => case res.typeEntry u of
@@ -435,6 +458,17 @@ sumQual res n = case textUserName n.text of
 public export
 valueName : IdentName
 valueName = identLit (userNameLit "value")
+=======
+sumQual : TypeResolver r -> String -> Outcome (Slot r KSum)
+sumQual res n = case res.typeEntry n of
+  Found (SumType d _ _) => Done d
+  _ => ice (Missed (LookupKind DeclSum))
+
+||| The name of a refinement's checked value.
+public export
+valueName : UserName
+valueName = MkUserName "value" Refl
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The heading of a refinement's checked value: one attribute, `value`, at its base type.
 public export
@@ -443,10 +477,17 @@ valueHeading base = MkHeading [MkAttribute (Authored valueName) base] Refl
 
 ||| An attribute's name as the description spells it, as an author's name (the checker refused every other spelling).
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 attrName : String -> Outcome IdentName
 attrName a = case identName a of
   IsIdentName u => Done u
   NotIdentName _ => ice (Unadmitted (AdmittedName WholeInstallation))
+=======
+attrName : String -> Outcome UserName
+attrName a = case userName a of
+  IsUserName u => Done u
+  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- A term not yet at a type: a literal waits for its context's type.
 -- A literal written without a type, waiting for its context's (a typed literal states its own).
@@ -626,6 +667,7 @@ compareAt : (TypeResolver r) -> CmpOp -> Term {r} ctx -> Term ctx -> Outcome (Ex
 compareAt cat op l rt = compareAtTy op (unifyTy cat [l, rt]) l rt
 
 ||| Whether PostgreSQL's `=` at a type is value identity (what an equality fact needs): never a float's (-0 = 0), a
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| refinement type's by its base (Check.Schema's `baseIdentity`, recorded in the catalogue), and not decided for a
 ||| range, a vector, a search document, a sum or a set.
@@ -644,6 +686,8 @@ eqIdentity res (TyRefinement q) = case res.typeEntry (res.spell.slotName q).name
   _ => False
 eqIdentity _ _ = True
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| refinement type's by its base (Check.Schema's `baseIdentity`, recorded in the catalogue), a sum's where every field
 ||| of every arm has it (its cell's `=` is its tag's and its fields', record by record), and not decided for a range, a
 ||| vector, a search document or a set.
@@ -667,7 +711,10 @@ eqIdentity res = go (S res.sumLayout.sums)
       Found (SumType _ _ arms) => all (\(_, fs) => all (\(_, t) => go k t) fs) arms
       _ => False
     go _ _ = True
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 isEquality : CmpOp -> Bool
 isEquality CmpEq = True
@@ -730,6 +777,7 @@ colNamedAt ctx row a = andThen (attrName a) (colAt ctx row . Authored)
 
 ||| Atom i's attribute a, and its position j in the atom's heading: refused at the term's node when the rule has no
 ||| atom i, or its atom (the relation it reads) lacks the attribute.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 atomAttr : (TermEnv r) -> List (RuleSubject, (Heading r)) -> Nat -> String -> Outcome (IdentName, Nat)
 atomAttr env hs i a = case indexList i hs of
   Missing => notYet env AttributeOfUnheldAtom
@@ -740,6 +788,18 @@ atomAttr env hs i a = case indexList i hs of
     NotIdentName _ => refuse env (UnknownAttribute q a NoNearest)
   where
     positionOf : IdentName -> Nat -> List (Attribute r) -> Lookup Nat
+=======
+atomAttr : (TermEnv r) -> List (QualName, (Heading r)) -> Nat -> String -> Outcome (UserName, Nat)
+atomAttr env hs i a = case indexList i hs of
+  Missing => notYet env AttributeOfUnheldAtom
+  Found (q, h) => case userName a of
+    IsUserName u => case positionOf u Z (attributes h) of
+      Found j => Done (u, j)
+      Missing => refuse env (UnknownAttribute q a NoNearest)
+    NotUserName _ _ => refuse env (UnknownAttribute q a NoNearest)
+  where
+    positionOf : UserName -> Nat -> List (Attribute r) -> Lookup Nat
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     positionOf _ _ [] = Missing
     positionOf u j (f :: fs) = if isAuthored u (attributeName f) then Found j else positionOf u (S j) fs
 
@@ -823,11 +883,15 @@ exactArms env _ t _ = refuse env (NotASum (spellIn env.resolver.spell t))
 -- Each arm at the case's type; an arm of another type is refused at its node.
 armsFor : (TermEnv r) -> (t : (ScalarTy r)) -> List (CaseArmDesc, Term {r} ctx) -> Outcome (List (CaseArm ctx t))
 armsFor _ _ [] = Done []
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 armsFor env t ((MkCaseArm tag _, v) :: rest) = andThen (termFor env t v) (\e => mapOutcome (MkCaseArm tag.text e ::) (armsFor env t rest))
 =======
 armsFor env t ((MkCaseArm tag _, v) :: rest) = andThen (termFor env t v) (\e => mapOutcome (MkCaseArm tag e ::) (armsFor env t rest))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+armsFor env t ((MkCaseArm tag _, v) :: rest) = andThen (termFor env t v) (\e => mapOutcome (MkCaseArm tag e ::) (armsFor env t rest))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Named arguments at their declared parameters' types.
 typedNamed : (TypeResolver r) -> List (String, (ScalarTy r)) -> List (String, Term {r} ctx) -> Outcome (NamedArgs ctx)
@@ -915,13 +979,21 @@ boundByAtom env c (MkNonEmpty x xs) = case x of
     sameAtom i (ExprAttribute j n :: rest) (k :: ks) =
       i == j.value && n.text == attrNameText (attributeName (index' (attributes c.heading) k)) && sameAtom i rest ks
     sameAtom _ _ _ = False
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     atomsOf : AttrAt r -> List (RuleSubject, Heading r)
+=======
+    atomsOf : AttrAt r -> List (QualName, Heading r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     atomsOf (RegionAtoms _ _ hs _) = hs
     atomsOf (BindingRow _ hs _ _) = hs
     atomsOf NoAtoms = []
     overConstant : Nat -> Bool
     overConstant i = case indexList i (atomsOf env.atoms) of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       Found (q, _) => q == OfDecl c.constantName
+=======
+      Found (q, _) => q == c.constantName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       Missing => False
 
 ||| A test standing as a value at the term's node: the mark the binding row holds for that node (its boolean column,
@@ -1105,6 +1177,7 @@ mutual
   inferRaw env ctx (ExprSumAttribute x tag a) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
     let st = termTy (env.resolver) x' in
     andThen (sumArmAttrs env st (nameText tag)) (\as => andThen (attrTyIn (env.resolver) as (nameText a)) (\t =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       mapOutcome (\e => Typed (MkAnyExpr t (ESumField e (nameText tag) (nameText a) t))) (termAt st x'))))
   inferRaw env ctx (ExprSumMake s tag args) = andThen (both (sumQual env.resolver (nameText s)) (inferNamed (under env [AtKey "attributes"]) 0 ctx args)) (\(q, raw) =>
@@ -1116,6 +1189,12 @@ mutual
     andThen (sumArmAttrs env (TySum q) (nameText tag)) (\as =>
       mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) tag na))) (typedNamed (env.resolver) as raw)))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      mapOutcome (\e => Typed (MkAnyExpr t (ESumField e tag a t))) (termAt st x'))))
+  inferRaw env ctx (ExprSumMake s tag args) = andThen (both (sumQual env.resolver (nameText s)) (inferNamed (under env [AtKey "attributes"]) 0 ctx args)) (\(q, raw) =>
+    andThen (sumArmAttrs env (TySum q) (nameText tag)) (\as =>
+      mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) tag na))) (typedNamed (env.resolver) as raw)))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   -- A case over a sum names each of the sum's arms exactly once (an unknown, a repeated or a missing arm is refused
   -- GZ0234), and its arms are held in the sum's own order, so lowering's last arm (its ELSE) is the sum's last arm and
   -- never stands for one the case left out.
@@ -1143,7 +1222,11 @@ mutual
     OnRow _ _ _ => foreignNamed env DeclRelation r (\q => ReadsRelation q)
     InProgram _ => andThen (constantNamed env r) (\c =>
       case slotNamed (attributes c.heading) a of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
         Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute (OfDecl c.constantName) (nameText a) NoNearest)
+=======
+        Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute c.constantName (nameText a) NoNearest)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         Found j => andThen (keyTerms env ctx c k0 ks0) (\ks =>
           let t = attributeTy (index' (attributes c.heading) j) in
           case literalKey ks of

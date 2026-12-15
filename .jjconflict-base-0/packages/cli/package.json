@@ -15,19 +15,25 @@
 		".": "./src/index.ts",
 		"./run": "./src/run.ts",
 		"./edge": "./src/edge.ts",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		"./snapshot": "./src/snapshot.ts",
 		"./schema": "./src/schema.ts",
 		"./schema/flow": "./src/schema-flow.ts",
 		"./sha256": "./src/sha256.ts",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		"./package.json": "./package.json"
 	},
 	"bin": {
@@ -43,6 +49,7 @@
 		"@bjornpagen/grizzle-engine": "workspace:*",
 		"@bjornpagen/grizzle-run": "workspace:*",
 		"@bjornpagen/grizzle-schema": "workspace:*",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -51,6 +58,9 @@
 =======
 		"@bjornpagen/grizzle-text": "workspace:*",
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		"@bjornpagen/grizzle-text": "workspace:*",
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		"@effect/platform-node": "catalog:"
 	},
 	"devDependencies": {

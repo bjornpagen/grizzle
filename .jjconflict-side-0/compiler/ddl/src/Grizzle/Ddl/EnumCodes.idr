@@ -20,8 +20,13 @@ import Grizzle.Ddl.ConstraintName
 ||| An enumerated type's domain: `"<layer>"."<Enum>" AS smallint NOT NULL`, its CHECK `live` admitting exactly its live codes.
 export
 enumDomain : EnumCodes -> Outcome DomainObj
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 enumDomain r = case (identName r.name.schema.schemaText, identName r.name.name.userNameText, identName "live") of
   (IsIdentName l, IsIdentName n, IsIdentName tag) =>
+=======
+enumDomain r = case (userName r.name.schema.schemaText, userName r.name.name, userName "live") of
+  (IsUserName l, IsUserName n, IsUserName tag) =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     let codes = map (\(c, _) => ELit (LitInt (natToInteger c))) (liveHandles r)
         live = PredCheck (EEqAny EDomainValue (EArray (TyBuiltin TInt2) codes)) in
     Done (MkDomainObj (spellIn (UserSchema l) (UserRelation n)) (TyBuiltin TInt2) [MkNamedCheck (domainCheckIdent n tag) live])

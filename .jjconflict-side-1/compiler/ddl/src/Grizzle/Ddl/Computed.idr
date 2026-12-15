@@ -12,6 +12,7 @@ import public Grizzle.Sql.Ast
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Tuple
 import Grizzle.Check.Catalogue
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -20,12 +21,16 @@ import Grizzle.Schema.Env
 =======
 import Grizzle.Schema.Env
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Schema.Env
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Check.Schema.Computed
 import Grizzle.Logical.Computed
 import Grizzle.Scalar.Registry
 
 %default total
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- The generated term of a column whose role is Computed.
@@ -51,6 +56,8 @@ computedFns r = concatMap fnsIn (neToList (columns r))
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A computed column's generated term: the check's own typed term (its role's, Computed), spelled over its relation's
 ||| stored columns.
 export
@@ -67,9 +74,12 @@ computedFns s r = concatMap fnsIn (neToList (columns s r)) ++ concatMap (\(_, c)
   where
     fnsIn : Column s r -> List (ScalarFn (rosterOf (envOf s)))
     fnsIn c = case columnRole s c of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       Computed rt => fnsOf rt.term
       _ => []

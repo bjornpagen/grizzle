@@ -72,11 +72,15 @@ routable : (c : CaseSpec ev k) -> Routable c
 routable (ReadCase _ _ _) = IsRoute RouteRead
 routable (RoleReadCase _) = IsRoute RouteRoleRead
 routable (PageCase _) = IsRoute RoutePage
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 routable (WriteCase _ _ _) = IsRoute RouteWrite
 =======
 routable (WriteCase _ _ _ _) = IsRoute RouteWrite
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+routable (WriteCase _ _ _ _) = IsRoute RouteWrite
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 routable (LoadCase _ _ _) = IsLoad
 routable (SnapshotCase _) = IsSnapshot
 
@@ -121,11 +125,15 @@ routeOf s specs r =
     (IsLoad, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented LoadServedByRoute)))
     (IsSnapshot, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
     (IsRoute _, MethodGet, PageCase _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     (IsRoute _, MethodGet, WriteCase _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
 =======
     (IsRoute _, MethodGet, WriteCase _ _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    (IsRoute _, MethodGet, WriteCase _ _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     (IsRoute ok, m, _) =>
       mapOutcome (\segs => MkRoute spec ok (Declared m segs))
         (gatherNE (segmentOf (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
@@ -156,11 +164,15 @@ resourceOf ep at (j, ResourceText n t) =
   mapOutcome (\u => Left (MkTextResource u t)) (resourceName ep (at ++ [AtKey "resources", AtIndex j]) n)
 resourceOf ep at (j, ResourceApp n h c b) =
   mapOutcome
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     (\u => Right (MkAppResource u h.bytes
 =======
     (\u => Right (MkAppResource u h
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    (\u => Right (MkAppResource u h
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                     (Grizzle.Emit.Mcp.MkCsp (map OriginSource c.connect) (map OriginSource c.resource) (map OriginSource c.frame)
                                             (map OriginSource c.baseUri))
                     (MkPermissions False False False False)
@@ -210,11 +222,15 @@ fieldOf ep at tool ms f = case f of
 confirmOf : DeclPath -> JsonPath -> Name -> (ms : List InputMember) -> (c : CaseSpec ev (length ms)) -> ConfirmDesc
          -> Outcome (Confirm (length ms) c)
 confirmOf _ _ _ _ _ ConfirmNone = Done NoConfirm
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 confirmOf ep at tool ms (WriteCase rs bs _) (ConfirmElicit m fs) = case checkBool (m == "") of
 =======
 confirmOf ep at tool ms (WriteCase rs bs _ _) (ConfirmElicit m fs) = case checkBool (m == "") of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+confirmOf ep at tool ms (WriteCase rs bs _ _) (ConfirmElicit m fs) = case checkBool (m == "") of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   IsTrue _ => mcpRefuse at ep (MessageEmpty tool)
   IsFalse said => mapOutcome (Elicit (MkMessage m said)) (gatherAll (fieldOf ep at tool ms) fs)
 confirmOf ep at tool _ _ (ConfirmElicit _ _) = mcpRefuse at ep (ConfirmOfRead tool)

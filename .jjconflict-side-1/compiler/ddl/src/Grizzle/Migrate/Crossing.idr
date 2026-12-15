@@ -346,7 +346,11 @@ relationsOf d = concatMap (\s => map (\r => (s.name, r.name, isBaseDef r.definit
 
 ||| The column type text of an enumeration's domain as the DDL spells it.
 enumSpelled : EnumCodes -> String
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 enumSpelled e = quoteIdent e.name.schema.schemaText ++ "." ++ quoteIdent e.name.name.userNameText
+=======
+enumSpelled e = quoteIdent e.name.schema.schemaText ++ "." ++ quoteIdent e.name.name
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 domainBase : List StoredObject -> String -> Lookup String
 domainBase os t = go os
@@ -382,9 +386,13 @@ nextRelationsOf s keys = concatMap one (snapshotObjects s)
       -- relations it keeps are exactly the base relations' tables.
       if Prelude.any (\(l', r', b) => b && l'.text == l && r'.text == r) bases
         then (case keyIn q keys of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
                 Found k => case textUserName r of
                   Found u => [MkNextRelation (MkQualName (MkSchemaName l) u) q cols k]
                   Missing => []
+=======
+                Found k => [MkNextRelation (MkQualName (MkSchemaName l) r) q cols k]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                 Missing => [])
         else []
     one _ = []
@@ -555,9 +563,15 @@ moveOf rosters nr vr os cb c v with (c.fill) proof fill
       else Left [differs nr vr c v (nextBaseOf n)]
   _ | FillSupplied = case nextStoredOf cb os c of
     NextBase b => if b == v1BaseOf v.stored then Right (Copied v fill) else Left [differs nr vr c v b]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     NextEnum e => case (v.stored, findFirst (\r => r.name.text == e.name.name.userNameText) rosters) of
       (V1Domain d b, Found r) =>
         if b.text == "int2" && catalogText d.name == v1Spelled e.name.name.userNameText
+=======
+    NextEnum e => case (v.stored, findFirst (\r => r.name.text == e.name.name) rosters) of
+      (V1Domain d b, Found r) =>
+        if b.text == "int2" && catalogText d.name == v1Spelled e.name.name
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           then map (\cs => Recoded v cs fill) (recodes r.name r e)
           else Left [differs nr vr c v (textName (enumSpelled e))]
       _ => Left [differs nr vr c v (textName (enumSpelled e))]
@@ -601,7 +615,11 @@ columnIn cs c = catalogName (spell (UserColumn (columnName cs c)))
 tableOf : (cs : CheckedSchema) -> Decl (envOf cs) KRelation -> Lookup QualCatalog
 tableOf cs r =
   let q = declName (envOf cs) r in
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   case (readCatalogName (schemaText q.schema), readCatalogName q.name.userNameText) of
+=======
+  case (readCatalogName (schemaText q.schema), readCatalogName q.name) of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     (Found s, Found n) => Found (MkQualCatalog s n)
     _ => Missing
 
@@ -624,7 +642,11 @@ seedsOf root cs stamps = case (allOf (map head (clockHeads stamps)), allOf (map 
                                Found t => [(t, neMap (columnIn cs) (primaryKey cs r))]
                                Missing => []) (declarations (envOf cs) KRelation)
     unnamed : Decl (envOf cs) KRelation -> Refusal
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     unnamed r = let q = declName (envOf cs) r in cross [] (CrossNotCarried q (ClockFilled (textName q.name.userNameText)))
+=======
+    unnamed r = let q = declName (envOf cs) r in cross [] (CrossNotCarried q (ClockFilled (textName q.name)))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     stampFrom : Stamped cs -> CrossDecided (List StampFrom)
     stampFrom st = if not (ownClock (stampSource st)) then Right [] else
       case tableOf cs (stampRelation st) of
@@ -687,7 +709,11 @@ crossingOf s facts src = case src.format of
       InLayer l => Found (renamed src.renames l, v.relation)
       InInternals => Missing
     named : NextRelation -> (Name, Name)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     named n = (textName n.name.schema.schemaText, textName n.name.name.userNameText)
+=======
+    named n = (textName n.name.schema.schemaText, textName n.name.name)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     sourcesOf : NextRelation -> List V1Relation
     sourcesOf n = filter (\v => target v == Found (named n)) src.relations
     renameFaults : List Refusal
@@ -697,9 +723,13 @@ crossingOf s facts src = case src.format of
                 src.renames
     derivedFaults : List Refusal
     derivedFaults =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       concatMap (\q => case textUserName (catalogText q.name) of
                          Found u => [cross [] (CrossNotCarried (MkQualName (MkSchemaName (catalogText q.schema)) u) StoredDerived)]
                          Missing => [])
+=======
+      map (\q => cross [] (CrossNotCarried (MkQualName (MkSchemaName (catalogText q.schema)) (catalogText q.name)) StoredDerived))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           (storedDerived s)
     -- A replacement login must belong to the contract that survives this crossing.
     contractLogins : List CatalogName
@@ -771,7 +801,11 @@ guardEmpty v =
 guardFresh : Carry -> String
 guardFresh c =
   "  IF EXISTS (SELECT FROM " ++ sqlQual c.next.table ++ ") THEN "
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   ++ raise ("grizzle crossing: Next's " ++ c.next.name.schema.schemaText ++ "." ++ c.next.name.name.userNameText ++ " already holds rows: the crossing fills a fresh installation once")
+=======
+  ++ raise ("grizzle crossing: Next's " ++ c.next.name.schema.schemaText ++ "." ++ c.next.name.name ++ " already holds rows: the crossing fills a fresh installation once")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ++ " END IF;"
 
 -- Each side of a carried relation is a set (its key is Next's key, and a v1 row twice under it would have failed the
@@ -792,7 +826,11 @@ verifyOf c =
       v1Side = "SELECT " ++ commas (map snd ps) ++ " FROM " ++ sqlQual c.source.table
       on = joinBy " AND " (map (\k => "n." ++ k ++ " = v." ++ k) keyed)
       row = \side => "(" ++ commas (map (\x => side ++ "." ++ x) cols) ++ ")"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       what = "grizzle crossing: Next's " ++ c.next.name.schema.schemaText ++ "." ++ c.next.name.name.userNameText ++ " does not hold exactly the rows of v1's "
+=======
+      what = "grizzle crossing: Next's " ++ c.next.name.schema.schemaText ++ "." ++ c.next.name.name ++ " does not hold exactly the rows of v1's "
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
              ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text ++ " (" ++ sqlQual c.source.table ++ ")" in
   "  IF EXISTS (SELECT FROM (" ++ nextSide ++ ") AS n(" ++ commas cols ++ ") FULL JOIN (" ++ v1Side ++ ") AS v(" ++ commas cols ++ ") ON "
   ++ on ++ " WHERE n." ++ firstKey ++ " IS NULL OR v." ++ firstKey ++ " IS NULL OR " ++ row "n" ++ " IS DISTINCT FROM " ++ row "v" ++ ") THEN "

@@ -1,3 +1,4 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Region facts: the closure of one match region's equalities under key repair.
@@ -7,6 +8,9 @@
 =======
 ||| (Region r) facts: the closure of one match region's equalities under key repair.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| (Region r) facts: the closure of one match region's equalities under key repair.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 |||
 ||| A match region is the conjunctive core of a rule body: its atoms (occurrences of relations, each column a slot), the
 ||| equalities its selection states, and the constants, parameters, claims, outer (correlated) columns and opaque terms they
@@ -23,6 +27,7 @@
 ||| maps, O(n log^2 n) in all, for n the region's terms and users.
 |||
 ||| From the closure it reads, per class, what binds it (`Bound`), and by the linear-time functional-dependency closure
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| (Beeri and Bernstein 1979) what a set of classes determines; `UniqueOutput`, `TotalOrder`, key shrinking and
@@ -32,14 +37,19 @@
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| (Beeri and Bernstein 1979) what a set of classes determines; `UniqueOutput`, key shrinking and
 ||| `sameRow` are read from that. Every proof term here has a private constructor: only this module mints it.
 |||
 ||| The region is this module's input contract; `regionOf` reads a Join's typed atoms, selection and head into it.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 module Grizzle.Analysis.Closure
 
 import Data.List
@@ -48,6 +58,7 @@ import Grizzle.Refusal
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -59,6 +70,11 @@ import Grizzle.Name
 import Grizzle.Logical.Expr
 import Grizzle.Scalar.Registry
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Name
+import Grizzle.Logical.Expr
+import Grizzle.Scalar.Registry
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Logical.Rel
 
 %default total
@@ -66,6 +82,7 @@ import Grizzle.Logical.Rel
 -- ---------------------------------------------------------------------------------------------------------------
 -- The region
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A constant, by its key (Logical.Expr's `litKey ty lit`). `Canonical` keys identify the constant's class under its
@@ -89,6 +106,8 @@ constText (Syntactic k) = k
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A constant at its type. `Canonical` constants are their value's class under their type's equality operator (two
 ||| `Canonical` constants of one type are equal exactly when their literals are, `Expr.litIdentity`'s ValueClass);
 ||| `Syntactic` ones are the literal as written only (numeric 1.0 and 1.00 are two literals, one value), so two of them
@@ -119,15 +138,19 @@ Ord (Constant r) where
 ||| columns, counted in rule order) plus the column, the node interning gives it (`internAtoms` numbers the slots first,
 ||| in that order), so a slot is interned without a lookup. A slot is made only from a typed column of the region's
 ||| own atoms (`slotTerm`), so it names a column the region has.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 record Slot where
   constructor MkSlot
   slotAtom : Bits32
   slotCol : Bits32
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
@@ -146,6 +169,8 @@ data Term : Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   slotNode : Bits32
 
 Eq Slot where
@@ -199,10 +224,13 @@ data Term : (0 r : Roster) -> Type where
   TSlot : Slot -> (Term r)
   TFixed : (Fixed r) -> (Term r)
   TOpaque : (ViewTerm r) -> (Term r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| An atom's position in its region.
 public export
@@ -226,6 +254,7 @@ data Distinctness : Type where
 
 ||| How many rows an atom holds: a constant relation's count, an array or relation parameter's length (its name), a
 ||| table's (at most N), a let binding's (its bound relation's bound, by environment position) or a call's (its
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| declaration's row bound, by function and arguments' key). Bounds resolves the last two.
@@ -270,6 +299,8 @@ record RegionAtom where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| function's declared row bound). Bounds resolves the last two.
 public export
 data AtomSize : Type where
@@ -327,10 +358,13 @@ public export
 record RegionAtom (0 r : Roster) where
   constructor MkRegionAtom
   atomSource : (AtomSource r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   arity : Bits32
   keys : List (NonEmpty Bits32)
   distinctRows : Distinctness
@@ -342,6 +376,7 @@ data Polarity : Type where
   Positive : Polarity
   Negated : Polarity
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A match region: its atoms, the equalities its selection states, and every other term its consumers ask about (its
@@ -371,6 +406,8 @@ isFree _ = False
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A match region: its atoms, the equalities its selection states, every other term its consumers ask about (its
 ||| output and order terms), and the operands of each order comparison its selection states (`<`, `<=`, `>`, `>=`:
 ||| a range one operand's value bounds the other's), all interned so their classes exist; a comparison merges nothing.
@@ -389,10 +426,13 @@ public export
 data Bound : (0 r : Roster) -> Type where
   Free : (Bound r)
   BoundBy : (Fixed r) -> (Bound r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- A class of the closure, named by its root in the disjoint-set forest (raw; exported as `ClassAt q at`).
 record ClassId where
@@ -406,6 +446,7 @@ Ord ClassId where
   compare (MkClassId a) (MkClassId b) = compare a b
 
 -- ---------------------------------------------------------------------------------------------------------------
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Node keys: terms interned to dense Bits32 node ids
@@ -449,6 +490,8 @@ record AtomInfo where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- Node keys: terms interned to dense Bits32 node ids, by their own order, so one term is one node
 
 termRank : (Term r) -> Nat
@@ -477,15 +520,19 @@ record AtomInfo (0 r : Roster) where
   infoArity : Bits32
   infoKeys : List (List Bits32)
   infoAtom : (RegionAtom r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Users and signatures
 
 ||| What depends on a class's label: key `keyCols` of the atom `userAtom` describes.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record User where
@@ -501,10 +548,16 @@ record User (0 r : Roster) where
   constructor UKey
   userAtom : (AtomInfo r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+record User (0 r : Roster) where
+  constructor UKey
+  userAtom : (AtomInfo r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   keyCols : List Bits32
 
 ||| A user's signature: its relation, key and the labels of its columns' classes. Two users with one signature are one
 ||| row.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record Sig where
@@ -524,6 +577,8 @@ Ord Sig where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 record Sig (0 r : Roster) where
   constructor SKey
   sigRel : (AtomSource r)
@@ -538,10 +593,13 @@ Eq (Sig r) where
   x == y = compareSig x y == EQ
 
 Ord (Sig r) where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   compare = compareSig
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -560,6 +618,7 @@ distinct xs = mapKeys (mapFromList (map (\x => (x, ())) xs))
 -- ---------------------------------------------------------------------------------------------------------------
 -- Interning
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record Interner where
@@ -579,16 +638,21 @@ fresh : Term -> Interner -> (Bits32, Interner)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 record Interner (0 r : Roster) where
   constructor MkInterner
   nextNode : Bits32
   nodeOf : TotalMap (Term r) Bits32
 
 fresh : (Term r) -> (Interner r) -> (Bits32, (Interner r))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 fresh k it =
   case mapGet k it.nodeOf of
     Found n => (n, it)
@@ -596,6 +660,7 @@ fresh k it =
       let n = it.nextNode
        in (n, MkInterner (n + 1) (insertMap k n it.nodeOf))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- A slot is interned with its atom; any other term on first sight.
@@ -621,6 +686,8 @@ nodeOfTerm : TotalMap Term Bits32 -> Term -> Lookup Bits32
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- A slot is interned with its atom, at the node it carries; any other term on first sight.
 intern : (Term r) -> (Interner r) -> (Bits32, (Interner r))
 intern (TSlot s) it = (s.slotNode, it)
@@ -636,10 +703,13 @@ internAll (t :: ts) it =
 
 -- The node of a term already interned, without interning anything.
 nodeOfTerm : TotalMap (Term r) Bits32 -> (Term r) -> Lookup Bits32
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 nodeOfTerm m t = mapGet t m
 
 -- Slots first: atom i's columns are nodes offset_i .. offset_i + arity_i - 1.
@@ -650,6 +720,7 @@ range32 from count = go (cast count) from
     go Z _ = []
     go (S k) x = x :: go k (x + 1)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 internAtoms : List RegionAtom -> (List AtomInfo, Interner)
@@ -668,6 +739,8 @@ internAtoms atoms = go 0 atoms [] (MkInterner 0 emptyMap)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 internAtoms : List (RegionAtom r) -> (List (AtomInfo r), (Interner r))
 internAtoms atoms = go 0 atoms [] (MkInterner 0 emptyMap)
   where
@@ -681,14 +754,18 @@ internAtoms atoms = go 0 atoms [] (MkInterner 0 emptyMap)
       let off = it.nextNode
           it' = addSlots i (range32 0 n) it
        in go (i + 1) rest (MkAtomInfo i src off n (map neToList ks) atom :: acc) it'
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The closure state
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The disjoint-set forest over the region's nodes 0 .. size - 1, with its size.
@@ -733,6 +810,8 @@ congruent : User -> User -> List (Bits32, Bits32)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 record Cc (0 r : Roster) where
   constructor MkCc
   forest : DisjointSet
@@ -751,14 +830,18 @@ sigOf cc (UKey info cols) = SKey info.infoRel cols (map (\c => labelOf cc (info.
 
 ||| The pairs of nodes two users with one signature make equal: two atoms of one relation, so of one column count.
 congruent : (User r) -> (User r) -> List (Bits32, Bits32)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 congruent (UKey ia _) (UKey ib _) =
   if ia.atomPos == ib.atomPos then [] else map (\c => (ia.offset + c, ib.offset + c)) (range32 0 ia.infoArity)
 
 ||| Files users under their signatures, collecting the pairs each collision makes equal.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 file : List User -> Cc -> (Cc, List (Bits32, Bits32))
@@ -768,14 +851,19 @@ file us cc0 = go us cc0 []
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 file : List (User r) -> (Cc r) -> ((Cc r), List (Bits32, Bits32))
 file us cc0 = go us cc0 []
   where
     go : List (User r) -> (Cc r) -> List (Bits32, Bits32) -> ((Cc r), List (Bits32, Bits32))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     go [] cc acc = (cc, acc)
     go (u :: rest) cc acc =
       let s = sigOf cc u in
@@ -784,6 +872,7 @@ file us cc0 = go us cc0 []
         Missing => go rest ({ table $= insertMap s u } cc) acc
 
 ||| Merges two roots: the surviving class keeps the label with more users, and the losing label's users are filed again.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 merge : Bits32 -> Bits32 -> Cc -> (Cc, List (Bits32, Bits32))
@@ -795,20 +884,26 @@ merge ra rb cc =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 merge : Bits32 -> Bits32 -> (Cc r) -> ((Cc r), List (Bits32, Bits32))
 merge ra rb cc =
   let la = mapGetOr ra ra cc.labelOfRoot
       lb = mapGetOr rb rb cc.labelOfRoot
       usersA = mapGetOr (the Nat 0, the (List (User r)) []) la cc.usersOf
       usersB = mapGetOr (the Nat 0, the (List (User r)) []) lb cc.usersOf
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
    in if fst usersA >= fst usersB
         then keepLabel la usersA lb usersB
         else keepLabel lb usersB la usersA
   where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     keepLabel : Bits32 -> (Nat, List User) -> Bits32 -> (Nat, List User) -> (Cc, List (Bits32, Bits32))
@@ -824,6 +919,11 @@ merge ra rb cc =
     keepLabel keep (keptN, keptU) lose (lostN, lostU) =
       let (newRoot, forest') = unionClasses ra rb cc.forest
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    keepLabel : Bits32 -> (Nat, List (User r)) -> Bits32 -> (Nat, List (User r)) -> ((Cc r), List (Bits32, Bits32))
+    keepLabel keep (keptN, keptU) lose (lostN, lostU) =
+      let (newRoot, forest') = unionClasses ra rb cc.forest
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           cc' = MkCc forest'
                      (insertMap newRoot keep (deleteMap ra (deleteMap rb cc.labelOfRoot)))
                      (insertMap keep (keptN + lostN, lostU ++ keptU) (deleteMap lose cc.usersOf))
@@ -833,6 +933,7 @@ merge ra rb cc =
 mutual
   ||| Processes pending equalities. `budget` bounds the merges still possible (each merge removes a class); a merge is
   ||| never needed past it, and the state reached is sound in any case (it holds fewer equalities, never false ones).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   propagate : (budget : Nat) -> List (Bits32, Bits32) -> Cc -> Cc
@@ -842,6 +943,9 @@ mutual
 =======
   propagate : (budget : Nat) -> List (Bits32, Bits32) -> (Cc r) -> (Cc r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  propagate : (budget : Nat) -> List (Bits32, Bits32) -> (Cc r) -> (Cc r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   propagate _ [] cc = cc
   propagate budget ((a, b) :: rest) cc =
     let ra = rootOf cc a
@@ -850,6 +954,7 @@ mutual
           then propagate budget rest cc
           else mergeWithin budget ra rb rest cc
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   mergeWithin : Nat -> Bits32 -> Bits32 -> List (Bits32, Bits32) -> Cc -> Cc
@@ -859,12 +964,16 @@ mutual
 =======
   mergeWithin : Nat -> Bits32 -> Bits32 -> List (Bits32, Bits32) -> (Cc r) -> (Cc r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  mergeWithin : Nat -> Bits32 -> Bits32 -> List (Bits32, Bits32) -> (Cc r) -> (Cc r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   mergeWithin Z _ _ _ cc = cc
   mergeWithin (S budget) ra rb rest cc =
     let (cc', new) = merge ra rb cc
      in propagate budget (new ++ rest) cc'
 
 -- ---------------------------------------------------------------------------------------------------------------
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Region facts
@@ -874,6 +983,9 @@ mutual
 =======
 -- (Region r) facts
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+-- (Region r) facts
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A determination rule over classes: a key of atom `ruleAtom` fixes the atom's row, so when every class of `ruleDeps` is
 ||| determined, every class of `ruleYields` (the atom's columns) is.
@@ -884,6 +996,7 @@ record Rule where
   ruleYields : List Bits32
 
 ||| The closed region (internal: read through Facts q at).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record RegionFacts where
@@ -946,6 +1059,8 @@ rulesOf root infos = concatMap keyRules infos
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 record RegionFacts (0 r : Roster) where
   constructor MkRegionFacts
   region : (Region r)
@@ -996,14 +1111,18 @@ rulesOf : (Bits32 -> Bits32) -> List (AtomInfo r) -> List Rule
 rulesOf root infos = concatMap keyRules infos
   where
     keyRules : (AtomInfo r) -> List Rule
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     keyRules info =
       let cols = distinct (map (\c => root (info.offset + c)) (range32 0 info.infoArity))
        in map (\k => MkRule info.atomPos (distinct (map (\c => root (info.offset + c)) k)) cols) info.infoKeys
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 indexRules : List Rule -> (TotalMap Nat Rule, TotalMap Bits32 (List Nat))
@@ -1057,6 +1176,8 @@ closeInterned reg infos pairs it =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The rules numbered, and each class's rules waiting on it (the rule beside its number, so no rule is looked up again).
 indexRules : List Rule -> (List (Nat, Rule), TotalMap Bits32 (List (Nat, Rule)))
 indexRules rs = go 0 rs [] emptyMap
@@ -1099,14 +1220,18 @@ closeInterned reg infos heads pairs ranges it =
   let nodes = map (\(t, n) => (n, t)) (mapToList it.nodeOf)
       users = keyUsers infos
       cc0 = MkCc disjointSet emptyMap (usersOfNodes users) emptyMap
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       (cc1, congruences) = file users cc0
       cc = propagate (cast it.nextNode) (congruences ++ pairs) cc1
       root = rootOf cc
    in case classBounds root nodes of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         BoundsClash l r => ClosedEmpty l r
@@ -1142,6 +1267,8 @@ closeRegion reg =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         BoundsClash l rgt => ClosedEmpty l rgt
         BoundsOk bs =>
           let (byIx, on) = indexRules (rulesOf root infos)
@@ -1170,15 +1297,19 @@ closeRegion reg =
           (pairs, it2) = internPairs reg.equalities it1
           (ranges, it3) = internPairs reg.ranges it2 in
       closeInterned reg infos heads pairs ranges it3
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Reading the facts
 
 ||| What binds a class for one evaluation.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 classBound : RegionFacts -> ClassId -> Bound
@@ -1191,6 +1322,10 @@ classBound f (MkClassId c) = case lookupMap c f.bounds of { Found x => BoundBy x
 classBound : (RegionFacts r) -> ClassId -> (Bound r)
 classBound f (MkClassId c) = case lookupMap c f.bounds of { Found x => BoundBy x; Missing => Free }
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+classBound : (RegionFacts r) -> ClassId -> (Bound r)
+classBound f (MkClassId c) = case lookupMap c f.bounds of { Found x => BoundBy x; Missing => Free }
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Determination: the functional-dependency closure of a set of classes
@@ -1210,6 +1345,7 @@ classSetToList : ClassSet -> List ClassId
 classSetToList s = mapKeys s.members
 
 ||| The classes bound for one evaluation (a constant, a parameter or an outer column).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 boundClasses : RegionFacts -> List ClassId
@@ -1222,6 +1358,10 @@ boundClasses f = map MkClassId (mapKeys f.bounds)
 boundClasses : (RegionFacts r) -> List ClassId
 boundClasses f = map MkClassId (mapKeys f.bounds)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+boundClasses : (RegionFacts r) -> List ClassId
+boundClasses f = map MkClassId (mapKeys f.bounds)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 record DState where
   constructor MkDState
@@ -1235,6 +1375,7 @@ data Firing : Type where
 
 fires : Firing -> Rule -> Bool
 fires AllRules _ = True
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fires (KeysOf atoms) r = memberMap r.ruleAtom atoms
@@ -1244,10 +1385,14 @@ fires (KeysOf atoms) ru = memberMap ru.ruleAtom atoms
 =======
 fires (KeysOf atoms) ru = memberMap ru.ruleAtom atoms
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+fires (KeysOf atoms) ru = memberMap ru.ruleAtom atoms
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 mutual
   -- `remaining` bounds the classes not yet known. A pass that learns classes spends one of it, so it never runs out
   -- while a class is left to learn; and the set reached is sound whatever happens, since only fired rules add to it.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   drain : RegionFacts -> Firing -> (remaining : Nat) -> List Bits32 -> DState -> DState
@@ -1257,11 +1402,15 @@ mutual
 =======
   drain : (RegionFacts r) -> Firing -> (remaining : Nat) -> List Bits32 -> DState -> DState
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  drain : (RegionFacts r) -> Firing -> (remaining : Nat) -> List Bits32 -> DState -> DState
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   drain _ _ _ [] st = st
   drain f which remaining (c :: rest) st =
     let (st', learnt) = visit f which c st
      in continue f which remaining rest learnt st'
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   continue : RegionFacts -> Firing -> Nat -> List Bits32 -> List Bits32 -> DState -> DState
@@ -1271,11 +1420,15 @@ mutual
 =======
   continue : (RegionFacts r) -> Firing -> Nat -> List Bits32 -> List Bits32 -> DState -> DState
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  continue : (RegionFacts r) -> Firing -> Nat -> List Bits32 -> List Bits32 -> DState -> DState
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   continue f which remaining rest [] st = drain f which remaining rest st
   continue _ _ Z _ _ st = st
   continue f which (S remaining) rest learnt st = drain f which remaining (learnt ++ rest) st
 
   ||| Counts down every rule waiting on `c`; a rule whose count reaches zero adds its yields.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   visit : RegionFacts -> Firing -> Bits32 -> DState -> (DState, List Bits32)
@@ -1285,6 +1438,9 @@ mutual
 =======
   visit : (RegionFacts r) -> Firing -> Bits32 -> DState -> (DState, List Bits32)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  visit : (RegionFacts r) -> Firing -> Bits32 -> DState -> (DState, List Bits32)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   visit f which c st = fire (mapGetOr [] c f.rulesOn) st []
     where
       learn : List Bits32 -> DState -> List Bits32 -> (DState, List Bits32)
@@ -1292,6 +1448,7 @@ mutual
       learn (y :: ys) s acc =
         if memberMap y s.known then learn ys s acc else learn ys ({ known $= insertMap y () } s) (y :: acc)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       fire : List Nat -> DState -> List Bits32 -> (DState, List Bits32)
@@ -1310,6 +1467,8 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       fire : List (Nat, Rule) -> DState -> List Bits32 -> (DState, List Bits32)
       fire [] s acc = (s, acc)
       fire ((ix, rule) :: rs) s acc =
@@ -1320,10 +1479,13 @@ mutual
               then let (s'', acc') = learn rule.ruleYields s' acc in fire rs s'' acc'
               else fire rs s' acc
           Found (S k) => fire rs ({ waiting $= insertMap ix k } s) acc
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           _ => fire rs s acc
 
 ||| Whether a closure starts from the region's bound classes too, or from the given classes alone.
@@ -1332,6 +1494,7 @@ data Seed : Type where
   WithBound : Seed
   GivenOnly : Seed
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 closeOverFrom : Seed -> RegionFacts -> Firing -> List ClassId -> ClassSet
@@ -1347,10 +1510,16 @@ closeOverFrom : Seed -> (RegionFacts r) -> Firing -> List ClassId -> ClassSet
 closeOverFrom seedMode f which start =
   let rules = filter (\(_, ru) => fires which ru) f.rules
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+closeOverFrom : Seed -> (RegionFacts r) -> Firing -> List ClassId -> ClassSet
+closeOverFrom seedMode f which start =
+  let rules = filter (\(_, ru) => fires which ru) f.rules
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       bound = case seedMode of
                 WithBound => boundClasses f
                 GivenOnly => []
       seed = distinct (map classRoot start ++ map classRoot bound)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       counts = map (\(i, r) => (i, length r.ruleDeps)) (filter (\(_, r) => not (isNil r.ruleDeps)) rules)
@@ -1363,11 +1532,16 @@ closeOverFrom seedMode f which start =
       counts = map (\(i, ru) => (i, length ru.ruleDeps)) (filter (\(_, ru) => not (isNil ru.ruleDeps)) rules)
       nullary = concatMap (\(_, ru) => if isNil ru.ruleDeps then ru.ruleYields else []) rules
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      counts = map (\(i, ru) => (i, length ru.ruleDeps)) (filter (\(_, ru) => not (isNil ru.ruleDeps)) rules)
+      nullary = concatMap (\(_, ru) => if isNil ru.ruleDeps then ru.ruleYields else []) rules
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       initial = distinct (seed ++ nullary)
       st0 = MkDState (mapFromList (map (\c => (c, ())) initial)) (mapFromList counts)
       st = drain f which (cast f.nodeCount) initial st0
    in MkClassSet (mapFromList (map (\c => (MkClassId c, ())) (mapKeys st.known)))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 closeOver : RegionFacts -> Firing -> List ClassId -> ClassSet
@@ -1377,10 +1551,14 @@ closeOver : (RegionFacts r) -> Firing -> List ClassId -> ClassSet
 =======
 closeOver : (RegionFacts r) -> Firing -> List ClassId -> ClassSet
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+closeOver : (RegionFacts r) -> Firing -> List ClassId -> ClassSet
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 closeOver = closeOverFrom WithBound
 
 ||| Every class the given classes determine, with the bound classes, under the region's keys: the
 ||| functional-dependency closure (Beeri and Bernstein's counters, linear in the rules' sizes).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 determined : RegionFacts -> List ClassId -> ClassSet
@@ -1390,10 +1568,14 @@ determined : (RegionFacts r) -> List ClassId -> ClassSet
 =======
 determined : (RegionFacts r) -> List ClassId -> ClassSet
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+determined : (RegionFacts r) -> List ClassId -> ClassSet
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 determined f start = closeOver f AllRules start
 
 ||| Every class the given classes (and, `WithBound`, the bound ones) determine in the join of the atoms `within` alone:
 ||| the keys of those atoms only (a key of an atom outside the join constrains none of its rows). Bounds of sub-joins read it.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 determinedWithin : Seed -> RegionFacts -> (within : List AtomId) -> List ClassId -> ClassSet
@@ -1403,12 +1585,16 @@ determinedWithin : Seed -> (RegionFacts r) -> (within : List AtomId) -> List Cla
 =======
 determinedWithin : Seed -> (RegionFacts r) -> (within : List AtomId) -> List ClassId -> ClassSet
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+determinedWithin : Seed -> (RegionFacts r) -> (within : List AtomId) -> List ClassId -> ClassSet
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 determinedWithin seedMode f within start =
   closeOverFrom seedMode f (KeysOf (mapFromList (map (\a => (a.atomIx, ())) within))) start
 
 ||| Every class whose value is available from the given classes and the bound ones before a further row is read: those
 ||| classes alone (a class another atom's key determines counts only once that atom's row is read). An index seek
 ||| reads it.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 available : RegionFacts -> List ClassId -> ClassSet
@@ -1418,6 +1604,9 @@ available : (RegionFacts r) -> List ClassId -> ClassSet
 =======
 available : (RegionFacts r) -> List ClassId -> ClassSet
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+available : (RegionFacts r) -> List ClassId -> ClassSet
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 available f start = classSetFromList (start ++ boundClasses f)
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -1426,6 +1615,7 @@ available f start = classSetFromList (start ++ boundClasses f)
 cast32 : Nat -> Bits32
 cast32 = cast
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A view term as the closure's term.
@@ -1464,6 +1654,8 @@ atomOfView : ViewAtom -> RegionAtom
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A literal at its type as the closure's constant, by what its key identifies there.
 constantOf : (ScalarTy r) -> Literal -> (Constant r)
 constantOf t v = case litIdentity t v of
@@ -1529,6 +1721,7 @@ slotTerm (AtomsBuiltin rest _ hd) Z     col =
   TSlot (MkSlot (cast32 (atomsCount rest)) (cast32 col) (atomsWidth rest + cast32 col))
 slotTerm (AtomsBuiltin rest _ hd) (S k) col = slotTerm rest k col
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A typed scalar term of a region as the closure's term: a column by its row in the region's row context, a literal,
 ||| a parameter and a claim as fixed terms, any other term opaque by its view.
@@ -1539,6 +1732,8 @@ termOfExpr _     (EParam nm t) = TFixed (FParam nm t)
 termOfExpr _     (EClaim c)    = TFixed (FClaim (claimDeclaration c) (claimField c))
 termOfExpr atoms e             = appTerm (viewTerm (atomsCount atoms) e)
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 mutual
   ||| A typed scalar term of a region as the closure's term: a column by its row in the region's row context, a
   ||| literal, a parameter and a claim as fixed terms, a refinement's value at its base as the value itself, any other term
@@ -1558,7 +1753,10 @@ mutual
   soleArgTerm : Atoms {r} renv cenv out -> Args {r} out ts -> (Term r) -> (Term r)
   soleArgTerm atoms (ArgCons x ArgNil) _ = termOfExpr atoms x
   soleArgTerm _ _ own = own
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The equalities a region's conjuncts state (`Logical.Rel.equalityRead`), in order.
 equalitiesOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> List ((Term r), (Term r))
@@ -1592,14 +1790,18 @@ wholeHeading (S n) = [MkNonEmpty 0 (map cast32 (from 1 n))]
 ||| number its length; a VALUES list's may repeat (nothing compares them) and number exactly the rows it lists; a let
 ||| binding's without a key and a call's may repeat, sized by their bindings and declarations.
 atomOfView : (ViewAtom r) -> (RegionAtom r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 atomOfView v =
   let keys = map (neMap cast32) v.declaredKeys
    in case v.identity of
         OfRelation q => MkRegionAtom (Table q) (cast32 v.arity) keys Distinct Unbounded
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         OfLet n => MkRegionAtom (LetBound n) (cast32 v.arity) keys (if isNil keys then Duplicates else Distinct)
@@ -1641,6 +1843,8 @@ closeView v =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         OfDerived q => MkRegionAtom (Derived q) (cast32 v.arity) keys Distinct Unbounded
         OfLet n => MkRegionAtom (LetBound n) (cast32 v.arity) keys (if isNil keys then Duplicates else Distinct)
                                 (LetRows n)
@@ -1664,16 +1868,20 @@ builtinAtom n b = MkRegionAtom (BuiltinRowsAt n) (cast32 (builtinArity b)) [] Du
   RowsOfItsArguments => Unbounded)
 
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The regions of a term, and their facts indexed by the term and the region's path
 
 ||| A term as the index of its regions' facts.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 whole : {renv, cenv : List Heading} -> {h : Heading} -> Rel renv cenv h -> SomeRel
@@ -1683,6 +1891,9 @@ whole : {renv, cenv : List (Heading r)} -> {h : (Heading r)} -> Rel {r} renv cen
 =======
 whole : {renv, cenv : List (Heading r)} -> {h : (Heading r)} -> Rel {r} renv cenv h -> (SomeRel r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+whole : {renv, cenv : List (Heading r)} -> {h : (Heading r)} -> Rel {r} renv cenv h -> (SomeRel r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 whole q = MkSomeRel renv cenv h q
 
 ||| A structural path from a term `q` to one of its subterms: the term itself, or a child of a node on the path (a
@@ -1690,6 +1901,7 @@ whole q = MkSomeRel renv cenv h q
 ||| dependent join's left or right side). A region's facts and every proof about it are indexed by `q` and this path,
 ||| so two passes that reach one region agree by unification, and a proof about one region never serves another.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data RegionAt : (0 q : SomeRel) -> (0 sub : SomeRel) -> Type where
@@ -1708,6 +1920,8 @@ data RegionAt : (0 q : SomeRel) -> (0 sub : SomeRel) -> Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data RegionAt : (0 q : (SomeRel r)) -> (0 sub : (SomeRel r)) -> Type where
   AtRoot : RegionAt {r} q q
   AtGroupInput : RegionAt {r} q (MkSomeRel renv cenv hd (GroupBy hd rh g m)) -> RegionAt {r} q (MkSomeRel renv cenv l rh)
@@ -1721,14 +1935,18 @@ data RegionAt : (0 q : (SomeRel r)) -> (0 sub : (SomeRel r)) -> Type where
   AtLetBody : RegionAt {r} q (MkSomeRel renv cenv h (Let {l} d body m)) -> RegionAt {r} q (MkSomeRel (l :: renv) cenv h body)
   AtDJoinLeft : RegionAt {r} q (MkSomeRel renv cenv h (DJoin {l} {rh} k lt rt o m)) -> RegionAt {r} q (MkSomeRel renv cenv l lt)
   AtDJoinRight : RegionAt {r} q (MkSomeRel renv cenv h (DJoin {l} {rh} k lt rt o m)) -> RegionAt {r} q (MkSomeRel renv (l :: cenv) rh rt)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| One atom of the region at `at`: its position, what the region states of it, and its columns' nodes. Made only by the
 ||| region's own facts, so its position is one of the region's atoms.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data AtomAt : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
@@ -1744,6 +1962,8 @@ atomPosition : AtomAt q at -> Bits32
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data AtomAt : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
   MkAtomAt : (position : Bits32) -> (RegionAtom r) -> (offset : Bits32) -> (arity : Bits32) -> AtomAt {r} q at
 
@@ -1758,14 +1978,18 @@ Ord (AtomAt {r} q at) where
 ||| The atom's position in its region (the rule's order).
 export
 atomPosition : AtomAt {r} q at -> Bits32
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 atomPosition (MkAtomAt p _ _ _) = p
 
 ||| What the region states of the atom: its source, column count, keys, distinctness and size.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 atomOf : AtomAt q at -> RegionAtom
@@ -1783,6 +2007,8 @@ termOf : RegionTerm q at -> Term
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 atomOf : AtomAt {r} q at -> (RegionAtom r)
 atomOf (MkAtomAt _ a _ _) = a
 
@@ -1833,14 +2059,18 @@ data RegionTerm : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type whe
 ||| The term itself.
 export
 termOf : RegionTerm {r} q at -> (Term r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 termOf (MkRegionTerm t _) = t
 
 ||| The atom's columns, in column order.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 atomColumns : AtomAt q at -> List (RegionTerm q at)
@@ -1853,10 +2083,15 @@ atomColumns (MkAtomAt a _ off n) = map (\c => MkRegionTerm (TSlot (MkSlot a c (o
 atomColumns : AtomAt {r} q at -> List (RegionTerm {r} q at)
 atomColumns (MkAtomAt a _ off n) = map (\c => MkRegionTerm (TSlot (MkSlot a c (off + c))) (off + c)) (range32 0 n)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+atomColumns : AtomAt {r} q at -> List (RegionTerm {r} q at)
+atomColumns (MkAtomAt a _ off n) = map (\c => MkRegionTerm (TSlot (MkSlot a c (off + c))) (off + c)) (range32 0 n)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The closed facts of the region at `at` in `q`: its closure, the terms its head states and its atoms. Made only by
 ||| `decompose` and `closureAt`.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Facts : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
@@ -1868,22 +2103,28 @@ atomsOf : Facts q at -> List (AtomAt q at)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data Facts : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
   MkFacts : (RegionFacts r) -> (heads : List (RegionTerm {r} q at)) -> (atoms : List (AtomAt {r} q at)) -> Facts {r} q at
 
 ||| The region's atoms, in the rule's order.
 export
 atomsOf : Facts {r} q at -> List (AtomAt {r} q at)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 atomsOf (MkFacts _ _ as) = as
 
 ||| A term of Logical.Rel's view of the region, if the region holds it: every slot of its atoms and every term its
 ||| selection's equalities or its head state are; a term composed over them (a grouping read through the head, say) is
 ||| not, and fixes nothing.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data ViewTermIn : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
@@ -1904,6 +2145,8 @@ headTerms : Facts q at -> List (RegionTerm q at)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data ViewTermIn : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
   InRegion : RegionTerm {r} q at -> ViewTermIn {r} q at
   NotInRegion : ViewTermIn {r} q at
@@ -1929,15 +2172,19 @@ viewTermIn (MkFacts f _ _) v = case readView v of
 ||| The terms the region's head states, in head order.
 export
 headTerms : Facts {r} q at -> List (RegionTerm {r} q at)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 headTerms (MkFacts _ hs _) = hs
 
 ||| A class of the region at `at`. Made only from that region's facts, so a class of one region is never read against
 ||| another's.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data ClassAt : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
@@ -1981,6 +2228,8 @@ rawClasses : List (ClassAt q at) -> List ClassId
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data ClassAt : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
   MkClassAt : ClassId -> ClassAt {r} q at
 
@@ -2014,14 +2263,18 @@ classesToList : ClassesAt {r} q at -> List (ClassAt {r} q at)
 classesToList (MkClassesAt s) = map MkClassAt (classSetToList s)
 
 rawClasses : List (ClassAt {r} q at) -> List ClassId
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 rawClasses = map (\(MkClassAt c) => c)
 
 ||| Why a region has no row: two distinct canonical constants in one class.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Contradiction : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
@@ -2034,10 +2287,15 @@ data Contradiction : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type 
 data Contradiction : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
   MkContradiction : (Constant r) -> (Constant r) -> Contradiction {r} q at
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data Contradiction : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
+  MkContradiction : (Constant r) -> (Constant r) -> Contradiction {r} q at
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A region proved to have no row, with the proof and its atoms: an empty region still runs, and its reads (each
 ||| table walked, no column bound) still need an index. Made only by the closure, so its atoms are the region's.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data EmptyFacts : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
@@ -2049,20 +2307,26 @@ emptyAtoms : EmptyFacts q at -> List RegionAtom
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data EmptyFacts : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
   MkEmptyFacts : (atoms : List (RegionAtom r)) -> (0 why : Contradiction {r} q at) -> EmptyFacts {r} q at
 
 ||| The atoms of a region proved empty.
 export
 emptyAtoms : EmptyFacts {r} q at -> List (RegionAtom r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 emptyAtoms (MkEmptyFacts atoms _) = atoms
 
 ||| A region's closure: its facts, or proof it has no row.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Closure : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
@@ -2109,6 +2373,8 @@ closeJoinView v = closedOf (map atomOfView v.viewAtoms) (closeView v)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data Closure : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
   Consistent : Facts {r} q at -> Closure {r} q at
   EmptyRegion : EmptyFacts {r} q at -> Closure {r} q at
@@ -2163,17 +2429,23 @@ data HeadKey : Type where
 
 ||| How much of a region a read reaches: every row it holds, or only its first rows: a region of one relation and no
 ||| predicate under an order and a constant limit (a take of an order, `TopReview`), which a walk of an index serving its
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| order reads for exactly its limit's rows, O(limit · log n), never the relation whole.
 public export
 data Reach = ReadsAll | ReadsFirst
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| order reads for exactly its limit's rows, O(limit · log n), never the relation whole. Or its first row in any
 ||| order: an existence test's inner side of one relation, no predicate and nothing bound, which asks only whether a
 ||| row exists (`ReadsAny`), read as a walk of the relation's key index that stops at its first entry, O(log n).
 public export
 data Reach = ReadsAll | ReadsFirst | ReadsAny
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| One region of a term: its path, its closure, and the order the term wants its rows in (`regionWant`): the one
 ||| derivation both the index plan (Analysis.Index, so an index delivering it is planned) and the planner (Plan.Rel,
@@ -2212,14 +2484,18 @@ regionOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (
 regionOf atoms sel p =
   MkRegion (map atomOfView (viewAtoms atoms)) (equalitiesOf atoms (concatMap conjuncts sel)) (headTermsOf atoms p)
            (rangesOf atoms (concatMap conjuncts sel))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The closure of one match region of `q`, at its path: for a pass that walks `q` itself (a Join where a rule stands,
 ||| at `AtRoot` of the Join's own term, or a region a structural walk reaches). The same facts `decompose` gives there.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 closureAt : (hd : Heading) -> (atoms : Atoms renv cenv out) -> (sel : List (Expr out TyBool))
@@ -2258,6 +2534,8 @@ decompose q = mapOutcome MkRegions (regionsUnder (whole q) q AtRoot)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 closureAt : (0 hd : (Heading r)) -> (atoms : Atoms {r} renv cenv out) -> (sel : List (Expr out TyBool))
          -> (p : Proj out (attributes hd)) -> (0 sb : SetOrBag) -> (0 m : MaskOf (regionMask atoms sel p))
          -> (0 at : RegionAt {r} q (MkSomeRel renv cenv hd (Join hd atoms sel p sb m))) -> Outcome (Closure {r} q at)
@@ -2425,10 +2703,13 @@ mutual
   regionsUnder q (Let d body m) at w =
     andThen (regionsUnder q d (AtLetDef at) (letWant body w)) (\xs => mapOutcome (xs ++) (regionsUnder q body (AtLetBody at) (Wants [])))
   regionsUnder q (DJoin k l rh o m) at w =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     andThen (regionsUnder q l (AtDJoinLeft at) (leftWant o w)) (\xs => mapOutcome (xs ++) (regionsUnder q rh (AtDJoinRight at) (Wants [])))
     where
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     andThen (regionsUnder q l (AtDJoinLeft at) (leftWant o w)) (\xs => mapOutcome (\ys => xs ++ existence ys) (regionsUnder q rh (AtDJoinRight at) (Wants [])))
     where
       -- an existence test over one relation, nothing bound and no predicate reading a column (a constant one, `true`,
@@ -2439,7 +2720,10 @@ mutual
         (SemiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) => if all (isNil . exprCols) sel then map (\e => { reach := ReadsAny } e) ys else ys
         (AntiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) => if all (isNil . exprCols) sel then map (\e => { reach := ReadsAny } e) ys else ys
         _ => ys
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       leftWant : DOut {r} dk dc dl dr dh -> Want HeadKey -> Want HeadKey
       leftWant SemiOut v = v
       leftWant AntiOut v = v
@@ -2474,14 +2758,18 @@ regionCount (DJoin _ l rh _ _) = regionCount l + regionCount rh
 export
 decompose : (q : Rel {r} renv cenv h) -> Outcome (Regions (whole q))
 decompose q = mapOutcome MkRegions (regionsUnder (whole q) q AtRoot (Wants []))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Queries over a region's facts
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 classOfNode : RegionFacts -> Bits32 -> ClassId
@@ -2493,20 +2781,26 @@ termClassOf : Facts q at -> RegionTerm q at -> ClassAt q at
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 classOfNode : (RegionFacts r) -> Bits32 -> ClassId
 classOfNode f n = MkClassId (classRoot n f.closed)
 
 ||| A term's class.
 export
 termClassOf : Facts {r} q at -> RegionTerm {r} q at -> ClassAt {r} q at
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 termClassOf (MkFacts f _ _) (MkRegionTerm _ n) = MkClassAt (classOfNode f n)
 
 ||| The classes of an atom's columns, in column order.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 columnClasses : Facts q at -> AtomAt q at -> List (ClassAt q at)
@@ -2516,10 +2810,14 @@ columnClasses : Facts {r} q at -> AtomAt {r} q at -> List (ClassAt {r} q at)
 =======
 columnClasses : Facts {r} q at -> AtomAt {r} q at -> List (ClassAt {r} q at)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+columnClasses : Facts {r} q at -> AtomAt {r} q at -> List (ClassAt {r} q at)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 columnClasses fs a = map (termClassOf fs) (atomColumns a)
 
 ||| Every class the given classes (and the region's bound ones) determine, under its keys.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 determinedBy : Facts q at -> List (ClassAt q at) -> ClassesAt q at
@@ -2529,11 +2827,15 @@ determinedBy : Facts {r} q at -> List (ClassAt {r} q at) -> ClassesAt {r} q at
 =======
 determinedBy : Facts {r} q at -> List (ClassAt {r} q at) -> ClassesAt {r} q at
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+determinedBy : Facts {r} q at -> List (ClassAt {r} q at) -> ClassesAt {r} q at
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 determinedBy (MkFacts f _ _) cs = MkClassesAt (determined f (rawClasses cs))
 
 ||| Every class whose value is available from the given classes and the bound ones before a further row is read
 ||| (the given and bound classes alone): what an index seek can bind.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 availableFrom : Facts q at -> List (ClassAt q at) -> ClassesAt q at
@@ -2543,10 +2845,14 @@ availableFrom : Facts {r} q at -> List (ClassAt {r} q at) -> ClassesAt {r} q at
 =======
 availableFrom : Facts {r} q at -> List (ClassAt {r} q at) -> ClassesAt {r} q at
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+availableFrom : Facts {r} q at -> List (ClassAt {r} q at) -> ClassesAt {r} q at
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 availableFrom (MkFacts f _ _) cs = MkClassesAt (available f (rawClasses cs))
 
 ||| Every class the given classes determine in the join of `within` alone (those atoms' keys only).
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 determinedWithinAtoms : Seed -> Facts q at -> (within : List (AtomAt q at)) -> List (ClassAt q at) -> ClassesAt q at
@@ -2556,11 +2862,15 @@ determinedWithinAtoms : Seed -> Facts {r} q at -> (within : List (AtomAt {r} q a
 =======
 determinedWithinAtoms : Seed -> Facts {r} q at -> (within : List (AtomAt {r} q at)) -> List (ClassAt {r} q at) -> ClassesAt {r} q at
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+determinedWithinAtoms : Seed -> Facts {r} q at -> (within : List (AtomAt {r} q at)) -> List (ClassAt {r} q at) -> ClassesAt {r} q at
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 determinedWithinAtoms seed (MkFacts f _ _) within cs =
   MkClassesAt (determinedWithin seed f (map (MkAtomId . atomPosition) within) (rawClasses cs))
 
 ||| What binds a class for one evaluation.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 boundOfClass : Facts q at -> ClassAt q at -> Bound
@@ -2570,10 +2880,14 @@ boundOfClass : Facts {r} q at -> ClassAt {r} q at -> (Bound r)
 =======
 boundOfClass : Facts {r} q at -> ClassAt {r} q at -> (Bound r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+boundOfClass : Facts {r} q at -> ClassAt {r} q at -> (Bound r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 boundOfClass (MkFacts f _ _) (MkClassAt c) = classBound f c
 
 ||| The region's bound classes (a constant, a parameter, a claim or an outer column fixes each).
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 boundClassesOf : Facts q at -> List (ClassAt q at)
@@ -2585,19 +2899,25 @@ columnsIn fs s a =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 boundClassesOf : Facts {r} q at -> List (ClassAt {r} q at)
 boundClassesOf (MkFacts f _ _) = map MkClassAt (boundClasses f)
 
 columnsIn : Facts {r} q at -> ClassesAt {r} q at -> AtomAt {r} q at -> List Bits32
 columnsIn fs s a = map fst (filter (\(_, c) => memberOf c s) (zip (range32 0 (atomOf a).arity) (columnClasses fs a)))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The columns of atom `a` whose values are available from `given` (and the bound classes) before `a` is read: the
 ||| columns an index seek on `a` can bind by equality.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fixedColumns : Facts q at -> (given : List (ClassAt q at)) -> AtomAt q at -> List Bits32
@@ -2611,6 +2931,8 @@ determinedColumns fs given a = columnsIn fs (determinedBy fs given) a
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 fixedColumns : Facts {r} q at -> (given : List (ClassAt {r} q at)) -> AtomAt {r} q at -> List Bits32
 fixedColumns fs given a = columnsIn fs (availableFrom fs given) a
 
@@ -2661,15 +2983,19 @@ regionWant (Consistent fs) (Wants ks) = Wants (go [] ks)
       if all (rowDetermined given) as then go given rest else k :: go given rest
     go given (k@(ComputedKey ReadsUnseen _ _) :: rest) = k :: go given rest
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- ---------------------------------------------------------------------------------------------------------------
 -- Proofs about a region, each indexed by the term and the region's path, each with the decision that made it
 
 ||| Proof that two terms of the region are equal in every row of it: one class. Made only by `equalTerms`.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data EqProof : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> RegionTerm q at -> RegionTerm q at -> Type where
@@ -2686,6 +3012,8 @@ equalTerms : Facts q at -> (a : RegionTerm q at) -> (b : RegionTerm q at) -> EqD
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data EqProof : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> RegionTerm {r} q at -> RegionTerm {r} q at -> Type where
   MkEqProof : EqProof {r} q at a b
 
@@ -2697,15 +3025,19 @@ data EqDecision : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> RegionTe
 
 export
 equalTerms : Facts {r} q at -> (a : RegionTerm {r} q at) -> (b : RegionTerm {r} q at) -> EqDecision {r} q at a b
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 equalTerms fs a b = if termClassOf fs a == termClassOf fs b then Equal MkEqProof else NotProvedEqual
 
 ||| Proof that two atoms of the region are one row in every row of it (one relation holding each row once, every
 ||| column in one class). Made only by `sameRowOf`.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data SameRow : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> AtomAt q at -> AtomAt q at -> Type where
@@ -2726,6 +3058,8 @@ sameRowOf fs x y =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data SameRow : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> AtomAt {r} q at -> AtomAt {r} q at -> Type where
   MkSameRow : SameRow {r} q at x y
 
@@ -2741,14 +3075,18 @@ sameRowOf fs x y =
   case ((atomOf x).distinctRows, (atomOf y).distinctRows) of
     (Distinct, Distinct) =>
       if atomPosition x /= atomPosition y && (atomOf x).atomSource == (atomOf y).atomSource
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
            && columnClasses fs x == columnClasses fs y
         then IsSameRow MkSameRow else DistinctRows
     _ => DistinctRows
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Fixing : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
@@ -2760,16 +3098,21 @@ firstUnfixed : Facts q at -> ClassesAt q at -> List (AtomAt q at) -> Fixing q at
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data Fixing : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
   AllFixed : Fixing q at
   Unfixed : AtomAt {r} q at -> Fixing q at
 
 -- The first atom whose row the classes do not fix: one that can hold a row twice, or one with a column outside them.
 firstUnfixed : Facts {r} q at -> ClassesAt {r} q at -> List (AtomAt {r} q at) -> Fixing q at
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 firstUnfixed fs s [] = AllFixed
 firstUnfixed fs s (a :: as) =
   case (atomOf a).distinctRows of
@@ -2777,6 +3120,7 @@ firstUnfixed fs s (a :: as) =
     Duplicates => Unfixed a
 
 ||| Proof that the terms `outs` identify a row of the region: no two of its rows agree on them (every atom holds each
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| row once and every column of every atom is determined by them and the bound classes). Made only by `uniqueOutput`.
@@ -2825,6 +3169,8 @@ shrinkKey fs ts = go [] ts
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| row once and every column of every atom is determined by them and the bound classes): the erased proof that the
 ||| region's facts fix every atom by the classes the terms determine, so it is made only where that check passed.
 export
@@ -2850,10 +3196,13 @@ shrinkKey : Facts {r} q at -> List (RegionTerm {r} q at) -> List (RegionTerm {r}
 shrinkKey fs ts = go [] ts
   where
     go : List (RegionTerm {r} q at) -> List (RegionTerm {r} q at) -> List (RegionTerm {r} q at)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     go kept [] = reverse kept
     go kept (t :: rest) =
       if memberOf (termClassOf fs t) (determinedBy fs (map (termClassOf fs) (kept ++ rest))) then go kept rest

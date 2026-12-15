@@ -1,3 +1,4 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The Idris API's installation: its layers and their declarations, described as one `SemanticDesc` and written as
@@ -7,6 +8,8 @@
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The Idris API's installation: a top layer, the layers it reaches through its bases, and the readers it describes
 ||| (the TypeScript API's exported programs and access), described as one `SemanticDesc` and written as the canonical
 ||| text `Grizzle.Desc.Encode` writes, the text the TypeScript API writes for the same declarations (desc-of.ts).
@@ -15,16 +18,20 @@
 ||| type a description reaches in the layer its qualified name states, which must be the lowest layer reaching it (as
 ||| the TypeScript API places it), or it is refused. Every relation a declaration names must be listed by a layer the
 ||| declaration's layer reaches. The Idris writer states no spans and no emit map.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 module Grizzle.Edsl.Install
 
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Desc.Ast
@@ -38,6 +45,8 @@ import Grizzle.Edsl.Write
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Ice
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
@@ -47,14 +56,18 @@ import Grizzle.Edsl.Type
 import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Expr
 import Grizzle.Edsl.Schema
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Edsl.Access
 
 %default total
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A declaration of layer `sn`.
@@ -240,6 +253,8 @@ describe (MkInstallation r below) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| An installation: its top layer and the readers it describes.
 public export
 data Installation : Type where
@@ -483,10 +498,13 @@ describe (MkInstallation top readers) =
       (\layers => case stackLayers layers of
          Right d => Done d
          Left _ => Internal (MkIce InEdsl (Missed (LookupMember MLayer WholeInstallation))))))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The JSON strings of a canonical text, as written: escapes are ASCII, so a string is NFC exactly when its written
 -- form is.
@@ -502,6 +520,7 @@ mutual
   insideString acc ('"' :: cs) = pack (reverse acc) :: outsideString cs
   insideString acc (c :: cs) = insideString (c :: acc) cs
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Every text the author wrote into the description (names, literals, descriptions, bodies, paths) is NFC: grizzle
@@ -512,11 +531,15 @@ mutual
 =======
 -- Every text the author wrote into the description is NFC: grizzle refuses a text that is not, never normalizes it.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+-- Every text the author wrote into the description is NFC: grizzle refuses a text that is not, never normalizes it.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 allNfc : DeclPath -> String -> Outcome String
 allNfc at text = case filter (\s => not (isNfc s)) (outsideString (unpack text)) of
   [] => Done text
   (s :: _) => refuseAt at (LiteralNotNfc s)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The installation's description as its canonical text (docs/desc.md section 1), the text whose digest is the
@@ -528,12 +551,17 @@ emitDesc i@(MkInstallation r _) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The installation's description as its canonical text (docs/desc.md section 1); a text in it that is not NFC is
 ||| refused.
 export
 emitDesc : Installation -> Outcome String
 emitDesc i@(MkInstallation top _) = andThen (mapOutcome encodeDesc (describe i)) (allNfc (layerPath (schemaText (layerSchema top))))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

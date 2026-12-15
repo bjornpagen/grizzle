@@ -4,6 +4,7 @@
  * the flow den-lease.job.ts names. Its handler is shaped like a real job's: outside work (a post to an outside service,
  * as a Caliper event's) between the task's claim and its end, holding no session, then Done.
  *
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * It reads one pass a line on its standard input (`<scope> <deadline millis> <call millis> <outside millis> <lease
  * millis> <headroom millis>`: whose tasks it works, `root:<root>` or `every`, until none is due or the pass's deadline
@@ -11,6 +12,8 @@
  * the handler's outside work, the claim's lease and what of it the end keeps) and writes JSON lines (`DenLineJson`):
  * `InHandler` as its handler starts its outside work, so the test can look at the server then, and the pass's
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * It reads one pass a line on its standard input (`<scope> <deadline millis> <call millis> <release> <lease millis>
  * <headroom millis>`: whose tasks it works, `root:<root>` or `every`, until none is due or the pass's deadline cannot
  * hold one more lease, each program call's bound, when its handler's outside work ends, the claim's lease and what of it
@@ -18,7 +21,10 @@
  * handler: the work lasts exactly until the test has looked at the server, or until the test lets a lease run past, by
  * no timer. It writes JSON lines (lines.ts denLineText): `InHandler` as its handler starts its outside work, so the test
  * can look at the server then, and the pass's
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * `Worked` (with each program call's wait for its session and hold of it) or `Failed`, each naming the instance and its
  * login's role. Its sessions carry the application_name
  * PGAPPNAME names (node-postgres's default), so the test tells its backends from every other instance's.
@@ -29,15 +35,20 @@ import { createInterface } from "node:readline"
 import { Deadline, den, NodeDb, principal, QueryDb } from "@bjornpagen/grizzle-run"
 import {
 	Array as Arr,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 	Cause,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	Cause,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	Context,
 	Config,
 	Duration,
 	Effect,
 	Layer,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	Redacted,
 	Schema,
@@ -45,11 +56,16 @@ import {
 	Queue,
 	Redacted,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	Queue,
+	Redacted,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	Stream,
 	String as Str
 } from "effect"
 import { author, web } from "#run-fixtures/web.schema.g.js"
 import { type CallTimed, flowOf, type Scope } from "#test/pg/run/den-lease.job.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 
 /** One line the instance writes. */
@@ -80,17 +96,23 @@ export const DenLineJson = Schema.fromJsonString(DenLine)
 =======
 import { type DenLine, denLineText } from "#test/pg/run/lines.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { type DenLine, denLineText } from "#test/pg/run/lines.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** What an end program came to, as a line states it: one text per arm den's end programs answer. */
 const endText = (end: den.EndOutcome): string => {
 	switch (end.tag) {
 		case "ended":
 			return end.how
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		case "alreadyEnded":
 			return "already ended"
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		case "leaseLost":
 			return "lease lost"
 	}
@@ -118,10 +140,14 @@ const instanceProgram = Effect.gen(function* () {
 	const port = yield* Config.Int("LEASE_PORT")
 	const database = yield* Config.String("LEASE_DATABASE")
 	const ca = yield* Config.String("LEASE_CA")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 	/** The instance signs in as its own role, a member of the web login, and serves the web login's programs. */
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	/** The instance signs in as its own role, a member of the web login, and serves the web login's programs. */
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	const services = yield* Layer.build(
 		NodeDb.layer({
 			login: { ...web, name: role },
@@ -139,6 +165,7 @@ const instanceProgram = Effect.gen(function* () {
 			deploymentId: `den_${String(instance)}`
 		})
 	).pipe(
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		// the instance signs in as its own role, a member of the web login, and serves the web login's programs
 		Effect.map((built) => Context.make(QueryDb.of(web.name), Context.get(built, QueryDb.of(role))))
@@ -153,6 +180,8 @@ const instanceProgram = Effect.gen(function* () {
 		Stream.runForEach((line) => {
 			const [scoped = "", deadline = "0", call = "0", outside = "0", lease = "0", headroom = "0"] =
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		Effect.map((built) => Context.make(QueryDb.of(web.name), Context.get(built, QueryDb.of(role))))
 	)
 	const write = (line: DenLine) => Effect.sync(() => process.stdout.write(`${denLineText(line)}\n`))
@@ -174,7 +203,10 @@ const instanceProgram = Effect.gen(function* () {
 	yield* Stream.fromQueue(passLines).pipe(
 		Stream.runForEach((line) => {
 			const [scoped, deadline = "0", call = "0", release = "now", lease = "0", headroom = "0"] =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				Str.split(line, " ")
 			const scope: Scope =
 				scoped === "every" ? { tag: "Every" } : { tag: "Root", root: Str.slice(5)(scoped) }
@@ -186,12 +218,16 @@ const instanceProgram = Effect.gen(function* () {
 				refused: () => den.bare,
 				run: (input, task) =>
 					write({ _tag: "InHandler", instance, task: task.task }).pipe(
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						Effect.orDie,
 						Effect.andThen(Effect.sleep(Duration.millis(Number(outside)))),
 =======
 						Effect.andThen(release === "wait" ? Queue.take(releases) : Effect.void),
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+						Effect.andThen(release === "wait" ? Queue.take(releases) : Effect.void),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 						Effect.as<den.Ending<string, den.Bare>>({ tag: "Done", output: `posted ${input}` })
 					)
 			}
@@ -210,11 +246,15 @@ const instanceProgram = Effect.gen(function* () {
 						_tag: "Failed",
 						instance,
 						role,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						detail: `${cause._tag}: ${"detail" in cause ? String(cause.detail) : ""}`
 =======
 						detail: `${cause._tag}: ${"detail" in cause ? cause.detail : ""}`
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+						detail: `${cause._tag}: ${"detail" in cause ? cause.detail : ""}`
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 					})
 				),
 				Effect.flatMap(write)

@@ -1,5 +1,6 @@
 module Grizzle.Logical.Expr
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -8,11 +9,15 @@ import Decidable.Equality
 =======
 import Decidable.Equality
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Decidable.Equality
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Data.Bits
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Scalar.Registry
@@ -23,23 +28,32 @@ import Grizzle.Scalar.Registry
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Schema.Names
 import Grizzle.TypeSpelling
 import Grizzle.Scalar.Registry
 import Grizzle.Name
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 import Grizzle.Desc.Ast
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Desc.Ast
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import public Grizzle.Logical.Claim
 
 %default total
 
 -- The logical IR's scalar terms. A term is typed by its (ScalarTy r) (typmod included, so numeric(10,2) and numeric are
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- two types) and indexed by its row context: the headings of the rows it may read, innermost first. A column is a
 -- row position and a field position, each carrying an erased proof that the context holds it, so a term can never
 -- name a row no enclosing operator has bound. Relations never appear inside a term: every correlated construct
@@ -51,6 +65,7 @@ import public Grizzle.Logical.Claim
 
 ||| The heading at a position of a row context (0 is the innermost row).
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 headingAt : List Heading -> Nat -> Lookup Heading
@@ -60,12 +75,16 @@ headingAt : List (Heading r) -> Nat -> Lookup (Heading r)
 =======
 headingAt : List (Heading r) -> Nat -> Lookup (Heading r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+headingAt : List (Heading r) -> Nat -> Lookup (Heading r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 headingAt [] _ = Missing
 headingAt (h :: _) Z = Found h
 headingAt (_ :: hs) (S n) = headingAt hs n
 
 ||| The type of the field at a position of a heading's field list.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fieldTyAt : List Attribute -> Nat -> Lookup ScalarTy
@@ -75,12 +94,16 @@ fieldTyAt : List (Attribute r) -> Nat -> Lookup (ScalarTy r)
 =======
 fieldTyAt : List (Attribute r) -> Nat -> Lookup (ScalarTy r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+fieldTyAt : List (Attribute r) -> Nat -> Lookup (ScalarTy r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 fieldTyAt [] _ = Missing
 fieldTyAt (f :: _) Z = Found (attributeTy f)
 fieldTyAt (_ :: fs) (S n) = fieldTyAt fs n
 
 ||| A row of the context: its position, and an erased proof that the context holds `h` there.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data RowIx : List Heading -> Heading -> Type where
@@ -90,10 +113,14 @@ data RowIx : List (Heading r) -> (Heading r) -> Type where
 =======
 data RowIx : List (Heading r) -> (Heading r) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data RowIx : List (Heading r) -> (Heading r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   MkRowIx : (pos : Nat) -> (0 prf : headingAt ctx pos = Found h) -> RowIx ctx h
 
 ||| A field of a heading: its position and type, and an erased proof that the heading holds that type there.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data ColIx : Heading -> ScalarTy -> Type where
@@ -106,6 +133,10 @@ data ColIx : (Heading r) -> (ScalarTy r) -> Type where
 data ColIx : (Heading r) -> (ScalarTy r) -> Type where
   MkColIx : (pos : Nat) -> (tp : (ScalarTy r)) -> (0 prf : fieldTyAt (attributes h) pos = Found tp) -> ColIx {r} h tp
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data ColIx : (Heading r) -> (ScalarTy r) -> Type where
+  MkColIx : (pos : Nat) -> (tp : (ScalarTy r)) -> (0 prf : fieldTyAt (attributes h) pos = Found tp) -> ColIx {r} h tp
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export
 rowPos : RowIx ctx h -> Nat
@@ -116,6 +147,7 @@ colPos : ColIx h tp -> Nat
 colPos (MkColIx p _ _) = p
 
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 colTy : ColIx h tp -> ScalarTy
@@ -127,20 +159,26 @@ data RowLookup : List Heading -> Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 colTy : ColIx {r} h tp -> (ScalarTy r)
 colTy (MkColIx _ t _) = t
 
 public export
 data RowLookup : List (Heading r) -> Type where
   RowFound : (h : (Heading r)) -> RowIx {r} ctx h -> RowLookup ctx
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   RowMissing : RowLookup ctx
 
 ||| The row at a position, with its proof (the one way a RowIx is minted from data).
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 lookupRow : (ctx : List Heading) -> (pos : Nat) -> RowLookup ctx
@@ -150,11 +188,15 @@ lookupRow : (ctx : List (Heading r)) -> (pos : Nat) -> RowLookup {r} ctx
 =======
 lookupRow : (ctx : List (Heading r)) -> (pos : Nat) -> RowLookup {r} ctx
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+lookupRow : (ctx : List (Heading r)) -> (pos : Nat) -> RowLookup {r} ctx
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 lookupRow ctx pos with (headingAt ctx pos) proof p
   _ | Found h = RowFound h (MkRowIx pos p)
   _ | Missing = RowMissing
 
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data ColLookup : Heading -> Type where
@@ -165,20 +207,26 @@ fieldPosOf : String -> List Attribute -> Nat -> Lookup Nat
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data ColLookup : (Heading r) -> Type where
   ColFound : (tp : (ScalarTy r)) -> ColIx {r} h tp -> ColLookup h
   ColMissing : ColLookup h
 
 fieldPosOf : AttrName -> List (Attribute r) -> Nat -> Lookup Nat
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 fieldPosOf _ [] _ = Missing
 fieldPosOf target (f :: fs) n = if attributeName f == target then Found n else fieldPosOf target fs (S n)
 
 ||| The field at a position of a heading, with its proof.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 lookupColAt : (h : Heading) -> (pos : Nat) -> ColLookup h
@@ -188,12 +236,16 @@ lookupColAt : (h : (Heading r)) -> (pos : Nat) -> ColLookup {r} h
 =======
 lookupColAt : (h : (Heading r)) -> (pos : Nat) -> ColLookup {r} h
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+lookupColAt : (h : (Heading r)) -> (pos : Nat) -> ColLookup {r} h
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 lookupColAt h pos with (fieldTyAt (attributes h) pos) proof p
   _ | Found t = ColFound t (MkColIx pos t p)
   _ | Missing = ColMissing
 
 ||| The field of a heading by its name (names are unique within a heading, so the first match is the one).
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 lookupColNamed : (h : Heading) -> String -> ColLookup h
@@ -203,15 +255,21 @@ lookupColNamed : (h : (Heading r)) -> AttrName -> ColLookup {r} h
 =======
 lookupColNamed : (h : (Heading r)) -> AttrName -> ColLookup {r} h
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+lookupColNamed : (h : (Heading r)) -> AttrName -> ColLookup {r} h
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 lookupColNamed h nm = case fieldPosOf nm (attributes h) Z of
   Found pos => lookupColAt h pos
   Missing => ColMissing
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The field of a heading by its name as the description spells it: a text that is no author's name names none.
 export
 lookupNamed : (h : (Heading r)) -> String -> ColLookup {r} h
@@ -219,10 +277,13 @@ lookupNamed h s = case userName s of
   IsUserName u => lookupColNamed h (Authored u)
   NotUserName _ _ => ColMissing
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ------------------------------------------------------------------------------------------------------------------------
 -- Free-row masks
 ------------------------------------------------------------------------------------------------------------------------
@@ -299,6 +360,7 @@ Eq Literal where
 
 mutual
   ||| A scalar term over a row context. Comparisons, arithmetic, casts and every other scalar function are one
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| constructor, EApply over the registry's ScalarFn; conjunction and disjunction are n-ary (a set of conjuncts is
@@ -320,6 +382,8 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ||| constructor, EApply over the registry's (ScalarFn r); conjunction and disjunction are n-ary (a set of conjuncts is
   ||| what the closure and the predicate placement read), of two operands or more: a conjunction of one is its operand,
   ||| so it has one form (`conjoin`, `disjoin`).
@@ -341,15 +405,19 @@ mutual
     ECall : (fn : String) -> (tp : (ScalarTy r)) -> NamedArgs {r} ctx -> Expr ctx tp
     EAnd : Expr ctx TyBool -> Expr ctx TyBool -> List (Expr ctx TyBool) -> Expr ctx TyBool
     EOr : Expr ctx TyBool -> Expr ctx TyBool -> List (Expr ctx TyBool) -> Expr ctx TyBool
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     ENot : Expr ctx TyBool -> Expr ctx TyBool
     ||| A total conditional: both arms are always typed and present.
     ECond : Expr ctx TyBool -> Expr ctx tp -> Expr ctx tp -> Expr ctx tp
     EIn : Expr ctx tp -> Literal -> List Literal -> Expr ctx TyBool
     ||| A sum type's tag, as the tag's type.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     ESumTag : (tagTy : ScalarTy) -> Expr ctx sumTy -> Expr ctx tagTy
@@ -363,15 +431,21 @@ mutual
     ESumMake : (sumTy : (ScalarTy r)) -> (handle : String) -> NamedArgs {r} ctx -> Expr ctx sumTy
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     ESumTag : (tagTy : (ScalarTy r)) -> Expr {r} ctx sumTy -> Expr ctx tagTy
     ||| A field of a sum type's arm (the checker admits it only inside that arm's case).
     ESumField : Expr {r} ctx sumTy -> (handle : Name) -> (field : Name) -> (tp : (ScalarTy r)) -> Expr ctx tp
     ESumMake : (sumTy : (ScalarTy r)) -> (handle : Name) -> NamedArgs {r} ctx -> Expr ctx sumTy
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     ||| Case analysis of a sum type: one arm per handle the checker proved exhaustive.
     ECases : Expr ctx sumTy -> CaseArm ctx tp -> List (CaseArm ctx tp) -> Expr ctx tp
 
   public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   data Args : List Heading -> List ScalarTy -> Type where
@@ -381,10 +455,14 @@ mutual
 =======
   data Args : List (Heading r) -> List (ScalarTy r) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  data Args : List (Heading r) -> List (ScalarTy r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     ArgNil : Args ctx []
     ArgCons : Expr ctx t -> Args ctx ts -> Args ctx (t :: ts)
 
   public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   data NamedArgs : List Heading -> Type where
@@ -396,12 +474,15 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   data NamedArgs : List (Heading r) -> Type where
     NamedNil : NamedArgs ctx
     NamedCons : (name : String) -> (tp : (ScalarTy r)) -> Expr {r} ctx tp -> NamedArgs ctx -> NamedArgs ctx
 
   public export
   data CaseArm : List (Heading r) -> (ScalarTy r) -> Type where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     MkCaseArm : (handle : String) -> Expr ctx tp -> CaseArm ctx tp
@@ -418,6 +499,8 @@ record AnyExpr (ctx : List (Heading r)) where
   anyTy : (ScalarTy r)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     MkCaseArm : (handle : Name) -> Expr ctx tp -> CaseArm ctx tp
 
 ||| A term with its type, the form a decoder returns before a context demands a type.
@@ -425,11 +508,15 @@ public export
 record AnyExpr (ctx : List (Heading r)) where
   constructor MkAnyExpr
   anyTy : (ScalarTy r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   anyExpr : Expr ctx anyTy
 
 ||| A term's type, read from the term (every leaf carries it at run time).
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 exprTy : Expr ctx tp -> ScalarTy
@@ -445,6 +532,8 @@ exprTy (EOr _ _) = TyBool
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 exprTy : Expr {r} ctx tp -> (ScalarTy r)
 exprTy (ECol _ c) = colTy c
 exprTy (EParam _ t) = t
@@ -456,10 +545,13 @@ exprTy (EApply f _) = sigReturn (scalarSig f)
 exprTy (ECall _ t _) = t
 exprTy (EAnd _ _ _) = TyBool
 exprTy (EOr _ _ _) = TyBool
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 exprTy (ENot _) = TyBool
 exprTy (ECond _ a _) = exprTy a
 exprTy (EIn _ _ _) = TyBool
@@ -470,6 +562,7 @@ exprTy (ECases _ (MkCaseArm _ a) _) = exprTy a
 
 ||| Arguments at a signature's parameter types, each decided by its own type.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 argsOf : (ts : List ScalarTy) -> List (AnyExpr ctx) -> Lookup (Args ctx ts)
@@ -479,19 +572,25 @@ argsOf (t :: ts) (MkAnyExpr u e :: rest) = case (sameScalarTy u t, argsOf ts res
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 argsOf : (ts : List (ScalarTy r)) -> List (AnyExpr {r} ctx) -> Lookup (Args ctx ts)
 argsOf [] [] = Found ArgNil
 argsOf (t :: ts) (MkAnyExpr u e :: rest) = case (decEq u t, argsOf ts rest) of
   (Yes Refl, Found as) => Found (ArgCons e as)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   _ => Missing
 argsOf _ _ = Missing
 
 ||| A registry function applied to terms, when they meet its signature.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 applyFn : (f : ScalarFn) -> List (AnyExpr ctx) -> Lookup (AnyExpr ctx)
@@ -501,11 +600,15 @@ applyFn : (f : (ScalarFn r)) -> List (AnyExpr {r} ctx) -> Lookup (AnyExpr ctx)
 =======
 applyFn : (f : (ScalarFn r)) -> List (AnyExpr {r} ctx) -> Lookup (AnyExpr ctx)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+applyFn : (f : (ScalarFn r)) -> List (AnyExpr {r} ctx) -> Lookup (AnyExpr ctx)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 applyFn f xs = case argsOf (paramList (scalarSig f)) xs of
   Found as => Found (MkAnyExpr (sigReturn (scalarSig f)) (EApply f as))
   Missing => Missing
 
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data TypedAs : List Heading -> ScalarTy -> Type where
@@ -633,6 +736,8 @@ literalsKey vs = fastConcat (natTok (length vs) :: concatMap litKeyParts vs)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data TypedAs : List (Heading r) -> (ScalarTy r) -> Type where
   IsTyped : Expr ctx tp -> TypedAs ctx tp
   NotTyped : (found : (ScalarTy r)) -> TypedAs {r} ctx tp
@@ -644,8 +749,11 @@ asTyped tp (MkAnyExpr t e) = case decEq t tp of
   Yes Refl => IsTyped e
   No _ => NotTyped t
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Two terms compared by `op` at the type they meet at (Scalar.Registry.comparisonMeet), each carried there by a
 ||| relabel that converts no value (a natural read as int8), so an index of either side serves the comparison: the one
 ||| comparison of two columns a checked pair holds (a law's child and parent column, a definition's output and its
@@ -665,7 +773,10 @@ compareMet op a b = case comparisonMeet a.anyTy b.anyTy of
     carried : (t : ScalarTy r) -> AnyExpr {r} ctx -> Lookup (AnyExpr {r} ctx)
     carried t x = if x.anyTy == t then Found x else applyFn (FnCast x.anyTy t) [x]
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ------------------------------------------------------------------------------------------------------------------------
 -- The one equality: a typed key
 ------------------------------------------------------------------------------------------------------------------------
@@ -726,6 +837,7 @@ mutual
     KCond : (ExprKey r) -> (ExprKey r) -> (ExprKey r) -> (ExprKey r)
     KIn : (ExprKey r) -> Literal -> List Literal -> (ExprKey r)
     KSumTag : (ScalarTy r) -> (ExprKey r) -> (ExprKey r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     KSumField : (ExprKey r) -> (handle : String) -> (field : String) -> (ScalarTy r) -> (ExprKey r)
     KSumMake : (ScalarTy r) -> (handle : String) -> List (NamedKey r) -> (ExprKey r)
@@ -733,6 +845,10 @@ mutual
     KSumField : (ExprKey r) -> (handle : Name) -> (field : Name) -> (ScalarTy r) -> (ExprKey r)
     KSumMake : (ScalarTy r) -> (handle : Name) -> List (NamedKey r) -> (ExprKey r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    KSumField : (ExprKey r) -> (handle : Name) -> (field : Name) -> (ScalarTy r) -> (ExprKey r)
+    KSumMake : (ScalarTy r) -> (handle : Name) -> List (NamedKey r) -> (ExprKey r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     ||| A case analysis: its scrutinee and its arms in order (at least one: the term's first arm and the rest).
     KCases : (ExprKey r) -> List (ArmKey r) -> (ExprKey r)
 
@@ -744,11 +860,15 @@ mutual
   ||| A case arm's identity: its handle and its term's key.
   public export
   data ArmKey : (0 r : Roster) -> Type where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     MkArmKey : (handle : String) -> (ExprKey r) -> (ArmKey r)
 =======
     MkArmKey : (handle : Name) -> (ExprKey r) -> (ArmKey r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    MkArmKey : (handle : Name) -> (ExprKey r) -> (ArmKey r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 keyTag : (ExprKey r) -> Nat
 keyTag (KCol _ _) = 0
@@ -793,6 +913,7 @@ mutual
   keyCompare (KIn x v vs) (KIn a w ws) = thenCompare (keyCompare x a) (thenCompare (compare v w) (compare vs ws))
   keyCompare (KSumTag t x) (KSumTag u a) = thenCompare (compare t u) (keyCompare x a)
   keyCompare (KSumField x h f t) (KSumField a i g u) =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     thenCompare (keyCompare x a) (thenCompare (compare h i) (thenCompare (compare f g) (compare t u)))
   keyCompare (KSumMake t h as) (KSumMake u i bs) =
@@ -802,6 +923,11 @@ mutual
   keyCompare (KSumMake t h as) (KSumMake u i bs) =
     thenCompare (compare t u) (thenCompare (compare h.text i.text) (namedsCompare as bs))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    thenCompare (keyCompare x a) (thenCompare (compare h.text i.text) (thenCompare (compare f.text g.text) (compare t u)))
+  keyCompare (KSumMake t h as) (KSumMake u i bs) =
+    thenCompare (compare t u) (thenCompare (compare h.text i.text) (namedsCompare as bs))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   keyCompare (KCases x as) (KCases y bs) = thenCompare (keyCompare x y) (armsCompare as bs)
   keyCompare x y = compare (keyTag x) (keyTag y)
 
@@ -819,11 +945,15 @@ mutual
     thenCompare (compare n m) (thenCompare (compare t u) (thenCompare (keyCompare x y) (namedsCompare xs ys)))
 
   armCompare : (ArmKey r) -> (ArmKey r) -> Ordering
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   armCompare (MkArmKey h x) (MkArmKey i y) = thenCompare (compare h i) (keyCompare x y)
 =======
   armCompare (MkArmKey h x) (MkArmKey i y) = thenCompare (compare h.text i.text) (keyCompare x y)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  armCompare (MkArmKey h x) (MkArmKey i y) = thenCompare (compare h.text i.text) (keyCompare x y)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
   armsCompare : List (ArmKey r) -> List (ArmKey r) -> Ordering
   armsCompare [] [] = EQ
@@ -892,15 +1022,19 @@ mutual
   armsKeys (a :: as) = armKey a :: armsKeys as
 
 ||| The one equality of terms over one context: equality of their keys, so the interner and every comparison agree
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| by construction. Two literals or parameters of one text and different types (or typmods) differ.
 export
 exprEq : Expr ctx a -> Expr ctx b -> Bool
 exprEq x y = exprKey x == exprKey y
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The same equality read through a type normalization (the optimizer's one relaxation: `norm` maps each refinement
@@ -913,10 +1047,13 @@ exprEqUnder n x y = fastConcat (keyParts n x []) == fastConcat (keyParts n y [])
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ------------------------------------------------------------------------------------------------------------------------
 -- Interning
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| An interning table over one context: each distinct term (by `exprEq`) gets one dense token, in order of first
@@ -951,6 +1088,8 @@ valuesCount vs = next vs
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A term's token in one interning table: dense, in order of first interning. Minted only by `internExpr`.
 export
 data ExprToken : Type where
@@ -984,10 +1123,13 @@ internExpr e vs =
   case lookupMap k (byKey vs) of
     Found t => (t, vs)
     Missing => let t = MkExprToken (next vs) in (t, MkExprValues (S (next vs)) (insertMap k t (byKey vs)))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Conjuncts and columns read
@@ -996,6 +1138,7 @@ internExpr e vs =
 ||| The conjuncts of a predicate, nested conjunctions flattened (a selection is a set of conjuncts).
 export
 conjuncts : Expr ctx TyBool -> List (Expr ctx TyBool)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 conjuncts (EAnd x xs) = conjuncts x ++ flat xs
@@ -1006,15 +1149,20 @@ conjuncts (EAnd x xs) = conjuncts x ++ flat xs
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 conjuncts (EAnd x y ys) = conjuncts x ++ conjuncts y ++ flat ys
   where
     flat : List (Expr ctx TyBool) -> List (Expr ctx TyBool)
     flat [] = []
     flat (z :: zs) = conjuncts z ++ flat zs
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 conjuncts e = [e]
 
 ||| The predicate of a list of conjuncts: true for none, the conjunct itself for one.
@@ -1022,6 +1170,7 @@ export
 conjoin : List (Expr ctx TyBool) -> Expr ctx TyBool
 conjoin [] = ELit TyBool (LitBool True)
 conjoin [x] = x
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 conjoin (x :: xs) = EAnd x xs
@@ -1031,6 +1180,9 @@ conjoin (x :: y :: ys) = EAnd x y ys
 =======
 conjoin (x :: y :: ys) = EAnd x y ys
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+conjoin (x :: y :: ys) = EAnd x y ys
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A predicate that is a constant: true, false, or not a constant.
 export
@@ -1049,6 +1201,7 @@ exprNot x = ENot x
 export
 disjoin : NonEmpty (Expr ctx TyBool) -> Expr ctx TyBool
 disjoin (MkNonEmpty x []) = x
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 disjoin (MkNonEmpty x xs) = EOr x xs
@@ -1058,6 +1211,9 @@ disjoin (MkNonEmpty x (y :: ys)) = EOr x y ys
 =======
 disjoin (MkNonEmpty x (y :: ys)) = EOr x y ys
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+disjoin (MkNonEmpty x (y :: ys)) = EOr x y ys
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 mutual
   ||| Every (row position, field position) a term reads, in reading order, repeats kept.
@@ -1065,6 +1221,7 @@ mutual
   exprCols : Expr ctx tp -> List (Nat, Nat)
   exprCols (ECol r c) = [(rowPos r, colPos c)]
   exprCols (EParam _ _) = []
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   exprCols (EClaim _ _ _) = []
@@ -1077,6 +1234,8 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   exprCols (EClaim _) = []
   exprCols (ELit _ _) = []
   exprCols ETransactionTime = []
@@ -1085,10 +1244,13 @@ mutual
   exprCols (ECall _ _ as) = namedCols as
   exprCols (EAnd x y ys) = exprCols x ++ exprCols y ++ listCols ys
   exprCols (EOr x y ys) = exprCols x ++ exprCols y ++ listCols ys
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   exprCols (ENot x) = exprCols x
   exprCols (ECond c a b) = exprCols c ++ exprCols a ++ exprCols b
   exprCols (EIn x _ _) = exprCols x
@@ -1116,11 +1278,14 @@ mutual
   armsCols [] = []
   armsCols (a :: as) = armCols a ++ armsCols as
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 mutual
   ||| Every parameter a term reads, by its key (its name and type, KParam), in reading order, repeats kept.
   export
@@ -1165,10 +1330,13 @@ mutual
   armsParams [] = []
   armsParams (a :: as) = armParams a ++ armsParams as
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ------------------------------------------------------------------------------------------------------------------------
 -- Free rows
 ------------------------------------------------------------------------------------------------------------------------
@@ -1179,6 +1347,7 @@ mutual
   exprMask : Expr ctx tp -> ThinMask
   exprMask (ECol r _) = maskBit (rowPos r)
   exprMask (EParam _ _) = maskEmpty
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   exprMask (EClaim _ _ _) = maskEmpty
@@ -1191,6 +1360,8 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   exprMask (EClaim _) = maskEmpty
   exprMask (ELit _ _) = maskEmpty
   exprMask ETransactionTime = maskEmpty
@@ -1199,10 +1370,13 @@ mutual
   exprMask (ECall _ _ as) = namedMask as
   exprMask (EAnd x y ys) = maskUnion (exprMask x) (maskUnion (exprMask y) (listMask ys))
   exprMask (EOr x y ys) = maskUnion (exprMask x) (maskUnion (exprMask y) (listMask ys))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   exprMask (ENot x) = exprMask x
   exprMask (ECond c a b) = maskUnion (exprMask c) (maskUnion (exprMask a) (exprMask b))
   exprMask (EIn x _ _) = exprMask x
@@ -1240,6 +1414,7 @@ mutual
 ||| An order-preserving embedding of one row context into a larger one (a thinning): which rows of the larger
 ||| context the smaller one keeps. Weakening under a new row is `Drop ThinId`; moving a term under a binder keeps.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Thin : List Heading -> List Heading -> Type where
@@ -1249,15 +1424,21 @@ data Thin : List (Heading r) -> List (Heading r) -> Type where
 =======
 data Thin : List (Heading r) -> List (Heading r) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data Thin : List (Heading r) -> List (Heading r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ThinId : Thin xs xs
   Keep : Thin xs ys -> Thin (x :: xs) (x :: ys)
   Drop : Thin xs ys -> Thin xs (y :: ys)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| One thinning after another.
 export
 thinTrans : Thin xs ys -> Thin ys zs -> Thin xs zs
@@ -1267,10 +1448,13 @@ thinTrans ThinId (Keep u) = Keep u
 thinTrans (Keep t) (Keep u) = Keep (thinTrans t u)
 thinTrans (Drop t) (Keep u) = Drop (thinTrans t u)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export
 thinRow : Thin xs ys -> RowIx xs h -> RowIx ys h
 thinRow ThinId r = r
@@ -1281,6 +1465,7 @@ thinRow (Drop t) r = case thinRow t r of
   MkRowIx m p => MkRowIx (S m) p
 
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data RowPre : List Heading -> Heading -> Type where
@@ -1290,6 +1475,9 @@ data RowPre : List (Heading r) -> (Heading r) -> Type where
 =======
 data RowPre : List (Heading r) -> (Heading r) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data RowPre : List (Heading r) -> (Heading r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   Pre : RowIx xs h -> RowPre xs h
   NotInImage : RowPre xs h
 
@@ -1311,6 +1499,7 @@ mutual
   thinExpr ThinId e = e
   thinExpr t (ECol r c) = ECol (thinRow t r) c
   thinExpr _ (EParam n tp) = EParam n tp
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   thinExpr _ (EClaim c f tp) = EClaim c f tp
@@ -1323,6 +1512,8 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   thinExpr _ (EClaim c) = EClaim c
   thinExpr _ (ELit tp v) = ELit tp v
   thinExpr _ ETransactionTime = ETransactionTime
@@ -1331,10 +1522,13 @@ mutual
   thinExpr t (ECall n tp as) = ECall n tp (thinNamed t as)
   thinExpr t (EAnd x y ys) = EAnd (thinExpr t x) (thinExpr t y) (thinList t ys)
   thinExpr t (EOr x y ys) = EOr (thinExpr t x) (thinExpr t y) (thinList t ys)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   thinExpr t (ENot x) = ENot (thinExpr t x)
   thinExpr t (ECond c a b) = ECond (thinExpr t c) (thinExpr t a) (thinExpr t b)
   thinExpr t (EIn x v vs) = EIn (thinExpr t x) v vs
@@ -1364,6 +1558,7 @@ mutual
   thinArms _ [] = []
   thinArms t (a :: as) = thinArm t a :: thinArms t as
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 public export
@@ -1371,6 +1566,8 @@ data Strengthened : List Heading -> ScalarTy -> Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A narrowing of a row context: a thinning (`Thinned`), kept under a binder (`NKeep`), or one row kept with fewer
 ||| columns (`Narrow`, `keep` answering where a column of the larger row stands in the smaller one, or that it is not
 ||| kept). A term moves along it into the smaller context when it reads only the rows and columns it keeps (a nested
@@ -1407,14 +1604,18 @@ unnarrowCol (Narrow _ n) (MkRowIx (S k) prf) c = shiftPre (unnarrowCol n (MkRowI
 
 public export
 data Strengthened : List (Heading r) -> (ScalarTy r) -> Type where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   Strong : Expr xs tp -> Strengthened xs tp
   ||| The term reads a row the smaller context lacks.
   ReadsDropped : Strengthened xs tp
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data StrongArgsR : List Heading -> List ScalarTy -> Type where
@@ -1424,10 +1625,14 @@ data StrongArgsR : List (Heading r) -> List (ScalarTy r) -> Type where
 =======
 data StrongArgsR : List (Heading r) -> List (ScalarTy r) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data StrongArgsR : List (Heading r) -> List (ScalarTy r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   StrongArgs : Args xs ts -> StrongArgsR xs ts
   ArgsReadDropped : StrongArgsR xs ts
 
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data StrongNamedR : List Heading -> Type where
@@ -1437,10 +1642,14 @@ data StrongNamedR : List (Heading r) -> Type where
 =======
 data StrongNamedR : List (Heading r) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data StrongNamedR : List (Heading r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   StrongNamed : NamedArgs xs -> StrongNamedR xs
   NamedReadDropped : StrongNamedR xs
 
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data StrongListR : List Heading -> ScalarTy -> Type where
@@ -1455,6 +1664,8 @@ data StrongArmsR : List Heading -> ScalarTy -> Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data StrongListR : List (Heading r) -> (ScalarTy r) -> Type where
   StrongList : List (Expr xs tp) -> StrongListR xs tp
   ListReadDropped : StrongListR xs tp
@@ -1464,14 +1675,18 @@ data StrongArmR : List (Heading r) -> (ScalarTy r) -> Type where
   ArmReadDropped : StrongArmR xs tp
 
 data StrongArmsR : List (Heading r) -> (ScalarTy r) -> Type where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   StrongArms : List (CaseArm xs tp) -> StrongArmsR xs tp
   ArmsReadDropped : StrongArmsR xs tp
 
 mutual
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| A term moved into a smaller context, when it reads only rows the thinning keeps (decorrelation and
@@ -1488,6 +1703,8 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ||| A term moved into a smaller context, when it reads only the rows and columns the narrowing keeps (decorrelation
   ||| and predicate pushdown move terms along a thinning this way).
   export
@@ -1502,16 +1719,20 @@ mutual
   strengthenExpr t (EStamp k tp as) = case strengthenArgs t as of
     StrongArgs as' => Strong (EStamp k tp as')
     ArgsReadDropped => ReadsDropped
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   strengthenExpr t (EApply f as) = case strengthenArgs t as of
     StrongArgs as' => Strong (EApply f as')
     ArgsReadDropped => ReadsDropped
   strengthenExpr t (ECall n tp as) = case strengthenNamed t as of
     StrongNamed as' => Strong (ECall n tp as')
     NamedReadDropped => ReadsDropped
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   strengthenExpr t (EAnd x xs) = case (strengthenExpr t x, strengthenList t xs) of
@@ -1522,15 +1743,20 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   strengthenExpr t (EAnd x y ys) = case (strengthenExpr t x, strengthenExpr t y, strengthenList t ys) of
     (Strong x', Strong y', StrongList ys') => Strong (EAnd x' y' ys')
     _ => ReadsDropped
   strengthenExpr t (EOr x y ys) = case (strengthenExpr t x, strengthenExpr t y, strengthenList t ys) of
     (Strong x', Strong y', StrongList ys') => Strong (EOr x' y' ys')
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     _ => ReadsDropped
   strengthenExpr t (ENot x) = case strengthenExpr t x of
     Strong x' => Strong (ENot x')
@@ -1555,6 +1781,7 @@ mutual
     _ => ReadsDropped
 
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   strengthenArgs : Thin xs ys -> Args ys ts -> StrongArgsR xs ts
@@ -1564,6 +1791,9 @@ mutual
 =======
   strengthenArgs : Narrowing xs ys -> Args ys ts -> StrongArgsR xs ts
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  strengthenArgs : Narrowing xs ys -> Args ys ts -> StrongArgsR xs ts
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   strengthenArgs _ ArgNil = StrongArgs ArgNil
   strengthenArgs t (ArgCons x rest) = case (strengthenExpr t x, strengthenArgs t rest) of
     (Strong x', StrongArgs rest') => StrongArgs (ArgCons x' rest')
@@ -1571,6 +1801,7 @@ mutual
 
 
   export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   strengthenNamed : Thin xs ys -> NamedArgs ys -> StrongNamedR xs
@@ -1580,6 +1811,9 @@ mutual
 =======
   strengthenNamed : Narrowing xs ys -> NamedArgs ys -> StrongNamedR xs
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  strengthenNamed : Narrowing xs ys -> NamedArgs ys -> StrongNamedR xs
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   strengthenNamed _ NamedNil = StrongNamed NamedNil
   strengthenNamed t (NamedCons n tp x rest) = case (strengthenExpr t x, strengthenNamed t rest) of
     (Strong x', StrongNamed rest') => StrongNamed (NamedCons n tp x' rest')
@@ -1587,6 +1821,7 @@ mutual
 
 
   export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   strengthenList : Thin xs ys -> List (Expr ys tp) -> StrongListR xs tp
@@ -1596,12 +1831,16 @@ mutual
 =======
   strengthenList : Narrowing xs ys -> List (Expr ys tp) -> StrongListR xs tp
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  strengthenList : Narrowing xs ys -> List (Expr ys tp) -> StrongListR xs tp
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   strengthenList _ [] = StrongList []
   strengthenList t (x :: rest) = case (strengthenExpr t x, strengthenList t rest) of
     (Strong x', StrongList rest') => StrongList (x' :: rest')
     _ => ListReadDropped
 
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   strengthenArm : Thin xs ys -> CaseArm ys tp -> StrongArmR xs tp
@@ -1611,11 +1850,15 @@ mutual
 =======
   strengthenArm : Narrowing xs ys -> CaseArm ys tp -> StrongArmR xs tp
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  strengthenArm : Narrowing xs ys -> CaseArm ys tp -> StrongArmR xs tp
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   strengthenArm t (MkCaseArm h x) = case strengthenExpr t x of
     Strong x' => StrongArm (MkCaseArm h x')
     ReadsDropped => ArmReadDropped
 
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   strengthenArms : Thin xs ys -> List (CaseArm ys tp) -> StrongArmsR xs tp
@@ -1625,6 +1868,9 @@ mutual
 =======
   strengthenArms : Narrowing xs ys -> List (CaseArm ys tp) -> StrongArmsR xs tp
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  strengthenArms : Narrowing xs ys -> List (CaseArm ys tp) -> StrongArmsR xs tp
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   strengthenArms _ [] = StrongArms []
   strengthenArms t (a :: rest) = case (strengthenArm t a, strengthenArms t rest) of
     (StrongArm a', StrongArms rest') => StrongArms (a' :: rest')
@@ -1638,6 +1884,7 @@ mutual
 ||| computed exactly when its projection exists, so a head, a join's output or a grouping can never drop or mistype a
 ||| field.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Proj : List Heading -> List Attribute -> Type where
@@ -1647,6 +1894,9 @@ data Proj : List (Heading r) -> List (Attribute r) -> Type where
 =======
 data Proj : List (Heading r) -> List (Attribute r) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data Proj : List (Heading r) -> List (Attribute r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ProjNil : Proj ctx []
   ProjCons : Expr ctx (attributeTy f) -> Proj ctx fs -> Proj ctx (f :: fs)
 
@@ -1662,6 +1912,7 @@ projMask : Proj ctx fs -> ThinMask
 projMask ProjNil = maskEmpty
 projMask (ProjCons e rest) = maskUnion (exprMask e) (projMask rest)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export
@@ -1674,6 +1925,8 @@ projKey p = fastConcat (go p)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Every parameter a projection's terms read, by its key, in field order, repeats kept.
 export
 projParams : Proj {r} ctx fs -> List (ExprKey r)
@@ -1685,10 +1938,13 @@ export
 projKeys : Proj {r} ctx fs -> List (ExprKey r)
 projKeys ProjNil = []
 projKeys (ProjCons e rest) = exprKey e :: projKeys rest
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export
 thinProj : Thin xs ys -> Proj xs fs -> Proj ys fs
@@ -1696,6 +1952,7 @@ thinProj _ ProjNil = ProjNil
 thinProj t (ProjCons e rest) = ProjCons (thinExpr t e) (thinProj t rest)
 
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data StrongProjR : List Heading -> List Attribute -> Type where
@@ -1705,10 +1962,14 @@ data StrongProjR : List (Heading r) -> List (Attribute r) -> Type where
 =======
 data StrongProjR : List (Heading r) -> List (Attribute r) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data StrongProjR : List (Heading r) -> List (Attribute r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   StrongProj : Proj xs fs -> StrongProjR xs fs
   ProjReadsDropped : StrongProjR xs fs
 
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 strengthenProj : Thin xs ys -> Proj ys fs -> StrongProjR xs fs
@@ -1718,6 +1979,9 @@ strengthenProj : Narrowing xs ys -> Proj ys fs -> StrongProjR xs fs
 =======
 strengthenProj : Narrowing xs ys -> Proj ys fs -> StrongProjR xs fs
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+strengthenProj : Narrowing xs ys -> Proj ys fs -> StrongProjR xs fs
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 strengthenProj _ ProjNil = StrongProj ProjNil
 strengthenProj t (ProjCons e rest) = case (strengthenExpr t e, strengthenProj t rest) of
   (Strong e', StrongProj rest') => StrongProj (ProjCons e' rest')
@@ -1725,6 +1989,7 @@ strengthenProj t (ProjCons e rest) = case (strengthenExpr t e, strengthenProj t 
 
 -- A field list without its first n attributes.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 dropFields : Nat -> List Attribute -> List Attribute
@@ -1734,11 +1999,15 @@ dropFields : Nat -> List (Attribute r) -> List (Attribute r)
 =======
 dropFields : Nat -> List (Attribute r) -> List (Attribute r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+dropFields : Nat -> List (Attribute r) -> List (Attribute r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 dropFields Z fs = fs
 dropFields (S _) [] = []
 dropFields (S n) (_ :: fs) = dropFields n fs
 
 -- The attribute after `n` dropped is `f`: then `f` is the attribute at position `n` (erased lemmas, by induction).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 0 dropAt : {0 f : Attribute} -> {0 fs : List Attribute} -> (all : List Attribute) -> (n : Nat)
@@ -1748,12 +2017,16 @@ dropFields (S n) (_ :: fs) = dropFields n fs
 =======
 0 dropAt : {0 f : (Attribute r)} -> {0 fs : List (Attribute r)} -> (all : List (Attribute r)) -> (n : Nat)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+0 dropAt : {0 f : (Attribute r)} -> {0 fs : List (Attribute r)} -> (all : List (Attribute r)) -> (n : Nat)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
          -> dropFields n all = f :: fs -> fieldTyAt all n = Found (attributeTy f)
 dropAt [] Z Refl impossible
 dropAt [] (S _) Refl impossible
 dropAt (_ :: _) Z Refl = Refl
 dropAt (_ :: as) (S n) prf = dropAt as n prf
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 0 dropNext : {0 f : Attribute} -> {0 fs : List Attribute} -> (all : List Attribute) -> (n : Nat)
@@ -1763,6 +2036,9 @@ dropAt (_ :: as) (S n) prf = dropAt as n prf
 =======
 0 dropNext : {0 f : (Attribute r)} -> {0 fs : List (Attribute r)} -> (all : List (Attribute r)) -> (n : Nat)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+0 dropNext : {0 f : (Attribute r)} -> {0 fs : List (Attribute r)} -> (all : List (Attribute r)) -> (n : Nat)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
            -> dropFields n all = f :: fs -> dropFields (S n) all = fs
 dropNext [] Z Refl impossible
 dropNext [] (S _) Refl impossible
@@ -1772,6 +2048,7 @@ dropNext (_ :: as) (S n) prf = dropNext as n prf
 ||| The identity projection of a heading over a context whose row 0 is that heading: one pass over its attributes,
 ||| each position proved from the walk itself.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 identityProj : (h : Heading) -> Proj (h :: ctx) (attributes h)
@@ -1781,24 +2058,32 @@ identityProj h = go Z (attributes h) Refl
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 identityProj : (h : (Heading r)) -> Proj {r} (h :: ctx) (attributes h)
 identityProj h = go Z (attributes h) Refl
   where
     go : (n : Nat) -> (fs : List (Attribute r)) -> (0 prf : dropFields n (attributes h) = fs) -> Proj {r} (h :: ctx) fs
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     go _ [] _ = ProjNil
     go n (f :: fs) prf =
       ProjCons (ECol (MkRowIx Z Refl) (MkColIx n (attributeTy f) (dropAt {f} {fs} (attributes h) n prf)))
         (go (S n) fs (dropNext {f} {fs} (attributes h) n prf))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Every field of a heading with its typed position, in the heading's order: one pass, each position proved from the
 ||| walk itself.
 export
@@ -1812,15 +2097,19 @@ headingColumns h = go Z (attributes h) Refl
       (attributeTy f ** MkColIx n (attributeTy f) (dropAt {f} {fs} (attributes h) n prf))
         :: go (S n) fs (dropNext {f} {fs} (attributes h) n prf)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A substitution of one row context by another: rows of the source context are either kept (by a thinning into the target) or
 ||| replaced, row 0 first, by a projection over the target (the expressions that compute that row's attributes there).
 ||| `SubstRow p (SubstThin ThinId)` reads a term over `h :: ctx` through the projection `p : Proj ctx (attributes h)`: selection
 ||| through projection, and inlining a let-bound relation into a match region.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Subst : List Heading -> List Heading -> Type where
@@ -1830,6 +2119,9 @@ data Subst : List (Heading r) -> List (Heading r) -> Type where
 =======
 data Subst : List (Heading r) -> List (Heading r) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data Subst : List (Heading r) -> List (Heading r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   SubstThin : Thin xs ys -> Subst xs ys
   SubstRow : Proj ys (attributes h) -> Subst xs ys -> Subst (h :: xs) ys
   ||| Row 0 kept as row 0 of the target, the rest substituted below it (substitution under a binder).
@@ -1859,6 +2151,7 @@ mutual
   substExpr : Subst xs ys -> Expr xs tp -> Expr ys tp
   substExpr s (ECol r c) = substRow s r c
   substExpr _ (EParam n t) = EParam n t
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   substExpr _ (EClaim c f t) = EClaim c f t
@@ -1871,6 +2164,8 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   substExpr _ (EClaim c) = EClaim c
   substExpr _ (ELit t v) = ELit t v
   substExpr _ ETransactionTime = ETransactionTime
@@ -1879,10 +2174,13 @@ mutual
   substExpr s (ECall n t as) = ECall n t (substNamed s as)
   substExpr s (EAnd x y ys) = EAnd (substExpr s x) (substExpr s y) (substList s ys)
   substExpr s (EOr x y ys) = EOr (substExpr s x) (substExpr s y) (substList s ys)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   substExpr s (ENot x) = ENot (substExpr s x)
   substExpr s (ECond c a b) = ECond (substExpr s c) (substExpr s a) (substExpr s b)
   substExpr s (EIn x v vs) = EIn (substExpr s x) v vs
@@ -1916,6 +2214,7 @@ substProj : Subst xs ys -> Proj xs fs -> Proj ys fs
 substProj _ ProjNil = ProjNil
 substProj s (ProjCons e rest) = ProjCons (substExpr s e) (substProj s rest)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A constant row: one literal per attribute of a field list, so its arity is the heading's by construction; each
@@ -1925,6 +2224,8 @@ data LitRow : List Attribute -> Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ------------------------------------------------------------------------------------------------------------------------
 -- Instantiation: rows through a substitution, parameters through a parameter map, in one pass
 ------------------------------------------------------------------------------------------------------------------------
@@ -2128,10 +2429,13 @@ renameRow = renameRowBy id
 ||| literal stands at its attribute's type.
 public export
 data LitRow : List (Attribute r) -> Type where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   LitNil : LitRow []
   LitCons : Literal -> LitRow fs -> LitRow (f :: fs)
 
@@ -2143,6 +2447,7 @@ litRowLiterals (LitCons l rest) = l :: litRowLiterals rest
 ||| A constant row as a projection of literals at its attributes' types: `substExpr (SubstRow p (SubstThin ThinId))`
 ||| then reads a predicate over that row as a closed term (for Scalar.Eval to decide).
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 literalRow : {fs : List Attribute} -> LitRow fs -> Proj ctx fs
@@ -2151,6 +2456,8 @@ literalRow {fs = f :: _} (LitCons l rest) = ProjCons (ELit (attributeTy f) l) (l
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 literalRow : {fs : List (Attribute r)} -> LitRow {r} fs -> Proj ctx fs
 literalRow {fs = []} LitNil = ProjNil
 literalRow {fs = f :: _} (LitCons l rest) = ProjCons (ELit (attributeTy f) l) (literalRow rest)
@@ -2192,6 +2499,7 @@ mutual
   keyTokens n (KCond c a b) acc = "?" :: keyTokens n c (keyTokens n a (keyTokens n b acc))
   keyTokens n (KIn x v vs) acc = "i" :: natTok (length vs) :: keyTokens n x (litTokens v ++ (concatMap litTokens vs ++ acc))
   keyTokens n (KSumTag t x) acc = "g" :: tok (spellingText (spellIn n t)) :: keyTokens n x acc
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   keyTokens n (KSumField x h f t) acc = "s" :: tok h :: tok f :: tok (spellingText (spellIn n t)) :: keyTokens n x acc
   keyTokens n (KSumMake t h as) acc = "k" :: tok (spellingText (spellIn n t)) :: tok h :: namedTokens n as acc
@@ -2199,6 +2507,10 @@ mutual
   keyTokens n (KSumField x h f t) acc = "s" :: tok h.text :: tok f.text :: tok (spellingText (spellIn n t)) :: keyTokens n x acc
   keyTokens n (KSumMake t h as) acc = "k" :: tok (spellingText (spellIn n t)) :: tok h.text :: namedTokens n as acc
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  keyTokens n (KSumField x h f t) acc = "s" :: tok h.text :: tok f.text :: tok (spellingText (spellIn n t)) :: keyTokens n x acc
+  keyTokens n (KSumMake t h as) acc = "k" :: tok (spellingText (spellIn n t)) :: tok h.text :: namedTokens n as acc
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   keyTokens n (KCases x as) acc = "w" :: natTok (pred (length as)) :: keyTokens n x (armsTokens n as acc)
 
   -- Argument lists are closed by a terminator, so concatenated keys stay a prefix code.
@@ -2216,11 +2528,15 @@ mutual
 
   armsTokens : (n : RosterSpell r) -> List (ArmKey r) -> List String -> List String
   armsTokens n [] acc = acc
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   armsTokens n (MkArmKey h x :: as) acc = tok h :: keyTokens n x (armsTokens n as acc)
 =======
   armsTokens n (MkArmKey h x :: as) acc = tok h.text :: keyTokens n x (armsTokens n as acc)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  armsTokens n (MkArmKey h x :: as) acc = tok h.text :: keyTokens n x (armsTokens n as acc)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A term's spelling (its key's), for a program digest's pre-image.
 export
@@ -2241,7 +2557,10 @@ namedSpelling n as = fastConcat (namedTokens n (namedKeys as) [])
 export
 rowSpelling : List Literal -> String
 rowSpelling vs = fastConcat (natTok (length vs) :: concatMap litTokens vs)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

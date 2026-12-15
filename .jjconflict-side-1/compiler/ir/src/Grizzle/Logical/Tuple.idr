@@ -10,6 +10,7 @@
 module Grizzle.Logical.Tuple
 
 import Data.List
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -18,22 +19,30 @@ import Data.List1
 =======
 import Data.List1
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Data.List1
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Name
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 import Grizzle.Desc.Ast
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Desc.Ast
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Sql.Ast
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Sql
 
 %default total
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 mutual
@@ -163,6 +172,8 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 parameters {0 rr : Roster}
 
   mutual
@@ -308,15 +319,19 @@ parameters {0 rr : Roster}
       Right p => map (ArmsCons p) (armsLocal as)
       Left why => Left why
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| One tuple constraint of a relation of heading `h`: where it is declared, and its predicate over one row of exactly
 ||| that heading, with the proof that it reads that row alone. Built only by `tupleCheck` (its constructor is this
 ||| module's).
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record TupleCheck (h : Heading) where
@@ -328,16 +343,21 @@ record TupleCheck (h : Heading) where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 record TupleCheck {0 r : Roster} (h : Heading r) where
   constructor MkTupleCheck
   checkPath : DeclPath
   checkAt : JsonPath
   checkPred : Expr {r} [h] TyBool
   0 checkLocal : RowLocal {rr = r} checkPred
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The constraint a tuple check enforces.
 export
@@ -351,6 +371,7 @@ tupleCheckPred = (.checkPred)
 
 ||| A tuple constraint's predicate as a TupleCheck, or what it reads that its row does not hold.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 tupleCheck : DeclPath -> JsonPath -> (p : Expr [h] TyBool) -> Either RowForeign (TupleCheck h)
@@ -383,6 +404,8 @@ tupleCheckSql cat h c = exprSql (MkSqlRender cat statement) c.checkPred
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 tupleCheck : {0 s : LocalScope} -> DeclPath -> JsonPath -> (p : Expr {r} [h] TyBool) -> Either (NotLocal {rr = r} s) (TupleCheck h)
 tupleCheck path at p = case localEither (rowLocal p) of
   Right local => Right (MkTupleCheck path at p local)
@@ -397,7 +420,11 @@ notRowLocal _ f = Internal (MkIce InLogicalSql f)
 ||| (given the catalogue's identifier for the attribute): bare in its own table's DDL, or a statement alias's column
 ||| where a write verifies a supplied value against it. The one spelling of a row term.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 rowTermSqlOver : {0 ar : Nat} -> (CatalogRender r) -> (h : (Heading r)) -> (column : SqlIdent -> SqlExpr ar NotNull) -> (e : Expr {r} [h] t)
+=======
+rowTermSqlOver : {0 ar : Nat} -> (CatalogRender r) -> (h : (Heading r)) -> (column : SqlIdent -> Outcome (SqlExpr ar NotNull)) -> (e : Expr {r} [h] t)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
               -> (0 local : RowLocal e) -> Outcome (SqlExpr ar NotNull)
 rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
   where
@@ -409,7 +436,11 @@ rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
 
     column : Nat -> Nat -> Outcome (SqlExpr ar NotNull)
     column Z i = case indexList i byPos of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       Found n => Done (spellCol n)
+=======
+      Found n => spellCol n
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       Missing => notRowLocal h (PastItsEnd MAttribute subject)
     column (S _) _ = notRowLocal h (PastItsEnd MRow subject)
 
@@ -421,20 +452,32 @@ rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
 ||| heading's i-th attribute): a table CHECK's predicate, a generated column's term.
 export
 rowTermSql : (CatalogRender r) -> (h : (Heading r)) -> (e : Expr {r} [h] t) -> (0 local : RowLocal e) -> Outcome (SqlExpr 0 NotNull)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 rowTermSql cat h e local = rowTermSqlOver cat h EUnqualCol e local
+=======
+rowTermSql cat h e local = rowTermSqlOver (definitional cat) h (\n => Done (EUnqualCol n)) e local
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A tuple check as SQL, each of its row's columns spelled by `column`: a refinement's predicate over VALUE, its one
 ||| attribute spelled EDomainValue (a domain CHECK, or a column's CHECK that the printer reads VALUE as the column).
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 tupleCheckSqlOver : {0 ar : Nat} -> (CatalogRender r) -> (h : (Heading r)) -> (column : SqlIdent -> SqlExpr ar NotNull) -> TupleCheck h
+=======
+tupleCheckSqlOver : {0 ar : Nat} -> (CatalogRender r) -> (h : (Heading r)) -> (column : SqlIdent -> Outcome (SqlExpr ar NotNull)) -> TupleCheck h
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                  -> Outcome (SqlExpr ar NotNull)
 tupleCheckSqlOver cat h column c = rowTermSqlOver cat h column c.checkPred c.checkLocal
 
 ||| A tuple check as the CHECK's SQL.
 export
 tupleCheckSql : (CatalogRender r) -> (h : (Heading r)) -> TupleCheck h -> Outcome (SqlExpr 0 NotNull)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 tupleCheckSql cat h c = tupleCheckSqlOver cat h EUnqualCol c
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+tupleCheckSql cat h c = tupleCheckSqlOver (definitional cat) h (\n => Done (EUnqualCol n)) c
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

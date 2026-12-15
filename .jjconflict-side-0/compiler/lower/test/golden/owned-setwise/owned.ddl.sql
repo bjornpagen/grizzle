@@ -105,6 +105,7 @@ GRANT SELECT (n) ON TABLE "__grizzle__Owned".cache_probe TO "l__Owned__owned_rea
 GRANT SELECT ON TABLE "__grizzle__Owned".call_gate TO "l__Owned__owned_reader_app";
 CREATE SCHEMA "Owned";
 CREATE TABLE "Owned"."Entry" ("flagged" bool CONSTRAINT "flagged__not_null" NOT NULL, "identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "kind" int8 CONSTRAINT "kind__not_null" NOT NULL, CONSTRAINT "Entry__pkey" PRIMARY KEY ("identifier"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 256), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED)) USING heap;
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 CREATE TABLE "Owned"."EntryOwner" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "kind" int8 CONSTRAINT "kind__not_null" NOT NULL, "owner" text CONSTRAINT "owner__not_null" NOT NULL, CONSTRAINT "EntryOwner__pkey" PRIMARY KEY ("identifier"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 256), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED), CONSTRAINT "owner__bytes__check" CHECK (pg_catalog.octet_length("owner") <= 256), CONSTRAINT "owner__nfc__check" CHECK ("owner" IS NFC NORMALIZED)) USING heap;
 CREATE TABLE "Owned"."Note" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, CONSTRAINT "Note__pkey" PRIMARY KEY ("identifier"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 256), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED)) USING heap;
@@ -115,6 +116,8 @@ ALTER TABLE "Owned"."Entry" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Owned"."EntryOwner" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Owned"."Note" ENABLE ROW LEVEL SECURITY;
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TABLE "Owned"."OwnerClaim" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "kind" int8 CONSTRAINT "kind__not_null" NOT NULL, "owner" text CONSTRAINT "owner__not_null" NOT NULL, CONSTRAINT "OwnerClaim__pkey" PRIMARY KEY ("identifier"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 256), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED), CONSTRAINT "owner__bytes__check" CHECK (pg_catalog.octet_length("owner") <= 256), CONSTRAINT "owner__nfc__check" CHECK ("owner" IS NFC NORMALIZED)) USING heap;
 CREATE TABLE "Owned"."Note" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, CONSTRAINT "Note__pkey" PRIMARY KEY ("identifier"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 256), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED)) USING heap;
 CREATE TABLE "Owned"."OwnerReleased" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, CONSTRAINT "OwnerReleased__pkey" PRIMARY KEY ("identifier"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 256), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED)) USING heap;
@@ -127,7 +130,10 @@ ALTER TABLE "Owned"."Entry" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Owned"."LiveOwner" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Owned"."Note" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Owned"."OwnerClaim" ENABLE ROW LEVEL SECURITY;
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 GRANT USAGE ON SCHEMA "Owned" TO "r__Owned__owned_reader_app_reader";
 GRANT USAGE ON SCHEMA "Owned" TO "w__Owned__owned_reader_app_reader";
 GRANT SELECT ("flagged") ON TABLE "Owned"."Entry" TO "r__Owned__owned_reader_app_reader";
@@ -138,6 +144,7 @@ GRANT SELECT ("flagged") ON TABLE "Owned"."Entry" TO "w__Owned__owned_reader_app
 GRANT SELECT ("identifier") ON TABLE "Owned"."Entry" TO "w__Owned__owned_reader_app_reader";
 GRANT SELECT ("kind") ON TABLE "Owned"."Entry" TO "w__Owned__owned_reader_app_reader";
 CREATE POLICY "owned_reader_app_reader__writer_select__policy" ON "Owned"."Entry" AS PERMISSIVE FOR SELECT TO "w__Owned__owned_reader_app_reader" USING (true);
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 GRANT SELECT ("identifier") ON TABLE "Owned"."EntryOwner" TO "r__Owned__owned_reader_app_reader";
 GRANT SELECT ("kind") ON TABLE "Owned"."EntryOwner" TO "r__Owned__owned_reader_app_reader";
@@ -152,6 +159,8 @@ GRANT INSERT ("kind") ON TABLE "Owned"."EntryOwner" TO "w__Owned__owned_reader_a
 GRANT INSERT ("owner") ON TABLE "Owned"."EntryOwner" TO "w__Owned__owned_reader_app_reader";
 CREATE POLICY "owned_reader_app_reader__insert__policy" ON "Owned"."EntryOwner" AS PERMISSIVE FOR INSERT TO "w__Owned__owned_reader_app_reader" WITH CHECK (true);
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 GRANT SELECT ("identifier") ON TABLE "Owned"."LiveOwner" TO "r__Owned__owned_reader_app_reader";
 GRANT SELECT ("kind") ON TABLE "Owned"."LiveOwner" TO "r__Owned__owned_reader_app_reader";
 GRANT SELECT ("owner") ON TABLE "Owned"."LiveOwner" TO "r__Owned__owned_reader_app_reader";
@@ -159,11 +168,15 @@ CREATE POLICY "owned_reader_app_reader__select__policy" ON "Owned"."LiveOwner" A
 GRANT SELECT ("identifier") ON TABLE "Owned"."LiveOwner" TO "w__Owned__owned_reader_app_reader";
 GRANT SELECT ("owner") ON TABLE "Owned"."LiveOwner" TO "w__Owned__owned_reader_app_reader";
 CREATE POLICY "owned_reader_app_reader__writer_select__policy" ON "Owned"."LiveOwner" AS PERMISSIVE FOR SELECT TO "w__Owned__owned_reader_app_reader" USING (true);
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 GRANT SELECT ("identifier") ON TABLE "Owned"."Note" TO "w__Owned__owned_reader_app_reader";
 CREATE POLICY "owned_reader_app_reader__writer_select__policy" ON "Owned"."Note" AS PERMISSIVE FOR SELECT TO "w__Owned__owned_reader_app_reader" USING (true);
 GRANT INSERT ("identifier") ON TABLE "Owned"."Note" TO "w__Owned__owned_reader_app_reader";
 CREATE POLICY "owned_reader_app_reader__insert__policy" ON "Owned"."Note" AS PERMISSIVE FOR INSERT TO "w__Owned__owned_reader_app_reader" WITH CHECK (true);
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 GRANT "Owned__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Owned" TO "Owned__internals";
@@ -176,6 +189,8 @@ REVOKE CREATE ON SCHEMA "__grizzle__Owned" FROM "Owned__internals";
 REVOKE "Owned__internals" FROM CURRENT_USER;
 =======
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 GRANT SELECT ("identifier") ON TABLE "Owned"."OwnerClaim" TO "w__Owned__owned_reader_app_reader";
 GRANT SELECT ("kind") ON TABLE "Owned"."OwnerClaim" TO "w__Owned__owned_reader_app_reader";
 GRANT SELECT ("owner") ON TABLE "Owned"."OwnerClaim" TO "w__Owned__owned_reader_app_reader";
@@ -188,7 +203,10 @@ CREATE TYPE "__grizzle__Owned".t__loamrxwqcypflt4frm2uceav6zkicxxdxhljwm5fmsmjoj
 CREATE TYPE "__grizzle__Owned".t__li3i5q35ulay6gtyydt5zelz6q2m7pumolz3ibkc5am666zwhcpa AS ("identifier" text);
 GRANT "Owned__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Owned" TO "Owned__internals";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE FUNCTION "__grizzle__Owned".w__v6zkr6sm4xekvwzdo5dkywfxtjin37nii43r6diorxnuipnc2adq(p__0 text[]) RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__n bigint;\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSELECT count(*) INTO __n FROM (SELECT pg_catalog.pg_advisory_xact_lock(g__1.c__0) FROM (SELECT DISTINCT pg_catalog.hashtextextended(E''Owned.LiveOwner'' || ROW(g__0."identifier")::text, 0) AS c__0 FROM unnest($1) AS g__0("identifier")) AS g__1 ORDER BY g__1.c__0 OFFSET 0) AS __c;\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@q__4 (g__1@q__4 g__2@q__4)) NO_GATHER(g__0@q__4) INDEX_SCAN(g__1@q__4 "Owned"."OwnerClaim__pkey") NO_GATHER(g__1@q__4) INDEX_SCAN(g__2@q__4 "Owned"."OwnerReleased__pkey") NO_GATHER(g__2@q__4) NESTED_LOOP_PLAIN(g__2@q__4) NESTED_LOOP_PLAIN((g__1@q__4 g__2@q__4)) JOIN_ORDER(q__4 g__3) NESTED_LOOP_PLAIN(g__3) INDEX_SCAN(g__3 "Owned"."LiveOwner__pkey") NO_GATHER(q__4) NO_GATHER(g__3)'';\n\tDELETE FROM "Owned"."LiveOwner" AS g__3 USING (SELECT g__0."identifier" AS "identifier" FROM unnest($1) AS g__0("identifier") WHERE NOT EXISTS (SELECT 1 FROM "Owned"."OwnerClaim" AS g__1 WHERE NOT EXISTS (SELECT 1 FROM "Owned"."OwnerReleased" AS g__2 WHERE g__2."identifier" = g__1."identifier") AND g__1."identifier" = g__0."identifier") OFFSET 0) AS q__4 WHERE g__3."identifier" = q__4."identifier";\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@q__4 g__1@q__4 g__2@q__4) NO_GATHER(g__0@q__4) INDEX_SCAN(g__1@q__4 "Owned"."OwnerClaim__pkey") NO_GATHER(g__1@q__4) NESTED_LOOP_PLAIN(g__1@q__4) INDEX_SCAN(g__2@q__4 "Owned"."OwnerReleased__pkey") NO_GATHER(g__2@q__4) NESTED_LOOP_PLAIN(g__2@q__4) JOIN_ORDER(q__4 g__3) NESTED_LOOP_PLAIN(g__3) INDEX_SCAN(g__3 "Owned"."LiveOwner__pkey") NO_GATHER(q__4) NO_GATHER(g__3)'';\n\tUPDATE "Owned"."LiveOwner" AS g__3 SET "kind" = q__4."kind", "owner" = q__4."owner" FROM (SELECT g__1."identifier" AS "identifier", g__1."kind" AS "kind", g__1."owner" AS "owner" FROM unnest($1) AS g__0("identifier") JOIN "Owned"."OwnerClaim" AS g__1 ON g__0."identifier" = g__1."identifier" WHERE NOT EXISTS (SELECT 1 FROM "Owned"."OwnerReleased" AS g__2 WHERE g__2."identifier" = g__1."identifier") OFFSET 0) AS q__4 WHERE g__3."identifier" = q__4."identifier" AND pg_catalog.record_image_ne(ROW(g__3."kind", g__3."owner"), ROW(q__4."kind", q__4."owner"));\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@q__5 g__1@q__5 g__2@q__5 g__3@q__5) NO_GATHER(g__0@q__5) INDEX_SCAN(g__1@q__5 "Owned"."OwnerClaim__pkey") NO_GATHER(g__1@q__5) NESTED_LOOP_PLAIN(g__1@q__5) INDEX_SCAN(g__2@q__5 "Owned"."OwnerReleased__pkey") NO_GATHER(g__2@q__5) NESTED_LOOP_PLAIN(g__2@q__5) INDEX_SCAN(g__3@q__5 "Owned"."LiveOwner__pkey") NO_GATHER(g__3@q__5) NESTED_LOOP_PLAIN(g__3@q__5) NO_GATHER(q__5)'';\n\tINSERT INTO "Owned"."LiveOwner" AS g__4 ("identifier", "kind", "owner") SELECT * FROM (SELECT g__1."identifier" AS "identifier", g__1."kind" AS "kind", g__1."owner" AS "owner" FROM unnest($1) AS g__0("identifier") JOIN "Owned"."OwnerClaim" AS g__1 ON g__0."identifier" = g__1."identifier" WHERE NOT EXISTS (SELECT 1 FROM "Owned"."OwnerReleased" AS g__2 WHERE g__2."identifier" = g__1."identifier") AND NOT EXISTS (SELECT 1 FROM "Owned"."LiveOwner" AS g__3 WHERE g__3."identifier" = g__1."identifier") OFFSET 0) AS q__5;\n\tSET LOCAL pg_plan_advice.advice = E'''';\nEXCEPTION WHEN OTHERS THEN\n\tRAISE EXCEPTION USING ERRCODE = SQLSTATE, MESSAGE = ''grizzle: a stored relation''''s maintenance failed'';\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Owned".w__v6zkr6sm4xekvwzdo5dkywfxtjin37nii43r6diorxnuipnc2adq(text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Owned".w__v6zkr6sm4xekvwzdo5dkywfxtjin37nii43r6diorxnuipnc2adq(text[]) TO "w__Owned__owned_reader_app_reader";
@@ -204,10 +222,13 @@ ALTER FUNCTION "__grizzle__Owned".j__hjnibc4qo66tqdv5lg2rvq7z6g3f7fm4ekc2twffqeh
 REVOKE CREATE ON SCHEMA "__grizzle__Owned" FROM "Owned__internals";
 REVOKE "Owned__internals" FROM CURRENT_USER;
 GRANT USAGE ON SCHEMA "__grizzle__Owned" TO "w__Owned__owned_reader_app_reader";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> da0fb6baac62ab82a6212d525dbbaa3b8d8d18d5:compiler/lower/test/golden/owned-setwise/owned.ddl.sql
 GRANT USAGE ON SCHEMA "Owned" TO "Owned__internals";
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 GRANT USAGE ON SCHEMA "Owned" TO "Owned__internals";
 GRANT SELECT ("identifier") ON TABLE "Owned"."LiveOwner" TO "Owned__internals";
 GRANT SELECT ("kind") ON TABLE "Owned"."LiveOwner" TO "Owned__internals";
@@ -227,11 +248,15 @@ GRANT DELETE ON TABLE "Owned"."LiveOwner" TO "Owned__internals";
 CREATE POLICY "internals__maintain_insert__policy" ON "Owned"."LiveOwner" AS PERMISSIVE FOR INSERT TO "Owned__internals" WITH CHECK (true);
 CREATE POLICY "internals__maintain_update__policy" ON "Owned"."LiveOwner" AS PERMISSIVE FOR UPDATE TO "Owned__internals" USING (true) WITH CHECK (true);
 CREATE POLICY "internals__maintain_delete__policy" ON "Owned"."LiveOwner" AS PERMISSIVE FOR DELETE TO "Owned__internals" USING (true);
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 GRANT SELECT ("flagged") ON TABLE "Owned"."Entry" TO "Owned__internals";
 GRANT SELECT ("identifier") ON TABLE "Owned"."Entry" TO "Owned__internals";
 GRANT SELECT ("kind") ON TABLE "Owned"."Entry" TO "Owned__internals";
 CREATE POLICY "internals__maintain_select__policy" ON "Owned"."Entry" AS PERMISSIVE FOR SELECT TO "Owned__internals" USING (true);
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 GRANT USAGE ON SCHEMA "__grizzle__Owned" TO "w__Owned__owned_reader_app_reader";
 GRANT USAGE ON SCHEMA "__grizzle__Owned" TO "r__Owned__owned_reader_app_reader";
@@ -258,15 +283,24 @@ ALTER FUNCTION "__grizzle__Owned".w__3ywjeix7eablq63g62pujx452ueisglmg3gwlhthsdp
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
+=======
+GRANT USAGE ON SCHEMA "__grizzle__Owned" TO "r__Owned__owned_reader_app_reader";
+GRANT "w__Owned__owned_reader_app_reader" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__Owned" TO "w__Owned__owned_reader_app_reader";
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE FUNCTION "__grizzle__Owned".w__xvajm533326ayfirgzog2qbflthgrmvupblhnqzj4wsv5m7y3ika(p__1 int8, p__2 text, p__3 "__grizzle__Owned".t__loamrxwqcypflt4frm2uceav6zkicxxdxhljwm5fmsmjojlyjtea[], OUT o__0 xid8, OUT o__1 text[]) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\n\t__r record;\n\t__p pg_catalog.refcursor;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__3), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__3) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tFOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON (__k.__id) __k.__id, __k.__x FROM (SELECT __l.__id AS __id, true AS __x FROM (SELECT (-698201596551720685)::int8) AS __l(__id)) AS __k ORDER BY __k.__id, __k.__x DESC) AS __d ORDER BY __d.__id LOOP\n\t\tIF __lock.__ns + 3 > current_setting(''max_locks_per_transaction'')::int4 THEN\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''GZ005'', MESSAGE = ''grizzle: the call''''s locks pass its transaction''''s share of the lock table'', DETAIL = (__lock.__ns + 3)::text;\n\t\tEND IF;\n\t\tIF __lock.__x THEN PERFORM pg_advisory_xact_lock(__lock.__id); ELSE PERFORM pg_advisory_xact_lock_shared(__lock.__id); END IF;\n\tEND LOOP;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Owned"."OwnerClaim" AS g__1 ("identifier", "kind", "owner") SELECT * FROM (SELECT g__0."identifier" AS "identifier", g__0."kind" AS "kind", g__0."owner" AS "owner" FROM unnest($3) AS g__0("identifier", "kind", "owner") ORDER BY g__0."identifier" OFFSET 0) AS q__2 ON CONFLICT ("identifier") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(g__1@__c) NO_GATHER(__c)'';\n\tWITH q__2 AS MATERIALIZED (SELECT DISTINCT g__0."identifier" AS "identifier" FROM unnest($3) AS g__0("identifier", "kind", "owner")) SELECT count(*) INTO __n FROM (SELECT "__grizzle__Owned".w__v6zkr6sm4xekvwzdo5dkywfxtjin37nii43r6diorxnuipnc2adq(coalesce(array_agg(g__1."identifier" ORDER BY g__1."identifier"), ''{}''::text[])) FROM q__2 AS g__1 OFFSET 0) AS __c;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Owned"."OwnerClaim__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."identifier")::text ORDER BY ROW(__v."identifier")::text), ''{}'') INTO __keys FROM (SELECT g__0."identifier" AS "identifier" FROM unnest($3) AS g__0("identifier", "kind", "owner") JOIN "Owned"."OwnerClaim" AS g__1 ON g__1."identifier" = g__0."identifier" AND (g__1."kind" <> g__0."kind" OR g__1."owner" <> g__0."owner") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''OwnerClaim__pkey'', MESSAGE = E''OwnerClaim__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\t__keys := "__grizzle__Owned".j__hjnibc4qo66tqdv5lg2rvq7z6g3f7fm4ekc2twffqehdmbp47moq($3);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''ownedEntryOfItsKind'', MESSAGE = E''ownedEntryOfItsKind'', DETAIL = __keys::text;\n\tEND IF;\n\to__1 := ''{}'';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0 g__1) INDEX_SCAN(g__0 "Owned"."Entry__kind__identifier__idx") NO_GATHER(g__0) INDEX_SCAN(g__1 "Owned"."LiveOwner__pkey") NO_GATHER(g__1) NESTED_LOOP_PLAIN(g__1) SEMIJOIN_NON_UNIQUE(g__1)'';\n\tOPEN __p NO SCROLL FOR SELECT g__0."identifier" AS "identifier" FROM "Owned"."Entry" AS g__0 WHERE g__0."kind" = $1 AND EXISTS (SELECT 1 FROM "Owned"."LiveOwner" AS g__1 WHERE g__1."identifier" = g__0."identifier" AND g__1."owner" = $2) ORDER BY g__0."identifier" LIMIT 3::int8;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tLOOP\n\t\tFETCH __p INTO __r;\n\t\tEXIT WHEN NOT FOUND;\n\t\to__1 := o__1 || __r."identifier";\n\tEND LOOP;\n\tCLOSE __p;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Owned".w__xvajm533326ayfirgzog2qbflthgrmvupblhnqzj4wsv5m7y3ika(int8, text, "__grizzle__Owned".t__loamrxwqcypflt4frm2uceav6zkicxxdxhljwm5fmsmjojlyjtea[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Owned".w__xvajm533326ayfirgzog2qbflthgrmvupblhnqzj4wsv5m7y3ika(int8, text, "__grizzle__Owned".t__loamrxwqcypflt4frm2uceav6zkicxxdxhljwm5fmsmjojlyjtea[]) TO "r__Owned__owned_reader_app_reader";
 ALTER FUNCTION "__grizzle__Owned".w__xvajm533326ayfirgzog2qbflthgrmvupblhnqzj4wsv5m7y3ika(int8, text, "__grizzle__Owned".t__loamrxwqcypflt4frm2uceav6zkicxxdxhljwm5fmsmjojlyjtea[]) OWNER TO "w__Owned__owned_reader_app_reader";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/lower/test/golden/owned-setwise/owned.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Owned" FROM "w__Owned__owned_reader_app_reader";
 REVOKE "w__Owned__owned_reader_app_reader" FROM CURRENT_USER;
 GRANT "w__Owned__owned_reader_app_reader" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Owned" TO "w__Owned__owned_reader_app_reader";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/lower/test/golden/owned-setwise/owned.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< 60de2421193d6abcb91077c81923bc8b88e699db:.jjconflict-side-0/compiler/lower/test/golden/owned-setwise/owned.ddl.sql
@@ -286,10 +320,15 @@ ALTER FUNCTION "__grizzle__Owned".w__fq3qtenuftypfzwixmo4ksdyww7snbe7pv47r63rbeo
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE FUNCTION "__grizzle__Owned".w__3capsthi7bp74voobsgq4utlpwxsnn7kh4xnwo7x6dr4jc5vwp6a(p__1 int8, p__2 "__grizzle__Owned".t__li3i5q35ulay6gtyydt5zelz6q2m7pumolz3ibkc5am666zwhcpa[], p__3 text, OUT o__0 xid8, OUT o__1 text[]) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\n\t__r record;\n\t__p pg_catalog.refcursor;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__2), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__2) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Owned"."Note" AS g__1 ("identifier") SELECT * FROM (SELECT g__0."identifier" AS "identifier" FROM unnest($2) AS g__0("identifier") ORDER BY g__0."identifier" OFFSET 0) AS q__2 ON CONFLICT ("identifier") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\to__1 := ''{}'';\n\tSET LOCAL pg_plan_advice.advice = E''INDEX_SCAN(g__0 "Owned"."LiveOwner__kind__owner__identifier__idx") NO_GATHER(g__0)'';\n\tOPEN __p NO SCROLL FOR SELECT g__0."identifier" AS "identifier" FROM "Owned"."LiveOwner" AS g__0 WHERE g__0."kind" = $1 AND g__0."owner" = $3 ORDER BY g__0."identifier" LIMIT 3::int8;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tLOOP\n\t\tFETCH __p INTO __r;\n\t\tEXIT WHEN NOT FOUND;\n\t\to__1 := o__1 || __r."identifier";\n\tEND LOOP;\n\tCLOSE __p;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Owned".w__3capsthi7bp74voobsgq4utlpwxsnn7kh4xnwo7x6dr4jc5vwp6a(int8, "__grizzle__Owned".t__li3i5q35ulay6gtyydt5zelz6q2m7pumolz3ibkc5am666zwhcpa[], text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Owned".w__3capsthi7bp74voobsgq4utlpwxsnn7kh4xnwo7x6dr4jc5vwp6a(int8, "__grizzle__Owned".t__li3i5q35ulay6gtyydt5zelz6q2m7pumolz3ibkc5am666zwhcpa[], text) TO "r__Owned__owned_reader_app_reader";
 ALTER FUNCTION "__grizzle__Owned".w__3capsthi7bp74voobsgq4utlpwxsnn7kh4xnwo7x6dr4jc5vwp6a(int8, "__grizzle__Owned".t__li3i5q35ulay6gtyydt5zelz6q2m7pumolz3ibkc5am666zwhcpa[], text) OWNER TO "w__Owned__owned_reader_app_reader";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/lower/test/golden/owned-setwise/owned.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Owned" FROM "w__Owned__owned_reader_app_reader";
 REVOKE "w__Owned__owned_reader_app_reader" FROM CURRENT_USER;

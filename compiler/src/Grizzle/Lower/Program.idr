@@ -1885,8 +1885,11 @@ maintenanceObjects cs root cr authority prior fns judges =
     keyReading : QualName -> (Nat, RoleRef WriterRole) -> Outcome (List (DbObject ev))
     keyReading q (i, w) =
       let t = cr.catTable q in
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15:compiler/src/Grizzle/Lower/Program.idr
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Lower/Program.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Lower/Program.idr
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395:compiler/lower/src/Grizzle/Lower/Program.idr
       andThen (columnsOf q) $ \(_, cols) =>
       andThen (case (userName q.name, userName "writer", userName ("reach_" ++ show i)) of
                  (IsUserName tn, IsUserName p, IsUserName o) => Done (spell (TableConstraint tn (PolicyOf p o)))

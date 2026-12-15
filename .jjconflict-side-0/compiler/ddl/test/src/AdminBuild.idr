@@ -69,7 +69,11 @@ lockLine r = "lock\t\t" ++ utilityText (historyLock r)
 -- The test installation's one login: its role and its CONNECT on the database (Ddl.Object.GrantConnect), as an
 -- installation creates them.
 webLogin : RootName -> RoleObj
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 webLogin r = MkRoleObj (spell (LoginRole r (case identName "web" of { IsIdentName u => u; _ => assert_total (idris_crash "web") }))) LoginRole (MkConnLimit 4 Refl Refl)
+=======
+webLogin r = MkRoleObj (spell (LoginRole r (case userName "web" of { IsUserName u => u; _ => assert_total (idris_crash "web") }))) LoginRole (MkConnLimit 4 Refl Refl)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 connectGrant : RootName -> DbObject Ev
 connectGrant r = DbGrant LoginRole (GrantConnect (roleRef (webLogin r)))
@@ -219,6 +223,7 @@ checks r =
     raised code constraint = "ERRCODE = E''" ++ code ++ "'', CONSTRAINT = E''" ++ constraint ++ "''"
 
     lease : String -> String -> String -> LeaseRow
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     lease d l m = MkLeaseRow (MkDeployment d) l (digestHex (memberOf m))
 
@@ -226,12 +231,17 @@ checks r =
 printed : RootName -> List String
 printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {ev = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q), "callGate\t\t" ++ callGateText q, "retirementLock\t\t" ++ utilityText (historyRetirementLock q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     lease d l m = MkLeaseRow (MkDeployment d) l (memberOf m)
 
 -- Everything `sql <root>` prints, one line each.
 printed : RootName -> List String
 printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {ev = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q), "callGate\t\t" ++ printSql (callGateStmt q), "retirementLock\t\t" ++ utilityText (historyRetirementLock q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"
@@ -253,12 +263,21 @@ failing "Mismatch between: Ready and Migrating"
 
 covering
 main : IO ()
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 main = case identName "Shop" of
   IsIdentName r => do
     args <- getArgs
     case drop 1 args of
       ["sql", root] => case identName root of
         IsIdentName q => traverse_ putStrLn (printed q)
+=======
+main = case userName "Shop" of
+  IsUserName r => do
+    args <- getArgs
+    case drop 1 args of
+      ["sql", root] => case userName root of
+        IsUserName q => traverse_ putStrLn (printed q)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         _ => exitFailure
       [] => do
         Right golden <- readFile goldenPath

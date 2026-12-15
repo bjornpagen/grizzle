@@ -30,6 +30,7 @@ import Data.Vect
 ||| text only (the domain CHECK's `~`); a pattern over another base is the caller's ICE.
 refinementAlias : (DomainRef, Wire) -> Outcome TsDecl
 refinementAlias (d, base) = case (pattern d, textBase base) of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   (Pattern src, True)  => Done (DTypeAlias (tsIdent (name d)) (TRun TyPattern [TLitString src]))
@@ -45,6 +46,11 @@ refinementAlias (d, base) = case (pattern d, textBase base) of
   (Pattern _,   False) => Internal (MkIce InEmitDts (Mistyping (PatternNotText WholeInstallation)))
   (NoPattern,   _)     => Done (DTypeAlias (tsIdent d.decl.name) (wireType base))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  (Pattern src, True)  => Done (DTypeAlias (tsIdent d.decl.name) (TRun TyPattern [TLitString src]))
+  (Pattern _,   False) => Internal (MkIce InEmitDts (Mistyping (PatternNotText WholeInstallation)))
+  (NoPattern,   _)     => Done (DTypeAlias (tsIdent d.decl.name) (wireType base))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     textBase : Wire -> Bool
     textBase (Text _)     = True
@@ -60,6 +66,7 @@ namedRecord : TsName -> List TsField -> TsDecl
 namedRecord n [] = DTypeAlias n (TRecord [])
 namedRecord n fs = DInterface n fs
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 programInterfaces : ProgramSpec -> List TsDecl
@@ -69,6 +76,8 @@ programInterfaces p =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 programInterfaces : (ProgramSpec ev) -> List TsDecl
 programInterfaces p =
   [ namedRecord (inputTypeName p) (fieldTypes (inputFields (input p)))
@@ -80,14 +89,18 @@ programInterfaces p =
     rowFields (ReadCase _ _ kids) = fieldTypes (output p) ++ childFieldTypes kids
     rowFields (SnapshotCase bs) = map (\b => MkTsField b.bodyKey (deliveredType b.cardinality b.output b.children)) (forget bs)
     rowFields _ = fieldTypes (output p)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 claimsInterfaces : LoginSpec -> List TsDecl
 claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
   where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     claimsInterface : (String, RoleSpec) -> TsDecl
@@ -97,6 +110,8 @@ claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     claimField : (PropKey, Claim) -> TsField
     claimField (m, c) = MkTsField m (wireType (scalarWire (wire c)))
     -- a product's claims one record; a sum's the tagged union of its arms, each `{ tag, ...common, ...its own }`, so a
@@ -106,10 +121,13 @@ claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
       ProductRole cs => namedRecord (claimsTypeName l name) (map claimField (mapToList cs))
       SumRole cs as => DTypeAlias (claimsTypeName l name)
         (TUnion (map (\a => TRecord (MkTsField "tag" (TLitString a.armName) :: map claimField (mapToList cs ++ mapToList a.armClaims))) as))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One module's declarations
@@ -117,6 +135,7 @@ claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
 ||| What one schema module declares, in the order the module prints them: the runtime import, the refinement types
 ||| ascending by name, then per program its interfaces, then per login its claims interfaces.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 moduleTypes : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
@@ -170,6 +189,8 @@ emitDts groups =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 moduleTypes : List (ProgramSpec ev) -> List LoginSpec -> Outcome (List TsDecl)
 moduleTypes ps ls =
   if any (\p => fieldsShadowTag (inputFields (input p)) || fieldsShadowTag (output p)) ps
@@ -182,7 +203,10 @@ moduleTypes ps ls =
         mapOutcome
           (\aliases => DImport Runtime :: aliases ++ concatMap programInterfaces ps ++ concatMap claimsInterfaces ls)
           (gatherAll refinementAlias refs))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

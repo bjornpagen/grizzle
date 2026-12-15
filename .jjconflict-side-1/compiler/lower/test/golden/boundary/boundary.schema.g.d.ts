@@ -4,6 +4,7 @@ import type * as R from "@bjornpagen/grizzle/run";
 
 export type ItemId = R.Pattern<"^i_[0-9a-z]{1,32}$">;
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface NestedInput {
@@ -14,15 +15,20 @@ export interface NestedRow {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export interface nested$Input {
 	readonly org: string;
 }
 
 export interface nested$Row {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly id: ItemId;
 	readonly title: string;
 	readonly meta: { readonly lang: string; readonly tags: ReadonlyArray<string> };
@@ -30,6 +36,7 @@ export interface nested$Row {
 	readonly at: bigint;
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface ItemsAtInput {
@@ -40,19 +47,25 @@ export interface ItemsAtRow {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export interface itemsAt$Input {
 	readonly org: string;
 }
 
 export interface itemsAt$Row {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly position: bigint;
 	readonly title: string;
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface TagItemInput {
@@ -62,10 +75,14 @@ export interface tagItem$Input {
 =======
 export interface tagItem$Input {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+export interface tagItem$Input {
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly item: ItemId;
 	readonly tags: ReadonlyArray<string>;
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface TagItemRow {
@@ -77,20 +94,26 @@ export interface MeasureInput {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export interface tagItem$Row {
 	readonly tagged: ReadonlyArray<{ readonly item: ItemId; readonly tag: string }>;
 }
 
 export interface measure$Input {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly shape: { readonly tag: "Circle"; readonly radius: number } | { readonly tag: "Square"; readonly side: number } | { readonly tag: "Dot" };
 	readonly factor: string;
 	readonly copies: bigint;
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface MeasureRow {
@@ -100,11 +123,15 @@ export interface measure$Row {
 =======
 export interface measure$Row {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+export interface measure$Row {
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly shape: { readonly tag: "Circle"; readonly radius: number } | { readonly tag: "Square"; readonly side: number } | { readonly tag: "Dot" };
 	readonly area: string;
 	readonly copies: bigint;
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface LoadItemsInput {
@@ -119,6 +146,8 @@ export interface Web_AuthorClaims {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export interface byKind$Input {
 	readonly kind: "draft" | "published";
 }
@@ -141,14 +170,18 @@ export interface loadItems$Row {
 }
 
 export interface web$author$Claims {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly org: string;
 	readonly sub: string;
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface Web_ReaderClaims {
@@ -169,6 +202,8 @@ export declare const web: R.Login<"web", { readonly author: R.Role<"author", Web
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export interface web$reader$Claims {
 	readonly sub: string;
 }
@@ -186,7 +221,10 @@ export declare const byKind: R.Read<byKind$Input, ReadonlyArray<byKind$Row>, "l_
 export declare const loadItems: R.Load<loadItems$Input, Readonly<Record<string, never>>, "l__qti__web", "author">;
 
 export declare const web: R.Login<"l__qti__web", { readonly author: R.Role<"l__qti__web", "author", web$author$Claims>; readonly reader: R.Role<"l__qti__web", "reader", web$reader$Claims> }>;
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

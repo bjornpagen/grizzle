@@ -1,4 +1,5 @@
 /**
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * The rule builder every read uses (queries, derived relations, read-backs, a change's tuples, a nested relation): its
@@ -10,6 +11,8 @@ import type * as D from "#schema/desc.ts"
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * Reads: a union of Datalog rules (rule.ts) over a schema layer, then nested relations, an order and a take, with the
  * read's parameters a record (each key a parameter's name, each value its type, or a relation parameter's heading).
  * `g.query("recordedForm", Published).params({ test: FormTest }).rule((r, p) => r.atom(...).project({...}))` (program.ts)
@@ -31,14 +34,18 @@ import {
 	type Source,
 	type TagsOf
 } from "#schema/rule.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	appendAll,
 	attributesOf,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	type Bool,
@@ -589,6 +596,8 @@ export const ruleExpr = <S extends string>(
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	type Decl,
 	type Expr,
 	expr,
@@ -1648,7 +1657,10 @@ export const readOf = <N extends string, P>(scope: ReadScope<P>): Read<N, P> => 
 })
 
 export type { Aggregate, HeadShape, TagsOf }
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

@@ -1,5 +1,6 @@
 /**
  * A watched write's append costs what the bound says, on stock PostgreSQL 19: it reads no change row, and it touches
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * one heap tuple and one descent of the (xid) B-tree per distinct route tuple, so its pages grow with the change
  * table only by the B-tree's depth. The printed INSERT (Grizzle.Watch.Append, the watch test's `print-appends`) runs
@@ -7,13 +8,18 @@
  * the change table, and the statement's shared pages differ by at most the index's added depth. A plan that read the
  * change table (a uniqueness probe, a scan to deduplicate) touches pages in proportion to its rows and fails here.
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * one heap tuple and one descent of the change table's (transaction, route) key per distinct route tuple (the descent
  * that inserts it is the one its ON CONFLICT DO NOTHING arbiter checks), so its pages grow with the change table only
  * by the B-tree's depth. The printed INSERT (Grizzle.Watch.Append, the watch test's `print-appends`) runs prepared on
  * an empty change table and on one of 200,000 rows; EXPLAIN (ANALYZE, BUFFERS) of each shows no scan of the change
  * table, and the statement's shared pages differ by at most the key's added depth. A plan that read the change table
  * (a scan to deduplicate) touches pages in proportion to its rows and fails here.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  *
  * Oracle: the bound: no scan of the change table; pages within the B-tree's depth of the empty table's.
  *
@@ -37,6 +43,7 @@ import { Array as Arr, Effect, Stream, String as Str } from "effect"
 import { ChildProcess } from "effect/process"
 import * as Pg from "pg"
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const watchTest = new URL(
 	"../../../compiler/test/build/tools/grizzle-watch-test",
@@ -46,6 +53,10 @@ const watchTest = new URL(
 const watchTest = new URL("../../../compiler/test/build/tools/grizzle-watch-test", import.meta.url)
 	.pathname
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const watchTest = new URL("../../../compiler/test/build/tools/grizzle-watch-test", import.meta.url)
+	.pathname
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname
 
 /** The printed INSERT routed by `tag`. */
@@ -185,12 +196,16 @@ export const anAppendTouchesTheBTreeDepthAndReadsNoChangeRow = property.exhaust(
 							`CREATE SCHEMA app`,
 							`CREATE TABLE app."Tag" (item int8 PRIMARY KEY, tag int8 NOT NULL)`,
 							`CREATE SCHEMA __grizzle__app`,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 							`CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, tag int8 NOT NULL)`,
 							`CREATE INDEX "ch__Web__Tag__xid" ON __grizzle__app."Tag" (__xact)`,
 =======
 							`CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, tag int8 NOT NULL, PRIMARY KEY (__xact, tag))`,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+							`CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, tag int8 NOT NULL, PRIMARY KEY (__xact, tag))`,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 							`PREPARE ins(int8, int8) AS ${sql}`
 						]) {
 							yield* run(client, ddl)
@@ -210,11 +225,15 @@ export const anAppendTouchesTheBTreeDepthAndReadsNoChangeRow = property.exhaust(
 						)
 						const depth = yield* firstCell(
 							client,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 							`SELECT (${inspect}.bt_metap('__grizzle__app."ch__Web__Tag__xid"')).level::text`
 =======
 							`SELECT (${inspect}.bt_metap('__grizzle__app."Tag_pkey"')).level::text`
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+							`SELECT (${inspect}.bt_metap('__grizzle__app."Tag_pkey"')).level::text`
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 						)
 						assert.deepEqual(
 							onEmpty.changeScans,

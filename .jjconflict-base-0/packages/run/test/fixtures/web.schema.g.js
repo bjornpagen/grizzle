@@ -4,6 +4,7 @@
  * write), itemsPage (a keyset page) and loadItems (a load), each a frozen object literal of the program's data and its
  * codecs over the runtime's wire library.
  */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { wire } from "@bjornpagen/grizzle-run"
@@ -13,10 +14,14 @@ import { json, kit, wire } from "@bjornpagen/grizzle-run"
 =======
 import { json, kit, wire } from "@bjornpagen/grizzle-run"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { json, kit, wire } from "@bjornpagen/grizzle-run"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** A value an encoder hands the runtime. */
 const encoded = (value) => Object.freeze({ tag: "Encoded", value })
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -29,11 +34,17 @@ const keyJsonOf = (column) => (key) => json.object([[column, json.of.text(key[co
 const keyJsonOf = (column) => (key) => json.object([[column, json.of.text(key[column])]])
 
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+/** A violating key's JSON: its one text column. */
+const keyJsonOf = (column) => (key) => json.object([[column, json.of.text(key[column])]])
+
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** A text cell, or the empty text for a cell the row lacks. */
 const text = (cell) => wire.text(cell ?? "")
 
 /** The role `author`: claims `{ sub }`, a string member of the verified token's payload. */
 export const author = Object.freeze({
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -42,6 +53,9 @@ export const author = Object.freeze({
 =======
 	login: "l_qti_web",
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	login: "l_qti_web",
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	name: "author",
 	dbRole: "r_qti_author",
 	claims: (payload) => {
@@ -79,6 +93,7 @@ export const web = Object.freeze({
 	slaMillis: 2000,
 	fence: Object.freeze({
 		sqlstate: "GZ001",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		constraint: "grizzle_fence",
@@ -88,10 +103,14 @@ export const web = Object.freeze({
 =======
 		constraint: "grizzle__fence",
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		constraint: "grizzle__fence",
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		diagnose: {
 			name: "s_n5d447kugnbokm32ypngbfxuf7ymkmd3uvsaly7uqwdz4q57yoaa",
 			text: 'SELECT "__grizzle_qti".diagnose($1)',
 			advice: "",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			params: ["text"],
@@ -101,10 +120,14 @@ export const web = Object.freeze({
 =======
 			params: ["bytea"],
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			params: ["bytea"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			columns: [{ name: "diagnose", type: "text" }]
 		}
 	}),
 	domains: Object.freeze([
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		{ constraint: "ItemId_check", domain: "ItemId" },
@@ -113,18 +136,24 @@ export const web = Object.freeze({
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		{ schema: "qti", domain: "ItemId", constraint: "ItemId_check" },
 		{ schema: "qti", domain: "StandardId", constraint: "StandardId_check" }
 	]),
 	callGate: Object.freeze({ utility: 'LOCK TABLE "__grizzle_qti".call_gate IN ACCESS SHARE MODE' }),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	prologue: Object.freeze({
 		name: "s_tekc4xop4xeii7rqko46y4xupropgqidltdjuuh25rg2d5ku7ebq",
 		text: "SELECT set_config(E'role', $1, true), set_config(E'statement_timeout', $2, true), set_config(E'lock_timeout', $2, true), set_config(E'grizzle_r.claims', $3, true), set_config(E'pg_plan_advice.advice', $4, true), \"__grizzle_qti\".fence($5)",
 		advice: "",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		params: ["text", "text", "text", "text", "text"],
@@ -134,6 +163,9 @@ export const web = Object.freeze({
 =======
 		params: ["text", "text", "text", "text", "bytea"],
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		params: ["text", "text", "text", "text", "bytea"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		columns: [
 			{ name: "set_config", type: "text" },
 			{ name: "set_config", type: "text" },
@@ -158,6 +190,7 @@ export const web = Object.freeze({
 			{ name: "geqo_threshold", type: "int4" },
 			{ name: "join_collapse_limit", type: "int4" },
 			{ name: "from_collapse_limit", type: "int4" },
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			{ name: "stash", type: "text" }
@@ -169,6 +202,10 @@ export const web = Object.freeze({
 			{ name: "stash", type: "text" },
 			{ name: "max_locks_per_transaction", type: "int4" }
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			{ name: "stash", type: "text" },
+			{ name: "max_locks_per_transaction", type: "int4" }
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		]
 	}),
 	cacheProbe: Object.freeze({
@@ -188,6 +225,7 @@ export const web = Object.freeze({
 		}
 	}),
 	lease: Object.freeze({
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		statement: {
@@ -201,15 +239,20 @@ export const web = Object.freeze({
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		name: "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq",
 		text: 'SELECT "__grizzle_qti".lease_binding($1, $2)',
 		advice: "",
 		params: ["text", "bytea"],
 		columns: [{ name: "lease_binding", type: "bool" }]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	}),
 	verifier: Object.freeze({
 		lockKey: "7368",
@@ -240,6 +283,7 @@ export const web = Object.freeze({
 export const titles = Object.freeze({
 	tag: "Read",
 	name: "titles",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	roles: Object.freeze(["author"]),
@@ -253,6 +297,11 @@ export const titles = Object.freeze({
 	roles: Object.freeze(["author"]),
 	gate: Object.freeze({ tag: "Ungated" }),
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	logins: ["l_qti_web"],
+	roles: Object.freeze(["author"]),
+	gate: Object.freeze({ tag: "Ungated" }),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	prepared: Object.freeze({
 		statement: Object.freeze({
 			name: "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa",
@@ -264,12 +313,15 @@ export const titles = Object.freeze({
 		encode: (input) => encoded([input.standard])
 	}),
 	cardinality: "Many",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	decode: (rows) => rows.map((cells) => text(cells[0]))
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	children: [],
 	decode: (level) => level.rows.map((cells) => text(cells[0]))
 })
@@ -448,16 +500,20 @@ export const courseSnapshot = Object.freeze({
 			l.rows.map((r, n) => ({ id: text(r[0]), units: kit.many(l, 0, n, (r) => text(r[0])) }))
 		)
 	})
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 })
 
 /** An alignment of an item to S.1, by one call of its write function over the rows `t_` holds. */
 export const align = Object.freeze({
 	tag: "Write",
 	name: "align",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -466,6 +522,9 @@ export const align = Object.freeze({
 =======
 	logins: ["l_qti_web"],
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	logins: ["l_qti_web"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	roles: Object.freeze(["author"]),
 	calls: Object.freeze({
 		author: Object.freeze({
@@ -482,6 +541,7 @@ export const align = Object.freeze({
 			encode: (input) => encoded([wire.arrayLiteral([wire.recordLiteral([input.item, "S.1"])])])
 		})
 	}),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	outcome: (rows) => Object.freeze({ item: text(rows[0]?.[0]), standard: text(rows[0]?.[1]) }),
@@ -491,31 +551,42 @@ export const align = Object.freeze({
 	footprint: Object.freeze({ fixed: 4, perRow: Object.freeze([]) }),
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	reads: Object.freeze([]),
 	outcome: (rows) => Object.freeze({ item: text(rows[0]?.[0]), standard: text(rows[0]?.[1]) }),
 	expected: Object.freeze([]),
 	footprint: Object.freeze({ fixed: 4, perRow: Object.freeze([]) }),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	refusals: Object.freeze([
 		Object.freeze({
 			sqlstate: "23505",
 			constraint: "Alignment_pkey",
 			id: "Alignment.key",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			violating: Object.freeze({ tag: "Detail", decode: (detail) => [detail] })
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			violating: Object.freeze({
 				tag: "Detail",
 				decode: (detail) => [Object.freeze({ item: detail })]
 			}),
 			keyJson: keyJsonOf("item")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		}),
 		Object.freeze({
 			sqlstate: "23503",
@@ -533,6 +604,7 @@ export const align = Object.freeze({
 					}),
 					encode: (input) => encoded([input.item])
 				}),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				decode: (cells) => text(cells[0])
@@ -547,6 +619,11 @@ export const align = Object.freeze({
 			}),
 			keyJson: keyJsonOf("item")
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				decode: (cells) => Object.freeze({ item: text(cells[0]) })
+			}),
+			keyJson: keyJsonOf("item")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		})
 	])
 })
@@ -555,6 +632,7 @@ export const align = Object.freeze({
 export const itemsPage = Object.freeze({
 	tag: "Page",
 	name: "itemsPage",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	roles: Object.freeze(["author"]),
@@ -568,6 +646,11 @@ export const itemsPage = Object.freeze({
 	roles: Object.freeze(["author"]),
 	gate: Object.freeze({ tag: "Ungated" }),
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	logins: ["l_qti_web"],
+	roles: Object.freeze(["author"]),
+	gate: Object.freeze({ tag: "Ungated" }),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	form: Object.freeze({
 		tag: "Keyset",
 		first: Object.freeze({
@@ -596,23 +679,30 @@ export const itemsPage = Object.freeze({
 			}),
 			encode: (call) =>
 				encoded([call.from.tag === "After" ? call.from.cursor : "", String(call.size + 1)])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		})
 	}),
 	decode: (cells) => Object.freeze({ id: text(cells[0]), title: text(cells[1]) }),
 	cursorOf: (row) => row.id
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		}),
 		cursorOf: (row) => row.id
 	}),
 	decode: (cells) => Object.freeze({ id: text(cells[0]), title: text(cells[1]) })
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 })
 
 /** Items loaded by COPY into the staging table, then one call of the apply function. */
 export const loadItems = Object.freeze({
 	tag: "Load",
 	name: "loadItems",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	roles: Object.freeze(["author"]),
@@ -623,6 +713,8 @@ export const loadItems = Object.freeze({
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	logins: ["l_qti_web"],
 	roles: Object.freeze(["author"]),
 	stagingTables: Object.freeze([
@@ -632,14 +724,18 @@ export const loadItems = Object.freeze({
 				{ name: "__o", type: "int8" },
 				{ name: "__document", type: "int4" },
 				{ name: "__settled", type: "bool" },
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				{ name: "id", type: "text" },
 				{ name: "title", type: "text" },
 				{ name: "standard", type: "text" }
 			]),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			encode: (input) =>
@@ -652,6 +748,8 @@ export const loadItems = Object.freeze({
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			encode: (documents) =>
 				kit.copy(
 					documents,
@@ -663,10 +761,13 @@ export const loadItems = Object.freeze({
 						c.text(e.title, 64, [...q, "title"]),
 						c.text(e.standard, 64, [...q, "standard"])
 					]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				)
 		})
 	]),
@@ -674,6 +775,7 @@ export const loadItems = Object.freeze({
 		author: Object.freeze({
 			statement: Object.freeze({
 				name: "s_d6hj7xycisyqkizbplstbhrzl7b4gsez5peaupusmjusho53yoma",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				text: 'SELECT "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()',
@@ -688,6 +790,8 @@ export const loadItems = Object.freeze({
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				text: 'SELECT * FROM "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()',
 				advice: "",
 				params: [],
@@ -702,30 +806,39 @@ export const loadItems = Object.freeze({
 		})
 	}),
 	footprint: Object.freeze({ fixed: 3, perRow: Object.freeze([]) }),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	refusals: Object.freeze([
 		Object.freeze({
 			sqlstate: "23505",
 			constraint: "Item_pkey",
 			id: "Item.key",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			violating: Object.freeze({ tag: "Detail", decode: (detail) => [detail] })
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			violating: Object.freeze({
 				tag: "Detail",
 				decode: (detail) => [Object.freeze({ id: detail })]
 			}),
 			keyJson: keyJsonOf("id")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		})
 	])
 })

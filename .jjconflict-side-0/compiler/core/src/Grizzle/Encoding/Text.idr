@@ -1,8 +1,12 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| Text encodings of bytes: lowercase hexadecimal, lowercase unpadded base32 and padded base64 (RFC 4648), each with its strict
 =======
 ||| Text encodings of bytes: lowercase hexadecimal and lowercase unpadded base32 (RFC 4648), each with its strict
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| Text encodings of bytes: lowercase hexadecimal and lowercase unpadded base32 (RFC 4648), each with its strict
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| left inverse (only the canonical spelling decodes).
 module Grizzle.Encoding.Text
 
@@ -10,10 +14,13 @@ import Data.List
 import Data.Bits
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import Grizzle.Base.Ascii
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %default total
 
@@ -40,6 +47,7 @@ hexValue c =
       else if andB (n >= 97) (n <= 102) then Found (cast (n - 87))
       else Missing
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Bytes read back from their spelling, or why the spelling is not canonical.
@@ -67,6 +75,8 @@ fromHex s =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The text encodings of bytes.
 public export
 data ByteEncoding = Hex | Base32
@@ -103,10 +113,13 @@ fromHex s = case pairsOf (unpack s) of
     go : List (Char, Char) -> Nat -> ByteBuilder -> TextRead Hex
     go [] _ acc = ReadBytes (builtBytes acc)
     go ((a, b) :: rest) off acc = case hexValue a of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       Missing => BadCharacter off a
       Found x => case hexValue b of
         Missing => BadCharacter (S off) b
@@ -147,6 +160,7 @@ base32 bs = pack (go (bytesToList bs) 0 0)
 ||| Bytes from their canonical base32 spelling: a length of 1, 3 or 6 mod 8 is refused before any character is read,
 ||| as are a character outside the alphabet and spare bits that are not zero.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fromBase32 : String -> TextRead
@@ -156,11 +170,15 @@ fromBase32 : String -> TextRead Base32
 =======
 fromBase32 : String -> TextRead Base32
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+fromBase32 : String -> TextRead Base32
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 fromBase32 s =
   let n = length s
       r = n `mod` 8
    in if orB (r == 1) (orB (r == 3) (r == 6)) then BadLength n else go (unpack s) 0 0 0 newBuilder
   where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     go : List Char -> Nat -> Bits32 -> Bits32 -> ByteBuilder -> TextRead
@@ -170,6 +188,9 @@ fromBase32 s =
 =======
     go : List Char -> Nat -> Bits32 -> Bits32 -> ByteBuilder -> TextRead Base32
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    go : List Char -> Nat -> Bits32 -> Bits32 -> ByteBuilder -> TextRead Base32
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     go [] _ acc bits out = if acc == 0 then ReadBytes (builtBytes out) else NonZeroSpareBits
     go (c :: rest) off acc bits out = case base32Value c of
       Missing => BadCharacter off c
@@ -179,6 +200,7 @@ fromBase32 s =
          in if bits' >= 8
               then go rest (S off) (acc' .&. (prim__shl_Bits32 1 (bits' - 8) - 1)) (bits' - 8) (pushByte (cast (prim__shr_Bits32 acc' (bits' - 8))) out)
               else go rest (S off) acc' bits' out
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 
 ------------------------------------------------------------------------------
@@ -297,3 +319,5 @@ isUtf8 bs = go (bytesToList bs)
       else False
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

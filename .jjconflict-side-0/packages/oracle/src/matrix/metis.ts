@@ -104,6 +104,7 @@ export const metisRequirements: ReadonlyArray<Requirement> = [
 	{
 		id: "METIS-009",
 		consumer: "metis",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		need: "dense sequence: a counter's numbers are exactly 1..n, each once, at every commit; concurrent allocations serialize so a rolled-back one leaves no gap",
@@ -113,6 +114,9 @@ export const metisRequirements: ReadonlyArray<Requirement> = [
 =======
 		need: "dense sequence: a counter's numbers are exactly 0..n−1, each once, at every commit; concurrent allocations serialize so a rolled-back one leaves no gap",
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		need: "dense sequence: a counter's numbers are exactly 0..n−1, each once, at every commit; concurrent allocations serialize so a rolled-back one leaves no gap",
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		caller:
 			"metis@3df2facee7:packages/assignment/src/level.ts:1126 g.series(AssignmentNumber); packages/schema/src/auth.ts:504 g.series(UserNumber); packages/schema/src/catalog.ts:394 g.series(TestIssued)",
 		owner: "C-CHECK + C-DELTA + C-LOCKS",
@@ -405,15 +409,21 @@ export const metisRequirements: ReadonlyArray<Requirement> = [
 		need: "position attribute: a row's 0-based place among its group's rows, stamped at insert, never updated, gapless under rollback (serialized per group)",
 		caller: "metis@3df2facee7:packages/assignment/src/level.ts:490 Rebound.n : g.place",
 		owner: "C-LOGICAL + C-LOWER + C-LOCKS",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		coverage: { kind: "open", status: "open: GZ0090 a position attribute" }
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		coverage: {
 			kind: "open",
 			status:
 				"open: GZ0090 a position attribute; and a position over a refinement over natural is not expressible (g.position is a natural; Check.Schema.Position refuses any other PositionNotNatural), where a caller-written dense sequence takes one"
 		}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	},
 	{
 		id: "METIS-038",
@@ -462,12 +472,15 @@ export const metisRequirements: ReadonlyArray<Requirement> = [
 	{
 		id: "METIS-043",
 		consumer: "metis",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		need: "key over a sum-typed attribute (an index over its canonical bytes)",
 		caller: "metis@2d2ed40e:Analytics: 24 keys over sums",
 		owner: "C-CHECK + C-DDL",
 		coverage: { kind: "open", status: "open: GZ0090 a key over a sum type" }
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		need: "key over a sum-typed attribute (keyed as its cell, its tag and its arm's fields, within the B-tree bound)",
 		caller: "metis@2d2ed40e:Analytics: 24 keys over sums",
 		owner: "C-CHECK + C-DDL",
@@ -476,7 +489,10 @@ export const metisRequirements: ReadonlyArray<Requirement> = [
 			proof: "pg19",
 			tests: ["test/pg/cli/sum-key.test.ts#aKeyOverASumColumnIsItsCell"]
 		}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	},
 	{
 		id: "METIS-044",

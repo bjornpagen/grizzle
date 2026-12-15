@@ -22,6 +22,7 @@ const cases = [
 type Case = (typeof cases)[number]
 
 const BaseType = g.enumeration("BaseType", ["pair", "point"])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const arms = { pair: { least: g.int4, greatest: g.int4 }, point: { x: g.int4 } }
 
@@ -40,6 +41,8 @@ const sumOf = (c: Case) =>
 					: ["QtiValue", BaseType, arms, { pair: g.noCheck, point: { kind: "check" } }]
 			)
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 const arms = { pair: { least: g.int4, greatest: g.int4 }, point: { x: g.int4 } } as const
 
 /** The sum as each case's caller declares it: a JavaScript caller's arguments, which tsc refuses (the expected errors). */
@@ -58,7 +61,10 @@ const sumOf = (c: Case) => {
 			return g.sum("QtiValue", BaseType, arms, { pair: g.noCheck, point: { kind: "check" } })
 	}
 }
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export const anArmCheckIsItsArmsPredicate = property.exhaust(
 	finite((source) => source.draw(element(cases))),

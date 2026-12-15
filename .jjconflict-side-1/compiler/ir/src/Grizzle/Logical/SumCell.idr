@@ -233,6 +233,7 @@ sumSpelling : SqlNames -> (s : CheckedSchema) -> SumSpelling (rosterOf (envOf s)
 sumSpelling ns s =
   let cells = sumCells ns s in
   MkSumSpelling cellTag
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     (\t, h => andThen cells (\cs => andThen (cellArm cs t (\n => n.text == h)) (\(c, arm) => Done (tagSql c (armTag arm)))))
     (\t, x, h, f => andThen cells (\cs => andThen (cellArm cs t (\n => n.text == h)) (\(c, arm) => case arm of
@@ -240,12 +241,17 @@ sumSpelling ns s =
        Fieldless _ => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum)))))))
     (\t, h, args => andThen cells (\cs => andThen (cellArm cs t (\n => n.text == h)) (\(c, arm) =>
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     (\t, h => andThen cells (\cs => andThen (cellArm cs t (== h)) (\(c, arm) => Done (tagSql c (armTag arm)))))
     (\t, x, h, f => andThen cells (\cs => andThen (cellArm cs t (== h)) (\(c, arm) => case arm of
        Slotted _ s => fieldSql c s x (== f)
        Fieldless _ => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum)))))))
     (\t, h, args => andThen cells (\cs => andThen (cellArm cs t (== h)) (\(c, arm) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
        makeSql c arm (\n => case lookupAssoc n.text args of
          Found e => Done e
          Missing => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum))))))))

@@ -3,6 +3,7 @@
 ||| bytes one JSON-RPC request may hold, its tools and resources), and the login's catalogue document
 ||| (`mcp/<root>/<login>.json`), every tool with its JSON Schemas.
 |||
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A tool is an HTTP route of the same login (Emit.Http), so it is gated exactly as the route is, by the route's proof.
@@ -16,6 +17,8 @@ import Data.List1
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A tool holds its own call (Emit.Http ToolCall), run as its MCP endpoint's principal under the endpoint's proof; no tool is
 ||| an HTTP route, so the door alone reaches it.
 ||| What the endpoint's apps may call is C-ACCESS's decision (`McpApps`): under `apps: reads` every tool an app may
@@ -30,14 +33,18 @@ import Data.Fin
 import Data.List
 import Data.List1
 import Data.List.Quantifiers
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Json
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Emit.TsAst
@@ -49,6 +56,8 @@ import Grizzle.Access.Endpoint
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Name
 import Grizzle.Check.Schema.Keys
 import Grizzle.Emit.TsAst
@@ -60,10 +69,13 @@ import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
 import Grizzle.Sql.Print
 import Data.Nat
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %default total
 
@@ -77,6 +89,7 @@ data Visibility : Type where
   AppOnly     : Visibility
   ModelAndApp : Visibility
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| How a tool meets MCP Apps: content alone (callable by the model and by apps); rendered in one of its MCP endpoint's
@@ -89,6 +102,8 @@ data ToolUi : Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| How a tool meets MCP Apps, among its endpoint's `apps` app resources: content alone (callable by the model and by
 ||| apps); rendered in one of them, by position; or no view of its own, callable as its visibility says (edge
 ||| `McpToolUi`).
@@ -97,10 +112,13 @@ data ToolUi : (0 apps : Nat) -> Type where
   NoUi     : ToolUi apps
   AppUi    : Fin apps -> Visibility -> ToolUi apps
   Viewless : Visibility -> ToolUi apps
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| One option of a choice field: the value it answers and its title.
 public export
@@ -109,6 +127,7 @@ record ConfirmOption where
   optionValue : String
   optionTitle : String
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A field a confirmation form asks, every one required (edge `McpConfirmField`).
@@ -142,6 +161,8 @@ data CspSource : Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| What a confirmation field asks: a yes or no, a text, or one of its options (edge `McpConfirmField`'s kinds).
 public export
 data Ask : Type where
@@ -171,11 +192,15 @@ record Message where
 public export
 data Confirm : (k : Nat) -> CaseSpec ev k -> Type where
   NoConfirm : Confirm k c
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   Elicit    : Grizzle.Emit.Mcp.Message -> (fields : List (ConfirmField k)) -> Confirm k (WriteCase rs bs fp)
 =======
   Elicit    : Grizzle.Emit.Mcp.Message -> (fields : List (ConfirmField k)) -> Confirm k (WriteCase rs bs fp es)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  Elicit    : Grizzle.Emit.Mcp.Message -> (fields : List (ConfirmField k)) -> Confirm k (WriteCase rs bs fp es)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A tool of an endpoint holding `apps` app resources: the call it makes (as the MCP endpoint's principal; its name is
 ||| its program's), how it meets MCP Apps, its confirmation.
@@ -197,10 +222,13 @@ public export
 data CspSource : Type where
   OriginSource  : (origin : String) -> CspSource
   SettingSource : UserName -> CspSource
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| An app's content security policy's four lists (MCP Apps `_meta.ui.csp`).
 public export
@@ -223,6 +251,7 @@ record Permissions where
 public export
 data Border = Visible | NoBorder | HostBorder
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A resource of an MCP endpoint, by name: plain text, or an MCP Apps view (edge `McpResource`).
@@ -258,6 +287,8 @@ record McpEndpoint where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A plain-text resource of an MCP endpoint (edge `McpResource`'s `text`).
 public export
 record TextResource where
@@ -337,10 +368,13 @@ record McpEndpoint (0 login : UserName) where
 ||| An MCP endpoint's name: its declaration's.
 mcpName : McpEndpoint lg -> String
 mcpName m = (declName (provedEndpointPath m.proved)).name
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Values for the endpoints export
@@ -355,6 +389,7 @@ visibilityValue ModelOnly   = EArray [EString "model"]
 visibilityValue AppOnly     = EArray [EString "app"]
 visibilityValue ModelAndApp = EArray [EString "model", EString "app"]
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Whether a tool is app-callable: what `apps: reads` restricts to reads.
@@ -411,6 +446,8 @@ sourceValue (SettingSource n) = EObject [("kind", EString "setting"), ("name", E
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The role an MCP endpoint's tools run as: its principal's name.
 mcpRole : McpEndpoint lg -> String
 mcpRole m = (declName (provedEndpointPrincipal m.proved)).name
@@ -449,16 +486,20 @@ toolValue l m t =
 sourceValue : CspSource -> TsExpr
 sourceValue (OriginSource o)  = EObject [("kind", EString "origin"), ("origin", EString o)]
 sourceValue (SettingSource n) = EObject [("kind", EString "setting"), ("name", EString (userNameText n))]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 borderText : Border -> String
 borderText Visible    = "visible"
 borderText NoBorder   = "none"
 borderText HostBorder = "host"
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 resourceValue : Resource -> TsExpr
@@ -469,6 +510,8 @@ resourceValue (AppResource n d h c p b) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 textValue : TextResource -> TsExpr
 textValue r =
   EObject [("kind", EString "text"), ("name", EString (userNameText r.textName)), ("text", EString r.body)]
@@ -479,16 +522,20 @@ appValue r =
       p = r.permissions in
   EObject [ ("kind", EString "app"), ("name", EString (userNameText r.appName))
           , ("html", EString r.html)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           , ("csp", EObject [ ("connectDomains", EArray (map sourceValue (connectDomains c)))
                             , ("resourceDomains", EArray (map sourceValue (resourceDomains c)))
                             , ("frameDomains", EArray (map sourceValue (frameDomains c)))
                             , ("baseUriDomains", EArray (map sourceValue (baseUriDomains c))) ])
           , ("permissions", EObject [ ("camera", EBool (camera p)), ("microphone", EBool (microphone p))
                                     , ("geolocation", EBool (geolocation p)), ("clipboardWrite", EBool (clipboardWrite p)) ])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
           , ("border", EString (borderText b)) ]
@@ -541,6 +588,8 @@ mcpValue envelopeBytes l m =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           , ("border", EString (borderText r.border)) ]
 
 ||| The most bytes one JSON-RPC request's envelope may hold beside its tool's arguments: maxRequestBytes adds it to the
@@ -597,14 +646,18 @@ mcpValue l m =
                                    ++ " FROM " ++ printQual q.function ++ "($1::text[])"))
               , ("budget", EInteger (natToInteger q.budget)), ("audit", toolCallValue l (mcpRole m) q.audit)
               , ("auditRows", EString (keyText q.auditRows)), ("auditStatement", EString (keyText q.auditStatement)) ]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The catalogue document
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| One tool as the catalogue states it: its name, its endpoint's description, its input and output schemas (the
@@ -631,6 +684,8 @@ mcpCatalogue l ms =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| One tool as the catalogue states it: its name, its title, its input and output schemas (the
 ||| route's own, a page's request included) and whether it writes.
 toolDoc : McpEndpoint lg -> Tool apps -> Json
@@ -651,15 +706,19 @@ mcpCatalogue l ms = [JObject [("login", JString (loginName l)), ("endpoints", JA
     endpointDoc m =
       JObject [ ("name", JString (mcpName m)), ("description", JString (description m))
               , ("appAccess", JString (appsText (apps m)))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
               , ("tools", JArray (map (toolDoc m) (tools m))) ]
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The login's endpoints export
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The routes an MCP endpoint's tools call, as an HTTP endpoint holding them under the same proof (the edge resolves a
@@ -679,12 +738,17 @@ endpointsOf envelopeBytes l es ms =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A login's endpoints export: its HTTP endpoints' declared routes (each path once, Emit.Http) and its MCP endpoints,
 ||| each tool holding its own call, so no tool is an HTTP route; nothing when the login has no endpoint.
 export
 endpointsOf : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> List (McpEndpoint l.login.declared) -> Outcome (List TsDecl)
 endpointsOf l es ms = endpointsDecls l es (map (mcpValue l) ms)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

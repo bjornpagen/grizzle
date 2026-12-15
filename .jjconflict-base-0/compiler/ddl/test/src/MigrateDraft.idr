@@ -77,7 +77,7 @@ NoLocks = NoBodies
 
 -- The installation's names under root `r`.
 names : RootName -> Codebook -> SqlNames
-names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book)
+names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book) InStatement
 
 -- The schema's objects, as the tuple driver builds them (TupleDdl), with no program's index demand.
 schemaOf : (0 pg : Pg19Assumed) -> Codebook -> CompileInput -> Outcome (RootName, Codebook, SchemaObjects)
@@ -420,11 +420,15 @@ pathIndex : DbObject NoLocks
 pathIndex =
   let layer = userNameLit "TimebackStored"
       rel = userNameLit "ModulePath" in
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   DbIndex (MkIndexObj (spell (ChangeTableIndex layer rel)) (spellIn (UserSchema layer) (UserRelation rel))
 =======
   DbIndex (MkIndexObj (spell (ChangeTableKey layer rel)) (spellIn (UserSchema layer) (UserRelation rel))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  DbIndex (MkIndexObj (spell (ChangeTableKey layer rel)) (spellIn (UserSchema layer) (UserRelation rel))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn (spell (UserColumn (userNameLit "path"))) DefaultOpClass SortAsc) []) [] Refl) AllRows)
 
 covering

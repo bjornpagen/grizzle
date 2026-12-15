@@ -10,6 +10,7 @@
 ||| aggregation removes an aggregation node.
 module Grizzle.Opt.Rules.Region
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -22,6 +23,11 @@ import Decidable.Equality
 import Data.List
 import Data.List1
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Decidable.Equality
+import Data.List
+import Data.List1
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -30,6 +36,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Refusal
 import Grizzle.Analysis.Closure
 import Grizzle.Opt.Rewrite
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -38,6 +45,9 @@ import Grizzle.Opt.Rules.Simplify
 =======
 import Grizzle.Opt.Rules.Simplify
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Opt.Rules.Simplify
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %default total
 
@@ -46,6 +56,7 @@ import Grizzle.Opt.Rules.Simplify
 
 ||| The thinning of a region's correlation context into its row context: every atom row dropped.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 atomsThin : Atoms renv cenv out -> Thin cenv out
@@ -58,6 +69,8 @@ throughHead : Atoms renv cenv out -> Proj out (attributes l) -> Subst (l :: cenv
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 atomsThin : Atoms {r} renv cenv out -> Thin cenv out
 atomsThin AtomsNil           = ThinId
 atomsThin (AtomsSnoc rest _) = Drop (atomsThin rest)
@@ -66,16 +79,20 @@ atomsThin (AtomsBuiltin rest _ hd) = Drop (atomsThin rest)
 ||| A term over a region's output row, read over the region's row context: the output row replaced by the head.
 export
 throughHead : Atoms {r} renv cenv out -> Proj out (attributes l) -> Subst (l :: cenv) out
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 throughHead atoms p = SubstRow p (SubstThin (atomsThin atoms))
 
 --------------------------------------------------------------------------------------------------------------------
 -- RegionFusion
 
 ||| `bound`'s atoms set on top of `rest`'s: the new row context, its atoms, and where each part's rows land.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record Graft (renv : List Heading) (cenv : List Heading) (bout : List Heading) (mid : List Heading) where
@@ -116,6 +133,8 @@ fuseAtoms batoms bhead (AtomsSnoc rest a) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 record Graft {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) (bout : List (Heading r)) (mid : List (Heading r)) where
   constructor MkGraft
@@ -164,10 +183,13 @@ fuseAtoms batoms bhead (AtomsSnoc rest a) =
 fuseAtoms batoms bhead (AtomsBuiltin rest b hd) = case fuseAtoms batoms bhead rest of
   FusedOnce (MkFused o atoms s tb) => FusedOnce (MkFused _ (AtomsBuiltin atoms (substBuiltin s b) hd) (SubstKeep s) (Drop tb))
   NotSingleUse => NotSingleUse
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| How a fusion keeps multiplicities, from the reader's head and the bound region's, or that it cannot: a set-headed
 ||| bound region read by a bag-headed reader (the fused atoms would hold a row once per binding, where the set held
@@ -189,6 +211,7 @@ keepsOf BagHead SetHead = WouldRepeat
 ||| the reader's, as a guard stays ahead of what it guards), the reader's terms reading x's columns through B's head.
 ||| A region's rows are the head of its bindings, so substituting the head for the atom's columns is exact, provided
 ||| multiplicities agree: the reader's head is a set (duplicates in x vanish either way), or B's head is a bag (x holds
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| one row per binding of B, as the fused atoms do). A set-headed B read by a bag-headed reader stays a let. Measure:
@@ -207,6 +230,8 @@ regionFusion (Let (Join l batoms bsel bhead bsb _) (Join hd ratoms rsel rhead rs
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| one row per binding of B, as the fused atoms do). A set-headed B read by a bag-headed reader stays a let. Whether
 ||| the reader reads x once is the fusion's own answer (`fuseAtoms`). Measure: the let, the bound region's node and
 ||| one atom go.
@@ -222,15 +247,19 @@ regionFusion (Let (Join l batoms bsel bhead bsb _) (Join hd ratoms rsel rhead rs
         FusedOnce (MkFused _ atoms s tb) =>
           entailing (mkJoin hd atoms (thinList tb bsel ++ substList s rsel) (substProj s rhead) rsb)
                      (FusedHeadTotal isTot) (SameRows Refl)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 regionFusion _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
 -- SelfJoinCollapse
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The identity projection of atom `a`'s row (rule order) within a row context of `count` atoms, at heading `hx`:
@@ -305,6 +334,8 @@ firstSameRow f = go emptyMap (atomsOf f)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The identity projection of an atom's row within its region's row context, at the atom's heading.
 rowOfAtom : (atoms : Atoms {r} renv cenv mid) -> AtomIx atoms h -> Proj mid (attributes h)
 rowOfAtom (AtomsSnoc {mid = m} _ y) AtomHere = case atomHeadingOf y of
@@ -423,10 +454,13 @@ firstSameRow f atoms table =
     earliest x NoCandidate = x
     earliest (HasCandidate c) (HasCandidate d) =
       if (d.laterPos, d.earlierPos) < (c.laterPos, c.earlierPos) then HasCandidate d else HasCandidate c
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| SelfJoinCollapse: two atoms of one region that the closure proves one row (one relation of distinct rows, every
 ||| column of one key in one class, so the key's functional dependency makes every column equal:
@@ -436,6 +470,7 @@ firstSameRow f atoms table =
 ||| with it, one for one: bags are kept. The second atom's columns are read as the first's. PostgreSQL's own self-join
 ||| elimination then has nothing left to remove, so no advised alias vanishes. Measure: one atom fewer.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 selfJoinCollapse : (q : Rel renv cenv h) -> Contract renv cenv h
@@ -454,6 +489,8 @@ selfJoinCollapse (Join hd atoms sel p sb m) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 selfJoinCollapse : (q : Rel {r} renv cenv h) -> Contract SelfJoinCollapse q
 selfJoinCollapse (Join hd atoms sel p sb m) =
   case closureAt hd atoms sel p sb m AtRoot of
@@ -464,15 +501,19 @@ selfJoinCollapse (Join hd atoms sel p sb m) =
     Done (EmptyRegion _) => NoRedex
     Refused _ => Inconsistent (MkIce InOptRegion (Rejected RegionRefused WholeInstallation))
     Internal i => Inconsistent i
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 selfJoinCollapse _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
 -- KeyedAggregation
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The grouping terms of an aggregation, read over its input region's row context of `n` atoms, as the closure reads
@@ -513,6 +554,8 @@ groupHead (f :: fs) s (GroupAgg fn (MkAnyExpr t e) rest) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- A count is an int8; a min or a max is one of its inputs, so its result type is its argument's (by their typings).
 0 countIsInt8 : AggTyping AggCount a t -> t = TyInt8
 countIsInt8 CountRows = Refl
@@ -578,10 +621,13 @@ regionTerms f (v :: vs) = case viewTermIn f v of
   InRegion t  => case regionTerms f vs of
     AllInRegion ts  => AllInRegion (t :: ts)
     HasComposedTerm => HasComposedTerm
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| KeyedAggregation: an aggregation with a grouping term (without one it is one row even over no input, count 0, which
 ||| no region of its input's atoms can be), over a region whose grouping terms, read through the region's head, determine
@@ -590,6 +636,7 @@ regionTerms f (v :: vs) = case viewTermIn f v of
 ||| that reads each grouping term and each aggregate at its one row. Distinct groups are distinct grouping values,
 ||| which the set head keeps distinct. Measure: the aggregation node goes.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 keyedAggregation : (q : Rel renv cenv h) -> Contract renv cenv h
@@ -619,6 +666,8 @@ keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 keyedAggregation : (q : Rel {r} renv cenv h) -> Contract KeyedAggregation q
 keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) = case (graded (countArgsGrade g), groupingKeys g) of
   (MayRaises, _) => NoRedex
@@ -638,8 +687,11 @@ keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) = case (graded (coun
       Done (EmptyRegion _) => NoRedex
       Refused _ => Inconsistent (MkIce InOptRegion (Rejected RegionRefused WholeInstallation))
       Internal i => Inconsistent i
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 keyedAggregation _ = NoRedex

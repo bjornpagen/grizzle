@@ -335,6 +335,7 @@ public export
 data Overlap : Type where
   ||| No text matches both.
   Disjoint : Overlap
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| A text both match.
@@ -347,6 +348,10 @@ data Overlap : Type where
   ||| A text both match, as its code points in order.
   Shared : List CodePoint -> Overlap
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| A text both match, as its code points in order.
+  Shared : List CodePoint -> Overlap
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ||| The exploration passed the continuations' bound before deciding (the bound is a true upper bound of the
   ||| product's states, so this arm marks a bound computed wrong, never a language).
   OverlapUndecided : Overlap
@@ -371,6 +376,7 @@ overlap r q = explore (S ((contBound r + 3) * (contBound q + 3) * 2)) [] [(MkJoi
     accepts : Joint -> Bool
     accepts x = andB (threadAccepts r x.jointAtStart x.leftThread) (threadAccepts q x.jointAtStart x.rightThread)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     successors : List Char -> Joint -> List (Joint, List Char)
@@ -387,10 +393,16 @@ overlap r q = explore (S ((contBound r + 3) * (contBound q + 3) * 2)) [] [(MkJoi
     successors text x =
       concatMap (\c => concatMap (\l => map (\t => (MkJoint l t False, c :: text))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    successors : List CodePoint -> Joint -> List (Joint, List CodePoint)
+    successors text x =
+      concatMap (\c => concatMap (\l => map (\t => (MkJoint l t False, c :: text))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                                             (advanceThread x.jointAtStart c x.rightThread))
                                  (advanceThread x.jointAtStart c x.leftThread)) cps
 
     -- Adds the states neither seen (closed) nor already queued.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     enqueue : List Joint -> List (Joint, List Char) -> List (Joint, List Char) -> List (Joint, List Char)
@@ -400,12 +412,16 @@ overlap r q = explore (S ((contBound r + 3) * (contBound q + 3) * 2)) [] [(MkJoi
 =======
     enqueue : List Joint -> List (Joint, List CodePoint) -> List (Joint, List CodePoint) -> List (Joint, List CodePoint)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    enqueue : List Joint -> List (Joint, List CodePoint) -> List (Joint, List CodePoint) -> List (Joint, List CodePoint)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     enqueue _ queue [] = queue
     enqueue seen queue ((y, t) :: ys) =
       if orB (memberJoint y seen) (anyOf (\e => jointCompare (fst e) y == EQ) queue)
         then enqueue seen queue ys else enqueue seen (queue ++ [(y, t)]) ys
 
     -- Each queued state is unclosed; the seen states are closed ones.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     explore : Nat -> List Joint -> List (Joint, List Char) -> Overlap
@@ -415,6 +431,9 @@ overlap r q = explore (S ((contBound r + 3) * (contBound q + 3) * 2)) [] [(MkJoi
 =======
     explore : Nat -> List Joint -> List (Joint, List CodePoint) -> Overlap
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    explore : Nat -> List Joint -> List (Joint, List CodePoint) -> Overlap
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     explore _ _ [] = Disjoint
     explore Z _ (_ :: _) = OverlapUndecided
     explore (S f) seen ((p, text) :: queue) =
@@ -422,6 +441,7 @@ overlap r q = explore (S ((contBound r + 3) * (contBound q + 3) * 2)) [] [(MkJoi
           fresh = filter (\x => not (memberJoint x seen)) closed
           seen' = fresh ++ seen
       in if anyOf accepts closed
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
            then Shared (pack (reverse text))
@@ -431,6 +451,9 @@ overlap r q = explore (S ((contBound r + 3) * (contBound q + 3) * 2)) [] [(MkJoi
 =======
            then Shared (reverse text)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+           then Shared (reverse text)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
            else explore f seen' (enqueue seen' queue (concatMap (successors text) fresh))
 
 
@@ -454,6 +477,7 @@ inclusionMaxStates = 2048
 public export
 data Inclusion : Type where
   Included : Inclusion
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| A text of the first the second does not match.
@@ -466,6 +490,10 @@ data Inclusion : Type where
   ||| A text of the first the second does not match, as its code points in order.
   NotIncluded : List CodePoint -> Inclusion
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| A text of the first the second does not match, as its code points in order.
+  NotIncluded : List CodePoint -> Inclusion
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   InclusionUndecided : Inclusion
 
 -- A state of the inclusion search: the left pattern's thread, the right pattern's subset state, the position.
@@ -501,6 +529,7 @@ includedIn r q =
     cps : List CodePoint
     cps = representatives (alphabetClasses [r, q])
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     successors : List Char -> Probe -> List (Probe, List Char)
@@ -513,6 +542,8 @@ includedIn r q =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     successors : List CodePoint -> Probe -> List (Probe, List CodePoint)
     successors text x =
       concatMap (\c => let ch = chr (cast c) in
@@ -520,15 +551,19 @@ includedIn r q =
                            (advanceThread x.subset.atStart c x.thread)) cps
 
     enqueue : List Probe -> List (Probe, List CodePoint) -> List (Probe, List CodePoint) -> List (Probe, List CodePoint)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     enqueue _ queue [] = queue
     enqueue seen queue ((y, t) :: ys) =
       if orB y.subset.matched (orB (memberProbe y seen) (anyOf (\e => probeEq (fst e) y) queue))
         then enqueue seen queue ys else enqueue seen (queue ++ [(y, t)]) ys
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     explore : Nat -> List Probe -> List (Probe, List Char) -> Inclusion
@@ -538,6 +573,9 @@ includedIn r q =
 =======
     explore : Nat -> List Probe -> List (Probe, List CodePoint) -> Inclusion
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    explore : Nat -> List Probe -> List (Probe, List CodePoint) -> Inclusion
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     explore _ _ [] = Included
     explore Z _ (_ :: _) = InclusionUndecided
     explore (S f) seen ((p, text) :: queue) =
@@ -547,6 +585,7 @@ includedIn r q =
           fresh = filter (\x => andB (not x.subset.matched) (not (memberProbe x seen))) closed
           seen' = fresh ++ seen
       in if anyOf (\x => andB (threadAccepts r at x.thread) (not (dfaAccepting dq x.subset))) closed
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
            then NotIncluded (pack (reverse text))
@@ -556,27 +595,37 @@ includedIn r q =
 =======
            then NotIncluded (reverse text)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+           then NotIncluded (reverse text)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
            else explore f seen' (enqueue seen' queue (concatMap (successors text) fresh))
 
 
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Which of two patterns alone matches a text.
 public export
 data OnlyIn = OnlyInFirst | OnlyInSecond
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Whether two patterns have one language.
 public export
 data Equivalence : Type where
   SameLanguage : Equivalence
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| A text one matches and the other does not.
@@ -589,11 +638,16 @@ data Equivalence : Type where
   ||| A text one pattern matches and the other does not: which one, and the text's code points in order.
   Differ : OnlyIn -> List CodePoint -> Equivalence
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| A text one pattern matches and the other does not: which one, and the text's code points in order.
+  Differ : OnlyIn -> List CodePoint -> Equivalence
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   EquivalenceUndecided : Equivalence
 
 public export
 sameLanguage : Regex -> Regex -> Equivalence
 sameLanguage r q = case includedIn r q of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   NotIncluded t => Differ t
@@ -603,13 +657,18 @@ sameLanguage r q = case includedIn r q of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   NotIncluded t => Differ OnlyInFirst t
   InclusionUndecided => EquivalenceUndecided
   Included => case includedIn q r of
     NotIncluded t => Differ OnlyInSecond t
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     InclusionUndecided => EquivalenceUndecided
     Included => SameLanguage

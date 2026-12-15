@@ -1,5 +1,6 @@
 /**
  * descOf: a schema module's exports to the compile inputs of the installations they declare (desc.ts), or every
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * refusal the exports hold and their lowering meets, each at its span. Every exported declaration that holds no
@@ -12,6 +13,8 @@ import * as D from "#schema/desc.ts"
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * refusal the exports hold and their lowering meets, each at its span. The exports are layers (g.schema, g.layer) and
  * what names a layer it reads (queries, update programs, access declarations, flows), each exported by name or inside
  * an exported array. One installation per layer reached that is no reached layer's base. Its members are what its
@@ -24,14 +27,18 @@ import * as D from "#schema/desc.ts"
 
 import * as D from "#schema/desc.ts"
 import { type Grant, isGrant } from "#schema/publish.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { descShape } from "#schema/shape.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	appendAll,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	type DeclInfo,
@@ -45,12 +52,18 @@ import {
 	type DeclInfo,
 	type Foreign,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	type Decl,
+	type DeclInfo,
+	type Foreign,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	isDecl,
 	type Lower,
 	type Lowered,
 	type Refusal,
 	type SchemaInfo
 } from "#schema/value.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { compareCodePoints, preorder, sortDesc } from "#schema/wire.ts"
@@ -60,6 +73,9 @@ import { canonical, compareCodePoints, preorder, sortDesc } from "#schema/wire.t
 =======
 import { canonical, compareCodePoints, preorder, sortDesc } from "#schema/wire.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { canonical, compareCodePoints, preorder, sortDesc } from "#schema/wire.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** One export of a schema module: the module's path from the project root, the export's identifier, its value. */
 export interface ModuleExport {
@@ -81,6 +97,7 @@ export type Described =
 	| { readonly kind: "described"; readonly inputs: ReadonlyArray<D.CompileInput> }
 	| { readonly kind: "refused"; readonly refusals: ReadonlyArray<Located> }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** `file` (as the runtime names it, a path) as a path from `root`, `/`-separated. */
@@ -90,6 +107,8 @@ const fromRoot = (root: string, file: string): string => {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * `file` (as the runtime names it, an absolute path) as a path from `root`, `/`-separated: the project path the
  * description holds (Desc.Ast's isProjectPath), `..` segments first for a module outside `root`'s directory (another
@@ -102,10 +121,13 @@ const fromRoot = (root: string, file: string): string => {
 	const shared = r.findIndex((s, i) => f[i] !== s)
 	const common = Math.min(shared === -1 ? r.length : shared, f.length - 1)
 	return [...r.slice(common).map(() => ".."), ...f.slice(common)].join("/")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 }
 
 const located = (root: string, r: Refusal): Located => ({
@@ -118,6 +140,7 @@ const located = (root: string, r: Refusal): Located => ({
 
 const spanText = (s: SourceSpan): string => `${s.file}:${s.line}:${s.column}`
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** The layers `s` reaches, by name, each once; a second schema layer of one name is refused. */
@@ -125,6 +148,8 @@ const reachSchemas = (
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** The kinds the generated module names none of: each is described, never emitted. */
 const unnamed: ReadonlySet<DeclInfo["kind"]> = new Set<DeclInfo["kind"]>([
 	"constraint",
@@ -137,10 +162,13 @@ const isDeclKind = (k: DeclInfo["kind"]): k is D.DeclKind => !unnamed.has(k)
 
 /** The layers `s` reaches, by name, each once; a second layer of one name is refused. */
 const reachLayers = (
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	s: SchemaInfo,
 	into: Map<string, SchemaInfo>,
 	refusals: Array<Refusal>
@@ -163,6 +191,7 @@ const reachLayers = (
 	}
 	into.set(s.name, s)
 	for (const b of s.bases) {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		reachSchemas(b, into, refusals)
@@ -215,6 +244,8 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		reachLayers(b, into, refusals)
 	}
 }
@@ -277,14 +308,18 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 		appendAll(
 			refusals,
 			layerModules.has(s)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				? []
 				: [
 						{
 							code: "GZ0105",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							span: l.info.span,
@@ -297,10 +332,15 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 							span: s.span,
 							message: `schema ${s.name} is reached but no schema module exports it`
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+							span: s.span,
+							message: `schema ${s.name} is reached but no schema module exports it`
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 						}
 					]
 		)
 	}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	for (const e of [
@@ -344,6 +384,8 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	// Each member at the one layer that lists it.
 	const listing = new Map<DeclInfo, SchemaInfo>()
 	for (const s of layers.values()) {
@@ -393,15 +435,19 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 		.flatMap((top) =>
 			inputOf(root, top, { listing, readers, layerModules, roots, grants: [...grants] }, refusals)
 		)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	return refusals.length > 0
 		? { kind: "refused", refusals: refusals.map((r) => located(root, r)) }
 		: { kind: "described", inputs }
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** The layers below `top`, each once, each after its bases, the least name first among those ready; `top` last. */
@@ -411,6 +457,8 @@ const layersOf = (top: SchemaInfo, refusals: Array<Refusal>): ReadonlyArray<Sche
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * Two declarations of one kind and name in two layers, refused (constraints, policies, watches and psql logins aside);
  * two of one layer are one declaration where their descriptions are one (sameDeclarations, as the layer is lowered).
@@ -511,10 +559,13 @@ const sameDeclarations = (
 const layersOf = (top: SchemaInfo, refusals: Array<Refusal>): ReadonlyArray<SchemaInfo> => {
 	const all = new Map<string, SchemaInfo>()
 	reachLayers(top, all, refusals)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	const order: Array<SchemaInfo> = []
 	const orderedNames = new Set<string>()
 	const byName = [...all.values()].toSorted((a, b) => compareCodePoints(a.name, b.name))
@@ -533,6 +584,7 @@ const layersOf = (top: SchemaInfo, refusals: Array<Refusal>): ReadonlyArray<Sche
 	return order
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A schema layer of the lowered declarations of `layer`, each joining its member. */
@@ -628,6 +680,8 @@ const inputOf = (
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** What the walk found: each member's layer, the readers, and each layer's module. */
 interface Found {
 	readonly listing: ReadonlyMap<DeclInfo, SchemaInfo>
@@ -648,14 +702,18 @@ const inputOf = (
 	root: string,
 	top: SchemaInfo,
 	found: Found,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	refusals: Array<Refusal>
 ): ReadonlyArray<D.CompileInput> => {
 	const layers = layersOf(top, refusals)
 	const inLayers = new Set(layers.map((s) => s.name))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const spans = new Map<object, SourceSpan>()
@@ -707,6 +765,8 @@ const inputOf = (
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	const closures = new Map(layers.map((s) => [s.name, closureOf(s, new Set())]))
 	const reaches = (from: SchemaInfo, to: string): boolean =>
 		closures.get(from.name)?.has(to) ?? false
@@ -939,10 +999,13 @@ const inputOf = (
 	const schemaNodes = layers.map((s) => {
 		const node = schemaOf(s, lowered.get(s.name) ?? [])
 		spans.set(node, s.span)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		return node
 	})
 	const [first, ...rest] = schemaNodes
@@ -971,6 +1034,7 @@ const inputOf = (
 			version: D.descVersion,
 			description: sorted.description,
 			spans: spanTable(root, sorted.description, spans),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			emit: emitMap(exported, inLayers)
@@ -980,15 +1044,21 @@ const inputOf = (
 =======
 			emit: { exports: emitted }
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			emit: { exports: emitted }
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		}
 	]
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** A declaration's entry of the emit map, under its name, where the generated module names its kind. */
 const exportOf = (info: DeclInfo, modules: ReadonlyArray<string>): ReadonlyArray<D.Export> => {
 	const kind = info.kind
@@ -1155,15 +1225,19 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 	}
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 const spanTable = (
 	root: string,
 	description: D.SemanticDesc,
 	spans: ReadonlyMap<object, SourceSpan>
 ): D.SpanTable => {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const at = [...preorder(descShape, description)]
@@ -1177,16 +1251,21 @@ const spanTable = (
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	const at = preorder(descShape, description).flatMap((node, n) => {
 		const s = spans.get(node)
 		return s === undefined
 			? []
 			: [{ n, file: fromRoot(root, s.file), line: s.line, column: s.column }]
 	})
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	const files = [...new Set(at.map((p) => p.file))].toSorted(compareCodePoints)
 	return {
 		files,
@@ -1198,6 +1277,7 @@ const spanTable = (
 		}))
 	}
 }
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
@@ -1218,3 +1298,5 @@ const emitMap = (
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

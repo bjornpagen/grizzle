@@ -131,8 +131,11 @@ GRANT INSERT ("seq") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer";
 CREATE POLICY "writer__insert__policy" ON "Timeback"."Follow" AS PERMISSIVE FOR INSERT TO "w__Timeback__writer" WITH CHECK (true);
 GRANT USAGE ON SCHEMA "Timeback" TO "r__Timeback__writer";
 GRANT USAGE ON SCHEMA "Timeback" TO "w__Timeback__writer";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/guard/guard.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TYPE "__grizzle__Timeback".t__atsqetd62bmm63rud6xe6yyeb2vonkrmkgeoj725jfxki5hquqwa AS ("identifier" "Timeback"."DocumentIdentifier", "kind" "Timeback"."DocumentRoot", "revision" int8, "seq" int8);
 GRANT USAGE ON SCHEMA "__grizzle__Timeback" TO "r__Timeback__writer";
 GRANT "w__Timeback__writer" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -141,6 +144,7 @@ CREATE FUNCTION "__grizzle__Timeback".w__5fsy6vs2fqbpq236rpurrhzu6mrfczhgoxueu2g
 REVOKE ALL ON FUNCTION "__grizzle__Timeback".w__5fsy6vs2fqbpq236rpurrhzu6mrfczhgoxueu2gh2fxj4gh6cgrq("__grizzle__Timeback".t__atsqetd62bmm63rud6xe6yyeb2vonkrmkgeoj725jfxki5hquqwa[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Timeback".w__5fsy6vs2fqbpq236rpurrhzu6mrfczhgoxueu2gh2fxj4gh6cgrq("__grizzle__Timeback".t__atsqetd62bmm63rud6xe6yyeb2vonkrmkgeoj725jfxki5hquqwa[]) TO "r__Timeback__writer";
 ALTER FUNCTION "__grizzle__Timeback".w__5fsy6vs2fqbpq236rpurrhzu6mrfczhgoxueu2gh2fxj4gh6cgrq("__grizzle__Timeback".t__atsqetd62bmm63rud6xe6yyeb2vonkrmkgeoj725jfxki5hquqwa[]) OWNER TO "w__Timeback__writer";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__Timeback" TO "r__Timeback__writer";
 GRANT "w__Timeback__writer" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -160,5 +164,7 @@ REVOKE ALL ON FUNCTION "__grizzle__Timeback".w__5fsy6vs2fqbpq236rpurrhzu6mrfczhg
 GRANT EXECUTE ON FUNCTION "__grizzle__Timeback".w__5fsy6vs2fqbpq236rpurrhzu6mrfczhgoxueu2gh2fxj4gh6cgrq("__grizzle__Timeback".t__atsqetd62bmm63rud6xe6yyeb2vonkrmkgeoj725jfxki5hquqwa[]) TO "r__Timeback__writer";
 ALTER FUNCTION "__grizzle__Timeback".w__5fsy6vs2fqbpq236rpurrhzu6mrfczhgoxueu2gh2fxj4gh6cgrq("__grizzle__Timeback".t__atsqetd62bmm63rud6xe6yyeb2vonkrmkgeoj725jfxki5hquqwa[]) OWNER TO "w__Timeback__writer";
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/guard/guard.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Timeback" FROM "w__Timeback__writer";
 REVOKE "w__Timeback__writer" FROM CURRENT_USER;

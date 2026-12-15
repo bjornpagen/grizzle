@@ -1,3 +1,4 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The Idris API's attribute types and the description's names. `FieldType t` refines the `ScalarTy` (the type index) a
@@ -20,6 +21,8 @@ import Grizzle.Edsl.Regex
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The Idris API's attribute types and named types. `FieldType t` refines the `Ty` (the type index) a heading
 ||| states with what the description holds beside it (a text's patterns and byte bound, a numeric's typmod); a named
 ||| type's `FieldType` carries the type's declaration, so a description finds every refinement, enumerated and sum type
@@ -44,10 +47,13 @@ import Grizzle.Desc.Ast
 import Grizzle.Regex.Ir
 import Grizzle.Edsl.Regex
 import Grizzle.Edsl.Macro
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %default total
 
@@ -85,6 +91,7 @@ refuseAt : DeclPath -> RefusalKind -> Outcome a
 refuseAt at k = Refused (MkNonEmpty (MkRefusal (InDeclaration at) k) [])
 
 -- The first name a list holds twice.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 firstTwice : List String -> Lookup String
@@ -96,15 +103,20 @@ firstTwice (n :: ns) = if elem n ns then Found n else firstTwice ns
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 firstTwice : Eq a => List a -> Lookup a
 firstTwice [] = Missing
 firstTwice (n :: ns) = if elem n ns then Found n else firstTwice ns
 
 ||| Names refused at the declaration if one stands twice (a program's parameters and read-backs, a side's terms).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export
 distinctAttributes : DeclPath -> List String -> Outcome ()
 distinctAttributes at names = case firstTwice names of
@@ -114,6 +126,7 @@ distinctAttributes at names = case firstTwice names of
 ||| An author's name, refused at its declaration if empty (`what` names its bearer with its article: "a relation",
 ||| "an attribute").
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 nameOf : DeclPath -> (what : String) -> String -> Outcome Name
@@ -127,6 +140,8 @@ safeOf : DeclPath -> (what : String) -> Integer -> Outcome SafeInt
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 nameOf : DeclPath -> (what : NameBearer) -> String -> Outcome Name
 nameOf at what s = case mkName s of
   IsName n => Done n
@@ -135,10 +150,13 @@ nameOf at what s = case mkName s of
 ||| An author's integer, refused at its declaration outside the format's range.
 export
 safeOf : DeclPath -> (what : LiteralSite) -> Integer -> Outcome SafeInt
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 safeOf at what n = case mkSafeInt n of
   IsSafeInt i => Done i
   OutOfRange => refuseAt at (InvalidLiteral what (IntegerOutsideSafeRange n))
@@ -147,6 +165,7 @@ safeOf at what n = case mkSafeInt n of
 safe32 : Integer -> Outcome SafeInt
 safe32 n = case mkSafeInt n of
   IsSafeInt i => Done i
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   OutOfRange => Internal (MkIce "Edsl: a 32-bit integer outside the description's safe range")
@@ -156,6 +175,9 @@ safe32 n = case mkSafeInt n of
 =======
   OutOfRange => Internal (MkIce InEdsl (Unadmitted (AdmittedRange WholeInstallation)))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  OutOfRange => Internal (MkIce InEdsl (Unadmitted (AdmittedRange WholeInstallation)))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export
 safeBits32 : Bits32 -> Outcome SafeInt
@@ -166,11 +188,14 @@ safeInt32 : Int32 -> Outcome SafeInt
 safeInt32 i = safe32 (cast i)
 
 -- ---------------------------------------------------------------------------------------------------------------
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- Named types as reach finds them
 
 ||| A named type's description node.
@@ -191,14 +216,18 @@ record TypeDecl where
   typeReaches : List TypeDecl
 
 -- ---------------------------------------------------------------------------------------------------------------
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- Attribute types
 
 ||| The types a range is over: PostgreSQL 19's built-in range types' subtypes.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data RangeEndpoint : ScalarTy -> Type where
@@ -210,16 +239,21 @@ data RangeEndpoint : ScalarTy -> Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data RangeEndpoint : RangeBase -> Type where
   OverInt4 : RangeEndpoint RangeInt4
   OverInt8 : RangeEndpoint RangeInt8
   OverNumeric : RangeEndpoint RangeNumeric
   OverDate : RangeEndpoint RangeDate
   OverTimestamp : RangeEndpoint RangeTimestamp
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Which values of an enumerated type an attribute holds: every one, or some (at least one).
 public export
@@ -227,6 +261,7 @@ data EnumOnly : Type where
   EveryValue : EnumOnly
   OnlyValues : NonEmpty String -> EnumOnly
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| An attribute's type: the `ScalarTy` its heading states, refined by what the description holds beside it.
@@ -270,6 +305,8 @@ data FieldType : ScalarTy -> Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 mutual
   ||| An attribute's type: the `Ty` its heading states, refined by what the description holds beside it.
   public export
@@ -331,14 +368,18 @@ mutual
     sumDecl : TypeDecl
 
 ||| An attribute type of some `Ty`: an element of a list of attributes whose types differ.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 data AnyType : Type where
   MkAnyType : FieldType t -> AnyType
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Any text (NFC).
@@ -353,6 +394,8 @@ textBytes n = FText [] (AtMostBytes n)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The named types a field type reaches: its own declaration, if it is one.
 export
 typeDecls : FieldType t -> List TypeDecl
@@ -481,10 +524,13 @@ namespace Bytea
   public export
   utf8 : Nat -> FieldType EBytea
   utf8 n = FBytea (AtMostBytes n) ContentUtf8
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The description's patterns: each pattern's source and flags.
 export
@@ -492,6 +538,7 @@ patternDescs : List Pattern -> List PatternDesc
 patternDescs [] = []
 patternDescs (p :: ps) = Grizzle.Desc.Ast.MkPattern (source p) (flags p) :: patternDescs ps
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 boundDesc : DeclPath -> MaxBytes -> Outcome ByteBoundDesc
@@ -509,6 +556,8 @@ endpointDesc : RangeEndpoint t -> TypeDesc
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export
 boundDesc : DeclPath -> MaxBytes -> Outcome ByteBoundDesc
 boundDesc _ NoMaxBytes = Done BytesUnbounded
@@ -519,16 +568,20 @@ subsetDesc _ EveryValue = Done SubsetEvery
 subsetDesc at (OnlyValues vs) = mapOutcome SubsetSome (gatherNE (nameOf at BearsEnumeratedValue) vs)
 
 endpointDesc : RangeEndpoint b -> TypeDesc
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 endpointDesc OverInt4 = TypeScalar ScalarInt4
 endpointDesc OverInt8 = TypeScalar ScalarInt8
 endpointDesc OverNumeric = TypeNumeric PrecisionAny
 endpointDesc OverDate = TypeScalar ScalarDate
 endpointDesc OverTimestamp = TypeScalar ScalarTimestamp
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -541,6 +594,11 @@ declNameOf : DeclPath -> TypeDecl -> Outcome Name
 declNameOf at d = nameOf at BearsNamedType (name (typeQual d))
 
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+declNameOf : DeclPath -> TypeDecl -> Outcome Name
+declNameOf at d = nameOf at BearsNamedType (name (typeQual d))
+
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The description of an attribute type; `at` is the declaration it stands in, where its refusals are reported.
 export
 typeDesc : DeclPath -> FieldType t -> Outcome TypeDesc
@@ -566,6 +624,7 @@ typeDesc at (FText ps bytes) = mapOutcome (TypeText (patternDescs ps)) (boundDes
 typeDesc _ (FRange e) = Done (TypeRange (endpointDesc e))
 typeDesc _ (FVector d) = mapOutcome TypeVector (safeBits32 d)
 typeDesc _ (FSearch c) = Done (TypeSearch c)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 typeDesc at (FRefinement q) = mapOutcome TypeRefinement (qualDesc at "a refinement type" q)
@@ -575,18 +634,24 @@ typeDesc at (FSet q) = mapOutcome TypeSet (qualDesc at "an enumerated type" q)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 typeDesc at (FRefinement r) = mapOutcome TypeRefinement (declNameOf at (refinementDecl r))
 typeDesc at (FSum s) = mapOutcome TypeSum (declNameOf at (sumDecl s))
 typeDesc at (FEnum e only) = lift2 TypeEnum (declNameOf at (enumerationDecl e)) (subsetDesc at only)
 typeDesc at (FSet e) = mapOutcome TypeSet (declNameOf at (enumerationDecl e))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| An attribute of a sum arm, a claims record, a parameter list or a stated heading: its name and type.
 export
 attributeDesc : DeclPath -> String -> FieldType t -> Outcome AttributeDesc
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 attributeDesc at s t = lift2 MkAttribute (nameOf at "an attribute" s) (typeDesc at t)
@@ -596,10 +661,14 @@ attributeDesc at s t = lift2 MkAttribute (nameOf at BearsAttribute s) (typeDesc 
 =======
 attributeDesc at s t = lift2 MkAttribute (nameOf at BearsAttribute s) (typeDesc at t)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+attributeDesc at s t = lift2 MkAttribute (nameOf at BearsAttribute s) (typeDesc at t)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A heading's attributes with their description types
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| One `FieldType` per attribute of a heading, in its order: a parameter list, a claims declaration, a derived
@@ -625,6 +694,8 @@ attributeDescs at {as = MkAttribute nm _ :: _} (TypeSpec t rest) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| One `FieldType` per attribute of a heading, in its order: a parameter list, a claims record, a function's arguments
 ||| or tuples, a relation parameter's heading. Indexed by the heading's attributes, so a type can only refine the
 ||| `Ty` the heading states, and the names are the heading's, distinct by its proof. Written as a list:
@@ -639,15 +710,19 @@ export
 attributeDescs : DeclPath -> {as : List Attr} -> TypeSpecs as -> Outcome (List AttributeDesc)
 attributeDescs _ [] = Done []
 attributeDescs at {as = MkAttr nm _ :: _} (t :: rest) =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   lift2 (::) (attributeDesc at nm t) (attributeDescs at rest)
 
 ||| The same, for a non-empty heading.
 export
 attributeDescsNE :
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   DeclPath -> {a : Attribute} -> {as : List Attribute} -> TypeSpecs (a :: as) -> Outcome (NonEmpty AttributeDesc)
@@ -662,6 +737,8 @@ nonEmptyAttributes at _ ts@(TypeSpec _ _) = attributeDescsNE at ts
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   DeclPath -> {a : Attr} -> {as : List Attr} -> TypeSpecs (a :: as) -> Outcome (NonEmpty AttributeDesc)
 attributeDescsNE at {a = MkAttr nm _} (t :: rest) =
   lift2 MkNonEmpty (attributeDesc at nm t) (attributeDescs at rest)
@@ -671,7 +748,10 @@ export
 specsTypes : TypeSpecs as -> List TypeDecl
 specsTypes [] = []
 specsTypes (t :: rest) = typeDecls t ++ specsTypes rest
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

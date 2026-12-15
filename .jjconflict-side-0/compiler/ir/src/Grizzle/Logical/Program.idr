@@ -69,6 +69,7 @@ programAt : (LogicalProgram r) -> JsonPath
 programAt (ReadLogical r) = readAt r
 programAt (WriteLogical w) = at w
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| The relations a program declares it reads whole.
 export
@@ -78,6 +79,8 @@ programScans (WriteLogical w) = scans w
 
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 mutual
   ||| Every relation of a nested plan, each under the rows of its ancestors.
   export
@@ -142,6 +145,7 @@ traverseReadRels f (MkReadIR p at card ps ty plan pg gs sc pr) = mapOutcome (\x 
 export
 traverseProgramRels : VisitAll r a -> (LogicalProgram r) -> Outcome ((LogicalProgram r), List a)
 traverseProgramRels f (ReadLogical r) = mapOutcome (\(r', l) => (ReadLogical r', l)) (traverseReadRels (\q => f q) r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 traverseProgramRels f (WriteLogical (MkWriteIR p at md ps le lts sts rbs gs sc wr es o)) =
   andThen (travLets lts) (\(lts', l0) =>
@@ -149,12 +153,17 @@ traverseProgramRels f (WriteLogical (MkWriteIR p at md ps le lts sts rbs gs sc w
   andThen (travList readBack rbs) (\(rbs', l2) =>
     mapOutcome (\(o', l3) => (WriteLogical (MkWriteIR p at md ps le lts' sts' rbs' gs sc wr es o'), l0 ++ l1 ++ l2 ++ l3))
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 traverseProgramRels f (WriteLogical (MkWriteIR p at md ps le lts sts rbs gs wr es o)) =
   andThen (travLets lts) (\(lts', l0) =>
   andThen (travList stratum sts) (\(sts', l1) =>
   andThen (travList readBack rbs) (\(rbs', l2) =>
     mapOutcome (\(o', l3) => (WriteLogical (MkWriteIR p at md ps le lts' sts' rbs' gs wr es o'), l0 ++ l1 ++ l2 ++ l3))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       (answer o))))
   where
     travLets : Lets r ls -> Outcome (Lets r ls, List a)

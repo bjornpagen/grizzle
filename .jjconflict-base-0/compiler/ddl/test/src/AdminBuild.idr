@@ -3,6 +3,7 @@
 ||| `<name>\t<parameter types>\t<statement>`, for test/pg/admin/admin.test.ts to install and run on PostgreSQL 19.
 module AdminBuild
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Data.List
@@ -10,14 +11,19 @@ import Data.List1
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.PgAxiom
 import Data.List
 import Data.List1
 import Data.Vect
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -31,20 +37,26 @@ import Grizzle.Ddl.Print
 import Grizzle.Ddl.Drop
 import Grizzle.Ddl.Role
 import Grizzle.Migrate.Admin
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Program
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Ddl.Key
 import TestDesc
 import Grizzle.Program
 import Grizzle.CallGate
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Migrate.AdminFunctions
 import Grizzle.Ddl.Snapshot
 import Grizzle.Encoding.Sha256
@@ -54,6 +66,7 @@ import Grizzle.Scalar.Registry
 import System
 import System.File
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 %default total
@@ -63,6 +76,8 @@ Ev _ _ = ()
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- A Vect's toList alone: its list syntax stays the List's.
 %hide Data.Vect.Nil
 %hide Data.Vect.(::)
@@ -79,10 +94,13 @@ printDrop o = render (dropSql o)
 
 0 Ev : Evidence
 Ev = NoBodies
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 statements : RootName -> List (String, AdminStmt)
 statements r =
@@ -94,6 +112,7 @@ statements r =
   , ("connectGrantable", historyConnectGrantable), ("installation", historyInstallation r), ("accepted", historyAccepted r), ("generations", historyGenerations r), ("members", historyMembers r) ]
 
 stmtLine : (String, AdminStmt) -> String
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 stmtLine (n, s) = n ++ "\t" ++ joinBy "," (map printType s.params) ++ "\t" ++ printBody s.statement
@@ -126,19 +145,25 @@ lockLine r = "lock\t\t" ++ printSql (historyLock r).statement
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 stmtLine (n, s) = n ++ "\t" ++ joinBy "," (map printType (toList s.params)) ++ "\t" ++ printBody s.statement
 
 -- The utility lock: its line has no parameter types, and the PG test runs it unprepared.
 lockLine : RootName -> String
 lockLine r = "lock\t\t" ++ utilityText (historyLock r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The test installation's one login: its role and its CONNECT on the database (Ddl.Object.GrantConnect), as an
 -- installation creates them.
 webLogin : RootName -> RoleObj
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 webLogin r = MkRoleObj (spell (LoginRole r (case userName "web" of { IsUserName u => u; _ => assert_total (idris_crash "web") }))) LoginRole
@@ -148,10 +173,14 @@ webLogin r = MkRoleObj (spell (LoginRole r (case userName "web" of { IsUserName 
 =======
 webLogin r = MkRoleObj (spell (LoginRole r (case userName "web" of { IsUserName u => u; _ => assert_total (idris_crash "web") }))) LoginRole (MkConnLimit 4 Refl Refl)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+webLogin r = MkRoleObj (spell (LoginRole r (case userName "web" of { IsUserName u => u; _ => assert_total (idris_crash "web") }))) LoginRole (MkConnLimit 4 Refl Refl)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 connectGrant : RootName -> DbObject Ev
 connectGrant r = DbGrant LoginRole (GrantConnect (roleRef (webLogin r)))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ddl : RootName -> List String
@@ -162,6 +191,8 @@ ddl r = map (++ ";") (neToList (printDdl {lockEv = Ev} (DbSchema (spell (Interna
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 webRef : RootName -> RoleRef LoginRole
 webRef r = roleRef (webLogin r)
 
@@ -175,10 +206,13 @@ functionsDdl r =
 -- creates them (Migrate.AdminFunctions.internalsObjects), one statement a line.
 ddl : RootName -> List String
 ddl r = concatMap (\o => map (++ ";") (neToList (printDdl {ev = Ev} o))) ([DbRole (webLogin r), connectGrant r] ++ internalsObjects r [webRef r] AdviceOff)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The test's members: each label's, the SHA-256 of `member <label>`.
 memberOf : String -> Digest
@@ -189,6 +223,7 @@ webName r = identText (roleIdent (roleRef (webLogin r)))
 
 -- One installation contract of the given (login, member label) pairs.
 contractOf : List1 (String, String) -> InstallationContract
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 contractOf ps = case mkContract (map (\(l, m) => MkMember l (memberOf m)) ps) of
@@ -204,6 +239,11 @@ contractOf ps = case mkContract (map (\(l, m) => MkMember (testLogin l) (memberO
   ContractIs c => c
   RepeatedLogin l => assert_total (idris_crash ("a test contract repeats " ++ catalogText l))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+contractOf ps = case mkContract (map (\(l, m) => MkMember (testLogin l) (memberOf m)) ps) of
+  ContractIs c => c
+  RepeatedLogin l => assert_total (idris_crash ("a test contract repeats " ++ catalogText l))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The test's contracts by label: A, C, D, W and Q each the web login's own member, X another login's member.
 fixtures : RootName -> List (String, InstallationContract)
@@ -214,6 +254,7 @@ fixtures r =
 -- `fixture <label> <id> <login> <member>`, one line per member, for test/pg/admin/admin.test.ts.
 contractLines : RootName -> List String
 contractLines r =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   concatMap (\(l, c) => map (\m => joinBy "\t" ["fixture", l, digestHex (contractId c), m.login, digestHex m.member]) (forget (contractMembers c))) (fixtures r)
@@ -223,6 +264,9 @@ contractLines r =
 =======
   concatMap (\(l, c) => map (\m => joinBy "\t" ["fixture", l, digestHex (contractId c), catalogText m.login, digestHex m.member]) (forget (contractMembers c))) (fixtures r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  concatMap (\(l, c) => map (\m => joinBy "\t" ["fixture", l, digestHex (contractId c), catalogText m.login, digestHex m.member]) (forget (contractMembers c))) (fixtures r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The framing's vectors, `vector <label> <part hex,...> <digest hex>`: no part, a multi-byte login and a member, and a
 -- contract of two members (its parts, in login order), which test/pg/admin/admin.test.ts recomputes in PostgreSQL.
@@ -230,6 +274,7 @@ framedVectors : RootName -> List (String, List Bytes)
 framedVectors r =
   [ ("empty", [])
   , ("multibyte", [bytesFromUtf8 "l__Shop__w\233b\10003", digestBytes (memberOf "A")])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   , ("contract", concatMap (\m => [bytesFromUtf8 m.login, digestBytes m.member]) (forget (contractMembers pair))) ]
@@ -239,6 +284,9 @@ framedVectors r =
 =======
   , ("contract", concatMap (\m => [bytesFromUtf8 (catalogText m.login), digestBytes m.member]) (forget (contractMembers pair))) ]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  , ("contract", concatMap (\m => [bytesFromUtf8 (catalogText m.login), digestBytes m.member]) (forget (contractMembers pair))) ]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     pair : InstallationContract
     pair = contractOf ((webName r, "A") ::: [("l__Shop__other", "C")])
@@ -250,6 +298,7 @@ checks : RootName -> List (String, Bool)
 checks r =
   let tables = concat (ddl r)
       stmt = \n => maybe "" (\s => printBody s.statement) (lookup n (statements r))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       lock = printSql (historyLock r).statement
@@ -265,6 +314,11 @@ checks r =
       fns = functionsDdl r in
   [ ("nine internals tables, each with its own primary key", length (internalTables r) == 9 && isInfixOf "generation__pkey" tables)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      lock = utilityText (historyLock r)
+      fns = functionsDdl r in
+  [ ("nine internals tables, each with its own primary key", length (internalTables r) == 9 && isInfixOf "generation__pkey" tables)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   , ("a generation's ordinal is its key and its folder unique; its contract is not, so a folder may keep or return to a contract",
       isInfixOf "generation__folder__key" tables && not (isInfixOf "generation__contract__key" tables))
   , ("a contract's id and every member are SHA-256's 32 bytes, by CHECK",
@@ -274,6 +328,7 @@ checks r =
   , ("holding a contract, a member or an acceptance again changes nothing",
       all (\n => isInfixOf "ON CONFLICT" (stmt n) && isInfixOf "DO NOTHING" (stmt n)) ["contract", "member", "accept"])
   , ("a contract's id is the framed digest of its members in login order, whatever order they are given in",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       case (mkContract (MkMember "b" (memberOf "1") ::: [MkMember "a" (memberOf "2")]), mkContract (MkMember "a" (memberOf "2") ::: [MkMember "b" (memberOf "1")])) of
@@ -283,10 +338,14 @@ checks r =
 =======
       case (mkContract (MkMember (testLogin "b") (memberOf "1") ::: [MkMember (testLogin "a") (memberOf "2")]), mkContract (MkMember (testLogin "a") (memberOf "2") ::: [MkMember (testLogin "b") (memberOf "1")])) of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      case (mkContract (MkMember (testLogin "b") (memberOf "1") ::: [MkMember (testLogin "a") (memberOf "2")]), mkContract (MkMember (testLogin "a") (memberOf "2") ::: [MkMember (testLogin "b") (memberOf "1")])) of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         (ContractIs x, ContractIs y) => contractId x == contractId y
           && contractId x == framedSha256 [bytesFromUtf8 "a", digestBytes (memberOf "2"), bytesFromUtf8 "b", digestBytes (memberOf "1")]
         _ => False)
   , ("a login is one member of a contract: given twice, it is refused, never dropped",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       case mkContract (MkMember "a" (memberOf "1") ::: [MkMember "a" (memberOf "2")]) of { RepeatedLogin "a" => True; _ => False })
@@ -296,6 +355,9 @@ checks r =
 =======
       case mkContract (MkMember (testLogin "a") (memberOf "1") ::: [MkMember (testLogin "a") (memberOf "2")]) of { RepeatedLogin n => catalogText n == "a"; _ => False })
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      case mkContract (MkMember (testLogin "a") (memberOf "1") ::: [MkMember (testLogin "a") (memberOf "2")]) of { RepeatedLogin n => catalogText n == "a"; _ => False })
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   , ("two logins with one member are two members, and the id is the login's too",
       contractId (contractOf (("a", "1") ::: [("b", "1")])) /= contractId (contractOf (("a", "1") ::: []))
         && contractId (contractOf (("a", "1") ::: [])) /= contractId (contractOf (("b", "1") ::: [])))
@@ -311,6 +373,7 @@ checks r =
         && isInfixOf "contract_member" lock)
   , ("every state move is one transition call, which raises GZ002 under its own constraint",
       all (\n => isInfixOf "transition(" (stmt n)) ["fence", "rollback", "serveFromReady", "serveRetry"]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         && any (\l => isInfixOf "\tmoved\tGZ002\tgrizzle__transition\t" l) fns)
@@ -320,6 +383,9 @@ checks r =
 =======
         && any (\l => isInfixOf ".transition(" l && isInfixOf (raised "GZ002" "grizzle__transition") l && isInfixOf "IF NOT FOUND THEN" l) fns)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        && any (\l => isInfixOf ".transition(" l && isInfixOf (raised "GZ002" "grizzle__transition") l && isInfixOf "IF NOT FOUND THEN" l) fns)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   , ("install is the one insert of the installation's row", isInfixOf "INSERT" (stmt "install") && not (isInfixOf "ON CONFLICT" (stmt "install")))
   , ("live reads every lease as it stands: no join, no window",
       let s = stmt "live" in isInfixOf "binding_lease" s && not (isInfixOf "WHERE" s) && not (isInfixOf "JOIN" s))
@@ -331,6 +397,7 @@ checks r =
               Left (MkNonEmpty l []) => l.deployment.id == "stray"
               _ => False)
         && (case resolveLive [lease "moved" "l__Shop__other" "C"] accepted of { Left _ => True; _ => False }))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   , ("a committed Migrating reads as itself, and only a retry or a rollback leaves it",
@@ -369,6 +436,8 @@ checks r =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   , ("a committed Migrating reads as itself (only a retry or a rollback leaves it: Move's type)",
       case readInstallation "migrating" ["A", "C"] of
         Right row => case row.state of { Migrating => True; Ready => False }
@@ -412,6 +481,7 @@ checks r =
     raised : String -> String -> String
     raised code constraint = "ERRCODE = E''" ++ code ++ "'', CONSTRAINT = E''" ++ constraint ++ "''"
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     lease : String -> String -> String -> LeaseRow
@@ -425,22 +495,30 @@ printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printD
 printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {ev = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q), "callGate\t\t" ++ callGateText q, "retirementLock\t\t" ++ utilityText (historyRetirementLock q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     lease : String -> String -> String -> LeaseRow
     lease d l m = MkLeaseRow (MkDeployment d) l (memberOf m)
 
 -- Everything `sql <root>` prints, one line each.
 printed : RootName -> List String
 printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {ev = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q), "callGate\t\t" ++ printSql (callGateStmt q), "retirementLock\t\t" ++ utilityText (historyRetirementLock q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- bug B16 (control webLogin): a login role was created with no CONNECTION LIMIT, its sessions unbounded (N-REVIEWSQL's census
 -- ruling 3): a login's role object holds its limit, a NOLOGIN role's nothing.
 failing "Mismatch between: () and ConnLimit"
@@ -456,10 +534,13 @@ failing "Mismatch between: Ready and Migrating"
   fenceFromMigrating : Move Migrating Migrating
   fenceFromMigrating = Fence
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 covering
 main : IO ()
 main = case userName "Shop" of

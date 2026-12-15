@@ -87,7 +87,10 @@ leafTs LIntegerText = ("string", [])
 leafTs LDecimalText = ("string", [])
 leafTs LProjectPath = ("string", [])
 leafTs LDigest = ("string", [])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 leafTs LDocument = ("string", [])
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 leafTs LPatternFlags = ("ReadonlyArray<" ++ patternFlagsTs.name.text ++ ">", [DPatternFlags])
 leafTs LSeparator = ("string", [])
 leafTs LNameSet = ("ReadonlyArray<string>", [])

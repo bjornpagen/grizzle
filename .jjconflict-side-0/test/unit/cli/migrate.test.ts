@@ -8,6 +8,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { finite } from "@bjornpagen/testing/gen"
@@ -16,6 +17,8 @@ import { drafted, drafts, planned, plans } from "#test/unit/cli/migrate.fixtures
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import {
@@ -53,10 +56,13 @@ export const aCommittedRootSurvivesComposition = property.exhaust(
 		]
 	}
 )
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** A draft writes its folder whole once, never rewrites it, and a refused entry prints at its argument. */
 export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = property.exhaust(
@@ -65,6 +71,7 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 		needs: {},
 		situations: [
 			"a first draft",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			"a draft with nothing changed",
@@ -81,6 +88,8 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			"a misplaced snapshot",
 			"a gap",
 			"a restamp without SQL",
@@ -124,19 +133,25 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 				why: "A misplaced snapshot reuses an earlier generation's ordinal."
 			},
 			{
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				file: "packages/cli/src/migrate.ts",
 				original: '\t\t\tif (m.change.kind === "unchanged") {\n',
 				replacement: "\t\t\tif (false) {\n",
 				why: "A draft that writes an unchanged installation's folder anyway."
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			},
 			{
 				file: "packages/cli/src/installations.ts",
@@ -193,10 +208,13 @@ export const aDraftSnapshotNamesItsInstallationAndGeneration = property.exhaust(
 				original: '\t\tif (snapshot.kind !== "read") {\n',
 				replacement: '\t\tif (snapshot.kind === "malformed") {\n',
 				why: "A draft writes a snapshot the next command cannot read as this folder."
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			}
 		]
 	}

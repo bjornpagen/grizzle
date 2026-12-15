@@ -111,11 +111,15 @@ CREATE SCHEMA "shop";
 CREATE DOMAIN "beats"."Micros" AS int8 NOT NULL;
 CREATE DOMAIN "shop"."LastBeacon" AS int8 NOT NULL;
 CREATE TABLE "beats"."Pulse" ("at" int8 CONSTRAINT "at__not_null" NOT NULL, "id" int8 CONSTRAINT "id__not_null" NOT NULL, "seen" int8 CONSTRAINT "seen__not_null" NOT NULL, CONSTRAINT "Pulse__pkey" PRIMARY KEY ("id")) USING heap;
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 CREATE TABLE "beats"."Beat" ("at" int8 CONSTRAINT "at__not_null" NOT NULL, "during" int8range CONSTRAINT "during__not_null" NOT NULL, "id" int8 CONSTRAINT "id__not_null" NOT NULL, "seconds" int4 CONSTRAINT "seconds__not_null" NOT NULL, CONSTRAINT "Beat__pkey" PRIMARY KEY ("id")) USING heap;
 =======
 CREATE TABLE "beats"."Beat" ("at" int8 CONSTRAINT "at__not_null" NOT NULL, "during" int8range CONSTRAINT "during__not_null" NOT NULL, "id" int8 CONSTRAINT "id__not_null" NOT NULL, "seconds" int4 CONSTRAINT "seconds__not_null" NOT NULL, CONSTRAINT "Beat__pkey" PRIMARY KEY ("id"), CONSTRAINT "during__bounded__check" CHECK (NOT pg_catalog.isempty("during") AND NOT pg_catalog.lower_inf("during") AND NOT pg_catalog.upper_inf("during"))) USING heap;
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+CREATE TABLE "beats"."Beat" ("at" int8 CONSTRAINT "at__not_null" NOT NULL, "during" int8range CONSTRAINT "during__not_null" NOT NULL, "id" int8 CONSTRAINT "id__not_null" NOT NULL, "seconds" int4 CONSTRAINT "seconds__not_null" NOT NULL, CONSTRAINT "Beat__pkey" PRIMARY KEY ("id"), CONSTRAINT "during__bounded__check" CHECK (NOT pg_catalog.isempty("during") AND NOT pg_catalog.lower_inf("during") AND NOT pg_catalog.upper_inf("during"))) USING heap;
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ALTER TABLE "beats"."Pulse" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "beats"."Beat" ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA "beats" TO "w__shop__pulser";
@@ -133,7 +137,10 @@ GRANT SELECT ("id") ON TABLE "beats"."Beat" TO "r__shop__reader";
 GRANT SELECT ("during") ON TABLE "beats"."Beat" TO "r__shop__reader";
 GRANT SELECT ("seconds") ON TABLE "beats"."Beat" TO "r__shop__reader";
 CREATE POLICY "reader__select__policy" ON "beats"."Beat" AS PERMISSIVE FOR SELECT TO "r__shop__reader" USING (true);
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TYPE "__grizzle__shop".t__z3vt2zqijink6wtip7k3yoseppzbo7rrdb2fa7lqkekwfninwgga AS ("id" int8);
 GRANT USAGE ON SCHEMA "__grizzle__shop" TO "r__shop__pulser";
 GRANT "w__shop__pulser" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -142,6 +149,7 @@ CREATE FUNCTION "__grizzle__shop".w__eyqiqlgqkrluf5o2skvsgpbv4chix7lfgdwn3efa3yw
 REVOKE ALL ON FUNCTION "__grizzle__shop".w__eyqiqlgqkrluf5o2skvsgpbv4chix7lfgdwn3efa3ywnez3zw23a("__grizzle__shop".t__z3vt2zqijink6wtip7k3yoseppzbo7rrdb2fa7lqkekwfninwgga[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__shop".w__eyqiqlgqkrluf5o2skvsgpbv4chix7lfgdwn3efa3ywnez3zw23a("__grizzle__shop".t__z3vt2zqijink6wtip7k3yoseppzbo7rrdb2fa7lqkekwfninwgga[]) TO "r__shop__pulser";
 ALTER FUNCTION "__grizzle__shop".w__eyqiqlgqkrluf5o2skvsgpbv4chix7lfgdwn3efa3ywnez3zw23a("__grizzle__shop".t__z3vt2zqijink6wtip7k3yoseppzbo7rrdb2fa7lqkekwfninwgga[]) OWNER TO "w__shop__pulser";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__shop" TO "r__shop__pulser";
 GRANT "w__shop__pulser" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -151,5 +159,7 @@ REVOKE ALL ON FUNCTION "__grizzle__shop".w__ubtbbmfqloufjsfqqu5qkn4uh4nxsrtb73yy
 GRANT EXECUTE ON FUNCTION "__grizzle__shop".w__ubtbbmfqloufjsfqqu5qkn4uh4nxsrtb73yyfvo6bvfhmt3a4xna(int8[]) TO "r__shop__pulser";
 ALTER FUNCTION "__grizzle__shop".w__ubtbbmfqloufjsfqqu5qkn4uh4nxsrtb73yyfvo6bvfhmt3a4xna(int8[]) OWNER TO "w__shop__pulser";
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__shop" FROM "w__shop__pulser";
 REVOKE "w__shop__pulser" FROM CURRENT_USER;

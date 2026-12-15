@@ -61,20 +61,28 @@ const cases = [
 	"a constant head is its declared type"
 ] as const
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const described = (relation: unknown) =>
 =======
 const described = (relation: g.Relation<string, g.Heading, g.Mode>) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const described = (relation: g.Relation<string, g.Heading, g.Mode>) =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	descOf(repoRoot, [
 		{
 			module: "derived-heads.schema.ts",
 			export: "L",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			value: g.schema("Heads", [Learner, Key, relation as typeof Pseudonyms], [])
 =======
 			value: g.schema("Heads", [Learner, Key, relation], [])
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			value: g.schema("Heads", [Learner, Key, relation], [])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		},
 		{ module: "derived-heads.schema.ts", export: "Kind", value: Kind }
 	])

@@ -120,7 +120,10 @@ GRANT UPDATE ("digest") ON TABLE "Bulk"."TimebackKey" TO "w__Bulk__patcher";
 CREATE POLICY "patcher__update__policy" ON "Bulk"."TimebackKey" AS PERMISSIVE FOR UPDATE TO "w__Bulk__patcher" USING (true) WITH CHECK (true);
 GRANT USAGE ON SCHEMA "Bulk" TO "r__Bulk__patcher";
 GRANT USAGE ON SCHEMA "Bulk" TO "w__Bulk__patcher";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TYPE "__grizzle__Bulk".t__ymetqd5c2ngh6pqwsm4dh3pfda3cdzc7wejhrs3wr66t7czn2gvq AS ("digest" bytea, "identifier" "Bulk"."Identifier", "kind" "Bulk"."Kind");
 GRANT USAGE ON SCHEMA "__grizzle__Bulk" TO "r__Bulk__patcher";
 GRANT "w__Bulk__patcher" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -129,6 +132,7 @@ CREATE FUNCTION "__grizzle__Bulk".w__nc6ngqrpbbxnphjlvtltywtnnlvowdiega5bgfvs67h
 REVOKE ALL ON FUNCTION "__grizzle__Bulk".w__nc6ngqrpbbxnphjlvtltywtnnlvowdiega5bgfvs67huj2n5xqkq("__grizzle__Bulk".t__ymetqd5c2ngh6pqwsm4dh3pfda3cdzc7wejhrs3wr66t7czn2gvq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Bulk".w__nc6ngqrpbbxnphjlvtltywtnnlvowdiega5bgfvs67huj2n5xqkq("__grizzle__Bulk".t__ymetqd5c2ngh6pqwsm4dh3pfda3cdzc7wejhrs3wr66t7czn2gvq[]) TO "r__Bulk__patcher";
 ALTER FUNCTION "__grizzle__Bulk".w__nc6ngqrpbbxnphjlvtltywtnnlvowdiega5bgfvs67huj2n5xqkq("__grizzle__Bulk".t__ymetqd5c2ngh6pqwsm4dh3pfda3cdzc7wejhrs3wr66t7czn2gvq[]) OWNER TO "w__Bulk__patcher";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__Bulk" TO "r__Bulk__patcher";
 GRANT "w__Bulk__patcher" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -138,6 +142,8 @@ REVOKE ALL ON FUNCTION "__grizzle__Bulk".w__fnkyi3iph3rxkxr3vxek2fdfdeygkeetvi3s
 GRANT EXECUTE ON FUNCTION "__grizzle__Bulk".w__fnkyi3iph3rxkxr3vxek2fdfdeygkeetvi3szvaudy3snfliodmq(bytea[], "Bulk"."Identifier"[], "Bulk"."Kind"[]) TO "r__Bulk__patcher";
 ALTER FUNCTION "__grizzle__Bulk".w__fnkyi3iph3rxkxr3vxek2fdfdeygkeetvi3szvaudy3snfliodmq(bytea[], "Bulk"."Identifier"[], "Bulk"."Kind"[]) OWNER TO "w__Bulk__patcher";
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Bulk" FROM "w__Bulk__patcher";
 REVOKE "w__Bulk__patcher" FROM CURRENT_USER;
 GRANT "w__Bulk__patcher" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;

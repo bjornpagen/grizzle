@@ -13,6 +13,7 @@
 module CoordinatedTest
 
 import Data.List
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Base.Prelude
@@ -21,15 +22,20 @@ import Grizzle.Types
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Check.Codebook
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.TypeSpelling
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
@@ -45,6 +51,7 @@ import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Coordinated
 import System
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
@@ -55,6 +62,8 @@ Ev _ _ = ()
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import TestDesc
 import Grizzle.Ddl.Key
 import DraftBeside
@@ -63,14 +72,18 @@ import DraftBeside
 
 0 Ev : Evidence
 Ev = NoBodies
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 item : QualName
 item = MkQualName (MkSchemaName "qti") "Item"
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 wide : Heading
@@ -89,6 +102,8 @@ serving contract = singleContract (MkMember "l__test__app" (sha256Utf8 contract)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- A published column: its name, its spelling and its type definition's pin.
 col : (n : String) -> {auto 0 named : isUserName n = True} -> TypeSpelling -> PublishedColumn
 col n t = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 n)
@@ -106,10 +121,13 @@ offer reader who h = Publish reader who (sha256Utf8 "visible") (MkPublishedRef i
 -- The installation contract a test generation serves: one login's member, named.
 serving : String -> InstallationContract
 serving contract = singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 contract))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Its id, as a generation states it.
 idOf : String -> Digest
@@ -119,6 +137,7 @@ idOf = contractId . serving
 target : RootName -> String -> Target Ev
 target r contract =
   let cat = MkCatalogue [] [] in
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkTarget r (sha256Utf8 contract) AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (coarsePlan cat)
@@ -128,11 +147,15 @@ target r contract =
 =======
   MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 grown : RootName -> String -> Target Ev
 grown r contract =
   let t = target r contract in { objects $= (DbSchema (spell (InternalsSchema r)) ::) } t
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 request : Previous -> Generation -> Target Ev -> Request Ev
@@ -142,6 +165,9 @@ request : History Snapshot -> Generation -> Target Ev -> Request Ev
 =======
 request : History Snapshot -> Generation -> Target Ev -> Request Ev
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+request : History Snapshot -> Generation -> Target Ev -> Request Ev
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 request p g t = MkRequest p g t noAuthorization
 
 ok : Either CoordinationError (Coordinated inv Ev) -> Bool
@@ -178,6 +204,7 @@ fileCounts (Right c) = map (\(r, fs) => (r, length fs)) (folders c)
 fileCounts _ = []
 
 -- The snapshot a fresh installation of `t` commits.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 committedOf : (0 pg : Pg19Assumed) -> Target Ev -> Previous
@@ -188,21 +215,27 @@ committedOf pg t = case draft pg FreshInstallation t noAuthorization of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 committedOf : (0 pg : Pg19Assumed) -> Target Ev -> History Snapshot
 committedOf pg t = case draft pg Fresh t noAuthorization of
   Done (Drafted _ _ _ s) => Installed s
   Done (Restamped s) => Installed s
   _ => Fresh
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 checks : (0 pg : Pg19Assumed) -> RootName -> RootName -> UserName -> List (String, Bool)
 checks pg q a who =
   let pub0 = MkGeneration (Initial q) (idOf "qti-0") [offer a who wide] []
       read0 = MkGeneration (Initial a) (idOf "analytics-0") [] [Reads q (offer a who wide)]
       fresh = \w => coordinate pg (MkInventory [] [q, a]) w
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
                 [request FreshInstallation read0 (target a "analytics-0"), request FreshInstallation pub0 (target q "qti-0")]
@@ -212,6 +245,9 @@ checks pg q a who =
 =======
                 [request Fresh read0 (target a "analytics-0"), request Fresh pub0 (target q "qti-0")]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+                [request Fresh read0 (target a "analytics-0"), request Fresh pub0 (target q "qti-0")]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       pub1 = MkGeneration (Following (versionOf pub0)) (idOf "qti-1") [offer a who narrow] []
       read1 = MkGeneration (Following (versionOf read0)) (idOf "analytics-1") [] [Reads q (offer a who narrow)]
       qPrev = committedOf pg (target q "qti-0")
@@ -224,6 +260,7 @@ checks pg q a who =
       advanced = case qPrev of
         Installed s => case draft pg (Installed s) (target q "qti-1") noAuthorization of
           Done (Restamped s1) => Installed s1
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
           _ => FreshInstallation
@@ -236,6 +273,10 @@ checks pg q a who =
           _ => Fresh
         Fresh => Fresh in
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+          _ => Fresh
+        Fresh => Fresh in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       [ ("a fresh database drafts both installations, the publisher first", firstFolder (fresh emptyWorld) == [q, a])
       , ("the publisher narrowing what its unchanged reader requires is refused (Incompatible)",
           incompatible (coordinate pg (MkInventory [q, a] []) committed
@@ -244,6 +285,7 @@ checks pg q a who =
           ok (coordinate pg (MkInventory [q, a] []) committed
             [request qPrev pub1 (grown q "qti-1"), request aPrev read1 (grown a "analytics-1")]))
       , ("an inventory naming an installation no request carries is refused",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
           rootsDiffer (coordinate pg (MkInventory [] [q, a]) emptyWorld [request FreshInstallation pub0 (target q "qti-0")]))
@@ -253,20 +295,26 @@ checks pg q a who =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           rootsDiffer (coordinate pg (MkInventory [] [q, a]) emptyWorld [request Fresh pub0 (target q "qti-0")]))
       , ("a generation stating another contract than its target serves is refused",
           mismatched (coordinate pg (MkInventory [] [q]) emptyWorld
             [request Fresh (MkGeneration (Initial q) (idOf "qti-1") [] []) (target q "qti-0")]))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       , ("a committed snapshot that is not the generation's predecessor is refused",
           wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly
             [request (committedOf pg (target q "other-0")) restamp (target q "qti-1")]))
       , ("a committed snapshot already at the advancing generation is refused: it is not the committed candidate's",
           wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request advanced restamp (target q "qti-1")]))
       , ("a fresh installation's request for a root the database holds is refused",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
           wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request FreshInstallation alone (target q "qti-0")]))
@@ -276,10 +324,14 @@ checks pg q a who =
 =======
           wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request Fresh alone (target q "qti-0")]))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+          wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request Fresh alone (target q "qti-0")]))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       , ("a zero-DDL restamp to another contract publishes its generation in one folder of no file",
           fileCounts (coordinate pg (MkInventory [q] []) qOnly [request qPrev restamp (target q "qti-1")]) == [(q, 0)])
       , ("installations reading each other cannot be ordered",
           cycle (coordinate pg (MkInventory [] [q, a]) emptyWorld
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
             [ request FreshInstallation (MkGeneration (Initial q) (idOf "q") [offer a who wide] [Reads a (offer q who wide)]) (target q "q")
@@ -292,6 +344,10 @@ checks pg q a who =
             [ request Fresh (MkGeneration (Initial q) (idOf "q") [offer a who wide] [Reads a (offer q who wide)]) (target q "q")
             , request Fresh (MkGeneration (Initial a) (idOf "a") [offer q who wide] [Reads q (offer a who wide)]) (target a "a") ])) ]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+            [ request Fresh (MkGeneration (Initial q) (idOf "q") [offer a who wide] [Reads a (offer q who wide)]) (target q "q")
+            , request Fresh (MkGeneration (Initial a) (idOf "a") [offer q who wide] [Reads q (offer a who wide)]) (target a "a") ])) ]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Codex's 64-case overlap matrix (results953): qti publishes ItemRevision to analytics' analyst, analytics v0 reads it
 -- whole (revision, title), metis publishes the same; every combination of analytics keeping its old contract, qti
@@ -321,6 +377,7 @@ overlapMatrix pg q a m who =
     projection : RootName -> Bool -> Bool -> PublishedRelation
     projection r withTitle policy =
       Publish r who (sha256Utf8 (show policy))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         (MkRelRef revision (if withTitle then MkHeading revision [MkAttribute "revision" TyInt4, MkAttribute "title" TyText] Refl
@@ -334,6 +391,8 @@ overlapMatrix pg q a m who =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         (MkPublishedRef revision (if withTitle then [col "revision" SpellInt4, col "title" SpellText] else [col "revision" SpellInt4])
           (neSingleton (neSingleton 0)))
 
@@ -342,10 +401,13 @@ overlapMatrix pg q a m who =
 
     serve : RootName -> InstallationContract -> List InstallationContract -> Target Ev
     serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
     expectedOf (keeps, title, samePolicy, usesTitle, alsoOld, switch) =
@@ -370,11 +432,14 @@ overlapMatrix pg q a m who =
         Right _ => True
         Left _ => False
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- One window per installation. Hold analytics at its second generation or advance it while any
 -- subset of qti and metis advances. Its reader still needs qti's projection in every case.
 windowChecks : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> UserName -> List (String, Bool)
@@ -441,16 +506,20 @@ windowChecks pg q a m who =
     agrees True changed (Right c) = sort (map fst (folders c)) == sort changed
     agrees _ _ _ = False
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export
 checkCoordinated : IO ()
 checkCoordinated = do
   pg <- assumePg19
   case (userName "qti", userName "analytics", userName "read", userName "metis", userName "analyst") of
     (IsUserName q, IsUserName a, IsUserName who, IsUserName m, IsUserName analyst) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       let all = checks pg q a who ++ overlapMatrix pg q a m analyst in
@@ -460,6 +529,9 @@ checkCoordinated = do
 =======
       let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ windowChecks pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q ++ retireChecks pg q in
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ windowChecks pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q ++ retireChecks pg q in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       case filter (not . snd) all of
         [] => putStrLn ("grizzle-ddl: a coordinated migration is one transaction, partial plans refused (" ++ show (length all) ++ " checks)")
         fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure

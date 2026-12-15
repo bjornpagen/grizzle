@@ -19,6 +19,7 @@ import {
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect, String as Str } from "effect"
 import type { CallError } from "#edge/errors.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import type { EndpointCall, Endpoints } from "#edge/generated.ts"
@@ -28,6 +29,9 @@ import type { EndpointCall, Endpoints, ToolCall } from "#edge/generated.ts"
 =======
 import type { EndpointCall, Endpoints, ToolCall } from "#edge/generated.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import type { EndpointCall, Endpoints, ToolCall } from "#edge/generated.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** A placeholder statement, never sent. */
 const statement = (name: string): R.Statement => ({
@@ -67,6 +71,7 @@ const isIdOf = (prefix: string, text: string): boolean => {
 	)
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "author"> = {
@@ -92,6 +97,8 @@ export const author: R.Role<"author", AuthorClaims> = {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "web", "author"> = {
 	tag: "Read",
 	name: "Item.list",
@@ -119,10 +126,14 @@ export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "w
 	roles: ["author"],
 	calls: { author: { statement: statement("s-item-insert"), encode: () => encoded([]) } },
 	outcome: () => ({ inserted: { id: "", title: "" } }),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 	expected: [],
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	expected: [],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	footprint: { fixed: 3, perRow: [] },
 	refusals: [],
 	patterns: []
@@ -140,6 +151,7 @@ export const publishItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "
 /** The author's claims: a verified credential's `token.sub`, a `user_` id (its claims declaration's source: the token). */
 export const author: R.Role<"web", "author", AuthorClaims> = {
 	login: "web",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	name: "author",
@@ -149,6 +161,11 @@ export const author: R.Role<"web", "author", AuthorClaims> = {
 	dbRole: "qti_author",
 	admission: { tag: "AllOpen", open: [] },
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	name: "author",
+	dbRole: "qti_author",
+	admission: { tag: "AllOpen", open: [] },
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
 	claims: (payload) => {
 		const token = payload.members.get("token")
@@ -159,11 +176,14 @@ export const author: R.Role<"web", "author", AuthorClaims> = {
 	}
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** A reviewer's claims: the token's `sub` and the Grant's `client_id`, as a role whose claims read `Grant.client_id` decodes them. */
 interface ReviewerClaims {
 	readonly sub: string
@@ -178,10 +198,14 @@ export const reviewer: R.Role<"web", "reviewer", ReviewerClaims> = {
 	login: "web",
 	name: "reviewer",
 	dbRole: "qti_reviewer",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 	admission: { tag: "AllOpen", open: [] },
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	admission: { tag: "AllOpen", open: [] },
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	json: (claims) =>
 		writeJson(
 			jsonObject([
@@ -202,10 +226,13 @@ export const reviewer: R.Role<"web", "reviewer", ReviewerClaims> = {
 	}
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 const web: R.Login<"web", { readonly author: typeof author }> = {
 	name: "web",
 	bindingFormatVersion: 1,
@@ -214,6 +241,7 @@ const web: R.Login<"web", { readonly author: typeof author }> = {
 	connections: 1,
 	loadConnections: 1,
 	slaMillis: 2000,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	fence: { sqlstate: "GZ001", constraint: "grizzle_fence", diagnose: statement("s-diagnose") },
@@ -225,6 +253,8 @@ const web: R.Login<"web", { readonly author: typeof author }> = {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	fence: { sqlstate: "GZ001", constraint: "grizzle__fence", diagnose: statement("s-diagnose") },
 	domains: [],
 	callGate: { utility: "LOCK TABLE internals.call_gate IN ACCESS SHARE MODE" },
@@ -232,10 +262,13 @@ const web: R.Login<"web", { readonly author: typeof author }> = {
 	handshake: statement("s-handshake"),
 	cacheProbe: { read: statement("s-probe-read"), bump: statement("s-probe-bump") },
 	lease: statement("s-lease"),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	verifier: { lockKey: "1", record: statement("s-record"), cases: [] },
 	roles: { author }
 }
@@ -279,6 +312,7 @@ export const itemOf = (json: Json): R.Encoded<Item> => {
  * in a test, a model's.
  */
 export interface Runs<S> {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly list: (who: R.Principal<"author">) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
@@ -288,21 +322,27 @@ export interface Runs<S> {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly list: (
 		who: R.Principal<"web", "author">
 	) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
 	readonly insert: (
 		item: Item,
 		who: R.Principal<"web", "author">
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	) => Effect.Effect<{ readonly inserted: Item }, CallError, S>
 }
 
 /** The author's authorization of a call: the claims decoded, then the call, its principal fixed. */
 const authorized =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	<S>(call: (who: R.Principal<"author">) => EndpointCall<S>) =>
@@ -315,6 +355,8 @@ const authorized =
 	}
 
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	<S>(call: (who: R.Principal<"web", "author">) => Pick<EndpointCall<S>, "input">) =>
 	(payload: JsonObject): R.Encoded<EndpointCall<S>> => {
 		const claims = author.claims(payload)
@@ -334,7 +376,10 @@ const authorAdmitted: ReadonlyMap<string, R.Verdict> = new Map(
 	)
 )
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** The list's input: none. */
 export const encodedEmpty: R.Encoded<Record<string, never>> = encoded({})
 
@@ -346,6 +391,7 @@ export const listJson = (rows: ReadonlyArray<Item>): Json =>
 export const insertedJson = (outcome: { readonly inserted: Item }): Json =>
 	jsonObject([["inserted", itemJson(outcome.inserted)]])
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
@@ -489,6 +535,8 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
 	const listCall: ToolCall<S> = {
 		role: "author",
@@ -688,7 +736,10 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
 		]
 	}
 }
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

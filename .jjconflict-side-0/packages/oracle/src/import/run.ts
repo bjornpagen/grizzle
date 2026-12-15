@@ -2,6 +2,7 @@ import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import { OracleError, RunBroken } from "#oracle/errors.ts"
 import type { Home } from "#oracle/home.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { type Imported, importDesc } from "#oracle/import/desc.ts"
@@ -11,6 +12,9 @@ import { type Imported, importRoots } from "#oracle/import/desc.ts"
 =======
 import { type Imported, importRoots } from "#oracle/import/desc.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { type Imported, importRoots } from "#oracle/import/desc.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { dumperText } from "#oracle/import/dump.ts"
 import type { Gap } from "#oracle/import/read.ts"
 import { parseJson } from "#oracle/json.ts"
@@ -60,6 +64,7 @@ interface ConfigAudit {
 /** A configuration's label as one path segment. */
 const slugOf = (label: string): string => Str.replaceAll("/", "_")(label)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /**
@@ -73,6 +78,8 @@ export const importConfig = Effect.fn("importConfig")(function* (
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** One root's import of a reference configuration: what the importer made of it, its compile input's canonical text, and where both are written. */
 export interface ImportedConfig {
 	readonly imported: Imported
@@ -87,10 +94,13 @@ export interface ImportedConfig {
 export const importedConfig = Effect.fn("importedConfig")(function* (
 	runDir: string,
 	config: PreparedConfig
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ) {
 	const fs = yield* FileSystem.FileSystem
 	const dumper = `${config.dir}/oracle-dump.ts`
@@ -107,6 +117,7 @@ export const importedConfig = Effect.fn("importedConfig")(function* (
 			reason: new RunBroken({ detail: `${config.label}'s dump is no JSON` })
 		})
 	}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const imported = importDesc(dump.value)
@@ -133,6 +144,8 @@ export const importedConfig = Effect.fn("importedConfig")(function* (
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	return yield* Effect.forEach(importRoots(dump.value), (imported) =>
 		Effect.gen(function* () {
 			const root = imported.input.description.root
@@ -174,10 +187,13 @@ export const importConfig = Effect.fn("importConfig")(function* (
 			return result
 		})
 	)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 })
 
 const gapLines = (gaps: ReadonlyArray<Gap>): string =>

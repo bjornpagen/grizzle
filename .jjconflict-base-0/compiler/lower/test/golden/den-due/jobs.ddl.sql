@@ -107,11 +107,16 @@ CREATE FUNCTION "__grizzle__Jobs".utf8_bytes(x__0 text) RETURNS bytea LANGUAGE s
 REVOKE ALL ON FUNCTION "__grizzle__Jobs".utf8_bytes(text) FROM PUBLIC;
 CREATE FUNCTION "__grizzle__Jobs".plus_millis(x__0 timestamptz, x__1 int8) RETURNS timestamptz LANGUAGE sql IMMUTABLE SECURITY INVOKER AS E'SELECT $1 + $2 * E''1 millisecond''::interval';
 REVOKE ALL ON FUNCTION "__grizzle__Jobs".plus_millis(timestamptz, int8) FROM PUBLIC;
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 GRANT EXECUTE ON FUNCTION "__grizzle__Jobs".plus_millis(timestamptz, int8) TO "w__Jobs__app";
 GRANT USAGE ON SCHEMA "__grizzle__Jobs" TO "w__Jobs__app";
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+GRANT EXECUTE ON FUNCTION "__grizzle__Jobs".plus_millis(timestamptz, int8) TO "w__Jobs__app";
+GRANT USAGE ON SCHEMA "__grizzle__Jobs" TO "w__Jobs__app";
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE SCHEMA "Jobs";
 CREATE DOMAIN "Jobs"."SweepsAdmissionOutcome" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0, 1]::int2[]));
 CREATE DOMAIN "Jobs"."SweepsGroupKind" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0]::int2[]));
@@ -134,14 +139,20 @@ CREATE TABLE "Jobs"."SweepsTask" ("due" timestamptz CONSTRAINT "due__not_null" N
 CREATE TABLE "Jobs"."SweepsGroup" ("finish" bytea CONSTRAINT "finish__not_null" NOT NULL GENERATED ALWAYS AS (pg_catalog.sha256(pg_catalog.int8send(pg_catalog.octet_length("group")::int8) || "group" || (pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.int2send("kind"::int2))::int8) || pg_catalog.int2send("kind"::int2)))) STORED, "group" bytea CONSTRAINT "group__not_null" NOT NULL, "kind" "Jobs"."SweepsGroupKind" CONSTRAINT "kind__not_null" NOT NULL, "parent" bytea CONSTRAINT "parent__not_null" NOT NULL, "root" bytea CONSTRAINT "root__not_null" NOT NULL, CONSTRAINT "SweepsGroup__pkey" PRIMARY KEY ("root", "group"), CONSTRAINT "SweepsGroup__SweepsGroupFinish__key" UNIQUE ("root", "finish"), CONSTRAINT "finish__sha256__check" CHECK (pg_catalog.octet_length("finish") = 32), CONSTRAINT "group__sha256__check" CHECK (pg_catalog.octet_length("group") = 32), CONSTRAINT "parent__sha256__check" CHECK (pg_catalog.octet_length("parent") = 32), CONSTRAINT "root__sha256__check" CHECK (pg_catalog.octet_length("root") = 32)) USING heap;
 CREATE TABLE "Jobs"."SweepsMember" ("group" bytea CONSTRAINT "group__not_null" NOT NULL, "root" bytea CONSTRAINT "root__not_null" NOT NULL, "task" bytea CONSTRAINT "task__not_null" NOT NULL, CONSTRAINT "SweepsMember__pkey" PRIMARY KEY ("root", "task"), CONSTRAINT "group__sha256__check" CHECK (pg_catalog.octet_length("group") = 32), CONSTRAINT "root__sha256__check" CHECK (pg_catalog.octet_length("root") = 32), CONSTRAINT "task__sha256__check" CHECK (pg_catalog.octet_length("task") = 32)) USING heap;
 CREATE TABLE "Jobs"."SweepsSweepRequest" ("key" text CONSTRAINT "key__not_null" NOT NULL, "kind" "Jobs"."SweepsRootKind" CONSTRAINT "kind__not_null" NOT NULL, "root" bytea CONSTRAINT "root__not_null" NOT NULL GENERATED ALWAYS AS (pg_catalog.sha256(pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.int2send("kind"::int2))::int8) || pg_catalog.int2send("kind"::int2) || (pg_catalog.int8send(pg_catalog.octet_length("__grizzle__Jobs".utf8_bytes("key"))::int8) || "__grizzle__Jobs".utf8_bytes("key")))) STORED, CONSTRAINT "SweepsSweepRequest__pkey" PRIMARY KEY ("root"), CONSTRAINT "key__nfc__check" CHECK ("key" IS NFC NORMALIZED), CONSTRAINT "kind__only__check" CHECK ("kind" = ANY (ARRAY[0]::int2[])), CONSTRAINT "root__sha256__check" CHECK (pg_catalog.octet_length("root") = 32)) USING heap;
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TABLE "Jobs"."SweepsPaused" ("target" "Jobs"."SweepsPauseTarget" CONSTRAINT "target__not_null" NOT NULL, "turn" int8 CONSTRAINT "turn__not_null" NOT NULL, CONSTRAINT "SweepsPaused__pkey" PRIMARY KEY ("target")) USING heap;
 CREATE TABLE "Jobs"."SweepsReadyAgain" ("attempt" bytea CONSTRAINT "attempt__not_null" NOT NULL, "due" timestamptz CONSTRAINT "due__not_null" NOT NULL, "kind" "Jobs"."SweepsTaskKind" CONSTRAINT "kind__not_null" NOT NULL, "root" bytea CONSTRAINT "root__not_null" NOT NULL, "task" bytea CONSTRAINT "task__not_null" NOT NULL, CONSTRAINT "SweepsReadyAgain__pkey" PRIMARY KEY ("root", "task", "attempt"), CONSTRAINT "attempt__sha256__check" CHECK (pg_catalog.octet_length("attempt") = 32), CONSTRAINT "root__sha256__check" CHECK (pg_catalog.octet_length("root") = 32), CONSTRAINT "task__sha256__check" CHECK (pg_catalog.octet_length("task") = 32)) USING heap;
 INSERT INTO "Jobs"."SweepsReadyAgain" ("attempt", "due", "kind", "root", "task") SELECT g__0."next" AS "attempt", g__0."due" AS "due", g__0."kind" AS "kind", g__0."root" AS "root", g__0."task" AS "task" FROM "Jobs"."SweepsRequeue" AS g__0 WHERE NOT EXISTS (SELECT 1 FROM "Jobs"."SweepsClaim" AS g__1 WHERE g__1."attempt" = g__0."next" AND g__1."root" = g__0."root" AND g__1."task" = g__0."task") AND NOT EXISTS (SELECT 1 FROM "Jobs"."SweepsResult" AS g__2 WHERE g__2."root" = g__0."root" AND g__2."task" = g__0."task");
 CREATE TABLE "Jobs"."SweepsReadyFirst" ("due" timestamptz CONSTRAINT "due__not_null" NOT NULL, "kind" "Jobs"."SweepsTaskKind" CONSTRAINT "kind__not_null" NOT NULL, "root" bytea CONSTRAINT "root__not_null" NOT NULL, "task" bytea CONSTRAINT "task__not_null" NOT NULL, CONSTRAINT "SweepsReadyFirst__pkey" PRIMARY KEY ("root", "task"), CONSTRAINT "root__sha256__check" CHECK (pg_catalog.octet_length("root") = 32), CONSTRAINT "task__sha256__check" CHECK (pg_catalog.octet_length("task") = 32)) USING heap;
 INSERT INTO "Jobs"."SweepsReadyFirst" ("due", "kind", "root", "task") SELECT g__0."due" AS "due", g__0."kind" AS "kind", g__0."root" AS "root", g__0."task" AS "task" FROM "Jobs"."SweepsTask" AS g__0 WHERE NOT EXISTS (SELECT 1 FROM "Jobs"."SweepsClaim" AS g__1 WHERE g__1."root" = g__0."root" AND g__1."task" = g__0."task") AND NOT EXISTS (SELECT 1 FROM "Jobs"."SweepsResult" AS g__2 WHERE g__2."root" = g__0."root" AND g__2."task" = g__0."task");
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ALTER TABLE "Jobs"."SweepsClaim" ADD CONSTRAINT "SweepsClaimOfTask" FOREIGN KEY ("root", "task") REFERENCES "Jobs"."SweepsTask" ("root", "task");
 ALTER TABLE "Jobs"."SweepsAttemptEnd" ADD CONSTRAINT "SweepsEndOfClaim" FOREIGN KEY ("root", "task", "attempt") REFERENCES "Jobs"."SweepsClaim" ("root", "task", "attempt");
 ALTER TABLE "Jobs"."SweepsResumption" ADD CONSTRAINT "SweepsResumptionOfPausing" FOREIGN KEY ("target", "turn") REFERENCES "Jobs"."SweepsPausing" ("target", "turn");
@@ -153,6 +164,7 @@ ALTER TABLE "Jobs"."SweepsGroup" ADD CONSTRAINT "SweepsGroupOfRoot" FOREIGN KEY 
 ALTER TABLE "Jobs"."SweepsGroup" ADD CONSTRAINT "SweepsGroupParent" FOREIGN KEY ("root", "parent") REFERENCES "Jobs"."SweepsGroup" ("root", "group");
 ALTER TABLE "Jobs"."SweepsMember" ADD CONSTRAINT "SweepsMemberOfGroup" FOREIGN KEY ("root", "group") REFERENCES "Jobs"."SweepsGroup" ("root", "group");
 ALTER TABLE "Jobs"."SweepsMember" ADD CONSTRAINT "SweepsMemberOfTask" FOREIGN KEY ("root", "task") REFERENCES "Jobs"."SweepsTask" ("root", "task");
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 CREATE INDEX "SweepsRequeue__kind__due__idx" ON "Jobs"."SweepsRequeue" USING btree ("kind", "due");
 CREATE INDEX "SweepsTask__kind__due__idx" ON "Jobs"."SweepsTask" USING btree ("kind", "due");
@@ -195,6 +207,8 @@ GRANT SELECT ("root") ON TABLE "Jobs"."SweepsTask" TO "r__Jobs__app";
 GRANT SELECT ("task") ON TABLE "Jobs"."SweepsTask" TO "r__Jobs__app";
 CREATE POLICY "app__select__policy" ON "Jobs"."SweepsTask" AS PERMISSIVE FOR SELECT TO "r__Jobs__app" USING (true);
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE INDEX "SweepsReadyAgain__kind__due__idx" ON "Jobs"."SweepsReadyAgain" USING btree ("kind", "due");
 CREATE INDEX "SweepsReadyFirst__kind__due__idx" ON "Jobs"."SweepsReadyFirst" USING btree ("kind", "due");
 ALTER TABLE "Jobs"."SweepsAttemptEnd" ENABLE ROW LEVEL SECURITY;
@@ -415,4 +429,7 @@ GRANT EXECUTE ON FUNCTION "__grizzle__Jobs".w__3rnyig3z6fdwgptd7srd72zn6pewtmkh7
 ALTER FUNCTION "__grizzle__Jobs".w__3rnyig3z6fdwgptd7srd72zn6pewtmkh7i53eymx2i26idzwdvuq(timestamptz[], "Jobs"."SweepsTaskKind"[], bytea[], bytea[]) OWNER TO "w__Jobs__app";
 REVOKE CREATE ON SCHEMA "__grizzle__Jobs" FROM "w__Jobs__app";
 REVOKE "w__Jobs__app" FROM CURRENT_USER;
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

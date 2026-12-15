@@ -143,42 +143,60 @@ export const counterpart = (
  * prints the DDL of: compiler/ddl/test/sqltool/review.desc.
  */
 export const sqlToolInput: Effect.Effect<Written, WriterRefused> = Effect.flatMap(
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	inputOf("compiler/ddl/test/sqltool/review.desc", exportsOf("test/pg/sqltool/review.schema.ts", review)),
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	inputOf(
 		"compiler/ddl/test/sqltool/review.desc",
 		exportsOf("test/pg/sqltool/review.schema.ts", review)
 	),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	(input) => {
 		const written = encodeInput(input)
 		return written.kind === "text"
 			? Effect.succeed({ path: "compiler/ddl/test/sqltool/review.desc", text: written.text })
 			: Effect.fail(
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					new WriterRefused({ fixture: "compiler/ddl/test/sqltool/review.desc", detail: written.refusal.message })
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 					new WriterRefused({
 						fixture: "compiler/ddl/test/sqltool/review.desc",
 						detail: written.refusal.message
 					})
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				)
 	}
 )
 
 /** Every request fixture a writer writes. */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 export const writtenRequests = [e2eRequest, blueprintReleaseRequest, qtiModulePathsRequest, sqlToolInput] as const
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export const writtenRequests = [
 	e2eRequest,
 	blueprintReleaseRequest,
 	qtiModulePathsRequest,
 	sqlToolInput
 ] as const
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** Writes each fixture under the repository's root, and answers their paths. */
 export const writeFixtures = (fixtures: ReadonlyArray<Written>) =>

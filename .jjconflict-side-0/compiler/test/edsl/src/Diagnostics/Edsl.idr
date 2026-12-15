@@ -1,3 +1,4 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The Idris API's diagnostics corpus: every refusal its macros raise while a module is type-checked, each a `failing`
@@ -6,14 +7,19 @@
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The Idris API's diagnostics corpus: the refusals its macros raise while a module is type-checked and the programs
 ||| its types refuse, each a `failing` block holding the message it must fail with, beside the accepted program it
 ||| differs from. compiler/test/edsl/counterparts.sh builds this module on every gate, so a block that no longer fails, or
 ||| fails with another message, fails the gate; compiler/test/negatives.sh holds each block's naming and its bug tag.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 module Diagnostics.Edsl
 
 import Language.Reflection
@@ -22,6 +28,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Regex.Ir
@@ -31,6 +38,8 @@ import Grizzle.Edsl.Regex
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Regex
 import Grizzle.Edsl.Type
@@ -38,16 +47,20 @@ import Grizzle.Edsl.Expr
 import Grizzle.Edsl.Schema
 import Grizzle.Edsl.Rule
 import Grizzle.Edsl.Query
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
 %default total
 
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ItemH : Heading
@@ -111,6 +124,8 @@ failing
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 qti : String -> QualName
 qti = MkQualName (MkSchemaName "Qti")
 
@@ -209,7 +224,10 @@ failing "Mismatch between: sc (implicitly bound at EmptyFC) and sc (implicitly b
           atom Item (\r => [col r "id" .= v y "id"])
           project ["id" ~> v x "id"])
     project ["id" ~> v x "id"])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

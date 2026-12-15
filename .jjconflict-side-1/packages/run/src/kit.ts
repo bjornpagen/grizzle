@@ -1,3 +1,4 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { utf8Text } from "@bjornpagen/grizzle-text/decode"
@@ -11,6 +12,11 @@ import { Decimal } from "@bjornpagen/grizzle-text/decimal"
 import { utf8Chunks, utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { Sha256 } from "@bjornpagen/grizzle-text/digest"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { Decimal } from "@bjornpagen/grizzle-text/decimal"
+import { utf8Chunks, utf8Text } from "@bjornpagen/grizzle-text/decode"
+import { Sha256 } from "@bjornpagen/grizzle-text/digest"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { isArray, isObject, type Json, readJson, writeJson } from "@bjornpagen/grizzle-text/json"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 /**
@@ -21,6 +27,7 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
  * pattern.
  */
 import type { regex } from "arkregex"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Array as Arr, Data, Option, String as Str } from "effect"
@@ -32,24 +39,34 @@ import * as calendar from "#run/calendar.ts"
 import { Array as Arr, Data, Option, Record as Rec, String as Str } from "effect"
 import * as calendar from "#run/calendar.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { Array as Arr, Data, Option, Record as Rec, String as Str } from "effect"
+import * as calendar from "#run/calendar.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import type {
 	BidirectionalFrom,
 	Cells,
 	Encoded,
 	InputFault,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	Level,
 	Levels,
 	Nest,
 	NonEmpty,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	Param,
 	PlanAdviceMode,
 	PlanVerdict
@@ -90,11 +107,14 @@ export const narrow = <T extends string>(text: string, domain: (text: string) =>
 	throw wire.unreadable("a domain column's text is its domain's")
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * An enumeration's handle, by its enumeration code's text (`names` the enumerated type's live handles by their codes' texts): a code
  * no live handle holds is a defect (the enumerated type's domain admits only live codes).
@@ -104,10 +124,13 @@ export const handleOf = <H extends string>(cell: string, names: Readonly<Record<
 		wire.unreadable(`the enumeration code ${cell} names no live handle`)
 	)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** The one row of a read of cardinality One, decoded: no row or more than one is a defect of the module. */
 export const one = <A>(rows: ReadonlyArray<Cells>, decode: (row: Cells) => A): A => {
 	const [first, ...rest] = rows
@@ -118,6 +141,7 @@ export const one = <A>(rows: ReadonlyArray<Cells>, decode: (row: Cells) => A): A
 }
 
 /**
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * A sum type's composite text, its field 0 the tag: the arm of the tag, given the remaining fields. Its type is the
@@ -136,6 +160,8 @@ export const sum = <A>(
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * A child of cardinality One that does not hold exactly one row for a parent row: the compiler proved it does (a One
  * child is a dependent join its builder proved total and functional), so this is a defect of the module or the server,
  * never a value: no output holds `undefined` in its place.
@@ -281,12 +307,29 @@ export const grouped = (
  * commit mark, then each read-back's columns in the program's order): row j is every array's element j. A call answering
  * no row, too few columns or arrays of unequal lengths is a defect of the module.
  */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 export const back = (rows: ReadonlyArray<Cells>, at: number, width: number): ReadonlyArray<Cells> => {
 	const cell = (row: Cells, k: number): string =>
 		Arr.get(row, k).pipe(
 			Option.getOrThrowWith(() => wire.unreadable(`a write answered ${row.length} columns, none at ${k}`))
 		)
 	const row = Arr.get(rows, 0).pipe(Option.getOrThrowWith(() => wire.unreadable("a write answered no row")))
+=======
+export const back = (
+	rows: ReadonlyArray<Cells>,
+	at: number,
+	width: number
+): ReadonlyArray<Cells> => {
+	const cell = (row: Cells, k: number): string =>
+		Arr.get(row, k).pipe(
+			Option.getOrThrowWith(() =>
+				wire.unreadable(`a write answered ${row.length} columns, none at ${k}`)
+			)
+		)
+	const row = Arr.get(rows, 0).pipe(
+		Option.getOrThrowWith(() => wire.unreadable("a write answered no row"))
+	)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	const columns = Arr.map(Arr.range(at, at + width - 1), (k) => wire.array(cell(row, k)))
 	const count = Arr.head(columns).pipe(Option.match({ onNone: () => 0, onSome: (c) => c.length }))
 	if (!Arr.every(columns, (c) => c.length === count)) {
@@ -342,10 +385,13 @@ export const sum = <A>(
 			return arm(wire.record(element))
 		}
 	})
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 }
 
 /** A composite value's text read into its fields: `read` takes its fields' texts in order. */
@@ -354,6 +400,7 @@ export const composite = <A>(cell: string, read: (fields: Cells) => A): A => rea
 /** An encoder's refusal, thrown inside `encode` and answered as InputRefused. */
 class Refusal extends Data.TaggedError("Refusal")<{ readonly fault: InputFault }> {}
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -366,6 +413,11 @@ export const isRefusal = (thrown: unknown): boolean => thrown instanceof Refusal
 export const isRefusal = (thrown: unknown): boolean => thrown instanceof Refusal
 
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+/** Whether a thrown value is a reader's refusal (one `refuse` threw), which an arm reader catches to try the next arm. */
+export const isRefusal = (thrown: unknown): boolean => thrown instanceof Refusal
+
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export const refuse = (path: ReadonlyArray<string>, fault: string): never => {
 	throw new Refusal({ fault: { path, fault } })
 }
@@ -373,6 +425,7 @@ export const refuse = (path: ReadonlyArray<string>, fault: string): never => {
 /** Whether `text` is NFC: its own normal form (well-formed first; never normalized, only refused). */
 const isNfc = (text: string): boolean => text.isWellFormed() && text === Str.normalize("NFC")(text)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const microsPerDay = 86_400_000_000n
@@ -412,6 +465,8 @@ const isoOf = (micros: bigint): string => {
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 const floatText = (value: number): string =>
 	Number.isNaN(value)
 		? "NaN"
@@ -439,6 +494,7 @@ export const keyPart = Object.freeze({
 	int2: (value: number): string => String(value),
 	int4: (value: number): string => String(value),
 	int8: (value: bigint): string => value.toString(),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -447,11 +503,15 @@ export const keyPart = Object.freeze({
 =======
 	natural: (value: bigint): string => value.toString(),
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	natural: (value: bigint): string => value.toString(),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	float4: floatText,
 	float8: floatText,
 	numeric: (value: string): string => value,
 	numericIntegral: (value: bigint): string => value.toString(),
 	bool: (value: boolean): string => (value ? "t" : "f"),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	date: (days: number): string => dateOf(BigInt(days)),
@@ -464,6 +524,10 @@ export const keyPart = Object.freeze({
 	date: calendar.dateOf,
 	timestamp: calendar.timestampOf,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	date: calendar.dateOf,
+	timestamp: calendar.timestampOf,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	uuid: (value: string): string => value,
 	inet: (value: string): string => value,
 	cidr: (value: string): string => value,
@@ -472,11 +536,14 @@ export const keyPart = Object.freeze({
 	sha256: (value: Uint8Array): string => `\\x${value.toHex()}`
 })
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export type ByteContent = "opaque" | "utf8"
 
 /** Raw UTF-8 excludes U+0000. The strict reader carries incomplete scalars across chunks.
@@ -493,10 +560,13 @@ const validUtf8Bytes = (bytes: Uint8Array): boolean => {
 	return reader.end() !== undefined
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** The checks of one scalar, the same for a parameter and a COPY field: each returns the checked value. */
 export interface Checked {
 	readonly text: (value: string, maxBytes: number, path: ReadonlyArray<string>) => string
@@ -504,6 +574,7 @@ export interface Checked {
 	readonly int2: (value: number, path: ReadonlyArray<string>) => number
 	readonly int4: (value: number, path: ReadonlyArray<string>) => number
 	readonly int8: (value: bigint, path: ReadonlyArray<string>) => bigint
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -514,6 +585,10 @@ export interface Checked {
 	/** A natural: an int8 at least 0. */
 	readonly natural: (value: bigint, path: ReadonlyArray<string>) => bigint
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	/** A natural: an int8 at least 0. */
+	readonly natural: (value: bigint, path: ReadonlyArray<string>) => bigint
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly float4: (value: number, path: ReadonlyArray<string>) => number
 	readonly float8: (value: number, path: ReadonlyArray<string>) => number
 	readonly numeric: (
@@ -521,6 +596,7 @@ export interface Checked {
 		precision: number,
 		scale: number,
 		path: ReadonlyArray<string>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	) => string
@@ -533,6 +609,10 @@ export interface Checked {
 	) => Decimal
 	readonly numericAny: (value: string, path: ReadonlyArray<string>) => Decimal
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	) => Decimal
+	readonly numericAny: (value: string, path: ReadonlyArray<string>) => Decimal
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	/** An integral numeric: any integer, of no size bound, exact (no typmod; scale 0). */
 	readonly numericIntegral: (value: bigint, path: ReadonlyArray<string>) => bigint
 	readonly bool: (value: boolean, path: ReadonlyArray<string>) => boolean
@@ -542,6 +622,7 @@ export interface Checked {
 	readonly inet: (value: string, path: ReadonlyArray<string>) => string
 	readonly cidr: (value: string, path: ReadonlyArray<string>) => string
 	readonly money: (value: string, path: ReadonlyArray<string>) => string
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly bytea: (value: Uint8Array, maxBytes: number, path: ReadonlyArray<string>) => Uint8Array
@@ -549,6 +630,8 @@ export interface Checked {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly bytea: (
 		value: Uint8Array,
 		maxBytes: number,
@@ -556,10 +639,13 @@ export interface Checked {
 		path: ReadonlyArray<string>
 	) => Uint8Array
 	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Sha256
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	/** Charges `bytes` against the budget at `path`. */
 	readonly charge: (bytes: number, path: ReadonlyArray<string>) => void
 }
@@ -604,6 +690,7 @@ const fitsNumeric = (value: string, precision: number, scale: number): boolean =
 	)
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** `value` when it is a finite decimal's text, else refused at `path`. */
@@ -616,14 +703,19 @@ const finiteDecimal = (value: string, path: ReadonlyArray<string>): string => {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** `value` read as a Decimal (numeric_in's spellings, numeric_out's text at its display scale), else refused at `path`. */
 const finiteDecimal = (value: string, path: ReadonlyArray<string>): Decimal => {
 	const read = Decimal.fromText(value)
 	return read.tag === "Read" ? read.value : refuse(path, "a finite decimal")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 }
 
 /** The scalar checks under one budget of input bytes: every byte a value binds counts against it. */
@@ -640,6 +732,7 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			? refuse(path, `at most ${maxBytes} UTF-8 bytes`)
 			: spend(value, bytes, path)
 	}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const sized = (value: string, path: ReadonlyArray<string>): string =>
@@ -649,6 +742,9 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 =======
 	const sized = <A extends string>(value: A, path: ReadonlyArray<string>): A =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	const sized = <A extends string>(value: A, path: ReadonlyArray<string>): A =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		spend(value, utf8Length(value), path)
 	const checked: Checked = {
 		charge: (bytes, path) => {
@@ -662,6 +758,7 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			spend(integerIn(-2_147_483_648, 2_147_483_647, "an int4")(value, path), 4, path),
 		int8: (value, path) =>
 			value < -(2n ** 63n) || value >= 2n ** 63n ? refuse(path, "an int8") : spend(value, 8, path),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		float4: (value, path) => spend(value, 4, path),
@@ -673,6 +770,8 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		natural: (value, path) =>
 			value < 0n || value >= 2n ** 63n
 				? refuse(path, "a natural, at least 0")
@@ -685,14 +784,18 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 				? sized(decimal, path)
 				: refuse(path, `a numeric(${precision},${scale})`)
 		},
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		numericAny: (value, path) => sized(finiteDecimal(value, path), path),
 		numericIntegral: (value, path) => spend(value, value.toString().length, path),
 		bool: (value, path) => spend(value, 1, path),
 		date: (value, path) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			spend(integerIn(-2_147_483_648, 2_147_483_647, "a day count")(value, path), 4, path),
@@ -707,11 +810,17 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 		timestamp: (value, path) =>
 			calendar.finiteTimestamp(value) ? spend(value, 8, path) : refuse(path, "a finite timestamp"),
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			spend(integerIn(calendar.firstDay, calendar.lastDay, "a finite date")(value, path), 4, path),
+		timestamp: (value, path) =>
+			calendar.finiteTimestamp(value) ? spend(value, 8, path) : refuse(path, "a finite timestamp"),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		uuid: (value, path) =>
 			uuidShape(value) ? spend(value, 16, path) : refuse(path, "a lower-case hyphenated uuid"),
 		inet: (value, path) => sized(value, path),
 		cidr: (value, path) => sized(value, path),
 		money: (value, path) => sized(value, path),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		bytea: (value, maxBytes, path) =>
@@ -723,6 +832,8 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		bytea: (value, maxBytes, content, path) => {
 			if (value.length > maxBytes) {
 				return refuse(path, `at most ${maxBytes} bytes`)
@@ -738,10 +849,13 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 				? spend(read.value, 32, path)
 				: refuse(path, "a 32-byte SHA-256 digest")
 		}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	}
 	return checked
 }
@@ -753,6 +867,7 @@ export interface Check {
 	readonly int2: (value: number, path: ReadonlyArray<string>) => string
 	readonly int4: (value: number, path: ReadonlyArray<string>) => string
 	readonly int8: (value: bigint, path: ReadonlyArray<string>) => string
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -761,6 +876,9 @@ export interface Check {
 =======
 	readonly natural: (value: bigint, path: ReadonlyArray<string>) => string
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	readonly natural: (value: bigint, path: ReadonlyArray<string>) => string
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly float4: (value: number, path: ReadonlyArray<string>) => string
 	readonly float8: (value: number, path: ReadonlyArray<string>) => string
 	readonly numeric: (
@@ -779,6 +897,7 @@ export interface Check {
 	readonly cidr: (value: string, path: ReadonlyArray<string>) => string
 	readonly money: (value: string, path: ReadonlyArray<string>) => string
 	/** Bytes, at most `maxBytes`, bound in binary. */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly bytea: (value: Uint8Array, maxBytes: number, path: ReadonlyArray<string>) => Uint8Array
@@ -788,6 +907,8 @@ export interface Check {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly bytea: Checked["bytea"]
 	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Uint8Array
 	/**
@@ -806,10 +927,13 @@ export interface Check {
 		content: ByteContent,
 		path: ReadonlyArray<string>
 	) => string
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	/** A digest as its text form (`\x` hex), for a field of a literal. */
 	readonly sha256Text: (value: Uint8Array, path: ReadonlyArray<string>) => string
 	/** A composite literal of its fields' texts. */
@@ -820,6 +944,7 @@ export interface Check {
 		path: ReadonlyArray<string>,
 		element: (value: A, c: Check, path: ReadonlyArray<string>) => string
 	) => string
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	/** A sum value's composite literal, dispatched by its `tag` to its arm's fields. */
@@ -828,6 +953,8 @@ export interface Check {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	/**
 	 * A sum value's cell literal (the compiler's Logical.SumCell), dispatched by its `tag` to its arm's fields: the tag's
 	 * code (`codes`, its tags enumeration's),
@@ -838,10 +965,13 @@ export interface Check {
 		value: V,
 		codes: Readonly<Record<V["tag"], number>>,
 		slots: ReadonlyArray<string>,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		arms: {
 			readonly [T in V["tag"]]: (
 				arm: Extract<V, { readonly tag: T }>,
@@ -849,14 +979,24 @@ export interface Check {
 			) => ReadonlyArray<string>
 		}
 	) => string
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	/** A relation input: the composite-array literal of its rows' fields. */
+=======
+	/**
+	 * A relation input as its one parameter: an array literal of its rows, each a record literal of its fields' texts in
+	 * the order `fields` gives them (the input's row type's columns); a row equal to an earlier one refused (a relation
+	 * input is a set). The parameter is the row type's array, so a row is one element and its fields cannot disagree in
+	 * number, and a write of any number of fields takes one parameter a relation input.
+	 */
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly rows: <A>(
 		rows: ReadonlyArray<A>,
 		path: ReadonlyArray<string>,
 		fields: (row: A, c: Check, path: ReadonlyArray<string>) => ReadonlyArray<string>
 	) => string
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
@@ -871,6 +1011,8 @@ export interface Check {
 		width: number,
 		fields: (row: A, c: Check, path: ReadonlyArray<string>) => ReadonlyArray<string>
 	) => ReadonlyArray<string>
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	/**
 	 * A child statement's parent columns: for each of `columns` (a position in the parent's rows), one array literal of
 	 * that column's cells over every parent row, in order. The cells are the server's own texts, so each element reads
@@ -880,10 +1022,13 @@ export interface Check {
 		rows: ReadonlyArray<Cells>,
 		columns: ReadonlyArray<number>
 	) => ReadonlyArray<string>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	/** A page's row limit: its size and one more, so the runtime knows whether more follow. */
 	readonly limit: (size: number) => string
 	/** Part `k` of an After or Before page's cursor; a page start without a cursor is refused at `from`. */
@@ -914,11 +1059,14 @@ const armFields = (
 	})
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * A relation input is a set: the first row (in input order) equal to an earlier one is refused at its index, naming the
  * first row it equals, before any call. Rows are equal exactly when their canonical forms are (each field's parameter
@@ -965,10 +1113,13 @@ const bytesOrder = (a: Uint8Array, b: Uint8Array): number => {
 	return a.length - b.length
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 const checkWithin = (budget: { spent: number; readonly max: number }): Check => {
 	const v = checkedWithin(budget)
 	/**
@@ -990,6 +1141,7 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		int2: (value, path) => keyPart.int2(v.int2(value, path)),
 		int4: (value, path) => keyPart.int4(v.int4(value, path)),
 		int8: (value, path) => keyPart.int8(v.int8(value, path)),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -998,6 +1150,9 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 =======
 		natural: (value, path) => keyPart.natural(v.natural(value, path)),
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		natural: (value, path) => keyPart.natural(v.natural(value, path)),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		float4: (value, path) => keyPart.float4(v.float4(value, path)),
 		float8: (value, path) => keyPart.float8(v.float8(value, path)),
 		numeric: v.numeric,
@@ -1012,12 +1167,15 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		money: v.money,
 		bytea: v.bytea,
 		sha256: v.sha256,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		byteaText: (value, maxBytes, path) => keyPart.bytea(v.bytea(value, maxBytes, path)),
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		handle: (value, codes, path) => {
 			const text = Option.match(Rec.get(codes, value), {
 				onNone: () => refuse(path, "one of its enumeration's handles"),
@@ -1028,10 +1186,13 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		},
 		byteaText: (value, maxBytes, content, path) =>
 			keyPart.bytea(v.bytea(value, maxBytes, content, path)),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		sha256Text: (value, path) => keyPart.sha256(v.sha256(value, path)),
 		record: (fields) => literal(wire.recordLiteral, fields, []),
 		array: (values, path, element) =>
@@ -1040,6 +1201,7 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 				Arr.map(values, (value, i) => element(value, c, Arr.append(path, String(i)))),
 				path
 			),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		sumOf: (value, arms) =>
@@ -1057,6 +1219,8 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		sumOf: (value, codes, slots, arms) => {
 			const fields = armFields(arms, value, c)
 			const held = Arr.map(slots, (slot) =>
@@ -1068,6 +1232,7 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 			)
 			return literal(wire.recordLiteral, Arr.prepend(held, c.handle(value.tag, codes, [])), [])
 		},
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 		columns: (rows, path, width, fields) => {
 			const cells = Arr.map(rows, (row, i) => fields(row, c, Arr.append(path, String(i))))
 			refuseRepeated(Arr.map(cells, wire.recordLiteral), textOrder, path)
@@ -1089,6 +1254,17 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		rows: (rows, path, fields) => {
+			const records = Arr.map(rows, (row, i) =>
+				literal(wire.recordLiteral, fields(row, c, Arr.append(path, String(i))), path)
+			)
+			refuseRepeated(records, textOrder, path)
+			return literal(wire.arrayLiteral, records, path)
+		},
+		parents: (rows, columns) =>
+			Arr.map(columns, (j) => wire.arrayLiteral(Arr.map(rows, (row) => at(row, j)))),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		limit: (size) => String(size + 1),
 		after: (from, k) =>
 			from.tag === "After" || from.tag === "Before"
@@ -1134,6 +1310,7 @@ export interface CopyCheck {
 	readonly int2: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly int4: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly int8: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -1142,6 +1319,9 @@ export interface CopyCheck {
 =======
 	readonly natural: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	readonly natural: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly float4: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly float8: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly numeric: (
@@ -1156,6 +1336,7 @@ export interface CopyCheck {
 	readonly date: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
 	readonly uuid: (value: string, path: ReadonlyArray<string>) => Uint8Array
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly bytea: (value: Uint8Array, maxBytes: number, path: ReadonlyArray<string>) => Uint8Array
@@ -1168,6 +1349,8 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly bytea: Checked["bytea"]
 	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Uint8Array
 	/** An enumeration's handle as its code's int2, refused unless one of `codes`' keys (a sum's tag is its tags' handle). */
@@ -1197,15 +1380,19 @@ const inArm = <V extends { readonly tag: string }, T extends V["tag"]>(
 const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyCheck => {
 	const v = checkedWithin(budget)
 	const c: CopyCheck = {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		text: (value, maxBytes, path) => wire.writeText(v.text(value, maxBytes, path)),
 		textNfc: (value, maxBytes, path) => wire.writeText(v.textNfc(value, maxBytes, path)),
 		int2: (value, path) => wire.writeInt2(v.int2(value, path)),
 		int4: (value, path) => wire.writeInt4(v.int4(value, path)),
 		int8: (value, path) => wire.writeInt8(v.int8(value, path)),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -1214,6 +1401,9 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 =======
 		natural: (value, path) => wire.writeInt8(v.natural(value, path)),
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		natural: (value, path) => wire.writeInt8(v.natural(value, path)),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		float4: (value, path) => wire.writeFloat4(v.float4(value, path)),
 		float8: (value, path) => wire.writeFloat8(v.float8(value, path)),
 		numeric: (value, precision, scale, path) =>
@@ -1226,6 +1416,7 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 		timestamp: (value, path) => wire.writeTimestamp(v.timestamp(value, path)),
 		uuid: (value, path) => wire.writeUuid(v.uuid(value, path)),
 		bytea: v.bytea,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		sha256: v.sha256
@@ -1250,6 +1441,8 @@ export const copy = <A>(
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		sha256: v.sha256,
 		handle: (value, codes, path) =>
 			Option.match(Rec.get(codes, value), {
@@ -1371,10 +1564,13 @@ export const settled = (count: number, rows: ReadonlyArray<Cells>): ReadonlyArra
 	}
 	return out
 }
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** A positioned page's cursor after the row at `position`: the next position to read. */
 export const nextPosition = (position: bigint): string => cursor([(position + 1n).toString()])

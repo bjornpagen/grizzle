@@ -74,7 +74,11 @@ enumCodesOf cb q = findFirst (\r => r.name.schema.schemaText == q.schema.schemaT
 ||| layers; a wire names the enumeration by its declared name).
 export
 enumCodesNamed : Codebook -> String -> Lookup EnumCodes
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 enumCodesNamed cb n = findFirst (\r => r.name.name.userNameText == n) cb.enumerations
+=======
+enumCodesNamed cb n = findFirst (\r => r.name.name == n) cb.enumerations
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A handle's live code in the enumeration `q`: a retired code never supplies a literal.
 export
@@ -160,7 +164,11 @@ codebookJson cb = JArray (map one cb.enumerations)
   where
     one : EnumCodes -> Json
     one r = JObject [ ("codes", JArray (map slotJson r.slots)), ("layer", JString r.name.schema.schemaText)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
                     , ("name", JString r.name.name.userNameText), ("order", JString (orderWord r.order)) ]
+=======
+                    , ("name", JString r.name.name), ("order", JString (orderWord r.order)) ]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Why a codebook's JSON is not one: the first node that is not (its path) and what it should be.
 public export
@@ -191,8 +199,13 @@ readCodebook v = do
     unique : List EnumCodes -> Nat -> List String -> Either CodebookUnreadable ()
     unique [] _ _ = Right ()
     unique (r :: rest) i seen =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       if elem r.name.name.userNameText seen then refuse [AtKey "name", AtIndex i] "a unique enumeration name"
         else unique rest (S i) (r.name.name.userNameText :: seen)
+=======
+      if elem r.name.name seen then refuse [AtKey "name", AtIndex i] "a unique enumeration name"
+        else unique rest (S i) (r.name.name :: seen)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     -- Each live handle once, at least one live, at most maxSlots codes: what nextCodebook mints.
     slotsOk : List JsonSegment -> List Slot -> Either CodebookUnreadable ()
     slotsOk rp cs =
@@ -227,8 +240,15 @@ readCodebook v = do
       m <- exactly rp ["codes", "layer", "name", "order"] j
       l <- field rp m "layer" text
       n <- field rp m "name" text
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       u <- case textUserName n of { Found u => Right u; Missing => refuse (AtKey "name" :: rp) "an author's name" }
       o <- field rp m "order" order
       cs <- field rp m "codes" (elements slot)
       slotsOk rp cs
       Right (MkEnumCodes (MkQualName (MkSchemaName l) u) o cs)
+=======
+      o <- field rp m "order" order
+      cs <- field rp m "codes" (elements slot)
+      slotsOk rp cs
+      Right (MkEnumCodes (MkQualName (MkSchemaName l) n) o cs)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

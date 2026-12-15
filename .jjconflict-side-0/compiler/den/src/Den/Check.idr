@@ -16,6 +16,7 @@ import Grizzle.Base.Collections
 import Grizzle.Desc.Ast
 import Grizzle.Types
 import Grizzle.Refusal
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -26,12 +27,17 @@ import Data.Vect
 import Data.Fin
 import Data.Vect
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Data.Fin
+import Data.Vect
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Den.Flow
 
 %default total
 
 -- Refusals -------------------------------------------------------------------------------------------------------
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| What den refuses of a flow, each naming the declaration it is about. Closed: every refusal Den.Check makes is one
@@ -112,15 +118,20 @@ denRefusal at flow r = MkRefusal (InDescription at) (FlowRefused flow.text (core
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The compiler's refusal for what den refuses of a flow (Grizzle.Refusal's `FlowRefusal`, every refusal Den.Check
 ||| makes), at the flow's node of the author's description: the `FlowRefused` kind (GZ0810).
 export
 denRefusal : (at : JsonPath) -> (flow : Name) -> FlowRefusal -> Refusal
 denRefusal at flow r = MkRefusal (InDescription at) (FlowRefused flow r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Proofs ---------------------------------------------------------------------------------------------------------
 
@@ -159,6 +170,7 @@ record CheckedFlows where
 -- A small result monad over one flow, first refusal wins -----------------------------------------------------------
 
 Check : Type -> Type
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 Check a = Either DenRefusal a
@@ -174,6 +186,11 @@ Check a = Either FlowRefusal a
 
 refuse : FlowRefusal -> Check a
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+Check a = Either FlowRefusal a
+
+refuse : FlowRefusal -> Check a
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 refuse = Left
 
 ||| Runs each check of a list, stopping at the first refusal.
@@ -189,6 +206,7 @@ traverseCheck f (x :: xs) = do y <- f x; ys <- traverseCheck f xs; Right (y :: y
 traverseNE : (a -> Check b) -> NonEmpty a -> Check (NonEmpty b)
 traverseNE f (MkNonEmpty x xs) = do y <- f x; ys <- traverseCheck f xs; Right (MkNonEmpty y ys)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 when_ : Bool -> DenRefusal -> Check ()
@@ -198,6 +216,9 @@ when_ : Bool -> FlowRefusal -> Check ()
 =======
 when_ : Bool -> FlowRefusal -> Check ()
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+when_ : Bool -> FlowRefusal -> Check ()
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 when_ True r = refuse r
 when_ False _ = Right ()
 
@@ -212,6 +233,7 @@ alnum c = isAlpha c && ord c < 128 || isDigit c
 
 ||| A name of letters and digits, its first letter upper case (`pascal`) or lower case, at most 63 bytes. Every
 ||| character admitted is ASCII, so its UTF-8 length is its length.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 named : (pascal : Bool) -> String -> Name -> Check ()
@@ -223,16 +245,21 @@ named pascal what n = case unpack n.text of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 named : (pascal : Bool) -> FlowItemKind -> Name -> Check ()
 named pascal what n = case unpack n.text of
   [] => refuse (BadName what n)
   (c :: cs) =>
     let first = if pascal then isUpper c else isLower c in
     when_ (not (first && all alnum cs && length n.text <= nameBytes)) (BadName what n)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The least name of a list that occurs twice: sorted, then adjacent pairs compared, O(n log n).
 firstTwice : List Name -> Lookup Name
@@ -242,6 +269,7 @@ firstTwice ns = adjacent (sortBy (\a, b => compare a.text b.text) ns)
     adjacent (a :: b :: rest) = if a == b then Found a else adjacent (b :: rest)
     adjacent _ = Missing
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 distinct : String -> List Name -> Check ()
@@ -257,6 +285,11 @@ distinct : FlowItemKind -> List Name -> Check ()
 distinct what ns = case firstTwice ns of
   Found n => refuse (Twice what n)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+distinct : FlowItemKind -> List Name -> Check ()
+distinct what ns = case firstTwice ns of
+  Found n => refuse (Twice what n)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   Missing => Right ()
 
 -- Reading the description ------------------------------------------------------------------------------------------
@@ -301,6 +334,7 @@ readCommit (CommitThrough u clock) = Through u (map readClock clock)
 
 -- Payload shapes, as a context reads them
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fieldName : Payload -> Name
@@ -315,6 +349,8 @@ fieldNames v = map fieldName v.fields
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| What an `Each` over the sequence field `n` of `v` ranges over: a value element, or a tuple's attributes.
 data ElementShape = ValueShape | TupleShape (List Name)
 
@@ -360,6 +396,7 @@ isFlat v n = any hit v.fields
 ||| attributes. Its indices are the projection's.
 record Context (o : Bool) (e : Elem) where
   constructor MkContext
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   owner   : Name
@@ -369,12 +406,16 @@ record Context (o : Bool) (e : Elem) where
 =======
   owner   : FlowSite
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  owner   : FlowSite
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   input   : List Name
   output  : List Name
   element : List Name
 
 outOf : (o : Bool) -> Context o e -> Name -> Check (Proj o e)
 outOf True ctx f =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   if elem f ctx.output then Right (FromOutput f)
@@ -399,6 +440,8 @@ armAttributeOf _ _ ctx _ = refuse (DBadProjection ctx.owner "it matches no arm")
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   if elem f ctx.output then Right (Reach (FromOutput f))
   else refuse (BadProjection ctx.owner (NoOutputField f))
 outOf False ctx _ = refuse (BadProjection ctx.owner NoOutput)
@@ -418,15 +461,19 @@ armAttributeOf True ArmElement ctx f =
   if elem f ctx.element then Right (Reach (FromArmAttribute f))
   else refuse (BadProjection ctx.owner (NoArmAttribute f))
 armAttributeOf _ _ ctx _ = refuse (BadProjection ctx.owner NoArmMatched)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 mutual
   ||| A projection of the description's expression, refused outside den's projection language or its context.
   readProj : (o : Bool) -> (e : Elem) -> Context o e -> ExprDesc -> Check (Proj o e)
   readProj o e ctx (ExprInput f) =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     if elem f ctx.input then Right (FromInput f)
@@ -439,6 +486,10 @@ mutual
     if elem f ctx.input then Right (Reach (FromInput f))
     else refuse (BadProjection ctx.owner (NoInputField f))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    if elem f ctx.input then Right (Reach (FromInput f))
+    else refuse (BadProjection ctx.owner (NoInputField f))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   readProj o e ctx (ExprOutput f) = outOf o ctx f
   readProj o e ctx ExprElement = elementOf e ctx
   -- inside a `byArm` spawn, an element attribute is an attribute the matched arm carries
@@ -448,6 +499,7 @@ mutual
   readProj o e ctx (ExprLiteral v) = Right (Literal v)
   readProj o e ctx (ExprCompute fn args) = do ps <- readProjs o e ctx args; Right (Computed fn ps)
   readProj o e ctx _ =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     refuse (DBadProjection ctx.owner "a projection is an input, output, element or arm field, a literal or a computation")
@@ -457,6 +509,9 @@ mutual
 =======
     refuse (BadProjection ctx.owner NotAProjection)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    refuse (BadProjection ctx.owner NotAProjection)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
   readProjs : (o : Bool) -> (e : Elem) -> Context o e -> List ExprDesc -> Check (List (Proj o e))
   readProjs _ _ _ [] = Right []
@@ -470,6 +525,7 @@ readBinds o e ctx = traverseCheck (readBind o e ctx)
 
 -- Spawns
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A start: its context is its group's or root's input alone.
@@ -496,6 +552,8 @@ armTag : ArmSpawns -> Name
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A spawn's target among the flow's kinds: a task or a child group, never a root (refused as SpawnsRoot), never a
 ||| name the flow does not declare (UnknownKind). The one resolution of a kind's name to its index.
 lookupNode : (s : FlowSigs) -> Name -> Lookup (NodeIx s)
@@ -552,14 +610,18 @@ targetIs : Name -> Name -> Name -> Check ()
 targetIs edge to target = when_ (target /= to) (EdgeSpawnsOther edge target)
 
 armTag : ArmSpawns fs -> Name
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 armTag (MkArmSpawn t _) = t
 
 mutual
   ||| An edge's spawn, in the context of its source's input and output; each spawn's target is the edge's `to`.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   readEdgeSpawn : (edge : Name) -> (to : Name) -> Value -> Value -> SpawnDesc -> Check EdgeSpawn
@@ -620,6 +682,8 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   readEdgeSpawn : (edge : Name) -> (to : Name) -> (fs : List Name) -> Value -> Value -> SpawnDesc -> Check (EdgeSpawn fs)
   readEdgeSpawn edge to fs input output (SpawnOne target args) = do
     targetIs edge to target
@@ -682,10 +746,13 @@ mutual
   readArmList e t fs i o f declared (a :: as) = do
     x <- readArm1 e t fs i o f declared a
     xs <- readArmList e t fs i o f declared as
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     Right (x :: xs)
 
   armNamed : List Arm -> Name -> Lookup Arm
@@ -697,6 +764,7 @@ mutual
 
 ||| A task's or a finish's uses: each a resource or a pause handle of the flow, each once; its resources in the flow's
 ||| resource order (one global order).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 readUses : FlowDesc -> Name -> List Name -> Check Uses
@@ -719,6 +787,8 @@ readDue t input (DueAt f) = if isFlatTimestamp input f then Right (AtAttribute f
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 readUses : FlowDesc -> FlowSite -> List Name -> Check Uses
 readUses f owner us = do
   each known us
@@ -740,14 +810,18 @@ readDue t _ (DueAfter ms) =
 readDue t input (DueAt f) = case (isFlatTimestamp input f, findIndex (== f) (fieldNames input)) of
   (True, Just i) => Right (AtAttribute i)
   _ => refuse (BadDue t (DueNotTimestamp f))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 readTask : FlowDesc -> TaskDesc -> Check TaskKind
 readTask f t = do
   let input = readValue t.input
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   rs <- traverseCheck (readRead t.name input) t.reads
@@ -772,6 +846,8 @@ readTask f t = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   rs <- traverseCheck (readRead (SiteTask t.name) input) t.reads
   as <- traverseCheck (readRow Awaited t.name input) t.awaits
   fs <- traverseCheck (readRow FoundedOn t.name input) t.founded
@@ -806,15 +882,19 @@ readTask f t = do
       ks <- traverseNE (readKey u owner input a.relation) a.key
       distinct ItemField (map (.keyField) (neToList ks))
       Right (MkRowAt a.relation ks)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The task kind a group's or root's finish runs as, `<n>Finish`.
 finishKindOf : Name -> Check Name
 finishKindOf n = case mkName (n.text ++ "Finish") of
   IsName k => Right k
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   EmptyName => refuse (DBadName "finish" n)
@@ -827,6 +907,8 @@ readFinish f owner d = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   EmptyName => refuse (BadName ItemFinish n)
 
 readFinish : FlowDesc -> Name -> FlowSite -> FinishDesc -> Check Finish
@@ -834,14 +916,18 @@ readFinish f owner site d = do
   k <- finishKindOf owner
   us <- readUses f site d.uses
   Right (MkFinishKind k (readValue d.output) (readFailure d.error) us
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
            (readAgain d.retry) (readAgain d.waits) (readCommit d.commit))
 
 readGroup : FlowDesc -> TaskGroupDesc -> Check GroupKind
 readGroup f g = do
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   let input = readValue g.input
@@ -854,15 +940,20 @@ readCronField : Name -> String -> (valid : Bits64) -> CronFieldDesc -> Check (Cr
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   fin <- readFinish f g.name (SiteGroupFinish g.name) g.finish
   Right (MkGroupKind g.name (readValue g.input) fin)
 
 ||| A cron field's bitmask, refused when empty or holding a value outside the field's valid bits.
 readCronField : Name -> ScheduleField -> (valid : Bits64) -> CronFieldDesc -> Check (CronField valid)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 readCronField r what valid d =
   let values : List Integer
       values = case d of { CronEvery => []; CronAt vs => map (.value) (neToList vs) }
@@ -874,6 +965,7 @@ readCronField r what valid d =
         CronEvery => valid
         CronAt _ => foldl (\m, v => prim__or_Bits64 m (bit v)) 0 values
   in case checkBool (mask /= 0 && (mask `prim__and_Bits64` valid) == mask) of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
        IsTrue prf => if inRange then Right (MkCronField mask prf) else refuse (DBadCron r what)
@@ -886,6 +978,10 @@ readCronField r what valid d =
        IsTrue prf => if inRange then Right (MkCronField mask prf) else refuse (BadCron r what)
        IsFalse _ => refuse (BadCron r what)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+       IsTrue prf => if inRange then Right (MkCronField mask prf) else refuse (BadCron r what)
+       IsFalse _ => refuse (BadCron r what)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A whole hour of a day, 0 to 24, as the window's bounds.
 hourOf : SafeInt -> Lookup Bits32
@@ -896,6 +992,7 @@ readRoot f d = do
   let n = d.name
   let input = readValue d.input
   entry <- readEntry n d.trigger d.source
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   start <- traverseCheck (readStart n input) d.start
@@ -906,14 +1003,19 @@ readRoot f d = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   fin <- readFinish f n (SiteRootFinish n) d.finish
   excl <- readExclusive n input entry d.exclusive
   win <- readWindow n d.window
   Right (MkRootKind n entry input fin excl win (readPrecondition d.precondition))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     isText : AttributeType -> Bool
     isText (Typed (TypeText _ _)) = True
@@ -927,6 +1029,7 @@ readRoot f d = do
     readEntry r (TriggerSchedule c members) (RootDerived (MkNonEmpty a [b]) q) = do
       when_ (not (a.name.text == "at" && isTimestamp (readType a.type)
                   && b.name.text == "member" && isText (readType b.type)))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
             (DScheduleNotDerived r)
@@ -947,6 +1050,8 @@ readRoot f d = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
             (ScheduleNotDerived r)
       mi <- readCronField r CronMinute minuteBits c.minute
       ho <- readCronField r CronHour hourBits c.hour
@@ -963,14 +1068,18 @@ readRoot f d = do
     keyFields : Value -> Entry -> List Name
     keyFields v (Commanded Given) = fieldNames v
     keyFields _ (Commanded (Derived key _)) = map (.name) (neToList key)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     keyFields _ (Scheduled _ _) = [word "at", word "member"]
     readExclusive : Name -> Value -> Entry -> ExclusiveDesc -> Check Exclusivity
     readExclusive _ _ _ Shared = Right NotExclusive
     readExclusive r v e (Exclusive key contended) = do
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       p <- readProj False NoElement (MkContext r (keyFields v e) [] []) key
@@ -980,12 +1089,16 @@ readRoot f d = do
 =======
       p <- readProj False NoElement (MkContext (SiteRootExclusive r) (keyFields v e) [] []) key
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      p <- readProj False NoElement (MkContext (SiteRootExclusive r) (keyFields v e) [] []) key
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       Right (ExclusiveBy p contended)
     readWindow : Name -> WindowDesc -> Check Window
     readWindow _ WindowAlways = Right Always
     readWindow r (WindowUtcHours o c) = case (hourOf o, hourOf c) of
       (Found ob, Found cb) => case checkBool (ob < cb && cb <= 24 && not (ob == 0 && cb == 24)) of
         IsTrue prf => Right (UtcHours ob cb prf)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         IsFalse _ => refuse (DBadWindow r)
@@ -998,6 +1111,10 @@ readRoot f d = do
         IsFalse _ => refuse (BadWindow r (if ob == 0 && cb == 24 then WindowWholeDay else WindowEmpty))
       _ => refuse (BadWindow r WindowHourOutsideDay)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        IsFalse _ => refuse (BadWindow r (if ob == 0 && cb == 24 then WindowWholeDay else WindowEmpty))
+      _ => refuse (BadWindow r WindowHourOutsideDay)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     readPrecondition : PreconditionDesc -> Precondition
     readPrecondition PreconditionNone = Unconditional
     readPrecondition (PreconditionIdle fs) = Idle fs
@@ -1006,6 +1123,7 @@ readResource : FlowResourceDesc -> Check ResourceSeats
 readResource d =
   let b = the Bits32 (cast d.seats.value) in
   case checkBool (1 <= b) of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     IsTrue prf => if d.seats.value <= 4294967295 then Right (MkResourceSeats d.name b prf) else refuse (DNoSeats d.name)
@@ -1053,6 +1171,8 @@ reachable g from = go (length from + edgeCount g) from emptyMap
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     IsTrue prf => if d.seats.value <= 4294967295 then Right (MkResourceSeats d.name b prf) else refuse (NoSeats d.name)
     IsFalse _ => refuse (NoSeats d.name)
 
@@ -1121,16 +1241,20 @@ reachable g from = go (length from + edgeCount g) from emptyMap
       Found vs => vs
       Missing => []
     go : Nat -> List Vertex -> TotalMap Vertex () -> TotalMap Vertex ()
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     go Z _ seen = seen
     go _ [] seen = seen
     go (S k) (v :: rest) seen =
       if memberMap v seen then go (S k) rest seen
       else go k (next v ++ rest) (insertMap v () seen)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Every spawn target is a declared task or group (never a root), and every task and group is reachable from a root:
@@ -1183,6 +1307,8 @@ checkFinishes tasks groups roots edges = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Every task and group is reachable from a root: through a start (a root's, or a reachable group's) or an edge from a
 ||| reachable node. A kind no root reaches has no owning group, however many edges name it.
 checkOwnership : Flow -> Check ()
@@ -1220,14 +1346,18 @@ checkFinishes f = do
     readsHeld g start endings =
       let held = membersOf f (map startTarget start) in
       each (\k => when_ (not (memberMap (nodeVertex k) held)) (FinishReadsAlien g (nodeName f.sigs k))) endings
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Names: kinds, edges, resources, pause handles and tags PascalCase; fields and reads camelCase; each declared once.
 checkNames : Flow -> Check ()
 checkNames f = do
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   named True "flow" f.stem
@@ -1254,6 +1384,8 @@ checkNames f = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   named True ItemFlow f.stem
   each (named True ItemTask) taskNames
   each (named True ItemGroup) groupNames
@@ -1281,14 +1413,18 @@ checkNames f = do
     rootNames = map (.name) (toList f.sigs.roots)
     finishes : List Name
     finishes = map (\g => g.finish.kind) (toList f.sigs.groups) ++ map (\r => r.finish.kind) (toList f.sigs.roots)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     ||| A literal union's handles: each once, each within a PostgreSQL name's 63 bytes (an enumerated type's value).
     handlesOk : AttributeType -> Check ()
     handlesOk (Typed _) = Right ()
     handlesOk (Handles hs) = do
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       distinct "handle" (neToList hs)
@@ -1300,22 +1436,28 @@ checkNames f = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       distinct ItemHandle (neToList hs)
       each (\h => when_ (utf8Length h.text > nameBytes) (BadName ItemHandle h)) (neToList hs)
     attrNames : List PayloadAttribute -> Check ()
     attrNames as = do
       each (named False ItemField) (map (.name) as)
       distinct ItemField (map (.name) as)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       each (\a => handlesOk a.type) as
     payloadNames : Payload -> Check ()
     payloadNames (Flat a) = handlesOk a.type
     payloadNames (Sequence _ (SeqValue t)) = handlesOk t
     payloadNames (Sequence _ (SeqTuple as)) = attrNames (neToList as)
     payloadNames (Tagged _ arms) = do
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       each (named True "tag") (map (.tag) (neToList arms))
@@ -1328,6 +1470,8 @@ checkNames f = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       each (named True ItemTag) (map (.tag) (neToList arms))
       distinct ItemTag (map (.tag) (neToList arms))
       each (\a => attrNames a.attributes) (neToList arms)
@@ -1335,10 +1479,13 @@ checkNames f = do
     valueNames v = do
       each (named False ItemField) (map fieldNameOf v.fields)
       distinct ItemField (map fieldNameOf v.fields)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       each payloadNames v.fields
       where
         fieldNameOf : Payload -> Name
@@ -1346,6 +1493,7 @@ checkNames f = do
         fieldNameOf (Sequence n _) = n
         fieldNameOf (Tagged n _) = n
     entryNames : Entry -> Check ()
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     entryNames (Commanded _ (Derived key _)) = attrNames (neToList key)
@@ -1355,6 +1503,9 @@ checkNames f = do
 =======
     entryNames (Commanded (Derived key _)) = attrNames (neToList key)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    entryNames (Commanded (Derived key _)) = attrNames (neToList key)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     entryNames _ = Right ()
     failureNames : Failure -> Check ()
     failureNames NeverFails = Right ()
@@ -1365,6 +1516,7 @@ checkNames f = do
 ||| No group starts itself through its own start, directly or through the groups it starts (each group a call
 ||| admits opens its start's children in the same call, so a cycle would never end): the graph of groups by their
 ||| starts has a topological order, O((V + E) log V).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 checkStartsAcyclic : List GroupKind -> Check ()
@@ -1383,6 +1535,8 @@ checkStartsAcyclic groups = case topoSort graph of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 checkStartsAcyclic : Flow -> Check ()
 checkStartsAcyclic f = case topoSort graph of
     Ordered _ => Right ()
@@ -1417,10 +1571,13 @@ assemble d s gds rds = do
            (zipWith (\(st, en), es => MkGroupGraph st en es) groupParts groupEdges) rootGraphs pools d.pauseHandles)
 
 ||| Reads and checks one flow of the description: its kinds' signatures, then its graph over them.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export
 checkFlow : (at : JsonPath) -> FlowDesc -> Outcome CheckedFlow
 checkFlow at d = case go of
@@ -1430,6 +1587,7 @@ checkFlow at d = case go of
     go : Check Flow
     go = do
       tasks <- traverseCheck (readTask d) d.tasks
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       groups <- traverseCheck (readGroup d) d.groups
@@ -1449,6 +1607,8 @@ checkFlow at d = case go of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       groups <- traverseCheck (\g => do k <- readGroup d g; Right (k, g)) d.groups
       roots <- traverseCheck (\r => do k <- readRoot d r; Right (k, r)) d.roots
       -- kind names distinct before any spawn resolves a kind by name (lookupNode's precondition)
@@ -1464,10 +1624,13 @@ checkFlow at d = case go of
       checkOwnership f
       checkFinishes f
       checkStartsAcyclic f
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       Right f
 
 -- An installation's flows ----------------------------------------------------------------------------------------
@@ -1492,6 +1655,7 @@ firstMeeting fs = case sortBy (\a, b => compare (caseless (snd a).stem) (caseles
 
 ||| Each precondition of a flow's roots: the root that states it and the flow it names.
 idleOf : Flow -> List (Name, Name)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 idleOf f = concatMap rootIdle (neToList f.roots)
@@ -1501,6 +1665,9 @@ idleOf f = concatMap rootIdle (toList f.sigs.roots)
 =======
 idleOf f = concatMap rootIdle (toList f.sigs.roots)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+idleOf f = concatMap rootIdle (toList f.sigs.roots)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     rootIdle : RootKind -> List (Name, Name)
     rootIdle r = case r.precondition of
@@ -1508,6 +1675,7 @@ idleOf f = concatMap rootIdle (toList f.sigs.roots)
       Idle fs => map (\g => (r.name, g)) (neToList fs)
 
 ||| A precondition naming a flow absent from the installation or its own flow, or a cycle of preconditions (the graph
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| of flows by the flows their roots name has no topological order): O((F + P) log F).
@@ -1522,10 +1690,16 @@ badPrecondition : List (JsonPath, Flow) -> Lookup (JsonPath, Name, Name, Precond
 ||| stem, the root stating the precondition, and its fault.
 badPrecondition : List (JsonPath, Flow) -> Lookup (JsonPath, Name, Name, PreconditionFault)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| of flows by the flows their roots name has no topological order): O((F + P) log F). Each is the flow's path and
+||| stem, the root stating the precondition, and its fault.
+badPrecondition : List (JsonPath, Flow) -> Lookup (JsonPath, Name, Name, PreconditionFault)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 badPrecondition fs = case direct fs of
     Found x => Found x
     Missing => case topoSort graph of
       Ordered _ => Missing
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       Cyclic (MkNonEmpty v _) => cycleAt v fs
@@ -1540,6 +1714,8 @@ badPrecondition fs = case direct fs of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       Cyclic (MkNonEmpty v rest) => cycleAt v (case rest of { [] => v; (w :: _) => w }) fs
   where
     stems : TotalMap String ()
@@ -1551,14 +1727,18 @@ badPrecondition fs = case direct fs of
     direct ((at, f) :: rest) =
       case filter (\(_, g) => not (memberMap g.text stems) || g == f.stem) (idleOf f) of
         ((r, g) :: _) => Found (at, f.stem, r, fault f g)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         [] => direct rest
     graph : Graph String
     graph = graphFromEdges (map (\(_, f) => f.stem.text) fs)
               (concatMap (\(_, f) => map (\(_, g) => (f.stem.text, g.text)) (idleOf f)) fs)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     ||| The flow on the cycle, and its first precondition into the cycle's next flow.
@@ -1572,6 +1752,8 @@ badPrecondition fs = case direct fs of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     ||| The cycle's flow `v` and its precondition naming the cycle's next flow, `next`.
     cycleAt : String -> String -> List (JsonPath, Flow) -> Lookup (JsonPath, Name, Name, PreconditionFault)
     cycleAt _ _ [] = Missing
@@ -1580,10 +1762,13 @@ badPrecondition fs = case direct fs of
            ((r, g) :: _) => Found (at, f.stem, r, PreconditionCycle g)
            [] => cycleAt v next rest
       else cycleAt v next rest
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Reads and checks an installation's flows: each flow, then that their stems are prefix-free and their
 ||| preconditions acyclic. Each refusal is at the path of the flow it is about.
@@ -1595,6 +1780,7 @@ checkFlows ds = collect ds []
     whole cs =
       let fs = map (\(at, c) => (at, c.flow)) cs in
       case firstMeeting fs of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         Found (at, a, b) => Refused (MkNonEmpty (denRefusal at b (DStemsMeet a b)) [])
@@ -1610,6 +1796,11 @@ checkFlows ds = collect ds []
         Missing => case badPrecondition fs of
           Found (at, f, r, p) => Refused (MkNonEmpty (denRefusal at f (BadPrecondition r p)) [])
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        Found (at, a, b) => Refused (MkNonEmpty (denRefusal at b (StemsMeet a b)) [])
+        Missing => case badPrecondition fs of
+          Found (at, f, r, p) => Refused (MkNonEmpty (denRefusal at f (BadPrecondition r p)) [])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           Missing => Done (MkCheckedFlows (map snd cs) MkDistinctStems MkPreconditionsAcyclic)
     collect : List (JsonPath, FlowDesc) -> List (JsonPath, CheckedFlow) -> Outcome CheckedFlows
     collect [] acc = whole (reverse acc)

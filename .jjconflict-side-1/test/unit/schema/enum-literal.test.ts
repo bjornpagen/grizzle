@@ -27,11 +27,15 @@ const judged = g.tupleConstraint("judged", g.hidden, Visit, (v) =>
 const L = g.schema("Visits", [Visit], [judged])
 
 /** Every literal value anywhere in a described node. */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const literalsIn = (node: unknown): ReadonlyArray<D.Value> => {
 =======
 const literalsIn = (node: unknown): ReadonlyArray<unknown> => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const literalsIn = (node: unknown): ReadonlyArray<unknown> => {
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	if (Arr.isArray(node)) {
 		return Arr.flatMap(node, literalsIn)
 	}
@@ -39,6 +43,7 @@ const literalsIn = (node: unknown): ReadonlyArray<unknown> => {
 		return []
 	}
 	const record: Readonly<Record<string, unknown>> = { ...node }
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	const own: ReadonlyArray<D.Value> =
 		record["kind"] === "literal" && typeof record["value"] === "object"
@@ -48,6 +53,10 @@ const literalsIn = (node: unknown): ReadonlyArray<unknown> => {
 	const own: ReadonlyArray<unknown> =
 		record["kind"] === "literal" && typeof record["value"] === "object" ? [record["value"]] : []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	const own: ReadonlyArray<unknown> =
+		record["kind"] === "literal" && typeof record["value"] === "object" ? [record["value"]] : []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	return [...own, ...Arr.flatMap(Rec.values(record), literalsIn)]
 }
 
@@ -74,15 +83,21 @@ export const anEnumerationsLiteralIsTypedByTheEnumeration = property.exhaust(
 				)
 				const literals = literalsIn(input.description)
 				assert.deepEqual(
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					Arr.filter(literals, (v): boolean => v.kind !== "integer"),
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 					Arr.filter(
 						literals,
 						(v): boolean =>
 							typeof v !== "object" || v === null || Reflect.get(v, "kind") !== "integer"
 					),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 					[reasonOf("late"), reasonOf("early")],
 					"each value of Reason is a literal typed by Reason"
 				)
@@ -97,6 +112,7 @@ export const anEnumerationsLiteralIsTypedByTheEnumeration = property.exhaust(
 			{
 				file: "packages/schema/src/schema.ts",
 				original:
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					'(l) => ({ kind: "typed", text: v, type: { kind: "enum", name: l.ref(ref), only: { kind: "every" } } }),',
 				replacement: '() => ({ kind: "text", text: v }),',
@@ -104,6 +120,10 @@ export const anEnumerationsLiteralIsTypedByTheEnumeration = property.exhaust(
 					'\t\t\t(l) => ({\n\t\t\t\tkind: "typed",\n\t\t\t\ttext: v,\n\t\t\t\ttype: { kind: "enum", name: l.ref(ref), only: { kind: "every" } }\n\t\t\t}),\n',
 				replacement: '\t\t\t() => ({ kind: "text", text: v }),\n',
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					'\t\t\t(l) => ({\n\t\t\t\tkind: "typed",\n\t\t\t\ttext: v,\n\t\t\t\ttype: { kind: "enum", name: l.ref(ref), only: { kind: "every" } }\n\t\t\t}),\n',
+				replacement: '\t\t\t() => ({ kind: "text", text: v }),\n',
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				why: "The literal decays to a bare text, so a head of it is text, not the enumeration (GZ0205)."
 			}
 		]

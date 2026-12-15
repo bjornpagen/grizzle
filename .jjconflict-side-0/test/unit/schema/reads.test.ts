@@ -126,6 +126,7 @@ export const aSearchOrAPageIsDescribedOverItsReadByItsOwnAttributes = property.e
 		kills: [
 			{
 				file: "packages/schema/src/query.ts",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original: "...notInHeading(e.tags, [attribute], span)",
 				replacement: "",
@@ -133,10 +134,15 @@ export const aSearchOrAPageIsDescribedOverItsReadByItsOwnAttributes = property.e
 				original: '...(attribute === "" ? [] : notInHeading(e.tags, [attribute], span))',
 				replacement: "...[]",
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				original: '...(attribute === "" ? [] : notInHeading(e.tags, [attribute], span))',
+				replacement: "...[]",
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				why: "A search ranks by an attribute its read lacks, which the engine meets as an internal error."
 			},
 			{
 				file: "packages/schema/src/query.ts",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original: 'l.spanned({ kind: "page", input, by, form: form.pageForm }, span)',
 				replacement: 'l.spanned({ kind: "page", input, by, form: "keyset" as const }, span)',
@@ -145,10 +151,16 @@ export const aSearchOrAPageIsDescribedOverItsReadByItsOwnAttributes = property.e
 				replacement:
 					'l.spanned({ kind: "page", input, by: by.value, form: "keyset" as const }, span)',
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				original: 'l.spanned({ kind: "page", input, by: by.value, form: pageForm.value }, span)',
+				replacement:
+					'l.spanned({ kind: "page", input, by: by.value, form: "keyset" as const }, span)',
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				why: "A page's form is dropped: every page reads as a keyset."
 			},
 			{
 				file: "packages/schema/src/query.ts",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original:
 					'l.spanned({ kind: "nearest", input, by: attribute, count: countOf(count) }, span)',
@@ -157,6 +169,10 @@ export const aSearchOrAPageIsDescribedOverItsReadByItsOwnAttributes = property.e
 				original: 'l.spanned({ kind: "nearest", input, by: attribute, count: n.value }, span)',
 				replacement: 'l.spanned({ kind: "take", input, count: n.value }, span)',
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				original: 'l.spanned({ kind: "nearest", input, by: attribute, count: n.value }, span)',
+				replacement: 'l.spanned({ kind: "take", input, count: n.value }, span)',
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				why: "A search lowers as a take: its result is the first k in the canonical order, not the nearest."
 			}
 		]
@@ -350,10 +366,13 @@ const sourceOutcomes: Readonly<Record<SourceCase, SourceOutcome>> = {
 											atoms: [{ source: { kind: "relationParam", name: "mine" }, bindings: [] }],
 											selection: [],
 											projection: [
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 												{ name: "from", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "from" } } },
 												{ name: "to", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "to" } } }
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 												{
 													name: "from",
 													head: {
@@ -368,7 +387,10 @@ const sourceOutcomes: Readonly<Record<SourceCase, SourceOutcome>> = {
 														value: { kind: "attribute", atom: 0, attribute: "to" }
 													}
 												}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 											]
 										}
 									]

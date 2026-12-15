@@ -1,6 +1,7 @@
 /**
  * A watched relation's write appends exactly its changes, on stock PostgreSQL 19: the statements Grizzle.Watch.Append
  * prints (the watch test's `print-appends`, the text its own checks hold) run against `app."Tag"(item key, tag)` routed
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * by `tag`, its change table `__grizzle__app."Tag"(__xact xid8, tag)`. An INSERT appends its new rows' distinct route
  * tuples and an identical replay (ON CONFLICT DO NOTHING, inside the write) appends nothing; an UPDATE appends its old
@@ -8,6 +9,10 @@
  * by `tag`, its change table `__grizzle__app."Tag"(__xact xid8, tag)` keyed on both. An INSERT appends its new rows'
  * distinct route tuples, each once per transaction however many of its statements write it, and an identical replay (ON CONFLICT DO NOTHING, inside the write) appends nothing; an UPDATE appends its old
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * by `tag`, its change table `__grizzle__app."Tag"(__xact xid8, tag)` keyed on both. An INSERT appends its new rows'
+ * distinct route tuples, each once per transaction however many of its statements write it, and an identical replay (ON CONFLICT DO NOTHING, inside the write) appends nothing; an UPDATE appends its old
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * and its new tuples; a DELETE its removed rows'; a write returning its program's items returns them by position; a
  * relation no scan binds appends one row when its write changed any and none when it changed none. A keyed UPDATE or
  * DELETE that already stands as its own CTE (N-PLANAUTH's planKeyed) gains only the append reading it (appendReading).
@@ -30,6 +35,7 @@ import { ChildProcess } from "effect/process"
 import * as Pg from "pg"
 
 /** The watch test the Idris gate builds, run from the checkout under test. */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const watchTest = new URL(
 	"../../../compiler/test/build/tools/grizzle-watch-test",
@@ -39,6 +45,10 @@ const watchTest = new URL(
 const watchTest = new URL("../../../compiler/test/build/tools/grizzle-watch-test", import.meta.url)
 	.pathname
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const watchTest = new URL("../../../compiler/test/build/tools/grizzle-watch-test", import.meta.url)
+	.pathname
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname
 
 /** The printed statements, by name. */
@@ -152,11 +162,15 @@ type ScenarioName = (typeof scenarioNames)[number]
 
 const scenarios: Readonly<Record<ScenarioName, Scenario>> = {
 	insert: {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		what: "an INSERT appends its new rows' route tuples; its identical replay appends nothing",
 =======
 		what: "an INSERT appends its new rows' route tuples, once per transaction: a second statement appending the same route, and an identical replay, append nothing",
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		what: "an INSERT appends its new rows' route tuples, once per transaction: a second statement appending the same route, and an identical replay, append nothing",
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		statement: "insert",
 		routed: true,
 		check: (client, sql) =>
@@ -169,11 +183,15 @@ const scenarios: Readonly<Record<ScenarioName, Scenario>> = {
 				const after = yield* allChanges(client)
 				assert.equal(after, before, "the replay skipped by its key appends nothing")
 				const appended = yield* changesOfThisTransaction(client, true)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				assertThat(appended, multisetOf(["10", "10"]))
 =======
 				assertThat(appended, multisetOf(["10"]))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				assertThat(appended, multisetOf(["10"]))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				yield* run(client, "COMMIT")
 			})
 	},
@@ -340,6 +358,7 @@ export const aWatchedWriteAppendsExactlyItsChanges = property.exhaust(
 							`CREATE TABLE app."Tag" (item int8 PRIMARY KEY, tag int8 NOT NULL)`,
 							`CREATE SCHEMA __grizzle__app`,
 							scenario.routed
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 								? `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, tag int8 NOT NULL)`
 								: `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL)`,
@@ -348,6 +367,10 @@ export const aWatchedWriteAppendsExactlyItsChanges = property.exhaust(
 								? `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, tag int8 NOT NULL, PRIMARY KEY (__xact, tag))`
 								: `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, PRIMARY KEY (__xact))`
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+								? `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, tag int8 NOT NULL, PRIMARY KEY (__xact, tag))`
+								: `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, PRIMARY KEY (__xact))`
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 						]) {
 							yield* run(client, ddl)
 						}

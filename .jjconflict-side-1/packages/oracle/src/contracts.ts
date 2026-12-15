@@ -1,5 +1,6 @@
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import { choices } from "#oracle/choice.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import {
@@ -19,6 +20,10 @@ import { canonical, itemsOf, type Json, jsonObject, member, parseJson } from "#o
 import { OracleError, RunBroken } from "#oracle/errors.ts"
 import { canonical, itemsOf, type Json, jsonObject, member, parseJson } from "#oracle/json.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { OracleError, RunBroken } from "#oracle/errors.ts"
+import { canonical, itemsOf, type Json, jsonObject, member, parseJson } from "#oracle/json.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { type Hosted, httpFor } from "#oracle/serve.ts"
 import { type Answer, exchange, type Request } from "#oracle/workload/call.ts"
 import { draw } from "#oracle/workload/draw.ts"
@@ -156,6 +161,7 @@ const paramsOf = (members: ReadonlyArray<readonly [string, Json]>): Json =>
 		["_meta", jsonObject([["io.modelcontextprotocol/protocolVersion", mcpRevision]])]
 	])
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** The MCP probes of one catalogue (`<schema>/mcp/<login>.json`): lists, an unknown method, each tool called. */
@@ -197,6 +203,8 @@ const mcpProbes = (catalogue: Json, claims: Json, seed: number): ReadonlyArray<P
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** A tool of a catalogue, as the oracle calls it: its name and its input schema. */
 interface CatalogueTool {
 	readonly name: string
@@ -265,10 +273,13 @@ const mcpProbes = (catalogue: Catalogue, claims: Json, seed: number): ReadonlyAr
 				])
 			)
 		)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	]
 }
 
@@ -276,6 +287,7 @@ const mcpProbes = (catalogue: Catalogue, claims: Json, seed: number): ReadonlyAr
 const cataloguesIn = Effect.fn("cataloguesIn")(function* (migrations: string) {
 	const fs = yield* FileSystem.FileSystem
 	if (!(yield* fs.exists(migrations))) {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const none: ReadonlyArray<Json> = []
@@ -285,6 +297,9 @@ const cataloguesIn = Effect.fn("cataloguesIn")(function* (migrations: string) {
 =======
 		const none: ReadonlyArray<Catalogue> = []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		const none: ReadonlyArray<Catalogue> = []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		return none
 	}
 	const listed = yield* fs.readDirectory(migrations, { recursive: true })
@@ -292,6 +307,7 @@ const cataloguesIn = Effect.fn("cataloguesIn")(function* (migrations: string) {
 		Arr.filter(listed, (path) => Str.includes("/mcp/")(`/${path}`) && Str.endsWith(".json")(path)),
 		Order.String
 	)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const read = yield* Effect.forEach(files, (file) =>
@@ -302,6 +318,8 @@ const cataloguesIn = Effect.fn("cataloguesIn")(function* (migrations: string) {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	return yield* Effect.forEach(files, (file) =>
 		Effect.gen(function* () {
 			const text = yield* fs.readFileString(`${migrations}/${file}`)
@@ -316,10 +334,13 @@ const cataloguesIn = Effect.fn("cataloguesIn")(function* (migrations: string) {
 			}
 			return decoded.catalogue
 		})
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	)
 })
 

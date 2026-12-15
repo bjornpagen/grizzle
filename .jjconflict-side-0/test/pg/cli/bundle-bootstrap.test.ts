@@ -32,11 +32,15 @@ import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Predicate, Result, String as Str } from "effect"
 import * as Pg from "pg"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { asSuperuser, dropRoles, grizzle } from "#test/pg/cli/cli.fixtures.ts"
 =======
 import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /**
  * The CPU one template build of an empty database may take.
@@ -254,6 +258,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			const client = yield* session(member, database)
 			yield* Effect.promise(() => client.query(`INSERT INTO "Qbx"."Item" VALUES (1, 10), (2, 20)`))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			const zone = `"__grizzle__Abx__imports"."analyst__Zone"`
 			const copy = `"__grizzle__Obx__imports"."reader__Copy"`
@@ -262,6 +267,8 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				["1", "2"],
 				"Abx's analyst reads"
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			const viewsIn = (schema: string) =>
 				rows(
 					member,
@@ -274,7 +281,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.ok(
 				zones.length === 2 && Arr.some(analystReads, (r) => Arr.join(r, ",") === "1,2"),
 				`Abx's analyst reads its own view of the two its principals have: ${JSON.stringify(Arr.zip(zones, analystReads))}`
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			)
 			assert.deepEqual(
 				yield* readAs(client, "r__Obx__reader", copy),

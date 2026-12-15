@@ -10,19 +10,25 @@ module Grizzle.Plan.Select
 
 import Data.List
 import Data.List1
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Data.List.Quantifiers
 import Grizzle.Logical.Rel
 import Data.Fin
 import Data.Vect
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -30,6 +36,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Refusal
 import Grizzle.Sql.Advice
 import Grizzle.Analysis.Bounds
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -42,6 +49,11 @@ import Grizzle.Analysis.Index
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Analysis.Index
+import Grizzle.Check.Schema
+import Grizzle.Schema.Env
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Plan.Node
 import Grizzle.Plan.Enumerate
 
@@ -49,6 +61,7 @@ import Grizzle.Plan.Enumerate
 
 ||| The result of validating one join plan against its region.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Validation : JoinRegion -> JoinPlan -> Type where
@@ -61,6 +74,8 @@ validatePlan r p with (planMismatches r p) proof eq
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data Validation : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> Type where
   Valid : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> {0 rg : JoinRegion {r} ip fv n} -> {0 p : JoinPlan {r} rg} -> (0 ok : ValidLowering rg p) -> Validation {r} rg p
   Invalid : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> {0 rg : JoinRegion {r} ip fv n} -> {0 p : JoinPlan {r} rg} -> (found : List1 Mismatch) -> Validation {r} rg p
@@ -68,10 +83,13 @@ data Validation : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s
 export
 validatePlan : (rg : JoinRegion {r} ip fv n) -> (p : JoinPlan {r} rg) -> Validation {r} rg p
 validatePlan rg p with (planMismatches rg p) proof eq
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   _ | [] = Valid (rewrite eq in Refl)
   _ | (m :: ms) = Invalid (m ::: ms)
 
@@ -79,6 +97,7 @@ validatePlan rg p with (planMismatches rg p) proof eq
 public export
 data ProblemSpot = TopRegion | FenceRegion Nat
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Why a statement's problem is malformed: a fence read by a region at or above it, or read by no region or by two; two
@@ -107,6 +126,8 @@ data ProblemFault
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Why a statement's problem is malformed: a fence read by no region or by two; two fences of one plan name; two
 ||| relations of one occurrence (one alias twice); a fenced scan whose probes disagree with its fence's providers (an
 ||| uncorrelated semijoin or antijoin is not written: its outer side is non-empty by its type); a lateral fence inside
@@ -123,15 +144,19 @@ data ProblemFault
   | NoOutputColumns ProblemSpot
   | ArmLabelsDiffer PlanName
   | ArmOrdered PlanName
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   | OrderLabelUnknown
 
 ||| Why a statement has no plan. Each is an internal compiler error (the region builder and the analyses hand the
 ||| planner only problems that have one), except `FormNotPlanned`: a form this slice of planRel does not plan yet,
 ||| named and refused, never approximated (the stub rule). `RegionUnclosed` is a region Analysis.Closure found empty or
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| malformed; `SeekNotPlanned` a table atom with no seek Analysis.Index planned; `TermRefused` a term Logical.Sql
@@ -141,11 +166,15 @@ data ProblemFault
 =======
 ||| malformed; `SeekNotPlanned` a table atom with no seek Analysis.Index planned; `PositionPastRegion` a relation position past its region's relations, as the region builder numbered them; `TermRefused` a term Logical.Sql
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| malformed; `SeekNotPlanned` a table atom with no seek Analysis.Index planned; `PositionPastRegion` a relation position past its region's relations, as the region builder numbered them; `TermRefused` a term Logical.Sql
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| refused to spell (the author's refusals, passed through), `TermBroken` an internal error inside that spelling.
 public export
 data PlanRefusal
   = FenceUnbuilt FenceRefusal
   | ProblemMalformed (List1 ProblemFault)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   | RegionTooWide ProblemSpot Nat
@@ -159,19 +188,27 @@ data PlanRefusal
   | PlanInvalid ProblemSpot (List1 Mismatch)
   | FormNotPlanned Unimplemented
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   | NoCompletePlan ProblemSpot
   | PlanInvalid ProblemSpot (List1 Mismatch)
   | FormNotPlanned Unimplemented
   | PositionedNotBounded PositionedFault
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   | RegionUnclosed
   | SeekNotPlanned Nat
   | PositionPastRegion Nat
   | ArmNotSet
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   | TermRefused (NonEmpty Refusal)
   | TermBroken Ice
 
@@ -179,6 +216,7 @@ data PlanRefusal
 -- The problem's own checks.
 
 ||| The fences a region reads, with the relation reading each.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fenceReads : JoinRegion -> List (Nat, Nat)
@@ -206,6 +244,8 @@ relReads (ImportView o _ _) = OwnOccurrence o
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 fenceReads : {n : Nat} -> JoinRegion {r} ip fv n -> List (Fin n, FenceSig, Nat)
 fenceReads rg = concatMap (\i => case (index i rg.rels).source of
                                    FencedRel sig f => [(i, sig, finToNat f)]
@@ -234,15 +274,19 @@ regionOf : Fence {r} ip fv -> Lookup (w : Nat ** JoinRegion {r} ip fv w)
 regionOf f = case f.body of
   RegionBody {width} rg _ => Found (width ** rg)
   StatementBody _ _ => Missing
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Where each predicate is applied: its ordinal and the region (the top or a fence) whose plan applies it, as an edge,
 ||| a relation's own predicate or a constant. Access.Terms reads this to check a claim binding is evaluated with the
 ||| occurrence it binds.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 conjunctRegions : Problem -> List (Nat, ProblemSpot)
@@ -350,6 +394,8 @@ problemFaults p sql =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 conjunctRegions : Problem {r} ip -> List (Nat, ProblemSpot)
 conjunctRegions p =
   map (\k => (k, TopRegion)) (ordinalsOf p.top)
@@ -369,11 +415,15 @@ regionFaults {r} statementFence spot rg =
     ||| never above a fence holding it: a local predicate of one occurrence is its relation's, and no edge reads one. A
     ||| statement fence's read holds no occurrence of its body's: the occurrence it exposes is the reading relation's own.
     ownLocal : LocalPred {r} n -> List ProblemFault
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     ownLocal l = case (l.pred.spell.reads, relReads (index l.rel rg.rels).source) of
 =======
     ownLocal l = case (predReads l.pred.spell, relReads (index l.rel rg.rels).source) of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    ownLocal l = case (predReads l.pred.spell, relReads (index l.rel rg.rels).source) of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       ([(o, _)], OwnOccurrence o') => if o == o' then [] else [LocalAboveItsOccurrence spot l.pred.ord]
       ([(o, _)], ThroughFence k) => case (index l.rel rg.rels).source of
         FencedRel sig _ => if andB (statementFence k) (all (\e => fst e == o) sig.exposes) then [] else [LocalAboveItsOccurrence spot l.pred.ord]
@@ -381,11 +431,15 @@ regionFaults {r} statementFence spot rg =
       _ => []
 
     oneOccurrenceEdge : Edge {r} n -> List ProblemFault
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     oneOccurrenceEdge e = concatMap (\k => if length k.spell.reads == 1 then [LocalAboveItsOccurrence spot k.ord] else [])
 =======
     oneOccurrenceEdge e = concatMap (\k => if length (predReads k.spell) == 1 then [LocalAboveItsOccurrence spot k.ord] else [])
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    oneOccurrenceEdge e = concatMap (\k => if length (predReads k.spell) == 1 then [LocalAboveItsOccurrence spot k.ord] else [])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                                     (edgePreds e)
 
     firstNeeds : Fin n -> RelSet n
@@ -422,14 +476,18 @@ problemFaults {r} p sql =
       names = map (\f => f.item.name) fences
       twice = map PlanNameTwice (nub (filter (\nm => length (filter (== nm) names) > 1) names))
       occs = occurrencesOf p.top ++ concatMap (\f => case regionOf f.item of { Found (_ ** rg) => occurrencesOf rg; Missing => [] }) fences
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       occTwice = map OccurrenceTwice (nub (filter (\o => length (filter (== o) occs) > 1) occs))
       output = if isNil sql.select then [NoOutputColumns TopRegion] else []
    in fenceFaults ++ topFaults ++ counts ++ twice ++ occTwice ++ output
   where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     occurrencesOf : JoinRegion -> List Bits32
@@ -442,6 +500,8 @@ problemFaults {r} p sql =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     occurrencesOf : {0 lv, w : Nat} -> JoinRegion {r} ip lv w -> List OccId
     occurrencesOf rg = concatMap (\rr => case rr.source of
                                           TableRel o _ _ => [o]
@@ -449,15 +509,19 @@ problemFaults {r} p sql =
                                           BuiltinRows o _ => [o]
                                           ImportView o _ _ _ => [o]
                                           FencedRel _ _ => []) (toList rg.rels)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Regions.
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A candidate's finished form: a sort to the wanted order when its plan does not deliver it (n log n over its rows,
@@ -472,6 +536,8 @@ finish r c =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The class of a plan of class `g` whose unbounded rows (at most N^p, p a constant the tables' sizes' exponent bounds) are
 ||| sorted: sorting its k output rows costs O(k log k), and k <= N^p for a constant p, so O(log n) per row: an
 ||| output-sensitive plan stays output-sensitive (a full scan sorted is n log n). Ranking the sort of a plan's own output
@@ -490,10 +556,13 @@ finish rg c =
     s@(Unsorted _) => (s, c.cost)
     s@(SortTo _) =>
       (s,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
        { growth := sortGrowth
        , unboundedPasses := (if isBounded c.rows then c.cost.unboundedPasses else S c.cost.unboundedPasses)
        , materializations := S c.cost.materializations } c.cost)
@@ -501,6 +570,7 @@ finish rg c =
     sortGrowth : Growth
     sortGrowth =
       if isBounded c.rows then c.cost.growth
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       else if c.rows.tables.num > c.rows.tables.den then OSuperLinear
@@ -511,10 +581,14 @@ finish rg c =
 =======
       else sortedGrowth c.cost.growth
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      else sortedGrowth c.cost.growth
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The frontier of a region's finished candidates: each complete plan's cost after `finish`, kept unless another's
 ||| dominates it (Plan.Enumerate.costDominates). Every complete plan of a region may stand for any other above it (a
 ||| fence's scan delivers no order and reads nothing of its plan but its cost), so the root is one class.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 finishedFrontier : JoinRegion -> List Cand -> List (Cand, PlanCost)
@@ -526,21 +600,27 @@ finishedFrontier r = foldl keep []
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 finishedFrontier : (rg : JoinRegion {r} ip fv n) -> List (Cand {r} rg) -> List (Cand {r} rg, PlanCost)
 finishedFrontier {r} rg = foldl keep []
   where
     keep : List (Cand {r} rg, PlanCost) -> Cand {r} rg -> List (Cand {r} rg, PlanCost)
     keep fr c =
       let (_, k) = finish rg c
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
        in if any (\d => costDominates (snd d) k) fr then fr
           else (c, k) :: filter (\d => not (costDominates k (snd d))) fr
 
 ||| One alternative of a region's frontier: its plan, of that region, and the alternative each fence it reads takes.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record Alternative (r : JoinRegion) where
@@ -555,6 +635,8 @@ leastOf costOf (x ::: xs) = foldl (\b, y => if compareCost (costOf y) (costOf b)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 record Alternative {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} (rg : JoinRegion {r} ip fv n) where
   constructor MkAlternative
   chosen : RegionPlan {r} ip fv n
@@ -565,15 +647,19 @@ record Alternative {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} (rg
 ||| least by compareCost, which ends in the plan's structural code).
 leastOf : (a -> PlanCost) -> List1 a -> a
 leastOf = leastPlan
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Plan one region of at most eight relations, `fenceAlts` holding the frontier costs of each fence below it: the
 ||| frontier of its finished plans, each plan's rows, order and cost recomputed from the plan itself
 ||| (Plan.Enumerate.candOf) and the plan validated.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 planAlternatives : ProblemSpot -> (r : JoinRegion) -> List (List PlanCost) -> Either PlanRefusal (List1 (Alternative r))
@@ -624,13 +710,18 @@ planAlternatives {r} spot rg fits fenceAlts =
     dbgRegion : String
     dbgRegion = "DBGREGION rels " ++ show (map dbgRel (everyRel n)) ++ " edges " ++ show (map dbgEdge rg.edges)
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 planAlternatives : {n : Nat} -> ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> Either PlanRefusal (List1 (Alternative {r} rg))
 planAlternatives {r} spot rg fits fenceAlts =
   case finishedFrontier rg (dphyp rg fits fenceAlts) of
     [] => Left (NoCompletePlan spot)
     (c :: cs) => realizeAll (c ::: cs)
   where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     realize : (Cand {r} rg, PlanCost) -> Either PlanRefusal (Alternative {r} rg)
     realize (picked, _) =
       case candOf rg fenceAlts picked.fenceChoice picked.plan of
@@ -642,16 +733,20 @@ planAlternatives {r} spot rg fits fenceAlts =
                 Valid ok => Right (MkAlternative (MkRegionPlan rg c.plan ok sort c.rows cost) Refl c.fenceChoice)
 
     realizeAll : List1 (Cand {r} rg, PlanCost) -> Either PlanRefusal (List1 (Alternative {r} rg))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     realizeAll (x ::: xs) =
       case (realize x, realizeRest xs) of
         (Right a, Right as) => Right (a ::: as)
         (Left why, _) => Left why
         (_, Left why) => Left why
       where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         realizeRest : List (Cand, PlanCost) -> Either PlanRefusal (List (Alternative r))
@@ -661,12 +756,16 @@ planAlternatives {r} spot rg fits fenceAlts =
 =======
         realizeRest : List (Cand {r} rg, PlanCost) -> Either PlanRefusal (List (Alternative {r} rg))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        realizeRest : List (Cand {r} rg, PlanCost) -> Either PlanRefusal (List (Alternative {r} rg))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         realizeRest [] = Right []
         realizeRest (y :: ys) = case (realize y, realizeRest ys) of
           (Right a, Right as) => Right (a :: as)
           (Left why, _) => Left why
           (_, Left why) => Left why
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A fence's frontier: each alternative's plan and the alternatives of the fences below it that it reads.
@@ -715,6 +814,8 @@ record PlannedProblem (p : Problem) where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A rule reading no relation's cost: one row, of no work beyond its constant probes (each one key seek, run once).
 export
 rowCost : PlanCost
@@ -785,14 +886,18 @@ public export
 record PlannedProblem {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} (p : Problem {r} ip) where
   constructor MkPlannedProblem
   planned : ProblemPlan {r} ip p.top.output
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Plan one problem: its fences in order as frontiers, then its top region's frontier, each top alternative with the
 ||| fence plans it chose.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 planProblem : (p : Problem) -> RegionSql -> Either PlanRefusal (List1 (PlannedProblem p))
@@ -805,12 +910,17 @@ planProblem {r} p sql d =
 planProblem : (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (List1 (PlannedProblem {r} p))
 planProblem {r} p sql d =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+planProblem : (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (List1 (PlannedProblem {r} p))
+planProblem {r} p sql d =
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   case problemFaults p sql of
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
     [] =>
       case planFences p.fences of
         Left why => Left why
         Right fas =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
           case planAlternatives TopRegion p.top (map (\fa => map (\a => (fst a).cost) (forget fa.alts)) fas) of
@@ -826,6 +936,8 @@ planProblem {r} p sql d =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           case planAlternatives TopRegion p.top p.topFits (altCosts fas) of
             Left why => Left why
             Right tops => withFences fas tops
@@ -837,15 +949,19 @@ planProblem {r} p sql d =
                                                   (replace {p = RowsDistinct {r} q} (sym (cong (.rowsKind) a.isOf)) d) sql fps))
 
     withFences : Tele (FenceAlts {r} ip) p.fenceCount -> List1 (Alternative {r} p.top) -> Either PlanRefusal (List1 (PlannedProblem {r} p))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     withFences fas (x ::: xs) = case (one fas x, rest xs) of
         (Right a, Right as) => Right (a ::: as)
         (Left why, _) => Left why
         (_, Left why) => Left why
       where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         rest : List (Alternative p.top) -> Either PlanRefusal (List (PlannedProblem p))
@@ -855,6 +971,9 @@ planProblem {r} p sql d =
 =======
         rest : List (Alternative {r} p.top) -> Either PlanRefusal (List (PlannedProblem {r} p))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        rest : List (Alternative {r} p.top) -> Either PlanRefusal (List (PlannedProblem {r} p))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         rest [] = Right []
         rest (y :: ys) = case (one fas y, rest ys) of
           (Right a, Right as) => Right (a :: as)
@@ -866,6 +985,7 @@ planProblem {r} p sql d =
 ||| frontier by the root comparison.
 export
 selectPlan :
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   (p : Problem) -> RegionSql -> (0 d : RowsDistinct p.top.rowsKind) -> Either PlanRefusal (PlanEntry p.top.output)
@@ -890,6 +1010,8 @@ record ArmInput (h : Heading) where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (PlanEntry {r} ip p.top.output)
 selectPlan p sql d =
   case planProblem p sql d of
@@ -986,16 +1108,20 @@ armPlans rk (a ::: as) = case (armPlan rk a, traverse (armPlan rk) as) of
   (Right x, Right xs) => Right (x ::: xs)
   (Left why, _) => Left why
   (_, Left why) => Left why
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Two arms' costs side by side: the larger class and worst rows, the other counts summed, the structural codes in
 ||| order. Monotone in each argument under Plan.Enumerate.costDominates (maxima, sums, and a concatenation of
 ||| prefix-free codes), so a combination of arms dominated by another is never the least union.
 addArm : PlanCost -> PlanCost -> PlanCost
 addArm a b =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkPlanCost (maxGrowth a.growth b.growth) (largerBound a.worstRows b.worstRows)
@@ -1055,6 +1181,8 @@ selectArms h arms order rk d =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   MkPlanCost (maxGrowth a.growth b.growth) (largerBound a.worstRows b.worstRows) (addWork a.work b.work)
     (a.unboundedPasses + b.unboundedPasses) (a.cappedWork + b.cappedWork) (a.heapFetches + b.heapFetches)
     (a.materializations + b.materializations) (a.methodRank + b.methodRank) (armsKey a.tieBreak b.tieBreak)
@@ -1112,14 +1240,18 @@ selectArms {r} h arms order limit rk =
     ||| Every arm selects the first arm's labels in its order, no arm of an unlimited union orders itself (the union is
     ||| sorted once, above the append; a limited union's arms are ordered and cut, merged by their order), and the union
     ||| is ordered only by labels it selects.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     armFaults : List ProblemFault
     armFaults =
       let first = labelsOf (head arms)
        in concatMap (\a => (if labelsOf a == first then [] else [ArmLabelsDiffer a.name])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
                             ++ (if isNil a.problem.top.want then [] else [ArmOrdered a.name])) (forget arms)
@@ -1214,6 +1346,8 @@ selectCallPlans p sql d (SwitchAt a cap _) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                             ++ (case (ordersItself a, limit) of
                                   (False, _) => []
                                   (True, FirstRows _) => []
@@ -1253,7 +1387,10 @@ selectCallPlans p sql d (SwitchAt a cap _) =
         keep fr x = if any (\y => costDominates (snd y) (snd x)) (forget fr) then fr
                     else x ::: filter (\y => not (costDominates (snd x) (snd y))) (forget fr)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

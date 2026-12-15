@@ -197,7 +197,11 @@ derivedChecks = do
              (RelTake (RelOrder (RelRules (MkNonEmpty rule [])) (MkNonEmpty (MkOrdering x Descending) [])) (CountLiteral (MkSafeInt 1 Refl)))]))
   d4 <- check "a key naming an attribute the heading lacks is refused as unknown, never as narrower"
           (case (kinds pg) [derived (MkNonEmpty x [z]) (RelRules (MkNonEmpty rule []))] of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
              [UnknownAttribute (OfDecl _) "z" _] => True
+=======
+             [UnknownAttribute _ "z" _] => True
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
              _ => False)
   d5 <- check "a key naming an attribute twice is refused as repeated"
           (any (\k => case k of { KeyRepeatsAttribute _ "x" => True; _ => False })

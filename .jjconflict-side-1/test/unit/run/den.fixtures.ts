@@ -24,10 +24,14 @@ const writer: Role<"den", "writer", { readonly sub: string }> = {
 	login: "den",
 	name: "writer",
 	dbRole: "r_writer",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 	admission: { tag: "AllOpen", open: [] },
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	admission: { tag: "AllOpen", open: [] },
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	claims: () => ({ tag: "Encoded", value: { sub: "den" } }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }
@@ -131,10 +135,13 @@ export const passOf = (c: DenCase) =>
 						held: { tag: "held" },
 						resulted: { tag: "resulted" },
 						due: { tag: "due", dueMillis: leaseMillis },
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						alreadyClaimed: { tag: "alreadyClaimed" },
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 						resourceBusy: { tag: "resourceBusy" }
 					}
 					return answers[c.claim]

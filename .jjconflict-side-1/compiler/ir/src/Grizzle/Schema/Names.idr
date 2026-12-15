@@ -15,6 +15,7 @@ import Grizzle.TypeSpelling
 
 ||| One table per slotted kind, each as long as its kind's count: first-order, read by `kindTable`.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 record KindTables (c : Counts) (a : SlotKind -> Type) where
   constructor MkKindTables
   layers : Vect c.nLayers (a KLayer)
@@ -40,6 +41,33 @@ record KindTables (c : Counts) (a : SlotKind -> Type) where
 ||| A kind's table.
 public export
 kindTable : KindTables c a -> (k : SlotKind) -> Vect (countOf c k) (a k)
+=======
+record KindTables (c : Counts) (a : Type) where
+  constructor MkKindTables
+  layers : Vect c.nLayers a
+  refinements : Vect c.nRefinements a
+  enumerations : Vect c.nEnumerations a
+  sums : Vect c.nSums a
+  relations : Vect c.nRelations a
+  constraints : Vect c.nConstraints a
+  lockGroups : Vect c.nLockGroups a
+  functions : Vect c.nFunctions a
+  claims : Vect c.nClaims a
+  queries : Vect c.nQueries a
+  updates : Vect c.nUpdates a
+  principals : Vect c.nPrincipals a
+  logins : Vect c.nLogins a
+  endpoints : Vect c.nEndpoints a
+  flows : Vect c.nFlows a
+  psqlLogins : Vect c.nPsqlLogins a
+  watches : Vect c.nWatches a
+  publications : Vect c.nPublications a
+  snapshots : Vect c.nSnapshots a
+
+||| A kind's table.
+public export
+kindTable : KindTables c a -> (k : SlotKind) -> Vect (countOf c k) a
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 kindTable t KLayer = t.layers
 kindTable t KRefinement = t.refinements
 kindTable t KEnum = t.enumerations
@@ -62,6 +90,7 @@ kindTable t KSnapshot = t.snapshots
 
 
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| What a declaration name carries beside the name, by whether its kind is an identifier kind (identKind): the proof
 ||| that the name is within PostgreSQL's 63 bytes, or nothing.
 public export
@@ -98,6 +127,15 @@ admitNamed k l p t = go (identKind k) Refl
         Found (MkNamed (MkQualName l i.identUser) p (replace {p = \x => BoundIf x i.identUser} (sym h) i.fitsBytes))
       NotIdentName _ => Missing
     go False h = Found (MkNamed (MkQualName l t) p (replace {p = \x => BoundIf x t} (sym h) ()))
+=======
+||| A declaration's identity: its qualified name and where it was written (the print and refusal boundary).
+public export
+record Named where
+  constructor MkNamed
+  namedName : QualName
+  namedAt : JsonPath
+
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A roster with every declaration's name: what spelling a type reads.
 public export
@@ -163,6 +201,7 @@ spellIn n (TySum d) = SpellSum (n.slotName d)
 spellIn n (TyEnum d) = SpellEnum (n.slotName d) (n.enumOrder d)
 spellIn n (TySet d) = SpellSet (n.slotName d)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| A slotted kind's word, an author's name: what an internal error's speller names a slot of the kind by.
 public export
 slotKindWord : SlotKind -> UserName
@@ -189,12 +228,20 @@ slotKindWord KSnapshot = userNameLit "snapshot"
 ||| The speller an internal error's payload is spelt by where no env is in scope: a user type by its slot, its kind's
 ||| word qualified by its slot's number (`3.refinement`: an internal error names the slot it found, never a name it would
 ||| have to look up).
+=======
+||| The speller an internal error's payload is spelt by where no env is in scope: a user type by its slot's number (an
+||| internal error names the slot it found, never a name it would have to look up).
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 slotSpeller : RosterSpell r
 slotSpeller = MkRosterSpell name (\_ => Unordered)
   where
     name : {k : SlotKind} -> Slot r k -> QualName
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     name d = MkQualName (MkSchemaName (show (finToNat d.slotIx))) (slotKindWord k)
+=======
+    name d = MkQualName (MkSchemaName "") ("slot " ++ show (finToNat d.slotIx))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A type as an internal error spells it (`slotSpeller`).
 public export

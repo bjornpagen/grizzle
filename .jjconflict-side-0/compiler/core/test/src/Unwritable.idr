@@ -121,21 +121,36 @@ failing "Mismatch between: ExprOr as and ExprCompare ?op ?l ?r"
 -- position 1: two names, whatever either spells.
 bindingBesideAuthor : Heading r
 bindingBesideAuthor =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   MkHeading [MkAttribute (Authored (identNameLit "a0_1")) TyInt8, MkAttribute (Positional 0 1) TyInt8] Refl
+=======
+  MkHeading [MkAttribute (Authored (userNameLit "a0_1")) TyInt8, MkAttribute (Positional 0 1) TyInt8] Refl
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- bug B23 (control bindingBesideAuthor): a binding row's column was minted as an author's name, `a<i>_<j>`, so a
 -- parameter an author named `a0_1` was the same name as atom 0's column 1 in one heading and reached headingNamed's
 -- internal error; a column's place is Positional, which is never an author's name.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 failing "Mismatch between: Authored (identNameLit \"a0_1\") and Positional 0 1"
   bindingIsAuthor : Positional 0 1 = Authored (identNameLit "a0_1")
+=======
+failing "Mismatch between: Authored (userNameLit \"a0_1\") and Positional 0 1"
+  bindingIsAuthor : Positional 0 1 = Authored (userNameLit "a0_1")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   bindingIsAuthor = Refl
 
 -- bug B23 (control bindingBesideAuthor): a binding row's column was spelled from the author's attribute, `a<i>_<attr>`,
 -- which passed PostgreSQL's 63 bytes for a 62-byte attribute and reached an internal error; a place takes positions,
 -- so the author's name is no argument it accepts.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 failing "Mismatch between: IdentName and Nat"
   placeOfAuthorText : AttrName
   placeOfAuthorText = Positional 1 (identNameLit "title")
+=======
+failing "Mismatch between: UserName and Nat"
+  placeOfAuthorText : AttrName
+  placeOfAuthorText = Positional 1 (userNameLit "title")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- Control: a relation's definition at its place, its member derived from the spec (relationObj's first field).
 relationDefinitionPlace : {n : Name} -> {d : DefinitionDesc} -> At (MkRelation n d) -> At d

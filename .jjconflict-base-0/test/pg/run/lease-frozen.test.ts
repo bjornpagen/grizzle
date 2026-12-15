@@ -17,15 +17,21 @@
  * @scope one database of the test cluster and one login role made for the case, its CONNECTION LIMIT the case's L
  */
 import { assert } from "@bjornpagen/testing/assert"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { awaitFact } from "@bjornpagen/testing/fact"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { Checkout } from "@bjornpagen/testing/checkout"
+import { awaitFact } from "@bjornpagen/testing/fact"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import {
 	Array as Arr,
@@ -42,18 +48,24 @@ import { ChildProcess } from "effect/process"
 import * as Pg from "pg"
 import { type Answered, AnsweredJson, answeredText } from "#test/pg/run/lease.instance.ts"
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { Array as Arr, Effect, FileSystem, Option, Queue, Random, Stream } from "effect"
 import { ChildProcess } from "effect/process"
 import * as Pg from "pg"
 import { answeredText } from "#test/pg/run/lease.instance.ts"
 import { type Answered, readAnswered } from "#test/pg/run/lines.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 const templateBudgetMillis = 30_000
 
 const installFile = new URL("../../../packages/run/test/fixtures/web.install.sql", import.meta.url)
 	.pathname
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const instanceFile = new URL("./lease.instance.ts", import.meta.url).pathname
 
@@ -62,6 +74,10 @@ const repoRoot = new URL("../../../", import.meta.url).pathname
 /** The instance's module, under the checkout (Checkout.dir, so a kill's mutant on disk is what an instance runs). */
 const instanceFile = "test/pg/run/lease.instance.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+/** The instance's module, under the checkout (Checkout.dir, so a kill's mutant on disk is what an instance runs). */
+const instanceFile = "test/pg/run/lease.instance.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 const installed = Template.database({
 	declaredIn: import.meta,
@@ -102,16 +118,22 @@ const shapes: ReadonlyArray<Shape> & Readonly<{ 0: Shape }> = [
 /** How long each call holds its session. */
 const holdMillis = 200
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const decodeAnswered = Schema.decodeUnknownEffect(AnsweredJson)
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** One answer of an instance read back, or the case's failure naming the line. */
 const answerOf = (text: string): Effect.Effect<Answered> =>
 	Effect.sync(() => {
 		const read = readAnswered(text)
 		return read.tag === "Read" ? read.value : assert.fail(read.why)
 	})
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** A running instance: its index among the deployment's, its signals, and its calls, answered in order. */
 interface Instance {
@@ -127,16 +149,21 @@ interface Instance {
  * instance and the failure names which one died and why.
  */
 const started = (
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 	checkout: string,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	checkout: string,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	env: Readonly<Record<string, string>>,
 	role: string,
 	index: number,
 	seen: Array<Answered>
 ) =>
 	Effect.gen(function* () {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const handle = yield* ChildProcess.make(process.execPath, [instanceFile], {
 			cwd: repoRoot,
@@ -144,6 +171,10 @@ const started = (
 		const handle = yield* ChildProcess.make(process.execPath, [`${checkout}/${instanceFile}`], {
 			cwd: checkout,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		const handle = yield* ChildProcess.make(process.execPath, [`${checkout}/${instanceFile}`], {
+			cwd: checkout,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			env: { ...env, LEASE_INSTANCE: String(index) },
 			extendEnv: true,
 			stderr: "pipe",
@@ -177,11 +208,15 @@ const started = (
 		yield* handle.stdout.pipe(
 			Stream.decodeText,
 			Stream.splitLines,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			Stream.mapEffect((line) => decodeAnswered(line)),
 =======
 			Stream.mapEffect(answerOf),
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			Stream.mapEffect(answerOf),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			Stream.runForEach((answered) =>
 				Effect.sync(() => seen.push(answered)).pipe(Effect.andThen(Queue.offer(answers, answered)))
 			),
@@ -190,11 +225,15 @@ const started = (
 		)
 		return {
 			index,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			// A signal, not a kill: ChildProcessHandle.kill waits for the process to exit, which a stopped one never does.
 =======
 			/** A signal, not a kill: ChildProcessHandle.kill waits for the process to exit, which a stopped one never does. */
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			/** A signal, not a kill: ChildProcessHandle.kill waits for the process to exit, which a stopped one never does. */
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			signal: (signal) => Effect.sync(() => process.kill(handle.pid, signal)),
 			call: (deadlineMillis) =>
 				Queue.offer(lines, `${String(holdMillis)} ${String(deadlineMillis)}\n`).pipe(
@@ -209,20 +248,27 @@ interface Held {
 	readonly state: string
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** The role's sessions the server holds now. */
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /**
  * The role's sessions the server holds now: uninterruptible from its send to its answer, since a pg Client cannot cancel
  * a query it sent, and a timeout that gave up on it early would let the next look start while it still runs.
  */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 const sessionsOf = (admin: Pg.Client, role: string): Effect.Effect<ReadonlyArray<Held>> =>
 	Effect.promise(() =>
 		admin.query<{ pid: number; state: string }>(
 			"SELECT pid, coalesce(state, '') AS state FROM pg_catalog.pg_stat_activity WHERE usename = $1 ORDER BY pid",
 			[role]
 		)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	).pipe(Effect.map((r) => Arr.map(r.rows, (row) => ({ pid: row.pid, state: row.state }))))
 
@@ -245,6 +291,8 @@ const settledSessions = (
 			orElse: () => sessionsOf(admin, role)
 		})
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	).pipe(
 		Effect.uninterruptible,
 		Effect.map((r) => Arr.map(r.rows, (row) => ({ pid: row.pid, state: row.state })))
@@ -260,7 +308,10 @@ const noSessions = (admin: Pg.Client, role: string): Effect.Effect<void> =>
 		sessionsOf(admin, role).pipe(
 			Effect.map((held) => (held.length === 0 ? Option.some(undefined) : Option.none()))
 		)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	)
 
 /** Every call of `instances` at once: their answers. */
@@ -275,6 +326,7 @@ const allRan = (answers: ReadonlyArray<Answered>, deadline: number, what: string
 	for (const a of answers) {
 		assert.ok(
 			a._tag === "Ran",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			`${what}: every call leases within its deadline: ${answeredText(a)}`
 		)
@@ -314,27 +366,38 @@ const noneHeld = (
 }
 
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			`${what}: every call leases within its deadline of ${String(deadline)} ms: ${answeredText(a)}`
 		)
 	}
 }
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** N processes over one login of limit L: every call leases within its deadline, and a frozen one holds nothing. */
 export const everyCallLeasesWithinItsDeadlineAndAFrozenInstanceHoldsNoSession = property.exhaust(
 	finite((source) => source.draw(element(shapes))),
 	{
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		needs: { db: Database.fresh(installed) },
 		situations: [],
 		check:
 			({ db }) =>
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		needs: { checkout: Checkout.dir, db: Database.fresh(installed) },
 		situations: [],
 		check:
 			({ checkout, db }) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			(shape) =>
 				Effect.scoped(
 					Effect.gen(function* () {
@@ -381,6 +444,7 @@ export const everyCallLeasesWithinItsDeadlineAndAFrozenInstanceHoldsNoSession = 
 							LEASE_PASSWORD: "lease",
 							LEASE_CA: ca
 						}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const instances = yield* Effect.forEach(Arr.range(0, shape.instances - 1), (index) =>
 							started(env, role, index, seen)
@@ -398,6 +462,8 @@ export const everyCallLeasesWithinItsDeadlineAndAFrozenInstanceHoldsNoSession = 
 						const whileFrozen = yield* settledSessions(admin, role, settle)
 						noneHeld(whileFrozen, seen, role, "frozen instances")
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 						const dir = yield* checkout
 						const instances = yield* Effect.forEach(
 							Array.from({ length: shape.instances }, (_, i) => i),
@@ -412,7 +478,10 @@ export const everyCallLeasesWithinItsDeadlineAndAFrozenInstanceHoldsNoSession = 
 						const live = Arr.drop(instances, shape.frozen)
 						yield* Effect.forEach(frozen, (i) => i.signal("SIGSTOP"), { discard: true })
 						yield* noSessions(admin, role)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 						const beside = yield* together(live, deadline)
 						allRan(beside, deadline, "live beside frozen")
 						const besideAgain = yield* together(live, deadline)
@@ -420,12 +489,16 @@ export const everyCallLeasesWithinItsDeadlineAndAFrozenInstanceHoldsNoSession = 
 						yield* Effect.forEach(frozen, (i) => i.signal("SIGCONT"), { discard: true })
 						const thawed = yield* together(frozen, deadline)
 						allRan(thawed, deadline, "thawed")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const after = yield* settledSessions(admin, role, settle)
 						noneHeld(after, seen, role, "after every call")
 =======
 						yield* noSessions(admin, role)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+						yield* noSessions(admin, role)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 					})
 				),
 		show: (shape) =>

@@ -1,4 +1,5 @@
 import * as R from "@bjornpagen/grizzle-run"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
@@ -7,6 +8,8 @@ import { appCallable, namedSettings, type MountedResource, mountedResource } fro
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import {
 	isObject,
 	type Json,
@@ -17,16 +20,20 @@ import {
 import { Array as Arr, Effect, Order, Record as Rec, Result, String as Str } from "effect"
 import { appCallable, namedSettings, type MountedResource, mountedResource } from "#edge/apps.ts"
 import { notRoleClaims } from "#edge/authorize.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { confirmFieldsFault } from "#edge/confirm.ts"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type {
 	EndpointCall,
 	Endpoints,
 	HttpEndpoint,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	PreparedCall,
@@ -192,6 +199,8 @@ export const admitted = <S>(
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	McpEndpoint,
 	McpSqlTool,
 	McpTool,
@@ -597,14 +606,18 @@ export const authorized = <S>(
 	const call = target.authorize(payload)
 	return call.tag === "InputRefused"
 		? Effect.fail(notRoleClaims(target.role, call.fault))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		: Effect.succeed(call.value)
 }
 
 /**
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * A call of an endpoint prepared for a verified session's payload, its JSON input read by `json`, in this order, each
@@ -617,6 +630,8 @@ export const prepareEndpoint = <S>(
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * A call prepared for a verified session's payload, its JSON input read by `json`, in this order, each refusal before
  * anything after it runs: the payload authorized as the call's role (its claims decoded, refused as `forbidden`); the
  * body read (`json`); the input decoded (refused as InputRefused with the member's path). Nothing has run: the
@@ -624,14 +639,18 @@ export const prepareEndpoint = <S>(
  */
 export const prepareEndpoint = <S>(
 	target: ToolCall<S>,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	payload: JsonObject,
 	json: Effect.Effect<Json, RequestRefused>
 ): Effect.Effect<PreparedCall<S>, RequestRefused | CallError> =>
 	Effect.gen(function* () {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const call = yield* admitted(target, payload)
@@ -641,6 +660,9 @@ export const prepareEndpoint = <S>(
 =======
 		const call = yield* authorized(target, payload)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		const call = yield* authorized(target, payload)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		const body = yield* json
 		const prepared = call.input(body)
 		return prepared.tag === "InputRefused"
@@ -648,6 +670,7 @@ export const prepareEndpoint = <S>(
 			: prepared.value
 	})
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** One call of an endpoint: prepared (prepareEndpoint), then run. */
@@ -663,6 +686,11 @@ export const callEndpoint = <S>(
 export const callEndpoint = <S>(
 	target: ToolCall<S>,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+/** One call: prepared (prepareEndpoint), then run. */
+export const callEndpoint = <S>(
+	target: ToolCall<S>,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	payload: JsonObject,
 	json: Effect.Effect<Json, RequestRefused>
 ): Effect.Effect<Json, RequestRefused | CallError, S> =>

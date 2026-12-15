@@ -7,6 +7,7 @@
 
 import { Array as Arr, Console, Effect, type FileSystem, Path } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { parseCommand, usage } from "#cli/command.ts"
@@ -20,10 +21,16 @@ import { migrate } from "#cli/apply.ts"
 import { parseCommand, usage } from "#cli/command.ts"
 import { migrateCross } from "#cli/cross.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { migrate } from "#cli/apply.ts"
+import { parseCommand, usage } from "#cli/command.ts"
+import { migrateCross } from "#cli/cross.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import type { Engine } from "#cli/engine.ts"
 import { ArgumentsMalformed, type CliError, cliError, diagnosticOf } from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
 import { migrateNew, plan } from "#cli/migrate.ts"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { loadProject } from "#cli/project.ts"
@@ -33,6 +40,9 @@ import { loadProject, type Project } from "#cli/project.ts"
 =======
 import { loadProject, type Project } from "#cli/project.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { loadProject, type Project } from "#cli/project.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 /** The exit statuses a run ends with. */
 export type Status = 0 | 1 | 2 | 70
@@ -41,6 +51,7 @@ const done: Status = 0
 
 /**
  * Runs the command line `argv` (the arguments after the program's own) from the directory `cwd`, with the engine
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * `engine` yields, to its exit status.
@@ -50,6 +61,9 @@ const done: Status = 0
 =======
  * `engine` yields, to its exit status, its project the configuration file's (loadProject).
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * `engine` yields, to its exit status, its project the configuration file's (loadProject).
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  */
 export const runCli = <R>(
 	argv: ReadonlyArray<string>,
@@ -59,11 +73,14 @@ export const runCli = <R>(
 	Status,
 	never,
 	R | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 > => runCliWith(argv, cwd, engine, loadProject)
 
 /**
@@ -79,10 +96,13 @@ export const runCliWith = <R>(
 	Status,
 	never,
 	R | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 > =>
 	Effect.gen(function* () {
 		const parsed = parseCommand(argv)
@@ -95,6 +115,7 @@ export const runCliWith = <R>(
 			return done
 		}
 		const path = yield* Path.Path
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const project = yield* loadProject(path.resolve(cwd, command.config))
@@ -114,6 +135,8 @@ export const runCliWith = <R>(
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		const project = yield* load(path.resolve(cwd, command.config))
 		switch (command.kind) {
 			case "generate":
@@ -137,10 +160,13 @@ export const runCliWith = <R>(
 				break
 			case "migrate":
 				yield* migrate(project, command.lockWait)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		}
 		return done
 	}).pipe(

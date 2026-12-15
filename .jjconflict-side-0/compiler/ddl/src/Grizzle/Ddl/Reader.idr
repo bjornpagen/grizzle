@@ -163,10 +163,17 @@ ungatedEntry at p q gs@(_ :: _) =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Objects
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 user : String -> Outcome IdentName
 user s = case identName s of
   IsIdentName u => Done u
   NotIdentName _ => ice (Unadmitted (AdmittedName WholeInstallation))
+=======
+user : String -> Outcome UserName
+user s = case userName s of
+  IsUserName u => Done u
+  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A read-only psql login the schema declares (`Layer.psqlLogin(name, principals)`), as the checked catalogue holds it:
 ||| its name, the principals whose policy-granted reads it reads (at least one), and its declaration's node. Made only
@@ -174,7 +181,11 @@ user s = case identName s of
 export
 record PsqlReader where
   constructor MkPsqlReader
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   name : IdentName
+=======
+  name : UserName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   principals : NonEmpty DeclPath
   connections : ConnLimit
   at : JsonPath
@@ -185,7 +196,11 @@ psqlReaders : (s : CheckedSchema) -> Outcome (List PsqlReader)
 psqlReaders s = gatherAll one (declarations (envOf s) KPsqlLogin)
   where
     one : Decl (envOf s) KPsqlLogin -> Outcome PsqlReader
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     one d = mapOutcome (\u => MkPsqlReader u (neMap (declPath (envOf s)) (psqlLoginPrincipals s d)) (psqlLoginConnections s d) (declAt (envOf s) d)) (Done (declIdent (envOf s) d))
+=======
+    one d = mapOutcome (\u => MkPsqlReader u (neMap (declPath (envOf s)) (psqlLoginPrincipals s d)) (psqlLoginConnections s d) (declAt (envOf s) d)) (user (declName (envOf s) d).name)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The installation's reader owner, and a declared psql login's role, created from these objects alone.
 ownerObj : RootName -> RoleObj
@@ -243,15 +258,24 @@ entrySelect root cat columns source =
 entryObject : (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender r -> NonEmpty PsqlReader -> JsonPath
            -> DeclPath -> QualName -> NonEmpty (Attribute r) -> SelectStmt 0 -> Outcome FunctionObj
 entryObject _ advice root cat logins at principal relation columns q =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   andThen (user principal.declName.name.userNameText) (\p =>
   andThen (user relation.name.userNameText) (\r =>
+=======
+  andThen (user principal.declName.name) (\p =>
+  andThen (user relation.name) (\r =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   andThen (callers (filter (\l => elem principal (neToList l.principals)) (neToList logins))) (\cs =>
   let names = sqlNames cat
       result = ResultTable (neMap (\a => MkCompositeField (catAttribute cat (attributeName a))
                                                           (sqlTypeOf cat.catSpell names (attributeTy a))) columns)
       name = spellIn (ReaderSchema root) (ReaderEntry p r)
   in if utf8Length (identText name.name) > cast pgMaxIdentifierBytes
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
        then Refused (MkNonEmpty (MkRefusal (InDescription at) (DerivedNameTooLong relation.name.userNameText (identText name.name))) [])
+=======
+       then Refused (MkNonEmpty (MkRefusal (InDescription at) (DerivedNameTooLong relation.name (identText name.name))) [])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
      else case decEq (length (the (List FnParam) []) + outColumns result <= 100) True of
        Yes fits => Done (mintReader name [] result fits (roleRef (ownerObj root)) q cs advice)
        No _ => Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented (ReaderEntryTooWide (identText name.name)))) []))))
@@ -366,10 +390,17 @@ surfaceWith ax installer advice root cat logins entries released =
     -- A table's SELECT on the columns entries read and its FOR SELECT policy, both the reader owner's; the policy is
     -- named `psql__reader__policy` in the table's own namespace (no principal's policy is: their operations are the
     -- program operations, never `reader`).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     tableObjects : IdentName -> IdentName -> (QualName, List SqlIdent) -> Outcome (List (DbObject ev))
     tableObjects pu ru (q, []) = ice (WasEmpty (EmptyOf MColumn) (SubjectRelation q))
     tableObjects pu ru (q, c :: cs) =
       andThen (user q.name.userNameText) (\t =>
+=======
+    tableObjects : UserName -> UserName -> (QualName, List SqlIdent) -> Outcome (List (DbObject ev))
+    tableObjects pu ru (q, []) = ice (WasEmpty (EmptyOf MColumn) (SubjectRelation q))
+    tableObjects pu ru (q, c :: cs) =
+      andThen (user q.name) (\t =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       let table = catTable cat q
           owner = roleRef (ownerObj root) in
       Done (map (\col => DbGrant ReaderOwnerRole (GrantSelect table col owner)) (c :: cs)

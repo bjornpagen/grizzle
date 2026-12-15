@@ -36,7 +36,11 @@ Eq ClaimOrigin where
 ||| (its accessor holds no value there, so the comparison never matches); or a sum's `arm`, the name of the arm its
 ||| decoder chose, which no token carries: the edge writes it per call, so it is read anywhere, as `arm = 'Verified'`.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 data ClaimPresence = InEveryArm | InArms (List1 IdentName) | ArmName
+=======
+data ClaimPresence = InEveryArm | InArms (List1 UserName) | ArmName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export
 Eq ClaimPresence where
@@ -49,8 +53,13 @@ Eq ClaimPresence where
 public export
 record ClaimArm where
   constructor MkClaimArm
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   name : IdentName
   fields : List1 IdentName
+=======
+  name : UserName
+  fields : List1 UserName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| How a token holds a checked claims declaration: every field (a product), or exactly one arm's, the first in order
 ||| whose every field decodes (decided once per call by the edge's decoder).
@@ -65,8 +74,13 @@ export
 record ClaimSpec (0 r : Roster) where
   constructor MkClaimSpec
   declaration : QualName
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   claimsName : IdentName
   fieldName : IdentName
+=======
+  claimsName : UserName
+  fieldName : UserName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   origin : ClaimOrigin
   type : ScalarTy r
   base : ScalarTy r
@@ -74,7 +88,11 @@ record ClaimSpec (0 r : Roster) where
 
 ||| The one mint. Check.Claims calls it from a HeldClaim and from nowhere else.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 mintClaimSpec : QualName -> IdentName -> IdentName -> ClaimOrigin -> ScalarTy r -> ScalarTy r -> ClaimPresence -> ClaimSpec r
+=======
+mintClaimSpec : QualName -> UserName -> UserName -> ClaimOrigin -> ScalarTy r -> ScalarTy r -> ClaimPresence -> ClaimSpec r
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 mintClaimSpec = MkClaimSpec
 
 ||| Where the claim stands among its declaration's arms.
@@ -87,11 +105,19 @@ claimDeclaration : ClaimSpec r -> QualName
 claimDeclaration = (.declaration)
 
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 claimClaims : ClaimSpec r -> IdentName
 claimClaims = (.claimsName)
 
 export
 claimField : ClaimSpec r -> IdentName
+=======
+claimClaims : ClaimSpec r -> UserName
+claimClaims = (.claimsName)
+
+export
+claimField : ClaimSpec r -> UserName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 claimField = (.fieldName)
 
 export
@@ -110,11 +136,16 @@ claimBase = (.base)
 ||| The claims declaration's checked name as text (a projection of the spec, never resolved back).
 export
 claimsText : ClaimSpec r -> String
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 claimsText c = identNameText c.claimsName
+=======
+claimsText c = userNameText c.claimsName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The field's checked name as text.
 export
 fieldText : ClaimSpec r -> String
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 fieldText c = identNameText c.fieldName
 
 ||| The claim's member in a role's claims record, `<claims>__<field>`: two checked names joined by `__`, which no
@@ -122,14 +153,29 @@ fieldText c = identNameText c.fieldName
 export
 claimMember : ClaimSpec r -> String
 claimMember c = identNameText c.claimsName ++ "__" ++ identNameText c.fieldName
+=======
+fieldText c = userNameText c.fieldName
+
+||| The claim's member in a role's claims record, `<claims>__<field>`: two checked names joined by `__`, which no
+||| UserName holds (its `_` stand single, between runs), so the member splits one way and two claims never share one.
+export
+claimMember : ClaimSpec r -> String
+claimMember c = userNameText c.claimsName ++ "__" ++ userNameText c.fieldName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Where the edge reads the claim under its origin's member: the field at the payload's top, or under its claim.
 export
 claimJsonPath : ClaimSpec r -> List1 String
 claimJsonPath c = case c.origin of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   FromToken AtPayload => identNameText c.fieldName ::: []
   FromToken (AtClaim k) => k ::: [identNameText c.fieldName]
   FromAttested => identNameText c.fieldName ::: []
+=======
+  FromToken AtPayload => userNameText c.fieldName ::: []
+  FromToken (AtClaim k) => k ::: [userNameText c.fieldName]
+  FromAttested => userNameText c.fieldName ::: []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Two specs are one claim when they name one field of one declaration (the rest is that field's, decided once).
 export

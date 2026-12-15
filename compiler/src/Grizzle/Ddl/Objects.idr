@@ -298,11 +298,15 @@ predicateChecks : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) ->
 predicateChecks s render d = case refinementCheck s d of
   ValuesUnchecked => Done []
   ValuesChecked tc _ => mapOutcome (\e => [("predicate", PredCheck e)])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15:compiler/src/Grizzle/Ddl/Objects.idr
 <<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce:compiler/src/Grizzle/Ddl/Objects.idr
                             (tupleCheckSqlOver render (valueHeading (refinementBaseTy s d)) (\_ => Done EDomainValue) tc)
 =======
                             (tupleCheckSqlOver (definitional render) (valueHeading (refinementBaseTy s d)) (const EDomainValue) tc)
 >>>>>>> 323d7c62b02ea3cfb8331af54debb66b2f0d2d32:compiler/ddl/src/Grizzle/Ddl/Objects.idr
+=======
+                            (tupleCheckSqlOver (definitional render) (valueHeading (refinementBaseTy s d)) (\_ => Done EDomainValue) tc)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395:compiler/ddl/src/Grizzle/Ddl/Objects.idr
 
 -- A refinement's checks: its base's, then its predicate's.
 refinementResolved : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> Decl (envOf s) KRefinement -> Outcome Resolved
@@ -480,8 +484,12 @@ sumObjects s cb render c =
                        IsIdentName u => [(render.catAttribute (Authored u), fieldAt own i)]
                        NotIdentName _ => []) (numbered (neToList own.fields)) in
         if length byName == length (neToList own.fields)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15:compiler/src/Grizzle/Ddl/Objects.idr
 <<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce:compiler/src/Grizzle/Ddl/Objects.idr
           then mapOutcome (\e => [e]) (tupleCheckSqlOver render h (\ident => case findFirst (\(i, _) => i == ident) byName of
+=======
+          then mapOutcome (\e => [e]) (tupleCheckSqlOver (definitional render) h (\ident => case findFirst (\(i, _) => i == ident) byName of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395:compiler/ddl/src/Grizzle/Ddl/Objects.idr
                  Found (_, e) => Done e
                  Missing => ice (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclSum c.sum))))) tc)
 =======

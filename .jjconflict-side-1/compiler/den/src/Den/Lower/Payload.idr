@@ -1,11 +1,15 @@
 ||| Den.Lower.Payload: a kind's input as a relation (PART 3, its first slice: flat fields). Each task kind whose
 ||| input holds fields gets (a group kind likewise, keyed by its group, within its Group)
 |||
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 |||   <P><Task>Input(root, task, f1, ..., fn)   key (root, task)   in DenRoot
 =======
 |||   <P><Task>Input(root, task, f1, ..., fn)   key (root, task)   in <P>RootLock
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+|||   <P><Task>Input(root, task, f1, ..., fn)   key (root, task)   in <P>RootLock
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 |||     <P><Task>InputOfTask: (root, task) within <P>Task(root, task) of kind Task; <P><Task>InputHeld: the reverse
 |||
 ||| each field at its declared type, so a spawn's binds are typed by the heading they land in; outputs and typed
@@ -264,6 +268,7 @@ seqDecls : (sh : ComposedShape) -> (key : DenCol)
         -> {auto 0 r : HasCol (Composed sh) ColRoot} -> {auto 0 k : HasCol (Composed sh) key}
         -> {auto 0 p : HasCol (Composed sh) ColPosition} -> {auto 0 q : HasCol (Composed sh) ColPrior}
         -> Heading (\_ => ColSpec (Composed sh)) (composedCols sh)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         -> (rel, ofC, denseC, priorC : Name) -> SideDesc -> NonEmpty AttributeDesc -> (RelationDesc, List ConstraintDesc)
 seqDecls sh key h rel ofC denseC priorC ownerSide es =
@@ -271,16 +276,24 @@ seqDecls sh key h rel ofC denseC priorC ownerSide es =
         -> (root : WriteModeDesc) -> (rel, ofC, denseC, priorC : Name) -> SideDesc -> NonEmpty AttributeDesc -> (RelationDesc, List ConstraintDesc)
 seqDecls sh key h root rel ofC denseC priorC ownerSide es =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        -> (root : WriteModeDesc) -> (rel, ofC, denseC, priorC : Name) -> SideDesc -> NonEmpty AttributeDesc -> (RelationDesc, List ConstraintDesc)
+seqDecls sh key h root rel ofC denseC priorC ownerSide es =
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   let zero = literalNatural 0
       successive : Row (Composed sh) -> ExprDesc
       successive r = ExprOr (MkNonEmpty
         (ExprAnd (MkNonEmpty (ExprCompare CompareEq (cell r ColPosition) zero) [ExprCompare CompareEq (cell r ColPrior) zero]))
         [ExprCompare CompareEq (ExprCompute FnSub [cell r ColPosition, cell r ColPrior]) (literalInt8 1)])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       relation = composed sh rel (MkNonEmpty (MkCol ColRoot) [MkCol key, MkCol ColPosition]) inRoot h (map field (neToList es))
 =======
       relation = composed sh rel (MkNonEmpty (MkCol ColRoot) [MkCol key, MkCol ColPosition]) root h (map field (neToList es))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      relation = composed sh rel (MkNonEmpty (MkCol ColRoot) [MkCol key, MkCol ColPosition]) root h (map field (neToList es))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       cs = [ MkConstraint ofC Hidden (RuleInclusion (sideOf (Composed sh) rel (MkNonEmpty (MkCol ColRoot) [MkCol key]) whole) ownerSide)
            , MkConstraint denseC Hidden (RuleInclusion
                (sideOf (Composed sh) rel (MkNonEmpty (MkCol ColRoot) [MkCol key, MkCol ColPrior]) (\r => [ExprCompare CompareGt (cell r ColPosition) zero]))
@@ -289,6 +302,7 @@ seqDecls sh key h root rel ofC denseC priorC ownerSide es =
   (relation, cs)
 
 ||| An input sequence field `fld` of node `n`: its relation, within the node's input row (relation `input`).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 inputSeqOf : JsonPath -> FlowValues -> Name -> (s : FlowSigs) -> NodeIx s -> (o : InputOwner) -> (input : Name) -> (Name, Element)
           -> Outcome (InputSeq, RelationDesc, List ConstraintDesc)
@@ -298,6 +312,11 @@ inputSeqOf : JsonPath -> FlowValues -> FlowNames -> Name -> (s : FlowSigs) -> No
           -> Outcome (InputSeq, RelationDesc, List ConstraintDesc)
 inputSeqOf at vs ns stem s n o input (fld, e) = let k = nodeName s n in elementFields at vs k e `andThen` \es =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+inputSeqOf : JsonPath -> FlowValues -> FlowNames -> Name -> (s : FlowSigs) -> NodeIx s -> (o : InputOwner) -> (input : Name) -> (Name, Element)
+          -> Outcome (InputSeq, RelationDesc, List ConstraintDesc)
+inputSeqOf at vs ns stem s n o input (fld, e) = let k = nodeName s n in elementFields at vs k e `andThen` \es =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   case clash (map (.name) (neToList es)) (seqShape o) [] of
     Found x => twice at stem ItemInputAttribute x
     Missing =>
@@ -310,17 +329,23 @@ inputSeqOf at vs ns stem s n o input (fld, e) = let k = nodeName s n in elementF
     nat = TypeScalar ScalarNatural
     decls : InputOwner -> (rel, ofC, denseC, priorC : Name) -> NonEmpty AttributeDesc -> (RelationDesc, List ConstraintDesc)
     decls OfTask rel ofC denseC priorC es =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       seqDecls SSeq ColTask (MkHeading (Caller sha256) (Caller sha256 :+ Caller nat :+ Caller nat :+ HNil)) rel ofC denseC priorC
         (sideOf (Composed STaskInput) input (MkNonEmpty (MkCol ColRoot) [MkCol ColTask]) whole) es
     decls OfGroup rel ofC denseC priorC es =
       seqDecls SGroupSeq ColGroup (MkHeading (Caller sha256) (Caller sha256 :+ Caller nat :+ Caller nat :+ HNil)) rel ofC denseC priorC
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       seqDecls SSeq ColTask (MkHeading (Caller sha256) (Caller sha256 :+ Caller nat :+ Caller nat :+ HNil)) (inRoot ns) rel ofC denseC priorC
         (sideOf (Composed STaskInput) input (MkNonEmpty (MkCol ColRoot) [MkCol ColTask]) whole) es
     decls OfGroup rel ofC denseC priorC es =
       seqDecls SGroupSeq ColGroup (MkHeading (Caller sha256) (Caller sha256 :+ Caller nat :+ Caller nat :+ HNil)) (inRoot ns) rel ofC denseC priorC
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         (sideOf (Composed SGroupInput) input (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) whole) es
 
 ||| A task input's founding rows: its input relation (`input`) included in each relation it is founded on, by the key
@@ -346,6 +371,7 @@ inputOf at vs ns stem s n o (MkValue (p :: ps)) = let k = nodeName s n in inputP
       Missing =>
         both (mintComposed at stem s (InputDecl n InputRelation))
              (both (mintComposed at stem s (InputDecl n InputOfOwner)) (mintComposed at stem s (InputDecl n InputHeld))) `andThen` \(rel, (ofC, heldC)) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         both (gatherAll (inputSeqOf at vs stem s n o rel) qs) (foundedOf at stem s n rel) `andThen` \(seqs, founded) =>
             let relation = composed (inputShape o) rel (inputKey o) inRoot (inputHeading o) (map field fs)
@@ -353,6 +379,10 @@ inputOf at vs ns stem s n o (MkValue (p :: ps)) = let k = nodeName s n in inputP
         both (gatherAll (inputSeqOf at vs ns stem s n o rel) qs) (foundedOf at stem s n rel) `andThen` \(seqs, founded) =>
             let relation = composed (inputShape o) rel (inputKey o) (inRoot ns) (inputHeading o) (map field fs)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        both (gatherAll (inputSeqOf at vs ns stem s n o rel) qs) (foundedOf at stem s n rel) `andThen` \(seqs, founded) =>
+            let relation = composed (inputShape o) rel (inputKey o) (inRoot ns) (inputHeading o) (map field fs)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                 mine = sideOf (Composed (inputShape o)) rel (inputKey o) whole
                 owner = sideOf (Fixed (ownerRelation o)) (ns.relation (ownerRelation o)) (ownerKey o) (ownerOfKind ns o k)
                 cs = [ MkConstraint ofC Hidden (RuleInclusion mine owner)
@@ -508,11 +538,15 @@ seqOf at vs ns stem s kx role owner (n, e) = let k = kindName s kx in elementFie
               successive = \r => ExprOr (MkNonEmpty
                 (ExprAnd (MkNonEmpty (ExprCompare CompareEq (cell r ColPosition) zero) [ExprCompare CompareEq (cell r ColPrior) zero]))
                 [ExprCompare CompareEq (ExprCompute FnSub [cell r ColPosition, cell r ColPrior]) one'])
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
               relation = composed SSeq rel (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColPosition]) inRoot
 =======
               relation = composed SSeq rel (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColPosition]) (inRoot ns)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+              relation = composed SSeq rel (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColPosition]) (inRoot ns)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                 (MkHeading (Caller sha256) (Caller sha256 :+ Caller nat :+ Caller nat :+ HNil)) (map field (neToList es))
               mine = \cols => sideOf (Composed SSeq) rel cols
               cs = [ MkConstraint ofC Hidden (RuleInclusion (mine ownerKey' whole) (sideOf (Composed SValueOwner) owner ownerKey' whole))
@@ -560,11 +594,15 @@ taskOutputOf at vs ns stem s kx role (MkValue (p :: ps)) = outputParts at vs (Mk
          -> List ConstraintDesc -> TaskOutput
     owner rel inc held fs tags es rs cs =
       let tagAttr = map (\t => MkBaseAttribute t.field (TypeEnum t.enumeration SubsetEvery) WritingCaller) tags
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           relation = composed SValueOwner rel ownerKey' inRoot shaCols (map field fs ++ tagAttr)
 =======
           relation = composed SValueOwner rel ownerKey' (inRoot ns) shaCols (map field fs ++ tagAttr)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+          relation = composed SValueOwner rel ownerKey' (inRoot ns) shaCols (map field fs ++ tagAttr)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           ended = \r => [ ExprCompare CompareEq (cell r ColOutcome) (outcomeValue ns (roleHow role))
                         , ExprCompare CompareEq (cell r ColKind) (kindValue ns TaskKinds k) ]
           mine = sideOf (Composed SValueOwner) rel ownerKey' whole
@@ -586,11 +624,15 @@ taskOutputOf at vs ns stem s kx role (MkValue (p :: ps)) = outputParts at vs (Mk
               (f0 :: frest) =>
                 both (both (mintComposed at stem s (ArmDecl kx role t a.tag ArmRelation)) (mintComposed at stem s (ArmDecl kx role t a.tag ArmTag)))
                      (both (mintComposed at stem s (ArmDecl kx role t a.tag ArmOf)) (mintComposed at stem s (ArmDecl kx role t a.tag ArmHeld))) `andThen` \((armRel, tagC), (ofC, heldC)) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                     let relation = composed SArm armRel ownerKey' inRoot shaCols
 =======
                     let relation = composed SArm armRel ownerKey' (inRoot ns) shaCols
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+                    let relation = composed SArm armRel ownerKey' (inRoot ns) shaCols
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                                      (MkBaseAttribute t tagType WritingCaller :: map field afs)
                         isTag : {0 sh : ComposedShape} -> Row (Composed sh) -> ExprDesc
                         isTag r = ExprCompare CompareEq (fieldCell r t) (tagValue a.tag)

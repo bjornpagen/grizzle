@@ -34,11 +34,14 @@ CREATE TABLE qti."Alignment" (
 	CONSTRAINT "Alignment_pkey" PRIMARY KEY (item, standard)
 );
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- A nested read's relations (courseTree): an organisation's courses, each course's units, each unit's one lead.
 CREATE TABLE qti."Course" (org text NOT NULL, id text NOT NULL, title text NOT NULL, CONSTRAINT "Course_pkey" PRIMARY KEY (org, id));
 CREATE TABLE qti."Unit" (
@@ -52,10 +55,13 @@ CREATE TABLE qti."UnitLead" (
 	CONSTRAINT "UnitLead_unit_fkey" FOREIGN KEY (org, course, unit) REFERENCES qti."Unit" (org, course, id)
 );
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TABLE "__grizzle_qti".installation (
 	id bool PRIMARY KEY CHECK (id),
 	state text NOT NULL,
@@ -65,6 +71,7 @@ CREATE TABLE "__grizzle_qti".installation (
 INSERT INTO "__grizzle_qti".installation VALUES (true, 'ready', ARRAY['ae0441790229890a6f78821490becdd1792035b06232752c2c0b7b55035bb2e7'],
 	CASE WHEN EXISTS (SELECT FROM pg_settings WHERE name = 'pg_plan_advice.feedback_warnings' AND vartype = 'bool') THEN 'On' ELSE 'Off' END);
 CREATE TABLE "__grizzle_qti".cache_probe (n int8 NOT NULL);
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 INSERT INTO "__grizzle_qti".cache_probe VALUES (0);
@@ -81,6 +88,8 @@ BEGIN
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE VIEW "__grizzle_qti".call_gate AS SELECT FROM "__grizzle_qti".installation WHERE false;
 INSERT INTO "__grizzle_qti".cache_probe VALUES (0);
 CREATE TABLE "__grizzle_qti".binding_lease (deployment text, fingerprint text, renewed timestamp NOT NULL, PRIMARY KEY (deployment, fingerprint));
@@ -93,14 +102,18 @@ CREATE FUNCTION "__grizzle_qti".fence(member bytea) RETURNS bool LANGUAGE plpgsq
 BEGIN
 	IF NOT EXISTS (SELECT FROM "__grizzle_qti".installation WHERE state = 'ready' AND encode(member, 'hex') = ANY (contracts)) THEN
 		RAISE EXCEPTION USING ERRCODE = 'GZ001', CONSTRAINT = 'grizzle__fence', MESSAGE = 'the installation does not serve this binding';
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	END IF;
 	RETURN true;
 END $$ SECURITY DEFINER SET search_path = pg_catalog;
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 CREATE FUNCTION "__grizzle_qti".diagnose(contract text) RETURNS text LANGUAGE sql STABLE AS $$
@@ -113,11 +126,16 @@ CREATE FUNCTION "__grizzle_qti".diagnose(member bytea) RETURNS text LANGUAGE sql
 CREATE FUNCTION "__grizzle_qti".diagnose(member bytea) RETURNS text LANGUAGE sql STABLE AS $$
 	SELECT CASE WHEN state = 'migrating' THEN 'Migrating' WHEN encode(member, 'hex') = ANY (contracts) THEN 'Behind' ELSE 'Migrated' END
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+CREATE FUNCTION "__grizzle_qti".diagnose(member bytea) RETURNS text LANGUAGE sql STABLE AS $$
+	SELECT CASE WHEN state = 'migrating' THEN 'Migrating' WHEN encode(member, 'hex') = ANY (contracts) THEN 'Behind' ELSE 'Migrated' END
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	FROM "__grizzle_qti".installation
 $$ SECURITY DEFINER SET search_path = pg_catalog;
 
 CREATE FUNCTION "__grizzle_qti".handshake() RETURNS TABLE (
 	mode text, recorded text, server_version_num int4, plan_cache_mode text, jit bool, geqo bool,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	geqo_threshold int4, join_collapse_limit int4, from_collapse_limit int4, stash text
@@ -129,6 +147,10 @@ CREATE FUNCTION "__grizzle_qti".handshake() RETURNS TABLE (
 	geqo_threshold int4, join_collapse_limit int4, from_collapse_limit int4, stash text,
 	max_locks_per_transaction int4
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	geqo_threshold int4, join_collapse_limit int4, from_collapse_limit int4, stash text,
+	max_locks_per_transaction int4
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ) LANGUAGE sql STABLE AS $$
 	SELECT
 		CASE WHEN EXISTS (SELECT FROM pg_settings WHERE name = 'pg_plan_advice.feedback_warnings' AND vartype = 'bool') THEN 'On' ELSE 'Off' END,
@@ -140,6 +162,7 @@ CREATE FUNCTION "__grizzle_qti".handshake() RETURNS TABLE (
 		current_setting('geqo_threshold')::int4,
 		current_setting('join_collapse_limit')::int4,
 		current_setting('from_collapse_limit')::int4,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		coalesce(current_setting('pg_stash_advice.stash_name', true), '')
@@ -151,12 +174,17 @@ CREATE FUNCTION "__grizzle_qti".handshake() RETURNS TABLE (
 		coalesce(current_setting('pg_stash_advice.stash_name', true), ''),
 		current_setting('max_locks_per_transaction')::int4
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		coalesce(current_setting('pg_stash_advice.stash_name', true), ''),
+		current_setting('max_locks_per_transaction')::int4
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 $$ SECURITY DEFINER SET search_path = pg_catalog;
 
 CREATE FUNCTION "__grizzle_qti".cache_probe_bump() RETURNS int8 LANGUAGE sql AS $$
 	UPDATE "__grizzle_qti".cache_probe SET n = n + 1 RETURNING n
 $$ SECURITY DEFINER SET search_path = pg_catalog;
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 CREATE FUNCTION "__grizzle_qti".lease_binding(deployment text, fingerprint text) RETURNS bool LANGUAGE sql AS $$
@@ -169,6 +197,10 @@ CREATE FUNCTION "__grizzle_qti".lease_binding(deployment text, member bytea) RET
 CREATE FUNCTION "__grizzle_qti".lease_binding(deployment text, member bytea) RETURNS bool LANGUAGE sql AS $$
 	INSERT INTO "__grizzle_qti".binding_lease VALUES (deployment, encode(member, 'hex'), localtimestamp)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+CREATE FUNCTION "__grizzle_qti".lease_binding(deployment text, member bytea) RETURNS bool LANGUAGE sql AS $$
+	INSERT INTO "__grizzle_qti".binding_lease VALUES (deployment, encode(member, 'hex'), localtimestamp)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	ON CONFLICT (deployment, fingerprint) DO UPDATE SET renewed = excluded.renewed
 	RETURNING true
 $$ SECURITY DEFINER SET search_path = pg_catalog;
@@ -190,6 +222,7 @@ BEGIN
 END $$ SECURITY DEFINER SET search_path = pg_catalog;
 ALTER FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq("__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]) OWNER TO w_qti_author;
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 CREATE FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() RETURNS int8 LANGUAGE plpgsql AS $$
@@ -203,6 +236,8 @@ BEGIN
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()
 RETURNS TABLE (l_document int4, l_pass int4, l_sqlstate text, l_constraint text, l_detail text) LANGUAGE plpgsql AS $$
 DECLARE
@@ -224,14 +259,18 @@ BEGIN
 		END;
 	END LOOP;
 	DELETE FROM "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq WHERE __xact = pg_current_xact_id();
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 END $$ SECURITY DEFINER SET search_path = pg_catalog;
 ALTER FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() OWNER TO w_qti_author;
 
 GRANT USAGE ON SCHEMA qti, "__grizzle_qti" TO r_qti_author, w_qti_author, l_qti_web;
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 GRANT USAGE ON TYPE "__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa TO r_qti_author;
@@ -248,6 +287,8 @@ GRANT INSERT (id, title, standard) ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmwei
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 GRANT SELECT ON "__grizzle_qti".call_gate TO l_qti_web;
 GRANT USAGE ON TYPE "__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa TO r_qti_author;
 GRANT SELECT ON qti."Item", qti."Alignment", qti."Course", qti."Unit", qti."UnitLead" TO r_qti_author;
@@ -260,9 +301,12 @@ GRANT EXECUTE ON FUNCTION "__grizzle_qti".diagnose(bytea), "__grizzle_qti".hands
 GRANT SELECT ON "__grizzle_qti".cache_probe TO l_qti_web;
 GRANT EXECUTE ON FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq("__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]), "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() TO r_qti_author;
 GRANT INSERT (__o, __document, __settled, id, title, standard) ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq TO r_qti_author;
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 GRANT SELECT ON "__grizzle_qti".installation TO w_qti_author;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA "__grizzle_qti" FROM PUBLIC;

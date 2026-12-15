@@ -791,6 +791,7 @@ outerSteps OExpected FZ FZ = \[a, c] => expectedArm {e = MkExpected c a}
 outerSteps OExpected FZ (FS FZ) = \[a, c] => expectedConstraint {e = MkExpected c a}
 outerSteps OOutcomeArm FZ FZ = \[n, b] => outcomeArmName {a = MkOutcomeArm n b}
 outerSteps OOutcomeArm FZ (FS FZ) = \[n, b] => outcomeArmBody {a = MkOutcomeArm n b}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 outerSteps OUpdateProgram FZ FZ = \[e, g, m, n, o, p, r, sc, c] => updateProgramExpected {u = MkUpdateProgram n m p c r e g sc o}
 outerSteps OUpdateProgram FZ (FS FZ) = \[e, g, m, n, o, p, r, sc, c] => updateProgramGates {u = MkUpdateProgram n m p c r e g sc o}
@@ -802,6 +803,8 @@ outerSteps OUpdateProgram FZ (FS (FS (FS (FS (FS (FS FZ)))))) = \[e, g, m, n, o,
 outerSteps OUpdateProgram FZ (FS (FS (FS (FS (FS (FS (FS FZ))))))) = \[e, g, m, n, o, p, r, sc, c] => updateProgramScans {u = MkUpdateProgram n m p c r e g sc o}
 outerSteps OUpdateProgram FZ (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))) = \[e, g, m, n, o, p, r, sc, c] => updateProgramStrata {u = MkUpdateProgram n m p c r e g sc o}
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 outerSteps OUpdateProgram FZ FZ = \[e, g, m, n, o, p, r, c] => updateProgramExpected {u = MkUpdateProgram n m p c r e g o}
 outerSteps OUpdateProgram FZ (FS FZ) = \[e, g, m, n, o, p, r, c] => updateProgramGates {u = MkUpdateProgram n m p c r e g o}
 outerSteps OUpdateProgram FZ (FS (FS FZ)) = \[e, g, m, n, o, p, r, c] => updateProgramMode {u = MkUpdateProgram n m p c r e g o}
@@ -810,7 +813,10 @@ outerSteps OUpdateProgram FZ (FS (FS (FS (FS FZ)))) = \[e, g, m, n, o, p, r, c] 
 outerSteps OUpdateProgram FZ (FS (FS (FS (FS (FS FZ))))) = \[e, g, m, n, o, p, r, c] => updateProgramParams {u = MkUpdateProgram n m p c r e g o}
 outerSteps OUpdateProgram FZ (FS (FS (FS (FS (FS (FS FZ)))))) = \[e, g, m, n, o, p, r, c] => updateProgramReads {u = MkUpdateProgram n m p c r e g o}
 outerSteps OUpdateProgram FZ (FS (FS (FS (FS (FS (FS (FS FZ))))))) = \[e, g, m, n, o, p, r, c] => updateProgramStrata {u = MkUpdateProgram n m p c r e g o}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 outerSteps OTokenAt (FS FZ) FZ = \[c] => tokenAtClaim {c}
 outerSteps OClaimsSource FZ FZ = \[a] => sourceTokenAt {a}
 outerSteps OClaimArm FZ FZ = \[as, n] => claimArmAttributes {a = MkClaimArm n as}
@@ -1146,11 +1152,15 @@ outerReach OStratum = ((OChange ** Refl), ((OLet ** Refl), ()))
 outerReach OReadBack = ((), ((), ()))
 outerReach OExpected = ((), ((), ()))
 outerReach OOutcomeArm = ((), ((), ()))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 outerReach OUpdateProgram = ((OExpected ** Refl), ((), ((), ((), ((OOutcomeArm ** Refl), ((OParam ** Refl), ((OReadBack ** Refl), ((), ((OStratum ** Refl), ())))))))))
 =======
 outerReach OUpdateProgram = ((OExpected ** Refl), ((), ((), ((), ((OOutcomeArm ** Refl), ((OParam ** Refl), ((OReadBack ** Refl), ((OStratum ** Refl), ()))))))))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+outerReach OUpdateProgram = ((OExpected ** Refl), ((), ((), ((), ((OOutcomeArm ** Refl), ((OParam ** Refl), ((OReadBack ** Refl), ((OStratum ** Refl), ()))))))))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 outerReach OTokenAt = ((), ((), ()))
 outerReach OClaimsSource = (((OTokenAt ** Refl), ()), ())
 outerReach OClaimArm = ((), ((), ()))

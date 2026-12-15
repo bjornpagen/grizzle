@@ -81,7 +81,11 @@ record FunctionSig (0 r : Roster) where
 public export
 record ClaimFieldEntry (0 r : Roster) where
   constructor MkClaimFieldEntry
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   name : IdentName
+=======
+  name : UserName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   type : ScalarTy r
   base : ScalarTy r
   ||| Where it stands among the declaration's arms (every arm's, or some only).
@@ -93,7 +97,11 @@ record ClaimFieldEntry (0 r : Roster) where
 public export
 record ClaimsEntry (0 r : Roster) where
   constructor MkClaimsEntry
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   name : IdentName
+=======
+  name : UserName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   fields : NonEmpty (ClaimFieldEntry r)
   ||| A product, or its arms in decode order.
   arms : ClaimsArms
@@ -121,6 +129,7 @@ record RelSig (0 r : Roster) where
 
 ||| The last layer names the installation. Keep its checked spelling so each use takes constant time.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 data LayerRoot : {0 n : Nat} -> Vect n (Named KLayer) -> Type where
   MkLayerRoot : {0 n : Nat} -> {0 layers : Vect (S n) (Named KLayer)} -> (root : RootName)
              -> (0 same : root.identNameText = (Data.Vect.last layers).namedName.name.userNameText) -> LayerRoot layers
@@ -129,6 +138,18 @@ export
 bindRoot : {0 n : Nat} -> (layers : Vect n (Named KLayer)) -> Lookup (LayerRoot layers)
 bindRoot [] = Missing
 bindRoot (x :: xs) = Found (MkLayerRoot (namedIdent Refl (Data.Vect.last (x :: xs))) Refl)
+=======
+data LayerRoot : {0 n : Nat} -> Vect n Named -> Type where
+  MkLayerRoot : {0 n : Nat} -> {0 layers : Vect (S n) Named} -> (root : RootName)
+             -> (0 same : root.userNameText = (Data.Vect.last layers).namedName.name) -> LayerRoot layers
+
+export
+bindRoot : {0 n : Nat} -> (layers : Vect n Named) -> Lookup (LayerRoot layers)
+bindRoot [] = Missing
+bindRoot (x :: xs) with (isUserName (Data.Vect.last (x :: xs)).namedName.name) proof valid
+  bindRoot (x :: xs) | True = Found (MkLayerRoot (MkUserName _ valid) Refl)
+  bindRoot (x :: xs) | False = Missing
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export
 boundName : LayerRoot layers -> RootName
@@ -234,7 +255,11 @@ declarations e k = toList (map MkDecl (slotsOfKind (rosterOf e) k))
 
 ||| A declaration's identity: its qualified name and where it was written.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 named : (e : SchemaEnv) -> {k : SlotKind} -> Decl e k -> Named k
+=======
+named : (e : SchemaEnv) -> {k : SlotKind} -> Decl e k -> Named
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 named e (MkDecl (MkSlot i)) = index i (kindTable e.base.names k)
 
 ||| A declaration's qualified name: the print and refusal boundary only.
@@ -242,12 +267,15 @@ public export
 declName : (e : SchemaEnv) -> {k : SlotKind} -> Decl e k -> QualName
 declName e d = (named e d).namedName
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| An identifier kind's declaration name, as the identifier PostgreSQL holds (a query's or an update program's, of no
 ||| byte bound, is none: `held` does not hold for its kind).
 public export
 declIdent : (e : SchemaEnv) -> {k : SlotKind} -> {auto 0 held : identKind k = True} -> Decl e k -> IdentName
 declIdent e d = namedIdent held (named e d)
 
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Where a declaration was written.
 export
 declAt : (e : SchemaEnv) -> {k : SlotKind} -> Decl e k -> JsonPath

@@ -1,6 +1,7 @@
 ||| What one installation publishes to another: a checked projection offered to one recipient installation's
 ||| principal, and a reader's dependency on one. The one type both sides read (Check.Published on the reader's side,
 ||| Migrate.Installation and Migrate.Published on the publisher's and the plan's).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 module Grizzle.Desc.Interface
@@ -21,6 +22,8 @@ data PublishedRelation : Type where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 |||
 ||| Each installation types its columns by its own roster, so nothing roster-indexed crosses installations: a published
 ||| column is its name and its type as the boundary spells it (a user type by its qualified name), the one form two
@@ -47,18 +50,24 @@ public export
 Eq TypeSpelling where
   a == b = spellingText a == spellingText b
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A published column: its name and its type as the boundary spells it.
 =======
 ||| A published column: its name, its type as its own installation spells it (for messages: a named type's spelling
 ||| names the layer that lists it there), and its type's pin.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| A published column: its name, its type as its own installation spells it (for messages: a named type's spelling
+||| names the layer that lists it there), and its type's pin.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 record PublishedColumn where
   constructor MkPublishedColumn
   columnName : AttrName
   columnType : TypeSpelling
   ||| The type's pin (Check.Schema.Publication.domainPin): its definition's digest, so a type of one spelling and
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| another definition is another type.
   columnPin : Digest
@@ -67,6 +76,8 @@ public export
 Eq PublishedColumn where
   a == b = a.columnName == b.columnName && a.columnType == b.columnType && a.columnPin == b.columnPin
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ||| another definition is another type. It is the type's whole identity across installations: a built-in type's pin
   ||| is its spelling, a declared domain's its definition, never the layer each installation lists it in.
   columnPin : Digest
@@ -77,7 +88,10 @@ Eq PublishedColumn where
 public export
 Eq PublishedColumn where
   a == b = a.columnName == b.columnName && a.columnPin == b.columnPin
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A heading's columns as published, in its order, each type spelled and pinned by its installation's.
 public export
@@ -97,28 +111,37 @@ record PublishedRef where
 public export
 data PublishedRelation : Type where
   Publish : (recipient : RootName) -> (principal : UserName) -> (definition : Digest) -> PublishedRef -> PublishedRelation
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 public export
 record ReadDependency where
   constructor Reads
   publisher : RootName
   required : PublishedRelation
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A position of a heading as a position of its published columns (one column per attribute, in order).
 public export
 columnAt : (sp : RosterSpell r) -> (pin : ScalarTy r -> Digest) -> (h : Heading r) -> Fin (length h.attributes)
         -> Fin (length (publishedColumns sp pin h))
 columnAt sp pin h i = rewrite lengthMap {f = \a => MkPublishedColumn a.attributeName (spellIn sp a.attributeTy) (pin a.attributeTy)} h.attributes in i
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

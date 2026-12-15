@@ -58,6 +58,7 @@ One `mount`, three hosts, the same module and Clerk configuration; `kind` picks 
 | `kind` | `host` | Answers | Database service |
 |---|---|---|---|
 | `workers` | `hyperdrive(env)`, `deployment(env)` | `{ fetch(request, env, ctx) }`, the Worker's export | `R.CloudflareDb`: a `pg.Client` per request over Hyperdrive |
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 | `node` | `env`, `connection` (pg's config), `deploymentId` | `{ fetch(request), listen(port), dispose() }` | `R.NodeDb`: the process's `pg.Pool`s, built once |
@@ -73,6 +74,8 @@ const mounted = mount(endpoints, { clerk, kind: "vercel",
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 | `node` | `env`, `reach`, `credential`, `deploymentId`, `sqlTools` | `{ fetch(request), listen(port), dispose() }` | `R.NodeDb` on a `LongLived` host |
 | `vercel` | `env`, `reach`, `credential`, `deploymentId`, `sqlTools`, `waitUntil` (from `@vercel/functions`) | `{ fetch(request), dispose() }`; export `fetch` as the route's `POST` | `R.NodeDb` on a `Freezable` host |
 
@@ -87,10 +90,13 @@ server sessions and their prepared statements warm across instances; an SQL tool
 import { waitUntil } from "@vercel/functions"
 const mounted = mount(endpoints, { clerk, kind: "vercel",
   host: { env: process.env, reach, credential, deploymentId: process.env.VERCEL_DEPLOYMENT_ID, sqlTools: [], waitUntil } })
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export const POST = mounted.fetch
 ```
 

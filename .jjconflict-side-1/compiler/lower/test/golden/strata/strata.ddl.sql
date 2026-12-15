@@ -129,7 +129,10 @@ GRANT INSERT ("sku") ON TABLE "Strata"."Review" TO "w__Strata__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Strata"."Review" AS PERMISSIVE FOR INSERT TO "w__Strata__clerk" WITH CHECK (true);
 GRANT USAGE ON SCHEMA "Strata" TO "r__Strata__clerk";
 GRANT USAGE ON SCHEMA "Strata" TO "w__Strata__clerk";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TYPE "__grizzle__Strata".t__5m2xowafgta37maan5du7nc6unmqdoatf44rguvcn6gzpvc5mlsa AS ("name" text, "sku" "Strata"."Sku");
 GRANT USAGE ON SCHEMA "__grizzle__Strata" TO "r__Strata__clerk";
 GRANT "w__Strata__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -138,6 +141,7 @@ CREATE FUNCTION "__grizzle__Strata".w__dwwnjbjwmtk5nsa4jkczgjytvxjo4yrwzmgfv32d2
 REVOKE ALL ON FUNCTION "__grizzle__Strata".w__dwwnjbjwmtk5nsa4jkczgjytvxjo4yrwzmgfv32d2m6q6vfgda4a(text, text, "__grizzle__Strata".t__5m2xowafgta37maan5du7nc6unmqdoatf44rguvcn6gzpvc5mlsa[], "Strata"."Sku") FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Strata".w__dwwnjbjwmtk5nsa4jkczgjytvxjo4yrwzmgfv32d2m6q6vfgda4a(text, text, "__grizzle__Strata".t__5m2xowafgta37maan5du7nc6unmqdoatf44rguvcn6gzpvc5mlsa[], "Strata"."Sku") TO "r__Strata__clerk";
 ALTER FUNCTION "__grizzle__Strata".w__dwwnjbjwmtk5nsa4jkczgjytvxjo4yrwzmgfv32d2m6q6vfgda4a(text, text, "__grizzle__Strata".t__5m2xowafgta37maan5du7nc6unmqdoatf44rguvcn6gzpvc5mlsa[], "Strata"."Sku") OWNER TO "w__Strata__clerk";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__Strata" TO "r__Strata__clerk";
 GRANT "w__Strata__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -154,5 +158,7 @@ REVOKE ALL ON FUNCTION "__grizzle__Strata".w__7wmn66tpdb7bfztwqqr6kfveufu2ujbd7b
 GRANT EXECUTE ON FUNCTION "__grizzle__Strata".w__7wmn66tpdb7bfztwqqr6kfveufu2ujbd7bvuthf5dr6anpcunziq(text, text, text[], "Strata"."Sku"[], "Strata"."Sku") TO "r__Strata__clerk";
 ALTER FUNCTION "__grizzle__Strata".w__7wmn66tpdb7bfztwqqr6kfveufu2ujbd7bvuthf5dr6anpcunziq(text, text, text[], "Strata"."Sku"[], "Strata"."Sku") OWNER TO "w__Strata__clerk";
 >>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/lower/test/golden/strata/strata.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Strata" FROM "w__Strata__clerk";
 REVOKE "w__Strata__clerk" FROM CURRENT_USER;

@@ -27,6 +27,7 @@ the dev tools and the testing library beside them and the tests and scripts at i
   `effectFree`), its zone in `.fallowrc.json` and its line in the root `tsconfig.json`'s references when it is composite.
 - **`grizzle generate`** is the Turbo task `generate` (`turbo.json`): a package with schema modules declares a
   `generate` script, and the task's key holds its sources, its `grizzle.config.ts`, its committed migrations and the
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   compiler, so an unchanged schema reruns nothing; its outputs, the generated pairs, migrations and documents, are
@@ -39,6 +40,10 @@ the dev tools and the testing library beside them and the tests and scripts at i
   compiler, so an unchanged schema reruns nothing. Commit the generated pairs, administration statements and documents.
   `grizzle migrate new` owns the numbered migration folders, including each folder's snapshot and any interface.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  compiler, so an unchanged schema reruns nothing. Commit the generated pairs, administration statements and documents.
+  `grizzle migrate new` owns the numbered migration folders, including each folder's snapshot and any interface.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 - **`vendor/toolchain`** is the [toolchain](https://github.com/bjornpagen/toolchain), every repository's one copy of
   the dev tools and the testing library, a git submodule pinned by commit (`git submodule update --init` after a clone
   or a pull that moves it). Its two packages join the workspace and run from source: `@bjornpagen/devtools`
@@ -116,6 +121,7 @@ A lane's scripts are committed under `scripts/`, never kept under `~/.cache`.
 | `pnpm format` / `pnpm format:write` | oxfmt's check, or its rewrite, over the repository. |
 | `pnpm dead-code` / `pnpm architecture` | fallow (`.fallowrc.json`): unused files, exports and dependencies; the zones each package may import. |
 | `pnpm documents` | The properties that read the tree's texts as data: references, optional members and retired names. |
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 | `turbo run generate` | `grizzle generate` over every package that declares it: the schema modules run, the compiler writes the generated modules, migrations and documents. |
@@ -125,6 +131,9 @@ A lane's scripts are committed under `scripts/`, never kept under `~/.cache`.
 =======
 | `turbo run generate` | Runs `grizzle generate` for each package that declares it and writes the generated modules, administration statements and documents. |
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+| `turbo run generate` | Runs `grizzle generate` for each package that declares it and writes the generated modules, administration statements and documents. |
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 | `node_modules/.bin/toolchain-test run [paths \| ids]` | Every test module, or the paths and properties named. |
 | `node_modules/.bin/toolchain-test fuzz <fuzztime> [paths \| ids]` | Fresh seeds round after round for the fuzz time. |
 | `node_modules/.bin/toolchain-test mutate` | The mutation tester. |

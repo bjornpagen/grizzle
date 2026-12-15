@@ -15,10 +15,14 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Encoding.Sha256
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 import Grizzle.Json
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Json
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Logical.Rel
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Interface
@@ -253,10 +257,13 @@ contractBinding imp = neMap (index' imp.projection) imp.binding
 demand : ImportContract -> UserName -> PublishedRelation
 demand imp u = requirement imp.consumer u imp.definition imp.publication imp.projection imp.binding
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
 ||| import `imp` by, in the consumer's imports schema, named by `u` and the imported relation. Minted only for a
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A read edge's content name: the exact projection one consumer's principal reads of one publisher, and nothing else
 ||| (the publisher, the consumer, the principal, the transitive definition digest, the publication, the heading and the
 ||| keys), the full SHA-256 in base32. It is the read dependency's own identity: never the consumer's local name for its
@@ -278,7 +285,10 @@ readViewName pub (Publish consumer who d (MkPublishedRef q cs keys)) =
 
 ||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
 ||| import `imp` by, in the consumer's imports schema, named by its read edge (readViewName of the read it licenses). Minted only for a
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| principal the publication is offered to (`offered`), so a read of an import by any other principal names no view.
 export
 data BarrierViewRef : (0 u : UserName) -> (0 imp : ImportContract) -> Type where
@@ -319,6 +329,7 @@ contractReads imp = go (neToList imp.offeredTo) (\p => p)
 ||| Every barrier view of an import, one per principal the publication is offered to. The imported relation's name is
 ||| an author's (the checker admitted it), so a name that is none is an internal error.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 barrierViews : (imp : ImportContract) -> Either Ice (List (u ** BarrierViewRef u imp))
 barrierViews imp = case userName imp.relation.name of
@@ -333,6 +344,8 @@ barrierViews imp = case userName imp.relation.name of
       (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (BarrierView u rel)) (grantFor imp.exact (member Here))) ::
       views rel us (\p => member (There p))
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 barrierViews : (imp : ImportContract) -> List (u ** BarrierViewRef u imp)
 barrierViews imp = views (neToList (contractOfferedTo imp)) (\p => p)
   where
@@ -343,7 +356,10 @@ barrierViews imp = views (neToList (contractOfferedTo imp)) (\p => p)
     views (u :: us) member =
       (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (Content BarrierContent (readViewName imp.publisher (demand imp u)))) (grantFor imp.exact (member Here))) ::
       views us (\p => member (There p))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| A request's installations checked together: each installation once by its root, each publisher's catalog, and every
 ||| import's contract. Built only by checkBundle.

@@ -61,10 +61,17 @@ declare name ps text =
   in if length line > 100 then arrow ++ "\n\t" ++ body else line
 
 ||| The placeholder as an author's name, or the generator's failure.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 userOf : Placeholder -> Either String IdentName
 userOf p = case identName p.name of
   IsIdentName u => Right u
   NotIdentName _ => Left ("placeholder " ++ p.name ++ " is no author's name")
+=======
+userOf : Placeholder -> Either String UserName
+userOf p = case userName p.name of
+  IsUserName u => Right u
+  NotUserName _ _ => Left ("placeholder " ++ p.name ++ " is no author's name")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The file's text.
 physicalNames : Either String String

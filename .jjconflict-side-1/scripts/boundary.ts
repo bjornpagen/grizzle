@@ -37,6 +37,7 @@ import { stripTypeScriptTypes } from "node:module"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -45,6 +46,9 @@ import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 =======
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { jsonText } from "@bjornpagen/grizzle-text/utf8"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { HARDENED_FLAGS } from "@bjornpagen/testing/runner"
 
 const [workArg] = process.argv.slice(2)
@@ -183,6 +187,7 @@ const installed = (name: string): string => {
 }
 writeFileSync(
 	join(consumer, "package.json"),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	JSON.stringify({
@@ -192,6 +197,9 @@ writeFileSync(
 =======
 	jsonText({
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	jsonText({
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		name: "boundary-consumer",
 		private: true,
 		type: "module",
@@ -206,6 +214,7 @@ writeFileSync(
 writeFileSync(
 	join(consumer, "pnpm-workspace.yaml"),
 	`${isolatedSettings}overrides:\n${tarballs
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		.map((t) => `  ${JSON.stringify(packageOf(t))}: ${JSON.stringify(`file:${t}`)}\n`)
@@ -215,6 +224,9 @@ writeFileSync(
 =======
 		.map((t) => `  ${jsonText(packageOf(t))}: ${jsonText(`file:${t}`)}\n`)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		.map((t) => `  ${jsonText(packageOf(t))}: ${jsonText(`file:${t}`)}\n`)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		.join("")}`
 )
 run("pnpm", ["install", "--prefer-offline"], consumer)
@@ -242,6 +254,7 @@ copyFileSync(join(root, "scripts/boundary/consumer.mjs"), join(consumer, "consum
 copyFileSync(join(root, "scripts/boundary/surface.mjs"), join(consumer, "surface.mjs"))
 writeFileSync(
 	join(consumer, "tsconfig.json"),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	JSON.stringify({
@@ -251,6 +264,9 @@ writeFileSync(
 =======
 	jsonText({
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	jsonText({
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		compilerOptions: {
 			target: "esnext",
 			lib: ["esnext"],
@@ -322,6 +338,7 @@ const jsReader =
 writeFileSync(join(consumer, "js/reader.ts"), jsReader)
 writeFileSync(
 	join(consumer, "tsconfig.js.json"),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	JSON.stringify({
@@ -331,6 +348,9 @@ writeFileSync(
 =======
 	jsonText({
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	jsonText({
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		extends: "./tsconfig.json",
 		compilerOptions: { rootDir: "js", outDir: "out-js", isolatedDeclarations: false },
 		files: ["js/reader.ts"]
@@ -415,6 +435,7 @@ const tokens = (text: string): ReadonlyArray<string> => {
 		(token, index) => !(token === "type" && read[index - 1] === "import" && read[index + 1] === "*")
 	)
 }
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -427,6 +448,11 @@ const tokenText = (token: string | undefined): string =>
 const tokenText = (token: string | undefined): string =>
 	token === undefined ? "the module's end" : jsonText(token)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+/** A module's token as a refusal names it: its literal, or the module's end where the module holds no token there. */
+const tokenText = (token: string | undefined): string =>
+	token === undefined ? "the module's end" : jsonText(token)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 /** Refuses two modules whose tokens differ, naming the first token where they part. */
 const sameModule = (what: string, got: string, want: string): void => {
 	const gotTokens = tokens(got)
@@ -435,6 +461,7 @@ const sameModule = (what: string, got: string, want: string): void => {
 	for (let index = 0; index < length; index += 1) {
 		if (gotTokens[index] !== wantTokens[index]) {
 			throw new Error(
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				`boundary: ${what} differs at token ${index}: ${JSON.stringify(gotTokens[index])} against ${JSON.stringify(wantTokens[index])}`
@@ -444,6 +471,9 @@ const sameModule = (what: string, got: string, want: string): void => {
 =======
 				`boundary: ${what} differs at token ${index}: ${tokenText(gotTokens[index])} against ${tokenText(wantTokens[index])}`
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				`boundary: ${what} differs at token ${index}: ${tokenText(gotTokens[index])} against ${tokenText(wantTokens[index])}`
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			)
 		}
 	}
@@ -477,6 +507,7 @@ mkdirSync(join(erased, "ts"), { recursive: true })
 mkdirSync(join(erased, "js"), { recursive: true })
 writeFileSync(
 	join(erased, "package.json"),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	JSON.stringify({
@@ -486,6 +517,9 @@ writeFileSync(
 =======
 	jsonText({
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	jsonText({
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		name: "boundary-erased",
 		private: true,
 		type: "module",

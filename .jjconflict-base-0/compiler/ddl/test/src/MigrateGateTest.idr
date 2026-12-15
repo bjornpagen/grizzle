@@ -2,6 +2,7 @@ module MigrateGateTest
 
 -- Migrate.Gate's decisions, held at compile time for any table, constraint and expression: a CHECK added NOT VALID
 -- and validated in one transaction keeps ACCESS EXCLUSIVE through the validating scan, so the plan fails; the same
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- two changes in two transactions pass; a statement that must run outside a transaction block fails inside one, and
@@ -11,15 +12,20 @@ module MigrateGateTest
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- two changes in two transactions pass; a statement that must run outside a transaction block cannot be placed in
 -- one, nor one that must run inside one alone (Transaction states each change's transaction mode). The proofs reduce
 -- `planFailures`, so a gate that stops checking a transaction over every lock it keeps fails to build here.
 
 import Data.List.Quantifiers
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -36,6 +42,7 @@ import Grizzle.Migrate.Gate
 
 %default total
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 0 Ev : DeclPath -> List LockKey -> Type
@@ -58,6 +65,8 @@ export
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 0 Ev : Evidence
 Ev = NoBodies
 
@@ -80,14 +89,18 @@ export
 0 combinedFails : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull)
                -> stopsWhileTouching (planFailures [] [] [InOne (MkNonEmpty (addCheck t n e) [validate t n e]) [Refl, Refl]])
                   = True
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 combinedFails t n e = Refl
 
 ||| The same two changes, one transaction each: the scan runs under SHARE UPDATE EXCLUSIVE alone.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 0 splitPasses : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr NotNull)
@@ -122,6 +135,8 @@ export
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 0 splitPasses : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull)
              -> planFailures [] [] [InOne (MkNonEmpty (addCheck t n e) []) [Refl], InOne (MkNonEmpty (validate t n e) []) [Refl]] = []
 splitPasses t n e = Refl
@@ -145,8 +160,11 @@ leftNotValid t n e = Refl
 export
 0 validatesUnadded : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull)
                   -> validationFailures [InOne (MkNonEmpty (validate t n e) []) [Refl]] = [ValidatesUnadded ValidateCheck]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 validatesUnadded t n e = Refl

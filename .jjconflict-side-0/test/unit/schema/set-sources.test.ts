@@ -12,6 +12,7 @@ import type * as D from "@bjornpagen/grizzle-schema/desc"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
@@ -20,6 +21,11 @@ import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option } from "effect"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { repoRoot } from "#test/support/files.ts"
 
 const Line = g.relation(
@@ -106,9 +112,12 @@ const shapeOf = (s: D.Source): ReadonlyArray<string> => {
 			return ["tokens", argOf(s.text)]
 		case "series":
 			return ["series", argOf(s.low), argOf(s.high)]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		default:
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		case "relation":
 		case "query":
 		case "relationParam":
@@ -119,7 +128,10 @@ const shapeOf = (s: D.Source): ReadonlyArray<string> => {
 		case "sumArm":
 		case "request":
 		case "requestSequence":
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			return [s.kind]
 	}
 }
@@ -170,6 +182,7 @@ export const aBuiltinIsDescribedAsItsOwnSourceOverItsArguments = property.exhaus
 					[["relation"], expected[c]],
 					"Line, then the builtin over Line's attributes"
 				)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				assert.deepEqual(
 					Arr.sort(
@@ -182,6 +195,8 @@ export const aBuiltinIsDescribedAsItsOwnSourceOverItsArguments = property.exhaus
 					),
 					Arr.copy(heading[c]),
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				assertThat(
 					Arr.flatMap(query.body.arms[0].projection, (p) =>
 						p.head.kind === "term" && p.head.value.kind === "attribute" && p.head.value.atom === 1
@@ -189,7 +204,10 @@ export const aBuiltinIsDescribedAsItsOwnSourceOverItsArguments = property.exhaus
 							: []
 					),
 					setOf(heading[c]),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 					"the projection reads the builtin's heading as its atom's attributes"
 				)
 			}),
@@ -242,24 +260,34 @@ export const aSeparatorIsOneCharacter = property.exhaust(
 				const described = describe(read)
 				assert.ok(described.kind === "refused", `the separator [${separator}] is refused`)
 			}),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		oracle: { kind: "specification", name: "desc.ts's BuiltinSource: a separator is one Unicode scalar value but U+0000" },
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		oracle: {
 			kind: "specification",
 			name: "desc.ts's BuiltinSource: a separator is one Unicode scalar value but U+0000"
 		},
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		box: "separators that are no single character",
 		kept: [],
 		kills: [
 			{
 				file: "packages/schema/src/rule.ts",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				original: "return points.length === 1 && s !== \"\\u0000\"",
 =======
 				original: 'return points.length === 1 && s !== "\\u0000"',
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				original: 'return points.length === 1 && s !== "\\u0000"',
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				replacement: "return true",
 				why: "Every separator is taken: a two-character one splits at a character pair."
 			}

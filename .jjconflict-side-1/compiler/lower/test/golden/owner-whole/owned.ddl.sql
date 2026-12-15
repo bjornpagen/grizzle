@@ -137,8 +137,11 @@ GRANT INSERT ("hasOwner") ON TABLE "FilterStored"."LiveEntry" TO "w__FilterReads
 GRANT INSERT ("identifier") ON TABLE "FilterStored"."LiveEntry" TO "w__FilterReads__filters_app_reader";
 GRANT INSERT ("ownerSeq") ON TABLE "FilterStored"."LiveEntry" TO "w__FilterReads__filters_app_reader";
 CREATE POLICY "filters_app_reader__insert__policy" ON "FilterStored"."LiveEntry" AS PERMISSIVE FOR INSERT TO "w__FilterReads__filters_app_reader" WITH CHECK (true);
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-1/compiler/lower/test/golden/owner-whole/owned.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TYPE "__grizzle__FilterReads".t__dokikexlhr5rngtvdqnelcwgxaadgv2oiativhto45pfh47rjzda AS ("field" text, "op" text, "value" text);
 CREATE TYPE "__grizzle__FilterReads".t__miazbjq3hbmx2ecm6rnzgasneklcsepkyjtyoxcbx7ap4ged2crq AS ("identifier" text, "owner" text, "seq" int8);
 CREATE TYPE "__grizzle__FilterReads".t__2yjq5taoqnrewwodwbmguucth6din5ecm5fpfrru6en7nxsolmua AS ("hasOwner" bool, "identifier" text, "ownerSeq" int8);
@@ -149,6 +152,7 @@ CREATE FUNCTION "__grizzle__FilterReads".w__ntlt47rzcx4dd53klhsyiq3wjth45izshnlx
 REVOKE ALL ON FUNCTION "__grizzle__FilterReads".w__ntlt47rzcx4dd53klhsyiq3wjth45izshnlxl6kjjpevfwewr7oq("__grizzle__FilterReads".t__miazbjq3hbmx2ecm6rnzgasneklcsepkyjtyoxcbx7ap4ged2crq[], "__grizzle__FilterReads".t__2yjq5taoqnrewwodwbmguucth6din5ecm5fpfrru6en7nxsolmua[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__FilterReads".w__ntlt47rzcx4dd53klhsyiq3wjth45izshnlxl6kjjpevfwewr7oq("__grizzle__FilterReads".t__miazbjq3hbmx2ecm6rnzgasneklcsepkyjtyoxcbx7ap4ged2crq[], "__grizzle__FilterReads".t__2yjq5taoqnrewwodwbmguucth6din5ecm5fpfrru6en7nxsolmua[]) TO "r__FilterReads__filters_app_reader";
 ALTER FUNCTION "__grizzle__FilterReads".w__ntlt47rzcx4dd53klhsyiq3wjth45izshnlxl6kjjpevfwewr7oq("__grizzle__FilterReads".t__miazbjq3hbmx2ecm6rnzgasneklcsepkyjtyoxcbx7ap4ged2crq[], "__grizzle__FilterReads".t__2yjq5taoqnrewwodwbmguucth6din5ecm5fpfrru6en7nxsolmua[]) OWNER TO "w__FilterReads__filters_app_reader";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__FilterReads" TO "r__FilterReads__filters_app_reader";
 GRANT "w__FilterReads__filters_app_reader" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -170,5 +174,7 @@ REVOKE ALL ON FUNCTION "__grizzle__FilterReads".w__ntlt47rzcx4dd53klhsyiq3wjth45
 GRANT EXECUTE ON FUNCTION "__grizzle__FilterReads".w__ntlt47rzcx4dd53klhsyiq3wjth45izshnlxl6kjjpevfwewr7oq("__grizzle__FilterReads".t__miazbjq3hbmx2ecm6rnzgasneklcsepkyjtyoxcbx7ap4ged2crq[], "__grizzle__FilterReads".t__2yjq5taoqnrewwodwbmguucth6din5ecm5fpfrru6en7nxsolmua[]) TO "r__FilterReads__filters_app_reader";
 ALTER FUNCTION "__grizzle__FilterReads".w__ntlt47rzcx4dd53klhsyiq3wjth45izshnlxl6kjjpevfwewr7oq("__grizzle__FilterReads".t__miazbjq3hbmx2ecm6rnzgasneklcsepkyjtyoxcbx7ap4ged2crq[], "__grizzle__FilterReads".t__2yjq5taoqnrewwodwbmguucth6din5ecm5fpfrru6en7nxsolmua[]) OWNER TO "w__FilterReads__filters_app_reader";
 >>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/lower/test/golden/owner-whole/owned.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__FilterReads" FROM "w__FilterReads__filters_app_reader";
 REVOKE "w__FilterReads__filters_app_reader" FROM CURRENT_USER;

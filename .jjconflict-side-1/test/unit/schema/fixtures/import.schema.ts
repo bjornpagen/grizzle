@@ -1,5 +1,6 @@
 /** An example den flow, in the TypeScript API: a fixture of the description tests. */
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import * as g from "@bjornpagen/grizzle-schema"
@@ -15,11 +16,17 @@ import * as g from "@bjornpagen/grizzle/schema"
 import * as den from "@bjornpagen/grizzle/schema/flow"
 import { author, Qti, StandardId } from "#test/unit/schema/fixtures/qti.schema.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import * as g from "@bjornpagen/grizzle/schema"
+import * as den from "@bjornpagen/grizzle/schema/flow"
+import { author, Qti, StandardId } from "#test/unit/schema/fixtures/qti.schema.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export const Page = den.task("ImportPage", {
 	input: den.payload({ standard: den.flat(StandardId), page: den.flat(g.natural) }),
 	output: den.payload({ read: den.tagged({ next: { cursor: g.str.bytes(256) }, done: {} }) }),
 	error: den.never,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	reads: [],
@@ -41,6 +48,8 @@ export const NextPage = den.edge("nextPage", Page, Page, (c) => [
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	reads: () => [],
 	awaits: () => [],
 	founded: () => [],
@@ -53,15 +62,19 @@ export const NextPage = den.edge("nextPage", Page, Page, (c) => [
 export const NextPage = den.edge("nextPage", Page, Page, (input, output) => [
 	den.byArm(output.read, {
 		next: () => [Page.of({ standard: input.standard, page: g.add(input.page, 1n) })],
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		done: () => []
 	})
 ])
 export const Import = den.group("Import", {
 	input: den.payload({ standard: den.flat(StandardId) }),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	start: (c) => [Page.of({ standard: c.input("standard"), page: g.integer(0n) })],
@@ -71,6 +84,9 @@ export const Import = den.group("Import", {
 =======
 	start: (input) => [Page.of({ standard: input.standard, page: g.natural.of(0n) })],
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	start: (input) => [Page.of({ standard: input.standard, page: g.natural.of(0n) })],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	finish: {
 		reads: [Page],
 		output: den.nothing,
@@ -82,6 +98,7 @@ export const Import = den.group("Import", {
 	}
 })
 export const Nightly = den.root("ImportNightly", {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	trigger: den.schedule(
@@ -101,6 +118,9 @@ export const Nightly = den.root("ImportNightly", {
 =======
 	entry: den.commanded(den.given),
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	entry: den.commanded(den.given),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	input: den.nothing,
 	start: () => [],
 	finish: {
@@ -112,6 +132,7 @@ export const Nightly = den.root("ImportNightly", {
 		waits: den.once,
 		commit: den.commitsNothing
 	},
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	exclusive: den.shared,
@@ -123,16 +144,21 @@ export const importFlow = den.flow(Qti, "import", {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	exclusive: () => den.shared,
 	window: den.always,
 	precondition: den.noPrecondition
 })
 export const importFlow = den.flow("import", Qti, {
 	writer: author,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	tasks: [Page],
 	groups: [Import],
 	roots: [Nightly],

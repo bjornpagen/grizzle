@@ -87,6 +87,7 @@ export const thePerCallWriteAnswersSequentialApplication = property.explore(batc
 		},
 		{
 			file: "compiler/lower/test/golden/load/load.ddl.sql",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			original: `g__1."validity" <> g__0."validity")) AS __v;\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__x5cbfstcrxu5cg2euc2y3sn35gbw7xcrlffk4c5nnfgef43t6dfq(`,
 			replacement: `g__1."validity" = g__0."validity")) AS __v;\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__x5cbfstcrxu5cg2euc2y3sn35gbw7xcrlffk4c5nnfgef43t6dfq(`,
@@ -94,6 +95,10 @@ export const thePerCallWriteAnswersSequentialApplication = property.explore(batc
 			original: `g__1."validity" <> g__0."validity") OFFSET 0) AS __v;\\n\\tSET LOCAL pg_plan_advice.advice = E'''';\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__pjd2nczjs22a4cuzvdw6okchdgzpwi7ptmqwgd57jf5llz4yl6la(`,
 			replacement: `g__1."validity" = g__0."validity") OFFSET 0) AS __v;\\n\\tSET LOCAL pg_plan_advice.advice = E'''';\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__pjd2nczjs22a4cuzvdw6okchdgzpwi7ptmqwgd57jf5llz4yl6la(`,
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			original: `g__1."validity" <> g__0."validity") OFFSET 0) AS __v;\\n\\tSET LOCAL pg_plan_advice.advice = E'''';\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__pjd2nczjs22a4cuzvdw6okchdgzpwi7ptmqwgd57jf5llz4yl6la(`,
+			replacement: `g__1."validity" = g__0."validity") OFFSET 0) AS __v;\\n\\tSET LOCAL pg_plan_advice.advice = E'''';\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__pjd2nczjs22a4cuzvdw6okchdgzpwi7ptmqwgd57jf5llz4yl6la(`,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			why: "A key check of addGraph's own write function (the one the per-call oracle calls, beside the load's identical one) that compares the wrong way admits a differing row and refuses an equal replay."
 		}
 	]

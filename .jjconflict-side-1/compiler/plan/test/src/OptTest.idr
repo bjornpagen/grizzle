@@ -1,4 +1,5 @@
 ||| Checks of the optimizer's rules on hand-built instances, through `Opt.Rules.fire`, the one path a pass takes: each
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| rule fires on its instance and leaves the shape it states, each rewritten term's stored masks are its recomputed ones
@@ -9,11 +10,15 @@
 =======
 ||| rule fires on its instance and leaves the shape it states (its stored masks are its formulas by type), each rule lowers its pass's measure, and each rule leaves alone the near miss its body excludes (the
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| rule fires on its instance and leaves the shape it states (its stored masks are its formulas by type), each rule lowers its pass's measure, and each rule leaves alone the near miss its body excludes (the
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| kill of that condition), the call-bearing near misses among them (a discarded or newly evaluated call). Every logged
 ||| relation's passes replay from its original term (`replayPassed`, provably to the result, one instance per rule fired). The mechanized bag algebra and its wrong constructions are `BagTheory`; the
 ||| wrong constructions of an IR contraction are below (`contractionFunctional`, and `failing` blocks).
 module OptTest
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Base.Prelude
@@ -22,6 +27,8 @@ import Grizzle.Types
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import CatalogueTest
 import Grizzle.Base.Prelude
 import Data.DPair
@@ -29,10 +36,13 @@ import Grizzle.Types
 import Grizzle.Roster
 import Data.Vect
 import Grizzle.Schema.Names
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Scalar.Registry
 import Grizzle.Refusal
 import Grizzle.Logical.Expr
@@ -41,6 +51,7 @@ import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules
 import Grizzle.Opt.Rules.Simplify
 import Grizzle.Opt.Passes
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -49,6 +60,9 @@ import Grizzle.Opt.Inclusion
 =======
 import Grizzle.Opt.Inclusion
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Opt.Inclusion
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import BagTheory
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
@@ -64,6 +78,7 @@ qn : String -> QualName
 qn n = MkQualName (MkSchemaName "t") n
 
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 keyF : Attribute
@@ -124,6 +139,8 @@ isLet : Rel renv cenv h -> Bool
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 keyF : Attribute EmptyRoster
 keyF = MkAttribute (Authored (userNameLit "k")) TyInt8
 
@@ -188,14 +205,18 @@ atomsOf (Join _ atoms _ _ _ _) = atomsCount atoms
 atomsOf _                      = 0
 
 isLet : Rel {r = EmptyRoster} renv cenv h -> Bool
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 isLet (Let _ _ _) = True
 isLet _           = False
 
 ||| A let whose body is a region of `n` atoms.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 letOfRegion : Nat -> Rel renv cenv h -> Bool
@@ -216,6 +237,8 @@ setHeaded : Rel renv cenv h -> Bool
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 letOfRegion : Nat -> Rel {r = EmptyRoster} renv cenv h -> Bool
 letOfRegion n (Let _ body _) = isRegion body && atomsOf body == n
 letOfRegion _ _              = False
@@ -231,14 +254,18 @@ pairOfLets (Let _ inner _) = letOfRegion 2 inner
 pairOfLets _               = False
 
 setHeaded : Rel {r = EmptyRoster} renv cenv h -> Bool
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 setHeaded (Join _ _ _ _ SetHead _) = True
 setHeaded _                        = False
 
 ||| The flag of correlation row 0 read from a region of one atom (row 1 of its row context).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 outerFlag : Expr (x :: HeadT :: ctx) TyBool
@@ -249,20 +276,26 @@ withConstant : Rel renv cenv HeadT
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 outerFlag : Expr {r = EmptyRoster} (x :: HeadT :: ctx) TyBool
 outerFlag = ECol (MkRowIx 1 Refl) (MkColIx 0 TyBool Refl)
 
 ||| A region over t and one constant row of t.
 withConstant : Rel {r = EmptyRoster} renv cenv HeadT
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 withConstant =
   mkJoin HeadT (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefT)) (AtomValues HeadT [LitCons (LitBool True) (LitCons (LitInteger 1) LitNil)]))
     [flag0] idT BagHead
 
 ||| Two int8 terms equal.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 eqInt8 : Expr ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyBool
@@ -272,6 +305,9 @@ eqInt8 : Expr {r = EmptyRoster} ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyBool
 =======
 eqInt8 : Expr {r = EmptyRoster} ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyBool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+eqInt8 : Expr {r = EmptyRoster} ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyBool
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 eqInt8 a b = case applyFn (FnCompare CmpEq TyInt8) [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b] of
   Found x => case asTyped TyBool x of
     IsTyped e  => e
@@ -279,6 +315,7 @@ eqInt8 a b = case applyFn (FnCompare CmpEq TyInt8) [MkAnyExpr TyInt8 a, MkAnyExp
   Missing => lit False
 
 ||| t, a constant row of t's heading, then t again, the two reads of t equal on their key (or not), read at the last.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 selfJoin : Bool -> Rel [] [] HeadT
@@ -288,6 +325,9 @@ selfJoin : Bool -> Rel {r = EmptyRoster} [] [] HeadT
 =======
 selfJoin : Bool -> Rel {r = EmptyRoster} [] [] HeadT
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+selfJoin : Bool -> Rel {r = EmptyRoster} [] [] HeadT
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 selfJoin keyed =
   mkJoin HeadT
     (AtomsSnoc (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefT))
@@ -297,6 +337,7 @@ selfJoin keyed =
     idT BagHead
 
 ||| The fixtures read no call, so no call's bound is ever asked for, and every relation they read is a base relation.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 noCalls : SizeEnv
@@ -304,6 +345,8 @@ noCalls = MkSizeEnv (\_, _ => Declared 1) (\_ => BaseRows)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 noCalls : SizeEnv
 noCalls = MkSizeEnv (\_ => Declared 1) (\_ => BaseRows)
@@ -312,10 +355,13 @@ noCalls = MkSizeEnv (\_ => Declared 1) (\_ => BaseRows)
 public export
 noFacts : OptFacts EmptyRoster
 noFacts = MkOptFacts noCalls ReadCall []
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 --------------------------------------------------------------------------------------------------------------------
 -- Reporting
@@ -327,6 +373,7 @@ record Failure where
 expect : Bool -> String -> List Failure
 expect ok name = if ok then [] else [MkFailure name]
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The environment the checks fire rules under (no let encloses a fixture).
@@ -343,6 +390,8 @@ fires name p r q shape = case fire env0 r q of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The environment the contraction checks below read: Simplify's, no let enclosing a fixture.
 public export
 env0 : PassEnv {r = EmptyRoster} Simplify []
@@ -355,14 +404,18 @@ fires name p rl q shape = case fire (passEnv noFacts p) rl q of
   Declined         => [MkFailure (name ++ ": did not fire")]
   Broke _ why      => [MkFailure (name ++ ": inconsistent: " ++ renderDoc (iceDoc why))]
   Rewrote _ q' _   =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     expect (measureOf p q' < measureOf p q) (name ++ ": measure") ++
     expect (shape q') (name ++ ": shape")
 
 ||| A rule left alone at its near miss.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 leaves : String -> RuleId -> (q : Rel [] [] h) -> List Failure
@@ -380,6 +433,8 @@ emptyWithCall : Rel renv cenv HeadT
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 leaves : String -> {p : PassId} -> RuleOf p -> (q : Rel {r = EmptyRoster} [] [] h) -> List Failure
 leaves name rl q = case fire (passEnv noFacts p) rl q of
   Declined       => []
@@ -392,10 +447,13 @@ callRegion sel = mkJoin HeadT (AtomsSnoc AtomsNil (AtomCall "f" HeadT NamedNil))
 
 ||| A region over an empty constant atom and a call f(): empty by its form, its call still evaluated by the term.
 emptyWithCall : Rel {r = EmptyRoster} renv cenv HeadT
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 emptyWithCall = mkJoin HeadT (AtomsSnoc (AtomsSnoc AtomsNil (AtomValues HeadT [])) (AtomCall "f" HeadT NamedNil)) []
                   (thinProj (Drop ThinId) idT) BagHead
 
@@ -408,6 +466,7 @@ simplifyChecks =
       withFalse = regionT {renv = []} {cenv = []} [flag0, lit False] BagHead
       twice = regionT {renv = []} {cenv = []} [flag0, flag0] BagHead
       plain = regionT {renv = []} {cenv = []} [flag0] BagHead
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   in fires "SelectTrue" Simplify SelectTrue withTrue (\r => selectionOf r == 1)
@@ -423,10 +482,16 @@ simplifyChecks =
   ++ fires "SelectFalse" Simplify SelectFalse withFalse isEmpty
   ++ fires "SelectDuplicate" Simplify SelectDuplicate twice (\x => selectionOf x == 1)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  in fires "SelectTrue" Simplify SelectTrue withTrue (\x => selectionOf x == 1)
+  ++ fires "SelectFalse" Simplify SelectFalse withFalse isEmpty
+  ++ fires "SelectDuplicate" Simplify SelectDuplicate twice (\x => selectionOf x == 1)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ++ leaves "SelectTrue" SelectTrue plain
   ++ leaves "SelectFalse" SelectFalse plain
   ++ leaves "SelectDuplicate" SelectDuplicate plain
   ++ leaves "EmptyRegion" EmptyRegion plain
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ++ fires "ConstantRow" Simplify ConstantRow withConstant (\r => atomsOf r == 1)
@@ -450,6 +515,8 @@ simplifyChecks =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ++ fires "ConstantRow" Simplify ConstantRow withConstant (\x => atomsOf x == 1)
   ++ fires "EmptyArm lone bag arm" Simplify EmptyArm bagAndEmpty setHeaded
   ++ leaves "EmptyArm lone bag non-region" EmptyArm productAndEmpty
@@ -481,10 +548,13 @@ simplifyChecks =
     bagAndEmpty : Rel {r = EmptyRoster} [] [] HeadT
     bagAndEmpty = mkFacetUnion (regionT [] BagHead) (emptyOf HeadT) []
     productAndEmpty : Rel {r = EmptyRoster} [] [] HeadT
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     productAndEmpty = mkFacetUnion (mkDJoin DInner (regionT [] BagHead) (regionT [] BagHead) (InnerOut HeadT idT))
                                    (emptyOf HeadT) []
 
@@ -499,6 +569,7 @@ existenceChecks =
       anti = mkDJoin DAnti left (rowTest [flag0]) AntiOut
       arms = mkDJoin DSemi left (mkFacetUnion (rowTest [flag0]) (rowTest [exprNot flag0]) []) SemiOut
       readsT = mkDJoin DSemi left (regionT [flag0] SetHead) SemiOut
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   in fires "SemijoinOneRow" Existence SemijoinOneRow semi (\r => isRegion r && selectionOf r == 1)
@@ -514,6 +585,11 @@ existenceChecks =
   ++ fires "SemijoinOneRow antijoin" Existence SemijoinOneRow anti (\x => isRegion x && selectionOf x == 1)
   ++ fires "SemijoinOverArms" Existence SemijoinOverArms arms (\x => isRegion x && selectionOf x == 1)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  in fires "SemijoinOneRow" Existence SemijoinOneRow semi (\x => isRegion x && selectionOf x == 1)
+  ++ fires "SemijoinOneRow antijoin" Existence SemijoinOneRow anti (\x => isRegion x && selectionOf x == 1)
+  ++ fires "SemijoinOverArms" Existence SemijoinOverArms arms (\x => isRegion x && selectionOf x == 1)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ++ leaves "SemijoinOneRow" SemijoinOneRow readsT
   ++ leaves "SemijoinOverArms" SemijoinOverArms semi
   ++ fires "SemijoinGate" Existence SemijoinGate gated (semiSelecting 1 1)
@@ -522,6 +598,7 @@ existenceChecks =
   ++ fires "SemijoinOneRow false" Existence SemijoinOneRow plainFalse isEmpty
   where
     -- f() semijoin (a region of no atom selecting false): emptying the left side would drop f's error.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     callFalse : Rel [] [] HeadT
@@ -541,6 +618,8 @@ existenceChecks =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     callFalse : Rel {r = EmptyRoster} [] [] HeadT
     callFalse = mkDJoin DSemi (mkJoin HeadT (AtomsSnoc AtomsNil (AtomCall "f" HeadT NamedNil)) [] idT SetHead)
                   (rowTest [lit False]) SemiOut
@@ -655,10 +734,13 @@ failing "Mismatch between: ReadCall and AfterCall"
   heldAfterCallAsRead = MkHolding (MkInclusionFact (AtCommit ParentOnlyGains [qn "u", qn "t"]) (qn "u") HeadT (qn "t") HeadT pairK) InReadCall
 
 --------------------------------------------------------------------------------------------------------------------
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- Lets and decorrelation
 
 ||| let x = t in t: x is never read.
@@ -667,6 +749,7 @@ letChecks =
   let dead = mkLet (regionT {renv = []} {cenv = []} [] BagHead) (regionT [] BagHead)
   in fires "LetDead" Simplify LetDead dead isRegion
   ++ fires "RegionFusion" Simplify RegionFusion (fusable BagHead BagHead)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
        (\r => atomsOf r == 1 && selectionOf r == 2)
@@ -679,6 +762,8 @@ letChecks =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
        (\x => atomsOf x == 1 && selectionOf x == 2)
   ++ fires "RegionFusion set reader" Simplify RegionFusion (fusable SetHead SetHead)
        (\x => atomsOf x == 1 && setHeaded x)
@@ -686,10 +771,13 @@ letChecks =
   where
     ||| let x = t where flag in (x where x.flag), the reader's head the identity.
     fusable : SetOrBag -> SetOrBag -> Rel {r = EmptyRoster} [] [] HeadT
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     fusable reader bound =
       mkLet (regionT [flag0] bound)
         (mkJoin HeadT (AtomsSnoc AtomsNil (AtomLet HeadT (MkLetIx 0 Refl))) [flag0] idT reader)
@@ -698,6 +786,7 @@ letChecks =
 decorrelationChecks : List Failure
 decorrelationChecks =
   let right = regionT {renv = []} {cenv = [HeadT]} [] BagHead
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       pairHead : Proj (HeadT :: HeadT :: []) (attributes HeadT)
@@ -707,6 +796,9 @@ decorrelationChecks =
 =======
       pairHead : Proj {r = EmptyRoster} (HeadT :: HeadT :: []) (attributes HeadT)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      pairHead : Proj {r = EmptyRoster} (HeadT :: HeadT :: []) (attributes HeadT)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       pairHead = idT
       dj = mkDJoin DInner (regionT {renv = []} {cenv = []} [] BagHead) right (InnerOut HeadT pairHead)
       correlated = mkDJoin DInner (regionT {renv = []} {cenv = []} [] BagHead)
@@ -727,6 +819,7 @@ passChecks : List Failure
 passChecks =
   let left = regionT {renv = []} {cenv = []} [lit True] SetHead
       q = mkDJoin DSemi left (rowTest [flag0, flag0]) SemiOut
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   in case optimizeRel noCalls q of
@@ -745,6 +838,8 @@ passChecks =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   in case optimizeRel noFacts q of
        Done o => let q' = optimizedTerm o
                      d = optimizedPasses o
@@ -757,10 +852,13 @@ passChecks =
                       ++ expect (isRegion res && selectionOf res == 1 && setHeaded res)
                                 "optimizeRel: the derivation replayed from the original is the result's shape"
        Internal ice => [MkFailure ("optimizeRel: internal compiler error: " ++ renderDoc (iceDoc ice))]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
        Refused rs   => [MkFailure ("optimizeRel: refused, " ++ show (length (neToList rs)) ++ " refusals")]
 
 --------------------------------------------------------------------------------------------------------------------
@@ -789,6 +887,7 @@ callChecks =
   ++ leaves "LetDead over a scalar call" LetDead (mkLet (regionT {renv = []} {cenv = []} [scalarCall] BagHead) (regionT [] BagHead))
   ++ leaves "EmptyInput under a negative limit" EmptyInput (limited (-1))
   ++ leaves "EmptyInput under a parameter limit" EmptyInput
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
        (mkOrderLimit ExactOrder (emptyOf {renv = []} {cenv = []} HeadT) byKey (LimitTo (EParam "n" TyInt8)))
@@ -805,6 +904,8 @@ callChecks =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
        (mkOrderLimit (emptyOf {renv = []} {cenv = []} HeadT) (ExactOrder byKey (LimitTo (EParam "n" TyInt8))))
   ++ fires "EmptyInput under a limit of five" Simplify EmptyInput (limited 5) isEmpty
   -- a rule that drops or moves a term's evaluation declines where that term may call (N-SWEEP s15-opt)
@@ -837,10 +938,13 @@ callChecks =
     ||| The empty relation of t's heading ordered by k, at most n rows.
     limited : Integer -> Rel {r = EmptyRoster} [] [] HeadT
     limited n = mkOrderLimit (emptyOf HeadT) (ExactOrder byKey (LimitTo (ELit TyInt8 (LitInteger n))))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 --------------------------------------------------------------------------------------------------------------------
 -- Wrong constructions of an IR contraction
@@ -850,6 +954,7 @@ callChecks =
            -> Contraction OptTest.env0 SelectTrue (regionT [lit True] BagHead) b -> a = b
 oneResult _ _ = contractionFunctional
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- A contraction is no free pairing of a rule with a result: the only constructor takes the equation the body's evaluation
@@ -875,6 +980,8 @@ main = case allChecks of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- A contraction's two terms have one heading.
 ||| The control: a contraction between two terms of one heading is a type.
 public export
@@ -1025,7 +1132,10 @@ main = do
       putStrLn ("OptTest: " ++ show (length fs + length cs) ++ " checks failed")
       traverse_ (\f => putStrLn ("  " ++ f)) (fs ++ cs)
       exitFailure
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

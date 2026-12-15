@@ -1,4 +1,5 @@
 #!/bin/bash
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 # grizzle's Idris gate: the structural rule (compiler/test/structure.sh: no package cycle),
@@ -10,6 +11,10 @@
 # grizzle's Idris gate: the structural rule (compiler/test/structure.sh: no package cycle) and the compile-fail tests'
 # rule (compiler/test/negatives.sh: each names its error and its positive control, is built, and holds its bug class),
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+# grizzle's Idris gate: the structural rule (compiler/test/structure.sh: no package cycle) and the compile-fail tests'
+# rule (compiler/test/negatives.sh: each names its error and its positive control, is built, and holds its bug class),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 # then every package of compiler/ built and installed, in dependency order, into a scratch prefix
 # (`idris2 --install`, every manifest stating `opts = "--total"` and listing at least one module), the engine
 # (grizzle-compile) answering a request, and every test package built and each one with an executable run. Any error,
@@ -17,6 +22,7 @@
 # missing, fails it. land-push runs it on every landing (turbo task //#idris), so
 # no landing, Idris or TypeScript, leaves next uncompilable.
 #
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 # Content-addressed, so a rebase re-gates in seconds: every package (and test package) has a key, the SHA-256 of the
@@ -66,6 +72,8 @@ executable_of() {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 # Content-addressed, so a rebase re-gates in seconds: every package (and test package) is built from a private
 # snapshot of its manifest and sources, keyed by the SHA-256 of the idris2 build (the bytes of the pinned Idris 2 and
 # its Chez), the manifest, each source file's path and bytes, and the keys of the packages it depends on. A package
@@ -81,10 +89,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 "$compiler/test/negatives.sh"
 "$compiler/test/snapshot-store.sh"
 "$compiler/test/edsl/counterparts-loud.sh"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 # Totality is every manifest's own option (`opts = "--total"`), never a flag of this script (a package's options
 # cannot be overridden from the command line): a manifest without it fails here.
 # A manifest listing no module is refused: a package is its modules.
@@ -115,6 +126,7 @@ held_tests=$(
 		if [ -n "$(executable_of "$compiler/$t")" ]; then echo "$t run"; else echo "$t proved"; fi
 	done
 )
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 # key <dir> <ipkg>: the build's identity (above); every dependency is a package built before it.
@@ -216,6 +228,8 @@ echo "idris: the engine answers"
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 build_engine
 # An executable test package's executable, kept out of its directory's build, which the next test package of that
 # directory replaces: the gate's own compiler/test/build/tools/<exe> (its launcher and its _app), what a test outside
@@ -225,14 +239,18 @@ keep_tool() {
 	rm -rf "$compiler/test/build/tools/$1" "$compiler/test/build/tools/${1}_app"
 	cp -a "$snap/build/exec/$1" "$snap/build/exec/${1}_app" "$compiler/test/build/tools/"
 }
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 # The list is read on its own descriptor, so no test reads it as its input; every test's input is empty.
 while read -r test how <&3 || [ -n "${test:-}" ]; do
 	test="$compiler/$test"
 	dir=$(dirname "$test")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	k=$(key "$dir" "$test")
@@ -250,6 +268,9 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 =======
 	build_snapshot "$(basename "$test")" "$dir" "$test" --build
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	build_snapshot "$(basename "$test")" "$dir" "$test" --build
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	case "$how" in
 		proved)
 			if [ -n "$(executable_of "$test")" ]; then
@@ -259,6 +280,7 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 			;;
 		run)
 			exe=$(executable_of "$test")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			if [ -z "$exe" ] || [ ! -x "$dir/build/exec/$exe" ]; then
@@ -268,10 +290,14 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 =======
 			if [ -z "$exe" ] || [ ! -x "$snap/build/exec/$exe" ]; then
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			if [ -z "$exe" ] || [ ! -x "$snap/build/exec/$exe" ]; then
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				echo "idris: $(basename "$test") is listed run but built no executable" >&2
 				exit 1
 			fi
 			rm -f "$prefix/test.out"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			if ! (cd "$dir" && "./build/exec/$exe" < /dev/null > "$prefix/test.out" 2>&1); then
@@ -281,11 +307,15 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 =======
 			if ! (cd "$dir" && "$snap/build/exec/$exe" < /dev/null > "$prefix/test.out" 2>&1); then
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			if ! (cd "$dir" && "$snap/build/exec/$exe" < /dev/null > "$prefix/test.out" 2>&1); then
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				cat "$prefix/test.out" >&2
 				echo "idris: $(basename "$test") failed" >&2
 				exit 1
 			fi
 			echo "idris: $(basename "$test") ran: $(tail -1 "$prefix/test.out")"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -294,10 +324,14 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 =======
 			keep_tool "$exe"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			keep_tool "$exe"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			;;
 		built)
 			# A tool beside the tests (it takes arguments a gate has none of): built, its executable required, not run.
 			exe=$(executable_of "$test")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			if [ -z "$exe" ] || [ ! -x "$dir/build/exec/$exe" ]; then
@@ -307,19 +341,25 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			if [ -z "$exe" ] || [ ! -x "$snap/build/exec/$exe" ]; then
 				echo "idris: $(basename "$test") is listed built but built no executable" >&2
 				exit 1
 			fi
 			keep_tool "$exe"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			;;
 		*) echo "idris: tests.list: $test is neither run, proved nor built" >&2; exit 1 ;;
 	esac
 	# Kept under its key only once it passed.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	store "$dir" "$k"
@@ -331,6 +371,10 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 	publish
 	give_back
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	publish
+	give_back
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	test=
 done 3< <(echo "$held_tests")
 # The Idris API's counterparts, against the packages installed above.

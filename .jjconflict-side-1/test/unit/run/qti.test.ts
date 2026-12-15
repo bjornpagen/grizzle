@@ -25,6 +25,7 @@ export const modulePathsDigestsRoundTripOrNameTheFirstBadRow = property.exhaust(
 					configDigest: Uint8Array.from({ length }, (_, j) => i + j)
 				}))
 				const encoded = gRun.kit.encode(Number.MAX_SAFE_INTEGER, (k) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					k.rows(digests, ["digests"], (row, field, path) => [
@@ -34,6 +35,9 @@ export const modulePathsDigestsRoundTripOrNameTheFirstBadRow = property.exhaust(
 =======
 					k.columns(digests, ["digests"], 1, (row, field, path) => [
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					k.rows(digests, ["digests"], (row, field, path) => [
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 						field.sha256Text(row.configDigest, Arr.append(path, "configDigest"))
 					])
 				)
@@ -45,6 +49,7 @@ export const modulePathsDigestsRoundTripOrNameTheFirstBadRow = property.exhaust(
 					return
 				}
 				assertVariant(encoded, "tag", "Encoded")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				const rows = Arr.map(gRun.wire.array(encoded.value), (row) =>
@@ -60,14 +65,21 @@ export const modulePathsDigestsRoundTripOrNameTheFirstBadRow = property.exhaust(
 				const rows: Array<Uint8Array> = Arr.map(
 					gRun.wire.array(gRun.kit.at(encoded.value, 0)),
 					gRun.wire.sha256
+=======
+				const rows: Array<Uint8Array> = Arr.map(gRun.wire.array(encoded.value), (row) =>
+					gRun.wire.sha256(gRun.kit.at(gRun.wire.record(row), 0))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				)
 				assert.deepEqual(
 					rows,
 					Arr.map(digests, (row) => row.configDigest)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 				)
 				c.note(Arr.isArrayEmpty(rows) ? "empty" : rows.length === 1 ? "single" : "multiple")
 			}),

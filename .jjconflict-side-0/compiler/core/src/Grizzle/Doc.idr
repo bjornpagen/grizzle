@@ -38,6 +38,7 @@ data Quotable : Type where
   QQual : QualName -> Quotable
   ||| An attribute of a declaration, written `schema.name.attribute`.
   QAttr : QualName -> String -> Quotable
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   ||| A policy, which has no name, by its principal and what it covers: `schema.principal on relation` or
   ||| `schema.principal scoping refinement`.
   QPolicy : (principal : QualName) -> PolicyCover -> (covered : UserName) -> Quotable
@@ -45,6 +46,10 @@ data Quotable : Type where
   QSchema : SchemaName -> Quotable
   ||| What a rule reads or builds.
   QSubject : RuleSubject -> Quotable
+=======
+  ||| A schema layer's name.
+  QSchema : SchemaName -> Quotable
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ||| A type, as PostgreSQL spells it.
   QSpelling : TypeSpelling -> Quotable
   ||| A cast between two types, as PostgreSQL spells it: `cast(<from> as <to>)`.
@@ -136,6 +141,7 @@ docEscape (c :: cs) rest =
 public export
 docQuotable : Quotable -> List Char -> List Char
 docQuotable (QName n) rest = unpack n ++ rest
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 docQuotable (QQual (MkQualName (MkSchemaName s) n)) rest = unpack s ++ '.' :: unpack n.userNameText ++ rest
 docQuotable (QAttr (MkQualName (MkSchemaName s) n) a) rest = unpack s ++ '.' :: unpack n.userNameText ++ '.' :: unpack a ++ rest
 docQuotable (QPolicy (MkQualName (MkSchemaName s) p) c n) rest =
@@ -143,6 +149,11 @@ docQuotable (QPolicy (MkQualName (MkSchemaName s) p) c n) rest =
 docQuotable (QSchema (MkSchemaName s)) rest = unpack s ++ rest
 docQuotable (QSubject (OfDecl (MkQualName (MkSchemaName s) n))) rest = unpack s ++ '.' :: unpack n.userNameText ++ rest
 docQuotable (QSubject (OfLocal (MkSchemaName s) n)) rest = unpack s ++ '.' :: unpack n ++ rest
+=======
+docQuotable (QQual (MkQualName (MkSchemaName s) n)) rest = unpack s ++ '.' :: unpack n ++ rest
+docQuotable (QAttr (MkQualName (MkSchemaName s) n) a) rest = unpack s ++ '.' :: unpack n ++ '.' :: unpack a ++ rest
+docQuotable (QSchema (MkSchemaName s)) rest = unpack s ++ rest
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 docQuotable (QSpelling t) rest = unpack (spellingText t) ++ rest
 docQuotable (QCast a b) rest = unpack "cast(" ++ unpack (spellingText a) ++ unpack " as " ++ unpack (spellingText b) ++ ')' :: rest
 

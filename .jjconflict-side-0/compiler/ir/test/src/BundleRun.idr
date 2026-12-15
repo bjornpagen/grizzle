@@ -48,6 +48,7 @@ publisher recipient =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:.jjconflict-side-0/compiler/ir/test/src/BundleRun.idr
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:.jjconflict-side-0/compiler/ir/test/src/BundleRun.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -65,6 +66,9 @@ publisher recipient =
 =======
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 >>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/ir/test/src/BundleRun.idr
+=======
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The digest of Qti.items' definition (Check.Schema.Publication.publicationDigest), which the consumer pins.
 pinned : String
@@ -103,13 +107,22 @@ bundle pg texts = case traverse (installation pg) texts of
 
 -- A qualified name's text.
 qualText : QualName -> String
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 qualText q = q.schema.schemaText ++ "." ++ q.name.userNameText
+=======
+qualText q = q.schema.schemaText ++ "." ++ q.name
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The bundle's one contract, as text.
 contractText : Either String BundleCheck -> String
 contractText (Right (Bundled b)) = case bundleContracts b of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   [k] => identNameText (contractConsumer k) ++ " " ++ qualText (contractRelation k) ++ " <- " ++ identNameText (contractPublisher k) ++ " " ++ qualText (contractPublication k)
          ++ " to " ++ joinBy "," (map identNameText (neToList (contractOfferedTo k))) ++ " by " ++ joinBy "," (map (attrNameText . (.columnName)) (neToList (contractBinding k)))
+=======
+  [k] => userNameText (contractConsumer k) ++ " " ++ qualText (contractRelation k) ++ " <- " ++ userNameText (contractPublisher k) ++ " " ++ qualText (contractPublication k)
+         ++ " to " ++ joinBy "," (map userNameText (neToList (contractOfferedTo k))) ++ " by " ++ joinBy "," (map (attrNameText . (.columnName)) (neToList (contractBinding k)))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   _ => "not one contract"
 contractText (Right (BundleRefused rs)) = "refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs))
 contractText (Right (BundleIce ice)) = renderDoc (iceDoc ice)
@@ -118,6 +131,7 @@ contractText (Left e) = e
 -- The bundle's one contract's barrier views, as text: each view's schema and name.
 viewsText : Either String BundleCheck -> String
 viewsText (Right (Bundled b)) = case bundleContracts b of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   [k] => case barrierViews k of
     Right vs => joinBy "," (map (\(_ ** v) => identText (barrierViewName v).schema ++ "." ++ identText (barrierViewName v).name) vs)
@@ -125,26 +139,37 @@ viewsText (Right (Bundled b)) = case bundleContracts b of
 =======
   [k] => joinBy "," (map (\(_ ** v) => identText (barrierViewName v).schema ++ "." ++ identText (barrierViewName v).name) (barrierViews k))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  [k] => joinBy "," (map (\(_ ** v) => identText (barrierViewName v).schema ++ "." ++ identText (barrierViewName v).name) (barrierViews k))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   _ => "not one contract"
 viewsText _ = "not bundled"
 
 -- The barrier views of an import, minted by the checker's contract alone.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 offeredViews : (imp : ImportContract) -> Either Ice (List (u ** BarrierViewRef u imp))
 =======
 offeredViews : (imp : ImportContract) -> List (u ** BarrierViewRef u imp)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+offeredViews : (imp : ImportContract) -> List (u ** BarrierViewRef u imp)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 offeredViews = barrierViews
 
 -- The publisher has an extra column before the key. Reading Zone(title) must demand title at position zero.
 narrowRead : Either String BundleCheck -> Bool
 narrowRead (Right (Bundled b)) = case bundleContracts b of
   [k] => case barrierViews k of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     Right [(u ** v)] =>
 =======
     [(u ** v)] =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    [(u ** v)] =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       let Reads owner p = barrierRead k u v in
       owner == contractPublisher k && publishedTo p == (contractConsumer k, u) &&
       publishedName p == contractPublication k && publishedDefinition p == contractDefinition k &&
@@ -163,17 +188,29 @@ pinnedRead pg owner reader = case installation pg owner of
     _ => Left "expected one offer"
 
 failing "Mismatch between"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   anotherPrincipal : (k : ImportContract) -> (u, other : IdentName) -> (0 v : BarrierViewRef u k) -> ReadDependency
   anotherPrincipal k u other v = barrierRead k other v
 
 failing "Mismatch between"
   anotherContract : (k, other : ImportContract) -> (u : IdentName) -> (0 v : BarrierViewRef u k) -> ReadDependency
+=======
+  anotherPrincipal : (k : ImportContract) -> (u, other : UserName) -> (0 v : BarrierViewRef u k) -> ReadDependency
+  anotherPrincipal k u other v = barrierRead k other v
+
+failing "Mismatch between"
+  anotherContract : (k, other : ImportContract) -> (u : UserName) -> (0 v : BarrierViewRef u k) -> ReadDependency
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   anotherContract k other u v = barrierRead other u v
 
 -- bug B24 (control offeredViews): a principal's barrier view over an import built outside the checker, so a view
 -- names a principal the publication is not offered to
 failing "MkBarrierViewRef is private"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   forgedView : (imp : ImportContract) -> (u : IdentName) -> QualIdent -> (0 p : Elem u (neToList (contractOfferedTo imp))) -> BarrierViewRef u imp
+=======
+  forgedView : (imp : ImportContract) -> (u : UserName) -> QualIdent -> (0 p : Elem u (neToList (contractOfferedTo imp))) -> BarrierViewRef u imp
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   forgedView _ _ q p = MkBarrierViewRef q p
 
 -- bug B24 (control offeredViews): an import's contract built outside checkBundle, so its offered principals and key
@@ -186,7 +223,11 @@ failing "MkImportContract is private"
 -- The bundle refused once, at `p` of `root`'s description, with `code`.
 refusedOnce : Either String BundleCheck -> String -> JsonPath -> String -> Bool
 refusedOnce (Right (BundleRefused (MkNonEmpty r []))) root p code =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   andB (identNameText r.installation == root) (andB (refusalCode r.refusal == code) (case r.refusal of
+=======
+  andB (userNameText r.installation == root) (andB (refusalCode r.refusal == code) (case r.refusal of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     MkRefusal (InDescription q) _ => q == p
     _ => False))
 refusedOnce _ _ _ _ = False
@@ -294,8 +335,11 @@ colorPublisher second =
 colorReader : String -> String -> String
 colorReader second e2e = underShared "Web" second (consumer ("{\"name\":\"color\",\"type\":" ++ colorTy ++ "}," ++ idInt4) "id" e2e)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- The reader with its Color in a layer named `layer`, not the publisher's Shared (an importer holds a publisher's
 -- domain in a layer of its own: QTI-service's analytics holds QTI's DocumentTime in analytics_content).
 inLayer : String -> String -> String
@@ -305,7 +349,10 @@ inLayer layer = replaceFirst "\"Shared\"" ("\"" ++ layer ++ "\"") . replaceFirst
 colorSetReader : String -> String
 colorSetReader e2e = underShared "Web" "blue" (consumer ("{\"name\":\"color\",\"type\":{\"enumeration\":\"Color\",\"kind\":\"set\"}}," ++ idInt4) "id" e2e)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| Each case checked; True when every one holds.
 export covering
 bundleChecks : IO Bool
@@ -322,11 +369,15 @@ bundleChecks = do
         [ ("an import of a publication offered to its principal is one contract, keyed by the publication's key",
             contractText ((bundle pg) [publisher "Web", web]) == "Web Web.Zone <- Qti Qti.items to visitor by id")
         , ("an import's barrier views are one per principal it is offered to, in the consumer's imports schema",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             viewsText ((bundle pg) [publisher "Web", web]) == "__grizzle__Web__imports.visitor__Zone")
 =======
             isPrefixOf "__grizzle__Web__imports.pb__" (viewsText ((bundle pg) [publisher "Web", web])) && not (isInfixOf "," (viewsText ((bundle pg) [publisher "Web", web]))))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+            isPrefixOf "__grizzle__Web__imports.pb__" (viewsText ((bundle pg) [publisher "Web", web])) && not (isInfixOf "," (viewsText ((bundle pg) [publisher "Web", web]))))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         , ("a publisher cannot create an import for a principal the consumer does not declare",
             refusedOnce ((bundle pg) [replaceFirst "\"visitor\"" "\"auditor\"" (publisher "Web"), web])
                         "Web" (zoneAt [AtKey "definition", AtKey "source", AtKey "publication"]) "GZ0105")
@@ -353,8 +404,11 @@ bundleChecks = do
                         (zoneAt [AtKey "definition", AtKey "source", AtKey "definition"]) "GZ1110")
         , ("an import of an enumeration column whose reader's enumeration of that name holds the publisher's members is one contract",
             contractText (pinnedRead pg (colorPublisher "blue") (colorReader "blue" e2e)) == "Web Web.Zone <- Qti Qti.items to visitor by id")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         , ("an import of an enumeration column whose reader holds the publisher's enumeration in a layer of another name is one contract",
             contractText (pinnedRead pg (colorPublisher "blue") (inLayer "WebShared" (colorReader "blue" e2e))) == "Web Web.Zone <- Qti Qti.items to visitor by id")
         , ("an import of an enumeration column whose reader holds other members in a layer of another name is refused GZ1103 at that column",
@@ -363,7 +417,10 @@ bundleChecks = do
         , ("an import reading an enumeration column as a set of that enumeration is refused GZ1103 at that column (the shape is the type's)",
             refusedOnce (pinnedRead pg (colorPublisher "blue") (colorSetReader e2e)) "Web"
                         [AtKey "schemas", AtIndex 1, AtKey "relations", AtIndex 2, AtKey "definition", AtKey "heading", AtIndex 0] "GZ1103")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         , ("an import of an enumeration column whose reader's enumeration of that name holds other members is refused GZ1103 at that column",
             refusedOnce (pinnedRead pg (colorPublisher "blue") (colorReader "green" e2e)) "Web"
                         [AtKey "schemas", AtIndex 1, AtKey "relations", AtIndex 2, AtKey "definition", AtKey "heading", AtIndex 0] "GZ1103")

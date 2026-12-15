@@ -17,6 +17,7 @@
  * Oracle: the specification, the bound above.
  */
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { importRoots } from "@bjornpagen/grizzle-oracle/import"
 import { parseJson } from "@bjornpagen/grizzle-oracle/json"
@@ -26,6 +27,11 @@ import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
 import { importRoots } from "@bjornpagen/grizzle-oracle/import"
 import { parseJson } from "@bjornpagen/grizzle-oracle/json"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
+import { importRoots } from "@bjornpagen/grizzle-oracle/import"
+import { parseJson } from "@bjornpagen/grizzle-oracle/json"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
@@ -72,15 +78,21 @@ const dumpOf = (n: number): string => {
 	const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
 	const rows = `{"kind":"param","name":"rows","heading":{"a":{"kind":"pg","type":"int8"}}}`
 	const relations = Arr.join(
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		Array.from({ length: n }, (_, i) => `{"kind":"relation","name":"R${String(i)}","fields":{"a":${field}},"primaryKey":["a"]}`),
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		Array.from(
 			{ length: n },
 			(_, i) =>
 				`{"kind":"relation","name":"R${String(i)}","fields":{"a":${field}},"primaryKey":["a"]}`
 		),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		","
 	)
 	const programs = Arr.join(
@@ -96,6 +108,7 @@ const dumpOf = (n: number): string => {
 
 /** The generate request of the installation of `n` queries, as the command line writes it. */
 const requestOf = (n: number): string => {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	const [imported] = importRoots(defined(Option.getOrUndefined(parseJson(dumpOf(n))), "the dump is JSON"))
 =======
@@ -103,6 +116,11 @@ const requestOf = (n: number): string => {
 		defined(Option.getOrUndefined(parseJson(dumpOf(n))), "the dump is JSON")
 	)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	const [imported] = importRoots(
+		defined(Option.getOrUndefined(parseJson(dumpOf(n))), "the dump is JSON")
+	)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	const only = defined(imported, "one root")
 	assert.deepEqual(
 		Arr.map(only.gaps, (g) => g.construct),
@@ -173,14 +191,20 @@ export const theEngineCostsLinearTimeAQuery = property.exhaust(
 						)
 					}
 				}),
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		oracle: { kind: "specification", name: "the engine's bound: O(L log N) lookups, milliseconds a query" },
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		oracle: {
 			kind: "specification",
 			name: "the engine's bound: O(L log N) lookups, milliseconds a query"
 		},
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 		box: "one-layer installations of 100, 200, 400 and 800 queries, each over its relation parameter",
 		kept: [],
 		kills: []

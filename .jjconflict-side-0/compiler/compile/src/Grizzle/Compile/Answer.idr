@@ -10,6 +10,7 @@ import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -19,6 +20,10 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Ast
 import Grizzle.UserName
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Desc.Ast
+import Grizzle.UserName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %default total
 
@@ -49,16 +54,22 @@ export
 Ord DocumentKind where
   compare a b = compare (documentKindName a) (documentKindName b)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A document's file, `<kind>/<root>/<name>.json`: its kind, its installation's root and its login.
 =======
 ||| A document's file, `<kind>/<root>/<name>.json`: its kind, its installation's checked root and its login's declared
 ||| name.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| A document's file, `<kind>/<root>/<name>.json`: its kind, its installation's checked root and its login's declared
+||| name.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 record DocumentKey where
   constructor MkDocumentKey
   kind : DocumentKind
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   root : String
   name : String
@@ -66,6 +77,10 @@ record DocumentKey where
   root : UserName
   name : UserName
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  root : UserName
+  name : UserName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 export
 Eq DocumentKey where
@@ -85,6 +100,7 @@ public export
 record Outputs where
   constructor MkOutputs
   ||| By schema module, its path from the project root (`<m>.ts`).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   modules   : TotalMap String ModulePair
@@ -103,6 +119,8 @@ record Outputs where
   ||| definition pin (the digest an importer states and GZ1110 compares), so an importer copies its pin from a file.
   publications : TotalMap String String
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   modules   : TotalMap ProjectPath ModulePair
   ||| By file; each value the document, a JSON value printed canonically with its final newline.
   documents : TotalMap DocumentKey Json
@@ -113,7 +131,10 @@ record Outputs where
   ||| By installation root, for an installation that publishes: the text of `publications/<root>.json`, each publication's
   ||| definition pin (the digest an importer states and GZ1110 compares), so an importer copies its pin from a file.
   publications : TotalMap UserName String
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| An installation's interface record after a folder: the `grizzle.interface` record's value, or none when it exports
 ||| nothing.
@@ -128,16 +149,20 @@ public export
 data Change : Type where
   Unchanged : Change
   Folder    : (files : TotalMap String String) -> (snapshot : Json) -> Published -> Change
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Where a refusal stands: a node of an installation's description, by its preorder index (the index of its `{` among
 ||| every object's in the description's canonical text); a node of an installation's history snapshot, by its path; or
 ||| an entry of the request's authorization, by its path, which belongs to the whole request.
 public export
 data AnswerAt : Type where
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   AtNode          : (root : String) -> (node : Nat) -> AnswerAt
   AtSnapshot      : (root : String) -> JsonPath -> AnswerAt
@@ -148,12 +173,17 @@ data AnswerAt : Type where
   AtSource : JsonPath -> AnswerAt
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   AtNode          : (root : Name) -> (node : Nat) -> AnswerAt
   AtSnapshot      : (root : Name) -> JsonPath -> AnswerAt
   AtAuthorization : JsonPath -> AnswerAt
   ||| A node of a crossing's v1 source, by its path under the request's `source`.
   AtSource : JsonPath -> AnswerAt
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| One of the author's mistakes, where it stands.
 public export
@@ -166,6 +196,7 @@ record Located where
 public export
 data Answer : Type where
   AnswerGenerated  : Outputs -> Answer
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -174,6 +205,9 @@ data Answer : Type where
 =======
   AnswerMigrations : NonEmpty (UserName, Change) -> Answer
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  AnswerMigrations : NonEmpty (UserName, Change) -> Answer
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   AnswerRefused    : NonEmpty Located -> Answer
   AnswerUnreadable : Unreadable -> Answer
   AnswerIce        : Ice -> Answer
@@ -181,6 +215,7 @@ data Answer : Type where
 natJson : Nat -> Json
 natJson n = JInt (natToInteger n)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 moduleJson : (String, ModulePair) -> Json
@@ -196,10 +231,16 @@ moduleJson : (ProjectPath, ModulePair) -> Json
 moduleJson (m, MkModulePair js dts) =
   JObject [("dts", JString dts), ("js", JString js), ("module", JString m.text)]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+moduleJson : (ProjectPath, ModulePair) -> Json
+moduleJson (m, MkModulePair js dts) =
+  JObject [("dts", JString dts), ("js", JString js), ("module", JString m.text)]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- A document's file text: its value's canonical text and the newline every generated file ends in.
 documentJson : (DocumentKey, Json) -> Json
 documentJson (MkDocumentKey k r n, d) =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   JObject [ ("kind", JString (documentKindName k)), ("name", JString n), ("root", JString r)
           , ("text", JString (printJson d ++ "\n")) ]
@@ -214,6 +255,8 @@ atJson (AtAuthorization p) = JObject [("kind", JString "authorization"), ("path"
 atJson (AtSource p) = JObject [("kind", JString "source"), ("path", JString (printJsonPath p))]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   JObject [ ("kind", JString (documentKindName k)), ("name", JString (userNameText n)), ("root", JString (userNameText r))
           , ("text", JString (printJson d ++ "\n")) ]
 
@@ -223,12 +266,16 @@ atJson (AtSnapshot r p)    =
   JObject [("kind", JString "snapshot"), ("path", JString (printJsonPath p)), ("root", JString r.text)]
 atJson (AtAuthorization p) = JObject [("kind", JString "authorization"), ("path", JString (printJsonPath p))]
 atJson (AtSource p) = JObject [("kind", JString "source"), ("path", JString (printJsonPath p))]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 locatedJson : Located -> Json
 locatedJson (MkLocated at refusal) =
   JObject [ ("at", atJson at)
           , ("code", JString (refusalCode refusal))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
           , ("message", JString (formatRefusal refusal)) ]
@@ -256,6 +303,8 @@ answerJson (AnswerGenerated (MkOutputs ms ds as rs)) =
           , ("reports", JArray (map reportJson (mapToList rs))) ]
 =======
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           , ("message", JString (renderDoc (refusalMessage refusal))) ]
 
 -- A file of one installation: its root and its text (`admin/<root>.ts`, `publications/<root>.json`).
@@ -265,7 +314,10 @@ rootTextJson (r, t) = JObject [("root", JString (userNameText r)), ("text", JStr
 reportJson : ((UserName, String), String) -> Json
 reportJson ((r, n), t) = JObject [("name", JString n), ("root", JString (userNameText r)), ("text", JString t)]
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 publishedJson : Published -> Json
 publishedJson (Exports r) = JObject [("kind", JString "exports"), ("record", r)]
 publishedJson NoExports   = JObject [("kind", JString "none")]
@@ -288,12 +340,16 @@ answerJson (AnswerGenerated (MkOutputs ms ds as rs ps)) =
           , ("reports", JArray (map reportJson (mapToList rs))) ]
 answerJson (AnswerMigrations (MkNonEmpty m ms)) =
   JObject [ ("kind", JString "migrations")
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           , ("migrations", JArray (map (\(r, c) => JObject [("change", changeJson c), ("root", JString r)]) (m :: ms))) ]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
           , ("migrations", JArray (map (\(r, c) => JObject [("change", changeJson c), ("root", JString (userNameText r))]) (m :: ms))) ]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+          , ("migrations", JArray (map (\(r, c) => JObject [("change", changeJson c), ("root", JString (userNameText r))]) (m :: ms))) ]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 answerJson (AnswerRefused (MkNonEmpty r rs)) =
   JObject [("kind", JString "refused"), ("refusals", JArray (map locatedJson (r :: rs)))]
 answerJson (AnswerUnreadable (MkUnreadable code path message)) =
@@ -302,6 +358,7 @@ answerJson (AnswerUnreadable (MkUnreadable code path message)) =
           , ("message", JString message)
           , ("path", JString (printJsonPath path)) ]
 answerJson (AnswerIce ice) =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   JObject [("kind", JString "ice"), ("message", JString (formatIce ice))]
@@ -311,6 +368,9 @@ answerJson (AnswerIce ice) =
 =======
   JObject [("kind", JString "ice"), ("message", JString (renderDoc (iceDoc ice)))]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  JObject [("kind", JString "ice"), ("message", JString (renderDoc (iceDoc ice)))]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The answer's line (without its newline): one canonical JSON text of `grizzle.engine.answer` version 2.
 export

@@ -1,8 +1,14 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| An author's name, the one naming rule [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)* (UserName, every declaration's), and
 ||| an identifier PostgreSQL holds, an author's name within 63 bytes (IdentName, a UserName and its erased bound). Each
 ||| carries its proof at quantity 0, so a text that breaks it is none: minted from data only by `textUserName` and
 ||| `identName` (`userIdent` from a UserName), from a literal by `userNameLit` and `identLit` (Grizzle.UserName.Literal's
 ||| `fromString` for an identifier), the proof decided on the literal.
+=======
+||| An author's name, the one naming rule: [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*, at most 63 bytes. A UserName carries
+||| its rule's proof at quantity 0, so a text that breaks the rule is no UserName: minted from data only by `userName`,
+||| from a literal by `fromString` (the proof decided by the type checker on the literal).
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 module Grizzle.UserName
 
 import Decidable.Equality
@@ -65,6 +71,7 @@ nameRule s = case unpack s of
       Found b => BreaksNameRule (NameBadChar b)
       Missing => if underscoreMisplaced (c :: cs) then BreaksNameRule NameUnderscoreMisplaced else FollowsNameRule
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| Whether a rule check passed.
 public export
 followsNameRule : NameRuleCheck -> Bool
@@ -74,10 +81,27 @@ followsNameRule (BreaksNameRule _) = False
 ||| An author's name: its text and, erased, the proof that it follows the naming rule's characters. It names every
 ||| declaration of every kind; it has no byte bound, since a query's or an update program's name is no PostgreSQL
 ||| identifier (each is spelled content-addressed). A name PostgreSQL holds is an IdentName.
+=======
+||| Why a text is no author's name PostgreSQL holds, or none.
+public export
+userNameFault : String -> Lookup NameFault
+userNameFault s = case nameRule s of
+  BreaksNameRule f => Found f
+  FollowsNameRule => if length s > 63 then Found (NameTooManyBytes (length s)) else Missing
+
+||| Whether a text is an author's name PostgreSQL holds: the naming rule's characters, at most 63 bytes (every such
+||| name is ASCII, so its length is its bytes).
+public export
+isUserName : String -> Bool
+isUserName s = isMissing (userNameFault s)
+
+||| An author's name PostgreSQL holds: its text and, erased, the proof that the text follows the rule.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 public export
 record UserName where
   constructor MkUserName
   userNameText : String
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   0 followsRule : followsNameRule (nameRule userNameText) = True
 
 ||| Why a rule check's name is no identifier PostgreSQL holds, or none (`bytes`: the name's length, its bytes when it
@@ -144,6 +168,19 @@ public export
 IsIdent : IdentNameCheck -> Type
 IsIdent (IsIdentName _) = ()
 IsIdent (NotIdentName _) = Void
+=======
+  0 followsRule : isUserName userNameText = True
+
+public export
+data UserNameCheck = IsUserName UserName | NotUserName String NameFault
+
+||| The one minter from data: a text that follows the rule, or the text and its fault.
+export
+userName : String -> UserNameCheck
+userName s with (userNameFault s) proof p
+  userName s | Found f = NotUserName s f
+  userName s | Missing = IsUserName (MkUserName s (cong isMissing p))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Any two proofs that a Bool is True are one.
 0 proofsAgree : (p, q : b = True) -> p = q
@@ -168,6 +205,7 @@ public export
 Ord UserName where
   compare a b = compare a.userNameText b.userNameText
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 export
 DecEq IdentName where
   decEq (MkIdentName a p) (MkIdentName b q) = case decEq a b of
@@ -213,3 +251,10 @@ textUserNameOk (MkUserName t p) = go (followsNameRule (nameRule t)) Refl p
     go : (b : Bool) -> (0 q : followsNameRule (nameRule t) = b) -> (0 p : followsNameRule (nameRule t) = True) -> foundUserName t b q = Found (MkUserName t p)
     go True q p = rewrite proofsAgree q p in Refl
     go False q p = absurd (trans (sym q) p)
+=======
+||| A literal author's name, named: `userNameLit "created_at"`, its rule decided by the type checker on the literal.
+||| (Grizzle.UserName.Literal reads a bare literal as one, where a module holds no other ambiguous literal.)
+public export
+userNameLit : (s : String) -> {auto 0 ok : isUserName s = True} -> UserName
+userNameLit s = MkUserName s ok
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

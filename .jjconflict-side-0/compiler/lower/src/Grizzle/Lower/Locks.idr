@@ -22,6 +22,7 @@ module Grizzle.Lower.Locks
 --
 -- Upstream surface (the owning lanes' names): Analysis.Robust and Analysis.LockId (C-LOCKS): RobustPlan, ProgramIx cat dp, LockTake,
 -- TakeTarget, TakeSql, orderLocks, InstallationLocks, lockPointOf. Analysis.Catalogue: LockGroupRef, GroupId,
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- ConstraintRef, RelRef, KeyTerm (`KeyParam | KeyBatchField | KeyClaim | KeyConst ScalarTy String | KeyFromRead Nat
@@ -37,6 +38,11 @@ module Grizzle.Lower.Locks
 -- String`). Analysis.SummaryGraph: LockMode. Sql.PlPgSql (C-DATA): LockKey, LockStatement ev dp { keys, 0
 -- ordered, advice }. Sql.Ast: the catalog functions the lock ids call. Name: Alias, UserColumn, Fixed
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+-- ConstraintRef, RelRef, GroupKey and its slot-typed KeyTerm (`KeyParam | KeyBatchField | KeyClaim | KeyConst PgText | KeyFromRead Nat
+-- String`). Analysis.SummaryGraph: LockMode. Sql.PlPgSql (C-DATA): LockKey, LockStatement ev dp { keys, 0
+-- ordered, advice }. Sql.Ast: the catalog functions the lock ids call. Name: Alias, UserColumn, Fixed
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- XactColumn, userName.
 
 import Data.List
@@ -44,6 +50,7 @@ import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -54,12 +61,17 @@ import Grizzle.Desc.Interface
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Interface
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.TypeSpelling
+import Grizzle.Desc.Interface
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -68,29 +80,39 @@ import public Grizzle.Plan.Dml
 =======
 import public Grizzle.Plan.Dml
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import public Grizzle.Plan.Dml
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.LockTable
 import Grizzle.Scalar.Sql
 import Grizzle.Scalar.Send
 import Grizzle.Schema.Names
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %default total
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Where a function receives its inputs
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| How a write or apply function receives one input of its program, as Lower.Write lays its signature out: a scalar
@@ -116,11 +138,23 @@ data InputAt : (0 r : Roster) -> Type where
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| How a write or apply function receives one input of its program, as Lower.Program lays its signature out: a scalar
+||| input is one parameter; a call's relation input is one parameter, an array of its heading's row type (ROW-ABI, `rows`
+||| its attributes in the row type's order); a load's relation input is a staging table whose rows of this transaction are
+||| the input.
+public export
+data InputAt : (0 r : Roster) -> Type where
+  ScalarParam : (param : SqlIdent) -> (ty : ScalarTy r) -> InputAt r
+  RowsArray : (param : SqlIdent) -> (fields : List1 (Attribute r)) -> InputAt r
+  StagingTableRows : (table : QualIdent) -> (fields : List (Attribute r)) -> InputAt r
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The function's signature as the lock statement reads it: each program input by name, and each claim's type. Claims
 ||| are no parameters: the prologue set them, the function copied them into `grizzle_w.claims`, and a claim's value is
 ||| its accessor's.
 public export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record Signature where
@@ -140,6 +174,8 @@ record Signature where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 record Signature (0 r : Roster) where
   constructor MkSignature
   inputs : List (String, InputAt r)
@@ -163,10 +199,13 @@ record Signature (0 r : Roster) where
   ||| field and the local array it is filled into, in its heading's order. A key term computed by a read
   ||| (`KeyFromRead n col`) reads split read n's rows here, its locals unnested together.
   reads : List (Nat, List1 (Attribute r, SqlIdent))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Lock ids
@@ -178,6 +217,7 @@ be32 x = bytesFromList
 framedBytes : Bytes -> Bytes
 framedBytes b = concatBytes (be32 (cast (byteLen b))) b
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- What a lock group is called in messages, and the frame its tag hashes: its kind, then its name's parts.
@@ -195,6 +235,8 @@ groupLabel ref = let (kind, parts) = groupFrame ref in kind ++ " " ++ concat (in
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- The frame a lock group's tag hashes: its kind, then its name's parts.
 groupFrame : LockGroupRef -> (String, List String)
 groupFrame (KeyedGroup (Declared (MkQualName (MkSchemaName s) n))) = ("group", [s, n])
@@ -206,10 +248,13 @@ groupFrame (WholeRelation (MkRelRef (MkQualName (MkSchemaName s) n))) = ("relati
 ||| qualified name, a constraint's key by the constraint's id, a bulk group's grain by the group's name, or a whole
 ||| relation's name), the kind framed first, so two lock groups never share a tag (a group's grain and its key lock two
 ||| ids, so a writer of single keys holds both).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export
 groupTag : LockGroupRef -> Digest
 groupTag ref =
@@ -226,6 +271,7 @@ firstInt8 d =
 
 -- Each failure here is the pipeline's defect (Robust named an input, field or claim the signature does not hold, a
 -- key mixed two relation inputs, or a key term's type has no binary key form): an ICE naming the lock group.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 lockIce : LockGroupRef -> String -> Ice
@@ -288,6 +334,8 @@ lockIdExpr : Digest -> NonEmpty (SqlExpr NotNull) -> SqlExpr NotNull
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 lockIce : LockGroupRef -> (Subject -> Fault) -> Ice
 lockIce ref fault = MkIce InLowerLocks (fault (groupSubject ref))
   where
@@ -307,10 +355,13 @@ keyFrame sig ty e = mapLookup (\s => frameSql sig.speller sig.names s e) (sendTy
 
 -- `substr(sha256(tag || parts), 1, 8)::int8`, over a binding's terms, which are never empty.
 lockIdExpr : Digest -> NonEmpty (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 lockIdExpr tag parts =
   ECast (EFnCall (Catalog FnSubstr)
            [ EFnCall (Catalog FnSha256) [foldl (EBinOp OpConcat) (ELit (LitBytes (digestBytes tag))) (neToList parts)]
@@ -320,6 +371,7 @@ lockIdExpr tag parts =
 ------------------------------------------------------------------------------------------------------------------------
 -- One key binding's SELECT
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- What a key reads its batch fields from: nothing (every term a scalar), or one relation input's rows.
@@ -407,6 +459,8 @@ bindingCore ref tag sig terms = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export
 rowsAlias : SqlIdent
 rowsAlias = spell (Alias 0)
@@ -444,7 +498,11 @@ keyValueExpr ref sig t term = case term of
     Found fs => fieldTerm (map fst (forget fs)) col
     Missing => Left (lockIce ref (Missed . LookupMember MRead))
   KeyBatchField input field => case lookupAssoc input sig.inputs of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     Found (RowsArrays fs) => fieldTerm (map fst (forget fs)) field
+=======
+    Found (RowsArray _ fs) => fieldTerm (forget fs) field
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     Found (StagingTableRows _ fs) => fieldTerm fs field
     Found (ScalarParam _ _) => Left (lockIce ref (Missed . LookupMember MParameter))
     Missing => Left (lockIce ref (Missed . LookupMember MParameter))
@@ -466,15 +524,25 @@ termExpr ref sig t term = slotTypeOf ref sig t >>= \ty => keyValueExpr ref sig t
   Found b => Right b
   Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellIn sig.speller ty))))
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 -- `unnest(p__1, …) AS g__0(f1, …)`, a relation input's arrays unnested together, or the staging table's rows of this
+=======
+-- `unnest(p__1) AS g__0(f1, …)`, a relation input's row array unnested into its columns, or the staging table's rows of this
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- transaction.
 export
 keyFromItems : {p : Nat} -> LockGroupRef -> Signature r -> KeyFrom -> Either Ice (List (FromItem p), (WhereClause p))
 keyFromItems _ _ NoRows = Right ([], NoWhere)
 keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   Found (RowsArrays fs) => do
     cols <- traverse (\(f, _) => colIdent ref f.attributeName) (forget fs)
     Right ([FromUnnest (map (\(_, p) => EVar p) fs) rowsAlias (FnCols cols)], NoWhere)
+=======
+  Found (RowsArray p fs) => do
+    cols <- traverse (\f => colIdent ref f.attributeName) (forget fs)
+    Right ([FromUnnest (EVar p ::: []) rowsAlias (FnCols cols)], NoWhere)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   Found (StagingTableRows t _) =>
     Right ( [FromTable (Named t) rowsAlias]
           , whereHolds (EBinOp OpEq (ECol rowsAlias (spell (Fixed XactColumn)))
@@ -492,14 +560,18 @@ bindingCore ref tag sig key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
   from <- keyFromOf ref key
   p <- termExpr ref sig k0 t0
   ps <- traverse (\(k ** t) => termExpr ref sig k t) (keyTermsOf rest)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   let parts = MkNonEmpty p ps
   (items, filter) <- keyFromItems ref sig from
   Right (MkSelectCore SelectAll (SelectExpr (lockIdExpr tag parts) DerivedLabel ::: []) items filter [] NoHaving)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 selectOf : SelectBody -> SelectStmt
@@ -512,10 +584,15 @@ selectOf body = MkSelectStmt [] body [] NoLimit NoOffset
 selectOf : SelectBody 0 -> SelectStmt 0
 selectOf body = MkSelectStmt [] body [] NoLimit NoOffset
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+selectOf : SelectBody 0 -> SelectStmt 0
+selectOf body = MkSelectStmt [] body [] NoLimit NoOffset
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The SELECT answering one take's lock ids: a whole-relation lock's constant id, or one row per key binding (UNION
 ||| ALL), a row per input row for a key over a relation input. A take that cannot be bound under the signature is
 ||| unresolved (Robust's `orderLocks` turns it into `LockUnresolved`, an ICE here).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 takeSql : Signature -> LockTake -> TakeSql
@@ -527,16 +604,21 @@ takeSql sig take = case go take.target of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 takeSql : Signature r -> LockTake -> TakeSql
 takeSql sig take = case go take.target of
     Left (MkIce _ fault) => TakeUnresolved fault
     Right sel => TakeSelect sel
   where
     go : TakeTarget -> Either Ice (SelectStmt 0)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     go (RelationTake r) =
       Right (selectOf (BodySingle (MkSelectCore SelectAll
         (SelectExpr (ECast (ELit (LitInt (firstInt8 (groupTag (WholeRelation r))))) (TyBuiltin TInt8)) DerivedLabel
@@ -544,6 +626,7 @@ takeSql sig take = case go take.target of
         [] NoWhere [] NoHaving)))
     go (GroupTake g bindings) = do
       let ref = KeyedGroup g
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       let arity = neLength bindings.neHead
@@ -552,18 +635,24 @@ takeSql sig take = case go take.target of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       -- every key of one group at one list of slot types, so the unframed fixed-width parts stay injective
       let tys = bindings.neHead.keyTys
       if all (\b => b.keyTys == tys) (neToList bindings) then Right () else
         Left (lockIce ref (LengthsDiffer PairArguments))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       c <- bindingCore ref (groupTag ref) sig bindings.neHead
       cs <- traverse (bindingCore ref (groupTag ref) sig) bindings.neTail
       Right (selectOf (case cs of
         [] => BodySingle c
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         (d :: ds) => BodyUnionAll c (d ::: ds)))
@@ -573,15 +662,21 @@ takeSql sig take = case go take.target of
 =======
         (d :: ds) => BodyUnion UnionAll c (d ::: ds)))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        (d :: ds) => BodyUnion UnionAll c (d ::: ds)))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The lock statement
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| The installation's evidence, the one every program leaving the compiler is typed by: its lock statements are the
 ||| robust plan's order for each program, run under no advice (each key SELECT reads only constants, parameters and the
 ||| function's own variables: no relation, so nothing for a plan to choose), and every other statement's advice is its
@@ -602,10 +697,13 @@ export
 toBundle : (0 rp : RobustPlan cat) -> Carry (installationEvidence rp) Grizzle.Lower.Locks.bundleEvidence
 toBundle rp = MkCarry (\(o, none) => (OwnPlan o, none)) (\u => u)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A program's lock statement. Robust's `orderLocks` builds every LockKey itself from this module's SELECT for exactly
 ||| that take (`takeSql`), so a key list with the wrong ids cannot be built, and mints the proof indexed by the robust
 ||| plan and this function's own path. The printed statement takes each lock id once, in its strongest mode, in
@@ -613,6 +711,7 @@ toBundle rp = MkCarry (\(o, none) => (OwnPlan o, none)) (\u => u)
 ||| id collisions (a collision costs a false wait). Every write and apply function has one; its keys are empty when the
 ||| plan needs no lock for the program. An unresolved take is an ICE.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 lockStatement : (rp : RobustPlan cat) -> {dp : DeclPath} -> (ix : ProgramIx cat dp) -> Signature
@@ -626,6 +725,8 @@ lockStatement rp ix sig =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 lockStatement : (rp : RobustPlan cat) -> {dp : DeclPath} -> (ix : ProgramIx cat dp) -> Signature r
              -> Either Ice (PlPgSql.LockStatement (installationEvidence rp) dp)
 lockStatement rp ix sig =
@@ -634,7 +735,10 @@ lockStatement rp ix sig =
       LocksOrdered keys ordered => Right (MkLockStatement keys ownEntries noAdvice (ordered, Refl))
       LockUnresolved at fault => Left (MkIce InLowerLocks fault)
     else Left (MkIce InLowerLocks (Rejected KeyReadAfterLock (SubjectDecl dp)))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

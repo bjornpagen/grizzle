@@ -3,6 +3,7 @@
 ||| - Free-correlation masks: for every term built by the smart constructors over two headings, under a correlation
 |||   context of each depth 0 to 2 (regions of up to two atoms, every selection over every pair of rows, semijoins and
 |||   antijoins whose right side reads the left row, an outer row or none, and unions), the stored mask equals
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 |||   the rows read, computed independently from the terms' column lists (not from masks), and `masksCorrect` holds.
@@ -14,10 +15,15 @@
 |||   the rows read, computed independently from the terms' column lists (not from masks); every stored mask is its
 |||   node's formula by its type (Rel's MaskOf).
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+|||   the rows read, computed independently from the terms' column lists (not from masks); every stored mask is its
+|||   node's formula by its type (Rel's MaskOf).
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 |||   The same after moving each term to a wider context (thinRel) and back (strengthenRel).
 ||| - The one equality: over every pair of a term set (columns, parameters and literals of two types, conjunctions,
 |||   applications), exprEq is structural equality and the interner gives equal tokens exactly to exprEq terms.
 ||| - Renaming: strengthening a weakened term gives the term back; substituting by the identity changes nothing.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| - Calls: a declared function called at each site a term can hold one (a selection, an application's or a call's
@@ -37,6 +43,8 @@ import Grizzle.Logical.Calls
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| - Instantiation (instExpr, instRel): over every term above and a call, a series builtin, a let reading a relation
 |||   parameter, a fixpoint, a grouping and an inner dependent join, the identity instantiation renders as the term,
 |||   one by a thinning as thinRel, one along the relation environment as thinLets; row 0 replaced by a projection
@@ -76,10 +84,13 @@ import Grizzle.Scalar.Sql
 import Grizzle.Refusal
 import Grizzle.Ice
 import Grizzle.Logical.Tuple
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %default total
 
@@ -90,6 +101,7 @@ import Grizzle.Logical.Tuple
 qual : String -> QualName
 qual n = MkQualName (MkSchemaName "Test") n
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Two headings: P (a int8, b int8) and Q (c int8).
@@ -113,6 +125,8 @@ columns : (ctx : List Heading) -> List (Expr ctx TyInt8)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- The roster the checks type against: the refinements Qti.Moment (over int8) and Test.Day (over date), each ranging
 -- natively; the sum Test.S of two arms; its tags, the ordered enumeration Test.Tag of two labels.
 R : Roster
@@ -172,10 +186,13 @@ refQ = MkRelRef (qual "Q") hQ (MkNonEmpty (MkNonEmpty 0 []) []) []
 
 -- Every column of every row of a context, as int8 terms (each attribute here is int8).
 columns : (ctx : List (Heading R)) -> List (Expr ctx TyInt8)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 columns ctx = concatMap rowCols (positions (length ctx))
   where
     positions : Nat -> List Nat
@@ -185,6 +202,7 @@ columns ctx = concatMap rowCols (positions (length ctx))
     rowCols p = case lookupRow ctx p of
       RowMissing => []
       RowFound h r => concatMap (\i => case lookupColAt h i of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         ColFound t c => case sameScalarTy t TyInt8 of
@@ -200,6 +218,11 @@ columns ctx = concatMap rowCols (positions (length ctx))
           Yes Refl => [ECol r c]
           No _ => []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        ColFound t c => case decEq t TyInt8 of
+          Yes Refl => [ECol r c]
+          No _ => []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
         ColMissing => []) (positions (length (attributes h)))
 
 eqInt8 : Expr ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyBool
@@ -210,6 +233,7 @@ eqInt8 a b = case applyFn (FnCompare CmpEq TyInt8) [MkAnyExpr TyInt8 a, MkAnyExp
   Missing => ELit TyBool (LitBool False)
 
 -- The selections the checks use over a context: none, and one equality per pair of columns.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 selections : (ctx : List Heading) -> List (List (Expr ctx TyBool))
@@ -219,6 +243,9 @@ selections : (ctx : List (Heading R)) -> List (List (Expr ctx TyBool))
 =======
 selections : (ctx : List (Heading R)) -> List (List (Expr ctx TyBool))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+selections : (ctx : List (Heading R)) -> List (List (Expr ctx TyBool))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 selections ctx = [] :: [[eqInt8 x y] | x <- columns ctx, y <- columns ctx]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -236,6 +263,7 @@ projCols (ProjCons e rest) = exprCols e ++ projCols rest
 atomsN : Atoms renv cenv out -> Nat
 atomsN AtomsNil = Z
 atomsN (AtomsSnoc rest _) = S (atomsN rest)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -244,6 +272,9 @@ atomsN (AtomsBuiltin rest _ _) = S (atomsN rest)
 =======
 atomsN (AtomsBuiltin rest _ _) = S (atomsN rest)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+atomsN (AtomsBuiltin rest _ _) = S (atomsN rest)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 callCols : Atoms renv cenv out -> List Nat
 callCols _ = []
@@ -253,6 +284,7 @@ mutual
   readRows (Join _ atoms sel p _ _) =
     let n = atomsN atoms in nub (callCols atoms ++ outerRows n (concatMap exprCols sel ++ projCols p))
   readRows (GroupBy _ input _ _) = readRows input
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   readRows (OrderLimit _ input _ _ _) = readRows input
@@ -262,6 +294,9 @@ mutual
 =======
   readRows (OrderLimit input _ _) = readRows input
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  readRows (OrderLimit input _ _) = readRows input
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   readRows (FacetUnion a b rest _) = nub (readRows a ++ readRows b ++ armsRows rest)
   readRows (Fix base arm _) = nub (readRows base ++ readRows arm)
   readRows (Let bound body _) = nub (readRows bound ++ readRows body)
@@ -273,6 +308,7 @@ mutual
 
   doutRows : DOut k cenv l r h -> List Nat
   doutRows (InnerOut _ p) = outerRows 2 (projCols p)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   doutRows (OneOut _ p) = outerRows 2 (projCols p)
@@ -280,6 +316,8 @@ mutual
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   doutRows _ = []
 
   outerOf : Nat -> List Nat -> List Nat
@@ -296,6 +334,7 @@ sameRows xs ys = sort (nub xs) == sort (nub ys)
 ------------------------------------------------------------------------------------------------------------------------
 
 -- Regions over P and Q (zero, one or two atoms) with every selection over their rows and the context.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 regions : (cenv : List Heading) -> List (Rel [] cenv LogicalTest.hT)
@@ -305,6 +344,9 @@ regions : (cenv : List (Heading R)) -> List (Rel [] cenv LogicalTest.hT)
 =======
 regions : (cenv : List (Heading R)) -> List (Rel [] cenv LogicalTest.hT)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+regions : (cenv : List (Heading R)) -> List (Rel [] cenv LogicalTest.hT)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 regions cenv =
   [mkJoin hT AtomsNil s ProjNil SetHead | s <- selections cenv]
   ++ [mkJoin hT (AtomsSnoc AtomsNil (AtomRel refP)) s ProjNil BagHead | s <- selections (hP :: cenv)]
@@ -312,6 +354,7 @@ regions cenv =
      | s <- selections (hQ :: hP :: cenv)]
 
 -- Dependent joins of a region over P with each region under P's row, and lets and unions of them.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 composites : (cenv : List Heading) -> List (Rel [] cenv LogicalTest.hT)
@@ -321,6 +364,9 @@ composites : (cenv : List (Heading R)) -> List (Rel [] cenv LogicalTest.hT)
 =======
 composites : (cenv : List (Heading R)) -> List (Rel [] cenv LogicalTest.hT)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+composites : (cenv : List (Heading R)) -> List (Rel [] cenv LogicalTest.hT)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 composites cenv =
   let lefts = take 3 (regions cenv)
       rights = regions (hT :: cenv) in
@@ -328,6 +374,7 @@ composites cenv =
   ++ [mkDJoin DAnti l r AntiOut | l <- lefts, r <- take 4 rights]
   ++ [mkFacetUnion a b [] | a <- take 4 (regions cenv), b <- take 4 (regions cenv)]
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 correlations : List (List Heading)
@@ -337,6 +384,9 @@ correlations : List (List (Heading R))
 =======
 correlations : List (List (Heading R))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+correlations : List (List (Heading R))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 correlations = [[], [hP], [hQ, hP]]
 
 record Failure where
@@ -347,6 +397,7 @@ record Failure where
 failIf : Bool -> String -> String -> List Failure
 failIf bad p i = if bad then [MkFailure p i] else []
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 checkTerm : (cenv : List Heading) -> Nat -> Rel [] cenv LogicalTest.hT -> List Failure
@@ -362,6 +413,8 @@ checkTerm cenv i r =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 checkTerm : (cenv : List (Heading R)) -> Nat -> Rel [] cenv LogicalTest.hT -> List Failure
 checkTerm cenv i r =
   let w = length cenv
@@ -369,10 +422,13 @@ checkTerm cenv i r =
   failIf (not (sameRows (maskRows w r) (readRows r))) "mask = rows read" label
   ++ (let wide = thinRel {c' = hQ :: cenv} (Drop ThinId) r in
       (case strengthenRel (Thinned (Drop ThinId)) wide of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
             StrongRel back => failIf (not (relMask back == relMask r)) "strengthenRel undoes thinRel" label
             RelReadsDropped => [MkFailure "strengthenRel undoes thinRel" label]))
 
@@ -383,6 +439,7 @@ maskFailures = concatMap (\cenv => concatMap (\(i, r) => checkTerm cenv i r) (zi
 -- Equality and interning
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ctxPQ : List Heading
@@ -392,6 +449,9 @@ ctxPQ : List (Heading R)
 =======
 ctxPQ : List (Heading R)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ctxPQ : List (Heading R)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ctxPQ = [hQ, hP]
 
 termSet : List (AnyExpr LogicalTest.ctxPQ)
@@ -400,6 +460,7 @@ termSet =
   ++ [ MkAnyExpr TyInt8 (EParam "x" TyInt8), MkAnyExpr TyInt4 (EParam "x" TyInt4)
      , MkAnyExpr TyInt8 (ELit TyInt8 (LitInteger 1)), MkAnyExpr TyInt4 (ELit TyInt4 (LitInteger 1))
      , MkAnyExpr (TyNumeric NumericAny) (ELit (TyNumeric NumericAny) (LitDecimal "1.0"))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
      , MkAnyExpr (TyNumeric (NumericFixed 10 2)) (ELit (TyNumeric (NumericFixed 10 2)) (LitDecimal "1.0"))
@@ -409,11 +470,15 @@ termSet =
 =======
      , MkAnyExpr (TyNumeric (NumericFixed 10 2 Refl)) (ELit (TyNumeric (NumericFixed 10 2 Refl)) (LitDecimal "1.0"))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+     , MkAnyExpr (TyNumeric (NumericFixed 10 2 Refl)) (ELit (TyNumeric (NumericFixed 10 2 Refl)) (LitDecimal "1.0"))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
      , MkAnyExpr TyText (ELit TyText (LitText "a")), MkAnyExpr TyText (ELit TyText (LitText "1:a"))
      , MkAnyExpr TyTimestamp ETransactionTime ]
   ++ [MkAnyExpr TyBool (eqInt8 a b) | a <- columns ctxPQ, b <- columns ctxPQ]
 
 -- Structural equality written out case by case (the reference the key is checked against).
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 refEq : AnyExpr ctx -> AnyExpr ctx -> Bool
@@ -423,10 +488,14 @@ refEq : {ctx : List (Heading R)} -> AnyExpr ctx -> AnyExpr ctx -> Bool
 =======
 refEq : {ctx : List (Heading R)} -> AnyExpr ctx -> AnyExpr ctx -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+refEq : {ctx : List (Heading R)} -> AnyExpr ctx -> AnyExpr ctx -> Bool
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 refEq (MkAnyExpr t1 e1) (MkAnyExpr t2 e2) = t1 == t2 && exprCols e1 == exprCols e2 && shape e1 == shape e2
   where
     shape : Expr ctx t -> String
     shape (ECol _ _) = "col"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     shape (EParam n t) = "param " ++ n ++ " " ++ scalarTyKey t
@@ -438,21 +507,27 @@ refEq (MkAnyExpr t1 e1) (MkAnyExpr t2 e2) = t1 == t2 && exprCols e1 == exprCols 
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     shape (EParam n t) = "param " ++ n ++ " " ++ spellingText (spellIn spellR t)
     shape (ELit t (LitInteger i)) = "int " ++ show i ++ " " ++ spellingText (spellIn spellR t)
     shape (ELit t (LitDecimal d)) = "dec " ++ d ++ " " ++ spellingText (spellIn spellR t)
     shape (ELit t (LitText s)) = "text " ++ s ++ " " ++ spellingText (spellIn spellR t)
     shape ETransactionTime = "now"
     shape (EApply f _) = "apply " ++ fnKey spellR f
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     shape _ = "other"
 
 equalityFailures : List Failure
 equalityFailures =
   let indexed = zip [0 .. 100000] termSet
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       vs = foldl (\acc, e => snd (internExpr e acc)) emptyValues termSet in
@@ -462,18 +537,24 @@ equalityFailures =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       vs = foldl (\acc, e => snd (internExpr (anyExpr e) acc)) emptyValues termSet in
   concatMap (\(i, a) => concatMap (\(j, b) =>
     failIf (exprEq (anyExpr a) (anyExpr b) /= refEq a b) "exprEq is structural equality" (show i ++ " vs " ++ show j)
     ++ failIf ((fst (internExpr (anyExpr a) vs) == fst (internExpr (anyExpr b) vs)) /= exprEq (anyExpr a) (anyExpr b))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
          "tokens equal exactly when exprEq" (show i ++ " vs " ++ show j)) indexed) indexed
 
 renameFailures : List Failure
 renameFailures = concatMap (\(i, MkAnyExpr _ e) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     (case strengthenExpr (Drop ThinId) (thinExpr {ys = hT :: ctxPQ} (Drop ThinId) e) of
@@ -483,6 +564,9 @@ renameFailures = concatMap (\(i, MkAnyExpr _ e) =>
 =======
     (case strengthenExpr (Thinned (Drop ThinId)) (thinExpr {ys = hT :: ctxPQ} (Drop ThinId) e) of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    (case strengthenExpr (Thinned (Drop ThinId)) (thinExpr {ys = hT :: ctxPQ} (Drop ThinId) e) of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
        Strong e' => failIf (not (exprEq e e')) "strengthen undoes weaken" (show i)
        ReadsDropped => [MkFailure "strengthen undoes weaken" (show i)])
     ++ failIf (not (exprEq e (substExpr (SubstThin ThinId) e))) "identity substitution" (show i))
@@ -491,6 +575,7 @@ renameFailures = concatMap (\(i, MkAnyExpr _ e) =>
 termCount : Nat
 termCount = sum (map (\cenv => length (regions cenv) + length (composites cenv)) correlations)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ------------------------------------------------------------------------------------------------------------------------
@@ -548,6 +633,8 @@ main = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 momentTy : RangeTy R
 momentTy = RangeRefined momentSlot RangeInt8 Refl
 
@@ -556,7 +643,11 @@ momentTy = RangeRefined momentSlot RangeInt8 Refl
 epochSql : Resolution -> String
 epochSql res = case userName "Web" of
   IsUserName root => case (scalarRendered {r = R} {ar = 0} (FnTime (Epoch res)) [EUnqualCol (spell (Variable 1))]).render
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
                                   spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)) of
+=======
+                                  spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing) InStatement) of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     Done e => printExpr e
     _ => "no sql"
   NotUserName _ _ => "no root"
@@ -612,7 +703,11 @@ dayRange = TyRange (RangeRefined daySlot RangeDate Refl)
 rangeCases : List (String, Bool)
 rangeCases =
   [ ("a range of a refinement over date is a daterange, as its column's DDL states", case userName "Web" of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       IsUserName root => printType (sqlTypeOf spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)) dayRange) == "daterange"
+=======
+      IsUserName root => printType (sqlTypeOf spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing) InStatement) dayRange) == "daterange"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       NotUserName _ _ => False) ]
 
 -- N-SWEEP's silent wrong answers, held: a compute outside its domain (add of two texts; a timestamp range's width,
@@ -1068,10 +1163,13 @@ instFailures =
 main : IO ()
 main = do
   let failures = maskFailures ++ equalityFailures ++ renameFailures ++ computeFailures ++ lineageFailures ++ instFailures
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   case failures of
     [] => putStrLn ("grizzle-logical-test: every check holds (" ++ show termCount ++ " relational terms, "
                     ++ show (length termSet) ++ " scalar terms, " ++ show (length termSet * length termSet) ++ " pairs)")

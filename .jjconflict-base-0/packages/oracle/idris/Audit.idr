@@ -20,6 +20,7 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -28,6 +29,9 @@ import Grizzle.PgAxiom
 =======
 import Grizzle.PgAxiom
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.PgAxiom
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Check.Access
 
 detail : RefusalKind -> String
@@ -44,6 +48,7 @@ pathOf : RefusalAt -> String
 pathOf (InDescription p) = printJsonPath p
 pathOf (InAuthorization p) = "authorization " ++ printJsonPath p
 pathOf (InSnapshot p) = "snapshot " ++ printJsonPath p
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -52,6 +57,9 @@ pathOf (InSource p) = "source " ++ printJsonPath p
 =======
 pathOf (InSource p) = "source " ++ printJsonPath p
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+pathOf (InSource p) = "source " ++ printJsonPath p
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 pathOf (InDeclaration _) = "declaration"
 
 line : Refusal -> String
@@ -63,6 +71,7 @@ printAll checker (Refused (MkNonEmpty x xs)) = do
   putStrLn (checker ++ " refused " ++ show (S (length xs)))
   traverse_ (putStrLn . line) (x :: xs)
   pure False
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 printAll checker (Internal ice) = do putStrLn (checker ++ " ICE " ++ ice.iceMessage); pure False
@@ -72,6 +81,9 @@ printAll checker (Internal ice) = do putStrLn (checker ++ " ICE " ++ renderDoc (
 =======
 printAll checker (Internal ice) = do putStrLn (checker ++ " ICE " ++ renderDoc (iceDoc ice)); pure False
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+printAll checker (Internal ice) = do putStrLn (checker ++ " ICE " ++ renderDoc (iceDoc ice)); pure False
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 main : IO ()
 main = do
@@ -83,6 +95,7 @@ main = do
     NotDecoded u => do putStrLn ("not decoded " ++ printJsonPath u.path ++ " " ++ u.message); exitWith (ExitFailure 1)
     Decoded input => do
       putStrLn "decoded"
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       case checkSchema input.description of
@@ -92,14 +105,19 @@ main = do
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       pg <- assumePg19
       case checkSchema pg input of
         Done (checked ** admitted) => do
           _ <- printAll "schema" (Done checked)
           _ <- printAll "policies" (checkPolicies checked admitted)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           pure ()
         other => do _ <- printAll "schema" other; pure ()

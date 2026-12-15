@@ -41,8 +41,11 @@ import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Alter
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 import Grizzle.Ddl.Law
 import Grizzle.Sql.Print
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Ddl.Outcomes
 import public Grizzle.Ddl.Snapshot
 import public Grizzle.Desc.Ast
@@ -88,11 +91,14 @@ record Target (0 ev : Evidence) where
   locks       : RobustPlan catalogue
   committed   : Committed
   codebook    : Codebook
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   ||| The laws no FOREIGN KEY checks that the target holds (Lower.LawCheck), and the ones the committed generation held:
   ||| a law the target holds and the committed generation did not (by its name and its query) is checked over the rows
   ||| the folder's tables hold (Ddl.Alter CheckLaw).
   laws        : List LawCheck
   heldLaws    : List LawCheck
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| The schema's own objects (Ddl.Objects) as the objects an installation holds: its schemas, domains, tables, foreign
 ||| keys and indexes.
@@ -377,6 +383,7 @@ ofDroppedTable gone o = case o.kind of
   KForeignKey => ownerIn gone o
   _           => False
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 -- The laws the target holds that the committed generation did not, by name and query: each is checked over the rows
 -- the folder's tables hold once its creations, alters and data steps have run (a new or changed law no write held yet).
 -- A fresh installation's first folder creates every table it holds, empty, so it holds every law by construction.
@@ -384,6 +391,8 @@ newLaws : History Snapshot -> Target ev -> List LawCheck
 newLaws Fresh _ = []
 newLaws (Installed _) t = filter (\l => not (any (\h => h.name == l.name && render h.exists == render l.exists) t.heldLaws)) t.laws
 
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- The transaction's changes: every creation in install order, every login altered in place, every data step in the
 -- order the author gave them (each calls a function the target installs, over the target's tables), then every drop,
 -- dependents first.
@@ -548,7 +557,11 @@ draft pg previous target auth =
       refusedOr refusals (
         andThen (ordered (.key) (.deps) (dropped ++ revoked)) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
         case neFromList (changes (reverse dropOrder) createOrder alters (steps ++ map CheckLaw (newLaws previous target))) of
+=======
+        case neFromList (changes (reverse dropOrder) createOrder alters steps) of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           EmptyList => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
             EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
             EffectsInOrder settled =>

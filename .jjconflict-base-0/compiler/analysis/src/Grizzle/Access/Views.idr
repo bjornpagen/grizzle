@@ -1,4 +1,5 @@
 ||| A principal's policies as typed authorization views (architecture 2.12; Rizvi et al., SIGMOD 2004). For each
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| principal and relation, one grant per operation: Read `π_cols σ_rows R`, Insert the new image's rows, Update its
@@ -16,6 +17,8 @@
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| principal and base relation, one view of rows, every operation's: its declared policy, a scope rule's bindings, or an
 ||| opened layer's every row. A policy states rows alone: which operations and attributes the principal's roles hold is
 ||| derived from the programs its logins serve (their proved touches, Ddl.Access), so no grant is dead and none is
@@ -27,16 +30,20 @@
 ||| equality pg_proc marks leakproof (AxLeakproofCatalog), each claim the value itself or, through a scope's mapping, the
 ||| value its key gives. Any other predicate (another relation, a disjunction, an order comparison, a function) and a
 ||| claim-bound policy on a derived relation are refused NotImplemented at the policy's node.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 module Grizzle.Access.Views
 
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
@@ -45,10 +52,14 @@ import Grizzle.Desc.Ast
 =======
 import Grizzle.Desc.Ast
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Desc.Ast
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Logical.Build
@@ -56,23 +67,30 @@ import Grizzle.Check.Access
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Logical.Definitions
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 import Grizzle.Analysis.Storage
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Analysis.Storage
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Claim equalities, the one shape this cut decides (shared by the views, the read checks and the write pins)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| One conjunct `row.attribute = claims.field`: the attribute's row and position in a term's context, the claims
@@ -92,6 +110,8 @@ mutual
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A text fold a claim-bound equality applies to its claim (the claim's side only, so no row's value reaches it):
 ||| lowerAscii or lowercase, the folds a stored folded key is compared by.
 public export
@@ -118,14 +138,18 @@ record ClaimEq (0 r : Roster) where
 mutual
   conjunctsOf : Expr {r} ctx TyBool -> List (Expr ctx TyBool)
   conjunctsOf (EAnd a b bs) = conjunctsOf a ++ conjunctsOf b ++ conjuncts bs
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   conjunctsOf e = [e]
 
   ||| A conjunction's conjuncts, nested `and`s flattened.
   export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   conjuncts : List (Expr ctx TyBool) -> List (Expr ctx TyBool)
@@ -137,6 +161,8 @@ isLeakproof f = case fnLeakproof f of
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   conjuncts : List (Expr {r} ctx TyBool) -> List (Expr ctx TyBool)
   conjuncts [] = []
   conjuncts (e :: rest) = conjunctsOf e ++ conjuncts rest
@@ -145,14 +171,18 @@ isLeakproof f = case fnLeakproof f of
 -- no refinement's leakproofness is read here: one is decided leakproof only by its base, a built-in type.
 isLeakproof : (ScalarFn r) -> Bool
 isLeakproof f = case fnLeakproof (MkRefinementEq (\_ => False)) f of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   IsLeakproof => True
   NotLeakproof => False
 
 ||| The claim equality a conjunct states, if it is one: `=` at a leakproof type between a column and a claim (either
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| side). Any other conjunct states none.
@@ -177,6 +207,8 @@ claimEqOf (EApply (FnCompare CmpEq t) args) =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| side), the claim itself or folded by lowerAscii or lowercase (Access.Views.ClaimFold). Any other conjunct states none.
 public export
 data ClaimEqOf : (0 r : Roster) -> Type where
@@ -217,16 +249,20 @@ claimEqOf (EApply (FnCompare CmpEq t) args) = case argTerms args of
       Found (fs, k) => stated r c fs k
       Missing => NotClaimEq
     argTerms : Args {r} ctx ts -> List (ArgTerm ctx)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     argTerms ArgNil = []
     argTerms (ArgCons x xs) = MkArgTerm x :: argTerms xs
 claimEqOf _ = NotClaimEq
 
 ||| Every claim equality among a selection's conjuncts.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 claimEqs : List (Expr ctx TyBool) -> List ClaimEq
@@ -236,14 +272,19 @@ claimEqs sel = concatMap one (conjuncts sel)
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 claimEqs : List (Expr {r} ctx TyBool) -> List (ClaimEq r)
 claimEqs sel = concatMap one (conjuncts sel)
   where
     one : Expr {r} ctx TyBool -> List (ClaimEq r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     one e = case claimEqOf e of
       StatesClaimEq q => [q]
       NotClaimEq => []
@@ -251,6 +292,7 @@ claimEqs sel = concatMap one (conjuncts sel)
 -- ---------------------------------------------------------------------------------------------------------------
 -- Views
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| One conjunct of a claim-bound view: the row's attribute (by name) equals the caller's claim `claims.field`,
@@ -322,6 +364,8 @@ record PolicyViews where
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| One conjunct of a claim-bound view: the row's attribute (by name) equals the caller's claim, compared at `ty`,
 ||| through `via` (the claim itself, or the value a mapping relation gives for it).
 public export
@@ -383,12 +427,18 @@ export
 data RelationPolicy : (0 r : Roster) -> Type where
   BaseRows : ViewRows r -> RelationPolicy r
   ThroughBody : RelationPolicy r
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
   ||| A stored derived relation's table (Analysis.Storage), read as its own: every row, which the principal's grants of
   ||| everything its definition reads already reach (storedRowsOf).
   StoredRows : ViewRows r -> RelationPolicy r
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| A stored derived relation's table (Analysis.Storage), read as its own: every row, which the principal's grants of
+  ||| everything its definition reads already reach (storedRowsOf).
+  StoredRows : ViewRows r -> RelationPolicy r
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   ReleasedTo : ReleaseKind -> RelationPolicy r
 
 ||| A relation policy's grants, read (the installation's authority DDL prints them: Ddl.Access).
@@ -396,10 +446,14 @@ export
 policyRead : (RelationPolicy r) -> (ReadGrant r)
 policyRead (BaseRows rows) = ReadGranted rows
 policyRead ThroughBody = ReadThroughBody
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 policyRead (StoredRows rows) = ReadGranted rows
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+policyRead (StoredRows rows) = ReadGranted rows
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 policyRead (ReleasedTo k) = ReadReleased k
 
 ||| A base relation's rows, the one condition every operation's policy prints (none for a derived relation's read).
@@ -407,10 +461,14 @@ export
 policyRows : (RelationPolicy r) -> Lookup (ViewRows r)
 policyRows (BaseRows rows) = Found rows
 policyRows ThroughBody = Missing
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 policyRows (StoredRows rows) = Found rows
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+policyRows (StoredRows rows) = Found rows
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 policyRows (ReleasedTo _) = Missing
 
 ||| One principal's views: what it reaches by relation (only relations it reaches).
@@ -427,15 +485,19 @@ export
 record PolicyViews (0 r : Roster) where
   constructor MkPolicyViews
   principals : TotalMap DeclPath (PrincipalViews r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| One principal's views out of one catalogue's, decided to be that principal's (the key and the views' own principal
 ||| agree). Minted only by `viewsOf`, so a proof indexed by `views` and `p` was decided against `p`'s grants in exactly
 ||| those views: never another principal's, never another installation's.
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data ViewsFor : (0 views : PolicyViews) -> DeclPath -> Type where
@@ -452,6 +514,8 @@ viewsOf : (views : PolicyViews) -> (p : DeclPath) -> ViewsLookup views p
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 data ViewsFor : (0 views : (PolicyViews r)) -> DeclPath -> Type where
   MkViewsFor : (PrincipalViews r) -> ViewsFor {r} views p
 
@@ -463,14 +527,18 @@ data ViewsLookup : (0 views : (PolicyViews r)) -> DeclPath -> Type where
 
 export
 viewsOf : (views : (PolicyViews r)) -> (p : DeclPath) -> ViewsLookup {r} views p
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 viewsOf v p = case lookupMap p v.principals of
   Found pv => if pv.viewsPrincipal == p then ViewsFound (MkViewsFor pv) else NoViews
   Missing => NoViews
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 policyAt : ViewsFor views p -> QualName -> Lookup RelationPolicy
@@ -512,10 +580,25 @@ policyAt (MkViewsFor pv) rel = lookupMap rel pv.relations
 export
 readGrant : ViewsFor {r} views p -> QualName -> (ReadGrant r)
 readGrant v@(MkViewsFor pv) rel = case policyAt v rel of
+=======
+policyAt : ViewsFor {r} views p -> QualName -> Lookup (RelationPolicy r)
+policyAt (MkViewsFor pv) rel = lookupMap rel pv.relations
+
+||| A principal's read of a relation: by its policy, or, an import, through its barrier view.
+grantIn : PrincipalViews r -> QualName -> (ReadGrant r)
+grantIn pv rel = case lookupMap rel pv.relations of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   Found rp => policyRead rp
   Missing => if memberMap rel pv.imports then ReadThroughImport else NoRead
 
 export
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+=======
+readGrant : ViewsFor {r} views p -> QualName -> (ReadGrant r)
+readGrant (MkViewsFor pv) rel = grantIn pv rel
+
+export
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 insertGrant : ViewsFor {r} views p -> QualName -> (InsertGrant r)
 insertGrant v rel = case policyAt v rel of
   Found (BaseRows rows) => InsertGranted rows
@@ -580,15 +663,19 @@ provedReleases views = gatherAll one (releasedReads views)
 ||| Every declared principal with every relation it reaches (Ddl.Access prints its policies from these).
 export
 principalPolicies : (PolicyViews r) -> List (DeclPath, List (QualName, (RelationPolicy r)))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 principalPolicies v = map (\(p, pv) => (p, mapToList pv.relations)) (mapToList v.principals)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Building
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 notYet : JsonPath -> String -> Outcome a
@@ -602,19 +689,25 @@ attributeAt : List Attribute -> Nat -> Lookup Attribute
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 notYet : JsonPath -> Unimplemented -> Outcome a
 notYet at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
 
 -- The attribute at a heading position.
 attributeAt : List (Attribute r) -> Nat -> Lookup (Attribute r)
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 attributeAt [] _ = Missing
 attributeAt (a :: _) Z = Found a
 attributeAt (_ :: as) (S n) = attributeAt as n
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A policy's rows resolved into a view: `all`, or a predicate whose body reads no relation and whose selection is
@@ -708,6 +801,8 @@ buildViews cp ls =
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A policy's rows resolved into a view: `all`; a predicate whose body reads no relation and whose selection is one or
 ||| more claim equalities over the checked row (row 0 of its context) and nothing else; or a scope rule's bindings.
 resolveRows : {h : (Heading r)} -> JsonPath -> PolicyRows {r} h -> Outcome (ViewRows r)
@@ -841,6 +936,7 @@ buildViews ls implied =
           place k (reverse (map fst (filter isReady rest)) ++ done) (filter (not . isReady) rest)
     grantsOf : TotalMap DeclPath (PrincipalViews (SetRoster ls)) -> DeclPath -> QualName -> ReadGrant (SetRoster ls)
     grantsOf vs p r = case lookupMap p vs of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       Found pv => case lookupMap r pv.relations of
         Found rp => policyRead rp
         Missing => NoRead
@@ -853,6 +949,17 @@ buildViews ls implied =
     -- reads a derived one through its own definition) is every row; any other (an import's barrier view included: a
     -- derived relation's read of an import is refused at compile first, Check.Program's ReadOfImported) is the derived-read proof's bug (`implied` admits a body only within the principal's grants,
     -- and a body states no claim), so the table is never read whole beyond a view.
+=======
+      Found pv => grantIn pv r
+      Missing => NoRead
+    releasedBy : DeclPath -> QualName -> Bool
+    releasedBy p q = any (\(p', _, q', _) => p' == p && q' == q) releases
+    -- A stored relation's rows for a principal: every row, where its grant of each relation the definition reads (readsOf
+    -- reads a derived one through its own definition) is every row; any other (an import's barrier view included: a
+    -- derived relation over an import is never stored, Analysis.Storage.Decide's ReadsImport) is the derived-read
+    -- proof's bug (`implied` admits a body only within the principal's grants, and a body states no claim), so the
+    -- table is never read whole beyond a view.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     storedRowsOf : TotalMap DeclPath (PrincipalViews (SetRoster ls)) -> DeclPath -> RelationIR (schemaOf ls) -> JsonPath
                 -> Outcome (ViewRows (SetRoster ls))
     storedRowsOf vs p r at = case relDefinition r of
@@ -861,7 +968,10 @@ buildViews ls implied =
           then Done EveryRow
           else Internal (MkIce InAccessViews (Disagreed StoredBeyondGrants (SubjectNode at)))
       Extensional _ _ => Internal (MkIce InAccessViews (Missed (LookupDecl (MkDeclPath DeclRelation (relationName r)))))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
     -- One derived relation's reads, for every principal, under the grants filed so far (its body's derived reads are
     -- filed first, by `ordered`): a declared read is filed where its body reads within the principal's grants and
     -- refused otherwise; an undeclared one is the same read, proved the same way, so it is filed (through the body,
@@ -871,6 +981,7 @@ buildViews ls implied =
               -> RelationIR (schemaOf ls) -> Outcome (List (DeclPath, QualName, RelationPolicy (SetRoster ls)))
     throughOne declared vs r =
       let q = relationName r
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           at = declAt (envOf (schemaOf ls)) r.relDecl in
       mapOutcome concat (gatherAll (\p => case findFirst (\(p', q', _) => p' == p && q' == q) declared of
@@ -878,6 +989,8 @@ buildViews ls implied =
         Missing => if releasedBy p q then Done [] else case implied p (grantsOf vs p) q at of
           Done () => Done [(p, q, ThroughBody)]
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           at = declAt (envOf (schemaOf ls)) r.relDecl
           stored = isStored (storagePlanOf ls) q in
       mapOutcome concat (gatherAll (\p => case findFirst (\(p', q', _) => p' == p && q' == q) declared of
@@ -887,7 +1000,10 @@ buildViews ls implied =
         Missing => if releasedBy p q then Done [] else case implied p (grantsOf vs p) q at of
           Done () => if stored then mapOutcome (\rows => [(p, q, StoredRows rows)]) (storedRowsOf vs p r at)
                      else Done [(p, q, ThroughBody)]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
           Refused _ => Done []
           Internal ice => Internal ice) (map fst (mapToList vs)))
     throughBodies : List (DeclPath, QualName, JsonPath) -> TotalMap DeclPath (PrincipalViews (SetRoster ls))
@@ -896,7 +1012,10 @@ buildViews ls implied =
     throughBodies declared vs (r :: rest) =
       andThen (throughOne declared vs r) $ \filed =>
       andThen (fileAll vs filed) $ \vs' => throughBodies declared vs' rest
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395

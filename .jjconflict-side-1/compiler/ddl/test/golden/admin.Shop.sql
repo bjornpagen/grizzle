@@ -1,3 +1,4 @@
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 CREATE ROLE "l__Shop__web" LOGIN NOINHERIT NOBYPASSRLS;
@@ -7,6 +8,9 @@ CREATE ROLE "l__Shop__web" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 4;
 =======
 CREATE ROLE "l__Shop__web" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 4;
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+CREATE ROLE "l__Shop__web" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 4;
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ALTER ROLE "l__Shop__web" SET plan_cache_mode = force_generic_plan;
 ALTER ROLE "l__Shop__web" SET TimeZone = 'UTC';
 ALTER ROLE "l__Shop__web" SET DateStyle = 'ISO, YMD';
@@ -42,6 +46,7 @@ GRANT SELECT (member) ON TABLE "__grizzle__Shop".binding_lease TO "Shop__interna
 GRANT INSERT (deployment) ON TABLE "__grizzle__Shop".binding_lease TO "Shop__internals";
 GRANT INSERT (login) ON TABLE "__grizzle__Shop".binding_lease TO "Shop__internals";
 GRANT INSERT (member) ON TABLE "__grizzle__Shop".binding_lease TO "Shop__internals";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 GRANT UPDATE (state) ON TABLE "__grizzle__Shop".installation TO "Shop__internals";
@@ -49,6 +54,8 @@ GRANT UPDATE (state) ON TABLE "__grizzle__Shop".installation TO "Shop__internals
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 GRANT SELECT (n) ON TABLE "__grizzle__Shop".cache_probe TO "Shop__internals";
 GRANT UPDATE (n) ON TABLE "__grizzle__Shop".cache_probe TO "Shop__internals";
 GRANT SELECT (mode) ON TABLE "__grizzle__Shop".plan_verdict TO "Shop__internals";
@@ -61,6 +68,7 @@ GRANT INSERT (verdict) ON TABLE "__grizzle__Shop".plan_verdict TO "Shop__interna
 GRANT INSERT (notes) ON TABLE "__grizzle__Shop".plan_verdict TO "Shop__internals";
 GRANT UPDATE (verdict) ON TABLE "__grizzle__Shop".plan_verdict TO "Shop__internals";
 GRANT UPDATE (notes) ON TABLE "__grizzle__Shop".plan_verdict TO "Shop__internals";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 CREATE FUNCTION "__grizzle__Shop".fence(p__0 bytea) RETURNS bool LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET grizzle_w.claims = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\n\tIF NOT EXISTS (SELECT true FROM "__grizzle__Shop".installation AS g__0 WHERE g__0.state = E''ready'' AND EXISTS (SELECT true FROM "__grizzle__Shop".accepted_contract AS g__1, "__grizzle__Shop".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\n\tEND IF;\n\tRETURN true;\nEND';
@@ -99,6 +107,8 @@ handshake		SELECT CASE WHEN coalesce(current_setting(E'pg_plan_advice.feedback_w
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 GRANT "Shop__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
 CREATE FUNCTION "__grizzle__Shop".fence(p__0 bytea) RETURNS bool LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\n\tIF NOT EXISTS (SELECT true FROM "__grizzle__Shop".installation AS g__0 WHERE g__0.state = E''ready'' AND EXISTS (SELECT true FROM "__grizzle__Shop".accepted_contract AS g__1, "__grizzle__Shop".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\n\tEND IF;\n\tRETURN true;\nEND';
@@ -159,10 +169,13 @@ revokeConnect		DO LANGUAGE plpgsql E'BEGIN IF NOT pg_catalog.has_database_privil
 handshake		SELECT CASE WHEN coalesce(current_setting(E'pg_plan_advice.feedback_warnings', true), E'') = E'' THEN E'Off' ELSE E'On' END AS mode, g__0.recorded AS recorded, current_setting(E'server_version_num')::int4 AS server_version_num, current_setting(E'plan_cache_mode') AS plan_cache_mode, current_setting(E'jit')::bool AS jit, current_setting(E'geqo')::bool AS geqo, current_setting(E'geqo_threshold')::int4 AS geqo_threshold, current_setting(E'join_collapse_limit')::int4 AS join_collapse_limit, current_setting(E'from_collapse_limit')::int4 AS from_collapse_limit, coalesce(current_setting(E'pg_stash_advice.stash_name', true), E'') AS stash, current_setting(E'max_locks_per_transaction')::int4 AS max_locks_per_transaction FROM "__grizzle__Shop".handshake() AS g__0
 callGate		LOCK TABLE "__grizzle__Shop".call_gate IN ACCESS SHARE MODE
 retirementLock		LOCK TABLE "__grizzle__Shop".accepted_contract, "__grizzle__Shop".binding_lease IN ACCESS EXCLUSIVE MODE NOWAIT
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 cacheProbeRead		SELECT g__0.n FROM "__grizzle__Shop".cache_probe AS g__0
 cacheProbeBump		SELECT "__grizzle__Shop".cache_probe_bump()
 recordVerdict	text,text,text,text[]	SELECT "__grizzle__Shop".record_plan_verdict($1::text, $2::text, $3::text, $4::text[])

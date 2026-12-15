@@ -127,8 +127,11 @@ GRANT INSERT ("tag") ON TABLE "Web"."Tag" TO "w__Web__zz_reader";
 CREATE POLICY "zz_reader__insert__policy" ON "Web"."Tag" AS PERMISSIVE FOR INSERT TO "w__Web__zz_reader" WITH CHECK (true);
 GRANT USAGE ON SCHEMA "Web" TO "r__Web__zz_reader";
 GRANT USAGE ON SCHEMA "Web" TO "w__Web__zz_reader";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-0/compiler/lower/test/golden/self-joined-test/web.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 CREATE TYPE "__grizzle__Web".t__zmpb5aqyofnufcr2vwiznmvxsujc64wj3c5ubopshk4lqerhqtma AS ("tag" text);
 CREATE TYPE "__grizzle__Web".t__iiopv7heshwkncf7sgjzozwofqpsjcbhaqs3qads3zkkmiupqq4q AS ("item" "Web"."ItemId", "tag" text);
 GRANT USAGE ON SCHEMA "__grizzle__Web" TO "r__Web__zz_reader";
@@ -138,6 +141,7 @@ CREATE FUNCTION "__grizzle__Web".w__uvki4rn53ajr25tdgzpe5zumw6oqv7swmb3jc7wkbyfs
 REVOKE ALL ON FUNCTION "__grizzle__Web".w__uvki4rn53ajr25tdgzpe5zumw6oqv7swmb3jc7wkbyfsfokqg4yq("__grizzle__Web".t__iiopv7heshwkncf7sgjzozwofqpsjcbhaqs3qads3zkkmiupqq4q[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Web".w__uvki4rn53ajr25tdgzpe5zumw6oqv7swmb3jc7wkbyfsfokqg4yq("__grizzle__Web".t__iiopv7heshwkncf7sgjzozwofqpsjcbhaqs3qads3zkkmiupqq4q[]) TO "r__Web__zz_reader";
 ALTER FUNCTION "__grizzle__Web".w__uvki4rn53ajr25tdgzpe5zumw6oqv7swmb3jc7wkbyfsfokqg4yq("__grizzle__Web".t__iiopv7heshwkncf7sgjzozwofqpsjcbhaqs3qads3zkkmiupqq4q[]) OWNER TO "w__Web__zz_reader";
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__Web" TO "r__Web__zz_reader";
 GRANT "w__Web__zz_reader" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -158,5 +162,7 @@ REVOKE ALL ON FUNCTION "__grizzle__Web".w__uvki4rn53ajr25tdgzpe5zumw6oqv7swmb3jc
 GRANT EXECUTE ON FUNCTION "__grizzle__Web".w__uvki4rn53ajr25tdgzpe5zumw6oqv7swmb3jc7wkbyfsfokqg4yq("__grizzle__Web".t__iiopv7heshwkncf7sgjzozwofqpsjcbhaqs3qads3zkkmiupqq4q[]) TO "r__Web__zz_reader";
 ALTER FUNCTION "__grizzle__Web".w__uvki4rn53ajr25tdgzpe5zumw6oqv7swmb3jc7wkbyfsfokqg4yq("__grizzle__Web".t__iiopv7heshwkncf7sgjzozwofqpsjcbhaqs3qads3zkkmiupqq4q[]) OWNER TO "w__Web__zz_reader";
 >>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7:compiler/lower/test/golden/self-joined-test/web.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 REVOKE CREATE ON SCHEMA "__grizzle__Web" FROM "w__Web__zz_reader";
 REVOKE "w__Web__zz_reader" FROM CURRENT_USER;

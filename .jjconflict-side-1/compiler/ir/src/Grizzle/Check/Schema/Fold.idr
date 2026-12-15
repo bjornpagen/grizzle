@@ -356,21 +356,29 @@ checkFold layers sequences f rp family m step end = case lookupAssoc family.text
               [] => Accepted (MkFoldAt family.text sq m t admits st pr e)
               (r :: rs) => Declined (MkNonEmpty r rs)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| The accumulated attributes a sequence or fold rule names, by relation: a sequence's count; a fold's pair (what its
 =======
 ||| The accumulated attributes a sequence, hierarchy or fold rule names, by relation: a sequence's or hierarchy's count; a fold's pair (what its
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| The accumulated attributes a sequence, hierarchy or fold rule names, by relation: a sequence's or hierarchy's count; a fold's pair (what its
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| step names after its group and value, the group as long as its end's key) and its end. What decides an accumulated
 ||| attribute's one owner (Check.Catalogue's roles); the fold's own check decides the rest.
 export
 accumulatorsNamed : ConstraintRuleDesc -> List (String, String)
 accumulatorsNamed (RuleSequence _ slots _) = [(slots.owner.text, slots.count.text)]
 accumulatorsNamed (RuleCounted _ slots) = [(slots.owner.text, slots.count.text)]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 accumulatorsNamed (RuleHierarchy _ slots _ _) = [(slots.owner.text, slots.count.text)]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+accumulatorsNamed (RuleHierarchy _ slots _ _) = [(slots.owner.text, slots.count.text)]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 accumulatorsNamed (RuleFold _ m step end) = case (plainTerms step, plainTerms end) of
   (Found sts, Found ets) =>
     let groupLen = minus (neLength ets) 1

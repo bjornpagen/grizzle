@@ -97,6 +97,11 @@ record StorageInput where
   derived : List DerivedInput
   programs : List ProgramInput
   constraints : List ConstraintInput
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+=======
+  ||| The installation's imported relations: their rows are another installation's, written by no program here.
+  imported : List QualName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 ||| Each equal relation pointed at the end of its chain of equalities (A = B = C reads as A = C, B = C), so every
 ||| elided relation names a relation that is not elided for equality; a chain that returns to its start (A = B,

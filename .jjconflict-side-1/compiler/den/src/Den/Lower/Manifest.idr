@@ -16,11 +16,16 @@ import Den.Lower.Names
 import Den.Lower.Payload
 import Den.Lower.Endings
 import Den.Lower.Standing
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 import Grizzle.Doc
 import Grizzle.Doc.Prose
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Doc
+import Grizzle.Doc.Prose
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 %default total
 
@@ -119,6 +124,7 @@ manifestOf at ns f outputs declared =
                     (both (failEnd at ns f k (failureAt outputs k)) (both (mintComposed at f.stem f.sigs (DueQuery k)) (mintComposed at f.stem f.sigs (ExpiredQuery k))))
       `andThen` \(d, (e, (due, expired))) => Done (MkKindManifest (kindName f.sigs k) d e due expired)
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A manifest as text, one line a program it names (what den's test holds as a golden).
 export
@@ -156,6 +162,8 @@ manifestLines m =
     kindLines k = ("  kind " ++ k.kind.text) :: ("    due " ++ k.due.text) :: ("    expired " ++ k.expired.text) :: endLines "done" k.done ++ case k.failed of
       Bare p => ["    failed bare " ++ p.text]
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A manifest as lines, one a program it names (what den's test holds as a golden, each line rendered by renderDoc):
 ||| every name as it stands, every cron mask in decimal.
 export
@@ -196,5 +204,8 @@ manifestLines m =
     kindLines : KindManifest -> List Doc
     kindLines k = ("  kind " <+> nm k.kind) :: ("    due " <+> nm k.due) :: ("    expired " <+> nm k.expired) :: endLines "done" k.done ++ case k.failed of
       Bare p => ["    failed bare " <+> nm p]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       Typed e => endLines "failed" e

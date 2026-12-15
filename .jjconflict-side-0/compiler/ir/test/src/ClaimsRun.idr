@@ -122,7 +122,11 @@ policyClaims s cp who = concatMap one (policies cp)
       AllOf => "every row"
       Restricted _ _ hs => joinBy ", " (map (claimMember . heldSpec s) hs)
     one : SomePolicy s -> List String
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     one (MkSomePolicy p _ pol) = if (declName (envOf s) p).name.userNameText /= who then [] else [rowsText (policyRows pol)]
+=======
+    one (MkSomePolicy p _ pol) = if (declName (envOf s) p).name /= who then [] else [rowsText (policyRows pol)]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 -- The fixture's checks: its principals' slices and its policies' held claims, and the whole installation admitted.
 fixtureChecks : (0 pg : Pg19Assumed) -> String -> List (String, Either String ())
@@ -132,6 +136,7 @@ fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Refused rs => [("the fixture is admitted", Left (shownRefusals rs))]
     Internal m => [("the fixture is admitted", Left (renderDoc (iceDoc m)))]
     Done (s ** adm) =>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       let slice : Name -> String
           slice = \n => case lookupName (admissionNames adm) KPrincipal n of
@@ -142,6 +147,8 @@ fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
       , ("a principal holds every field of every claims it names, each with its origin, edge path and type",
           is "Org__id token.org org.id text, Session__sub token sub refinement(3:Web6:UserId)" (slice (MkName "member" Refl)))
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       let slice = \n => case lookupName (admissionNames adm) KPrincipal n of
                           Found p => sliceText s (principalSlice s p)
                           Missing => "no principal " ++ n
@@ -149,7 +156,10 @@ fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
       [ ("an anonymous principal holds no claim (Anonymous, never an empty slice)", is "anonymous" (slice "visitor"))
       , ("a principal holds every field of every claims it names, each with its origin, edge path and type",
           is "Org__id token.org org.id text, Session__sub token sub refinement(3:Web6:UserId)" (slice "member"))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       , ("each policy's rows hold exactly the claims its predicate reads, each its principal's",
           case checkPolicies s adm of
             Done cp => is "Org__id, Session__sub" (joinBy " | " (policyClaims s cp "member"))
@@ -161,21 +171,29 @@ fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
           Internal m => Left (renderDoc (iceDoc m))) ]
 
 -- A principal's contract as checked from a description, or why there is none.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 contractOf : (0 pg : Pg19Assumed) -> Name -> String -> Either String String
 =======
 contractOf : (0 pg : Pg19Assumed) -> String -> String -> Either String String
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+contractOf : (0 pg : Pg19Assumed) -> String -> String -> Either String String
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 contractOf pg who text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
   Decoded i => case (checkSchema pg) i of
     Done (s ** adm) => case (checkPolicies s adm, lookupName (admissionNames adm) KPrincipal who) of
       (Done cp, Found p) => Right (printJson (principalContract cp p))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       (Done _, Missing) => Left ("no principal " ++ who.text)
 =======
       (Done _, Missing) => Left ("no principal " ++ who)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      (Done _, Missing) => Left ("no principal " ++ who)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       (Refused rs, _) => Left (shownRefusals rs)
       (Internal m, _) => Left (renderDoc (iceDoc m))
     Refused rs => Left (shownRefusals rs)
@@ -255,39 +273,55 @@ main = do
             let twice = replaceFirst "\"claims\":[\"Org\",\"Session\"]" "\"claims\":[\"Org\",\"Session\",\"Session\"]" text in
             if decodes twice == "not decoded at $.description.schemas[0].principals[0].claims[2]" then Right () else Left (decodes twice))
         , ("a claim's type changing changes its principal's contract, its policies the same",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             case ((contractOf pg) (MkName "member" Refl) text, (contractOf pg) (MkName "member" Refl) (replaceFirst "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}"
 =======
             case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+            case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                                                                           "{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}" text)) of
               (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
               (Left e, _) => Left e
               (_, Left e) => Left e)
         , ("a policy moved from Session.sub to Org.id changes its principal's contract, its claims held the same",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             case ((contractOf pg) (MkName "member" Refl) text, (contractOf pg) (MkName "member" Refl) (replaceFirst readsSub (readsClaim "Org" "id") text)) of
 =======
             case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst readsSub (readsClaim "Org" "id") text)) of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+            case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst readsSub (readsClaim "Org" "id") text)) of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
               (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
               (Left e, _) => Left e
               (_, Left e) => Left e)
         , ("a claim's origin moving from the payload to a token claim changes the contract, its policies the same",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             case ((contractOf pg) (MkName "member" Refl) text, (contractOf pg) (MkName "member" Refl) (replaceFirst "\"name\":\"Session\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"}" "\"name\":\"Session\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"claim\":\"sess\",\"kind\":\"claim\"}" text)) of
 =======
             case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst "\"name\":\"Session\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"}" "\"name\":\"Session\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"claim\":\"sess\",\"kind\":\"claim\"}" text)) of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+            case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst "\"name\":\"Session\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"}" "\"name\":\"Session\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"claim\":\"sess\",\"kind\":\"claim\"}" text)) of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
               (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
               (Left e, _) => Left e
               (_, Left e) => Left e)
         , ("the contract of one description is one text, and another principal's is another",
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             case ((contractOf pg) (MkName "member" Refl) text, (contractOf pg) (MkName "member" Refl) text, (contractOf pg) (MkName "visitor" Refl) text) of
 =======
             case ((contractOf pg) "member" text, (contractOf pg) "member" text, (contractOf pg) "visitor" text) of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+            case ((contractOf pg) "member" text, (contractOf pg) "member" text, (contractOf pg) "visitor" text) of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
               (Right a, Right b, Right v) => if a == b && a /= v then Right () else Left "not deterministic, or not the principal's"
               _ => Left "a contract is refused") ]
         ++ [ ("a derived relation's gate is inherited by every program reading it: the anonymous visitor's itemsByTag, reading the gated GatedTag, is refused GZ0713 at its principal (it lacks Org), never answered fewer rows",

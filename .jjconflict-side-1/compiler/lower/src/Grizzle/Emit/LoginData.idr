@@ -35,11 +35,15 @@ formJson : PageSpec ev k -> Json
 formJson (KeysetSpec f a _) = JObject [("tag", jstr "Keyset"), ("first", prepared f), ("after", prepared a)]
 formJson (BidirectionalSpec f a l b _) =
   JObject [("tag", jstr "Bidirectional"), ("first", prepared f), ("after", prepared a), ("last", prepared l), ("before", prepared b)]
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 formJson (PositionedSpec at _ _ _) = JObject [("tag", jstr "Positioned"), ("at", prepared at)]
 =======
 formJson (PositionedSpec at) = JObject [("tag", jstr "Positioned"), ("at", prepared at)]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+formJson (PositionedSpec at) = JObject [("tag", jstr "Positioned"), ("at", prepared at)]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 
 violatingJson : ViolatingSpec ev k -> Json
 violatingJson ViolatingFromDetail = JObject [("tag", jstr "Detail")]
@@ -79,6 +83,7 @@ childrenJson (MkChildSpec key c csp _ grand :: rest) =
 
 export
 programJson : (ProgramSpec ev) -> Json
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _ g) =
   JObject (header "Read" p ++ [("prepared", prepared sp), ("gate", gateJson g), ("cardinality", cardinalityJson card), ("children", JArray (childrenJson kids))])
@@ -95,6 +100,8 @@ programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp) calls _) =
                               , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (SnapshotCase bs) _ _) =
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _ g _) =
   JObject (header "Read" p ++ [("prepared", prepared sp), ("gate", gateJson g), ("cardinality", cardinalityJson card), ("children", JArray (childrenJson kids))])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls g _) =
@@ -109,7 +116,10 @@ programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp) calls _ _) =
                               , ("calls", JObject (map (\(r, a) => (r, JObject [("statement", statementJson a.statement)])) (mapToList calls)))
                               , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (SnapshotCase bs) _ _ _) =
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   JObject (header "Snapshot" p ++ [("bodies", JArray (map body (forget bs)))])
   where
     body : BodySpec ev k -> Json

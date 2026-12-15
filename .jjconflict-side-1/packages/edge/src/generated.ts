@@ -13,6 +13,7 @@ import type { CallError } from "#edge/errors.ts"
  * PROVISIONAL (lane NEXT-EDGE's half of the generated-module contract, beside NEXT-RUN's docs/generated-module.md):
  * C-EMIT's Grizzle.Emit.Http and Grizzle.Emit.Mcp print this shape; a change to it is made here and in that document together.
  */
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface Endpoints<S> {
@@ -45,6 +46,8 @@ export interface HttpEndpoint<S> {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 export interface Endpoints<L extends string, S> {
 	readonly login: R.Login<L, unknown>
 	readonly http: ReadonlyArray<HttpEndpoint<S>>
@@ -69,10 +72,13 @@ export interface ToolCall<S> {
 		readonly name: string
 		readonly roles: ReadonlyArray<string>
 	}
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly inputSchema: JsonObject
 	readonly outputSchema: JsonObject
 	readonly maxBodyBytes: number
@@ -80,11 +86,14 @@ export interface ToolCall<S> {
 }
 
 /**
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * An HTTP endpoint: a call (ToolCall) at a declared method and path (its endpoint declaration's), with its path's
  * segments as the edge matches them. A GET binds every member of its program's input by its path and has no body (the
  * engine serves only reads by GET); a POST binds the members its path names by its path and the rest by its body. Only
@@ -109,6 +118,7 @@ export type PathSegment =
 	  }
 
 /**
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  * An authorized call of an endpoint: its body's JSON decoded into the program's input (refused with the member's
@@ -116,6 +126,8 @@ export type PathSegment =
  */
 export interface EndpointCall<S> {
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * An authorized call of an endpoint: the caller's admission (`admitted`: every program its role serves, by name, with
  * whether the caller's claims meet the program's gates, R.admittedAll: one read-only statement on the database, under
  * the database's clock, each column the term the program's own call is gated by), and its body's JSON decoded into
@@ -124,7 +136,10 @@ export interface EndpointCall<S> {
  */
 export interface EndpointCall<S> {
 	readonly admitted: Effect.Effect<ReadonlyMap<string, R.Verdict>, CallError, S>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly input: (json: Json) => R.Encoded<PreparedCall<S>>
 }
 
@@ -134,6 +149,7 @@ export interface PreparedCall<S> {
 }
 
 /**
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * An MCP endpoint: its name (its endpoint is `/mcp/<name>`), its description, what its MCP Apps views may call (`reads`:
@@ -146,6 +162,8 @@ export interface McpEndpoint {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * An MCP endpoint: its name (where it is reached is the protected resource its mount declares for it, mount.ts mcpResources), its description, what its MCP Apps views may call (`reads`:
  * only tools whose programs read, which the engine's Check.Access proves and the edge refuses otherwise at mount;
  * `readsAndWrites`: any of its tools), the most bytes one JSON-RPC request to it may hold (its tools' largest input
@@ -155,14 +173,18 @@ export interface McpEndpoint {
  * of one principal.
  */
 export interface McpEndpoint<S> {
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly name: string
 	readonly description: string
 	readonly appAccess: "reads" | "readsAndWrites"
 	readonly maxRequestBytes: number
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly tools: ReadonlyArray<McpTool>
@@ -174,10 +196,15 @@ export interface McpEndpoint<S> {
 	readonly tools: ReadonlyArray<McpTool<S>>
 	readonly sqlTools: ReadonlyArray<McpSqlTool<S>>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	readonly tools: ReadonlyArray<McpTool<S>>
+	readonly sqlTools: ReadonlyArray<McpSqlTool<S>>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly resources: ReadonlyArray<McpResource>
 }
 
 /**
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * A tool: its name, the HTTP endpoint it calls, by path, whether it renders an MCP Apps view (McpToolUi), and whether a
@@ -189,6 +216,8 @@ export interface McpTool {
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  * A read-only SQL tool (Grizzle.Emit.Mcp McpSqlTool): its name (its psql login's), the PostgreSQL login it runs
  * under, its cursor function's call (`$1` the statements as a text[]), its answer's budget in characters, and its
  * audit: a write of the endpoint's role (ToolCall), which the edge commits with the call's statements (its input
@@ -214,10 +243,13 @@ export interface McpTool<S> {
 	readonly name: string
 	readonly title: string
 	readonly call: ToolCall<S>
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 	readonly ui: McpToolUi
 	readonly confirm: McpConfirm
 }
@@ -274,6 +306,7 @@ export type McpVisibility = readonly ["model"] | readonly ["app"] | readonly ["m
 /**
  * A resource of an MCP endpoint, by name: a `text` (`grizzle://<login>/<name>`, plain text), or an `app`, an MCP Apps
  * view (`ui://<login>/<name>`, `text/html;profile=mcp-app`): its HTML5 document, its content security policy's four
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * lists of sources, the permissions it asks, and its border.
@@ -283,11 +316,15 @@ export type McpVisibility = readonly ["model"] | readonly ["app"] | readonly ["m
 =======
  * lists of sources, the permissions it asks, and its border. A resource states no description: the schema gives it none.
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * lists of sources, the permissions it asks, and its border. A resource states no description: the schema gives it none.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
  */
 export type McpResource =
 	| {
 			readonly kind: "text"
 			readonly name: string
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			readonly description: string
@@ -295,11 +332,14 @@ export type McpResource =
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			readonly text: string
 	  }
 	| {
 			readonly kind: "app"
 			readonly name: string
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			readonly description: string
@@ -307,6 +347,8 @@ export type McpResource =
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 			readonly html: string
 			readonly csp: McpCsp
 			readonly permissions: McpPermissions

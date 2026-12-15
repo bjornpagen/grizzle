@@ -3,16 +3,22 @@
 ||| match region is a `Join` of one `Leaf` per atom (a table, a derived relation by its name, or a constant relation),
 ||| its column equalities its classes, a column equal to a literal or a parameter fixed; an existence test over one
 ||| relation is a `Semi` or an `Anti`, its correlation equalities its classes; a union is a `Union` under a `Distinct`
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| (its arms may share a row). A form the calculus does not read here (a head that is no column, a grouping, an order,
 ||| a recursion, a let, a test over several relations) has no shape: Missing, and the relation is computed on read.
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| (its arms may share a row); a let read at one atom is its bound's shape at that atom, each of its columns the
 ||| bound's lineage (a selection's existence test binds its rows so: `Let (Anti ..) (π over the let)`); a head computed
 ||| of the row's columns by immutable functions (a digest of a column) has no source column. A form the calculus does
 ||| not read here (a head of a parameter, a claim or an opaque term, a grouping, an order, a recursion, a let read at several atoms
 ||| or with a column fixed, a test over several relations) has no shape: Missing, and the relation is computed on read.
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 module Grizzle.Analysis.Storage.Shape
 
 import Data.List
@@ -43,18 +49,24 @@ record Shaped where
   outputs : Lineage
   next : NodeId
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- Every leaf of a region, numbered from `from`, with the columns a literal or a parameter fixes; Missing for an atom
 -- that is no relation (a let, a rows parameter, a call, a builtin).
 leaves : NodeId -> List (ViewAtom r) -> List (ViewTerm r, ViewTerm r) -> Lookup (List OpShape)
 leaves from atoms eqs = everyFound one (zip [from .. from + length atoms] (zip [0 .. length atoms] atoms))
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 -- Every input of a region, numbered from `from`, with the columns a literal or a parameter fixes: a relation's leaf, or
 -- a let's bound shape (`lets` the shapes of the lets in scope, innermost first), none of its columns fixed; Missing for
 -- any other atom (a rows parameter, a call, a builtin).
 leaves : NodeId -> List Shaped -> List (ViewAtom r) -> List (ViewTerm r, ViewTerm r) -> Lookup (List OpShape)
 leaves from lets atoms eqs = everyFound one (zip [from .. from + length atoms] (zip [0 .. length atoms] atoms))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   where
     fixedOf : Nat -> List Col
     fixedOf i = concatMap (\(a, b) => case (a, b) of
@@ -74,6 +86,7 @@ leaves from lets atoms eqs = everyFound one (zip [from .. from + length atoms] (
       OfRelation q => mapLookup (\ks => Leaf n (Table q ks) (everyCol v.arity) (fixedOf i)) (keysOf v)
       OfDerived q => mapLookup (\ks => Leaf n (Table q ks) (everyCol v.arity) (fixedOf i)) (keysOf v)
       OfValues _ => Found (Leaf n Constant (everyCol v.arity) (fixedOf i))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       _ => Missing
 
@@ -111,6 +124,8 @@ mutual
       Missing => Missing
       Found sb => case armsFrom sb.next outer rest of
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       OfLet k => case (fixedOf i, drop k lets) of
         ([], (b :: _)) => Found b.shape
         _ => Missing
@@ -168,7 +183,10 @@ mutual
      Found sa => case shapeFrom sa.next lets outer b of
       Missing => Missing
       Found sb => case armsFrom sb.next lets outer rest of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
        Missing => Missing
        Found (shapes0, outs0, next) =>
         let shapes = sa.shape :: sb.shape :: shapes0
@@ -176,6 +194,7 @@ mutual
         let u = Union next shapes
             cols = zip [0 .. length outs] (map concat (transposed outs)) in
         Found (MkShaped (Distinct (S next) cols u) cols (S (S next)))
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   shapeFrom _ _ _ = Missing
 
@@ -201,6 +220,8 @@ mutual
   armsFrom from outer (x :: xs) = case shapeFrom from outer x of
     Found s => case armsFrom s.next outer xs of
 =======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   -- The bound shaped first, the body after it reading the let as that shape: its nodes stand once in the body's shape,
   -- at the one atom reading the let (read at several, its delta would be shared: no shape here).
   shapeFrom from lets outer (Let bound body _) =
@@ -232,7 +253,10 @@ mutual
   armsFrom from _ _ [] = Found ([], [], from)
   armsFrom from lets outer (x :: xs) = case shapeFrom from lets outer x of
     Found s => case armsFrom s.next lets outer xs of
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       Found (ss, os, n) => Found (s.shape :: ss, map snd s.outputs :: os, n)
       Missing => Missing
     Missing => Missing
@@ -250,8 +274,12 @@ mutual
 ||| A closed definition's shape and its output lineage, its nodes numbered from 0.
 export
 definitionShape : Rel {r} [] [] h -> Lookup Shaped
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 definitionShape = shapeFrom 0 (\_, _ => Missing)
 =======
 definitionShape = shapeFrom 0 [] (\_, _ => Missing)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+definitionShape = shapeFrom 0 [] (\_, _ => Missing)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
