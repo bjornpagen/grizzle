@@ -2495,8 +2495,12 @@ mutual
     where
       testedAggregates : Tested s -> Bool
       testedAggregates (TestsQuery q _ _) = setBoundQuery at q
+<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Check/Program.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Check/Program.idr
       testedAggregates (TestsDerived _ _ arms) = aggregatingArms arms
+=======
+      testedAggregates (TestsDerived _ _ _ arms) = aggregatingArms arms
+>>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/ir/src/Grizzle/Check/Program.idr
       -- whether the test reads only its callee's emptiness, which its orders and takes of at least one row keep: no
       -- binding, and a query whose rules aggregate not, under orders and literal takes alone, so the test reads their
       -- union (metis's nextPlace: `r.antijoin(greatest.bind({}), {})`, greatest an order and a take of one)
@@ -2523,11 +2527,15 @@ mutual
         if emptinessOnly t
           then andThen (calleeChecked src [] q bs rs (\v => not (null (outerReads v))) reads) (\c => checkedCallee fuel [] src renv q bs c c.checkedArms)
           else queryCallee fuel [] src renv q bs rs (\v => not (null (outerReads v))) reads
+<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:compiler/src/Grizzle/Check/Program.idr
       testedCallee src (TestsDerived n d arms) reads = derivedCallee fuel [] src renv n d arms reads
 =======
       testedCallee src (TestsQuery q bs rs) reads = queryCallee fuel [] src renv q bs rs (\v => not (null (outerReads v))) reads
       testedCallee src (TestsDerived n d hq arms) reads = derivedCallee fuel [] src renv n d hq arms reads
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/ir/src/Grizzle/Check/Program.idr
+=======
+      testedCallee src (TestsDerived n d hq arms) reads = derivedCallee fuel [] src renv n d hq arms reads
+>>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/ir/src/Grizzle/Check/Program.idr
 
   -- A disjunct as an arm of its disjunction's union under the current row: the one row where its predicates hold,
   -- under the semijoin or antijoin of each of its tests over the test's inner side.

@@ -1113,9 +1113,13 @@ data HeadKey : Type where
 ||| predicate under an order and a constant limit (a take of an order, `TopReview`), which a walk of an index serving its
 ||| order reads for exactly its limit's rows, O(limit · log n), never the relation whole. Or its first row in any
 ||| order: an existence test's inner side of one relation, no predicate and nothing bound, which asks only whether a
-||| row exists (`ReadsAny`), read as a walk of the relation's key index that stops at its first entry, O(log n).
+||| row exists (`ReadsAny`), read as a walk of the relation's key index that stops at its first entry, O(log n). Or
+||| whether any row its predicates choose exists: an existence test's inner side of one relation under predicates
+||| (`ReadsExists`), sought by them as any read is, returning no column but the ones its predicates read of the
+||| relation, so an index covering what it binds and tests answers it alone (Analysis.Index's `returned`, Plan.Rel's
+||| indexOnlyCovers), its heap never visited; a predicate reading a column past the index sends it to the heap.
 public export
-data Reach = ReadsAll | ReadsFirst | ReadsAny
+data Reach = ReadsAll | ReadsFirst | ReadsAny | ReadsExists (List Nat)
 
 ||| One region of a term: its path, its closure, and the order the term wants its rows in (`regionWant`): the one
 ||| derivation both the index plan (Analysis.Index, so an index delivering it is planned) and the planner (Plan.Rel,
@@ -1327,13 +1331,17 @@ mutual
   regionsUnder q (DJoin k l rh o m) at w =
     andThen (regionsUnder q l (AtDJoinLeft at) (leftWant o w)) (\xs => mapOutcome (\ys => xs ++ existence ys) (regionsUnder q rh (AtDJoinRight at) (Wants [])))
     where
-      -- an existence test over one relation, nothing bound and no predicate reading a column (a constant one, `true`,
-      -- may stand), asks only whether a row exists: its one region reaches any first row (ReadsAny); every other right
-      -- side keeps its regions' reach
+      -- an existence test over one relation asks only whether a row exists: with nothing bound and no predicate reading
+      -- a column (a constant one, `true`, may stand) its one region reaches any first row (ReadsAny); under predicates,
+      -- any row they choose (ReadsExists), returning no column either way; every other right side keeps its regions'
+      -- reach
+      -- the predicates' columns of the test's one relation (row 0 of their context)
+      exists : List (List (Nat, Nat)) -> Reach
+      exists sel = if all isNil sel then ReadsAny else ReadsExists (nub (map snd (filter (\(row, _) => row == 0) (concat sel))))
       existence : List (RegionEntry {r} q) -> List (RegionEntry {r} q)
       existence ys = case (o, rh) of
-        (SemiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) => if all (isNil . exprCols) sel then map (\e => { reach := ReadsAny } e) ys else ys
-        (AntiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) => if all (isNil . exprCols) sel then map (\e => { reach := ReadsAny } e) ys else ys
+        (SemiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) => map (\e => { reach := exists (map exprCols sel) } e) ys
+        (AntiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) => map (\e => { reach := exists (map exprCols sel) } e) ys
         _ => ys
       leftWant : DOut {r} dk dc dl dr dh -> Want HeadKey -> Want HeadKey
       leftWant SemiOut v = v

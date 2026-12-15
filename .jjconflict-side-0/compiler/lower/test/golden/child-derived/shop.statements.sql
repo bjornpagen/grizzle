@@ -1,5 +1,10 @@
 SET pg_plan_advice.advice = E'SEQ_SCAN(g__0) NO_GATHER(g__0)'; PREPARE s__ezlgrk6zqxsgpxlpjesq7mett3gve655wju4itrlkhdfje24vava AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 ORDER BY g__0."name", g__0."sku";
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Review__pkey") NO_GATHER(g__0)'; PREPARE s__wz5yks4t7lmjt2ts2rv6kfv7inqligpdwjhrkudg7d2mxih7nssa("Shop"."Sku") AS SELECT g__0."author" AS "author", g__0."body" AS "body" FROM "Shop"."Review" AS g__0 WHERE g__0."sku" = $1::"Shop"."Sku" ORDER BY g__0."author";
 SET pg_plan_advice.advice = E'SEQ_SCAN(g__0) NO_GATHER(g__0)'; PREPARE s__azlwtzvkamqse42lhr6lpks3kf4hqctziawo57t7hncg4g5lt72a AS SELECT g__0."author" AS "author", g__0."sku" AS "sku" FROM "Shop"."Review" AS g__0 ORDER BY g__0."author", g__0."sku";
+<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:.jjconflict-side-0/compiler/lower/test/golden/child-derived/shop.statements.sql
 SET pg_plan_advice.advice = E''; PREPARE s__fx2cd2simpwwdbbrudz4hwhwd3b3yhvyph5cvjekl4glwlhm5coa(text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__elzmku5bvzvu2vrj3nlxcxc6og5c6ewzqhido67dopdf3camlrcq($1::text[], $2::"Shop"."Sku"[]) AS __c;
 SET pg_plan_advice.advice = E''; PREPARE s__fa4m5onf3ymgnyejhvzy3roerkqtgc6pa2fslp5zuem3dnvq33oa(text[], text[], text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__7k6npdwnp2fsgz5iu3yofq2dy2lmfzh3gsbtukgdhnoffxs6urpa($1::text[], $2::text[], $3::text[], $4::"Shop"."Sku"[]) AS __c;
+=======
+SET pg_plan_advice.advice = E''; PREPARE s__tvosh7t2oq37twfxplxxwxopwddkjxaqclbkgxd2by562l2paihq(text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__hmvo4q6pweypsyadxib7neztdrrykqzst6szu7dvf66mx5w2hmxq($1::text[], $2::"Shop"."Sku"[]) AS __c;
+SET pg_plan_advice.advice = E''; PREPARE s__cqdgdebkhaia6mz3xrc4s7tjnw2t2dif2nuhbyfuxpzfdzxnw3nq(text[], text[], text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__ps5hrjcbi3etjflfyml2hg5sklaiwgtuu64gw3zlbokgcwyfnqaa($1::text[], $2::text[], $3::text[], $4::"Shop"."Sku"[]) AS __c;
+>>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/lower/test/golden/child-derived/shop.statements.sql

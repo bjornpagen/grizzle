@@ -29,6 +29,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 <<<<<<< d3f89ad30aff38f96cc41623653597e894062233
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted own-row-residual utf8-surrogate utf8-overlong utf8-beyond-max
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
+<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc
 <<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096
 	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread
 	self-equality-kept pin-uncollapsed leavers-none-dropped)
@@ -55,6 +56,9 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread
 	self-equality-kept pin-uncollapsed)
 >>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38
+=======
+	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread group-keys-ignored union-side-unplanned lay-per-arm)
+>>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -367,8 +371,36 @@ mutate_inner-cross-dropped() {
 # as a statement of its own: planRel's closedSides finds no closed side, and the test is refused ExistenceOverOtherTerm.
 # Its observer: plan-test's derived-write contract (claimLit, claimByRoot).
 mutate_closed-side-unplanned() {
+<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	edit "$1/compiler/src/Grizzle/Plan/Rel.idr" 's/^closedSide (FacetUnion _ _ _ _) = False$/closedSide _ = False\nclosedSide (FacetUnion _ _ _ _) = False/' 'closedSide _ = False'
+=======
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^  closedSide (FacetUnion _ _ _ _) = False$/  closedSide _ = False\n  closedSide (FacetUnion _ _ _ _) = False/' '  closedSide _ = False'
+}
+
+# A closed union (a bound query's or a derived relation's rules, by the reader's parameters alone: QTI's putAdvanced
+# tests, here heldRoots' Held and Spoken) is never a statement of its own: ownStatement takes no union, its test reaches
+# innerSide's FacetUnion, and the read is refused ExistenceOverOtherTerm.
+# Its observer: plan-test's derived-write contract (heldRoots), lower-qti's derived-write golden.
+mutate_union-side-unplanned() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^  ownStatement (FacetUnion _ _ _ _) = True$/  ownStatement (FacetUnion _ _ _ _) = False/' '  ownStatement (FacetUnion _ _ _ _) = False'
+}
+
+# A closed test laid once per arm that tests it, not once per statement (heldRoots' Held, tested in two of its
+# disjunction's arms): each shared test laid twice, so PostgreSQL plans a second copy under a renamed plan its advice
+# never names. Its observer: plan-test's derived-write contract (heldRoots, claimLit, claimByRoot, spendNone: one shared
+# CTE per closed test).
+mutate_lay-per-arm() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^withShared ts pr = { entry.shared \$= (ts ++) } pr$/withShared ts pr = { entry.shared \$= ((ts ++ ts) ++) } pr/' 'withShared ts pr = { entry.shared $= ((ts ++ ts) ++) } pr'
+}
+
+# A test over an aggregating derived relation reading only its group keys (den's SweepsSpent by root and task) is read
+# through its aggregate, never its rules' bodies (Check.Program's groupKeyed never taken): its closed side is a let of
+# the group, no match region, and the test is refused ExistenceBeyondOneRegion.
+# Its observer: plan-test's derived-write contract (spendNone), lower-qti's derived-write golden.
+mutate_group-keys-ignored() {
+	edit "$1/compiler/ir/src/Grizzle/Check/Program.idr" 's/^        (True, Found (hk, keyArms)) =>/        (False, Found (hk, keyArms)) =>/' '(False, Found (hk, keyArms))'
+>>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7
 }
 
 # A fence exposes every relation of its cluster, an existence test's inner side among them (grizzle 9a61a3e6's

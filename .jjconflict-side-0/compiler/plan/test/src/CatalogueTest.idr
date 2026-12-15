@@ -153,7 +153,7 @@ problemFacts pp =
                  pp.fenceCount (scansOf pp.top.region pp.top.plan) pp.top.rows
 
 planFacts : PlanEntry {r} ip h -> List ProblemFacts
-planFacts e = concatMap (\(_, p) => case p of { ProblemPart pp => [problemFacts pp]; RowPart _ => [] }) (problemsOf e.node)
+planFacts e = concatMap (\(_, p) => case p of { ProblemPart pp => [problemFacts pp]; RowPart _ => []; SharedPart _ _ _ => [] }) (entryProblems e)
 
 ||| A keyset page's statement after its anchor, as a Read's own statement is held: its SQL, its parameters, its plan
 ||| and its cursor's columns.
@@ -1156,14 +1156,30 @@ derivedTestChecks arm anti (MkPlannedReads rs _ _) = case filter (\r => r.name =
 -- Review); finishGroups antijoins SweepPending, two arms each holding an antijoin of its own (den's sweeps); claimTasks
 -- antijoins PausedKind, a list of values (PauseKinds) joined to Paused (Pausing under an antijoin of Resumption, den's
 -- pause guard); claimRoots antijoins PausedRoot, Root joined to a list of values (RootTargets) and Paused; claimNone
+<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 -- antijoins PausedNone over a list of no values; spendNone antijoins the aggregate Spent by its group keys alone. A list of values is read as its literal rows, never by its name. The
 =======
 -- antijoins PausedNone over a list of no values. A list of values is read as its literal rows, never by its name; a one-row list, a write's as a read's (every write term optimized, Plan.Catalogue.WriteTerm), as the literals ConstantRow detaches (claimTasks seeks Pausing at 'sweeps' and compares its row's kind with 'sweep'). The
 >>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/test/src/CatalogueTest.idr
+=======
+-- antijoins PausedNone over a list of no values; spendNone antijoins the aggregate Spent by its group keys alone. A list of values is read as its literal rows, never by its name. The
+>>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/test/src/CatalogueTest.idr
 -- read freeRoots tests PausedRoot under an ordered limit: its one-row values list is detached into literals (Opt's
 -- ConstantRow), so Root and Pausing meet by no predicate inside the test and are crossed there. Every statement reads no
 -- derived relation's table, lays no statement fence, scans nothing, and seeks each relation it reads by the index named.
+||| The occurrences of `pat` in `s`, overlapping ones each counted.
+countOf : String -> String -> Nat
+countOf pat s = go (unpack s)
+  where
+    go : List Char -> Nat
+    go [] = 0
+    go cs@(_ :: rest) = (if isPrefixOf (unpack pat) cs then 1 else 0) + go rest
+
+||| A shared test's CTE as its statement prints it (Plan.Project's sharedCtes).
+sharedCte : String
+sharedCte = " AS MATERIALIZED (SELECT 1 FROM ("
+
 derivedWriteChecks : Planned -> List String
 derivedWriteChecks (MkPlannedReads rs _ ws) =
   concatMap (\(w, ixs) => case filter (\(n, _) => isSuffixOf w n) ws of
@@ -1178,13 +1194,13 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
             , ("claimByRoot", ["Root__pkey", "Pausing__pkey", "Resumption__pkey"])
             , ("spendNone", ["Root__pkey", "AttemptEnd__how__root__task__idx", "Requeue__pkey"]) ]
   -- a test reading no row of its binding over several relations (PausedKind by a literal kind, PausedRoot by the root
-  -- parameter): its closed inner side planned as its own statement, tested once as an InitPlan over its sublink fence,
-  -- `NOT EXISTS (SELECT 1 FROM (<its statement> OFFSET 0) AS q_k)`, advised under q_k and its subquery NO_GATHER under
-  -- exists_<n>
+  -- parameter): its closed inner side planned as its own statement, a shared test laid once at the statement's top,
+  -- `q_k AS MATERIALIZED (SELECT 1 FROM (<its statement> OFFSET 0) AS q_b LIMIT 1)`, tested as an InitPlan
+  -- `NOT EXISTS (SELECT 1 FROM q_k)`, its CTE scan NO_GATHER under exists_<n>
   ++ concatMap (\w => case filter (\(n, _) => isSuffixOf w n) ws of
                         [(_, sts)] => let sql = concat sts in
-                          (if isInfixOf "NOT EXISTS (SELECT 1 FROM (SELECT " sql && isInfixOf " OFFSET 0) AS q__" sql then []
-                           else [w ++ " does not test its closed side over a sublink fence: " ++ show sts])
+                          (if isInfixOf "NOT EXISTS (SELECT 1 FROM q__" sql && countOf sharedCte sql == 1 then []
+                           else [w ++ " does not test its closed side as one shared test: " ++ show sts])
                           ++ (if isInfixOf "@exists_" sql then [] else [w ++ "'s sublink is not advised under its exists_<n>: " ++ show sts])
                         _ => [])
                ["claimLit", "claimByRoot", "spendNone"]
@@ -1204,6 +1220,7 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
         _ => ["freeRoots is not planned once: " ++ show (map (.name) rs)])
   -- heldRoots: putAdvanced's shape, a disjunction of a predicate and tests over two closed unions (Held, Spoken: a
   -- derived relation of two rules each, by the read's parameter), each union planned once as a statement of its own
+<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
   -- (its arms' UNION) and tested over its sublink fence, every arm sought by its key
   ++ (case filter (\rg => rg.name == "heldRoots") rs of
         [rg] => checks "heldRoots" (rg.sql ++ rg.advice) ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]
@@ -1211,6 +1228,28 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
                       else ["heldRoots does not test its closed unions over sublink fences: " ++ rg.sql])
                   ++ map (\o => "heldRoots reads by no bound seek: " ++ o) (filter (\o => isPrefixOf "own " o && not (seekBound o)) rg.occurrences)
         _ => ["heldRoots is not planned once: " ++ show (map (.name) rs)])
+=======
+  -- (its arms' UNION ALL: an existence test reads the first row any arm holds, no sort or hash over the union), one
+  -- shared test laid once at the statement's top however many of the disjunction's arms test it
+  -- (Held is tested in two: a copy per arm would be planned twice, its second copy renamed by PostgreSQL and planned
+  -- unadvised), each of its three tests an InitPlan over the one CTE, every arm sought by its key
+  ++ (case filter (\rg => rg.name == "heldRoots") rs of
+        [rg] => checks "heldRoots" (rg.sql ++ rg.advice) ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]
+                  ++ (if countOf sharedCte rg.sql == 2 && countOf "EXISTS (SELECT 1 FROM q__" rg.sql == 3 && countOf "\"Shop\".\"Pausing\" AS g__" rg.sql == 2
+                         && countOf "\"Shop\".\"Resumption\" AS g__" rg.sql == 2 && not (isInfixOf " UNION SELECT " rg.sql) && countOf "@exists_" rg.advice == 3 then []
+                      else ["heldRoots does not test each closed union once, as one shared test: " ++ rg.sql])
+                  ++ map (\o => "heldRoots reads by no bound seek: " ++ o) (filter (\o => isPrefixOf "own " o && not (seekBound o)) rg.occurrences)
+        _ => ["heldRoots is not planned once: " ++ show (map (.name) rs)])
+  -- heldRow: a rule of no relation (the parameter alone) tested by the closed union Held: one row under its shared test,
+  -- `SELECT $1 ... WHERE EXISTS (SELECT 1 FROM q_n)` with q_n the one CTE over Held's UNION ALL, its probe the InitPlan
+  -- exists_1. A closed side read through a fence had no fence to stand in a row of no relation, so this was refused.
+  ++ (case filter (\rg => rg.name == "heldRow") rs of
+        [rg] => checks "heldRow" (rg.sql ++ rg.advice) ["Pausing__pkey", "Resumption__pkey"]
+                  ++ (if countOf sharedCte rg.sql == 1 && countOf "EXISTS (SELECT 1 FROM q__" rg.sql == 1 && isInfixOf " UNION ALL " rg.sql
+                         && not (isInfixOf "\"Shop\".\"Root\"" rg.sql) && countOf "@exists_1)" rg.advice == 1 then []
+                      else ["heldRow is not one row under its shared test: " ++ rg.sql ++ " advice " ++ rg.advice])
+        _ => ["heldRow is not planned once: " ++ show (map (.name) rs)])
+>>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/test/src/CatalogueTest.idr
   ++ (case filter (\(n, _) => isSuffixOf "claimTasks" n) ws of
         [(_, sts)] => if isInfixOf "g__1.\"target\" = E'sweeps'::text" (concat sts) && isInfixOf "E'sweep'::text = g__0.\"kind\"" (concat sts)
                            && not (isInfixOf "PauseKinds" (concat sts)) then []
@@ -1229,7 +1268,7 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
     checks : String -> String -> List String -> List String
     checks w sql ixs =
       concatMap (\d => if isInfixOf ("\"Shop\".\"" ++ d ++ "\"") sql then [w ++ " reads a table of derived " ++ d ++ ": " ++ sql] else []) derivedNames
-      ++ (if isInfixOf "MATERIALIZED" sql then [w ++ " lays a statement fence: " ++ sql] else [])
+      ++ (if countOf "MATERIALIZED" sql /= countOf sharedCte sql then [w ++ " lays a statement fence: " ++ sql] else [])
       ++ (if isInfixOf "SEQ_SCAN(" sql then [w ++ " scans: " ++ sql] else [])
       ++ (if w /= "freeRoots" && w /= "heldRoots" && not (isNil (unseeked sql)) then [w ++ " reads " ++ show (unseeked sql) ++ " by no seek: " ++ sql] else [])
       ++ concatMap (\ix => if isInfixOf ("\"Shop\".\"" ++ ix ++ "\")") sql then [] else [w ++ " is not advised " ++ ix ++ "'s seek: " ++ sql]) ixs
@@ -1263,6 +1302,7 @@ letTestedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "tagged
 markedChecks : Planned -> List String
 markedChecks (MkPlannedReads rs _ _) =
   mark "ownedMark" 1 ++ mark "unblockedMark" 1 ++ mark "twoMarks" 3
+  ++ closedMark "anyHeld"
   ++ exact "ownedMark" "CASE WHEN EXISTS (SELECT 1 FROM \"Owned\".\"EntryOwner\" AS g__1 WHERE g__1.\"identifier\" = g__0.\"identifier\" OFFSET 0) THEN true ELSE false END AS \"owned\""
   ++ exact "unblockedMark" "CASE WHEN NOT EXISTS (SELECT 1 FROM \"Owned\".\"Blocked\" AS g__1 WHERE g__1.\"identifier\" = g__0.\"identifier\" OFFSET 0) THEN g__0.\"flagged\" ELSE false END AS \"open\""
   where
@@ -1279,6 +1319,14 @@ markedChecks (MkPlannedReads rs _ _) =
       _ => []
 
     -- the statement past its FROM Entry: its WHERE
+    -- a statement past its shared CTEs: the text after the last `LIMIT 1) ` that closes one
+    afterShared : String -> String
+    afterShared s = go (unpack s) (unpack s)
+      where
+        go : List Char -> List Char -> String
+        go best [] = pack best
+        go best hay@(_ :: cs) = if isPrefixOf (unpack " LIMIT 1) SELECT ") hay then go (drop 10 hay) cs else go best cs
+
     whereOf : String -> String
     whereOf s = pack (snd (breakOn (unpack " FROM \"Owned\".\"Entry\" AS ") (unpack s)))
       where
@@ -1289,6 +1337,23 @@ markedChecks (MkPlannedReads rs _ _) =
     -- the relations a problem scans
     scanned : ProblemFacts -> List String
     scanned p = map (\s : ScanFacts => s.relation) p.scans
+
+    -- a closed mark (heldOf, a union of two rules of two relations each, tested by parameters alone): its statement's
+    -- shared test, `q_f AS MATERIALIZED (SELECT 1 FROM (<the union, UNION ALL> OFFSET 0) AS q_b LIMIT 1)`, read by the
+    -- mark `EXISTS (SELECT 1 FROM q_f)`, an InitPlan exists_1 advised NO_GATHER of q_f, its arms' relations advised under
+    -- their own plans, Entry alone in the read's own problem
+    closedMark : String -> List String
+    closedMark suffix = case filter (\rg => isSuffixOf suffix rg.name) rs of
+      [rg] =>
+        (if isInfixOf "CASE WHEN EXISTS (SELECT 1 FROM q__" rg.sql && countOf sharedCte rg.sql == 1 && isInfixOf " UNION ALL " rg.sql && not (isInfixOf " UNION SELECT " rg.sql) then []
+         else [suffix ++ ": does not mark by its union's shared test: " ++ rg.sql])
+        -- its statement after its shared CTE (whose body holds a WHERE of its own)
+        ++ (if isInfixOf "EXISTS" (whereOf (afterShared rg.sql)) then [suffix ++ ": tests in its WHERE: " ++ rg.sql] else [])
+        ++ (if any (\i => isPrefixOf "NO_GATHER(q__" i && isInfixOf "@exists_1)" i) rg.items then []
+            else [suffix ++ ": its shared test is not advised under exists_1: " ++ rg.advice])
+        ++ (if any (\i => isPrefixOf "INDEX_SCAN(" i && isInfixOf "@q__" i) rg.items then []
+            else [suffix ++ ": its union's relations are not advised: " ++ rg.advice])
+      _ => [suffix ++ " is not planned once: " ++ show (map (.name) rs)]
 
     -- 1 .. n
     marksBelow : Nat -> List Nat
@@ -1402,7 +1467,7 @@ selfJoinedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "tagge
             [ ("WITH q__4(c__0) AS MATERIALIZED (SELECT g__0.\"tag\" AS \"tag\" FROM unnest($1) AS g__0(\"tag\")", "does not lay the stated rows as a statement fence")
             , ("FROM \"Web\".\"Item\" AS g__1 WHERE EXISTS (SELECT 1 FROM \"Web\".\"Tag\" AS g__2 WHERE EXISTS (SELECT 1 FROM q__4 AS q__4 WHERE q__4.c__0 = g__2.\"tag\") AND g__2.\"item\" = g__1.\"id\")", "does not nest the fence's test inside Tag's") ]
           ++ concatMap (\it => if elem it rg.items then [] else ["taggedItems: its advice lacks " ++ it ++ ": " ++ rg.advice])
-               [ "INDEX_SCAN(g__1 \"Web\".\"Item__pkey\")", "INDEX_SCAN(g__2 \"Web\".\"Tag__pkey\")", "SEMIJOIN_NON_UNIQUE((g__2 q__4))" ]
+               [ "INDEX_SCAN(g__1 \"Web\".\"Item__pkey\")", "INDEX_ONLY_SCAN(g__2 \"Web\".\"Tag__pkey\")", "SEMIJOIN_NON_UNIQUE((g__2 q__4))" ]
           ++ concatMap (\p => concatMap scanned p.scans) rg.plan
   _ => ["taggedItems is not planned once: " ++ show (map (.name) rs)]
   where
@@ -1431,10 +1496,17 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
           ++ (if occurrences "\"Checks\".\"Ran\" AS" rg.sql == 1 then [] else ["pullRefusedCounts reads Ran twice: " ++ rg.sql])
           ++ (if isInfixOf " GROUP BY " rg.sql then [] else ["pullRefusedCounts does not group: " ++ rg.sql])
           ++ concatMap (\it => if elem it rg.items then [] else ["pullRefusedCounts: its advice lacks " ++ it ++ ": " ++ rg.advice])
+<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
                [ "JOIN_ORDER(g__1@q__6 g__0@q__6 g__2@q__6 g__3@q__6 g__4@q__6)"
                , "INDEX_SCAN(g__2@q__6 \"Checks\".\"PullTest__pkey\")", "INDEX_SCAN(g__3@q__6 \"Checks\".\"Ran__pkey\")"
                , "INDEX_SCAN(g__4@q__6 \"Checks\".\"Refusal__pkey\")", "SEMIJOIN_NON_UNIQUE(g__4@q__6)"
                , "INDEX_SCAN(g__0@q__6 \"Checks\".\"Pull__pkey\")" ]
+=======
+               [ "JOIN_ORDER(g__1@q__7 g__0@q__7 g__2@q__7 g__3@q__7 (g__4@q__7 g__5@q__7))"
+               , "INDEX_SCAN(g__2@q__7 \"Checks\".\"PullTest__pkey\")", "INDEX_ONLY_SCAN(g__3@q__7 \"Checks\".\"Ran__pkey\")"
+               , "INDEX_ONLY_SCAN(g__4@q__7 \"Checks\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__5@q__7 \"Checks\".\"Refusal__pkey\")"
+               , "INDEX_SCAN(g__0@q__7 \"Checks\".\"Pull__pkey\")" ]
+>>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/test/src/CatalogueTest.idr
           ++ concatMap (\p => concatMap scanned p.scans) rg.plan
   _ => ["pullRefusedCounts is not planned once: " ++ show (map (.name) rs)]
   where
@@ -1475,16 +1547,28 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
 currentCountsChecks : Planned -> List String
 currentCountsChecks (MkPlannedReads rs names _) =
   one "currentPassCounts" ["q__15", "q__16"]
+<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
       [ "SEQ_SCAN(g__0@q__18)"
       , "INDEX_SCAN(g__1@q__18 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__18 \"checks_core\".\"Refusal__pkey\")"
+=======
+      [ "JOIN_ORDER(g__0@q__18 (g__12@q__18 (g__11@q__18 g__13@q__18)) g__1@q__18 g__14@q__18)", "SEQ_SCAN(g__0@q__18)"
+      , "INDEX_ONLY_SCAN(g__1@q__18 \"checks_core\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__14@q__18 \"checks_core\".\"Refusal__pkey\")"
+>>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/test/src/CatalogueTest.idr
       , "INDEX_SCAN(g__11@q__18 \"checks_core\".\"Pull__kind__store__source__idx\")"
       , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
       , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
   ++ keyedAt "currentPassCounts" "q__18" ["q__15", "q__18"] ["g__4@q__15"]
   ++ one "currentRefusedCounts" ["q__16", "q__17", "q__18"]
       [ "JOIN_ORDER(g__0@q__20 g__1@q__20 (g__14@q__20 g__15@q__20))", "SEQ_SCAN(g__0@q__20)"
+<<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
       , "INDEX_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
       , "INDEX_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
+=======
+      , "INDEX_ONLY_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
+      , "INDEX_ONLY_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
+      , "JOIN_ORDER(g__3@q__16 (g__4@q__16 (g__2@q__16 g__5@q__16)))"
+      , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
+>>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/test/src/CatalogueTest.idr
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
   ++ keyedAt "currentRefusedCounts" "q__20" ["q__16", "q__18"] ["g__4@q__16", "g__12@q__18"]
   where
@@ -1832,7 +1916,7 @@ ruledProbeChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "a
     (if isPrefixOf "split 0 SELECT " split && isInfixOf "FROM \"Shop\".\"Product\" AS g__0 WHERE g__0.\"sku\" = $3" split
           && isInfixOf " AND NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Shop\".\"Review\" AS g__1 WHERE g__1.\"author\" = $1 AND g__1.\"sku\" = $3 OFFSET 0) AS q__1)" split then []
         else ["addReviews' split read does not probe Review's absence once, in its own subquery: " ++ split])
-    ++ (if isInfixOf "INDEX_SCAN(g__1@q__1 \"Shop\".\"Review__pkey\") NO_GATHER(g__1@q__1) NO_GATHER(q__1@exists_1)" split
+    ++ (if isInfixOf "INDEX_ONLY_SCAN(g__1@q__1 \"Shop\".\"Review__pkey\") NO_GATHER(g__1@q__1) NO_GATHER(q__1@exists_1)" split
           && isInfixOf "\"own Review seek Review__pkey prefix at-scan 1\"" split then []
         else ["addReviews' Review probe is not advised and read by Review's key seek under q__1: " ++ split])
     ++ (if isPrefixOf "change INSERT INTO \"Shop\".\"Review\"" ins && not (isInfixOf "\"Shop\".\"Product\"" (beforeConflict ins)) then []
