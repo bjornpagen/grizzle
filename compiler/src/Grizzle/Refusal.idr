@@ -691,6 +691,28 @@ data EmptySubject : Type where
 public export
 data NonScalarWire = WireComposite | WireArray | WireSum | WireEnumeration | WireNestedSum
 
+||| What a load reads that its laws do not judge yet, beside its relation inputs' rows: each names the relation it reads where
+||| one is read.
+public export
+data LoadReadFault : Type where
+  ||| A change's input beyond one relation input's rows, keyed reads and keyed tests of them (an atom of another kind, a union,
+  ||| a dependent join other than a test, a test of more than one relation).
+  ReadBeyondKeyedTests : LoadReadFault
+  ||| A relation read beside a relation input's rows whose primary key no equality binds: it would be scanned.
+  UnkeyedRead : (relation : QualName) -> LoadReadFault
+  ||| A term reading two of the relations a change reads beside its relation input.
+  ReadOfReads : LoadReadFault
+  ||| An inserted row taking a value of a relation read beside its relation input.
+  RowFromRead : (relation : QualName) -> LoadReadFault
+  ||| A relation read beside a relation input that a change over a relation input writes: whether it holds would depend
+  ||| on the documents before it.
+  ReadOfStagedWrite : (relation : QualName) -> LoadReadFault
+  ||| A change over a relation input reading another relation in a stratum after the load's first.
+  ReadAfterFirstStratum : LoadReadFault
+  ||| A relation the load writes once (a change reading no relation input) that a law of an insert over a relation input
+  ||| judges.
+  LawOverLoadWrite : (relation : QualName) -> LoadReadFault
+
 ||| A construct this engine does not implement yet, one arm each, carrying what its message names.
 public export
 data Unimplemented : Type where
@@ -806,6 +828,8 @@ data Unimplemented : Type where
   PutOfFilledAttribute : Unimplemented
   DeleteBeyondKey : Unimplemented
   LoadWrite : Unimplemented
+  ||| A load reading beside its relation inputs' rows what its laws do not judge yet.
+  LoadRead : LoadReadFault -> Unimplemented
   ||| A change of several branches one of which is no expression's rules or states guards (several branches state their
   ||| conditions as selections).
   ChangeBranches : Unimplemented

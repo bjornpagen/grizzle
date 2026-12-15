@@ -17,6 +17,7 @@ module Grizzle.Plan.Catalogue
 import Decidable.Equality
 import Data.List
 import Data.Singleton
+import Data.DPair
 import Data.Vect
 import Data.List1
 import Data.Fin
@@ -2177,10 +2178,45 @@ record LoadFk (0 r : Roster) where
   parent : QualName
   pairs : NonEmpty (Nat, Nat)
 
+||| A column of a guard term's binding row (a match region's joined row, Check.Program's): one of the input row's, by
+||| its position in the relation input's heading, or one of a relation read beside it, which no guard term reads.
+public export
+data BoundColumn = InputColumn Nat | ReadColumn
+
+||| How a guard term reads one row of its context: the relation the guard seeks; the insert's input row (a row of its
+||| relation input's stage); a binding row, column by column; or a row no guard term reads (another relation read
+||| beside the input).
+public export
+data GuardRow = ProbedRow | InputRow | BindingRow (List BoundColumn) | UnreadRow
+
+||| What a guard's terms read beside its own relation: the input row (each staged row sought on its own), or the load's
+||| parameters, literals and transaction time alone (one seek a load, whatever its rows).
+public export
+data GuardScope = OverInputRow | OverParameters
+
+||| A relation an insert of a load reads beside its relation input: the input rows it holds of (Holding: an atom of the
+||| input's region, or a semijoin's relation) or lacks (Lacking: an antijoin's) are the rows the insert writes. It is
+||| sought by its whole primary key, each key column (its position in `heading`) bound to a term reading no other such
+||| relation, then kept where `residual` holds; every term is over `ctx`, whose rows `rows` name in order. Whether it
+||| holds is read in the state before the load, as the write function's one stratum reads it, so it is the same for
+||| every document (no change over a relation input writes its relation: LoadLaws refuses that).
+public export
+record LoadGuard (0 r : Roster) where
+  constructor MkLoadGuard
+  ask : LawAsk
+  relation : QualName
+  heading : Heading r
+  scope : GuardScope
+  {0 ctx : List (Heading r)}
+  rows : List GuardRow
+  bound : NonEmpty (Nat, AnyExpr {r} ctx)
+  residual : List (Expr {r} ctx TyBool)
+
 ||| A load's insert, read one row of its relation input `h` at a time (row 0 of `[h]`, a row of that input's stage), with
 ||| the facts the per-call insert derives (insertReady, through the same InsertRow, tupleFailures and inclusions): the
 ||| row its relation stores (`full`, a computed column by its term) and the row as the caller gave it (`given`, the
-||| keys an input check names), the selection its region keeps rows by, its relation's primary key and the columns a
+||| keys an input check names), the selection its region keeps rows by, the relations it reads beside its input
+||| (`guards`: a row is written only where each holds), its relation's primary key and the columns a
 ||| replay compares (replayedColumns; none, a replay is identical by its key), each input check in the order the
 ||| per-call write runs them (each given computed value, then each tuple rule) and each foreign key out of its relation
 ||| PostgreSQL checks at the insert, in declaration order.
@@ -2195,34 +2231,270 @@ record LoadInsert {0 r : Roster} (h : Heading r) where
   full : Proj {r} [h] (attributes targetHeading)
   given : Proj {r} [h] (attributes targetHeading)
   selection : List (Expr {r} [h] TyBool)
+  guards : List (LoadGuard r)
   key : NonEmpty Nat
   replayed : List Nat
   inputChecks : List (InputRule, Expr {r} [h] TyBool)
   inclusions : List (LoadFk r)
 
-||| A load's change as Lower.LoadLaws judges it: an insert refusing a key conflict, unguarded, of one match region over
-||| its relation input's rows alone, into a relation no family appends to and no hierarchy grows, holding no key WITHOUT
-||| OVERLAPS. Any other
-||| change of a load is refused NotImplemented (LoadWrite) at the program's node, never judged otherwise.
-export
-loadInsertOf : (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> JsonPath -> Nat -> Change (rosterOf (envOf cs)) ls -> Outcome (h ** LoadInsert {r = rosterOf (envOf cs)} h)
-loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
-  (InsertOp RefuseConflict, [], Join _ atoms@(AtomsSnoc AtomsNil (AtomRows (RowsOfParam p) h)) sel proj _ _) =>
-    let through = throughHead atoms proj in
-    andThen (relationAt cs (relRefName c.target)) $ \rg => case (sequenceOf cs rg, hierarchyOf cs rg, overlapKeys cs rg) of
-      (Missing, Missing, []) =>
-        andThen (insertRow cs rg c.inputHeading c.targetHeading c.assignment through) $ \found => case found of
-          Missing => refuseAt at (NotImplemented LoadWrite)
-          Found row =>
-            andThen (tupleFailures cs rg row) $ \rules =>
-            andThen (mapOutcome concat (gatherAll inclusion (inclusionsOut cs rg))) $ \fks =>
-            let key = (relRefKeys c.target).neHead
-                checks = map (\(rule, e) => (rule, substExpr through e)) (map (\(a, e) => (SuppliedComputed a, e)) row.differs ++ rules) in
-            Done (h ** MkLoadInsert i p (relRefName c.target) c.targetHeading (substProj through row.full) (substProj through row.given)
-                          sel key (replayedColumns c.targetHeading row.callerGiven (neToList key)) checks fks)
-      _ => refuseAt at (NotImplemented LoadWrite)
-  _ => refuseAt at (NotImplemented LoadWrite)
+||| A load's change as Lower.LoadLaws reads it: an insert over a relation input's rows (StagedInsert), judged document
+||| by document; or a change reading no relation input (OnceALoad), which the write function runs once a load, as a
+||| call's change, its refusal the load's (a raise fails the whole load, as it fails a call).
+public export
+data LoadChange : (0 r : Roster) -> Type where
+  StagedInsert : (h : Heading r) -> LoadInsert {r} h -> LoadChange r
+  OnceALoad : (target : QualName) -> LoadChange r
+
+-- A load's change refused for what it reads beside its relation input.
+loadReadRefused : JsonPath -> LoadReadFault -> Outcome a
+loadReadRefused at f = refuseAt at (NotImplemented (LoadRead f))
+
+-- What one atom of a change's input region reads: its relation input's rows (by name), a stored relation, or anything
+-- else.
+data LoadAtom : (0 r : Roster) -> Type where
+  LoadsInput : String -> LoadAtom r
+  LoadsStored : (h : Heading r) -> RelRef {r} h -> LoadAtom r
+  LoadsOther : LoadAtom r
+
+loadAtomOf : Atom {r} renv cenv h -> LoadAtom r
+loadAtomOf (AtomRows (RowsOfParam p) _) = LoadsInput p
+loadAtomOf (AtomRel ref@(MkRelRef _ hd _ _)) = LoadsStored hd ref
+loadAtomOf _ = LoadsOther
+
+-- A region's atoms' reads, in its row context's order (the last atom first).
+loadAtomsOf : Atoms {r} renv cenv out -> List (LoadAtom r)
+loadAtomsOf AtomsNil = []
+loadAtomsOf (AtomsSnoc rest a) = loadAtomOf a :: loadAtomsOf rest
+loadAtomsOf (AtomsBuiltin rest _ _) = LoadsOther :: loadAtomsOf rest
+
+-- Every row of a region's context dropped (a region over no correlation row).
+dropRegionRows : Atoms {r} renv [] mid -> Thin {r} [] mid
+dropRegionRows AtomsNil = ThinId
+dropRegionRows (AtomsSnoc rest _) = Drop (dropRegionRows rest)
+dropRegionRows (AtomsBuiltin rest _ _) = Drop (dropRegionRows rest)
+
+-- The region's row context thinned to its relation input's row, at context position k.
+inputRowThin : Atoms {r} renv [] out -> Nat -> Lookup (h : Heading r ** Thin {r} [h] out)
+inputRowThin (AtomsSnoc rest (AtomRows _ hd)) Z = Found (hd ** Keep (dropRegionRows rest))
+inputRowThin (AtomsSnoc rest _) (S k) = mapLookup (\(h ** t) => (h ** Drop t)) (inputRowThin rest k)
+inputRowThin (AtomsBuiltin rest _ _) (S k) = mapLookup (\(h ** t) => (h ** Drop t)) (inputRowThin rest k)
+inputRowThin _ _ = Missing
+
+-- An equality binding a column of context row k: the column's position and the other side, which reads not row k.
+keyBindingOf : Nat -> Expr {r} ctx TyBool -> Lookup (Nat, AnyExpr {r} ctx)
+keyBindingOf k (EApply (FnCompare CmpEq t) (ArgCons a (ArgCons b ArgNil))) = case (side a b, side b a) of
+    (Found x, _) => Found x
+    (Missing, y) => y
   where
+    side : Expr {r} ctx t -> Expr {r} ctx t -> Lookup (Nat, AnyExpr {r} ctx)
+    side (ECol (MkRowIx row _) c) other =
+      if row == k && not (maskHas (exprMask other) k) then Found (colPos c, MkAnyExpr t other) else Missing
+    side _ _ = Missing
+keyBindingOf _ _ = Missing
+
+-- A guard's terms split: each key column (at `keys`) its first binding equality, the rest kept as its residual.
+guardKeyed : JsonPath -> QualName -> Nat -> NonEmpty Nat -> List (Expr {r} ctx TyBool) -> Outcome (NonEmpty (Nat, AnyExpr {r} ctx), List (Expr {r} ctx TyBool))
+guardKeyed at q k keys terms =
+  let numbered = indexed terms
+      chosen = map (\p => findFirst (\(_, e) => case keyBindingOf k e of { Found (c, _) => c == p; Missing => False }) numbered) (neToList keys) in
+  case everyFound id chosen of
+    Missing => loadReadRefused at (UnkeyedRead q)
+    Found picks => case concatMap bound picks of
+      (x :: xs) => Done (MkNonEmpty x xs, map snd (filter (\(j, _) => not (elem j (map fst picks))) numbered))
+      [] => loadReadRefused at (UnkeyedRead q)
+  where
+    bound : (Nat, Expr {r} ctx TyBool) -> List (Nat, AnyExpr {r} ctx)
+    bound (_, e) = case keyBindingOf k e of
+      Found b => [b]
+      Missing => []
+
+-- Where a conjunct of a change's input region stands: over the input row alone (or no row), or over one stored
+-- relation (and maybe the input row), at its context position.
+data GuardPlaced : (0 r : Roster) -> List (Heading r) -> Type where
+  OverInput : Expr {r} out TyBool -> GuardPlaced r out
+  OverRead : Nat -> Expr {r} out TyBool -> GuardPlaced r out
+
+-- A change's input region read as a load insert's: its relation input (its name, its atom's place in the rule, its
+-- heading and the thinning of the region's rows to its row), the selection over that row, and the guard of each stored
+-- relation it reads beside it.
+record GuardedRegion (0 r : Roster) (0 out : List (Heading r)) where
+  constructor MkGuardedRegion
+  param : String
+  inputIndex : Nat
+  input : Heading r
+  toInput : Thin {r} [input] out
+  selection : List (Expr {r} [input] TyBool)
+  guards : List (LoadGuard r)
+  reads : List QualName
+
+guardedRegionOf : {0 out : List (Heading r)} -> JsonPath -> Atoms {r} renv [] out -> List (Expr {r} out TyBool) -> Outcome (GuardedRegion r out)
+guardedRegionOf {out} at atoms sel =
+  let reads = indexed (loadAtomsOf atoms)
+      n = length reads
+      stored = concatMap storedAt reads in
+  case (concatMap inputAt reads, any (\(_, a) => case a of { LoadsOther => True; _ => False }) reads) of
+    ([(p, name)], False) => case inputRowThin atoms p of
+      Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MAttribute WholeInstallation))
+      Found (h ** thin) =>
+        andThen (gatherAll (place (map fst stored)) sel) $ \placed =>
+        andThen (gatherAll (local h thin) (concatMap onInput placed)) $ \kept =>
+        andThen (gatherAll (guardOf p reads placed) stored) $ \gs =>
+        Done (MkGuardedRegion name (minus (minus n 1) p) h thin kept gs (map (\(_, q, _) => q) stored))
+    _ => loadReadRefused at ReadBeyondKeyedTests
+  where
+    inputAt : (Nat, LoadAtom r) -> List (Nat, String)
+    inputAt (p, LoadsInput name) = [(p, name)]
+    inputAt _ = []
+    storedAt : (Nat, LoadAtom r) -> List (Nat, QualName, (hd : Heading r ** RelRef {r} hd))
+    storedAt (k, LoadsStored hd ref) = [(k, relRefName ref, (hd ** ref))]
+    storedAt _ = []
+    place : List Nat -> Expr {r} out TyBool -> Outcome (GuardPlaced r out)
+    place ks e = case filter (maskHas (exprMask e)) ks of
+      [] => Done (OverInput e)
+      [k] => Done (OverRead k e)
+      _ => loadReadRefused at ReadOfReads
+    onInput : GuardPlaced r out -> List (Expr {r} out TyBool)
+    onInput (OverInput e) = [e]
+    onInput (OverRead _ _) = []
+    local : (h : Heading r) -> Thin {r} [h] out -> Expr {r} out TyBool -> Outcome (Expr {r} [h] TyBool)
+    local _ thin e = case strengthenExpr (Thinned thin) e of
+      Strong e' => Done e'
+      ReadsDropped => loadReadRefused at ReadBeyondKeyedTests
+    onRead : Nat -> GuardPlaced r out -> List (Expr {r} out TyBool)
+    onRead k (OverRead k' e) = if k == k' then [e] else []
+    onRead _ (OverInput _) = []
+    roleOf : Nat -> Nat -> (Nat, LoadAtom r) -> GuardRow
+    roleOf p k (j, _) = if j == k then ProbedRow else if j == p then InputRow else UnreadRow
+    guardOf : Nat -> List (Nat, LoadAtom r) -> List (GuardPlaced r out) -> (Nat, QualName, (hd : Heading r ** RelRef {r} hd)) -> Outcome (LoadGuard r)
+    guardOf p reads placed (k, q, (hd ** ref)) =
+      let terms = concatMap (onRead k) placed in
+      mapOutcome (\(bound, residual) =>
+          MkLoadGuard Holding q hd (if any (\e => maskHas (exprMask e) p) terms then OverInputRow else OverParameters)
+            {ctx = out} (map (roleOf p k) reads) bound residual)
+        (guardKeyed at q k (relRefKeys ref).neHead terms)
+
+-- A binding row's column as a guard term reads it: the input row's (atom `i` of the rule) at its position, or another
+-- relation's.
+boundColumnOf : Nat -> Attribute r -> BoundColumn
+boundColumnOf i a = case attributeName a of
+  Positional i' j => if i' == i then InputColumn j else ReadColumn
+  _ => ReadColumn
+
+-- A binding row's column kept where it is one of the input row's (atom `i` of the rule).
+keepInputColumn : Nat -> (b : Heading r) -> {0 tp : ScalarTy r} -> ColIx b tp -> Lookup (ColIx b tp)
+keepInputColumn i b c = case indexList (colPos c) (attributes b) of
+  Found a => case boundColumnOf i a of
+    InputColumn _ => Found c
+    ReadColumn => Missing
+  Missing => Missing
+
+-- A binding row's column read as the input row's (atom `i` of the rule): its column of the same position and type.
+byInputColumn : Nat -> (bm : Heading r) -> (h : Heading r) -> {0 tp : ScalarTy r} -> ColIx bm tp -> Lookup (ColIx h tp)
+byInputColumn i bm h (MkColIx p t _) = case indexList p (attributes bm) of
+  Found a => case boundColumnOf i a of
+    InputColumn j => case lookupColAt h j of
+      ColFound t' c => case decEq t' t of
+        Yes Refl => Found c
+        No _ => Missing
+      ColMissing => Missing
+    ReadColumn => Missing
+  Missing => Missing
+
+-- A test of a guarded region's binding row `b` (a semijoin or an antijoin): one stored relation, sought by its whole
+-- primary key, its terms reading the binding row's input columns alone.
+testGuardOf : JsonPath -> Nat -> (b : Heading r) -> DKind -> Rel {r} renv [b] rh -> Outcome (LoadGuard r)
+testGuardOf at i b k (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef q hd _ _))) sel _ _ _) =
+  case strengthenList (NKeep (Narrow (\c => keepInputColumn i b c) (Thinned ThinId))) sel of
+    ListReadDropped => loadReadRefused at ReadOfReads
+    StrongList _ =>
+      mapOutcome (\(bound, residual) =>
+          MkLoadGuard (case k of { DAnti => Lacking; _ => Holding }) q hd
+            (if any (\e => maskHas (exprMask e) 1) sel then OverInputRow else OverParameters)
+            [ProbedRow, BindingRow (map (boundColumnOf i) (attributes b))] bound residual)
+        (guardKeyed at q 0 (relRefKeys ref).neHead sel)
+testGuardOf at _ _ _ _ = loadReadRefused at ReadBeyondKeyedTests
+
+-- A let's bound as a guarded region: semijoins and antijoins, each of one stored relation, over one match region, its
+-- binding row `b` (the bound's heading).
+data TestChain : (0 r : Roster) -> List (Heading r) -> Heading r -> Type where
+  MkTestChain : (b : Heading r) -> (0 same : b = l) -> {0 out : List (Heading r)} -> Atoms {r} renv [] out -> List (Expr {r} out TyBool)
+          -> List (DKind, Exists (\rh => Rel {r} renv [b] rh)) -> TestChain r renv l
+
+withChainTest : DKind -> Rel {r} renv [l] rh -> TestChain r renv l -> TestChain r renv l
+withChainTest k right (MkTestChain b same atoms sel ts) = MkTestChain b same atoms sel (ts ++ [(k, Evidence rh (rewrite same in right))])
+
+testChainOf : JsonPath -> Rel {r} renv [] l -> Outcome (TestChain r renv l)
+testChainOf _ (Join hd atoms sel _ _ _) = Done (MkTestChain hd Refl atoms sel [])
+testChainOf at (DJoin DSemi left right SemiOut _) = mapOutcome (withChainTest DSemi right) (testChainOf at left)
+testChainOf at (DJoin DAnti left right AntiOut _) = mapOutcome (withChainTest DAnti right) (testChainOf at left)
+testChainOf at _ = loadReadRefused at ReadBeyondKeyedTests
+
+-- A load insert's input read: its relation input (by name), that input's heading, the selection over its row, the
+-- substitution of the insert's input row by it, and its guards.
+record LoadInput (0 r : Roster) (0 ih : Heading r) where
+  constructor MkLoadInput
+  param : String
+  input : Heading r
+  selection : List (Expr {r} [input] TyBool)
+  through : Subst {r} [ih] [input]
+  guards : List (LoadGuard r)
+
+-- The first relation a region reads beside its input (what a row taking another's value is refused naming).
+firstGuardRead : JsonPath -> GuardedRegion r out -> (QualName -> Outcome a) -> Outcome a
+firstGuardRead at rr k = case rr.reads of
+  (q :: _) => k q
+  [] => loadReadRefused at ReadBeyondKeyedTests
+
+-- A change's input as a load insert reads it: one match region over its relation input's rows and stored relations
+-- sought by key, its head the input row's columns; or such a region let-bound under semijoins and antijoins of one
+-- stored relation each, its head over the bound row (Check.Program's binding row) reading the input's columns alone.
+loadInputOf : JsonPath -> Rel {r} renv [] ih -> Outcome (LoadInput r ih)
+loadInputOf at (Join _ atoms sel proj _ _) =
+  andThen (guardedRegionOf at atoms sel) $ \rr =>
+  case strengthenProj (Thinned rr.toInput) proj of
+    StrongProj p => Done (MkLoadInput rr.param rr.input rr.selection (SubstRow p (SubstThin (Drop ThinId))) rr.guards)
+    ProjReadsDropped => firstGuardRead at rr (\q => loadReadRefused at (RowFromRead q))
+loadInputOf at (Let bound (Join _ (AtomsSnoc AtomsNil (AtomLet bm _)) [] proj _ _) _) =
+  andThen (testChainOf at bound) $ \(MkTestChain b _ atoms sel tests) =>
+  andThen (guardedRegionOf at atoms sel) $ \rr =>
+  andThen (gatherAll (\(k, Evidence _ inner) => testGuardOf at rr.inputIndex b k inner) tests) $ \tested =>
+  case strengthenProj (Narrow (\c => byInputColumn rr.inputIndex bm rr.input c) (Thinned ThinId)) proj of
+    StrongProj p => Done (MkLoadInput rr.param rr.input rr.selection (SubstRow p (SubstThin (Drop ThinId))) (rr.guards ++ tested))
+    ProjReadsDropped => firstGuardRead at rr (\q => loadReadRefused at (RowFromRead q))
+loadInputOf at _ = loadReadRefused at ReadBeyondKeyedTests
+
+||| A load's change as Lower.LoadLaws judges it. A change reading no relation input is the load's once (OnceALoad).
+||| A change reading one is an insert refusing a key conflict, of one match region over that input's rows and stored
+||| relations each sought by its whole primary key (or such a region under semijoins and antijoins of one such relation
+||| each), its row the input row's alone, into a relation no family appends to and no hierarchy grows, holding no key
+||| WITHOUT OVERLAPS (StagedInsert, its guards the relations it reads beside the input). Any other change over a relation
+||| input is refused at the program's node, NotImplemented (LoadWrite, or LoadRead naming what it reads), never judged
+||| otherwise.
+export
+loadChangeOf : (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> JsonPath -> Nat -> Change (rosterOf (envOf cs)) ls -> Outcome (LoadChange (rosterOf (envOf cs)))
+loadChangeOf cs at i c =
+  if not (any readsInput (relParams c.input)) then Done (OnceALoad (relRefName c.target)) else
+  case (c.op, c.guards) of
+    (InsertOp RefuseConflict, []) =>
+      andThen (loadInputOf at c.input) $ \inp =>
+      andThen (relationAt cs (relRefName c.target)) $ \rg => case (sequenceOf cs rg, hierarchyOf cs rg, overlapKeys cs rg) of
+        (Missing, Missing, []) =>
+          andThen (insertRow cs rg c.inputHeading c.targetHeading c.assignment inp.through) $ \found => case found of
+            Missing => refuseAt at (NotImplemented LoadWrite)
+            Found row =>
+              andThen (tupleFailures cs rg row) $ \rules =>
+              andThen (mapOutcome concat (gatherAll inclusion (inclusionsOut cs rg))) $ \fks =>
+              let key = (relRefKeys c.target).neHead
+                  through = inp.through
+                  checks = map (\(rule, e) => (rule, substExpr through e)) (map (\(a, e) => (SuppliedComputed a, e)) row.differs ++ rules) in
+              Done (StagedInsert inp.input (MkLoadInsert i inp.param (relRefName c.target) c.targetHeading (substProj through row.full) (substProj through row.given)
+                            inp.selection inp.guards key (replayedColumns c.targetHeading row.callerGiven (neToList key)) checks fks))
+        _ => refuseAt at (NotImplemented LoadWrite)
+    _ => refuseAt at (NotImplemented LoadWrite)
+  where
+    readsInput : ParamRead (rosterOf (envOf cs)) -> Bool
+    readsInput (ReadsRows (RowsOfParam _)) = True
+    readsInput _ = False
     inclusion : CheckedInclusion cs -> Outcome (List (LoadFk (rosterOf (envOf cs))))
     inclusion (NativeInclusion i) = case nativeEnforcement i of
       Immediate _ => Done [MkLoadFk (declaredRef cs (nativePath i)) (declName (envOf cs) (nativeParent i))
@@ -4246,10 +4518,13 @@ data LoadProbe : (0 r : Roster) -> Type where
 ||| over the arms the per-call probe tests: a table side its own rows (its selection kept), a derived side its
 ||| definition's arms of one table each (singleArms). What the per-call planner refuses here, a load refuses alike: a selected derived
 ||| side, a derived parent arm reading several relations or aggregating, a probe of leavers or of rows gained otherwise (no insert
-||| makes them, but the probe stands), each NotImplemented (LoadWrite) at the program's node.
+||| makes them, but the probe stands), each NotImplemented (LoadWrite) at the program's node. A probe of relations no insert
+||| over a relation input touches (`staged`, those inserts' relations; a derived relation touched through any relation its
+||| definition reads) is the write function's alone, which runs it at commit as a call's: a load writes those relations
+||| once (Plan.Catalogue's OnceALoad), and a violation fails the whole load as it fails a call.
 export
-loadProbesOf : (ls : LogicalSet) -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (List (LoadProbe (SetRoster ls)))
-loadProbesOf ls checks w = gatherAll one (commitProbesOf (definitionsOf ls) checks [] w)
+loadProbesOf : (ls : LogicalSet) -> (staged : List QualName) -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (List (LoadProbe (SetRoster ls)))
+loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProbesOf (definitionsOf ls) checks [] w))
   where
     0 R : Roster
     R = SetRoster ls
@@ -4303,6 +4578,24 @@ loadProbesOf ls checks w = gatherAll one (commitProbesOf (definitionsOf ls) chec
     one (DerivedTupleProbe _ RowsGainedOtherwise _) = refused
     one (DerivedKeyProbe c RowsArrive _) = keyHeld c
     one (DerivedKeyProbe _ RowsGainedOtherwise _) = refused
+
+    -- the relations a probed relation's rows come from: itself, and a derived relation's definition's reads
+    involved : Decl (envOf (schemaOf ls)) KRelation -> List QualName
+    involved rg =
+      let q = declName (envOf (schemaOf ls)) rg in
+      case lookupMap q (definitionsOf ls) of
+        Missing => [q]
+        Found _ => case definitionAt (definitionsOf ls) q (heading (envOf (schemaOf ls)) rg) of
+          Done body => q :: relationsRead body
+          _ => [q]
+
+    probed : CommitProbe (schemaOf ls) -> List QualName
+    probed (MkCommitProbe k _) = involved (checkChild k) ++ involved (checkParent k)
+    probed (DerivedTupleProbe c _ _) = involved (tupleCheckRelation c)
+    probed (DerivedKeyProbe c _ _) = involved (keyCheckRelation c)
+
+    oneOf : CommitProbe (schemaOf ls) -> Outcome (List (LoadProbe R))
+    oneOf p = if any (\q => elem q staged) (probed p) then mapOutcome (\x => [x]) (one p) else Done []
 
 -- A semijoin required of every submitted row holds exactly when its antijoin is empty.
 -- Substitute away the predicate's one-row term, retaining every typed equality.
