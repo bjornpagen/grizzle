@@ -107,7 +107,10 @@ export const moduleText = (checkout: string, file: string) => fileText(joinPath(
  * refactor lanes cut to zero, the core (Types, Desc, Logical, Check, Plan, Sql, Scalar) first. A bound only ever goes
  * down, and a landing that cuts sites lowers its module's bound in the same commit; a module absent holds none, and at
  * zero its entry goes. A module renamed takes its entry with it. A bound may stand as a floor where the lead rules the
- * module a printer of text: Lower/Prepared's 3, the psql proof script's lines from Stmt's own text (15 Dec).
+ * module a printer of text or its text checked: Lower/Prepared's 3, the psql proof script's lines from Stmt's own text;
+ * Desc/Wire/Spec's 22, its literal-checked constructors and doc lines; Desc/Separator's 2, one separator's text (a
+ * Char would need a pack/unpack axiom); Desc/Canonical's 33, Grizzle.Json's String member keys until a typed JsonKey
+ * lands (its own lane) (15 Dec).
  *
  * Refusal.idr's bound rose with Unimplemented (R7 UNIMPL): its arms name what the sites still hold only as String,
  * boundary names awaiting SCHEMA-ENV's indices: an attribute (KeyOverFloat: KeySize; ComputedTypeInDerived: Edsl.Rule),
@@ -139,13 +142,14 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/compile/src/Main.idr", 3],
 	["compiler/core/src/Grizzle/Base/Bytes.idr", 6],
 	["compiler/core/src/Grizzle/Desc/Ast.idr", 34],
-	["compiler/core/src/Grizzle/Desc/Canonical.idr", 21],
+	["compiler/core/src/Grizzle/Desc/Canonical.idr", 33],
 	["compiler/core/src/Grizzle/Desc/Decode.idr", 14],
 	["compiler/core/src/Grizzle/Desc/Encode.idr", 9],
 	["compiler/core/src/Grizzle/Desc/History.idr", 1],
+	["compiler/core/src/Grizzle/Desc/Separator.idr", 2],
 	["compiler/core/src/Grizzle/Desc/Spec.idr", 27],
 	["compiler/core/src/Grizzle/Desc/Wire/Read.idr", 15],
-	["compiler/core/src/Grizzle/Desc/Wire/Spec.idr", 17],
+	["compiler/core/src/Grizzle/Desc/Wire/Spec.idr", 22],
 	["compiler/core/src/Grizzle/Desc/Wire/Write.idr", 2],
 	["compiler/core/src/Grizzle/Doc.idr", 7],
 	["compiler/core/src/Grizzle/Doc/Prose.idr", 1],
