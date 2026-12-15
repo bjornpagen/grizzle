@@ -217,7 +217,7 @@ record Login where
   ||| a statement snapshot after it, REPEATABLE READ READ ONLY its transaction snapshot at the prologue, after it. A
   ||| retirement holds ACCESS EXCLUSIVE on the accepted contracts until it commits, so a call either sees the retirement
   ||| or blocks it (and a retirement's NOWAIT refuses while a call holds the gate).
-  callGate : String
+  callGate : SqlStmt 0
   prologue : Stmt NoBodies
   handshake : Stmt NoBodies
   cacheProbeRead : Stmt NoBodies
@@ -412,7 +412,7 @@ mkLogin : RootName -> LoginDecl -> Login
 mkLogin root d =
   MkLogin (name d) (spell (LoginRole root (name d))) (fingerprint d) (contractId d) (connections d) (loadConnections d)
     (slaMillis d)
-    (diagnoseStmt root) (domains d) (callGateText root) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
+    (diagnoseStmt root) (domains d) (callGateStmt root) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
     (cacheProbeBumpStmt root) (leaseStmt root) (verifierLockKey d) (recordVerdictStmt root)
     (cases d) (map (roleBindingOf root) (roles d))
 

@@ -223,7 +223,7 @@ checks r =
 
 -- Everything `sql <root>` prints, one line each.
 printed : RootName -> List String
-printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {ev = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q), "callGate\t\t" ++ callGateText q, "retirementLock\t\t" ++ utilityText (historyRetirementLock q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
+printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {ev = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q), "callGate\t\t" ++ printSql (callGateStmt q), "retirementLock\t\t" ++ utilityText (historyRetirementLock q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"
