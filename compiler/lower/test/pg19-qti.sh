@@ -876,6 +876,15 @@ if required "$g/shop.ddl.sql"; then
 		+ (SELECT count(*) FROM \"Shop\".\"Stock\" AS c WHERE NOT EXISTS (SELECT 1 FROM \"Shop\".\"Product\" AS p WHERE p.sku = c.sku))")
 	[ "$broken" = 0 ] || { printf 'pg19-qti: %s row(s) break the cycle'"'"'s laws\n' "$broken" >&2; exit 1; }
 	echo "pg19-qti: locking probes over a mutable parent: a review and its product's delete serialize on the product's row in either order, the later refused 23514 reviewOfProduct; writers over the cycle in opposite key orders wait, never deadlock; 0 rows break a law"
+	# The row lock's privilege: PostgreSQL row-locks only for a role holding UPDATE on a column of the table, and every
+	# locking probe runs in its law's judge, the internals role's (maintenanceObjects grants it the row mark's UPDATE), so
+	# the writer holds no UPDATE for a lock: none on Stock, which no write updates, and on Product only renameProducts'
+	# (name). The races above lock through the judges alone.
+	[ "$(grep -c "^GRANT UPDATE ([^)]*) ON TABLE \"Shop\".\"Stock\" TO \"w__Shop__clerk\";" "$g/shop.ddl.sql")" = 0 ] \
+		|| { echo "pg19-qti: the writer holds UPDATE on Stock, which no write updates" >&2; exit 1; }
+	[ "$(grep "^GRANT UPDATE ([^)]*) ON TABLE \"Shop\".\"Product\" TO \"w__Shop__clerk\";" "$g/shop.ddl.sql")" = 'GRANT UPDATE ("name") ON TABLE "Shop"."Product" TO "w__Shop__clerk";' ] \
+		|| { echo "pg19-qti: the writer holds UPDATE on Product beyond renameProducts' name" >&2; exit 1; }
+	echo "pg19-qti: the writer holds no UPDATE for a row lock (none on Stock, Product's name alone for renameProducts); the judges lock"
 fi
 # A close racing a page append (lane MUTABLE-CYCLE, the lead's order; fixture counts.desc): a close's arrival probe
 # locks its pull FOR SHARE, which blocks the append's keyed update of the pull's count, so in either order one sees the

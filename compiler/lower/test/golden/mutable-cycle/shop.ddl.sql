@@ -124,7 +124,6 @@ CREATE POLICY "clerk__writer_select__policy" ON "Shop"."Product" AS PERMISSIVE F
 GRANT INSERT ("name") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
 GRANT INSERT ("sku") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shop"."Product" AS PERMISSIVE FOR INSERT TO "w__Shop__clerk" WITH CHECK (true);
-GRANT UPDATE ("sku") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
 GRANT UPDATE ("name") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
 CREATE POLICY "clerk__update__policy" ON "Shop"."Product" AS PERMISSIVE FOR UPDATE TO "w__Shop__clerk" USING (true) WITH CHECK (true);
 GRANT DELETE ON TABLE "Shop"."Product" TO "w__Shop__clerk";
@@ -149,8 +148,6 @@ CREATE POLICY "clerk__writer_select__policy" ON "Shop"."Stock" AS PERMISSIVE FOR
 GRANT INSERT ("note") ON TABLE "Shop"."Stock" TO "w__Shop__clerk";
 GRANT INSERT ("sku") ON TABLE "Shop"."Stock" TO "w__Shop__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shop"."Stock" AS PERMISSIVE FOR INSERT TO "w__Shop__clerk" WITH CHECK (true);
-GRANT UPDATE ("sku") ON TABLE "Shop"."Stock" TO "w__Shop__clerk";
-CREATE POLICY "clerk__update__policy" ON "Shop"."Stock" AS PERMISSIVE FOR UPDATE TO "w__Shop__clerk" USING (true) WITH CHECK (true);
 GRANT DELETE ON TABLE "Shop"."Stock" TO "w__Shop__clerk";
 CREATE POLICY "clerk__delete__policy" ON "Shop"."Stock" AS PERMISSIVE FOR DELETE TO "w__Shop__clerk" USING (true);
 GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
