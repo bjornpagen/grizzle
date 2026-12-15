@@ -132,6 +132,24 @@ textChecks t =
 naturalFloor : CheckPred
 naturalFloor = PredCheck (EBinOp OpGte EDomainValue (ELit (LitInt 0)))
 
+||| The shape of every range, its type's CHECK `bounded`: not empty and bounded on both sides, so lower and upper are
+||| values (Scalar.Registry's range functions carry no precondition), and over dates and timestamps both endpoints
+||| finite (a date or timestamp bound may be 'infinity', which no other grizzle value is, and date subtraction raises
+||| 22008 on it).
+export
+rangeShape : RangeBase -> CheckPred
+rangeShape b = PredCheck (foldl (EBinOp OpAnd) (EUnOp OpNot (fn FnIsEmpty [EDomainValue]))
+  ([EUnOp OpNot (fn FnLowerInf [EDomainValue]), EUnOp OpNot (fn FnUpperInf [EDomainValue])] ++ finite b))
+  where
+    fn : CatalogFn -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
+    fn f = EFnCall (Catalog f)
+    endpoints : List (SqlExpr 0 NotNull)
+    endpoints = [fn FnIsFinite [fn FnLowerBound [EDomainValue]], fn FnIsFinite [fn FnUpperBound [EDomainValue]]]
+    finite : RangeBase -> List (SqlExpr 0 NotNull)
+    finite RangeDate = endpoints
+    finite RangeTimestamp = endpoints
+    finite _ = []
+
 ||| A typed parameter's domain: an internals domain over text whose checks are its CheckedText's (textChecks, the one
 ||| source of a text's checks). Its name is the content of its root, its byte bound and its patterns' AREs, so two
 ||| parameters of one text type share one domain; each check is named by the content of its tag and that body.
@@ -241,7 +259,7 @@ resolveBase p ty facts = case ty of
   TyRefinement _ => notYet p NestedRefinement
   -- a range is its base's built-in range, Scalar.Sql's one rangeBuiltin (PostgreSQL's canonical ranges: int4range,
   -- int8range and daterange are discrete, so [1,5] and [1,6) are one value); a refinement's is checked in resolve
-  TyRange o => plain (rangeBuiltin (rangeBase o))
+  TyRange o => Done (MkResolved (TyBuiltin (rangeBuiltin (rangeBase o))) [("bounded", rangeShape (rangeBase o))] FromAttributeType)
   TyVector d _ => Done (MkResolved (Sql.Ast.TyVector d) [] FromAttributeType)
   TySearch _ => notYet p TextSearchTyped
   TySum _ => notYet p SumTypedValue
@@ -282,7 +300,7 @@ resolve s _ render p (TyRefinement sl) _ = case refinementResolved s render d of
     q = declName (envOf s) d
 resolve s _ render p (TyRange (RangeRefined sl rb _)) _ =
   andThen (rangeChecks q b (refinementCheck s d)) (\cs =>
-  mapOutcome (\qi => MkResolved (TyBuiltin b) cs (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name))
+  mapOutcome (\qi => MkResolved (TyBuiltin b) (("bounded", rangeShape rb) :: cs) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name))
   where
     d : Decl (envOf s) KRefinement
     d = MkDecl sl

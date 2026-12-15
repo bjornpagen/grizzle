@@ -111,7 +111,7 @@ CREATE SCHEMA "shop";
 CREATE DOMAIN "beats"."Micros" AS int8 NOT NULL;
 CREATE DOMAIN "shop"."LastBeacon" AS int8 NOT NULL;
 CREATE TABLE "beats"."Pulse" ("at" int8 CONSTRAINT "at__not_null" NOT NULL, "id" int8 CONSTRAINT "id__not_null" NOT NULL, "seen" int8 CONSTRAINT "seen__not_null" NOT NULL, CONSTRAINT "Pulse__pkey" PRIMARY KEY ("id")) USING heap;
-CREATE TABLE "beats"."Beat" ("at" int8 CONSTRAINT "at__not_null" NOT NULL, "during" int8range CONSTRAINT "during__not_null" NOT NULL, "id" int8 CONSTRAINT "id__not_null" NOT NULL, "seconds" int4 CONSTRAINT "seconds__not_null" NOT NULL, CONSTRAINT "Beat__pkey" PRIMARY KEY ("id")) USING heap;
+CREATE TABLE "beats"."Beat" ("at" int8 CONSTRAINT "at__not_null" NOT NULL, "during" int8range CONSTRAINT "during__not_null" NOT NULL, "id" int8 CONSTRAINT "id__not_null" NOT NULL, "seconds" int4 CONSTRAINT "seconds__not_null" NOT NULL, CONSTRAINT "Beat__pkey" PRIMARY KEY ("id"), CONSTRAINT "during__bounded__check" CHECK (NOT pg_catalog.isempty("during") AND NOT pg_catalog.lower_inf("during") AND NOT pg_catalog.upper_inf("during"))) USING heap;
 ALTER TABLE "beats"."Pulse" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "beats"."Beat" ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA "beats" TO "w__shop__pulser";

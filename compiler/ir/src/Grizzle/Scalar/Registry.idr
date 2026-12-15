@@ -667,10 +667,6 @@ scalarSig (FnHmacSha256 k m) = MkScalarSig [hmacInputTy k, hmacInputTy m] TyByte
 -- (argument positions are 0-based). The checker discharges each from the argument's type, a literal, a domain's
 -- CHECK, or a guard the write states; one it cannot discharge is a refusal.
 
-||| The bounds a range function reads: lower() needs a lower bound, upper() an upper, a width both.
-public export
-data BoundNeed = NeedLower | NeedUpper | NeedBoth
-
 public export
 data Precondition : (0 r : Roster) -> Type where
   NonZeroDivisor : (argIdx : Nat) -> (Precondition r)
@@ -688,9 +684,6 @@ data Precondition : (0 r : Roster) -> Type where
   ValidBuckets : (Precondition r)
   ||| power's base and exponent are in its domain (no 0 to a negative power, no negative base to a fractional power).
   ValidPowerArgs : (Precondition r)
-  ||| The range is not empty and has the bounds named, so lower(), upper() or their difference is a value; a width
-  ||| also needs both bounds finite (an infinite date bound makes `upper - lower` raise 22008).
-  BoundedNonEmptyRange : BoundNeed -> (argIdx : Nat) -> (Precondition r)
   ||| The numeric is finite (min_scale of NaN is NULL).
   FiniteNumeric : (argIdx : Nat) -> (Precondition r)
   ||| Neither vector is the zero vector (cosine distance would be NaN).
@@ -752,9 +745,11 @@ textPre Utf8Text = [ValidNfcUtf8 0]
 textPre _ = []
 
 rangePre : RangeOp -> (RangeTy r) -> List (Precondition r)
-rangePre Lower _ = [BoundedNonEmptyRange NeedLower 0]
-rangePre Upper _ = [BoundedNonEmptyRange NeedUpper 0]
-rangePre Width e = BoundedNonEmptyRange NeedBoth 0 :: overflowOn (widthTy e)
+-- Every range is bounded, non-empty and of finite endpoints (its type's CHECK, Ddl.Objects rangeShape), so lower,
+-- upper and their difference are always values: none of them has a precondition on the range.
+rangePre Lower _ = []
+rangePre Upper _ = []
+rangePre Width e = overflowOn (widthTy e)
 rangePre Allen _ = [IntLiteralArg 1]
 rangePre PointIn _ = []
 
