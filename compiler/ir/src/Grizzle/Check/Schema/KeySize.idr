@@ -152,9 +152,9 @@ record KeyTypes where
   sums : List SumTypeDesc
 
 -- A sum's declaration by its name.
-sumNamed : String -> List SumTypeDesc -> Lookup SumTypeDesc
+sumNamed : Name -> List SumTypeDesc -> Lookup SumTypeDesc
 sumNamed _ [] = Missing
-sumNamed n (d :: ds) = if d.name.text == n then Found d else sumNamed n ds
+sumNamed n (d :: ds) = if d.name.text == n.text then Found d else sumNamed n ds
 
 -- PostgreSQL's composite datum header (HeapTupleHeaderData, MAXALIGNed, no null bitmap: a cell holds no NULL), which
 -- a sum's cell and each arm's composite carry.
@@ -208,7 +208,7 @@ mutual
     Found r => plainDatum beside (TypeRange r.base)
     Missing => Unresolved
   datumAt Z _ _ (TypeSum _) = Unresolved
-  datumAt (S k) beside kt (TypeSum n) = case sumNamed n.text kt.sums of
+  datumAt (S k) beside kt (TypeSum n) = case sumNamed n kt.sums of
     Found d => sumDatum k beside kt d
     Missing => Unresolved
   datumAt _ beside _ t = plainDatum beside t
@@ -266,7 +266,7 @@ isFloatBased kt = go (S (length kt.sums))
     go _ (TypeRefinement n) = case refinementNamed n.text kt.refinements of
       Found r => isFloat r.base
       Missing => False
-    go (S k) (TypeSum n) = case sumNamed n.text kt.sums of
+    go (S k) (TypeSum n) = case sumNamed n kt.sums of
       Found d => any (\a => any (\f => go k f.type) a.attributes) (neToList d.arms)
       Missing => False
     go Z (TypeSum _) = False
