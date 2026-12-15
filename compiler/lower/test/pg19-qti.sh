@@ -700,3 +700,50 @@ if required "$g/strata.ddl.sql"; then
 	fi
 	echo "pg19-qti: a refusal in addReviewed's second stratum refuses the whole call: its first stratum's product is not stored"
 fi
+
+# Join elimination by a commit-checked inclusion (lane R4-SNAP, fixture owned-setwise.desc, QTI's firstVisible over
+# LiveOwner_in_DocumentKey): EntryOwner is mutable, so its inclusion (identifier, kind) in Entry is set-wise, checked at
+# commit by probes of Entry, whose rows only arrive. firstVisible states `Entry{kind} ⋉ EntryOwner{identifier, owner}`
+# take 3; a read call is a READ ONLY transaction, where the inclusion holds, so its statement reads EntryOwner alone.
+# The contract, on the generated statement under its generic plan: its rows are the semijoin's, its plan holds no join
+# and no Entry node, and EntryOwner is read by one Index (Only) Scan of (kind, owner, identifier) with Index Searches: 1,
+# at most 3 rows. The same read as a write's read-back after a call that wrote EntryOwner keeps the join (the call's own
+# rows are no committed state). Flip to the stored LiveOwner once stored derived relations install (B1 step 4).
+g="$here/golden/owned-setwise"
+if required "$g/owned.ddl.sql"; then
+	install owned "$g/owned.ddl.sql"
+	# 2,000 entries over 10 kinds; every fifth owned, by 20 owners, each at its entry's (identifier, kind)
+	run "$d" -c "INSERT INTO \"Owned\".\"Entry\" SELECT i % 7 = 0, 'e' || lpad(i::text, 5, '0'), i % 10 FROM generate_series(1, 2000) i" \
+		-c "INSERT INTO \"Owned\".\"EntryOwner\" SELECT \"identifier\", \"kind\", 'o' || (substr(\"identifier\", 2)::int % 20) FROM \"Owned\".\"Entry\" WHERE substr(\"identifier\", 2)::int % 5 = 0" \
+		-c "ANALYZE"
+	# stmt_of <program>: the PREPARE line of the statement a generated read or write-back names
+	stmt_of() {
+		local n
+		n=$(grep "^export const owned_reader_app_reader_$1:" "$g/owned.schema.g.ts" | grep -o 's__[a-z0-9]*' | tail -1)
+		grep "PREPARE $n(" "$g/owned.statements.sql"
+	}
+	visible=$(stmt_of firstVisible)
+	vname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$visible")
+	want=$(run "$d" -c "SELECT e.\"identifier\" FROM \"Owned\".\"Entry\" e WHERE e.\"kind\" = 5 AND EXISTS (SELECT 1 FROM \"Owned\".\"EntryOwner\" o WHERE o.\"identifier\" = e.\"identifier\" AND o.\"owner\" = 'o5') ORDER BY 1 LIMIT 3")
+	gen=(-c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$visible")
+	got=$(run "$d" "${gen[@]}" -c "EXECUTE $vname(5, 'o5')")
+	if [ -z "$want" ] || [ "$got" != "$want" ]; then
+		printf 'pg19-qti: firstVisible answered:\n%s\nthe semijoin answers:\n%s\n' "$got" "$want" >&2
+		exit 1
+	fi
+	plan=$(run "$d" "${gen[@]}" -c "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF) EXECUTE $vname(5, 'o5')")
+	scans=$(grep -cE 'Index (Only )?Scan using "?EntryOwner__kind__owner__identifier__idx"? on "?EntryOwner"?' <<<"$plan" || true)
+	if grep -qE 'Join|Nested Loop|Hash|Merge|SubPlan|InitPlan|Seq Scan|on "?Entry"? ' <<<"$plan" || [ "$scans" != "1" ] \
+		|| [ "$(grep -c 'Index Searches: 1$' <<<"$plan")" != "1" ] || grep -qE 'Index Searches: ([02-9]|[1-9][0-9])' <<<"$plan"; then
+		printf 'pg19-qti: firstVisible is not one seek of EntryOwner (kind, owner, identifier):\n%s\n%s\n' "$visible" "$plan" >&2
+		exit 1
+	fi
+	echo "pg19-qti: firstVisible reads EntryOwner alone, one index search, no join; its plan:"
+	echo "$plan"
+	back=$(stmt_of claimThenFirstVisible)
+	if ! grep -q '"Owned"."Entry" AS ' <<<"$back"; then
+		printf 'pg19-qti: claimThenFirstVisible'"'"'s read-back read EntryOwner alone after its call wrote EntryOwner:\n%s\n' "$back" >&2
+		exit 1
+	fi
+	echo "pg19-qti: claimThenFirstVisible's read-back, after its call wrote EntryOwner, keeps the semijoin"
+fi
