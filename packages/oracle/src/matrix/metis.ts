@@ -397,7 +397,11 @@ export const metisRequirements: ReadonlyArray<Requirement> = [
 		need: "position attribute: a row's 0-based place among its group's rows, stamped at insert, never updated, gapless under rollback (serialized per group)",
 		caller: "metis@3df2facee7:packages/assignment/src/level.ts:490 Rebound.n : g.place",
 		owner: "C-LOGICAL + C-LOWER + C-LOCKS",
-		coverage: { kind: "open", status: "open: GZ0090 a position attribute" }
+		coverage: {
+			kind: "open",
+			status:
+				"open: GZ0090 a position attribute; and a position over a refinement over natural is not expressible (g.position is a natural; Check.Schema.Position refuses any other PositionNotNatural), where a caller-written dense sequence takes one"
+		}
 	},
 	{
 		id: "METIS-038",
