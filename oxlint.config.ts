@@ -14,6 +14,7 @@ const { active, lintConfig } = standard(toolchain)
  * property counts.
  */
 const DICTIONARY_MINTS = [
+	"test/unit/dev/desc-canonical.dictionary.ts",
 	"test/unit/dev/optional-members.dictionary.ts",
 	"test/unit/dev/references.dictionary.ts",
 	"test/unit/dev/retired-names.dictionary.ts",

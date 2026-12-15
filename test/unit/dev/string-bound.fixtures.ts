@@ -107,6 +107,15 @@ export const moduleText = (checkout: string, file: string) => fileText(joinPath(
  * refactor lanes cut to zero, the core (Types, Desc, Logical, Check, Plan, Sql, Scalar) first. A bound only ever goes
  * down, and a landing that cuts sites lowers its module's bound in the same commit; a module absent holds none, and at
  * zero its entry goes. A module renamed takes its entry with it.
+ *
+ * Refusal.idr's bound rose with Unimplemented (R7 UNIMPL): its arms name what the sites still hold only as String,
+ * boundary names awaiting SCHEMA-ENV's indices: an attribute (KeyOverFloat: KeySize; ComputedTypeInDerived: Edsl.Rule),
+ * a function (CallWhereConcurrencyProofReads: Analysis.Catalogue; CallRead: Plan.Rel; ComputedUnprovedPrecondition:
+ * Check.Schema.Computed), a reader entry (ReaderEntryTooWide: Ddl.Reader), a login (LoginRepeated: Compile.Pipeline), a
+ * wire kind (ClaimOfNonScalarType, PageOrderOfNonScalar: Lower.Program, Emit.Codecs) and a claim's record, a renamed
+ * column (ApplyingColumnRename: Migrate.Auth), an installed object's key parts (ChangingInstalled, ReplacingInstalled,
+ * DroppingRetainedDependency, UnsafeStatement: Migrate.Draft, Ddl.Key) and a generation conflict's relations
+ * (BesideConflict: Analysis.Robust).
  */
 export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/analysis/src/Grizzle/Access/ErrorChannel.idr", 20],
@@ -145,14 +154,6 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/core/src/Grizzle/Encoding/UnicodeTables.idr", 6],
 	["compiler/core/src/Grizzle/Json.idr", 28],
 	["compiler/core/src/Grizzle/PgAxiom.idr", 29],
-	// Refusal: 76 -> 97 with Unimplemented (R7 UNIMPL): its arms name what the sites still hold only as String, boundary
-	// names awaiting SCHEMA-ENV's indices: an attribute (KeyOverFloat: KeySize; ComputedTypeInDerived: Edsl.Rule), a function
-	// (CallWhereConcurrencyProofReads: Analysis.Catalogue; CallRead: Plan.Rel; ComputedUnprovedPrecondition:
-	// Check.Schema.Computed), a reader entry (ReaderEntryTooWide: Ddl.Reader), a
-	// login (LoginRepeated: Compile.Pipeline), a wire kind (ClaimOfNonScalarType, PageOrderOfNonScalar: Lower.Program,
-	// Emit.Codecs) and a claim's record, a renamed column (ApplyingColumnRename: Migrate.Auth), an installed object's key
-	// parts (ChangingInstalled, ReplacingInstalled, DroppingRetainedDependency, UnsafeStatement: Migrate.Draft, Ddl.Key) and
-	// a generation conflict's relations (BesideConflict: Analysis.Robust).
 	["compiler/core/src/Grizzle/Refusal.idr", 93],
 	["compiler/core/src/Grizzle/Refusal/Format.idr", 4],
 	["compiler/core/src/Grizzle/TypeSpelling.idr", 8],

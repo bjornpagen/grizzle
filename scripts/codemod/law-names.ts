@@ -26,7 +26,8 @@ export const wordOf = (text: string): string =>
 	text.replaceAll(NON_WORD_RUN, "_").replaceAll(EDGE_UNDERSCORES, "")
 
 /** A name's words (`AdaptivePoolItem`: Adaptive, Pool, Item). */
-const wordsOf = (name: string): ReadonlyArray<string> => [...name.matchAll(NAME_WORD)].map((m) => m[0])
+const wordsOf = (name: string): ReadonlyArray<string> =>
+	[...name.matchAll(NAME_WORD)].map((m) => m[0])
 
 /** `name` with each of its words cut to its first `letters` letters (`AdaptivePoolItem`, 3: `AdaPooIte`). */
 const abbreviatedTo = (name: string, letters: number): string =>
@@ -47,7 +48,9 @@ const abbreviations = (
 	names: ReadonlyArray<string>,
 	spell: (abbreviated: ReadonlyArray<string>) => string
 ): ReadonlyArray<string> => {
-	const longest = Math.max(0, ...names.flatMap((n) => wordsOf(n).map((w) => w.length)))
+	const longest = names
+		.flatMap((n) => wordsOf(n).map((w) => w.length))
+		.reduce((most, length) => Math.max(most, length), 0)
 	return Array.from({ length: Math.max(0, longest - 1) }, (_, i) =>
 		spell(names.map((n) => abbreviatedTo(n, longest - 1 - i)))
 	)

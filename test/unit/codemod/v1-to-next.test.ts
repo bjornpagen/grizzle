@@ -14,10 +14,10 @@
  * Oracle: the ports, written from the two APIs and checked by the type checker where they hold no gap.
  */
 
-import { regex } from "arkregex"
 import { assert } from "@bjornpagen/testing/assert"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { declaredName, NAME_BYTES, uniqueName } from "#scripts/codemod/physical-names.ts"
 import { noProject, projectOf } from "#scripts/codemod/project.ts"
@@ -103,6 +103,7 @@ export const eachV1ModuleRewritesToItsPort = property.exhaust(
 					nextSurface,
 					projectOf([read]),
 					FIXTURE_LAYERS,
+					new Map(),
 					new Map()
 				)
 				assert.equal(out.code, port, `${name}: the rewrite is not its port`)
@@ -113,7 +114,16 @@ export const eachV1ModuleRewritesToItsPort = property.exhaust(
 					)
 				}
 				assert.equal(
-					rewrite(`${name}.ts`, port, reread.tree, nextSurface, noProject, FIXTURE_LAYERS, new Map()).changed,
+					rewrite(
+						`${name}.ts`,
+						port,
+						reread.tree,
+						nextSurface,
+						noProject,
+						FIXTURE_LAYERS,
+						new Map(),
+						new Map()
+					).changed,
 					false,
 					`${name}: rewriting the port changes it`
 				)
@@ -142,8 +152,9 @@ export const eachV1ModuleRewritesToItsPort = property.exhaust(
 			},
 			{
 				file: "scripts/codemod/rewrite.ts",
-				original: "\t\t\tif (policies.length > 0) {",
-				replacement: "\t\t\tif (policies.length < 0) {",
+				original:
+					"\t\t\tconst policies = readable.length + updates.length === 0 ? [] : policiesOf(role, layer)",
+				replacement: "\t\t\tconst policies = readable.length + updates.length === 0 ? [] : []",
 				why: "A login ported without its role's grants: on Next an unnamed (principal, relation, operation) is no access, so every program it serves is refused."
 			},
 			{

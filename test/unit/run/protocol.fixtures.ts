@@ -480,8 +480,6 @@ const detailOf = (error: WriteError<AlignKeys>): string => {
 			return `${error.constraint} ${violatingText(error.violating)}`
 		case "InputRefused":
 			return Arr.join(error.fault.path, ".")
-		case "NotPermitted":
-			return "NotPermitted"
 		case "OverShare":
 			return `${error.taking} of ${error.share}`
 	}

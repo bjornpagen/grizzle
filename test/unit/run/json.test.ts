@@ -162,7 +162,11 @@ export const anInputWrittenAsJsonReadsBackAsItselfAMemberOfTheWrongTypeIsRefused
 		kills: []
 	})
 
-type ArmFeature = "a verified arm" | "an unverified arm" | "no arm" | "a refused arm's bytes uncharged"
+type ArmFeature =
+	| "a verified arm"
+	| "an unverified arm"
+	| "no arm"
+	| "a refused arm's bytes uncharged"
 
 type ArmCase =
 	| { readonly tag: "Verified"; readonly sub: string; readonly email: string }
@@ -173,7 +177,11 @@ const armGen: Gen<ArmCase> = (source) => {
 	const sub = source.draw(element(["u1", "user_2abc"] as const))
 	return source.draw(
 		element([
-			{ tag: "Verified", sub, email: source.draw(element(["a@b.c", "verified.person@example.org"] as const)) },
+			{
+				tag: "Verified",
+				sub,
+				email: source.draw(element(["a@b.c", "verified.person@example.org"] as const))
+			},
 			{ tag: "Unverified", sub },
 			{ tag: "None" }
 		] as const)
@@ -190,7 +198,10 @@ const armPayload = (a: ArmCase): Json =>
 			? json.object([["sub", a.sub]])
 			: json.object([["org", "o"]])
 
-// Verified first: a payload with both members is the Verified arm, one with `sub` alone the Unverified arm.
+/**
+ * Reads a claims sum, Verified first: a payload with both members is the Verified arm, one with `sub` alone the
+ * Unverified arm.
+ */
 const readArms = (payload: Json, maxBytes: number) =>
 	json.decode(maxBytes, (c) =>
 		c.record(payload, [], (o, k) =>
@@ -209,7 +220,9 @@ const readArms = (payload: Json, maxBytes: number) =>
 
 /**
  * A claims sum reads its first arm whose every member reads, tagged by the arm's name (a union over the arms), charges no
- * refused arm's bytes, and refuses when no arm reads.
+ * refused arm's bytes, and refuses when no arm reads. The Verified arm reads `sub` before it is refused at
+ * `email`: under a budget of `sub`'s bytes alone the Unverified arm still reads, so the refused arm's bytes were not
+ * charged.
  */
 export const aClaimsSumReadsItsFirstArmWhoseEveryMemberReads = property.explore(armGen, {
 	needs: {},
@@ -232,13 +245,14 @@ export const aClaimsSumReadsItsFirstArmWhoseEveryMemberReads = property.explore(
 			}
 			if (a.tag === "Verified") {
 				c.note("a verified arm")
-				assert.deepEqual(decoded, { tag: "Encoded", value: { tag: "Verified", email: a.email, sub: a.sub } })
+				assert.deepEqual(decoded, {
+					tag: "Encoded",
+					value: { tag: "Verified", email: a.email, sub: a.sub }
+				})
 				return
 			}
 			c.note("an unverified arm")
 			assert.deepEqual(decoded, { tag: "Encoded", value: { tag: "Unverified", sub: a.sub } })
-			// the Verified arm read `sub` before it was refused at `email`: under a budget of `sub`'s bytes alone the
-			// Unverified arm still reads, so the refused arm's bytes were not charged
 			c.note("a refused arm's bytes uncharged")
 			assert.deepEqual(readArms(armPayload(a), new TextEncoder().encode(a.sub).length), {
 				tag: "Encoded",

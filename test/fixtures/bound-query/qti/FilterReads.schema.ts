@@ -13,7 +13,7 @@ export const FilterReads = g.layer("FilterReads", [FilterStored], [], [])
 const within = (bytes: number) => g.str.matchingWithin(g.regexDotAll("^.*$"), bytes)
 
 /** A text clause: its field, its operator and its value (filters.ts textClause). */
-const textClause = { field: within(16), op: within(4), value: within(64) }
+const textClause = { field: within(16), op: within(4), value: within(64) } as const
 
 /**
  * filters.ts:701 each owner value of a key's change and each `owner` clause it meets. It reads DocumentOwner whole, as

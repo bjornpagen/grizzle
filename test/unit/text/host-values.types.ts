@@ -16,6 +16,9 @@ const hex = g.Sha256.fromHex("00")
 
 const abcHex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
+/** The Decimal an outcome that holds one carries: only a Read does. */
+const valueOf = (outcome: { readonly value: g.Decimal }): g.Decimal => outcome.value
+
 export const accepted = {
 	numericLiteral: g.numeric.of(g.Decimal.ofInteger(1n)),
 	digestLiteral: g.sha256.of(g.Sha256.ofBytes(new Uint8Array(0))),
@@ -28,7 +31,7 @@ export const accepted = {
 	digestOfText: isWellFormedText(text) ? g.Sha256.toHex(g.Sha256.ofText(text)) : "",
 	hexFault: (hex.tag === "Refused" ? hex.fault : "notDigestHex") satisfies g.Sha256Fault,
 	asBytes: g.Sha256.ofBytes(new Uint8Array(0)) satisfies Uint8Array
-}
+} as const
 
 export const refused = {
 	// @ts-expect-error a text is a Decimal only once read as one (Decimal.fromText)
@@ -38,7 +41,7 @@ export const refused = {
 	// @ts-expect-error a digest of a text takes a well-formed text, never one that may hold an unpaired surrogate
 	unformedText: g.Sha256.ofText(text),
 	// @ts-expect-error a read's outcome is the value or its fault: the value is read only where it was read
-	unread: read.value satisfies g.Decimal,
+	unread: valueOf(read),
 	// @ts-expect-error a numeric's fault is one of its closed set, never another text
 	otherFault: "overflow" satisfies g.DecimalFault,
 	// @ts-expect-error two digests are compared by Sha256.equals, which takes digests, never their hexes
@@ -47,4 +50,4 @@ export const refused = {
 	numericLiteralText: g.numeric.of("1.5"),
 	// @ts-expect-error a digest literal is written from a Sha256, never from its hex
 	digestLiteralHex: g.sha256.of(abcHex)
-}
+} as const

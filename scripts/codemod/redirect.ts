@@ -8,7 +8,6 @@
 
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, relative, sep } from "node:path"
-import type { Outputs } from "#scripts/codemod/outputs.ts"
 import { regex } from "arkregex"
 import {
 	type AstNode,
@@ -19,6 +18,7 @@ import {
 	stringValue
 } from "#scripts/codemod/ast.ts"
 import { editsOf } from "#scripts/codemod/edits.ts"
+import type { Outputs } from "#scripts/codemod/outputs.ts"
 import { localSpecifier, resolveImport } from "#scripts/codemod/resolve.ts"
 import type { Substitute } from "#scripts/codemod/schema-split.ts"
 import type { ModuleTree } from "#scripts/codemod/syntax.ts"
@@ -26,10 +26,12 @@ import type { ModuleTree } from "#scripts/codemod/syntax.ts"
 const TS_SUFFIX = regex("\\.ts$", "u")
 const LEADING_COMMA = regex("^\\s*,\\s*", "u")
 
-/** The nearest directory at or above `file`'s holding a package.json. */
+/**
+ * The nearest directory at or above `file`'s holding a package.json. An installed package (under node_modules, a store
+ * other workspaces share by hard link) is never the tree's: the codemod reads no specifier of it and writes none of its
+ * files.
+ */
 const packageRoot = (file: string): string | undefined => {
-	// An installed package (under node_modules, a store other workspaces share by hard link) is never the tree's: the
-	// codemod reads no specifier of it and writes none of its files.
 	if (file.split(sep).includes("node_modules")) {
 		return undefined
 	}
@@ -48,11 +50,22 @@ const memberOf = (value: unknown, key: string): unknown =>
 	typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined
 
 /**
+ * The manifests a run's specifiers added an `exports` entry to, by path, held until the run writes them through its
+ * output door (writeAddedExports): specifierOf itself writes nothing. Each run makes its own and threads it to every
+ * specifierOf it calls, so no run sees another's entries.
+ */
+export type AddedExports = Map<string, object>
+
+/**
  * The specifier `importer` reads `target` by, by the repository's import rule: a `#` subpath import within one package
  * (localSpecifier), else the package's name and an `exports` entry (its own, where its `imports` map reaches no
- * file), added to `target`'s package where it needs one.
+ * file), added to `target`'s package in the run's `addedExports` where it needs one.
  */
-export const specifierOf = (importer: string, target: string): string | undefined => {
+export const specifierOf = (
+	addedExports: AddedExports,
+	importer: string,
+	target: string
+): string | undefined => {
 	const root = packageRoot(target)
 	if (root === undefined) {
 		return undefined
@@ -84,14 +97,8 @@ export const specifierOf = (importer: string, target: string): string | undefine
 	return `${name}${key.slice(1)}`
 }
 
-/**
- * The manifests specifierOf added an `exports` entry to, by path, held until the run writes them through its output
- * door (writeAddedExports): specifierOf itself writes nothing.
- */
-const addedExports = new Map<string, object>()
-
 /** Writes every manifest specifierOf added an export to, through `outputs`, which refuses any outside the run's trees. */
-export const writeAddedExports = (outputs: Outputs): void => {
+export const writeAddedExports = (addedExports: AddedExports, outputs: Outputs): void => {
 	for (const [path, manifest] of addedExports) {
 		outputs.write(path, `${JSON.stringify(manifest, null, "\t")}\n`)
 	}
@@ -146,6 +153,7 @@ const schemaHomes = (file: string): ReadonlyArray<string> => {
 
 /** Each module's text with its imports of a substituted, deleted module redirected; only the modules it changes. */
 export const redirectImports = (
+	addedExports: AddedExports,
 	trees: ReadonlyArray<ModuleTree>,
 	dropped: ReadonlySet<string>,
 	substitutes: ReadonlyMap<string, Substitute>,
@@ -166,7 +174,7 @@ export const redirectImports = (
 			const resolved = from === undefined ? undefined : resolveImport(from, t.file)
 			const sub =
 				resolved === undefined || !dropped.has(resolved) ? undefined : substitutes.get(resolved)
-			const spec = sub === undefined ? undefined : specifierOf(t.file, sub.file)
+			const spec = sub === undefined ? undefined : specifierOf(addedExports, t.file, sub.file)
 			if (
 				decl.type === "ImportDeclaration" &&
 				source !== undefined &&
@@ -183,7 +191,7 @@ export const redirectImports = (
 					const names = exportedNames(h, new Set())
 					return missing.every((x) => names.has(identName(child(x, "imported")) ?? ""))
 				})
-				const homeSpec = home === undefined ? undefined : specifierOf(t.file, home)
+				const homeSpec = home === undefined ? undefined : specifierOf(addedExports, t.file, home)
 				if (missing.length > 0 && homeSpec !== undefined) {
 					missing.forEach((x) => {
 						const comma = t.text.slice(x.end).match(LEADING_COMMA)?.[0] ?? ""
@@ -226,7 +234,8 @@ export const redirectImports = (
 				const local = identName(child(sp, "local"))
 				const target =
 					sp.type !== "ImportSpecifier" || local === undefined ? undefined : aliasOf(t.file, local)
-				const spec = target === undefined ? undefined : specifierOf(t.file, target.file)
+				const spec =
+					target === undefined ? undefined : specifierOf(addedExports, t.file, target.file)
 				return local === undefined || target === undefined || spec === undefined
 					? []
 					: [{ sp, local, target, spec }]

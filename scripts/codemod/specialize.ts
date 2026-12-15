@@ -25,7 +25,7 @@ import {
 	stringValue
 } from "#scripts/codemod/ast.ts"
 import { editsOf } from "#scripts/codemod/edits.ts"
-import { specifierOf } from "#scripts/codemod/redirect.ts"
+import { type AddedExports, specifierOf } from "#scripts/codemod/redirect.ts"
 import { resolveImport } from "#scripts/codemod/resolve.ts"
 import type { ModuleTree } from "#scripts/codemod/syntax.ts"
 
@@ -195,6 +195,7 @@ const levelFunction = (
 
 /** Specializes every call of a library function on a level the rewritten modules make. */
 export const specializeLevels = (
+	addedExports: AddedExports,
 	trees: ReadonlyArray<ModuleTree>,
 	rewritten: ReadonlySet<string>,
 	isLibrary: (file: string) => boolean
@@ -513,7 +514,7 @@ export const specializeLevels = (
 							.at(-1)
 						ms.appendLeft(
 							last?.end ?? 0,
-							`\nimport { ${spec.name} } from ${JSON.stringify(relativeSpecifier(t.file, outFile))}`
+							`\nimport { ${spec.name} } from ${JSON.stringify(relativeSpecifier(addedExports, t.file, outFile))}`
 						)
 					}
 					return
@@ -789,6 +790,7 @@ export const inlineQueryStarts = (
  * const of that name, the destructuring becomes an import of it; any other stays, for the rewrite to gap.
  */
 export const importRelationsByName = (
+	addedExports: AddedExports,
 	trees: ReadonlyArray<ModuleTree>,
 	ported: ReadonlySet<string>
 ): ReadonlyMap<string, string> => {
@@ -841,7 +843,7 @@ export const importRelationsByName = (
 				const names = ps.map((p) =>
 					p.key === p.local ? (p.key ?? "") : `${p.key ?? ""} as ${p.local ?? ""}`
 				)
-				return `import { ${names.join(", ")} } from ${JSON.stringify(relativeSpecifier(t.file, from))}`
+				return `import { ${names.join(", ")} } from ${JSON.stringify(relativeSpecifier(addedExports, t.file, from))}`
 			})
 			ms.overwrite(stmt.start, stmt.end, lines.join("\n"))
 		}
@@ -876,7 +878,10 @@ export const importRelationsByName = (
 				Reflect.get(n, "computed") === false
 			) {
 				ms.overwrite(n.start, n.end, key)
-				added.set(key, `import { ${key} } from ${JSON.stringify(relativeSpecifier(t.file, file))}`)
+				added.set(
+					key,
+					`import { ${key} } from ${JSON.stringify(relativeSpecifier(addedExports, t.file, file))}`
+				)
 				return
 			}
 			if (key !== undefined && file === t.file) {
@@ -919,6 +924,7 @@ type ArgText =
  * made, or the module of the run that exports it. A call whose argument is such a call is specialized on its result.
  */
 export const specializeInModule = (
+	addedExports: AddedExports,
 	trees: ReadonlyArray<ModuleTree>,
 	rewritten: ReadonlySet<string>,
 	isLibrary: (file: string) => boolean
@@ -1038,7 +1044,7 @@ export const specializeInModule = (
 			importedAs.set(key, local)
 			if (already === undefined) {
 				imports.add(
-					`import { ${name === local ? local : `${name} as ${local}`} } from ${JSON.stringify(relativeSpecifier(t.file, file))}`
+					`import { ${name === local ? local : `${name} as ${local}`} } from ${JSON.stringify(relativeSpecifier(addedExports, t.file, file))}`
 				)
 			}
 			return local
@@ -1072,11 +1078,11 @@ export const specializeInModule = (
 			}
 			const spec =
 				own || i === undefined
-					? relativeSpecifier(t.file, lib.file)
+					? relativeSpecifier(addedExports, t.file, lib.file)
 					: i.specifier.startsWith(".") || i.specifier.startsWith("#")
 						? i.resolved === undefined
 							? i.specifier
-							: relativeSpecifier(t.file, i.resolved)
+							: relativeSpecifier(addedExports, t.file, i.resolved)
 						: i.specifier
 			const from =
 				(resolved ?? spec).split("/").at(-1)?.replace(SOURCE_EXT, "").replaceAll(NON_NAME, "") ??
@@ -1490,7 +1496,7 @@ const SOURCE_EXT = regex("\\.tsx?$", "u")
 const NON_NAME = regex("[^A-Za-z0-9_]", "gu")
 
 /** The specifier one module reads another by (redirect.ts specifierOf), a relative path only where neither form exists. */
-const relativeSpecifier = (from: string, to: string): string => {
+const relativeSpecifier = (addedExports: AddedExports, from: string, to: string): string => {
 	const path = relative(dirname(from), to)
-	return specifierOf(from, to) ?? (path.startsWith(".") ? path : `./${path}`)
+	return specifierOf(addedExports, from, to) ?? (path.startsWith(".") ? path : `./${path}`)
 }

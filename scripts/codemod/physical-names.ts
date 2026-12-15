@@ -11,7 +11,8 @@ export const NAME_BYTES = 63
  * A table's UNIQUE beside its primary key, by the declaration it first stands for (a declared key, else an inclusion
  * referencing it), in its schema's namespace (Name's Derived UniqueName).
  */
-export const uniqueName = (table: string, declaration: string): string => `${table}__${declaration}__key`
+export const uniqueName = (table: string, declaration: string): string =>
+	`${table}__${declaration}__key`
 
 /** A declared constraint (a foreign key, a tuple CHECK) in its table's namespace, by its name alone (Name's DeclaredConstraint). */
-export const declaredName = (declaration: string): string => `${declaration}`
+export const declaredName = (declaration: string): string => declaration

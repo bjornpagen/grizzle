@@ -334,11 +334,13 @@ const moduleOf = (t: ModuleTree): Module | undefined => {
 /** The schema module beside a module: `x.ts` is `x.schema.ts`. */
 const schemaFile = (file: string): string => file.replace(SOURCE_SUFFIX, ".schema.ts")
 
-/** The package a file stands in: its root directory and its manifest. */
+/**
+ * The package a file stands in: its root directory and its manifest. An installed package (under node_modules, shared
+ * by hard link) is never the tree's: its manifest is never written.
+ */
 const packageOf = (
 	file: string
 ): { readonly root: string; readonly manifest: string } | undefined => {
-	// An installed package (under node_modules, shared by hard link) is never the tree's: its manifest is never written.
 	if (file.split(sep).includes("node_modules")) {
 		return undefined
 	}
@@ -903,7 +905,13 @@ export const splitSchema = (
 		const imports = membersOf(manifest["imports"])
 		const mapped = Object.keys(imports).some((k) => {
 			const [pre, post] = k.split("*")
-			return k === specifier || (post !== undefined && pre !== undefined && specifier.startsWith(pre) && specifier.endsWith(post))
+			return (
+				k === specifier ||
+				(post !== undefined &&
+					pre !== undefined &&
+					specifier.startsWith(pre) &&
+					specifier.endsWith(post))
+			)
 		})
 		if (!mapped) {
 			manifest["imports"] = { ...imports, [specifier]: `./${relative(pkg.root, target)}` }

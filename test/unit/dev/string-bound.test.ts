@@ -100,9 +100,9 @@ export const everyCompilerModuleHoldsExactlyItsStringBound = property.exhaust(bo
 			why: "A raw-Nat id alias: an identity by a bare number no bound ties to what it numbers."
 		},
 		{
-			file: "compiler/core/src/Grizzle/Types.idr",
-			original: "  schemaText : String\n",
-			replacement: "  schemaText : List Char\n",
+			file: "compiler/core/src/Grizzle/Desc/History.idr",
+			original: "data Slot = Live String | Retired\n",
+			replacement: "data Slot = Live (List Char) | Retired\n",
 			why: "A site cut with its module's bound left where it was: the cut lands unrecorded, and the bound stays loose enough to take a new site back."
 		}
 	]

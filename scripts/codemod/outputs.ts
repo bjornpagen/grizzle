@@ -24,7 +24,7 @@ const landing = (path: string): string => {
 		below.unshift(at.slice(dirname(at).length + 1))
 		at = dirname(at)
 	}
-	return join(realpathSync(at), ...below)
+	return below.reduce((landed, segment) => join(landed, segment), realpathSync(at))
 }
 
 /** Whether `path` lands inside one of `roots` (each a real path) and under no node_modules. */
@@ -44,7 +44,9 @@ export const outputsUnder = (roots: ReadonlyArray<string>): Outputs => {
 	const real = roots.map((r) => realpathSync(resolve(r)))
 	const checked = (path: string): string => {
 		if (!inside(real, path)) {
-			throw new Error(`codemod: refused a write to ${path}, outside the run's output trees (${roots.join(", ")})`)
+			throw new Error(
+				`codemod: refused a write to ${path}, outside the run's output trees (${roots.join(", ")})`
+			)
 		}
 		return path
 	}

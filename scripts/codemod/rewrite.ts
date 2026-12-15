@@ -69,7 +69,7 @@ import {
 	type Project,
 	type RelationAt
 } from "#scripts/codemod/project.ts"
-import { specifierOf } from "#scripts/codemod/redirect.ts"
+import { type AddedExports, specifierOf } from "#scripts/codemod/redirect.ts"
 
 /** A construct the codemod left as a gap: what it is, the Next feature it waits on, and where it stood. */
 export interface Gap {
@@ -458,7 +458,8 @@ export const rewrite = (
 	surface: Surface,
 	project: Project,
 	layerNames: ReadonlyMap<string, string>,
-	usedNames: Map<string, number>
+	usedNames: Map<string, number>,
+	addedExports: AddedExports
 ): Rewritten => {
 	const ms = editsOf(source)
 	const gaps: Array<Gap> = []
@@ -1850,7 +1851,8 @@ export const rewrite = (
 			.filter((d) => d.type === "ImportDeclaration")
 			.at(-1)
 		const path = relative(dirname(file), module)
-		const specifier = specifierOf(file, module) ?? (path.startsWith(".") ? path : `./${path}`)
+		const specifier =
+			specifierOf(addedExports, file, module) ?? (path.startsWith(".") ? path : `./${path}`)
 		const line = `${how} { ${fresh.join(", ")} } from ${JSON.stringify(specifier)}`
 		ms.appendLeft(last?.end ?? 0, last === undefined ? `${line}\n` : `\n${line}`)
 	}
@@ -2037,7 +2039,10 @@ export const rewrite = (
 	const compositions: ReadonlyArray<AstNode> = (() => {
 		const out: Array<AstNode> = []
 		const walk = (x: AstNode): void => {
-			if (x.type === "CallExpression" && COMPOSITIONS.has(gPath(child(x, "callee"))?.join(".") ?? "")) {
+			if (
+				x.type === "CallExpression" &&
+				COMPOSITIONS.has(gPath(child(x, "callee"))?.join(".") ?? "")
+			) {
 				out.push(x)
 			}
 			childrenOf(x).forEach(walk)
@@ -2067,7 +2072,9 @@ export const rewrite = (
 			at = parents.get(at)
 		}
 		const declarator = at === undefined ? undefined : parents.get(at)
-		return declarator?.type === "VariableDeclarator" ? identName(child(declarator, "id")) : undefined
+		return declarator?.type === "VariableDeclarator"
+			? identName(child(declarator, "id"))
+			: undefined
 	}
 
 	/** Whether a change set is a composition's operand: a transition, never a program of its own. */
@@ -2080,7 +2087,10 @@ export const rewrite = (
 	 * The layer a change set or a composition of them writes, as this module now writes it: a chain's
 	 * `g.ChangeSet.empty(L)`, through the consts and functions that name one and a composition's first operand.
 	 */
-	const composedLayer = (n: AstNode | undefined, seen: ReadonlySet<AstNode>): string | undefined => {
+	const composedLayer = (
+		n: AstNode | undefined,
+		seen: ReadonlySet<AstNode>
+	): string | undefined => {
 		const at = bare(n)
 		if (at === undefined || seen.has(at)) {
 			return undefined
@@ -2114,7 +2124,8 @@ export const rewrite = (
 			return composedLayer(child(callee, "object"), next)
 		}
 		const fnName = identName(callee)
-		const fn = fnName === undefined ? undefined : bare(localConstant(at, fnName) ?? constants.get(fnName))
+		const fn =
+			fnName === undefined ? undefined : bare(localConstant(at, fnName) ?? constants.get(fnName))
 		const body = isFunction(fn) ? returned(fn) : undefined
 		return composedLayer(body, next)
 	}
@@ -2343,7 +2354,8 @@ export const rewrite = (
 		if (of === undefined) {
 			return undefined
 		}
-		const selected = of.type === "CallExpression" && gPath(child(of, "callee"))?.join(".") === "select"
+		const selected =
+			of.type === "CallExpression" && gPath(child(of, "callee"))?.join(".") === "select"
 		const table = selected ? original(childList(of, "arguments")[0] ?? of) : original(of)
 		const relation = selected ? `${table}_where` : table
 		const attributes = terms.map((t) => {
@@ -2353,7 +2365,6 @@ export const rewrite = (
 		})
 		return { relation: wordOf(relation), attributes: attributes.join("_"), table: wordOf(table) }
 	}
-
 
 	/**
 	 * A law's name whose every physical name PostgreSQL holds whole (law-names.ts), used once in the installation
@@ -2674,6 +2685,15 @@ export const rewrite = (
 	/**
 	 * Rewrites a call whose callee is a v1 path, or gaps it; true where it was handled (its children visited as the
 	 * rewrite needs).
+	 *
+	 * - `Logic.and([])` and `Logic.or([])` become Next's literal: the empty conjunction holds and the empty disjunction
+	 *   holds of nothing.
+	 * - `Text.pattern` becomes `regex`: v1's pattern value is Next's regex value; Next's g.pattern is a type.
+	 * - A composition's update program is over the layer as its operand now writes it; an operand left a gap keeps the
+	 *   layer it was written with.
+	 * - A fractional numeric literal as a Logic operand is a gap: it has no host form a term takes (Decimal.fromText
+	 *   answers a read).
+	 * - `g.str.matches(P)`, P a `g.Text.pattern(S)` written there or a const holding one, is the pattern S, flags "u".
 	 */
 	const rewriteGCall = (
 		call: AstNode,
@@ -3017,7 +3037,6 @@ export const rewrite = (
 				const list = args[0]
 				const elements = childList(list, "elements")
 				if (elements.length === 0) {
-					// The empty conjunction holds and the empty disjunction holds of nothing: Next's literal.
 					ms.overwrite(call.start, call.end, `${G}.bool.of(${ns1 === "and" ? "true" : "false"})`)
 					return true
 				}
@@ -3095,7 +3114,6 @@ export const rewrite = (
 			}
 		}
 		if (key === "Text.pattern" && args.length === 1) {
-			// v1's pattern value is Next's regex value; Next's g.pattern is a type.
 			renameCallee("regex")
 			visitArgs()
 			return true
@@ -3111,7 +3129,6 @@ export const rewrite = (
 			}
 			visitArgs()
 			renameCallee(composition)
-			// The layer as its operand now writes it; an operand left a gap keeps the layer it was written with.
 			const layer = composedLayer(call, new Set()) ?? written
 			if (composed) {
 				return true
@@ -3126,7 +3143,7 @@ export const rewrite = (
 			args[0] !== undefined
 		) {
 			const arg = args[0]
-			const value = Reflect.get(arg, "value")
+			const value: unknown = Reflect.get(arg, "value")
 			const isBig = arg.type === "Literal" && typeof value === "bigint"
 			const operandOf = parents.get(call)
 			const isOperand =
@@ -3138,7 +3155,6 @@ export const rewrite = (
 				return true
 			}
 			if (isOperand) {
-				// A fractional numeric literal has no host form a term takes (Decimal.fromText answers a read).
 				gap(call, "Numeric.fraction")
 				return true
 			}
@@ -3821,12 +3837,12 @@ export const rewrite = (
 				named.find(
 					(a) => a.type === "CallExpression" && gPath(child(a, "callee"))?.join(".") === "str.regex"
 				)
-			// `g.str.matches(P)`, P a `g.Text.pattern(S)` written there or a const holding one: the pattern S, flags "u".
 			const matched = byPath("str.matches")
 			const matchedArg = matched === undefined ? undefined : childList(matched, "arguments")[0]
 			const patternCall = bare(
 				matchedArg?.type === "Identifier"
-					? (localConstant(matchedArg, identName(matchedArg) ?? "") ?? constants.get(identName(matchedArg) ?? ""))
+					? (localConstant(matchedArg, identName(matchedArg) ?? "") ??
+							constants.get(identName(matchedArg) ?? ""))
 					: matchedArg
 			)
 			const textPattern =
@@ -3836,7 +3852,8 @@ export const rewrite = (
 					: undefined
 			const textSource = bare(
 				textPattern?.type === "Identifier"
-					? (localConstant(textPattern, identName(textPattern) ?? "") ?? constants.get(identName(textPattern) ?? ""))
+					? (localConstant(textPattern, identName(textPattern) ?? "") ??
+							constants.get(identName(textPattern) ?? ""))
 					: textPattern
 			)
 			const [src, flags] =
@@ -4059,7 +4076,8 @@ export const rewrite = (
 		}
 		const local = here === undefined ? r.binding : `${r.binding}Relation`
 		const path = relative(dirname(file), r.file)
-		const from = specifierOf(file, r.file) ?? (path.startsWith(".") ? path : `./${path}`)
+		const from =
+			specifierOf(addedExports, file, r.file) ?? (path.startsWith(".") ? path : `./${path}`)
 		relationImports.set(
 			from,
 			(relationImports.get(from) ?? new Map<string, string>()).set(local, r.binding)
@@ -4070,7 +4088,8 @@ export const rewrite = (
 	/**
 	 * A login's principals (the lead's ruling on g.role, 14 Dec): each v1 role it names is `g.principal` of the role's
 	 * name over the login's layer, reading exactly the queries and updating exactly the programs the login's v1 workload
-	 * serves under that role (its policies, from the role's grants, are `policiesOf`). Undefined where a role, a
+	 * serves under that role (its policies, from the role's grants, are `policiesOf`). A principal that reads and updates nothing
+	 * touches no relation, so it has no policy: one would be dead. Undefined where a role, a
 	 * workload or an entry's kind is not known.
 	 */
 	const principalsOf = (
@@ -4143,9 +4162,7 @@ export const rewrite = (
 					}
 				}
 			}
-			// A principal that reads and updates nothing touches no relation: a policy of it would be dead.
-			const policies =
-				readable.length + updates.length === 0 ? [] : policiesOf(role, layer)
+			const policies = readable.length + updates.length === 0 ? [] : policiesOf(role, layer)
 			out.push({
 				role,
 				text: `${G}.principal(${JSON.stringify(role.name)}, ${slice(layer)}, [], [${readable.join(", ")}], [${updates.join(", ")}], [], [], [${policies.join(", ")}], [], [])`
@@ -4172,7 +4189,10 @@ export const rewrite = (
 		}
 	}
 
-	/** Rewrites a call on a rule (`r.match(...)`, `r.not(...)`), or gaps it; true where it was handled. */
+	/**
+	 * Rewrites a call on a rule (`r.match(...)`, `r.not(...)`), or gaps it; true where it was handled. A `.find` whose
+	 * head is a whole row of one relation (`const row = g.v(R, "row")`, `.find(row)`) heads R's attributes.
+	 */
 	const rewriteRuleCall = (call: AstNode, scope: RuleScopeCtx): boolean => {
 		const callee = child(call, "callee")
 		const method = memberName(callee)
@@ -4225,9 +4245,12 @@ export const rewrite = (
 			renamed[method] ?? (direct ? { not: "antijoin", exists: "semijoin" }[method] : undefined)
 		if (to !== undefined) {
 			if (to === "project" && scope.query.head.length === 0) {
-				// A head of a whole row of one relation (`const row = g.v(R, "row")`, `.find(row)`): R's attributes.
 				const wholeRow = identName(args[0])
-				const rowOf = bare(wholeRow === undefined || args[0] === undefined ? undefined : localConstant(args[0], wholeRow))
+				const rowOf = bare(
+					wholeRow === undefined || args[0] === undefined
+						? undefined
+						: localConstant(args[0], wholeRow)
+				)
 				const rowRelation =
 					rowOf?.type === "CallExpression" && gPath(child(rowOf, "callee"))?.join(".") === "v"
 						? identName(childList(rowOf, "arguments")[0])
@@ -4623,7 +4646,8 @@ export const rewrite = (
 			ms.overwrite(n.start, n.end, aliased)
 			return
 		}
-		const enumRead = n.type === "MemberExpression" && memberName(n) === "handles" ? child(n, "object") : undefined
+		const enumRead =
+			n.type === "MemberExpression" && memberName(n) === "handles" ? child(n, "object") : undefined
 		const enumMember = child(n, "property")
 		if (enumRead !== undefined && enumMember !== undefined && isEnum(enumRead)) {
 			ms.overwrite(enumMember.start, enumMember.end, "values")

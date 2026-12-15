@@ -6,6 +6,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, FileSystem } from "effect"
 import { describe } from "#cli/describe.ts"
 import { diagnosticOf } from "#cli/errors.ts"
@@ -69,11 +70,9 @@ export const describedTower = (listing: Listing) =>
 				["Tower"],
 				"a schema module's import of a listed package module is admitted, and the installation is described"
 			)
-			assert.deepEqual(
-				Arr.dedupe(
-					Arr.flatMap(described, (d) => Arr.map(d.input.emit.exports, (e) => e.module))
-				).sort(),
-				["../lib/level.schema.ts", "app.schema.ts"],
+			assertThat(
+				Arr.dedupe(Arr.flatMap(described, (d) => Arr.map(d.input.emit.exports, (e) => e.module))),
+				setOf(["../lib/level.schema.ts", "app.schema.ts"]),
 				"the package module is described under its file in the package that owns it, never under the project"
 			)
 		} else {

@@ -93,8 +93,8 @@ export const aDecimalIsNumericOutOfNumericInOfItsSpelling = property.exhaust(
 			},
 			{
 				file: "packages/text/src/decimal.ts",
-				original: "negative && !zero ? `-${text}` : text",
-				replacement: "negative ? `-${text}` : text",
+				original: `negative && !zero ? \`-\${text}\` : text`,
+				replacement: `negative ? \`-\${text}\` : text`,
 				why: "A negative zero is kept: -0.0 reads as -0.0, which PostgreSQL never prints."
 			}
 		]
@@ -124,7 +124,7 @@ export const aDigestIsItsHexAndTheSha256OfItsMessage = property.exhaust(
 					assert.equal(Sha256.toHex(abc), abcHex, "the FIPS 180-4 vector")
 					const back = Sha256.fromHex(abcHex)
 					assert.ok(back.tag === "Read" && Sha256.equals(back.value, abc), "its hex reads back")
-					assert.ok(back.tag === "Read" && back.value !== abc, "a fresh array")
+					assert.ok(back.value !== abc, "a fresh array")
 					const copied = Sha256.fromBytes(Uint8Array.from(abc))
 					assert.ok(copied.tag === "Read" && Sha256.equals(copied.value, abc), "32 bytes read")
 					assert.ok(

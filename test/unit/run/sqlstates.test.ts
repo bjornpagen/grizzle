@@ -9,8 +9,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 import { callClassOf } from "#run/run.ts"
 import { refusalSqlStates, SqlStateCode } from "#run/sqlstate.ts"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
@@ -27,7 +28,7 @@ const roster: Effect.Effect<ReadonlyArray<RosterRow>> = Effect.map(
 	fileText(joinPath(repoRoot, "compiler/ir/test/golden/sqlstates.tsv")),
 	(text) =>
 		Arr.map(Arr.drop(Arr.filter(Str.split(text, "\n"), Str.isNonEmpty), 1), (line) => {
-			const [code = "", condition = "", refusal = ""] = Str.split(line, "\t")
+			const [code, condition = "", refusal = ""] = Str.split(line, "\t")
 			return { code, condition, refusal: refusal === "yes" }
 		})
 )
@@ -37,16 +38,16 @@ const keyOf = (condition: string): string =>
 	Arr.join(Arr.map(Str.split(condition, "_"), Str.capitalize), "")
 
 /** The one roster the compiler prints. */
-type Roster = "the compiler's roster"
+const rosters = ["the compiler's roster"] as const
 
 /** Every roster code is SqlStateCode's under its condition's name; RefusalSqlState is the roster's refusal rows. */
 export const everyCodeGrizzlesSqlRaisesIsTheRuntimesUnderItsConditionsName = property.exhaust(
-	finite((source) => source.draw(element(["the compiler's roster"] as const))),
+	finite((source) => source.draw(element(rosters))),
 	{
 		box: "every row of compiler/ir/test/golden/sqlstates.tsv",
 		needs: {},
-		situations: ["the compiler's roster"] satisfies ReadonlyArray<Reached<Roster>>,
-		check: (_, c: Case<Roster>) => (r) =>
+		situations: rosters satisfies ReadonlyArray<Reached<(typeof rosters)[number]>>,
+		check: (_, c: Case<(typeof rosters)[number]>) => (r) =>
 			Effect.gen(function* () {
 				c.note(r)
 				const rows = yield* roster
@@ -56,14 +57,13 @@ export const everyCodeGrizzlesSqlRaisesIsTheRuntimesUnderItsConditionsName = pro
 				for (const row of rows) {
 					assert.equal(named.get(keyOf(row.condition)), row.code, `${row.condition} is ${row.code}`)
 				}
-				assert.deepEqual(
-					Arr.sort(refusals, Order.String),
-					Arr.sort(
+				assertThat(
+					refusals,
+					multisetOf(
 						Arr.map(
 							Arr.filter(rows, (row) => row.refusal),
 							(row) => row.code
-						),
-						Order.String
+						)
 					),
 					"a refusal names exactly the roster's refusal codes"
 				)

@@ -37,7 +37,6 @@ export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures,
 				decoded.kind === "decoded",
 				`${file} is no compile input's canonical text: ${decoded.kind === "refused" ? `${decoded.refusal.path}: ${decoded.refusal.message}` : ""}`
 			)
-			if (decoded.kind !== "decoded") return
 			const written = encodeInput(decoded.input)
 			assert.ok(
 				written.kind === "text" && written.text === text,

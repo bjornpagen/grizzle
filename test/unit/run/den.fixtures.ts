@@ -331,7 +331,9 @@ const millisOf = (iso: string): number => DateTime.toEpochMillis(DateTime.makeUn
  */
 const latestByMinutes = (cron: den.Cron, minuteMillis: number): den.Latest => {
 	for (let at = minuteMillis; at > minuteMillis - 7 * 24 * 60 * 60_000; at -= 60_000) {
-		if (den.matches(cron, at)) return { tag: "At", atMillis: at }
+		if (den.matches(cron, at)) {
+			return { tag: "At", atMillis: at }
+		}
 	}
 	return { tag: "Never" }
 }

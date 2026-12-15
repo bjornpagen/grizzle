@@ -50,7 +50,7 @@ export const accepted = {
 		host: { tag: "LongLived" },
 		deploymentId: "d"
 	})
-}
+} as const
 
 export const refused = {
 	// @ts-expect-error a layer states its host's kind: nothing defaults it
@@ -80,4 +80,4 @@ export const refused = {
 		host: { tag: "LongLived" },
 		deploymentId: "d"
 	})
-}
+} as const

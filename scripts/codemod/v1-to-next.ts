@@ -29,9 +29,14 @@ import { basename, dirname, join, relative, resolve } from "node:path"
 import { regex } from "arkregex"
 import { grantsReport } from "#scripts/codemod/grants-report.ts"
 import { LAYER_NAMES, ROOTS, type Root } from "#scripts/codemod/layers.ts"
-import { noProject, projectOf } from "#scripts/codemod/project.ts"
 import { type Outputs, outputsUnder } from "#scripts/codemod/outputs.ts"
-import { pruneImports, redirectImports, writeAddedExports } from "#scripts/codemod/redirect.ts"
+import { noProject, projectOf } from "#scripts/codemod/project.ts"
+import {
+	type AddedExports,
+	pruneImports,
+	redirectImports,
+	writeAddedExports
+} from "#scripts/codemod/redirect.ts"
 import { type Gap, rewrite, runtimeDigests } from "#scripts/codemod/rewrite.ts"
 import { type Substitute, splitSchema } from "#scripts/codemod/schema-split.ts"
 import {
@@ -84,6 +89,11 @@ type SchemaSplit =
 			readonly root: Root
 	  }
 
+/**
+ * One run of the codemod. The run holds its own AddedExports: every specifier its rewrites, specializations and
+ * redirects add an `exports` entry for lands there, and the run writes them through `outputs` after the rewrites,
+ * before the split reads the manifests, and again at its end.
+ */
 const run = (
 	paths: ReadonlyArray<string>,
 	readOnly: ReadonlyArray<string>,
@@ -97,6 +107,7 @@ const run = (
 	freshnessTables: ReadonlyArray<string>,
 	outputs: Outputs
 ): void => {
+	const addedExports: AddedExports = new Map()
 	const handPrincipals = new Set(handWritten.map((h) => resolve(h)))
 	const dropped = new Set(drop.map((d) => resolve(d)))
 	const keptAsIs = new Set([
@@ -122,6 +133,7 @@ const run = (
 		write(file, text)
 	}
 	const relationImports = importRelationsByName(
+		addedExports,
 		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
 		ported
 	)
@@ -129,6 +141,7 @@ const run = (
 		write(file, text)
 	}
 	const specialized = specializeLevels(
+		addedExports,
 		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
 		ported,
 		isLedger
@@ -137,6 +150,7 @@ const run = (
 		write(file, text)
 	}
 	const inModule = specializeInModule(
+		addedExports,
 		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
 		ported,
 		isLedger
@@ -152,6 +166,7 @@ const run = (
 		write(file, text)
 	}
 	const levelRelations = importRelationsByName(
+		addedExports,
 		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
 		ported
 	)
@@ -198,7 +213,16 @@ const run = (
 			return []
 		}
 		try {
-			const out = rewrite(file, text, tree, nextSurface, project, LAYER_NAMES, lawNamesUsed)
+			const out = rewrite(
+				file,
+				text,
+				tree,
+				nextSurface,
+				project,
+				LAYER_NAMES,
+				lawNamesUsed,
+				addedExports
+			)
 			if (out.changed) {
 				write(file, out.code)
 			}
@@ -222,7 +246,16 @@ const run = (
 			) {
 				continue
 			}
-			const code = rewrite(file, text, tree, nextSurface, project, LAYER_NAMES, new Map()).code
+			const code = rewrite(
+				file,
+				text,
+				tree,
+				nextSurface,
+				project,
+				LAYER_NAMES,
+				new Map(),
+				addedExports
+			).code
 			const snippet = loginSnippet(code)
 			if (!PRINCIPAL_SNIPPET.test(snippet)) {
 				unwritten.push(file)
@@ -248,11 +281,14 @@ const run = (
 			: treesOf(project.groupModules.map((g) => ({ file: g.module, text: g.v1 })))
 	for (const { file, text, tree } of groupTrees) {
 		if (tree !== undefined) {
-			outputs.write(file, rewrite(file, text, tree, nextSurface, noProject, LAYER_NAMES, lawNamesUsed).code)
+			outputs.write(
+				file,
+				rewrite(file, text, tree, nextSurface, noProject, LAYER_NAMES, lawNamesUsed, addedExports)
+					.code
+			)
 		}
 	}
-	// The exports the rewrites' specifiers added, written before the split reads the manifests.
-	writeAddedExports(outputs)
+	writeAddedExports(addedExports, outputs)
 	const split =
 		schema.kind === "none"
 			? undefined
@@ -300,6 +336,7 @@ const run = (
 	}
 	if (schema.kind === "split") {
 		const redirected = redirectImports(
+			addedExports,
 			treesOf(
 				[...rewritten, ...(split?.texts.keys() ?? [])]
 					.filter(
@@ -332,7 +369,7 @@ const run = (
 	for (const file of dropped) {
 		outputs.remove(file)
 	}
-	writeAddedExports(outputs)
+	writeAddedExports(addedExports, outputs)
 	const splitGaps = (split?.gaps ?? []).map((g) => ({
 		file: g.file,
 		line: g.line,

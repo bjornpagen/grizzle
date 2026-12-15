@@ -31,8 +31,8 @@ export const aSchemaImportIsAdmittedExactlyWhenTheConfigurationListsItsModule = 
 		kills: [
 			{
 				file: "packages/cli/src/describe.ts",
-				original: "\t\t\treturn listed.has(resolved.url) && isSchemaModule(resolved.url)",
-				replacement: "\t\t\treturn isSchemaModule(resolved.url)",
+				original: "\t\t\treturn listed.has(target.url) && isSchemaModule(target.url)",
+				replacement: "\t\t\treturn isSchemaModule(target.url)",
 				why: "A confinement that admits every schema module imports one the configuration never listed."
 			}
 		]

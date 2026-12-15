@@ -56,10 +56,10 @@ export const aCallTypechecksExactlyWhenItsPrincipalIsItsProgramsRole = property.
 			{
 				file: "packages/run/src/run.ts",
 				original:
-					"\tprogram: Read<I, O, R>,\n\tinput: I,\n\twho: Principal<NoInfer<R>>\n): Effect.Effect<O, ReadError, QueryDb | Deadline> =>",
+					"\tprogram: Page<I, Row, F, L, R>,\n\tcall: PageRequest<I, F>,\n\twho: Principal<P, NoInfer<R>>\n",
 				replacement:
-					"\tprogram: Read<I, O, R>,\n\tinput: I,\n\twho: Principal<R>\n): Effect.Effect<O, ReadError, QueryDb | Deadline> =>",
-				why: "A read's role is inferred from its principal as well as its program, so the reader's read with the loader's principal widens R to both roles and typechecks."
+					"\tprogram: Page<I, Row, F, L, R>,\n\tcall: PageRequest<I, F>,\n\twho: Principal<P, R>\n",
+				why: "A page's role is inferred from its principal as well as its program, so the reader's page with the author's principal (one login, two roles) widens R to both roles and typechecks."
 			}
 		]
 	}

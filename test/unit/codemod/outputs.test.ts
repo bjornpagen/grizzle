@@ -4,12 +4,21 @@
  * hard link); and no other codemod module names a node:fs write, so every write goes through the door.
  */
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { assert } from "@bjornpagen/testing/assert"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
+import { regex } from "arkregex"
 import { Effect } from "effect"
 import { outputsUnder } from "#scripts/codemod/outputs.ts"
 import { repoRoot } from "#test/support/files.ts"
@@ -23,10 +32,22 @@ interface Case {
 
 const cases: ReadonlyArray<Case> = [
 	{ name: "a file in the tree", path: (out) => join(out, "a.ts"), lands: true },
-	{ name: "a file beside the tree", path: (_, beside) => join(beside, "package.json"), lands: false },
+	{
+		name: "a file beside the tree",
+		path: (_, beside) => join(beside, "package.json"),
+		lands: false
+	},
 	{ name: "a path climbing out", path: (out) => join(out, "../beside/x.ts"), lands: false },
-	{ name: "a file through a link out", path: (out) => join(out, "linked/package.json"), lands: false },
-	{ name: "a file under node_modules in the tree", path: (out) => join(out, "node_modules/pg/package.json"), lands: false }
+	{
+		name: "a file through a link out",
+		path: (out) => join(out, "linked/package.json"),
+		lands: false
+	},
+	{
+		name: "a file under node_modules in the tree",
+		path: (out) => join(out, "node_modules/pg/package.json"),
+		lands: false
+	}
 ]
 
 /** Each write lands where the door admits it and nowhere else. */
@@ -58,12 +79,19 @@ export const theDoorAdmitsOnlyTheOutputTrees = property.exhaust(
 						}
 					})()
 					assert.equal(wrote, c.lands, `${c.name}: ${c.lands ? "refused" : "written"}`)
-					assert.equal(readFileSync(join(beside, "package.json"), "utf8"), "{}\n", `${c.name}: the tree beside changed`)
+					assert.equal(
+						readFileSync(join(beside, "package.json"), "utf8"),
+						"{}\n",
+						`${c.name}: the tree beside changed`
+					)
 				} finally {
 					rmSync(scratch, { recursive: true, force: true })
 				}
 			}),
-		oracle: { kind: "specification", name: "outputs.ts: within the output trees, under no node_modules" },
+		oracle: {
+			kind: "specification",
+			name: "outputs.ts: within the output trees, under no node_modules"
+		},
 		box: "every case",
 		kept: [],
 		kills: [
@@ -75,8 +103,8 @@ export const theDoorAdmitsOnlyTheOutputTrees = property.exhaust(
 			},
 			{
 				file: "scripts/codemod/outputs.ts",
-				original: `return join(realpathSync(at), ...below)`,
-				replacement: `return join(at, ...below)`,
+				original: `return below.reduce((landed, segment) => join(landed, segment), realpathSync(at))`,
+				replacement: `return below.reduce((landed, segment) => join(landed, segment), at)`,
 				why: "A link followed blind: a write through a tree's link lands in another workspace."
 			}
 		]
@@ -104,4 +132,7 @@ export const everyWriteGoesThroughTheDoor = property.exhaust(
 	}
 )
 
-const WRITE = /\b(?:writeFileSync|appendFileSync|mkdirSync|rmSync|unlinkSync|renameSync|copyFileSync|cpSync|symlinkSync|writeFile|rm|mkdir)\s*\(/u
+const WRITE = regex(
+	"\\b(?:writeFileSync|appendFileSync|mkdirSync|rmSync|unlinkSync|renameSync|copyFileSync|cpSync|symlinkSync|writeFile|rm|mkdir)\\s*\\(",
+	"u"
+)
