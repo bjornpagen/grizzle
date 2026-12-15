@@ -832,7 +832,8 @@ data Unimplemented : Type where
   PutOfFilledAttribute : Unimplemented
   DeleteBeyondKey : Unimplemented
   LoadWrite : Unimplemented
-  ||| A change of more than one branch (Desc v15 composition).
+  ||| A change of several branches one of which is no expression's rules or states guards (several branches state their
+  ||| conditions as selections).
   ChangeBranches : Unimplemented
   LetRead : Unimplemented
   ||| A let of an update program reading no relation of the catalogue (its own split read would read nothing stored).
@@ -1446,6 +1447,10 @@ data RefusalKind : Type where
   AddedNotInserted : (relation : QualName) -> RefusalKind
   ||| An update program's outcome arm (its `outcome` entry named `arm`) that cannot be one of its outcomes: see OutcomeFault.
   OutcomeArmRefused : (arm : UserName) -> OutcomeFault -> RefusalKind
+  ||| A change of several branches two of which (`first`, `second`, by their places) its selections do not prove
+  ||| disjoint: some selection of one must be a semijoin and some selection of the other an antijoin of one closed source
+  ||| under one binding, so no two branches write one key of `relation` in one call.
+  BranchesMayOverlap : (relation : QualName) -> (first : Nat) -> (second : Nat) -> RefusalKind
   ||| A catalogue of writes the engine cannot prove robust against READ COMMITTED.
   NotRobust : (writes : NonEmpty QualName) -> RefusalKind
   -- GZ07xx: access
@@ -1663,6 +1668,7 @@ data RefusalTag : Type where
   TagExpectedConflictRefused : RefusalTag
   TagOutcomeArmRefused : RefusalTag
   TagAddedNotInserted : RefusalTag
+  TagBranchesMayOverlap : RefusalTag
   TagNotRobust : RefusalTag
   TagReadOutsideView : RefusalTag
   TagNoReadPolicy : RefusalTag
@@ -1813,6 +1819,7 @@ tagCode TagTwoMembersOneKey = MkBelow32 601 Refl
 tagCode TagExpectedConflictRefused = MkBelow32 603 Refl
 tagCode TagOutcomeArmRefused = MkBelow32 604 Refl
 tagCode TagAddedNotInserted = MkBelow32 605 Refl
+tagCode TagBranchesMayOverlap = MkBelow32 606 Refl
 tagCode TagNotRobust = MkBelow32 602 Refl
 tagCode TagReadOutsideView = MkBelow32 701 Refl
 tagCode TagNoReadPolicy = MkBelow32 702 Refl
@@ -1971,6 +1978,7 @@ codeOwner 602 = OwnedBy TagNotRobust
 codeOwner 603 = OwnedBy TagExpectedConflictRefused
 codeOwner 604 = OwnedBy TagOutcomeArmRefused
 codeOwner 605 = OwnedBy TagAddedNotInserted
+codeOwner 606 = OwnedBy TagBranchesMayOverlap
 codeOwner 701 = OwnedBy TagReadOutsideView
 codeOwner 702 = OwnedBy TagNoReadPolicy
 codeOwner 703 = OwnedBy TagNoWritePolicy
@@ -2119,6 +2127,7 @@ codesDistinct TagTwoMembersOneKey = Refl
 codesDistinct TagExpectedConflictRefused = Refl
 codesDistinct TagOutcomeArmRefused = Refl
 codesDistinct TagAddedNotInserted = Refl
+codesDistinct TagBranchesMayOverlap = Refl
 codesDistinct TagNotRobust = Refl
 codesDistinct TagReadOutsideView = Refl
 codesDistinct TagNoReadPolicy = Refl
@@ -2273,6 +2282,7 @@ outsideCliBand TagTwoMembersOneKey = Refl
 outsideCliBand TagExpectedConflictRefused = Refl
 outsideCliBand TagOutcomeArmRefused = Refl
 outsideCliBand TagAddedNotInserted = Refl
+outsideCliBand TagBranchesMayOverlap = Refl
 outsideCliBand TagNotRobust = Refl
 outsideCliBand TagReadOutsideView = Refl
 outsideCliBand TagNoReadPolicy = Refl
@@ -2424,6 +2434,7 @@ refusalTag (TwoMembersOneKey _) = TagTwoMembersOneKey
 refusalTag (ExpectedConflictRefused _ _) = TagExpectedConflictRefused
 refusalTag (OutcomeArmRefused _ _) = TagOutcomeArmRefused
 refusalTag (AddedNotInserted _) = TagAddedNotInserted
+refusalTag (BranchesMayOverlap _ _ _) = TagBranchesMayOverlap
 refusalTag (NotRobust _) = TagNotRobust
 refusalTag (AccessRefused _ _ (ReadOutsideView _ _ _)) = TagReadOutsideView
 refusalTag (AccessRefused _ _ (NoReadPolicy _)) = TagNoReadPolicy

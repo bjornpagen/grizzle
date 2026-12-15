@@ -732,7 +732,7 @@ unimplementedDoc PutBesideOtherConstraint = "a put of a relation another include
 unimplementedDoc PutOfFilledAttribute = "a put with a database-filled attribute"
 unimplementedDoc DeleteBeyondKey = "a delete given a column beyond its key"
 unimplementedDoc LoadWrite = "a load"
-unimplementedDoc ChangeBranches = "a change of two branches"
+unimplementedDoc ChangeBranches = "a change of several branches one of which is not rules or states guards"
 unimplementedDoc LetRead = "a read of an update program's let"
 unimplementedDoc LetReadingNoRelation = "an update program's let reading no stored relation"
 unimplementedDoc WriteOutcome = "lowering an update program's outcome arms"
@@ -1180,6 +1180,9 @@ refusalDoc (TupleNotRowLocal c reads) =
 refusalDoc (KeyOutsideLockGroup r g) =
   "the key of " <+> qual r <+> " does not lead with the key of its lock group " <+> quoted g <+> "; lead the key with the lock group's key"
 refusalDoc (TwoMembersOneKey r) = "two members of this write write " <+> qual r <+> " by its key; make them one"
+refusalDoc (BranchesMayOverlap r i j) =
+  "branches " <+> Numeral (natToInteger i) <+> " and " <+> Numeral (natToInteger j) <+> " of this change to " <+> qual r
+    <+> " may write one key in one call: give one a semijoin and the other an antijoin of one source under one binding, each over parameters, claims or literals"
 refusalDoc (ExpectedConflictRefused c ExpectedTwice) = "the expected conflict " <+> qual c <+> " is named twice; name it once"
 refusalDoc (ExpectedConflictRefused c NoConflict) =
   "the expected conflict " <+> qual c <+> " is no key or inclusion, so no write meets it as a conflict; expect a key or an inclusion"

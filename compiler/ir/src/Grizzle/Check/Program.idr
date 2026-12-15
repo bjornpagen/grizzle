@@ -31,6 +31,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Json
+import Grizzle.Desc.Wire.Knot
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Spec
@@ -3539,21 +3540,127 @@ guardsOf _ at _ _ = Refused (MkNonEmpty (notYetAt at GuardBeyondSemijoin) [])
 ||| assignment.
 buildChange : (c : CheckedSchema) -> NameTable (envOf c) -> (Env c) -> (ls : List (Heading (rosterOf (envOf c)))) -> (erasing : Lookup (Decl (envOf c) KLockGroup)) -> JsonPath -> ChangeDesc
            -> Outcome (Decl (envOf c) KRelation, (Change (rosterOf (envOf c)) ls))
-buildChange c nt env ls erasing at (MkChange _ _ (MkNonEmpty _ (_ :: _))) =
-  Refused (MkNonEmpty (notYetAt (at ++ [AtKey "branches", AtIndex 1]) ChangeBranches) [])
 -- den's expansion resolves every request target to its relation before the checker reads it
 buildChange c nt env ls erasing at (MkChange _ (TargetRequest _) _) = ice (Missed (LookupKind DeclFlow))
 buildChange c nt env ls erasing at (MkChange _ (TargetRequestSequence _ _) _) = ice (Missed (LookupKind DeclFlow))
-buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) (MkNonEmpty (MkBranchDesc tuples guards) [])) =
+buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
   case lookupName nt KRelation (nameText rel) of
     Missing => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "target", AtKey "name"]) (UnknownDeclaration DeclRelation (nameText rel) NoNearest)) [])
     Found d => mapOutcome (\ch => (d, ch)) (change d)
   where
+    branchAtOf : Nat -> JsonPath
+    branchAtOf j = at ++ [AtKey "branches", AtIndex j]
+
     branchAt : JsonPath
-    branchAt = at ++ [AtKey "branches", AtIndex 0]
+    branchAt = branchAtOf 0
 
     tuplesAt : JsonPath
     tuplesAt = branchAt ++ [AtKey "tuples"]
+
+    -- The guards of a change of one branch; a change of several states its conditions as its branches' selections
+    -- (one form), so it has none.
+    guards : List ExprDesc
+    guards = case branches of
+      MkNonEmpty (MkBranchDesc _ gs) [] => gs
+      MkNonEmpty _ (_ :: _) => []
+
+    -- A term closed over the call: a parameter, a claim or a literal, the same value in every rule that states it.
+    closedTerm : ExprDesc -> Bool
+    closedTerm (ExprParam _) = True
+    closedTerm (ExprClaim _ _) = True
+    closedTerm (ExprLiteral _) = True
+    closedTerm _ = False
+
+    closedArgument : ArgumentDesc -> Bool
+    closedArgument (MkArgument _ v) = closedTerm v
+
+    closedBinding : BindingDesc -> Bool
+    closedBinding (MkBinding _ v) = closedTerm v
+
+    -- A source closed over the call: a relation, a relation parameter, or a query bound to closed terms.
+    closedSource : SourceDesc -> Bool
+    closedSource (SourceRelation _) = True
+    closedSource (SourceRelationParam _) = True
+    closedSource (SourceQuery _ args _) = all closedArgument args
+    closedSource _ = False
+
+    -- One existence test of a closed source under closed bindings, as its canonical value: one value, one set of rows,
+    -- in every rule of the change.
+    closedTest : SourceDesc -> List BindingDesc -> List Json
+    closedTest s bs =
+      if closedSource s && all closedBinding bs
+        then [JArray [encodeKnot KSource s, JArray (map (encodeKnot KBinding) bs)]]
+        else []
+
+    -- Two canonical values are one test exactly when they are one value, member for member.
+    mutual
+      sameJson : Json -> Json -> Bool
+      sameJson (JObject xs) (JObject ys) = sameMembers xs ys
+      sameJson (JArray xs) (JArray ys) = sameElements xs ys
+      sameJson (JString a) (JString b) = a == b
+      sameJson (JInt a) (JInt b) = a == b
+      sameJson (JBool a) (JBool b) = a == b
+      sameJson _ _ = False
+
+      sameElements : List Json -> List Json -> Bool
+      sameElements [] [] = True
+      sameElements (x :: xs) (y :: ys) = sameJson x y && sameElements xs ys
+      sameElements _ _ = False
+
+      sameMembers : Eq k => List (k, Json) -> List (k, Json) -> Bool
+      sameMembers [] [] = True
+      sameMembers ((k, x) :: xs) ((l, y) :: ys) = k == l && sameJson x y && sameMembers xs ys
+      sameMembers _ _ = False
+
+    -- The closed tests a rule's selection requires to hold (semijoins) and to fail (antijoins).
+    present : RuleDesc -> List Json
+    present r = concatMap (\s => case s of { ExprSemijoin src bs => closedTest src bs; _ => [] }) r.selection
+
+    absent : RuleDesc -> List Json
+    absent r = concatMap (\s => case s of { ExprAntijoin src bs => closedTest src bs; _ => [] }) r.selection
+
+    -- Two rules no row satisfies together: one requires a closed test to hold that the other requires to fail.
+    contradict : RuleDesc -> RuleDesc -> Bool
+    contradict x y = any (\t => any (sameJson t) (absent y)) (present x) || any (\t => any (sameJson t) (absent x)) (present y)
+
+    -- A branch of several as rules: an expression's rules and no guards, else not planned yet (at the branch).
+    branchRules : (Nat, BranchDesc) -> Either Refusal (Nat, NonEmpty RuleDesc)
+    branchRules (j, MkBranchDesc (TuplesExpr (RelRules arms)) []) = Right (j, arms)
+    branchRules (j, _) = Left (notYetAt (branchAtOf j) ChangeBranches)
+
+    disjoint : NonEmpty RuleDesc -> NonEmpty RuleDesc -> Bool
+    disjoint xs ys = all (\x => all (contradict x) (neToList ys)) (neToList xs)
+
+    -- Every two branches whose rules are not pairwise contradictory, refused at the change, naming both.
+    overlaps : QualName -> List (Nat, NonEmpty RuleDesc) -> List Refusal
+    overlaps _ [] = []
+    overlaps q ((i, ai) :: rest) =
+      concatMap (\(j, aj) => if disjoint ai aj then [] else [refuseAt at (BranchesMayOverlap q i j)]) rest
+      ++ overlaps q rest
+
+    refusedOf : Either Refusal (Nat, NonEmpty RuleDesc) -> List Refusal
+    refusedOf (Left r) = [r]
+    refusedOf (Right _) = []
+
+    ruledOf : Either Refusal (Nat, NonEmpty RuleDesc) -> List (Nat, NonEmpty RuleDesc)
+    ruledOf (Left _) = []
+    ruledOf (Right x) = [x]
+
+    -- The change's input: its one branch's tuples; or, for several branches (each an expression's rules, no guards),
+    -- the union of their rules, one relation of one statement, each branch first checked at its own node and every
+    -- two proved disjoint by their selections, so no two branches write one key in one call.
+    inputFor : Decl (envOf c) KRelation -> ChangeKind -> Outcome (RelOut {r = rosterOf (envOf c)} ls [])
+    inputFor d kind = case branches of
+      MkNonEmpty (MkBranchDesc t _) [] => inputOf env ls tuplesAt (heading (envOf c) d) kind t
+      MkNonEmpty b0 (b1 :: bs) =>
+        let numbered = indexed (b0 :: b1 :: bs)
+            shaped = map branchRules numbered
+            ruled = concatMap ruledOf shaped in
+        closeWith (refusing (concatMap refusedOf shaped)) (
+          andThen (gatherAll (\(j, b) => inputOf env ls (branchAtOf j ++ [AtKey "tuples"]) (heading (envOf c) d) kind b.tuples) numbered) (\_ =>
+            closeWith (refusing (overlaps (declName (envOf c) d) ruled)) (case concatMap (neToList . snd) ruled of
+              (x :: xs) => inputOf env ls tuplesAt (heading (envOf c) d) kind (TuplesExpr (RelRules (MkNonEmpty x xs)))
+              [] => notYet env ChangeBranches)))
 
     notMutable : Decl (envOf c) KRelation -> Outcome a
     notMutable d = Refused (MkNonEmpty (refuseAt (at ++ [AtKey "target", AtKey "name"]) (RelationNotMutable (declName (envOf c) d))) [])
@@ -3603,7 +3710,7 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) (MkNonEmpty
     change d =
       let guarded = guardsOf env (branchAt ++ [AtKey "guards"]) in
       andThen (gates d) (\kind =>
-        andThen (both (inputOf env ls tuplesAt (heading (envOf c) d) kind tuples) (columnModes c d)) (\(MkRelOut ih irel, modes) =>
+        andThen (both (inputFor d kind) (columnModes c d)) (\(MkRelOut ih irel, modes) =>
           let key = map (userNameText . columnName c) (neToList (primaryKey c d))
               given = map (attrNameText . attributeName) (attributes ih)
               lead = takeWhile (\k => elem k given) key

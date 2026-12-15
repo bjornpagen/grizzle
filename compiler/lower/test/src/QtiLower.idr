@@ -232,7 +232,9 @@ refusedCases =
   , ("fixtures/added-unreadable.desc", "GZ0702")
   -- N-AGG's rows-binding Web, its tagged without the antijoin over its own p: p is declared and no statement reads it
   -- (an input nothing reads, which no statement types: its call failed 42P18), so it is refused at its node
-  , ("fixtures/unread-rows-param.desc", "GZ0090 $.schemas[0].queries[0].params[0] this engine does not implement a relation parameter no statement of its program reads yet") ]
+  , ("fixtures/unread-rows-param.desc", "GZ0090 $.schemas[0].queries[0].params[0] this engine does not implement a relation parameter no statement of its program reads yet")
+  -- two branches of one change to Attempt that no selection proves disjoint (the third lacks its antijoin of banned)
+  , ("fixtures/branches-overlap.desc", "GZ0606 $.schemas[0].updatePrograms[0].strata[0].changes[0] branches 0 and 1 of this change to `Branches.Attempt` may write one key") ]
 
 covering
 runRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat
