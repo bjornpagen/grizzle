@@ -602,17 +602,17 @@ record Deployment where
   constructor MkDeployment
   id : String
 
-||| One lease row as `live` reads it: its deployment, its login and its member (the member's hex digest).
+||| One lease row as `live` reads it: its deployment, its login and its member's digest.
 public export
 record LeaseRow where
   constructor MkLeaseRow
   deployment : Deployment
   login      : String
-  member     : String
+  member     : Digest
 
 -- Whether an installation contract has the lease's login with the lease's member.
 covers : LeaseRow -> InstallationContract -> Bool
-covers l c = any (\m => catalogText m.login == l.login && digestHex m.member == l.member) (forget (contractMembers c))
+covers l c = any (\m => catalogText m.login == l.login && m.member == l.member) (forget (contractMembers c))
 
 ||| Every live lease covered by an installation contract the folder accepts (its snapshot's `accepted`): a lease whose
 ||| login and member no accepted contract holds would lose its binding, so each such lease is refused, never guessed. A
