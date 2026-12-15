@@ -3913,14 +3913,17 @@ planInsert names sp sz w params ir ss =
       Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks returned)
                          (MkStmt stmt advice adv occs ir.fact.binds) checks] ++ grows, afterGrowth)
   where
-    -- the rows it adds, returned where a read-back reads them (`added R`: the write binds AddedColumn parameters of
-    -- its relation): every column of the relation's heading, in its order, as the function captures them (a skipped
-    -- conflict's row, and a put's identical replay, are no row it adds, and no row RETURNING answers)
+    -- the columns of the target the write binds AddedColumn parameters of, in their order
+    addedOf : List (StmtParam (rosterOf (envOf cs))) -> List (Attribute (rosterOf (envOf cs)))
+    addedOf [] = []
+    addedOf (AddedColumn q a :: rest) = if q == ir.target then a :: addedOf rest else addedOf rest
+    addedOf (_ :: rest) = addedOf rest
+    -- the rows it adds, returned where the write binds AddedColumn parameters of its relation (`added R`, every column
+    -- of the relation's heading, which a read-back reads; a founding member's lead, which Lower.Founding founds the keys
+    -- of): those columns, in the parameters' order, as the function captures them (a skipped conflict's row, and a
+    -- put's identical replay, are no row it adds, and no row RETURNING answers)
     returned : List SqlIdent
-    returned =
-      if any (\p => case p of { AddedColumn q _ => q == ir.target; _ => False }) params
-        then map (\a => catAttribute sp.catalogue a.attributeName) ir.head.attributes
-        else []
+    returned = map (\a => catAttribute sp.catalogue a.attributeName) (addedOf params)
     keyIdents : (Heading (rosterOf (envOf cs))) -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
       Found (k :: more) => Done (k ::: more)
@@ -4331,9 +4334,11 @@ planWrites rp names sp sz fns (wr :: wrs) ss =
   let w = provedWriteIR wr.proved
       params = stmtParamsOf w.params
                  ++ concatMap (\(n, s) => map (SplitColumn n) s.read.head.attributes) (zip [0 .. length wr.splits] wr.splits)
-                 ++ concatMap (\c => let q = relRefName c.target in
-                                      if elem q (writeAdded w) then map (AddedColumn q) c.targetHeading.attributes else [])
-                              (writeChanges w) in
+                 ++ concatMap (\(q, as) => map (AddedColumn q) as)
+                              (nubBy (\x, y => fst x == fst y)
+                                 (map (\c => let q = relRefName c.target in
+                                             (q, if elem q (writeAdded w) then c.targetHeading.attributes else foundedLead c))
+                                      (writeChanges w))) in
   case programIx rp (provedWriteRef wr.proved).path of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (provedWriteRef wr.proved).path)))
     Found ix =>
@@ -4347,6 +4352,16 @@ planWrites rp names sp sz fns (wr :: wrs) ss =
       andThen (planReadBacks names sp w params wr.arms afterBacks) $ \(arms, rest) =>
       mapOutcome (\(ws, left) => (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits (sts ++ maintained) probes backs arms :: ws, left))
         (planWrites rp names sp sz fns wrs rest)
+  where
+    -- the lead attributes of a change into a write-once group's member (Analysis.Catalogue.foundingOf), in the group
+    -- key's order: its statement returns them, and Lower.Founding founds the keys of the rows it added alone
+    foundedLead : {0 ls : List (Heading (rosterOf (envOf cs)))} -> Write.Change (rosterOf (envOf cs)) ls -> List (Attribute (rosterOf (envOf cs)))
+    foundedLead c = case relationNamed cs (relRefName c.target) of
+      Found r => case foundingOf cs r of
+        FoundsAt _ lead => concatMap (\col => case indexList (columnPos col) c.targetHeading.attributes of { Found a => [a]; Missing => [] })
+                             (neToList lead)
+        FoundsNone => []
+      Missing => []
 
 -- A release made ready: its derived relation's body as a read of every row (no parameter, its result key's order),
 -- optimized as any read is, its demands read off the term that runs, every relation the body reads declared scanned

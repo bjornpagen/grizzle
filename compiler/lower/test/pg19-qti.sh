@@ -1069,8 +1069,9 @@ fi
 # probed tuple constraint reviewerNotAnon. A Product insert founds its sku, so no Review stood at it before the call
 # (the inclusion held at the last commit) and the call writes none: the Product write states no probe of the law
 # (statically: its function never names reviewerNotAnon), while the Review write, which founds nothing, keeps it. On
-# PG19: products are added at fresh skus with no probe; a review naming anon is refused 23514 by the kept probe; a
-# product at a sku another call founded is refused 23503 under the founding key (the proof's premise, enforced).
+# PG19: products are added at fresh skus with no probe; a review naming anon is refused 23514 by the kept probe; a later
+# call founds only the skus of the rows it adds (an exact replay none, so it is accepted; a row at a founded key from
+# another transaction is refused 23503, held by the founded section below).
 g="$here/golden/founded-law"
 if required "$g/shop.ddl.sql"; then
 	product=$(grep '^CREATE FUNCTION "__grizzle__Shop".w__.*INSERT INTO "Shop"."Product"' "$g/shop.ddl.sql")
@@ -1086,11 +1087,20 @@ if required "$g/shop.ddl.sql"; then
 	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a review of a product was refused:\n%s\n' "$out" >&2; exit 1; }
 	out=$(derived_call "$addReview" "'{\"anon\"}', '{\"meh\"}', '{\"Cake\"}', '{\"s2\"}'" || true)
 	derived_refused "an anonymous review" "$out" reviewerNotAnon '{"(anon,s2)"}'
+	# a later call founds the keys of the rows it adds alone: an exact replay adds none and is refused nothing; a replay
+	# beside a new product founds the new sku alone; a replay whose row differs from the stored one is refused 23505 by
+	# its key (the insert's own conflict check, never the founding)
 	out=$(derived_call "$addProduct" "'{\"Tea\"}', '{\"s1\"}'" || true)
-	grep -q "ERROR:  23503:" <<<"$out" || { printf 'pg19-qti: a product at a founded sku was not refused 23503:\n%s\n' "$out" >&2; exit 1; }
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: an exact replay of a founded product was refused:\n%s\n' "$out" >&2; exit 1; }
+	out=$(derived_call "$addProduct" "'{\"Tea\",\"Pie\"}', '{\"s1\",\"s3\"}'" || true)
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a replay beside a new product was refused:\n%s\n' "$out" >&2; exit 1; }
+	out=$(derived_call "$addProduct" "'{\"Cake\"}', '{\"s1\"}'" || true)
+	grep -q "ERROR:  23505: Product__pkey" <<<"$out" || { printf 'pg19-qti: a replay of another payload was not refused 23505:\n%s\n' "$out" >&2; exit 1; }
+	[ "$(run "$d" -c "SELECT string_agg(name || ':' || sku, ',' ORDER BY sku) FROM \"Shop\".\"Product\"")" = "Tea:s1,Cake:s2,Pie:s3" ] \
+		|| { echo "pg19-qti: the replays left the wrong products" >&2; exit 1; }
 	[ "$(run "$d" -c "SELECT author FROM \"Shop\".\"Review\" ORDER BY 1")" = "ann" ] \
 		|| { echo "pg19-qti: a refused review left rows behind" >&2; exit 1; }
-	echo "pg19-qti: a founding Product write probes no law over its fresh sku; the Review write keeps reviewerNotAnon's probe, refusing anon; a founded sku refuses another founder (23503)"
+	echo "pg19-qti: a founding Product write probes no law over its fresh sku; the Review write keeps reviewerNotAnon's probe, refusing anon; an exact replay and a replay beside a new sku are accepted, another payload refused 23505"
 fi
 # A derived relation of two rules (fixture derived-union.desc, QTI-service's A2): Named is Product's names and Review's
 # product names; namesOf(sku) reads it as the union of its two rules, each a seek of its relation by sku.
@@ -1207,6 +1217,20 @@ if required "$g/shelves.ddl.sql"; then
 	founded_refused "a later transaction" "$(founded_call "$(put s1 c)")" s1
 	[ "$(skus s1)" = "a,b" ] || { printf 'pg19-qti: the founded shelf holds %s\n' "$(skus s1)" >&2; exit 1; }
 	founded_accepted "a new shelf" "$(founded_call "$(put s2 a)")"
+	# a call founds the keys of the rows it adds alone: an exact replay adds none, so it founds nothing and is refused
+	# nothing, and a replay beside a row of a new shelf founds that shelf alone; one racing its founder waits, then adds
+	# none
+	founded_accepted "an exact replay in a later transaction" "$(founded_call "BEGIN; $(put s1 a) $(put s1 b) COMMIT;")"
+	founded_accepted "a replay beside a new shelf" "$(founded_call "EXECUTE $an('{\"s1\",\"s5\"}', '{\"a\",\"a\"}');")"
+	[ "$(skus s1)/$(skus s5)" = "a,b/a" ] || { printf 'pg19-qti: the replays left %s/%s\n' "$(skus s1)" "$(skus s5)" >&2; exit 1; }
+	founded_refused "a late row at a shelf a replay founded" "$(founded_call "$(put s5 b)")" s5
+	founded_call "BEGIN; $(put s6 a) SELECT pg_sleep(2); COMMIT;" >/dev/null &
+	first=$!; sleep 0.5
+	out=$(founded_call "$(put s6 a)"); wait $first
+	founded_accepted "an exact replay racing its founder" "$out"
+	[ "$(skus s6)" = "a" ] || { printf 'pg19-qti: the replay race left %s\n' "$(skus s6)" >&2; exit 1; }
+	[ "$(run "$d" -c "SELECT count(*) FROM \"__grizzle__Shelves\".\"fd__Shelves__Shelf\" WHERE shelf IN ('s1', 's5', 's6')")" = "3" ] \
+		|| { echo "pg19-qti: a replay founded a key twice or lost one" >&2; exit 1; }
 	founded_call "BEGIN; $(put s3 a) SELECT pg_sleep(2); COMMIT;" >/dev/null &
 	first=$!; sleep 0.5
 	out=$(founded_call "$(put s3 b)"); wait $first
@@ -1217,7 +1241,7 @@ if required "$g/shelves.ddl.sql"; then
 	out=$(founded_call "$(put s4 b)"); wait $first
 	founded_accepted "a writer after a founder that rolled back" "$out"
 	[ "$(skus s4)" = "b" ] || { printf 'pg19-qti: the rolled-back race left %s\n' "$(skus s4)" >&2; exit 1; }
-	echo "pg19-qti: a founded shelf holds its founding transaction's rows alone; a racing writer waits, then is refused or founds"
+	echo "pg19-qti: a founded shelf holds its founding transaction's rows alone; an exact replay founds nothing and is accepted, a replay beside a new shelf founds it alone; a racing writer waits, then is refused or founds"
 fi
 # Keyed restriction (metis's PlanetScale triage, 14 Dec: the cutover loader read 581 million rows to answer a few
 # hundred keys). The bound: a read restricted by its keys is O(keys * log n + rows returned), one btree descent per key;
