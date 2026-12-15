@@ -105,7 +105,7 @@ const rowText = (fields: ReadonlyArray<string>): string =>
 	)})`
 
 /** The DETAIL a per-call check raises: its violating keys, each ROW(key)::text, distinct and sorted (C.UTF-8). */
-const keysDetail = (keys: ReadonlyArray<ReadonlyArray<string>>): string =>
+export const keysDetail = (keys: ReadonlyArray<ReadonlyArray<string>>): string =>
 	arrayText(Arr.sort(Arr.dedupe(Arr.map(keys, rowText)), Order.String))
 
 /**
@@ -941,7 +941,7 @@ export const superuser = (member: Readonly<{ socket: string; port: number }>, da
 	)
 
 /** One statement of a session, its rows. */
-const query = <R extends Pg.QueryResultRow>(
+export const query = <R extends Pg.QueryResultRow>(
 	client: Pg.Client,
 	text: string,
 	values: ReadonlyArray<unknown> = []
@@ -987,7 +987,7 @@ export const contentsOf = (client: Pg.Client) =>
 	})
 
 /** A PostgreSQL error's witness: its SQLSTATE, CONSTRAINT and DETAIL, "" where it sends none. */
-const witnessOf = (e: unknown): Witness => {
+export const witnessOf = (e: unknown): Witness => {
 	const field = (k: "code" | "constraint" | "detail"): string => {
 		const v: unknown = e instanceof Pg.DatabaseError ? e[k] : undefined
 		return typeof v === "string" ? v : ""
@@ -1077,15 +1077,18 @@ export const loadFunctionOf = (ddl: string): LoadFunction => {
 /** One staged row's value for a stage's column: its document, its ordinal, its own columns, a cell's tag and arm. */
 const stagedValue = (
 	column: string,
+	cell: number,
 	at: Readonly<{ doc: number; o: number }>,
 	row: Readonly<Partial<NodeRow & EdgeRow>>
 ): unknown => {
 	const arm = row.validity?.arm[0]
 	switch (column) {
-		case "o":
+		case "__o":
 			return at.o
-		case "load_document":
+		case "__document":
 			return at.doc
+		case "__settled":
+			return false
 		case "id":
 		case "label":
 		case "slug":
@@ -1093,13 +1096,15 @@ const stagedValue = (
 		case "src":
 		case "dst":
 			return row[column]
-		case "validity__tag":
-		case "validity_tag":
-			return row.validity?.tag
-		case "validity__invalid__change":
-			return arm === undefined ? [] : [arm.change]
-		case "validity__invalid__note":
-			return arm === undefined ? [] : [arm.note]
+	}
+	// Validity's positional columns, in the stage's order: its tag, then its one fielded arm's (`invalid`) change and note.
+	if (/^c__\d+$/.test(column)) {
+		const at = [
+			row.validity?.tag,
+			arm === undefined ? [] : [arm.change],
+			arm === undefined ? [] : [arm.note]
+		][cell]
+		if (at !== undefined) return at
 	}
 	throw new Error(`a stage column the load's proof does not know: ${column}`)
 }
@@ -1110,13 +1115,28 @@ const stageRows = (
 	docs: ReadonlyArray<Doc>,
 	rows: (doc: Doc) => ReadonlyArray<Partial<NodeRow & EdgeRow>>
 ): ReadonlyArray<Record<string, unknown>> => {
-	const written = Arr.filter(stage.columns, (c) => c.name !== "xact")
+	const written = Arr.filter(stage.columns, (c) => c.name !== "__xact")
+	const cells = Arr.filter(written, (c) => /^c__\d+$/.test(c.name))
 	let o = 0
 	return Arr.flatMap(docs, (doc, k) =>
 		Arr.map(rows(doc), (row) => {
 			o += 1
 			return Rec.fromEntries(
-				Arr.map(written, (c) => [c.name, stagedValue(c.name, { doc: k, o }, row)] as const)
+				Arr.map(
+					written,
+					(c) =>
+						[
+							c.name,
+							stagedValue(
+								c.name,
+								Arr.findFirstIndex(cells, (x) => x.name === c.name).pipe(
+									Option.getOrElse(() => -1)
+								),
+								{ doc: k, o },
+								row
+							)
+						] as const
+				)
 			)
 		})
 	)
@@ -1124,7 +1144,7 @@ const stageRows = (
 
 /** The INSERT that stages `rows` into `stage`, its columns read off one jsonb array of records. */
 const stagingOf = (stage: Stage): string => {
-	const written = Arr.filter(stage.columns, (c) => c.name !== "xact")
+	const written = Arr.filter(stage.columns, (c) => c.name !== "__xact")
 	const names = Arr.join(
 		Arr.map(written, (c) => `"${c.name}"`),
 		", "
@@ -1155,29 +1175,26 @@ export const loaded = (client: Pg.Client, l: LoadFunction, docs: ReadonlyArray<D
 		const edgeRows = yield* Effect.orDie(encodeJson(stageRows(l.edges, docs, (d) => d.edges)))
 		yield* query(client, stagingOf(l.nodes), [nodeRows])
 		yield* query(client, stagingOf(l.edges), [edgeRows])
-		const refused = yield* query<{
-			load_document: number
-			pass: number
-			sqlstate: string
-			constraint_id: string
-			detail: string
-		}>(
-			client,
-			`SELECT load_document, pass, sqlstate, constraint_id, detail FROM "__grizzle__Load".${l.name}()`
+		// The apply function's columns are positional: document, pass, SQLSTATE, constraint, DETAIL.
+		const refused = yield* Effect.promise(() =>
+			client.query<[number, number, string, string, string]>({
+				text: `SELECT * FROM "__grizzle__Load".${l.name}()`,
+				rowMode: "array"
+			})
 		)
 		const passes = yield* query<{ passes: string }>(
 			client,
 			`SELECT current_setting('grizzle_l.passes') AS passes`
 		)
 		yield* query(client, "COMMIT")
-		const byDoc = new Map(Arr.map(refused.rows, (r) => [r.load_document, r] as const))
+		const byDoc = new Map(Arr.map(refused.rows, (r) => [r[0], r] as const))
 		const verdicts = Arr.map(docs, (_, k): Verdict => {
 			const r = byDoc.get(k)
 			return r === undefined
 				? { kind: "Applied" }
 				: {
 						kind: "Refused",
-						witness: { sqlstate: r.sqlstate, constraint: r.constraint_id, detail: r.detail }
+						witness: { sqlstate: r[2], constraint: r[3], detail: r[4] }
 					}
 		})
 		const out: Loaded = { verdicts, passes: Number(passes.rows[0]?.passes) }

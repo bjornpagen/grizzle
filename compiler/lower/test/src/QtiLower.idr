@@ -101,6 +101,7 @@ cases =
   , MkCase "fixtures/claims-arms.desc" "golden/claims-arms/" "web"
   , MkCase "fixtures/strata.desc" "golden/strata/" "strata"
   , MkCase "fixtures/load.desc" "golden/load/" "load"
+  , MkCase "fixtures/load-sets.desc" "golden/load-sets/" "sets"
   , MkCase "fixtures/derived-query.desc" "golden/derived-query/" "shop"
   , MkCase "fixtures/owned-setwise.desc" "golden/owned-setwise/" "owned"
   , MkCase "fixtures/gapless.desc" "golden/gapless/" "docs" ]
