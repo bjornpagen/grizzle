@@ -28,6 +28,9 @@ import {
 import { rows } from "#test/pg/cli/cli.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 
+/** The Next project the checks crossing installs (test/fixtures/next-checks). */
+export const nextFixture = "next-checks"
+
 /** The installation's root, as test/fixtures/next-checks declares it: layer CheckPulls over Checks, as v1's are. */
 export const root = "CheckPulls"
 
@@ -36,17 +39,6 @@ export const stored = "Checks"
 
 /** v1's installation key in its migrations directory (packages/checks/migrations/checks). */
 export const v1Key = "checks"
-
-/** Runs `sql` in one transaction as `user`, failing the case with its error. */
-export const inTransaction = (
-	member: PgMember,
-	database: string,
-	user: "owner" | "superuser",
-	sql: string
-): Effect.Effect<void> =>
-	Effect.map(transact(member, database, user, sql), (error) =>
-		assert.ok(Option.isNone(error), `${user}: ${Option.getOrElse(error, () => "")}`)
-	)
 
 /** What a case's v1 installation reads: its database, the case's scratch directory and the extracted C4 bundle. */
 export interface V1 {
@@ -92,35 +84,6 @@ export const installV1 = (v: V1): Effect.Effect<Codes, never, Services> =>
 		)
 		assert.equal(migrated.exit, 0, `C4 migrate: ${ranText(migrated)}`)
 		return v1Codes(yield* jsonFile(`${v1Migrations(v)}/${v1Key}/snapshot.json`))
-	})
-
-/** What a case's Next side runs: the checkout, the project, the database and its installer. */
-export interface NextRun {
-	readonly checkout: string
-	readonly project: string
-	readonly member: PgMember
-	readonly database: string
-	readonly installer: string
-}
-
-export const nextOf = (n: NextRun, argv: ReadonlyArray<string>) =>
-	nextCli(n.checkout, n.project, n.member, n.database, n.installer, argv)
-
-/** Next's command line run on the case's project; the case fails unless it exits 0. */
-export const nextHeld = (n: NextRun, argv: ReadonlyArray<string>) =>
-	Effect.map(nextOf(n, argv), (ran) => {
-		assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${linesText(ran)}`)
-	})
-
-export const migrate = ["migrate", "grizzle.config.ts", "--lock-wait", "30"] as const
-
-/** next-checks installed fresh in the run's database: its first folder drafted, generated and applied. */
-export const installNext = (n: NextRun) =>
-	Effect.gen(function* () {
-		yield* managedProjectAt(n.checkout, "next-checks", n.project)
-		yield* nextHeld(n, ["migrate", "new", "grizzle.config.ts", "init"])
-		yield* nextHeld(n, ["generate", "grizzle.config.ts"])
-		yield* nextHeld(n, migrate)
 	})
 
 /**

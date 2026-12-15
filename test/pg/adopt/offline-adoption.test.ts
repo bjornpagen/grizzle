@@ -36,36 +36,35 @@ import {
 	Exit,
 	FileSystem,
 	Option,
-	Redacted,
 	String as Str
 } from "effect"
 import {
-	archiveInput,
-	buildPin,
+	type Answered,
 	bytea,
 	c4,
-	type Answered,
-	type C4Run,
-	c4Driver,
-	c4Input,
-	c4Pin,
+	c4QtiLayout,
+	c4QtiMigrations,
+	c4QtiRun,
 	dropRolesSince,
-	exec,
+	failed,
+	held,
 	inBracket,
 	installerOf,
 	linesText,
 	makeInstaller,
 	managedProjectAt,
 	nextCli,
-	pinDir,
+	type Observed,
 	prefixOf,
+	type QtiV1,
 	type Ran,
 	ranText,
 	type Services,
 	shaOfText,
 	sqlText,
-	t1Driver,
-	t1Pin,
+	t1Qti,
+	t1WorkspaceOf,
+	timebackDir,
 	transact,
 	unsummed
 } from "#test/pg/adopt/adopt.fixtures.ts"
@@ -88,20 +87,12 @@ const t1Head = "565d1915be1440f3a98010c92bc61d0912dbf84302d575e27730ce320c6120fb
 const asOwner = (member: PgMember, database: string, sql: string) =>
 	transact(member, database, "owner", sql)
 
-/** What every phase of a case reads. */
-interface Run {
-	readonly member: PgMember
-	readonly database: string
+/** What every phase of a case reads: v1's QTI installation, and the checkout, Next's project, the source and v1's drift. */
+interface Run extends QtiV1 {
 	readonly checkout: string
-	readonly timeback: string
-	readonly t1Workspace: string
 	readonly project: string
-	readonly prefix: string
 	readonly source: Source
 	readonly v1Drift: { value: string }
-	/** The case's own scratch directory (C4's assembled migrations directory stands in it). */
-	readonly scratch: string
-	readonly home: string
 }
 
 /** A declared source: its name, the schema v1 stores the media relations in, and the renames Next's layers need. */
@@ -118,30 +109,6 @@ interface Source {
 	readonly drift: (r: Run) => Effect.Effect<Ran, never, Services>
 }
 
-type Observed = { readonly kind: "held" } | { readonly kind: "failed"; readonly detail: string }
-
-const held: Observed = { kind: "held" }
-const failed = (detail: string): Observed => ({ kind: "failed", detail })
-
-/** v1's T1 deployment `command` (migrate or drift) on the case's database. */
-const t1 = (r: Run, command: string) =>
-	exec(
-		r.t1Workspace,
-		process.execPath,
-		[
-			`${r.t1Workspace}/v1.mjs`,
-			command,
-			`${r.timeback}/migrations`,
-			r.member.socket,
-			String(r.member.port),
-			r.database,
-			r.member.owner,
-			r.prefix,
-			Redacted.value(r.member.password)
-		],
-		{}
-	)
-
 const t1Source: Source = {
 	name: "T1",
 	media: "timeback_stored",
@@ -149,22 +116,8 @@ const t1Source: Source = {
 	logins: (r) => Arr.map(nextLogins, (l) => `${r.prefix}__timeback_lists__${l}=l__${root}__${l}`),
 	snapshotDir: (r) => `${r.timeback}/migrations/qti`,
 	layout: () => Effect.succeed(held),
-	drift: (r) => t1(r, "drift")
+	drift: (r) => t1Qti(r, "drift")
 }
-
-/** C4's migrations directory, assembled in the case's scratch directory. */
-const c4Migrations = (r: Run): string => `${r.scratch}/c4`
-
-/** v1's C4 deployment of QTI's installation on the case's database, T1's roles stated as the former space. */
-const c4Run = (r: Run): C4Run => ({
-	scratch: r.scratch,
-	pin: pinDir(r.home, c4Pin),
-	migrations: c4Migrations(r),
-	key: "qti",
-	member: r.member,
-	database: r.database,
-	former: { kind: "prefixed", prefix: r.prefix }
-})
 
 const c4Source: Source = {
 	name: "C4",
@@ -172,36 +125,9 @@ const c4Source: Source = {
 	renames: ["History=TimebackStored", "Lists=TimebackLists"],
 	logins: () =>
 		Arr.map(nextLogins, (l) => `qti__${Str.replace("timeback_", "")(l)}=l__${root}__${l}`),
-	snapshotDir: (r) => `${c4Migrations(r)}/qti`,
-	layout: (r) =>
-		Effect.gen(function* () {
-			const fs = yield* FileSystem.FileSystem
-			const bundle = yield* Config.option(Config.String(c4Input)).pipe(Effect.orDie)
-			if (Option.isNone(bundle)) {
-				return failed(`${c4Input} is unset: it names the extracted C4 bundle (v1r-c4.tar)`)
-			}
-			const list = yield* fs.readFileString(`${repoRoot}test/pg/adopt/c4.sha256`).pipe(Effect.orDie)
-			const wrong = yield* unsummed(bundle.value, list)
-			if (wrong.length > 0) {
-				return failed(`the C4 bundle differs from the released bytes:\n${Arr.join(wrong, "\n")}`)
-			}
-			const built = yield* buildPin(c4Pin, pinDir(r.home, c4Pin))
-			if (built.exit !== 0) {
-				return failed(`building grizzle ${c4Pin}: ${built.stderr}`)
-			}
-			const qti = `${c4Migrations(r)}/qti`
-			yield* fs.copy(`${bundle.value}/packages/qti-history/migrations/qti`, qti).pipe(Effect.orDie)
-			for (const folder of ["1_init", "2_f"]) {
-				yield* fs
-					.copy(`${r.timeback}/migrations/qti/${folder}`, `${qti}/${folder}`)
-					.pipe(Effect.orDie)
-			}
-			yield* fs.writeFileString(`${r.scratch}/c4.mjs`, c4Driver).pipe(Effect.orDie)
-			yield* rows(r.member, r.database, `GRANT pg_signal_backend TO "${r.member.owner}"`)
-			const migrated = yield* c4(c4Run(r), "migrate")
-			return migrated.exit === 0 ? held : failed(`C4 migrate: ${ranText(migrated)}`)
-		}),
-	drift: (r) => c4(c4Run(r), "drift")
+	snapshotDir: (r) => `${c4QtiMigrations(r)}/qti`,
+	layout: c4QtiLayout,
+	drift: (r) => c4(c4QtiRun(r), "drift")
 }
 
 /** The synthetic rows: four addresses (two answered by a file, two absent), two files, two module paths. */
@@ -477,7 +403,7 @@ const phases: ReadonlyArray<Phase> = [
 		name: "2. v1 installs QTI's committed migrations at T1, then its layout",
 		run: (r) =>
 			Effect.gen(function* () {
-				const installed = yield* t1(r, "migrate")
+				const installed = yield* t1Qti(r, "migrate")
 				if (installed.exit !== 0) {
 					return failed(ranText(installed))
 				}
@@ -884,23 +810,9 @@ const crossesIntoNext = (source: Source) =>
 							const checkoutRoot = yield* checkout
 							const clone = yield* db
 							const fs = yield* FileSystem.FileSystem
-							const archiveRoot = yield* Config.option(Config.String(archiveInput))
-							assert.ok(
-								Option.isSome(archiveRoot),
-								`${archiveInput} is unset: it names the archived QTI checkout (holding packages/timeback)`
-							)
-							const timeback = `${archiveRoot.value}/packages/timeback`
-							const present = yield* fs.exists(timeback)
-							assert.ok(present, `${archiveInput}: ${timeback} is missing`)
+							const timeback = yield* timebackDir
 							const home = yield* Config.String("HOME")
-							const t1Dir = pinDir(home, t1Pin)
-							const built = yield* buildPin(t1Pin, t1Dir)
-							assert.equal(built.exit, 0, `building grizzle ${t1Pin}: ${built.stderr}`)
-							const t1Workspace = yield* fs.makeTempDirectoryScoped({
-								directory: `${t1Dir}/test`,
-								prefix: ".cross-"
-							})
-							yield* fs.writeFileString(`${t1Workspace}/v1.mjs`, t1Driver)
+							const t1Workspace = yield* t1WorkspaceOf(home)
 							const project = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cross-" })
 							const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cross-v1-" })
 							yield* managedProjectAt(checkoutRoot, "next-gate", project)

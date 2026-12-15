@@ -9,7 +9,7 @@ import { regex } from "arkregex"
  * pins built into the pin cache and driven through their own deployment entry points, each side's codebook, Next's
  * command line run as a Next installer of the case's own, and taking either installation down after a case.
  */
-import { Array as Arr, Effect, FileSystem, Option, Redacted, Stream, String as Str } from "effect"
+import { Array as Arr, Config, Effect, FileSystem, Option, Redacted, Stream, String as Str } from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
 import { copied, rows } from "#test/pg/cli/cli.fixtures.ts"
@@ -196,6 +196,120 @@ export const c4 = (r: C4Run, command: "migrate" | "drift") =>
 		],
 		{}
 	)
+
+/** What one step of a case observed: it held, or it failed with what it saw. */
+export type Observed = { readonly kind: "held" } | { readonly kind: "failed"; readonly detail: string }
+
+export const held: Observed = { kind: "held" }
+export const failed = (detail: string): Observed => ({ kind: "failed", detail })
+
+/**
+ * A case's v1 QTI installation, as the T1 and C4 engines drive it: its database, QTI's archived timeback package, the
+ * T1 pin's workspace (holding v1.mjs, its imports resolved in the pin), the case's v1 role prefix, its scratch directory
+ * (C4's assembled migrations directory stands in it) and the home the pin cache is under.
+ */
+export interface QtiV1 {
+	readonly member: PgMember
+	readonly database: string
+	readonly timeback: string
+	readonly t1Workspace: string
+	readonly prefix: string
+	readonly scratch: string
+	readonly home: string
+}
+
+/** v1's T1 deployment `command` (migrate or drift) of QTI's installation on the case's database. */
+export const t1Qti = (q: QtiV1, command: "migrate" | "drift") =>
+	exec(
+		q.t1Workspace,
+		process.execPath,
+		[
+			`${q.t1Workspace}/v1.mjs`,
+			command,
+			`${q.timeback}/migrations`,
+			q.member.socket,
+			String(q.member.port),
+			q.database,
+			q.member.owner,
+			q.prefix,
+			Redacted.value(q.member.password)
+		],
+		{}
+	)
+
+/** C4's migrations directory of QTI's installation, assembled in the case's scratch directory. */
+export const c4QtiMigrations = (q: QtiV1): string => `${q.scratch}/c4`
+
+/** v1's C4 deployment of QTI's installation on the case's database, T1's roles stated as the former space. */
+export const c4QtiRun = (q: QtiV1): C4Run => ({
+	scratch: q.scratch,
+	pin: pinDir(q.home, c4Pin),
+	migrations: c4QtiMigrations(q),
+	key: "qti",
+	member: q.member,
+	database: q.database,
+	former: { kind: "prefixed", prefix: q.prefix }
+})
+
+/**
+ * QTI's installation at T1 moved to C4's renamed layout (3_crossing, 4_v1) by C4's own deployment entry point: the
+ * bundle GRIZZLE_QTI_C4_BUNDLE names held against c4.sha256, C4's folders assembled after T1's committed 1_init and
+ * 2_f, and migrated as QTI-service's runbook migrates production.
+ */
+export const c4QtiLayout = (q: QtiV1): Effect.Effect<Observed, never, Services> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const bundle = yield* Config.option(Config.String(c4Input)).pipe(Effect.orDie)
+		if (Option.isNone(bundle)) {
+			return failed(`${c4Input} is unset: it names the extracted C4 bundle (v1r-c4.tar)`)
+		}
+		const list = yield* fs.readFileString(`${repoRoot}test/pg/adopt/c4.sha256`).pipe(Effect.orDie)
+		const wrong = yield* unsummed(bundle.value, list)
+		if (wrong.length > 0) {
+			return failed(`the C4 bundle differs from the released bytes:\n${Arr.join(wrong, "\n")}`)
+		}
+		const built = yield* buildPin(c4Pin, pinDir(q.home, c4Pin))
+		if (built.exit !== 0) {
+			return failed(`building grizzle ${c4Pin}: ${built.stderr}`)
+		}
+		const qti = `${c4QtiMigrations(q)}/qti`
+		yield* fs.copy(`${bundle.value}/packages/qti-history/migrations/qti`, qti).pipe(Effect.orDie)
+		for (const folder of ["1_init", "2_f"]) {
+			yield* fs.copy(`${q.timeback}/migrations/qti/${folder}`, `${qti}/${folder}`).pipe(Effect.orDie)
+		}
+		yield* fs.writeFileString(`${q.scratch}/c4.mjs`, c4Driver).pipe(Effect.orDie)
+		yield* rows(q.member, q.database, `GRANT pg_signal_backend TO "${q.member.owner}"`)
+		const migrated = yield* c4(c4QtiRun(q), "migrate")
+		return migrated.exit === 0 ? held : failed(`C4 migrate: ${ranText(migrated)}`)
+	})
+
+/** QTI's archived timeback package (packages/timeback of the checkout GRIZZLE_QTI_V1_ARCHIVE names); unset or missing fails the case. */
+export const timebackDir = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const archiveRoot = yield* Config.option(Config.String(archiveInput)).pipe(Effect.orDie)
+	assert.ok(
+		Option.isSome(archiveRoot),
+		`${archiveInput} is unset: it names the archived QTI checkout (holding packages/timeback)`
+	)
+	const timeback = `${archiveRoot.value}/packages/timeback`
+	const present = yield* fs.exists(timeback).pipe(Effect.orDie)
+	assert.ok(present, `${archiveInput}: ${timeback} is missing`)
+	return timeback
+})
+
+/** The T1 pin built under `home`'s pin cache and a scratch workspace of the case's inside it, holding v1.mjs. */
+export const t1WorkspaceOf = (home: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const t1Dir = pinDir(home, t1Pin)
+		const built = yield* buildPin(t1Pin, t1Dir)
+		assert.equal(built.exit, 0, `building grizzle ${t1Pin}: ${built.stderr}`)
+		const t1Workspace = yield* fs
+			.makeTempDirectoryScoped({ directory: `${t1Dir}/test`, prefix: ".cross-" })
+			.pipe(Effect.orDie)
+		yield* fs.writeFileString(`${t1Workspace}/v1.mjs`, t1Driver).pipe(Effect.orDie)
+		return t1Workspace
+	})
 
 /** The files `list` (sha256sum's lines) names under `dir` that do not hold their sums. */
 export const unsummed = (dir: string, list: string) =>
@@ -536,3 +650,57 @@ export const inBracket = (table: string, sql: string): string =>
 	${sql};
 	FOREACH d IN ARRAY COALESCE(defs, '{}') LOOP EXECUTE d; END LOOP;
 END $$`
+
+/** Runs `sql` in one transaction as `user`, failing the case with its error. */
+export const inTransaction = (
+	member: PgMember,
+	database: string,
+	user: "owner" | "superuser",
+	sql: string
+): Effect.Effect<void> =>
+	Effect.map(transact(member, database, user, sql), (error) =>
+		assert.ok(Option.isNone(error), `${user}: ${Option.getOrElse(error, () => "")}`)
+	)
+
+/** What a case's Next side runs: the checkout, the project, the database and its installer. */
+export interface NextRun {
+	readonly checkout: string
+	readonly project: string
+	readonly member: PgMember
+	readonly database: string
+	readonly installer: string
+}
+
+export const nextOf = (n: NextRun, argv: ReadonlyArray<string>) =>
+	nextCli(n.checkout, n.project, n.member, n.database, n.installer, argv)
+
+/** Next's command line run on the case's project; the case fails unless it exits 0. */
+export const nextHeld = (n: NextRun, argv: ReadonlyArray<string>) =>
+	Effect.map(nextOf(n, argv), (ran) => {
+		assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${linesText(ran)}`)
+	})
+
+export const migrate = ["migrate", "grizzle.config.ts", "--lock-wait", "30"] as const
+
+/** The project of `fixture` (a directory of test/fixtures) installed fresh in the run's database: its first folder drafted, generated and applied. */
+export const installNext = (n: NextRun, fixture: string) =>
+	Effect.gen(function* () {
+		yield* managedProjectAt(n.checkout, fixture, n.project)
+		yield* nextHeld(n, ["migrate", "new", "grizzle.config.ts", "init"])
+		yield* nextHeld(n, ["generate", "grizzle.config.ts"])
+		yield* nextHeld(n, migrate)
+	})
+
+/** The drafted crossing folder of `root` in the run's project: its two files, 01-cross.sql and 02-verify.sql. */
+export const crossingFiles = (run: NextRun, root: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const at = `${run.project}/migrations/${root}`
+		const folder = Option.getOrElse(
+			Arr.findFirst(yield* Effect.orDie(fs.readDirectory(at)), Str.endsWith("_crossing")),
+			() => assert.fail(`${at} holds no crossing`)
+		)
+		const cross = yield* Effect.orDie(fs.readFileString(`${at}/${folder}/01-cross.sql`))
+		const verify = yield* Effect.orDie(fs.readFileString(`${at}/${folder}/02-verify.sql`))
+		return { cross, verify }
+	})

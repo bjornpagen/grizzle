@@ -35,18 +35,24 @@ import { Database, type PgMember } from "@bjornpagen/testing/resources"
 import { Array as Arr, Config, Effect, FileSystem, Option, String as Str } from "effect"
 import {
 	bytea,
-	type Codes,
 	codeOf,
+	type Codes,
 	dropNext,
 	dropRolesSince,
 	imageOf,
 	inBracket,
 	installerIn,
 	installerOf,
+	installNext,
+	inTransaction,
 	jsonFile,
 	linesText,
 	makeInstaller,
+	migrate,
 	nextCodes,
+	nextHeld,
+	nextOf,
+	type NextRun,
 	shaOfText,
 	snake,
 	sqlText
@@ -55,13 +61,8 @@ import {
 	bundleDir,
 	crossArgv,
 	empty,
-	inTransaction,
-	installNext,
 	installV1,
-	migrate,
-	type NextRun,
-	nextHeld,
-	nextOf,
+	nextFixture,
 	root,
 	stored,
 	type V1
@@ -342,7 +343,7 @@ export const checksCrossedEqualsFresh = property.explore(factsGen, {
 						database: a.name,
 						installer
 					}
-					yield* installNext(crossedRun)
+					yield* installNext(crossedRun, nextFixture)
 					yield* nextHeld(crossedRun, crossArgv(v1))
 					yield* nextHeld(crossedRun, migrate)
 					const crossedImage = yield* image(a.member, a.name)
@@ -358,7 +359,7 @@ export const checksCrossedEqualsFresh = property.explore(factsGen, {
 						database: b.name,
 						installer
 					}
-					yield* installNext(freshRun)
+					yield* installNext(freshRun, nextFixture)
 					const snapshot = yield* jsonFile(
 						`${freshRun.project}/migrations/${root}/1_init/snapshot.json`
 					)
@@ -450,7 +451,7 @@ export const checksMiscountRefused = property.exhaust(
 							database: a.name,
 							installer
 						}
-						yield* installNext(run)
+						yield* installNext(run, nextFixture)
 						const drafted = yield* nextOf(run, crossArgv(v1))
 						const refusal = drafted.status === 0 ? yield* nextOf(run, migrate) : drafted
 						const left = yield* rows(a.member, a.name, `SELECT count(*) FROM "${stored}"."Pull"`)
