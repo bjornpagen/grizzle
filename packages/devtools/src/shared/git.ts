@@ -167,22 +167,31 @@ const treeEntryOf = (record: string): Result.Result<IndexEntry, void> => {
 const JJ_CONFLICT = ".jjconflict-"
 
 /**
- * The entries the root's next commit records: in a jj workspace, its working-copy commit's (`@`, as jj last recorded
- * it, read without a snapshot: a gitlink changes only by a jj operation, never by an edit of a file), since git's
- * index there is `@`'s parent's and lags a gitlink `@` itself changes; else the index's (indexEntriesIn), what `git
- * submodule update` checks out and the next commit records. Paths are from the root, as git reads them there; a
- * conflicted `@`'s sides and bases, which jj's git backend stores beside its entries (JJ_CONFLICT), are none of them.
+ * The entries the root's next commit records: where the repository holding the root (git's top level from it, a
+ * submodule's own where the root is in one) is a jj workspace's own, its `.jj` standing at that top level, its
+ * working-copy commit's (`@`, as jj last recorded it, read without a snapshot: a gitlink changes only by a jj
+ * operation, never by an edit of a file), since git's index there is `@`'s parent's and lags a gitlink `@` itself
+ * changes; else the index's (indexEntriesIn), what `git submodule update` checks out and the next commit records. A jj
+ * workspace further up holds another repository, the one that vendors the root's as a submodule, whose commits the
+ * root's repository does not hold, so it is never read. Paths are from the root, as git reads them there; a conflicted
+ * `@`'s sides and bases, which jj's git backend stores beside its entries (JJ_CONFLICT), are none of them.
  */
 const recordedEntriesIn = (root: string) =>
 	Effect.gen(function* () {
-		if (!(yield* markedAbove(root, ".jj"))) {
+		const fs = yield* FileSystem.FileSystem
+		const toplevel = yield* Effect.map(
+			gitOutputIn(root, ["rev-parse", "--show-toplevel"], `The repository holding ${root}`),
+			Str.trim
+		)
+		const workspace = `${toplevel}/.jj`
+		if (!(yield* fs.exists(workspace).pipe(Effect.mapError(inspectionFailure(workspace))))) {
 			return yield* indexEntriesIn(root)
 		}
 		const commit = yield* commandOutputIn(
 			"jj",
-			root,
+			toplevel,
 			["log", "-r", "@", "--no-graph", "--ignore-working-copy", "-T", "commit_id"],
-			`The working-copy commit of the jj workspace holding ${root}`
+			`The working-copy commit of the jj workspace at ${toplevel}`
 		)
 		const records = yield* commandOutputIn(
 			"git",
@@ -427,23 +436,21 @@ export const ownPackagesUnder = Effect.fn("ownPackagesUnder")(function* (
 	return Arr.filter(packages, (root) => !inSubmodule(submodules)(root))
 })
 
-/** Whether `directory` or a directory above it holds `name`: `.git`, where git finds a repository from it, or `.jj`,
- * where it lies in a jj workspace. */
-const markedAbove = (
-	directory: string,
-	name: ".git" | ".jj"
+/** Whether `directory` or a directory above it holds `.git`, where git finds a repository from it. */
+const repositoryAbove = (
+	directory: string
 ): Effect.Effect<boolean, DevtoolFailure, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const marker = `${directory}/${name}`
+		const marker = `${directory}/.git`
 		if (
 			yield* fs.exists(marker).pipe(Effect.mapError(failureFrom(`${marker} could not be read`)))
 		) {
 			return true
 		}
 		const parent = path.dirname(directory)
-		return parent === directory ? false : yield* markedAbove(parent, name)
+		return parent === directory ? false : yield* repositoryAbove(parent)
 	})
 
 /**
@@ -451,6 +458,6 @@ const markedAbove = (
  * whose files are its own and no submodule's.
  */
 export const submodulesHeldUnder = (root: string) =>
-	Effect.flatMap(markedAbove(root, ".git"), (held) =>
+	Effect.flatMap(repositoryAbove(root), (held) =>
 		held ? submodulesUnder(root) : Effect.succeed<ReadonlyArray<Submodule>>([])
 	)

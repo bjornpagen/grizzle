@@ -14,7 +14,7 @@
  * submodule whose directory is gone, a submodule's submodule at its gitlink, moved and uninitialized, an
  * uninitialized submodule's own submodules, a submodule whose files differ from its commit, and a submodule whose git
  * checks out another directory, a submodule behind a gitlink a jj working copy bumps, and one at its gitlink in a
- * conflicted jj working copy.
+ * conflicted jj working copy, each with the root a repository of its own or a submodule of a jj workspace.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { property } from "@bjornpagen/testing/property"
@@ -28,7 +28,7 @@ import {
 
 /** Find every submodule, at any depth, not checked out at the commit the index's gitlink records, and nothing else. */
 export const submoduleCheckouts = property.exhaust(checkoutTrees, {
-	box: "a root vendoring a toolchain at its gitlink, moved past it, moved and staged, behind a bumped gitlink, uninitialized, gone, changed, its git checking out another directory, behind a jj working copy's bump, at its gitlink in a conflicted one or not at all, beside a qti-pie alone, uninitialized vendoring grizzle, vendoring grizzle at its gitlink, moved or uninitialized, or none",
+	box: "a root vendoring a toolchain at its gitlink, moved past it, moved and staged, behind a bumped gitlink, uninitialized, gone, changed, its git checking out another directory, behind a jj working copy's bump, at its gitlink in a conflicted one or not at all, beside a qti-pie alone, uninitialized vendoring grizzle, vendoring grizzle at its gitlink, moved or uninitialized, or none, the root its own repository or a submodule of a jj workspace",
 	needs: {},
 	situations: [
 		"a submodule at its gitlink",
@@ -44,7 +44,8 @@ export const submoduleCheckouts = property.exhaust(checkoutTrees, {
 		"a submodule whose files differ from its commit",
 		"a submodule whose git checks out another directory",
 		"a submodule behind a gitlink a jj working copy bumps",
-		"a submodule at its gitlink in a conflicted jj working copy"
+		"a submodule at its gitlink in a conflicted jj working copy",
+		"a root vendored as a submodule of a jj workspace"
 	],
 	check: (_resources, c) => (tree) =>
 		Effect.scoped(
@@ -65,9 +66,17 @@ export const submoduleCheckouts = property.exhaust(checkoutTrees, {
 		},
 		{
 			file: "packages/devtools/src/shared/git.ts",
-			original: '\t\tif (!(yield* markedAbove(root, ".jj"))) {\n',
+			original:
+				"\t\tif (!(yield* fs.exists(workspace).pipe(Effect.mapError(inspectionFailure(workspace))))) {\n",
 			replacement: "\t\tif (true) {\n",
 			why: "A jj workspace's gitlinks are read from git's index, `@`'s parent's, so a toolchain left behind a bump its working copy holds passes, its gates run on the commit before; the tree whose jj working copy bumps the gitlink fails."
+		},
+		{
+			file: "packages/devtools/src/shared/git.ts",
+			original:
+				"\t\tif (!(yield* fs.exists(workspace).pipe(Effect.mapError(inspectionFailure(workspace))))) {\n",
+			replacement: "\t\tif (false) {\n",
+			why: "Every root is read through the jj workspace jj finds from it, the one that vendors it among them, so a root vendored as a submodule of a jj workspace asks its own repository for the tree of the workspace's working-copy commit, which it does not hold, and git ls-tree exits 128 (metis's vendored grizzle refused engine:pack, 2026-12-14); every tree whose root is a submodule of a jj workspace fails."
 		},
 		{
 			file: "packages/devtools/src/shared/git.ts",

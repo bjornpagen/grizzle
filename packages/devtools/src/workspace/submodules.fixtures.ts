@@ -16,7 +16,9 @@ import { submoduleFindings } from "#workspace/submodules.ts"
  * or at its gitlink in a jj working copy in conflict (jj's git backend storing the conflict's sides and bases beside
  * its entries), or not vendoring one; and a qti-pie vendored beside it, alone,
  * uninitialized though it vendors grizzle, or vendoring grizzle checked out at its gitlink, moved past it, or left
- * uninitialized, or not vendored.
+ * uninitialized, or not vendored; the root a repository of its own, or itself vendored as a submodule of a jj workspace
+ * (metis's vendored grizzle, packed in a jj workspace of metis's), whose working-copy commit is the workspace's
+ * repository's, not the root's.
  */
 type Tree = Readonly<{
 	toolchain:
@@ -38,6 +40,7 @@ type Tree = Readonly<{
 		| "grizzle at its gitlink"
 		| "grizzle moved"
 		| "grizzle uninitialized"
+	root: "its own repository" | "a submodule of a jj workspace"
 }>
 
 export const checkoutTrees = finite((source): Tree => ({
@@ -65,7 +68,8 @@ export const checkoutTrees = finite((source): Tree => ({
 			"grizzle moved",
 			"grizzle uninitialized"
 		] as const)
-	)
+	),
+	root: source.draw(element(["its own repository", "a submodule of a jj workspace"] as const))
 }))
 
 /** What a tree holds, as the property names its situations. */
@@ -84,6 +88,7 @@ type TreeFeature =
 	| "a submodule whose git checks out another directory"
 	| "a submodule behind a gitlink a jj working copy bumps"
 	| "a submodule at its gitlink in a conflicted jj working copy"
+	| "a root vendored as a submodule of a jj workspace"
 
 export const checkoutFeaturesOf = (tree: Tree): ReadonlyArray<TreeFeature> => {
 	const reached: ReadonlyArray<readonly [TreeFeature, boolean]> = [
@@ -116,6 +121,10 @@ export const checkoutFeaturesOf = (tree: Tree): ReadonlyArray<TreeFeature> => {
 		[
 			"a submodule at its gitlink in a conflicted jj working copy",
 			tree.toolchain === "at its gitlink in a conflicted jj working copy"
+		],
+		[
+			"a root vendored as a submodule of a jj workspace",
+			tree.root === "a submodule of a jj workspace"
 		]
 	]
 	return Arr.flatMap(reached, ([feature, holds]) => (holds ? [feature] : []))
@@ -131,6 +140,9 @@ type Commits = ReadonlyArray<readonly [Commit, string]>
 const TOOLCHAIN = "vendor/toolchain"
 const QTI_PIE = "packages/qti-pie"
 const GRIZZLE = "vendor/grizzle"
+
+/** Where a jj workspace vendors the root, when the root is a submodule of one. */
+const OUTER = "outer"
 
 /** A commit made in the checkout at `directory`, moving it past the commit it was at, and its id. */
 const movedIn = (directory: string) =>
@@ -310,12 +322,20 @@ export const findingsIn = (tree: Tree) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "submodule-checkout-" })
-		const root = `${scratch}/root`
+		const root =
+			tree.root === "its own repository" ? `${scratch}/root` : `${scratch}/${OUTER}/${GRIZZLE}`
 		yield* repositoryAt(root, [])
 		const qtiPie: Commits =
 			tree.qtiPie === "absent" ? [] : yield* qtiPieVendored(scratch, root, tree.qtiPie)
 		const toolchain: Commits =
 			tree.toolchain === "absent" ? [] : yield* toolchainVendored(scratch, root, tree.toolchain)
+		if (tree.root === "a submodule of a jj workspace") {
+			const outer = `${scratch}/${OUTER}`
+			yield* git(outer, ["init", "-q", "-b", "main"])
+			yield* git(outer, ["submodule", "add", "-q", root, GRIZZLE])
+			yield* git(outer, ["commit", "-qm", `vendor ${GRIZZLE}`])
+			yield* jj(outer, ["git", "init", "--colocate"])
+		}
 		const submodules = yield* submodulesUnder(root)
 		const seen: ReadonlyArray<Seen> = Arr.map(
 			submoduleFindings(root, submodules),
