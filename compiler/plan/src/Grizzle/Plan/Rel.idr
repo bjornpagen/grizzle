@@ -510,8 +510,14 @@ tableAccesses {r} {fv} inp region atom visitsOf outerRels atomRel i rel occ filt
                       ExactPrefix => if orB fromAnchor (not (isNil ranged)) then (if plain then RangeSeek else FilteredSeek)
                                      else if isNil d.eqCols then (if isNil anchor then IndexWalk else FilteredSeek)
                                      else (if andB plain (isNil anchor) then PrefixSeek else FilteredSeek)
+            -- a probe returning no column its index alone covers reads its entries, never the heap (an existence probe)
+            reads = case d.fetch of
+                      ReadsColumns _ [] => case indexOnlyCovers s of
+                        IndexOnly _ => IndexEntries
+                        VisitsHeap => HeapRows
+                      _ => HeapRows
             walks : List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl))
-            walks = map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel ident dir shape))
+            walks = map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel ident dir shape reads))
                                  needs (visitsOf (map columnAt d.eqCols))
                                  (map (\c => (colRef c, columnDir c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols))))
                         (restrictionsOf cs inp.scans d)

@@ -596,6 +596,12 @@ allColumns atom = go (cast atom.arity) 0
     go Z _ = []
     go (S k) x = x :: go k (x + 1)
 
+-- The columns a region's read of an atom returns: every column (allColumns), but none for an existence probe of one
+-- relation (ReadsAny), which asks only whether a row exists, so its key index alone answers it (indexOnlyCovers).
+returned : Reach -> List Bits32 -> List Bits32
+returned ReadsAny _ = []
+returned _ cs = cs
+
 -- Distinct, ascending.
 sortedBits : List Bits32 -> List Bits32
 sortedBits cs = mapKeys (mapFromList (map (\c => (c, ())) cs))
@@ -634,7 +640,9 @@ tableOf s deps q = case (relationNamed s q, lookupMap q deps.relations) of
 ||| loops above it keep it, no sort above them. The ordered probe reads exactly the rows the unordered one would (one
 ||| equality prefix), so it dominates it; the other atoms keep their probes. A walk binding no column asks one only where
 ||| the read reaches its first rows alone (`ReadsFirst`, a take of an order): the walk reads its limit's rows, the order's
-||| index serving it; any other walk binding no column asks none: it would
+||| index serving it; or its first row in any order (`ReadsAny`, an existence test of one relation and no predicate): it
+||| asks the relation's key order, so its key index serves it and the probe stops at its first entry; any other walk
+||| binding no column asks none: it would
 ||| add an index beside its keys' for a read of every row.
 export
 demandsOfRegion : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at : RegionAt q sub} -> (s : CheckedSchema) -> Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Want WantedKey -> Reach -> Facts {r} q at
@@ -705,6 +713,8 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                   orderFor : ProbeOuter -> List (Bits32, Bool)
                   orderFor BoundAlone = case (aloneSeek, reach) of
                     ([], ReadsAll) => []
+                    -- an existence probe binding nothing walks the key index, stopping at its first entry
+                    ([], ReadsAny) => map (\c => (c, False)) (neToList rd.relKeys.neHead)
                     _ => orderOf isText a
                   orderFor (BoundByAtom _) = []
                   rangeAt : RangeAt -> Outcome (SeekRange s rg)
@@ -715,7 +725,7 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                   demandOf : (List Bits32, RangeAt, ReadProbe) -> Outcome (SeekDemand s)
                   demandOf (cs, rgc, p) = andThen (columnsAt s rg cs) (\eqs => andThen (rangeAt rgc) (\ranged => mapOutcome (\ord =>
                                        MkSeekDemand rg eqs ranged ord
-                                         (ReadsColumns p (allColumns (atomOf a))) origin node)
+                                         (ReadsColumns p (returned reach (allColumns (atomOf a)))) origin node)
                                        (mapOutcome (\cols => zip cols (map snd (orderFor p.outer))) (columnsAt s rg (map fst (orderFor p.outer))))))
                in if not (isNil texts) && not (any (\(cs, _, _) => keyed cs) probes)
                     then andThen (columnsAt s rg (sortedBits texts)) (\named =>
@@ -847,6 +857,7 @@ termReads s deps scans origin at rg =
     -- its limit's rows, never its relation whole; one whose order no index serves (no ordered demand) still does
     walksInOrder : Reach -> List (SeekDemand s) -> Bool
     walksInOrder ReadsFirst ds = any (\d => not (isNil d.orderCols)) ds
+    walksInOrder ReadsAny ds = any (\d => not (isNil d.orderCols)) ds
     walksInOrder ReadsAll _ = False
 
     -- the relations of the demands binding no equality column in no order: each seeks its relation under its declared

@@ -1099,9 +1099,11 @@ data HeadKey : Type where
 
 ||| How much of a region a read reaches: every row it holds, or only its first rows: a region of one relation and no
 ||| predicate under an order and a constant limit (a take of an order, `TopReview`), which a walk of an index serving its
-||| order reads for exactly its limit's rows, O(limit · log n), never the relation whole.
+||| order reads for exactly its limit's rows, O(limit · log n), never the relation whole. Or its first row in any
+||| order: an existence test's inner side of one relation, no predicate and nothing bound, which asks only whether a
+||| row exists (`ReadsAny`), read as a walk of the relation's key index that stops at its first entry, O(log n).
 public export
-data Reach = ReadsAll | ReadsFirst
+data Reach = ReadsAll | ReadsFirst | ReadsAny
 
 ||| One region of a term: its path, its closure, and the order the term wants its rows in (`regionWant`): the one
 ||| derivation both the index plan (Analysis.Index, so an index delivering it is planned) and the planner (Plan.Rel,
@@ -1311,8 +1313,16 @@ mutual
   regionsUnder q (Let d body m) at w =
     andThen (regionsUnder q d (AtLetDef at) (letWant body w)) (\xs => mapOutcome (xs ++) (regionsUnder q body (AtLetBody at) (Wants [])))
   regionsUnder q (DJoin k l rh o m) at w =
-    andThen (regionsUnder q l (AtDJoinLeft at) (leftWant o w)) (\xs => mapOutcome (xs ++) (regionsUnder q rh (AtDJoinRight at) (Wants [])))
+    andThen (regionsUnder q l (AtDJoinLeft at) (leftWant o w)) (\xs => mapOutcome (\ys => xs ++ existence ys) (regionsUnder q rh (AtDJoinRight at) (Wants [])))
     where
+      -- an existence test over one relation, nothing bound and no predicate reading a column (a constant one, `true`,
+      -- may stand), asks only whether a row exists: its one region reaches any first row (ReadsAny); every other right
+      -- side keeps its regions' reach
+      existence : List (RegionEntry {r} q) -> List (RegionEntry {r} q)
+      existence ys = case (o, rh) of
+        (SemiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) => if all (isNil . exprCols) sel then map (\e => { reach := ReadsAny } e) ys else ys
+        (AntiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) => if all (isNil . exprCols) sel then map (\e => { reach := ReadsAny } e) ys else ys
+        _ => ys
       leftWant : DOut {r} dk dc dl dr dh -> Want HeadKey -> Want HeadKey
       leftWant SemiOut v = v
       leftWant AntiOut v = v

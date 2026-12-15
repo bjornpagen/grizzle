@@ -137,7 +137,7 @@ parameters (fx : Fixture)
   probeOf i needs = case fx.seekOf i of
     Found (d ** s) => case decEq (declName (envOf fx.schema) (seekIndex s).indexRel) (qn i) of
       Yes onRel =>
-        map (\rs => MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel (tableOf i) SortAsc KeySeek))
+        map (\rs => MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel (tableOf i) SortAsc KeySeek HeapRows))
                   needs (MkCardBound 1 [] exponentOne) []) (restrictionsOf d)
       No _ => []
     Missing => []

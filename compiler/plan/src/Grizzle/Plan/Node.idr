@@ -51,7 +51,8 @@ data Restricted : {0 s : CheckedSchema} -> (0 d : SeekDemand s) -> Type where
   DeclaredWhole : (0 declared : ScanDeclared (declName (envOf s) d.demandRel)) -> Restricted d
   ||| A walk of an index in its demand's order, binding no column: a read reaching its first rows alone (Analysis.Closure's
   ||| ReadsFirst, a take of an order under a constant limit, the one read Analysis.Index asks an order of with no seek
-  ||| column), which reads its limit's rows of the index, O(limit · log n).
+  ||| column), which reads its limit's rows of the index, O(limit · log n); or an existence probe of one relation and no
+  ||| predicate (ReadsAny), asked the key order, which stops at the key index's first entry, O(log n).
   WalksInOrder : (0 ordered : isNil d.orderCols = False) -> Restricted d
 
 ||| Analysis.Index's proof that a keyed seek runs on index `ix`, covering its bound columns: one planned seek of the
@@ -516,6 +517,10 @@ data RelSource : {0 r : Roster} -> (fv : Nat) -> Type where
 ||| are all output (every predicate of the relation is in the seek); the same prefix read from a keyset page's anchor on,
 ||| the anchor an index condition on the columns after it (every row output); a prefix whose rows a residual predicate
 ||| filters; or an ordered walk of the whole index.
+||| What a seek reads of a row it finds: the row from the heap, or nothing past the index entry (index-only).
+public export
+data SeekReads = HeapRows | IndexEntries
+
 public export
 data SeekShape = KeySeek | PrefixSeek | RangeSeek | FilteredSeek | IndexWalk
 
@@ -543,6 +548,10 @@ record TableSeek {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 relation : QualNa
   spelled : QualIdent
   dir : SortDir
   shape : SeekShape
+  ||| Whether the scan reads the heap or its index alone: an existence probe of one relation (Analysis.Closure's
+  ||| ReadsAny) returns no column, its key index covering it, so it is an Index Only Scan, which PostgreSQL builds for a
+  ||| scan of no condition and no order; every other seek visits the heap for its row.
+  reads : SeekReads
 
 ||| A relation's scan, by PostgreSQL's plan node, as its source admits it: a table by an index seek of its own, a
 ||| column arrays (a relation parameter's, a write's added tuples or a values list's) by a values scan, a fence by a CTE or subquery scan of that fence, an import

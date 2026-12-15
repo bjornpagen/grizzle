@@ -1009,6 +1009,12 @@ namesSubplan (SemijoinUniqueItem s) = sideSubplan s
 namesSubplan (SemijoinNonUniqueItem s) = sideSubplan s
 namesSubplan (NoGatherItem t) = subplanTarget t
 
+||| A seek's scan item: an INDEX_SCAN, or an INDEX_ONLY_SCAN where it reads the index alone (IndexEntries: an existence
+||| probe returning no column, which PostgreSQL scans by no plain index path, having no condition and no order).
+seekItem : SeekReads -> AdviceTarget -> QualIdent -> AdviceItem
+seekItem HeapRows = IndexScanItem
+seekItem IndexEntries = IndexOnlyScanItem
+
 ||| The items each join and scan of a plan states: a method per inner side, the semijoin form, a scan item per table
 ||| scan, NO_GATHER per relation.
 nodeItems : (rg : JoinRegion {r} ip fv n) -> (Fin n -> Out AdviceTarget) -> JoinPlan {r} rg -> Out (List AdviceItem)
@@ -1032,7 +1038,7 @@ nodeItems {r} rg tgt (Scan k ak) =
         KeyedDerivedImport items => NoGatherItem view :: map (rerootItem v.name) items
     importItems _ _ = []
     scanItem : AdviceTarget -> ScanFor {r} ip source -> List AdviceItem
-    scanItem t (IndexScan ts) = [IndexScanItem t ts.spelled]
+    scanItem t (IndexScan ts) = [seekItem ts.reads t ts.spelled]
     scanItem t (WholeScan _) = [SeqScanItem t]
     scanItem _ ValuesScan = []
     scanItem _ FunctionScan = []
@@ -1070,7 +1076,7 @@ sublinkAdvice k fences f = [NoGatherItem (MkAdviceTarget (fenceIdent (teleAt fen
 probeAdvice : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> ConstProbe {r} ip fv -> List AdviceItem
 probeAdvice k _ (BySeek p) =
   let t = MkAdviceTarget (aliasIdent p.occurrence) (Subplan (viewPlanName p.occurrence)) in
-  [IndexScanItem t p.seek.spelled, NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
+  [seekItem p.seek.reads t p.seek.spelled, NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
 -- over its sublink fence: the fence's subquery's NO_GATHER under exists_<k> (its statement's own advice is its
 -- problems', walked by problemsOf under q_<fence>)
 probeAdvice k fences (ByFence _ f) = sublinkAdvice k fences f
