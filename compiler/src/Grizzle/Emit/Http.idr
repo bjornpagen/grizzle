@@ -36,12 +36,10 @@ import Grizzle.Access.Endpoint
 -- JSON Schema 2020-12: the one schema of a wire type, for the routes, OpenAPI 3.2 (Emit.OpenApi) and the MCP
 -- catalogue (Emit.Mcp)
 
-obj : List (String, Json) -> Json
-obj = JObject
 
 ||| An integer schema bounded by its PostgreSQL type's range.
 intSchema : Integer -> Integer -> Json
-intSchema lo hi = obj [("type", JString "integer"), ("minimum", JInt lo), ("maximum", JInt hi)]
+intSchema lo hi = JObject [("type", JString "integer"), ("minimum", JInt lo), ("maximum", JInt hi)]
 
 mutual
   ||| A wire type's JSON Schema, as the JSON codecs read and write it: exact integers and numerics as JSON numbers
@@ -51,38 +49,44 @@ mutual
   ||| sums as `oneOf` closed objects whose `tag` is a constant.
   export
   jsonSchema : Wire -> Json
-  jsonSchema (Scalar WBool)      = obj [("type", JString "boolean")]
+  jsonSchema (Scalar WBool)      = JObject [("type", JString "boolean")]
   jsonSchema (Scalar WInt2)      = intSchema (-32768) 32767
   jsonSchema (Scalar WInt4)      = intSchema (-2147483648) 2147483647
   jsonSchema (Scalar WInt8)      = intSchema (-9223372036854775808) 9223372036854775807
   jsonSchema (Scalar WNatural)   = intSchema 0 9223372036854775807
-  jsonSchema (Scalar WFloat4)    = obj [("type", JString "number")]
-  jsonSchema (Scalar WFloat8)    = obj [("type", JString "number")]
-  jsonSchema (Scalar (WNumeric _)) = obj [("type", JString "number")]
-  jsonSchema (Scalar WTimestamp) = obj [("type", JString "string"), ("description", JString "YYYY-MM-DD HH:MM:SS.ffffff, UTC")]
-  jsonSchema (Scalar WDate)      = obj [("type", JString "string"), ("format", JString "date")]
-  jsonSchema (Scalar WUuid)      = obj [("type", JString "string"), ("format", JString "uuid")]
-  jsonSchema (Scalar WInet)      = obj [("type", JString "string")]
-  jsonSchema (Scalar WCidr)      = obj [("type", JString "string")]
-  jsonSchema (Scalar WMoney)     = obj [("type", JString "string")]
+  jsonSchema (Scalar WFloat4)    = JObject [("type", JString "number")]
+  jsonSchema (Scalar WFloat8)    = JObject [("type", JString "number")]
+  jsonSchema (Scalar (WNumeric _)) = JObject [("type", JString "number")]
+  jsonSchema (Scalar WTimestamp) = JObject [("type", JString "string"), ("description", JString "YYYY-MM-DD HH:MM:SS.ffffff, UTC")]
+  jsonSchema (Scalar WDate)      = JObject [("type", JString "string"), ("format", JString "date")]
+  jsonSchema (Scalar WUuid)      = JObject [("type", JString "string"), ("format", JString "uuid")]
+  jsonSchema (Scalar WInet)      = JObject [("type", JString "string")]
+  jsonSchema (Scalar WCidr)      = JObject [("type", JString "string")]
+  jsonSchema (Scalar WMoney)     = JObject [("type", JString "string")]
   jsonSchema (Scalar WSha256)    =
-    obj [("type", JString "string"), ("contentEncoding", JString "base64"), ("minLength", JInt 44), ("maxLength", JInt 44)]
+    JObject [("type", JString "string"), ("contentEncoding", JString "base64"), ("minLength", JInt 44), ("maxLength", JInt 44)]
   jsonSchema (Bytea bytes _)     =
-    obj [("type", JString "string"), ("contentEncoding", JString "base64"), ("maxLength", JInt (4 * ((cast bytes + 2) `div` 3)))]
-  jsonSchema (Text f)            = obj [("type", JString "string"), ("maxLength", JInt (cast (maxBytes f)))]
+    JObject [("type", JString "string"), ("contentEncoding", JString "base64"), ("maxLength", JInt (4 * ((cast bytes + 2) `div` 3)))]
+  jsonSchema (Text f)            = JObject [("type", JString "string"), ("maxLength", JInt (cast (maxBytes f)))]
   jsonSchema (Domain d w)        = case pattern d of
     Pattern src => withPattern src (jsonSchema w)
     NoPattern   => jsonSchema w
   jsonSchema (Record fs)       = objectSchema fs
+<<<<<<< cf5533358bd00d0c6baca8ca3504ff32adeaa5c3:compiler/src/Grizzle/Emit/Http.idr
   jsonSchema (Array w)           = obj [("type", JString "array"), ("items", jsonSchema w)]
   jsonSchema (Sum _ (a ::: as)) = obj [("oneOf", JArray (armSchema a :: armSchemas as))]
   jsonSchema (EnumCodes _ hs)       = obj [("type", JString "string"), ("enum", JArray (map (JString . keyText . snd) hs))]
+=======
+  jsonSchema (Array w)           = JObject [("type", JString "array"), ("items", jsonSchema w)]
+  jsonSchema (Sum _ (a ::: as)) = JObject [("oneOf", JArray (armSchema a :: armSchemas as))]
+  jsonSchema (EnumCodes _ hs)       = JObject [("type", JString "string"), ("enum", JArray (map (JString . keyText . snd) (forget hs)))]
+>>>>>>> f0a6cc728029dc7e90bb1322afdd0f2deab577b3:compiler/lower/src/Grizzle/Emit/Http.idr
 
   ||| A closed object schema: every member required, no other member.
   export
   objectSchema : List (PropKey, Wire) -> Json
   objectSchema fs =
-    obj [ ("type", JString "object"), ("properties", obj (propertySchemas fs))
+    JObject [ ("type", JString "object"), ("properties", JObject (propertySchemas fs))
         , ("required", JArray (map (JString . keyText . fst) fs)), ("additionalProperties", JBool False) ]
 
   propertySchemas : List (PropKey, Wire) -> List (String, Json)
@@ -90,10 +94,13 @@ mutual
   propertySchemas ((k, w) :: rest) = (keyText k, jsonSchema w) :: propertySchemas rest
 
   armSchema : (PropKey, List (PropKey, Wire)) -> Json
-  armSchema (tag, fs) =
-    obj [ ("type", JString "object")
-        , ("properties", obj (("tag", obj [("const", JString (keyText tag))]) :: propertySchemas fs))
-        , ("required", JArray (JString "tag" :: map (JString . keyText . fst) fs)), ("additionalProperties", JBool False) ]
+  armSchema (tag, fs) = taggedSchema (keyText tag) (propertySchemas fs)
+
+  ||| A closed object schema of a variant: its `tag` the constant given, then its members, every one required.
+  taggedSchema : String -> List (String, Json) -> Json
+  taggedSchema tag ms =
+    JObject [ ("type", JString "object"), ("properties", JObject (("tag", JObject [("const", JString tag)]) :: ms))
+            , ("required", JArray (JString "tag" :: map (JString . fst) ms)), ("additionalProperties", JBool False) ]
 
   armSchemas : List (PropKey, List (PropKey, Wire)) -> List Json
   armSchemas [] = []
@@ -101,7 +108,7 @@ mutual
 
   ||| A pattern refining a schema: both must hold (`allOf`), so a refinement type over another keeps both patterns.
   withPattern : String -> Json -> Json
-  withPattern src inner = obj [("allOf", JArray [inner, obj [("pattern", JString src)]])]
+  withPattern src inner = JObject [("allOf", JArray [inner, JObject [("pattern", JString src)]])]
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- What an endpoint serves
@@ -201,31 +208,27 @@ export
 inputSchemaOf : (ProgramSpec ev) -> Json
 inputSchemaOf p = case shape p of
   PageCase f =>
-    obj [ ("type", JString "object")
-        , ("properties", obj [ ("input", objectSchema (inputFields (input p)))
-                             , ("size", obj [("type", JString "integer"), ("minimum", JInt 1)])
+    JObject [ ("type", JString "object")
+        , ("properties", JObject [ ("input", objectSchema (inputFields (input p)))
+                             , ("size", JObject [("type", JString "integer"), ("minimum", JInt 1)])
                              , ("from", fromSchema f) ])
         , ("required", JArray [JString "input", JString "size", JString "from"])
         , ("additionalProperties", JBool False) ]
   _ => objectSchema (inputFields (input p))
   where
-    start : String -> List (String, Json) -> Json
-    start tag ms =
-      obj [ ("type", JString "object"), ("properties", obj (("tag", obj [("const", JString tag)]) :: ms))
-          , ("required", JArray (JString "tag" :: map (JString . fst) ms)), ("additionalProperties", JBool False) ]
     cursor : List (String, Json)
-    cursor = [("cursor", obj [("type", JString "string")])]
+    cursor = [("cursor", JObject [("type", JString "string")])]
     fromSchema : PageSpec ev k -> Json
     fromSchema (BidirectionalSpec _ _ _ _ _) =
-      obj [("oneOf", JArray [start "First" [], start "After" cursor, start "Last" [], start "Before" cursor])]
-    fromSchema _ = obj [("oneOf", JArray [start "First" [], start "After" cursor])]
+      JObject [("oneOf", JArray [taggedSchema "First" [], taggedSchema "After" cursor, taggedSchema "Last" [], taggedSchema "Before" cursor])]
+    fromSchema _ = JObject [("oneOf", JArray [taggedSchema "First" [], taggedSchema "After" cursor])]
 
 ||| A nested read's row schema: its fields, then each child's, a Many child an array of its rows, a One child its row;
 ||| every member required, no other.
 nestedSchema : List (PropKey, Wire) -> List (ChildSpec ev k) -> Json
 nestedSchema fs [] = objectSchema fs
 nestedSchema fs kids@(_ :: _) =
-  obj [ ("type", JString "object"), ("properties", obj (propertySchemas fs ++ kidSchemas kids))
+  JObject [ ("type", JString "object"), ("properties", JObject (propertySchemas fs ++ kidSchemas kids))
       , ("required", JArray (map (JString . keyText . fst) fs ++ kidNames kids)), ("additionalProperties", JBool False) ]
   where
     kidNames : List (ChildSpec ev k) -> List Json
@@ -235,34 +238,30 @@ nestedSchema fs kids@(_ :: _) =
     kidSchemas [] = []
     kidSchemas (MkChildSpec key One _ out grand :: rest) = (keyText key, nestedSchema out grand) :: kidSchemas rest
     kidSchemas (MkChildSpec key Many _ out grand :: rest) =
-      (keyText key, obj [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
+      (keyText key, JObject [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
     kidSchemas (MkChildSpec key AtLeastOne _ out grand :: rest) =
-      (keyText key, obj [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
+      (keyText key, JObject [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
 
 ||| A route's output JSON Schema: a read's row or rows, a page of rows with its edges, a write's read-back.
 export
 outputSchemaOf : (ProgramSpec ev) -> Json
 outputSchemaOf p = case shape p of
   ReadCase One _ kids  => nestedSchema (output p) kids
-  ReadCase Many _ kids => obj [("type", JString "array"), ("items", nestedSchema (output p) kids)]
-  ReadCase AtLeastOne _ kids => obj [("type", JString "array"), ("items", nestedSchema (output p) kids)]
+  ReadCase Many _ kids => JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)]
+  ReadCase AtLeastOne _ kids => JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)]
   RoleReadCase One => objectSchema (output p)
-  RoleReadCase Many => obj [("type", JString "array"), ("items", objectSchema (output p))]
-  RoleReadCase AtLeastOne => obj [("type", JString "array"), ("items", objectSchema (output p))]
+  RoleReadCase Many => JObject [("type", JString "array"), ("items", objectSchema (output p))]
+  RoleReadCase AtLeastOne => JObject [("type", JString "array"), ("items", objectSchema (output p))]
   PageCase _      =>
-    obj [ ("type", JString "object")
-        , ("properties", obj [ ("rows", obj [("type", JString "array"), ("items", objectSchema (output p))])
+    JObject [ ("type", JString "object")
+        , ("properties", JObject [ ("rows", JObject [("type", JString "array"), ("items", objectSchema (output p))])
                              , ("before", edgeSchema), ("after", edgeSchema) ])
         , ("required", JArray [JString "rows", JString "before", JString "after"])
         , ("additionalProperties", JBool False) ]
   _ => objectSchema (output p)
   where
-    edge : String -> List (String, Json) -> Json
-    edge tag ms =
-      obj [ ("type", JString "object"), ("properties", obj (("tag", obj [("const", JString tag)]) :: ms))
-          , ("required", JArray (JString "tag" :: map (JString . fst) ms)), ("additionalProperties", JBool False) ]
     edgeSchema : Json
-    edgeSchema = obj [("oneOf", JArray [edge "End" [], edge "More" [("cursor", obj [("type", JString "string")])]])]
+    edgeSchema = JObject [("oneOf", JArray [taggedSchema "End" [], taggedSchema "More"[("cursor", JObject [("type", JString "string")])]])]
 
 ||| A route's `authorize`: the edge's typed helper for its case over the program, its role and its JSON codecs. The
 ||| case is the route's (`routable`), so a load or a watch has no clause.
