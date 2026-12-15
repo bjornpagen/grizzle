@@ -6,7 +6,9 @@
  * row where some row holds, none where none does), `amountsCounted` (a count over a bound query projecting away `id`:
  * each (group, amount) once however many rows hold it) and `groupsByRows` (a count over a grouped bound query: the
  * two-tier form), `groupAmounts`' nested child (a grouped child: each parent row's amounts counted under it alone, one
- * statement over every parent row, reading Tally once, never once per parent row: its plan contract) and `amountsIn`
+ * statement over every parent row, reading Tally once, never once per parent row, and under its plan advice sorting
+ * only each parent's rows, an Incremental Sort presorted by the parent-row number, never a full Sort: its plan contract)
+ * and `amountsIn`
  * (one group sought, its amounts grouped off an index walk in (grp, amount) order under its plan advice, no Sort). Each
  * answer equals the model's: the same aggregates computed over the rows in JavaScript, at PostgreSQL's result types (a
  * sum of int4 an int8, of int8 a numeric, a mean of int4 a numeric, of float8 a float8, a min of a refinement its
@@ -338,12 +340,12 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 				).children,
 				{
 					onEmpty: () => assert.fail("groupAmounts nests amounts"),
-					onNonEmpty: (cs) => cs[0].prepared.statement.text
+					onNonEmpty: (cs) => cs[0].prepared.statement
 				}
 			)
-			const childOrder = Option.match(Str.lastIndexOf("ORDER BY")(child), {
-				onNone: () => assert.fail(`groupAmounts' child is ordered: ${child}`),
-				onSome: (at) => Str.slice(at)(child)
+			const childOrder = Option.match(Str.lastIndexOf("ORDER BY")(child.text), {
+				onNone: () => assert.fail(`groupAmounts' child is ordered: ${child.text}`),
+				onSome: (at) => Str.slice(at)(child.text)
 			})
 			assert.match(
 				childOrder,
@@ -367,14 +369,19 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 					Arr.map(parents, (g) => `'${g}'`),
 					", "
 				)}]::text[])`
-			)(child)
+			)(child.text)
 			const childRead = yield* q(childStatement)
 			assert.deepEqual(
 				childRead,
 				[...amountsOf(parents, d.rows)],
 				"each parent's amounts, each counted under it alone"
 			)
-			const explainedChild = yield* q(`EXPLAIN (COSTS OFF) ${childStatement}`)
+			const explainedChild = yield* rowsAdvised(
+				member,
+				database,
+				child.advice,
+				`EXPLAIN (COSTS OFF) ${childStatement}`
+			)
 			const childPlan = Arr.join(explainedChild, "\n")
 			const tallyReads = Arr.filter(Str.split(childPlan, "\n"), (line) =>
 				/Scan.* on "Tally"/.test(line)
@@ -389,6 +396,18 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 				/SubPlan/,
 				`groupAmounts' child reads Tally once per parent row: ${childPlan}`
 			)
+			assert.doesNotMatch(
+				childPlan,
+				/(^|->\s+)Sort\b/m,
+				`groupAmounts' child sorts no whole join, only each parent's rows: ${childPlan}`
+			)
+			if (/Incremental Sort/.test(childPlan)) {
+				assert.match(
+					childPlan,
+					/Presorted Key: \S+\.__ordinal\b/,
+					`groupAmounts' child's sort runs one parent's rows at a time, the parent-row number presorted: ${childPlan}`
+				)
+			}
 			const one = Option.getOrElse(Rec.get(module, "amountsIn"), () =>
 				assert.fail("the read amountsIn")
 			).prepared.statement
