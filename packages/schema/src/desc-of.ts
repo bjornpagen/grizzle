@@ -140,8 +140,11 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 		for (const v of values) {
 			if (isDecl(v) && !exported.has(v.decl)) {
 				exported.set(v.decl, { info: v.decl, module: e.module })
-			} else if (isGrant(v)) {
+			} else if (isGrant(v) && !grants.has(v)) {
 				grants.add(v)
+				if (v.given.kind === "refused") {
+					appendAll(refusals, v.given.refusals)
+				}
 			}
 		}
 	}
@@ -501,7 +504,11 @@ const inputOf = (
 			const at = publication.decl.span
 			const principals = [
 				...new Set(
-					found.grants.flatMap((g) => (g.publication.decl === publication.decl ? g.principals : []))
+					found.grants.flatMap((g) =>
+						g.given.kind === "granted" && g.given.publication.decl === publication.decl
+							? g.given.principals
+							: []
+					)
 				)
 			]
 			const recipientOf = (p: Decl): D.Recipient => ({

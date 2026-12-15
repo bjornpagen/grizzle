@@ -36,7 +36,9 @@ const cases = [
 	"a take given no count",
 	"a page given no form",
 	"an order given an attribute",
-	"a nested relation given no cardinality"
+	"a nested relation given no cardinality",
+	"a grant of undefined",
+	"a grant to a principal's name"
 ] as const
 type Case = (typeof cases)[number]
 
@@ -80,6 +82,11 @@ const says: Readonly<Record<Case, readonly [string, string]>> = {
 	"a nested relation given no cardinality": [
 		"GZ0102",
 		"a nested relation's cardinality is undefined, no cardinality"
+	],
+	"a grant of undefined": ["GZ0102", "g.grant takes a publication, and was given undefined"],
+	"a grant to a principal's name": [
+		"GZ0102",
+		"g.grant takes a non-empty list of principals, and was given a string"
 	]
 }
 
@@ -268,23 +275,40 @@ const stageExports = (c: Case): Readonly<Record<string, unknown>> => {
 	return { Base, q: read }
 }
 
+/** Qti's items granted with no publication, or to a principal's name (once GZ0920 "reading 'decl'", "reading 'locus'"). */
+const grantExports = (c: Case): Readonly<Record<string, unknown>> => {
+	const Item = g.relation("Item", { id: g.int4 }, (i) => [i.id])
+	const items = g.publish("items", Item, (i) => [i.id])
+	const Qti = g.schema("Qti", [Item], [items])
+	const Zone = g.relation("Zone", { id: g.int4 }, (z) => [z.id])
+	const Web = g.schema("Web", [Zone], [])
+	const visitor = g.principal("visitor", Web, [], [], [], [], [], [], [], [])
+	const granted =
+		c === "a grant of undefined"
+			? untyped((publication: never) => g.grant(publication, [visitor]), undefined)
+			: untyped((principals: never) => g.grant(items, principals), ["visitor"])
+	return { Qti, Web, visitor, granted }
+}
+
 const exportsOf = (c: Case): Readonly<Record<string, unknown>> =>
-	c === "a parameter given a relation" ||
-	c === "a take given no count" ||
-	c === "a page given no form" ||
-	c === "an order given an attribute" ||
-	c === "a nested relation given no cardinality"
-		? stageExports(c)
-		: c === "an attribute given a type's constructor uncalled" ||
-			  c === "a relation parameter's attribute given a type's constructor uncalled"
-			? uncalledExports(c)
-			: c === "a bound query given a host literal"
-				? bindExports()
-				: c === "union arms of two headings"
-					? armsExports()
-					: c === "import of an omitted attribute" || c === "import keyed by an omitted attribute"
-						? importExports(c)
-						: paramExports(c)
+	c === "a grant of undefined" || c === "a grant to a principal's name"
+		? grantExports(c)
+		: c === "a parameter given a relation" ||
+			  c === "a take given no count" ||
+			  c === "a page given no form" ||
+			  c === "an order given an attribute" ||
+			  c === "a nested relation given no cardinality"
+			? stageExports(c)
+			: c === "an attribute given a type's constructor uncalled" ||
+				  c === "a relation parameter's attribute given a type's constructor uncalled"
+				? uncalledExports(c)
+				: c === "a bound query given a host literal"
+					? bindExports()
+					: c === "union arms of two headings"
+						? armsExports()
+						: c === "import of an omitted attribute" || c === "import keyed by an omitted attribute"
+							? importExports(c)
+							: paramExports(c)
 
 export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 	finite((source) => source.draw(element(cases))),
