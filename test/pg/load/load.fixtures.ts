@@ -1324,8 +1324,25 @@ export const passCases: Arr.NonEmptyReadonlyArray<PassCase> = [
 			passes: d + 1
 		},
 		{
-			name: `a chain of depth ${String(d)} whose document 0 is refused`,
+			// The domain prepass refuses the head before the loop: dependent i decides in pass i (its parent left the
+			// stage the pass before), so d passes (the lead's ruling: the count is where the first refusal falls).
+			name: `a chain of depth ${String(d)} whose document 0 the domain prepass refuses`,
 			batch: { seed: none, docs: chain(d, good(100)) },
+			passes: d
+		},
+		{
+			// A loop law refuses the head (its own edge misses a Node) in pass 1, dependent i in pass i + 1.
+			name: `a chain of depth ${String(d)} whose document 0 a loop law refuses`,
+			batch: {
+				seed: none,
+				docs: [
+					{
+						nodes: [{ ...keyed("c0"), label: "l", validity: valid }],
+						edges: [{ src: "c0", dst: "zz" }]
+					},
+					...Arr.drop(chain(d, valid), 1)
+				]
+			},
 			passes: d + 1
 		}
 	]),
