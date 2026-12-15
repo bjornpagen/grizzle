@@ -43,21 +43,21 @@ denArmName ResourceBusy = userNameLit "resourceBusy"
 
 ||| Den's arm of a name, if den names one so.
 export
-denArmNamed : String -> Lookup DenArm
-denArmNamed n = findFirst (\d => (denArmName d).userNameText == n) denArms
+denArmNamed : UserName -> Lookup DenArm
+denArmNamed n = findFirst (\d => denArmName d == n) denArms
 
 ||| The tag a call answers when it committed and states no outcome arm (`{tag: "committed", ...readBacks}`): no arm
 ||| takes it.
 public export
-committedTag : String
-committedTag = "committed"
+committedTag : UserName
+committedTag = userNameLit "committed"
 
 ||| An arm's name, indexed by who wrote its program: an author names arms with its own names, den with its vocabulary
 ||| alone, so a den arm in an author's program, or an author's name in den's, is no term; and no author's arm is named
 ||| `committed` (its erased proof), the tag of a call that states no arm.
 public export
 data ArmTag : Writer -> Type where
-  ArmAuthored : (u : UserName) -> (0 notCommitted : (u.userNameText == Arm.committedTag) = False) -> ArmTag ByAuthor
+  ArmAuthored : (u : UserName) -> (0 notCommitted : (u == Arm.committedTag) = False) -> ArmTag ByAuthor
   ArmInternal : DenArm -> ArmTag ByDen
 
 ||| An arm's name as its outcome's tag spells it.
@@ -89,5 +89,5 @@ writerAt d at = if any (\x => isPrefixOf x at) d.inserted then ByDen else ByAuth
 
 ||| No den arm takes the committed tag.
 export
-denArmsNotCommitted : all (\d => (denArmName d).userNameText /= Arm.committedTag) Arm.denArms = True
+denArmsNotCommitted : all (\d => denArmName d /= Arm.committedTag) Arm.denArms = True
 denArmsNotCommitted = Refl

@@ -4041,12 +4041,12 @@ record WriteFacts {0 r : Roster} (w : WriteIR r) where
 ||| An arm's name, as its program's writer names arms: an author's own name, never `committed` (refused at the arm's
 ||| node `at` as `committed` says), or one of den's (a den program naming another is den's fault, an internal error).
 armNameIn : (w : Writer) -> JsonPath -> (committed : UserName -> RefusalKind) -> String -> Outcome (ArmTag w)
-armNameIn ByAuthor at committed n = andThen (attrName n) (\u => case decEq (u.userNameText == committedTag) False of
+armNameIn ByAuthor at committed n = andThen (attrName n) (\u => case decEq (u == committedTag) False of
   Yes ok => Done (ArmAuthored u ok)
   No _ => Refused (neSingleton (refuseAt at (committed u))))
-armNameIn ByDen at _ n = case denArmNamed n of
+armNameIn ByDen at _ n = andThen (attrName n) (\u => case denArmNamed u of
   Found d => Done (ArmInternal d)
-  Missing => ice (Missed (LookupMember MArm (SubjectNode at)))
+  Missing => ice (Missed (LookupMember MArm (SubjectNode at))))
 
 -- A non-empty list split at its last element.
 splitLastOf : a -> List a -> (List a, a)
