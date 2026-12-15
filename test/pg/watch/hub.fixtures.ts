@@ -66,8 +66,15 @@ export const hubTeardown = (database: string): ReadonlyArray<string> => [
 /** The hub's login of the installation in `database`. */
 export const hubLogin = (database: string): string => `${database}_hub`
 
+<<<<<<< beeeb7d72d04ccf9300f0b8bf165022e1c31b3e2
 const watchTest = new URL("../../../compiler/test/build/tools/grizzle-watch-test", import.meta.url)
 	.pathname
+=======
+const watchTest = new URL(
+	"../../../compiler/test/build/tools/ir/grizzle-watch-test",
+	import.meta.url
+).pathname
+>>>>>>> 6e62e0025493a6712eeb83c7b2fc5d1bc16ffe2d
 const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname
 
 /**

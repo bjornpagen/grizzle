@@ -24,6 +24,15 @@
 # entry only when its .key equals both the directory's name and the key it computed and the copy it made is complete;
 # any other entry is absent (and said so), and the next writer sets it aside and publishes instead.
 #
+# Sealed: a build Idris has just made is sealed (.seal): its key, then the mode and SHA-256 of every file it holds
+# (binaries, executable launcher and its _app, sources' record, and, for an install, the package file Idris installed,
+# .install), written only when no binary or launcher names a path of the snapshot or the checkout it was built in (so
+# it runs from any checkout). A restored entry whose seal names its key is taken only when the copy is exactly the build
+# it sealed (a file missing, changed or added fails it, and the next publish replaces that entry); a seal naming
+# another key is no seal. A sealed hit launches no Idris: its binaries are the checked build of exactly its key's bytes,
+# so an install is the copy Idris makes (each listed module's .ttc and .ttm, and the package file), and an executable
+# is the sealed launcher and _app, taken when the interpreter its program names is there. Every test still runs.
+#
 # Bounded: every publish evicts the entries outside the working set (stamped, by publish or restore, longer than
 # storeWindowSeconds ago), least recently used first, until the builds in flight have their floor of free space; an
 # entry a reader holds (its shared lock) is never evicted, and an evicted one is renamed to a tombstone under its
@@ -40,6 +49,14 @@ depends_of() {
 # The executable a manifest builds, or nothing.
 executable_of() {
 	sed -n -e 's/--.*//' -e 's/^[[:space:]]*executable[[:space:]]*=[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' "$1"
+}
+# The package a manifest names.
+package_of() {
+	sed -n -e 's/--.*//' -e 's/^[[:space:]]*package[[:space:]]\{1,\}\([^[:space:]]*\)[[:space:]]*$/\1/p' "$1"
+}
+# The main module a manifest states, or nothing (Idris installs it with the listed modules).
+main_of() {
+	sed -n -e 's/--.*//' -e 's/^[[:space:]]*main[[:space:]]*=[[:space:]]*\([^[:space:]]*\)[[:space:]]*$/\1/p' "$1"
 }
 # The source directory a manifest states (every manifest of compiler/ states one).
 sourcedir_of() {
@@ -79,9 +96,85 @@ complete() {
 	exe=$(executable_of "$ipkg")
 	[ -z "$exe" ] || [ -x "$b/exec/$exe" ]
 }
-# entry_is <entry> <key> <manifest>: the entry names its own key and is complete.
+# entry_is <entry> <key> <manifest>: the entry has its lock (a reader holds an entry by it, so one without it is never
+# restored), names its own key and is complete.
 entry_is() {
-	[ "$(cat "$1/.key" 2> /dev/null || true)" = "$2" ] && complete "$1" "$3"
+	[ -e "$1/.lock" ] && [ "$(cat "$1/.key" 2> /dev/null || true)" = "$2" ] && complete "$1" "$3"
+}
+# inventory <build>: every file the build holds but its .key, .lock and .seal, by path: each one's mode, then each
+# one's SHA-256 (in the C locale's order, so the same build lists the same bytes wherever it stands).
+inventory() {
+	(
+		cd "$1"
+		find . -type f ! -path ./.key ! -path ./.lock ! -path ./.seal -printf '%m %p\n' | LC_ALL=C sort
+		find . -type f ! -path ./.key ! -path ./.lock ! -path ./.seal -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+	)
+}
+# sealed <build> <key>: the build's seal names the key and lists exactly what the build holds (0); its seal names that
+# key and lists something else (1: the build is not the one sealed); it has no seal of that key (2).
+sealed() {
+	[ "$(head -1 "$1/.seal" 2> /dev/null || true)" = "$2" ] || return 2
+	cmp -s <(tail -n +2 "$1/.seal") <(inventory "$1") || return 1
+}
+# seal <verb>: the build Idris has just made in the snapshot sealed under its key, with the package file an install
+# wrote (.install), unless a binary or the launcher names a path into any snapshot (take_snapshot's snap.XXXXXX, in
+# whichever checkout) or into this checkout: then left unsealed (said), so a hit on it runs Idris. (A Chez program in
+# _app keeps its source's snapshot path as debugging information, which nothing reads to run it.)
+seal() {
+	local b="$snap/build" exe f n
+	rm -rf "$b/.seal" "$b/.install"
+	exe=$(executable_of "$snap/$snap_name")
+	if grep -rlaE -e '/snap\.[[:alnum:]]{6}([^[:alnum:]]|$)' "$b/ttc" ${exe:+"$b/exec/$exe"} > "$snap/placed" 2> /dev/null ||
+		grep -rlaF -e "$snap_from" "$b/ttc" ${exe:+"$b/exec/$exe"} > "$snap/placed" 2> /dev/null; then
+		echo "idris: $snap_name: $(head -1 "$snap/placed") names a snapshot's or the checkout's path: not sealed, so a hit on it runs Idris" >&2
+		return 0
+	fi
+	if [ "$1" = --install ]; then
+		f=("$IDRIS2_PREFIX"/idris2-*/*/"$(package_of "$snap/$snap_name")".ipkg)
+		if [ "${#f[@]}" != 1 ] || [ ! -f "${f[0]}" ]; then
+			echo "idris: $snap_name: the install wrote ${f[*]}, not one package file" >&2
+			exit 1
+		fi
+		n=${f[0]#"$IDRIS2_PREFIX"/}
+		mkdir -p "$b/.install/$(dirname "$n")"
+		cp "${f[0]}" "$b/.install/$n"
+	fi
+	{
+		echo "$snap_key"
+		inventory "$b"
+	} > "$snap/seal"
+	mv "$snap/seal" "$b/.seal"
+}
+# runnable: the sealed executable's program names an interpreter that is there (the launcher finds its _app beside
+# itself; the program's first line names the pinned Chez by its absolute path), or no executable is built.
+runnable() {
+	local exe line
+	exe=$(executable_of "$snap/$snap_name")
+	[ -n "$exe" ] || return 0
+	line=$(head -1 "$snap/build/exec/${exe}_app/$exe.so" 2> /dev/null) || return 1
+	line=${line#\#!}
+	line=${line%% *}
+	[ -n "$line" ] && [ -x "$line" ]
+}
+# install_sealed: the install Idris makes, from the sealed build: each listed module's (and the main module's) .ttc
+# and .ttm, and the package file it wrote, at the same paths under $IDRIS2_PREFIX, each a new file and directory of
+# the process's modes, as Idris writes them; one copy for all of them.
+install_sealed() {
+	local b="$snap/build" n module ext f files=()
+	n=$(cd "$b/.install" && echo idris2-*/*/*.ipkg)
+	for module in $(modules_of "$snap/$snap_name") $(main_of "$snap/$snap_name"); do
+		for ext in ttc ttm; do
+			f=("$b"/ttc/*/"${module//.//}".$ext)
+			if [ "${#f[@]}" != 1 ] || [ ! -f "${f[0]}" ]; then
+				echo "idris: $snap_name: the sealed build holds ${f[*]}, not one $module.$ext" >&2
+				exit 1
+			fi
+			files+=("${f[0]#"$b"/ttc/}")
+		done
+	done
+	mkdir -p "$IDRIS2_PREFIX/$(dirname "$n")"
+	(cd "$b/ttc" && cp --no-preserve=mode --parents -t "$IDRIS2_PREFIX/$(dirname "$n")" -- "${files[@]}")
+	cp --no-preserve=mode "$b/.install/$n" "$IDRIS2_PREFIX/$n"
 }
 
 snap=
@@ -99,6 +192,7 @@ take_snapshot() {
 	(cd "$dir" && sources_of "$src" | xargs -0 -r cp --parents --preserve=timestamps -t "$snap")
 	snap_key=$(key_of "$snap" "$name")
 	if [ -d "$dir/build" ]; then mv -T "$dir/build" "$snap/build"; fi
+	snap_sealed=0
 	if restore; then
 		snap_cached=1
 	else
@@ -118,7 +212,8 @@ take_snapshot() {
 			fi
 		done < <(cd "$snap" && sources_of "$src")
 	fi
-	record
+	# A sealed build's record already holds exactly these sources (its key names them), and its seal lists it as it is.
+	[ "$snap_sealed" = 1 ] || record
 }
 # record: the snapshot's sources, as the build about to run reads them, merged into its build's record (a directory
 # whose test packages share one build keeps each one's sources). Recorded before the build runs, so a build that
@@ -142,11 +237,15 @@ hold() {
 release() {
 	exec {held}<&-
 }
-# restore: the store's entry for $snap_key as $snap/build, when it is that key's and complete (then 0); else 1. The
-# copy is made under the entry's shared lock, so no evictor removes it meanwhile, and a hit stamps the entry's time,
-# the recency eviction orders by.
+# restore: the store's entry for $snap_key as $snap/build, when it is that key's and complete and, when it is sealed
+# under that key, exactly the build it sealed (then 0, and $snap_sealed is 1 for a sealed one); else 1, and an entry
+# whose copy is not the build it sealed is named (its inode) in $snap_unsealed, for publish to replace. The copy is
+# made under the entry's shared lock, so no evictor removes it meanwhile, and a hit stamps the entry's time, the
+# recency eviction orders by.
+snap_unsealed=
 restore() {
-	local e="$cache/$snap_key" tmp copied
+	local e="$cache/$snap_key" tmp copied s
+	snap_unsealed=
 	[ -e "$e" ] || return 1
 	if ! hold "$e" -s; then
 		echo "idris: the stored build $snap_key has no lock it can be held by (incomplete, or evicted): not used" >&2
@@ -167,15 +266,27 @@ restore() {
 		rm -rf "$tmp"
 		return 1
 	fi
+	s=0
+	sealed "$tmp" "$snap_key" || s=$?
+	case $s in
+		0) snap_sealed=1 ;;
+		1)
+			echo "idris: the stored build $snap_key is not the build it sealed (a file missing, changed or added): not used, and replaced" >&2
+			snap_unsealed=$(stat -c %i "$e" 2> /dev/null || true)
+			rm -rf "$tmp"
+			return 1
+			;;
+		*) rm -f "$tmp/.seal" ;;
+	esac
 	rm -rf "$snap/build"
 	mv -T "$tmp" "$snap/build"
 }
 # prune: a build of other sources keeps only the binaries of modules its manifest lists, and no executable (an
-# executable is built afresh on every miss: no binary of another source answers for this one).
+# executable is built afresh on every miss: no binary of another source answers for this one), and no seal.
 prune() {
 	local listed f m
-	rm -f "$snap/build/.key"
-	rm -rf "$snap/build/exec"
+	rm -f "$snap/build/.key" "$snap/build/.seal"
+	rm -rf "$snap/build/exec" "$snap/build/.install"
 	[ -d "$snap/build/ttc" ] || return 0
 	listed=" $(modules_of "$snap/$snap_name" | tr '\n' ' ') "
 	while IFS= read -r f; do
@@ -185,12 +296,12 @@ prune() {
 		[[ "$listed" == *" $m "* ]] || rm -f "$f"
 	done < <(find "$snap/build/ttc" -name '*.tt[cm]')
 }
-# publish: $snap/build stored under $snap_key, unless a complete entry already stands there, then the store evicted
-# down to its floor.
+# publish: $snap/build stored under $snap_key, unless a complete entry already stands there (other than the one restore
+# found was not the build it sealed), then the store evicted down to its floor.
 publish() {
 	local e="$cache/$snap_key" tmp bad
 	if [ -e "$e" ]; then
-		if entry_is "$e" "$snap_key" "$snap/$snap_name"; then
+		if entry_is "$e" "$snap_key" "$snap/$snap_name" && [ "$(stat -c %i "$e" 2> /dev/null || true)" != "$snap_unsealed" ]; then
 			evict
 			return 0
 		fi
@@ -266,18 +377,21 @@ floor_bytes() {
 # failed (exit 75, EX_TEMPFAIL), never a silent 0: a gate or a lane reading only its exit status must not take a build
 # whose store could not keep its floor for a pass.
 evict() {
-	local floor e tomb
+	local floor e tomb locked moved
 	floor=$(floor_bytes)
 	[ "$(free_bytes)" -lt "$floor" ] || return 0
 	while IFS= read -r e; do
-		hold "$e" -xn || continue
-		tomb=$(mktemp -u "$cache/.evicted.XXXXXX")
-		if mv -T "$e" "$tomb" 2> /dev/null; then
-			release
-			rm -rf "$tomb"
-		else
-			release
+		# An entry without its lock is no entry (never restored, and no reader can hold it): removed by the same rename.
+		locked=0
+		if [ -e "$e/.lock" ]; then
+			hold "$e" -xn || continue
+			locked=1
 		fi
+		tomb=$(mktemp -u "$cache/.evicted.XXXXXX")
+		moved=0
+		mv -T "$e" "$tomb" 2> /dev/null && moved=1
+		[ "$locked" = 0 ] || release
+		[ "$moved" = 0 ] || rm -rf "$tomb"
 		[ "$(free_bytes)" -lt "$floor" ] || return 0
 	done < <(find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' -mmin "+$((storeWindowSeconds / 60))" -printf '%T@ %p\n' | sort -n | cut -d' ' -f2-)
 	echo "idris: DISK PRESSURE: $cache's file system has $(free_bytes) bytes free, under the $floor the builds in flight need, with every entry outside the working set evicted: the rest is outside the store (free space on it; the working set stays). Failing: the build store cannot keep its floor." | tee /dev/stderr
@@ -293,13 +407,19 @@ give_back() {
 	rm -rf "$snap"
 	snap=
 }
-# build_snapshot <label> <dir> <manifest> <--build|--install>: the package snapshotted, said, built by the pinned
-# Idris 2 ($idris2) in its snapshot, and every listed module required (idris2 0.8 exits 0 when an import is not found,
-# so each module's binary is required). Its build stays in the snapshot: the caller runs what it must, then publishes
-# and gives it back.
+# build_snapshot <label> <dir> <manifest> <--build|--install>: the package snapshotted and said; a sealed hit taken as
+# it stands (an install made from it, an executable taken when runnable), launching no Idris; any other built by the
+# pinned Idris 2 ($idris2) in its snapshot, every listed module required (idris2 0.8 exits 0 when an import is not
+# found, so each module's binary is required), and sealed. Its build stays in the snapshot: the caller runs what it
+# must, then publishes and gives it back.
 build_snapshot() {
 	local label=$1 module
 	take_snapshot "$2" "$3"
+	if [ "$snap_sealed" = 1 ] && { [ "$4" != --install ] || [ -d "$snap/build/.install" ]; } && runnable; then
+		echo "idris: $label (cached $snap_key, sealed)"
+		[ "$4" != --install ] || install_sealed
+		return 0
+	fi
 	if [ "$snap_cached" = 1 ]; then echo "idris: $label (cached $snap_key)"; else echo "idris: $label"; fi
 	(cd "$snap" && "$idris2" "$4" "$snap_name" < /dev/null)
 	for module in $(modules_of "$snap/$snap_name"); do
@@ -308,4 +428,5 @@ build_snapshot() {
 			exit 1
 		fi
 	done
+	seal "$4"
 }
