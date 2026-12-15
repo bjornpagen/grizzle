@@ -515,6 +515,7 @@ mutual
         FencedRel sig f => case sig.kind of
           MaterializedCte => Right (FromCte (fenceIdent sig.name) (fenceIdent sig.name))
           LateralOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql (MkEnclosing rg :: outer) f)
+          TestedOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql (MkEnclosing rg :: outer) f)
 
   ||| A lateral fence's sub-select, the fence found by walking the fences before the region reading it, each move into a
   ||| shorter telescope.
@@ -1056,13 +1057,66 @@ constSublinks {r} k constants probes = numbered k (concatMap testOf constants ++
 sublinksAdvice : Bits32 -> JoinRegion {r} ip fv n -> (List AdviceItem, Bits32)
 sublinksAdvice k rg = constSublinks k rg.constants rg.probes
 
-||| One join problem's advice.
+||| A region's plan as PostgreSQL joins it, and its tested fences in the order its WHERE prints their tests. A semijoin
+||| or antijoin whose inner side is a tested fence (Plan.Node's TestedOffsetZero) is no join PostgreSQL makes: it runs
+||| the test as a SubPlan of the WHERE, so the join is left out, its outer side in its place. The tests follow fromOf's
+||| conjuncts (an outer side's, an inner side's, then the join's own), the order PostgreSQL plans and numbers their
+||| SubPlans; each is its fence's signature and position among the region's fences.
+sublinked : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> (JoinPlan {r} rg, List (FenceSig, Fin fv))
+sublinked _ p@(Scan _ _) = (p, [])
+sublinked rg (Join m sh ps o i@(Scan k _)) =
+  let (jo, to) = sublinked rg o in
+  case (index k rg.rels).source of
+    FencedRel sig f => case sig.kind of
+      TestedOffsetZero => (jo, to ++ [(sig, f)])
+      _ => (Join m sh ps jo i, to)
+    _ => (Join m sh ps jo i, to)
+sublinked rg (Join m sh ps o i) =
+  let (jo, to) = sublinked rg o
+      (ji, ti) = sublinked rg i in
+  (Join m sh ps jo ji, to ++ ti)
+
+||| Whether a plan joins (reads two relations or more).
+isJoin : JoinPlan {r} rg -> Bool
+isJoin (Scan _ _) = False
+isJoin (Join _ _ _ _ _) = True
+
+mutual
+  ||| A region's sublinks' advice, numbered on from `k` as PostgreSQL plans them: each of its tested fences' tests in the
+  ||| order its WHERE prints them (`sublinked`), the `k`th its SubPlan exists_<k>, the fence's subquery read there and
+  ||| the sublinks inside the fence numbered right after it (PostgreSQL names a SubPlan before planning its sub-select,
+  ||| subselect.c make_subplan); then its constant sublinks (sublinksAdvice).
+  regionSublinks : {w, fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> RegionPlan {r} ip fv w -> (List AdviceItem, Bits32)
+  regionSublinks k env rp =
+    let (tested, k1) = testsAdvice k env (snd (sublinked rp.region rp.plan))
+        (constant, k2) = sublinksAdvice k1 rp.region in
+    (tested ++ constant, k2)
+
+  testsAdvice : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> List (FenceSig, Fin fv) -> (List AdviceItem, Bits32)
+  testsAdvice k _ [] = ([], k)
+  testsAdvice k env ((sig, f) :: ts) =
+    let (inside, k1) = fenceSublinks (k + 1) env f
+        (rest, k2) = testsAdvice k1 env ts in
+    (NoGatherItem (MkAdviceTarget (fenceIdent sig.name) (sublinkPlan k)) :: inside ++ rest, k2)
+
+  ||| The sublinks inside fence `f` of `env`, numbered on from `k`: a region fence's (regionSublinks over the fences
+  ||| before it); a statement fence's are its own problems'.
+  fenceSublinks : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> Fin fv -> (List AdviceItem, Bits32)
+  fenceSublinks {fv = Z} _ Lin f = absurd f
+  fenceSublinks {fv = S j} k (t :< fp) f = case peel f of
+    LastOne => case fp of
+      MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp) => regionSublinks k t rp
+      MkFencePlan (MkFence _ _ (StatementBody _) _) _ => ([], k)
+    Earlier e => fenceSublinks k t e
+
+||| One join problem's advice: the joins PostgreSQL makes (`sublinked`), so a tested fence's test is no join of it.
 problemAdvice : {n : Nat} -> PlanOf -> RegionPlan {r} ip fv n -> Out (List AdviceItem)
 problemAdvice po rp =
   let tgt = targetOf po rp.region
-   in case (spine tgt rp.plan, nodeItems rp.region tgt rp.plan) of
+      joined = fst (sublinked rp.region rp.plan)
+   in case (spine tgt joined, nodeItems rp.region tgt joined) of
         (Right s, Right items) =>
-          Right ((if n >= 2 then [JoinOrder s] else []) ++ items)
+          Right ((if isJoin joined then [JoinOrder s] else []) ++ items)
         (Left why, _) => Left why
         (_, Left why) => Left why
 
@@ -1097,18 +1151,19 @@ adviceUnder {r} outer e =
     fenceAdvice : TeleAt (FencePlan {r} ip) -> Out (List AdviceItem)
     fenceAdvice (MkTeleAt _ (MkFencePlan (MkFence _ nm (RegionBody _ _) _) (ChosenRegion rp))) = problemAdvice (Subplan (fenceIdent nm)) rp
     fenceAdvice (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _) _) ChosenStatement)) = Right []
-    -- Region fences' constant sublinks, numbered on from `k` in order (a statement fence's are its own problems').
+    -- Region fences' sublinks (regionSublinks), numbered on from `k` in order (a statement fence's are its own
+    -- problems').
     fencesSublinks : Bits32 -> List (TeleAt (FencePlan {r} ip)) -> (List AdviceItem, Bits32)
     fencesSublinks k [] = ([], k)
-    fencesSublinks k (MkTeleAt _ (MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp)) :: ts) =
-      let (a, k1) = sublinksAdvice k rp.region
+    fencesSublinks k (MkTeleAt below (MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp)) :: ts) =
+      let (a, k1) = regionSublinks k below rp
           (b, k2) = fencesSublinks k1 ts in (a ++ b, k2)
     fencesSublinks k (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _) _) ChosenStatement) :: ts) = fencesSublinks k ts
 
-    -- A problem's join advice, then its constant probes', numbered on from `k` in planning order: its materialized
-    -- fences' (PostgreSQL plans a CTE before the query reading it), its top region's, its lateral fences'.
-    -- A row's advice is its sublinks' alone (it reads no relation), numbered on from `k`: its marks' (its select list,
-    -- planned first), then its constant tests' and probes'.
+    -- A problem's join advice, then its sublinks', numbered on from `k` in planning order: its materialized fences'
+    -- (PostgreSQL plans a CTE before the query reading it), its top region's (its tested fences' at their tests), its
+    -- lateral fences'. A row's advice is its sublinks' alone (it reads no relation), numbered on from `k`: its marks'
+    -- (its select list, planned first), then its constant tests' and probes'.
     problemsFrom : Bits32 -> List (ArmName, PlanPart {r} ip) -> Out (List AdviceItem)
     problemsFrom _ [] = Right []
     problemsFrom k ((_, RowPart row) :: rest) =
@@ -1120,11 +1175,11 @@ adviceUnder {r} outer e =
                         NoArm => outer
                         ArmNamed nm => Subplan (fenceIdent nm)
           fences = teleItems pp.fences
-          (beforeTop, k1) = fencesSublinks k (filter (\t => not (isLateral t.item.fence.kind)) fences)
+          (beforeTop, k1) = fencesSublinks k (filter (\t => t.item.fence.kind == MaterializedCte) fences)
           -- PostgreSQL plans the select list before the WHERE: its marks are the top region's first sublinks
           (marked, kM) = marksAdvice k1 pp.sql.marks
-          (atTop, k2) = sublinksAdvice kM pp.top.region
-          (afterTop, k') = fencesSublinks k2 (filter (\t => isLateral t.item.fence.kind) fences)
+          (atTop, k2) = regionSublinks kM pp.fences pp.top
+          (afterTop, k') = fencesSublinks k2 (filter (\t => t.item.fence.kind == LateralOffsetZero) fences)
           probed = beforeTop ++ marked ++ atTop ++ afterTop
        in case ( traverseOut fenceAdvice fences
                , problemAdvice topPlanOf pp.top

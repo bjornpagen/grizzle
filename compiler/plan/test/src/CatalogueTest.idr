@@ -1365,6 +1365,55 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
       (rel, False, False) => ["pullRefusedCounts seeks " ++ rel ++ " bound by no row"]
       _ => []
 
+-- qti-pie's Checks reads of each store's current tests (its reader currentPassCounts and currentRefusedCounts, imported
+-- from its description): sixteen relations past joinProblemCap, so each antijoin's inner side is fenced. A test's
+-- whole inner side is a tested fence, `NOT EXISTS (SELECT 1 FROM LATERAL (... OFFSET 0) AS q__k)`, its correlation
+-- inside it: PostgreSQL runs it as the SubPlan exists_<n> per row, every relation in it keyed (advised under q__k), and
+-- joins nothing for it (no JOIN_ORDER or join method names q__k; its NO_GATHER is under exists_<n>, numbered in the
+-- order the WHERE prints the tests). PullTest is walked as declared, every other relation read by a key or index seek;
+-- the base relation Refusal (currentPassCounts) and the bound query passedRuns (currentRefusedCounts) take one path.
+currentCountsChecks : Planned -> List String
+currentCountsChecks (MkPlannedReads rs _ _) =
+  one "currentPassCounts" ["q__16", "q__17", "q__18"]
+      [ "JOIN_ORDER(g__0@q__15 g__1@q__15)", "SEQ_SCAN(g__0@q__15)", "INDEX_SCAN(g__1@q__15 \"checks_core\".\"Ran__pkey\")"
+      , "JOIN_ORDER(g__3@q__16 (g__4@q__16 (g__2@q__16 g__5@q__16)))"
+      , "INDEX_SCAN(g__2@q__16 \"checks_core\".\"PullTest__store__test__source__idx\")"
+      , "INDEX_SCAN(g__3@q__16 \"checks_core\".\"Pull__kind__store__source__idx\")"
+      , "JOIN_ORDER(g__6@q__17 (g__7@q__17 g__8@q__17) (g__9@q__17 g__10@q__17))"
+      , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
+      , "JOIN_ORDER(q__15@q__20 g__14@q__20)", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Refusal__pkey\")"
+      , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
+  ++ one "currentRefusedCounts" ["q__17", "q__18", "q__19", "q__20"]
+      [ "JOIN_ORDER(g__0@q__16 g__1@q__16)", "SEQ_SCAN(g__0@q__16)", "INDEX_SCAN(g__1@q__16 \"checks_core\".\"Ran__pkey\")"
+      , "JOIN_ORDER(g__14@q__20 g__15@q__20)", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
+      , "INDEX_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
+      , "NO_GATHER(q__17@exists_1)", "NO_GATHER(q__18@exists_2)", "NO_GATHER(q__19@exists_3)", "NO_GATHER(q__20@exists_4)" ]
+  where
+    occurrences : String -> String -> Nat
+    occurrences needle hay = go (unpack hay) 0
+      where
+        go : List Char -> Nat -> Nat
+        go [] n = n
+        go cs@(_ :: rest) n = if isPrefixOf (unpack needle) cs then go rest (S n) else go rest n
+
+    scanned : String -> ScanFacts -> List String
+    scanned name s = case (s.relation, s.shape == Missing, s.bound) of
+      ("", _, _) => []
+      ("PullTest", _, _) => []
+      (rel, True, _) => [name ++ " reads " ++ rel ++ " by a whole scan"]
+      (rel, False, False) => [name ++ " seeks " ++ rel ++ " bound by no row"]
+      _ => []
+
+    one : String -> List String -> List String -> List String
+    one name tested items = case filter (\rg => rg.name == name) rs of
+      [rg] => (if occurrences "NOT EXISTS (SELECT 1 FROM LATERAL (" rg.sql == length tested
+                 then [] else [name ++ " does not print its " ++ show (length tested) ++ " tested fences as NOT EXISTS over LATERAL: " ++ rg.sql])
+              ++ concatMap (\it => if elem it rg.items then [] else [name ++ ": its advice lacks " ++ it ++ ": " ++ rg.advice]) items
+              ++ concatMap (\it => if andB (isPrefixOf "JOIN_ORDER(" it || isPrefixOf "NESTED_LOOP" it) (any (\f => isInfixOf (f ++ "@q__") it) tested)
+                                       then [name ++ " joins a tested fence: " ++ it] else []) rg.items
+              ++ concatMap (\p => concatMap (scanned name) p.scans) rg.plan
+      _ => [name ++ " is not planned once: " ++ show (map (.name) rs)]
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
@@ -1915,6 +1964,8 @@ catalogueFailures = do
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/self-joined-test.desc" selfJoinedChecks)
   -- an aggregation over a bare antijoin chain whose inner side is itself an antijoin (qti-pie's pullRefusedCounts)
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/nested-antijoin-grouped.desc" nestedAntiChecks)
+  -- the current counts: antijoin chains of bound queries over a walked table, then a base or bound antijoin (qti-pie's Checks)
+  lt <- map (lt ++) ((fixtureFailures pg) "fixtures/current-counts.desc" currentCountsChecks)
   cd <- (refusedExactly pg) "fixtures/cardinality.desc"
           [ "`Cardinality.callerClaim` claims exactly one row but its parameters are the caller's"
           , "`Cardinality.rootOnly` claims exactly one row but its parameters do not bind the key of `Cardinality.CardInput`"

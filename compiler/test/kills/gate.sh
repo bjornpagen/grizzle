@@ -27,7 +27,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
-	values-inner-refused inner-cross-dropped)
+	values-inner-refused inner-cross-dropped tested-fence-materialized)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -172,6 +172,14 @@ mutate_composite-params-reached() {
 # UndeclaredScan for Pull, walked over every pull not yet done.
 mutate_walk-not-smallest() {
 	edit "$1/compiler/analysis/src/Grizzle/Analysis/Index.idr" 's/^    walked un@(first :: _) = case filter/    walked un@(first :: _) = Found first\n    walkedUnused : List (AtomAt {r} q at) -> Lookup (AtomAt {r} q at)\n    walkedUnused [] = Missing\n    walkedUnused un@(first :: _) = case filter/' 'walked un@(first :: _) = Found first'
+}
+
+# Fence an existence test's whole inner side as before: buildFence never takes the tested form, so a region past
+# joinProblemCap materializes each test's side, whose relations are keyed by the outer row and so have no access inside
+# it (NoAccessInsideFence): qti-pie's currentRefusedCounts and currentPassCounts (plan-test's current-counts.desc) fail
+# as an internal error.
+mutate_tested-fence-materialized() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^        Found (j, outer, p) => TestedForm j outer p$/        Found (j, outer, p) => probed [e]/' 'Found (j, outer, p) => probed [e]'
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered

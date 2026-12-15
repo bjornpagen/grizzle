@@ -149,18 +149,17 @@ regionFaults {r} statementFence spot rg =
     firstNeeds rel = (index rel rg.rels).accesses.neHead.needs
 
     order : (Fin n, FenceSig, Nat) -> List ProblemFault
-    order (rel, sig, _) = case sig.kind of
-      LateralOffsetZero => if isNone (firstNeeds rel) then [FenceProvidersDiffer spot (finToNat rel)] else []
-      MaterializedCte => if isNone (firstNeeds rel) then [] else [FenceProvidersDiffer spot (finToNat rel)]
+    order (rel, sig, _) =
+      if isLateral sig.kind == isNone (firstNeeds rel) then [FenceProvidersDiffer spot (finToNat rel)] else []
 
-    ||| A lateral fence on a semijoin's or antijoin's inner side reads only relations of that side.
+    ||| A lateral or tested fence on a semijoin's or antijoin's inner side reads only relations of that side (a tested
+    ||| fence's own test, whose whole inner side it is, reads its outer side: its correlation).
     escapes : (Fin n, FenceSig, Nat) -> List ProblemFault
-    escapes (rel, sig, _) = case sig.kind of
-      LateralOffsetZero =>
-        let ps = firstNeeds rel in
-        if all (\e => orB (e.kind == JoinInner) (orB (not (member rel e.right)) (subsetOf ps e.right))) rg.edges
-          then [] else [LateralEscapesExists spot (finToNat rel)]
-      MaterializedCte => []
+    escapes (rel, sig, _) =
+      let ps = firstNeeds rel in
+      if orB (not (isLateral sig.kind))
+             (all (\e => orB (e.kind == JoinInner) (orB (not (member rel e.right)) (orB (e.right == single rel) (subsetOf ps e.right)))) rg.edges)
+        then [] else [LateralEscapesExists spot (finToNat rel)]
 
 ||| Every fault of a problem: each region's own, each fence read by exactly one region, plan names distinct, an output.
 problemFaults : Problem {r} ip -> (RegionSql r) -> List ProblemFault

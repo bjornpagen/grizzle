@@ -371,7 +371,7 @@ atWidth {r} {fv} ds es ls ks =
     lateral : (Nat, DraftRel {r} ip fv) -> Either PlanRefusal (List (Edge {r} (length ds)))
     lateral (i, d) = case d.source of
       BuiltinRows _ _ =>
-        traverseE (\p => [| (\x, y => LateralEdge (MkSide x noRels) (MkSide y noRels)) (at p) (at i) |]) d.accesses.neHead.needs
+        traverseE (\p => [| (\x, y => LateralEdge JoinInner (MkSide x noRels) (MkSide y noRels)) (at p) (at i) |]) d.accesses.neHead.needs
       _ => Right []
 
     -- The region's components: its relations, merged along every edge (each edge's sides one component), in the order

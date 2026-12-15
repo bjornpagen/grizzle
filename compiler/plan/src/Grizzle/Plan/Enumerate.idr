@@ -533,8 +533,9 @@ findFin _ [] = Missing
 findFin p (x :: xs) = if p x then Found FZ else mapLookup FS (findFin p xs)
 
 ||| Why a region could not be fenced: a relation of a materialized fence whose every planned access reads a relation
-||| outside the fence (it needs a lateral fence its boundary edges do not admit); two exposed columns of one name (an
-||| occurrence exposing one column twice); a relation no cluster holds, or a column read inside a fence of a relation
+||| outside the fence (it needs a lateral fence its boundary edges do not admit; never a tested fence's, which keeps
+||| every access, buildFence); two exposed columns of one name (an occurrence exposing one column twice); a relation
+||| no cluster holds, or a column read inside a fence of a relation
 ||| outside it (each an internal error: the clusters partition the region, and a fence's edges, accesses and
 ||| predicates read its own relations); a round over a region past the cap that left it no narrower.
 public export
@@ -590,7 +591,7 @@ reEdge : Renumber n m -> (RelSet n -> RelSet m) -> Edge {r} n -> Either FenceRef
 reEdge f fs (InnerEdge l rg p k) = [| InnerEdge (reSide f fs l) (reSide f fs rg) (pure p) (reKeys f k) |]
 reEdge f fs (SemiEdge l rg p k) = [| SemiEdge (reSide f fs l) (reSide f fs rg) (pure p) (reKeys f k) |]
 reEdge f fs (AntiEdge l rg p k) = [| AntiEdge (reSide f fs l) (reSide f fs rg) (pure p) (reKeys f k) |]
-reEdge f fs (LateralEdge l rg) = [| LateralEdge (reSide f fs l) (reSide f fs rg) |]
+reEdge f fs (LateralEdge k l rg) = [| (\a, b => LateralEdge k a b) (reSide f fs l) (reSide f fs rg) |]
 reEdge f fs (CrossEdge l rg) = [| CrossEdge (reSide f fs l) (reSide f fs rg) |]
 
 reAccess : (g : Fin a -> Fin b) -> Renumber n m -> (RelSet n -> RelSet m) -> Access {r} ip n source
@@ -638,14 +639,17 @@ exposedAttributes {r} rr =
       IsUserName u => Right (MkAttribute (Authored u) at.attributeTy)
       NotUserName _ _ => Left (PositionalNameRefused occ j)
 
-||| A cluster made a fence: the fence, its relation in the parent, and the predicates of the boundary edges a lateral
-||| fence applies inside itself (they leave the parent).
+||| A cluster made a fence: the fence, its relation in the parent, the predicates of the boundary edges a lateral or
+||| tested fence applies inside itself (they leave the parent), and the parent's reference edges to the fence at its
+||| position there: a lateral fence's to each provider, a tested fence's one test of its providers, a materialized
+||| fence's none.
 record Built {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (lv : Nat) (m : Nat) where
   constructor MkBuilt
   fence : Fence {r} ip lv
   needs : RelSet m
   visits : CardBound
   inlined : List (PredRef r)
+  reference : Fin m -> List (Edge {r} m)
 
 ||| A boundary edge read as a keyed probe from outside: the one relation inside it probes, and the relations outside
 ||| whose columns bind the probe.
@@ -655,10 +659,20 @@ record Probe {0 r : Roster} (n : Nat) where
   outside : RelSet n
   edge : Edge {r} n
 
-||| How a cluster is fenced: lateral, every boundary edge a keyed probe from outside; or materialized.
+||| How a cluster is fenced: tested, the cluster an existence test's whole inner side (its one boundary edge the test,
+||| whose join, outer side and predicate it carries); lateral, every boundary edge a keyed probe from outside; or
+||| materialized.
 data FenceForm : {0 r : Roster} -> Nat -> Type where
+  TestedForm : JoinType -> (outer : Side n) -> PredRef r -> FenceForm {r} n
   LateralForm : List1 (Probe {r} n) -> FenceForm {r} n
   MaterializedForm : FenceForm {r} n
+
+||| The cluster `c` as the whole inner side of the existence test `e`, its outer side outside it: the test's join, its
+||| outer side and its predicate.
+testedBy : RelSet n -> Edge {r} n -> Lookup (JoinType, Side n, PredRef r)
+testedBy c (SemiEdge l i p _) = if andB (sideSet i == c) (disjoint (sideSet l) c) then Found (JoinSemi, l, p) else Missing
+testedBy c (AntiEdge l i p _) = if andB (sideSet i == c) (disjoint (sideSet l) c) then Found (JoinAnti, l, p) else Missing
+testedBy _ _ = Missing
 
 ||| A boundary edge's side inside the cluster `c` and its side outside.
 probeSide : RelSet n -> Edge {r} n -> (RelSet n, RelSet n)
@@ -687,35 +701,38 @@ probesOf (Missing :: _) = Missing
 probesOf (Found x :: xs) = mapLookup (x ::) (probesOf xs)
 
 ||| Fence the cluster of relations `ms` (ascending; `c` as a set) of `r` as the fence after the `lv` laid (the region's own
-||| fences at `lift`), named `nm`: materialized
-||| when its rows are bounded alone (key-bound), lateral when every boundary edge is a keyed probe from outside, else
-||| materialized with its boundary edges joined in the parent. A lateral fence's providers are recorded in the
-||| parent's relations.
-buildFence : {n, m, k, lv : Nat} -> JoinRegion {r} ip fv n -> List (Cluster n) -> Vect m (Cluster n) -> (Fin fv -> Fin lv) -> PlanName
-             -> Vect k (Fin n) -> Either FenceRefusal (Built {r} ip lv m)
-buildFence {r} rg cl cs lift nm ms =
+||| fences at `lift`), named `nm`, its relations landing in the parent at `land`: tested when it is an existence test's
+||| whole inner side (its one boundary edge the test), materialized when its rows are bounded alone (key-bound),
+||| lateral when every boundary edge is a keyed probe from outside, else materialized with its boundary edges joined in
+||| the parent. A lateral or tested fence's providers are recorded in the parent's relations. A tested fence's
+||| providers are its test's outer side and every relation outside it an access of its relations reads, so it keeps
+||| every access of every relation (a test's inner side is keyed by its outer row): no relation of it is left without
+||| one.
+buildFence : {n, m, k, lv : Nat} -> JoinRegion {r} ip fv n -> List (Cluster n) -> Vect m (Cluster n) -> Vect n (Fin m) -> (Fin fv -> Fin lv)
+             -> PlanName -> Vect k (Fin n) -> Either FenceRefusal (Built {r} ip lv m)
+buildFence {r} rg cl cs land lift nm ms =
   case traverse innerRel ms of
     Left why => Left why
-    Right rels => case the (Either FenceRefusal (as : List (Attribute r) ** HeadingCheck r as)) (map (\as => (as ** mkHeading as)) (map concat (traverse exposedAttributes (toList rels)))) of
+    Right rels => case the (Either FenceRefusal (as : List (Attribute r) ** HeadingCheck r as)) (map (\as => (as ** mkHeading as)) (map concat (traverse exposedAttributes (shown rels)))) of
      Left why => Left why
      Right (_ ** AttributeTwice name) => Left (ExposedTwice name)
      Right (_ ** HeadingOk heading _) =>
       case ( traverse (reEdge into (restrictTo ms)) within
            , traverse (\l => map (MkLocalPred l.pred) (into l.rel)) (filter (\l => member l.rel c) rg.locals)
-           , lateralLocals ) of
+           , applied ) of
         (Left why, _, _) => Left why
         (_, Left why, _) => Left why
         (_, _, Left why) => Left why
-        (Right inner, Right own, Right probing) =>
+        (Right inner, Right own, Right (probing, testing)) =>
           let region = MkJoinRegion
                          heading
                          (\s, p => rg.rowsOf (mapSet (\j => index j ms) s) (union (mapSet (\j => index j ms) p) providers))
-                         rels inner (own ++ probing) [] [] [] AllRows BagRows
-              exposes = concatMap exposedOf (toList rels)
+                         rels (inner ++ testing) (own ++ probing) [] [] [] AllRows BagRows
+              exposes = concatMap exposedOf (shown rels)
            in case checkBool (k <= joinProblemCap) of
                 IsFalse _ => Left (FenceTooWide k)
                 IsTrue fits => Right (MkBuilt (MkFence kind nm (RegionBody region fits) exposes) (landSet cs providers)
-                                              (rg.rowsOf c providers) inlined)
+                                              (rg.rowsOf c providers) inlined reference)
   where
     c : RelSet n
     c = fromMembers (toList ms)
@@ -734,39 +751,83 @@ buildFence {r} rg cl cs lift nm ms =
     within : List (Edge {r} n)
     within = filter (\e => subsetOf (union e.left e.right) c) edgesNow
 
+    -- the relations whose rows the fence's rows are: every one but those on a semijoin's or antijoin's inner side inside
+    -- it (read only by its EXISTS or NOT EXISTS, never in the fence's FROM), so it exposes their columns alone
+    shown : Vect k (RegionRel {r} ip lv k) -> List (RegionRel {r} ip lv k)
+    shown rels = map snd (filter (\ir => not (any (\e => andB (not (e.kind == JoinInner)) (member (fst ir) e.right)) within))
+                                 (zip (toList ms) (toList rels)))
+
     boundary : List (Edge {r} n)
     boundary = filter (\e => let es = union e.left e.right
                               in andB (not (disjoint es c)) (not (subsetOf es c))) edgesNow
 
+    probed : List (Edge {r} n) -> FenceForm {r} n
+    probed es = if isBounded (rg.rowsOf c noRels) then MaterializedForm
+                else case probesOf (map (probeOf rg cl c) es) of
+                       Found (p :: ps) => LateralForm (p ::: ps)
+                       _ => MaterializedForm
+
     form : FenceForm {r} n
     form = case boundary of
       [] => MaterializedForm
-      (e :: es) => if isBounded (rg.rowsOf c noRels) then MaterializedForm
-                   else case probesOf (map (probeOf rg cl c) (e :: es)) of
-                          Found (p :: ps) => LateralForm (p ::: ps)
-                          _ => MaterializedForm
+      [e] => case testedBy c e of
+        Found (j, outer, p) => TestedForm j outer p
+        Missing => probed [e]
+      es => probed es
 
     kind : FenceKind
     kind = case form of
+      TestedForm _ _ _ => TestedOffsetZero
       LateralForm _ => LateralOffsetZero
       MaterializedForm => MaterializedCte
 
+    -- every relation outside the cluster an access of its relations reads
+    readOutside : RelSet n
+    readOutside = without (foldl (\acc, i => foldl (\a, x => union a x.needs) acc (neToList (index i rg.rels).accesses))
+                                 noRels (toList ms)) c
+
     providers : RelSet n
     providers = case form of
+      TestedForm _ outer _ => union (sideSet outer) readOutside
       LateralForm ps => foldl (\acc, p => union acc p.outside) noRels (forget ps)
       MaterializedForm => noRels
 
     inlined : List (PredRef r)
     inlined = case form of
+      TestedForm _ _ p => [p]
       LateralForm ps => concatMap (\p => edgePreds p.edge) (forget ps)
       MaterializedForm => []
 
-    lateralLocals : Either FenceRefusal (List (LocalPred {r} k))
-    lateralLocals = case form of
+    -- the parent's reference to the fence at its position there
+    reference : Fin m -> List (Edge {r} m)
+    reference pos = case form of
+      TestedForm j outer _ => [LateralEdge j (MkSide (index outer.first land) (landSet cs providers)) (MkSide pos noRels)]
+      LateralForm _ => map (\p => LateralEdge JoinInner (MkSide p noRels) (MkSide pos noRels)) (members (landSet cs providers))
+      MaterializedForm => []
+
+    -- whether predicate `p` reads a column of relation `i`
+    readsOf : PredRef r -> Fin n -> Bool
+    readsOf p i = any (\ro => any (\col => fst col == fst ro) (index i rg.rels).columns) p.spell.reads
+
+    -- a tested fence's test, applied inside it over the relations of the fence it reads (every one where it reads none):
+    -- on its relation where it reads one, else as an inner edge among them, its outer columns its providers'
+    testInside : PredRef r -> Either FenceRefusal (List (LocalPred {r} k), List (Edge {r} k))
+    testInside p =
+      let reading = filter (\j => readsOf p (index j ms)) (everyRel k) in
+      case the (List (Fin k)) (if isNil reading then everyRel k else reading) of
+        [] => Left (EdgeSidesMet [p.ord])
+        [j] => Right ([MkLocalPred p j], [])
+        (j :: j' :: js) => Right ([], [InnerEdge (MkSide j (fromMembers (Data.List1.init (j' ::: js)))) (MkSide (Data.List1.last (j' ::: js)) noRels) p NoEquiKeys])
+
+    -- the boundary predicates a lateral or tested fence applies inside itself: a lateral fence's on the relation each
+    -- probes, a tested fence's its test
+    applied : Either FenceRefusal (List (LocalPred {r} k), List (Edge {r} k))
+    applied = case form of
+      TestedForm _ _ p => testInside p
       LateralForm ps =>
-        map concat (traverse (\p => map (\j => map (\q => MkLocalPred q j) (edgePreds p.edge)) (into p.inside))
-                             (forget ps))
-      MaterializedForm => Right []
+        map (\ls => (concat ls, [])) (traverse (\p => map (\j => map (\q => MkLocalPred q j) (edgePreds p.edge)) (into p.inside))
+                                               (forget ps))
+      MaterializedForm => Right ([], [])
 
     keepAccess : Access {r} ip n source -> Bool
     keepAccess a = subsetOf a.needs (union c providers)
@@ -774,17 +835,11 @@ buildFence {r} rg cl cs lift nm ms =
     innerRel : Fin n -> Either FenceRefusal (RegionRel {r} ip lv k)
     innerRel i =
       let rr = index i rg.rels
-       in case neFromList (filter keepAccess (neToList rr.accesses)) of
-            HasElements kept => reRel lift into (restrictTo ms) rr kept
-            EmptyList => Left (NoAccessInsideFence (finToNat i))
-
-||| A lateral fence's reference to its providers, as an edge applying no predicate, so the enumeration joins the
-||| fence only below them.
-lateralEdge : {m : Nat} -> Fin m -> RegionRel {r} ip fv m -> FenceKind -> List (Edge {r} m)
-lateralEdge pos rr LateralOffsetZero =
-  map (\p => LateralEdge (MkSide p noRels) (MkSide pos noRels))
-      (members rr.accesses.neHead.needs)
-lateralEdge _ _ MaterializedCte = []
+       in case form of
+            TestedForm _ _ _ => reRel lift into (restrictTo ms) rr rr.accesses
+            _ => case neFromList (filter keepAccess (neToList rr.accesses)) of
+              HasElements kept => reRel lift into (restrictTo ms) rr kept
+              EmptyList => Left (NoAccessInsideFence (finToNat i))
 
 ||| The parent's relations from its clusters `j` onwards, laid after the `start` fences before them: every fence laid
 ||| (`final` of them, the earlier ones at `liftFrom`), the parent's relations reading them, the predicates lateral
@@ -811,7 +866,7 @@ layClusters firstName rg cl cs land env lift ((_, Alone i) :: rest) =
       Left why => Left why
       Right kept => Right (MkLaid l.fences l.liftFrom (kept :: l.rels) l.inlined l.lateral)
 layClusters firstName rg cl cs land env lift ((pos, Together s) :: rest) =
-  case buildFence rg cl cs lift (MkPlanName (firstName.planNumber + fromInteger (natToInteger lv))) (fromList (members s)) of
+  case buildFence rg cl cs land lift (MkPlanName (firstName.planNumber + fromInteger (natToInteger lv))) (fromList (members s)) of
     Left why => Left why
     Right b => case layClusters firstName rg cl cs land (env :< b.fence) (weaken . lift) rest of
       Left why => Left why
@@ -819,7 +874,7 @@ layClusters firstName rg cl cs land env lift ((pos, Together s) :: rest) =
         let prel = MkRegionRel (FencedRel (sigOf b.fence) (l.liftFrom last)) (fenceOutput b.fence) b.fence.exposes
                      (MkNonEmpty (MkAccess FencedScan b.needs b.visits []) [])
          in Right (MkLaid l.fences (l.liftFrom . weaken) (prel :: l.rels) (b.inlined ++ l.inlined)
-                          (lateralEdge pos prel b.fence.kind ++ l.lateral))
+                          (b.reference pos ++ l.lateral))
 
 ||| One round over the clusters `cs` of `r`: the region over its clusters, a fence per cluster of two or more
 ||| relations, the edges inside a cluster and those a lateral fence applies leaving the parent, each lateral fence
@@ -865,7 +920,7 @@ roundOver {r} firstName rg done cl cs =
         InnerEdge _ rg p k => InnerEdge l rg p k
         SemiEdge _ rg p k => SemiEdge l rg p k
         AntiEdge _ rg p k => AntiEdge l rg p k
-        LateralEdge _ rg => LateralEdge l rg
+        LateralEdge k _ rg => LateralEdge k l rg
         CrossEdge _ rg => CrossEdge l rg)
 
     singletonLocal : LocalPred {r} n -> Bool

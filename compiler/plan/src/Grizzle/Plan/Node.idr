@@ -326,16 +326,28 @@ isOrderPrefix (w :: ws) (h :: hs) = andB (w == h) (isOrderPrefix ws hs)
 -- Scans. Bitmap scans and TID scans have no constructor: no OR shape needs a BitmapOr, and a delete by the current
 -- row (`WHERE CURRENT OF`) is a write function's statement, not a join problem.
 
-||| A fence's kind: a CTE `WITH q_k AS MATERIALIZED`, planned once; or `LATERAL (... OFFSET 0) AS q_k`, re-run per
-||| row of the parent relations whose columns its probes read (its scan's `needs`, the one spot they are stated, so
-||| renumbering a region never leaves a stale copy).
+||| A fence's kind: a CTE `WITH q_k AS MATERIALIZED`, planned once; `LATERAL (... OFFSET 0) AS q_k`, re-run per row
+||| of the parent relations whose columns its probes read (its scan's `needs`, the one spot they are stated, so
+||| renumbering a region never leaves a stale copy); or an existence test's whole inner side, `[NOT] EXISTS (SELECT 1
+||| FROM LATERAL (... OFFSET 0) AS q_k)`, its correlation inside it: PostgreSQL never pulls a sub-select whose FROM
+||| reads the parent up into a join (subselect.c convert_EXISTS_sublink_to_join), so it runs the test as the SubPlan
+||| exists_<n> once per row of its providers, its relations keyed by their columns, and the region reading it joins no
+||| relation for it (Plan.Project's `sublinked`).
 public export
-data FenceKind = MaterializedCte | LateralOffsetZero
+data FenceKind = MaterializedCte | LateralOffsetZero | TestedOffsetZero
 
 export
 isLateral : FenceKind -> Bool
 isLateral LateralOffsetZero = True
+isLateral TestedOffsetZero = True
 isLateral MaterializedCte = False
+
+export
+Eq FenceKind where
+  MaterializedCte == MaterializedCte = True
+  LateralOffsetZero == LateralOffsetZero = True
+  TestedOffsetZero == TestedOffsetZero = True
+  _ == _ = False
 
 ||| A predicate or output column of a statement, spelled only once the occurrences' columns are bound, after
 ||| partitioning, by the region that applies it (Plan.Project): `reads` are the occurrences whose columns it reads,
@@ -692,24 +704,25 @@ data EquiKeys : Nat -> Type where
 ||| between its two sides; a semijoin's or antijoin's correlated predicate (one EXISTS or NOT EXISTS sub-select), its
 ||| inner side exactly that sub-select's relations, which nothing outside it reads, its outer side the relations it
 ||| names; or a lateral fence's reference to the providers whose columns its probes read, which orders the join and
-||| applies no predicate. Every side is non-empty, by its type.
+||| applies no predicate: an inner join for a lateral fence or a builtin's call, a semijoin or antijoin for a tested
+||| fence (an existence test's inner side, its predicate inside it). Every side is non-empty, by its type.
 public export
 data Edge : {0 r : Roster} -> Nat -> Type where
   InnerEdge : (left : Side n) -> (right : Side n) -> (PredRef r) -> EquiKeys n -> Edge {r} n
   SemiEdge : (outer : Side n) -> (inner : Side n) -> (PredRef r) -> EquiKeys n -> Edge {r} n
   AntiEdge : (outer : Side n) -> (inner : Side n) -> (PredRef r) -> EquiKeys n -> Edge {r} n
-  LateralEdge : (providers : Side n) -> (fence : Side n) -> Edge {r} n
+  LateralEdge : JoinType -> (providers : Side n) -> (fence : Side n) -> Edge {r} n
   ||| A cross product between two parts of a region no predicate connects (Plan.Rel joins its components so): an
   ||| inner join applying no predicate, `ON true`.
   CrossEdge : (left : Side n) -> (right : Side n) -> Edge {r} n
 
-||| The join an edge makes: a lateral reference joins as an inner join.
+||| The join an edge makes: a lateral reference joins as its join type states.
 public export
 (.kind) : Edge {r} n -> JoinType
 (.kind) (InnerEdge _ _ _ _) = JoinInner
 (.kind) (SemiEdge _ _ _ _) = JoinSemi
 (.kind) (AntiEdge _ _ _ _) = JoinAnti
-(.kind) (LateralEdge _ _) = JoinInner
+(.kind) (LateralEdge k _ _) = k
 (.kind) (CrossEdge _ _) = JoinInner
 
 ||| An edge's first side (an inner edge's left, a semijoin's or antijoin's outer side, a lateral fence's providers).
@@ -718,7 +731,7 @@ export
 (.left) (InnerEdge l _ _ _) = sideSet l
 (.left) (SemiEdge l _ _ _) = sideSet l
 (.left) (AntiEdge l _ _ _) = sideSet l
-(.left) (LateralEdge l _) = sideSet l
+(.left) (LateralEdge _ l _) = sideSet l
 (.left) (CrossEdge l _) = sideSet l
 
 ||| An edge's second side (a semijoin's or antijoin's inner side, the lateral fence).
@@ -727,7 +740,7 @@ export
 (.right) (InnerEdge _ rg _ _) = sideSet rg
 (.right) (SemiEdge _ rg _ _) = sideSet rg
 (.right) (AntiEdge _ rg _ _) = sideSet rg
-(.right) (LateralEdge _ rg) = sideSet rg
+(.right) (LateralEdge _ _ rg) = sideSet rg
 (.right) (CrossEdge _ rg) = sideSet rg
 
 export
@@ -735,7 +748,7 @@ export
 (.equi) (InnerEdge _ _ _ k) = k
 (.equi) (SemiEdge _ _ _ k) = k
 (.equi) (AntiEdge _ _ _ k) = k
-(.equi) (LateralEdge _ _) = NoEquiKeys
+(.equi) (LateralEdge _ _ _) = NoEquiKeys
 (.equi) (CrossEdge _ _) = NoEquiKeys
 
 export
@@ -750,7 +763,7 @@ edgePreds : Edge {r} n -> List (PredRef r)
 edgePreds (InnerEdge _ _ p _) = [p]
 edgePreds (SemiEdge _ _ p _) = [p]
 edgePreds (AntiEdge _ _ p _) = [p]
-edgePreds (LateralEdge _ _) = []
+edgePreds (LateralEdge _ _ _) = []
 edgePreds (CrossEdge _ _) = []
 
 ||| A predicate over one relation, applied at its scan: `pred` is its ordinal.
@@ -905,7 +918,18 @@ accessOf rg rel k = MkRelAccess (relAt rg rel) (accessAt (relAt rg rel).accesses
 
 ||| The width of a join problem PostgreSQL plans exhaustively: join_collapse_limit and from_collapse_limit (both 8 by
 ||| default, read and never set at the session handshake). Every fenced region is within it by its type (Fence.fits,
-||| Problem.topFits), which only Plan.Enumerate.partitionFences proves.
+||| Problem.topFits), which only Plan.Enumerate.partitionFences proves. Past it PostgreSQL splits the join problem
+||| itself, and a JOIN_ORDER over the whole region is reported "matched, failed" (PG19, qti-pie Checks'
+||| currentRefusedCounts at sixteen relations, lane R4-ICE).
+|||
+||| @limitKind published
+||| @owner PostgreSQL 19, the planner's join_collapse_limit and from_collapse_limit
+||| @unit FROM items of one join problem
+||| @scope one query level's join search (deconstruct_jointree)
+||| @constraint default the handshake reads and grizzle never sets
+||| @source src/backend/utils/misc/guc_parameters.dat (join_collapse_limit, from_collapse_limit)
+||| @quote The planner will flatten explicit JOIN constructs into lists of FROM items whenever a list of no more than this many items would result.
+||| @verified 2026-12-15
 public export
 joinProblemCap : Nat
 joinProblemCap = 8
@@ -1260,7 +1284,7 @@ paramsReachable rg s p =
   orB (isNone rest) (any (\e => andB (testSide e) (andB (subsetOf s e.right) (disjoint rest e.right))) rg.edges)
   where
     lateralOf : Edge {r} n -> RelSet n
-    lateralOf (LateralEdge l f) = if disjoint (sideSet f) s then noRels else sideSet l
+    lateralOf (LateralEdge _ l f) = if disjoint (sideSet f) s then noRels else sideSet l
     lateralOf _ = noRels
 
     testSide : Edge {r} n -> Bool
