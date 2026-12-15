@@ -121,6 +121,7 @@ cases =
   , MkCase "fixtures/partial-key.desc" "golden/partial-key/" "shop"
   , MkCase "fixtures/values.desc" "golden/values/" "shop"
   , MkCase "fixtures/claims-arms.desc" "golden/claims-arms/" "web"
+  , MkCase "fixtures/claim-in.desc" "golden/claim-in/" "roles"
   , MkCase "fixtures/strata.desc" "golden/strata/" "strata"
   , MkCase "fixtures/load.desc" "golden/load/" "load"
   , MkCase "fixtures/self-joined-test.desc" "golden/self-joined-test/" "web"

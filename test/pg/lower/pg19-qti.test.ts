@@ -74,6 +74,7 @@ const goldenCases: ReadonlyArray<string> = [
 >>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
 =======
 	"pull-tally/checks",
+<<<<<<< 9a47e7da0ffc8ff0d25f0e3de229589c51c33ec8
 	"lamb-laws/lamb"
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94
 =======
@@ -85,6 +86,10 @@ const goldenCases: ReadonlyArray<string> = [
 	"empty-enum/shop",
 	"range-of/shop"
 >>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b
+=======
+	"lamb-laws/lamb",
+	"claim-in/roles"
+>>>>>>> 9521c84577157e653f9b522836e6bddb0e63c781
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -139,7 +144,10 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: a close and a racing page serialize on the pull's row in either order, the later refused 23514 doneHeld",
 	"pg19-qti: a cycle of inclusions between insert-only relations is judged at commit",
 	"pg19-qti: closePull's probe of TestTally through its aggregate arm admits its count and refuses another, seeking Pull and PullTest by their keys, k PullTest searches for k closings whatever the table holds",
-	"pg19-qti: Ended_part_never_saved admits a save before its part's end and refuses one after it, its judge seeking PartEnd by its key"
+	"pg19-qti: Ended_part_never_saved admits a save before its part's end and refuses one after it, its judge seeking PartEnd by its key",
+	"pg19-qti: claim-in: a caller holding editor or admin reads myRole's row and staffNotes' rows",
+	"pg19-qti: claim-in: a caller holding viewer reads no row of either",
+	"pg19-qti: claim-in: a code no live handle holds is refused by StaffRole's live__check"
 ]
 
 /** pg19-qti.sh passes on a member of the test cluster: every golden it reads holds on PostgreSQL 19. */

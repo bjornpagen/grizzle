@@ -78,7 +78,7 @@ claimsInterfaces : LoginSpec -> List TsDecl
 claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
   where
     claimField : (PropKey, Claim) -> TsField
-    claimField (m, c) = MkTsField m (wireType (scalarWire (wire c)))
+    claimField (m, c) = MkTsField m (claimWireType (wire c))
     -- a product's claims one record; a sum's the tagged union of its arms, each `{ tag, ...common, ...its own }`, so a
     -- claim of one arm is read only once the arm is narrowed, and no member is maybe
     claimsInterface : (UserName, RoleSpec) -> TsDecl

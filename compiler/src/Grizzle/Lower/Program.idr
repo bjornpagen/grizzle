@@ -325,13 +325,22 @@ wireOf env = wireAt env.nesting
     wireAt _ p t = plainWire env p t
 
 ||| A claim's wire, by its declared type: a scalar, a text (bounded by the verified token it is read from, so by no byte
-||| bound of its own), bytes, or a refinement type over one. An enumeration-typed claim is refused until the prologue's
-||| claims JSON writes a handle's code, which the claim's accessor casts to its domain.
+||| bound of its own), bytes, or a refinement type over one; or an enumeration's live handles, the token carrying a
+||| handle and the prologue's claims JSON its code, which the claim's accessor casts to its domain.
 export
+<<<<<<< 9a47e7da0ffc8ff0d25f0e3de229589c51c33ec8:compiler/src/Grizzle/Lower/Program.idr
 claimWireOf : WireEnv r -> ClaimSpec r -> Outcome ScalarWire
 claimWireOf env c = andThen (wireOf env [] (MkWireType (claimType c) NoByteBound ContentOpaque)) (\w => case readScalar w of
   IsScalar sw => Done sw
   NotScalar k => notYet [] (ClaimOfNonScalarType k (claimsText c) (identNameText (claimField c))))
+=======
+claimWireOf : WireEnv r -> ClaimSpec r -> Outcome ClaimWire
+claimWireOf env c = andThen (wireOf env [] (MkWireType (claimType c) NoByteBound ContentOpaque)) (\w => case w of
+  EnumCodes _ hs => Done (ClaimHandle hs)
+  _ => case readScalar w of
+    IsScalar sw => Done (ClaimScalar sw)
+    NotScalar k => notYet [] (ClaimOfNonScalarType k (claimsText c) (userNameText (claimField c))))
+>>>>>>> 9521c84577157e653f9b522836e6bddb0e63c781:compiler/lower/src/Grizzle/Lower/Program.idr
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One read's result wires, from the attributes its projection names

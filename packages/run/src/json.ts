@@ -279,6 +279,13 @@ export const of = Object.freeze({
 	sha256: (value: Uint8Array): Json => value.toBase64()
 })
 
+/**
+ * An enumeration handle's code as a JSON number: an enumeration-typed claim's entry in the claims' JSON, which the
+ * claim's accessor casts to its domain over the enumerated type (its decoder read the handle as one of `codes`' keys).
+ */
+export const code = <H extends string>(handle: H, codes: Readonly<Record<H, number>>): Json =>
+	jsonNumber(String(codes[handle]))
+
 /** An object of its entries, in order. */
 export const object = (entries: ReadonlyArray<readonly [string, Json]>): JsonObject =>
 	jsonObject(entries)

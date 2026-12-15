@@ -88,7 +88,7 @@ isLoad p = case p.shape of
 
 ||| A claim as a login role's claims record holds it: under its member (`<claims>__<field>`, the key its accessor reads
 ||| of the claims setting), read by the edge at its origin's member and path, by its wire.
-claimOf : (ClaimSpec r -> Outcome ScalarWire) -> ClaimSpec r -> Outcome (PropKey, Claim)
+claimOf : (ClaimSpec r -> Outcome ClaimWire) -> ClaimSpec r -> Outcome (PropKey, Claim)
 claimOf wireOfClaim c =
   mapOutcome (\w => (propKey (claimMember c), MkClaim (sourceOf (claimOrigin c)) (map propKey (claimJsonPath c)) w))
     (wireOfClaim c)
@@ -101,7 +101,7 @@ claimOf wireOfClaim c =
 ||| A sum's arm the decoder tries is every combination of the arms of the claims sums a principal holds, in their order
 ||| (the first sum's first arm with the next's first arm, ...), named by its arms' names joined by `/`: with one sum, its
 ||| own arms. The first combination whose every member reads is the caller's, each sum's first decodable arm.
-principalClaimsOf : (s : CheckedSchema) -> (ClaimSpec (rosterOf (envOf s)) -> Outcome ScalarWire) -> Decl (envOf s) KPrincipal -> Outcome RoleClaimSet
+principalClaimsOf : (s : CheckedSchema) -> (ClaimSpec (rosterOf (envOf s)) -> Outcome ClaimWire) -> Decl (envOf s) KPrincipal -> Outcome RoleClaimSet
 principalClaimsOf s wireOfClaim p = case principalSlice s p of
   Anonymous => Done (ProductRole emptyMap)
   Authenticated hs =>
@@ -158,8 +158,13 @@ seconds ((_, y) :: xs) = y :: seconds xs
 ||| `admissionOf` a role's admission of the programs it serves, by its principal's name (Lower.Program.roleAdmissionOf),
 ||| carried beside each role likewise.
 export
+<<<<<<< 9a47e7da0ffc8ff0d25f0e3de229589c51c33ec8:compiler/src/Grizzle/Lower/Login.idr
 loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ScalarWire) -> List DomainObj -> List (ProgramSpec ev)
             -> (IdentName -> Outcome RoleAdmission) -> Outcome (List LoginSpec)
+=======
+loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ClaimWire) -> List DomainObj -> List (ProgramSpec ev)
+            -> (UserName -> Outcome RoleAdmission) -> Outcome (List LoginSpec)
+>>>>>>> 9521c84577157e653f9b522836e6bddb0e63c781:compiler/lower/src/Grizzle/Lower/Login.idr
 loginSpecsOf cs wireOfClaim domains programs admissionOf = traverseO login (declarations (envOf cs) KLogin)
   where
     root : RootName
