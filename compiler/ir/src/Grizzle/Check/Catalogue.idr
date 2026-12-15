@@ -1665,7 +1665,7 @@ typePin s (TyRange (RangeRefined d _ _)) = shapedPin PinRange (index d.slotIx s.
 typePin s (TyEnum d) = shapedPin PinEnum (index d.slotIx s.domainPins.enumerationPins)
 typePin s (TySet d) = shapedPin PinSet (index d.slotIx s.domainPins.enumerationPins)
 typePin s (TySum d) = shapedPin PinSum (index d.slotIx s.domainPins.sumPins)
-typePin s t = builtinPin (spellingText (spellTy (envOf s) t))
+typePin s t = builtinPin (spellTy (envOf s) t)
 
 ||| The digest of a publication's definition (Check.Schema.Publication.publicationDigest).
 export
@@ -4120,8 +4120,8 @@ domainOf sc sums DeclSum d = mapLookup (Summed . (.lDesc)) (indexList d.dSlot su
 domainOf _ _ _ _ = Missing
 
 -- A declared domain by its kind and name.
-domainNamed : TypeNames r -> List (Layered SumTypeDesc) -> (k : DeclKind) -> String -> Lookup (PublishedDomain k)
-domainNamed sc sums k name = case lookupKind k name sc.declared of
+domainNamed : TypeNames r -> List (Layered SumTypeDesc) -> (k : DeclKind) -> Name -> Lookup (PublishedDomain k)
+domainNamed sc sums k name = case lookupKind k name.text sc.declared of
   Missing => Missing
   Found d => domainOf sc sums k d
 
@@ -4167,7 +4167,7 @@ publicationOf h rels sc sums layers (MkLayered l p pub) =
         _ => ice (Unadmitted (AdmittedName (SubjectNode p))))
     _ => ice (Missed (LookupKind DeclRelation))
   where
-    domain : (k : DeclKind) -> String -> Lookup (PublishedDomain k)
+    domain : (k : DeclKind) -> Name -> Lookup (PublishedDomain k)
     domain = domainNamed sc sums
 
     slotsOf : (m : Nat) -> List (Fin m)

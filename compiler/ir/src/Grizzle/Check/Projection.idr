@@ -16,15 +16,15 @@ import Grizzle.Desc.Interface
 
 public export
 data Difference
-  = MissingColumn String
-  | ChangedType String TypeSpelling TypeSpelling
+  = MissingColumn AttrName
+  | ChangedType AttrName TypeSpelling TypeSpelling
   | ChangedKeys
   | ChangedDefinition
   | WrongRecipient
 
 -- Resolve each key by name in its own heading. Inserting a column before a key changes ordinals, never the key.
 export
-keyNames : PublishedRelation -> Lookup (List (List String))
+keyNames : PublishedRelation -> Lookup (List (List AttrName))
 keyNames (Publish _ _ _ (MkPublishedRef _ h ks)) =
   collect names (neToList ks)
   where
@@ -34,11 +34,11 @@ keyNames (Publish _ _ _ (MkPublishedRef _ h ks)) =
       Missing => Missing
       Found y => mapLookup (y ::) (collect f xs)
 
-    names : NonEmpty Nat -> Lookup (List String)
+    names : NonEmpty Nat -> Lookup (List AttrName)
     names k =
       let ns = neToList k in
       if mapSize (mapFromList (map (\n => (n, ())) ns)) == length ns
-         then collect (\i => mapLookup (attrNameText . columnName) (indexList i h)) ns
+         then collect (\i => mapLookup columnName (indexList i h)) ns
          else Missing
 
 -- A projection preserves attribute order and exact scalar types, including named refinements and their schema.
@@ -54,22 +54,22 @@ data Match : Type -> (0 claim : Type) -> Type where
 
 columns : (xs, ys : List PublishedColumn) -> Match Difference (Columns xs ys)
 columns [] _ = Fits Done
-columns (x :: _) [] = Differs (MissingColumn (attrNameText x.columnName))
+columns (x :: _) [] = Differs (MissingColumn x.columnName)
 columns (x :: xs) (y :: ys) = case checkBool (x.columnName == y.columnName) of
   IsFalse _ => case columns (x :: xs) ys of
     Fits ok => Fits (Skip ok)
     Differs e => Differs e
   IsTrue _ => case checkBool (x == y) of
-    IsFalse _ => Differs (ChangedType (attrNameText x.columnName) x.columnType y.columnType)
+    IsFalse _ => Differs (ChangedType x.columnName x.columnType y.columnType)
     IsTrue same => case columns xs ys of
       Fits ok => Fits (Keep same ok)
       Differs e => Differs e
 
 -- The reader may choose any offered key. Order within that key is significant.
-data Keys : Lookup (List (List String)) -> Lookup (List (List String)) -> Type where
+data Keys : Lookup (List (List AttrName)) -> Lookup (List (List AttrName)) -> Type where
   Preserved : (0 included : All (\k => Elem k ks) req) -> Keys (Found req) (Found ks)
 
-keys : (want, held : Lookup (List (List String))) -> Match Difference (Keys want held)
+keys : (want, held : Lookup (List (List AttrName))) -> Match Difference (Keys want held)
 keys (Found req) (Found ks) = case All.all (\k => isElem k ks) req of
   Yes included => Fits (Preserved included)
   No _ => Differs ChangedKeys
