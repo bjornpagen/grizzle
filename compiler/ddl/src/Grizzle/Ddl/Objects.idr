@@ -640,6 +640,15 @@ sumDbObject : SumObject -> DbObject ev
 sumDbObject (SumComposite c) = DbComposite c
 sumDbObject (SumDomain d) = DbDomain d
 
+||| An installation's types' objects, which no index plan decides: its refinement and enumerated types' domains and its
+||| sums' objects (each sum nested in an arm before the sum holding it). A load's stages are typed by them (Lower.LoadStage)
+||| before the index plan is made, since the plan holds its laws' demands.
+public export
+record TypeObjects where
+  constructor MkTypeObjects
+  domains : List DomainObj
+  sums : List SumObject
+
 public export
 record SchemaObjects where
   constructor MkSchemaObjects
@@ -672,6 +681,13 @@ unbuilt : CheckedSchema -> List (Outcome ())
 unbuilt s =
   map (\d => notYet (declAt (envOf s) d) DeclaredFunctionStored) (declarations (envOf s) KFunction)
 
+||| An installation's types' objects (TypeObjects).
+export
+typeObjects : (cs : CheckedSchema) -> Codebook -> CatalogRender (rosterOf (envOf cs)) -> Outcome TypeObjects
+typeObjects cs cb render =
+  mapOutcome (\(ds, sums) => MkTypeObjects ds (concatMap (\(as, cell, d) => map SumComposite as ++ [SumComposite cell, SumDomain d]) sums))
+    (both (mapOutcome (\(es, rs) => es ++ rs) (both (enumDomains cb) (traverseO (domainOf cs render) (declarations (envOf cs) KRefinement)))) (andThen (sumCells render.sqlNames cs) (traverseO (sumObjects cs cb render))))
+
 ||| Every DDL object of the schema itself, typed by kind, read from the checked catalogue and the installation's
 ||| codebook (its enumerations' domains, first among the domains); a construct not built yet is refused at its node.
 export
@@ -679,11 +695,9 @@ schemaObjects : (cs : CheckedSchema) -> Codebook -> CatalogRender (rosterOf (env
 schemaObjects cs cb render ip sp =
   let unbuiltO = gather (map (mapOutcome (const (the (List ()) []))) (unbuilt cs))
       schemasO = traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt (envOf cs) d ++ [AtKey "name"]) (declName (envOf cs) d).name)) (declarations (envOf cs) KLayer)
-      domainsO = mapOutcome (\(es, rs) => es ++ rs) (both (enumDomains cb) (traverseO (domainOf cs render) (declarations (envOf cs) KRefinement)))
-      relsO = traverseO (relationObjects cs cb render sp) (declarations (envOf cs) KRelation)
-      sumsO = andThen (sumCells render.sqlNames cs) (traverseO (sumObjects cs cb render)) in
-  andThen (both unbuiltO (both schemasO (both domainsO (both sumsO relsO)))) (\(_, schs, ds, sums, rels) =>
-  mapOutcome (\(ixs, pks) => MkSchemaObjects schs ds (concatMap (\(as, cell, d) => map SumComposite as ++ [SumComposite cell, SumDomain d]) sums) (concatMap fst rels) (concatMap snd rels) (concat ixs ++ pks))
+      relsO = traverseO (relationObjects cs cb render sp) (declarations (envOf cs) KRelation) in
+  andThen (both unbuiltO (both schemasO (both (typeObjects cs cb render) relsO))) (\(_, schs, types, rels) =>
+  mapOutcome (\(ixs, pks) => MkSchemaObjects schs types.domains types.sums (concatMap fst rels) (concatMap snd rels) (concat ixs ++ pks))
     (both (traverseO (indexOf cs) ip.indexes) (partialKeyIndexes cs render)))
 
 ------------------------------------------------------------------------------------------------------------------------

@@ -337,7 +337,7 @@ planned pg d =
   andThen (entailConstraints cs ls) $ \cpl =>
   andThen (proveAccess cpl sp ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))))
+  mapOutcome (\pc => MkPlannedReads (readsOf (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
 
 constraintName : DeclPath -> String
 constraintName (MkDeclPath _ q) = q.name
@@ -377,7 +377,7 @@ releasesOf pg d =
   andThen (entailConstraints cs ls) $ \cpl =>
   andThen (proveAccess cpl sp ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
-  mapOutcome (\pc => map one (plannedDerivedReads pc)) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))))
+  mapOutcome (\pc => map one (plannedDerivedReads pc)) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
   where
     one : PlannedDerivedRead {r} ForRelease v p -> String
     one d = let rel = derivedReadReleased d in
@@ -1250,7 +1250,7 @@ maintainedOf pg d =
   andThen (renderOf (schemaOf ls)) $ \cat =>
   mapOutcome (\pc => writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc)
                      ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements)) (plannedMaintenance pc))
-    (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))))
+    (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
 
 -- stored-derived.desc with listedPage declaring Listed among its scans: its keyset page's walk of the stored Listed is
 -- the read side's to plan (B1's Half A), so this test reads its writes' maintenance alone.

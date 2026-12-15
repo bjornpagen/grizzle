@@ -49,6 +49,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
+import Grizzle.Logical.SetWiseCheck
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
@@ -69,6 +70,8 @@ import Grizzle.Analysis.SummaryGraph
 import Grizzle.Lower.Locks
 import Grizzle.Lower.Founding
 import Grizzle.Lower.Login
+import Grizzle.Lower.LoadLaws
+import Grizzle.Lower.LoadStage
 import Grizzle.Lower.LoadApply
 import Grizzle.Check.Access
 import Grizzle.Check.Installation
@@ -1110,6 +1113,68 @@ callFootprintOf path ms fp =
       Found i => Done [(i, n)]
       Missing => ice (Missed (LookupMember MParameter (SubjectDecl path)))
 
+||| A load program's laws, built before the installation's index plan, whose demands their probes are: its stages
+||| (Lower.LoadStage), its laws (Lower.LoadLaws' programLaws) and its law statements' cores (loadLawCores).
+public export
+record LoadPlan (cs : CheckedSchema) where
+  constructor MkLoadPlan
+  path : DeclPath
+  stages : LoadStages (rosterOf (envOf cs))
+  program : LoadProgram (rosterOf (envOf cs))
+  cores : LawCores cs
+
+||| Every load's law probes' demands, in the loads' order: the demands the installation's index plan holds for them.
+export
+loadsDemands : List (LoadPlan cs) -> List (SeekDemand cs)
+loadsDemands [] = []
+loadsDemands (l :: ls) = lawDemands l.cores ++ loadsDemands ls
+
+||| A load with its law probes' seeks in the installation's index plan `ip`.
+public export
+record LoadSeeks (cs : CheckedSchema) (ip : IndexPlan cs) where
+  constructor MkLoadSeeks
+  load : LoadPlan cs
+  seeks : Seeks ip (lawDemands load.cores)
+
+||| Each load with its own seeks, split off the plan's answer to loadsDemands in order.
+export
+loadSeeksOf : (ls : List (LoadPlan cs)) -> Seeks ip (loadsDemands ls) -> List (LoadSeeks cs ip)
+loadSeeksOf [] _ = []
+loadSeeksOf (l :: ls) ss = let (mine, rest) = splitSeeks {xs = lawDemands l.cores} ss in MkLoadSeeks l mine :: loadSeeksOf ls rest
+
+||| Every load program of an installation (an update program in mode "load") with its laws, before its index plan: its
+||| stages typed by the installation's types' objects, its laws over the set-wise checks in the per-call write's order.
+export
+loadPlansOf : (ls : LogicalSet) -> Codebook -> Spelling (SetRoster ls) -> Outcome (List (LoadPlan (schemaOf ls)))
+loadPlansOf ls cb sp =
+  andThen (typeObjects (schemaOf ls) cb sp.catalogue) $ \types =>
+  andThen (orderedChecks (schemaOf ls)) $ \checks =>
+  gatherAll (one types checks) (loadWrites (logicalPrograms ls))
+  where
+    loadWrites : List (LogicalProgram (SetRoster ls)) -> List (WriteIR (SetRoster ls))
+    loadWrites [] = []
+    loadWrites (WriteLogical w :: ps) = case w.mode of
+      LoadMode => w :: loadWrites ps
+      CallMode => loadWrites ps
+    loadWrites (ReadLogical _ :: ps) = loadWrites ps
+    one : TypeObjects -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (LoadPlan (schemaOf ls))
+    one types checks w =
+      andThen (loadStagesOf (schemaOf ls) sp.catalogue types w) $ \stages =>
+      andThen (programLaws ls sp.catalogue checks w) $ \prog =>
+      mapOutcome (MkLoadPlan w.path stages prog) (loadLawCores (schemaOf ls) stages.stages types.domains prog)
+
+||| One principal's write function as its program uses it: the program's call of it, its object, its content and name
+||| (what a load's apply function calls) and the principal's writer and read roles.
+record RoleWrite (0 ev : Evidence) (k : Nat) where
+  constructor MkRoleWrite
+  principal : String
+  call : PreparedSpec ev k WholeInput
+  object : DbObject ev
+  content : ContentName
+  name : QualIdent
+  writer : RoleRef WriterRole
+  reader : RoleRef ReadRole
+
 ||| A planned write lowered: one SECURITY DEFINER function a principal (owned by its writer role, callable by its read
 ||| role alone), its parameters the ones its caller sends (`p_k` for the statements' `$k`, one array a relation
 ||| input's field, the same in every statement), each split read's columns locals it fills itself (one statement a split
@@ -1119,9 +1184,10 @@ callFootprintOf path ms fp =
 ||| cannot be stated in it), its statements the planner's in Analysis.Catalogue's order, its commit-time probes its
 ||| checks, answering the commit mark (`pg_current_xact_id()`); and the program calling it, `SELECT
 ||| "<internals>".w__…($1, …)` under each principal's role, binding the sent parameters alone.
-lowerWrite : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs)) -> RootName -> CatalogRender (rosterOf (envOf cs)) -> DdlRoles -> AdviceMode -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite {r = rosterOf (envOf cs)} v p cat rp
+lowerWrite : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs)) -> RootName -> CatalogRender (rosterOf (envOf cs)) -> SchemaObjects
+          -> IndexNames p.indexes -> List (LoadSeeks cs p) -> DdlRoles -> AdviceMode -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite {r = rosterOf (envOf cs)} v p cat rp
           -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)))
-lowerWrite cs admitted env root cr rs advice rp w =
+lowerWrite cs admitted env root cr objs names loads rs advice rp w =
   let ir = writeIR w
       path = (writeRef w).path
       ns = sqlNamesOf root env.codebook
@@ -1171,11 +1237,14 @@ lowerWrite cs admitted env root cr rs advice rp w =
                      Right fp => callFootprintOf path members fp
                      Left _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
           andThen (traverseO (perRole members rps (fnParamsOf env.speller ns sent) binds gates before stmts checks lock) (neToList (writeProofs w))) (\calls =>
-            mapOutcome (\roles =>
-              (MkProgramSpec path (writeRef w).digest path.declName.name members
-                 (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
-                 (WriteCase refusals backs footprint) roles Ungated, map snd calls))
-              (rolesMap (map fst calls))))))))))))))))))
+            case ir.mode of
+              CallMode =>
+                mapOutcome (\roles =>
+                  (MkProgramSpec path (writeRef w).digest path.declName.name members
+                     (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
+                     (WriteCase refusals backs footprint) roles Ungated, map (.object) calls))
+                  (rolesMap (map (\c => (c.principal, c.call)) calls))
+              LoadMode => loadOf members refusals footprint calls))))))))))))))))
   where
     -- The change index where each stratum after the first starts, in order.
     starts : List Nat
@@ -1234,7 +1303,7 @@ lowerWrite cs admitted env root cr rs advice rp w =
            -> List (PlStmt (installationEvidence rp) (length (writeParams w)))
            -> List (CheckSpec (installationEvidence rp) (length (writeParams w)))
            -> LockStatement (installationEvidence rp) (writeRef w).path
-           -> WriteProof v (writeRef w) -> Outcome ((String, PreparedSpec (installationEvidence rp) (length members) WholeInput), DbObject (installationEvidence rp))
+           -> WriteProof v (writeRef w) -> Outcome (RoleWrite (installationEvidence rp) (length members))
     perRole members rps fps binds gates before body checks lock wp =
       let principal = writePrincipal wp in
       case rolesOf rs principal of
@@ -1251,13 +1320,78 @@ lowerWrite cs admitted env root cr rs advice rp w =
                   name = spellIn (InternalsSchema root) (Content WriteFn content)
                   spec = MkFnSpec WriteFunction (writeRef w).path name fps fits binds fbody
                   call = internalCallStmt root (Content WriteFn content) (map (.type) fps) [MkColumn (identText name.name) (TyBuiltin TXid8)] in
-              mapOutcome (\prepared => ((principal.declName.name, prepared), fnObject spec writerRole readRole advice))
+              mapOutcome (\prepared => MkRoleWrite principal.declName.name prepared (fnObject spec writerRole readRole advice) content name writerRole readRole)
                 (preparedOf call members rps)
+
     -- A gate's SQL in the write function: its claims the writer side's accessors (the function copied the
     -- prologue's claims into grizzle_w.claims first), its literals the catalogue's. A gate's context is empty, so it
     -- names no column; a parameter is not read by a gate yet.
     rolesMap : List (String, a) -> Outcome (TotalMap String a)
     rolesMap xs = Done (mapFromList xs)
+
+    -- Each stage's COPY, of the relation input of its parameter.
+    copiesOf : (members : List InputMember) -> List (InputStage (rosterOf (envOf cs))) -> List StagingTableCopy -> Outcome (List (CopySpec (length members)))
+    copiesOf ms (i :: is) (c :: cs') = case memberAt ms i.param of
+      Found k => mapOutcome (MkCopySpec c k ::) (copiesOf ms is cs')
+      Missing => ice (Missed (LookupMember MParameter (SubjectDecl (writeRef w).path)))
+    copiesOf _ [] [] = Done []
+    copiesOf _ _ _ = ice (LengthsDiffer PairCopyColumns (SubjectDecl (writeRef w).path))
+
+    -- One principal's apply function, calling its write function, and the program's call of it.
+    applyOf : (members : List InputMember) -> List (SqlExpr 0 NotNull) -> LockStatement (installationEvidence rp) (writeRef w).path
+           -> AdvisedPass (installationEvidence rp) -> List (SqlExpr 0 NotNull) -> RoleWrite (installationEvidence rp) (length members)
+           -> Outcome ((String, PreparedSpec (installationEvidence rp) (length members) WholeInput), DbObject (installationEvidence rp))
+    applyOf members gates lock advised args rw =
+      andThen (applyBody gates lock advised (Installed (Internals root (Content WriteFn rw.content))) args) $ \body =>
+      let fn = applyObj rw.name.name body in
+      andThen (applyCall root fn) $ \call =>
+      mapOutcome (\prepared => ((rw.principal, prepared), fnObject (applySpec root (writeRef w).path fn body) rw.writer rw.reader advice))
+        (preparedOf call members (the (List (RootParam (length members) WholeInput)) []))
+
+    -- A load's stages and their privileges: each principal's read role COPYs into a stage (INSERT on its COPY's columns,
+    -- its transaction by the default), and its writer role, which owns the apply function, reads every column, settles a
+    -- row and drops a refused document's rows.
+    stageObjects : List TableObj -> List StagingTableCopy -> List (RoleWrite (installationEvidence rp) k) -> List (DbObject (installationEvidence rp))
+    stageObjects tables copies calls =
+      map DbTable tables ++ concatMap (\rw => concatMap (grantsOf rw) copies) calls
+      where
+        grantsOf : RoleWrite (installationEvidence rp) k -> StagingTableCopy -> List (DbObject (installationEvidence rp))
+        grantsOf rw (MkStagingTableCopy t cols) =
+          map (\(c, _) => DbGrant ReadRole (GrantStagingTableInsert t c rw.reader)) (forget cols)
+            ++ map (\c => DbGrant WriterRole (GrantSelect t c rw.writer)) (xactCol :: map fst (forget cols))
+            ++ [DbGrant WriterRole (GrantUpdate WriterWrites t settledCol rw.writer), DbGrant WriterRole (GrantDelete WriterWrites t rw.writer)]
+
+    -- A load (a program in mode "load"): its relation inputs staged (Lower.LoadStage), its laws judged over the stages in
+    -- passes (Lower.LoadLaws), and, per principal, its apply function (Lower.LoadApply) calling that principal's write
+    -- function once over every surviving document; the program's call is the apply function's, after one COPY a stage.
+    -- Its refusals are the write function's (a refusal it raises after the laws fails the whole load, as a write does);
+    -- its outcome is the refused documents' rows, which the runtime reads by position.
+    loadOf : (members : List InputMember) -> List (RefusalSpec (installationEvidence rp) (length members)) -> CallFootprint (length members)
+          -> List (RoleWrite (installationEvidence rp) (length members))
+          -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)))
+    loadOf members refusals footprint calls =
+      let ir = writeIR w
+          path = (writeRef w).path in
+      andThen (case findFirst (\l => l.load.path == path) loads of
+                 Found l => Done l
+                 Missing => ice (Missed (LookupDecl path))) $ \(MkLoadSeeks lp seeks) =>
+      let stages = lp.stages in
+      andThen (loadPass stages.stages objs.domains applyVars names lp.program lp.cores seeks) $ \pass =>
+      andThen (advisedPass (\s => byPlan s.advice s.advised) pass) $ \advised =>
+      andThen (traverseO (gateSqlOf {ar = 0} root cr WriterClaims ir.at) ir.gates) $ \gates =>
+      andThen (signatureOf cs (sqlNamesOf root env.codebook) (sentOf (writeParams w)) []) $ \sig =>
+      andThen (case lockStatement rp (writeProgramIx w) ({ inputs := lockInputs stages } sig) of { Right l => Done l; Left e => Internal e }) $ \lock =>
+      andThen (copiesOf members (forget stages.inputs) (forget stages.copies)) $ \copies =>
+      andThen (traverseO (applyOf members gates lock advised stages.argsOf) calls) $ \applies =>
+      case copies of
+        [] => ice (WasEmpty (EmptyOf MParameter) (SubjectDecl path))
+        (c :: cc) =>
+          mapOutcome (\roles =>
+            (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
+               (LoadCase (c ::: cc) refusals footprint) roles Ungated,
+             map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) calls))
+            (rolesMap (map fst applies))
+
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Stored relations' maintenance
@@ -1399,15 +1533,16 @@ record Parts where
   maintained : List MaintainedFn
 
 -- Every planned read and write of an installation lowered, every refusal gathered.
-lowerParts : (ls : LogicalSet) -> Codebook -> Spelling (SetRoster ls) -> AdviceMode -> {0 ap : AccessProofs (SetRoster ls)} -> PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap -> Outcome Parts
-lowerParts ls cb sp advice pc =
+lowerParts : (ls : LogicalSet) -> Codebook -> Spelling (SetRoster ls) -> SchemaObjects -> AdviceMode -> {0 ap : AccessProofs (SetRoster ls)} -> (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap)
+          -> List (LoadSeeks (schemaOf ls) (catalogueIndexes pc)) -> Outcome Parts
+lowerParts ls cb sp objs advice pc loads =
   let root = schemaRoot (envOf (schemaOf ls))
       env = wireEnvOf cb (schemaOf ls) in
       -- The catalogue and its lock plan, the planned catalogue's, built once by the planner.
       andThen (rolesOf' root) (\rs =>
       andThen (both (andThen (gatherAll (lowerRead {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root sp.catalogue) (filter (not . isSnapshotBody) (plannedReads pc))) readSpecs)
               (both (gatherAll (lowerSnapshot {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root sp.catalogue (plannedReads pc)) (admittedSnapshots (admittedOf ls)))
-                    (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root sp.catalogue rs advice (plannedRobust pc)) (plannedWrites pc)))) (\(reads, (snapshots, writes)) =>
+                    (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root sp.catalogue objs (catalogueIndexNames pc) loads rs advice (plannedRobust pc)) (plannedWrites pc)))) (\(reads, (snapshots, writes)) =>
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
       andThen (gatherAll (lowerMaintenance (schemaOf ls) root sp.catalogue rs advice (plannedWrites pc)) (plannedMaintenance pc)) (\maintained =>
         Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ map fst writes) rs
@@ -1513,10 +1648,10 @@ readGatesOf ls = if any gated (logicalPrograms ls) then SomeReadGated else NoRea
     gated (ReadLogical r) = not (null r.readGates)
     gated (WriteLogical _) = False
 
-objectsOf : (ls : LogicalSet) -> PolicyViews (SetRoster ls) -> DerivedPrivileges -> StoragePlan -> CatalogRender (SetRoster ls) -> IndexPlan (schemaOf ls) -> Codebook
+objectsOf : (ls : LogicalSet) -> PolicyViews (SetRoster ls) -> DerivedPrivileges -> SchemaObjects -> CatalogRender (SetRoster ls)
          -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> (ps : Parts)
          -> Outcome (InstallationObjects (installationEvidence ps.robust))
-objectsOf ls views privileges sp render ip cb installer advice released ps =
+objectsOf ls views privileges schema render installer advice released ps =
   andThen (authorityObjects render ps.roles views privileges) (\authority =>
   andThen (clockObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority advice) (\heads =>
   andThen (foundingObjects (schemaOf ls) render.sqlNames render authority) (\foundings =>
@@ -1525,10 +1660,8 @@ objectsOf ls views privileges sp render ip cb installer advice released ps =
   andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
   andThen (maintenanceObjects (schemaOf ls) ps.root render authority ps.maintained) (\maintenance =>
-  mapOutcome (\os =>
-      MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface)
-        os clocks claims authority maintenance (surface ++ tools) ps.functions)
-    (schemaObjects (schemaOf ls) cb render ip sp))))))))
+  Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface)
+          schema clocks claims authority maintenance (surface ++ tools) ps.functions))))))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation
@@ -1654,7 +1787,7 @@ mutual
       derivedPlan : ImportContract -> CheckedInstallation -> List String -> Outcome ImportPlan
       derivedPlan k pi declared = case fuel of
         Z => ice (Missed (LookupMember MInstallation WholeInstallation))
-        S f => planWith f pi b (\_, _, _, _, pc =>
+        S f => planWith f pi b (\_, _, _, _, pc, _ =>
           let pub = contractPublication k in
           let prefixes = sortBy (comparing bound) (filter (\a => a.publication == pub) (plannedPublicationKeyAdvice pc)) in
           case (findFirst (\d => (derivedReadPublication d).publication == pub) (plannedPublicationReads pc), importColumns k) of
@@ -1704,7 +1837,8 @@ mutual
   planWith : (fuel : Nat) -> (i : CheckedInstallation) -> BundleImports
           -> ((plans : ConstraintPlans) -> (sp : StoragePlan) -> (proofs : AccessProofs (SetRoster (installationLogical i)))
               -> (spelling : Spelling (SetRoster (installationLogical i)))
-              -> PlannedCatalogue {r = SetRoster (installationLogical i)} (schemaOf (installationLogical i)) proofs -> Outcome a)
+              -> (pc : PlannedCatalogue {r = SetRoster (installationLogical i)} (schemaOf (installationLogical i)) proofs)
+              -> List (LoadSeeks (schemaOf (installationLogical i)) (catalogueIndexes pc)) -> Outcome a)
           -> Outcome a
   planWith fuel i imports k =
     andThen (importViewsOf fuel (schemaOf (installationLogical i)) imports) (\iv =>
@@ -1712,8 +1846,10 @@ mutual
     let sp = storagePlanOf (installationLogical i) in
     andThen (proveAccess plans sp (installationLogical i)) (\proofs =>
     andThen (spellingOf (schemaOf (installationLogical i)) (installationCodebook i)) (\spelling =>
-    andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv) (\pc =>
-    k plans sp proofs spelling pc)))))
+    -- a load's law probes are demands of the index plan: its laws are built first
+    andThen (loadPlansOf (installationLogical i) (installationCodebook i) spelling) (\loads =>
+    andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
+    k plans sp proofs spelling pc (loadSeeksOf loads seeks)))))))
 ||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
 ||| then its programs, objects and logins. The codebook is read once, before anything is spelled, so the plan's
@@ -1725,13 +1861,15 @@ export
 lower : InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
 lower installer advice i imports =
   let cb = installationCodebook i in
-  planWith (S (length imports.members)) i imports (\plans, sp, proofs, spelling, pc =>
-  andThen (lowerParts (installationLogical i) cb spelling advice pc) (\ps =>
-  andThen (objectsOf (installationLogical i) (proofViews proofs) (proofPrivileges proofs) sp spelling.catalogue (catalogueIndexes pc) cb installer advice (releasedReadsOf pc) ps) (\os =>
+  planWith (S (length imports.members)) i imports (\plans, sp, proofs, spelling, pc, loads =>
+  -- the installation's schema objects, once: its tables and domains, which a load's stages read, and its DDL
+  andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp) (\schema =>
+  andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
+  andThen (objectsOf (installationLogical i) (proofViews proofs) (proofPrivileges proofs) schema spelling.catalogue installer advice (releasedReadsOf pc) ps) (\os =>
   andThen (loginSpecsOf (schemaOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) os.schema.domains ps.programs) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived)
-    (loginEndpointsOf (installationLogical i) proofs ps.programs logins))))))
+    (loginEndpointsOf (installationLogical i) proofs ps.programs logins)))))))
 
 ||| The DDL of an installation, one statement per object, in its order.
 export

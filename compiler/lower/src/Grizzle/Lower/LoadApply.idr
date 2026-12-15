@@ -34,6 +34,7 @@ import Grizzle.Sql.Print
 import Grizzle.Check.Schema
 import Grizzle.Analysis.Index
 import Grizzle.Plan.Dml
+import Grizzle.Program
 import Grizzle.Lower.LoadLaws
 
 %default total
@@ -188,8 +189,8 @@ col = ECol
 int : Integer -> SqlExpr 0 NotNull
 int n = ELit (LitInt n)
 
-selectOnly : List1 (SelectItem 0) -> List (FromItem 0) -> List (OrderItem 0) -> SelectStmt 0
-selectOnly items from order = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items from NoWhere [] NoHaving)) order NoLimit NoOffset
+plainSelect : List1 (SelectItem 0) -> List (FromItem 0) -> List (OrderItem 0) -> SelectStmt 0
+plainSelect items from order = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items from NoWhere [] NoHaving)) order NoLimit NoOffset
 
 -- A pass statement run once, its one row's arrays INTO its variables.
 into : AdvisedSelect ev -> List1 SqlIdent -> PlStmt ev 0
@@ -205,7 +206,7 @@ recorded : (docs, laws, details : SqlIdent) -> List (PlStmt ev 0)
 recorded docs laws details =
   [ PlAssign dropped (var docs)
   , append oDocs (var docs)
-  , append oPasses (EArraySubquery (selectOnly (SelectExpr (var passV) DerivedLabel ::: []) [FromUnnest (var docs ::: []) aliasU (FnCols [docLabel])] []))
+  , append oPasses (EArraySubquery (plainSelect (SelectExpr (var passV) DerivedLabel ::: []) [FromUnnest (var docs ::: []) aliasU (FnCols [docLabel])] []))
   , append oLaws (var laws)
   , append oDetails (var details) ]
 
@@ -257,7 +258,7 @@ resultQuery ws =
         witnesses = FromUnnest (EArray (TyBuiltin TInt4) (map (int . cast) (indices ws))
                                 ::: [EArray (TyBuiltin TText) states, EArray (TyBuiltin TText) constraints])
                       aliasW (FnCols [lawLabel, stateCol, constraintCol]) in
-    selectOnly
+    plainSelect
       (SelectExpr (u docLabel) DerivedLabel
        ::: [SelectExpr (u passCol) DerivedLabel, SelectExpr (w stateCol) DerivedLabel, SelectExpr (w constraintCol) DerivedLabel
            , SelectExpr (u detailLabel) DerivedLabel])
@@ -279,8 +280,8 @@ export
 applyBody : (gates : List (SqlExpr 0 NotNull)) -> (lock : LockStatement ev dp) -> (pass : AdvisedPass ev) -> (write : FnRef)
          -> (args : List (SqlExpr 0 NotNull)) -> Outcome (FnBody ev dp 0)
 applyBody gates lock p write args =
-  let callW = selectOnly (SelectExpr (EFnCall write args) DerivedLabel ::: []) [] []
-      passes = selectOnly (SelectExpr (ESetConfig LoadPasses AssignLoadPasses (ECast (var passV) (TyBuiltin TText))) DerivedLabel ::: []) [] [] in
+  let callW = plainSelect (SelectExpr (EFnCall write args) DerivedLabel ::: []) [] []
+      passes = plainSelect (SelectExpr (ESetConfig LoadPasses AssignLoadPasses (ECast (var passV) (TyBuiltin TText))) DerivedLabel ::: []) [] [] in
   andThen (noRelation (BodySelect callW)) $ \callAdvice =>
   andThen (noRelation (BodySelect passes)) $ \passesAdvice =>
   andThen (resultQuery p.witnesses) $ \out =>
@@ -296,10 +297,23 @@ applyBody gates lock p write args =
       (ReturnsTable resultColumns out outAdvice))
     (noRelation (BodySelect out))
 
-||| A load's apply function: named by its content (the write function it calls, its body), in the internals schema of
-||| `root`, taking no parameter (its input is the stages' rows of this transaction).
+||| A load's apply function's object in the internals schema: named by its content, the write function it calls (by
+||| its name) and its body.
 export
-applySpec : (root : RootName) -> (path : DeclPath) -> (write : SqlIdent) -> FnBody ev path 0 -> FnSpec ev
-applySpec root path write body =
-  let content = contentOf ApplyFn (bytesFromUtf8 (identText write ++ "\n" ++ printFnBody {args = 0} [] body)) in
-  MkFnSpec ApplyFunction path (spellIn (InternalsSchema root) (Content ApplyFn content)) [] Refl [] body
+applyObj : (write : SqlIdent) -> FnBody ev path 0 -> Obj
+applyObj write body = Content ApplyFn (contentOf ApplyFn (bytesFromUtf8 (identText write ++ "\n" ++ printFnBody {args = 0} [] body)))
+
+||| A load's apply function (`fn`, applyObj's), in the internals schema of `root`, taking no parameter: its input is the
+||| stages' rows of this transaction.
+export
+applySpec : (root : RootName) -> (path : DeclPath) -> (fn : Obj) -> FnBody ev path 0 -> FnSpec ev
+applySpec root path fn body = MkFnSpec ApplyFunction path (spellIn (InternalsSchema root) fn) [] Refl [] body
+
+||| A load's call of its apply function, after its COPYs: `SELECT * FROM "<internals>".a__…() AS l(…)`, its five
+||| columns the refused documents' (resultColumns), binding nothing.
+export
+applyCall : RootName -> (fn : Obj) -> Outcome (Stmt ev)
+applyCall root fn =
+  let cols = forget resultColumns
+      q = plainSelect (SelectStar ::: []) [FromInstalled (Internals root fn) [] aliasU (FnCols (map (.name) cols))] [] in
+  mapOutcome (\adv => mkStmt q adv [] (map (\c => MkColumn (identText c.name) c.type) cols)) (noRelation (BodySelect q))

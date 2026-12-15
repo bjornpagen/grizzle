@@ -3268,8 +3268,8 @@ planGuard rp ix names sp sz w params (MatchRequired src v p) ss with (lockedAtEn
 
 planWrites : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
           -> SizeEnv -> List (QualName, Obj) -> (wrs : List ((WriteReady {r = rosterOf (envOf cs)} cs) v)) -> {ws : List (SeekDemand cs)}
-          -> Seeks ixp (writesDemands wrs ws) -> Outcome (List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp))
-planWrites _ _ _ _ _ [] _ = Done []
+          -> Seeks ixp (writesDemands wrs ws) -> Outcome (List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp), Seeks ixp ws)
+planWrites _ _ _ _ _ [] ss = Done ([], ss)
 planWrites rp names sp sz fns (wr :: wrs) ss =
   let w = provedWriteIR wr.proved
       params = stmtParamsOf w.params
@@ -3284,7 +3284,7 @@ planWrites rp names sp sz fns (wr :: wrs) ss =
       andThen (planProbes names sp sz w params wr.probes afterMaintenance) $ \(probes, afterProbes) =>
       andThen (planReadBacks names sp w wr.readBacks afterProbes) $ \(backs, afterBacks) =>
       andThen (planReadBacks names sp w wr.arms afterBacks) $ \(arms, rest) =>
-      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits (sts ++ maintained) probes backs arms ::)
+      mapOutcome (\(ws, left) => (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits (sts ++ maintained) probes backs arms :: ws, left))
         (planWrites rp names sp sz fns wrs rest)
 
 -- A release made ready: its derived relation's body as a read of every row (no parameter, its result key's order),
@@ -3450,11 +3450,13 @@ planPubKeys names sp (x :: xs) ss =
 ||| run (the reads' ready terms, the writes' inserted queries, the writes' own target reads), then each read and each||| write planned against it with the seeks that plan made for it.
 ||| Each stored relation some write maintains (the logical set's storage plan, storagePlanOf) has its maintenance function
 ||| planned beside them, each write calling it over the keys its changes reach.
+||| A load program's law probes (Lower.LoadLaws' lawDemands, every load's, `laws`) are demands of the same plan, last:
+||| their seeks are answered beside the catalogue, so a law probe no planned index covers is the planner's internal error.
 export
 planCatalogue : (ls : LogicalSet) -> (ap : AccessProofs (SetRoster ls)) -> Spelling (SetRoster ls)
-             -> (indexName : Index (schemaOf ls) -> Outcome QualIdent) -> ImportViews
-             -> Outcome (PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap)
-planCatalogue ls ap sp indexName iv =
+             -> (indexName : Index (schemaOf ls) -> Outcome QualIdent) -> ImportViews -> (laws : List (SeekDemand (schemaOf ls)))
+             -> Outcome (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws)
+planCatalogue ls ap sp indexName iv laws =
   let storage = storagePlanOf ls
       sz = catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls)) in
   andThen (dependenciesOf (schemaOf ls)) $ \deps =>
@@ -3473,14 +3475,14 @@ planCatalogue ls ap sp indexName iv =
   andThen (gatherAll (\(rel, at) => andThen (storedRel ls rel at) (maintenanceReady deps ls)) (maintainedRelations storage)) $ \mrs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   andThen (mapOutcome concat (gatherAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)))) $ \ws =>
-  andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs ws))))))) $ \(MkPlanned ixp seeks) =>
+  andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws)))))))) $ \(MkPlanned ixp seeks) =>
   andThen (namesOf indexName ixp.indexes) $ \names =>
   andThen (planAll names sp iv rds seeks) $ \(reads, afterReads) =>
   andThen (planReleases names sp rels afterReads) $ \(released, afterReleases) =>
   andThen (planReleases names sp pubs afterReleases) $ \(published, afterPublished) =>
   andThen (planPubKeys names sp keyeds afterPublished) $ \(keyedAdvice, afterKeyed) =>
   andThen (planMaintenances names sp sz mrs afterKeyed) $ \(maintained, rest) =>
-  mapOutcome (MkPlannedCatalogue ixp names reads released published keyedAdvice cat rp maintained)
+  mapOutcome (\(planned, left) => (MkPlannedCatalogue ixp names reads released published keyedAdvice cat rp maintained planned ** snd (splitSeeks {xs = ws} left)))
     (planWrites rp names sp sz (map (\m => (m.relation, m.name)) maintained) wrs rest)
   where
     -- each publication of a derived relation, by its name and its relation's: its source view reads the relation's every

@@ -229,10 +229,10 @@ argsOfInput inp =
     items (x :: xs) (l :: ls) = SelectExpr x (Labelled l) ::: zipWith (\y, m => SelectExpr y (Labelled m)) xs ls
     items _ _ = SelectExpr (ELit (LitBool True)) DerivedLabel ::: []
 
-||| A load's stages, from its write and the installation's objects (its domains' and sums' checks): one stage a
+||| A load's stages, from its write and the installation's types' objects (TypeObjects: its domains' and sums' checks): one stage a
 ||| relation input, in parameter order. A scalar parameter of a load is refused at its node (a load stages rows alone).
 export
-loadStagesOf : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> SchemaObjects -> WriteIR (rosterOf (envOf cs))
+loadStagesOf : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> TypeObjects -> WriteIR (rosterOf (envOf cs))
             -> Outcome (LoadStages (rosterOf (envOf cs)))
 loadStagesOf cs render objs w =
   andThen (sumCells render.sqlNames cs) (\cells =>
