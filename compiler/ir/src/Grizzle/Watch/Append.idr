@@ -109,37 +109,13 @@ plainWrite (WriteDelete cs t a us wh ret) =
 ------------------------------------------------------------------------------------------------------------------------
 -- Advice: the write's plan moves under the CTE `written`
 
-retarget : SqlIdent -> AdviceTarget -> AdviceTarget
-retarget w (MkAdviceTarget a Outermost) = MkAdviceTarget a (Subplan w)
-retarget _ t = t
-
-retargetInner : SqlIdent -> InnerSide -> InnerSide
-retargetInner w (InnerRel t) = InnerRel (retarget w t)
-retargetInner w (InnerSet ts) = InnerSet (map (retarget w) ts)
-
-retargetOrder : SqlIdent -> JoinOrderItem -> JoinOrderItem
-retargetOrder w (OrderRel t) = OrderRel (retarget w t)
-retargetOrder w (OrderFixed is) = OrderFixed (assert_total (map (retargetOrder w) is))
-retargetOrder w (OrderFree ts) = OrderFree (map (retarget w) ts)
-
-retargetItem : SqlIdent -> AdviceItem -> AdviceItem
-retargetItem w (JoinOrder is) = JoinOrder (map (retargetOrder w) is)
-retargetItem w (JoinMethodItem m i) = JoinMethodItem m (retargetInner w i)
-retargetItem w (IndexScanItem t ix) = IndexScanItem (retarget w t) ix
-retargetItem w (IndexOnlyScanItem t ix) = IndexOnlyScanItem (retarget w t) ix
-retargetItem w (SeqScanItem t) = SeqScanItem (retarget w t)
-retargetItem w (TidScanItem t) = TidScanItem (retarget w t)
-retargetItem w (SemijoinUniqueItem i) = SemijoinUniqueItem (retargetInner w i)
-retargetItem w (SemijoinNonUniqueItem i) = SemijoinNonUniqueItem (retargetInner w i)
-retargetItem w (NoGatherItem t) = NoGatherItem (retarget w t)
-
 ||| The write's advice once it is the CTE `written`: PostgreSQL plans a data-changing CTE as its own subplan, named by
 ||| the CTE (subselect.c SS_process_ctes, choose_plan_name(cte->ctename)), so every target of the write's outermost
 ||| query is now `alias@written`; a target already under a subplan keeps it (its CTE is hoisted beside `written`,
 ||| its name unchanged).
 export
 adviceUnderWritten : AppendNames -> Advice -> Advice
-adviceUnderWritten names (MkAdvice items) = MkAdvice (map (retargetItem (written names)) items)
+adviceUnderWritten names (MkAdvice items) = MkAdvice (map (rerootItem (written names)) items)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The append

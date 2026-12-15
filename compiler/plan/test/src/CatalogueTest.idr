@@ -1643,12 +1643,13 @@ clockedChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "addR
   _ => ["addReviews is not planned as one insert: " ++ show ws]
 
 -- The clocked case with the reading in Review's key (sku, author, atMillis): the batch orders by the caller's key
--- columns alone (the reading is one value throughout the statement, so it breaks no tie), and the replay probe seeks
--- the stored row at the transaction's own reading, so a retry in a later transaction is a new key, not a replay.
+-- columns alone in its fenced source (the reading is one value throughout the statement, so it breaks no tie), and
+-- the replay probe seeks the stored row at the transaction's own reading, so a retry in a later transaction is a new
+-- key, not a replay.
 clockedKeyChecks : Planned -> List String
 clockedKeyChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "addReviews" w) ws of
   [(_, [ins])] =>
-    (if isInfixOf "ORDER BY g__0.\"sku\", g__0.\"author\" ON CONFLICT (\"sku\", \"author\", \"atMillis\") DO NOTHING" ins then []
+    (if isInfixOf "ORDER BY g__0.\"sku\", g__0.\"author\" OFFSET 0) AS q__2 ON CONFLICT (\"sku\", \"author\", \"atMillis\") DO NOTHING" ins then []
         else ["addReviews' batch is not ordered by its caller key alone: " ++ ins])
     ++ (if isInfixOf "g__1.\"atMillis\" = pg_catalog.floor(pg_catalog.timestamptz_send(x__2)::int8 * 0.001)::int8 + 946684800000 AND (" ins then []
         else ["addReviews' replay probe does not seek the transaction's own reading: " ++ ins])

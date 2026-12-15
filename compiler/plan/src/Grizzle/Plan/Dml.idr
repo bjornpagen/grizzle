@@ -62,8 +62,10 @@ data ProbeAnswers : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
   ChildrenAt : (child : QualIdent) -> (childIndex : Index s) -> (childIndexIdent : QualIdent) -> (0 member : Elem childIndex ip.indexes)
             -> (pairs : List1 (SqlIdent, SqlIdent)) -> (key : List1 SqlIdent) -> ProbeAnswers ip
 
-||| The data-changing statement a planned query feeds. An INSERT reads the planned query directly (pg_plan_advice has no
-||| item for ModifyTable, so its target is not planned). An UPDATE's or DELETE's source is the planned query as a fenced
+||| The data-changing statement a planned query feeds. An INSERT reads the planned query as the fenced subquery
+||| `SELECT * FROM (... OFFSET 0) AS q_<source>` (pg_plan_advice has no item for ModifyTable, so its target is not
+||| planned; PostgreSQL plans a source it cannot pull up, an ordered one among them, as a subplan of its own, so the source
+||| is always one, named from the supply). An UPDATE's or DELETE's source is the planned query as a fenced
 ||| subquery `(... OFFSET 0) AS q_<source>`, joined to the target `g_<target>` on the target's key by a plain nested
 ||| loop whose inner side is the key index's seek (Analysis.Index's planned seek in the index plan `ip`, at quantity 0),
 ||| every node advised; `sets` and `guard` are the lowering's, over the aliases the printer names (a multiplicity
@@ -282,29 +284,38 @@ changed w names write advice = case sinkOf w (writeTable write) of
   Unwatched => (plainWrite write, advice)
   AppendsTo ct => appendChanges names ct write advice
 
-||| A data-changing statement fed by a planned query, and its complete advice: an INSERT reads the query directly (its
-||| advice the query's); an UPDATE or DELETE reads it as the fenced source `(... OFFSET 0) AS q_<sourceName>`, its
-||| advice under that plan name, beside the outermost join of the source and the target.
+||| A data-changing statement fed by a planned query, and its complete advice: an INSERT reads the query as the fenced
+||| source `(... OFFSET 0) AS q_<source>`, its advice under that plan name beside the source's own scan; an UPDATE
+||| or DELETE reads it as the fenced source `(... OFFSET 0) AS q_<source>`, its advice under that plan name, beside
+||| the outermost join of the source and the target.
 export
 projectDml : Watched -> (StatementSpelling r) ar -> DmlShape ip ar -> PlannedRel {r} ip h -> DmlProjection ar
 projectDml w st (DmlInsert target cols conflict returning order) pr =
-  case (statementOf st order NoOffset pr.entry, adviceUnder Outermost pr.entry) of
+  case (statementOf st order OffsetFence pr.entry, adviceUnder (Subplan qs) pr.entry) of
     (Right q, Right items) =>
       let (body, advice) = changed w (appendNamesOf rest)
-                             (WriteInsert [] target (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict)
+                             (WriteInsert [] target (aliasIdent occ) cols (InsertSelect (fromSource q)) (conflictOf conflict)
                                 (map (\(c, l) => (ECol (aliasIdent occ) c, Labelled l)) returning))
-                             (MkAdvice items) in
+                             (MkAdvice (items ++ [NoGatherItem (MkAdviceTarget qs Outermost)])) in
       DmlProjected body advice FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
   where
-    -- its names from the statement's supply: the target's alias, then the appends'
-    taken : (OccId, Names)
-    taken = takeOcc (namesPast pr)
+    -- its names from the statement's supply: the target's alias, its source's plan name, then the appends'
+    taken : (OccId, PlanName, Names)
+    taken =
+      let (o, s1) = takeOcc (namesPast pr)
+          (p, s2) = takePlan s1 in
+      (o, p, s2)
     occ : OccId
-    occ = fst taken
+    occ = let (o, _, _) = taken in o
+    qs : SqlIdent
+    qs = let (_, p, _) = taken in fenceIdent p
     rest : Names
-    rest = snd taken
+    rest = let (_, _, s) = taken in s
+    fromSource : SelectStmt ar -> SelectStmt ar
+    fromSource q = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: []) [FromSubquery NonLateral q qs] NoWhere [] NoHaving))
+                     [] NoLimit NoOffset
     conflictOf : InsertConflict -> OnConflict ar
     conflictOf RefuseConflict = NoConflict
     conflictOf (SkipConflict cols') = ConflictNothing (ConflictCols cols')
