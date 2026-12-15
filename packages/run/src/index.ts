@@ -81,6 +81,7 @@ export {
 } from "#run/hub.ts"
 export * as kit from "#run/kit.ts"
 export * as den from "#run/den.ts"
+export type { EndInput, FlowOf } from "#run/den.ts"
 export * as denQueue from "#run/den-queue.ts"
 export { frozen, type Pattern } from "#run/kit.ts"
 export type { Admin, AdminHistory } from "#run/admin.ts"

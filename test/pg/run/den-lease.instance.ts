@@ -33,7 +33,7 @@ import {
 	String as Str
 } from "effect"
 import { author, web } from "#run-fixtures/web.schema.g.js"
-import { type CallTimed, flowOf, type Scope } from "#test/pg/run/den-lease.job.ts"
+import { type CallTimed, flowOf, type Scope, textOf } from "#test/pg/run/den-lease.job.ts"
 import { type DenLine, denLineText } from "#test/pg/run/lines.ts"
 
 /** What an end program came to, as a line states it: one text per arm den's end programs answer. */
@@ -117,7 +117,7 @@ const instanceProgram = Effect.gen(function* () {
 				headroomMillis: Number(headroom),
 				refused: () => den.bare,
 				run: (input, task) =>
-					write({ _tag: "InHandler", instance, task: task.task }).pipe(
+					write({ _tag: "InHandler", instance, task: textOf(task.task) }).pipe(
 						Effect.andThen(release === "wait" ? Queue.take(releases) : Effect.void),
 						Effect.as<den.Ending<string, den.Bare>>({ tag: "Done", output: `posted ${input}` })
 					)
